@@ -96,6 +96,14 @@ if ! declare -F load_policy >/dev/null 2>&1 \
     die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK from ~/.himmel/config.json or .env" 3
 fi
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+if [ "$sf_mode" = declared ] && [ "$sf_family" != claude ]; then
+    die "not eligible: the declared single review family is $sf_family, not claude. Nothing spent." 3
+fi
+if [ "$sf_mode" = declared ]; then
+    unlocked="OK single-family-declared"
+else
 case "$(norm "${CR_REQUIRE_CROSS_MODEL:-}")" in
     1|true|on|yes) ;;
     *) die "not eligible: CR_REQUIRE_CROSS_MODEL is not set, so the gate needs no floor. Nothing spent." 3 ;;
@@ -133,6 +141,7 @@ unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" 
   }
   console.log("OK " + out.join(" "));
 ' 2>/dev/null)
+fi
 case "$unlocked" in
     OK\ *) unlocked="${unlocked#OK }" ;;
     *) echo "claude-floor-review: not eligible at ${head:0:8} — ${unlocked:-could not read the ledger at $ledger}. Nothing spent." >&2; exit 3 ;;
@@ -197,7 +206,7 @@ bash "$REPO_ROOT/scripts/lib/claude-headless.sh" --role cr-floor --ticket "${tic
 headless_rc=$?
 row=$(sed -n 's/^claude-headless\.sh: id=.* registry=//p' "$work/headless.err" | tail -1)
 if [ -z "$row" ] || [ ! -r "$row" ]; then
-    record_failure "dispatch-refused" "$(tr '\n' ' ' < "$work/headless.err" | cut -c1-180)"
+    record_failure "dispatch-refused" "$(grep -v '^load-dotenv: ' "$work/headless.err" | tr '\n' ' ' | tail -c 180)"
 fi
 IFS=$'\x1f' read -r h_status h_error session_id dispatch_id <<<"$(jq -r '[.status, (.outcome.is_error|tostring), (.outcome.session_id // ""), .id] | join("\u001f")' "$row" 2>/dev/null)"
 [ "$h_error" = "false" ] || record_failure "empty-response" "headless envelope is_error=$h_error (rc=$headless_rc)"
@@ -235,7 +244,7 @@ mkdir -p "$git_dir/cr-floor" || die "cannot create $git_dir/cr-floor" 1
 if ! jq -n --arg head "$head" --arg base "$base" --arg diff_hash "$diff_hash" --arg session_id "$session_id" \
     --arg dispatch_id "$dispatch_id" --arg unlocked "$unlocked" --argjson findings "$findings" \
     '{schema:2, head:$head, base:$base, diff_hash:$diff_hash, session_id:$session_id, dispatch_id:$dispatch_id,
-      model:"claude-floor", reviewer:"scripts/cr/floor-reviewer.md", same_model:true, context_free:true,
+      model:"claude-floor", family:"claude", reviewer:"scripts/cr/floor-reviewer.md", same_model:true, context_free:true,
       unlocked_by:($unlocked | split(" ")), findings:$findings}' > "$work/artifact.json" \
     || ! node "$SCRIPT_DIR/claude-floor.mjs" sign "$work/artifact.json" "$row" >"$git_dir/cr-floor/$head.json.tmp" \
     || ! mv "$git_dir/cr-floor/$head.json.tmp" "$git_dir/cr-floor/$head.json"; then

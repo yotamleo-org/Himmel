@@ -29,7 +29,17 @@ const CORE_AGENTS = new Set(["general-purpose", "Explore", "Plan", "statusline-s
 const COLLAPSED = { Skill: "skill", Agent: "agent", Task: "agent", mcp: "mcp" };
 const FILTERS = ["days", "team", "lane", "profile"];
 
-export function toolHealthLoader({ get, now = Date.now, onChange = () => {} }) {
+const LOAD_LIMIT_MS = 60_000;
+const LOAD_WORDS = { 503: "The server could not build the page, or is busy building other views.", 504: "The scan took too long and the server stopped waiting for it. It may finish in the background.", limit: "The server did not answer in time." };
+export const loadErrorText = (error) => {
+  const m = /failed \((\d+)\)$/.exec(String(error || ""));
+  return LOAD_WORDS[m ? m[1] : error] || "The request failed.";
+};
+const withLimit = (p, ms) => new Promise((done, fail) => {
+  const timer = setTimeout(() => fail(new Error("limit")), ms);
+  p.then(done, fail).finally(() => clearTimeout(timer));
+});
+export function toolHealthLoader({ get, now = Date.now, onChange = () => {}, limitMs = LOAD_LIMIT_MS }) {
   let gen = 0;
   const state = { data: null, loading: false, loadedAt: null, error: null };
   return {
@@ -39,7 +49,7 @@ export function toolHealthLoader({ get, now = Date.now, onChange = () => {} }) {
       state.loading = true;
       onChange();
       let data, error = null;
-      try { data = await get(query); } catch (e) { error = String((e && e.message) || e || "error"); }
+      try { data = await withLimit(Promise.resolve(get(query)), limitMs); } catch (e) { error = String((e && e.message) || e || "error"); }
       if (mine !== gen) return;
       state.loading = false;
       if (error) state.error = error;
@@ -128,7 +138,7 @@ function stateLine(st, ui) {
   const parts = [];
   if (st.loading && st.data) parts.push(`<span class="pill">Refreshing; showing previous response</span>`);
   else if (st.loading) parts.push(`<span class="pill">Loading recorded observations…</span>`);
-  if (st.error || (st.data && st.data.state === "error")) parts.push(`<span class="pill fail">Tool health could not load. Retry.</span>${st.data && st.data.state !== "error" && st.loadedAt ? ` <span class="pill warn">stale since ${esc(hhmm(st.loadedAt))}</span>` : ""}`);
+  if (st.error || (st.data && st.data.state === "error")) parts.push(`<span class="pill fail">Tool health could not load. Retry.</span>${st.error ? ` <span class="sub" data-load-error>${esc(loadErrorText(st.error))}</span>` : ""}${st.data && st.data.state !== "error" && st.loadedAt ? ` <span class="pill warn">stale since ${esc(hhmm(st.loadedAt))}</span>` : ""}`);
   if (st.loadedAt) parts.push(`<span class="th-at">Loaded at ${esc(stamp(st.loadedAt))}</span>`);
   return `<div class="filters" role="status">${parts.join(" ")}<button class="btn" data-act="refresh-toolhealth"${st.loading ? " disabled" : ""}>Refresh</button> <a class="btn quiet" data-act="th-reset" href="${esc(toolHealthHref({ filters: {} }, { tab: ui.tab }))}">Reset filters</a></div>`;
 }
@@ -347,7 +357,7 @@ function guardFpPanel(data) {
   if (!fp || fp.state !== "ok") return `<p class="nodata" data-guard-fp-state="${esc(fp ? fp.state : "not-read")}">${esc(FP_STATE_WORDS[fp ? fp.state : "not-read"] || FP_STATE_WORDS.error)}</p>`;
   const t = fp.thresholds || {};
   const rows = (fp.guards || []).map((g) => `<tr data-guard-fp="${esc(g.member)}">${tdWrap(esc(g.member.replace(/\.sh$/, "")))}${td(num(g.refusals))}${td(num(g.joined))}${td(pct(g.reached_anyway_rate))}${td(pct(g.no_write_verb_rate))}${td(`${tokensM(g.reaction_tokens)} (+${tokensM(g.reaction_cache_read_tokens)} cache reads)`)}${tdWrap(esc(fpVerdictWords(g, t)))}</tr>`);
-  const note = `<p class="sub" data-guard-fp-note>${num(fp.denies)} refused calls in this window, ${num(fp.joined)} matched to a session transcript from ${num(fp.sessions)} sessions. Harmful means at least ${num(t.minRefusals)} refusals, at least ${num(t.minJoined)} of them matched, at least ${pct(t.minReachedAnywayRate)} of those reached the same goal within ${num(fp.reaction_window)} calls and, for write guards, at least ${pct(t.minNoWriteVerbRate)} of refused Bash commands held no write verb. Reaction tokens are per-refusal estimates and can overlap when refusals come close together. Suggestion only: no guard changes.${fp.truncated ? " The hook-run logs are read from their last 16 MB each, so these counts cover only the newest part of the window." : ""}</p>`;
+  const note = `<p class="sub" data-guard-fp-note>${num(fp.denies)} refused calls in this window, ${num(fp.joined)} matched to a session transcript from ${num(fp.sessions)} sessions. Harmful means at least ${num(t.minRefusals)} refusals, at least ${num(t.minJoined)} of them matched, at least ${pct(t.minReachedAnywayRate)} of those reached the same goal within ${num(fp.reaction_window)} calls and, for write guards, at least ${pct(t.minNoWriteVerbRate)} of refused Bash commands held no write verb. Reaction tokens are per-refusal estimates and can overlap when refusals come close together. Suggestion only: no guard changes.${fp.truncated ? " The hook-run logs are read from their last 16 MB each, so these counts cover only the newest part of the window." : ""}${fp.transcripts_skipped ? ` ${num(fp.transcripts_skipped)} older session transcripts were left out of this read to keep it short, so their refusals are unmatched.` : ""}</p>`;
   return `${note}${table(["Guard", "Refused", "Matched", "Reached anyway", "No write verb", "Reaction tokens", "Verdict"], rows, "No guard refused a call in this window", "thtab")}`;
 }
 function classifierPanel(data) {

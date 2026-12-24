@@ -9,6 +9,11 @@
    The body's first heading is `## User summary`: plain sentences on who notices the change and what is
    different for them, no file paths. `worker-pr-open.sh` and `ready-check.sh --only 7` refuse a body without it
    and print the template.
+   A worker in a T3 thread adds `--notify-ready`. A delegated child needs nothing more: it wakes
+   its parent through T3 completion. Any other worker also passes `--chief-thread <id>` (or sets
+   `HIMMEL_CHIEF_THREAD_ID`): the command checks that a chief thread ID is configured before it
+   publishes (delivery can still fail after the PR opens), refuses with rc 2 when there is none, and sends the chief the READY line after the
+   PR opens.
    Include all fixes found while CI runs in one push.
    To explicitly park the worker at PR-open, add `--pr-park`. On GitHub this records
    `LIVE — PR-OPEN-PARKED pr=<number> head=<sha>` only for a verified same-repository GitHub PR, after confirming the open PR's

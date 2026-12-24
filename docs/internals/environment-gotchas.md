@@ -138,8 +138,8 @@ Preserved-thinking cost (read matrix reported by the ticket from
 the Anthropic preserved-thinking docs, not independently verified): the
 fallback continues the **same** session on another model, and a model can only
 read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
-Sonnet 5.5 can't read Opus 5.5 or Fable blocks, and nothing reads Sonnet 5.5
-blocks (Sonnet 5.5 thinking is also account-bound). After a cross-model
+Sonnet 5.6 reads blocks from Sonnet, Opus and Haiku 5.5 or earlier, and only
+Opus 5.6 reads Sonnet 5.6 blocks (Sonnet thinking is also account-bound). After a cross-model
 fallback the earlier thinking is **silently dropped** and may be re-thought,
 costing tokens; auto-compact does not restore it. Nothing breaks — Claude Code
 handles the drop internally — so this is a cost, not an error.

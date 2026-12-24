@@ -285,4 +285,25 @@ git -C "$repo" checkout -q main || { echo "FAIL: T23e could not return to main";
 snap_after="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f -exec sha256sum {} + | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
 check "$snap_after" "$snap_before" "T23e a detached batch wrote no file"
 
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=scripts/cr/x.sh:42 guards it\nVERDICT [x-2] = pushback :: evidence=ran cmd: bash t.sh, rc 0\n' | bash "$SCRIPT" aggregate --branch pb1 )
+check "$?" "0" "pushback with file:line and with a cmd: command is accepted"
+check "$(wc -l < "$git_dir/cr-aggregate-verdicts/pb1" | tr -d ' ')" "2" "pushback lines recorded"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=Makefile:42 sets it\n' | bash "$SCRIPT" aggregate --branch pb3 )
+check "$?" "0" "an extensionless Makefile:42 citation is accepted"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=the value is null\n' | bash "$SCRIPT" aggregate --branch pb4 ) 2>/dev/null
+check "$?" "2" "a lone inline identifier is not evidence"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=cmd: null\n' | bash "$SCRIPT" aggregate --branch pb5 ) 2>/dev/null
+check "$?" "2" "cmd: with a lone word is not a command"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=ci/build-Dockerfile:42 says so\n' | bash "$SCRIPT" aggregate --branch pb6 ) 2>/dev/null
+check "$?" "2" "a Dockerfile suffix on another name is not a Dockerfile citation"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=ran cmd: scripts/cr/test-x.sh and it passed\n' | bash "$SCRIPT" aggregate --branch pb7 )
+check "$?" "0" "an argument-free executed script is a command"
+
+printf 'SENTINEL' >"$git_dir/cr-aggregate-verdicts/pb2"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback :: evidence=this is wrong\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null
+check "$?" "2" "pushback with no concrete evidence is refused"
+( cd "$repo" && printf 'VERDICT [x-1] = pushback\n' | bash "$SCRIPT" aggregate --branch pb2 ) 2>/dev/null
+check "$?" "2" "a bare pushback is refused"
+check "$(cat "$git_dir/cr-aggregate-verdicts/pb2")" "SENTINEL" "a refused pushback leaves the target untouched"
+
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1

@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # sourced-lib: only ever sourced by the test-headed-arm-worker parts; the parts run in the environment their caller gives them
 # shellcheck disable=SC2015,SC2034,SC2154,SC2329  # SC2015: A && B || C is intentional in the row helpers; the rest: the parts that source this file set, read and call what it defines
-# scripts/handover/chief-kit/tests/testlib-headed-arm-worker.sh - what the four parts of the headed-arm-worker.sh
-# suite share (test-headed-arm-worker.sh, -b, -c and -d): the hermetic environment pins, the row helpers
+# scripts/handover/chief-kit/tests/testlib-headed-arm-worker.sh - what the parts of the headed-arm-worker.sh
+# suite share (test-headed-arm-worker.sh, -b, -c, -d and -e): the hermetic environment pins, the row helpers
 # (check, contains, not_contains, ends_with), the launch stubs, run_worker, the launcher tree, and the fixtures
 # that more than one part reads.
 # Sourced after the part has set its shell options and HERE, never run. bash 3.2-safe.
@@ -10,6 +10,7 @@ SCRIPT="$HERE/headed-arm-worker.sh"
 TRIM_DENY="$(jq -c '.profiles["worker-impl"].denyTools' "$HERE/../../lanes/plugin-profiles.json")"
 HEADED_ARM="$HERE/../headed-arm.sh"
 export HEADED_ARM_CPUSLICE=off
+export HEADED_ARM_TAB_HOST_POLLS=1
 export HEADED_ARM_WORKER_PROFILES="$HERE/../../lanes/plugin-profiles.mjs"
 export PLUGIN_PROFILES_ADAPTERS="$HERE/../../guardrails/himmel-adapters.json"
 unset HIMMEL_CONSOLE_DOC 2>/dev/null || true
@@ -144,24 +145,33 @@ printf '%s\n' '#!/usr/bin/env bash' \
   'echo SKIPPED-BANK' > "$SKIPPED_USAGE_PREFLIGHT"
 chmod 755 "$SKIPPED_USAGE_PREFLIGHT"
 
+link_all_but() {
+  local skip="$1" into="$2" e; shift 2
+  local -a keep=()
+  for e in "$@"; do [ "${e##*/}" = "$skip" ] || keep+=("$e"); done
+  [ "${#keep[@]}" -eq 0 ] || ln -s "${keep[@]}" "$into/"
+}
 mk_launcher_tree() {
-  local dst="$1" root e b
+  local dst="$1" root
   root="$(cd "$HERE/../../.." && pwd)"
   mkdir -p "$dst/scripts/handover/chief-kit"
-  for e in "$root"/*; do b="$(basename "$e")"; [ "$b" = scripts ] || ln -s "$e" "$dst/$b"; done
-  for e in "$root"/scripts/*; do b="$(basename "$e")"; [ "$b" = handover ] || ln -s "$e" "$dst/scripts/$b"; done
-  for e in "$root"/scripts/handover/*; do b="$(basename "$e")"; [ "$b" = chief-kit ] || ln -s "$e" "$dst/scripts/handover/$b"; done
-  for e in "$root"/scripts/handover/chief-kit/*; do b="$(basename "$e")"; [ "$b" = headed-arm-worker.sh ] || ln -s "$e" "$dst/scripts/handover/chief-kit/$b"; done
+  link_all_but scripts "$dst" "$root"/*
+  link_all_but handover "$dst/scripts" "$root"/scripts/*
+  link_all_but chief-kit "$dst/scripts/handover" "$root"/scripts/handover/*
+  link_all_but headed-arm-worker.sh "$dst/scripts/handover/chief-kit" "$root"/scripts/handover/chief-kit/*
   cp "$HERE/headed-arm-worker.sh" "$dst/scripts/handover/chief-kit/headed-arm-worker.sh"
 }
 mk_anchorless_tree() {
-  local dst="$1" e
+  local dst="$1" libdir
   mk_launcher_tree "$dst"
   rm "$dst/scripts/lib"; mkdir "$dst/scripts/lib"
-  for e in "$HERE"/../../lib/*; do ln -s "$(cd "$(dirname "$e")" && pwd)/$(basename "$e")" "$dst/scripts/lib/$(basename "$e")"; done
-  rm "$dst/scripts/lib/chokepoint-seam-guard.sh"; cp "$HERE/../../lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
+  libdir="$(cd "$HERE/../../lib" && pwd)"
+  link_all_but chokepoint-seam-guard.sh "$dst/scripts/lib" "$libdir"/*
+  cp "$HERE/../../lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
 }
 LAUNCH_TREE="$tmp/launch-tree"; mk_anchorless_tree "$LAUNCH_TREE"
+check 'fleet isolation: the runtime reads the suite slots and home, not a live fleet' "$tmp/pinned-fleet-slots $tmp/pinned-home" \
+  "$(XDG_RUNTIME_DIR="$tmp/fake-live-fleet" python3 -I -B -c 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import fleet_runtime; print(fleet_runtime.slots_root(), pathlib.Path.home())' "$LAUNCH_TREE/scripts/lib" 2>&1)"
 
 fleet_target="$tmp/fleet-target.sh"
 cat > "$fleet_target" <<'FLEET_TARGET'
@@ -283,6 +293,44 @@ export CLAUDE_CONFIG_DIR="$tmp/home41/config"
 
 haw_ready26_env() {
   export GH_PR_SNAPSHOT_CACHE_DIR="$tmp/ready26/snapshot-cache"
+}
+
+
+shim_rec="$tmp/shim-claude"
+# shellcheck disable=SC2016 # literal $* belongs to the stub script, not this one
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$*" >> "$(dirname "$0")/shim-record"' > "$shim_rec"
+chmod 755 "$shim_rec"
+fixture17b="$tmp/fixture-brief.md"
+cat > "$fixture17b" <<'FIXTURE_EOF'
+# PROJ-9999 - fixture brief
+
+> **Prior art:** none found (qmd -c jira-himmel "fixture")
+
+**Contract:**
+1. Do the thing the ticket asks for.
+
+## Results (newest at the bottom)
+
+- 00:00 this bullet must never reach the system-prompt preface.
+FIXTURE_EOF
+restore_konsole() {
+  cat > "$1/konsole" <<'KONSOLE_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/record"
+env | grep -E '^HIMMEL_WORKER_(CONTRACT|CONTRACT_SHA256|RESTORE_DIR|RESTORE_GATE|COMPACT_DIR)=' > "$(dirname "$0")/env-restore"
+: > "$(dirname "$0")/confirmable"
+sleep 5
+KONSOLE_EOF
+}
+role_launch() {
+  local d="$1" name="$2" repo="$3" model="$4"; shift 4
+  mk_launch_stubs "$d" "$name"; restore_konsole "$d"
+  rc=0
+  HIMMEL_REPO="$anchor7795" HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  XDG_RUNTIME_DIR="$xdg17b" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" \
+  WORKER_SESSION_REPO="$repo" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    env -u HIMMEL_CONSOLE_NAME ${ROLE_PRESET:+"HIMMEL_WORKER_RESTORE_GATE=1"} bash "$SCRIPT" "$@" "$name" "${ROLE_DOC:-$fixture12k}" "$d/signal-never" "$PAST" "$d/log" ${model:+"$model"} >"$d/launch.out" 2>&1 || rc=$?
+  wait_record "$d" || true
 }
 
 :

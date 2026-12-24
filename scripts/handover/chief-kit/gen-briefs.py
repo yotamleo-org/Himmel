@@ -38,7 +38,7 @@ Writes name scripts/config-ui/ (adds the Playwright MCP server and a brief line 
 worker-docs when every Write is under docs/ or is a *.md file; worker-eval is only ever an explicit key. A profile
 with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 400000, so ab_arm needs another profile
 there (worker-docs)),
-model (default claude-sonnet-5-5; a non-native lane needs a model key; an opus or fable model is
+model (default claude-sonnet-5-6; a non-native lane needs a model key; an opus or fable model is
 refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
 fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
 and nothing is written without it, so no worker runs Opus high by default),
@@ -115,7 +115,7 @@ kind "rm" is a release-manager session, not a worker: the brief is the fenced bl
 docs/handover/rm-brief-template.md filled in, and the launcher arms `--profile release-manager`.
 Required: kind, label, keys, slug, release (letters, digits, `.`, `_`, `-`), versions (current
 first), epoch (the lease epoch the RM must find, an integer from 0), state_dir (the absolute
-release/<R>/ directory), mode (observe|live). Optional: model (default claude-opus-5-5). It has no
+release/<R>/ directory), mode (observe|live). Optional: model (default claude-opus-5-6). It has no
 branch, worktree or scope; the lane is native. The doc is `<KEY>-<label>-rm-<release>-<date>.md`.
 
 kind "proof" is a worker whose leg runs a ticket's Proof and DoD steps read-only and writes evidence, never a PR: the
@@ -186,7 +186,7 @@ The pre-brief check: before anything is written, every worker but kind rm and pr
 with nothing to build is withheld with one `NO-BRIEF <label> <KEY> <CLASS> <reason>` line, first match wins: DONE-PENDING (the
 newest contract-bearing merge row is contract=yes), WAITING (the held label; the wake comes from chain-state.mjs --holds,
 GEN_BRIEFS_CHAIN_STATE replaces it), LAST-STEP (phase:last-step, unless the newest remainder is remaining work naming a written
-path, or an owed remainder), WAITING (phase:waiting), DESIGN-FIRST or DESIGN-UNKNOWN (phase:design, or no phase label and a design
+path, or an owed remainder), DESIGN-FIRST or DESIGN-UNKNOWN (phase:design, or no phase label and a design
 Plan step 1, with no SPEC ok from release spec-check; a key with a merged partial PR is never one; the line ends with a design-leg
 workers.json fragment), WRITES-MISS (the Writes share no path with the newest remainder or the next undone task of a Files-block
 plan bound as <bucket>/specs/plans/<KEY>-*.md; a prose plan only adds a `> **Plan check:**` line). Changed files come from the
@@ -198,7 +198,7 @@ lacks stops the run. brief_anyway ({"<KEY>": "<reason>"}, keys of the worker, a 
 backtick) keeps a key against every class with a `> **Brief anyway:**` line in the run and the brief; the core gate still runs.
 Two more classes read scripts/lib/delivered.py: DELIVERED-ELSEWHERE, right after DONE-PENDING (a mirror comment says the ticket
 folds into, or was delivered or superseded by, a key that is Done; HOLDS_MIRROR follows GEN_BRIEFS_MIRROR when that is set), and
-CHANGED-ELSEWHERE, right after WAITING (phase:waiting) (every written path of the newest remaining remainder was changed on main after
+CHANGED-ELSEWHERE, right after LAST-STEP (every written path of the newest remaining remainder was changed on main after
 that PR's squash commit by a commit whose subject does not cite the key and whose `## Ticket coverage` marks it done). For these
 two and LAST-STEP, brief_anyway keeps the key only with checked_main, the 40-hex main sha the chief read: a commit in
 GEN_BRIEFS_GIT_DIR, an ancestor of --base, and a descendant of the evidence (LAST-STEP: the remainder PR's squash commit;
@@ -233,7 +233,7 @@ def fit_slug(key, label, slug, date):
         return slug
     cut = slug[:room] if slug[room] == '-' else slug[:room].rpartition('-')[0] or slug[:room]
     return cut.rstrip('-')
-RM_MODEL = 'claude-opus-5-5'
+RM_MODEL = 'claude-opus-5-6'
 RM_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'docs', 'handover', 'rm-brief-template.md')
 HOOK_LINE = ("> - **Native lane.** You are launched with the hook-integrity bypass flag because this ticket edits a hook file or a file a hook sources; "
              "that flag covers ONLY the integrity pin and the worker write fence's pin-dir and anchor fences. No other `*_OK=1` bypass. Probe a guard only by feeding JSON to the worktree "
@@ -257,7 +257,7 @@ UI_LINE = ("> **UI work:** the chief starts `himmelctl ui` from YOUR worktree an
            "`ui-check.png`): the server writes it under its own output root (`.playwright-mcp` by default) and refuses a "
            "path outside it, so cite the path the server returns, and copy the file afterwards only into your scratch dir.\n")
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
-DEFAULT_MODEL = 'claude-sonnet-5-5'
+DEFAULT_MODEL = 'claude-sonnet-5-6'
 READS_HANDOVER_ROOT = ('native',)
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
 HIGH_EFFORTS = ('high', 'xhigh')
@@ -361,8 +361,7 @@ def search_fields(worker):
     return q, (s or None)
 
 
-ALONE = ('Send each search as its own tool call, with no other call in the same response: '
-         'a call sent beside one that a hook rewrites is refused unrun. '
+SEARCHING = ('Batch independent searches and reads into one response. '
          'Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). ')
 
 
@@ -382,10 +381,10 @@ def search_directive(worker, ctx):
         why = 'an adopter repo has no himmel graph' if ctx['adapter'] else 'it names no code path to look up'
         return ('Before you design, run %s, and cite what each returned, or write none found with the query you ran. %s'
                 'This leg has no graph lookup (%s). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
-                % (notes, ALONE, why))
+                % (notes, SEARCHING, why))
     return ('Before you design, run %s, and `bash scripts/graphify/worker-graph.sh explain "%s"`, and cite what each returned, or write none found with the query you ran. %s'
             'Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, '
-            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, s, ALONE))
+            'or `graph-qmd: n/a, shipping` on a resume that only ships.' % (notes, s, SEARCHING))
 
 
 TRUST_LINE = "If your diff touches a pattern in `scripts/ci/ci-trust-paths.txt`, say so in READY (trust-reviewed GO)."
@@ -1347,12 +1346,9 @@ def handoff_block(key, s):
                '; '.join(returns), '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
 
 
-def writer_round_gate(l, ctx):
-    label = l['label']
-    sp = l.get('series_plan')
-    keys = [k for k, _, _ in sp['items']] if sp else l['keys']
+def writer_legs(label, keys, writes):
     legs = []
-    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l.get('writes', ''))):
+    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(writes)):
         tok = os.path.normpath(tok.rstrip('.,;:)]'))
         parts = tok.split('/')
         if not tok.startswith('/') or 'specs' not in parts:
@@ -1367,6 +1363,30 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
+    return legs
+
+
+def writer_keys_of_doc(doc):
+    try:
+        text = open(doc, encoding='utf-8').read()
+    except (OSError, ValueError) as e:
+        die('--writer-keys: cannot read %s: %s' % (doc, e), 2)
+    head = re.search(r'^# (\S.*?) \u2014 ', text, re.M)
+    keys = [k for k in (head.group(1).split(' + ') if head else []) if re.fullmatch(r'[A-Z][A-Z0-9]*-\d+', k)]
+    writes = re.search(r'^> \*\*Writes:\*\* (.*)$', text, re.M)
+    kind = re.search(r'^> \*\*Leg kind:\*\* (design|build)[ \t]*$', text, re.M)
+    legs = writer_legs(os.path.basename(doc), keys, writes.group(1) if writes else '')
+    roots = sorted({root for _, root in legs})
+    if len(roots) > 1:
+        die('--writer-keys: %s names more than one specs root: %s' % (doc, ', '.join(roots)))
+    return dict(keys=[k for k, _ in legs], specs_root=roots[0] if roots else '', leg_kind=kind.group(1) if kind else None)
+
+
+def writer_round_gate(l, ctx):
+    label = l['label']
+    sp = l.get('series_plan')
+    keys = [k for k, _, _ in sp['items']] if sp else l['keys']
+    legs = writer_legs(label, keys, l.get('writes', ''))
     lines, handoffs, handed, bare = [], [], set(), set()
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
@@ -1384,13 +1404,15 @@ def writer_round_gate(l, ctx):
             else:
                 hint = 'for eligible capped nonblocking findings, use normal signing with --spec <canonical spec>, --plan <distinct canonical plan> and both actual latest paired --verdict returns; verified carry is automatic only if accepted; keep frozen bytes unchanged, with no reset or fabricated CLEAN; otherwise stop for the owner'
             die('worker %s: %s has had its writer rounds; %s; %s' % (label, key, why, hint))
+        if nxt == 'closure' and l.get('leg_kind') == 'design':
+            die('worker %s: %s is at next=closure, and a closure round is a runner check, never a worker session; no design leg starts for it: %s' % (label, key, str(s.get('why', ''))[:300]))
         if nxt == 'closure':
             m = re.search(r'\b(spec|plan) round (\d+): closure\b', str(s.get('why', '')))
             if not m:
                 die('worker %s: chief-route.ts round-status %s says next=closure but names no closure round: %s' % (label, key, out.strip()[:300]))
             lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with a ROUTE: critic-%s first line and an EFFORT: line, never a judge agent' % (key, m.group(2), m.group(1)))
         elif nxt != 'full':
-            die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
+            die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none (signed and edited are refused too)' % (label, key, nxt))
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
             block = handoff_block(key, s)
             if block:
@@ -1811,10 +1833,8 @@ def merge_state(rows):
     return done, partials
 
 
-def _wake(holds_, key, waiting):
+def _wake(holds_, key):
     record = 'record one: ticket-hold.sh %s --reason <why> --owner <who> --kind gate --on <KEY>' % key
-    lift = ('; once the wait is over, clear phase:waiting (worker-jira-status.sh --event phase-label) or set brief_anyway'
-            if waiting else '')
     if holds_ is None or isinstance(holds_, str):
         return 'wake=unknown (chain-state failed%s)' % (': ' + holds_ if holds_ else '')
 
@@ -1825,12 +1845,12 @@ def _wake(holds_, key, waiting):
     if h:
         on = h.get('on') or h.get('until')
         if not on:
-            return 'wake=unnamed (%s%s)' % (record, lift)
+            return 'wake=unnamed (%s)' % record
         return 'wake=%s (%s, %s)%s' % (on, h.get('reason') or '-', h.get('owner') or '-', ' (unknown key)' if h.get('status') == 'unknown' else '')
     h = newest('cleared')
     if h:
-        return 'wake=cleared (%s): release the hold (ticket-hold.sh %s --release)%s' % (h.get('clears'), key, lift)
-    return 'wake=unnamed (%s%s)' % (record, lift) if waiting else 'wake=unnamed'
+        return 'wake=cleared (%s): release the hold (ticket-hold.sh %s --release)' % (h.get('clears'), key)
+    return 'wake=unnamed'
 
 
 PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
@@ -1839,7 +1859,7 @@ PROOF_LEG_NOTE = ' (a "kind": "proof" worker runs it)'
 def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pending, holds, design, design_leg,
              spec_line, next_step, writes, key='<KEY>', owed_line='', spec_why='', fold=None, moved=None):
     phase = phase_of(labels)
-    phase = '' if phase == '?' else phase
+    phase = '' if phase in ('?', 'waiting') else phase
     kind = rem_answer['kind'] if rem_answer else None
     text = rem_answer['text'] if rem_answer else ''
     stale = kind == 'remaining' and bool(rem_written)
@@ -1851,16 +1871,13 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
         return 'comment %s says "%s"; %s is Done' % (fold[1], fold[2], fold[0]) if fold else None
 
     def held_check():
-        return _wake(holds, key, waiting=False) if 'held' in labels else None
+        return _wake(holds, key) if 'held' in labels else None
 
     def last_step_check():
         if kind != 'owed' and not (phase == 'last-step' and not stale):
             return None
         reason = text or owed_line or 'phase:last-step'
         return reason + (PROOF_LEG_NOTE if not files_in(reason, names=False) else '')
-
-    def waiting_check():
-        return _wake(holds, key, waiting=True) if phase == 'waiting' else None
 
     def changed_check():
         if not moved:
@@ -1895,7 +1912,7 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
         return '%s: %s' % (why, ' '.join(step['paths']))
 
     for cls, check in (('done-pending', done_pending_check), ('delivered-elsewhere', delivered_check), ('held', held_check),
-                       ('last-step', last_step_check), ('waiting', waiting_check), ('changed-elsewhere', changed_check),
+                       ('last-step', last_step_check), ('changed-elsewhere', changed_check),
                        ('design', design_check), ('writes-miss', writes_miss_check)):
         got = check()
         if got is None:
@@ -1906,7 +1923,7 @@ def classify(labels, rem_answer, rem_written, rem_paths, has_partial, done_pendi
     return 'build', ''
 
 
-CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP', 'waiting': 'WAITING',
+CLASS_WORDS = {'done-pending': 'DONE-PENDING', 'held': 'WAITING', 'last-step': 'LAST-STEP',
                'design-first': 'DESIGN-FIRST', 'design-unknown': 'DESIGN-UNKNOWN', 'writes-miss': 'WRITES-MISS',
                'delivered-elsewhere': 'DELIVERED-ELSEWHERE', 'changed-elsewhere': 'CHANGED-ELSEWHERE'}
 CHECKED_CLASSES = ('last-step', 'delivered-elsewhere', 'changed-elsewhere')
@@ -1939,9 +1956,9 @@ def _chain_holds(keys):
     return out
 
 
-def _held_or_waiting(key):
+def _held(key):
     mt = _mirror_ticket(key)
-    return bool(mt) and ('held' in mt[0] or phase_of(mt[0]) == 'waiting')
+    return bool(mt) and ('held' in mt[0])
 
 
 def _in_series(l, workers, dropped=()):
@@ -2129,7 +2146,7 @@ def build_gate(l, ctx):
 
     def trigger(f):
         ph = phase_of(f['labels'])
-        ph = '' if ph == '?' else ph
+        ph = '' if ph in ('?', 'waiting') else ph
         return (ph == 'design' or (ph == '' and design_step(f['body']))) and f['has_partial'] is False
     spec, groups = {}, {}
     for k in keys:
@@ -2234,7 +2251,7 @@ def pre_brief_pass(workers, ctx):
         return workers
     rows, err = _merge_rows()
     ctx['merge_state'] = merge_state([] if err == 'missing' else rows)
-    held = sorted({k for l in gated for k in l['keys'] if _held_or_waiting(k)})
+    held = sorted({k for l in gated for k in l['keys'] if _held(k)})
     ctx['holds'] = _chain_holds(held) if held else {}
     dropped = ctx['dropped'] = {}
     for l in sorted(gated, key=lambda w: 'series' not in w):
@@ -2673,7 +2690,7 @@ template_version: 3
 > 2. Do exactly what the ticket asks, smallest correct change. RED first: a failing test row reproducing the defect, shown failing before the fix: run it as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>` with nothing appended (no `>`, `2>&1`, `| tail`, `; echo rc`) and Read the log path its ERR line prints. {extra}{envline}
 > 2a. A new test suite needs no row in scripts/ci/suite-tiers.tsv or scripts/ci/suite-durations.tsv, so add none: with no row it runs in CI as tier pr.
 > 3. Impacted suites: `scripts/cr/impacted-suites.sh` over your diff, a verdict per suite, by the rule in `scripts/cr/pr-check-ref/33-step3-impacted.md`. Run locally the RED rows of the item you build, the suites you changed or added, and every suite `--check` refuses `= CI` for, plus any `Local suites:` line of this brief (copy it into the PR body); a VM-only check goes through the VM queue; write `SUITE <p> = CI` for every other impacted suite you did not change and `--check` accepts (ready-check item 19 reads CI's proof at your head); never run run-shell-tests.sh full or sharded locally.
-> 4. Ship: commit `{commit}`; FIRST-commit trailers `Platforms tested: linux` (shell/script diffs), `Security reviewed: manual — <what you checked>` (non-docs code); `## Ticket coverage` in the PR body (`ready-check.sh --only 7 <pr>`); {shipct}. /pr-check (≤3 rounds; the moment you mark a finding agreed or fixed, write its `SWEEP [<id>@<head>] class=… :: sites=…` line (a one-site finding: `:: single-site search=git grep …`) with `bash scripts/cr/write-verdicts.sh sweep --branch <b> --from-file <f>`, else `clear-review-marker.sh` refuses with exit 14), CI green, `ready-check.sh <pr> <full-head>`, then write the `READY <pr> <full-40-hex-head> GREEN` bullet with `append-results.sh` (a bullet only, never a message, as the preface says: the chief's waiter wakes the chief on it and shows it the bullet's text). {judge} {shipmerge} `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`.
+> 4. Ship: commit `{commit}`; FIRST-commit trailers `Platforms tested: linux` (shell/script diffs), `Security reviewed: manual — <what you checked>` (non-docs code); `## Ticket coverage` in the PR body (`ready-check.sh --only 7 <pr>`); {shipct}. /pr-check (≤3 rounds; the moment you mark a finding agreed or fixed, write its `SWEEP [<id>@<head>] class=… :: sites=…` line (a one-site finding: `:: single-site search=git grep …`) with `bash scripts/cr/write-verdicts.sh sweep --branch <b> --from-file <f>`, else `clear-review-marker.sh` refuses with exit 14), before the push run `bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>` (title and body saved outside the worktree) until it passes: its prepublish certificate is what lets you push and open the PR, and a later commit needs a fresh check; then push, open the PR, CI green, `ready-check.sh <pr> <full-head>`, then write the `READY <pr> <full-40-hex-head> GREEN` bullet with `append-results.sh` (a bullet only, never a message, as the preface says: the chief's waiter wakes the chief on it and shows it the bullet's text). {judge} {shipmerge} `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`.
 > 5. CI: a shell-unit shard dying with exit 124 in apt-get before any suite ran is a known mirror flake; you may `gh run rerun <id> --failed` once per run and report it.
 """, """
 {inhblock}{vmline}{uiline}> **Writes:** {scope_line}{minervaline}
@@ -2886,6 +2903,9 @@ def render_launcher(l, ctx, doc):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--writer-keys':
+        print(json.dumps(writer_keys_of_doc(sys.argv[2])))
+        return
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument('workers')
     ap.add_argument('--base', required=True)

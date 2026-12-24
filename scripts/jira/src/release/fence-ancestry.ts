@@ -11,7 +11,7 @@ export function hostNsFile(): string {
   return join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns');
 }
 
-function passwdHome(): string {
+export function passwdHome(): string {
   if (!process.versions.bun) return userInfo().homedir;
   const uid = String(process.getuid?.());
   const row = read('/etc/passwd')?.split('\n').map((l) => l.split(':')).find((f) => f[2] === uid);
@@ -265,5 +265,5 @@ export function walk(opts: WalkOpts = {}): WalkResult {
 export function ancestorValue(name: string, opts: Omit<WalkOpts, 'hostNsPath' | 'disable'> = {}): string | null {
   const procRoot = opts.procRoot ?? '/proc';
   if (!existsSync(procRoot)) return null;
-  return climb(procRoot, opts.pid ?? selfPid(procRoot)).farthestEnv?.get(name) ?? null;
+  return climb(procRoot, opts.pid ?? selfPid(procRoot), opts.markers).farthestEnv?.get(name) ?? null;
 }

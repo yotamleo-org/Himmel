@@ -1354,9 +1354,14 @@ if grep -q 'stdin=tty' "$T32_REC" 2>/dev/null; then
         [ "$shell" = blind ] && body=$(t32_blind "$body")
         [ "$shell" = sh ] || shell=$(t32_shell_cmd "$shell")
         rm -f "$T32_REC"
+        t32_tmpdir=$(printf '%s\n' "$body" | grep -o 'TMPDIR=[^ ]*' | head -n 1)
+        t32_tmpdir=${t32_tmpdir#TMPDIR=}
+        t32_made=""
+        if [ -n "$t32_tmpdir" ] && [ ! -d "$t32_tmpdir" ]; then mkdir -p "$t32_tmpdir" && t32_made="$t32_tmpdir"; fi
         # shellcheck disable=SC2086
         env PATH="${4:+$4:}$T32_BIN:$PATH" T32_REC="$T32_REC" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32-cadence.jsonl" \
             $shell -c "$body" </dev/null >"$TMP/t32-run.out" 2>&1
+        [ -z "$t32_made" ] || rmdir "$t32_made" 2>/dev/null
         rec=$(cat "$T32_REC" 2>/dev/null)
         assert_contains "$1" "stdin=tty" "$rec"
         case "$rec" in
@@ -3822,7 +3827,7 @@ assert_contains "2192 --model flows into the at payload" '--model opus' "$out"
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192" --force --dry-run 2>&1)
 rc=$?
 assert_rc "2192 no-flag dry-run exits 0" 0 "$rc"
-assert_contains "2192 no --model given takes the routed model of a build resume" '--model claude-sonnet-5-5' "$out"
+assert_contains "2192 no --model given takes the routed model of a build resume" '--model claude-sonnet-5-6' "$out"
 assert_contains "2192 no --model given states the route in the reason" "no --model given; route W2 for kind build" "$out"
 assert_not_contains "2192 the default reason cites no ruling number" "ruling 30" "$out"
 
@@ -3831,7 +3836,7 @@ cp -- "$HO_2192" "$HO_2192_CHIEF"
 out=$(posix_env "$SCHED_STUB_T17" bash "$ARM" --time "$(future_time)" --handover "$HO_2192_CHIEF" --force --dry-run 2>&1)
 rc=$?
 assert_rc "2192 no-flag chief-named dry-run exits 0" 0 "$rc"
-assert_contains "2192 a chief-named handover takes the chief route" "--model claude-opus-5-5" "$out"
+assert_contains "2192 a chief-named handover takes the chief route" "--model claude-opus-5-6" "$out"
 
 CRONBIN2192="$TMP/cronbin2192"; mkdir -p "$CRONBIN2192"
 printf '#!/bin/sh\nexit 0\n' > "$CRONBIN2192/claude"; chmod +x "$CRONBIN2192/claude"

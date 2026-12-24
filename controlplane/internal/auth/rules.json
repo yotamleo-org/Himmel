@@ -1,0 +1,18 @@
+{
+  "max_oauth_per_provider": 1,
+  "health_max_age_s": 3600,
+  "orphan_sweep_s": 600,
+  "key_runners": [],
+  "health_states": {
+    "ok": {"rollup": "ok", "usable": true},
+    "expiring": {"rollup": "degraded", "usable": false},
+    "expired": {"rollup": "expired", "usable": false},
+    "signed_out": {"rollup": "expired", "usable": false},
+    "locked": {"rollup": "degraded", "usable": false},
+    "rejected": {"rollup": "revoked", "usable": false},
+    "rate_limited": {"rollup": "degraded", "usable": false},
+    "not_installed": {"rollup": "unconfigured", "usable": false},
+    "identity_mismatch": {"rollup": "degraded", "usable": false},
+    "unknown": {"rollup": "degraded", "usable": false}
+  }
+}

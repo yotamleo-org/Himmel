@@ -95,3 +95,99 @@ SUPPORTED_MODEL_OK	none	scripts/lib/override-env.sh:46	list entry in override-en
 GLM_EXTERNAL_WRITES_OK	none	scripts/lib/override-env.sh:49	a list entry with no reader anywhere
 HIMMEL_CONSOLE_LEG	none	scripts/lib/override-env.sh:50	a worker marker the launcher sets itself
 CLAUDE_CODE_CHILD_SESSION	none	scripts/lib/override-env.sh:50	a marker Claude Code sets itself
+AFK_DENIED_TO_REQUEST_OFF	floor	scripts/hooks/afk-denied-to-request.sh:45	an env off-switch or override read at its source; not registered, so no go code grants it
+AFK_PROMPT_TO_REQUEST_OFF	floor	scripts/hooks/afk-prompt-to-request.sh:32	an env off-switch or override read at its source; not registered, so no go code grants it
+AGY_PROFILES_OK	none	scripts/luna/backfill-sessions.sh:727	an internal variable or option flag, not an env switch
+ARM_CHANNELS_OK	floor	scripts/handover/arm-resume.sh:1372	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_DUP_OK	floor	scripts/handover/arm-resume.sh:2649	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_FIXTURE_OK	floor	scripts/handover/arm-resume.sh:2478	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_SHIPPED_OK	floor	scripts/handover/arm-resume.sh:2563	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_SPLIT_WORKER_OK	floor	scripts/handover/arm-resume.sh:2239	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_TEMP_CWD_OK	floor	scripts/handover/arm-resume.sh:2478	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_TICKET_DUP_OK	floor	scripts/handover/arm-resume.sh:2319	an env off-switch or override read at its source; not registered, so no go code grants it
+ARM_VAULT_CWD_OK	floor	scripts/handover/arm-resume.sh:1670	an env off-switch or override read at its source; not registered, so no go code grants it
+AUTO_ARM_DISABLE	floor	scripts/codex/hook-smoke-demo.sh:186	an env off-switch or override read at its source; not registered, so no go code grants it
+AUTO_ARM_SUBAGENT_DISABLE	floor	scripts/hooks/auto-arm-on-subagent-cap.sh:53	an env off-switch or override read at its source; not registered, so no go code grants it
+BIND_OK	none	scripts/handover/chief-kit/write-verdict.sh:330	an internal variable or option flag, not an env switch
+BRAKE_OFF	none	scripts/handover/chief-kit/headed-arm-worker.sh:511	an internal variable or option flag, not an env switch
+CLAUDEX_LANE_OK	floor	scripts/eval/lane-quality/run.sh:770	an env off-switch or override read at its source; not registered, so no go code grants it
+COST_LIB_OK	none	scripts/handover/chief-kit/close-sweep.sh:166	an internal variable or option flag, not an env switch
+CR_ANCHOR_HANDED_OFF	none	scripts/cr/anchor-handoff.sh:137	a marker the anchor handoff sets itself
+DELTA_OK	none	scripts/handover/chief-kit/go.sh:675	an internal variable or option flag, not an env switch
+DNOOP_OK	none	scripts/handover/chief-kit/write-verdict.sh:345	an internal variable or option flag, not an env switch
+EARLY_CWD_OK	none	scripts/luna/backfill-sessions.sh:1279	an internal variable or option flag, not an env switch
+EMPTY_OK	none	scripts/t3/provider-instances.sh:304	an internal variable or option flag, not an env switch
+FABLE_OK	none	scripts/handover/arm-resume.sh:454	an internal variable or option flag, not an env switch
+FORGE_OK	none	scripts/unlanded-work.sh:186	an internal variable or option flag, not an env switch
+FORWARD_OK	none	scripts/verify/cgroup-rehearse.sh:334	an internal variable or option flag, not an env switch
+GH_DEFAULT_OK	none	scripts/evidence/drivers/himmel/13123.sh:42	a fixture variable that driver sets for its own stub gh, not an env switch
+GH_OK	none	scripts/handover/chief-kit/go-batch.sh:80	an internal variable or option flag, not an env switch
+GH_READ_OFF	floor	scripts/handover/chief-kit/tick.sh:303	an env off-switch or override read at its source; not registered, so no go code grants it
+HANDOVER_WORKER_SPLIT_OK	floor	scripts/handover/auto-commit.sh:364	an env off-switch or override read at its source; not registered, so no go code grants it
+HEADED_ARM_BRAKE_OFF	none	scripts/handover/chief-kit/headed-arm-worker.sh:512	an internal variable or option flag, not an env switch
+HEAD_OK	none	scripts/handover/chief-kit/verdict-go.sh:84	an internal variable or option flag, not an env switch
+HIMMEL_GO_STEP_OFF	floor	scripts/lib/go-step-record.sh:11	an env off-switch or override read at its source; not registered, so no go code grants it
+HIMMEL_LAUNCH_UNBOUND_OK	floor	scripts/handover/chief-kit/headed-arm-worker.sh:2887	an env off-switch or override read at its source; not registered, so no go code grants it
+HIMMEL_MACOS_LANE_OK	floor	scripts/macos/macos-lane.sh:7	an env off-switch or override read at its source; not registered, so no go code grants it
+HIMMEL_STOP_QUEUE_OFF	floor	scripts/lib/detach.sh:79	an env off-switch or override read at its source; not registered, so no go code grants it
+HIMMEL_T3_FAIL_WAVE_OFF	floor	scripts/handover/chief-kit/chief-wait.sh:3942	an env off-switch or override read at its source; not registered, so no go code grants it
+HIMMEL_T3_SEND_DEDUPE_OFF	floor	scripts/t3/t3-send.sh:238	an env off-switch or override read at its source; not registered, so no go code grants it
+HOME_CANARY_RUNNER_FAIL_OK	floor	scripts/ci/home-canary.sh:164	an env off-switch or override read at its source; not registered, so no go code grants it
+HUD_DRIFT_OK	floor	scripts/statusline/check-hud-drift.sh:17	an env off-switch or override read at its source; not registered, so no go code grants it
+LAUNCH_PREFLIGHT_NO_FETCH	floor	scripts/t3/launch-preflight.sh:127	an env off-switch or override read at its source; not registered, so no go code grants it
+LEAN_SKILLS_PREFIX_HINT_DISABLE	floor	marketplace/plugins/lean-skills/hooks/note-superpowers-prefix.sh:29	an env off-switch or override read at its source; not registered, so no go code grants it
+LEDGER_OK	none	scripts/uninstall.sh:1087	an internal variable or option flag, not an env switch
+LIB_OK	none	scripts/hooks/block-terminal-write-fence.sh:112	an internal variable or option flag, not an env switch
+MACOS_OK	none	scripts/ci/check-macos-nightly-health.sh:29	an internal variable or option flag, not an env switch
+MAC_OK	none	scripts/handover/chief-kit/go.sh:831	an internal variable or option flag, not an env switch
+MERGED_SCRATCH_OK	none	scripts/worktree.sh:599	an internal variable or option flag, not an env switch
+MINERVA_HOOK_DISABLE	floor	marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh:38	an env off-switch or override read at its source; not registered, so no go code grants it
+NODE_MAJOR_DRIFT_OK	floor	scripts/himmel-doctor.sh:855	an env off-switch or override read at its source; not registered, so no go code grants it
+ORIGIN_PR_CACHE_OK	none	scripts/worktree.sh:276	an internal variable or option flag, not an env switch
+PIN_OK	none	scripts/codex/hook-smoke-demo.sh:293	an internal variable or option flag, not an env switch
+PRE_OK	none	scripts/t3/t3-send.sh:209	an internal variable or option flag, not an env switch
+PROVISIONAL_BASE_OK	none	scripts/handover/arm-resume.sh:1747	an internal variable or option flag, not an env switch
+PR_CHECK_ANCHOR_HANDED_OFF	none	scripts/cr/pr-check-context.sh:483	a marker the anchor handoff sets itself
+PR_CHECK_ENV_HANDED_OFF	none	scripts/cr/pr-check-env.sh:61	a marker the anchor handoff sets itself
+QMD_OK	none	scripts/cloud/parity-probe.sh:178	an internal variable or option flag, not an env switch
+RB_JOB_OK	none	scripts/handover/chief-kit/current-base-interaction.sh:387	an internal variable or option flag, not an env switch
+RB_RUN_OK	none	scripts/handover/chief-kit/current-base-interaction.sh:365	an internal variable or option flag, not an env switch
+REMOTE_LIVE_OK	none	scripts/worktree.sh:1231	an internal variable or option flag, not an env switch
+REUSE_MERGED_BRANCH_OK	floor	scripts/_new-worktree.sh:204	an env off-switch or override read at its source; not registered, so no go code grants it
+ROLLBACK_OK	none	scripts/verify/cgroup-rehearse.sh:334	an internal variable or option flag, not an env switch
+ROOM_OK	none	scripts/worktree.sh:874	an internal variable or option flag, not an env switch
+R_OK	none	scripts/himmel-doctor.sh:1923	os.R_OK, a python access constant, not a switch
+SHA_OK	none	scripts/handover/chief-kit/cut-tag.sh:144	an internal variable or option flag, not an env switch
+SKILL_TELEMETRY_DISABLE	floor	scripts/lib/telemetry.sh:27	an env off-switch or override read at its source; not registered, so no go code grants it
+SKIP_ALERT_COUNT	none	scripts/luna/post-merge-refresh.sh:122	an internal variable or option flag, not an env switch
+SKIP_CHECKS	none	marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh:91	an internal variable or option flag, not an env switch
+SKIP_CONVENTIONAL	none	scripts/hooks/check-commit-msg.sh:162	a local set by the commit-message check itself
+SKIP_FIXERS	none	scripts/luna/vault-stall-cadence.sh:350	an internal variable or option flag, not an env switch
+SKIP_HOOKS	none	scripts/adopt.sh:157	an internal variable or option flag, not an env switch
+SKIP_LIST	none	scripts/ci/run-shell-tests.sh:423	an internal variable or option flag, not an env switch
+SKIP_LIST_NON_LINUX	none	scripts/ci/run-shell-tests.sh:444	an internal variable or option flag, not an env switch
+SKIP_PLUGINS	none	scripts/uninstall.sh:127	an internal variable or option flag, not an env switch
+SKIP_RAW	none	marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh:182	an internal variable or option flag, not an env switch
+SKIP_SETTINGS	none	scripts/uninstall.sh:130	an internal variable or option flag, not an env switch
+SKIP_TASKS	none	scripts/uninstall.sh:128	an internal variable or option flag, not an env switch
+SNAP_OK	none	scripts/handover/chief-kit/status-sweep.sh:153	an internal variable or option flag, not an env switch
+STATE_OK	none	scripts/vm/boat/boat-pool.sh:83	an internal variable or option flag, not an env switch
+ST_OK	none	scripts/hooks/block-edit-live-settings.sh:133	an internal variable or option flag, not an env switch
+T3_PI_EMPTY_OK	none	scripts/himmel-update.sh:1406	a name the updater unsets for the child it runs; not a switch of its own
+T3_STEER_BYPASS	floor	marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh:6	an env off-switch or override read at its source; not registered, so no go code grants it
+THREADS_OK	none	scripts/handover/chief-kit/write-verdict.sh:368	an internal variable or option flag, not an env switch
+TURNS_OK	none	scripts/vm/microvm/poc.sh:771	an internal variable or option flag, not an env switch
+UNGUARDED_LAUNCH_OK	floor	scripts/handover/arm-resume.sh:1590	an env off-switch or override read at its source; not registered, so no go code grants it
+UPDATE_CHECK_DISABLE	floor	scripts/hooks/check-update-available.sh:62	an env off-switch or override read at its source; not registered, so no go code grants it
+VMM_OK	none	scripts/vm/vm-maintain-cadence.sh:60	an internal variable or option flag, not an env switch
+VREPO_OK	none	scripts/handover/chief-kit/write-verdict.sh:284	an internal variable or option flag, not an env switch
+WITH_RUN_OK	none	scripts/probes/claude-p/07-settings-overlay-hooks.sh:84	an internal variable or option flag, not an env switch
+WORKER_SESSION_SCRATCH_OK	none	scripts/worktree.sh:540	an internal variable or option flag, not an env switch
+WT_SCAN_OK	none	scripts/worktree.sh:1027	an internal variable or option flag, not an env switch
+BILLED_BYPASS_ADMIT	none	scripts/handover/chief-kit/billed-bypass-req.sh:84	an internal variable or option flag, not an env switch
+BILLED_BYPASS_BRIEF_LINT	none	scripts/handover/chief-kit/billed-bypass-req.sh:29	an internal variable or option flag, not an env switch
+BYPASS	none	scripts/evidence/drivers/himmel/12413.sh:141	an internal variable or option flag, not an env switch
+BYPASS_JQ	none	scripts/t3/provider-instances.sh:271	an internal variable or option flag, not an env switch
+BYPASS_MARK	none	scripts/handover/chief-kit/station-sync.sh:136	an internal variable or option flag, not an env switch
+HIMMEL_DOCTOR_BYPASS_STATUS	none	scripts/himmel-doctor.sh:5159	an internal variable or option flag, not an env switch
+HIMMEL_DOCTOR_BYPASS_TIMEOUT	none	scripts/himmel-doctor.sh:5156	an internal variable or option flag, not an env switch

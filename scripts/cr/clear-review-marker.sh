@@ -4,7 +4,7 @@
 # Local certification evaluates the full ledger gates at the checked-out SHA.
 # Only a confirmed unpublished branch can lose its unbound marker before push.
 #
-# Gates (ALL must hold). Gates 4 to 4g report every gap in one run (15 if a
+# Gates (ALL must hold). Gates 4 to 4f report every gap in one run (15 if a
 # finding blocks, else 14), writing no ledger row; the floors refuse at once.
 #   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
@@ -65,17 +65,6 @@
 #      as blast=off on the CLEARED line). As in 4e, a branch with no `score`
 #      row, or whose first `score` row predates the gate, is exempt
 #      (reason=missing-blast-radius).
-#   4g. A lane=full marker whose diff adds a code comment needs a `comments`
-#      row (/pr-check step 3.7) stamped with this branch at the clearing head,
-#      or at an earlier head with no comment added since (counted from that head
-#      merged with the base point the tip merged, so a merge-forward's lines from
-#      the base are not the branch's); an `off` row audits as
-#      comments=off. The comments are counted by the HIMMEL_REPO anchor's
-#      scripts/lint/check-history-comments.sh, never the copy beside this script
-#      (an absolute-path run is the branch's own copy), so a branch cannot edit
-#      its counter; an unset or relative HIMMEL_REPO, or a counter or row that
-#      cannot be read, refuses closed. A marker minted before the gate day is exempt
-#      (reason=missing-comment-review).
 #   4d. Every finding stamped with this branch whose effective verdict is
 #      agreed or fixed, at ANY round head, has a variant-sweep record in
 #      <git-common-dir>/cr-class-sweeps/<branch> (written by
@@ -117,7 +106,7 @@
 #              (gate 4), 14 (gate 4b, gate 4c, a malformed ledger, or the 3c
 #              family record), 10 usage, 12 the branch has a recorded round
 #              head but <tip> is not a commit in this repository. Gates 3,
-#              3b, 4d, 4e, 4f, 4g and 5 are not part of it.
+#              3b, 4d, 4e, 4f and 5 are not part of it.
 #   --assume-go  with --check-findings only: judge as the merge will once the
 #              chief's GO exists. The judge-go lookup counts as accepted, so
 #              the gates run at the recorded round head with `fixed` passing;
@@ -153,14 +142,11 @@
 #       Also (4f): a guard or gate diff has no blast-radius row on this
 #       branch (reason=missing-blast-radius), or the diff or ledger could not
 #       be read (reason=blast-radius-unreadable).
-#       Also (4g): a diff adds a code comment and the branch has no usable
-#       comments row (reason=missing-comment-review), or the comment counter,
-#       the diff or a row could not be read (reason=comment-review-unreadable).
 #   15  blocking finding(s) recorded at that SHA — address them, re-run /pr-check
 #   16  the marker is unbound (no endpoint/base recorded — a legacy
 #       format), the marker-bound endpoint head is unreadable/different, a PR
 #       exists but its head is not the certified SHA, or its check-ci gate is
-#       not green
+#       not green; or the GraphQL budget is under its floor or its library fails
 #
 # GATE INTEGRITY (mirrors merge-on-green.sh): the ledger path, `check-ci.sh`,
 # and `gh` are NOT environment-overridable here. ledger-append.sh honors a
@@ -509,6 +495,16 @@ esac
 cr_floor_fallback=$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 fi
 
+sf_line="mode=none family=none"
+if [ -f "$SCRIPT_DIR/single-family.sh" ]; then
+    sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+case "$sf_mode:$sf_family" in
+    declared:claude|declared:gemini|declared:codex|fallback:claude|none:none|invalid:none) ;;
+    *) sf_mode=invalid; sf_family=none ;;
+esac
+
 command -v node >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'node' not on PATH (cannot read the CR ledger) — refusing." >&2
     audit "REFUSED reason=no-node branch=$branch sha=$tip"
@@ -528,17 +524,17 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     case "$_rr_head" in
         *[!0-9a-f]*|'') _rr_head="" ;;
     esac
-    if [ "$pre_push" -eq 0 ] && { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
+    if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
-        if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
+        if [ "$pre_push" -eq 0 ] && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
             && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
             echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
-        elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
+        elif _cm_base="${marker_base:-${local_base:-}}" && [ -n "$_cm_base" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_cm_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
         fi
     fi
@@ -866,7 +862,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
                   if (model === "claude-floor") floorOk = false;
               }
           }
-          if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") {
+          if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") {
               availByModel.set(model, {
                   status: (typeof o.status === "string" ? o.status : "").trim().toLowerCase(),
                   reason: (typeof o.reason === "string" ? o.reason : "").trim().toLowerCase(),
@@ -890,9 +886,9 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               // "codex-adv" is a RETIRED lane (the adversarial pass
               // was removed); a legacy row of that name is not cross-model
               // evidence and not an exhaustion-tracked lane.
-              if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
+              if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
               // Family = first token of the model slug (claude-floor is claude).
-              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
+              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
               if (model === "claude") claudeOk = true;
               if (model === "claude-floor") floorOk = true;
           }
@@ -924,8 +920,11 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // String concat, not a template literal: a dollar-brace inside this
           // single-quoted node block trips shellcheck SC2016, and the quotes
           // must stay single so the shell never expands the JS.
-          blocking.push((o.finding_id || "?") + "(" + o.severity + "," +
-              (o.verdict || "no-verdict") + ")");
+          let vlabel = o.verdict || "no-verdict";
+          if (o.verdict === "pushback") {
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+          }
+          blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",
               file: typeof o.file === "string" ? o.file : "" });
       }
@@ -1177,7 +1176,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   if (emptyPanel) exhaustedLanes.push("empty-panel");
   const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
-  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, exhaustedLanes, nonExhaustedLanes,
+  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, floorOkModels: [...okTally.keys()].filter((m) => m.endsWith("-floor")), exhaustedLanes, nonExhaustedLanes,
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
       familyResponder: familyAnswers.values().next().value || "" }));
@@ -1197,7 +1196,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes family_mode family_error family_authors family_floor family_responder; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1221,7 +1220,8 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
-exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
+floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 # shellcheck disable=SC2154
@@ -1240,6 +1240,7 @@ missing_sweep=$F_missing_sweep
 certify_refused=$F_certify_refused
 floor_fallback_eligible=$F_floor_fallback_eligible
 exhausted_lanes=$F_exhausted_lanes
+floor_ok_models=$F_floor_ok_models
 family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
@@ -1320,35 +1321,9 @@ if [ "$check_findings" -eq 1 ]; then
 fi
 
 floor_provenance_ok() {
-    local _art="$git_dir/cr-floor/$tip.json" _fields _base _want _got
-    [ -s "$_art" ] || { floor_provenance_why="no floor artifact at $_art"; return 1; }
-    _fields=$(ART="$_art" node -e '
-      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-            const ok = typeof a.head === "string" && typeof a.base === "string" &&
-                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
-                       a.session_id.trim() !== "" && Array.isArray(a.findings);
-            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
-      } catch (_) { console.log(""); }' 2>/dev/null)
-    [ -n "$_fields" ] || { floor_provenance_why="floor artifact $_art is malformed (needs head, base, diff_hash, session_id, findings)"; return 1; }
-    read -r _got _base _want <<<"$_fields"
-    [ "$_got" = "$tip" ] || { floor_provenance_why="floor artifact names head $_got, not ${tip}"; return 1; }
-    case "$_base" in *[!0-9a-f]*|'') floor_provenance_why="floor artifact base '$_base' is not a commit sha"; return 1 ;; esac
-    local _ref
-    # shellcheck source=scripts/lib/review-default-base.sh
-    if ! { [ -f "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh" && _ref=$(cr_default_base_ref); }; then
-        floor_provenance_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
-    fi
-    git merge-base --is-ancestor "$_base" "$_ref" 2>/dev/null ||
-        { floor_provenance_why="floor artifact base ${_base:0:8} is not on the default branch ($_ref) — the review did not cover the whole branch"; return 1; }
-    _got=$(git diff --no-color --no-ext-diff "$_base...$tip" 2>/dev/null | git hash-object --stdin 2>/dev/null)
-    if [ -z "$_got" ] || [ "$_got" != "$_want" ]; then
-        floor_provenance_why="floor artifact diff hash $_want does not match the diff $_base...${tip:0:8} ($_got)"; return 1
-    fi
-    [ -f "$SCRIPT_DIR/claude-floor.mjs" ] || { floor_provenance_why="the stamp verifier $SCRIPT_DIR/claude-floor.mjs is missing"; return 1; }
-    if ! _got=$(node "$SCRIPT_DIR/claude-floor.mjs" verify "$_art" 2>&1); then
-        floor_provenance_why="${_got#claude-floor: }"; return 1
-    fi
-    return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    [ -n "$floor_provenance_why" ] || floor_provenance_why="floor-provenance.sh could not run"
+    return 1
 }
 if [ -n "$applied_amends" ]; then
     echo "clear-cr-marker: merged amend(s) while evaluating ${tip:0:8}: $applied_amends" >&2
@@ -1380,8 +1355,28 @@ fi
 
 clear_basis=""
 cleared_via_floor=0
+declared_single=0
 
-if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
+if [ "$sf_mode" = declared ]; then
+    floor_provenance_why=""
+    if ! floor_provenance_ok "$sf_family"; then
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
+        exit 14
+    fi
+    case " $floor_ok_models " in
+        *" ${sf_family}-floor "*) ;;
+        *)
+            echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
+            audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
+            exit 14 ;;
+    esac
+    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+    cleared_via_floor=1
+    declared_single=1
+    clear_basis=" via=${sf_family}-floor same_model=1"
+elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
     if [ "$family_mode" = family ]; then
@@ -1396,7 +1391,7 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
             exit 14
         fi
     fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok; then
+    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
         exit 14
@@ -1414,7 +1409,7 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
 fi
 
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     exit 14
@@ -1536,6 +1531,16 @@ blocking_gap=0
 prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
+    case "$blocking" in
+        *,pushback-no-evidence\)*)
+            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or cmd: followed by the command). Amend it with the evidence, or agree the finding and fix it." >&2
+            audit "REFUSED reason=pushback-no-evidence branch=$branch sha=$tip findings=$blocking" ;;
+    esac
+    case "$blocking" in
+        *,pushback\)*)
+            echo "  PUSHBACK on a crit|imp finding awaits a judge: the author's counter-evidence is recorded, and this is not non-compliance. A judge rules on that finding and this head; then amend the verdict to disproved (judge sides with the author) or agreed/fixed (judge sides with the finding). The judge's signed GO at this head is the ruling record (review-round.sh judge-go)." >&2
+            audit "PUSHBACK-AWAITS-JUDGE branch=$branch sha=$tip findings=$blocking" ;;
+    esac
     _difffile="$(mktemp 2>/dev/null || true)"
     _bffile="$(mktemp 2>/dev/null || true)"
     if [ -n "$_difffile" ] && [ -n "$_bffile" ] \
@@ -1707,98 +1712,7 @@ if [ "$marker_lane" = "full" ]; then
     esac
 fi
 
-cmt_count() {
-    local _n _anchor="${HIMMEL_REPO:-}"
-    case "$_anchor" in /*) ;; *) return 1 ;; esac
-    _n=$(bash "$_anchor/scripts/lint/check-history-comments.sh" --range "$1" --tip "$tip" --count-comments) || return 1
-    case "$_n" in ''|*[!0-9]*) return 1 ;; esac
-    printf '%s' "$_n"
-}
-cmt_count_past_base() {
-    local _from
-    _from=$(git merge-tree --write-tree "$1" "$2") || _from="$1"
-    cmt_count "${_from:-$1}"
-}
-if [ "$marker_lane" = "full" ]; then
-    comments_verdict="error"
-    cmt_rows=$(LEDGER="$ledger" BRANCH="$branch" MARKER_TS="$review_marker_ts" COMMENTS_GATE_SINCE="2026-11-07T00:00:00Z" node -e '
-      const fs = require("fs"), e = process.env;
-      if (Date.parse(e.MARKER_TS) < Date.parse(e.COMMENTS_GATE_SINCE)) { console.log("exempt"); process.exit(0); }
-      console.log("gate");
-      const rows = fs.existsSync(e.LEDGER) ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];
-      const out = [];
-      for (const l of rows) {
-          let r;
-          try { r = JSON.parse(l); } catch { continue; }
-          if (!r || r.kind !== "comments" || r.branch !== e.BRANCH) continue;
-          const usable = r.status === "ok" ? Number.isInteger(r.count) && r.count >= 0
-              : r.status === "off" && (r.reason === "codex-lane" || r.reason === "agent-not-loaded");
-          if (!usable) continue;
-          const clean = (s) => String(s || "-").replace(/\s+/g, "_").replace(/=/g, ":");
-          out.push(clean(r.head) + " " + r.status + " " + clean(r.reason));
-      }
-      console.log(out.reverse().join("\n"));') || cmt_rows="error"
-    cmt_basis=""
-    case "${cmt_rows%%$'\n'*}" in
-        exempt) comments_verdict="ok" ;;
-        gate)
-            cmt_tip_row="" cmt_earlier=""
-            while IFS=' ' read -r _ch _cs _cr; do
-                [ -n "$_ch" ] || continue
-                case "$_ch" in *[!0-9a-fA-F]*) continue ;; esac
-                if [ "${#_ch}" -ge 7 ] && [ "${tip#"$_ch"}" != "$tip" ]; then
-                    [ -n "$cmt_tip_row" ] || cmt_tip_row="$_cs $_cr"
-                else
-                    cmt_earlier="$cmt_earlier$_ch $_cs $_cr"$'\n'
-                fi
-            done <<< "${cmt_rows#*$'\n'}"
-            if [ -n "$cmt_tip_row" ]; then
-                comments_verdict="ok"
-                case "$cmt_tip_row" in
-                    off\ *) cmt_basis=" comments=off reason=${cmt_tip_row#off }" ;;
-                    *) cmt_basis=" comments=ok" ;;
-                esac
-            elif _cm_mb=$(git merge-base --end-of-options "$marker_base" "$tip") && _cm_n=$(cmt_count "$_cm_mb"); then
-                if [ "$_cm_n" -eq 0 ]; then
-                    comments_verdict="ok"
-                else
-                    comments_verdict="missing"
-                    while IFS=' ' read -r _ch _cs _cr; do
-                        [ -n "$_ch" ] || continue
-                        comments_verdict="error"
-                        _cm_full=$(git rev-parse --verify --quiet "$_ch^{commit}") || continue
-                        git merge-base --is-ancestor "$_cm_full" "$tip" 2>/dev/null || continue
-                        if _cm_n=$(cmt_count_past_base "$_cm_full" "$_cm_mb"); then
-                            if [ "$_cm_n" -eq 0 ]; then
-                                comments_verdict="ok"
-                                case "$_cs" in
-                                    off) cmt_basis=" comments=off reason=$_cr" ;;
-                                    *) cmt_basis=" comments=ok" ;;
-                                esac
-                            else
-                                comments_verdict="missing"
-                            fi
-                        fi
-                        break
-                    done <<< "$cmt_earlier"
-                fi
-            fi ;;
-    esac
-    case "$comments_verdict" in
-        ok) clear_basis="${clear_basis:-}$cmt_basis" ;;
-        missing)
-            echo "clear-cr-marker: $branch adds code comments but has no comment-review row for them — the /pr-check step 3.7 review (scripts/cr/pr-check-ref/34-step3-comments.md) did not run. Refusing." >&2
-            echo "  Run the review, then record it: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
-            echo "  To skip it, record why: bash scripts/cr/ledger-append.sh comments --head $tip --status off --reason codex-lane|agent-not-loaded" >&2
-            audit "REFUSED reason=missing-comment-review branch=$branch sha=$tip"
-            prereq_gap=1 ;;
-        *)
-            echo "clear-cr-marker: could not evaluate the comment-review gate (the HIMMEL_REPO anchor's comment counter, the diff ${marker_base:0:8}...${tip:0:8}, or a comments row in $ledger is unusable) — refusing closed." >&2
-            echo "  If the branch was rebased, earlier comments rows no longer resolve. Run the review, then record a row at the clearing head: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
-            audit "REFUSED reason=comment-review-unreadable branch=$branch sha=$tip"
-            prereq_gap=1 ;;
-    esac
-fi
+[ "$marker_lane" != "full" ] || clear_basis="${clear_basis:-} comments=retired"
 
 reported_ids=" $(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write([...(j.blockingFiles||[]),...(j.unadjudicated||[])].map(r=>r.id).join(" "))})' 2>/dev/null) "
 gate_4c --check || prereq_gap=1
@@ -1829,9 +1743,13 @@ GHB_LIB="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 if [ -f "$GHB_LIB" ]; then
     # shellcheck source=scripts/lib/gh-graphql-budget.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-    . "$GHB_LIB"
+    if ! . "$GHB_LIB"; then
+        echo "clear-cr-marker: cannot load $GHB_LIB — the GitHub GraphQL budget is unknown, so the PR state is not read; refusing." >&2
+        audit "REFUSED reason=graphql-budget-lib-unloadable branch=$branch sha=$tip"
+        exit 16
+    fi
     if ! ghb_wait_for_budget "${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}" sleep; then
-        echo "clear-cr-marker: GitHub GraphQL budget exhausted beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
+        echo "clear-cr-marker: the GitHub GraphQL budget is under the floor of $(ghq_floor graphql) points where gates stop, and its reset is beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
         audit "REFUSED reason=graphql-budget-exhausted branch=$branch sha=$tip"
         exit 16
     fi
@@ -2088,7 +2006,9 @@ if [ "$stale_marker" -eq 1 ]; then
 else
     audit "CLEARED branch=$branch sha=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"
 fi
-if [ "${cleared_via_floor:-0}" = "1" ]; then
+if [ "${declared_single:-0}" = "1" ]; then
+    echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE DECLARED SINGLE-FAMILY FLOOR ($sf_family): a context-free ${sf_family} floor review cleared it, NOT a cross-model critic. Safe to gh pr create."
+elif [ "${cleared_via_floor:-0}" = "1" ]; then
     floor_clear_alert || true
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE SAME-MODEL FLOOR: a context-free Claude floor review cleared it, NOT a cross-model critic (unlocked by ${exhausted_lanes:-none}). The shared-model blind spot is uncovered at this SHA — say so wherever this PR's review coverage is reported. Safe to gh pr create."
 else

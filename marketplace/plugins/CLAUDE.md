@@ -6,9 +6,9 @@ maintaining the Claude Code plugins shipped from this repo.
 ## Layout
 Each plugin has a `.claude-plugin/` manifest plus the component dirs it
 needs (`commands/`, `skills/`, `agents/`, `tools/`). Local plugins are the `./plugins/` sources in `marketplace/.claude-plugin/marketplace.json`. The marketplace also
-declares one **github-pinned** vendored plugin that does NOT live here —
+declares one **github-pinned** vendored plugin that does not live here —
 `claude-obsidian`, pinned by tag (see its entry in `marketplace/.claude-plugin/marketplace.json`). Steph Ango's `obsidian`
-(kepano/obsidian-skills) is NOT declared here — a bare-SHA pin
+(kepano/obsidian-skills) is not declared here — a bare-SHA pin
 can't be installed and kepano publishes no tags, so it installs from its own
 marketplace (`obsidian@obsidian-skills`).
 
@@ -21,7 +21,7 @@ marketplace (`obsidian@obsidian-skills`).
 - A plugin's skills follow the same authoring rules as any skill — invoke
   the `skill-creator` / `plugin-dev` skills rather than hand-rolling.
 - **Declaring a plugin ≠ installing it.** Adding an entry to
-  `marketplace/.claude-plugin/marketplace.json` installs it on NO machine —
+  `marketplace/.claude-plugin/marketplace.json` installs it on no machine —
   `/himmel-ops:himmel-update`'s `marketplace update` only re-syncs *already-installed*
   plugins. So when you ship a new (or newly-vendored) plugin: also
   `claude plugin install <name>@himmel`, and if it was previously installed

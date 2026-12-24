@@ -29,7 +29,7 @@
 #                 $GITHUB_REPOSITORY when set).
 #   --tiers <f>   default suite-tiers.tsv beside this script.
 #   --tracked <f> tracked paths, one per line: the test's input. Default git ls-files.
-#   --shards <n>  default 8, the shard count of a main-branch run (ci.yml).
+#   --shards <n>  default: the highest shard index in the logs (20 on a PR run), else 8.
 #   --runs <k>    default 3.
 # Exit: 0 balanced, 1 drift, 2 no usable input or a usage error.
 #
@@ -39,7 +39,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 logs=""
 ledger="$here/suite-durations.tsv"
-shards=8
+shards=0
 threshold=1.3
 runs=3
 tiers="$here/suite-tiers.tsv"
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
   esac
   shift 2
 done
-case "$shards" in ''|*[!0-9]*|0*) usage ;; esac
+case "$shards" in 0) ;; ''|*[!0-9]*|0*) usage ;; esac
 case "$runs" in ''|*[!0-9]*|0*) usage ;; esac
 case "$threshold" in ''|*[!0-9.]*|.|*.*.*) usage ;; esac
 [ -r "$ledger" ] || { echo "ledger-drift: ledger $ledger is not readable" >&2; exit 2; }
@@ -151,6 +151,10 @@ LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$le
     if (med < 1) med = 1
   }
   FNR == 1 { nlogs++ }
+  match($1, /^shell-unit-shard \(ubuntu-latest, [0-9]+\)/) {
+    idx = substr($1, RSTART, RLENGTH); sub(/^.*, /, "", idx); sub(/\)$/, "", idx)
+    if (idx + 0 > maxidx) maxidx = idx + 0
+  }
   $1 ~ /^shell-unit-shard \(ubuntu-latest, / && (match($0, /\[(PASS|FAIL)\] [^ ]+ \([0-9]+s\)/) || match($0, /\[FLAKE\] [^ ]+ \(first run rc=[0-9]+, passed on retry, [0-9]+s\)/) || match($0, /\[QUARANTINE\] [^ ]+ \(rc=[0-9]+, [0-9]+s\)/)) {
     s = substr($0, RSTART, RLENGTH)
     sub(/^\[(PASS|FAIL|FLAKE|QUARANTINE)\] /, "", s)
@@ -159,10 +163,15 @@ LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$le
     seen[FILENAME SUBSEP path] = sec + 0
     if (!(path in known)) { known[path] = 1; order[++m] = path }
     logsof[path] = 1
+    if ($0 ~ /\[FLAKE\] /) flake[FILENAME SUBSEP path] = 1
   }
   END {
     if (m == 0) { print "ledger-drift: no [PASS]/[FAIL] suite timings from shell-unit-shard in the logs" > "/dev/stderr"; exit 2 }
-    for (k in seen) { split(k, p, SUBSEP); sum[p[2]] += seen[k]; cnt[p[2]]++ }
+    if (shards + 0 == 0) shards = (maxidx > 0) ? maxidx : 8
+    for (k in seen) {
+      split(k, p, SUBSEP); sum[p[2]] += seen[k]; cnt[p[2]]++
+      if (k in flake) { retries++; c0 = (p[2] in cost) ? cost[p[2]] : med; if (seen[k] > c0) retry_sec += seen[k] - c0 }
+    }
     n = 0
     for (i = 1; i <= m; i++) {
       path = order[i]
@@ -191,6 +200,7 @@ LC_ALL=C awk -F'\t' -v shards="$shards" -v threshold="$threshold" -v ledger="$le
     r_floor = (floor > 0) ? slowest / floor : 0
     r_minmax = (fastest > 0) ? slowest / fastest : 0
     printf "ledger-drift: logs=%d suites=%d shards=%d slowest=%.0fs fastest=%.0fs floor=%.0fs\n", nlogs, m, shards, slowest, fastest, floor
+    printf "ledger-drift: retries=%d retry-seconds=%.0fs\n", retries, retry_sec
     printf "ledger-drift: slowest/floor=%.3f max/min=%.3f threshold=%s\n", r_floor, r_minmax, threshold
     if (r_floor > threshold + 0) { print "ledger-drift: DRIFT — refresh scripts/ci/suite-durations.tsv (REFRESH recipe in its header)"; exit 1 }
     print "ledger-drift: OK"

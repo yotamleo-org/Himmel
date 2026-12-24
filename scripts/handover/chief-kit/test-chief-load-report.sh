@@ -90,4 +90,46 @@ check "a mistyped record name beside a backfill file is an unreadable record (ex
 printf '{"schema":2,"shift":"Q1","workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":5001}\n{"schema":2,"workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":9}\n{"schema":2,"workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":9}\n{"schema":2,"shift":"Q1","workers_mean":9,"hours":9,"ctx_start":9,"ctx_end":9}\n' > "$tmp/dup.jsonl"
 check "a repeated shift counts once, rows with no shift all stay" "$(python3 "$R" "$tmp/dup.jsonl" | grep -c '^shift ')" "3"
 
+TDB="$tmp/t3/statev2.sqlite"; mkdir -p "$tmp/t3"
+python3 -I - "$TDB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT,
+  created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT);
+INSERT INTO orchestration_v2_projection_threads VALUES ('sc-a','p','sub-chief a','pa','2026-12-01','2026-12-01',NULL,NULL,'{}');
+INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pa','claudeAgent','claudeAgent',NULL,'{}');
+""")
+db.commit()
+PYT3
+RB="$tmp/role"; mkdir -p "$RB"
+W="$HERE/chief-load-row.sh"
+gs=$(( $(date +%s) - 3600 ))
+for t in 1:40000 2:55000 3:70000; do
+    python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?)", ("t" + sys.argv[2], "pa", int(sys.argv[2]), "{\"tokenUsage\":{\"usedTokens\":%s}}" % sys.argv[3])); db.commit()' "$TDB" "${t%%:*}" "${t#*:}"
+    bash "$W" --bucket "$RB" --live-checkpoint --t3-db "$TDB" --thread sc-a --gen 1 --gen-start "$gs" --role subchief --slots 10 --workers 10 >/dev/null 2>&1
+done
+bash "$W" --bucket "$RB" --live-checkpoint --t3-db "$TDB" --thread sc-a --gen 1 --gen-start "$gs" --role subchief --slots 10 --workers 10 --close >/dev/null 2>&1
+rc=0; out="$(python3 "$R" "$RB" --by-role 2>&1)" || rc=$?
+check "--by-role over one sub-chief generation written by the S0 writer exits 0" "$rc" "0"
+check "--by-role prints a subchief line with numeric r, s and tokens per wake" "$(printf '%s\n' "$out" | grep -cE '^role subchief rows 1 hours [0-9.]+ workers 10\.0 r [0-9,]+ s 40,000 per-wake 10,000 ')" "1"
+check "--by-role prints successions and start-up tokens per hour, the cap and the gap between runs" "$(printf '%s\n' "$out" | grep -cE '^role subchief .* successions/h [0-9.]+ startup/h [0-9,]+ cap 15 gap-min [0-9.]+$')" "1"
+printf '%s\n' \
+    '{"schema":2,"shift":"t3:t-old@2026-12-09T00:00:00.000Z","started_at":"2026-12-01T00:00:00.000Z","hours":null,"workers_start":null,"workers_end":null,"workers_mean":null,"workers_peak":null,"ctx_start":null,"ctx_end":null,"transcript":"unavailable"}' \
+    '{"schema":2,"shift":"CL","workers_mean":20,"hours":2,"ctx_start":100000,"ctx_end":500000,"reason":"fill"}' >> "$RB/chief-load.jsonl"
+rc=0; out="$(python3 "$R" "$RB" --by-role 2>&1)" || rc=$?
+check "a row shaped like main's T3 row reads (exit 0)" "$rc" "0"
+check "a row shaped like main's T3 row is counted as no figure, never dropped" "$(printf '%s\n' "$out" | grep -c '^no figure: 1 row (t3 1)$')" "1"
+check "a schema 2 row with no role is a chief row, and the Chief's growth per hour is printed against its workers" "$(printf '%s\n' "$out" | grep -c '^chief growth per hour 200,000 at workers 20\.0$')" "1"
+
+echo '{"schema":3,"shift":"t3:ch#gen1","role":"chief","workers_mean":5,"hours":1,"ctx_start":40000,"ctx_end":70000,"runs":3}' >> "$RB/chief-load.jsonl"
+out="$(python3 "$R" "$RB" --by-role)"
+check "mixed schemas count both chief rows but only the row with runs contributes to per-wake and gap-min" \
+    "$(printf '%s\n' "$out" | grep '^role chief ')" "role chief rows 2 hours 3.00 workers 15.0 r 9,556 s 70,000 per-wake 10,000 successions/h 0.67 startup/h 46,667 cap 15 gap-min 20.0"
+check "--by-role ignores a negative --last" "$(python3 "$R" "$RB" --by-role --last -1)" "$out"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

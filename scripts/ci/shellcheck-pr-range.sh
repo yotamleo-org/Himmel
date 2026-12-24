@@ -46,6 +46,12 @@ done
 if [ "$touched" = 1 ] && [ -n "${GITHUB_ACTIONS:-}" ]; then echo "shellcheck-pr-range: --touched is a local-only scope, CI runs the full closure" >&2; exit 2; fi
 if [ "${1:-}" = "--sweep" ]; then sweepfile="${2:?usage: shellcheck-pr-range.sh --sweep <list-file>}"; set -- sweep; fi
 base="${1:?usage: shellcheck-pr-range.sh [--dry-run] <base-sha>}"
+# shellcheck source=../lib/suite-semaphore.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite-semaphore.sh"
+if [ "$dry" = 0 ] && ! suite_sem_heavy_acquire heavy-lint "bash scripts/ci/shellcheck-pr-range.sh $base"; then
+  echo "shellcheck-pr-range: no heavy-lint slot, running unqueued" >&2
+fi
+[ "$dry" = 1 ] || trap 'suite_sem_heavy_release' EXIT
 
 src_re='(^|[;&|{(![:space:]])(source|\.)[[:space:]]'
 dir_re='shellcheck[[:space:]].*source='
@@ -110,11 +116,14 @@ stage_t() {
   t_stage=$SECONDS
 }
 sweep_plan() {
-  local plan cap
+  local plan cap dflt=1
   n=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null) || n=1 # swallow-ok: no CPU count means no parallelism, the serial sweep runs
   [ "${n:-1}" -gt 1 ] 2>/dev/null || serial_sweep
-  cap=${SHELLCHECK_RANGE_JOBS:-2}
-  case "$cap" in '' | *[!0-9]* | 0) cap=2 ;; esac
+  [ -z "${GITHUB_ACTIONS:-}" ] || dflt=2
+  cap=${SHELLCHECK_RANGE_JOBS:-$dflt}
+  case "$cap" in '' | *[!0-9]* | 0) cap=$dflt ;; esac
+  jobs=$cap
+  [ "$cap" -gt 1 ] || cap=2
   if [ "$n" -gt "$cap" ]; then n=$cap; fi
   # prim-ok: ci.yml runs a BASE-commit copy extracted to RUNNER_TEMP with no scripts/lib, so it cannot source prim.sh
   sd=$(mktemp -d "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || serial_sweep
@@ -337,11 +346,13 @@ sweep_verify() {
   stage_t sweep_verify
 }
 sweep_lint() {
-  local i k r
+  local i k r running=0
   [ "$nobins" = 0 ] || { stage_t sweep_lint; return 0; }
   for i in "$sd"/bin.*; do
     k=${i##*/bin.}
     ( set -o pipefail; tb=$SECONDS; { cat "$i"; [ ! -f "$sd/fill.$k" ] || cat "$sd/fill.$k"; } | tr '\n' '\0' | xargs -0 pre-commit run shellcheck --show-diff-on-failure --files > "$i.out" 2>&1; echo $? > "$i.rc"; echo "shellcheck-pr-range: bin $k took $((SECONDS - tb))s over $(wc -l < "$i" | tr -d " ") inputs" >&2 ) &
+    running=$((running + 1))
+    [ "$running" -lt "$jobs" ] || { wait; running=0; }
   done
   wait
   for i in "$sd"/bin.[0-9]*; do
@@ -369,7 +380,7 @@ sweep_dedup() {
   stage_t sweep_dedup
 }
 sweep_all() {
-  local rc=0 sd n
+  local rc=0 sd n jobs
   [ $# -eq 0 ] || subset=$1
   t_lint=$SECONDS
   t_stage=$SECONDS
@@ -392,7 +403,7 @@ if [ -n "$sweepfile" ]; then
   sweep_all "$sweeplist"
 fi
 dz=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") || run_all "mktemp failed"
-trap 'rm -f "$dz" "$dz.b"' EXIT
+trap 'suite_sem_heavy_release; rm -f "$dz" "$dz.b"' EXIT
 t_sel=$SECONDS
 rng="$base...HEAD"
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && ! git rev-parse -q --verify 'HEAD^3' > /dev/null; then
@@ -473,7 +484,7 @@ olddirs=$(set -o pipefail; tr '\0' '\n' < "$dz" | awk 'NR % 3 == 2 { o = $0 } NR
 
 tracked=$(git ls-files) || run_all "git ls-files failed"
 list=$(mktemp "${TMPDIR:-/tmp}/shellcheck-pr-range.XXXXXX") ||run_all "mktemp failed"
-trap 'rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
+trap 'suite_sem_heavy_release; rm -f "$dz" "$dz.b" "$list" "$list.n" "$list.g" "$list.s" "$list.q"' EXIT
 # every source/. line and `# shellcheck source=` directive in the tree, grepped ONCE: the
 case "$tracked" in *:*) run_all "a tracked path contains a colon" ;; esac
 git grep -n -I -E -e "$src_re" -e "$dir_re" -- . > "$list.g" 2>/dev/null || [ "$?" -eq 1 ] || run_all "git grep failed"

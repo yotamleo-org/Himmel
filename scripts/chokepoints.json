@@ -81,5 +81,20 @@
   },
   "scripts/t3/t3-send.sh": {
     "seam_env_vars": ["T3_SEND_DB", "T3M_DB", "T3CODE_HOME", "HIMMEL_PROFILE_SETTINGS_DIR", "T3_SEND_BIN", "T3_ACP_MCP_NODE", "T3_ACP_MCP_ENTRYPOINT", "T3_SEND_PROJECT"]
+  },
+  "scripts/handover/chief-kit/grant-delta.sh": {
+    "seam_env_vars": ["GRANT_DELTA_GH", "GRANT_DELTA_PRIMARY"]
+  },
+  "scripts/handover/chief-kit/grant-round.sh": {
+    "seam_env_vars": ["GRANT_ROUND_GH", "GRANT_ROUND_LOCK_LIB", "GRANT_ROUND_PRIMARY", "GRANT_ROUND_REMOTE"]
+  },
+  "scripts/handover/chief-kit/go-batch.sh": {
+    "seam_env_vars": ["GO_BATCH_ANCHOR", "GO_BATCH_GO", "GO_BATCH_GH", "GO_BATCH_BUS", "GO_BATCH_CENSUS"]
+  },
+  "scripts/handover/chief-kit/wrap-merged.sh": {
+    "seam_env_vars": ["WM_GH", "WM_GIT", "WM_CLOSE", "WM_BOARD", "WM_TRACKER_PY", "WM_FOCUS", "WM_WORKTREE", "WM_PRIMARY", "WM_JIRA"]
+  },
+  "scripts/handover/chief-kit/write-verdict.sh": {
+    "seam_env_vars": ["WV_JIRA_CMD"]
   }
 }

@@ -332,7 +332,7 @@ import sys
 rows = {}
 for l in open(sys.argv[1]):
     if l.strip() and not l.startswith("#"):
-        rows.setdefault(l.split("\t")[0], [float(x) for x in l.rstrip("\n").split("\t")[1:]])
+        rows.setdefault(l.split("\t")[0], [float(x) for x in l.rstrip("\n").split("\t")[1:6]])
 def cost(m, i, o, r, cc, s1h):
     p = rows[m]
     return (i * p[0] + o * p[1] + r * p[2] + cc * (1 - s1h) * p[3] + cc * s1h * p[4]) / 1e6

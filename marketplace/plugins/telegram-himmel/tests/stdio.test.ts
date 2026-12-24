@@ -11,8 +11,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pkg from '../package.json'
+import plugin from '../.claude-plugin/plugin.json'
+import market from '../../../.claude-plugin/marketplace.json'
 
-const serverPath = join(import.meta.dir, '..', 'server.ts')
+const pluginDir = join(import.meta.dir, '..')
+
+test('plugin and marketplace manifests carry the same version', () => {
+  const entry = market.plugins.find(p => p.name === plugin.name) as { version?: string } | undefined
+  expect(entry?.version).toBe(plugin.version)
+})
 
 test('server pins stable SDK v2 without the v1 monolith', () => {
   expect(pkg.dependencies['@modelcontextprotocol/server' as keyof typeof pkg.dependencies]).toBe('2.4.0')
@@ -23,7 +30,7 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
   const state = mkdtempSync(join(tmpdir(), 'telegram-himmel-stdio-'))
   writeFileSync(join(state, 'access.json'), JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['4242'] }))
   const proxy = 'http://127.0.0.1:9'
-  const child = Bun.spawn([process.execPath, serverPath], {
+  const child = Bun.spawn([process.execPath, 'run', '--cwd', pluginDir, '--shell=bun', '--silent', 'start'], {
     stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
     env: {
       ...process.env,

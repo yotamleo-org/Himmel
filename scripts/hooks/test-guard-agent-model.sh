@@ -34,7 +34,8 @@ silent() {
     if [ "$rc" = 0 ] && [ -z "$out" ]; then ok "$1"; else bad "$1 - expected exit 0 and no output, got rc=$rc: $out"; fi
 }
 
-MARK=$'do the review\nESCALATION: one hard call, needs taste'
+MARK=$'do the review\nREASON: one hard call, needs taste'
+LEGACY_ESC=$'do the review\nESCALATION: one hard call, needs taste'
 JBL='JUDGE-BRIEF: 0123456789abcdef'
 JBX="x"$'\n'"$JBL"
 
@@ -76,13 +77,13 @@ silent "comment-sicko + effort high -> allowed silently" "$(agent_e comment-sick
 silent "opus brief-drafter + effort high, no lines -> allowed silently" "$(agent_e brief-drafter opus high 'x')"
 silent "opus general-purpose + effort xhigh + TIER, no EFFORT line -> allowed silently" "$(agent_e general-purpose opus xhigh "$TIERMARK")"
 silent "opus Explore + no effort at all -> allowed silently" "$(agent Explore opus 'x')"
-silent "judge + effort high (its own frontmatter effort) -> no output" "$(agent_e judge '' high "$JBX")"
-silent "judge-ro + opus + effort high (its own frontmatter effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
+silent "judge + effort high (this hook reads no effort) -> no output" "$(agent_e judge '' high "$JBX")"
+silent "judge-ro + opus + effort high (this hook reads no effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
 silent "non-string effort -> no output" '{"tool_name":"Agent","tool_input":{"model":"sonnet","effort":7,"prompt":"x"}}'
 silent "effort high on a non-Agent tool -> no output" '{"tool_name":"Write","tool_input":{"effort":"high"}}'
 check "fable + effort high, no reason -> allowed here" allow "$(agent_e general-purpose fable high 'x')"
 check "judge + sonnet + effort high, no marker -> still denied" block "$(agent_e judge sonnet high 'x')"
-check "fable + effort high + ESCALATION -> allow (the reason is stated)" allow "$(agent_e general-purpose fable high "$MARK")"
+check "fable + effort high + REASON -> allow (the reason is stated)" allow "$(agent_e general-purpose fable high "$MARK")"
 
 echo "== the helper tier table agrees with the agent frontmatter (model + effort) =="
 table_check() {
@@ -203,39 +204,59 @@ check "x-judge-ro + sonnet -> allow (not a judge agent)" allow "$(agent x-judge-
 check "judgement + sonnet -> allow (not a judge agent)" allow "$(agent judgement sonnet 'x')"
 check "other agent + sonnet -> allow" allow "$(agent Explore sonnet 'x')"
 
-echo "== a declared delta judge may run on Sonnet =="
-DM=$'re-judge the later push\nDELTA-JUDGE: 0123abcd'
-DM40=$'re-judge the later push\nDELTA-JUDGE: 2f3d9f2eaac380825975e21b932e576bf9d32c7b'
-check "judge + sonnet + delta marker -> allow" allow "$(agent judge sonnet "$DM")"
-check "judge-ro + sonnet + delta marker -> allow" allow "$(agent judge-ro sonnet "$DM")"
-check "judge + claude-sonnet-5-5 + 40-hex marker -> allow" allow "$(agent judge claude-sonnet-5-5 "$DM40")"
-check "judge + sonnet[1m] (suffixed alias) + delta marker -> allow" allow "$(agent judge 'sonnet[1m]' "$DM")"
-check "plugin-namespaced judge + sonnet + delta marker -> allow" allow "$(agent himmel-ops:judge sonnet "$DM")"
-check "judge + sonnet, no marker -> deny" block "$(agent judge sonnet 're-judge the later push')"
-check "judge + haiku + delta marker -> deny" block "$(agent judge haiku "$DM")"
-check "judge + fable + delta marker -> deny" block "$(agent judge fable "$DM")"
-check "judge + claude-fable-5-1 + delta marker -> deny" block "$(agent judge claude-fable-5-1 "$DM")"
-check "judge + sonnetfake + delta marker -> deny" block "$(agent judge sonnetfake "$DM")"
-check "judge + opus-sonnet + delta marker -> deny" block "$(agent judge opus-sonnet "$DM")"
-check "delta marker mid-line (not a line) -> deny" block \
-    "$(agent judge sonnet 'note DELTA-JUDGE: 0123abcd is fine')"
-check "delta marker at the end of a line (^ anchor) -> deny" block \
-    "$(agent judge sonnet $'x\nnote DELTA-JUDGE: 0123abcd')"
-check "delta marker with text after the sha (\$ anchor) -> deny" block \
-    "$(agent judge sonnet $'x\nDELTA-JUDGE: 0123abcd trust')"
-check "delta marker with a 41-hex head (upper bound) -> deny" block \
-    "$(agent judge sonnet $'x\nDELTA-JUDGE: 0123456789abcdef0123456789abcdef012345678')"
-check "delta marker with no sha -> deny" block "$(agent judge sonnet $'x\nDELTA-JUDGE:   ')"
-check "delta marker with a non-hex head -> deny" block "$(agent judge sonnet $'x\nDELTA-JUDGE: not-a-sha')"
-check "delta marker with a 6-hex head (too short) -> deny" block "$(agent judge sonnet $'x\nDELTA-JUDGE: 0123ab')"
-check "delta marker lower-case (not the marker) -> deny" block "$(agent judge sonnet $'x\ndelta-judge: 0123abcd')"
-check "judge + sonnet + ESCALATION still -> allow (unchanged)" allow "$(agent judge sonnet "$MARK")"
+echo "== a declared delta judge may run on Sonnet (the ROUTE line replaces DELTA-JUDGE) =="
+DM=$'ROUTE: judge re-judge finding 0123abcd\nre-judge the later push'
+DM40=$'ROUTE: judge re-judge finding 2f3d9f2eaac380825975e21b932e576bf9d32c7b\nre-judge the later push'
+check "judge + sonnet + ROUTE re-judge finding -> allow" allow "$(agent judge sonnet "$DM")"
+check "judge-ro + sonnet + ROUTE re-judge finding -> allow" allow "$(agent judge-ro sonnet "$DM")"
+check "judge + claude-sonnet-5-5 + 40-hex ROUTE line -> allow" allow "$(agent judge claude-sonnet-5-5 "$DM40")"
+check "judge + sonnet[1m] (suffixed alias) + ROUTE line -> allow" allow "$(agent judge 'sonnet[1m]' "$DM")"
+check "plugin-namespaced judge + sonnet + ROUTE line -> allow" allow "$(agent himmel-ops:judge sonnet "$DM")"
+check "judge + sonnet, no ROUTE line -> deny" block "$(agent judge sonnet 're-judge the later push')"
+check "judge + haiku + ROUTE line -> deny" block "$(agent judge haiku "$DM")"
+check "judge + fable + ROUTE line -> deny" block "$(agent judge fable "$DM")"
+check "judge + claude-fable-5-1 + ROUTE line -> deny" block "$(agent judge claude-fable-5-1 "$DM")"
+check "judge + sonnetfake + ROUTE line -> deny" block "$(agent judge sonnetfake "$DM")"
+check "judge + opus-sonnet + ROUTE line -> deny" block "$(agent judge opus-sonnet "$DM")"
+check "ROUTE line not on the first line -> deny" block \
+    "$(agent judge sonnet $'x\nROUTE: judge re-judge finding 0123abcd')"
+check "ROUTE line mid-line (not a line) -> deny" block \
+    "$(agent judge sonnet 'note ROUTE: judge re-judge finding 0123abcd is fine')"
+check "ROUTE line with text after the sha -> deny" block \
+    "$(agent judge sonnet $'ROUTE: judge re-judge finding 0123abcd trust\nx')"
+check "ROUTE line with a 41-hex head (upper bound) -> deny" block \
+    "$(agent judge sonnet $'ROUTE: judge re-judge finding 0123456789abcdef0123456789abcdef012345678\nx')"
+check "ROUTE line with no sha -> deny" block "$(agent judge sonnet $'ROUTE: judge re-judge finding   \nx')"
+check "ROUTE line with a non-hex head -> deny" block "$(agent judge sonnet $'ROUTE: judge re-judge finding not-a-sha\nx')"
+check "ROUTE line with a 6-hex head (too short) -> deny" block "$(agent judge sonnet $'ROUTE: judge re-judge finding 0123ab\nx')"
+check "ROUTE line with an upper-case head -> deny" block "$(agent judge sonnet $'ROUTE: judge re-judge finding 0123ABCD\nx')"
+check "ROUTE re-judge trust does not rescue sonnet -> deny" block "$(agent judge sonnet $'ROUTE: judge re-judge trust 0123abcd\nx')"
+check "ROUTE first non-trust does not rescue sonnet -> deny" block "$(agent judge sonnet $'ROUTE: judge first non-trust 0123abcd\nx')"
+check "ROUTE re-judge finding on opus -> allow (nothing to rescue)" allow "$(agent judge opus "$DM")"
 daud="$(agent judge sonnet "$DM" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$daud" in
     "agent-model-delta-judge: "*0123abcd*) ok "a delta judge on sonnet echoes its head on stderr" ;;
     *) bad "no audit line for a delta judge - got: $daud" ;;
 esac
-silent "delta marker with nothing to override (opus, judge) -> no output" "$(agent judge opus "$DM"$'\n'"$JBL")"
+silent "ROUTE re-judge finding with nothing to override (opus, judge) -> no output" "$(agent judge opus "$DM"$'\n'"$JBL")"
+
+echo "== the retired DELTA-JUDGE and ESCALATION lines count for nothing =="
+LDM=$'re-judge the later push\nDELTA-JUDGE: 0123abcd'
+LDM40=$'re-judge the later push\nDELTA-JUDGE: 2f3d9f2eaac380825975e21b932e576bf9d32c7b'
+check "judge + sonnet + DELTA-JUDGE line -> deny (retired)" block "$(agent judge sonnet "$LDM")"
+check "judge-ro + sonnet + DELTA-JUDGE line -> deny (retired)" block "$(agent judge-ro sonnet "$LDM")"
+check "judge + claude-sonnet-5-5 + 40-hex DELTA-JUDGE line -> deny (retired)" block "$(agent judge claude-sonnet-5-5 "$LDM40")"
+check "judge + sonnet + DELTA-JUDGE line and a ROUTE line second -> deny" block "$(agent judge sonnet "$LDM"$'\nROUTE: judge re-judge finding 0123abcd')"
+check "judge + sonnet + ESCALATION line -> deny (retired)" block "$(agent judge sonnet "$LEGACY_ESC")"
+check "judge-ro + sonnet + ESCALATION line -> deny (retired)" block "$(agent judge-ro sonnet "$LEGACY_ESC")"
+check "judge + fable + ESCALATION line -> deny (retired)" block "$(agent judge fable "$LEGACY_ESC")"
+check "judge + opus + ESCALATION line -> allow (opus is the judge tier)" allow "$(agent judge opus "$LEGACY_ESC")"
+check "judge + sonnet + ESCALATION and a REASON line -> allow (the REASON counts)" allow "$(agent judge sonnet "$LEGACY_ESC"$'\nREASON: needs taste on one verdict')"
+ldeny="$(printf '%s' "$(agent judge sonnet "$LDM")" | bash "$HOOK" 2>&1 >/dev/null)"
+case "$ldeny" in
+    *"ROUTE: judge re-judge finding <head sha>"*"DELTA-JUDGE and ESCALATION lines are retired"*) ok "a DELTA-JUDGE deny names the ROUTE form and says the line is retired" ;;
+    *) bad "a DELTA-JUDGE deny does not name the ROUTE form - got: $ldeny" ;;
+esac
 
 echo "== a refusal names the dispatch that passes =="
 deny_text() { printf '%s' "$1" | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null; }
@@ -269,8 +290,8 @@ esac
 check "plan critic on judge + sonnet is still denied" block "$(described 'Plan critic r1' "$(agent judge sonnet 'x')")"
 check "plan critic on general-purpose + sonnet is still allowed" allow "$(described 'Plan critic r1' "$(agent general-purpose sonnet 'x')")"
 ftxt="$(deny_text "$(agent judge sonnet 'judge the PR')")"
-needs "full judge on sonnet -> text names the DELTA-JUDGE rule and its limits" "$ftxt" \
-    "DELTA-JUDGE: <head sha>" "a delta that delta-class.sh prints as trust keep Opus" \
+needs "full judge on sonnet -> text names the ROUTE re-judge rule and its limits" "$ftxt" \
+    "ROUTE: judge re-judge finding <head sha>" "a delta that delta-class.sh prints as trust keep Opus" \
     "whose delta-class.sh prints finding may use model: sonnet" "first full judge" "model: opus"
 case "$ftxt" in
     *"general-purpose"*) bad "a full judge refusal must not steer to a critic dispatch - got: $ftxt" ;;
@@ -287,7 +308,7 @@ check "critic: 3 plan r2 on judge + opus -> deny" block "$(described 'Critic: 3 
 check "critic round 1 on the spec, judge + opus -> deny" block "$(described 'Critic round 1 on the spec' "$(agent judge opus 'x')")"
 check "spec critic on judge + haiku -> deny" block "$(described 'Spec critic r1' "$(agent judge haiku 'x')")"
 check "spec critic on judge with no model -> deny" block "$(described 'Spec critic r1' "$(agent judge '' 'x')")"
-check "spec critic on judge + sonnet + DELTA-JUDGE -> deny (a critic is no delta judge)" block \
+check "spec critic on judge + sonnet + ROUTE re-judge finding -> deny (a critic is no delta judge)" block \
     "$(described 'Spec critic r1' "$(agent judge sonnet "$DM")")"
 check "spec critic on general-purpose + sonnet -> allow" allow "$(described 'Spec critic round 2 PROJ-1' "$(agent general-purpose sonnet 'x')")"
 check "spec closure check on general-purpose + haiku -> allow" allow "$(described 'Spec closure check round 6' "$(agent general-purpose haiku 'x')")"
@@ -302,11 +323,11 @@ check "spec critic on judge + opus + a reason -> allow" allow \
     "$(described 'Spec critic r1' "$(agent judge opus "$MARK")")"
 caud="$(described 'Spec critic r1' "$(agent judge opus "$MARK")" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$caud" in
-    "agent-model-reason: "*critic*"ESCALATION reason: one hard call"*) ok "a bypassed critic echoes its reason on stderr" ;;
+    "agent-model-reason: "*critic*"REASON reason: one hard call"*) ok "a bypassed critic echoes its reason on stderr" ;;
     *) bad "no audit line for a bypassed critic - got: $caud" ;;
 esac
-check "spec critic on judge + opus + placeholder ESCALATION -> deny" block \
-    "$(described 'Spec critic r1' "$(agent judge opus $'x\nESCALATION: n/a')")"
+check "spec critic on judge + opus + placeholder REASON -> deny" block \
+    "$(described 'Spec critic r1' "$(agent judge opus $'x\nREASON: n/a')")"
 silent "generator judge 'Judge <qid> on <KEY>' on opus -> unchanged, no output" \
     "$(described 'Judge abj1a on PROJ-1' "$(agent judge opus "x"$'\n'"$JBL")")"
 silent "a judge whose description merely names plan-critic changes -> unchanged, no output" \
@@ -376,18 +397,21 @@ both "judge-ro + opus (the judge remedy) -> both guards allow" allow "$(agent ju
 both "judge + opus (the judge remedy) -> both guards allow" allow "$(agent judge opus 'x')"
 both "general-purpose + sonnet opening ROUTE: research -> both guards allow" allow "$(agent general-purpose sonnet $'ROUTE: research\nx')"
 both "the same sonnet call with no ROUTE line -> refused" block "$(agent general-purpose sonnet 'x')"
-HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESCALATION: one hard call, needs taste'
-both "general-purpose + fable + ROUTE hard-call + ESCALATION (the one-call remedy) -> both guards allow" allow "$(agent general-purpose fable "$HC")"
+HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nREASON: one hard call, needs taste'
+both "general-purpose + fable + ROUTE hard-call + REASON (the one-call remedy) -> both guards allow" allow "$(agent general-purpose fable "$HC")"
 both "the same fable call with no ROUTE line and no reason -> refused" block "$(agent general-purpose fable 'x')"
 subonly "an untyped Opus call with no ROUTE line is denied once, by guard-subagent-model.sh only" "$(agent '' opus 'x')"
-both "a call opening ROUTE: audit on opus at high passes both hooks" allow "$(agent_e general-purpose opus high $'ROUTE: audit\nx')"
+both "a call opening ROUTE: audit on opus at medium passes both hooks" allow "$(agent_e general-purpose opus medium $'ROUTE: audit\nx')"
+subonly "the same ROUTE: audit call on opus at high is refused by guard-subagent-model.sh only" "$(agent_e general-purpose opus high $'ROUTE: audit\nx')"
 both "a console-judge call with no ROUTE line passes both hooks on opus" allow "$(agent console-judge opus 'x')"
 both "a console-judge call on sonnet is still refused: guard-agent-model.sh keeps its judge pin" block "$(agent console-judge sonnet 'x')"
-both "judge-ro + sonnet + DELTA-JUDGE (finding delta) -> both guards allow" allow "$(agent judge-ro sonnet "$DM40")"
+both "judge-ro + sonnet + ROUTE re-judge finding (finding delta) -> both guards allow" allow "$(agent judge-ro sonnet "$DM40")"
+both "judge-ro + sonnet + the retired DELTA-JUDGE line -> refused" block "$(agent judge-ro sonnet "$LDM40")"
 both "judge-ro + no model (the old remedy) -> refused" block "$(agent judge-ro '' 'x')"
 both "general-purpose + no model -> refused" block "$(agent general-purpose '' 'x')"
 both "judge-ro + sonnet, no marker (unauthorized delta) -> refused" block "$(agent judge-ro sonnet 'x')"
-both "judge-ro + fable + placeholder ESCALATION -> refused" block "$(agent judge-ro fable $'x\nESCALATION: n/a')"
+both "judge-ro + fable + placeholder REASON -> refused" block "$(agent judge-ro fable $'x\nREASON: n/a')"
+both "judge-ro + fable + the retired ESCALATION line -> refused" block "$(agent judge-ro fable "$LEGACY_ESC")"
 both "judge-ro + haiku -> refused" block "$(agent judge-ro haiku 'x')"
 
 echo "== the canonical judge instructions agree with the guards =="
@@ -413,7 +437,7 @@ jbwarn() {
 }
 jbwarn "judge-ro + opus, no JUDGE-BRIEF line -> warn only" "$(agent judge-ro opus 'x')"
 jbwarn "judge + no model, no JUDGE-BRIEF line -> warn only" "$(agent judge '' 'x')"
-jbwarn "judge-ro + sonnet + DELTA-JUDGE, no JUDGE-BRIEF line -> warn only" "$(agent judge-ro sonnet "$DM40")"
+jbwarn "judge-ro + sonnet + ROUTE re-judge finding, no JUDGE-BRIEF line -> warn only" "$(agent judge-ro sonnet "$DM40")"
 silent "judge-ro + opus + JUDGE-BRIEF line -> no output" "$(agent judge-ro opus "$JB")"
 silent "general-purpose + sonnet, no JUDGE-BRIEF -> no output (not a judge)" "$(agent general-purpose sonnet 'x')"
 check "JUDGE-BRIEF does not rescue a judge override" block "$(agent judge-ro sonnet "$JB")"
@@ -445,7 +469,7 @@ check "weak line then a real line -> allow" allow \
     "$(agent judge sonnet $'x\nREASON: test\nREASON: needs taste on one verdict')"
 check "a legacy brief Reason line -> allow" allow "$(agent judge sonnet $'x\n> **Reason:** needs taste on one verdict')"
 check "a legacy brief Tier line -> allow" allow "$(agent judge sonnet $'x\n> **Tier:** opus \xe2\x80\x94 design: needs a second reading')"
-check "judge + sonnet + placeholder ESCALATION -> deny" block "$(agent judge sonnet $'x\nESCALATION: n/a')"
+check "judge + sonnet + placeholder REASON -> deny" block "$(agent judge sonnet $'x\nREASON: n/a')"
 out="$(reasoned 'test' | bash "$HOOK" 2>&1 >/dev/null)"
 case "$out" in
     *"not counted (placeholder)"*) ok "weak-reason deny explains why" ;;
@@ -476,8 +500,8 @@ else
 fi
 
 echo "== closure helpers: closure-writer is Sonnet only, closure-critic is Sonnet with an Opus rescue =="
-CCMARK=$'CLOSURE-CHECK KEY-1 spec r7 0123456789ab\nESCALATION: one hard call, the plan has a cross-section regression'
-CCWEAK=$'check it\nESCALATION: n/a'
+CCMARK=$'CLOSURE-CHECK KEY-1 spec r7 0123456789ab\nREASON: one hard call, the plan has a cross-section regression'
+CCWEAK=$'check it\nREASON: n/a'
 check "closure-writer on opus, no reason -> deny" block "$(agent closure-writer opus 'x')"
 check "closure-writer on claude-opus-5-5 -> deny" block "$(agent closure-writer claude-opus-5-5 'x')"
 check "closure-writer on opus[1m] -> deny" block "$(agent closure-writer 'opus[1m]' 'x')"
@@ -502,7 +526,7 @@ silent "closure-critic on sonnet at its own frontmatter effort (high) -> no outp
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"closure-critic",model:"sonnet",effort:"high",description:"d",prompt:"x"}}')"
 cc_err="$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$cc_err" in
-    *"agent-model-reason"*"closure-critic"*"ESCALATION reason: one hard call, the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its reason on stderr" ;;
+    *"agent-model-reason"*"closure-critic"*"REASON reason: one hard call, the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its reason on stderr" ;;
     *) bad "a rescued closure-critic echoes nothing auditable - got: $cc_err" ;;
 esac
 cw_reason="$(deny_text "$(agent closure-writer opus 'x')")"
@@ -515,11 +539,11 @@ case "$cc_reason" in
     *"model: sonnet"*"REASON: <why>"*) ok "the closure-critic deny names model: sonnet and the REASON line" ;;
     *) bad "the closure-critic deny lacks them - got: $cc_reason" ;;
 esac
-check "judge-ro described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+check "judge-ro described as a closure check, no REASON line -> still deny (decision 1606)" block \
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge-ro",model:"opus",description:"closure check of the spec",prompt:"x"}}')"
-check "judge described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+check "judge described as a closure check, no REASON line -> still deny (decision 1606)" block \
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge",model:"opus",description:"closure round 7 critic",prompt:"x"}}')"
-check "judge-ro on a CLOSURE-CHECK prompt line, no ESCALATION line -> still deny (decision 1606)" block \
+check "judge-ro on a CLOSURE-CHECK prompt line, no REASON line -> still deny (decision 1606)" block \
     "$(agent judge-ro opus $'CLOSURE-CHECK KEY-1 plan r7 0123456789ab\nreview it')"
 check "a name that only contains closure-writer is not the pinned type" allow "$(agent my-closure-writer opus 'x')"
 

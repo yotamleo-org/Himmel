@@ -8,9 +8,18 @@
 #
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
 #
-# Usage: bash scripts/cr/test-impacted-suites.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
+# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
+impacted_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) impacted_part="$2" ;;
+        *) echo "test-impacted-suites.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$impacted_part" = "$1" ]; }
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 export HIMMEL_FAST_LOCAL_CLOSURE=1
 export HIMMEL_IMPACTED_MEMO=0
@@ -110,6 +119,16 @@ change() {
 }
 run_is() { ( cd "$FX" && bash "$IS" "$@" 2>/dev/null ); }
 
+TV="" TC="" LX="" LT="" LS=""
+TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
+lx_old() {
+    local days="$1" e st; shift
+    e=$(( $(date +%s) - days * 86400 ))
+    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
+    touch -h -t "$st" "$@"
+}
+
+if _part a; then
 change scripts/machine-setup/uninstall-plugins.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "uninstall-plugins.sh -> scripts/test-uninstall.sh (one dir up)"; else fail "test-uninstall.sh not listed: $out"; fi
@@ -569,11 +588,17 @@ if [ -s "$RN/ci-late.yml" ] && ! readiness_manifest_wired "$RS" "$RN/ci-late.yml
 rm -rf "$RN"
 
 mkdir -p "$FX/pkg-npm"
+NPD="$(fixture_mktemp_dir)" || exit 1
+mkdir -p "$NPD/package"
+printf '{ "name": "picocolors", "version": "1.1.1", "main": "index.js" }\n' > "$NPD/package/package.json"
+printf 'module.exports = { red: (s) => s };\n' > "$NPD/package/index.js"
+tar -czf "$FX/pkg-npm/picocolors.tgz" -C "$NPD" package || exit 1
+rm -rf "$NPD"
 cat > "$FX/pkg-npm/package.json" <<'JSON'
 {
   "name": "fixture-npm",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
@@ -583,12 +608,10 @@ cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
-    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "1.1.1" } },
+    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "file:picocolors.tgz" } },
     "node_modules/picocolors": {
       "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
-      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
-      "license": "ISC"
+      "resolved": "file:picocolors.tgz"
     }
   }
 }
@@ -682,6 +705,8 @@ git -C "$FX" commit -q -m "chore: add nolock fixture package"
 out="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'no lockfile' && grepq "$out" 'pkg-nolock'; then pass "--run: missing lockfile is a hard FAIL naming the package dir (rc2), never a SKIP"; else fail "--run missing-lockfile: rc=$rc out=$out"; fi
 if ! grepq "$out" 'should-not-run'; then pass "--run: the suite itself never ran after a failed install"; else fail "suite ran despite a missing lockfile: $out"; fi
+err="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 >/dev/null )"
+if grepq "$err" '^impacted-suites: FAIL_INSTALL pkg-nolock/test-nolock\.sh '; then pass "--run: FAIL_INSTALL reaches stderr, where knockout-gate.sh reads it"; else fail "--run FAIL_INSTALL not on stderr: $err"; fi
 
 rm -f "$FX/package.json"
 mkf scripts/test-no-deps.sh 'echo unaffected'
@@ -1581,6 +1606,9 @@ printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
 mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
 printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 printf "run('lm.ts');\nimport '../../../../scripts/foo-lib.mjs';\n" > "$CJ/marketplace/plugins/luna-mcp/tests/e.test.ts"
+mkdir -p "$CJ/scripts/lib/tests"
+printf '// sl\n' > "$CJ/scripts/sl-store.mjs"
+printf "import '../../sl-store.mjs';\n" > "$CJ/scripts/lib/tests/s.test.mjs"
 git -C "$CJ" add -A
 git -C "$CJ" commit -q -m "chore: suites"
 j_root="$(git -C "$CJ" rev-parse HEAD)"
@@ -1605,6 +1633,10 @@ printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
 printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
 git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
+git -C "$CJ" checkout -q -b sl "$j_base"
+printf '// changed\n' >> "$CJ/scripts/sl-store.mjs"
+git -C "$CJ" commit -q -am "fix: the lib a scripts/lib/tests suite imports"
+j_rng_sl="${j_base}..$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b lon "$j_base"
 printf '// changed\n' >> "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
 git -C "$CJ" commit -q -am "fix: the luna-mcp lib"
@@ -1635,6 +1667,12 @@ out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/live/jira-live.test.ts (CI skips it' && ! grepq "$out" -F 'NOT ACCEPTED scripts/jira/live/teardown.test.ts' && grepq "$out" -F '5 impacted, 1 without a verdict, 1 to CI'; then pass "J7 a CI-skips suite is refused and its directory neighbour accepted"; else fail "J7 CI skips: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = CI')"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7b a scripts/lib/tests suite given = CI is refused: CI writes no line for it"; else fail "J7b lib tests = CI: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
+if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
+out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
@@ -1699,7 +1737,6 @@ else
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
-TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
 TV="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TV"' EXIT
 (
@@ -1929,12 +1966,6 @@ lx_rec() {
 lx_row() { tail -n 1 "$LXL" 2>/dev/null; }
 lx_reset() { rm -rf "$LXD" "$LXL"; }
 lx_blob() { git hash-object --no-filters -- "$1" 2>/dev/null; }
-lx_old() {
-    local days="$1" e st; shift
-    e=$(( $(date +%s) - days * 86400 ))
-    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
-    touch -h -t "$st" "$@"
-}
 lx_fresh() { [ -n "$(find "$1" -prune -mtime -1 2>/dev/null)" ]; }
 H40=0123456789abcdef0123456789abcdef01234567
 H40B=fedcba9876543210fedcba9876543210fedcba98
@@ -2130,6 +2161,9 @@ else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
 
+fi
+
+if _part b; then
 echo "== fast-local classification =="
 FLX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX"' EXIT
@@ -2273,7 +2307,7 @@ out=$(fn_plan HIMMEL_SUITES_LOCAL=1)
 fl_expect 'FN7 HIMMEL_SUITES_LOCAL=1 plans the untouched suite LOCAL' '^LOCAL scripts/test-fn-other\.sh \(HIMMEL_SUITES_LOCAL=1'
 
 echo "== fast-local static floor =="
-ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" {on=1; next} on && $0 == "\"" {exit} on' "$IS")
+ff_floor=$(awk '$0 == "FAST_LOCAL_FLOOR=\"" || $0 == "FAST_LOCAL_ALWAYS=\"" {on=1; next} on && $0 == "\"" {on=0} on' "$IS")
 ff_max=$(sed -n 's/^FAST_LOCAL_MAX_SECS=//p' "$IS")
 ff_bad=""
 ff_n=0
@@ -2300,6 +2334,7 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FFL" "$FFH"' EX
 mkdir -p "$FFL/scripts/handover" "$FFL/scripts/parity" "$FFL/fixture-trust" "$FFL/plain" "$FFH/state"
 cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/cr" "$REPO_ROOT/scripts/lib" "$FFL/scripts/"
 cp "$IS" "$FFL/scripts/cr/impacted-suites.sh"
+printf 'suite_sem_dir() { printf "%%s\\n" "%s"; }\n' "$FFH/sem" >> "$FFL/scripts/lib/suite-semaphore.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FFL/scripts/handover/"
 find "$FFL/scripts" -name 'test-*.sh' -exec rm -f {} +
 printf '^fixture-trust/' > "$FFL/scripts/ci/ci-trust-paths.txt"
@@ -2342,6 +2377,42 @@ if [ "$rc" -eq 0 ] && grepq "$out" '^verdict ok'; then pass 'FF4c green floor re
 ff_change plain/data.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" 'test-ws5-invariants'; then pass 'FF5 impacted selection does not run the floor'; else fail "FF5 floor leaked into an impacted selection: rc=$rc out=$out"; fi
+git -C "$FFL" reset -q --hard "$ff_base" || exit 1
+mkdir -p "$FFL/scripts/docs"
+printf '#!/usr/bin/env bash\n! grep -q DRIFT plain/data.txt\n' > "$FFL/scripts/docs/test-workflow-page-drift.sh"
+printf 'scripts/docs/test-workflow-page-drift.sh\t1\n' >> "$FFL/scripts/ci/suite-durations.tsv"
+printf 'ok\n' > "$FFL/plain/other.txt"
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: always-list fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change plain/data.txt DRIFT
+ff_is --plan "$ff_base..HEAD"
+fl_expect 'FA1 an impacted selection plans a selected FAST_LOCAL_ALWAYS suite LOCAL-FAST' '^LOCAL-FAST scripts/docs/test-workflow-page-drift\.sh '
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pass 'FA2 the planted drift is red in --fast-local, before push'; else fail "FA2 planted drift rc=$rc out=$out"; fi
+ff_change plain/other.txt more
+ff_is --plan "$ff_base..HEAD"
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
+ff_contract="scripts/ci/test-check-manifest-coverage.sh scripts/ci/test-ci-main-cron.sh scripts/models/test-prompt-targets.sh"
+mkdir -p "$FFL/scripts/models"
+for s in $ff_contract; do
+    printf '#!/usr/bin/env bash\n! grep -q CONTRACT-BREAK fixture-trust/rule.txt\n' > "$FFL/$s"
+    awk -F '\t' -v s="$s" '$1 == s' "$REPO_ROOT/scripts/ci/suite-durations.tsv" >> "$FFL/scripts/ci/suite-durations.tsv"
+done
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: contract-suite fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change fixture-trust/rule.txt fine
+ff_is --plan "$ff_base..HEAD"
+for s in $ff_contract; do
+    fl_expect "FA4 full selection plans $s LOCAL-FAST on its committed ledger row" "^LOCAL-FAST ${s//./\\.} "
+done
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then pass 'FA4b an unlisted fast suite stays out'; else fail "FA4b unlisted suite joined the class: rc=$rc out=$out"; fi
+ff_change fixture-trust/rule.txt CONTRACT-BREAK
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=2 fail=3 '; then pass 'FA5 a break the added contract suites check is red in --fast-local, before push'; else fail "FA5 planted contract break rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="
@@ -2360,6 +2431,7 @@ mkdir -p "$FLR/scripts/ci" "$FLR/scripts/handover" "$FLR/scripts/lib" "$FLA/scri
 sed 's/^FL_LOCK_WAIT=1800$/FL_LOCK_WAIT=2/' "$IS" > "$FLA/scripts/cr/impacted-suites.sh"
 cp "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$FLA/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/ledger-append.sh" "$FLA/scripts/cr/"
+cp "$REPO_ROOT/scripts/lib/station-id.cjs" "$REPO_ROOT/scripts/lib/policy-home.cjs" "$FLA/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/"{review-default-base,suite-semaphore,proc-tree,worktree-prune-scoped}.sh "$FLA/scripts/lib/"
 sed -e 's/^suite_sem_acquire()/fl_fixture_sem_acquire()/' -e 's/^suite_sem_acquire_ranked()/fl_fixture_sem_acquire_ranked()/' "$REPO_ROOT/scripts/lib/suite-semaphore.sh" > "$FLA/scripts/lib/suite-semaphore.sh"
 cat >> "$FLA/scripts/lib/suite-semaphore.sh" <<'EOS'
@@ -2428,6 +2500,7 @@ for s in "$@"; do printf '%s: runs in PR CI (cap 60s)\n' "$s"; done
 EOS
 cat > "$FLR/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
+readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2
 set -uo pipefail
 if [ "$1" = --list ]; then
     for s in a b c; do printf '[RUN ] scripts/test-fl-%s.sh\n' "$s"; done
@@ -3127,6 +3200,37 @@ for s in a b c; do flr_row "$s" 'fail[[:space:]]+base-pass' "FLR8 simultaneous c
 flr_gate anchor
 if [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c '^RED scripts/test-fl-')" -eq 3 ]; then pass 'FLR8 gate names all three reds'; else fail "FLR8 gate missed a red: $out"; fi
 
+echo "== fast-local P3 needs a merge-base runner that declares protocol 2 =="
+flr_p3_runs() { grep -c '^P3' "$flr_runs" || :; }
+flr_case reds; flr_run
+if [ "$(flr_p3_runs)" = 1 ]; then pass 'FL-P3v2 a version-2 base runs P3'; else fail "FL-P3v2 P3 runs=$(flr_p3_runs) out=$out"; fi
+flr_header P3_status complete 'FL-P3v2 P3 completes'
+flr_v2_base=$flr_base
+flr_p3_base() {
+    git -C "$FLR" reset -q --hard "$flr_v2_base" || exit 1
+    python3 -c 'import sys; p=sys.argv[1]; s=open(p).read(); d="readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2\n"; assert d in s; open(p,"w").write(eval(sys.argv[2]))' \
+        "$FLR/scripts/ci/run-shell-tests.sh" "$1" || exit 1
+    git -C "$FLR" commit -qam 'chore: fixture base variant' || exit 1
+    flr_base=$(git -C "$FLR" rev-parse HEAD)
+    git -C "$FLR" update-ref refs/remotes/origin/main "$flr_base"
+}
+flr_p3_refused() {
+    flr_p3_base "$3"
+    flr_case reds; flr_run
+    if [ "$(flr_p3_runs)" = 0 ] && [ "$rc" -ne 0 ]; then pass "$1 no P3 run, non-zero rc"; else fail "$1 P3 runs=$(flr_p3_runs) rc=$rc out=$out"; fi
+    flr_row a "fail[[:space:]]+$2" "$1 row names $2"
+    flr_header status complete "$1 head status stays complete"
+}
+flr_p3_refused FL-P3legacy base-runner-legacy 's.replace(d, "")'
+flr_p3_refused FL-P3legacy-marker base-runner-legacy 's.replace(d, ": \"${HIMMEL_SUITE_HOST_LOCK_HELD:-}\"\n")'
+flr_p3_refused FL-P3unknown-3 base-runner-protocol-unknown 's.replace(d, d.replace("=2", "=3"))'
+flr_p3_refused FL-P3unknown-twice base-runner-protocol-unknown 's.replace(d, d + d)'
+flr_p3_refused FL-P3unknown-both base-runner-protocol-unknown 's.replace(d, d + d.replace("=2", "=3"))'
+flr_p3_refused FL-P3unknown-buried base-runner-protocol-unknown 's.replace(d, "_never() {\n" + d + "}\n")'
+git -C "$FLR" reset -q --hard "$flr_v2_base" || exit 1
+flr_base=$flr_v2_base
+git -C "$FLR" update-ref refs/remotes/origin/main "$flr_base"
+
 echo "== fast-local concurrency and comparison integrity =="
 flr_case p3-invalid; flr_run
 flr_header status complete 'FLC2 P3 does not poison head phase status'
@@ -3253,10 +3357,14 @@ rm -f "$FLR/throwaway"
 
 cp "$IS" "$FLI" || exit 1
 flr_lw_log="$FLH/lock-wait.log"
+flr_lw_is_within_elapsed_jitter() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -le "$2" ] && [ "$1" -ge $(($2 - 10)) ]
+}
 flr_case lock-wait-default
 : > "$flr_lw_log"
 flr_run FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW1 default unset SUITE_LOCK_WAIT passes 1800 to suite_sem_acquire'; else fail "FL-LW1 unset SUITE_LOCK_WAIT: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW1 record lock_wait default 1800'
 flr_header deadline 4080 'FL-LW1 record deadline default 4080'
 flr_inner() {
@@ -3267,7 +3375,7 @@ flr_inner 120 'FL-IW1 unset SUITE_LOCK_WAIT passes the 120s inner wait to the ph
 flr_case lock-wait-override
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=1800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW2 SUITE_LOCK_WAIT=1800 propagates 1800 into suite_sem_acquire'; else fail "FL-LW2 SUITE_LOCK_WAIT=1800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 1800 'FL-LW2 record lock_wait 1800'
 flr_header deadline 5520 'FL-LW2 record deadline covers the 1800s lock wait and three 600s inner waits'
 flr_inner 600 'FL-IW2 SUITE_LOCK_WAIT=1800 caps the inner wait at 600'
@@ -3281,13 +3389,13 @@ flr_header deadline 4320 'FL-IW3 record deadline adds three scaled inner waits'
 flr_case lock-wait-leading-zero
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=01800 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass 'FL-LW3 SUITE_LOCK_WAIT=01800 parses as decimal 1800'; else fail "FL-LW3 SUITE_LOCK_WAIT=01800: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header deadline 5520 'FL-LW3 record deadline extends to 5520 for leading-zero 01800'
 
 flr_case lock-wait-smaller
 : > "$flr_lw_log"
 flr_run SUITE_LOCK_WAIT=30 FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 30 ]; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 30; then pass 'FL-LW4 SUITE_LOCK_WAIT=30 propagates 30 into suite_sem_acquire'; else fail "FL-LW4 SUITE_LOCK_WAIT=30: rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
 flr_header lock_wait 30 'FL-LW4 record lock_wait 30'
 flr_header deadline 2880 'FL-LW4 smaller SUITE_LOCK_WAIT does not shrink deadline below 2880'
 flr_inner 30 'FL-IW4 SUITE_LOCK_WAIT=30 passes an inner wait of 30'
@@ -3298,7 +3406,7 @@ for fl_lw_spec in 'empty:' 'zero:0' 'zeros:000' 'neg:-5' 'alpha:abc' 'suffix:180
     flr_case "lock-wait-bad-$fl_lw_tag"
     : > "$flr_lw_log"
     flr_run SUITE_LOCK_WAIT="$fl_lw_val" FL_FIXTURE_LOCK_WAIT_LOG="$flr_lw_log"
-    if [ "$rc" -eq 0 ] && [ "$(cat "$flr_lw_log")" = 1800 ]; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
+    if [ "$rc" -eq 0 ] && flr_lw_is_within_elapsed_jitter "$(cat "$flr_lw_log")" 1800; then pass "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val) falls back to 1800"; else fail "FL-LW5 invalid SUITE_LOCK_WAIT ($fl_lw_tag=$fl_lw_val): rc=$rc got=$(cat "$flr_lw_log") out=$out"; fi
     flr_header lock_wait 1800 "FL-LW5 record lock_wait 1800 for invalid $fl_lw_tag"
     flr_header deadline 4080 "FL-LW5 record deadline 4080 for invalid $fl_lw_tag"
 done
@@ -3743,6 +3851,9 @@ fi
 
 if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
 
+fi
+
+if _part a; then
 dm_head="$(git -C "$FX" rev-parse HEAD)"
 dm_c="$FX/.git/dm-candidates"
 dm_t="$FX/.git/dm-targets"
@@ -3792,6 +3903,9 @@ if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention
 ( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
+fi
+
+if _part b; then
 esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
 esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
 esc_bad=""
@@ -3914,6 +4028,9 @@ else
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
+fi
+
+if _part a; then
 # shellcheck source=scripts/lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
@@ -3962,6 +4079,9 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+fi
+
+if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$PX"' EXIT
@@ -4089,6 +4209,64 @@ px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
 px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
+
+MT="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$MT" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+)
+MT_SUITE=scripts/evidence/test-mutate-targets.sh
+mt_mk() { mkdir -p "$MT/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$MT/$1"; }
+mt_mk "$MT_SUITE" '# fixture: names no scanned file'
+mt_mk scripts/evidence/drivers/himmel/1.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/targ.sh:2\necho x'
+mt_mk scripts/evidence/drivers/himmel/2.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/textt.sh::echo target: a, b\necho x'
+mt_mk scripts/evidence/drivers/himmel/3.sh $'# evidence: x\n# verify: fix\n# mutate: scripts/tools/old.sh:2\necho x'
+mt_mk scripts/tools/targ.sh $'# t\necho target'
+mt_mk scripts/tools/textt.sh $'# t\necho target: a, b'
+mt_mk scripts/tools/old.sh $'# t\necho renamed target'
+mt_mk scripts/tools/other.sh $'# t\necho other'
+git -C "$MT" add -A
+git -C "$MT" commit -q -m "chore: base"
+mt_commit() {
+    git -C "$MT" add -A || return 1
+    git -C "$MT" commit -q -m "fix: $1" || return 1
+    mt_range="$(git -C "$MT" rev-parse HEAD~1)..$(git -C "$MT" rev-parse HEAD)"
+}
+mt_change() { printf '# changed\n' >> "$MT/$1" && mt_commit "change $1"; }
+mt_is() { ( cd "$MT" && bash "$IS" "$@" 2>/dev/null ); }
+
+mt_change scripts/tools/targ.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: plain selects test-mutate-targets.sh for a line-form target edit"; else fail "mutate target: plain: $out"; fi
+mt_shim="$MT/.git/shim"
+mkdir -p "$mt_shim"
+printf '%s\n' '#!/bin/sh' 'if [ "$1" = -v ] && [ "$2" = "^$" ]; then exit 2; fi' 'exec /usr/bin/grep "$@"' > "$mt_shim/grep"
+chmod +x "$mt_shim/grep"
+mt_err="$( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" 2>&1 >/dev/null )"
+mt_rc=0
+( cd "$MT" && PATH="$mt_shim:$PATH" bash "$IS" "$mt_range" >/dev/null 2>&1 ) || mt_rc=$?
+if [ "$mt_rc" -eq 2 ] && grepq "$mt_err" -F "listing the mutation target paths failed"; then pass "mutate target: a failing path-list stage stops with io_fail, not an empty list"; else fail "mutate target: path-list failure: rc=$mt_rc err=$mt_err"; fi
+out="$(mt_is "$mt_range" --shell)"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: --shell selects test-mutate-targets.sh"; else fail "mutate target: --shell: $out"; fi
+printf '%s\n' scripts/tools/targ.sh > "$MT/mt-paths.txt"
+out="$( cd "$MT" && bash "$IS" --paths-file "$MT/mt-paths.txt" "$mt_range" 2>/dev/null )"
+if grepq "$out" -Fx "scripts/tools/targ.sh	$MT_SUITE"; then pass "mutate target: --paths-file pairs the target with test-mutate-targets.sh"; else fail "mutate target: --paths-file: $out"; fi
+mt_change scripts/tools/textt.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: a text-form target whose text holds a comma and a colon is read by its path"; else fail "mutate target: text form: $out"; fi
+git -C "$MT" mv scripts/tools/old.sh scripts/tools/new.sh && mt_commit "rename old.sh"
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: rename old name selects test-mutate-targets.sh"; else fail "mutate target: rename old name: $out"; fi
+mt_change scripts/evidence/drivers/himmel/1.sh
+out="$(mt_is "$mt_range")"
+if grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: driver edited selects test-mutate-targets.sh"; else fail "mutate target: driver edited: $out"; fi
+mt_change scripts/tools/other.sh
+out="$(mt_is "$mt_range")"
+if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
+rm -rf "$MT"
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

@@ -59,11 +59,11 @@
 #   0 - lane completed (including the CR_PROFILE=none / empty-diff /
 #       fail-open-degrade cases - none of those are aborts).
 #   2 - usage error: --head or --branch missing.
+#   5 - ABORT: critic-panel.sh exit 5; findings stay on stdout, no availability row.
 #   7 - ABORT, never a degrade. The --head given here names no commit in this
-#       repo (checked before any git command consumes it); origin/<base> could
-#       not be fetched, or the base names no commit; critic-panel.sh's
-#       --head/--branch/--base-sha pin mismatch, on the first attempt OR the
-#       rtk retry; or a panel exit 6 whose refusal could not be recorded.
+#       repo (checked before any git command consumes it); origin/<base> not
+#       fetched or naming no commit; critic-panel.sh's --head/--branch/--base-sha
+#       pin mismatch (either attempt); or a panel exit 6 refusal not recorded.
 #   96 - a chokepoint seam differs from the session's launch env.
 #
 # bash 3.2-safe (Git Bash on Windows and Linux).
@@ -185,6 +185,12 @@ PINABORTRETRY
                 fi
             fi
         fi
+        if [ "$panel_rc" -eq 5 ]; then
+            [ -z "$docs_audit_panel_findings" ] || printf '%s\n' "$docs_audit_panel_findings"
+            printf '%s\n' "$docs_audit_panel_avail_lines" | grep -v '^panel-availability: ' >&2
+            echo "/pr-check ABORT - docs-audit critic-panel.sh exit 5: the panel could not record its result (CR-ledger append failed, or git metadata or diff computation failed). Nothing is certified; any findings above are NOT saved. Fix the cause and re-run /pr-check from step 1." >&2
+            exit 5
+        fi
         if [ "$panel_rc" -ne 0 ]; then
             if [ "$panel_rc" -eq 6 ]; then
                 case "$docs_audit_panel_avail_lines" in
@@ -196,8 +202,6 @@ PINABORTRETRY
                 echo "docs-audit critic panel REFUSED to certify this run (exit 6: the citation-guard digest could not be computed - fix sha256sum/shasum); the CR marker stays held at this SHA until the panel is re-run on a new HEAD" >&2
             elif [ "$panel_rc" -eq 9 ]; then
                 echo "docs-audit critic panel found no cross-family critic (exit 9: review-family mode, reason in the panel lines below); the CR marker and the merge gate hold this head until a cross-family critic passes" >&2
-            elif [ "$panel_rc" -eq 5 ]; then
-                echo "docs-audit critic panel could not record its result on the CR ledger (exit 5: CR-ledger append failed); this run is not certified, so re-run the panel once the ledger path is fixed" >&2
             elif [ "$panel_rc" -eq 2 ]; then
                 case "$docs_audit_panel_avail_lines" in
                 *"mktemp failed"*)
