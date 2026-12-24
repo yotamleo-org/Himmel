@@ -46,7 +46,7 @@ const fakeJira = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
     if (url.searchParams.get('fields') === 'summary,issuetype,description') {
       return answer({ key: got, fields: { summary: 's', issuetype: { name: 'Task' }, description: null } });
     }
-    return answer({ key: got, fields: { fixVersions: [], labels: [] } });
+    return answer({ key: got, fields: { fixVersions: [], labels: [], status: { name: 'Done', statusCategory: { key: 'done' } } } });
   }
   if (method === 'GET' && path.endsWith('/comment')) {
     return answer({ comments: [{ id: '1', author: { displayName: 'Ann' }, created: '2026-12-01T00:00:00.000Z', body: { type: 'doc', version: 1, content: [] } }] });
