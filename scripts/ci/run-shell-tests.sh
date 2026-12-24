@@ -1886,7 +1886,61 @@ fi
 
 suites_file=$(mktemp)
 suites_raw=$(mktemp)
-trap '[ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
+suite_pid='' suite_ident='' watch_pid='' watch_ident=''
+_suite_ours() {
+  local _parent
+  [ -n "$1" ] || return 1
+  if [ -n "$2" ]; then proc_tree_process_identity_matches "$1" "$2"; return; fi
+  _parent=$(ps -o ppid= -p "$1") || return 1
+  [ "${_parent//[[:space:]]/}" = "$$" ]
+}
+_suite_tree() {
+  local _table
+  _table=$(ps -e -o pid=,ppid=,pgid=) || return 1
+  printf '%s\n' "$_table" | awk -v roots="$1" -v self="$$" '
+    { pid[NR] = $1; ppid[NR] = $2; pgid[NR] = $3 }
+    END {
+      n = split(roots, r, " ")
+      for (i = 1; i <= n; i++) want[r[i]] = 1
+      do {
+        more = 0
+        for (i = 1; i <= NR; i++)
+          if (!(pid[i] in got) && pid[i] > 1 && pid[i] != self && ((pid[i] in want) || (ppid[i] in want) || (pgid[i] in want))) {
+            got[pid[i]] = 1; want[pid[i]] = 1; more = 1; print pid[i]
+          }
+      } while (more)
+    }'
+}
+_suite_stop() {
+  local _pid _ident _i _n=0 _live=""
+  local -a _pids=() _ids=()
+  ! proc_tree_is_windows || return 0
+  ! _suite_ours "$watch_pid" "$watch_ident" || kill -TERM -"$watch_pid" 2>/dev/null
+  _suite_ours "$suite_pid" "$suite_ident" || return 0
+  for _pid in $(_suite_tree "$suite_pid"); do
+    _ident=$(proc_tree_process_identity "$_pid") || continue
+    _pids[${#_pids[@]}]="$_pid"
+    _ids[${#_ids[@]}]="$_ident"
+  done
+  for (( _i = 0; _i < ${#_pids[@]}; _i++ )); do
+    ! proc_tree_process_identity_matches "${_pids[_i]}" "${_ids[_i]}" || kill -TERM "${_pids[_i]}" 2>/dev/null
+  done
+  while :; do
+    _live=""
+    for (( _i = 0; _i < ${#_pids[@]}; _i++ )); do
+      ! proc_tree_process_identity_matches "${_pids[_i]}" "${_ids[_i]}" || _live="$_live ${_pids[_i]}"
+    done
+    [ -n "$_live" ] && [ "$_n" -lt 30 ] || break
+    sleep 0.1
+    _n=$((_n + 1))
+  done
+  [ -n "$_live" ] || return 0
+  for _pid in $(_suite_tree "$_live"); do
+    _ident=$(proc_tree_process_identity "$_pid") || continue
+    ! proc_tree_process_identity_matches "$_pid" "$_ident" || kill -KILL "$_pid" 2>/dev/null
+  done
+}
+trap '[ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
 
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null
@@ -2926,6 +2980,10 @@ _suite_attempts() {
   watch_pid=$!
   set +m
   exec 9>&-
+  if [ -z "${_lane_live:-}" ]; then
+    suite_ident=$(proc_tree_process_identity "$suite_pid") || suite_ident=''
+    watch_ident=$(proc_tree_process_identity "$watch_pid") || watch_ident=''
+  fi
   if [ -n "${_lane_live:-}" ]; then
     if ! printf 'suite_pid=%s watch_pid=%s suite_tmp=%q log=%q\n_live_complete=1\n' \
       "$suite_pid" "$watch_pid" "$suite_tmp" "$log" > "$_lane_live.$_attempt.1"; then

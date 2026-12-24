@@ -3346,7 +3346,7 @@ SHEOF
   _foreign=$!
   set -m
   # shellcheck disable=SC2016  # expands in the runner's own shell
-  pj_run SUITE_JOBS="$_jobs" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
+  pj_run SUITE_JOBS="$_jobs" SUITE_TIMEOUT="$st_cap" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
   _pid=$!
   set +m
   if st_wait '[ -e "$pj/ready" ]'; then
@@ -3362,6 +3362,7 @@ SHEOF
       ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
     done
   fi
+  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
     && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
     pass "51: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
@@ -3370,15 +3371,40 @@ SHEOF
   fi
   for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
   kill -KILL "$_foreign" 2>/dev/null
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
   rm -rf "$pj"
 }
-st_case 1 TERM 143 own
+st_cap=$((100000 + $$))
 st_int=130
 # shellcheck disable=SC2016  # expands in the runner's bash
 [ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129
+st_case 1 TERM 143 own
 st_case 1 INT "$st_int" own
 st_case 1 HUP 129 own
 st_case 1 none 0 group
 st_case 2 TERM 143 group
+st_reuse=$(
+  # shellcheck source=../lib/proc-tree.sh
+  # shellcheck disable=SC1091
+  . "$RST_FIXTURE_DIR/../lib/proc-tree.sh"
+  eval "$(sed -n '/^_suite_ours() {/,/^trap /{/^trap /!p;}' "$RUNNER")"
+  set -m
+  sleep 600 & _p=$!
+  set +m
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an earlier process' watch_pid=$_p watch_ident='posix:an earlier process'
+  _suite_stop
+  st_alive "$_p" && printf 'kept '
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_ident=$(proc_tree_process_identity "$_p") watch_pid=''
+  _suite_stop
+  wait "$_p" 2>/dev/null
+  st_alive "$_p" || printf 'stopped'
+)
+if [ "$st_reuse" = 'kept stopped' ]; then
+  pass "51: a reused process number is left alone, the recorded process is stopped"
+else
+  fail "51: reused number: got '$st_reuse' (want 'kept stopped')"
+fi
 
 rst_tally
