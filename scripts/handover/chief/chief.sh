@@ -1727,29 +1727,41 @@ rulings_report_paragraph() {
 
 closed_above_inbox() {
     local dir
-    for dir in "$1/specs" "$1/specs/decisions"; do [ -d "$dir" ] && [ ! -x "$dir" ] && return 0; done
+    for dir in "$1" "$1/specs" "$1/specs/decisions"; do [ -d "$dir" ] && [ ! -x "$dir" ] && return 0; done
     return 1
 }
 
 rulings_inbox_paragraph() {
-    local dir real more seen="" files="" head="Handed in as the operator's words, not checked yet"
+    local dir real more file seen="" files="" head="Handed in as the operator's words, not checked yet"
     for dir in "$@"; do
         [ -d "$dir/specs/decisions/inbox" ] || closed_above_inbox "$dir" || continue
         real="$(cd -P "$dir/specs/decisions/inbox" && pwd -P)" || real="$dir"
         [ "$real" != "$seen" ] || continue
         seen="$real"
         more="$(bash "$kit/rulings-inbox.sh" list --bucket "$dir")" || { err "warning: could not list the words handed in to $dir"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$dir"; continue; }
-        [ -z "$more" ] || files="$files$more"$'\n'
+        [ -z "$more" ] || files="$files$(printf '%s\n' "$more" | while IFS= read -r file; do printf '%s\t%s\n' "$real" "$file"; done)"$'\n'
     done
     [ -n "$files" ] || return 0
     printf '%s: %s\n' "$head" "$(printf '%s' "$files" | wc -l | tr -d ' ')"
     printf '%s' "$files" | python3 -I -c '
 import os, stat, sys
 def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
-for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
+def folder(real):
+    top, *below = real.rsplit("/", 3)
+    at = os.open(top or "/", os.O_RDONLY | os.O_DIRECTORY)
+    for name in below:
+        try: deeper = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+        finally: os.close(at)
+        at = deeper
+    return at
+for line in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
+    real, path = line.split("\t", 1)
     out(path)
     try:
-        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        at = folder(real)
+        try: file = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=at)
+        finally: os.close(at)
+        with open(file, "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): raise OSError(0, "it is not a file")
             text = f.read().decode("utf-8", "replace")
     except OSError as e:
@@ -1759,17 +1771,23 @@ for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n
 }
 
 put_before_direction() {
-    local rep new
-    rep="$(cat)"
-    [ -n "$rep" ] || return 0
-    new="$(mktemp "$1.XXXXXX")" || { err "warning: could not write the $2 into $1"; return 0; }
-    if ! { cp -p "$1" "$new" && printf '%s\n' "$rep" | LC_ALL=C awk '
-            NR == FNR { rep = rep $0 "\n"; next }
-            /^## Current direction/ && !d { print rep; d = 1 }
-            { print }' - "$1" > "$new" && mv "$new" "$1"; }; then
-        rm -f "$new"
-        err "warning: could not write the $2 into $1"
-    fi
+    python3 -I -c '
+import os, re, sys, tempfile
+doc, words = sys.argv[1], sys.stdin.buffer.read().rstrip(b"\n")
+if not words: sys.exit()
+with open(doc, "rb") as f: mode, old = os.fstat(f.fileno()).st_mode & 0o7777, f.read()
+place = re.search(rb"^## Current direction", old, re.M)
+if not place: sys.exit()
+fd, new = tempfile.mkstemp(prefix=os.path.basename(doc) + ".", dir=os.path.dirname(doc) or ".")
+try:
+    with open(fd, "wb") as f:
+        os.fchmod(fd, mode)
+        f.write(old[:place.start()] + words + b"\n\n" + old[place.start():])
+    os.replace(new, doc)
+except BaseException:
+    os.unlink(new)
+    raise
+' "$1" || err "warning: could not write the $2 into $1"
 }
 
 compress_direction() {

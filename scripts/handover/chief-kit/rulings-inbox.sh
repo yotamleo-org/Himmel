@@ -129,6 +129,7 @@ cmd_add() {
         if ! taken "$inbox/$name-$n.txt"; then
             if ln "$tmp" "$inbox/$name-$n.txt" 2>/dev/null; then
                 { [ -e "$inbox/$name-$n.txt.done" ] || [ -L "$inbox/$name-$n.txt.done" ]; } || break
+                ! kept "$tmp" "$inbox/$name-$n.txt.done" || break
                 rm -f "$inbox/$name-$n.txt" || not_handed_in "$inbox cannot be written"
             else
                 taken "$inbox/$name-$n.txt" || not_handed_in "$inbox cannot be written"
@@ -149,10 +150,20 @@ head_lines() {
 }
 
 kept() {
-    local n
-    { [ -f "$1.done" ] && [ ! -L "$1.done" ] && n="$(head_lines "$1")"; } || return 1
-    case "$(LC_ALL=C sed -n "$((n + 1))p" "$1.done" | tr -d '\000')" in 'kept as: '*) ;; *) return 1 ;; esac
-    { head -n "$n" "$1.done" && tail -n "+$((n + 2))" "$1.done"; } | cmp -s - "$1"
+    [ -e "$2" ] || return 1
+    python3 -I -c '
+import os, stat, sys
+def read(path):
+    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): sys.exit(1)
+        return f.read()
+try: words, done = read(sys.argv[1]), read(sys.argv[2])
+except OSError: sys.exit(1)
+head, gap, text = words.partition(b"\n\n")
+mark = head + b"\nkept as: "
+said, end, rest = done[len(mark):].partition(b"\n")
+sys.exit(not (gap and done.startswith(mark) and said.strip() and end and rest == b"\n" + text))
+' "$1" "$2"
 }
 
 cmd_list() {
@@ -164,7 +175,7 @@ cmd_list() {
     [ -d "$inbox" ] || return 0
     { [ -r "$inbox" ] && [ -x "$inbox" ]; } || die "$inbox cannot be read"
     for f in "$inbox"/*.txt; do
-        if [ -f "$f" ] && [ ! -L "$f" ] && ! kept "$f"; then printf '%s\n' "${f##*/}"; fi
+        if [ -f "$f" ] && [ ! -L "$f" ] && ! kept "$f" "$f.done"; then printf '%s\n' "${f##*/}"; fi
     done | LC_ALL=C sort -t - -k1,1 -k2,2n | while IFS= read -r f; do printf '%s/%s\n' "$inbox" "$f"; done
 }
 
@@ -176,7 +187,7 @@ cmd_done() {
     { [ -n "$name" ] && [ -n "$own" ] && [ "$real" = "$own" ] && [ -f "$file" ] && [ ! -L "$file" ]; } || die "$file is not a waiting file directly in $inbox"
     file="$own/$name"
     n="$(head_lines "$file")" || die "$file has no head lines, so it was not written by add"
-    if ! kept "$file"; then
+    if ! kept "$file" "$file.done"; then
         { [ ! -e "$file.done" ] && [ ! -L "$file.done" ]; } || die "$file.done is there already and does not hold these words; $name still waits"
         tmp="$(mktemp "$own/.$name.XXXXXX")" || { tmp=""; die "$own cannot be written; $name still waits"; }
         {
@@ -185,7 +196,7 @@ cmd_done() {
             tail -n "+$((n + 1))" "$file"
         } > "$tmp" || die "$own cannot be written; $name still waits"
         ln "$tmp" "$file.done" 2>/dev/null
-        kept "$file" || die "$own cannot be written; $name still waits"
+        kept "$file" "$file.done" || die "$own cannot be written; $name still waits"
     fi
     rm -f "$file" || die "$file is kept, but cannot be removed; run done again"
     printf '%s\n' "$file.done"
