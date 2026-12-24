@@ -28,7 +28,7 @@ printf 'headed-arm-worker: profile=worker-impl lane=native model=opus role=worke
 echo "1. replay a session whose first assistant row is <synthetic>"
 out="$(python3 -I scripts/eval/compaction-handoff/compaction-defects.py --projects "$w/projects" --launch-logs "$w/logs" \
     --since-days 0 --simulate-rule predictor=oracle,points=proxy --json)" || fail "the replay did not run"
-got="$(jq -r '.simulate_rule | "priced=\(.sessions) unknown_model=\(.skipped.unknown_model) model=\(.workers[0].model // "none")"' <<<"$out")" || fail "no replay report"
+got="$(jq -r '.simulate_rule | "priced: \(.sessions), skipped as unknown model: \(.skipped.unknown_model), model: \(.workers[0].model // "none")"' <<<"$out")" || fail "no replay report"
 echo "   $got"
-[ "$got" = "priced=1 unknown_model=0 model=claude-opus-5-5" ] || fail "the session was not priced at its first real model"
+[ "$got" = "priced: 1, skipped as unknown model: 0, model: claude-opus-5-5" ] || fail "the session was not priced at its first real model"
 echo "EVIDENCE-CLAIM holds"
