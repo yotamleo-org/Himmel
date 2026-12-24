@@ -739,7 +739,7 @@ out=$(RUN_REPO="$REPO2" run_wt prune)
 q_codex=$(find "$REPO2/.git/stray-quarantine" -path '*husk-codex.*/.codex/config.toml')
 q_nm=$(find "$REPO2/.git/stray-quarantine" -path '*husk-nm.*/node_modules/p/f')
 expect "11: a quarantined husk holding .codex/config.toml is not deleted" "$out" test -n "$q_codex"
-expect "11: a quarantined husk holding node_modules only is deleted beside it" "$out" test -z "$q_nm"
+expect "11: a quarantined husk holding node_modules only is deleted beside it" "$out" test -z "$q_nm" -a ! -e "$HUSK_NM"
 printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
 out=$(RUN_REPO="$REPO2" run_wt prune --pr-cache "$TMP_ROOT/branch-scoped.snap")
 expect "11: a branch-scoped PR list is refused on a plain prune" "$out" grepq "$out" -F "worktree: --pr-cache: needs --only"
@@ -779,6 +779,21 @@ K_UNR=$(mk_wt k15unr feat/k15unr 1) || exit 1
 out=$(T3_USERDATA="$TMP_ROOT/t3bad" run_wt prune)
 expect "15: T3 not readable keeps" "$out" is_dir "$K_UNR"
 expect "15: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
+RO=$(mk_fix_repo repoO) || exit 1
+for odd in number:7 true:true relative:'"nowhere/tree"'; do
+    name="${odd%%:*}"
+    K_ODD=$(mkw "$RO" "odd-$name" "feat/odd-$name" 1) || exit 1
+    t3_table "$TMP_ROOT/t3odd-$name" "$RO" || exit 1
+    python3 -I - "$TMP_ROOT/t3odd-$name/statev2.sqlite" "${odd#*:}" <<'PY' || exit 1
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-odd',NULL,NULL,?)", ('{"worktreePath": %s}' % sys.argv[2],))
+con.commit()
+PY
+    out=$(T3_USERDATA="$TMP_ROOT/t3odd-$name" RUN_REPO="$RO" run_wt prune)
+    expect "15: a folder entry that is a $name value keeps every tree, beside a good record" "$out" is_dir "$K_ODD"
+    expect "15: and says the threads cannot be read ($name)" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
+done
 TAKE_DIR="$TMP_ROOT/take-bin"
 mkdir -p "$TAKE_DIR"
 cat > "$TAKE_DIR/git" <<'SHIM'
@@ -929,7 +944,9 @@ for path in landed merged detached parked superseded; do
         case "$kind" in
             changed) echo changed >> "$wt/README" ;;
             notes) echo mine > "$wt/notes.txt" ;;
-            unreadable) rm -f "$wt/.git" ;;
+            unreadable)
+                echo "gitdir: $TMP_ROOT/no-such-gitdir" > "$wt/.git"
+                ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || { echo "setup: git still reads $wt" >&2; exit 1; } ;;
         esac
         S_TREES+=("$wt")
     done
