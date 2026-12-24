@@ -2962,9 +2962,84 @@ qmd_fork_holds_index() {
   return 1
 }
 
+qmd_fork_plain_checkout() {
+  local d="$1" top
+  [ -d "$d/.git" ] && [ ! -L "$d" ] && [ ! -L "$d/.git" ] && [ -f "$d/.git/config" ] && [ ! -L "$d/.git/config" ] || return 1
+  case "$d" in
+    "$HOME"/*) ! target_has_symlinked_component_below_home "$d" || return 1 ;;
+    *) [ "$(_qmd_canonical_dir "$d" 2>/dev/null)" = "$d" ] || return 1 ;;
+  esac
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ] && [ "$top" -ef "$d" ]
+}
+
+qmd_fork_mark_kept() {
+  local fork recorded
+  [ "$DRY_RUN" -eq 0 ] && [ "$HALTED" -eq 0 ] || return 0
+  fork="$(_qmd_fork_dir)"
+  recorded="$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"
+  [ "$recorded" -ef "$fork" ] && qmd_fork_plain_checkout "$fork" && ! suspicious_rm_path "$fork" || return 0
+  git --git-dir="$fork/.git" config --local himmel.created true >/dev/null 2>&1 || true
+}
+
+qmd_fork_recorded() {
+  local fork="$1" p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="$(dirname -- "$p")"
+    if [ "$p" = "$fork" ] || [ "$p" -ef "$fork" ]; then return 0; fi
+  done <<EOF
+$(prov_read_units --row qmd-fork --kind file | jq -r '.path // empty')
+EOF
+  return 1
+}
+
+_qmd_marked_into=0
+qmd_marked_checkout() {
+  local fork u link lu target cfork
+  case "${PROV_READ_STATE:-}" in ok|missing) ;; *) return 1 ;; esac
+  fork="$(_qmd_fork_dir)"
+  qmd_fork_plain_checkout "$fork" || return 1
+  [ "$(git --git-dir="$fork/.git" config --local --get himmel.created 2>/dev/null)" = true ] || return 1
+  ! qmd_fork_recorded "$fork" || return 1
+  u=$(jq -nc --arg p "$fork/.himmel-build-ok" '{kind:"file",path:$p}')
+  link="$(_qmd_global_dir)"
+  if [ -L "$link" ] && target="$(_qmd_canonical_dir "$link" 2>/dev/null)" && cfork="$(_qmd_canonical_dir "$fork")"; then
+    case "$target/" in "$cfork"/*) _qmd_marked_into=1 ;; esac
+  fi
+  [ "$HALTED" -eq 0 ] && qmd_stop_server "$u"
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd"; then
+    qmd_unwire_fork_checkout "$u" marked
+  else
+    qmd_fork_kept_hint "$u"
+    return 0
+  fi
+  [ "$_qmd_marked_into" -eq 1 ] || return 0
+  [ -z "$(prov_read_units --row qmd-fork --kind symlink --path "$link")" ] || return 0
+  lu=$(jq -nc --arg p "$link" '{kind:"symlink",path:$p}')
+  if [ -e "$fork" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: would remove $link only if the qmd checkout is removed"
+    else
+      echo "  kept: $link (the qmd global symlink into the checkout, which was not removed)"
+    fi
+    prov_read_outcome kept "$lu" "checkout-kept"
+  elif guarded run rm -f -- "$link"; then
+    echo "  removed: $link (qmd global symlink)"
+    prov_read_outcome removed "$lu" "ours"
+  else
+    echo "  WARN: could not remove $link" >&2
+    fail_step "qmd-fork ledger remove: $link"
+    prov_read_outcome failed "$lu" "step-failed"
+  fi
+}
+
 qmd_unwire_fork_checkout() {
   local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop
-  verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
+  if [ "${2:-}" = marked ]; then
+    verdict="remove ours"
+  else
+    verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
+  fi
   action="${verdict%% *}"; reason="${verdict#* }"
   path=$(printf '%s' "$u" | jq -r '.path // empty')
   if [ "$action" != "remove" ] || [ -z "$path" ]; then
@@ -3204,6 +3279,7 @@ EOF
           else
             qmd_fork_kept_hint "$_u"
           fi
+          qmd_fork_mark_kept "$_u"
         else
           _qmd_stub_unit="$_u"
         fi ;;
@@ -3211,6 +3287,7 @@ EOF
   done <<EOF
 $_qmd_units
 EOF
+  qmd_marked_checkout || true
   while IFS= read -r _u; do
     [ -n "$_u" ] || continue
     [ "$(printf '%s' "$_u" | jq -r '.kind // ""')" = "symlink" ] || continue
@@ -3218,6 +3295,14 @@ EOF
   done <<EOF
 $_qmd_units
 EOF
+elif qmd_marked_checkout; then
+  if [ "$PURGE_STATE" -eq 1 ]; then
+    if [ "$_qmd_marked_into" -eq 1 ]; then
+      echo "  kept: a qmd collection (your search index is never changed)"
+    else
+      echo "  kept (no ledger): $(_qmd_global_dir) and its index collection — provenance cannot tell a himmel-created qmd from a pre-existing one without a ledger"
+    fi
+  fi
 elif [ "$PURGE_STATE" -eq 1 ]; then
   echo "  kept (no ledger): $(_qmd_fork_dir), $(_qmd_global_dir) and its index collection — provenance cannot tell a himmel-created qmd from a pre-existing one without a ledger"
 fi
