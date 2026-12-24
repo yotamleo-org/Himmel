@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: hooks that himmel's old installer wrote into a user's own profile keep working, because the files they call stay where they are.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 fail=0

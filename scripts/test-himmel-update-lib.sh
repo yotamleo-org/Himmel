@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sources himmel-update.sh via its HIMMEL_UPDATE_LIB seam, so review-panel
 # detection and the stale-cadence report run in isolation.
+# Promise: an update does not rebuild under a running review, and it tells the user when a scheduled job's runner is out of date.
 set -uo pipefail
 export HERMES_HOME=/nonexistent/hermes
 
@@ -9,7 +10,9 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 HIMMEL_UPDATE_LIB=1 . "$HERE/himmel-update.sh"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-lib.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=lib/himmel-tmp.sh
+. "$HERE/lib/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir himmel-update-lib)" || exit 1; trap 'rm -rf "$tmp"' EXIT
 fail=0
 
 check() {
