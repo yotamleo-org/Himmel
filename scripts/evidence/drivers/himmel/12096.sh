@@ -43,7 +43,7 @@ jq -n --arg r "$PLUG" '{version:2,plugins:({a:"a",h:"h"} | to_entries
     | map({key:(.key+"@mp"), value:[{scope:"user",installPath:($r+"/"+.value),version:"1"}]})
     | from_entries)}' > "$CL/installed_plugins.json"
 printf '{"profiles":{"design":{"enable":["a@mp","h@mp"]}}}\n' > "$T/pp.json"
-printf '{"profiles":{"design":{"fromProfiles":["design"]}}}\n' > "$T/agy.json"
+printf '{"profiles":{"design":{"fromProfiles":["design"],"resolve":"addon"}}}\n' > "$T/agy.json"
 printf 'base config\n' > "$CX/config.toml"
 printf 'fixture, not a credential\n' > "$CX/auth.json"
 printf '# skill\n' > "$CX/skills/userskill/SKILL.md"

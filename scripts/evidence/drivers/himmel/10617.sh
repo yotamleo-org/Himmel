@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the bypass-launchd suite's 7-day-cap row builds its far-future --until date with a fallback that works under BSD date (no -d), and the suite's first section (a billed request launches only on the operator's go code) passes when the scratch home sits behind a symlink, as a macOS temp dir does.
 # not-shown: the rest of the suite (about 40 minutes), a real macOS runner, and the BSD-like shim section.
-# mutate: scripts/station-ops/test-bypass-launchd.sh:420
+# mutate: scripts/station-ops/test-bypass-launchd.sh::--until "$(date -u -d '+30 days'
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -40,10 +40,10 @@ else
 fi
 SHIM
 chmod +x "$work/bsd/date"
-line="$(sed -n '420p' "$suite")"
+line="$(grep -F -- "--until \"\$(date -u -d" "$suite" | head -n 1)"
 # shellcheck disable=SC2016
 expr="$(printf '%s\n' "$line" | sed -n 's/.*--until "\(\$(date [^)]*)\)".*/\1/p')"
-[ -n "$expr" ] || fail "the far --until date expression is gone from the suite's line 420"
+[ -n "$expr" ] || fail "the far --until date expression is gone from the suite"
 [ "$(PATH="$work/bsd:$PATH" bash -c 'command -v date')" = "$work/bsd/date" ] || fail "the date shim is not the date the suite row resolves"
 far="$(PATH="$work/bsd:$PATH" REAL_DATE="$real_date" bash -c "printf '%s' \"$expr\"" 2>"$work/far.err")"
 expected="$("$real_date" -u -d '+30 days' +%F 2>/dev/null || "$real_date" -u -v+30d +%F)"

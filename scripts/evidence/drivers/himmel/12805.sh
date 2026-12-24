@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: one warden pass caps the scope of a top-level builder and of a top-level judge thread, one that has no parent such as an mcp:launch thread, and still leaves the scopes of a chief, a sub-chief, a registry chief and a thread of an unknown role uncapped.
-# mutate: scripts/station-ops/cgroup-warden.ts:93
+# mutate: scripts/station-ops/cgroup-warden.ts::["builder", "judge"].includes(node.role)
 # tools: bun
 set -u
 # not-shown: real systemd scopes under https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html, the live fleet API, a real out-of-memory kill and a live station via himmelctl cgroup status
@@ -41,7 +41,8 @@ await tick({
     t3Threads: rows.map(([name, , pid]) => ({ threadId: `t-${name}`, pids: [pid] })),
   }),
   systemctl: (args: string[]) => {
-    if (args.some((a) => a.startsWith("MemoryMax="))) capped.push(args[args.indexOf("--runtime") + 1].replace(/^t3code-claude-|\.scope$/g, ""));
+    const unit = args[args.indexOf("--runtime") + 1] ?? "";
+    if (unit.endsWith(".scope") && args.some((a) => a.startsWith("MemoryMax="))) capped.push(unit.replace(/^t3code-claude-|\.scope$/g, ""));
     return true;
   },
 });
