@@ -52,6 +52,15 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
   return out;
 }
 
+function atMost(limit: number) {
+  const waiting: (() => void)[] = [];
+  let running = 0;
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    if (running < limit) running++; else await new Promise<void>((ok) => waiting.push(ok));
+    try { return await run(); } finally { const next = waiting.shift(); if (next) next(); else running--; }
+  };
+}
+
 export type FleetState = "running" | "idle" | "waiting" | "waiting for GO" | "wrapped" | "unknown";
 export type FleetRow = {
   run: string | null; pid: number | null; name: string; role: "console" | "worker" | "judge" | "consult" | "interactive" | "cloud"; model: string | null;
@@ -540,11 +549,15 @@ async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]):
     if (deps.fs.tail) {
       let t = logTails.get(file);
       if (!t) logTails.set(file, t = { st: newTail(), lines: [], trimmed: false });
-      const got = await tailRead(file, t.st, deps.fs.tail);
+      let got: TailRead | null;
+      do {
+        got = await tailRead(file, t.st, deps.fs.tail);
+        if (!got) break;
+        if (got.reset) { t.lines = []; t.trimmed = false; }
+        for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(l);
+        if (t.lines.length > LOG_LINES_KEPT) { t.lines.splice(0, t.lines.length - LOG_LINES_KEPT); t.trimmed = true; }
+      } while (got.more);
       if (!got) { logTails.delete(file); continue; }
-      if (got.reset) { t.lines = []; t.trimmed = false; }
-      for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(l);
-      if (t.lines.length > LOG_LINES_KEPT) { t.lines.splice(0, t.lines.length - LOG_LINES_KEPT); t.trimmed = true; }
       lines = t.lines;
       if (t.trimmed && !lines.some((l) => l.includes(needle))) {
         try { lines = (await deps.fs.read(file)).split("\n"); } catch { continue; }
@@ -1096,6 +1109,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
     if (regress || heads.some((h) => h.lines[0].ts < f.maxTs)) {
       if (f.lean) return again();
       for (const h of heads) while (h.more) { h.i = h.lines.length; if (!(await refill(h))) return again(); }
+      if (f.lean) return again();
       rebuild(f);
     }
     else {
@@ -1183,7 +1197,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   }));
   const seen = new Set<string>();
   const procRoot = procRootOf(opts.env, opts.platform);
-  const rows = await mapLimit(census.sessions, SESSIONS_AT_ONCE, async (c): Promise<FleetRow | null> => {
+  const inTurn = atMost(SESSIONS_AT_ONCE);
+  const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
     let launch: Record<string, string> = {};
     if (procRoot) try {
       const env = (await readFile(join(procRoot, c.pid, "environ"), "utf8")).split("\0");
@@ -1206,7 +1221,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       const mtimes = await Promise.all(paths.map((p) => stat(p).then((s) => s.mtimeMs, () => 0)));
       if (opts.now - Math.max(0, ...mtimes) > RECENT_MS && roleOf(c.name, c.doc) === "interactive") return null;
       seen.add(journal);
-      ({ view, tally, rounds } = await fold(journal, opts.fsx?.tail));
+      ({ view, tally, rounds } = await inTurn(() => fold(journal, opts.fsx?.tail)));
     }
     let doc = "", docAt = opts.now;
     if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { }
@@ -1241,7 +1256,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       eval: role === "worker" || role === "judge" ? evalRowOf({ ...ids, lane, rounds, view, doc }) : null,
       runtime: runtimeOf(rec.startedAt ?? c.startedAt, edges.get(c.doc)?.at ?? t0, doc, wrapped, opts.now, docAt),
     };
-  });
+  }));
   const described: [FleetRow, string][] = [];
   census.sessions.forEach((c, i) => { const r = rows[i]; if (r && c.doc) described.push([r, c.doc]); });
   const taken = new Set(rows.map((r) => r?.name));
