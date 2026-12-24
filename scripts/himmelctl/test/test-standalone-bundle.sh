@@ -51,7 +51,7 @@ SH
 for _sched in at atrm; do
   printf '#!/usr/bin/env bash\necho "%s stand-in: refused a scheduler change" >&2\nexit 1\n' "$_sched" > "$stubbin/$_sched"
 done
-chmod +x "$stubbin/crontab" "$stubbin/at" "$stubbin/atq" "$stubbin/atrm"
+chmod +x "$stubbin/crontab" "$stubbin/at" "$stubbin/atq" "$stubbin/atrm" || fail "the scheduler stand-ins are not in place"
 
 run_install() {
   HOME="$td/home" USERPROFILE="$td/home" \
