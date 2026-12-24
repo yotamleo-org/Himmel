@@ -40,12 +40,12 @@ rc=$?
 
 unset T3_SEND_BIN T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
 here=11111111-1111-4111-8111-111111111111 there=22222222-2222-4222-8222-222222222222
-mkdir -p "$d/home/.t3/userdata" "$d/home/.himmel" "$d/bin"
-echo "$here" >"$d/home/.t3/userdata/environment-id"
+mkdir -p "$d/home" "$d/t3/userdata" "$d/bin"
+echo "$here" >"$d/t3/userdata/environment-id"
 printf '#!/bin/sh\ncat "%s/load" "%s/there.json"\n' "$d" "$d" >"$d/bin/ssh"
 printf '#!/bin/sh\ncat "%s/t3.json"\n' "$d" >"$d/bin/t3"
 chmod +x "$d/bin/ssh" "$d/bin/t3"
-cat >"$d/home/.himmel/machines.json" <<JSON
+cat >"$d/registry.json" <<JSON
 [{"id":"here","environmentId":"$here","busyAt":0,"os":"linux","arch":"x86_64","maxSlots":1,"capabilities":["node","shell"],"quotaPool":"q","enabled":true},
 {"id":"there","environmentId":"$there","sshAlias":"there","repoPath":"/srv/himmel","os":"macos","arch":"arm64","maxSlots":1,"capabilities":["node","shell"],"quotaPool":"q","enabled":true}]
 JSON
@@ -53,7 +53,7 @@ advice() {
     echo "$1" >"$d/there.json"
     printf 'up 1 day, load average: %s, 0.00, 0.00\n4\n' "${2:-0.50}" >"$d/load"
     echo '[{"environmentId":"'"$there"'","status":"'"${3:-reachable}"'"}]' >"$d/t3.json"
-    HOME="$d/home" PATH="$d/bin:$PATH" node scripts/lanes/machine-advice.mjs advise 2>/dev/null | jq -r '.move.id'
+    HOME="$d/home" T3CODE_HOME="$d/t3" HIMMEL_MACHINES_CONFIG="$d/registry.json" PATH="$d/bin:$PATH" node scripts/lanes/machine-advice.mjs advise 2>/dev/null | jq -r '.move.id'
 }
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 [ "$(advice '{"threads":[]}')" = there ] || fail free-machine-not-named
