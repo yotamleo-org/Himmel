@@ -86,6 +86,8 @@ refused "an empty --line" --words-file "$w" --line ''
 refused "an unknown --for" --words-file "$w" --line 'an invented rule' --for someday
 refused "a --for repo: with no path" --words-file "$w" --line 'an invented rule' --for repo:
 refused "a --note with a space" --words-file "$w" --line 'an invented rule' --note 'two words'
+run add --bucket "$E" --words-file "$w" --line 'an invented rule' --for someday
+same "A1 a refused --for says to leave it out" "$(printf '%s\n' "$err" | grep -cF 'leave --for out, the chief decides')" "1"
 
 mkdir -p "$W/badln"; printf '#!/bin/sh\nexit 1\n' > "$W/badln/ln"; chmod +x "$W/badln/ln"
 rc=0; err="$(PATH="$W/badln:$PATH" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} bash "$SUT" add --bucket "$E" --line 'an invented rule' --words-file "$w" 2>&1)" || rc=$?
@@ -93,6 +95,28 @@ same "A1 an ln that always fails ends the call, with the way out and no temporar
 
 run add --bucket "$W/no-such-bucket" --line 'an invented rule' --words-file "$w"
 same "A2 a folder that is not there: exit 1, Operator rule:, and no folder is made" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$([ -e "$W/no-such-bucket" ] && echo made || echo none)" "1/1/none"
+
+S="$W/sessions"; mkdir -p "$S"
+CLAUDE_CODE_SESSION_ID=session-one run add --bucket "$S" --line 'an invented rule' --words-file "$w" --session session-nine
+same "A2 a given --session is the session, not the caller's own id" "$rc/$(sed -n 1p "$out" 2>/dev/null)" "0/session: session-nine"
+CLAUDE_CODE_SESSION_ID=session-one run add --bucket "$S" --line 'an invented rule' --words-file "$w" --session unknown
+same "A2 --session unknown is allowed" "$rc/$(sed -n 1p "$out" 2>/dev/null)" "0/session: unknown"
+CLAUDE_CODE_SESSION_ID=session-one run add --bucket "$S" --line 'an invented rule' --words-file "$w"
+same "A2 without --session it stays the caller's own id" "$rc/$(sed -n 1p "$out" 2>/dev/null)" "0/session: session-one"
+refused_session() { run add --bucket "$E" --words-file "$w" --line 'an invented rule' --session "$2"; same "A2 $1 as --session: exit 1, nothing left behind" "$rc/$(find "$E" -type f | wc -l | tr -d ' ')" "1/0"; }
+refused_session "an empty value" ''
+refused_session "a blank value" '  '
+refused_session "a value with a line break" 'one
+two'
+refused_session "a value with a bare return" "$(printf 'one\rtwo')"
+
+ready() { printf '%s\n' "$err" | grep -cF -- "\`--session $1\`"; }
+CLAUDE_CODE_SESSION_ID=session-five run add --bucket "$W/no-such-bucket" --line 'an invented rule' --words-file "$w"
+same "A2 words that are not handed in: the answer holds the caller's id, ready to copy" "$rc/$(ready session-five)" "1/1"
+CLAUDE_CODE_SESSION_ID=session-five run add --bucket "$W/no-such-bucket" --line 'an invented rule' --words-file "$w" --session session-nine
+same "A2 words that are not handed in: a given --session is the id in the answer" "$rc/$(ready session-nine)" "1/1"
+run add --bucket "$W/no-such-bucket" --line 'an invented rule' --words-file "$w"
+same "A2 words that are not handed in: with no id the answer says unknown" "$rc/$(ready unknown)" "1/1"
 
 run "done" "$first" --as 12 --bucket "$B"
 same "A2 done exits 0, the waiting file is gone" "$rc/$([ -e "$first" ] && echo there || echo gone)" "0/gone"
@@ -105,11 +129,12 @@ same "A2 the finished file and a leftover temporary file are off the list" "$rc/
 rm -f "$I/.$stamp.abcdef"
 
 cp "$second" "$W/second.keep" 2>/dev/null
-run "done" "$second" --as 'asked again, not a rule' --bucket "$B"
+run "done" "$second" --reason 'asked again, not a rule' --bucket "$B"
+same "A2 done --reason keeps the reason in the head" "$rc/$(sed '/^$/,$d' "$second.done" 2>/dev/null | tail -n 1)" "0/kept as: asked again, not a rule"
 cp "$W/second.keep" "$second" 2>/dev/null; cp "$second.done" "$W/second.done" 2>/dev/null
 run list --bucket "$B"
 same "A2 after a stop between the two steps the file is off the list" "$rc/$out" "0/"
-run "done" "$second" --as other --bucket "$B"
+run "done" "$second" --reason other --bucket "$B"
 same "A2 done again only removes the waiting file" "$rc/$([ -e "$second" ] && echo there || echo gone)/$(cmp -s "$second.done" "$W/second.done" && echo same || echo differ)" "0/gone/same"
 add --words-file "$W/words2.txt"
 third="$I/$stamp-3.txt"
@@ -127,6 +152,24 @@ done
 run "done" "$third" --as '' --bucket "$B"; same "A2 done refuses an empty --as" "$rc" "1"
 run "done" "$third" --as '  ' --bucket "$B"; same "A2 done refuses a blank --as" "$rc" "1"
 same "A2 a refused done changes nothing" "$(left)" "$before"
+
+D="$W/ways"; mkdir -p "$D"
+run add --bucket "$D" --line 'an invented rule' --words-file "$w"
+way="$out"
+refused_done() {
+    local name="$1" want="$2"; shift 2
+    run "done" "$way" --bucket "$D" "$@"
+    same "A2 done refuses $name, says what to use, and the file still waits" "$rc/$(printf '%s\n' "$err" | grep -cF -- "$want")/$(find "$D" -type f)" "1/1/$way"
+}
+refused_done "a --reason made only of digits" "use --as" --reason 12
+refused_done "a --reason of digits and spaces" "use --as" --reason ' 1 2 '
+refused_done "--as and --reason together" "not both" --as 12 --reason 'not a rule'
+refused_done "--reason and --as together" "not both" --reason 'not a rule' --as 12
+refused_done "neither --as nor --reason" "or --reason"
+refused_done "an --as that is no number" "use --reason" --as 'not a rule'
+refused_done "an empty --reason" "--reason" --reason ''
+refused_done "a --reason with a line break" "--reason" --reason 'one
+two'
 run list --bucket "$B"
 same "A2 a link in the folder is not listed" "$out" "$third"
 rm -f "$I/link.txt"
@@ -136,8 +179,8 @@ if [ "$(id -u)" -eq 0 ]; then
 else
     R="$W/readonly"; mkdir -p "$R/specs/decisions/inbox"; chmod 555 "$R/specs/decisions/inbox"
     if test_dir_unwritable "$R/specs/decisions/inbox" "A2 a folder without write right"; then
-        run add --bucket "$R" --line 'an invented rule' --words-file "$w"
-        same "A2 a folder without write right: exit 1 and Operator rule:" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')" "1/1"
+        CLAUDE_CODE_SESSION_ID=session-five run add --bucket "$R" --line 'an invented rule' --words-file "$w"
+        same "A2 a folder without write right: exit 1, Operator rule: and the caller's id" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$(ready session-five)" "1/1/1"
     fi
     chmod 755 "$R/specs/decisions/inbox"
 fi

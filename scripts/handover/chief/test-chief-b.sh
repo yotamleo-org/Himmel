@@ -1084,6 +1084,21 @@ check "12377 A4 the words change neither the direction, nor the pool lines, nor 
     "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$d77" 2>/dev/null | grep -cF "$dir91")/$(grep -c '^pool-disposition:' "$d77" 2>/dev/null)/$(sed -n 's/^decisions: //p' "$d77" 2>/dev/null)" "1/0/(46) other ruling"
 check "12377 A4 what still waits is there again, once" "$(grep -c "^$wait77: 2\$" "$d77" 2>/dev/null)/$(grep -c '^> A second invented rule\.$' "$d77" 2>/dev/null)" "1/1"
 check "12377 A4 with nothing waiting there is no paragraph" "$(grep -c "^$wait77" "$doc8b")" "0"
+from77() { grep -cxF "> session: $2" "$1" 2>/dev/null; }
+ln -s in77 "$root/tester/lnk77"
+rc77=0; out77="$(chief next --bucket lnk77 --doc "$d77" 2>&1)" || rc77=$?
+e77="$root/tester/in77/DEMO-nextleg-${today}E-chief.md"
+check "12377 A4 the same folder under a linked name shows each waiting rule once" \
+    "$rc77/$(grep -c "^$wait77: 2\$" "$e77" 2>/dev/null)/$(from77 "$e77" session-a)/$(from77 "$e77" session-b)" "0/1/1/1"
+mk91 old77 "(46) other ruling" "-" "$dir91"
+mkdir -p "$root/tester/dst77"
+add77 session-o "$root/tester/old77" "$tmp/words77b" >/dev/null
+add77 session-d "$root/tester/dst77" "$tmp/words77b" >/dev/null
+xrun92 old77 dst77
+check "12377 A4 a hand-over into another folder shows what waits in the old and in the new one" \
+    "$rc92x/$(grep -c "^$wait77: 2\$" "$doc92x" 2>/dev/null)/$(from77 "$doc92x" session-o)/$(from77 "$doc92x" session-d)" "0/1/1/1"
+rc77=0; bash "$rib" "done" "$(para77 "$doc92x" | grep '^/.*/old77/')" --reason 'invented, not a rule' --bucket "$root/tester/old77" >/dev/null 2>&1 || rc77=$?
+check "12377 A4 the path shown from the old folder closes with --bucket <old folder>" "$rc77/$(bash "$rib" list --bucket "$root/tester/old77")" "0/"
 mkdir -p "$root/tester/new77"
 f77n="$(add77 session-n "$root/tester/new77" "$tmp/words77b")"
 out77n="$(chief new --bucket new77)"
