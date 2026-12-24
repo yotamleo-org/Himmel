@@ -1146,15 +1146,16 @@ m77="$root/tester/move77/DEMO-nextleg-${today}A-chief.md"
 check "12377 A4 an inbox that becomes a link after the list is not followed either: the words come from the folder opened before" \
     "$(grep -c 'words only this user may read' "$m77" 2>/dev/null)/$(para77 "$m77" | grep -c '^> A second invented rule\.$')" "0/1"
 
-mkdir -p "$root/tester/held77/specs/decisions" "$tmp/other77/specs/decisions/inbox"
+mkdir -p "$root/tester/held77"
 f77h="$(add77 session-h "$root/tester/held77" "$tmp/words77b")"
-cp "$tmp/private77" "$tmp/other77/specs/decisions/inbox/${f77h##*/}"
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" "$root/tester/held77" "$root/tester/held77" "$tmp/other77" "$root/tester/held77" > "$rib"
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { cp -R "%s" "%s" && cp -f "%s" "%s" && mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" \
+    "$root/tester/held77" "$tmp/other77" "$tmp/private77" "$tmp/other77/specs/decisions/inbox/${f77h##*/}" \
+    "$root/tester/held77" "$root/tester/held77" "$tmp/other77" "$root/tester/held77" > "$rib"
 new77 held77
 cp "$tmp/rib77" "$rib"
 rm -f "$root/tester/held77"; mv "$root/tester/held77.away" "$root/tester/held77"
-h77="$(grep -l "^$wait77: 1\$" "$root/tester/held77/DEMO-nextleg-${today}A-chief.md" "$tmp/other77/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)"
+h77="$tmp/other77/DEMO-nextleg-${today}A-chief.md"
 check "12377 A4 the words shown are those of the folder that was opened before the list" \
     "$(grep -c 'words only this user may read' "$h77" 2>/dev/null)/$(para77 "$h77" | grep -c '^> A second invented rule\.$')" "0/1"
 
