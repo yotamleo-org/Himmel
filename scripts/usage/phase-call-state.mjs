@@ -48,6 +48,8 @@ function lastToolPhase(content) {
   return tools.length ? toolPhase(tools.at(-1)) : null;
 }
 
+export const isCopied = (record) => (record.forkedFrom ?? null) !== null;
+
 const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
 export function dayFormatter(timezone) {
@@ -156,6 +158,7 @@ export function loadState(path) {
 export function applyChunk(state, { chunk, base = 0, start, end, meta, role, prices, fmt, intervals = null }) {
   const previous = { get: (k) => (Object.hasOwn(state.seen, k) ? state.seen[k] : null) };
   const advance = (message) => { const p = lastToolPhase(message.content); if (p !== null) state.last = p; };
+  const leaveOut = (message) => { state.copies = (state.copies ?? 0) + 1; advance(message); };
   for (const [line, rel] of chunkLines(chunk, end - start, base)) {
     if (!RELEVANT.test(line)) continue;
     let r;
@@ -163,6 +166,7 @@ export function applyChunk(state, { chunk, base = 0, start, end, meta, role, pri
     if (r === null || typeof r !== 'object') continue;
     const message = r.message;
     if (r.type === 'assistant' && message !== null && typeof message === 'object' && message.usage) {
+      if (isCopied(r)) { leaveOut(message); continue; }
       let folded;
       try { folded = foldUsageCall(previous, r, start + rel); } catch (e) {
         if (!(e instanceof UsageError)) throw e;

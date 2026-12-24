@@ -84,7 +84,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
 | `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
-| `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript) and their tokens at each call's final usage |
+| `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript; a record that was copied from another transcript is no call) and their tokens at each call's final usage |
 | `usd` | the calls priced per model from `scripts/lanes/lib/model-prices.tsv`; `null` when no call was priced |
 | `mark` | `counted` (the phase is the session's whole class), `derived` (the phase is the last-tool rule), `unpriced` (some call's model has no price row; `usd` covers only the priced calls) |
 
@@ -204,9 +204,9 @@ and a missing runtime fails closed (exit 1, nothing written), never open.
 
 **State schema 2** (`<store>/phase-cost-state/<key>.json`): `schema`, `off` (the saved
 byte offset), `last` (the last-tool cursor), `agg` (`day|phase|account` to `calls, i, o, cr, c5,
-c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
+c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`, and `copies` once a copied record was left out.
 `seen` holds, for each call, its ids, model, normalized counters, the `day|phase|account` of its
-first usage and its contribution in integer nanodollars. It holds no message text and no
+first usage (`null` when the call does not count here) and its contribution in integer nanodollars. It holds no message text and no
 title; a title is reduced to a class word (`chief`, `worker`, `other`) as it is read.
 
 **Final usage.** A call is one message id (else one request id, else one line by byte
@@ -219,6 +219,14 @@ other tools. A decrease wins too; an identical repeat changes nothing. A synthet
 malformed counter or two request ids for one message is refused: the call keeps its first
 answer and `refused` counts it. A tool block in a later streaming row still moves the
 cursor. Dollars are integer nanodollars from `model-prices.tsv`, never floating sums.
+
+**Copied calls.** When a thread is continued in a new session file, that file starts with the
+old records again, and each of them carries a top-level `forkedFrom`. Such a record is a copy:
+its call counts in the transcript it was first written to and nowhere else, in the phase-cost
+rows, in the ticket totals (main and helper files) and in the `route-call` rows (a copied Agent
+or Task call is no new helper call). A copied tool block still moves the last-tool cursor, so
+the first new call of the continued file has the right phase. `copies` in the state is the
+number of copied records left out; a state without the field has left out none.
 
 **Old (schema 1) states.** A state with no `schema` field keeps a boolean seen map, which
 cannot be reused as contributions; the adapter refuses it with exit 3

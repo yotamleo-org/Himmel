@@ -1437,6 +1437,61 @@ check "store read: a records.jsonl that cannot be read stops the run (non-zero),
   "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
 check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
 
+CP="$M1/cp"
+CPA=aaaaaaaa-8888-4888-8888-00000000000a; CPB=aaaaaaaa-8888-4888-8888-00000000000b; CPC=aaaaaaaa-8888-4888-8888-00000000000c
+CPD=aaaaaaaa-8888-4888-8888-00000000000d; CPE=aaaaaaaa-8888-4888-8888-00000000000e
+cpmark() { jq -c --arg s "$CPA" '. + {forkedFrom: {sessionId: $s, messageUuid: "x"}}'; }
+cpcall() { arow "$1" "2026-11-04T10:00:$2.000Z" "$3" "$OP" 1000000 100000 5000000 0 0 "${@:4}"; }
+cpfirst() {
+  jq -nc '{type:"user",timestamp:"2026-11-04T10:00:00.000Z",message:{content:"start"}}'
+  cpcall "$CPA" 01 cp1
+  cpcall "$CPA" 02 cp2 Bash '{"command":"git commit -m x"}'
+  cpcall "$CPA" 03 cp3 Agent '{"subagent_type":"general-purpose"}' | jq -c '.message.content[0].id = "toolu_cp"'
+}
+cptitle() { printf '{"type":"custom-title","customTitle":"ACME-9951-%s"}\n' "$1"; }
+cpfile() {
+  mkdir -p "$1/slug"
+  case "$2" in
+    a) { cptitle N1-a; cpfirst; } > "$1/slug/$CPA.jsonl" ;;
+    b) { cptitle N2-b; cpfirst | cpmark; cpcall "$CPB" 11 cp4; } > "$1/slug/$CPB.jsonl" ;;
+    c) { cptitle N3-c; cpfirst | cpmark; cpcall "$CPC" 21 cp5; } > "$1/slug/$CPC.jsonl" ;;
+  esac
+  m1touch "$1"
+}
+cpusd() { m1rows "$1" | jq -rs '"\(map(.calls) | add)/\((map(.usd) | add) * 100 | round)"'; }
+for f in a b c; do cpfile "$CP/projects" "$f"; done
+m1run "$CP/one" "$CP/projects"
+CPWANT="5/$(($(m1rows "$CP/one" | jq -s --arg s "$CPA" '[.[] | select(.session == $s and .phase == "ship")][0].usd * 100 | round') * 5))"
+check "copied calls: a thread continued twice is 5 calls at their price, not 11" "$CPWANT" "$(cpusd "$CP/one")"
+for order in "a b c" "c b a"; do
+  CPO="$CP/order-${order// /}"
+  for f in $order; do cpfile "$CPO/projects" "$f"; m1run "$CPO/store" "$CPO/projects"; done
+  check "copied calls: files read in runs of their own in the order $order give the same 5 calls" "$CPWANT" "$(cpusd "$CPO/store")"
+done
+check "copied calls: the first new call has the phase of the last copied tool call" "1/100000" "$(m1key "$CP/one" "2026-11-04|$CPB|agent")"
+check "copied calls: the ticket totals of the three files are 5 calls" "5/5000000" \
+  "$(jq -r 'select((.ticket // "") | endswith("-9951")) | "\(.totals.leg.turns)/\(.totals.leg.input)"' "$CP/one/records.jsonl")"
+check "copied calls: a copied answer has answered its prompt, so the first new call is no first response" "0/0/0" \
+  "$(bash "$BANK" "$CP/projects" | awk -F' [|] ' '/N2-b/ {print $11}' | tr -d ' |')"
+check "copied calls: a copied Agent call is one helper row, the original's" "$CPA" \
+  "$(jq -r 'select(.kind == "route-call" and .tool_use_id == "toolu_cp") | .session' "$CP/one/records.jsonl")"
+check "copied calls: a state counts the copied records it left out, and has no counter when there are none" "$CPA/none $CPB/3 $CPC/3" \
+  "$(jq -r '"\(.meta.session)/\(if has("copies") then .copies else "none" end)"' "$CP/one/phase-cost-state"/*.json | sort | tr '\n' ' ' | sed 's/ $//')"
+
+CPS="$CP/sub/projects/slug"; mkdir -p "$CPS/$CPD/subagents" "$CPS/$CPE/subagents"
+cpcall "$CPD" 01 cd1 > "$CPS/$CPD.jsonl"; cpcall "$CPD" 02 cd2 > "$CPS/$CPD/subagents/agent-cd.jsonl"
+{ cptitle N5-e; cpcall "$CPD" 01 cd1 | cpmark; cpcall "$CPE" 11 ce1; } > "$CPS/$CPE.jsonl"
+{ cpcall "$CPD" 02 cd2 | cpmark; cpcall "$CPE" 12 ce2; } > "$CPS/$CPE/subagents/agent-ce.jsonl"
+m1touch "$CP/sub/projects"; m1run "$CP/sub/store" "$CP/sub/projects"
+check "copied calls: a helper file's copied call is in neither its rows nor the ticket's helper totals" "1/1/1" \
+  "$(m1rows "$CP/sub/store" | jq -s '[.[] | select(.session == "agent-ce") | .calls] | add')/$(jq -r 'select((.ticket // "") | endswith("-9951")) | "\(.totals.leg.turns)/\(.totals.leg.sub_turns)"' "$CP/sub/store/records.jsonl")"
+
+CPT="$CP/twin/projects/slug"; mkdir -p "$CPT"
+cpcall "$CPA" 01 tw1 > "$CPT/$CPA.jsonl"
+{ cpcall "$CPB" 01 tw2; cpcall "$CPB" 01 tw3 | jq -c 'del(.requestId, .message.id)'; } > "$CPT/$CPB.jsonl"
+m1touch "$CP/twin/projects"; m1run "$CP/twin/store" "$CP/twin/projects"
+check "copied calls: three equal calls of one second with no mark all count, also the one without an id" "3" "$(m1totals "$CP/twin/store" | cut -d/ -f1)"
+
 CLI="$HERE/../observability/compact-ledgers.mjs"
 ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
 AR="$ROOT/archive"; mkdir -p "$AR/home"

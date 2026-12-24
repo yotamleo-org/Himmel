@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSy
 import { basename, dirname, join } from 'node:path';
 import { loadPrices } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
-import { InputError, applyChunk, chunkLines, dayFormatter, loadIntervals, loadState } from './phase-call-state.mjs';
+import { InputError, applyChunk, chunkLines, dayFormatter, isCopied, loadIntervals, loadState } from './phase-call-state.mjs';
 
 const NEWLINE = 10;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -169,7 +169,7 @@ function routeFacts(projects, { unit, files }) {
     const r = parsed(line);
     if (!isObject(r) || !Array.isArray(r.message?.content)) continue;
     for (const b of r.message.content.filter(isObject)) {
-      if (r.type === 'assistant' && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task')) {
+      if (r.type === 'assistant' && !isCopied(r) && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task')) {
         uses.push({ id: b.id ?? null, st: or(b.input?.subagent_type, null), model: or(b.input?.model, null), effort: or(b.input?.effort, null), ts: or(r.timestamp, '') });
       }
       if (b.type === 'tool_result' && isObject(r.toolUseResult) && (r.toolUseResult.agentId ?? null) !== null) agents.set(b.tool_use_id, r.toolUseResult.agentId);
