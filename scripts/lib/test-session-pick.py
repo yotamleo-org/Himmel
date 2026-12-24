@@ -834,6 +834,59 @@ class Command(Case):
                 self.assertIn('sessions taken: 1\n', text)
                 self.assertIn('  marked or changed during the run: 1\n', text)
 
+    def test_file_list_after_a_mark_during_the_last_checks(self):
+        w, choose, lstat = self.w, pick.select, os.lstat
+        files = dict([w.neighbour, w.session(w.place, 'second', taken=True), w.session(w.place, 'third', taken=True)])
+        out, chosen, checked = os.path.join(w.home, 'list.txt'), [], []
+
+        def select(*args, **options):
+            answer = choose(*args, **options)
+            chosen.append(True)
+            return answer
+
+        def look(path, *args, **options):
+            sid = next((sid for sid in files if chosen and sid in os.fsdecode(path)), None)
+            if sid and sid not in checked:
+                checked.append(sid)
+                if len(checked) == 2:
+                    w.mark(checked[0])
+            return lstat(path, *args, **options)
+
+        with mock.patch.object(pick, 'select', select), mock.patch.object(pick.os, 'lstat', look):
+            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+        self.assertEqual((rc, len(checked)), (0, 3))
+        with open(out) as f:
+            self.assertEqual(sorted(f.read().splitlines()), sorted(files[checked[1]] + files[checked[2]]))
+        self.assertIn('sessions taken: 2\n', text)
+        self.assertIn('  marked or changed during the run: 1\n', text)
+
+    def test_file_list_replaced_before_the_write_fails(self):
+        out, real = os.path.join(self.w.home, 'list.txt'), os.fdopen
+
+        class Full:
+            def __init__(self, *args):
+                self.file = real(*args)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.file.close()
+
+            def fileno(self):
+                return self.file.fileno()
+
+            def write(self, _):
+                os.replace(write(out + '.other', 'of another process'), out)
+                raise OSError(28, 'made up')
+
+        with mock.patch.object(pick.os, 'fdopen', Full):
+            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+        self.assertEqual((rc, text), (2, ''))
+        self.assertTrue(os.path.exists(out), 'the file of another process was deleted')
+        with open(out) as f:
+            self.assertEqual(f.read(), 'of another process')
+
     def test_file_list_that_cannot_be_written_in_full(self):
         out = os.path.join(self.w.home, 'list.txt')
         soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
@@ -898,6 +951,8 @@ class Command(Case):
                              capture_output=True, text=True)
         self.assertEqual(subprocess.check_output(head, env=GIT_ENV), before)
         self.assertFalse(os.path.exists(os.path.join(other, '.git', 'worktrees')))
+        dated = len(pick.times(self.w.neighbour[1])) == 2
+        self.assertEqual(run.returncode, 0 if dated else 2, run.stderr)
         self.assertIn('folders left out, nobody looked into them: 3\n', run.stdout)
 
     def caches(self):
