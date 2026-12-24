@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A newer signed GO pinning the same-head NO-GO lifts thin-question while a pinned defect still blocks.
 # verify: fix
-# mutate: scripts/lib/go-gate.sh:813
+# mutate: scripts/lib/go-gate.sh:907
 # not-shown: A live Gemini call (https://ai.google.dev/) or a replay of PR #7448.
 set -uo pipefail
 umask 077

@@ -109,7 +109,7 @@ cmd_arm() {
   fi
   mkdir -p "$BAT_DIR" || exit 1
   tmp="$(mktemp "$BAT_DIR/runner.XXXXXX")" || exit 1
-  emit_runner "$node_dir" "$graphify_dir" "$claude_dir" "$bun_dir" "$bash_bin" >"$tmp"
+  emit_runner "$node_dir" "$graphify_dir" "$bun_dir" "$claude_dir" "$bash_bin" >"$tmp"
   chmod 700 "$tmp" || exit 1
   tab="$(mktemp "${TMPDIR:-/tmp}/graph-choices-cadence.cron.XXXXXX")" || exit 1
   { printf '%s\n' "$CRON_TAB" | grep -vE "# ${TASK}\$" || true; printf '%s\n' "$entry"; } >"$tab"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: When the Telegram bridge poller runs code older than the newest bridge commit, the doctor's stale-bridge warning tells the operator to run the chief-kit restart script, not a raw systemctl restart, and still says the check never restarts anything.
 # verify: fix
-# mutate: scripts/himmel-doctor.sh:4774
+# mutate: scripts/himmel-doctor.sh:4532
 # not-shown: A real systemd user bus (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and a live bridge restart.
 set -uo pipefail
 umask 077

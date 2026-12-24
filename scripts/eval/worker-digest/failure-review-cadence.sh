@@ -30,7 +30,9 @@ digest_sessions() {
     case "$bound" in '' | *[!0-9]*) bound=1800 ;; esac
     bound=$((10#$bound))
     ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "$bound"} "${bf[@]}" backfill --since "$since" --live-minutes 360 --budget-seconds "$((bound > 120 ? bound - 90 : bound / 2))" || rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 3 ]; then
+        echo "failure-review-cadence: session digest ran out of budget, the rest waits for the next run"
+    elif [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail failure-review-digest "the daily session digest failed (exit $rc)" "$RUNNER_DIR/failure-review-cadence.log" \
             "some of the last week's sessions were not digested, so they are missing or inconclusive in the ledgers" "read the log for the failed and deferred counts, then run worker_ledger.py backfill by hand"
@@ -39,8 +41,17 @@ digest_sessions() {
     fi
 }
 
+keep_history() {
+    local log="$RUNNER_DIR/failure-review-cadence.log" i
+    [ -s "$log.prev" ] && ! cmp -s "$log.prev" "$log.2" || return 0
+    cp -p "$log.prev" "$log.new" || { rm -f "$log.new"; echo "failure-review-cadence: cannot copy $log.prev, the older run logs stay as they are"; return 0; }
+    for i in 6 5 4 3 2; do [ ! -f "$log.$i" ] || mv -f "$log.$i" "$log.$((i + 1))"; done
+    mv -f "$log.new" "$log.2"
+}
+
 cmd_run() {
     local verdict rc
+    keep_history
     verdict="$(bash "${FAILURE_REVIEW_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}" 2>/dev/null | tail -n 1)"
     echo "failure-review-cadence: bank preflight ${verdict:-<none>}"
     case "$verdict" in

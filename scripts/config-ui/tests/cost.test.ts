@@ -99,7 +99,7 @@ test("cost: the rendered table has every phase closed, and an open phase shows i
 test("cost: a click on a phase row opens it, a second click closes it", () => {
   const m = buildCostModel(ROWS, DAY);
   let click: (e: unknown) => void = () => {};
-  const root = { innerHTML: "", addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
+  const root = { innerHTML: "", querySelectorAll: () => [], addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
   mountCost(root, m);
   const on = (id: string) => click({ target: { closest: () => ({ getAttribute: () => id }) } });
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
@@ -107,6 +107,26 @@ test("cost: a click on a phase row opens it, a second click closes it", () => {
   expect(root.innerHTML).toContain("brief-drafter subagents");
   on("chief");
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
+});
+
+test("cost: a bar carries its share as data, and mounting the page gives it that width", () => {
+  const m = buildCostModel(ROWS, DAY);
+  const widths: Record<string, string>[] = [];
+  let bars: { dataset: { w: string }; style: { setProperty: (k: string, v: string) => void } }[] = [];
+  const root = {
+    html: "", addEventListener() {},
+    get innerHTML() { return this.html; },
+    set innerHTML(html: string) {
+      this.html = html;
+      bars = [...html.matchAll(/class="bar" data-w="([^"]+)"/g)].map((x) => ({ dataset: { w: x[1] }, style: { setProperty: (k, v) => widths.push({ [k]: v }) } }));
+    },
+    querySelectorAll: (q: string) => (q === ".bar[data-w]" ? bars : []),
+  };
+  mountCost(root, m);
+  expect(root.innerHTML).not.toContain("style=");
+  expect(bars.length).toBeGreaterThan(0);
+  expect(widths).toEqual(bars.map((b) => ({ width: `${b.dataset.w}%` })));
+  expect(widths).toContainEqual({ width: "100.0%" });
 });
 
 test("cost: a row with a script tag in its model is shown as text", () => {

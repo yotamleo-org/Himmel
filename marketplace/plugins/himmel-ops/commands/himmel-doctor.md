@@ -1,5 +1,5 @@
 ---
-description: Diagnose himmel harness health.
+description: Diagnose the health of a himmel install.
 ---
 
 Run `himmel-doctor` to surface the field problems that bite himmel installs. Each check (`C1-guardrail` through `C42-sweep-health`) prints its finding and remedy; the ids and what each looks for are in `scripts/himmel-doctor.sh`. The C7 merged-PR worktree scan is read-only and points to `/clean`; the C42 alarm lines come from `bash scripts/worktree.sh prune --health`. Install detail for the tool-presence gaps: `docs/setup/new-machine.md`.

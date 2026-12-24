@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d",
+  "paths": ["/srv/dev/src/api", "/srv/dev/moved/api"],
+  "scope": "project-shared",
+  "activated": true,
+  "modules": { "guard": true, "gate": true, "review": true, "route": false, "chief": true },
+  "modes": { "block-edit-on-main": "warn", "guard-subagent-model": "off" },
+  "gate": { "checks": ["build", "unit"], "exceptContexts": ["flaky-e2e"] },
+  "tracker": { "backend": "github", "store": "github", "prefix": "API" },
+  "forge": { "repo": "acme/api" },
+  "pluginChoices": { "himmel-guard": true },
+  "chief": { "mergeProcedure": "merge-on-green", "target": "main", "goKeyPath": "~/.himmel/keys/go.key", "stateRoot": "~/.himmel/projects/a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d/handovers", "notify": "none", "tracker": "github" },
+  "lowerings": [
+    { "key": "modes.block-edit-on-main", "value": "warn", "at": "2026-12-01T09:30:00Z", "via": "operator-gate" },
+    { "key": "modes.guard-subagent-model", "value": "off", "at": "2026-12-01T09:31:00Z", "via": "operator-gate" },
+    { "key": "gate.exceptContexts", "value": ["flaky-e2e"], "at": "2026-12-02T10:00:00+01:00", "via": "operator-gate" }
+  ]
+}

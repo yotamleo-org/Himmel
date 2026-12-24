@@ -423,6 +423,14 @@ else
     echo "skip - L1-L4: vm-lease.sh reads /proc (Linux only)"
 fi
 
+mkdir -p "$tmp/loopd"; cp "$SCRIPT" "$tmp/loopd/launch-guest.sh"
+printf '#!/usr/bin/env bash\nprintf "LOOP-ARGS:%%s|" "$@"\nexit 7\n' > "$tmp/loopd/builder-vm-loop.sh"
+rc=0; out="$(bash "$tmp/loopd/launch-guest.sh" loop run --session s1 -- bash -c 'exit 3' 2>&1)" || rc=$?
+check "LP1 loop delegates to builder-vm-loop.sh and returns its exit code" "$rc" "7"
+contains "LP2 loop forwards every argument verbatim" "$out" "LOOP-ARGS:run|LOOP-ARGS:--session|LOOP-ARGS:s1|LOOP-ARGS:--|LOOP-ARGS:bash|LOOP-ARGS:-c|LOOP-ARGS:exit 3|"
+rc=0; out="$(bash "$SCRIPT" 2>&1)" || rc=$?
+contains "LP3 the usage line names the loop subcommand" "$out" "launch-guest.sh loop <start|sync|run|stop>"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-launch-guest.sh"; exit 0; fi
 echo "FAIL - test-launch-guest.sh ($fails failure(s))"; exit 1

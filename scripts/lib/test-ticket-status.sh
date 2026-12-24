@@ -253,8 +253,12 @@ rt_sib() {
     TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive ACME-9001
     printf '%s/%s/%s' "$TS_WORKER_STATE" "$TS_RULE" "$TS_DERIVED"
 }
-check "X07-3 a sibling with a real pending managed attempt keeps the ticket owned" "$(rt_sib pending)" 'unknown/D5/In Progress'
-check "X07-3 a sibling with a real launched managed attempt, a free lock and no marker keeps the ticket owned" "$(rt_sib launched)" 'unknown/D5/In Progress'
+if [ "$proc_ok" = no ]; then
+    echo "SKIP - X07-3 a sibling with a real managed attempt keeps the ticket owned (2 rows): fleet_runtime.py reads /proc, which macOS lacks"
+else
+    check "X07-3 a sibling with a real pending managed attempt keeps the ticket owned" "$(rt_sib pending)" 'unknown/D5/In Progress'
+    check "X07-3 a sibling with a real launched managed attempt, a free lock and no marker keeps the ticket owned" "$(rt_sib launched)" 'unknown/D5/In Progress'
+fi
 
 tm() { printf -- '%s\n' "$@" > "$tmp/tm.md"; ts_marker_newest "$tmp/tm.md"; }
 check "9323 a clean WRAPPED line is WRAPPED (control)" "$(tm '- 10:00 LIVE — x' '- 10:10 WRAPPED')" WRAPPED

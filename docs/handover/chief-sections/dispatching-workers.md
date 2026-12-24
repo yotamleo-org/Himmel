@@ -35,7 +35,7 @@ pointers with their source, never your conclusion; nothing found is
 search under Dispatching a worker. Name the same route in the brief of any
 subagent you send looking for knowledge (for example
 bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "worker brief Prior art"): a subagent inherits no
-search step and has hit a missing tool error on the connected route. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. A salus-marked repo searches
+search step and has hit a missing tool error on the connected route. Batch independent searches and reads into one response. A salus-marked repo searches
 nothing: no route in its brief, and no search on its ticket's words.
 
 The chief writes a brief from
@@ -357,20 +357,18 @@ definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
 effort (pass the effort on the call where the Agent tool offers it): `research` and
 `draft` on `sonnet` at medium, `implement` on `sonnet` at medium, `review` on `sonnet`
-at high, `audit` on `opus` at high, `docs`, `critic-spec` and `critic-plan` on `sonnet`
-at high (while the spec critic's class is open, a `critic-spec` call on `opus` under the
-class ruling below also passes). A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+at high, `audit` on `opus` at medium, `docs` on `sonnet` at medium, `critic-spec` and
+`critic-plan` on `sonnet` at high (while the spec critic's class is open, a `critic-spec`
+call on `opus` under the class ruling below also passes). A call at a higher effort than its
+row needs one step to the row's next rung, written `ROUTE: <kind> +1 <authority>`;
+`guard-subagent-model.sh` denies a call whose model or effort differs from its route. A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
 <reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
 `TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
-A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
-`EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
-`guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
-A dispatch on any other model at those efforts with no `EFFORT:` line draws a warning only,
-and so does an Opus dispatch with no effort set at all (it inherits the session's effort): set
-`effort: medium` on the call. An effort equal to the named agent's own `effort:` frontmatter,
-such as `judge` at `high`, draws no warning.
+Set `effort` on every Opus call (an unset effort inherits the session's): `medium` is the default, and a
+higher effort needs its row's next rung by a step line, not an `EFFORT:` line. A call that names
+the effort of its own agent's `effort:` frontmatter, such as `judge` at `medium`, matches that agent's row.
 
-A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.6). Dispatched
 on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
 in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
 reason must pass the same length and placeholder test as `ESCALATION:`. The types
@@ -386,11 +384,11 @@ Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus mod
 Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
-Standing operator rulings keep four helper classes on Opus at high effort, and
-a chief that follows the table over them is wrong (decision 1618 item 3 has since
-moved docs work, mockups and HTML renders to Sonnet at high): audits (backlog, version,
-done, collision or drift audits, decision explainers, spend measurement),
-docs work, mockups and HTML renders, and spec critics. Over 2026-11-01 and
+Standing operator rulings keep four helper classes on their own routes, and
+a chief that follows the table over them is wrong (decision 1618 item 3 moved docs work
+to Sonnet, and decision 1777 item 2 lowered the Opus defaults to medium): audits (backlog,
+version, done, collision or drift audits, decision explainers, spend measurement), docs work,
+mockups and HTML renders, and spec critics. Over 2026-11-01 and
 2026-11-02 these classes were about 87 % of the chief `general-purpose` Opus
 spend (22.98 $-eq a day, measured in
 `specs/audits/*-chief-helper-spend-2026-11-05.md` in the state
@@ -398,16 +396,19 @@ repo); the rest was one root-cause investigation (a hard call) and a 0.07
 triage. A tier move alone therefore cannot bring that spend under 15 a day.
 The rules:
 
-1. **Ruled class: `general-purpose`, Opus, high.** Dispatch it as
+1. **Ruled class: `general-purpose`, routed by its first line.** Dispatch it as
    `general-purpose`, not as a named agent. The named agents' rows above stay as
    they are: 9 of 29 Opus helper dispatches from 2026-11-01 to 2026-11-05 were a named agent
    (`ticket-auditor`, `page-reviewer`, `brief-drafter`, `edit-runner`) passed
    `model: opus`, which contradicts its own row. Put `TIER: operator-ruling
-   <decision or ruling> (<class>)` and `EFFORT: operator-ruling, <class> runs at
-   high` in the prompt so both warnings pass with a real reason. The first line is
-   `ROUTE: audit` for an audit or decision explainer and `ROUTE: critic-spec` for a
-   spec critic. Docs work, mockups and HTML renders open `ROUTE: docs` and run on
-   `sonnet` at high with one Opus review pass (decision 1618 item 3).
+   <decision or ruling> (<class>)` in the prompt. The first line is
+   `ROUTE: audit` for an audit or decision explainer (Opus at medium; one step reaches
+   Opus at high) and `ROUTE: critic-spec` for a spec critic (high, its class pending on
+   ticket 11866). Docs work opens `ROUTE: docs` and runs on `sonnet` at medium with one Opus
+   review pass (decisions 1618 item 3 and 1777 item 2); an Opus-high docs review needs the invoking
+   session's Effort exception line. Mockups and HTML renders are the stated exception: they stay an
+   Opus-high exception, with no default, because a rendered page is judged by eye and no router row
+   measures it.
 2. **One audit per question per window.** Before dispatching an audit, list
    the state repo's `specs/audits/` and query it for the same question and
    window. If another chief already has a report, read it and do not dispatch a
@@ -419,7 +420,7 @@ The rules:
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
    no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
+A native worker launched with no model runs `claude-sonnet-5-6`; a named Opus launch needs its Tier line, and a
 release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
 carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
 has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
@@ -484,16 +485,18 @@ pasted into the brief. Detail:
 - On the native lane, a standard-context launch of a model in the Sonnet 5.0
   to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
   unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
-  (`worker-impl` and `worker-eval`: `850000`) and the profile's
+  (`worker-impl` and `worker-eval`: `400000`) and the profile's
   `sonnetContextGuard` as its default context guard (both: compaction). A
-  standard-context launch of an Opus 5.5 model on the
-  native lane takes `opusAutocompact` (every `worker-*` profile: `850000`),
+  standard-context launch of an Opus 5.6 model on the
+  native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),
   `opusContextGuard` (compaction) and `opusContextShare`
-  (`87`, a deny at 740000 tokens), so launch Opus workers **without**
+  (`70`, a deny at 280000 tokens). If the handover root cannot resolve or
+  `.context-defaults-off` exists there, the fallback is 850000 with share 87.
+  Launch Opus workers **without**
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.5 or Sonnet 5.5).
+  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
@@ -506,7 +509,7 @@ pasted into the brief. Detail:
   5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
   wrapper and up front by `gen-briefs`, so run the A/B arm on a profile without
   one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.5 launch the A/B arm skips the Opus fields and runs at its own ceiling.
+  an Opus 5.6 launch the A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of

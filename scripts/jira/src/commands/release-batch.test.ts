@@ -120,7 +120,7 @@ describe('release core-check-batch prints, per group, what a single core-check p
     expect(one).toEqual([
       `CORE K-1 ${CORE_PATH}`,
       `CORE K-2 ${CORE_PATH}`,
-      'BYPASS K-3 emergency Bug at Highest',
+      'BYPASS-NEEDS-SPEC K-3 bug no spec-review record for K-3 (bypass: issue type Bug)',
       'BYPASS K-4 emergency label red-main',
       'BYPASS-NEEDS-SPEC K-5 bug no spec-review record for K-5 (bypass: issue type Bug)',
       expect.stringMatching(/^BYPASS-NEEDS-SPEC K-6 operator no spec-review record for K-6 \(bypass: O-R1-\d+ decision 2\)$/),

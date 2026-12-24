@@ -3,7 +3,7 @@ name: jira-comment
 description: Add a comment to a Jira issue. Use when asked to "comment on PROJ-46 saying ...". Needs an explicit Jira key. Not PR or GitHub comments.
 ---
 
-Run this block with the key and the body text the user wants to post in place of `"$1"` and `"$2"`. If the user didn't provide the body verbatim, ask in plain text. Replace `"${@:3}"` with each `--attach <path>` the user named (repeatable), or with nothing.
+Run this block with the key and the body text the user wants to post in place of `"$1"` and `"$2"`. If the user described the comment but gave no exact text, write it from their description; ask in plain text only when you cannot tell what it should say. Replace `"${@:3}"` with each `--attach <path>` the user named (repeatable), or with nothing.
 
 ```bash
 himmel-run jira --summary-regex '(comment added|OK)' -- node <himmel>/scripts/jira/dist/index.js comment "$1" "$2" "${@:3}"

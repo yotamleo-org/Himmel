@@ -55,17 +55,23 @@ llm_backend_provider_ready() {
     llm_backend_api_account_ok "$acct" || return 1
     [ -n "$cfg" ] || cfg="${HOME:-}/.himmel/state/api-credit-$1/config.json"
     # shellcheck disable=SC2016  # the ${...} in the script is JavaScript, not a shell expansion
-    node -e '
-      const { readFileSync, lstatSync } = require("node:fs");
-      const { dirname, join } = require("node:path");
+    node --input-type=module -e '
+      import { readFileSync, lstatSync } from "node:fs";
+      import { dirname, join } from "node:path";
+      import { pathToFileURL } from "node:url";
+      const [cfg, acct, provider, lib] = process.argv.slice(1);
       try {
-        const roster = JSON.parse(readFileSync(process.argv[1], "utf8"));
-        if (!roster.accounts || !Object.hasOwn(roster.accounts, process.argv[2])) process.exit(1);
+        const roster = JSON.parse(readFileSync(cfg, "utf8"));
+        if (!roster.accounts || !Object.hasOwn(roster.accounts, acct)) process.exit(1);
         const dir = dirname(roster.ledger_path);
-        const st = lstatSync(join(dir, `key-${process.argv[2]}.env`));
-        process.exit(st.isFile() && (st.mode & 0o777) === 0o600 && st.uid === process.getuid() ? 0 : 1);
+        let st = null;
+        try { st = lstatSync(join(dir, `key-${acct}.env`)); } catch {}
+        if (st) process.exit(st.isFile() && (st.mode & 0o777) === 0o600 && st.uid === process.getuid() ? 0 : 1);
+        if (provider !== "openai") process.exit(1);
+        const { namedKey } = await import(pathToFileURL(lib).href);
+        process.exit(/^[\x21-\x7e]+$/.test(namedKey(process.env, `OPEN_AI_API_ACCOUNT_${acct}`)) ? 0 : 1);
       } catch { process.exit(1); }
-    ' "$cfg" "$acct" >/dev/null 2>&1
+    ' "$cfg" "$acct" "$1" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/api-credit-state.mjs" >/dev/null 2>&1
 }
 
 # shellcheck disable=SC2034  # read by the scripts that source this file

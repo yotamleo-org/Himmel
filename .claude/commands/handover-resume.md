@@ -24,7 +24,7 @@ skill path incurred. The script resolves the target repo + bucket from
    - Of the remaining tokens: **zero or one** is accepted. The single token (if
      present) is the item ID: `#N`, `HIMMEL-N`, or a bare number. Omit → no ID.
    - **Reject anything else.** If, after stripping `overnight`, more than one token
-     remains — or the lone token is not a valid ID form — do NOT guess: stop and
+     remains — or the lone token is not a valid ID form — do not guess: stop and
      print a clear unsupported-argument error naming the accepted forms
      (`/handover-resume [ID] [overnight]`). The phase-2 chain-action params
      (`merge-private`, `merge-public`, `propagate-only`, `minerva-full`,

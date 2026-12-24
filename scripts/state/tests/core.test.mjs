@@ -90,7 +90,7 @@ function release(root, point) {
 const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen'];
 const VIEWS = ['v_dispatch_blocked', 'v_hold_review_due', 'v_partial_merges', 'v_pr_owner', 'v_unowned_open_prs'];
 const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'prs_open', 'ticket_holds_open'];
-const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start'];
+const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.proof_meta.set', 'pr.go_step', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start'];
 const prRow = (repo, number, branch, extra = {}) => ({ repo, number, branch, author: 'human', is_draft: 0, is_fork: 0, created_at: '2026-12-01T00:00:00Z', ...extra });
 
 test('SC1 migrate creates every table, view, index and kind once', () => {
@@ -234,6 +234,8 @@ function buildAllKinds(db) {
   M.transact(db, (tx) => {
     for (const e of [
       ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', leg: 'L', doc: '/d', record_present: 1 }, { ts: at(9) }),
+      ev('ticket.proof_meta.set', 'PROJ-1', { needs_model_call: true }),
+      ev('pr.go_step', 'PROJ-1', { number: 7, head_sha: 'a'.repeat(40), step: 'ready' }),
       hold('r1', 10), hold('r2', 9), ev('ticket.hold-released', 'PROJ-1', { ticket: 'PROJ-1' }, { ts: at(11) }),
       { ...hold('r3', 12), subject: 'PROJ-2', body: { ticket: 'PROJ-2', kind: 'gate', reason: 'r3', owner: 'o', set_at: at(12), review_by: at(23), review_synthetic: 1, on: 'PROJ-1', thread: 't', until_date: '2026-12-02' } },
       ev('pr.seen', 'o/n#7', prRow('o/n', 7, 'proj-1-x', { head: 'a'.repeat(40) }), { ts: at(9, 5) }),
@@ -282,7 +284,7 @@ function buildAllKinds(db) {
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 28 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 30 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
@@ -794,4 +796,72 @@ test('SC23 lock, lease, fence, gap maxima and witness merge', async () => {
   assert.deepEqual(rows(dst, "SELECT * FROM open_gaps WHERE scope='prs:o/n'"), rows(db, "SELECT * FROM open_gaps WHERE scope='prs:o/n'"));
   assert.deepEqual(JSON.parse(dst.prepare("SELECT until_mono FROM open_gaps WHERE scope='prs:o/n'").get().until_mono), { b0: 3000, b1: 50 });
   assert.equal(R.reducers['shadow.gap-open'] instanceof Function, true);
+});
+
+test('ticket proof writes are fenced, strictly typed and atomic', () => {
+  const { db } = opened();
+  const fence = enable(db);
+  const set = (body, f = fence) => M.setTicketProofMeta(db, { ticket: 'PROJ-1', ...body }, { ...ev(), fence: f });
+  assert.equal(set({ needs_model_call: true }, { ...fence, run: 'old' }).skipped, 'fenced');
+  for (const ticket of ['not a key', 'P-', ' P-1', 'P-1\n']) {
+    assert.throws(() => set({ ticket, needs_model_call: true }), codeOf('bad-body'));
+    assert.throws(() => M.ticketProofMeta(db, { ticket }), codeOf('bad-call'));
+  }
+  for (const needs_model_call of [undefined, null, 0, 1, 'false', [], {}]) {
+    assert.throws(() => set({ needs_model_call }), codeOf('bad-body'));
+  }
+  for (const proof_target of ['laptop', 'sandbox\n', '', null, 1, false]) {
+    assert.throws(() => set({ needs_model_call: true, proof_target }), codeOf('bad-body'));
+  }
+  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='ticket.proof_meta.set'"), 0);
+  assert.deepEqual(M.ticketProofMeta(db), []);
+});
+
+test('ticket proof filters use the latest event and retain previous answers in the chain', () => {
+  const { db } = opened();
+  const opts = { ...ev(), fence: enable(db) };
+  const set = (ticket, needs_model_call, proof_target) => M.setTicketProofMeta(db, { ticket, needs_model_call, proof_target }, opts);
+  set('P-1', true, 'full_vm');
+  set('P-2', false, 'container');
+  set('P-3', true, 'microvm');
+  set('P-4', true, 'container');
+  const last = set('P-1', false);
+  const keys = (filter) => M.ticketProofMeta(db, filter).map((r) => r.ticket);
+  assert.throws(() => keys({ needs_model_call: 'false' }), codeOf('bad-call'));
+  assert.throws(() => keys({ proof_target: 'laptop' }), codeOf('bad-call'));
+  assert.deepEqual(keys({ needs_model_call: false }), ['P-1', 'P-2']);
+  assert.deepEqual(keys({ proof_target: 'container' }), ['P-2', 'P-4']);
+  assert.deepEqual(keys({ proof_target: 'container', needs_model_call: true }), ['P-4']);
+  assert.deepEqual(keys({ proof_target: 'full_vm' }), []);
+  const { ts } = db.prepare('SELECT ts FROM events WHERE id=?').get(last.ids[0]);
+  assert.deepEqual({ ...M.ticketProofMeta(db, { ticket: 'P-1' })[0] },
+    { ticket: 'P-1', needs_model_call: 0, proof_target: 'sandbox', updated_at: ts, event_id: last.ids[0] });
+  assert.deepEqual(rows(db, "SELECT body FROM events WHERE subject='P-1' ORDER BY id").map(r => JSON.parse(r.body)),
+    [{ needs_model_call: true, proof_target: 'full_vm' }, { needs_model_call: false, proof_target: 'sandbox' }]);
+  assert.ok(M.verifyChain(db).ok);
+});
+
+test('proof CLI enables, sets and lists without an ingest lease', () => {
+  const { dbPath } = newRoot();
+  const cli = (...args) => spawnSync(process.execPath, [path.join(STATE, 'himmel-state.mjs'), ...args], { encoding: 'utf8' });
+  const enabled = cli('enable');
+  assert.equal(enabled.status, 0, enabled.stderr);
+  const result = cli('proof', 'set', 'PROJ-1', 'true', 'microvm');
+  assert.equal(result.status, 0, result.stderr);
+  const list = cli('proof', 'list', 'PROJ-1');
+  assert.equal(list.status, 0, list.stderr);
+  const db = M.openReader(dbPath);
+  const { event_id } = JSON.parse(result.stdout);
+  const { ts } = db.prepare("SELECT ts FROM events WHERE id=? AND actor_role='operator'").get(event_id);
+  assert.deepEqual(JSON.parse(list.stdout), [
+    { ticket: 'PROJ-1', needs_model_call: 1, proof_target: 'microvm', updated_at: ts, event_id },
+  ]);
+  assert.deepEqual(JSON.parse(cli('proof', 'list', 'P-2').stdout), []);
+  assert.equal(cli('proof', 'set', 'P-1', '1').status, 2);
+  assert.equal(cli('proof', 'set', 'P-1', 'true', 'laptop').status, 1);
+  assert.equal(cli('proof', 'set', 'P-1', 'true', 'sandbox', 'extra').status, 2);
+  assert.equal(cli('disable').status, 0);
+  assert.equal(cli('proof', 'set', 'P-1', 'false').status, 1);
+  assert.equal(M.ticketProofMeta(db).length, 1);
+  db.close();
 });

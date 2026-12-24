@@ -656,6 +656,22 @@ expect_anchor() {
   if [ "$got" = "$2" ]; then ok "$3"; else bad "$3 — anchor is '$got', expected '$2'"; fi
 }
 
+fx_commit_path() {
+  guard_write "$FX_PROJ/$1" "$2"
+  git -C "$FX_PROJ" add -A
+  git -C "$FX_PROJ" commit -q -m "$3"
+  git -C "$FX_PROJ" rev-parse HEAD
+}
+
+OLDER='disk bytes are older than the pinned blob on the anchor line'
+OFFLINE='disk bytes are not on the first-parent anchor line within 256 commits'
+PINOFF='pinned blob is not on the first-parent anchor line within 256 commits'
+
+expect_record_same() {
+  # read-sink-ok: every caller passes a record the suite wrote under its own mktemp dir
+  if [ "$1" = "$(cat "$2")" ]; then ok "$3"; else bad "$3 — the record changed to $(cat "$2")"; fi
+}
+
 fixture r1
 A1="$(fx_commit A c1)"; fx_publish "$A1"; BLOB_A1="$(fx_blob)"
 B1="$(fx_commit B c2)"; fx_publish "$B1"; BLOB_B1="$(fx_blob)"
@@ -669,11 +685,11 @@ expect_anchor "$R1" "$B1" "row 1: the anchor was advanced on disk"
 printf 'not a hook at all\n' > "$FX_PROJ/$REL"
 write_record "$FX_OUT" s2 "$A1" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A1"
 launch "$FX_PROJ" "$FX_OUT" s2 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 2: arbitrary on-disk bytes are denied" 'not the anchor tip'
+expect_deny "row 2: arbitrary on-disk bytes are denied" "$OFFLINE"
 
 guard_write "$FX_PROJ/$REL" A
 launch "$FX_PROJ" "$FX_OUT" s1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 3: after the advancement, the OLD content is denied" 'not the anchor tip'
+expect_deny "row 3: after the advancement, the OLD content is denied" "$OLDER"
 
 fixture r4
 A4="$(fx_commit A c1)"; fx_publish "$A4"
@@ -732,7 +748,7 @@ guard_write "$FX_PROJ/$REL" F
 R8="$FX_OUT/s8.json"
 write_record "$FX_OUT" s8 "$A8" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A8"
 launch "$FX_PROJ" "$FX_OUT" s8 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 8: an unmerged change F on this branch is denied" 'not the anchor tip'
+expect_deny "row 8: an unmerged change F on this branch is denied" "$OFFLINE"
 expect_pin "$R8" "$REL" "$BLOB_A8" "row 8: the record is unchanged after the deny"
 expect_anchor "$R8" "$A8" "row 8: the anchor is unchanged after the deny"
 
@@ -784,7 +800,18 @@ else
 fi
 write_record "$FX_OUT" s10 "$C110" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A10"
 launch "$FX_PROJ" "$FX_OUT" s10 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 10: a refs/replace-forged tip is denied (GIT_NO_REPLACE_OBJECTS=1)" 'not the anchor tip'
+expect_deny "row 10: a refs/replace-forged tip is denied (GIT_NO_REPLACE_OBJECTS=1)" "$OFFLINE"
+walk10() {
+  (cd "$T" && git --git-dir="$FX_GIT" log --first-parent --diff-merges=first-parent --no-renames --raw --no-abbrev \
+    --format='commit %H' -n 256 "$C110" -- ":(top)$REL")
+}
+unfenced10="$(walk10 | grep -c "$BLOB_T10")"
+fenced10="$(GIT_NO_REPLACE_OBJECTS=1 walk10 | grep -c "$BLOB_T10")"
+if [ "$unfenced10" -ge 1 ] && [ "$fenced10" -eq 0 ]; then
+  ok "row 10: control — the anchor-line walk lists the forged blob only without the fence"
+else
+  bad "row 10: control — the walk does not depend on the fence (unfenced=$unfenced10 fenced=$fenced10)"
+fi
 
 R11D="$T/r11"
 mkdir -p "$R11D/real/scripts/hooks" "$R11D/project/scripts/hooks" "$R11D/out"
@@ -811,7 +838,7 @@ guard_write "$R11D/project/$REL" TAMPERED
 printf 'gitdir: %s\n' "$DECOY_GIT" > "$R11D/project/.git"
 write_record "$R11D/out" s11 "$A11" refs/remotes/origin/main "$REAL_GIT" "$REL" "$BLOB_A11"
 launch "$R11D/project" "$R11D/out" s11 "$LAUNCHER" --optional "$R11D/project/$REL"
-expect_deny "row 11: a rewritten .git pointer cannot redirect verification" 'not the anchor tip'
+expect_deny "row 11: a rewritten .git pointer cannot redirect verification" "$OFFLINE"
 write_record "$R11D/out" s11c "$A11" refs/remotes/origin/main "$DECOY_GIT" "$REL" "$BLOB_A11"
 launch "$R11D/project" "$R11D/out" s11c "$LAUNCHER" --optional "$R11D/project/$REL"
 expect_allow "row 11: control — the decoy repo really would have allowed the tampered blob"
@@ -833,6 +860,205 @@ expect_pin "$R12" "$REL" "$BLOB_A12" "row 12: the legacy record is unchanged"
 write_record "$FX_OUT" s13 "$A12" refs/remotes/origin/nope "$FX_GIT" "$REL" "$BLOB_A12"
 launch "$FX_PROJ" "$FX_OUT" s13 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 13: an unresolvable anchor_ref is denied" 'could not be resolved'
+
+fixture h1
+H1A="$(fx_commit A c1)"; fx_publish "$H1A"; BLOB_H1A="$(fx_blob)"
+H1B="$(fx_commit B c2)"; fx_publish "$H1B"; BLOB_H1B="$(fx_blob)"
+H1C="$(fx_commit C c3)"; fx_publish "$H1C"
+guard_write "$FX_PROJ/$REL" B
+RH1="$FX_OUT/h1.json"
+write_record "$FX_OUT" h1 "$H1A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H1A"
+launch "$FX_PROJ" "$FX_OUT" h1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_allow "R13149-1: race — disk B, tip C, pin A on the first-parent line is allowed"
+expect_pin "$RH1" "$REL" "$BLOB_H1B" "R13149-1: the pin moved to B"
+expect_anchor "$RH1" "$H1C" "R13149-1: the anchor moved to the tip C"
+mkdir -p "$T/gitstub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexit 1\n' "$T/gitstub.log" > "$T/gitstub/git"
+chmod +x "$T/gitstub/git"
+: > "$T/gitstub.log"
+write_record "$FX_OUT" h1ctl "$H1A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H1A"
+PATH="$T/gitstub:$PATH" launch "$FX_PROJ" "$FX_OUT" h1ctl "$LAUNCHER" --optional "$FX_PROJ/$REL"
+if [ -s "$T/gitstub.log" ]; then
+  ok "R13149-9 control: a drifted pin reaches the git stub"
+else
+  bad "R13149-9 control: the git stub was never called on the mismatch path"
+fi
+: > "$T/gitstub.log"
+PATH="$T/gitstub:$PATH" launch "$FX_PROJ" "$FX_OUT" h1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_allow "R13149-9: the re-pinned hook is allowed again"
+if [ ! -s "$T/gitstub.log" ]; then
+  ok "R13149-9: pin equal to disk spawns no git"
+else
+  bad "R13149-9: git was spawned on the fast path: $(cat "$T/gitstub.log")"
+fi
+
+fixture h2
+RX='scripts/hooks/X.sh'
+RY='scripts/hooks/Y.sh'
+guard_write "$FX_PROJ/$RX" A
+H2A="$(fx_commit_path "$RY" A c1)"; fx_publish "$H2A"
+BLOB_H2XA="$(fx_blob "$RX")"; BLOB_H2YA="$(fx_blob "$RY")"
+fx_commit_path "$RX" B c2 >/dev/null
+H2B="$(fx_commit_path "$RY" B c3)"; fx_publish "$H2B"
+H2C="$(fx_commit_path "$RX" C c4)"; fx_publish "$H2C"
+guard_write "$FX_PROJ/$RX" B
+write_record "$FX_OUT" h2 "$H2A" "$FX_REF" "$FX_GIT" "$RX" "$BLOB_H2XA" "$RY" "$BLOB_H2YA"
+launch "$FX_PROJ" "$FX_OUT" h2 "$LAUNCHER" --optional "$FX_PROJ/$RY"
+expect_allow "R13149-2: race, two hooks — Y (unchanged since B) re-pins at the tip"
+launch "$FX_PROJ" "$FX_OUT" h2 "$LAUNCHER" --optional "$FX_PROJ/$RX"
+expect_allow "R13149-2: race, two hooks — X at B is still allowed after the anchor moved to C"
+
+fixture h31
+RG='scripts/hooks/g[1].sh'
+RGS='scripts/hooks/g1.sh'
+H31A="$(fx_commit_path "$RG" A c1)"; fx_publish "$H31A"; BLOB_H31A="$(fx_blob "$RG")"
+fx_commit_path "$RGS" SIBLING c2 >/dev/null
+fx_commit_path "$RG" B c3 >/dev/null
+H31C="$(fx_commit_path "$RG" C c4)"; fx_publish "$H31C"
+guard_write "$FX_PROJ/$RG" SIBLING
+write_record "$FX_OUT" h31 "$H31A" "$FX_REF" "$FX_GIT" "$RG" "$BLOB_H31A"
+launch "$FX_PROJ" "$FX_OUT" h31 "$LAUNCHER" --optional "$FX_PROJ/$RG"
+expect_deny "R13149-31: bytes of a sibling the hook's name globs are denied" "$OFFLINE"
+expect_pin "$FX_OUT/h31.json" "$RG" "$BLOB_H31A" "R13149-31: the pin is unchanged"
+guard_write "$FX_PROJ/$RG" B
+launch "$FX_PROJ" "$FX_OUT" h31 "$LAUNCHER" --optional "$FX_PROJ/$RG"
+expect_allow "R13149-31 control: the bracket-named hook's own line version is allowed"
+
+fixture h32
+RD='scripts/hooks/d.sh'
+H32A="$(fx_commit_path "$RD" A c1)"; fx_publish "$H32A"; BLOB_H32A="$(fx_blob "$RD")"
+git -C "$FX_PROJ" rm -q "$RD"
+mkdir -p "$FX_PROJ/$RD"
+fx_commit_path "$RD/inner.sh" INNER c2 >/dev/null
+git -C "$FX_PROJ" rm -q -r "$RD"
+mkdir -p "$FX_PROJ/scripts/hooks"
+H32C="$(fx_commit_path "$RD" C c3)"; fx_publish "$H32C"
+guard_write "$FX_PROJ/$RD" INNER
+if [ -n "$(git -C "$FX_PROJ" rev-parse --verify --quiet "$H32C~1:$RD/inner.sh")" ] \
+  && [ "$(fx_blob "$RD")" = "$(git -C "$FX_PROJ" rev-parse "$H32C~1:$RD/inner.sh")" ]; then
+  ok "R13149-32 control: the disk bytes are a descendant's bytes on the line"
+else
+  bad "R13149-32 control: the fixture holds no descendant blob on the line"
+fi
+write_record "$FX_OUT" h32 "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32A"
+launch "$FX_PROJ" "$FX_OUT" h32 "$LAUNCHER" --optional "$FX_PROJ/$RD"
+expect_deny "R13149-32: bytes of a file under a directory that once had the hook's name are denied" "$OFFLINE"
+expect_pin "$FX_OUT/h32.json" "$RD" "$BLOB_H32A" "R13149-32: the pin is unchanged"
+BLOB_H32I="$(fx_blob "$RD")"
+RS='scripts/hooks/s.sh'
+# shellcheck disable=SC2016 # literal shell text for the fixture, expanded by its reader
+printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/d.sh"\nexit 0\n' > "$FX_PROJ/$RS"
+write_record "$FX_OUT" h32lib "$H32A" "$FX_REF" "$FX_GIT" "$RS" "$(fx_blob "$RS")"
+launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
+expect_deny "R13149-32: an unpinned lib at a descendant's bytes is not adopted" 'it is on no commit of the anchor line'
+expect_pin "$FX_OUT/h32lib.json" "$RD" "" "R13149-32: the refused lib stays unpinned"
+guard_write "$FX_PROJ/$RD" A
+launch "$FX_PROJ" "$FX_OUT" h32lib "$LAUNCHER" --optional "$FX_PROJ/$RS"
+expect_allow "R13149-32 control: the same lib at its own line version is adopted"
+expect_pin "$FX_OUT/h32lib.json" "$RD" "$BLOB_H32A" "R13149-32 control: the adopted lib's pin is persisted"
+guard_write "$FX_PROJ/$RD" C
+write_record "$FX_OUT" h32pin "$H32A" "$FX_REF" "$FX_GIT" "$RD" "$BLOB_H32I"
+launch "$FX_PROJ" "$FX_OUT" h32pin "$LAUNCHER" --optional "$FX_PROJ/$RD"
+expect_deny "R13149-32: a pin at a descendant's bytes does not re-pin to the tip" 'pinned blob is not on the anchor line'
+
+fixture h3
+H3A="$(fx_commit A c1)"; fx_publish "$H3A"
+H3B="$(fx_commit B c2)"; fx_publish "$H3B"; BLOB_H3B="$(fx_blob)"
+H3C="$(fx_commit C c3)"; fx_publish "$H3C"
+guard_write "$FX_PROJ/$REL" A
+write_record "$FX_OUT" h3 "$H3B" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H3B"
+launch "$FX_PROJ" "$FX_OUT" h3 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-3: downgrade — disk A below pin B is denied" "$OLDER"
+expect_pin "$FX_OUT/h3.json" "$REL" "$BLOB_H3B" "R13149-3: the pin is unchanged"
+
+fixture h4
+H4A="$(fx_commit A c1)"; fx_publish "$H4A"; BLOB_H4A="$(fx_blob)"
+git -C "$FX_PROJ" checkout -q -b side
+H4S="$(fx_commit S s1)"
+git -C "$FX_PROJ" checkout -q "$FX_BR"
+git -C "$FX_PROJ" merge -q --no-ff -s ours side -m 'merge side' >/dev/null 2>&1
+fx_publish HEAD
+if [ "$H4S" != "$H4A" ] && git -C "$FX_PROJ" merge-base --is-ancestor "$H4S" "$FX_REF"; then
+  ok "R13149-4: control — the side commit is merged into the anchor"
+else
+  bad "R13149-4: control — the side commit is not in the anchor's history"
+fi
+guard_write "$FX_PROJ/$REL" S
+write_record "$FX_OUT" h4 "$H4A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H4A"
+launch "$FX_PROJ" "$FX_OUT" h4 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-4: side-branch-only bytes are denied" "$OFFLINE"
+expect_pin "$FX_OUT/h4.json" "$REL" "$BLOB_H4A" "R13149-4: the pin is unchanged"
+
+fixture h5
+H5A="$(fx_commit A c1)"; fx_publish "$H5A"; BLOB_H5A="$(fx_blob)"
+fx_commit B c2 >/dev/null; fx_publish HEAD
+guard_write "$FX_PROJ/$REL" UNCOMMITTED
+write_record "$FX_OUT" h5 "$H5A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H5A"
+before_h5="$(cat "$FX_OUT/h5.json")"
+launch "$FX_PROJ" "$FX_OUT" h5 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-5: uncommitted bytes are denied" "$OFFLINE"
+expect_record_same "$before_h5" "$FX_OUT/h5.json" "R13149-5: the record is unchanged"
+
+fixture h6
+H6A="$(fx_commit A c1)"; fx_publish "$H6A"; BLOB_H6A="$(fx_blob)"
+fx_commit B c2 >/dev/null
+for i in $(seq 1 257); do
+  guard_write "$FX_PROJ/$REL" "W$i"
+  git -C "$FX_PROJ" commit -q -a -m "w$i"
+done
+fx_publish HEAD
+guard_write "$FX_PROJ/$REL" B
+write_record "$FX_OUT" h6 "$H6A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H6A"
+before_h6="$(cat "$FX_OUT/h6.json")"
+launch "$FX_PROJ" "$FX_OUT" h6 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-6: bytes more than 256 path-changing commits below the tip are denied" "$OFFLINE"
+expect_record_same "$before_h6" "$FX_OUT/h6.json" "R13149-6: the record is unchanged"
+
+fixture h7
+H7A="$(fx_commit A c1)"; fx_publish "$H7A"
+git -C "$FX_PROJ" checkout -q -b feat
+fx_commit F f1 >/dev/null; BLOB_H7F="$(fx_blob)"
+git -C "$FX_PROJ" checkout -q "$FX_BR"
+fx_commit Z c2 >/dev/null; fx_publish HEAD
+guard_write "$FX_PROJ/$REL" A
+write_record "$FX_OUT" h7 "$H7A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H7F"
+launch "$FX_PROJ" "$FX_OUT" h7 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-7: an ahead pin whose disk was restored below the moved tip is denied" "$PINOFF"
+expect_pin "$FX_OUT/h7.json" "$REL" "$BLOB_H7F" "R13149-7: the ahead pin is unchanged"
+
+fixture h8
+H8A="$(fx_commit A c1)"; fx_publish "$H8A"; BLOB_H8A="$(fx_blob)"
+H8B="$(fx_commit B c2)"; fx_publish "$H8B"
+H8C="$(fx_commit C c3)"; fx_publish "$H8C"
+git -C "$FX_PROJ" checkout -q -b b2 "$H8B"
+H8B2="$(fx_commit D d1)"; fx_publish "$H8B2"
+guard_write "$FX_PROJ/$REL" B
+write_record "$FX_OUT" h8 "$H8C" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H8A"
+before_h8="$(cat "$FX_OUT/h8.json")"
+launch "$FX_PROJ" "$FX_OUT" h8 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-8: a rewind on the walk path is denied" 'anchor rewind'
+expect_record_same "$before_h8" "$FX_OUT/h8.json" "R13149-8: the record is unchanged"
+
+fixture h27
+H27P="$(fx_commit P c1)"; fx_publish "$H27P"; BLOB_H27P="$(fx_blob)"
+fx_commit X c2 >/dev/null
+fx_commit P c3 >/dev/null
+fx_commit Y c4 >/dev/null; fx_publish HEAD
+guard_write "$FX_PROJ/$REL" X
+write_record "$FX_OUT" h27 "$H27P" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H27P"
+launch "$FX_PROJ" "$FX_OUT" h27 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_deny "R13149-27: bytes below a later return of the pinned bytes are denied" "$OLDER"
+expect_pin "$FX_OUT/h27.json" "$REL" "$BLOB_H27P" "R13149-27: the pin is unchanged"
+
+fixture h28
+H28A="$(fx_commit A c1)"; fx_publish "$H28A"; BLOB_H28A="$(fx_blob)"
+fx_commit B regression >/dev/null; BLOB_H28B="$(fx_blob)"
+fx_commit C fix >/dev/null; fx_publish HEAD
+guard_write "$FX_PROJ/$REL" B
+write_record "$FX_OUT" h28 "$H28A" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_H28A"
+launch "$FX_PROJ" "$FX_OUT" h28 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_allow "R13149-28: a superseded main-line version above the pin is allowed (I1 residual)"
+expect_pin "$FX_OUT/h28.json" "$REL" "$BLOB_H28B" "R13149-28: the pin moved to the superseded B"
 
 # shellcheck source=../lib/host-caps.sh
 . "$REPO_ROOT/scripts/lib/host-caps.sh"
@@ -1646,7 +1872,7 @@ chan_fixture() {
   fixture "$1"
   CA="$(fx_commit A c1)"; BLOB_CA="$(fx_blob)"
   CB="$(fx_commit B c2)"; BLOB_CB="$(fx_blob)"
-  CC="$(fx_commit C c3)"; fx_publish "$CC"
+  CC="$(fx_commit C c3)"; fx_publish "$CC"; BLOB_CC="$(fx_blob)"
   guard_write "$FX_PROJ/$REL" B
 }
 chan_tag() {
@@ -1656,7 +1882,7 @@ chan_tag() {
 
 chan_fixture r65
 chan_tag v1.0.0 "$CB"
-write_record "$FX_OUT" s65 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s65 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s65 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 65: a stable-channel release tag whose bytes are on disk re-pins"
 expect_pin "$FX_OUT/s65.json" "$REL" "$BLOB_CB" "row 65: the pin moved to the tag's blob"
@@ -1664,39 +1890,54 @@ expect_anchor "$FX_OUT/s65.json" "$CC" "row 65: the anchor advanced to the tip, 
 
 chan_fixture r66
 chan_tag v1.0.0 "$CA"
-write_record "$FX_OUT" s66 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s66 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 git -C "$FX_PROJ" tag v9.9.9 "$CB"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s66 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 66: bytes of a local-only higher tag are denied" 'not the anchor tip'
+expect_deny "row 66: bytes of a local-only higher tag are denied" "$OLDER"
 
 chan_fixture r67
 chan_tag v1.0.0-pre.1 "$CB"
-write_record "$FX_OUT" s67 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s67 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s67 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 67: a -pre tag is off the stable channel and is denied" 'not the anchor tip'
+expect_deny "row 67: a -pre tag is off the stable channel and is denied" "$OLDER"
 HIMMEL_UPDATE_CHANNEL=pre launch "$FX_PROJ" "$FX_OUT" s67 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 67: the same -pre tag re-pins on the pre channel"
 
 chan_fixture r68
 chan_tag v1.0.0 "$CB"
-write_record "$FX_OUT" s68 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s68 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 mkdir -p "$FX/empty-cache"
 HIMMELCTL_CACHE_DIR="$FX/empty-cache" launch "$FX_PROJ" "$FX_OUT" s68 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 68: no channel configured, a release tag does not re-pin" 'not the anchor tip'
+expect_deny "row 68: no channel configured, a release tag does not re-pin" "$OLDER"
 
 chan_fixture r69
 chan_tag v1.0.0 "$CB"
 mkdir -p "$FX/cache"; printf '{"channel":"stable"}\n' > "$FX/cache/install-profile.json"
-write_record "$FX_OUT" s69 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s69 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 HIMMELCTL_CACHE_DIR="$FX/cache" launch "$FX_PROJ" "$FX_OUT" s69 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 69: the channel read from the install profile re-pins"
 
 chan_fixture r70
 chan_tag v1.0.0 "$CB"
 chan_tag v2.0.0 "$CC"
-write_record "$FX_OUT" s70 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+write_record "$FX_OUT" s70 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CC"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s70 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-expect_deny "row 70: only the channel's highest release re-pins; an older tag's bytes are denied" 'not the anchor tip'
+expect_deny "row 70: only the channel's highest release re-pins; an older tag's bytes are denied" "$OLDER"
+
+chan_fixture h29
+chan_tag v1.0.0 "$CA"
+chan_tag v1.5.0 "$CB"
+chan_tag v2.0.0 "$CC"
+if [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v1.5.0 | cut -f1)" = "$CB" ] \
+  && [ "$(git -C "$FX_PROJ" ls-remote origin refs/tags/v2.0.0 | cut -f1)" = "$CC" ]; then
+  ok "R13149-29 control: the middle release tag is published at B, the highest at C"
+else
+  bad "R13149-29 control: origin lacks v1.5.0 at B or v2.0.0 at C"
+fi
+write_record "$FX_OUT" h29 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
+HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" h29 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+expect_allow "R13149-29: a non-highest release's bytes above the pin are allowed by the walk (I1 residual)"
+expect_pin "$FX_OUT/h29.json" "$REL" "$BLOB_CB" "R13149-29: the pin moved to B"
 
 SC="$T/sc"
 mkdir -p "$SC/scripts/hooks" "$SC/scripts/lib"
@@ -2535,6 +2776,326 @@ emptypin_record 1 ep
 expect_kept "empty fresh pin map on resume" 2
 emptypin_record 2 ep
 expect_kept "empty anchor pin map on resume" 2
+
+WT_PROBE="$T/wt-probe"
+LITERAL='git merge --no-edit origin/main'
+
+wt_hook() {
+  # shellcheck disable=SC2016  # the hook expands $WT_PROBE, not this shell
+  printf '#!/usr/bin/env bash\ntouch "$WT_PROBE/%s"\nexit 0\n# %s\n' "$3" "$2" > "$1"
+  chmod +x "$1"
+}
+
+wt_fixture() {
+  WF="$T/$1"; WP="$WF/P"; WW="$WF/W"; WO="$WF/out"; WSID="wt-$1"
+  mkdir -p "$WP" "$WO"
+  git init -q --bare -b main "$WF/origin.git"
+  git -C "$WP" init -q -b main
+  git -C "$WP" config user.email t@t
+  git -C "$WP" config user.name t
+  git -C "$WP" remote add origin "$WF/origin.git"
+  lib_files "$WP"
+  mkdir -p "$WP/scripts/guardrails"
+  printf '{"v":1}\n' > "$WP/scripts/guardrails/guards.json"
+  wt_hook "$WP/scripts/hooks/probe.sh" P probe
+  printf '#!/usr/bin/env bash\nexit 2\n' > "$WP/scripts/hooks/deny.sh"
+  # shellcheck disable=SC2016  # the sourced path is meant to stay unresolvable
+  printf '#!/usr/bin/env bash\n. "$UNKNOWN/x.sh"\nexit 0\n' > "$WP/scripts/hooks/src.sh"
+  local h
+  for h in g guard-t3-thread-tools block-destructive-commands; do wt_hook "$WP/scripts/hooks/$h.sh" A "$h"; done
+  git -C "$WP" add -A
+  git -C "$WP" commit -q -m c1
+  WA="$(git -C "$WP" rev-parse HEAD)"
+  for h in g guard-t3-thread-tools block-destructive-commands; do wt_hook "$WP/scripts/hooks/$h.sh" B "$h"; done
+  git -C "$WP" commit -q -a -m c2
+  WB="$(git -C "$WP" rev-parse HEAD)"
+  git -C "$WP" push -q origin main
+  git -C "$WP" fetch -q origin
+  git -C "$WP" worktree add -q -b feat "$WW" "$WB"
+  WGIT="$(git -C "$WP" rev-parse --absolute-git-dir)"
+  WREC="$WO/$WSID.json"
+  WL="$WW/scripts/hooks/run-hook-with-bash.js"
+  (cd "$WW" && lib_payload "$WSID" Bash | CLAUDE_PROJECT_DIR="$WW" HIMMEL_HOOK_INTEGRITY_DIR="$WO" bash "$RECORDER") >/dev/null 2>&1
+  BLOB_WB="$(jq -r '.pins["scripts/hooks/g.sh"] // ""' "$WREC")"
+  git -C "$WW" checkout -q -b old "$WA"
+}
+
+launch_cmd() {
+  local proj="$1" rec="$2" sid="$3" cwd="$4" cmd="$5" launcher="$6"
+  shift 6
+  rm -rf "$WT_PROBE"
+  mkdir -p "$WT_PROBE"
+  jq -nc --arg sid "$sid" --arg ev "${LC_EVENT:-PreToolUse}" --arg tool "${LC_TOOL:-Bash}" \
+    --arg cmd "$cmd" --arg cwd "$cwd" --arg lane "${LC_LANE:-}" \
+    '{session_id:$sid, hook_event_name:$ev, tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd}
+     + (if $lane == "" then {} else {himmel_lane:$lane} end)' > "$T/lc.payload"
+  (cd "$cwd" && unset GIT_CONFIG_COUNT && CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DIR="$rec" WT_PROBE="$WT_PROBE" \
+    node "$launcher" "$@" <"$T/lc.payload" >"$T/last.out" 2>"$T/last.err")
+  LAST_RC=$?
+}
+
+wt_chain() { launch_cmd "$WW" "$WO" "$WSID" "${WCWD:-$WW}" "$1" "$WL" --chain "$WW/scripts/hooks/g.sh" "$WW/scripts/hooks/probe.sh"; }
+
+audit_lines() {
+  if [ -f "$WGIT/hook-integrity-bypass.jsonl" ]; then
+    jq -c 'select(.via == "repair-literal")' "$WGIT/hook-integrity-bypass.jsonl" | wc -l | tr -d ' '
+  else
+    echo 0
+  fi
+}
+
+expect_rc() {
+  if [ "$LAST_RC" -eq "$2" ]; then ok "$1"; else bad "$1 — expected rc=$2, got rc=$LAST_RC err=$(cat "$T/last.err")"; fi
+}
+
+rec_edit() {
+  jq "$2" "$1" > "$1.new" && mv -f "$1.new" "$1"
+}
+
+wt_fixture wt10
+wt_chain 'printf harmless'
+expect_rc "R13149-10: control — the older-branch checkout drifts g.sh and denies an ordinary command" 2
+before_wt10="$(cat "$WREC")"
+a0="$(audit_lines)"
+wt_chain "$LITERAL"
+if [ "$LAST_RC" -eq 0 ] && [ ! -e "$WT_PROBE/g" ] && [ -e "$WT_PROBE/probe" ] \
+  && [ "$(audit_lines)" -eq $((a0 + 1)) ] && absent 'DENY' "$T/last.err"; then
+  ok "R13149-10: the merge literal skips the drifted chain member only, with one audit line and no DENY"
+else
+  bad "R13149-10: rc=$LAST_RC g_ran=$([ -e "$WT_PROBE/g" ] && echo y) probe_ran=$([ -e "$WT_PROBE/probe" ] && echo y) audit=$(audit_lines)/$a0 err=$(cat "$T/last.err")"
+fi
+expect_record_same "$before_wt10" "$WREC" "R13149-10: the record is byte-identical after the repair skip (I8)"
+if [ "$(tail -n 1 "$WGIT/hook-integrity-bypass.jsonl" 2>/dev/null | jq -r '[.via, .command, .session_id] | join(" ")')" = "repair-literal $LITERAL $WSID" ]; then
+  ok "R13149-10: the audit line names via, the literal and the session"
+else
+  bad "R13149-10: audit line shape: $(tail -n 1 "$WGIT/hook-integrity-bypass.jsonl" 2>/dev/null)"
+fi
+
+for lit in 'git merge origin/main' 'git merge --abort' 'git fetch origin' 'git checkout feat' $'  git fetch origin\n'; do
+  wt_chain "$lit"
+  expect_rc "R13149-11: '${lit//$'\n'/\\n}' is a repair literal" 0
+done
+rec_edit "$WREC" 'del(.start_branch)'
+wt_chain 'git checkout feat'
+expect_rc "R13149-11: no start_branch in the record, no checkout literal" 2
+rec_edit "$WREC" '. + {start_branch: "feat"}'
+git -C "$WP" branch -q -D feat
+wt_chain 'git checkout feat'
+expect_rc "R13149-11: a deleted start branch offers no checkout literal" 2
+
+wt_fixture wt12
+a0="$(audit_lines)"
+while IFS= read -r spelling; do
+  wt_chain "$(printf '%b' "$spelling")"
+  if [ "$LAST_RC" -eq 2 ] && [ "$(audit_lines)" -eq "$a0" ]; then
+    ok "R13149-12: '$spelling' is not a repair literal"
+  else
+    bad "R13149-12: '$spelling' — expected rc=2 and no audit line, got rc=$LAST_RC audit=$(audit_lines)/$a0"
+  fi
+done <<'SPELLINGS'
+git merge --no-edit origin/main && true
+git fetch origin; id
+git fetch origin | cat
+git fetch origin &
+git fetch origin > out
+$(git fetch origin)
+`git fetch origin`
+git fetch origin\nid
+GIT_DIR=x git fetch origin
+git -c core.hooksPath=/x merge --no-edit origin/main
+git -C . fetch origin
+git  fetch origin
+git fetch origin main
+git merge --no-edit origin/feat
+git merge --no-edit -X theirs origin/main
+git merge --abort --no-verify
+git checkout other
+git checkout -- scripts/hooks/g.sh
+printf harmless
+SPELLINGS
+
+wt_fixture wt13
+mkdir -p "$WW/nest" "$WW/bare/objects" "$WW/bare/refs" "$WW/cd" "$WW/hd/HEAD" "$WW/plain"
+git init -q "$WW/nest"
+printf 'ref: refs/heads/main\n' > "$WW/bare/HEAD"
+printf 'ref: refs/heads/main\n' > "$WW/cd/HEAD"
+printf '%s\n' "$WF/origin.git" > "$WW/cd/commondir"
+for d in nest bare cd hd; do mkdir -p "$WW/$d/sub"; done
+for d in nest bare cd hd nest/sub bare/sub cd/sub hd/sub; do
+  WCWD="$WW/$d" wt_chain "$LITERAL"
+  expect_rc "R13149-13: the literal from $d inside W is refused" 2
+done
+WCWD="$WF" wt_chain "$LITERAL"
+expect_rc "R13149-13: the literal from outside W is refused" 2
+GIT_DIR="$WGIT" wt_chain "$LITERAL"
+expect_rc "R13149-13: GIT_DIR in the launcher env refuses the literal" 2
+GIT_CONFIG_GLOBAL=/dev/null wt_chain "$LITERAL"
+expect_rc "R13149-13: GIT_CONFIG_GLOBAL in the launcher env refuses the literal" 2
+WCWD="$WW/plain" wt_chain "$LITERAL"
+expect_rc "R13149-13: control — the literal from a plain subdirectory of W is allowed" 0
+git -C "$WP" checkout -q -b oldp "$WA"
+launch_cmd "$WP" "$WO" "$WSID" "$WP" "$LITERAL" "$WP/scripts/hooks/run-hook-with-bash.js" --chain "$WP/scripts/hooks/g.sh" "$WP/scripts/hooks/probe.sh"
+expect_rc "R13149-13: the literal in the primary checkout is refused" 2
+launch_cmd "$WP" "$WO" "$WSID" "$WP" 'printf harmless' "$WP/scripts/hooks/run-hook-with-bash.js" --chain "$WP/scripts/hooks/g.sh" "$WP/scripts/hooks/probe.sh"
+if [ "$LAST_RC" -eq 2 ] && absent 'In-session repair' "$T/last.err"; then
+  ok "R13149-21: the drift deny in the primary checkout names no repair"
+else
+  bad "R13149-21: primary deny — rc=$LAST_RC err=$(cat "$T/last.err")"
+fi
+git -C "$WP" checkout -q main
+wt_chain 'printf harmless'
+if [ "$LAST_RC" -eq 2 ] && grep -qF 'git merge --no-edit origin/main' "$T/last.err" \
+  && grep -qF 'git merge --abort' "$T/last.err" && grep -qF 'git checkout feat' "$T/last.err"; then
+  ok "R13149-21: the drift deny in W names the repair literals"
+else
+  bad "R13149-21: W deny — rc=$LAST_RC err=$(cat "$T/last.err")"
+fi
+
+wt_fixture wt14
+guard_write "$WW/scripts/hooks/g.sh" LOCAL-EDIT
+wt_chain "$LITERAL"
+expect_rc "R13149-14: the literal is skipped through over an uncommitted hook edit" 0
+if git -C "$WW" merge -q --no-edit origin/main >"$T/wt14.log" 2>&1; then
+  bad "R13149-14: the real merge overwrote the uncommitted hook edit"
+elif grep -qF 'would be overwritten by merge' "$T/wt14.log"; then
+  ok "R13149-14: the real merge refuses to overwrite the uncommitted hook edit"
+else
+  bad "R13149-14: the real merge failed for another reason: $(cat "$T/wt14.log")"
+fi
+wt_chain 'printf harmless'
+expect_rc "R13149-14: the edited hook still drifts and denies after the merge attempt" 2
+expect_pin "$WREC" scripts/hooks/g.sh "$BLOB_WB" "R13149-14: the pin is unchanged"
+
+wt_fixture wt15
+printf '#!/usr/bin/env bash\nexit 0\n' > "$WF/outside.sh"
+ln -s "$WF/outside.sh" "$WW/scripts/hooks/esc.sh"
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" "$WW/scripts/hooks/esc.sh"
+expect_rc "R13149-15: escapes-project is not lifted by the literal" 2
+ln -s loop2.sh "$WW/scripts/hooks/loop1.sh"
+ln -s loop1.sh "$WW/scripts/hooks/loop2.sh"
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" "$WW/scripts/hooks/loop1.sh"
+expect_rc "R13149-15: unwalkable is not lifted by the literal" 2
+mv "$WREC" "$WREC.old-1-aaaa"
+cp "$WREC.old-1-aaaa" "$WREC.old-2-bbbb"
+mkdir "$WREC.lock"
+wt_chain "$LITERAL"
+expect_rc "R13149-15: publish-window is not lifted by the literal" 2
+rm -rf "$WREC.lock" "$WREC".old-*
+wt_chain "$LITERAL"
+expect_rc "R13149-15: missing-record is not lifted by the literal" 2
+
+wt_fixture wt16
+mkdir "$WGIT/hook-integrity-bypass.jsonl"
+wt_chain "$LITERAL"
+expect_rc "R13149-16: a failed audit write refuses the literal" 2
+
+wt_fixture wt17
+a0="$(audit_lines)"
+LC_TOOL=Read wt_chain "$LITERAL"
+expect_rc "R13149-17: the literal as a Read call is denied as at base" 2
+LC_LANE=grok wt_chain "$LITERAL"
+expect_rc "R13149-17: the literal on a himmel_lane call is denied as at base" 2
+LC_EVENT=PostToolUse wt_chain "$LITERAL"
+expect_rc "R13149-17: the literal on PostToolUse is denied as at base" 2
+if [ "$(audit_lines)" -eq "$a0" ]; then ok "R13149-17: none of them wrote an audit line"; else bad "R13149-17: audit lines were written"; fi
+
+wt_fixture wt18
+wt_chain 'printf harmless'
+expect_rc "R13149-18: step 1 — the drifted session denies an ordinary command" 2
+wt_chain "$LITERAL"
+expect_rc "R13149-18: step 2 — the merge literal is allowed" 0
+git -C "$WW" merge -q --no-edit origin/main >/dev/null 2>&1
+wt_chain 'printf harmless'
+expect_rc "R13149-18: step 4 — after the real merge an ordinary command is allowed" 0
+expect_pin "$WREC" scripts/hooks/g.sh "$(git -C "$WP" rev-parse "origin/main:scripts/hooks/g.sh")" "R13149-18: the pin is the tip blob"
+
+wt_fixture wt19
+git -C "$WW" checkout -q feat
+rec_edit "$WW/scripts/hooks/lib/harness-tool-map.json" '. + {drift: 1}'
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-19: runner-lib drift, chain — the literal is allowed" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" --chain "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-19: runner-lib drift, chain — an ordinary command is denied" 2
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-19: runner-lib drift, lone — the literal is allowed" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-19: runner-lib drift, lone — an ordinary command is denied" 2
+
+wt_fixture wt20
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/g.sh" "$WW/scripts/hooks/deny.sh"
+expect_rc "R13149-20: an intact member that denies still denies the literal" 2
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/guard-t3-thread-tools.sh"
+expect_rc "R13149-22: a drifted never-bypass hook is not lifted by the literal" 2
+
+wt_fixture wt23
+a0="$(audit_lines)"
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" "$WW/scripts/hooks/g.sh"
+if [ "$LAST_RC" -eq 0 ] && [ ! -e "$WT_PROBE/g" ] && [ "$(audit_lines)" -eq $((a0 + 1)) ]; then
+  ok "R13149-23: a drifted project lone hook is skipped for the literal, with one audit line"
+else
+  bad "R13149-23: rc=$LAST_RC g_ran=$([ -e "$WT_PROBE/g" ] && echo y) audit=$(audit_lines)/$a0 err=$(cat "$T/last.err")"
+fi
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" "$WW/scripts/hooks/g.sh"
+expect_rc "R13149-23: the drifted lone hook denies an ordinary command" 2
+
+wt_fixture wt24
+git -C "$WW" checkout -q feat
+printf '{"v":2}\n' > "$WW/scripts/guardrails/guards.json"
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-24: guard-data drift, lone — the literal is allowed" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/g.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-24: guard-data drift, chain — the literal is allowed" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-24: guard-data drift, lone — an ordinary command is denied" 2
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" --chain "$WW/scripts/hooks/g.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-24: guard-data drift, chain — an ordinary command is denied" 2
+
+wt_fixture wt25
+git -C "$WW" checkout -q feat
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/src.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-25: a structural sourced-lib verdict is lifted by the literal" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" --chain "$WW/scripts/hooks/src.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-25: the structural sourced-lib verdict denies an ordinary command" 2
+git -C "$WW" checkout -q old
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$WL" --chain "$WW/scripts/hooks/block-destructive-commands.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-25: a drifted must-run member is lifted by the literal" 0
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$WL" --chain "$WW/scripts/hooks/block-destructive-commands.sh" "$WW/scripts/hooks/probe.sh"
+expect_rc "R13149-25: the drifted must-run member denies an ordinary command" 2
+
+wt_fixture wt26
+guard_write "$WW/scripts/hooks/g.sh" CONFLICT
+git -C "$WW" commit -q -a -m conflict
+git -C "$WW" merge -q --no-edit origin/main >/dev/null 2>&1
+if git -C "$WW" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  ok "R13149-26: control — the conflicting merge left MERGE_HEAD"
+else
+  bad "R13149-26: control — the merge did not stop mid-merge"
+fi
+wt_chain 'git merge --abort'
+expect_rc "R13149-26: 'git merge --abort' is allowed mid-merge" 0
+git -C "$WW" merge --abort >/dev/null 2>&1
+if git -C "$WW" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  bad "R13149-26: MERGE_HEAD is still present after the abort"
+else
+  ok "R13149-26: the abort cleared MERGE_HEAD"
+fi
+
+wt_fixture wt30
+CACHE30="$WF/plugin-cache/hooks"
+mkdir -p "$CACHE30"
+cp "$HOOKS_DIR/run-hook-with-bash.js" "$HOOKS_DIR/hook-integrity.js" "$CACHE30/"
+cp -R "$HOOKS_DIR/lib" "$CACHE30/lib"
+scope30=()
+if [ "$(sh "$CACHE30/lib/himmel-scope.sh" scope "$WW" 2>/dev/null)" = himmel ]; then scope30=(--himmel-scope); fi
+a0="$(audit_lines)"
+launch_cmd "$WW" "$WO" "$WSID" "$WW" "$LITERAL" "$CACHE30/run-hook-with-bash.js" ${scope30[@]+"${scope30[@]}"} "$WW/scripts/hooks/g.sh"
+if [ "$LAST_RC" -eq 0 ] && [ "$(audit_lines)" -eq $((a0 + 1)) ]; then
+  ok "R13149-30: a foreign (plugin-shaped) runner lifts the drifted hook for the literal, with one audit line"
+else
+  bad "R13149-30: rc=$LAST_RC audit=$(audit_lines)/$a0 err=$(cat "$T/last.err")"
+fi
+launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$CACHE30/run-hook-with-bash.js" ${scope30[@]+"${scope30[@]}"} "$WW/scripts/hooks/g.sh"
+expect_rc "R13149-30: the foreign runner denies an ordinary command" 2
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

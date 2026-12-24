@@ -261,12 +261,19 @@ trunc() { local s="$1" w="${2:-28}"; local n=${#s}; if [ "$n" -gt "$w" ]; then p
 
 event_count=$(wc -l < "$events" | tr -d ' ')
 
+agent_label=$(node "$SCRIPT_DIR/../lib/ui-names.mjs" label worker ${UI_NAMES_FILE:+--file "$UI_NAMES_FILE"}) || {
+  printf 'ERROR: the UI glossary is unreadable or malformed; aborting.\n' >&2
+  exit 2
+}
+agent_label_title="$(printf '%s' "${agent_label:0:1}" | tr '[:lower:]' '[:upper:]')${agent_label:1}"
+agent_label_caps=$(printf '%s' "$agent_label" | tr '[:lower:]' '[:upper:]')
+
 echo
-echo "=== Worker timeline (since $(node -e 'process.stdout.write(new Date(Number(process.argv[1])).toISOString())' "$since_epoch")) ==="
+echo "=== $agent_label_title timeline (since $(node -e 'process.stdout.write(new Date(Number(process.argv[1])).toISOString())' "$since_epoch")) ==="
 echo "events: $event_count"
 echo
 if [ "$event_count" -gt 0 ]; then
-  printf '%-15s  %-6s  %-28s  %-9s  %s\n' "TS(UTC)" "SOURCE" "WORKER/BRANCH" "DELTA" "EVENT"
+  printf '%-15s  %-6s  %-28s  %-9s  %s\n' "TS(UTC)" "SOURCE" "$agent_label_caps/BRANCH" "DELTA" "EVENT"
   printf '%-15s  %-6s  %-28s  %-9s  %s\n' "-------" "------" "----------" "-----" "-----"
   prev=""
   while IFS=$'\t' read -r ep src worker ev _ ts; do
@@ -379,7 +386,7 @@ node -e '
   // per-worker dispatch->land. A session is shown when it lands in-window (its
   // dispatch may predate the window — marked "dispatched pre-window") or was
   // dispatched in-window and has not landed yet (still running).
-  process.stdout.write("\nworker dispatch→land:\n");
+  process.stdout.write(`\n${process.argv[2]} dispatch→land:\n`);
   let anyWorker = false;
   for (const [session, o] of sessions){
     if (!o.disp) continue;
@@ -418,6 +425,6 @@ node -e '
   // one-line wall-clock summary
   const pctWaiting = span > 0 ? Math.max(0, Math.min(100, ((span - union) / span) * 100)) : 0;
   process.stdout.write(`\nwall-clock: total ${fmt(span)}, worker-active ${fmt(union)} (${(100-pctWaiting).toFixed(0)}% of span), waiting ${pctWaiting.toFixed(0)}%\n`);
-' "$since_epoch" < "$allnorm"
+' "$since_epoch" "$agent_label" < "$allnorm"
 
 exit 0

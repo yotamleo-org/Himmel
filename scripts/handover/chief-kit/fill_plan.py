@@ -136,7 +136,35 @@ def read_subchiefs(doc_text, args, target):
         chiefs.append({'title': title, 'k': int(k), 'doc': os.path.realpath(doc), 'tracks': tracks.split(',') if tracks else None, 'provider': provider})
     if sum(c['k'] for c in chiefs) > target:
         raise Stop('subchief-unread', 'slots above the target')
+    check_shards(chiefs)
     return chiefs
+
+
+def shard_state():
+    spec = importlib.util.spec_from_file_location('shard_state', os.path.join(HERE, 'shard_state.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def manifest_shard(path):
+    try:
+        data = json.loads(read_text(path))
+    except (OSError, ValueError):
+        return None
+    return data.get('shard') if isinstance(data, dict) else None
+
+
+def check_shards(chiefs):
+    seen_title, seen_doc = set(), set()
+    for c in chiefs:
+        if c['title'] in seen_title or c['doc'] in seen_doc:
+            raise Stop('shard-duplicate', c['title'])
+        seen_title.add(c['title'])
+        seen_doc.add(c['doc'])
+        label = manifest_shard(manifest_of(c['doc']))
+        if label is not None and label != c['title']:
+            raise Stop('shard-manifest-mismatch', '%s manifest names %s' % (c['title'], label))
 
 
 def manifest_of(doc):
@@ -158,6 +186,12 @@ def slot_math(args, doc_text, info, census):
         if not me:
             raise Stop('subchief-unread', 'no subchief line for this doc')
         mine = me[0]
+        if os.path.realpath(args.manifest) != os.path.realpath(manifest_of(mine['doc'])):
+            raise Stop('shard-manifest-mismatch', '%s was handed another manifest' % mine['title'])
+        ss = shard_state()
+        held = ss.untransferred(ss.parse(pdoc), mine['title'])
+        if held >= ss.PAUSE_AT:
+            raise Stop('shard-paused', '%s has %d untransferred approvals' % (mine['title'], held))
         free = max(0, mine['k'] - occupants(census['rows'], args.manifest))
         return dict(num, chiefs=[], mine=mine, share=mine['k'], own=occupants(census['rows'], args.manifest), own_free=min(free, num['slack']), cap_k=mine['k'])
     chiefs = read_subchiefs(doc_text, args, num['target'])

@@ -61,6 +61,25 @@ under their upstream **Apache-2.0** license:
   rule. See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
   `scripts/cr/NOTICE-floor-reviewer`.
 
+## Vendored clip scanner
+
+`marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/` holds three
+files copied verbatim from [hermes-agent](https://github.com/NousResearch/hermes-agent)
+(**MIT**, (c) 2025 Nous Research) at commit
+`b15b1618534a3ae6ae334320a86e7e1141fc865e`: `tools/skills_guard.py`,
+`tools/skills_guard_credentials.py` and `approval/threat_patterns.py`. Its
+`LICENSE` file is copied beside them.
+
+## Vendored fonts
+
+The config UI serves two typefaces from `scripts/config-ui/public/fonts/`, both under the
+**SIL Open Font License 1.1**:
+
+- **Familjen Grotesk**, © 2021 The Familjen Grotesk Project Authors. Licence text:
+  `scripts/config-ui/public/fonts/OFL-familjen-grotesk.txt`.
+- **IBM Plex Mono**, © 2017 IBM Corp., with the reserved font name "Plex". The style sheet
+  names it "Himmel Mono". Licence text: `scripts/config-ui/public/fonts/OFL-ibm-plex.txt`.
+
 ## Vendored skill content
 
 `marketplace/plugins/lean-skills` copies skill directories

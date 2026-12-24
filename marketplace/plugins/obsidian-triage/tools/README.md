@@ -144,7 +144,13 @@ Block types: `unstyled`, `header-one..six`, `unordered-list-item`,
 Inline styles: `BOLD` (`**`), `ITALIC` (`*`), `CODE` (`` ` ``). Other
 styles (`UNDERLINE`, `STRIKETHROUGH`) pass through as plain text.
 
-Entities: `LINK` → `[text](url)`. Other entity types pass through as text.
+Entities: `LINK` → `[text](url)` (http/https only). X Article `entityMap` is a
+list of `{key, value}` pairs and is read by key. `atomic` blocks render their
+embed: `MEDIA` → `![Image](…)`, `[Video](…)` or `[GIF](…)` from
+`article.media_entities`; `TWEET` → `[Embedded post](…)`; `DIVIDER` → `---`;
+`MARKDOWN` → a fenced block. The article's cover leads the section, and its
+headings are demoted below the clip's `##` sections. Other entity types pass
+through as text.
 
 ### Known limitations
 
@@ -287,6 +293,34 @@ it gets a terminal `last_error: quote_only_no_own_text` marker (else it stays el
 `## The Idea` to add — and `isQuoteOnlyClip` treats a clip carrying that
 marker as no longer eligible, so a later invocation of the switch skips it
 rather than re-fetching and rewriting it. Mutually exclusive with `--reflag`.
+
+### Backfilling X Articles (`x-media-fetch.py --backfill-articles`)
+
+Covers `tweet_is_article: true` clips in the active, `_evidence/` and `_done/`
+pools. It is a dry run unless `--apply` is given:
+
+```bash
+python x-media-fetch.py ~/Documents/luna --backfill-articles                     # inventory, no network
+python x-media-fetch.py ~/Documents/luna --backfill-articles --apply             # 10 clips per step
+python x-media-fetch.py ~/Documents/luna --backfill-articles --apply --limit 0   # everything
+```
+
+`--apply` runs three steps, each capped by `--limit` (step 1 counts only the
+clips it rewrites):
+
+1. `fxtwitter-enrich.mjs --recover-articles --apply` swaps a pre-fix article
+   section for one that keeps links and embeds. The old section is found by
+   re-rendering it the old way; a section that differs (hand edit, or the article
+   changed upstream) is left alone. It, a deleted post and an answer with no
+   article get an `article_recovery:` field and are not fetched again; delete the
+   field to retry. The step stops after 5 fetch failures in a row.
+2. `no-video` stamps are probed again. A clip that still has no media gets
+   `media_probe_rev: 2` and is not probed again.
+3. Clips with media are downloaded and enriched. An article keeps up to 60
+   slides (20 for other clips). Already enriched clips are never re-downloaded.
+
+A full run takes hours (10 s between clips): set `X_MEDIA_BUDGET_S=0`, or the
+default 420 s budget stops the media step early. Re-running is safe.
 
 ### When fxtwitter is NOT the right tool
 

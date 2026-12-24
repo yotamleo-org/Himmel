@@ -59,8 +59,8 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     echo "WARN headed-arm: $_caps_lib did not load; this launch carries no subagent caps" >&2
 fi
 
-NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-5}"
-[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
+NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-6}"
+[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-6"
 _context_profile="chief"
 [ "$ROLE" != "signer" ] || _context_profile="signer"
 _context_profiles="$(dirname "$0")/../lanes/plugin-profiles.mjs"
@@ -588,9 +588,7 @@ while :; do
     if [ -e "$SIGNAL" ]; then echo "$(date +%F_%T) signal seen" >> "$LOG"; break; fi
     now="$(date +%s)"
     if [ "$now" -ge "$DEADLINE" ]; then echo "$(date +%F_%T) deadline reached" >> "$LOG"; break; fi
-    remaining=$(( 10#$DEADLINE - now ))
-    [ "$remaining" -le 30 ] || remaining=30
-    sleep "$remaining"
+    sleep 1
 done
 
 # shellcheck disable=SC2016

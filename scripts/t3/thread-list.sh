@@ -21,7 +21,7 @@
 # whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
 # Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
 # Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc),
-# T3_LIST_SHOW_TIMEOUT.
+# T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""
@@ -46,6 +46,8 @@ PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 USERDATA="${T3_USERDATA:-$HOME/.t3/userdata}"
 PROC="${T3_PROC:-/proc}"
 SHOW_TIMEOUT="${T3_LIST_SHOW_TIMEOUT:-5}"
+SHOW_JOBS="${THREAD_LIST_SHOW_JOBS:-6}"
+case "$SHOW_JOBS" in ''|*[!0-9]*|0*) SHOW_JOBS=6 ;; esac
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || { echo "thread-list: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 # shellcheck source=../lib/redact.sh
@@ -352,11 +354,37 @@ EOF
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
     WT=""
-    for id in $(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId'); do
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "${T3CMD[@]}" thread show "$id" --json > "$SHOWDIR/show" 2>/dev/null || continue
-        p="$(jq -r '.thread.worktreePath // empty' "$SHOWDIR/show" 2>/dev/null)"
-        [ -n "$p" ] && WT="$WT$id	$p
+    SEEN=" "
+    IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
+    if [ -n "$IDS" ] && [ -f "$USERDATA/statev2.sqlite" ] && command -v sqlite3 >/dev/null 2>&1; then
+        INLIST="$(printf '%s\n' "$IDS" | sed "s/'/''/g; s/^/'/; s/\$/'/" | paste -sd, -)"
+        DBROWS="$(sqlite3 -readonly -cmd ".timeout 2000" -separator "$(printf '\t')" "$USERDATA/statev2.sqlite" \
+            "SELECT thread_id, coalesce(json_extract(payload_json, '\$.worktreePath'), '') FROM orchestration_v2_projection_threads WHERE thread_id IN ($INLIST)" 2>/dev/null)" || DBROWS=""
+        while IFS="$(printf '\t')" read -r id p; do
+            [ -n "$id" ] || continue
+            SEEN="$SEEN$id "
+            [ -n "$p" ] && WT="$WT$id	$p
 "
+        done <<EOF
+$DBROWS
+EOF
+    fi
+    n=0
+    for id in $IDS; do
+        case "$SEEN" in *" $id "*) continue ;; esac
+        n=$((n+1))
+        printf '%s\n' "$id" > "$SHOWDIR/id.$n"
+        [ $(( (n - 1) % SHOW_JOBS )) -ne 0 ] || wait
+        { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$SHOW_TIMEOUT"} "${T3CMD[@]}" thread show "$id" --json 2>/dev/null \
+            | jq -r '.thread.worktreePath // empty' 2>/dev/null > "$SHOWDIR/show.$n"; } &
+    done
+    wait
+    i=1
+    while [ "$i" -le "$n" ]; do
+        p="$(cat "$SHOWDIR/show.$i" 2>/dev/null)"
+        [ -n "$p" ] && WT="$WT$(cat "$SHOWDIR/id.$i")	$p
+"
+        i=$((i+1))
     done
 
     NOWT="$(printf '%s' "$LIST" | jq -r --arg wt "$WT" '

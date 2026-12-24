@@ -686,6 +686,54 @@ ff_run --doc "$FF_DOC" --workers-from "$FF_MAN"
 check "P-prepare-gate: a run with no --plan-only exits 2" "2" "$FF_RC"
 has "P-prepare-gate: the refusal says so" "$FF_OUT$FF_ERR" "prepare not built (S3)"
 
+SHARD_RUN() { ff_run --doc "$FF_SCDOC" --workers-from "$FF_SCMAN" --parent "$FF_DOC" --plan-only; }
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=3 doc=$FF_SCDOC" "subchief: sc9 slots=3 doc=$WORK/other.md"
+SHARD_RUN
+has "P-shard-dup: a duplicate shard title stops" "$FF_OUT" "STOP shard-duplicate"
+check "P-shard-dup: exit 3" "3" "$FF_RC"
+check "P-shard-dup: nothing is picked" "0" "$(ff_picks)"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=3 doc=$FF_SCDOC" "subchief: sc10 slots=3 doc=$FF_SCDOC"
+ff_plan
+has "P-shard-dup: two shards on one doc stop the parent fill too" "$FF_OUT" "STOP shard-duplicate"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+printf '{"schema":1,"shard":"other","workers":[]}\n' > "$FF_SCMAN"
+SHARD_RUN
+has "P-shard-manifest: a manifest naming another shard stops" "$FF_OUT" "STOP shard-manifest-mismatch"
+check "P-shard-manifest: nothing is picked" "0" "$(ff_picks)"
+ff_run --doc "$FF_SCDOC" --workers-from "$FF_MAN" --parent "$FF_DOC" --plan-only
+has "P-shard-manifest: a shard fill handed the main manifest stops" "$FF_OUT" "STOP shard-manifest-mismatch"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+printf '{"schema":1,"shard":"other","workers":[]}\n' > "$FF_SCMAN"
+ff_plan
+has "P-shard-manifest: the parent fill refuses a mislabelled shard manifest" "$FF_OUT" "STOP shard-manifest-mismatch"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+printf '{"schema":1,"shard":"sc9","workers":[]}\n' > "$FF_SCMAN"
+SHARD_RUN
+check "P-shard-manifest: a matching shard id fills as before" "2" "$(ff_picks)"
+ap() { printf -- '## Results\n- 10:0%s SHARD-APPROVAL shard=%s pr=%s' "$1" "$2" "$1"; }
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=6 doc=$FF_SCDOC" "$(ap 1 sc9)" "$(ap 2 sc9)"
+SHARD_RUN
+check "P-shard-pause: 2 untransferred approvals still fill" "2" "$(ff_picks)"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=6 doc=$FF_SCDOC" "$(ap 1 sc9)" "$(ap 2 sc9)" "$(ap 3 sc9)"
+SHARD_RUN
+has "P-shard-pause: 3 untransferred approvals pause the shard's fill" "$FF_OUT" "STOP shard-paused"
+check "P-shard-pause: exit 3" "3" "$FF_RC"
+check "P-shard-pause: nothing is picked" "0" "$(ff_picks)"
+ff_plan
+check "P-shard-pause: the main chief's own fill is not paused" "0" "$(printf '%s\n' "$FF_OUT" | grep -c 'STOP shard-paused')"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=6 doc=$FF_SCDOC" "$(ap 1 sc9)" "$(ap 2 sc9)" "$(ap 3 sc9)" "- 10:09 SHARD-APPROVAL-TAKEN shard=sc9 pr=3"
+SHARD_RUN
+check "P-shard-pause: a taken approval lifts the pause" "2" "$(ff_picks)"
+ff_reset_state; ff_fleet 10; ff_slots 5 4
+ff_doc_plain "subchief: sc9 slots=6 doc=$FF_SCDOC" "$(ap 1 sc8)" "$(ap 2 sc8)" "$(ap 3 sc8)"
+SHARD_RUN
+check "P-shard-pause: another shard's approvals never pause this one" "2" "$(ff_picks)"
+
 wall=$(($(date +%s) - START_S))
 printf 'INFO: wall time %d s (cap 600 s)\n' "$wall"
 printf '\n%d failure(s)\n' "$fails"

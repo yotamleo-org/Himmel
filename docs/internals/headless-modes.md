@@ -59,8 +59,8 @@ directly — one invocation site to audit instead of many
 
 Added as `headed-arm-worker.sh --headless` (or `WORKER_SESSION_HEADLESS=1`
 in the launching shell; the flag wins) — same profile injection, model and
-`--autocompact` pin (200000, or the profile's 850000 for a native Sonnet 5.5
-`worker-impl`/`worker-eval` launch or a native Opus 5.5 `worker-*`
+`--autocompact` pin (200000, or the profile's 400000 for a native Sonnet 5.6
+`worker-impl`/`worker-eval` launch or a native Opus 5.6 `worker-*`
 launch) as a headed worker, but no konsole
 (`headed-arm-worker.sh` docstring).
 
