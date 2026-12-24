@@ -55,6 +55,7 @@ export PATH="$BIN:$PATH"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$TMP/dead-bus"
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 FAKE_REAL="$TMP/real"
 mkdir -p "$FAKE_REAL/handovers" "$TMP/hermetic-handovers"
 export HANDOVER_DIR="$FAKE_REAL/handovers" USER_SLUG=tester JIRA_PROJECT_KEY=HIMMEL

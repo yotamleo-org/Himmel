@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the scheduled pipeline cadence takes each worker's model from the router and refuses to arm when the router gives none, no one-shot cadence script keeps a pinned model, the default config writer asks the router for its cadence models and stops when it gets none, and the vault enrichment script has a pending router row that keeps its Haiku model
+# evidence: each one-shot site has its own router row that answers the model and effort the site used before the row and names the site in the route ledger, the context probe and a bridge session start on the router's answer or not at all, the scheduled pipeline cadence takes each worker's model from the row of that worker and refuses to arm when the router gives none, no one-shot cadence script keeps a pinned model, the default config writer asks the router for its cadence models and stops when it gets none, and the vault enrichment script has a pending router row that keeps its Haiku model
 # verify: feature
-# mutate: scripts/himmelctl/lib/luna-config.js::models: { harvest: routedModel('draft')
+# mutate: scripts/luna/pipeline-cadence.sh::routed="$(route_worker pipeline-health)"
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
@@ -15,7 +15,7 @@ cadence="scripts/luna/pipeline-cadence.sh"
 [ -f "$cadence" ] || fail "pipeline-cadence.sh missing from the checkout"
 command -v node >/dev/null || fail "no node"
 mkdir -p "$w/vault" "$w/bin" || fail "fixture folders"
-printf 'process.stdout.write(JSON.stringify({ model: process.argv[4] === "draft" ? "opus" : "haiku" }));\n' > "$w/route-ok.mjs" || fail "fixture router"
+printf 'const m = "stub-" + process.argv[4]; process.stdout.write(JSON.stringify({ model: m, alias: m, effort_sent: "low", route_id: "0123456789ab" }));\n' > "$w/route-ok.mjs" || fail "fixture router"
 printf 'process.exit(3);\n' > "$w/route-fail.mjs" || fail "fixture failing router"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/claude" || fail "fixture claude"
 chmod +x "$w/bin/claude" || fail "fixture claude mode"
@@ -26,10 +26,51 @@ arm() {
     PIPELINE_ROUTE_MJS="$1" bash "$cadence" arm --vault "$w/vault" --dry-run 2>&1
 }
 
+echo "the site rows"
+export HIMMEL_ROUTE_LEDGER="$w/route-ledger.jsonl" HIMMEL_POLICY_FOLLOWS_HOME=1
+while read -r kind want; do
+    got="$(HOME="$w" node scripts/lanes/route.mjs ask --kind "$kind" --no-lanes --record)" || fail "the router has no row for the site kind $kind"
+    got="$(printf '%s' "$got" | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(a.alias+" "+a.effort_sent)')" || fail "the answer for $kind does not read"
+    echo "$kind: $got"
+    [ "$got" = "$want" ] || fail "$kind answers '$got', and the site used '$want' before the row"
+done <<'ROWS'
+dependabot-judge sonnet medium
+steering-cull sonnet null
+compound-distill sonnet null
+pipeline-harvest sonnet null
+pipeline-synthesize sonnet null
+pipeline-health haiku null
+clip-relevance sonnet null
+graph-map sonnet high
+telegram-run opus medium
+context-probe haiku null
+ROWS
+named="$(node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map((l)=>JSON.parse(l).asked.kind).join(" "))' "$HIMMEL_ROUTE_LEDGER")" || fail "the route ledger does not read"
+[ "$named" = "dependabot-judge steering-cull compound-distill pipeline-harvest pipeline-synthesize pipeline-health clip-relevance graph-map telegram-run context-probe" ] || fail "the ledger does not name each site: $named"
+
+echo "the context probe"
+probe() {
+    CONTEXT_PROBE_ROUTE_MJS="$1" node --input-type=module -e 'const { routedModelArgs } = await import(process.argv[1]); process.stdout.write(routedModelArgs().join(" "));' "$PWD/scripts/lanes/profile-context-probe.mjs" 2>&1
+}
+got="$(probe "$w/route-ok.mjs")" || fail "the context probe takes no routed model: $got"
+echo "$got"
+[ "$got" = "--model stub-context-probe --effort low" ] || fail "the context probe does not pass the router's answer: $got"
+got="$(probe "$w/route-fail.mjs")" && fail "the context probe goes on with no routed model: $got"
+
+echo "the bridge session"
+command -v bun >/dev/null || fail "no bun"
+bridge() {
+    TELEGRAM_ROUTE_MJS="$1" HOME="$w" bun -e 'const { spawnSpec } = await import(process.argv[1]); const s = spawnSpec("p"); process.stdout.write([...s.cmd, s.env.CLAUDE_CODE_EFFORT_LEVEL, s.routeId].join(" "));' "$PWD/scripts/telegram/run.ts" 2>&1
+}
+got="$(bridge "$w/route-ok.mjs")" || fail "a bridge session does not start on the routed model: $got"
+echo "$got"
+[ "$got" = "claude --model stub-telegram-run p low 0123456789ab" ] || fail "a bridge session does not take the router's model, effort and route id: $got"
+got="$(bridge "$w/route-fail.mjs")" && fail "a bridge session starts with no routed model: $got"
+
 echo "a router that names a model for each kind"
 out="$(arm "$w/route-ok.mjs")" || fail "arm --dry-run failed with a working router: $out"
-printf '%s\n' "$out" | grep -qF 'claude opus HIMMEL-Pipeline-Harvest' || fail "the harvest worker did not get the router's draft model"
-printf '%s\n' "$out" | grep -qF 'claude haiku HIMMEL-Pipeline-Health' || fail "the health worker did not get the router's extract model"
+printf '%s\n' "$out" | grep -qF 'claude stub-pipeline-harvest HIMMEL-Pipeline-Harvest' || fail "the harvest worker did not get the model of its own row"
+printf '%s\n' "$out" | grep -qF 'claude stub-pipeline-health HIMMEL-Pipeline-Health' || fail "the health worker did not get the model of its own row"
 printf '%s\n' "$out" | grep -qF 'claude-sonnet-5-5' && fail "a pinned claude-sonnet-5-5 is still in the plan"
 
 echo "a router that fails"

@@ -609,6 +609,15 @@ const STANDING = [
   ['release-manager routes to Opus at medium', { kind: 'release-manager' }, ['W8', 'opus', 'medium']],
   ['consult routes to Sonnet at medium', { kind: 'consult' }, ['W10', 'sonnet', 'medium']],
   ['a whole chief session routes to Opus at medium', { kind: 'chief' }, ['C1', 'opus', 'medium']],
+  ['the dependabot sweep routes to Sonnet at medium', { kind: 'dependabot-judge' }, ['O1', 'sonnet', 'medium']],
+  ['the steering cull routes to Sonnet with no effort', { kind: 'steering-cull' }, ['O2', 'sonnet', null]],
+  ['the weekly distill routes to Sonnet with no effort', { kind: 'compound-distill' }, ['O3', 'sonnet', null]],
+  ['the pipeline harvest routes to Sonnet with no effort', { kind: 'pipeline-harvest' }, ['O4', 'sonnet', null]],
+  ['the pipeline synthesis routes to Sonnet with no effort', { kind: 'pipeline-synthesize' }, ['O4', 'sonnet', null]],
+  ['the pipeline health check routes to Haiku with no effort', { kind: 'pipeline-health' }, ['O4b', 'haiku', null]],
+  ['the clip relevance run routes to Sonnet with no effort', { kind: 'clip-relevance' }, ['O5', 'sonnet', null]],
+  ['the graph map routes to Sonnet at high', { kind: 'graph-map' }, ['O6', 'sonnet', 'high']],
+  ['the context probe routes to Haiku with no effort', { kind: 'context-probe' }, ['O9', 'haiku', null]],
 ];
 for (const [name, ask, [rule, alias, effort]] of STANDING) {
   test(`standing row: ${name}`, () => {
@@ -616,6 +625,28 @@ for (const [name, ask, [rule, alias, effort]] of STANDING) {
     assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, {}]);
   });
 }
+
+test('a one-shot site keeps its Claude model when every bank is open and when the Claude banks are spent', () => {
+  const lanesAt = (spent) => {
+    const lanes = { parent: lane(), api: lane({ bank: spent ? 'spent' : 'open' }) };
+    for (const l of REGISTRY.lanes) {
+      const bank = spent && l.class === 'claude-tier' ? 'spent' : 'open';
+      lanes[l.id] = lane({ bank, ...(l.models && { models: Object.fromEntries(l.models.map((m) => [m.id, { bank }])) }) });
+    }
+    return lanes;
+  };
+  const sites = REAL.rows.filter((r) => r.family === 'site');
+  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4b', 'O5', 'O6', 'O8', 'O9']);
+  for (const row of sites) {
+    for (const kind of row.kinds) {
+      const want = [route({ kind }).alias, row.today.effort];
+      for (const spent of [false, true]) {
+        const r = route({ kind }, { lanes: lanesAt(spent) });
+        assert.deepEqual([r.alias, r.effort], want, `${kind} spent=${spent}`);
+      }
+    }
+  }
+});
 
 const LIVE = [
   ['H6: docs helper on Sonnet at medium with one Opus review pass', { kind: 'docs' }, ['H6', 'sonnet', 'medium', 'opus-pass']],
@@ -662,6 +693,8 @@ const PENDING = [
   ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258', top_rung: 'ticket 11258' }],
   ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
   ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
+  ['O8 a bridge session takes Opus at medium when the caller names no model', { kind: 'telegram-run' }, ['O8', 'opus', 'medium'], { class: "ticket 11708 (pass-through: the bridge's caller chooses the model)" }],
+  ['O8 a bridge session keeps a Sonnet the caller names', { kind: 'telegram-run', caller_model: 'sonnet' }, ['O8', 'sonnet', 'medium'], { class: "ticket 11708 (pass-through: the bridge's caller chooses the model)" }],
 ];
 for (const [name, ask, [rule, alias, effort], pending] of PENDING) {
   test(`pending row: ${name}`, () => {

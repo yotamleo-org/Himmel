@@ -8,6 +8,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/handover/compound-distill.sh"
 PASS=0; FAIL=0
 W="$(mktemp -d -t compound-distill.XXXXXX)" || exit 1; trap 'rm -rf "$W"' EXIT
+export HIMMEL_ROUTE_LEDGER="$W/route-ledger.jsonl" ROUTE_ASK_LOG="$W/route-asks"
 
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
   else FAIL=$((FAIL+1)); echo "FAIL - $1: expected '$2' got '$3'"; fi; }
@@ -43,7 +44,11 @@ GOOD='{"week":"2026-W43","entries":[
  "proposals":[{"text":"add a lessons note on read-only greps","keys":["ACME-1","ACME-2"]}]}'
 
 OUT="$W/out"; REV="$W/review"
-printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$W/bin/route-ok.mjs"
+cat > "$W/bin/route-ok.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ alias: 'stub-routed-alias', effort_sent: process.env.STUB_EFFORT ?? null }));
+JS
 printf 'process.exit(3);\n' > "$W/bin/route-fail.mjs"
 export COMPOUND_ROUTE_MJS="$W/bin/route-ok.mjs"
 run() { COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" \
@@ -83,6 +88,8 @@ o="$(HIMMEL_BILLED_OK=1 run --review-dir "$REV" 2>&1)"; check "valid output: exi
 check "claude was called once" 1 "$(calls)"
 check "the call is -p" yes "$(has "$W/args" '^-p$')"
 check "the call names the routed model" stub-routed-alias "$(grep -A1 '^--model$' "$W/args" | tail -n 1)"
+check "the call passes no --effort when the router names none" no "$(has "$W/args" '^--effort$')"
+check "the run asks for its own kind and records the ask" "ask --kind compound-distill --no-lanes --record" "$(cat "$ROUTE_ASK_LOG")"
 check "the call asks for --output-format json" json "$(grep -A1 '^--output-format$' "$W/args" | tail -n 1)"
 check "the call sets an explicit permission mode" plan "$(grep -A1 '^--permission-mode$' "$W/args" | tail -n 1)"
 check "never bypassPermissions" no "$(has "$W/args" 'bypassPermissions')"
@@ -178,6 +185,14 @@ HIMMEL_BILLED_OK=1 COMPOUND_ROUTE_MJS="$W/bin/route-fail.mjs" run --review-dir "
 check "a failing router: exit 1" 1 "$?"
 check "and claude was not called (no unrouted fallback)" 0 "$(calls)"
 check "and nothing was written" no "$([ -e "$REV" ] && echo yes || echo no)"
+
+HIMMEL_BILLED_OK=1 STUB_EFFORT=stub-effort run --review-dir "$REV" >/dev/null 2>&1
+check "the call passes the routed effort" stub-effort "$(grep -A1 '^--effort$' "$W/args" | tail -n 1)"
+HIMMEL_BILLED_OK=1 COMPOUND_ROUTE_MJS="$REPO/scripts/lanes/route.mjs" HOME="$W" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$W/no-lane-policy.json" \
+  run --review-dir "$REV" >/dev/null 2>&1
+check "the real row gives the model the site used before the row" sonnet "$(grep -A1 '^--model$' "$W/args" | tail -n 1)"
+check "the real row passes no effort, as before the row" no "$(has "$W/args" '^--effort$')"
+check "the ledger names the site's row" yes "$(has "$HIMMEL_ROUTE_LEDGER" '"rule":"O3"')"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

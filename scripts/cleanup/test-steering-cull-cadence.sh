@@ -17,6 +17,7 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/steercull-cad.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME/.claude"
 export HIMMEL_FLOW_RUNS_LEDGER="$W/flow-runs.jsonl"
+export HIMMEL_ROUTE_LEDGER="$W/route-ledger.jsonl" ROUTE_ASK_LOG="$W/route-asks"
 
 P="$W/primary"
 mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
@@ -49,7 +50,11 @@ chmod +x "$W/preflight.sh"
 export STUB_DIR="$W"
 
 export STEERING_CULL_CLAUDE="$W/claude.sh"
-printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$W/route-ok.mjs"
+cat > "$W/route-ok.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ alias: 'stub-routed-alias', effort_sent: process.env.STUB_EFFORT ?? null }));
+JS
 printf 'process.exit(3);\n' > "$W/route-fail.mjs"
 export STEERING_CULL_ROUTE_MJS="$W/route-ok.mjs"
 export STEERING_CULL_PREFLIGHT_CMD="$W/preflight.sh"
@@ -88,6 +93,19 @@ has "claude is restricted to the Read tool" "arg=--tools" "$W/argv"
 hasnt "claude never gets bypassPermissions" "bypassPermissions" "$W/argv"
 has "claude runs in the repo" "cwd=$P" "$W/argv"
 has "claude gets the routed model" "arg=stub-routed-alias" "$W/argv"
+hasnt "claude gets no --effort when the router names none" "arg=--effort" "$W/argv"
+check "the run asks for its own kind and records the ask" "ask --kind steering-cull --no-lanes --record" "$(cat "$W/route-asks")"
+
+rm -f "$W/argv" "$DOC"
+STUB_EFFORT=stub-effort bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >/dev/null 2>&1
+check "claude gets the routed effort" "arg=stub-effort" "$(grep -A1 '^arg=--effort$' "$W/argv" | tail -n 1)"
+
+rm -f "$W/argv" "$DOC"
+STEERING_CULL_ROUTE_MJS="$REAL_ROOT/scripts/lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$W/no-lane-policy.json" \
+    bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >/dev/null 2>&1
+check "the real row gives the model the site used before the row" "arg=sonnet" "$(grep -A1 '^arg=--model$' "$W/argv" | tail -n 1)"
+hasnt "the real row passes no effort, as before the row" "arg=--effort" "$W/argv"
+has "the ledger names the site's row" '"rule":"O2"' "$HIMMEL_ROUTE_LEDGER"
 
 rm -f "$W/argv" "$DOC"
 STEERING_CULL_ROUTE_MJS="$W/route-fail.mjs" bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/run-noroute.out" 2>&1
