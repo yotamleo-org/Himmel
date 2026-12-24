@@ -164,10 +164,10 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 				rep.Failures = append(rep.Failures, "route rule "+rule+": no eligible row and no missing_corpus disposition")
 			}
 		}
-		for _, rule := range fx.Route.Baseline {
-			if rep.EligibleByRule[rule] == 0 {
-				rep.Failures = append(rep.Failures, "route rule "+rule+": demonstrated coverage lost")
-			}
+	}
+	for _, rule := range fx.Route.Baseline {
+		if rep.EligibleByRule[rule] == 0 {
+			rep.Failures = append(rep.Failures, "route rule "+rule+": demonstrated coverage lost")
 		}
 	}
 	if len(rep.Failures) > 0 {

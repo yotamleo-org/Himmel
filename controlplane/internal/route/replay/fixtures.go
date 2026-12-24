@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -111,6 +112,9 @@ func checkTree(dir string) error {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("%w: %s", ErrSymlink, p)
 		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			return fmt.Errorf("replay: %s is not a regular file", p)
+		}
 		return nil
 	})
 }
@@ -177,6 +181,9 @@ func jsonl[T any](dir, rel string) ([]T, error) {
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&v); err != nil {
 			return nil, fmt.Errorf("%s line %d: %w", rel, i+1, err)
+		}
+		if _, err := dec.Token(); err != io.EOF {
+			return nil, fmt.Errorf("%s line %d: more than one value", rel, i+1)
 		}
 		out = append(out, v)
 	}
@@ -293,7 +300,7 @@ func (fx *Fixtures) explain(r cadenceRow, got string) string {
 			return "env_unrecorded"
 		}
 	}
-	if got == Proceed && r.recorded == SkippedBnk && !r.in.FiveHour.IsNum() && r.in.SevenDay.IsNum() && r.burstGap {
+	if got == Proceed && r.recorded == SkippedBnk && !r.in.FiveHour.IsNum() && r.in.SevenDay.IsNum() && r.burstGap && !r.in.Lift {
 		return "burst_history_absent"
 	}
 	return ""

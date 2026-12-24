@@ -21,11 +21,19 @@ type Pinned interface {
 	Run(s Snapshot) (token, lane string, err error)
 }
 
+// requiredPins are the programs a pins file must name.
+var requiredPins = []string{"scripts/lib/usage-cache-identity.sh", "scripts/lib/usage-lift.sh", "scripts/lib/usage-preflight.sh"}
+
 // VerifyPins checks every pinned program's sha256 against repoRoot. A drifted
 // or missing program fails the run.
 func VerifyPins(repoRoot string, pins map[string]string) error {
 	if len(pins) == 0 {
 		return fmt.Errorf("replay: no pinned pre-cutover programs")
+	}
+	for _, rel := range requiredPins {
+		if pins[rel] == "" {
+			return fmt.Errorf("replay: no pin for %s", rel)
+		}
 	}
 	for _, rel := range sortedKeys(pins) {
 		p := filepath.Join(repoRoot, rel)
@@ -70,6 +78,10 @@ func NewScriptPinned(repoRoot, scratch string) (*ScriptPinned, error) {
 			return nil, fmt.Errorf("replay: pinned run needs %s: %w", t, err)
 		}
 	}
+	scratch, err := filepath.Abs(scratch)
+	if err != nil {
+		return nil, err
+	}
 	repo := filepath.Join(scratch, "repo")
 	lib := filepath.Join(repo, "scripts", "lib")
 	if err := os.MkdirAll(lib, 0o755); err != nil {
@@ -97,6 +109,8 @@ func NewScriptPinned(repoRoot, scratch string) (*ScriptPinned, error) {
 	}
 	return &ScriptPinned{repo: repo, scratch: scratch}, nil
 }
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Run implements Pinned.
 func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
@@ -141,7 +155,7 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 	}
 	status := "#!/bin/sh\n"
 	if s.Claudex != "" {
-		status += "echo 'claudex " + s.Claudex + " 5h used=10% weekly used=10%'\n"
+		status += "echo " + shellQuote("claudex "+s.Claudex+" 5h used=10% weekly used=10%") + "\n"
 	}
 	files["status.sh"] = []byte(status)
 	files["ps.sh"] = []byte("#!/bin/sh\nexit 0\n")
@@ -156,7 +170,7 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 	}
 	cost := "#!/bin/sh\necho 'balance=?:credit'\n"
 	if s.OrCost != "" {
-		cost = "#!/bin/sh\necho 'balance=" + s.OrCost + ":credit'\n"
+		cost = "#!/bin/sh\necho " + shellQuote("balance="+s.OrCost+":credit") + "\n"
 	}
 	if err := os.WriteFile(filepath.Join(p.repo, "scripts", "lanes", "openrouter-cost.sh"), []byte(cost), 0o755); err != nil {
 		return "", "", err

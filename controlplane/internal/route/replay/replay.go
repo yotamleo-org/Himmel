@@ -90,6 +90,9 @@ func Run(cfg Config) (*Report, error) {
 			if err != nil {
 				return nil, err
 			}
+			if err := VerifyPins(sp.repo, fx.Pins); err != nil {
+				return nil, err
+			}
 			pin = sp
 		}
 		for _, s := range fx.Parity {
@@ -108,7 +111,11 @@ func Run(cfg Config) (*Report, error) {
 				fail(fmt.Sprintf("parity %s: legacy projection %s, fixture expects %s", s.Class, legacy, s.ExpectToken))
 			}
 			delta := "-"
-			if _, code := cfg.Admitter.Admit(s.input(), legacy); code != "" {
+			tok2, code := cfg.Admitter.Admit(s.input(), legacy)
+			if code == "" && tok2 != legacy {
+				fail(fmt.Sprintf("parity %s: admission %s differs from %s with no reason code", s.Class, tok2, legacy))
+			}
+			if code != "" {
 				delta = code
 				if !fx.Deltas[code] {
 					fail(fmt.Sprintf("parity %s: admission difference %q is not an approved reason code", s.Class, code))

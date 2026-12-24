@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strconv"
@@ -163,6 +164,9 @@ func decodeLines(b []byte) ([]map[string]any, []int, error) {
 		if err := dec.Decode(&m); err != nil {
 			return nil, nil, fmt.Errorf("line %d: %w", i+1, err)
 		}
+		if _, err := dec.Token(); err != io.EOF {
+			return nil, nil, fmt.Errorf("line %d: more than one value", i+1)
+		}
 		rows = append(rows, m)
 		nums = append(nums, i+1)
 	}
@@ -274,7 +278,11 @@ func ReplayCadence(b []byte, fx *Fixtures, adm Admitter) (*CadenceReport, error)
 			cr.Unmatched++
 			rep.Failures = append(rep.Failures, fmt.Sprintf("cadence line %d: recorded %s, projection %s, no listed reason", lines[i], r.recorded, got))
 		}
-		if _, code := adm.Admit(r.in, got); code != "" {
+		tok, code := adm.Admit(r.in, got)
+		if code == "" && tok != got {
+			rep.Failures = append(rep.Failures, fmt.Sprintf("cadence line %d: admission %s differs from %s with no reason code", lines[i], tok, got))
+		}
+		if code != "" {
 			rep.Delta[code]++
 			if !fx.Deltas[code] {
 				rep.Failures = append(rep.Failures, fmt.Sprintf("cadence line %d: admission difference %q is not an approved reason code", lines[i], code))

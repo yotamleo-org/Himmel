@@ -1,0 +1,93 @@
+package replay
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+type silentAdmitter struct{}
+
+func (silentAdmitter) Admit(Input, string) (string, string) { return Proceed, "" }
+
+func TestAdmissionDifferenceWithoutReasonIsRed(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Admitter, cfg.Pinned = silentAdmitter{}, echoPinned{}
+	redWith(t, cfg, "with no reason code")
+}
+
+func TestMissingPinIsRed(t *testing.T) {
+	fx := copyTree(t)
+	edit(t, fx, "pins.json", "scripts/lib/usage-preflight.sh", "scripts/lib/prim.sh")
+	cfg := baseCfg(t)
+	cfg.FixturesDir, cfg.CorpusDir, cfg.Pinned = fx, filepath.Join(fx, "samples"), echoPinned{}
+	redWith(t, cfg, "no pin for")
+}
+
+func TestFixtureValueIsNotExecuted(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	sp, err := NewScriptPinned(repoRoot, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Snapshot{
+		{Lane: "claudex", Claudex: "x'; touch " + marker + "; echo '"},
+		{Lane: "openrouter", OrCost: "1'; touch " + marker + "; echo '"},
+	} {
+		_, _, _ = sp.Run(s)
+	}
+	if _, err := os.Lstat(marker); err == nil {
+		t.Fatal("a fixture value ran as shell")
+	}
+}
+
+func TestRelativeScratch(t *testing.T) {
+	repo, err := filepath.Abs(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	sp, err := NewScriptPinned(repo, "scratch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sp.Run(Snapshot{Lane: "claudex", Claudex: "funded"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSecondValueOnALineIsRefused(t *testing.T) {
+	if _, _, err := decodeLines([]byte(`{"a":1}{"b":2}`)); err == nil {
+		t.Fatal("a second record on one line was accepted")
+	}
+}
+
+func TestNamedPipeIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "p"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkTree(dir); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("a named pipe was accepted: %v", err)
+	}
+}
+
+func TestLiftExplainsNoBurstGap(t *testing.T) {
+	r := cadenceRow{recorded: SkippedBnk, burstGap: true, in: Input{SevenDay: Reading{State: 1, V: 50}, Lift: true}}
+	if why := (&Fixtures{}).explain(r, Proceed); why != "" {
+		t.Fatalf("explained as %q with a lift on", why)
+	}
+}
+
+func TestLostCoverageIsRedWithoutEligibleRows(t *testing.T) {
+	fx := &Fixtures{Route: &RouteFixtures{Baseline: []string{"X1"}}, Disp: Dispositions{RouteNoEligible: true}}
+	rep, err := ReplayRoute(nil, fx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Status != "FAIL" {
+		t.Fatalf("status %s with all coverage lost", rep.Status)
+	}
+}
