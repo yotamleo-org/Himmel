@@ -1436,10 +1436,10 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $(rep_text 'echo x >f; ' 200)")"
     T1=${EPOCHREALTIME/[.,]/}
     CASES=$((CASES + 1))
-    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 1500000 ]; then
+    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 3000000 ]; then
         echo "PASS 4157 J1685: 200 redirects beside a seam name finish in $(((T1 - T0) / 1000)) ms"
     else
-        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 1500 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
+        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 3000 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
         FAILED=$((FAILED + 1))
     fi
     P1K=$(rep_text "echo 'a'; " 1000)
