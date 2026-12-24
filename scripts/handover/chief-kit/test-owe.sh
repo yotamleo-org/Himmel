@@ -977,7 +977,9 @@ cat > "$J3" <<'STUB'
 echo "$1 $2" >> "$STUB_DIR/calls3.log"
 case "$1" in
     comment)
-        if [ "$3" = --adf-file ]; then jq -r '.content[].content[].text' "$4" | sed 's/[[:blank:]]*$//' >> "$STUB_DIR/c3.$2"
+        if [ "$3" = --adf-file ]; then
+            text="$(jq -r '.content[].content[].text' "$4")" || exit 1
+            printf '%s\n' "$text" | sed 's/[[:blank:]]*$//' >> "$STUB_DIR/c3.$2"
         else
             case "$3" in "PROOF "*" OVERTAKEN "*) exit 1 ;; esac
             printf '%s\n' "$3" >> "$STUB_DIR/c3.$2"
@@ -1055,8 +1057,10 @@ check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")"
 blank="$(oadd)"
 oclose --chief 'Z  ' --id "$blank" --proof-result OVERTAKEN --ruling 'the route is gone  ' >/dev/null 2>&1; rc=$?
 check "13361 blanks at the end of the ruling and the ruler are cut" "$rc|$(jq -rs '.[-1] | [.ruling, .ruled_by] | join("|")' "$OF")|$(tail -n 1 "$C3")" "0|the route is gone|Z|PROOF $blank OVERTAKEN 2027-01-15 ruled-by=Z: the route is gone"
-both="$(oadd)"; before="$(cat "$OF")"; said="$(cat "$C3")"
-oclose --chief Z --id "$both" --key validated:o1 --proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
+both="$(oadd)"
+vrow="$(oadd proof "{\"actor\":\"chief\",\"action\":\"validate-proof\",\"validation\":\"pending\",\"owed_refs\":[\"$both\"]}")"
+before="$(cat "$OF")"; said="$(cat "$C3")"
+oclose --chief Z --id "$both" --key "validated:$vrow"--proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
 check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said"
 unset OWE_JIRA_CLI
 

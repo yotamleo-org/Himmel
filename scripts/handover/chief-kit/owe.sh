@@ -400,7 +400,7 @@ case "$CMD" in
                 RULING="${RULING%"${RULING##*[! ]}"}"
                 CHIEF="${CHIEF%"${CHIEF##*[! ]}"}"
                 case "$KEY" in validated:*) echo "owe: a validated: key does not go with --proof-result OVERTAKEN: nothing was validated" >&2; exit 2 ;; esac
-                [[ $RULING =~ [^[:space:]] ]] ||{ echo "owe: closing row $ID as OVERTAKEN needs --ruling <the ruling text>" >&2; exit 2; }
+                [[ $RULING =~ [^[:space:]] ]] || { echo "owe: closing row $ID as OVERTAKEN needs --ruling <the ruling text>" >&2; exit 2; }
                 case "$RULING" in *[[:cntrl:]]*) echo "owe: --ruling must be one line with no control character" >&2; exit 2 ;; esac
                 check_chief
                 [ "$HAVE_ARTIFACT" -eq 0 ] || { echo "owe: --proof-result OVERTAKEN takes no --proof-artifact: nothing was run" >&2; exit 2; }
