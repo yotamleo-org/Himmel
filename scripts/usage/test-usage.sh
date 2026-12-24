@@ -14,7 +14,7 @@ BANK="$HERE/../lib/usage-attribution.sh"
 
 ROOT="$(mktemp -d "${TMPDIR:?}/test-usage.XXXXXX")" || exit 1
 T1=ACME-9001; T2=ACME-9002; T7=ACME-7777
-trap 'find "$ROOT" -type d -exec chmod u+rwx {} + 2>/dev/null; rm -rf "$ROOT"' EXIT
+trap 'chmod -R u+rwx "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
 NORMAL_PRIORITY="$ROOT/normal-priority"; mkdir "$NORMAL_PRIORITY"
 for t in renice ionice; do printf '#!/bin/sh\nexit 0\n' > "$NORMAL_PRIORITY/$t"; chmod +x "$NORMAL_PRIORITY/$t"; done
