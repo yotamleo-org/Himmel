@@ -1108,6 +1108,8 @@ check "12377 A4 new prints it too, directly before ## Current direction" \
 $f77n
 > session: session-n
 > A second invented rule./## Current direction"
+check "12377 A4 a new chief's document names Operator rule:, with list and add on its own folder" \
+    "$(grep -F 'Operator rule:' "$n77" | grep -F "rulings-inbox.sh\" list --bucket \"$root/tester/new77\"" | grep -cF -- "--session <id> --bucket \"$root/tester/new77\"")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$n77" "$(token_of "$out77n")" >/dev/null 2>&1
 
 new77() { local said; said="$(chief new --bucket "$1" 2>/dev/null)"; HANDOVER_DIR="$root" bash "$QL" release "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" "$(token_of "$said")" >/dev/null 2>&1; }

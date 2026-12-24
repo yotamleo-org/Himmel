@@ -93,6 +93,10 @@ refused "an empty --line" --words-file "$w" --line ''
 refused "an unknown --for" --words-file "$w" --line 'an invented rule' --for someday
 refused "a --for repo: with no path" --words-file "$w" --line 'an invented rule' --for repo:
 refused "a --note with a space" --words-file "$w" --line 'an invented rule' --note 'two words'
+refused "a --for with a line break" --words-file "$w" --line 'an invented rule' --for 'repo:/some/repo
+kept as: 12'
+refused "a --note with a line break" --words-file "$w" --line 'an invented rule' --note 'note-7
+kept'
 run add --bucket "$E" --words-file "$w" --line 'an invented rule' --for someday
 same "A1 a refused --for says to leave it out" "$(printf '%s\n' "$err" | grep -cF 'leave --for out, the chief decides')" "1"
 
@@ -174,6 +178,8 @@ refused_done "--as and --reason together" "not both" --as 12 --reason 'not a rul
 refused_done "--reason and --as together" "not both" --reason 'not a rule' --as 12
 refused_done "neither --as nor --reason" "or --reason"
 refused_done "an --as that is no number" "use --reason" --as 'not a rule'
+refused_done "an --as with a line break" "use --reason" --as '12
+13'
 refused_done "an empty --reason" "--reason" --reason ''
 refused_done "a --reason with a line break" "--reason" --reason 'one
 two'

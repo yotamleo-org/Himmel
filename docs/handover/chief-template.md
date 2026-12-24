@@ -124,6 +124,7 @@ rule; batch rulings per decision point.
   question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]` (target: key, PR n, decision n; a date holds nothing). [prose]
 - **A worker's BLOCKED, permission prompt, or question comes to the chief first** —
   say so in every brief. **One session = one worktree.** [prose]
+- **At each worker's report** run `bash "{{KIT}}/rulings-inbox.sh" list --bucket "{{STATE_DIR}}"`, and for each `Operator rule:` in it `bash "{{KIT}}/rulings-inbox.sh" add --words-file <file> --line <one line> --session <id> --bucket "{{STATE_DIR}}"`; no id in the report: `--session unknown`. Before `done`: "Words handed in", `chief-sections/live-state.md`. [prose]
 - **Impacted suites, not directory sweeps:** a brief names every suite
   *referencing* a changed file, with a verdict per suite. [prose]
 - **Agent consent needs quote-back**; silence is non-consent. [prose]
