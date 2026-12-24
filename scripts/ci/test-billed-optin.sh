@@ -222,7 +222,7 @@ for b in claude codex; do
 done
 refuse() {
   rm -f "$tmp/called"
-  (cd "$tmp" && env -i PATH="$stubs:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" "$2" "$REPO_ROOT/$1" "${@:5}") > "$tmp/out" 2>&1; rc=$?
+  (cd "$tmp" && env -i PATH="$stubs${XPATH:+:$XPATH}:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" "$2" "$REPO_ROOT/$1" "${@:5}") > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -ne "$3" ]; then fail "$1 without the opt-in -> expected exit $3 got $rc ($(head -1 "$tmp/out"))"; return; fi
   if ! grep -qF -- "$4" "$tmp/out"; then fail "$1 without the opt-in -> output lacks '$4'"; return; fi
   if [ -e "$tmp/called" ]; then fail "$1 without the opt-in -> a model binary was invoked"; return; fi
@@ -271,6 +271,18 @@ account_accepted D
 refuse scripts/codex/hook-smoke-demo.sh bash 2 "HIMMEL_BILLED_OK"
 refuse scripts/vm/adopt-plugins-e2e.sh bash 2 "HIMMEL_BILLED_OK" no-such-vm
 refuse scripts/handover/chief-kit/smoke-consult-sandbox.sh bash 0 "HIMMEL_BILLED_OK"
+
+both="--billed or set HIMMEL_BILLED_OK=1"
+node_bin="$(command -v node || echo node)"
+ablation=scripts/eval/prose-ablation/measure
+refuse scripts/lanes/profile-context-probe.mjs "$node_bin" 3 "$both"
+XPATH="$(dirname "$node_bin")" refuse scripts/eval/routing/run.sh bash 2 "$both" --model haiku --out "$tmp/rt"
+refuse "$ablation/run_rep.sh" bash 2 "$both" t1 A 1 trees runs
+refuse "$ablation/run_one.py" python3 1 "$both" t C 1 trees runs --arm-paths x --himmel x
+refuse "$ablation/judge.py" python3 1 "$both" runs out
+for f in scripts/lanes/profile-context-probe.mjs scripts/eval/routing/run.sh "$ablation/run_rep.sh" "$ablation/run_one.py" "$ablation/judge.py"; do
+  if grep -q -E '^(#|//) billed-opt-in: --billed\|HIMMEL_BILLED_OK$' "$REPO_ROOT/$f"; then pass "$f declares --billed"; else fail "$f does not declare --billed|HIMMEL_BILLED_OK"; fi
+done
 
 echo
 if [ "$failures" -eq 0 ]; then echo "test-billed-optin: all passed"; exit 0; fi

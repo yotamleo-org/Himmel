@@ -714,5 +714,83 @@ class RunOneDryRunTest(Tmp):
             self.assertEqual(json.load(f)["violations"], [])
 
 
+@unittest.skipIf(sys.platform == "win32", "the stub model is a shell script")
+class BilledOptionTest(Tmp):
+    """--billed on one command line opens the billed gate; without it or the variable no model is started."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = os.path.join(self.tmp, "calls")
+        bin_dir = os.path.join(self.tmp, "bin")
+        stubs = {
+            "claude": f'echo called >> "{self.calls}"\necho \'{{"type":"result","result":"SCORE: 3","is_error":false}}\'\n',
+            "cp": 'for a; do shift; [ "$a" = --reflink=auto ] || set -- "$@" "$a"; done\nexec /bin/cp "$@"\n',
+        }
+        for name, body in stubs.items():
+            os.chmod(write(bin_dir, name, "#!/bin/sh\n" + body), 0o755)
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(home)
+        self.env = dict(os.environ, HOME=home, PATH=bin_dir + os.pathsep + os.environ["PATH"],
+                        GIT_CONFIG_GLOBAL="/dev/null", ABL_PROMPT=write(self.tmp, "prompt.md", "go\n"))
+        self.env.pop("HIMMEL_BILLED_OK", None)
+
+    def run_cmd(self, *cmd):
+        return subprocess.run(cmd, capture_output=True, text=True, env=self.env, cwd=self.tmp, timeout=120)
+
+    def count(self):
+        return len(read(self.calls).splitlines()) if os.path.exists(self.calls) else 0
+
+    def refused(self, r):
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--billed or set HIMMEL_BILLED_OK=1", r.stderr)
+        self.assertEqual(self.count(), 0)
+
+    def arm_tree(self, task, arm):
+        repo = os.path.join(self.tmp, "trees", "arm", task, arm)
+        write(repo, ".claude/settings.json", "{}")
+        for name in ("lean-skills", "himmel-ops", "handover", "pstack", "qmd", "graphify", "himmel-guard"):
+            write(repo, f"marketplace/plugins/{name}/plugin.json", "{}")
+
+    def test_run_rep(self):
+        self.arm_tree("t1", "A")
+        cmd = ["bash", os.path.join(HERE, "run_rep.sh"), "t1", "A", "1", "trees", os.path.join(self.tmp, "runs")]
+        self.refused(self.run_cmd(*cmd))
+        r = self.run_cmd(*cmd, "--billed")
+        self.assertEqual(self.count(), 1, r.stdout + r.stderr)
+
+    def test_run_task_and_run_all_hand_the_option_on(self):
+        for task in ("t1", "t2"):
+            for arm in "ABC":
+                self.arm_tree(task, arm)
+        for script, args, total in (("run_task.sh", ["t1", "trees"], 3), ("run_all.sh", ["trees"], 6)):
+            with self.subTest(script=script):
+                runs = os.path.join(self.tmp, script + ".runs")
+                before = self.count()
+                r = self.run_cmd("bash", os.path.join(HERE, script), "--billed", *args, runs, "1")
+                self.assertEqual(self.count() - before, total, r.stdout + r.stderr)
+
+    def test_run_one(self):
+        task = os.path.join(self.tmp, "trees", "task", "hooks")
+        write(task, ".claude/settings.json", "{}")
+        write(task, "CLAUDE.md", "FULL\n")
+        write(os.path.join(self.tmp, "trees"), "prompt-hooks.md", "go\n")
+        write(self.tmp, "arm-paths.tsv", "path\tlane\ttask\tverdict\tarms\n")
+        write(self.tmp, "himmel/scripts/lib/usage-preflight.sh", "echo PROCEED\n")
+        args = ["hooks", "C", "1", "trees", "runs", "--arm-paths", "arm-paths.tsv", "--himmel", os.path.join(self.tmp, "himmel")]
+        cmd = [sys.executable, "-I", os.path.join(HERE, "run_one.py")]
+        self.refused(self.run_cmd(*cmd, *args))
+        r = self.run_cmd(*cmd, "--billed", *args)
+        self.assertEqual(self.count(), 1, r.stdout + r.stderr)
+
+    def test_judge(self):
+        runs, out = os.path.join(self.tmp, "runs"), os.path.join(self.tmp, "out")
+        write(runs, "t1/A/1/grade/diff.patch", "+x\n")
+        cmd = [sys.executable, "-I", os.path.join(HERE, "judge.py")]
+        self.refused(self.run_cmd(*cmd, runs, out, "--passes", "1"))
+        r = self.run_cmd(*cmd, "--billed", runs, out, "--passes", "1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.count(), 1, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
