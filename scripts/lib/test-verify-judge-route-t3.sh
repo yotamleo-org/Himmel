@@ -664,7 +664,7 @@ scope="${verdicts#"$BGROOT/"}"; scope="${scope%/verdicts}"
 forge() {
     mkdir -p "$verdicts/$1"
     sed '$d' "$TMP/bg1.save" | awk "$2" > "$verdicts/$1/judge.md"
-    bash -c '. "$1" && printf "mac: %s\n" "$(go_verdict_mac "$2" "$3" judge < "$4")"' _ "$GO_GATE" "$scope" "$1" "$verdicts/$1/judge.md" > "$TMP/mac"
+    bash -c '. "$1" && printf "mac: %s\n" "$(go_verdict_mac "$2" "$3" judge)"' _ "$GO_GATE" "$scope" "$1" < "$verdicts/$1/judge.md" > "$TMP/mac"
     cat "$TMP/mac" >> "$verdicts/$1/judge.md"
 }
 forge bg42 1
