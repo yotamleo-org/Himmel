@@ -65,14 +65,20 @@ test("a line with no console goes to default_chief, never to the newest chief", 
   await deliver(r, msg("what is blocking the release?"));
   expect(inbox(r, OTHER)).toContain("] what is blocking the release?");
   expect(inbox(r, NAME)).toBe("");
-  const none = bridge();
-  const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
-  expect(inbox(none, NAME) + inbox(none, OTHER)).toBe("");
-  expect(replies.join("\n")).toContain("telegram.default_chief is not set");
 });
 
-test("/go, /push, /halt and /chief in a reply chat do nothing", async () => {
-  for (const text of ["/go N1490", "/push N1490", "/halt", `/chief ${NAME} go`]) {
+test("with no default_chief the plain line goes to routeToConsole, which picks the chief", async () => {
+  const none = bridge();
+  rmSync(join(none, "consoles"), { recursive: true, force: true });
+  const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
+  expect(replies.join("\n")).toBe("⚠️ no live chief — nothing was sent.");
+  const live = bridge();
+  await deliver(live, msg("anyone?"), ROUTES(null));
+  expect(inbox(live, OTHER)).toContain("] anyone?\n");
+});
+
+test("/go, /push, /halt and /chiefs in a reply chat do nothing", async () => {
+  for (const text of ["/go N1490", "/push N1490", "/halt", "/chiefs"]) {
     const r = bridge();
     const { ran, replies } = await deliver(r, msg(text));
     expect(inbox(r, NAME) + inbox(r, OTHER), text).toBe("");
@@ -81,8 +87,8 @@ test("/go, /push, /halt and /chief in a reply chat do nothing", async () => {
   }
 });
 
-test("a non-operator, an anonymous admin, a sent-as-chat post, a forward or a caption in a reply chat is ignored", async () => {
-  for (const extra of [{ from: 999 }, { from: 1087968824 }, { sender_chat: NEEDS }, { forwarded: true }, { caption: true }]) {
+test("a non-operator, an anonymous admin or a sent-as-chat post in a reply chat is ignored", async () => {
+  for (const extra of [{ from: 999 }, { from: 1087968824 }, { sender_chat: NEEDS }]) {
     const r = bridge();
     await rememberSent(r, NEEDS, 500, { console: NAME, text: "held" });
     const { ran, replies } = await deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true, ...extra }));
@@ -356,4 +362,89 @@ test("a T3 send that fails with a long diagnostic still tells the operator the w
   await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
   const { replies } = await withT3(r, "send", () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
   expect(replies.join("\n")).toContain("may have arrived");
+});
+
+async function bothChiefChats(extra: Record<string, unknown>, text: string) {
+  const a = bridge();
+  const reply = await deliver(a, msg(text, extra));
+  const b = bridge();
+  const chiefInbox = await viaChiefInbox(b, msg(text, extra));
+  return [
+    { path: "reply-chat", inbox: inbox(a, NAME) + inbox(a, OTHER), replies: reply.replies.join("\n") },
+    { path: "chief-inbox", inbox: inbox(b, NAME) + inbox(b, OTHER), replies: chiefInbox.replies.join("\n") },
+  ];
+}
+
+test("/chief <name> <text> is delivered from every chief chat", async () => {
+  for (const x of await bothChiefChats({}, `/chief ${NAME} take B`)) {
+    expect(x.inbox, x.path).toContain("] take B\n");
+    expect(x.replies, x.path).toContain(`→ chief ${NAME}`);
+  }
+});
+
+test("a voice transcript, a photo and a file reach the chief with their path, message id and reply-to", async () => {
+  const cases: [Record<string, unknown>, string, string][] = [
+    [{ voice_path: "/att/1.oga" }, "[voice transcript] ship it", "[voice message_id=900 path=/att/1.oga] [voice transcript] ship it"],
+    [{ image_path: "/att/2.jpg" }, "look at this", "[photo message_id=900 path=/att/2.jpg] look at this"],
+    [{ document_path: "/att/3.pdf", document_name: "a.pdf" }, "[document: a.pdf]", "[file message_id=900 path=/att/3.pdf] [document: a.pdf]"],
+    [{ document_name: "big.pdf" }, "[document: big.pdf]", "[file message_id=900 not downloaded] [document: big.pdf]"],
+  ];
+  for (const [media, text, line] of cases) {
+    for (const x of await bothChiefChats({ caption: true, reply_to_message_id: 44, ...media }, text)) {
+      expect(x.inbox, x.path).toContain("reply_to=44");
+      expect(x.inbox, x.path).toContain(`] ${line}\n`);
+    }
+  }
+});
+
+test("a forward of the operator's gets one plain line in a chief chat and reaches no chief", async () => {
+  for (const x of await bothChiefChats({ forwarded: true }, "take B")) {
+    expect(x.inbox, x.path).toBe("");
+    expect(x.replies, x.path).toBe("⚠️ a forwarded message is not passed to a chief; nothing was sent. Type it, or record it yourself.");
+  }
+});
+
+test("a code spoken or captioned is masked, and the file path is not", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/123456.jpg" }, "pin is 654321 ok")) {
+    expect(x.inbox, x.path).not.toContain("654321");
+    expect(x.inbox, x.path).toContain("path=/att/123456.jpg] pin is [number held] ok");
+  }
+});
+
+test("an approve line that is a caption is refused out loud and stores nothing", async () => {
+  const r = bridge();
+  const { replies } = await deliver(r, msg("approve 12 abcdef1", { caption: true, image_path: "/att/1.jpg" }));
+  expect(replies.join("\n")).toContain("must be a typed message");
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+});
+
+test("a photo captioned with a path is delivered, and one captioned with a command is still refused", async () => {
+  const media = { caption: true, image_path: "/att/2.jpg" };
+  for (const x of await bothChiefChats(media, "/srv/report.pdf looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv/report.pdf looks wrong\n");
+  }
+  const r = bridge();
+  const { replies } = await deliver(r, msg("/halt", media));
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+  expect(replies.join("\n")).toContain("does not run in a reply group");
+});
+
+test("a photo whose caption quotes a transcript tag is still a photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "why [voice transcript] here?")) {
+    expect(x.inbox, x.path).toContain("[photo message_id=900 path=/att/2.jpg]");
+  }
+});
+
+test("a caption that only looks like a command is delivered with its photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "/srv looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv looks wrong\n");
+  }
+});
+
+test("a transcript tag in a caption never makes an attachment voice; a voice record stays voice", async () => {
+  for (const [media, kind] of [[{}, "photo"], [{ voice: true }, "voice"]] as const) {
+    for (const x of await bothChiefChats({ caption: true, ...media }, "why [voice transcript] here?")) {
+      expect(x.inbox, x.path).toContain(`[${kind} message_id=900 not downloaded]`);
+    }
+  }
 });

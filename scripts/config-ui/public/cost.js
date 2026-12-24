@@ -149,7 +149,7 @@ function renderCostPhases(model, view) {
   const models = model.models.map((m) => `${esc(m.model)} ${usd(m.usd)}`).join(" · ");
   return `<section class="card"><div class="card-h"><h2>Cost by phase · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
-    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${basisNote(model)}` +
+    `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : ""}${basisNote(model)}` +
     `<div class="tw"><table class="tbl ph" aria-label="Cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +
