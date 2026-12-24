@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FakeTelegram } from "./fake-telegram";
 
@@ -9,6 +9,7 @@ export const NEEDS_YOU = -1001000000002;
 export const FIXTURE_THREAD = "11111111-2222-3333-4444-555555555555";
 export const OLD_THREAD = "99999999-2222-3333-4444-555555555555";
 export const CHIEF = "e2e-chief";
+export const PROJECT = "e2e-project";
 
 export type Call = { ts: number; verb: string; id: string | null; text: string; rc: number };
 export type Trace = { pushed: number; picked: number; messageId: number; chat: number; marked?: number; first?: number; thread?: number; answered?: number };
@@ -25,7 +26,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
   const t3Calls = (): Call[] => existsSync(callsFile) ? readFileSync(callsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 
   const threadRow = (threadId: string, chief: boolean) => ({
-    threadId, title: chief ? "e2e chief" : "e2e old chief", status: "idle", latestRunId: "run:1",
+    threadId, projectId: PROJECT, title: chief ? "e2e chief" : "e2e old chief", status: "idle", latestRunId: "run:1",
     providerInstanceId: "claudeAgent_claude_chief", settled: !chief, pinned: chief, parentThreadId: null, updatedAt: new Date().toISOString(),
   });
 
@@ -59,6 +60,13 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     });
   }
 
+  function drained(): boolean {
+    const inbound = join(dir, "bridge", "inbound.jsonl");
+    if (!existsSync(inbound)) return true;
+    const cursor = `${inbound}.cursor`;
+    return existsSync(cursor) && Number(readFileSync(cursor, "utf8")) >= statSync(inbound).size;
+  }
+
   function push(chat: number, fields: Record<string, unknown>) {
     const messageId = nextMessageId++;
     const pushed = Date.now();
@@ -70,6 +78,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     await until(() => tg.picked.has(update));
     const polls = tg.polls();
     await until(() => tg.polls() > polls);
+    await until(drained);
     await quiet();
     return tg.picked.get(update)!;
   }

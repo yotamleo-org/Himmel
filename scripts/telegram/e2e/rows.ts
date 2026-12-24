@@ -173,7 +173,7 @@ export const ROWS: Row[] = [
     const line = landed(d.sends, w.thread, "e2e-1.15")[0]?.text ?? "";
     return { baseline: line.startsWith(`[telegram from=${OPERATOR} chat=${DIRECT}`) ? undefined : "no bridge tag", target: /chief-route|\breply\b|\back\b/.test(line.replace("e2e-1.15 words", "")) ? undefined : "names no way to answer", trace: d };
   } },
-  { id: "1.16", title: "confirmation speed with a slow T3 send", slice: ["A"], run: async (w) => {
+  { id: "1.16", title: "confirmation speed with a slow T3 send", slice: ["A", "C"], run: async (w) => {
     w.setup({ defaultChief: CHIEF, registry: { [CHIEF]: w.thread }, sendDelayMs: 1500 });
     const calls = w.t3Calls().length;
     const at = w.tg.calls.length;
@@ -184,11 +184,11 @@ export const ROWS: Row[] = [
     const second = w.observe({ ...b, picked: w.tg.picked.get(b.update)! }, calls, at);
     const order = landed(first.sends, w.thread, "e2e-1.16").map((s) => /e2e-1\.16(.)/.exec(s.text)![1]).join("");
     const sendA = landed(first.sends, w.thread, "e2e-1.16a")[0];
-    const blocked = !second.marked || !sendA || second.marked > sendA.ts;
+    const late = !sendA ? "the first send never ended" : !second.marked ? "the second message got no mark" : second.marked > sendA.ts ? "the second message's mark waited for the first send" : undefined;
     return {
-      baseline: order === "ab" ? undefined : `delivered out of order or lost: "${order}"`,
-      target: first.listCalls ? `${first.listCalls} full thread list(s) for two messages` : undefined,
-      note: `second message waits for the first send: ${blocked ? "yes" : "no"}`,
+      baseline: order === "ab" ? undefined : `delivered out of order, doubled or lost: "${order}"`,
+      target: first.listCalls ? `${first.listCalls} full thread list(s) for two messages` : late,
+      note: sendA && second.marked ? `second message marked before the first send ended: ${late ? "no" : "yes"}` : undefined,
       trace: { ...first, thread: sendA?.ts },
     };
   } },
@@ -277,7 +277,7 @@ export const ROWS: Row[] = [
     const stale = sends.some((c) => c.id !== w.thread);
     return { target: !stale && landed(sends, w.thread, "e2e-2.9").length ? undefined : stale ? "sent to a stale registration" : "nothing sent" };
   } },
-  { id: "2.10", title: "no extra \"-> chief\" line on success", slice: ["C"], run: async (w) => {
+  { id: "2.10", title: "no extra \"-> chief\" line on success", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(DIRECT, { text: "e2e-2.10 words" });
     return { baseline: delivered(d, w, "e2e-2.10"), target: d.lines.some((l) => l.startsWith("→ ")) ? "success still draws a line" : undefined, trace: d };

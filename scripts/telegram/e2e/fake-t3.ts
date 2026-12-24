@@ -19,7 +19,7 @@ if (state.real) {
   const p = Bun.spawn([bin, ...argv.map((a) => (a === alias ? thread : a))], { env: { ...process.env, HOME: home }, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "inherit" });
   const out = await new Response(p.stdout).text();
   const rc = await p.exited;
-  const asChief = (t: any) => ({ ...t, threadId: alias, providerInstanceId: "claudeAgent_claude_chief", pinned: true, settled: false, parentThreadId: null });
+  const asChief = (t: any) => ({ ...t, threadId: alias, projectId: "e2e-project", providerInstanceId: "claudeAgent_claude_chief", pinned: true, settled: false, parentThreadId: null });
   let shown = out.replaceAll(thread, alias);
   if (rc === 0 && verb === "list") shown = JSON.stringify(JSON.parse(out).filter((t: any) => t.threadId === thread).map(asChief));
   done(rc, shown);

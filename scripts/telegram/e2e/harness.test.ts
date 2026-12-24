@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
 import { ROWS } from "./rows";
-import { DIRECT, NEEDS_YOU, OPERATOR, type World } from "./world";
+import { DIRECT, NEEDS_YOU, OPERATOR, makeWorld, type World } from "./world";
 
 const posix = process.platform !== "win32";
 
@@ -17,7 +17,7 @@ describe.if(posix)("the harness against the real poller", () => {
     const [table, err, rc] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     run = `${rc} ${err}\n${table}`;
   }, 300_000);
-  const scratch = () => /scratch kept in (\S+)/.exec(run)?.[1];
+  const scratch = () => /scratch(?: and poller log)? kept in (\S+)/.exec(run)?.[1];
   afterAll(() => {
     for (const d of [dir, scratch()]) if (d) rmSync(d, { recursive: true, force: true });
   });
@@ -84,6 +84,38 @@ describe.each(["1.12", "1.15", "1.16"])("row %s", (id) => {
   test("passes on a send that reached the live thread", async () => expect(await verdict(0, "live")).toBe("pass"));
   test("is red for a failed send", async () => expect(await verdict(1, "live")).not.toBe("pass"));
   test("is red for a send to another thread", async () => expect(await verdict(0, "stale")).not.toBe("pass"));
+});
+
+describe("row 1.16 with a slow send", () => {
+  const verdict = async (o: { texts?: string[]; marked?: number; rc?: number } = {}) => {
+    const sends = (o.texts ?? ["e2e-1.16a", "e2e-1.16b"]).map((text, i) => ({ ts: 10 + i, verb: "send", id: "live", text, rc: o.rc ?? 0 }));
+    const seen = { picked: 0, sends, marked: o.marked, listCalls: 0 };
+    const world = { thread: "live", setup() {}, t3Calls: () => [], tg: { calls: [], picked: new Map() }, push: () => ({ update: 1 }), settle: async () => 0, observe: () => seen };
+    const r = await ROWS.find((row) => row.id === "1.16")!.run(world as unknown as World);
+    return { verdict: r.baseline ?? r.target ?? "pass", note: r.note };
+  };
+  test("passes when both arrive in order and the mark does not wait", async () => expect((await verdict({ marked: 5 })).verdict).toBe("pass"));
+  test("is red for swapped lines", async () => expect((await verdict({ marked: 5, texts: ["e2e-1.16b", "e2e-1.16a"] })).verdict).toContain('"ba"'));
+  test("is red for a lost line", async () => expect((await verdict({ marked: 5, texts: ["e2e-1.16a"] })).verdict).toContain('"a"'));
+  test("is red for a doubled line", async () => expect((await verdict({ marked: 5, texts: ["e2e-1.16a", "e2e-1.16a", "e2e-1.16b"] })).verdict).toContain('"aab"'));
+  test("is red for a mark that waited for the first send", async () => expect((await verdict({ marked: 11 })).verdict).toContain("waited"));
+  test("is red for no mark, and says nothing about waiting", async () => expect(await verdict()).toEqual({ verdict: "the second message got no mark", note: undefined }));
+  test("says nothing about waiting when no send was seen", async () => expect((await verdict({ marked: 5, rc: 1 })).note).toBeUndefined());
+});
+
+test("settle waits until the bridge's own cursor has passed the line", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-e2e-settle-"));
+  mkdirSync(join(dir, "bridge"));
+  const inbound = join(dir, "bridge", "inbound.jsonl");
+  writeFileSync(inbound, "{}\n");
+  let polls = 0;
+  const looks: boolean[] = [];
+  const tg = { picked: new Map([[1, 7]]), polls: () => polls++, get calls() { looks.push(existsSync(`${inbound}.cursor`)); return []; } };
+  const commit = setTimeout(() => writeFileSync(`${inbound}.cursor`, "3"), 100);
+  expect(await makeWorld(dir, tg as never, "live").settle(1)).toBe(7);
+  clearTimeout(commit);
+  expect(looks[0]).toBe(true);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 function bridge(o: { followsReply?: boolean; alsoStale?: boolean; line?: string; exit?: number } = {}): World {

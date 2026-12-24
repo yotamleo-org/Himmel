@@ -1,6 +1,7 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DIRECT, NEEDS_YOU, OPERATOR, REPO } from "./world";
+import { DIRECT, NEEDS_YOU, OPERATOR, PROJECT, REPO } from "./world";
 
 export function scratchEnv(dir: string, token: string): Record<string, string> {
   const at = (...p: string[]) => join(dir, ...p);
@@ -15,6 +16,10 @@ export function scratchEnv(dir: string, token: string): Record<string, string> {
   stub("bin/sudo", "exit 1");
   stub("bin/ffmpeg", `for last; do :; done; : > "$last"`);
   stub("bin/whisper-cli", `cat "${at("transcript.txt")}"`);
+  const db = new Database(at("home/.t3/userdata/statev2.sqlite"));
+  db.run("CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT)");
+  db.run("INSERT INTO projection_projects VALUES (?, ?, NULL)", [PROJECT, realpathSync(REPO)]);
+  db.close();
   writeFileSync(at("home/.t3/userdata/settings.json"), JSON.stringify({ providerInstances: {} }));
   writeFileSync(at("access.json"), JSON.stringify({ allowFrom: [String(OPERATOR)], groups: { [DIRECT]: {}, [NEEDS_YOU]: { mode: "reply" } } }));
   writeFileSync(at("telegram.env"), `TELEGRAM_BOT_TOKEN=${token}\n`);
