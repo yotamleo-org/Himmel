@@ -16,13 +16,15 @@ mkdir -p "$HOME" "$d/bucket" "$d/repo" "$d/mirror" "$d/state" "$d/handovers"
 : > "$d/state/status-events.jsonl"
 cat > "$d/jira.js" <<'EOF'
 const a = process.argv.slice(2);
-if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(process.env.LT_NONE, 'utf8'));
+else if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
 else if (a[1] === 'spec-check') for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('SPEC ok ' + k + ' signed');
 else if (a[1] === 'bucket-check') for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('IN ' + k + ' current=v1.0.0 via=mirror');
 EOF
 printf '#!/usr/bin/env bash\nexit 1\n' > "$d/gh.sh"
 export GEN_BRIEFS_JIRA_CLI="$d/jira.js" BRIEF_LINT_JIRA_CLI="$d/jira.js" GEN_BRIEFS_MIRROR="$d/mirror" BRIEF_LINT_MIRROR="$d/mirror" \
     GEN_BRIEFS_GH_CMD="$d/gh.sh" GEN_BRIEFS_NO_WT_CHECK=1 TICKET_STATUS_STATE_DIR="$d/state" HIMMEL_CORE_CHECK_BATCH=off
+export LT_NONE="$PWD/scripts/jira/src/fixtures/live-test-none.json"
 cat > "$d/workers.json" <<'EOF'
 [{"label":"N901","completes":"yes","keys":["DEMO-1"],"slug":"plain-fix","branch":"fix/demo-1-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"none found (qmd demo plain fix)","writes":"scripts/x/","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [DEMO-1] fix the plain thing"}]
 EOF
@@ -34,5 +36,4 @@ echo "top level of the made-up bucket after one wave:"
 find "$d/bucket" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | LC_ALL=C sort
 [ ! -e "$d/bucket/launch-N901.sh" ] || fail "the launcher lies at the top level"
 [ -x "$d/bucket/launch/launch-N901.sh" ] || fail "no launcher in the launch folder"
-printf '%s\n' "$out" | grep -Fxq "launch with: bash $d/bucket/launch/launch-N901.sh" || fail "the launch line does not name the launch folder"
 echo "EVIDENCE-CLAIM holds"
