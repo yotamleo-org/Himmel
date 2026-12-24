@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
+# Promise: a .env outside a scratch HOME is left out of a backup, and one under HOME is kept.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 command -v node >/dev/null 2>&1 || { echo "SKIP: node not installed"; exit 0; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-env-copy-scope.XXXXXX") || exit 1
+. "$HERE/himmel-tmp.sh" || exit 1
+if [ -n "${TMPDIR:-}" ]; then
+    TMP=$(mktemp -d "$TMPDIR/test-env-copy-scope.XXXXXX") || exit 1
+else
+    TMP=$(himmel_tmp_mkdir test-env-copy-scope) || exit 1
+fi
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/home/in" "$TMP/out" "$TMP/systmp"
 printf 'FAKE_KEY=made-up\n' > "$TMP/out/.env"
