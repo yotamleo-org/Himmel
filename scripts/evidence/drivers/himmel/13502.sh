@@ -26,7 +26,7 @@ chmod +x "$w/resolver.sh" "$w/none.sh"
 export T3_PI_RESOLVER="$w/resolver.sh" T3_PI_PROFILES=chief,worker T3_PI_AGY_PROFILES="$w/none.sh" T3_PI_CODEX_PROFILES="$w/none.sh"
 
 printf '%s\n' '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_chief":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/chief.json"}},"claudeAgent_worker":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/worker.json"}}}}' > "$w/seed.json"
-all=claudeAgent,claudeAgent_chief,claudeAgent_worker
+all="claudeAgent, claudeAgent_chief, claudeAgent_worker"
 
 cat > "$w/state.py" <<'PY'
 import json, os, sqlite3, sys, time
@@ -73,9 +73,9 @@ turn() {
     python3 -I "$w/state.py" "$u" "$state" || fail "fixture state $state"
     out="$(bash "$gen/scripts/t3/provider-instances.sh" --apply "$@" --settings-file "$u/settings.json" 2>&1)"; rc=$?
     if cmp -s "$w/seed.json" "$u/settings.json"; then got=unchanged
-    else got="$(jq -r --slurpfile s "$w/seed.json" '.providerInstances as $n | $s[0].providerInstances as $o | [($n + $o) | keys[] | select($n[.] != $o[.])] | join(",")' "$u/settings.json")"; fi
-    [ -z "$(find "$u" -name 'settings.json.bak.*')" ] || got="$got+backup"
-    [ -z "$(find "$w/disk" -name 'session.t3-*' 2>/dev/null)" ] || got="$got+folders"
+    else got="$(jq -r --slurpfile s "$w/seed.json" '.providerInstances as $n | $s[0].providerInstances as $o | [($n + $o) | keys[] | select($n[.] != $o[.])] | join(", ")' "$u/settings.json")"; fi
+    [ -z "$(find "$u" -name 'settings.json.bak.*')" ] || got="$got +backup"
+    [ -z "$(find "$w/disk" -name 'session.t3-*' 2>/dev/null)" ] || got="$got +folders"
 }
 mutant() {
     local file="$1" from="$2" to="$3" m="$w/mutant" f
@@ -96,7 +96,7 @@ t3_up
 for state in working background; do
     turn "$tree" "$state"
     echo "   a session on claudeAgent_chief, state $state: exit $rc, written $got"
-    [ "$rc:$got" = "5:claudeAgent,claudeAgent_worker+backup+folders" ] || fail "not exactly the two idle profiles were written while the session state was $state"
+    [ "$rc:$got" = "5:claudeAgent, claudeAgent_worker +backup +folders" ] || fail "not exactly the two idle profiles were written while the session state was $state"
     grep -q '2 profiles are written: claudeAgent, claudeAgent_worker. 1 waits, because its sessions work: claudeAgent_chief (1)\. .* close those sessions: bash .*--close-working-sessions --only claudeAgent_chief ' <<<"$out" || fail "the two groups or the command are missing for $state"
 done
 for state in nameless unreadable; do
@@ -107,16 +107,16 @@ for state in nameless unreadable; do
 done
 turn "$tree" idle
 echo "   no session works: exit $rc, written $got"
-[ "$rc:$got" = "0:$all+backup+folders" ] || fail "an idle T3 was not updated"
+[ "$rc:$got" = "0:$all +backup +folders" ] || fail "an idle T3 was not updated"
 turn "$tree" working --close-working-sessions
 echo "   a session works, applied on purpose: exit $rc, written $got"
-[ "$rc:$got" = "0:$all+backup+folders" ] || fail "the option did not apply the change"
+[ "$rc:$got" = "0:$all +backup +folders" ] || fail "the option did not apply the change"
 
 echo "2. T3 was killed, its old row still says running"
 t3_down
 turn "$tree" working
 echo "   exit $rc, written $got"
-[ "$rc:$got" = "0:$all+backup+folders" ] || fail "a stopped T3 blocks the update"
+[ "$rc:$got" = "0:$all +backup +folders" ] || fail "a stopped T3 blocks the update"
 
 echo "3. runs with and without HANDOVER_DIR in turns, the configured folder holds the switch"
 flips=0
@@ -134,21 +134,21 @@ echo "4. each rule, taken out of a copy, is noticed"
 mutant provider-instances.sh 'if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi' ':'
 t3_up
 turn "$w/mutant" working; echo "   without the wait: $got"
-[ "$got" = "$all+backup+folders" ] || fail "the mutant without the wait is not noticed"
+[ "$got" = "$all +backup +folders" ] || fail "the mutant without the wait is not noticed"
 mutant provider-instances.sh 'if ($x | has($id)) then .providerInstances[$id] = $x[$id]' 'if ($x | has($id)) then .'
 turn "$w/mutant" working; echo "   the busy profile is written too: $got"
-[ "$got" = "$all+backup+folders" ] || fail "the mutant that writes the busy profile is not noticed"
+[ "$got" = "$all +backup +folders" ] || fail "the mutant that writes the busy profile is not noticed"
 mutant provider-instances.sh '($busy.unnamed > 0 or ($busy.instances[.] // 0) > 0)' 'true'
 turn "$w/mutant" working; echo "   the idle profiles wait too: $got"
 [ "$got" = unchanged ] || fail "the mutant that stops the idle profiles is not noticed"
 mutant thread-list.sh 'not t["taskId"].startswith(PR_WATCH) for t in thread["pendingBackgroundTasks"])' 'False for t in ())'
 turn "$w/mutant" background; echo "   without the background rule: $got"
-[ "$got" = "$all+backup+folders" ] || fail "the mutant without the background rule is not noticed"
+[ "$got" = "$all +backup +folders" ] || fail "the mutant without the background rule is not noticed"
 mutant provider-instances.sh 'UNREAD="$(printf' 'return 0; UNREAD="$(printf'
 turn "$w/mutant" unreadable; echo "   without the unreadable rule: $got"
 [ "$got" != unchanged ] || fail "the mutant without the unreadable rule is not noticed"
 t3_down
 mutant thread-list.sh 'if everywhere and not server_runs(argv[2]):' 'if False:'
 turn "$w/mutant" working; echo "   without the test for a running T3: $got"
-[ "$got" = "claudeAgent,claudeAgent_worker+backup+folders" ] || fail "the mutant without the test for a running T3 is not noticed"
+[ "$got" = "claudeAgent, claudeAgent_worker +backup +folders" ] || fail "the mutant without the test for a running T3 is not noticed"
 echo "EVIDENCE-CLAIM holds"
