@@ -82,7 +82,7 @@ runners() { find "$WORK/runner" -name 'transcript-archive-cadence.*' ! -name '*.
 R1="$(runner_now)"
 [ -x "$R1" ] && grep -q ' run --dest ' "$R1" && grep -q -- '--older-than 20' "$R1" && grep -q '\[exit rc=' "$R1" && pass "the runner is executable and runs the copy with its age" || fail "runner wrong"
 grep -qxF "$(printf 'export HIMMEL_STATE_DIR=%q' "$HIMMEL_STATE_DIR")" "$R1" && grep -qxF "$(printf 'export HIMMEL_JOBS_DIR=%q' "$HIMMEL_JOBS_DIR")" "$R1" && pass "the runner keeps the state folders of the shell that armed it" || fail "runner lacks the state folders: $(cat "$R1")"
-grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/armed" && pass "arm records the schedule for the doctor" || fail "no record of the schedule"
+grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/armed" && grep -qxF "source=$CLAUDE_CONFIG_DIR/projects" "$HIMMEL_STATE_DIR/history-archive/armed" && grep -qxF "dest=$DEST" "$HIMMEL_STATE_DIR/history-archive/armed" && grep -qxF "config_dir=$CLAUDE_CONFIG_DIR" "$HIMMEL_STATE_DIR/history-archive/armed" && pass "arm records the age, the store and the folder of the schedule for the doctor" || fail "no record of the schedule"
 ! grep -qE 'settings\.json|cleanupPeriodDays|rm |--delete' "$R1" && pass "the runner touches no setting and deletes nothing" || fail "runner mentions a setting or a delete"
 out="$(bash "$CAD" status 2>&1)"
 grep -q '^ARMED      HIMMEL-HistoryArchive (30 03 \* \* \*)' <<< "$out" && pass "status reads ARMED with the cron fields" || fail "status after arm: $out"
@@ -167,6 +167,12 @@ chmod +x "$STUB/crontab-unread"
 out="$(HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-unread" bash "$CAD" arm --dest "$DEST" 2>&1)"; rc=$?
 [ "$rc" -eq 4 ] && ! grep -q 'cadence ARMED' <<< "$out" && pass "an arm whose entry cannot be read back exits 4 and does not say ARMED" || fail "unread arm rc=$rc: $out"
 rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}"; rm -f "$ARMED"
+printf '# my jobs\n\n0 1 * * * /bin/true\n\n# note: see # HIMMEL-HistoryArchive\n' > "$WORK/tab"; cp "$WORK/tab" "$WORK/tab.mine"
+bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1
+grep -v '^30 03 .*# HIMMEL-HistoryArchive$' "$WORK/tab" | cmp -s - "$WORK/tab.mine" && pass "arm keeps the blank lines and the comments of the user's crontab" || fail "arm changed other lines: $(cat "$WORK/tab")"
+bash "$CAD" disarm >/dev/null 2>&1
+cmp -s "$WORK/tab" "$WORK/tab.mine" && pass "disarm gives the user's crontab back unchanged" || fail "disarm changed other lines: $(cat "$WORK/tab")"
+: > "$WORK/tab"; rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}" "${HIMMEL_STATE_DIR:?}/history-archive"
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && pass "an unknown verb exits 1" || fail "bogus verb rc=$rc"
 
@@ -214,7 +220,7 @@ export HIMMEL_DOCTOR_NOW=$NOW
 doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C149 --no-color --root "$REPO" 2>&1; }
 status_file() { printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": %s, "exit_code": %s, "status": "%s", "error_code": ""}\n' "$1" "$2" "$3" "$4" > "$HIMMEL_JOBS_DIR/history-archive.json"; }
 days_ago() { echo $((NOW - $1 * 86400)); }
-config() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'older_than=%s\ndest=%s\n' "$1" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/config"; }
+config() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'older_than=%s\nsource=%s\ndest=%s\n' "$1" "$SRC" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/config"; }
 retention() { printf '{"cleanupPeriodDays": %s}\n' "$1" > "$CLAUDE_CONFIG_DIR/settings.json"; }
 has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1: [$2] lacks [$3]" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1: [$2] has [$3]" ;; *) pass "$1" ;; esac; }
@@ -230,7 +236,7 @@ out="$(doctor)"
 has "a refused retention value is WARN before anything ever ran" "$out" "WARN C149-history-copy-schedule"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
-armed_since() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'armed_ts=%s\nolder_than=%s\ndest=%s\n' "$(days_ago "$1")" "${2:-20}" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/armed"; }
+armed_since() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'armed_ts=%s\nolder_than=%s\nsource=%s\ndest=%s\nconfig_dir=%s\n' "$(days_ago "$1")" "${2:-20}" "$SRC" "$DEST" "${3:-$CLAUDE_CONFIG_DIR}" > "$HIMMEL_STATE_DIR/history-archive/armed"; }
 armed_since 1
 out="$(doctor)"
 has "armed yesterday and not run yet is INFO" "$out" "INFO C149-history-copy-schedule"
@@ -301,6 +307,52 @@ out="$(doctor)"
 has "a retention value that Claude Code refuses is WARN" "$out" "WARN C149-history-copy-schedule"
 has "that WARN names the setting" "$out" "cleanupPeriodDays"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+
+echo "== a copy counts only for the schedule of the same store and folder"
+FIXED_NOW="$NOW"; NOW="$(date +%s)"; export HIMMEL_DOCTOR_NOW="$NOW"
+OTHER="$WORK/claude-other"; mkdir -p "$OTHER/projects/p"; cp -p "$SRC/proj-a/old1.jsonl" "$OTHER/projects/p/"
+by_hand() {
+    rm -f "$HIMMEL_STATE_DIR/history-archive/"*; armed_since 20; config 20; status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
+    out="$(CLAUDE_CONFIG_DIR="$1" run --older-than 5 "${@:2}")" || fail "setup: the copy by hand failed: $out"
+    cp "$HIMMEL_JOBS_DIR/history-archive.json" "$WORK/by-hand.json"
+    out="$(doctor)"
+}
+by_hand "$OTHER" --dest "$DEST-b"
+has "a good copy of another account's store does not quiet the doctor" "$out" "WARN C149-history-copy-schedule"
+has "that WARN still counts from the last copy of the schedule" "$out" "15 days ago"
+by_hand "$OTHER" --dest "$DEST"
+has "a good copy of another store into the same folder does not quiet the doctor" "$out" "WARN C149-history-copy-schedule"
+by_hand "$OTHER" --dest "$DEST-b" --source "$SRC"
+has "a good copy into another folder does not quiet the doctor" "$out" "WARN C149-history-copy-schedule"
+ln -s "$SRC" "$WORK/store-link"
+by_hand "$OTHER" --dest "$DEST/." --source "$WORK/store-link"
+has "a copy by hand of the schedule's own store and folder counts, also under another spelling" "$out" "OK   C149-history-copy-schedule"
+NOW="$FIXED_NOW"; export HIMMEL_DOCTOR_NOW="$NOW"
+config 20; KEEP="$DEST"; DEST="$WORK/new-folder"; armed_since 1; DEST="$KEEP"; status_file "$(days_ago 2)" "$(days_ago 2)" 0 ok
+has "after a re-arm to another folder the old copy does not count: first run still to come" "$(doctor)" "its first run is still to come"
+KEEP="$DEST"; DEST="$WORK/new-folder"; armed_since 3; DEST="$KEEP"
+has "three days later without a copy there it is WARN" "$(doctor)" "WARN C149-history-copy-schedule"
+printf '{"cleanupPeriodDays": 21}\n' > "$OTHER/settings.json"
+armed_since 5 20 "$OTHER"; config 20; status_file "$(days_ago 2)" "$(days_ago 2)" 0 ok
+has "the retention comes from the settings of the schedule's own account" "$(doctor)" "retention 21"
+armed_since 5 25 "$OTHER"; config 25
+has "its advice to re-arm names that account" "$(doctor)" "CLAUDE_CONFIG_DIR=$OTHER bash"
+
+echo "== switched off on purpose"
+printf 'disarmed_ts=1799000000\n' > "$HIMMEL_STATE_DIR/history-archive/disarmed"
+rm -f "$HIMMEL_STATE_DIR/history-archive/armed"
+status_file 1797000000 1797000000 0 ok
+out="$(doctor)"
+has "a schedule that was switched off is INFO with both dates" "$out" "INFO C149-history-copy-schedule: the scheduled history copy was switched off on 2027-01-03, last copy 2026-12-11"
+lacks "a schedule that was switched off is not a WARN" "$out" "WARN C149"
+rm -f "$HIMMEL_JOBS_DIR/history-archive.json"
+has "switched off before any copy says that there is none" "$(doctor)" "last copy none"
+bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1
+[ ! -e "$HIMMEL_STATE_DIR/history-archive/disarmed" ] && pass "arm forgets that the schedule was switched off" || fail "arm kept the record of the switch-off"
+rm -f "$HIMMEL_STATE_DIR/history-archive/disarmed"
+bash "$CAD" disarm >/dev/null 2>&1
+grep -qE '^disarmed_ts=[0-9]+$' "$HIMMEL_STATE_DIR/history-archive/disarmed" && pass "disarm records when the schedule was switched off" || fail "disarm recorded no switch-off"
+rm -rf "${HIMMEL_STATE_DIR:?}/history-archive"
 
 printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": null, "exit_code": 2, "status": "failed", "error_code": "rc-2"}\n' "$(days_ago 1)" > "$HIMMEL_JOBS_DIR/history-archive.json"
 out="$(doctor)"

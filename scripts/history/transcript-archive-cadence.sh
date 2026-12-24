@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # transcript-archive-cadence.sh - the daily session-history copy, opt-in. Usage: run --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] | arm --dest <dir> [--older-than <days>] [--budget-seconds <n>] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
-# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run, and records the settings of the last good copy and of the schedule; the doctor's C149 reads those.
+# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run, and records the store, the folder and the copy age of the last good copy and of the schedule; the doctor's C149 reads those. While a schedule is armed, a run of another store or folder is not recorded.
 # Exit: run passes through transcript-archive.sh (0 done, 1 failed check, 2 refused, 3 budget spent, run again) and exits 1 on its own usage errors. arm: 0 ok, 1 usage, 2 environment, 3 already armed (no --force), 4 crontab, runner or record write failed, 77 test-run guard. status: 0 ok, 1 usage or unreadable crontab. disarm: 0 ok or nothing armed, 1 usage, 2 the test-run guard failed, 4 crontab or record write failed, 77 test-run guard. Platform: cron (Linux/macOS).
 set -uo pipefail
 
@@ -18,6 +18,8 @@ DEFAULT_DAYS=20
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
 # shellcheck source=../lib/job-status.sh
 . "$SCRIPT_DIR/../lib/job-status.sh" || exit 2
+# shellcheck source=../lib/claude-config-dir.sh
+. "$SCRIPT_DIR/../lib/claude-config-dir.sh" || exit 2
 
 err() { echo "ERR transcript-archive-cadence: $1" >&2; }
 is_pos_int() { case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac; }
@@ -37,6 +39,9 @@ write_record() {
     printf '%s\n' "$@" > "$STATE_DIR/$name.$$" && mv -f "$STATE_DIR/$name.$$" "$STATE_DIR/$name"
 }
 
+record_field() { sed -n "s/^$2=//p" "$STATE_DIR/$1" 2>/dev/null | head -n 1; }
+real_dir() { (cd -P "$1" 2>/dev/null && pwd) || printf '%s\n' "$1"; }
+
 guard() {
     local rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" "transcript-archive-cadence-$1" "$RUNNER_DIR" || rc=$?
@@ -47,7 +52,7 @@ guard() {
 }
 
 cmd_run() {
-    local dest="" src="" days="$DEFAULT_DAYS" budget="" rc status code="" args
+    local dest="" src="" days="$DEFAULT_DAYS" budget="" rc status code="" args plan_src plan_dest
     while [ $# -gt 0 ]; do
         case "$1" in
             --dest|--source|--older-than|--budget-seconds)
@@ -70,8 +75,19 @@ cmd_run() {
         3) status=partial ;;
         *) status=failed; code="rc-$rc" ;;
     esac
+    src="$(real_dir "${src:-$(claude_config_dir)/projects}")"
+    dest="$(real_dir "$dest")"
+    if [ -e "$STATE_DIR/armed" ]; then
+        plan_src="$(record_field armed source)"
+        plan_dest="$(record_field armed dest)"
+        if [ "$src" != "$(real_dir "$plan_src")" ] || [ "$dest" != "$(real_dir "$plan_dest")" ]; then
+            echo "transcript-archive-cadence: $status rc=$rc older-than=$days (not counted: the schedule copies $plan_src to $plan_dest)"
+            return "$rc"
+        fi
+        src="$plan_src"; dest="$plan_dest"
+    fi
+    [ "$rc" -ne 0 ] || write_record config "older_than=$days" "source=$src" "dest=$dest" || err "could not record this copy under $STATE_DIR"
     job_status_write "$JOB" "$rc" "$status" "$code" || err "could not write the status file of this run"
-    [ "$rc" -ne 0 ] || write_record config "older_than=$days" "dest=$dest" || err "could not record the copy age under $STATE_DIR"
     echo "transcript-archive-cadence: $status rc=$rc older-than=$days"
     return "$rc"
 }
@@ -99,19 +115,20 @@ ARM_ENTRY=""
 ARM_RECORD=()
 arm_edit() {
     [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$ARM_ENTRY"; }
+    disarm_edit && printf '%s\n' "$ARM_ENTRY"
 }
-disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
+disarm_edit() { [ -z "$CRON_TAB" ] || printf '%s\n' "$CRON_TAB" | awk -v tag="# $TASK_NAME" '/^[[:space:]]*#/ || !index($0, tag)'; }
 note_armed() {
     if ! printf '%s\n' "$CRON_TAB" | grep -xF "$ARM_ENTRY" >/dev/null; then
         [ -n "$(cron_entry)" ] || rm -f "$STATE_DIR/armed"
         return 12
     fi
     write_record armed "armed_ts=$(date +%s)" "${ARM_RECORD[@]}" || return 11
+    rm -f "$STATE_DIR/disarmed"
     return 10
 }
 note_disarmed() {
-    [ -n "$(cron_entry)" ] || rm -f "$STATE_DIR/armed" || return 11
+    [ -n "$(cron_entry)" ] || { write_record disarmed "disarmed_ts=$(date +%s)" && rm -f "$STATE_DIR/armed"; } || return 11
     return 10
 }
 forget_schedule() {
@@ -120,7 +137,7 @@ forget_schedule() {
 }
 
 cmd_arm() {
-    local time="03:30" dest="" days="$DEFAULT_DAYS" budget="" force=0 dry=0 root runner bash_bin entry rc old v
+    local time="03:30" dest="" days="$DEFAULT_DAYS" budget="" force=0 dry=0 root runner bash_bin entry rc old v conf
     while [ $# -gt 0 ]; do
         case "$1" in
             --dest|--older-than|--budget-seconds|--time)
@@ -140,6 +157,8 @@ cmd_arm() {
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { err "--time must be HH:MM, got: $time"; return 1; }
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { err "'$CRONTAB_BIN' not on PATH"; return 2; }
     command -v zstd >/dev/null 2>&1 || { err "zstd is missing; install it first"; return 2; }
+    conf="$(claude_config_dir)"
+    case "$conf" in /*) ;; *) conf="$PWD/$conf" ;; esac
     root="$(resolve_primary)" || { err "cannot resolve the primary checkout"; return 2; }
     bash_bin="$(command -v bash)"
     cron_read || return 4
@@ -156,12 +175,13 @@ cmd_arm() {
     mkdir -p "$RUNNER_DIR" || return 4
     runner="$(mktemp "$RUNNER_DIR/transcript-archive-cadence.XXXXXX")" || return 4
     entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
-    ARM_FORCE="$force"; ARM_ENTRY="$entry"; ARM_RECORD=("older_than=$days" "dest=$dest")
+    ARM_FORCE="$force"; ARM_ENTRY="$entry"; ARM_RECORD=("older_than=$days" "source=$(real_dir "$conf/projects")" "dest=$dest" "config_dir=$conf")
     # shellcheck disable=SC2016  # the runner's own $log and $rc must stay literal
     {
         printf '#!/usr/bin/env bash\n# transcript-archive-cadence runner - generated by transcript-archive-cadence.sh arm\n'
         printf 'export PATH=%q\n' "$PATH"
-        for v in HIMMEL_STATE_DIR HIMMEL_JOBS_DIR CLAUDE_CONFIG_DIR; do
+        printf 'export CLAUDE_CONFIG_DIR=%q\n' "$conf"
+        for v in HIMMEL_STATE_DIR HIMMEL_JOBS_DIR; do
             [ -z "${!v:-}" ] || printf 'export %s=%q\n' "$v" "${!v}"
         done
         printf 'log=%q\n' "$LOG"
