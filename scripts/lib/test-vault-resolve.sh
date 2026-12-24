@@ -33,9 +33,10 @@ mkdir -p "$FAKEHOME/Documents/luna/.obsidian"
 check "undeclared + real luna vault (.obsidian) -> convention path" "$FAKEHOME/Documents/luna" \
   "$(HOME="$FAKEHOME" LUNA_VAULT_PATH='' resolve_vault_root "$SB/cfg.json" "$NOREG")"
 
-mkcfg '{"vault_path":"/tmp/explicit"}'
-check "vault_path wins" "/tmp/explicit" \
-  "$(LUNA_VAULT_PATH=/tmp/env resolve_vault_root "$SB/cfg.json" "$NOREG")"
+printf '{"vaults":{"e":"%s"}}\n' "$SB/explicit" >"$SB/regexplicit.json"
+mkcfg "$(printf '{"vault_path":"%s"}' "$SB/explicit")"
+check "a declared vault_path wins over LUNA_VAULT_PATH" "$SB/explicit" \
+  "$(LUNA_VAULT_PATH="$SB/env" resolve_vault_root "$SB/cfg.json" "$SB/regexplicit.json")"
 
 mkcfg '{"enabled":true}'
 check "LUNA_VAULT_PATH env" "/tmp/envvault" \
@@ -121,9 +122,10 @@ done
 check "empty config file -> skip" "" \
   "$(LUNA_VAULT_PATH=/tmp/should_not_be_used resolve_vault_root "$SB/cfg.json" "$NOREG")"
 
-printf '\xef\xbb\xbf{"vault_path":"/tmp/bomvault"}\n' >"$SB/cfg.json"
-check "BOM-prefixed config parses (not skip)" "/tmp/bomvault" \
-  "$(LUNA_VAULT_PATH='' resolve_vault_root "$SB/cfg.json" "$NOREG")"
+printf '\xef\xbb\xbf{"vault_path":"%s"}\n' "$SB/explicit" >"$SB/cfg.json"
+printf '\xef\xbb\xbf{"vaults":{"e":"%s"}}\n' "$SB/explicit" >"$SB/regexplicitbom.json"
+check "BOM-prefixed config and registry parse (not skip)" "$SB/explicit" \
+  "$(LUNA_VAULT_PATH='' resolve_vault_root "$SB/cfg.json" "$SB/regexplicitbom.json")"
 
 printf '\xef\xbb\xbf{"vaults":{"bomreg":"/tmp/bomreg"}}\n' >"$SB/regbom.json"
 mkcfg '{"vault":"bomreg"}'
@@ -133,7 +135,7 @@ check "BOM-prefixed registry resolves name" "/tmp/bomreg" \
 TR="$SB/trepo"; mkdir -p "$TR/.claude" "$SB/thome/Documents/realv/.obsidian" "$SB/thome/Documents/plain"
 git -C "$TR" init -q
 tcfg() { printf '{"vault_path":"%s"}\n' "$1" >"$TR/.claude/end-session-wiki.json"; git -C "$TR" add .claude/end-session-wiki.json; }
-tres() { HOME="$SB/thome" LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" resolve_vault_root "$TR/.claude/end-session-wiki.json" "${2:-$NOREG}" "${1:-false}"; }
+tres() { HOME="$SB/thome" LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" resolve_vault_root "$TR/.claude/end-session-wiki.json" "${2:-$NOREG}" "${1:-false}" 2>/dev/null; }
 
 tcfg "$SB/outside-vault"
 check "tracked config: outside vault_path -> skip" "" "$(tres)"
@@ -154,12 +156,60 @@ tcfg "$SB/thome/Documents/plain"
 check "tracked config: ~/Documents dir without .obsidian -> skip" "" "$(tres)"
 tcfg "$T/Documents/realv"
 check "tracked config: ~/ spelling of a real vault -> honored" "$T/Documents/realv" "$(tres)"
-printf '{"vault_path":"%s"}\n' "$SB/outside-vault" >"$SB/untracked.json"
-check "untracked config: outside vault_path -> honored" "$SB/outside-vault" \
-  "$(HOME="$SB/thome" resolve_vault_root "$SB/untracked.json" "$NOREG")"
-printf '{"vault_path":"%s"}\n' "$SB/a/../../etc" >"$SB/untracked.json"
-check "untracked config: traversal vault_path -> skip" "" \
-  "$(HOME="$SB/thome" resolve_vault_root "$SB/untracked.json" "$NOREG")"
+mkdir -p "$SB/thome/Documents/work/my vault/.obsidian" "$SB/declared-vault"
+tcfg "$SB/thome/Documents/work/my vault"
+check "tracked config: a nested ~/Documents vault with a space -> honored" "$SB/thome/Documents/work/my vault" "$(tres)"
+ln -s "$SB/declared-vault" "$SB/link-to-declared"
+tcfg "$SB/link-to-declared"
+check "tracked config: a link to a declared vault -> honored" "$SB/link-to-declared" "$(tres false "$SB/regd.json")"
+printf '{"vaults":{"d":"%s"}}\n' "$SB/link-to-declared" >"$SB/reglink.json"
+tcfg "$SB/declared-vault"
+check "tracked config: a vault declared through a link -> honored" "$SB/declared-vault" "$(tres false "$SB/reglink.json")"
+
+ucfg() { printf '{"vault_path":"%s"}\n' "$1" >"$SB/untracked.json"; }
+ures() { HOME="$SB/thome" LUNA_VAULT_PATH='' resolve_vault_root "$SB/untracked.json" "${2:-$NOREG}" "${1:-false}"; }
+ucfg "$SB/outside-vault"
+check "untracked config: undeclared vault_path -> skip" "" "$(ures 2>/dev/null)"
+check "untracked config: undeclared vault_path + dry-run -> skip" "" "$(ures true 2>/dev/null)"
+ucfg "$SB/declared-vault"
+check "untracked config: registry-declared vault_path -> honored" "$SB/declared-vault" "$(ures false "$SB/regd.json")"
+ucfg "$SB/a/../../etc"
+check "untracked config: traversal vault_path -> skip" "" "$(ures 2>/dev/null)"
+printf '{"vaults":{"w":"C:\\\\v\\\\..\\\\w"}}\n' >"$SB/regback.json"
+ucfg 'C:\\v\\..\\w'
+check "untracked config: traversal with backslashes -> skip, also when declared" "" "$(ures false "$SB/regback.json" 2>/dev/null)"
+ucfg "declared-vault"
+check "a relative vault_path is refused, also from a folder where it names a declared vault" "" \
+  "$(cd "$SB" && ures false "$SB/regd.json" 2>/dev/null)"
+
+ucfg "$SB/outside-vault"
+msg="$(ures 2>&1 >/dev/null)"
+check "refusal: exactly one line on stderr" "1" "$(printf '%s\n' "$msg" | wc -l | tr -d ' ')"
+for want in "$SB/outside-vault" "$T/.claude/luna-vaults.json" '/end-session-wiki-setup'; do
+  case "$msg" in *"$want"*) got=named ;; *) got="missing in: $msg" ;; esac
+  check "refusal: names ${want##*/}" "named" "$got"
+done
+check "an honored vault_path prints nothing on stderr" "" "$(ucfg "$SB/declared-vault"; ures false "$SB/regd.json" 2>&1 >/dev/null)"
+ucfg "$SB/x\\ny\\u001b[2Jz"
+msg="$(ures 2>&1 >/dev/null)"
+check "refusal: control characters in the path are shown as ?" "1:0" \
+  "$(printf '%s\n' "$msg" | wc -l | tr -d ' '):$(printf '%s' "$msg" | tr -d '\n' | LC_ALL=C tr -cd '[:cntrl:]' | wc -c | tr -d ' ')"
+case "$msg" in *"x?y?[2Jz"*) got=shown ;; *) got="$msg" ;; esac
+check "refusal: the path itself is still shown" "shown" "$got"
+
+mkdir -p "$SB/gitstub"
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$SB/git-was-started" >"$SB/gitstub/git"
+chmod +x "$SB/gitstub/git"
+tcfg "$SB/declared-vault"
+got="$(PATH="$SB/gitstub:$PATH" tres false "$SB/regd.json")"
+check "resolving starts no git, and the declared vault is honored" "$SB/declared-vault:no" \
+  "$got:$([ -e "$SB/git-was-started" ] && echo yes || echo no)"
+
+mkdir -p "$SB/Case/Vault"
+printf '{"vaults":{"c":"%s"}}\n' "$SB/Case/Vault" >"$SB/regcase.json"
+tcfg "$SB/case/vault"
+want=""; [ -d "$SB/case/vault" ] && want="$SB/case/vault"
+check "letter case: honored only where the disk says it is the same folder" "$want" "$(tres false "$SB/regcase.json")"
 
 if [ "$fails" -eq 0 ]; then
   echo "ALL PASS"

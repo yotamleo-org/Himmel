@@ -195,9 +195,8 @@ check "settings still wired"            "$(jq -r .env.HIMMEL_REPO "$S2")" "C:/fa
 check "a warning names the record failure" "$([ "$(printf '%s' "$err" | grep -c 'provenance')" -ge 1 ] && echo yes || echo no)" "yes"
 
 echo "==== A FAILED WRITE STILL FAILS THE WIRE (never a success echo) ===="
-for w in himmel-repo:himmelrepo handover-dir:handoverdir; do
-  lib_name="${w%%:*}"; tmp_tag="${w##*:}"
-  WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$WF.$tmp_tag.tmp"
+for lib_name in himmel-repo handover-dir; do
+  WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$td/wf-$lib_name/.claude"; ln -s "$td/wf-$lib_name/absent.json" "$WF"
   out="$(bash "$lib/wire-$lib_name.sh" "$WF" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
   check "wire-$lib_name rc!=0 when the settings write fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
   check "wire-$lib_name prints no success line"              "$(printf '%s' "$out" | grep -c 'set env')" "0"

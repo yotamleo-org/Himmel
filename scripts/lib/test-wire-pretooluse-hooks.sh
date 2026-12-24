@@ -261,11 +261,38 @@ for how in pretooluse sessionend sessionstart; do
   check "$how: a planted temp-name link does not stop the write" "$(jq -r '.model' "$d/p.json")" "y"
   check "$how: no temp file is left beside the settings" "$(find "$d" -maxdepth 1 -name '.prim-write.*' | wc -l | tr -d ' ')" "0"
   printf '{"model":"z"}\n' > "$d/real.json"; ln -s "$d/real.json" "$d/l.json"
-  wrun "$d/l.json" >/dev/null 2>&1; rc=$?
+  err="$(wrun "$d/l.json" 2>&1 >/dev/null)"; rc=$?
   check "$how: a symlinked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
   check "$how: a symlinked settings file is not written through" "$(jq -c . "$d/real.json")" '{"model":"z"}'
   check "$how: the symlink itself is left in place" "$([ -L "$d/l.json" ] && echo link || echo replaced)" "link"
+  case "$err" in *"link to $d/real.json"*"Run this step against"*"turn the link into a file"*) got=named ;; *) got="$err" ;; esac
+  check "$how: the refusal names the target and both ways on" "$got" "named"
 done
+
+d="$td/writer-repair"; mkdir -p "$d"
+rspecs="$(bash -c '. "$1" && wire_chain_specs /opt/himmel' _ "$wire")"
+repair() { bash -c '. "$1" && repair_pretooluse_matchers "$2" "$3"' _ "$wire" "$1" "$rspecs"; }
+narrow() {
+  bash "$wire" "$1" /opt/himmel >/dev/null 2>&1
+  jq '(.hooks.PreToolUse[] | select(.hooks[0].command | test("block-edit-on-main")) | .matcher) = "Edit"' "$1" > "$1.narrow"
+  cat "$1.narrow" > "$1"; rm -f "$1.narrow"; chmod "$2" "$1"
+}
+edit_matcher() { jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | test("block-edit-on-main")) | .matcher' "$1"; }
+narrow "$d/s.json" 640
+printf 'keep' > "$d/victim"; ln -s "$d/victim" "$d/s.json.repair.tmp"
+check "repair: the matcher is narrow before" "$(edit_matcher "$d/s.json")" "Edit"
+repair "$d/s.json" >/dev/null 2>&1
+check "repair: the matcher covers every edit tool again" "$(edit_matcher "$d/s.json" | tr '|' '\n' | grep -cxE 'Edit|Write|MultiEdit|NotebookEdit')" "4"
+check "repair: the settings file keeps its mode" "$(mode_of "$d/s.json")" "640"
+check "repair: a link at the old temp name is not written through" "$(cat "$d/victim")" "keep"
+narrow "$d/real.json" 640; before="$(cat "$d/real.json")"; ln -s "$d/real.json" "$d/l.json"
+repair "$d/l.json" >/dev/null 2>&1; rc=$?
+check "repair: a linked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
+check "repair: a linked settings file and its target stay as they were" "$([ -L "$d/l.json" ] && [ "$(cat "$d/real.json")" = "$before" ] && echo same || echo changed)" "same"
+
+printf '{"hooks":[]}\n' > "$td/nojson.json"
+errj="$(bash "$wire" --sessionend "$td/nojson.json" /opt/himmel 2>&1 >/dev/null)"
+check "a filter that fails is not blamed on the settings file" "$(printf '%s\n' "$errj" | grep -c "no usable JSON was produced for $td/nojson.json; the file is unchanged")" "1"
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

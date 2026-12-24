@@ -176,6 +176,25 @@ grepq "$out" 'not replaced.*scripts/hooks/block-edit-on-main.sh.*symlink' || fai
 [ -f "$p7proj/scripts/hooks/block-read-secrets.sh" ] || fail "S7: the other portable files were not copied"
 echo "ok: S7 a symlink at a copy destination is refused, listed and never written through"
 
+p8home="$work/p8-home"; mkdir -p "$p8home"
+p8led="$work/p8-ledger"
+p8out="$work/p8-outside"; mkdir -p "$p8out"
+p8proj="$work/p8-proj"; mkdir -p "$p8proj/scripts" "$p8proj/inside-lanes"
+ln -s "$p8out" "$p8proj/scripts/guardrails"
+ln -s ../inside-lanes "$p8proj/scripts/harnesses"
+set +e
+out=$(HOME="$p8home" HIMMEL_PROVENANCE_DIR="$p8led" bash "$adopt" --profile core --scope project --target "$p8proj" 2>&1); rc=$?
+set -e
+[ -z "$(ls -A "$p8out")" ] || fail "S8: files were copied through a folder link to $p8out: $(ls -A "$p8out")"
+[ -L "$p8proj/scripts/guardrails" ] || fail "S8: the folder link was replaced: $out"
+[ "$rc" -ne 0 ] || fail "S8: adopt exited 0 although it refused copy destinations: $out"
+grepq "$out" 'not replaced scripts/guardrails/lib.sh .*outside the target' || fail "S8: a file whose folder leads outside is not listed: $out"
+[ "$(jq -sr '[.[]|select(.kind=="file" and (.path|contains("/guardrails/")))]|length' "$p8led/provenance.jsonl")" = "0" ] \
+  || fail "S8: a refused copy was recorded"
+[ -f "$p8proj/inside-lanes/registry.jq" ] || fail "S8: a folder link that stays inside the target must still be copied through: $out"
+[ -f "$p8proj/scripts/hooks/block-read-secrets.sh" ] || fail "S8: the other portable files were not copied"
+echo "ok: S8 a copy whose folder leads outside the target is refused and listed; a link that stays inside still works"
+
 p4gate="$work/p4-gate"; mkdir -p "$p4gate/scripts/hooks"
 HOME="$p4home" git -C "$p4gate" init -q
 printf '#!/bin/sh\necho user-owned gate\n' > "$p4gate/scripts/hooks/check-commit-msg.sh"
