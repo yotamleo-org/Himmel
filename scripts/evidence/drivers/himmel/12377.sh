@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Words handed in for the operator wait in one folder, stay the same bytes when they are kept, and the kept file says what they are kept as (https://github.com/yotamleo-org/Himmel).
 # verify: feature
-# mutate: scripts/handover/chief-kit/rulings-inbox.sh::kept as:
+# mutate: scripts/handover/chief-kit/rulings-inbox.sh::printf 'kept as:
 # not-shown: the hand-over that prints the waiting words (test-chief-b.sh reads it), a real sandbox without write right, and a real chief; the rule here is invented (https://github.com/yotamleo-org/Himmel)
 set -u
 
