@@ -129,6 +129,15 @@ fix_newer_on_main() {
     ct="$(git_clean -C "$repo" show -s --format=%ct "$1" 2>/dev/null)" || return 1  # swallow-ok: no commit time refuses the sha
     [ "$ct" -gt "$2" ]
 }
+append_close() {
+    local notices
+    notices="$(jq -cs --arg id "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" '([.[] | select(.op == "close") | .ref]) as $c
+        | .[] | select(.op == "add" and .action == "notify" and .source_id == $id and .id != $id)
+        | select(.id as $n | $c | index($n) | not)
+        | {op: "close", ref: .id, ts: ($e | todate), epoch: $e, chief: $chief, key: ("source-closed:" + $id)}' "$F")" || exit 4
+    [ -z "$notices" ] || row="$row"$'\n'"$notices"
+    printf '%s\n' "$row" >> "$F" || exit 4
+}
 persist() {
     python3 -c 'import os,sys
 for p in sys.argv[1:]:
@@ -316,7 +325,8 @@ case "$CMD" in
         row="$(new_ledger_row "o$n")" || exit 4
         closing="$(jq -nc --arg ref "$ID" --argjson e "$NOW" --arg chief "$CHIEF" --arg key "${KEY:-o$n}" --arg sup "o$n" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key, superseded_by: $sup}')" || exit 4
-        printf '%s\n%s\n' "$row" "$closing" >> "$F" || exit 4
+        row="$row"$'\n'"$closing"
+        append_close
         persist
         printf 'o%s\n' "$n"
         ;;
@@ -350,7 +360,7 @@ case "$CMD" in
             [ -n "$skey" ] || skey="$SUPERSEDED_BY"
             row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$skey" --arg sup "$SUPERSEDED_BY" \
                 '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key, superseded_by: $sup} + .')" || exit 4
-            printf '%s\n' "$row" >> "$F" || exit 4
+            append_close
             persist
             exit 0
         fi
@@ -437,7 +447,7 @@ case "$CMD" in
                 row="$row"$'\n'"$guard_row"
             fi
         fi
-        printf '%s\n' "$row" >> "$F" || exit 4
+        append_close
         persist
         ;;
     rewake)

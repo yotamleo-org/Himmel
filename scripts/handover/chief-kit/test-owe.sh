@@ -770,6 +770,33 @@ check "12495-rewake-other-key (control): the failed key has its guard row" "$(pf
 out="$(rewake --id o2 --wake now --reason r)"; rc=$?
 check "12495-rewake-other-key (control): a FAIL on one key does not block another key" "$rc" "0"
 
+CB="$WORK/cascade"; mkdir -p "$CB"
+cascade_add() { bash "$OWE" add --bucket "$CB" --chief Z "$@" >/dev/null || fail "13212 fixture add"; }
+notice() { cascade_add --kind ruling --text "$2" --metadata "{\"actor\":\"$3\",\"action\":\"notify\",\"event\":\"$4\",\"source_id\":\"$1\"}"; }
+open_ids() { bash "$OWE" list --bucket "$CB" --json | jq -r '[.[].id] | join(",")'; }
+cascade_add --kind step --key TEST-1 --text 'the source step'
+notice o1 'an ask' operator operator-digest
+notice o1 'a notice' chief proof-staged
+notice o10 'an ask of another row' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'a step of the same source' --metadata '{"actor":"chief","action":"next-step","source_id":"o1"}'
+bash "$OWE" close --bucket "$CB" --id o2 --key telegram-msg-1 >/dev/null 2>&1; rc=$?
+check "13212 closing a notice exits 0" "$rc" "0"
+check "13212 closing a notice leaves its source open" "$(open_ids)" "o1,o3,o4,o5"
+notice o1 'a second ask' operator operator-digest
+bash "$OWE" close --bucket "$CB" --id o1 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "13212 closing the source exits 0" "$rc" "0"
+check "13212 closing the source closes its open notices and nothing else" "$(open_ids)" "o4,o5"
+check "13212 the closed notices name the source" "$(jq -r 'select(.op == "close" and (.ref == "o3" or .ref == "o6")) | .key' "$CB/owed.jsonl" | sort -u)" "source-closed:o1"
+check "13212 the notice closed earlier keeps its one close row" "$(jq -r 'select(.op == "close" and .ref == "o2") | .key' "$CB/owed.jsonl")" "telegram-msg-1"
+notice o5 'an ask of the old step' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'the newer step' --metadata '{"actor":"chief","action":"next-step"}'
+bash "$OWE" close --bucket "$CB" --id o5 --superseded-by o8 >/dev/null 2>&1; rc=$?
+check "13212 superseding the source exits 0" "$rc" "0"
+check "13212 superseding the source closes its notice" "$(open_ids)" "o4,o8"
+notice o8 'an ask of the replaced step' operator operator-digest
+out="$(bash "$OWE" replace --bucket "$CB" --chief Z --id o8 --text 'the replaced step' 2>&1)"; rc=$?
+check "13212 replacing the source prints the new id" "$rc|$out" "0|o10"
+check "13212 replacing the source closes its notice" "$(open_ids)" "o4,o10"
 export OWE_NOW_EPOCH=$NOW
 XR="$WORK/13230-off"
 mkroute "$XR" false no
