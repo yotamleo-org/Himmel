@@ -147,7 +147,7 @@ read_branch_answers() {
             fi
         elif [ "$R_WORD" = GO ]; then BRANCH_GO=$R_QID
         else NOGO=$R_QID; fi
-        [[ $R_AT < $NEWEST_AT ]] || NEWEST_AT=$R_AT
+        [[ $R_AT < $NEWEST_AT ]] || NEWEST_AT=$R_AT # read-sink-ok: a string comparison of two time stamps, no file is read
     done 4<<< "$(awk -F'\t' -v b="$branch" '$1 == b' <<< "$BRANCH_FILES")"
 }
 nogo_why() {
