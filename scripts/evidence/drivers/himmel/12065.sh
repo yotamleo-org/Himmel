@@ -68,7 +68,7 @@ for n in one two three four; do
     case "$n" in
         one) [ "$rc|$round" = "0|1" ] || fail "one panel run did not count one round" ;;
         four)
-            grep 'cap refused another round' "$d/err"
+            grep 'refused another round' "$d/err"
             [ "$rc|$round|$runs" = "8|3|3" ] || fail "the fourth round was not refused" ;;
     esac
 done

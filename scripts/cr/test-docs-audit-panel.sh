@@ -525,13 +525,24 @@ unset STUB_STDIN STUB_CTX
 docs_commit "count three" three.md
 panel
 check "$(rounds)" "3" "R-b round 3 counted"
+( cd "$work" && CR_LEDGER="$work/.git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" avail --branch "$rb" --head "$head_now" --model claude --status ok ) >/dev/null 2>"$stderr_file" \
+    || { echo "FAIL: R-c fixture claude row: $(cat "$stderr_file")"; fail=1; }
 docs_commit "count four" four.md
 before="$(calls)"
 panel
 check "$rc" "8" "R-b a fourth round is refused"
 contains "$(cat "$stderr_file")" "new product work after three rounds" "R-b review-round's own refusal reaches the caller"
-contains "$(cat "$stderr_file")" "the three-round /pr-check cap refused another round on docs/count (see the reason above). Nothing was reviewed." "R-b the words of a code branch"
+contains "$(cat "$stderr_file")" "review-round.sh refused another round on docs/count (reason above). Nothing was reviewed." "R-b the refusal names review-round.sh"
 check "$(calls)" "$before" "R-b the panel is not run past the cap"
+
+git -C "$work" push -q origin "$rb"
+marker="$work/.git/cr-pending/$rb"
+mkdir -p "$(dirname "$marker")"
+printf '%s | %s | docs-audit | origin | refs/heads/%s | %s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$head_now" "$rb" "$tmp/round-origin.git" "$(git -C "$work" rev-parse main)" > "$marker"
+clear_marker() { ( cd "$work" && PATH="$tmp/gh-bin:$SAFE_PATH" bash "$fx/scripts/cr/clear-review-marker.sh" "$rb" ) >"$stdout_file" 2>"$stderr_file"; rc=$?; }
+clear_marker
+check "$rc" "14" "R-c control: without a judge GO the docs marker stays"
+[ -e "$marker" ] || { echo "FAIL: R-c control: the marker is gone without a judge GO"; fail=1; }
 
 ev="$jev/ruling.md"
 echo ruling > "$ev"
@@ -541,6 +552,9 @@ echo ruling > "$ev"
 rr judge-go --branch "$rb" --head "$head_now"
 check "$rc" "0" "R-c after the cap a judge GO at the head is accepted"
 contains "$(cat "$stdout_file")" "docsj1/" "R-c names the record"
+clear_marker
+check "$rc" "0" "R-c the judge GO then clears the docs marker"
+[ ! -e "$marker" ] || { echo "FAIL: R-c the marker is still there after the judge GO"; fail=1; }
 
 docs_branch docs/pin
 panel pin

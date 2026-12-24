@@ -59,7 +59,7 @@
 #       fail-open-degrade cases - none of those are aborts).
 #   2 - usage error: --head or --branch missing, or --branch is not the branch checked out here.
 #   5 - ABORT: critic-panel.sh exit 5 (findings stay on stdout, no availability row, round counted), or a round or increment error.
-#   8, 10 - ABORT: review-round.sh refused the round (cap or scope growth; 10 = REPEAT-STOP). Nothing was reviewed.
+#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, or an unfinished round at another head; 10 is REPEAT-STOP.
 #   7 - ABORT, never a degrade. The --head given here names no commit in this
 #       repo (checked before any git command consumes it); origin/<base> not
 #       fetched or naming no commit; critic-panel.sh's --head/--branch/--base-sha
@@ -232,7 +232,9 @@ else
         if [ "$round_rc" -ne 0 ]; then
             rm -f "$panel_tmp"
             if [ "$round_rc" -eq 8 ]; then
-                echo "docs-audit-panel ABORT - the three-round /pr-check cap refused another round on $branch (see the reason above). Nothing was reviewed." >&2
+                echo "docs-audit-panel ABORT - review-round.sh refused another round on $branch (reason above). Nothing was reviewed." >&2
+            elif [ "$round_rc" -eq 10 ]; then
+                echo "docs-audit-panel ABORT - review-round.sh stopped further rounds on $branch: REPEAT-STOP (reason above). Nothing was reviewed." >&2
             else
                 echo "docs-audit-panel ABORT - could not persist the review round for $branch (rc=$round_rc). Nothing was reviewed." >&2
             fi
