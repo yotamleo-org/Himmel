@@ -75,7 +75,7 @@ const [mod, root, head, anchor] = process.argv.slice(2);
 const { judgeDisposition } = await import(mod);
 const out = judgeDisposition(root, head, anchor);
 console.log(out.by ? `accepted ${out.by}` : `refused ${out.refused}`);
-' -- ask "$src/scripts/cr/coderabbit-local.mjs" "$w/repo" "$head" "$anchor" 2>&1
+' -- /dev/null "$src/scripts/cr/coderabbit-local.mjs" "$w/repo" "$head" "$anchor" 2>&1
 }
 
 bad=""
