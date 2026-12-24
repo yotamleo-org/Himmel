@@ -1,5 +1,18 @@
 # memory-compound — restore conflicts, the explained-drops file, reading the lost-line gate (steps 5–6)
 
+## Contents
+
+- Restore, and what counts as a conflict
+- Explained-drops file: its format, and which reasons are refused
+- Protected lines
+- Base: a commit instead of a snapshot
+- Reading the gate
+- The final commit (step 7)
+- A pass that broke off (step 1)
+- Undo a bad pass
+
+## Rules
+
 **Restore.** A file the pass added moves to `<snap>.removed-<UTC ts>/` (never
 deleted); a file someone else changed since the checkpoint is a **conflict**,
 printed and left untouched, and the exit code is 1 — merge those by hand. Only a

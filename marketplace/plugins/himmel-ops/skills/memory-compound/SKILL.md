@@ -12,9 +12,6 @@ index-state notice are the natural cues. Do **not**
 wire this as an
 always-on hook: classification, dedupe and placement need judgement.
 
-The documented move it automates: [`docs/luna/compounding.md` §"A second loop:
-auto-memory → vault"](../../../../../docs/luna/compounding.md#a-second-loop-auto-memory--vault).
-
 ## Safety rails — read first
 
 Keep this order: the pass is zero-loss only when every rail below holds.
@@ -139,14 +136,16 @@ and retired model ids (`stale-model`); it only reports. Doctor
 `C105-memory-truth` counts the same. Hand each listed note to its reader batch.
 Then read
 `<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`),
-without the sensitive-named ones (list in the reader brief): nobody opens those.
+without the sensitive-named ones: a name with secret, token, credential, password,
+passwd, keyring or private in it, or key, keys or env as a word. Nobody opens
+those, so no glob and no "all files" in a read.
 `MEMORY.md` goes to a reader too; the brief says which lines. Each topic file is one fact with frontmatter (`type:` =
 `user|feedback|project|reference`). Group the files by theme — environment
 traps, harness gotchas, operator conventions, project status, … — so each
 batch is coherent. Now run step 5's `take` and `verify`: step 3 already writes.
 
 ### 2. Mine (READ-ONLY fan-out)
-Dispatch one **read-only** reader subagent per theme group (`general-purpose`,
+Dispatch one **read-only** reader subagent per theme group, for a small store too (`general-purpose`,
 `sonnet`, medium, first line `ROUTE: research`). Its brief lists the
 **explicit file paths** it reads (never "the memory dir" or a glob): a
 reader told to find files drifts to the wrong store. A section is a unit; a

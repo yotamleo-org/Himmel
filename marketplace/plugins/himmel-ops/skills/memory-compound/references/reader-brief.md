@@ -8,8 +8,8 @@ Take the first class that fits:
 
 | Class | When | What to return |
 |---|---|---|
-| (none) | a hardware or safety line, or a rule about secrets | no row, ever; its exact text goes into the list of protected lines. A doubt goes into the doubts |
-| `wrong` | a session that follows it would do the wrong thing today | the corrected line, or `remove`; the evidence |
+| (none) | a hardware or safety line, or a rule about secrets | no row, ever; its exact text goes into the list of protected lines. Compare it with this machine; what does not match goes into the doubts |
+| `wrong` | a session that follows it would do the wrong thing today | the corrected line, or `remove`; the evidence. Where main says otherwise, main decides: the line is wrong, not a doubt |
 | `open work` | something is still to be built, fixed or decided | the home you suggest: an open ticket or a file |
 | `in the repo` | a doc, a check or its message on main already says it. A rule that must act without being asked for counts only if a check on main enforces it or a file loaded in every session says it; otherwise it stays | the path and line |
 | `repo gap` | true, useful to any user of the project, and main does not say it | the doc it belongs in; the search that came back empty |
