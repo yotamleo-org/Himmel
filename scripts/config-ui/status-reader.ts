@@ -28,23 +28,23 @@ const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
-type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean };
+type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean; outsideReading?: boolean };
 type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
 const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
 
-/** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
+/** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. */
 function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>): () => Promise<Got<T>> {
   type Last = { got?: Got<T>; error?: unknown; at: number };
   let last: Last | null = null, run: Promise<Last> | null = null;
   return async () => {
     const age = last ? Math.abs(now() - last.at) : Infinity;
     if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; return (last = { ...r, at: now() }); });
-    const use = last && age < 5 * every ? last : await run!;
-    if (!use.got) throw use.error;
-    return use.got;
+    if (!last || (age >= 5 * every && last.got && last.got.value !== null)) return { value: null, state: "reading" };
+    if (!last.got) throw last.error;
+    return last.got;
   };
 }
 
@@ -54,6 +54,7 @@ class Source<T> {
   async read(get: () => Got<T> | Promise<Got<T>>): Promise<T | null> {
     try {
       const got = await get();
+      if (got.state === "reading") { this.state = "reading"; this.reason = undefined; return null; }
       this.good = got.value;
       this.at = got.at === undefined ? (got.value === null ? null : new Date(this.o.now()).toISOString()) : got.at;
       this.state = got.state ?? (got.value === null ? "absent" : "ok");
@@ -65,8 +66,9 @@ class Source<T> {
     return this.good;
   }
   src(): Src {
-    const old = this.limit !== null && this.state !== "absent" && (this.at === null || this.o.now() - Date.parse(this.at) > this.limit);
-    return { state: this.state, ...(this.reason ? { reason: this.reason } : {}), ...(this.at ? { at: this.at } : {}), stale: old };
+    const at = this.state === "reading" ? null : this.at;
+    const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
+    return { state: this.state, ...(this.reason ? { reason: this.reason } : {}), ...(at ? { at } : {}), stale: old };
   }
 }
 
@@ -141,9 +143,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
     return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
   });
-  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing">> {
+  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading">> {
     try {
-      const { items, missing } = (await readQuestions()).value!;
+      const got = await readQuestions();
+      if (got.state === "reading") return { questions: null, outsideMissing: false, outsideReading: true };
+      const { items, missing } = got.value!;
       return { questions: items, outsideMissing: missing.length > 0 };
     } catch { return { questions: null, outsideMissing: true }; }
   }
@@ -180,7 +184,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), sources, slug }, version };
+    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), sources, slug }, version };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);

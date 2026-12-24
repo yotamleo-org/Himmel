@@ -6,6 +6,8 @@ export const VIEW_EVENT = "himmel-status-view";
 const DAY = 86_400_000;
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
+const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
+const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 const failedWords = (owed) => `This list could not be read${owed.reason ? `: ${owed.reason.replace(/[.\s]+$/, "")}` : ""}.`;
 
 function seen(storage) {
@@ -25,11 +27,19 @@ export function newAsks(asks, storage, now = Date.now()) {
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
+const AGAIN_MS = 2_000, TRIES = 20;
+
 export async function loadNeeds(token) {
   try {
-    const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) return unreadNeeds();
-    const { asks, notReady, notes, owed } = await r.json();
+    let got;
+    for (let i = 0; ; i++) {
+      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+      if (!r.ok) return unreadNeeds();
+      got = await r.json();
+      if (!asking(got) || i === TRIES) break;
+      await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
+    }
+    const { asks, notReady, notes, owed } = got;
     return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
   } catch (_) { return unreadNeeds(); }
 }
@@ -85,6 +95,7 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
     if (!needs) say.push("Reading…");
     else if (state === "failed") say.push(failedWords(needs.owed), ...(fresh.length ? ["These are from the last good read."] : []));
     else if (state === "absent") say.push(NO_LEDGER);
+    else if (asking(needs)) say.push(PART.questions);
     else say.push(...(fresh.length ? [] : ["Nothing new for you."]), ...(needs.owed.outsideMissing ? [INCOMPLETE] : []));
     const words = say.map((t) => make("p", "", t));
     body.replaceChildren(
@@ -159,7 +170,7 @@ const ticketLink = (key) => {
 };
 
 export function needsLine(needs) {
-  if (needs?.owed.state !== "ok" || !needs.asks.length) return "";
+  if (needs?.owed.state !== "ok" || asking(needs) || !needs.asks.length) return "";
   const n = needs.asks.length;
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
@@ -180,7 +191,8 @@ export function needsPage(needs, now = Date.now()) {
   if (old) {
     say(failedWords(owed));
     if (asks.length) say("The cards below are from the last good read.");
-  } else if (owed.state === "absent") say(NO_LEDGER);
+  } else if (asking(needs)) say(PART.questions);
+  else if (owed.state === "absent") say(NO_LEDGER);
   else if (!asks.length && notReady.length) {
     const p = say(`Nothing is ready for you yet. The chief is still preparing ${counted(notReady.length, "item", "items")} marked for you. `), a = make("a", "", "See them under Fleet health");
     a.href = "#/status?health=1";
@@ -244,7 +256,8 @@ export function fleetHealth(needs) {
       [...why].flatMap(([words, refs], i) => [...(i ? [" "] : []), ...refList(refs), `. ${words}`]));
   }
   const n = notes.length + (notReady.length ? 1 : 0);
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  const reading = owed.reading ?? [];
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
   box.append(summary, rows);
   return box;

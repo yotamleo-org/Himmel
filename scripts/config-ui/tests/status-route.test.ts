@@ -25,7 +25,11 @@ function boot(o: Opts = {}) {
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const ask = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const raw = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const ask: typeof raw = async (...request) => {
+    for (let i = 0; !request[0]?.includes("part=chain") && i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
+    return raw(...request);
+  };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
   return { dir, db, src, clock, env, ask, model };
 }

@@ -1,5 +1,5 @@
 // The answer of GET /api/status: what the server joins and the four views draw.
-export type SrcState = "ok" | "absent" | "disabled" | "error";
+export type SrcState = "ok" | "absent" | "disabled" | "error" | "reading";
 export type Src = { state: SrcState; reason?: string; at?: string; stale: boolean };
 export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owed" | "github";
 /** "review/open" */
@@ -25,10 +25,10 @@ export type StatusModel = {
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
-  stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[] }[];
+  stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   promises: { n: number; part: string; text: string; shown: boolean }[];
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
-  /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete. */
-  owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true };
+  /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */
+  owed: { state: "ok" | "failed" | "absent"; reason?: string; outsideMissing?: true; reading?: ("github" | "questions")[] };
 };

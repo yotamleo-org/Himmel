@@ -235,7 +235,12 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const model = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const model = async () => {
+    let m = await read();
+    for (let i = 0; i < 300 && m.owed.reading; i++) { await Bun.sleep(50); m = await read(); }
+    return m;
+  };
   const steps = (m: StatusModel) => ["PROJ-2", "PROJ-3", "PROJ-11"].map((k) => m.tickets.find((t) => t.key === k)!.step);
   const m = await model();
   expect(steps(m)).toEqual(["checks/failing", "review/conflict", "review/open"]);

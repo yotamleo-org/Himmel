@@ -25,6 +25,12 @@ export const pct = (n, total) => {
 /** One decimal, cut and not rounded, so 100% means that every ticket is done. */
 export const pctDone = (done, total) => (total ? Math.floor((1000 * done) / total) / 10 : 0) + "%";
 
+export const unreadMark = () => {
+  const e = make("span", "", "–");
+  e.append(make("span", "w21-sr", " still being read"));
+  return e;
+};
+
 export const stageOf = (step) => step.split("/")[0];
 export const paint = (e, stage) => {
   const token = `--step-${stage}`;
@@ -166,7 +172,7 @@ export function float(box, el) {
 
 const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
-const STATE = { absent: "not there", disabled: "switched off", error: "could not be read" };
+const STATE = { absent: "not there", disabled: "switched off", error: "could not be read", reading: "still being read" };
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
   const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
@@ -183,21 +189,29 @@ export function sourceLine(model, at, now, failed) {
     else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
     else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
   }
+  if (model.owed?.reading?.includes("questions")) add("questions", "The open questions are still being read.", true);
   return p;
 }
 
 /** The seven stages as one line, the furthest first. `count` gives the tickets of a stage. */
 export function progress(model, count, go) {
   const bar = make("div", "w21-prog");
-  for (const s of [...model.stages].reverse()) {
-    const n = count(s);
-    if (!n) continue;
-    const b = btn("", "", () => go({ view: "breakdown", t: "", step: liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id).join(",") }));
+  const part = (stages, n, label, say, words) => {
+    const b = btn("", "", () => go({ view: "breakdown", t: "", step: stages.flatMap((s) => liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id)).join(",") }));
     b.style.setProperty("flex", `${n} 0 0`);
-    paint(b, s.id);
-    b.dataset.stage = s.id;
-    b.setAttribute("aria-label", `${s.label}: ${fmt(n)}`);
-    bar.append(tip(b, `${s.label}: ${many(n, "ticket")}`, true));
+    paint(b, stages[0].id);
+    b.dataset.stage = stages.map((s) => s.id).join(" ");
+    b.setAttribute("aria-label", `${label}: ${say}`);
+    bar.append(tip(b, `${label}: ${words}`, true));
+  };
+  const unread = [...model.stages].reverse().filter((s) => s.unread), together = unread.reduce((n, s) => n + count(s), 0);
+  for (const s of [...model.stages].reverse()) {
+    if (s.unread) {
+      if (s === unread[0] && together) part(unread, together, "Pull request open", `${fmt(together)}, checks still being read`, `${many(together, "ticket")}, checks still being read`);
+      continue;
+    }
+    const n = count(s);
+    if (n) part([s], n, s.label, fmt(n), many(n, "ticket"));
   }
   return bar;
 }
