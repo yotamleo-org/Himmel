@@ -83,8 +83,7 @@ sending a marker: the verifier fails so the contract and this page are re-read b
 ## Threads that stand still because a run died
 
 When the agent's process dies between two turns, or T3 itself crashes, T3 wakes a thread that declared its background
-run. T3 declares a plain `sleep` and a Monitor by itself. In four cases it wakes nobody, and
-`scripts/t3/lost-runs.sh` finds them:
+run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
 
 | Row | What happened | What the database shows |
 | --- | --- | --- |
