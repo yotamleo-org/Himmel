@@ -260,6 +260,14 @@ has "plain-home-keeps-a-hidden-entry" "$P" "--ro-bind-try
 $SCRATCH/homes/plain/.hidden"
 has "plain-home-keeps-an-entry-that-starts-with-two-dots" "$P" "--ro-bind-try
 $SCRATCH/homes/plain/..twodots"
+has "plain-home-binds-a-host-folder" "$P" "--ro-bind-try
+/usr
+/usr"
+eq "every-host-entry-is-bound-read-only" "$(awk '
+  left > 0 { left--; next }
+  $0 == "--ro-bind-try" || $0 == "--symlink" { left = 2; next }
+  $0 == "--dir" { left = 1; next }
+  { opt = $0; getline; print opt " " $0; left = 1 }' <<<"$P")" ""
 eq "symlinked-user-home-keeps-the-bound-host-root" "$(HOMES=links root_args | tr '\n' ' ')" "--ro-bind / / "
 eq "symlink-that-starts-with-two-dots-keeps-the-bound-host-root" "$(HOMES=dotlinks root_args | tr '\n' ' ')" "--ro-bind / / "
 eq "symlinked-home-folder-keeps-the-bound-host-root" "$(HOMES=linked root_args | tr '\n' ' ')" "--ro-bind / / "
