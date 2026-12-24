@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: After T3 closed the session of a thread that waited for a background run, killed another thread in its turn and left a third with a run without an end, lost-runs.sh lists all three, and lost-runs.sh --wake sends each of them one message, also when it runs again; a thread with an open question, one that T3 wakes itself and a finished one get none.
 # verify: feature
-# mutate: scripts/t3/lost-runs.sh::lost.update({i: {**task, "gone": now}
+# mutate: scripts/t3/lost-runs.sh::lost.update({i: {**task, "gone": now
 # not-shown: A real T3 and the turn that follows a message (https://github.com/pingdotgg/t3code is not run); a stand-in for its command line answers t3-send.sh and counts.
 # not-shown: Real waiting (https://docs.python.org/3/library/time.html); the times in the script's own record are moved back by two hours and eleven minutes.
 set -uo pipefail
