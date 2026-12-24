@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# standalone-cli: operator — before a count over recorded sessions, to list the ones it may open
 """Which recorded sessions may a count open? Decides it from names, folders, marks and dates, before any session is opened.
 
 A session that worked in a private (salus) folder stays out, and so does every session about which one of the checks is in doubt.
