@@ -38,7 +38,11 @@ done
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 FLOOR_DIR="${HIMMEL_CODEX_FLOOR_DIR:-/etc/codex}"
-[ -n "$CODEX" ] || CODEX="$(command -v codex || true)"
+case "$CODEX" in
+  "") CODEX="$(command -v codex || true)" ;;
+  */*) ;;
+  *) CODEX="$(command -v "$CODEX" || echo "$CODEX")" ;;
+esac
 if [ -z "$CODEX" ] || [ ! -x "$CODEX" ]; then
   echo "no codex binary to probe (looked for ${CODEX:-codex on PATH}); nothing was proved" >&2
   exit 3

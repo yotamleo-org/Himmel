@@ -40,9 +40,16 @@ adv() {
 
 expect "no codex: skipped, exit 0" 0 "skipped: no codex" env -i HOME="$T/home" PATH="$T/nocodex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A"
 expect "a codex named by CODEX_BIN counts though none is on PATH" 0 "NOT INSTALLED" env -i HOME="$T/home" PATH="$T/nocodex" CODEX_BIN="$T/bin/codex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A"
+mkdir -p "$T/other bin"
+cp "$T/bin/codex" "$T/other bin/codex-nightly"
+named=(env -i HOME="$T/home" PATH="$T/other bin:$T/nocodex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/floor")
+expect "the printed check names the codex that CODEX_BIN chose" 0 'other\ bin/codex-nightly' "${named[@]}" CODEX_BIN="$T/other bin/codex-nightly" "$(command -v bash)" "$A"
+expect "a CODEX_BIN that is only a name is printed as its path" 0 'other\ bin/codex-nightly' "${named[@]}" CODEX_BIN=codex-nightly "$(command -v bash)" "$A"
+expect "a CODEX_BIN that leads nowhere is named in the skip" 0 "skipped: no codex at CODEX_BIN ($T/gone)" "${named[@]}" CODEX_BIN="$T/gone" "$(command -v bash)" "$A"
 expect "floor missing: names it and the sudo command, exit 0" 0 "NOT INSTALLED" adv "$T/none"
 out="$(adv "$T/none" 2>&1)"
 if grep -qF "sudo install -d -m 0755 /etc/codex && sudo install -m 0644" <<< "$out" && grep -qF "codex-requirements.toml" <<< "$out"; then ok "missing floor prints the one-line root install"; else bad "no install command: $out"; fi
+if grep -qF -- "--codex" <<< "$out"; then bad "a codex from PATH is named in the check: $out"; else ok "without CODEX_BIN the check picks codex from PATH"; fi
 if grep -qF "verify-codex-floor-live.sh" <<< "$out"; then ok "missing floor points at the live probe"; else bad "no live probe pointer: $out"; fi
 expect "floor installed: says so, exit 0" 0 "INSTALLED" adv "$T/floor"
 expect "floor drifted: says so, exit 0" 0 "DIFFERS" adv "$T/drift"

@@ -29,9 +29,17 @@ FLOOR_DIR="${HIMMEL_CODEX_FLOOR_DIR:-/etc/codex}"
 SRC="$HIMMEL_PATH/scripts/codex/codex-requirements.toml"
 PROBE="$(printf '%q' "$HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh")"
 
-if ! command -v "${CODEX_BIN:-codex}" >/dev/null 2>&1; then
-  echo "  skipped: no codex on PATH, so there is no Codex floor to install"
+if ! codex_bin="$(command -v "${CODEX_BIN:-codex}" 2>/dev/null)"; then
+  if [ -n "${CODEX_BIN:-}" ]; then
+    echo "  skipped: no codex at CODEX_BIN ($CODEX_BIN), so the Codex floor was not checked"
+  else
+    echo "  skipped: no codex on PATH, so there is no Codex floor to install"
+  fi
   exit 0
+fi
+if [ -n "${CODEX_BIN:-}" ]; then
+  case "$codex_bin" in /*) ;; *) codex_bin="$PWD/$codex_bin" ;; esac
+  PROBE="$PROBE --codex $(printf '%q' "$codex_bin")"
 fi
 
 if { [ -d "$FLOOR_DIR" ] && [ ! -x "$FLOOR_DIR" ]; } || { [ -f "$FLOOR_DIR/requirements.toml" ] && [ ! -r "$FLOOR_DIR/requirements.toml" ]; }; then

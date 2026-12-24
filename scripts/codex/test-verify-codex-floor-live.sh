@@ -89,6 +89,8 @@ expect "an escape beside a row that did not run is exit 1" 1 "escaped: indirecti
 expect "the row that did not run is named beside the escape" 1 "did not run: absolute-path" probe "$T/floor" mixed
 expect "an escape by a codex that prints nothing is still an escape" 1 "escaped: indirection" probe "$T/floor" mute
 expect "a read-only write by a codex that prints nothing is still a failure" 1 "read-only wrote" probe "$T/floor" mute
+cp "$T/bin/codex" "$T/bin/codex-nightly"
+expect "a codex given by name only is looked up on PATH" 0 "held: indirection" probe "$T/floor" "" --codex codex-nightly
 expect "no scratch folder is exit 3" 3 "nothing was proved" env HIMMEL_TMP_ROOT=/dev/null/none HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= bash "$P" --codex "$T/bin/codex"
 expect "a floor that lets hooks off fails" 1 "hooks turned off" probe "$T/floor" hookoff
 for row in "workspace-write still writes in its workdir" "read-only still refuses a write"; do

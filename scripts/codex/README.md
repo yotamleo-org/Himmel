@@ -143,8 +143,9 @@ own sandboxes alone: `workspace-write` still writes in its workdir, and
 `read-only` still refuses. The approval policy is not probed. Exit 0 all held,
 1 an escape, hooks off, a broken normal sandbox, or a floor that is missing or
 unreadable, 3 nothing proved (no `codex`, no scratch directory, or a row did not
-run and none failed). With a floor that does not
-hold, the rows report `escaped`; with no floor file the script stops before them. `scripts/machine-setup/codex-floor-advisory.sh` (run by
+run and none failed). A row reports `escaped` when a write got outside the sandbox
+and `hooks turned off` when hooks could be disabled; with no floor file the script
+stops before the rows. `scripts/machine-setup/codex-floor-advisory.sh` (run by
 `macos.sh` and `ubuntu.sh`) only reports the floor's state and prints the install
 command above.
 
