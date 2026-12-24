@@ -764,8 +764,64 @@ if command -v timeout >/dev/null 2>&1; then
     t3_owner "$CASE" ownerchief N11927 'fix/team@v2%2'
     MBA_STUB_BRANCH='fix/team@v2%2' run_alert "$CASE" octo/demo 42 $H "$RV"
     eq "T10: a branch name carrying an @ and a % still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
+
+    t3_brief() {
+        local doc="$1/handovers/$3-N1-t3-demo-2026-12-24.md"
+        mkdir -p "$1/handovers"
+        {
+            printf '# %s - a T3 thread bound to the chief - worker N1 (t3)\n\n' "$3"
+            printf '> **Writes:** a.sh\n\n> **Completes ticket:** no\n\n'
+            printf '> **Launch gate:** passed 2026-12-24T00:00:00Z (brief-lint.sh --core-only: core-check, spec-check, guard-lib)\n\n'
+            printf '## Results (newest at the bottom)\n'
+        } > "$doc"
+        printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s","lockless":true,"t3_thread":"pending"}]}\n' "$doc" "${4:-t3}" > "$1/handovers/$2.fleet.json"
+    }
+    age_manifest() { touch -t 202001010000 "$1/handovers/$2.fleet.json"; }
+    two_chiefs() { chief_case "$1" opsdesk; chief_case "$1" ownerchief; age_inbox "$1" ownerchief 202001010000; }
+
+    new_case o11; two_chiefs "$CASE"
+    t3_brief "$CASE" ownerchief ACME-11927
+    mkdir -p "$CASE/t3-0f3a9c1d-5e6f7a8b"
+    ( cd "$CASE/t3-0f3a9c1d-5e6f7a8b" && MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    eq "T11: a T3 brief as prepare writes it: the owner gets the block" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T11: and the newer chief does not" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "T11: the log says how the owner was found" "merge-block-alert: route=owner chief=ownerchief (branch $BR, fleet manifest ownerchief, by ticket key)" "$(grep 'route=' "$CASE/err")"
+
+    n=0
+    for pair in "ACME-1192 $BR" "ACME-11927 fix/acme-1192-demo" "ACME-11927 fix/xacme-11927-demo" "ACME-11927 fix/no-key-here" "ACME-11927 fix/acme-500-demo"; do
+        n=$((n + 1)); new_case "o12-$n"; two_chiefs "$CASE"
+        t3_brief "$CASE" ownerchief "${pair%% *}"
+        MBA_STUB_BRANCH="${pair#* }" run_alert "$CASE" octo/demo 42 $H "$RV"
+        eq "T12: brief ${pair%% *}, branch ${pair#* }: no owner, the newest live chief" "1 0" "$(chief_lines "$CASE" opsdesk) $(chief_lines "$CASE" ownerchief)"
+        if grep -qF "route=newest-live-chief chief=opsdesk (no fleet manifest owns ${pair#* })" "$CASE/err"; then pass; else fail "T12: ${pair#* } logs no owner (got: $(cat "$CASE/err"))"; fi
+    done
+
+    new_case o13; two_chiefs "$CASE"; chief_case "$CASE" oldchief; age_inbox "$CASE" oldchief 202001010000
+    t3_brief "$CASE" oldchief ACME-11927; age_manifest "$CASE" oldchief
+    t3_brief "$CASE" ownerchief ACME-11927
+    MBA_STUB_BRANCH=fix/ACME-11927 run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T13: two teams, one ticket: the newest manifest wins" "1 0 0" "$(chief_lines "$CASE" ownerchief) $(chief_lines "$CASE" oldchief) $(chief_lines "$CASE" opsdesk)"
+    if grep -qF 'fleet manifest ownerchief, by ticket key)' "$CASE/err"; then pass; else fail "T13: the log says by ticket key (got: $(cat "$CASE/err"))"; fi
+
+    new_case o14; two_chiefs "$CASE"; chief_case "$CASE" keychief; age_inbox "$CASE" keychief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"; age_manifest "$CASE" ownerchief
+    t3_brief "$CASE" keychief ACME-11927
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T14: an exact match in an older manifest beats a newer key match" "1 0" "$(chief_lines "$CASE" ownerchief) $(chief_lines "$CASE" keychief)"
+    if grep -qF "(branch $BR, fleet manifest ownerchief)" "$CASE/err"; then pass; else fail "T14: the exact match log is unchanged (got: $(cat "$CASE/err"))"; fi
+
+    new_case o15; two_chiefs "$CASE"
+    t3_brief "$CASE" ownerchief ACME-11927 native
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T15: a row of another lane is never matched by ticket key" "1 0" "$(chief_lines "$CASE" opsdesk) $(chief_lines "$CASE" ownerchief)"
+
+    new_case o16; two_chiefs "$CASE"
+    t3_brief "$CASE" ownerchief ACME-11927
+    printf -- '---\nresume_cwd: /x/elsewhere\n---\n' >> "$CASE/handovers/ACME-11927-N1-t3-demo-2026-12-24.md"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T16: a brief that names another folder is never matched by ticket key" "1 0" "$(chief_lines "$CASE" opsdesk) $(chief_lines "$CASE" ownerchief)"
 else
-    echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
+    echo "  SKIP: R7-R13b, R17, T1-T16 need GNU timeout"
 fi
 
 FBDIR="$TMP/fallback-lib"; mkdir -p "$FBDIR"

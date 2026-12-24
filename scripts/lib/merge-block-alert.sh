@@ -26,9 +26,9 @@
 #   MERGE_BLOCK_ALERT_PR_BRANCH_CMD  replaces the PR head-branch read; called as `$CMD <owner/repo> <pr>`
 #                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
 #   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
-#                           worker's doc; a doc's resume_cwd names the worktree of the branch (the
-#                           newest 30 manifests, found at most two directory levels below the root,
-#                           are read, the first match wins)
+#                           worker's doc; a doc's resume_cwd names the worktree of the branch, else a lane-t3 doc with none
+#                           matches by the ticket key in its file name (newest 30 manifests, at most two directory
+#                           levels below the root; an exact match wins over a key match, then the newest manifest)
 #   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
 #                           the bridge root and census seams _mba_live_chief reads
 #
@@ -190,7 +190,7 @@ _mba_pr_branch() {
 }
 
 _mba_branch_owner() {
-    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd
+    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd lane key="" key_re name_re by_key=""
     # shellcheck source=scripts/lib/handover-path.sh
     [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
     if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
@@ -199,20 +199,33 @@ _mba_branch_owner() {
     fi
     [ -n "$branch" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
+    key_re='(^|[^a-z0-9])([a-z]+-[0-9]+)'
+    name_re='^([a-z]+-[0-9]+)-n[0-9]+[a-z]*-t3-'
+    [[ $(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]') =~ $key_re ]] && key="${BASH_REMATCH[2]}"
     # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        while IFS= read -r doc; do
+        while IFS=$'\t' read -r lane doc; do
             [ -r "$doc" ] || continue
-            cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null) || continue
+            if ! cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null); then
+                if [ -z "$by_key" ] && [ -n "$key" ] && [ "$lane" = t3 ] \
+                    && [[ $(printf '%s' "${doc##*/}" | tr '[:upper:]' '[:lower:]') =~ $name_re ]] \
+                    && [ "${BASH_REMATCH[1]}" = "$key" ]; then
+                    by_key="$f"
+                fi
+                continue
+            fi
             cwd="${cwd#resume_cwd:}"; cwd="${cwd#"${cwd%%[![:space:]]*}"}"; cwd="${cwd%"${cwd##*[![:space:]]}"}"
             [ "${cwd##*/}" = "$want" ] || continue
             f="${f##*/}"
             printf '%s\n' "${f%.fleet.json}"
             return 0
-        done < <(jq -r '(.workers // .legs // [])[]?.doc // empty' "$f" 2>/dev/null)
+        done < <(jq -r '(.workers // .legs // [])[]? | select((.doc // "") != "") | "\(.lane // "-")\t\(.doc)"' "$f" 2>/dev/null)
     done < <(ls -t "$root"/*.fleet.json "$root"/*/*.fleet.json "$root"/*/*/*.fleet.json 2>/dev/null | head -30)
-    return 1
+    [ -n "$by_key" ] || return 1
+    by_key="${by_key##*/}"
+    printf '%s\n' "${by_key%.fleet.json}"
+    return 3
 }
 
 _mba_newest_live_chief() {
@@ -231,9 +244,12 @@ _mba_resolve_chief() {
     local repo="$1" pr="$2" branch="" owner="" L="" why="no branch"
     if branch=$(_mba_pr_branch "$repo" "$pr"); then
         why="no fleet manifest owns $branch"
-        if owner=$(_mba_branch_owner "$branch"); then
+        local how="" found=0
+        owner=$(_mba_branch_owner "$branch") || found=$?
+        [ "$found" != 3 ] || how=", by ticket key"
+        if [ "$found" = 0 ] || [ "$found" = 3 ]; then
             if L=$(_mba_live_chief "$owner") && [ -n "$L" ]; then
-                echo "merge-block-alert: route=owner chief=$L (branch $branch, fleet manifest $owner)" >&2
+                echo "merge-block-alert: route=owner chief=$L (branch $branch, fleet manifest $owner$how)" >&2
                 printf '%s\n' "$L"; return 0
             fi
             why="owner $owner is not live"
