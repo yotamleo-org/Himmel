@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a T3 settings file that already carries claudeAgent_creative gets that instance adopted by provider-instances.sh from the registry's 27-plugin Claude creative profile, with no second instance made.
+# evidence: a T3 settings file that already carries claudeAgent_creative gets that instance adopted by provider-instances.sh from the registry's 28-plugin Claude creative profile, with no second instance made.
 # not-shown: the --apply write to the operator's real T3 Code settings file and a live Claude thread started on the instance
 # mutate: scripts/lanes/plugin-profiles.json:520
 set -uo pipefail
@@ -29,5 +29,5 @@ echo "instance_narrow list: $(grep '^claudeAgent' <<<"$out" | tr '\n' ' ')"
 grep -qx 'claudeAgent_creative' <<<"$out" || fail "claudeAgent_creative is unknown to the registry: it is not on the instance_narrow list"
 grep -qE '^\+ +"launchArgs": "--settings [^ ]*/creative\.json' <<<"$out" || fail "claudeAgent_creative did not get the creative profile's settings"
 grep -qE '^\+ +"claudeAgent_[A-Za-z0-9_.-]*": \{' <<<"$out" && fail "the dry run would add a second Claude instance"
-[ "$n" = 27 ] || fail "creative resolves to ${n:-no} plugins, not 27"
+[ "$n" = 28 ] || fail "creative resolves to ${n:-no} plugins, not 28"
 echo "EVIDENCE-CLAIM holds"
