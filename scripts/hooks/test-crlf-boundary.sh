@@ -175,6 +175,8 @@ check block-station-load-test     Bash 2 "for i in \$(seq 32); do bash x.sh & do
 check block-station-load-test     Bash 2 $'for i in $(seq 32)\ndo\n  bash x.sh &\ndone' "deny a multi-line 32-way background loop from a fleet worker" HIMMEL_CONSOLE_LEG=1
 check block-station-load-test     Bash 0 "seq 2 | xargs -P 2 -I{} bash x.sh" "allow a 2-way xargs fan-out from a worker" HIMMEL_WORKER=1
 check block-station-load-test     Bash 0 "seq 32 | xargs -P 32 -I{} bash x.sh" "allow the same text outside a worker" -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG
+check block-unbounded-tmp-walk    Bash 2 "find ~/himmel_tmp -type f" "deny an unbounded find of the himmel_tmp root"
+check block-unbounded-tmp-walk    Bash 0 "find ~/himmel_tmp -maxdepth 1" "allow a bounded find of the himmel_tmp root"
 check guard-identical-denied-retry Bash 0 "$A_OK"    "allow git status (byte-exact match, so a CR-tail command is a different command)"
 
 printf '\nMulti-line command text (the #2005 per-record class)\n'
@@ -510,6 +512,7 @@ case "$1 $2" in
   "api repos/o/r/contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n' ;;
   "api repos/o/r/pulls/42/files"*) printf 'README.md\t\n' ;;
   "api repos/o/r/pulls/42") echo 'abc123|1' ;;
+  "api repos/o/r/pulls/42/reviews") echo '[]' ;;
   "pr view") echo '{"number":42,"headRefOid":"abc123","url":"https://github.com/o/r/pull/42"}' ;;
   "api graphql")
     case "$GH_STUB_MODE" in

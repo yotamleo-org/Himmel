@@ -83,6 +83,7 @@
     "enabled": [
       "builder-visual@himmel",
       "diagram-design@himmel",
+      "archify@himmel",
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
@@ -123,6 +124,39 @@
       "himmel-ops@himmel",
       "lean-skills@himmel",
       "qmd@himmel"
+    ],
+    "contextBudget": 50000
+  },
+  "creative": {
+    "enabled": [
+      "ai-image-prompts@himmel",
+      "animejs-skills@himmel",
+      "builder-visual@himmel",
+      "context7@claude-plugins-official",
+      "cook@himmel",
+      "diagram-design@himmel",
+      "archify@himmel",
+      "domain-modeling@himmel",
+      "emilkowalski-skills@himmel",
+      "frontend-design@claude-plugins-official",
+      "frontend-slides@himmel",
+      "gsap-skills@himmel",
+      "handover@himmel",
+      "higgsfield-prompting@himmel",
+      "higgsfield-skills@himmel",
+      "himmel-ops@himmel",
+      "impeccable@himmel",
+      "lean-skills@himmel",
+      "lottie-motion-design@himmel",
+      "motion-lexicon@himmel",
+      "plannotator-effective-html@himmel",
+      "playground@claude-plugins-official",
+      "qmd@himmel",
+      "shadcn-mcp@himmel",
+      "taste-skill-core@himmel",
+      "threejs-skills@himmel",
+      "ui-ux-pro-max@himmel",
+      "unslop-ui@himmel"
     ],
     "contextBudget": 50000
   },
@@ -184,6 +218,14 @@
     ],
     "contextBudget": 35000
   },
+  "worker-gcp": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 55000
+  },
   "worker-e2e": {
     "enabled": [
       "handover@himmel",
@@ -226,7 +268,6 @@
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
-      "i-have-adhd@himmel",
       "obsidian-triage@himmel",
       "qmd@himmel"
     ],

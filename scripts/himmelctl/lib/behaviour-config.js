@@ -212,8 +212,13 @@ function linkTarget(file) {
 
 const CONF_PATH_RE = /^(\/[A-Za-z0-9._@+,:=~ -]+)+$/;
 function confPathOk(v) {
-  return typeof v === 'string' && v.length <= 1024 && CONF_PATH_RE.test(v)
-    && v === v.trim() && path.posix.normalize(v) === v;
+  if (typeof v !== 'string' || v.length > 1024 || v !== v.trim()) return false;
+  const rest = v.replace(/^[A-Za-z]:(?=\/)/, '');
+  return CONF_PATH_RE.test(rest) && path.posix.normalize(rest) === rest;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain };
+function confPathNormalize(v) {
+  return /^[A-Za-z]:[\\/]/.test(v) ? v.replace(/\\/g, '/') : v;
+}
+
+module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };

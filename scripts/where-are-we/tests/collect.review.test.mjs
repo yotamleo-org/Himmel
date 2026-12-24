@@ -14,6 +14,10 @@ import { DEFAULT_JOB_TIMEOUT_MS } from '../../hooks/stop-queue.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
 const ORIGIN_GIT = '#!/bin/sh\ncase "$*" in *"remote get-url"*) echo https://github.com/example/project.git; exit 0;; esac\n';
+const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(root, 'scripts/lib/flock-fallback/flock');
+const hostTimeout = ['timeout', 'gtimeout'].map((name) => spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim())
+  .find((path) => path && spawnSync(path, ['--version'], { stdio: 'ignore' }).status === 0);
+const withTimeout = (bin) => symlinkSync(hostTimeout ?? join(root, 'scripts/lib/shims/timeout'), join(bin, 'timeout'));
 const waitFor = async (fn) => {
   const deadline = Date.now() + 4000;
   while (!fn() && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, 20));
@@ -121,9 +125,9 @@ test('the CLI refuses while another process holds the collection flock', async (
   const dir = makeTmpDir('waw-flock-review-'), ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger, '');
   const lock = join(realpathSync(dir), 'ledger.jsonl.collect.lock');
-  const holder = spawn('sh', ['-c', 'exec 9>"$0" && flock -w 5 9 && exec sleep 30', lock], { stdio: 'ignore' }), closed = once(holder, 'close');
+  const holder = spawn('sh', ['-c', 'exec 9>"$1" && "$0" -w 5 9 && exec sleep 30', FLOCK, lock], { stdio: 'ignore' }), closed = once(holder, 'close');
   try {
-    await waitFor(() => spawnSync('flock', ['-n', lock, 'true']).status === 1);
+    await waitFor(() => spawnSync(FLOCK, ['-n', lock, 'true']).status === 1);
     const held = runCLI(['--ledger', ledger]);
     assert.equal(held.status, 1);
     assert.match(held.stderr, /collector already running; freshness unchanged/);
@@ -169,7 +173,7 @@ test('real Jira client bridge only splits structured identity errors, not transp
 
 test('production subprocesses obey the total deadline and a dead owner cannot leave an unbounded reader', async () => {
   const dir = makeTmpDir('waw-deadline-review-'), bin = join(dir, 'bin'), ledger = join(dir, 'ledger.jsonl'), script = join(dir, 'run.mjs'), started = join(dir, 'started');
-  mkdirSync(bin); writeFileSync(ledger, '');
+  mkdirSync(bin); withTimeout(bin); writeFileSync(ledger, '');
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\ntouch '${started}'\nsleep 5\nexit 1\n`, { mode: 0o755 });
   writeFileSync(join(bin, 'git'), ORIGIN_GIT + 'exit 1\n', { mode: 0o755 });
   writeFileSync(script, `import { main } from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
@@ -181,9 +185,10 @@ test('production subprocesses obey the total deadline and a dead owner cannot le
   assert.ok(Date.now() - began < 1500);
   assert.ok(fold(readRecords(ledger)).sources.pr.error_count > 0);
   assert.match(fold(readRecords(ledger)).sources.pr.errors.join(' '), /deadline|timed out/);
-  const mtime = statSync(started).mtimeMs;
+  const startedAt = () => existsSync(started) ? statSync(started).mtimeMs : 0;
+  const mtime = startedAt();
   const owner = spawn(process.execPath, [script, ledger, '600'], { env, stdio: 'ignore' }), closed = once(owner, 'close');
-  await waitFor(() => statSync(started).mtimeMs > mtime);
+  await waitFor(() => startedAt() > mtime);
   owner.kill('SIGKILL'); await closed;
   const quiet = `import {main} from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))}; main(['--ledger',process.argv[1]],{readers:{readJira:()=>[],readPRs:()=>[],readWorktrees:()=>''}});`;
   const second = spawnSync(process.execPath, ['--input-type=module', '-e', quiet, ledger], { encoding: 'utf8' });
@@ -274,7 +279,7 @@ test('normal collector outer deadline stays below the actual Stop queue timeout'
 
 for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a hung later source before outer ${deadlineMs}ms`, () => {
   const dir = makeTmpDir('waw-persist-headroom-'), bin = join(dir, 'bin'), ledger = join(dir, 'ledger.jsonl'), marker = join(dir, '.refreshed-at');
-  mkdirSync(bin);
+  mkdirSync(bin); withTimeout(bin);
   writeFileSync(ledger, [
     { ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' },
     { ts: '2026-01-01T00:00:00Z', source: 'pr', kind: 'pr', key: '#7', status: 'open', awaiting_operator: ['merge'] },

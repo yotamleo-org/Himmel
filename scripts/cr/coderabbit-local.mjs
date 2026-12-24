@@ -212,8 +212,24 @@ function reviewSnapshot(cli, args, root, head, stateDir) {
 
 const SNAPSHOT_RE = /^snapshot-([0-9a-f]{12}-(\d+)-\d+)$/;
 
-function held(dir) {
-  if (process.platform !== 'linux') return false;
+const LSOF_TIMEOUT_MS = 20 * 1000;
+
+function lsofHolders(dir) {
+  return spawnSync('lsof', ['-F', 'p', '+D', dir], { encoding: 'utf8', timeout: LSOF_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function heldDarwin(dir, lsof) {
+  let real;
+  try { real = realpathSync(dir); } catch { return true; }
+  let out;
+  try { out = lsof(real); } catch { return true; }
+  if (!out || out.error || out.signal || typeof out.status !== 'number') return true;
+  return !(out.status === 1 && String(out.stdout ?? '') === '' && String(out.stderr ?? '') === '');
+}
+
+export function held(dir, { platform = process.platform, lsof = lsofHolders } = {}) {
+  if (platform === 'darwin') return heldDarwin(dir, lsof);
+  if (platform !== 'linux') return false;
   const within = (link) => {
     try {
       const target = readlinkSync(link);
@@ -262,6 +278,22 @@ export function branchExists(repo, branch) {
   }
 }
 
+const SNAPSHOT_BRANCH_RE = /^coderabbit-local\/[0-9a-f]{12}-(\d+)-\d+$/;
+
+function reapOrphanBranches(root) {
+  const refs = git(root, ['for-each-ref', '--format=%(refname:strip=2)', 'refs/heads/coderabbit-local/']);
+  const list = git(root, ['worktree', 'list', '--porcelain', '-z']);
+  if (refs === null || list === null) throw new Error('cannot list branches or worktrees');
+  const used = new Set(list.split('\0').filter((l) => l.startsWith('branch refs/heads/')).map((l) => l.slice('branch refs/heads/'.length)));
+  for (const branch of refs.split('\n')) {
+    const match = SNAPSHOT_BRANCH_RE.exec(branch);
+    if (!match || alive(Number(match[1])) || used.has(branch)) continue;
+    if (git(root, ['branch', '-q', '-D', '--', branch]) === null) {
+      process.stderr.write(`coderabbit-local: could not delete orphan branch ${branch}\n`);
+    }
+  }
+}
+
 function reapSnapshots(root, stateDir) {
   const warn = (name, e) => process.stderr.write(`coderabbit-local: could not reap ${name}: ${e?.message ?? e}\n`);
   try {
@@ -275,6 +307,7 @@ function reapSnapshots(root, stateDir) {
   } catch (e) {
     warn(stateDir, e);
   }
+  try { reapOrphanBranches(root); } catch (e) { warn('orphan branches', e); }
 }
 
 function quotaRefusal(cli, root) {

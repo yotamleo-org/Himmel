@@ -21,10 +21,6 @@ its subagent children too.
   brief) that you send through the guarded `mcp__t3-code__` launch tool. The relay
   holds no background task, so T3 closes it 120 s after its last turn and you
   launch a fresh one. [`docs/internals/t3-relay.md`](../../internals/t3-relay.md).
-  `scripts/t3/keepalive.sh` is no longer part of any relay contract. Run by hand, its
-  default `--max-seconds` is 7000, under the 2-hour cap (7,200,000 ms) the harness puts
-  on a background Bash command, so it ends with `KEEPALIVE-EXPIRED` before the harness
-  kills it.
 - **A chief wakes a released thread** with
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
@@ -47,8 +43,7 @@ its subagent children too.
   It also prints `LINKED-PR <id> <title> linked=<n> open=<m>` for an unsettled
   chief-role thread holding any linked PR, open or merged (report only, never
   woken).
-  Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
-  every 15 polls (about 5 minutes) while it was running.
+  Run it by hand or from a chief duty.
 
 ### Pick the instance by the work
 
@@ -58,6 +53,11 @@ A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` o
 `codex`; `claudeAgent_worker-impl` is for builds and lacks the `lean-skills` planning skills
 on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
+
+`guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in
+`scripts/lanes/routing-table.json` lists the instances each `ROUTE:` kind may run on. A launch of
+one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
+line does not lift that. Another named profile off the list passes with a `REASON:` line.
 
 A UI thread is woken for compaction at its harness's ordinary limit: 400000 on Claude
 (`claude_standard`), 258400 on Codex and 500000 on Antigravity. There is no separate `design` role.
@@ -157,6 +157,19 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   `WAKE t3-relay <kind> <threadId|list|stem>`: `ask-thread-pr` (an ask thread now has a
   linked PR), `bind-gave-up`, `bind-refused`, `owner-taken`, and `list-failed` (three
   `t3 thread list` failures in a row).
+- **A READY wake does not depend on the relay.** A T3 worker opens its PR with
+  `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file> --notify-ready [--chief-thread <id>]`.
+  A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent
+  through T3 completion. Any other worker sends the chief `READY pr= url= head=` to the thread
+  named by `--chief-thread` or `HIMMEL_CHIEF_THREAD_ID`. With neither,
+  `scripts/t3/ready-wake.sh` refuses (rc 2, `READY-WAKE REFUSED`) before the PR is
+  published. A send that fails after the PR is open exits 1 and names the thread and rc.
+- **An offline GitHub stop is named.** When `review-round.sh start --base-sha` cannot reach
+  GitHub it still exits 8 and, after its refusal text, prints one more stderr line:
+  `review-round: OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8 recovery='...'`.
+  Classify a round stop on that `OFFLINE-STOP` token, not on the exit code alone: restore the
+  network or `gh` auth and re-run the same start command. A diverged base is a real refusal
+  and prints no such line; a base GitHub does not have yet reads like an outage.
 - **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
   on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
   nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A

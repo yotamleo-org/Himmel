@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # transcript-archive-cadence.sh - the daily session-history copy, opt-in. Usage: run --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] | arm --dest <dir> [--older-than <days>] [--budget-seconds <n>] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
-# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run; the doctor's C140 reads that file.
+# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run; the doctor's C149 reads that file.
 # Exit: run passes through transcript-archive.sh (0 done, 1 failed check, 2 refused, 3 budget spent, run again) and exits 1 on its own usage errors. arm: 0 ok, 1 usage, 2 environment, 3 already armed (no --force), 4 crontab or runner write failed, 77 test-run guard. Platform: cron (Linux/macOS).
 set -uo pipefail
 

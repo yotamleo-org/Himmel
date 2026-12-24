@@ -14,7 +14,13 @@ goddess of wisdom + strategic planning with himmel's critic discipline.
 stage — you decide when each critic runs and when to advance.
 
 **One front door.** grill / stress-test / interrogate / brainstorm
-/ "build / design / implement X" / `/minerva` all land here. The grilling
+/ "build / design / implement X" / `/minerva` all land here when X is a new
+idea or feature that is more than a small change and has no approved plan, a
+draft of any size to stress-test, or work that a brief, a repo rule or the user
+sends to minerva (a himmel core ticket, bug fixes included, builds only after a
+signed spec). With an approved spec and no plan, start at Stage 3. Anything else
+(a bug fix, a small change, work with an approved plan) goes straight to
+implementation. The grilling
 stance is minerva's Stage 1a, not a second skill: when
 `lean-skills:grilling` runs, finish its rounds as Stage 1a; Stage 1a says
 where the run goes next. A standalone
@@ -43,9 +49,9 @@ bash "$S/autonomy-mode.sh" 2>/dev/null || echo interactive
 
 A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
-- Output `interactive` → after each critic-cleaned artifact, PAUSE for the
+- Output `interactive` → after each critic-cleaned artifact, pause for the
   operator to approve or redirect before advancing.
-- Output `autonomous` → do NOT pause; the critics are the gate; auto-advance
+- Output `autonomous` → do not pause; the critics are the gate; auto-advance
   through to the terminal.
 
 ## Stage 1 — grill → brainstorm → spec
@@ -64,13 +70,14 @@ met, go on to 1b; never end at a shared understanding.
 (specs, audits and decisions) and
 `bash <primary checkout>/scripts/graphify/worker-graph.sh explain "<symbol>"`,
 and cite what each returned in the spec, or write none found with the query
-you ran. Send each search as its own tool call, with no other call in the same
-response: a call sent beside one that a hook rewrites is refused unrun. Run the
+you ran. Batch independent searches and reads into one response. Run the
 wrapper as the whole command: no `cd`, pipe, redirect or chained command.
 
 **Round 1 asks why.** When the request does not state the goal
 behind it, round 1 asks why, open-ended, even when you can guess; the answer
 feeds `effort-assess --goal`. Never re-ask what the request already settled.
+This wins over superpowers 7.1.0's "state your reading of the why" ("I think ..."):
+a guess is not the goal, so ask.
 
 **Facts are your job, never the operator's.** Where `lean-skills:grilling`
 sends a sub-agent for every fact, look it up inline when a handful of tool
@@ -122,7 +129,7 @@ in the subagent-driven-development Ruling format:
 
 Invoke `lean-skills:brainstorming` for the design and the written spec, carrying
 the Stage-1a outcome in as settled context — do not re-ask what the grill
-settled. The written spec MUST contain: an `Estimate record: <path>` line (the
+settled. The written spec must contain: an `Estimate record: <path>` line (the
 effort-assess JSON from 1a), an `## Alternatives considered` section and a
 `## Definition of done` section. Stage 2 refuses to start without them.
 Brainstorming's **Approaches** part is that alternatives section: tell it to
@@ -143,7 +150,7 @@ It also carries, for the terminal lint:
   doctor, health, probe, check or inventory surface. It is a table with one row
   per fact:
   - the fact;
-  - every EXISTING surface that computes it, as backticked paths found by grep,
+  - every existing surface that computes it, as backticked paths found by grep,
     or `none (grep: <pattern>)`. A delegation (A calls B) counts as two
     surfaces;
   - its single owner after this design;
@@ -154,6 +161,17 @@ It also carries, for the terminal lint:
   fence names one of those words, or when it carries a `## Fact ownership`
   section, wherever that section sits. A spec that only mentions one in passing
   pays a single `none (grep: <pattern>)` row.
+
+**A design with a formal model, in a repo that has `scripts/qa/model-registry.json`.**
+When the spec adds or edits a TLA+ model, or changes a file that a registered model
+describes (`node scripts/qa/qa-select.mjs --files <path>...` prints a `model:` rule), it names
+the model and says what changes in it. The registry entry is part of the design:
+the source files the model describes, the real-code suites that replay it, at least
+one planted fault that must break it, and whether it `holds` or keeps a known
+`witness`. The plan carries one task that writes that entry and runs `sync` (a
+`witness` model cannot pass it: write its `synced` values by hand). The
+fields and steps are in `docs/internals/blackbox-qa.md`, "Registering a model".
+Do not add a model only to satisfy this.
 
 **Research and cite checks go to a Sonnet helper that returns a cite table.**
 Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
@@ -180,6 +198,11 @@ the Work", pick brainstorming step "A project" (the full written design) and say
 never let it settle on a small change or take its short design, and never take its
 skip-the-questions opt-out. Those end without the full document, and the Stage-2 gate
 and the terminal lint both read the written spec.
+
+**Ignore superpowers 7.1.0's brainstorming shortcuts.** Its "design in the first
+reply" (the design offered at the end of the first message) and "a change you showed
+whole" (no design doc) never apply here: Stage 1a (grill) and the Stage-2 gate need
+the full written spec.
 
 **Optional, non-trivial designs only: base and graft.** Use it when the 1a grill
 left two or more architectures open, or the design adds a surface or contract
@@ -219,9 +242,9 @@ by pstack's `arena` skill; credit in `docs/credits.md`.
   N=3` or `base-and-graft: skipped, <reason>` as one ASSUMPTIONS line. It is an
   option, not a grant, and a critic fix never re-opens it.
 
-**HALT it before its auto-handoff to writing-plans.** When brainstorming has
+**Halt it before its auto-handoff to writing-plans.** When brainstorming has
 written the spec, run its brainstorming step "Builder check", and the document
-is approved, return HERE
+is approved, return here
 instead of letting it invoke writing-plans — minerva runs the spec-critic
 first.
 
@@ -315,6 +338,60 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   without the marker line, one that reads a file round 5 did not seal, or one that does not answer
   each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
   This holds for every closure round past the cap, whatever opened it.
+- **Closure round recipe.** One closure round (round 6 and on, both kinds when both are
+  open) runs from the leg that ran round 5 when it is live, from an operator-launched T3
+  design thread that owns the ticket, or else from the signing chief. It runs no fleet
+  worker. The running session writes no line of the spec or plan: its own writes are the
+  page, the scope record, the seals and the ledger rows. Aim for at most 10 runner calls
+  for one kind and at most 15 for both kinds with a page. `<specs>` is `<bucket>/specs`;
+  every `chief-route.ts` call below is `bun <himmel>/scripts/telegram/chief-route.ts`
+  with `--specs <specs>`.
+  1. Refuse the key, before anything is written, when `round-status <KEY>` reports
+     `next=signed`, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`
+     reads the ticket as Done or Won't Do, or when
+     `python3 -I <himmel>/scripts/lib/fleet_runtime.py key-held <KEY> --bucket <bucket>`
+     exits 0 for another live worker (it prints every holder; a live round-5 leg proceeds only
+     when every printed line is its own doc, any other session stops). Exit 1 means free; any
+     other non-zero exit (10 refusal or error, 2 usage error) means stop and do not run the closure.
+  2. `closure-pack <KEY> <kind> --writer` once; it records the pre-image and the scope
+     record and prints the block for the writer. It covers both kinds that are at the
+     same round.
+  3. Dispatch `closure-writer` (`subagent_type: closure-writer`, `model: sonnet`, medium
+     effort, the same as its frontmatter) with that block verbatim and the line budget.
+     Open its prompt with `ROUTE: closure-round` and `REASON: the helper's model and
+     effort are pinned by its agent file (decision 1606)`.
+  4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
+  5. One call builds both kinds' packs: `closure-pack <KEY> spec` and
+     `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
+     other file of the key changed) or a `NEEDS-DESIGN` return from the writer runs
+     `closure-pack <KEY> <kind> --restore`, which puts the sealed bytes back, then the
+     critic-only fold route below.
+  6. Dispatch both `closure-critic` helpers in one message (`subagent_type:
+     closure-critic`, `model: sonnet`, high effort, the same as its frontmatter), each
+     with its pack, the charter's Closure mode (`panel-charter.md` in this skill's
+     folder) and its verdict path. Open each prompt with `ROUTE: closure-round` and the
+     same `REASON:` line.
+  7. `closure-pack <KEY> <kind> --after-check` for each kind; on a refusal, `--restore`
+     and stop.
+  8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
+     joined with `&&`, as Stage 2 does.
+  9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
+     chief runs `sign-check` (Stage 2's Sign check) and signs.
+
+  Round 8 and on are the chief's call under standing decision 1656, recorded in a
+  decision file that quotes it.
+
+  A round that does not fit the budget never turns into a full round by itself: only
+  the operator's `round-reset` rethinks.
+- **Critic-only fold route.** After a restore the files are the bytes round r-1 sealed,
+  and the sealed return on them still holds the blocking findings. Run `closure-pack
+  <KEY> <kind> --writer` with no writer dispatched, `closure-pack` for each kind that
+  holds an open finding, `closure-critic` for that kind, `--after-check`, then the seals.
+  The pack shows no change, so the critic reopens each open finding, and that sealed
+  return is the closure round. `round-override <KEY> --findings <ids> --why <line>
+  --chief <session> --decision <d> --quote "<operator words>"` then folds the reopened
+  findings into the build brief; it is allowed once per ticket and only from writer round
+  6. Once it is spent the only route left is the operator's `round-reset`.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
@@ -535,20 +612,20 @@ critic is under the cap. send-file lists the findings in a `FINDINGS` return and
 every open operator-critical finding. Whatever else wants an edit it cannot have,
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
-made, put the sealed bytes back. A round past round 6 needs a
+made, put the sealed bytes back with `closure-pack <KEY> <kind> --restore`. A round past round 6 needs a
 `round-critical` record carrying the operator's quoted
 words (under decision 1418 the chief's own decision file). A spec edit voids the plan critic's seal too; a blocking finding of
 either kind opens round 6 for both, so the plan gets its own closure check.
 
 CHARTER — the single source is **`panel-charter.md`** in this skill dir; paste
-its contents into the subagent prompt verbatim. Do NOT inline a second copy here
+its contents into the subagent prompt verbatim. Do not inline a second copy here
 — the file is the one source, shared with the panel lane below (two prose-synced
 copies is the instructional-not-structural drift root `CLAUDE.md` warns against).
 
-**⚑ fork-1 ADVISORY cross-model panel lane.** After the Claude
-critic round, run the free-cloud critic panel over the SAME spec as an advisory
+**⚑ fork-1 advisory cross-model panel lane.** After the Claude
+critic round, run the free-cloud critic panel over the same spec as an advisory
 second opinion — it catches the same-family popularity trap (Claude reviewing
-Claude). The Claude critic stays the GATE; the panel only feeds its next round.
+Claude). The Claude critic stays the gate; the panel only feeds its next round.
 It does not run at a closure round (round 6 and on): that round reads only the
 closure pack. Resolve paths from the himmel checkout (minerva runs inside it):
 
@@ -564,9 +641,9 @@ bash "$CR/advisory-rows.sh" "$CR/critics.json"
 #    bash "$CR/artifact-critic.sh" --artifact <spec-file> --charter "$CHARTER" --model <model> --slug <slug>
 ```
 
-Then the Claude critic ADJUDICATES each panel finding, one line per finding:
+Then the Claude critic adjudicates each panel finding, one line per finding:
 `VERDICT [<slug>-N] = agreed|disproved|conflict|unaddressed`. Agreed findings
-join the fix list for the next round. Append EVERY verdict + one availability
+join the fix list for the next round. Append every verdict + one availability
 record per row to the correctness ledger, segmented as spec-artifact records:
 
 ```bash
@@ -575,7 +652,7 @@ bash "$CR/ledger-append.sh" avail   --head <spec-id> --model <slug> --status ok|
 ```
 
 `cr-scores.sh --artifact spec` then reports panel accuracy on spec artifacts,
-separate from CR-diff records. Panel failure of ANY row = fail-open (note +
+separate from CR-diff records. Panel failure of any row = fail-open (note +
 continue); the Claude critic remains the gate.
 
 After the loop: if `interactive`, present the hardened spec for approve/redirect;
@@ -588,8 +665,8 @@ implementation plan. Its "Save plans to" default is gitignored in himmel too:
 tell it to save the plan to the state repo `specs/plans/` bucket, beside the
 spec's bucket.
 
-**HALT it before its writing-plans step "Execution Handoff".** When the
-plan is written and self-reviewed, return HERE instead of letting it ask for an
+**Halt it before its writing-plans step "Execution Handoff".** When the
+plan is written and self-reviewed, return here instead of letting it ask for an
 execution method or invoke subagent-driven-development or executing-plans: the
 plan critic and the terminal lint run first, and the Terminal section makes the
 hand-off. If the operator already supplied an execution method, carry it to the
@@ -625,7 +702,7 @@ CHARTER — the single source is **`plan-charter.md`** in this skill dir; paste 
 contents into the subagent prompt verbatim (no inline second copy — same
 structural-over-instructional rule as Stage 2).
 
-**⚑ fork-1 ADVISORY panel lane** — mirror Stage 2's lane on the PLAN artifact:
+**⚑ fork-1 advisory panel lane** — mirror Stage 2's lane on the PLAN artifact:
 same `advisory-rows.sh` enumeration (free-preferred, paid-fallback)
 + fail-open + Claude-adjudicates-and-gates, but with
 `--artifact <plan-file> --charter "$REPO/marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md"`
@@ -679,13 +756,13 @@ spec-sha=<64 hex> plan-sha=<64 hex>` (plus `route=spec-review` for that route).
 When `sign-check` refuses, write `BLOCKED` with its text instead, in words that
 do not contain the upper-case ready token.
 
-- If mode is `autonomous` (Stage 0) **AND** the output contains `execute`: do NOT
+- If mode is `autonomous` (see Mode (gates)) **and** the output contains `execute`: do not
   stop — **invoke `lean-skills:subagent-driven-development`** on the hardened plan
   to implement it task-by-task. This is the execute-seam auto-handoff that makes
   the loop continuous. (You remain the parent: own synthesis across the subagents.)
   When the operator already supplied `lean-skills:executing-plans` as the
   method, invoke that instead.
-- Otherwise (interactive mode, or `execute` not active): minerva STOPS here — it
+- Otherwise (interactive mode, or `execute` not active): minerva stops here — it
   does not start implementation. When the operator already supplied an execution
   method, ask only whether the plan captures what they want, then use that
   method. Otherwise offer the hand-off:

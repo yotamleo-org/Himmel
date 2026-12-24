@@ -245,7 +245,7 @@ CLAUDE_DIR=""
 
 usage() {
     cat <<'EOF'
-Usage: graphmap-cadence.sh <arm|status|disarm> [flags]
+Usage: graphmap-cadence.sh <arm|status|disarm|converge> [flags]
        graphmap-cadence.sh post-merge <graph|both|off> [--dry-run]
 
 Arm the OS scheduler with the recurring graphify graph cadence for the himmel
@@ -264,6 +264,9 @@ Subcommands:
            Dedup-guarded: refuses (rc=3) if a
            task in the scope being armed already exists; --force replaces.
   status   Show which cadence tasks are armed (+ next run time).
+  converge Run every armed free runner (AST, publish) once, now; never a billed
+           one. Used by himmelctl ensure. --dry-run lists them.
+           Exit 5: an armed runner is missing or failed.
   disarm   Remove every cadence task (idempotent; rc=0 if nothing was armed).
            With --luna-only: remove only the Luna rows and runners and unregister
            only the Luna names from the observability registry (so doctor C24 stops
@@ -371,14 +374,14 @@ EOF
 
 SUBCMD="${1:-}"
 if [ -z "$SUBCMD" ]; then
-    echo "ERR graphmap-cadence: subcommand required (arm|status|disarm)" >&2
+    echo "ERR graphmap-cadence: subcommand required (arm|status|disarm|converge)" >&2
     usage >&2
     exit 1
 fi
 shift
 PM_MODE=""
 case "$SUBCMD" in
-    arm|status|disarm) ;;
+    arm|status|disarm|converge) ;;
     post-merge)
         PM_MODE="${1:-}"; [ $# -eq 0 ] || shift
         for _pm_arg in "$@"; do
@@ -897,6 +900,33 @@ cmd_status() {
         echo "not armed  $TASK_POST_MERGE -> post-merge-refresh tick"
     fi
     status_log "$BAT_DIR/post-merge-refresh.log"
+}
+
+cmd_converge() {
+    cron_read
+    local pair name runner rc last failed=0
+    for pair in "$TASK_AST_LUNA|$CRON_RUNNER_AST_LUNA" "$TASK_AST_HIMMEL|$CRON_RUNNER_AST_HIMMEL" \
+        "$TASK_PUBLISH_HIMMEL|$CRON_RUNNER_PUBLISH_HIMMEL"; do
+        name="${pair%%|*}"
+        runner="${pair#*|}"
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${name}\$" <<< "$CRON_TAB" || continue
+        if [ ! -x "$runner" ]; then
+            echo "ERR graphmap-cadence: $name is armed but its runner is missing: $runner (re-arm with: graphmap-cadence.sh arm --force)" >&2
+            failed=1
+        elif grep -q 'HIMMEL_API_LANE=on' "$runner"; then
+            echo "graphmap-cadence: converge skips $name (billed API lane); the scheduler runs it"
+        elif [ "$DRY_RUN" -eq 1 ]; then
+            echo "DRY graphmap-cadence: would run $runner"
+        else
+            echo "graphmap-cadence: converge runs $name"
+            rc=0
+            "$runner" || rc=$?
+            last=$(tail -n 1 "${runner%.sh}.log" 2>/dev/null || true)
+            case "$last" in '[exit rc=0]') ;; '[exit rc='*) rc=1 ;; esac
+            [ "$rc" -eq 0 ] || { echo "ERR graphmap-cadence: $name failed; see its run log in $BAT_DIR" >&2; failed=1; }
+        fi
+    done
+    [ "$failed" -eq 0 ] || exit 5
 }
 
 post_merge_armed_mode() {
@@ -1532,5 +1562,6 @@ case "$SUBCMD" in
     arm)        cmd_arm ;;
     status)     cmd_status ;;
     disarm)     cmd_disarm ;;
+    converge)   cmd_converge ;;
     post-merge) cmd_post_merge ;;
 esac

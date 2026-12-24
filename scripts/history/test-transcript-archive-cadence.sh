@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Suite for scripts/history/transcript-archive-cadence.sh and the doctor's C140 history-copy check, on synthetic transcripts only.
+# Suite for scripts/history/transcript-archive-cadence.sh and the doctor's C149 history-copy check, on synthetic transcripts only.
 # Promise: the scheduled copy is off until armed, two runs copy what aged in between and change nothing in the source, and the doctor warns exactly when the last good copy is older than retention minus copy age.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass() cannot fail
 set -uo pipefail
@@ -133,7 +133,7 @@ out="$(SHIM_SLEEP=2 run --source "$SRC" --dest "$DEST" --older-than 20 --budget-
 echo "== the doctor warns when the last good copy is older than retention minus copy age"
 NOW=1800000000
 export HIMMEL_DOCTOR_NOW=$NOW
-doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C140 --no-color --root "$REPO" 2>&1; }
+doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C149 --no-color --root "$REPO" 2>&1; }
 status_file() { printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": %s, "exit_code": %s, "status": "%s", "error_code": ""}\n' "$1" "$2" "$3" "$4" > "$HIMMEL_JOBS_DIR/history-archive.json"; }
 days_ago() { echo $((NOW - $1 * 86400)); }
 config() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'older_than=%s\ndest=%s\n' "$1" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/config"; }
@@ -144,48 +144,48 @@ lacks() { case "$2" in *"$3"*) fail "$1: [$2] has [$3]" ;; *) pass "$1" ;; esac;
 rm -f "$HIMMEL_JOBS_DIR"/*.json "$CLAUDE_CONFIG_DIR/settings.json"
 rm -rf "$HIMMEL_STATE_DIR/history-archive"
 out="$(doctor)"
-has "no status file is INFO: the schedule is opt-in" "$out" "INFO C140-history-copy-schedule"
-lacks "no status file is not a WARN" "$out" "WARN C140"
+has "no status file is INFO: the schedule is opt-in" "$out" "INFO C149-history-copy-schedule"
+lacks "no status file is not a WARN" "$out" "WARN C149"
 
 config 20
 status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
 out="$(doctor)"
-has "default retention 30, copy age 20, last copy 15 days ago: WARN" "$out" "WARN C140-history-copy-schedule"
+has "default retention 30, copy age 20, last copy 15 days ago: WARN" "$out" "WARN C149-history-copy-schedule"
 has "the WARN names the safe gap" "$out" "longest safe gap is 10 days"
 has "the WARN names the age of the last copy" "$out" "15 days ago"
 status_file "$(days_ago 1)" "$(days_ago 5)" 0 ok
 out="$(doctor)"
-has "a last copy 5 days ago is OK" "$out" "OK   C140-history-copy-schedule"
-lacks "a fresh copy raises no WARN" "$out" "WARN C140"
+has "a last copy 5 days ago is OK" "$out" "OK   C149-history-copy-schedule"
+lacks "a fresh copy raises no WARN" "$out" "WARN C149"
 status_file "$(days_ago 1)" "$(days_ago 10)" 0 ok
 out="$(doctor)"
-has "exactly at the safe gap is still OK" "$out" "OK   C140-history-copy-schedule"
+has "exactly at the safe gap is still OK" "$out" "OK   C149-history-copy-schedule"
 status_file "$(days_ago 1)" "$(days_ago 11)" 0 ok
 out="$(doctor)"
-has "one day past the safe gap is WARN" "$out" "WARN C140-history-copy-schedule"
+has "one day past the safe gap is WARN" "$out" "WARN C149-history-copy-schedule"
 
 retention 3650
 status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
 out="$(doctor)"
-has "a retention override of 3650 widens the gap, so 15 days is OK" "$out" "OK   C140-history-copy-schedule"
+has "a retention override of 3650 widens the gap, so 15 days is OK" "$out" "OK   C149-history-copy-schedule"
 retention 21
 status_file "$(days_ago 1)" "$(days_ago 2)" 0 ok
 out="$(doctor)"
-has "retention 21 with copy age 20 leaves a 1 day gap: 2 days is WARN" "$out" "WARN C140-history-copy-schedule"
+has "retention 21 with copy age 20 leaves a 1 day gap: 2 days is WARN" "$out" "WARN C149-history-copy-schedule"
 has "the WARN names the retention in force" "$out" "retention 21"
 retention 15
 status_file "$(days_ago 1)" "$(days_ago 1)" 0 ok
 out="$(doctor)"
-has "a copy age at or above retention can never be safe: WARN" "$out" "WARN C140-history-copy-schedule"
+has "a copy age at or above retention can never be safe: WARN" "$out" "WARN C149-history-copy-schedule"
 retention 0
 status_file "$(days_ago 1)" "$(days_ago 5)" 0 ok
 out="$(doctor)"
-has "a refused retention value falls back to the default 30" "$out" "OK   C140-history-copy-schedule"
+has "a refused retention value falls back to the default 30" "$out" "OK   C149-history-copy-schedule"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": null, "exit_code": 2, "status": "failed", "error_code": "rc-2"}\n' "$(days_ago 1)" > "$HIMMEL_JOBS_DIR/history-archive.json"
 out="$(doctor)"
-has "a job that never succeeded is WARN" "$out" "WARN C140-history-copy-schedule"
+has "a job that never succeeded is WARN" "$out" "WARN C149-history-copy-schedule"
 has "a never-succeeded WARN says no copy is on record" "$out" "no successful copy"
 retention 30
 settings_sum="$(cksum < "$CLAUDE_CONFIG_DIR/settings.json")"

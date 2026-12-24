@@ -76,6 +76,7 @@ const claudeBashExempt = {
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "block-unbounded-tmp-walk.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-kill.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-ctl-role.sh": "Chief role proof reads the Claude session id and role token; the Antigravity adapter passes its session id with the S6 wiring",

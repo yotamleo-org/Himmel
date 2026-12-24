@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
@@ -45,6 +46,9 @@ stayed_quiet() { local rc=0; run_waiter "$1" "$2" || rc=$?; [ "$rc" -eq 1 ]; }
 add_operator_row() {
     printf '{"op":"add","id":"%s","chief":"A","kind":"ruling","text":"%s","actor":"operator","at":"2026-12-10T10:00:00Z"}\n' "$1" "$2" >> "$ledger"
 }
+add_ready_row() {
+    printf '{"op":"add","id":"%s","chief":"A","kind":"step","text":"%s","actor":"operator","action":"next-step","next_action":"do it","capability":"own-account","due":"2027-02-01","at":"2026-12-10T10:00:00Z"}\n' "$1" "$2" >> "$ledger"
+}
 
 reset
 add_operator_row o1 'pick the release day'
@@ -54,12 +58,12 @@ contains 'the wake carries its tick line' "$(cat "$WORK/r1.out")" 'TICK '
 
 if stayed_quiet "$WORK/r2.out" 30; then pass 'a second sample inside the rewake window wakes nothing'; else fail "a second sample inside the rewake window woke or the waiter crashed: $(cat "$WORK/r2.out")"; fi
 
-touch -d '2 hours ago' "$inbox.wait.askdrift"
+touch_at "$(( $(date +%s) - 7200 ))" "$inbox.wait.askdrift"
 if woke "$WORK/r3.out" 60; then pass 'persistent drift wakes again once the rewake window has passed'; else fail 'persistent drift did not wake after the rewake window'; fi
 contains 'the rewake names the row' "$(cat "$WORK/r3.out")" 'WAKE waiting-ask-drift o1'
 
 reset
-add_operator_row o1 'pick the release day'
+add_ready_row o1 'pick the release day'
 printf '%s\n' '- 10:00 OWED o1 pick the release day' '- 10:01 DELIVERED o1 msg=7 chat=1' >> "$chief"
 if stayed_quiet "$WORK/c1.out" 30; then pass 'a doc and ledger that agree wake nothing'; else fail "a doc and ledger that agree woke or the waiter crashed: $(cat "$WORK/c1.out")"; fi
 lacks 'no drift wake line is printed when they agree' "$(cat "$WORK/c1.out")" 'waiting-ask-drift'
@@ -70,7 +74,7 @@ if woke "$WORK/c2.out" 60; then pass 'a delivered ask whose row is gone wakes th
 contains 'the wake names the orphan ask key' "$(cat "$WORK/c2.out")" 'WAKE waiting-ask-drift o2'
 
 reset
-add_operator_row o1 'pick the release day'
+add_ready_row o1 'pick the release day'
 if woke "$WORK/m1.out" 60 && [ -e "$inbox.wait.askdrift" ]; then pass 'the first drift wake leaves the marker'; else fail 'the first drift wake failed or left no marker'; fi
 printf '%s\n' '- 10:00 OWED o1 pick the release day' '- 10:01 DELIVERED o1 msg=7 chat=1' >> "$chief"
 if stayed_quiet "$WORK/m2.out" 30 && [ ! -e "$inbox.wait.askdrift" ]; then pass 'agreeing sets clear the marker'; else fail 'agreeing sets left the marker in place or the waiter crashed'; fi

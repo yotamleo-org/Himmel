@@ -55,10 +55,8 @@ template_version: 3
 > `<chief letter>-N<n>-<hex>`; your chief is **`<chief session name>`**
 > (the only session whose token-quoting messages you accept); your handover
 > root is `<HANDOVER_DIR>` and the queue lock you must hold is on
-> THIS document. Write its release token into your LIVE bullet exactly as
-> `queue-lock.sh` prints it — in backticks, never bare in prose and never
-> followed by punctuation — a bare token defeats the vault's anchored gitleaks
-> allowlist and stalls the handover auto-commit.
+> THIS document: `worker-start.sh` takes it and writes its token into your
+> `LIVE` bullet; release it at WRAP with that token.
 > <Any per-worker deviation from the standing worker preface — a
 > required bypass env var already set in your launching shell, a lane that is
 > not native, a suite that must be run a particular way — goes here, in this
@@ -70,7 +68,7 @@ template_version: 3
 > Sonnet worker returned the work as above its tier), or `operator-ruling` (a
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
-> `operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)`.
+> `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
 > <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
 > refuses to launch an Opus or Fable
 > model without it.>
@@ -92,6 +90,11 @@ template_version: 3
 > deliberately NOT in scope. A worker that has to infer the why will widen the
 > scope.>
 
+> **Reproduce first (Bug or `needs-repro` ticket only; drop otherwise):** before
+> any fix, run the reproduction on the unchanged base and see it fail. If it does
+> not reproduce, stop, report `NOT-REPRODUCED` with the command and its output,
+> and write no fix.
+
 > **Sources:** <every file, ticket and doc the worker should read, with absolute
 > paths and what to take from each. Name what is private and must never reach
 > the tree.>
@@ -102,7 +105,7 @@ template_version: 3
 > `bash scripts/graphify/worker-graph.sh explain "<symbol>"` when code structure matters. If the search found nothing,
 > write `none found (<the query you ran>)`; a bare `none`, an empty line or this
 > placeholder is refused at arming by `brief-lint.sh`.>
-> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
+> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Batch independent searches and reads into one response. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
 
 > **Exemplar (optional):** <one in-repo path — a gate, a suite, a script — that
 > shows the paved path for this change, and what to copy from it. Omit the line
@@ -177,10 +180,11 @@ template_version: 3
 > :12-25).
 
 > **Contract:**
-> 1. Acquire the lock with
->    `bash /absolute/repo/scripts/handover/queue-lock.sh acquire /absolute/handover.md`.
->    LIVE; paste `git log -1 --format=%H` and the base-ancestor check. Write
->    the bullet with
+> 1. Run
+>    `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
+>    (the last two words come from your `Worker launch:` line; it takes the
+>    lock and writes `LIVE`; skip it if your doc already has a `LIVE` bullet).
+>    Write every later bullet with
 >    `bash /absolute/repo/scripts/handover/chief-kit/append-results.sh /absolute/handover.md "LIVE ..."`
 >    (worker-preface.md), never the Edit tool. The chief replaces the example
 >    paths with the himmel checkout's script path and this doc's literal absolute
@@ -278,6 +282,9 @@ template_version: 3
 >    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
 >    `harm:` list while the conflicts ledger holds a row for that PR inside the
 >    `--days` window; every other class is only counted there.
+>    A bug caused by building on work that was not merged takes
+>    `trigger:missing-prerequisite`, which the weekly dependency line counts as
+>    found late.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body opens with a `## User summary`**: plain sentences on who notices the change and what is different
@@ -313,6 +320,9 @@ template_version: 3
 >    per short sentence, and every step says what to run and what to expect.
 >    Put the verification history in the PR body. Add a cleaned page to
 >    `scripts/docs/plain-language-pages.txt`.
+>    **When your ticket turns out to need unmerged work of another ticket**, run
+>    `jira link <K> --blocked-by <B>` (`<K>` your ticket, `<B>` the other), then
+>    `python3 -I scripts/eval/deps/deps.py event --kind found-late --key <K> --on <B> --why "<one line>"`.
 >    **When main has moved and your PR conflicts, merge forward** (run
 >    `bash scripts/handover/merge-forward.sh`; never rebase, never force-push). Resolve
 >    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed
@@ -405,7 +415,8 @@ Edit both together.
 
 <!-- proof-contract-start -->
 > **Contract:**
-> 1. LIVE; paste `git log -1 --format=%H` and the base-ancestor check via `append-results.sh` (never `>` in a bullet); then `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and paste `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` into the LIVE bullet.
+> 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
+> 1b. `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and write `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` in a second `LIVE` bullet via `append-results.sh` (never `>` in a bullet).
 > 2. Read the ticket(s) and their comments. Run each Proof step and each DoD row as written, read-only. Suites run as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`; reads are commands, `git grep`, `git log`, read-only `gh` and `jira` reads and station reads. Never edit a repo file, commit, open a PR, merge, or run a Jira write other than the one `comment` of step 4. A step that needs a write, a paid model call, a live API write, the operator, a VM outside the VM queue, or another ticket's work is OWED: write the exact command and why, and do not attempt it. {extra}{envline}
 > 3. Write the evidence file(s) named on Writes, under these rules:
 >    - one row per DoD and Proof line: `MET` / `NOT MET` / `OWED`, the sha it ran at (`main=` or `station=`), and the evidence;
@@ -447,10 +458,12 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
-  `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.5 launch on any `worker-*` profile (compaction),
-  at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
+  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
+  If the handover root is unavailable or contains `.context-defaults-off`,
+  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
+  An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
   fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its
@@ -482,7 +495,9 @@ Edit both together.
   child, effort raised before tier): `codex-exec` is dormant in
   `scripts/lanes/lanes.json` and runs only on a dispatch that opts in with
   `CODEX_EXEC_LANE_OK`. Put the routing in the brief's Contract so the worker
-  does not have to infer it; the limits of an opted-in codex-exec dispatch live in
+  does not have to infer it, and point it at
+  [`worker-sections/subagents.md`](worker-sections/subagents.md) for the call shape (a `model`, a
+  `ROUTE:` line); the limits of an opted-in codex-exec dispatch live in
   [`../internals/lane-calibration.md`](../internals/lane-calibration.md#bank-scarcity-routing-rule).
 - (g) **Surface tickets route through minerva.** Before briefing a
   worker on a ticket that adds or aggregates a status, report, doctor, health,

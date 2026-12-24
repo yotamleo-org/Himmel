@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # tick.sh — one wake-up-budgeted chief snapshot.
 #
 # Default output is exactly one batched line. --verbose renders the same
@@ -139,6 +140,12 @@ transcript row with no armed background task or Monitor. Absent when none qualif
 or the transcript cannot be read. TICK_PROJECTS_DIR overrides transcript roots;
 otherwise both native and claudex roots are read. Advisory: no waiter action change.
 
+hold-released=<released>/<expired>[;released=<KEY,...>][;failed=<KEY,...>] follows parked= and is ABSENT unless a date
+hold (ticket-hold.sh --kind date) has an --until before today (UTC): the tick then runs hold-auto-release.sh, which
+releases each such hold through ticket-hold.sh --release --owner hold-expiry (the hold-release row is the state DB's
+ticket.hold-released). A failed release shows under failed= and is retried on the next tick; a released hold shows
+once. TICK_HOLD_AUTO_RELEASE=0 turns the step off; seams HOLD_AUTO_RELEASE_TODAY, HOLD_AUTO_RELEASE_HOLD_CMD.
+
 parked=<leg>:<age>m[,...] follows vmrun= (and flakes= when present), comes
 before spare= when present, and is ABSENT
 unless a leg's newest trust-ledger row (scripts/trust/shadow-ledger.mjs) is a
@@ -221,7 +228,7 @@ then the reason, or the version, parent and parent version); any other read dele
 
 unplaced=<new>[,pending=<n>][,legacy=<n>][,stale-label=<n>] and serious-later=<n>:<oldest KEY> follow ask-apart= and read
 `intake-backfill.sh --unplaced --list --since-door` over the same OK state read (the tick reads no date of its own; the script
-owns the door's date): the open tickets with no version and no backlog label, and the High or Highest tickets in a version later
+owns the door's date): the open tickets with no version and not in Backlog, and the High or Highest tickets in a version later
 than the declared current one. Each is ABSENT at zero and when the state read is not OK; the buckets after new print only when
 non-zero. Neither is in chief-wait's action key, and neither is part of the exit code.
 
@@ -249,14 +256,14 @@ Closed, In Public, Wont Do, Won't Do, Wont Fix or Won't Fix (straight or curly a
 A ticket on several fixVersions counts in each.
 
 close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither is in chief-wait's action key
-(wake-rules.tsv), so a count moving, or overdue-proofs rolling over at UTC midnight, wakes no one. Compact line only;
+(wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
 no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
-overdue-proofs counts open owe-ledger rows of kind proof whose due date is before today (UTC), from owe.sh list;
+overdue-proofs is the compatibility name for all open proofs (plain proof or proof-owned step) from owe.sh list;
 it too is a lower bound on the overdue-proof total next-dispatchable.sh prints, which also reads PR-body proofs.
 Absent: close-tracks with no Jira mirror (overdue-proofs with no console document). 0 is a real zero, always
 printed. ? means the source could not be read (unread PR list, unreadable main ref, a cited mirror ticket or the
@@ -296,7 +303,7 @@ the tick makes no budget call of its own. gql=? when quota.tsv has no reading.
 
 quota=<token>.<bucket>:<remaining>@<reset HH:MM>[,...]: a GitHub budget the
 tick found out. Token is main or read, bucket graphql or core. Listed when the bucket is
-under GHQ_SCAN_FLOOR (default 500) or a read was refused (remaining ? when unknown), and
+under its ghq_floor (gh-quota.sh) or a read was refused (remaining ? when unknown), and
 <token>.<bucket>:stall when a probe or a read timed out. ABSENT when every budget is healthy.
 ghq_refresh runs first in the tick; after a timed-out probe or read, and past TICK_DEADLINE_SEC,
 the tick exports GH_READ_OFF=1, so every later router read fails fast into its own ? field and
@@ -435,7 +442,7 @@ field never wakes a chief.
 The ranked queue is not the doc's queue: line: it is the pool snapshot's `# queue-head` and
 `# queue` lines (next-dispatchable.sh --queue: one number per open ticket of the earliest
 unreleased version, its Jira priority and incoming state), or one
-`# queue-head<TAB>unavailable<TAB><reason>` line, reason paused, snapshot-stale, no-snapshot,
+`# queue-head<TAB>unavailable<TAB><reason>` line, reason paused, timeout, snapshot-stale, no-snapshot,
 no-queue, no-doc or no-mirror. board_fp folds the head and each line's number, key, priority
 and state, never its title, so board= turns STALE when a ticket is filed into or closed from
 the version, a Jira priority or the priority: line changes, a ticket flips between incoming
@@ -653,7 +660,13 @@ or the active version is not frozen. Read-only, and not part of chief-wait's wak
 pool=<open>/<in-flight>/<dispositioned>/<undispositioned> counts every open ticket
 of the current version from a next-dispatchable.sh --dispositions snapshot the tick
 refreshes in the background (TICK_POOL_MIN_SECS, TICK_POOL_WAIT, TICK_POOL_TTL). In-flight is
-included in dispositioned. A listed row or unexplained drop is not a decision.
+included in dispositioned. The refresh runs under a 300 s cap and hands
+next-dispatchable.sh NEXT_DISPATCH_DEADLINE=270 (a smaller non-zero caller value wins),
+so a slow pass cuts itself and writes its `# gh-stall` rows. A pass the cap still kills writes
+one `# pool-timeout POOL-TIMEOUT` row and a `timeout` fingerprint, so the next tick past
+TICK_POOL_MIN_SECS retries; the queue head reads
+unavailable timeout and pool= reads ?. Exit 124 or 137 reads as the cap, so an outside SIGKILL
+does too. A listed row or unexplained drop is not a decision.
 Live-state pool-disposition: KEY slice|close|question <named target> lines record
 explicit chief decisions. Malformed, duplicate or unknown decisions stay unresolved.
 --pool-dispositions reads a dispatcher snapshot on stdin and prints these counts
@@ -1920,8 +1933,6 @@ if [ "$stale_mode" -eq 1 ]; then
 fi
 
 quota_items=""
-quota_floor="${GHQ_SCAN_FLOOR:-500}"
-case "$quota_floor" in '' | *[!0-9]*) quota_floor=500 ;; esac
 tick_reads_off() { export GH_READ_OFF=1; }
 tick_deadline_off() { [ "$SECONDS" -lt "$tick_deadline" ] || tick_reads_off; }
 tick_epoch_hm() {
@@ -1953,7 +1964,9 @@ if [ "$quota_ready" -eq 1 ]; then
             case "$GHQ_STATE" in
                 timed-out) quota_stall "$q_tok.$q_bucket"; tick_reads_off ;;
                 refused) quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-0}@$(tick_epoch_hm "$GHQ_RESET")" ;;
-                ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
+                ok) if ghq_low "$q_bucket"; then
+                        quota_add "$q_tok.$q_bucket" "${GHQ_REMAINING:-?}@$(tick_epoch_hm "$GHQ_RESET")"
+                    fi ;;
             esac
         done
     done
@@ -2182,6 +2195,15 @@ tick_tdirs=()
 tick_title_index() {
     [ "$tick_title_idx_built" = 0 ] || return 0
     tick_title_idx_built=1
+    tick_enc() {
+        _te="${1//_/_5f}"; _te="${_te//\//_2f}"; _te="${_te//./_2e}"; _te="${_te//-/_2d}"
+        _te="${_te// /_20}"; _te="${_te//$'\t'/_09}"; _te="${_te//:/_3a}"; _te="${_te//@/_40}"
+        case "$_te" in
+            *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*) _te="__$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')" ;;
+        esac
+    }
+    tick_set() { printf -v "tickti_$1_$_te" '%s' "$2"; }
+    tick_get() { local _n="tickti_$1_$_te"; _tv="${!_n:-}"; }
     local dir live=()
     tick_tdirs=("$HOME/.claude/projects" "$HOME/.claude-codex/projects")
     if [ -n "${TICK_PROJECTS_DIR:-}" ]; then
@@ -2194,49 +2216,53 @@ tick_title_index() {
     done
     [ "${#live[@]}" -gt 0 ] || return 0
     local tcache tlist tf tsz tmt tti tk tline tgrep idx="" newc=""
-    local -A tseen=() trawl=() tlines=() tfk=() tfnew=() tdup=()
     local -a tfiles=()
+    local tvn
+    for tvn in $(compgen -v tickti_); do unset "$tvn"; done
     tcache="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-title-index-$(printf '%s' "${live[*]} ${TICK_FORK_WINDOW_MIN:-1440}" | cksum | cut -d' ' -f1)"
     if [ -r "$tcache" ]; then
         while IFS=$'\t' read -r tf tsz tmt tti; do
-            tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tseen[$tk]=1
-            trawl[$tk]+="$tf"$'\t'"$tsz"$'\t'"$tmt"$'\t'"$tti"$'\n'
-            [ -z "$tti" ] || tlines[$tk]+="$tf:$tti"$'\n'
+            tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tick_enc "$tk"
+            tick_set seen 1
+            tick_get raw; tick_set raw "$_tv$tf"$'\t'"$tsz"$'\t'"$tmt"$'\t'"$tti"$'\n'
+            if [ -n "$tti" ]; then tick_get lines; tick_set lines "$_tv$tf:$tti"$'\n'; fi
         done < "$tcache"
     fi
     tlist="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -printf '%p\t%s\t%T@:%C@\n' 2>/dev/null)" || true  # gnu-ok: Linux-only kit; swallow-ok: an unreadable root leaves the index empty, so no transcript is found
     while IFS=$'\t' read -r tf tsz tmt; do
         [ -n "$tf" ] || continue
-        tk="$tf"$'\t'"$tsz"$'\t'"$tmt"
-        if [ -n "${tseen[$tk]:-}" ]; then
-            idx+="${tlines[$tk]:-}"; newc+="${trawl[$tk]}"
+        tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tick_enc "$tk"; tick_get seen
+        if [ -n "$_tv" ]; then
+            tick_get lines; idx+="$_tv"; tick_get raw; newc+="$_tv"
         else
-            tfiles+=("$tf"); tfk[$tf]="$tk"
+            tfiles+=("$tf"); tick_enc "$tf"; tick_set fk "$tk"
         fi
     done <<<"$tlist"
     if [ "${#tfiles[@]}" -gt 0 ]; then
         tgrep="$(printf '%s\0' "${tfiles[@]}" | xargs -0 grep -aHoE '"customTitle":"([^"\\]|\\.)*"' 2>/dev/null)" || true  # swallow-ok: grep exits 1 on a batch with no title, but the lines it did print are kept
         while IFS= read -r tline; do
             [ -n "$tline" ] || continue
-            [ -z "${tdup[$tline]:-}" ] || continue
-            tdup[$tline]=1
+            tick_enc "$tline"; tick_get dup
+            [ -z "$_tv" ] || continue
+            tick_set dup 1
             tf="${tline%:\"customTitle\":*}"
-            tfnew[$tf]+="${tline#"$tf":}"$'\n'
+            tick_enc "$tf"; tick_get fnew; tick_set fnew "$_tv${tline#"$tf":}"$'\n'
             idx+="$tline"$'\n'
         done <<<"$tgrep"
         for tf in "${tfiles[@]}"; do
-            tk="${tfk[$tf]}"
-            if [ -z "${tfnew[$tf]:-}" ]; then
+            tick_enc "$tf"; tick_get fk; tk="$_tv"; tick_get fnew
+            if [ -z "$_tv" ]; then
                 [ ! -r "$tf" ] || newc+="$tk"$'\t\n'
             else
                 while IFS= read -r tti; do
                     [ -z "$tti" ] || newc+="$tk"$'\t'"$tti"$'\n'
-                done <<<"${tfnew[$tf]}"
+                done <<<"$_tv"
             fi
         done
         { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
     fi
     tick_title_idx="$(sort -u <<<"${idx%$'\n'}")" || true  # swallow-ok: a failed sort leaves the index empty, so no transcript is found
+    for tvn in $(compgen -v tickti_); do unset "$tvn"; done
 }
 
 tick_title_hit=""
@@ -3294,7 +3320,7 @@ print(stalled)
 fi
 if [ -n "$console_doc" ] && command -v jq >/dev/null 2>&1; then
     if ! overdue_rows="$(bash "$HERE/owe.sh" list --bucket "${console_doc%/*}" --json 2>/dev/null)" ||  # swallow-ok: a failed ledger read sets overdue_summary to ? below
-        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e --arg today "$(date -u +%F)" '[.[] | select(.kind == "proof" and (.due | type == "string") and .due < $today)] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
+        ! overdue_summary="$(printf '%s\n' "$overdue_rows" | jq -e '[.[] | select((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))] | length' 2>/dev/null)"; then  # swallow-ok: a failed count sets overdue_summary to ?
         overdue_summary='?'
     fi
 fi
@@ -3865,7 +3891,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
-        pd_script='cc="${2%.rows}.closecand"; if timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; fi; rm -f "$2.$$"'
+        pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
         pd_wait="${TICK_POOL_WAIT:-10}"; case "$pd_wait" in '' | *[!0-9]*) pd_wait=10 ;; esac
         pd_wait="$(tick_bound "$pd_wait")"
@@ -3880,6 +3906,8 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         queue_lines=$'# queue-head\tunavailable\tno-snapshot'
     elif [ "$pd_age" -ge "$pd_ttl" ]; then
         queue_lines=$'# queue-head\tunavailable\tsnapshot-stale'
+    elif grep -q '^# pool-timeout ' "$pd_base.rows" 2>/dev/null; then
+        queue_lines=$'# queue-head\tunavailable\ttimeout'
     elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
         queue_lines=$'# queue-head\tunavailable\tpaused'
     else
@@ -4506,6 +4534,13 @@ for leg in $WORKERS_SPLIT; do parked_docs+=("$(resolve_doc "$leg")"); done
 if [ "${#parked_docs[@]}" -gt 0 ]; then
     parked_out="$(bash "$HERE/parked-on-prompt.sh" "${parked_docs[@]}" 2>/dev/null | head -n 1)" || parked_out=""
     case "$parked_out" in ''|parked=none|'parked=?') ;; *[!A-Za-z0-9._:,=+@-]*) ;; parked=*) parked_tail=" $parked_out" ;; esac
+fi
+
+holdrel_tail=""
+if [ "${TICK_HOLD_AUTO_RELEASE:-1}" != 0 ]; then
+    hr_out="$(timeout -k 2 "$(tick_bound 40)" bash "$HERE/hold-auto-release.sh" 2>/dev/null)" || true  # gnu-ok: chief kit is Linux-only; swallow-ok: exit 1 means a release failed and its summary line is still wanted; the hold row stays newest, so the next tick retries
+    hr_out="${hr_out%%$'\n'*}"
+    case "$hr_out" in *[!A-Za-z0-9._/,=\ -]*) ;; hold-auto-release=*) holdrel_tail=" hold-released=$(printf '%s' "${hr_out#hold-auto-release=}" | tr ' ' ';')" ;; esac
 fi
 
 station_tail=""
@@ -5417,6 +5452,7 @@ if [ "$verbose" -eq 1 ]; then
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
     [ -z "$ready_tail" ] || printf 'ready-mismatch: %s\n' "${ready_tail# ready-mismatch=}"
     [ -z "$parked_tail" ] || printf 'parked on prompt: %s\n' "${parked_tail# parked=}"
+    [ -z "$holdrel_tail" ] || printf 'hold auto-release: %s\n' "${holdrel_tail# hold-released=}"
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
@@ -5577,6 +5613,7 @@ else
     compact_field arrivals "$arrivals_summary"
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
+    parked_tail="$parked_tail$holdrel_tail"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"

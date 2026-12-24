@@ -1,0 +1,277 @@
+// Promise: every number of the Status page follows one rule per fact, with Jira first.
+import { test, expect } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { T3Node } from "../agui-web/src/fleet-model";
+import { openLedger, type OwedItem } from "../board";
+import CHAIN from "../public/chain-w21.json";
+import UI from "../public/ui-names.json";
+import { bucketOf } from "../roadmap";
+import type { DbFacts } from "../status-db";
+import { buildStatus, isOwedProof, sessionKind, stepOf, ticketMore, UnknownVersion, type Facts, type Issue, type OwedRow, type StepFacts } from "../status-model";
+import type { Pr, Session, Src, SrcId } from "../status-types";
+import fixture from "./fixtures/status-model.json";
+
+const issue = (x: Partial<Issue> = {}): Issue => ({
+  k: 13, p: "PROJ", sn: "To Do", cat: "To Do", res: "", fv: ["v0.9.1"], labels: [], sector: "Calendar", upd: "2026-01-12T09:00:00.000Z",
+  title: "Open the calendar on today", blockedBy: [], type: "Story", priority: "High", parent: null, created: "2026-01-05T09:00:00.000Z", ...x,
+});
+const facts = (x: Partial<StepFacts> = {}): StepFacts => ({ prs: [], sessions: [], openBlockers: [], held: false, ...x });
+const pr = (step: Pr["step"], x: Partial<Pr> = {}): Pr => ({ repo: "example/repo", number: 120, draft: false, step, ci: "unknown", ticket: "PROJ-13", ...x });
+const session = (kind: Session["kind"]): Session => ({ threadId: `t-${kind}`, title: "", kind, role: "worker", model: null, since: null });
+const PROG = { sn: "In Progress", cat: "In Progress" }, REVIEW = { sn: "In Review", cat: "In Progress" }, CI = { sn: "IN CI", cat: "In Progress" };
+const DONE = { sn: "Done", cat: "Done", res: "Done" };
+
+test("Jira decides Done", () => {
+  const done = issue({ sn: "Done", cat: "Done", res: "Done" });
+  expect(stepOf(done, facts())).toBe("done/merged");
+  expect(stepOf(done, facts({
+    prs: [{ repo: "example/repo", number: 120, draft: false, step: "review/open", ci: "unknown", ticket: "PROJ-13" }],
+    sessions: [{ threadId: "thread-1", title: "PROJ-13 Build", kind: "build", role: "worker", model: null, since: null }],
+    openBlockers: ["PROJ-12"], held: true,
+  }))).toBe("done/merged");
+});
+
+test("Closed counts as dropped, on both pages", () => {
+  for (const x of [{ sn: "Closed", cat: "Done", res: "Done" }, { sn: "Won't Do", cat: "Done", res: "" }, { sn: "wont fix", cat: "Done", res: "" }, { sn: "Done", cat: "Done", res: "Duplicate" }]) {
+    expect(bucketOf(issue(x))).toBe("wont");
+    expect(stepOf(issue(x), facts())).toBe("done/dropped");
+  }
+});
+
+test("the first fact that matches gives the step, in the order of the table", () => {
+  const rows: [string, Partial<Issue>, Partial<StepFacts>, string][] = [
+    ["the furthest pull request", PROG, { prs: [pr("review/open"), pr("checks/failing"), pr("checks/running")], sessions: [session("build")] }, "checks/failing"],
+    ["a build session", {}, { sessions: [session("build")], held: true }, "agent/building"],
+    ["a build session on a ticket in the backlog", { sn: "Backlog" }, { sessions: [session("build")] }, "agent/building"],
+    ["Jira In Progress", PROG, {}, "agent/building"],
+    ["Jira In Review", REVIEW, {}, "review/open"],
+    ["Jira In CI", CI, {}, "checks/running"],
+    ["In Progress with a design and a build session", PROG, { sessions: [session("design"), session("build")] }, "agent/building"],
+    ["Jira Backlog, before a blocker", { sn: "Backlog" }, { openBlockers: ["PROJ-1"] }, "todo/backlog"],
+    ["an open blocker, before a label", { labels: ["phase:ready"] }, { openBlockers: ["PROJ-1"] }, "todo/waits"],
+    ["a hold", {}, { held: true }, "todo/waits"],
+    ["phase:design", { labels: ["phase:design"] }, {}, "todo/design"],
+    ["phase:ready", { labels: ["phase:ready"] }, {}, "todo/signed"],
+    ["phase:sliced", { labels: ["phase:sliced"] }, {}, "todo/part"],
+    ["phase:build", { labels: ["phase:build"] }, {}, "todo/part"],
+    ["phase:last-step", { labels: ["phase:last-step"] }, {}, "todo/last"],
+    ["a design session", {}, { sessions: [session("design")] }, "todo/design"],
+    ["a review session moves nothing", {}, { sessions: [session("review"), session("chief"), session("other")] }, "todo/ready"],
+    ["nothing", {}, {}, "todo/ready"],
+  ];
+  for (const [why, i, f, want] of rows) expect([why, stepOf(issue(i), facts(f))]).toEqual([why, want]);
+});
+
+test("a Spec: title and a phase:design ticket are not building", () => {
+  expect(sessionKind({ title: "PROJ-1 Spec: the guard judges only the command that runs", role: "worker" })).toBe("design");
+  for (const jira of [{}, PROG]) {
+    expect(stepOf(issue(jira), facts({ sessions: [session("design")] }))).toBe("todo/design");
+    expect(stepOf(issue({ ...jira, labels: ["phase:design"] }), facts())).toBe("todo/design");
+    expect(stepOf(issue({ ...jira, labels: ["phase:design"] }), facts({ sessions: [session("build")] }))).toBe("todo/design");
+  }
+});
+
+test("the first listed word of a title gives the kind", () => {
+  const rows: [string, Session["kind"]][] = [
+    ["Linux Shipper: PROJ-1 S2 (sub-chief tracking)", "build"], ["PROJ-1 CI Fix & Ship", "build"], ["PR #7 Merge Main & Ship PROJ-1 S2", "build"],
+    ["PR #7 Execute Signed Plan Tasks 1-4 PROJ-1", "build"], ["PROJ-1 Ship Judge Write Guards", "build"], ["Linux Shipper: PROJ-1 S1 (critic scaffolds)", "build"],
+    ["PROJ-1 Build Signed Spec 12", "build"],
+    ["PROJ-1 Spec: the guard judges only the command that runs", "design"], ["PROJ-1 Spec: judge check reads only matching verdicts", "design"], ["Minerva Spec & Plan: PROJ-1", "design"],
+    ["Minerva Plan Critic r1: PROJ-1", "review"], ["Trust Judge PR #7 PROJ-1", "review"], ["Judge PR #7 (PROJ-1 fix)", "review"],
+    ["Billed VM Proof: PROJ-1", "other"], ["FIX-7 proof run", "other"],
+  ];
+  for (const [title, kind] of rows) expect([title, sessionKind({ title, role: "worker" })]).toEqual([title, kind]);
+  expect(sessionKind({ title: "Epoch 3", role: "chief" })).toBe("chief");
+  expect(sessionKind({ title: "Build the page", role: "chief" })).toBe("build");
+});
+
+test("a step row with actor proof is an owed proof, as close-facts.sh says", () => {
+  const rows = [
+    { op: "add", id: "a", kind: "proof", key: "PROJ-1" }, { op: "add", id: "b", kind: "proof", key: "PROJ-1", action: "run" }, { op: "add", id: "c", kind: "proof", key: "PROJ-1", action: "" },
+    { op: "add", id: "d", kind: "step", key: "PROJ-1", actor: "proof" }, { op: "add", id: "e", kind: "step", key: "PROJ-1", actor: "chief" }, { op: "add", id: "f", kind: "note", key: "PROJ-1", actor: "proof" },
+    { op: "add", id: "g", kind: "proof", key: "PROJ-1" }, { op: "close", ref: "g" },
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "status-owed-"));
+  try {
+    const ledger = join(dir, "owed.jsonl");
+    writeFileSync(ledger, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const mine = openLedger(dir).filter((r) => isOwedProof(r as OwedRow)).map((r) => r.id);
+    const kit = join(import.meta.dir, "../../handover/chief-kit/close-facts.sh");
+    let out = "";
+    try { out = execFileSync("bash", ["-c", '. "$1"; close_target_guard PROJ-1 "Won\'t Do" "$2" "$3"', "_", kit, ledger, join(dir, "none")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { out = String((e as { stdout?: string }).stdout); }
+    expect(mine).toEqual(["a", "c", "d"]);
+    expect([...out.matchAll(/LOST-DEFERRAL (\S+) ->/g)].map((m) => m[1])).toEqual(mine);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const HEAD = "a".repeat(40), OLD = "b".repeat(40);
+const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
+const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), ...x });
+const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
+const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
+const world = (issues: Partial<Issue>[], x: Partial<Facts> = {}): Facts => ({
+  jira: { issues: new Map(issues.map((i) => [`PROJ-${i.k}`, issue(i)])), current: "v0.9.1", versions: [{ n: "v0.9.0", rel: true, date: "" }, { n: "v0.9.1", rel: false, date: "" }, { n: "v0.9.2", rel: false, date: "" }] },
+  db: db(), git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: null, sources: SOURCES, slug: "Example/Repo", ...x,
+});
+const NOW = Date.parse("2026-01-15T12:00:00Z");
+const build = (f: Facts, version: string | null = null) => buildStatus(f, version, NOW);
+const find = (f: Facts, key: string, version: string | null = null) => build(f, version).model.tickets.find((t) => t.key === key)!;
+
+test("two open pull requests on one ticket keep their own step", () => {
+  const f = world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-1")], queue: [{ repo: "example/repo", pr: 8, state: "in_flight" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "running" }] } });
+  const t = find(f, "PROJ-1");
+  expect(t.prs.map((p) => [p.number, p.step, p.ci])).toEqual([[7, "checks/running", "running"], [8, "go/queue", "unknown"]]);
+  expect(t.step).toBe("go/queue");
+});
+
+test("a worker record for another head is ignored", () => {
+  const f = (head: string, repo = "example/repo") => find(world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1", { repo })] }), workers: { "PROJ-1": [{ pr: 7, head, ci: "green" }] } }), "PROJ-1").prs[0];
+  expect(f(HEAD)).toMatchObject({ step: "go/green", ci: "green" });
+  expect(f(OLD)).toMatchObject({ step: "checks/unknown", ci: "unknown" });
+  expect(f(HEAD, "example/other")).toMatchObject({ step: "checks/unknown", ci: "unknown" });
+});
+
+test("a red record wins over the queue", () => {
+  const f = (ci: string) => find(world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1")], queue: [{ repo: "example/repo", pr: 7, state: "intent" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci }] } }), "PROJ-1").prs[0];
+  expect(f("red")).toMatchObject({ step: "checks/failing", note: "Also in the merge queue" });
+  expect(f("green")).toMatchObject({ step: "go/green", note: "Also in the merge queue" });
+  expect(f("none")).toEqual({ repo: "example/repo", number: 7, draft: false, step: "go/queue", ci: "unknown", ticket: "PROJ-1" });
+});
+
+test("a session goes to a ticket Jira knows, or to the ticket of the pull request it names", () => {
+  const f = world([{ k: 1 }, { k: 2 }], { db: db({ prs: [dbPr(7, "PROJ-2")] }), t3: [node("PROJ-1 Build it"), node("Judge PR #7", { role: "judge" }), node("PROJ-1 Fix it", { state: "waiting" }), node("PROJ-404 Build it")] });
+  const m = build(f).model;
+  expect(m.tickets.map((t) => [t.key, t.sessions.map((s) => [s.kind, s.since])])).toEqual([["PROJ-1", [["build", 5]]], ["PROJ-2", [["review", 5]]]]);
+  expect(m.counts.elsewhere.sessions).toBe(0);
+});
+
+test("children and waiting tickets of another version are in outside", () => {
+  const f = world([
+    { k: 1, blockedBy: ["PROJ-4", "PROJ-999"], parent: "PROJ-3" }, { k: 2, ...DONE, parent: "PROJ-6" }, { k: 3, type: "Epic", fv: ["v0.9.2"] }, { k: 4, ...DONE, fv: ["v0.9.0"] },
+    { k: 5, fv: ["v0.9.2"], parent: "PROJ-1" }, { k: 6, fv: [] }, { k: 7, fv: ["v0.9.2"], blockedBy: ["PROJ-1", "PROJ-3"] }, { k: 8, ...DONE, fv: ["v0.9.2"], blockedBy: ["PROJ-1"] }, { k: 9, fv: ["v0.9.2"] },
+  ]);
+  const o = build(f).model.outside;
+  expect(Object.keys(o).sort()).toEqual(["PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6", "PROJ-7"]);
+  expect(o["PROJ-5"]).toMatchObject({ parent: "PROJ-1", version: "v0.9.2", done: false });
+  expect(o["PROJ-7"].blockedBy).toEqual(["PROJ-1"]);
+  expect(o["PROJ-4"]).toMatchObject({ done: true, version: "v0.9.0" });
+  expect(o["PROJ-6"].version).toBeNull();
+  expect(find(f, "PROJ-1")).toMatchObject({ blockedBy: ["PROJ-4", "PROJ-999"], step: "todo/ready", openSubtasks: 1 });
+});
+
+test("a planned change of the chain has its title and status in outside", () => {
+  const f = world([{ k: 1 }, { k: 2, fv: ["v0.9.2"], title: "A change", ...PROG }, { k: 3, fv: ["v0.9.2"] }], { planned: ["PROJ-1", "PROJ-2", "PROJ-999"] });
+  expect(Object.keys(build(f).model.outside)).toEqual(["PROJ-2"]);
+  expect(build(f).model.outside["PROJ-2"]).toMatchObject({ title: "A change", jira: "In Progress" });
+});
+
+test("each ticket is counted once, dropped ones are in no total, and owed is in no sum", () => {
+  const f = world([
+    { k: 1, ...DONE }, { k: 2, sn: "Won't Do", cat: "Done" }, { k: 3 }, { k: 4, ...PROG }, { k: 5, sn: "Backlog" }, { k: 6, fv: ["v0.9.2"] }, { k: 7, fv: ["v0.9.2", "v0.9.1"] }, { k: 8, fv: [] }, { k: 9, fv: ["old"] },
+  ], {
+    db: db({ prs: [dbPr(7, "PROJ-3"), dbPr(8, "PROJ-6"), dbPr(9, null), dbPr(10, "PROJ-1"), dbPr(11, "PATCH-57")] }),
+    owed: [{ id: "a", kind: "proof", key: "PROJ-1" }, { id: "b", kind: "proof", key: "PROJ-1" }, { id: "c", kind: "step", key: "PROJ-3", actor: "proof" }, { id: "d", kind: "proof", key: "PROJ-2" }],
+    t3: [node("PROJ-6 Build it"), node("PROJ-6 tracking", { role: "chief" })],
+  });
+  const { model: m, closed } = build(f);
+  expect(m.counts).toEqual({ total: 5, done: 1, dropped: 1, open: 4, owed: 2, openPrs: 2, ciUnknown: 1, elsewhere: { prs: 1, sessions: 1 } });
+  const steps = m.stages.flatMap((s) => s.steps).reduce((n, s) => n + (s.count ?? 0), 0);
+  expect(steps).toBe(m.counts.total + m.counts.dropped);
+  expect(m.tickets.length + closed.tickets.length).toBe(steps);
+  expect(m.versions).toEqual([{ name: "v0.9.0", released: true, total: 0, done: 0 }, { name: "v0.9.1", released: false, total: 5, done: 1 }, { name: "v0.9.2", released: false, total: 1, done: 0 }, { name: "none", released: false, total: 1, done: 0 }]);
+  expect(m.loosePrs.map((p) => [p.number, p.ticket])).toEqual([[9, null], [10, "PROJ-1"], [11, null]]);
+  expect(closed.tickets.map((t) => [t.key, t.step, t.owed])).toEqual([["PROJ-1", "done/merged", 2], ["PROJ-2", "done/dropped", 1]]);
+  expect(closed.tag).toBe(m.closedTag);
+  expect(build(f, "none").model.tickets.map((t) => t.key)).toEqual(["PROJ-8"]);
+  expect(() => build(f, "v7")).toThrow(UnknownVersion);
+});
+
+test("closedTag changes when a closed ticket changes and only then", () => {
+  const tag = (x: Partial<Issue>, y: Partial<Issue> = {}) => build(world([{ k: 1, ...DONE, ...x }, { k: 2, ...y }])).model.closedTag;
+  expect(tag({}, { title: "Other" })).toBe(tag({}));
+  expect(tag({ title: "Other" })).not.toBe(tag({}));
+});
+
+test("a step without a source is hollow", () => {
+  const m = build(world([{ k: 1 }])).model;
+  const shape = (stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: string; label: string; live: boolean; count: number | null }[] }[]) =>
+    stages.map((s) => ({ ...s, steps: s.steps.map(({ count, ...x }) => ({ ...x, hollow: count === null })) }));
+  expect(shape(m.stages)).toEqual(shape(fixture.model.stages));
+  for (const s of m.stages.flatMap((x) => x.steps)) expect([s.id, s.count === null]).toEqual([s.id, !s.live]);
+});
+
+test("every step has a label and a meaning, and no live step says that nothing reports it", () => {
+  const tips = CHAIN.tips.steps as unknown as Record<string, [string, string]>;
+  for (const s of [...build(world([])).model.stages.flatMap((x) => x.steps), { id: "done/owed", live: true, label: UI.stepLabels["done/owed"] }]) {
+    expect([s.id, typeof s.label, (tips[s.id]?.[1] ?? "").length > 20]).toEqual([s.id, "string", true]);
+    if (s.live) expect(tips[s.id][1]).not.toMatch(/nothing reports|not reported/i);
+    expect(tips[s.id][0]).toBe(s.label);
+  }
+});
+
+test("Jira's word alone carries a note, and a hold says what it waits for", () => {
+  const f = world([{ k: 1, ...REVIEW }, { k: 2, ...PROG }, { k: 3 }, { k: 4 }], { t3: [node("PROJ-2 Build it")], db: db({ holds: [{ ticket: "PROJ-3", kind: "operator", reviewBy: null }, { ticket: "PROJ-4", kind: "chain-order", reviewBy: null }] }) });
+  expect(build(f).model.tickets.map((t) => t.note)).toEqual(["Jira says so; no building session or pull request seen", undefined, "Waiting for the chief’s decision", "Waiting for another change to merge"]);
+});
+
+test("notes hold one entry for each kind, with a count and the refs behind it", () => {
+  const f = world([{ k: 1, ...DONE }, { k: 2 }, { k: 3, sn: "Won't Do", cat: "Done" }], {
+    db: db({ prs: [dbPr(7, "PROJ-2"), dbPr(9, null), dbPr(12, null)], tickets: [{ key: "PROJ-2", state: "none", malformed: true }],
+      holds: [{ ticket: "PROJ-2", kind: "date", reviewBy: "2026-01-01T00:00:00Z" }, { ticket: "PROJ-1", kind: "operator", reviewBy: "2027-01-01T00:00:00Z" }] }),
+    workers: { "PROJ-2": [{ pr: 7, head: HEAD, ci: "red" }] }, owed: [{ id: "a", kind: "proof", key: "PROJ-1" }, { id: "b", kind: "proof", key: "PROJ-3" }, { id: "c", kind: "step", actor: "operator", key: "PROJ-2", text: "Look at it" }],
+    sources: { ...SOURCES, jira: { state: "ok", stale: true }, git: { state: "absent", stale: false } },
+  });
+  const m = build(f).model;
+  expect(m.notes.map((n) => [n.id, n.n, n.refs])).toEqual([
+    ["failing-checks", 1, ["PROJ-2"]], ["sources", 1, ["jira"]], ["unowned-prs", 2, ["example/repo#9", "example/repo#12"]], ["expired-holds", 1, ["PROJ-2"]],
+    ["chief-decision", 1, ["PROJ-2"]], ["owed-proofs", 1, ["PROJ-1"]], ["malformed", 1, ["PROJ-2"]],
+  ]);
+  expect(m.notes[2].text).toBe("2 open pull requests have no ticket or agent");
+  expect(m.asks).toEqual([]);
+  expect(m.notReady).toEqual([{ id: "c", key: "PROJ-2", text: "Look at it", reason: "action next-step" }]);
+});
+
+test("13230: with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
+  const row = (id: string, n: number, x = {}) => ({ id, kind: "step", actor: "operator", key: `PROJ-${n}`, text: `Need ${id}`, was: [], ...x });
+  const written = (id: string, n: number, answers: string) => row(id, n, { action: "next-step", next_action: `Do ${id}`, capability: "own-account", due: "2026-01-20", answers });
+  const outside = (source: OwedItem["source"], n: number, title: string): OwedItem => ({ actor: "operator", source, key: `PROJ-${n}`, title, ctx: title, act: "answer" });
+  const rows = [row("o1", 1), row("o2", 2, { kind: "ruling" }), row("o3", 3), row("o4", 4), { id: "o5", kind: "proof", actor: "chief", key: "PROJ-5", text: "Prove it", was: [] },
+    row("o6", 5, { kind: "ruling", action: "notify", source_id: "o5" }), row("o7", 6, { kind: "ruling" }), row("o8", 7), { id: "o9", kind: "proof", actor: "chief", key: "PROJ-9", text: "Prove it", was: [] }];
+  const facts = (owed: typeof rows) => world([...[1, 2, 3, 4, 5, 6, 7, 8].map((k) => ({ k })), { k: 9, ...DONE }], {
+    db: db({ prs: [dbPr(7, "PROJ-1")], holds: [{ ticket: "PROJ-7", kind: "operator", reviewBy: "2026-01-01T00:00:00Z" }] }),
+    workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "red" }] }, owed,
+    questions: [outside("operator-critical finding", 8, "Rule on the finding"), outside("pool hold", 7, "Held on your words")],
+  });
+  const m = build(facts([...rows, written("o10", 1, "o1"), written("o11", 2, "o2")])).model;
+  expect([m.asks.length, m.notes.length]).toEqual([2, 4]);
+  expect(m.asks.flatMap((a) => a.covers)).toEqual(["o1", "o2"]);
+  expect(m.notReady.map((n) => n.id)).toEqual(["o3", "o4", "o5", "o7", "o8", "operator-critical finding: PROJ-8"]);
+  const before = build(facts(rows)).model;
+  expect([before.asks.length, before.notReady.length]).toEqual([0, 8]);
+  expect(m.notes).toEqual(before.notes);
+});
+
+test("without Jira an open subtask or pull request keeps a wrapped ticket open", () => {
+  const f = world([], { jira: null, db: db({
+    tickets: ["wrapped", "wrapped", "wrapped", "live", "idle", "IDLE-HELD", "none", "none", "live"].map((state, i) => ({ key: `PROJ-${i + 1}`, state, malformed: false })),
+    prs: [dbPr(7, "PROJ-3"), dbPr(8, "PROJ-20")], openSubtasks: new Map([["PROJ-2", 2]]), partial: new Set(["PROJ-8"]), holds: [{ ticket: "PROJ-9", kind: "operator", reviewBy: null }],
+  }) });
+  const { model: m, closed } = build(f, "v0.9.1");
+  expect(closed.tickets.map((t) => t.key)).toEqual(["PROJ-1"]);
+  expect(Object.fromEntries(m.tickets.map((t) => [t.key, t.step]))).toEqual({
+    "PROJ-2": "todo/part", "PROJ-3": "checks/unknown", "PROJ-4": "agent/building", "PROJ-5": "agent/building", "PROJ-6": "agent/building", "PROJ-7": "todo/ready", "PROJ-8": "todo/part", "PROJ-9": "todo/waits", "PROJ-20": "checks/unknown",
+  });
+  expect([m.version, m.versions]).toEqual([null, []]);
+  expect(ticketMore(f, "PROJ-1")).toMatchObject({ done: true, version: null });
+});
+
+test("the page of one ticket works for any version", () => {
+  const merged = [{ number: 3, day: "2026-01-02", title: "feat: [PROJ-6] x" }];
+  const f = world([{ k: 6, fv: ["v0.9.2"] }, { k: 7, fv: ["old"] }], { git: new Map([["PROJ-6", merged]]) });
+  expect(ticketMore(f, "PROJ-6")).toEqual({ key: "PROJ-6", title: "Open the calendar on today", type: "Story", jira: "To Do", version: "v0.9.2", done: false, merged });
+  expect(ticketMore(f, "PROJ-7")!.version).toBe("old");
+  expect(ticketMore(f, "PROJ-8")).toBeNull();
+});

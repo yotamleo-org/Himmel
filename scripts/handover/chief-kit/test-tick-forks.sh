@@ -87,7 +87,7 @@ tick_counted() {
     local n i best="" bout=""
     for i in 1 2 3; do
         : > "$FORK_LOG"
-        out="$(PATH="$W/fk:$PATH" bash "$SUT" 2>/dev/null | sed 's/ reads=[^ ]*//')"
+        out="$(PATH="$W/fk:$PATH" bash "$SUT" 2>/dev/null | sed -e 's/ reads=[^ ]*//' -e 's/ slotage=[^ ]*//')"
         n="$("$REAL_GREP" -c '' "$FORK_LOG")"
         if [ -z "$best" ] || [ "$n" -lt "$best" ]; then best="$n"; bout="$out"; fi
     done

@@ -56,19 +56,18 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Before you start
 
-1. `bash /absolute/repo/scripts/handover/queue-lock.sh acquire /absolute/handover.md`
+1. `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
    Use the brief's literal **absolute** himmel script/doc paths.
    `HANDOVER_DIR` is already exported; no prefix. A bare name is not relativized.
-   LIVE: release-token in backticks; literal `effort=<level> model=<id>` from this
-   prompt's `Worker launch:` line, never `env`/`printenv` probes. Release at WRAP.
-2. Paste `git log -1 --format=%H` and `git merge-base --is-ancestor <base sha> HEAD`.
-3. Run alone, no prefix, chain or appended command:
-   `bash scripts/lib/usage-preflight.sh`.
+   `effort=`/`model=` come from this prompt's `Worker launch:` line, never `env`/`printenv`
+   probes. It takes the lock, checks usage-preflight (refuses `SKIPPED-*`), writes `LIVE`;
+   skip only if your doc has this session's `LIVE` bullet and you hold the lock.
+2. Release the lock at WRAP with the token it printed.
 
 ## How you work
 
 - **Do the work yourself** unless the brief says otherwise; never spawn a
-  subagent to verify your own work. **No unrequested features, tests or files.** [prose]
+  subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
 - **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
   `query` on a sentence is noise. One search per response.
@@ -86,7 +85,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. A denial on `gh pr create` /
   `gh pr comment` / `git push` is never retried verbatim; `[Out-of-Place
-  Publication]` gets no retry. Details: `worker-sections/shell-and-tests.md`. [prose]
+  Publication]` gets no retry. [prose]
 - A "running low on memory" task kill is unproven: read `/proc/pressure/memory` and
   cgroup `memory.events`; all-zero → run the suite foreground, `BLOCKED` with numbers. [prose]
 - **Never pipe into a gate script.** [enforced: block-tail-pipe-on-gates]
@@ -111,11 +110,11 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 
 - **Never run `worker-burn.sh`**: `worker-pr-open.sh` inserts the PR's
   `worker-burn:` line. **Clear the review-owed marker** with
-  `bash <anchor>/scripts/cr/clear-review-marker.sh` (`<anchor>` the primary checkout). [prose]
+  `bash <anchor>/scripts/cr/clear-review-marker.sh`. [prose]
 - Conventional commit with the ticket ID and a model `Co-Authored-By:`. [enforced: conventional-commit-msg]
 - **Attestation trailers go in the FIRST commit** (`Platforms tested: <os>`;
   `Security reviewed: <token>`, tokens listed in `check-security-reviewed.sh`).
-  Never `git commit --amend` (blocked): use the stuck playbook. [enforced: security-reviewed]
+  Never `git commit --amend`: use the stuck playbook. [enforced: security-reviewed]
 - **Order: commit → `/pr-check` → push → open the PR** with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`. **One push per review round** with all fixes and coverage edits in one commit. See [shipping gates](worker-sections/ship-gates.md) and `JUDGE-REQUEST` routing in `worker-sections/judge-request.md`. Start `scripts/check-ci.sh <pr> --max-wait 3000`. Its exit code decides whether to post READY. [prose]
 - **Lint `## Ticket coverage` before `READY`:**
   `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` until it prints
@@ -169,7 +168,7 @@ subtree clean** with
 re-run, no `WRAPPED`. A halted worker ends the same way, never on a `HALTED` last line.
 
 **Context past 75 % of your `--autocompact` ceiling, when the guard
-is on** (off by default; on in Sonnet 5.5 worker-impl/eval, Opus 5.5 worker-*;
+is on** (off by default; 70 % in Sonnet 5.6 worker-impl/eval, Opus 5.6 worker-*;
 reference `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
 `append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep

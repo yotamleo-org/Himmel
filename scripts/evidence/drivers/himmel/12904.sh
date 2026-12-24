@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The scheduled history copy is off until armed, two runs copy the sessions that aged in between and leave the source untouched, and the doctor warns when the last good copy is older than retention minus copy age and stays quiet otherwise.
 # verify: fix
-# mutate: scripts/lib/doctor-history-checks.sh:35
+# mutate: scripts/lib/doctor-history-checks.sh::gap=$((retention - older))
 set -u
 # not-shown: A real crontab, a real session store and Claude Code's own deletion sweep (https://code.claude.com/docs/en/settings-reference.md); the store, the clock and the crontab are synthetic fixtures.
 
@@ -64,7 +64,7 @@ echo "copies after run 1: $n1, after run 2: $n2"
 [ "$(snap)" = "$before2" ] && [ "$before" != "$before2" ] || ok=0
 echo "source unchanged by the runs: $([ "$(snap)" = "$before2" ] && echo yes || echo no)"
 
-doctor() { bash scripts/himmel-doctor.sh --only C140 --no-color --root "$tree" 2>&1 | grep 'C140'; }
+doctor() { bash scripts/himmel-doctor.sh --only C149 --no-color --root "$tree" 2>&1 | grep 'C149'; }
 age() {
     local t
     t=$((HIMMEL_DOCTOR_NOW - $1 * 86400))
@@ -75,12 +75,12 @@ echo "-- doctor, last good copy 15 days ago (retention 30 by default, copy age 2
 age 15
 stale="$(doctor)"
 echo "$stale"
-case "$stale" in "WARN C140-history-copy-schedule"*) ;; *) ok=0 ;; esac
+case "$stale" in "WARN C149-history-copy-schedule"*) ;; *) ok=0 ;; esac
 echo "-- doctor, last good copy 5 days ago"
 age 5
 fresh="$(doctor)"
 echo "$fresh"
-case "$fresh" in "OK   C140-history-copy-schedule"*) ;; *) ok=0 ;; esac
+case "$fresh" in "OK   C149-history-copy-schedule"*) ;; *) ok=0 ;; esac
 
 [ "$ok" -eq 1 ] && { echo "EVIDENCE-CLAIM holds"; exit 0; }
 echo "EVIDENCE-CLAIM fails: the scheduled copy or its doctor warning does not behave as claimed"

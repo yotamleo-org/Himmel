@@ -1,6 +1,6 @@
 # Tab-separated: name default lifecycle expires scope description
 # rollout expires within 14 days. permanent uses - and never expires.
 # Only operator flags may be read on trust paths. They use config.json features.
-stacked_series	off	rollout	2026-12-19	behaviour	next-dispatchable.sh lists To Do tickets of one version that share files as one SERIES row, and marks a candidate colliding only with a live series worker STACKABLE; off keeps today's output
-auto_go	on	rollout	2026-12-19	behaviour	chief-wait.sh hands every new READY bullet of a manifest worker to worker-event.sh once, which runs auto-go.sh live (writes and sends the GO); off keeps ESCALATE marker-READY
-agy_design_profile	off	rollout	2026-12-19	behaviour	himmel-update runs antigravity-profiles.sh --apply (every registry profile) before the T3 provider sync and prints the allowlist lines to paste; off prints one skipped line
+stacked_series	off	permanent	-	behaviour	next-dispatchable.sh lists To Do tickets of one version that share files as one SERIES row, and marks a candidate colliding only with a live series worker STACKABLE; off keeps today's output
+auto_go	on	permanent	-	behaviour	chief-wait.sh hands every new READY bullet of a manifest worker to worker-event.sh once, which runs auto-go.sh live (writes and sends the GO); off keeps ESCALATE marker-READY
+agy_design_profile	off	permanent	-	behaviour	himmel-update runs antigravity-profiles.sh --apply (every registry profile) before the T3 provider sync and prints the allowlist lines to paste; off prints one skipped line

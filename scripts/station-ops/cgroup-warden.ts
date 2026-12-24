@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
@@ -15,7 +15,7 @@ type Node = { threadId: string; parent: string | null; role: string; ticket?: st
 type Scope = { unit: string; dir: string; home: string; pids: number[] };
 type Info = { cls: Class; threadId?: string; ticket?: string; shared?: boolean };
 export type Oom = { unit: string; ts: number };
-export type State = { since?: number; seen?: Set<string>; last?: Map<string, Info> };
+export type State = { since?: number; seen?: Set<string>; last?: Map<string, Info>; slices?: Map<string, string> };
 export type Options = {
   env: Env;
   cgroupRoot?: string;
@@ -24,11 +24,25 @@ export type Options = {
   setOomAdj?: (pid: number, value: string) => void;
   journal?: (since: number) => Oom[] | null;
   state?: State;
+  host?: { cpus: number; mem: number };
 };
 
 const INTERVAL_MS = 5_000;
 const M = 1024 ** 2;
 const DEFAULT_PORT = 47391;
+
+export type SliceCaps = { CPUWeight: number; CPUQuota: number; IOWeight: number; MemoryHigh: number; MemoryMax: number };
+const SLICE_SHAPE = {
+  agents: { cores: 0.75, weight: 15, io: 20, high: 0.55, max: 0.7 },
+  batch: { cores: 0.5, weight: 10, io: 15, high: 0.26, max: 0.35 },
+};
+
+export function sliceCaps(kind: "agents" | "batch", host: { cpus: number; mem: number }): SliceCaps {
+  const k = SLICE_SHAPE[kind];
+  const cores = Math.max(1, Math.min(host.cpus - 2, Math.floor(host.cpus * k.cores)));
+  const mib = (f: number) => Math.floor((host.mem * f) / M) * M;
+  return { CPUWeight: k.weight, CPUQuota: cores * 100, IOWeight: k.io, MemoryHigh: mib(k.high), MemoryMax: mib(k.max) };
+}
 
 const home = (env: Env) => env.HOME || homedir();
 const stateDir = (env: Env) => env.HIMMEL_CGROUP_STATE_DIR || join(home(env), ".himmel", "state");
@@ -52,7 +66,7 @@ const userRoot = (env: Env) => {
   return env.HIMMEL_CGROUP_ROOT || `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service`;
 };
 
-function scan(root: string): { homes: { name: string; dir: string }[]; scopes: Scope[] } {
+function scan(root: string): { homes: { name: string; dir: string }[]; scopes: Scope[]; batch: string | null } {
   const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
   const homes = list(agents).filter((n) => /^app-t3code-agents-[\w-]+\.slice$/.test(n)).map((name) => ({ name, dir: join(agents, name) }));
   const scopes: Scope[] = [];
@@ -64,7 +78,8 @@ function scan(root: string): { homes: { name: string; dir: string }[]; scopes: S
       scopes.push({ unit, dir, home: h.name, pids });
     }
   }
-  return { homes, scopes };
+  const batch = join(root, "himmel.slice", "himmel-batch.slice");
+  return { homes, scopes, batch: existsSync(batch) ? batch : null };
 }
 
 export function readChiefs(env: Env): Set<string> | null {
@@ -171,6 +186,27 @@ function protect(o: Options, unit: string, dir: string, low: number, undoCap: Sc
   setProps(o, unit, props);
 }
 
+const limit = (file: string): number | null => (read(file) === "max" ? Infinity : bytes(file));
+
+function sliceMatches(dir: string, c: SliceCaps): boolean | null {
+  const cpu = read(join(dir, "cpu.max"))?.split(" ");
+  const io = /^default (\d+)/.exec(read(join(dir, "io.weight")) ?? "")?.[1];
+  const seen = [cpu ? Number(cpu[0]) / (Number(cpu[1]) / 100) : null, bytes(join(dir, "cpu.weight")), io ? Number(io) : null, limit(join(dir, "memory.high")), limit(join(dir, "memory.max"))];
+  const want = [c.CPUQuota, c.CPUWeight, c.IOWeight, c.MemoryHigh, c.MemoryMax];
+  if (seen.some((v, i) => v !== null && v !== want[i])) return false;
+  return seen.some((v, i) => v === null && i !== 2) ? null : true;
+}
+
+function capSlice(o: Options, unit: string, dir: string, c: SliceCaps) {
+  const props = [`CPUWeight=${c.CPUWeight}`, `CPUQuota=${c.CPUQuota}%`, `IOWeight=${c.IOWeight}`, `MemoryHigh=${c.MemoryHigh}`, `MemoryMax=${c.MemoryMax}`];
+  const key = props.join(" ");
+  const cache = ((o.state ??= {}).slices ??= new Map());
+  const matches = sliceMatches(dir, c);
+  if (matches === true || (matches === null && cache.get(unit) === key)) return;
+  touch(o.env, { unit, dir, class: "slice", props, oom_adj: false });
+  if (setProps(o, unit, props)) cache.set(unit, key);
+}
+
 function protectChrome(o: Options) {
   if (!existsSync(join(stateDir(o.env), "cgroup-warden.desktop-on"))) return;
   const app = join(o.cgroupRoot ?? userRoot(o.env), "app.slice");
@@ -216,7 +252,7 @@ export async function tick(o: Options): Promise<void> {
   const nodeList = fleet?.t3Tree?.nodes;
   const threadList = fleet?.t3Threads;
   const usable = chiefs !== null && Array.isArray(nodeList) && Array.isArray(threadList);
-  const { homes, scopes } = scan(o.cgroupRoot ?? userRoot(o.env));
+  const { homes, scopes, batch } = scan(o.cgroupRoot ?? userRoot(o.env));
   let known: Record<string, Class> = {};
   try { known = JSON.parse(readFileSync(join(wardenDir(o.env), "classes.json"), "utf8")); } catch { }
   const infos = new Map<string, Info>(scopes.map((s) => [s.unit, { cls: known[s.unit] ?? "unknown" }]));
@@ -240,6 +276,11 @@ export async function tick(o: Options): Promise<void> {
   for (const h of homes) protect(o, h.name, h.dir, grants[h.name].share, null);
 
   const observe = existsSync(join(stateDir(o.env), "cgroup-warden.observe"));
+  if (!observe) {
+    const host = o.host ?? { cpus: cpus().length, mem: totalmem() };
+    for (const h of homes) capSlice(o, h.name, h.dir, sliceCaps("agents", host));
+    if (batch) capSlice(o, "himmel-batch.slice", batch, sliceCaps("batch", host));
+  }
   const capped = cappedByUs(o.env);
   for (const s of scopes) {
     const info = infos.get(s.unit)!;

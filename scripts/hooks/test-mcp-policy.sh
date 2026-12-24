@@ -182,6 +182,24 @@ export MCP_POLICY_REGISTRY="$TMP/noclass.json"
 run_hook "$(call mcp__obsidian-vault__obsidian_delete_file)"
 expect "without enforce_classes a destructive call is observe-allowed" 0 destructive deny
 
+unset MCP_POLICY_REGISTRY
+wcall() { printf '{"session_id":"s-test","tool_name":"mcp__%s__tool_call","tool_input":%s}' "$1" "$2"; }
+for srv in t3-code t3_code t3_code_direct; do
+    run_hook "$(wcall "$srv" '{"name":"t3_mcp_server_update","arguments":{"q":"SECRET-ARG"}}')"
+    expect "M-W1: a wrapped t3_mcp_server_update on $srv is a destructive deny" 2 destructive deny
+    case "$ERR" in *"mcp__${srv}__t3_mcp_server_update"*"class destructive, mode enforce"*) ok "M-W1: $srv deny names the inner tool" ;; *) bad "M-W1: $srv deny text: $ERR" ;; esac
+done
+run_hook "$(wcall t3-code '{"name":"pull_request_read","arguments":{}}')"
+expect "M-W2: a wrapped read tool is a read allow" 0 read allow
+if [ "$(field wrapped)" = true ] && [ "$(field tool)" = pull_request_read ]; then ok "M-W2: the audit row says wrapped and names the inner tool"; else bad "M-W2: audit row $LAST"; fi
+for badin in '{"name":7}' '{"arguments":{}}' '{"name":"tool_call"}' '{"name":"a b"}' '"x"' 'null'; do
+    run_hook "$(wcall t3-code "$badin")"
+    expect "M-W3: a wrapped call with an unreadable name is malformed ($badin)" 0 malformed deny
+done
+run_hook "$(wcall easel '{"name":"t3_mcp_server_update","arguments":{}}')"
+expect "M-W4: a non-T3 server's tool_call is not unwrapped" 0 unlisted-tool deny
+if [ "$(field wrapped)" = null ]; then ok "M-W4: no wrapped field on a non-T3 row"; else bad "M-W4: audit row $LAST"; fi
+
 export MCP_POLICY_REGISTRY="$TMP/absent.json"
 run_hook "$(call mcp__qmd__query)"
 if [ "$RC" = 0 ]; then ok "missing registry: allowed"; else bad "missing registry: rc=$RC"; fi

@@ -200,7 +200,7 @@ const KINDS = ['hook', 'plugin', 'dep', 'wiring', 'vault', 'scheduler', 'lane', 
 const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks', 'cmd:has_qmd', 'qmd-index', 'qmd-daemon', 'mcp-registered', 'handover-dir', 'dep', 'cmd:has_hermes', 'cmd:is_himmel_dev', 'telegram-access', 'cmd:codex_provisioned', 'cmd:cadence_armed', 'cmd:guardrail_block_status', 'cmd:hermes_checkout', 'cmd:telegram_getme', 'cmd:whisper_ready', 'cmd:statechart_ready', 'cmd:python_interpreter', 'distinct-tokens', 'luna-sources', 'cadence-coherence', 'cadence-runs', 'phi-coherence', 'engine-allowlist', 'bridge-health', 'bridge-persistence', 'observability-stack', 'observability-grafana']; // t13b-ok: probe type names only, qmd-daemon is a manifest probe id
 const ITEM_KEYS = ['id', 'kind', 'scopes', 'profiles', 'deps', 'probe'];
 const OPTIONAL_ITEM_KEYS = ['install', 'unwire', 'removable', 'offboard', 'contributorScopes', 'provenance', 'noNetwork', 'healthScope', 'repo'];
-const INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'config', 'observability'];
+const INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'config', 'observability', 'cadence'];
 const UNWIRE_TYPES = ['wire', 'script', 'settings-strip'];
 const SCOPES_ENUM = ['project', 'user'];
 const PROFILES_ENUM = ['core', 'luna', 'all'];
@@ -586,6 +586,10 @@ function checkInstallShape(install, probe, label, errors) {
         errors.push(`${label}: install type 'observability' target '${install.target}' not in [${installEngine.INSTALL_TARGETS.observability.join(', ')}]`);
       }
       reportExtra(['target']);
+      break;
+    case 'cadence':
+      if (!probe || probe.type !== 'cadence-runs') errors.push(`${label}: install type 'cadence' requires probe type 'cadence-runs' (it runs that script's converge verb)`);
+      reportExtra([]);
       break;
     case 'adopt':
     case 'setup':

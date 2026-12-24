@@ -152,6 +152,67 @@ run_sut() {
 }
 
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
+cert_rows() {
+    local original=$1 candidate=$2 fake="$TMP_ROOT/fake-himmel" seen="$TMP_ROOT/verify-body.path" rc
+    mkdir -p "$fake/scripts/cr"
+    cat > "$fake/scripts/cr/pr-check-prepublish.sh" <<'FAKE'
+#!/usr/bin/env bash
+verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --title-file) shift 2 ;;
+            --body-file) printf '%s\n' "$2" > "$SEEN_BODY_PATH"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+}
+case "$1" in active) exit 0 ;; verify) shift; verify "$@" ;; esac
+FAKE
+    printf '%s## Summary\nWith `bash scripts/check.sh`, ACME-3031 checks 42 rows in scripts/check.sh.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$candidate"
+    : > "$seen"
+    HIMMEL_REPO="$fake" SEEN_BODY_PATH="$seen" run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" >/dev/null 2>&1; rc=$?
+    assert_eq "certified humanized PR publishes" 0 "$rc"
+    assert_eq "the humanized body file is the one certified" "$candidate" "$(cat "$seen")"
+    : > "$seen"
+    HIMMEL_REPO="$fake" SEEN_BODY_PATH="$seen" run_sut "$TITLE_FILE" "$original" >/dev/null 2>&1; rc=$?
+    assert_eq "the original body file is certified without a rewrite" "$original" "$(cat "$seen")"
+}
+
+# shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
+cert_choice_rows() {
+    local original=$1 candidate=$2 fake="$TMP_ROOT/fake-himmel-choice" rc body_text
+    mkdir -p "$fake/scripts/cr"
+    cat > "$fake/scripts/cr/pr-check-prepublish.sh" <<'FAKE'
+#!/usr/bin/env bash
+verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --title-file) shift 2 ;;
+            --body-file) [ "$2" = "$CERT_BODY" ] || exit 1; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+}
+case "$1" in active) exit 0 ;; verify) shift; verify "$@" ;; esac
+FAKE
+    rm -f "${ARGV_LOG}.body"
+    HIMMEL_REPO="$fake" CERT_BODY="$original" run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" >/dev/null 2>"$TMP_ROOT/choice.err"; rc=$?
+    assert_eq "cert on the original publishes despite --humanized-body" 0 "$rc"
+    body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
+    contains "falls back to the certified original body" "$body_text" 'ACME-3031 checks 42 rows in scripts/check.sh with'
+    not_contains "uncertified humanized text is never published" "$body_text" 'With `bash scripts/check.sh`'
+    contains "fallback warns on stderr" "$(cat "$TMP_ROOT/choice.err")" 'falling back to certified original body'
+    rm -f "${ARGV_LOG}.body"
+    HIMMEL_REPO="$fake" CERT_BODY="$candidate" run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" >/dev/null 2>&1; rc=$?
+    assert_eq "cert on the humanized body publishes" 0 "$rc"
+    contains "publishes the certified humanized body" "$(cat "${ARGV_LOG}.body" 2>/dev/null)" 'With `bash scripts/check.sh`'
+    rm -f "${ARGV_LOG}.body"
+    HIMMEL_REPO="$fake" CERT_BODY="$TMP_ROOT/neither.md" run_sut "$TITLE_FILE" "$original" --humanized-body "$candidate" >/dev/null 2>&1; rc=$?
+    assert_eq "no matching cert refuses" 1 "$rc"
+    assert_eq "refusal publishes nothing" "" "$(cat "${ARGV_LOG}.body" 2>/dev/null)"
+}
+
+# shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
     printf '%s## Summary\nACME-3031 checks 42 rows in scripts/check.sh with `bash scripts/check.sh`.\n\n## Ticket coverage\n- the ask: done\n' "$SUMMARY" > "$original"
@@ -167,6 +228,8 @@ humanizer_rows() {
         body_text=$(cat "${ARGV_LOG}.body" 2>/dev/null)
         contains "fallback publishes original ${pair% *}" "$body_text" 'ACME-3031 checks 42 rows in scripts/check.sh'
     done
+    cert_rows "$original" "$candidate"
+    cert_choice_rows "$original" "$candidate"
     output=$(run_sut "$TITLE_FILE" "$original" --humanized-body "$TMP_ROOT/missing.md" 2>"$TMP_ROOT/humanizer.err"); rc=$?
     assert_eq "missing PR candidate never blocks" 0 "$rc"
     output=$(run_sut "$TITLE_FILE" "$original" 2>"$TMP_ROOT/humanizer.err"); rc=$?
@@ -580,6 +643,56 @@ STUB_OPEN_PR=42 REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1;
 assert_eq "update path without a record still exits 0" "0" "$rc_r4"
 contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 
+echo "TEST: in a repo whose opens need a certificate, an update gets the body check the certificate holds"
+BR_BODY="$TMP_ROOT/body-rules.txt"
+BR_RED='RED → GREEN: the new row failed before the change and passes after it'
+BR_REF="$REPO/.git/refs/remotes/origin/main"
+BR_MAIN=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
+BR_BLOB=$(echo certified | git -C "$REPO" hash-object -w --stdin) || exit 1
+BR_TREE=$(export GIT_INDEX_FILE="$TMP_ROOT/br-index"
+    git -C "$REPO" read-tree "$BR_MAIN" &&
+        git -C "$REPO" update-index --add --cacheinfo "100644,$BR_BLOB,scripts/cr/pr-check-prepublish.sh" &&
+        git -C "$REPO" write-tree) || exit 1
+BR_CERTIFIED=$(git -C "$REPO" commit-tree -p "$BR_MAIN" -m certified "$BR_TREE") || exit 1
+git -C "$REPO" update-ref refs/remotes/origin/main "$BR_CERTIFIED" || exit 1
+body_update() {
+    printf '%s## Ticket coverage\n%s\n\n%s\n' "$SUMMARY" "$1" "$2" > "$BR_BODY" || exit 1
+    : > "$ARGV_LOG"
+    err_br=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BR_BODY" 2>&1 >/dev/null); rc_br=$?
+}
+body_refused() {
+    assert_eq "$1: the update is refused (rc=1)" "1" "$rc_br"
+    contains "$1: the refusal names the fault" "$err_br" "$2"
+    contains "$1: the refusal lists the rules" "$err_br" "Remaining: is a line of its own"
+    not_contains "$1: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+}
+body_update '- the ask: done' "$BR_RED"
+assert_eq "a sound body: the update succeeds" "0" "$rc_br"
+contains "a sound body: the PR is edited" "$(cat "$ARGV_LOG")" "pr edit 42"
+body_update $'- the ask: done\n- the other ask' "$BR_RED"
+body_refused "no marker" "Invalid Ticket coverage line: - the other ask"
+body_update $'- the ask: done\n- Remaining: the live proof' "$BR_RED"
+body_refused "bulleted Remaining" "Invalid Ticket coverage line: - Remaining: the live proof"
+body_update $'- the ask: done\n- the live proof: owed → chief by 2099-01-01' "$BR_RED"
+body_refused "owed in the list" "Invalid Ticket coverage line: - the live proof: owed → chief by 2099-01-01"
+body_update '- the ask: done' ''
+body_refused "no RED line" "Code changes need nonempty RED -> GREEN proof"
+BR_ANCHOR="$HIMMEL_REPO"
+for BR_VALUE in "" "$TMP_ROOT"; do
+    if [ -n "$BR_VALUE" ]; then export HIMMEL_REPO="$BR_VALUE"; BR_NAME="HIMMEL_REPO without the check"; else unset HIMMEL_REPO; BR_NAME="HIMMEL_REPO unset"; fi
+    body_update '- the ask: done' "$BR_RED"
+    assert_eq "$BR_NAME, a sound body: the update succeeds" "0" "$rc_br"
+    body_update '- the other ask' "$BR_RED"
+    body_refused "$BR_NAME, no marker" "Invalid Ticket coverage line: - the other ask"
+done
+export HIMMEL_REPO="$BR_ANCHOR"
+echo broken > "$BR_REF"
+body_update '- the ask: done' "$BR_RED"
+assert_eq "an unanswered question about the repo refuses the update" "1" "$rc_br"
+contains "an unanswered question about the repo: the refusal says so" "$err_br" "cannot tell whether this repo certifies PR bodies (exit 2)"
+not_contains "an unanswered question about the repo: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+echo "$BR_MAIN" > "$BR_REF"
+
 echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger
@@ -948,33 +1061,31 @@ assert_eq "no doc: the open exits 0" "0" "$rc_h5"
 assert_eq "no doc: the body says why" "outside-writes: unavailable (no hold key)" "$(ow_line)"
 assert_eq "no doc: no row is published" "" "$(hrow scripts/a.sh)"
 
-echo "TEST: PR claim — a PR file a live rival holds refuses the open and names it; a grant opens it"
+echo "TEST: PR claim — a PR file another worker holds warns with the file and opens; a write in one tree still refuses"
 hreset
 D1=$(hdoc ACME-8801-w.md "scripts/a.sh")
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h6 scripts/a.sh
 err_h6=$(run_h 2>&1 >/dev/null); rc_h6=$?
-assert_eq "rival: the open is refused (rc=1)" "1" "$rc_h6"
-contains "rival: stderr is a holds: line naming the holder" "$err_h6" "holds: scripts/a.sh is held by ACME-9999"
-not_contains "rival: no PR is created" "$(cat "$ARGV_LOG")" "pr create"
+assert_eq "rival: the open is not refused (rc=0)" "0" "$rc_h6"
+contains "rival: stderr warns with the file and holder" "$err_h6" "WARN holds: scripts/a.sh is also held by ACME-9999"
+contains "rival: the PR is created" "$(cat "$ARGV_LOG")" "pr create"
 assert_eq "rival: the rival's row is untouched" "$(trow "$H_RIVAL" rival "$DR" brief '')" "$(hrow scripts/a.sh)"
-printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h6g=$?
-assert_eq "rival: a granted file opens (rc=0)" "0" "$rc_h6g"
-contains "rival: a granted open reaches pr create" "$(cat "$ARGV_LOG")" "pr create"
+not_contains "rival: no deny event, so no grant ask" "$(cat "$H_REG/events.log")" "$(printf '\tdeny\t')"
+err_h6h=$(printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$H_REPO/scripts/a.sh" "$H_REPO" \
+    | HIMMEL_CONSOLE_LEG=1 HOLDS_GH="$TMP_ROOT/bin/gh-fail" bash "$HERE/../hooks/check-write-hold.sh" 2>&1 >/dev/null); rc_h6h=$?
+assert_eq "rival: the same file in one tree is still refused at write time (rc=2)" "2" "$rc_h6h"
+contains "rival: the write refusal names the holder" "$err_h6h" "scripts/a.sh is held by ACME-9999"
 
-echo "TEST: PR claim — a doc with no Writes line still refuses a rival's file and claims the PR's files (F2)"
+echo "TEST: PR claim — a doc with no Writes line warns on a rival's file and claims the PR's other files (F2)"
 hreset
 D1="$HANDOVER_DIR/u/r/ACME-8801-w.md"
 printf '# worker doc, no Writes line\n' > "$D1"
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h6w scripts/a.sh scripts/b.sh
 err_h6w=$(run_h 2>&1 >/dev/null); rc_h6w=$?
-assert_eq "no Writes, rival: the open is refused (rc=1)" "1" "$rc_h6w"
-contains "no Writes, rival: stderr names the holder" "$err_h6w" "holds: scripts/a.sh is held by ACME-9999"
-printf 'granted\t2026-11-06T00:00:00Z\tchief\tsess\n' > "$(hfile scripts/a.sh).grant.$H_KEY"
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h6x=$?
-assert_eq "no Writes, granted: the open exits 0" "0" "$rc_h6x"
+assert_eq "no Writes, rival: the open exits 0" "0" "$rc_h6w"
+contains "no Writes, rival: stderr names the holder" "$err_h6w" "WARN holds: scripts/a.sh is also held by ACME-9999"
 assert_eq "no Writes: the line is unavailable" "outside-writes: unavailable (no Writes line)" "$(ow_line)"
 assert_eq "no Writes: the PR's unheld file gets a pr row" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/b.sh)"
 
@@ -1078,7 +1189,8 @@ git -C "$TMP_ROOT/h-wt" commit -qm "worktree change"
 git -C "$TMP_ROOT/h-wt" push -q -u origin feat/acme-3031-h12
 H_DIR="$TMP_ROOT/h-wt" run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h12=$?
 assert_eq "worktree: exits 0" "0" "$rc_h12"
-assert_eq "worktree: the worker's file is the PR's row" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(hrow scripts/a.sh)"
+h_wt_tag="%T$(printf '%s' "$(cd -P "$TMP_ROOT/h-wt" && pwd)" | git -C / hash-object --stdin | cut -c1-12)"
+assert_eq "worktree: the worker's file is the PR's row, under the tree's name" "$(trow "$H_KEY" N1 "$D1" pr 9)" "$(cat "$(hfile scripts/a.sh)$h_wt_tag" 2>/dev/null)"
 assert_eq "worktree: the unchanged seeded file is freed" "" "$(hrow scripts/c.sh)"
 assert_eq "worktree: nothing outside Writes" "outside-writes: none" "$(ow_line)"
 
@@ -1098,8 +1210,8 @@ hreset
 D1=$(hdoc ACME-8801-w.md "scripts/c.sh")
 put_rival scripts/a.sh
 hbranch feat/acme-3031-h14 scripts/a.sh scripts/c.sh
-run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h14=$?
-assert_eq "bypass control: without a bypass the rival refuses (rc=1)" "1" "$rc_h14"
+run_h >/dev/null 2>"$TMP_ROOT/h.err"
+contains "bypass control: without a bypass the rival is warned" "$(cat "$TMP_ROOT/h.err")" "WARN holds: scripts/a.sh"
 mkdir -p "$H_REG"
 : > "$H_REG/OFF"
 run_h >/dev/null 2>"$TMP_ROOT/h.err"; rc_h14a=$?
@@ -1231,6 +1343,19 @@ assert_eq "ordinary update: registration refusal retains rival hold" "$(trow "$H
 echo "TEST: PR claim — no row of this run reached the real register"
 real_hits=$(grep -rl -- "$TMP_ROOT" "$REAL_HOME/.himmel/state/holds" 2>/dev/null || true)
 assert_eq "the real register holds nothing of this run" "" "$real_hits"
+
+echo "TEST: --notify-ready refuses before publishing when no chief wake target is reachable"
+printf 'feat(x): wake check\n' > "$TMP_ROOT/nr-title"
+printf '## User summary\nx\n' > "$TMP_ROOT/nr-body"
+env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID \
+    bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --notify-ready >"$TMP_ROOT/nr.out" 2>"$TMP_ROOT/nr.err"; rc_nr=$?
+assert_eq "no wake target exits 2" "2" "$rc_nr"
+contains "no wake target says so" "$(cat "$TMP_ROOT/nr.err")" "READY-WAKE REFUSED: no chief wake target reachable"
+env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID \
+    bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --chief-thread 'bad id' >/dev/null 2>&1; rc_bad=$?
+assert_eq "invalid chief thread exits 2" "2" "$rc_bad"
+bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --chief-thread >/dev/null 2>&1; rc_arg=$?
+assert_eq "--chief-thread without a value is a usage error" "1" "$rc_arg"
 
 echo
 echo "===================================="

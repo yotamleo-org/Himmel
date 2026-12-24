@@ -208,6 +208,14 @@ chmod +x "$tmp/bin/judge-call"
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call" GO_GATE="$HERE/../lib/go-gate.sh" VSCOPE
 export CR_PROFILE=none; unset CR_MERGE_GATE_OK
 export STUB_JUDGED="$tmp/judged" STUB_MERGED="$tmp/merged"
+cat > "$tmp/route-ok.mjs" <<'JS'
+process.stdout.write(JSON.stringify({ model: 'stub-routed-model', effort_sent: 'stub-effort' }));
+JS
+cat > "$tmp/route-fail.mjs" <<'JS'
+process.stderr.write('router down\n');
+process.exit(3);
+JS
+export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 GREEN='pass
 pass'
 sreset() {
@@ -223,7 +231,8 @@ sreset
 sweep
 check    "5: sweep exits 0" "$rc" "0"
 check    "5: a green dependency-only PR is judged once" "$(judged)" "1"
-contains "5: the judge runs on sonnet with a 0.50 budget" "$(cat "$STUB_JUDGED")" "--model claude-sonnet-5-5 --max-budget-usd 0.50"
+contains "5: the judge runs on the routed model with a 0.50 budget" "$(cat "$STUB_JUDGED")" "--model stub-routed-model --max-budget-usd 0.50"
+contains "5: the judge runs on the routed effort" "$(cat "$STUB_JUDGED")" "--effort stub-effort"
 check    "5: the dependabot-go row is recorded" "$(jq -r 'select(.kind=="dependabot-go") | "\(.pr) \(.head)"' "$LEDGER")" "$PR $SHA"
 check    "5: it is merged now at the judged head, never left on auto-merge" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 contains "5: the summary counts it" "$out" "dependabot-go sweep: merged=1 skipped=0"
@@ -285,6 +294,14 @@ check    "5: a judge NO-GO is never merged" "$(merged)" ""
 check    "5: a judge NO-GO records no row" "$(rows)" "0"
 sweep
 check    "5: a NO-GO head is not judged again" "$(judged)" "1"
+
+sreset; export DEPENDABOT_ROUTE_MJS="$tmp/route-fail.mjs"
+sweep
+check    "5: a router failure runs no judge call (fail closed)" "$(judged)" "0"
+check    "5: a router failure merges nothing" "$(merged)" ""
+contains "5: a router failure says so" "$out" "route.mjs gave no model"
+check    "5: a router failure leaves no claim held" "$(find "$(dirname "$LEDGER")/dependabot-judged" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')" "0"
+export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 
 sreset; export DEPENDABOT_JUDGE_CALL="$tmp/bin/no-such-judge"
 sweep

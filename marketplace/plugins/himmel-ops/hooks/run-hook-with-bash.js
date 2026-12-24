@@ -22,6 +22,8 @@ const {
   isProjectMember,
   isWatchdogMember,
   loadIntegrityRecord,
+  repairCommand,
+  repairSkip,
   takeUnvouchedNotice,
   takeWatchdogSkipNotice,
   verifyProjectHookIntegrity,
@@ -753,7 +755,7 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
     seen.set(member, occurrence);
     const integrity = verifyProjectHookIntegrity(member, sessionId, integrityCache);
     if (!integrity.ok) {
-      denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
+      denyIntegrityMismatch(member, integrity.relPath, integrity.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
       continue;
     }
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
@@ -771,11 +773,20 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
 }
 
 const NEXT_MEMBER = Symbol('next-member');
+const REPAIR_SKIP = Symbol('repair-skip');
+
+function repairLine(member, hookInput) {
+  return `himmel hook-integrity: REPAIR ${repairCommand(hookInput)} — ${path.basename(member)} drifted from its pin and was not run for this call`;
+}
 
 function gateMemberIntegrity(member, ctx, st) {
   const integrity = verifyProjectHookIntegrity(member, ctx.sessionId, ctx.integrityCache);
   if (!integrity.ok) {
-    denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
+    if (repairSkip(member, integrity, ctx.hookInput, ctx.sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(member, ctx.hookInput)}\n`);
+      return REPAIR_SKIP;
+    }
+    denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
     const notice = skipNotice(ctx.hookInput, member, integrity);
     if (notice === null) return 2;
     const output = { systemMessage: notice };
@@ -962,15 +973,16 @@ function runChainMember(member, ctx, st) {
   st.occurrences.set(basename, st.occurrence);
   const gated = gateMemberIntegrity(member, ctx, st);
   if (gated !== undefined) {
+    const skipped = gated === NEXT_MEMBER || gated === REPAIR_SKIP;
     st.runs.push({
       member: basename,
       occurrence: st.occurrence,
-      outcome: gated === NEXT_MEMBER ? 'skip' : 'deny',
-      reason: 'INTEGRITY',
+      outcome: skipped ? 'skip' : 'deny',
+      reason: gated === REPAIR_SKIP ? 'INTEGRITY-REPAIR' : 'INTEGRITY',
       elapsed: 0,
-      ...(gated === NEXT_MEMBER ? {} : { denyLine: denyLine('hook script differs from its integrity record') }),
+      ...(skipped ? {} : { denyLine: denyLine('hook script differs from its integrity record') }),
     });
-    return gated === NEXT_MEMBER ? undefined : gated;
+    return skipped ? undefined : gated;
   }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
   const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
@@ -1242,7 +1254,7 @@ function guardPayload(input, hookInput) {
   return JSON.stringify({ ...hookInput, tool_input: { ...toolInput, command: unrolled } });
 }
 
-function translatedInput(input, sessionId, integrityCache, hookScript) {
+function translatedInput(input, sessionId, integrityCache, hookScript, hookInput) {
   let libs;
   try {
     libs = verifyRunnerLibs(__dirname, sessionId, integrityCache, hookScript !== undefined && isNeverBypassHook(hookScript));
@@ -1252,7 +1264,11 @@ function translatedInput(input, sessionId, integrityCache, hookScript) {
   if (!libs.ok) {
     const call = parseJsonObject(input);
     if (!(call && typeof call.tool_name === 'string')) return { text: input };
-    denyIntegrityMismatch(__filename, libs.relPath, libs.reason);
+    if (repairSkip(__filename, libs, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(libs.relPath, hookInput)}\n`);
+      return { text: input };
+    }
+    denyIntegrityMismatch(__filename, libs.relPath, libs.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
     return { refuse: `harness tool translation files failed their integrity check (${libs.relPath})` };
   }
   let result;
@@ -1282,7 +1298,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
   const integrityCache = new Map();
-  const translated = translatedInput(input, sessionId, integrityCache);
+  const translated = translatedInput(input, sessionId, integrityCache, undefined, hookInput);
   if (translated.refuse) return 2;
   const memberInput = translated.text;
   const memberCall = memberInput === input ? hookInput : parseJsonObject(memberInput);
@@ -1343,6 +1359,7 @@ const GIT_REDIRECT_VARS = [
   'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG',
   'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
 ];
+const REPAIR_REFUSE_ENV = [...GIT_REDIRECT_VARS, 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH'];
 
 function scrubbedGitEnv() {
   const env = { ...process.env };
@@ -1517,7 +1534,7 @@ function main() {
   if (input === null) input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
-  const translated = translatedInput(input, sessionId, undefined, hookScript);
+  const translated = translatedInput(input, sessionId, undefined, hookScript, hookInput);
   if (translated.refuse) process.exit(2);
   const integrity = verifyProjectHookIntegrity(hookScript, sessionId);
   if (!integrity.ok) {
@@ -1535,7 +1552,12 @@ function main() {
       process.exitCode = 0;
       return;
     }
-    denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason);
+    if (repairSkip(hookScript, integrity, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(hookScript, hookInput)}\n`);
+      process.exitCode = 0;
+      return;
+    }
+    denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
     process.exitCode = skipOnNonGatingEvent(hookInput, hookScript, integrity) ? 0 : 2;
     if (report) {
       try {

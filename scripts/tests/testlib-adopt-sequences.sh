@@ -162,7 +162,6 @@ remaining() {
   if [ "$?" -gt 1 ]; then echo "snapshot-diff-failed"; return; fi
   grep -E '^[<>]' "$d/snap.diff" | awk '{print $NF}' | sort -u | grep -vE "$ALLOWLIST_RE" | while IFS= read -r p; do
     if [ "$STRICT" -ne 1 ]; then
-      [ "$p" = home/.claude/.i-have-adhd-always ] && continue
       [ "$p" = home/proj/.gitignore ] && [ "$(cat "$d/$p")" = ".claude/worktrees/" ] && continue
     fi
     case "$p" in
@@ -181,6 +180,7 @@ row() { echo "$1 $2" >> "$X/rows"; }
 
 fixture_env() {
   export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" STUB_STATE="$X/state" STUB_TEMPLATE="$R/docs/setup/settings-template.json" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel"
+  export HIMMEL_LUNA_CONFIG_PATH="$X/home/.himmel/config.json"
   export PATH="$X/bin"
   unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED
 }

@@ -103,8 +103,19 @@ else
     PROFILES="$(cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --list)" || die 2 "cannot list profiles"
 fi
 
-# prim-ok: scratch dir removed by the EXIT trap below
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || die 2 "mktemp failed"
+TMP_BASE=""
+# shellcheck source=scripts/lib/himmel-tmp.sh
+if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
+else
+    TMP_BASE=""
+    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
+fi
+
+if [ -n "$TMP_BASE" ] && WORK="$(himmel_tmp_mkdir t3pi)"; then :
+else
+    # prim-ok: no usable disk temp root, so the scratch dir falls back to the system default
+    WORK="$(mktemp -d -t t3pi.XXXXXX)" || die 2 "mktemp failed"
+fi
 trap 'rm -rf "$WORK"' EXIT
 
 purposes() {
@@ -276,14 +287,6 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
     die 2 "cannot write $DENY_FILE"
 fi
 DENY_ARGS="--settings $DENY_FILE"
-
-TMP_BASE=""
-# shellcheck source=scripts/lib/himmel-tmp.sh
-if . "$HERE/../lib/himmel-tmp.sh" && TMP_BASE="$(himmel_tmp_root)"; then :
-else
-    TMP_BASE=""
-    echo "provider-instances: warning: no usable disk temp root (HIMMEL_TMP_ROOT); no instance gets a TMPDIR" >&2
-fi
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
@@ -459,6 +462,34 @@ else
         || die 2 "maintainer entry restore failed"
 fi
 
+AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
+    || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
+AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
+AC_ON=0
+# shellcheck source=scripts/lib/context-defaults.sh
+if . "$HERE/../lib/context-defaults.sh" && context_defaults_enabled; then AC_ON=1; fi
+# shellcheck disable=SC2016
+AC_JQ='
+  def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
+  def covered($list): ((.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | rtrimstr(".json")] | any(. as $n | $list | index($n) != null));
+  def ismaint: (.key | test("^claudeAgent_maintainer-"; "i"))
+    or (((.value.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1] | select(test("^maintainer-.*\\.json$"; "i"))] | length) > 0);
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.value | type) == "object" and .value.driver == "claudeAgent"
+               and ($maint == 1 or $on == 0 or (ismaint | not))
+               and ((.key | startswith("claudeAgent_") and listed($ac.profiles)) or (.value | covered($ac.profiles))))
+      | .key) as $id (.;
+    .providerInstances[$id] |= (
+      (if has("environment") and .environment != null then .environment else [] end) as $env
+      | if ($env | type) != "array" then .
+        elif $on == 1 then
+          (if ([$env[] | objects | .name] | index($name)) then . else .environment = $env + [{name: $name, value: ($ac.window | tostring)}] end)
+        elif has("environment") and .environment != null then
+          .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
+        else . end))'
+NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
+    || die 2 "autocompact ceiling merge failed"
+
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
     for oid in $ONLY; do
@@ -498,6 +529,21 @@ else
     [ "$REORDER" = 0 ] || echo "provider-instances: moves claudeAgent_maintainer-hooks to the last key of providerInstances"
 fi
 
+TDIRS=""
+if [ -n "$TMP_BASE" ]; then
+    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
+        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
+        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
+fi
+if [ "$MODE" != apply ]; then
+    echo "provider-instances: dry run scratch folder $WORK (removed on exit)" >&2
+    while IFS= read -r tdir; do
+        [ -z "$tdir" ] || echo "provider-instances: dry run would make $tdir" >&2
+    done <<EOF
+$TDIRS
+EOF
+fi
+
 echo ""
 echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
 printf '%s' "$NEW" | jq -r '
@@ -523,9 +569,6 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
-    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
-        | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
-        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
         [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"

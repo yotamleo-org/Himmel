@@ -38,7 +38,15 @@ fi
 [ "$*" = "$(cat "$FIXTURE/$seam.argv")" ] || exit 97
 if [ -f "$FIXTURE/$seam.slow" ]; then
     if [ "$(cat "$FIXTURE/$seam.slow")" = escape ]; then
-        exec setsid --wait bash -c 'echo up > "$0.up"; sleep 12; :' "$FIXTURE/marker-child"
+        if command -v setsid >/dev/null 2>&1; then
+            exec setsid --wait bash -c 'echo up > "$0.up"; sleep 12; :' "$FIXTURE/marker-child"
+        fi
+        exec python3 -I -c 'import os,sys
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    os.execvp("bash", ["bash", "-c", "echo up > \"$0.up\"; sleep 12; :", sys.argv[1]])
+os.waitpid(pid, 0)' "$FIXTURE/marker-child"
     fi
     [ "$(cat "$FIXTURE/$seam.slow")" != trap ] || trap '' TERM
     ps -o pgid= $$ | tr -d ' ' > "$FIXTURE/$seam.pgid"
@@ -383,7 +391,8 @@ r_banner() {
     newcase; snap "$(d "$P-8020" 'listed LOCAL')"; keys $KP-8020; touch_at "$((NOW - 2400))" "$SNAP.fp"; run_case
     expect $KP-8020 ready; has ' pass_age_s=2400 '
     local first
-    for first in '# gh-stall GH-STALL graphql 400s' '# quota-pause QUOTA-PAUSE core until 12:00'; do
+    for first in '# gh-stall GH-STALL graphql 400s' '# quota-pause QUOTA-PAUSE core until 12:00' \
+        '# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged 2026-11-28T04:18:00Z'; do
         newcase; echo "$first" > "$C/one.rows"; install_snap "$C/one.rows"; keys $KP-8020; run_script
         banner "$first"
     done
@@ -413,7 +422,7 @@ r_order() {
     keys $KP-8020 $KP-9432 $KP-9816
     bucket 'FAILED '"$KP"'-8020 x' 'FAILED '"$KP"'-9432 x' 'FAILED '"$KP"'-9816 x'
     cp "$FX/chains-handmade.json" "$C/focus-chains.json"
-    sed -i 's/"unknown": \[/"unknown": ["'"$KP"'-9432", "'"$KP"'-8020", /' "$C/focus-chains.json"; run_case  # gnu-ok: Linux-only suite
+    sed -i.bak 's/"unknown": \[/"unknown": ["'"$KP"'-9432", "'"$KP"'-8020", /' "$C/focus-chains.json"; rm -f "$C/focus-chains.json.bak"; run_case
     expect $KP-8020 dispatch:blocker; expect $KP-9432 running; expect $KP-9816 file-held
 }
 
@@ -484,7 +493,7 @@ needs-chief-note blocker partial-merge resume-brief proof-missing label type pla
 classification-blocked owed-step stackable unowned spec-needs-operator design-row lane-local lane-cloud lane-resume
 lane-series lane-design hold-live-worker hold-open-pr hold-held-list hold-series hold-listed overlap overlap-unknown
 warn-names warn warn-upper summary summary-resume summary-live summary-prs summary-merged dropped-from owner-unknown-line
-quota-pause gh-stall pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
+quota-pause gh-stall pool-timeout pool-parked readiness-held pool-unchecked readiness-blind counts-blind counts bucket-failed
 bucket-none bucket-approved bucket-done bucket-in bucket-outside rounds-keys rounds-next rounds-error'''.split()
 bad = ['no entry for %s' % k for k in WANT if k not in table]
 cache = {}

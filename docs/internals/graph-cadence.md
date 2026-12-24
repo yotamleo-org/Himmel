@@ -46,9 +46,20 @@ hands to `merge-on-green.sh` as an explicit selector — never the default
 branch after `graph-publish.sh`'s `restore_branch` puts it back) matches
 what `graph-publish.sh` actually creates.
 
+A worktree this script owns (its `.owner` marker) whose `.git` gitfile is
+missing, dangling or re-registered elsewhere is moved aside and recreated on the
+next run. Its untracked `graphify-out/` files are copied back (tracked ones come
+from `HEAD`), and the replaced directory is kept beside it as
+`<worktree>.broken.*` for you to remove. It never runs a global
+`git worktree prune`.
+
 ## Schedule / inspect / remove
 
-Scheduling, inspecting and removing go through the shared `scripts/luna/graphmap-cadence.sh` (there is no separate scheduling command for this step); its `--help` usage text lists `arm`, `status`, `disarm` and `post-merge` with every flag.
+Scheduling, inspecting and removing go through the shared `scripts/luna/graphmap-cadence.sh` (there is no separate scheduling command for this step); its `--help` usage text lists `arm`, `status`, `disarm`, `converge` and `post-merge` with every flag.
+
+`himmelctl ensure` converges a failing or stale `cadence-runs-graphmap` row by
+running `converge`: each armed free runner (AST, publish) runs once. A billed
+runner is never run from there.
 
 The Luna graph tasks (`HIMMEL-GraphMap-Luna`, `HIMMEL-GraphMapAst-Luna`,
 `HIMMEL-GraphSemantic-Luna`) are off by default: a bare `arm`

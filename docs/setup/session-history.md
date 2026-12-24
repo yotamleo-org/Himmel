@@ -147,7 +147,7 @@ safe gap.
 
 Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
 (the place other scheduled jobs report), and `/himmel-doctor` check
-`C140-history-copy-schedule` warns when the last successful copy is older than
+`C149-history-copy-schedule` warns when the last successful copy is older than
 the longest safe gap, using the retention in your Claude Code settings
 (`cleanupPeriodDays`, read only; 30 when it is not set). If it warns, run the
 command it prints, then `status`.
@@ -167,6 +167,18 @@ zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
 This decompresses to the screen and changes nothing. Putting an archived
 transcript back into Claude Code's store so `/resume` lists it is **not
 supported** by this page: the vendor pages do not describe it.
+
+## Prune the copy
+
+- The compressed copy is pruned at **180 days** by default; `--days` or the setting `HIMMEL_HISTORY_PRUNE_DAYS` changes it.
+- `bash scripts/history/prune-history-copy.sh --dest ~/session-archive` is a dry run that removes nothing; add `--apply` to remove (`--max-files <n>` caps a run, exit 3 means run again), each file after a row in `prune-manifest.tsv`.
+
+## Antigravity history
+
+Antigravity data kept by T3 grows without bound. Keep the copy first, then clean:
+`bash scripts/t3/agy-history-clean.sh run` is an opt-in dry run by default; a real run needs
+`--apply --copy-confirmed`, and the second flag says the verified copy exists. Details:
+[T3 Antigravity profiles](../internals/t3-antigravity-profiles.md#history-cleanup-opt-in).
 
 ## Ask your agent
 

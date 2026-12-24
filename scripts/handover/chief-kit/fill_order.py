@@ -11,10 +11,16 @@ A bucket is {"id", "title", "waves": [[KEY, ...], ...], "hold": wake | [wake, ..
 a new revision) or `bucket:<id>` (fires when every key of that bucket is done by the caller's done rule).
 
 Library: load(path, done) returns an Order (rev, rank, parked, overlay, plan, warn, state). It is the only reader.
-CLI (run by priority.sh, which resolves --path): show, propose, apply.
+Optional tracks are a nonempty ordered array of {id, title, kind: ordered|parallel,
+rank?: nonnegative integer, keys?: [...], epics?: [...], sectors?: [...],
+labels?: [...], default?: true}. Rank is for display, independent of bucket rank.
+CLI: show, propose, apply, check-tracks --version V, export-json [--tickets-json FILE]. Supply an array
+of {key, epic?, sector?, labels?: [...]} for the desired open-ticket snapshot.
+Placements map keys to track IDs or null for uncovered tickets.
 
-Exit: 0 ok; 1 invalid candidate; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
-(commit, doc); 5 the record is stale or unreadable.
+Exit: 0 ok; 1 invalid candidate or ticket snapshot, or an open ticket with no track; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
+(commit, doc); 5 the record is stale or unreadable,
+or the mirror cannot be read or has no ticket of the version.
 """
 import argparse
 import datetime
@@ -38,6 +44,10 @@ GIT_SCRUB = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GI
 LINE_FIELDS = {'rev', 'prev', 'confirm', 'at', 'by', 'decision', 'words', 'yes', 'plan', 'overlay'}
 
 
+def candidate_fields(rec):
+    return {k: rec[k] for k in ('plan', 'overlay', 'tracks') if k in rec}
+
+
 class Order:
     """What a record says: state is absent, ok, stale (the newest line before the first bad line is in force) or unreadable."""
 
@@ -48,10 +58,42 @@ class Order:
         self.tip = ''
         self.plan = {'buckets': []}
         self.overlay = None
+        self.tracks = []
         self.rank = {}
         self.parked = {}
         self.held = {}
         self.warn = ''
+
+    def place_ticket(self, ticket):
+        """First track in record order wins within each specificity level."""
+        for field, value in (('keys', ticket['key']), ('epics', ticket.get('epic')),
+                             ('sectors', ticket.get('sector'))):
+            for track in self.tracks:
+                if value in track.get(field, ()):
+                    return track['id']
+        for track in self.tracks:
+            if any(label in track.get('labels', ()) for label in ticket.get('labels', [])):
+                return track['id']
+        return next((t['id'] for t in self.tracks if t.get('default')), None)
+
+
+def resolve_tracks(order, tickets):
+    if not isinstance(tickets, list):
+        raise ValueError('tickets must be an array')
+    placements = {}
+    for ticket in tickets:
+        if not isinstance(ticket, dict) or not isinstance(ticket.get('key'), str) or not KEY_RE.fullmatch(ticket['key']):
+            raise ValueError('each ticket needs a valid key')
+        key = ticket['key']
+        if key in placements:
+            raise ValueError('duplicate ticket ' + key)
+        if any(ticket.get(f) is not None and not isinstance(ticket[f], str) for f in ('epic', 'sector')):
+            raise ValueError('expected epic and sector strings for ' + key)
+        labels = ticket.get('labels', [])
+        if not isinstance(labels, list) or not all(isinstance(v, str) for v in labels):
+            raise ValueError('expected a labels array of strings for ' + key)
+        placements[key] = order.place_ticket(ticket)
+    return placements
 
 
 def real_date(text):
@@ -63,7 +105,7 @@ def real_date(text):
 
 
 def canonical(cand):
-    return json.dumps({'plan': cand['plan'], 'overlay': cand['overlay']}, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return json.dumps(candidate_fields(cand), sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
 def confirm_code(rev_in_force, cand):
@@ -86,10 +128,47 @@ def wakes_of(bucket):
     return [hold] if isinstance(hold, str) else list(hold)
 
 
+def check_tracks(tracks):
+    if not isinstance(tracks, list) or not tracks:
+        return ['tracks must be a non-empty array']
+    rules = ('keys', 'epics', 'sectors', 'labels')
+    fields = {'id', 'title', 'kind', 'rank', 'default', *rules}
+    ids = set()
+    default = None
+    for t in tracks:
+        if not isinstance(t, dict) or set(t) - fields:
+            return ['invalid track object or unknown field']
+        tid = t.get('id')
+        if not isinstance(tid, str) or not ID_RE.fullmatch(tid):
+            return ['invalid track id']
+        if tid in ids:
+            return ['duplicate track id ' + tid]
+        ids.add(tid)
+        if not isinstance(t.get('title'), str) or not t['title'].strip():
+            return ['missing title for track ' + tid]
+        if t.get('kind') not in ('ordered', 'parallel'):
+            return ['invalid track kind for ' + tid]
+        if 'rank' in t and (type(t['rank']) is not int or t['rank'] < 0):
+            return ['invalid rank for track ' + tid]
+        if 'default' in t:
+            if t['default'] is not True or default:
+                return ['only one track may specify default: true']
+            default = tid
+        for rule in rules:
+            if rule not in t:
+                continue
+            values = t[rule]
+            if not isinstance(values, list) or not values or not all(
+                    isinstance(v, str) and v.strip() == v and v and
+                    (rule not in ('keys', 'epics') or KEY_RE.fullmatch(v)) for v in values):
+                return ['invalid %s for track %s' % (rule, tid)]
+    return []
+
+
 def check_candidate(cand):
-    if not isinstance(cand, dict) or set(cand) != {'plan', 'overlay'}:
-        return ['a candidate is an object with exactly plan and overlay']
-    errs = []
+    if not isinstance(cand, dict) or set(cand) - {'tracks'} != {'plan', 'overlay'}:
+        return ['a candidate has plan, overlay and optional tracks']
+    errs = check_tracks(cand['tracks']) if 'tracks' in cand else []
     plan, ov = cand['plan'], cand['overlay']
     if not isinstance(plan, dict) or set(plan) != {'buckets'} or not isinstance(plan['buckets'], list):
         return ['plan is an object with exactly a buckets list']
@@ -213,7 +292,7 @@ def parse_line(text, n, prev_hash):
         rec = json.loads(text)
     except ValueError:
         return 'not JSON', None
-    if not isinstance(rec, dict) or not LINE_FIELDS == set(rec):
+    if not isinstance(rec, dict) or set(rec) - {'tracks'} != LINE_FIELDS:
         return 'not a revision line (fields: %s)' % ', '.join(sorted(LINE_FIELDS)), None
     if type(rec['rev']) is not int or rec['rev'] != n:
         return 'rev is %r, want %d' % (rec['rev'], n), None
@@ -224,7 +303,7 @@ def parse_line(text, n, prev_hash):
     for f in ('at', 'by', 'words', 'yes'):
         if not isinstance(rec[f], str) or not rec[f].strip():
             return '%s is empty' % f, None
-    errs = check_candidate({'plan': rec['plan'], 'overlay': rec['overlay']})
+    errs = check_candidate(candidate_fields(rec))
     if errs:
         return errs[0], None
     if rec['confirm'] != confirm_code(n - 1, rec):
@@ -263,6 +342,7 @@ def load(path, done=None):
         return o
     o.state = 'stale' if bad else 'ok'
     o.rev, o.tip, o.plan, o.overlay = good['rev'], prev, good['plan'], good['overlay']
+    o.tracks = good.get('tracks', [])
     o.rank, o.parked, o.held = compute(good, done)
     return o
 
@@ -324,11 +404,15 @@ def render(head, cand, held, show_keys, done):
         lines.append('overlay: none')
     lines.append('plan:' if cand['plan']['buckets'] else 'plan: no buckets')
     bucket_lines(cand['plan']['buckets'])
+    for track in cand.get('tracks', []):
+        lines.append('track: ' + json.dumps(track, sort_keys=True, ensure_ascii=False))
     return '\n'.join(lines)
 
 
 def change_list(cur, cand, done):
     out = []
+    if cur.tracks != cand.get('tracks', []):
+        out.append('tracks replaced' if 'tracks' in cand else 'all tracks removed')
     old_ov, new_ov = cur.overlay, cand['overlay']
     if old_ov is None and new_ov is not None:
         out.append('overlay opens: %s "%s"' % (new_ov['kind'], new_ov['title']))
@@ -393,6 +477,66 @@ def refuse_unless_ok(o):
         die(5, 'the record %s is %s (%s); %s' % (o.path, o.state, o.warn, repair_hint(o)))
 
 
+def cmd_export(args, done):
+    order = load(args.path, done)
+    refuse_unless_ok(order)
+    tickets = read_candidate(args.tickets_json) if args.tickets_json is not None else []
+    try:
+        placements = resolve_tracks(order, tickets)
+    except ValueError as e:
+        die(1, str(e))
+    print(json.dumps(dict(state=order.state, rev=order.rev, plan=order.plan, overlay=order.overlay,
+                          tracks=order.tracks, placements=placements), sort_keys=True))
+    return 0
+
+
+def mirror_tickets(directory, version):
+    """(tagged, tickets): how many mirrored tickets carry the version, and the open ones in export-json's ticket shape."""
+    tagged, tickets = 0, []
+    for name in sorted(os.listdir(directory)):
+        if not (name.endswith('.md') and KEY_RE.fullmatch(name[:-len('.md')])):
+            continue
+        with open(os.path.join(directory, name), encoding='utf-8') as fh:
+            head, end, _ = fh.read().partition('\n---\n')
+        rows = dict(row.split(': ', 1) for row in head.split('\n') if ': ' in row and not row.startswith(' '))
+        missing = [k for k in ('statusCategory', 'fixVersions') if k not in rows]
+        if missing or not end:
+            raise ValueError('%s has no %s line' % (name, missing[0] if missing else 'closing ---'))
+        front = {k: json.loads(rows.get(k, 'null')) for k in ('statusCategory', 'fixVersions', 'parent', 'sector', 'labels')}
+        if not isinstance(front['fixVersions'], list):
+            raise ValueError('%s: fixVersions is not a list' % name)
+        if version in front['fixVersions']:
+            tagged += 1
+            if front['statusCategory'] != 'Done':
+                tickets.append({'key': name[:-len('.md')], 'epic': front['parent'], 'sector': front['sector'],
+                                'labels': front['labels'] or []})
+    return tagged, tickets
+
+
+def cmd_check_tracks(args, done):
+    order = load(args.path, done)
+    if order.state != 'ok':
+        die(5, 'the record %s is %s (%s), so no ticket was checked' % (args.path, order.state, order.warn or 'no record'))
+    project = os.environ.get('JIRA_PROJECT_KEY', '')
+    if not project and not os.environ.get('HOLDS_MIRROR'):
+        die(2, 'set JIRA_PROJECT_KEY to name the mirror to check')
+    directory = mirror_dir(project)
+    try:
+        tagged, tickets = mirror_tickets(directory, args.version)
+        placements = resolve_tracks(order, tickets)
+    except (OSError, ValueError, TypeError) as e:
+        die(5, 'the mirror %s cannot be read: %s' % (directory, e))
+    if not tagged:
+        die(5, 'no ticket in %s carries %s, so nothing was checked' % (directory, args.version))
+    missing = sorted((k for k, track in placements.items() if track is None), key=lambda k: int(k.rsplit('-', 1)[1]))
+    if missing:
+        print('no track: %s' % ' '.join(missing))
+        print('%d of %d open %s tickets have no track in r%d' % (len(missing), len(tickets), args.version, order.rev))
+        return 1
+    print('%d open %s tickets, all on a track (r%d)' % (len(tickets), args.version, order.rev))
+    return 0
+
+
 def cmd_show(args, done):
     o = load(args.path, done)
     if args.line:
@@ -411,7 +555,7 @@ def cmd_show(args, done):
     if o.state == 'unreadable':
         print('fill-order unreadable: %s' % o.path)
         return 0
-    print(render('fill-order r%d %s%s' % (o.rev, o.path, ' (stale)' if o.state == 'stale' else ''), {'plan': o.plan, 'overlay': o.overlay}, o.held, args.keys, done))
+    print(render('fill-order r%d %s%s' % (o.rev, o.path, ' (stale)' if o.state == 'stale' else ''), {'plan': o.plan, 'overlay': o.overlay, 'tracks': o.tracks}, o.held, args.keys, done))
     return 0
 
 
@@ -504,7 +648,7 @@ def cmd_apply(args, done):
             die(3, 'the record moved to r%d while this apply ran; run propose again' % cur.rev)
         rec = {'rev': cur.rev + 1, 'prev': cur.tip, 'confirm': args.confirm,
                'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'by': args.by,
-               'decision': args.decision, 'words': words, 'yes': yes, 'plan': cand['plan'], 'overlay': cand['overlay']}
+               'decision': args.decision, 'words': words, 'yes': yes, **cand}
         text = json.dumps(rec, separators=(',', ':'), ensure_ascii=False)
         size = os.path.getsize(args.path)
         if size:
@@ -548,6 +692,12 @@ def cmd_apply(args, done):
 def main(argv):
     ap = argparse.ArgumentParser(prog='fill_order.py')
     sub = ap.add_subparsers(dest='verb', required=True)
+    e = sub.add_parser('export-json')
+    e.add_argument('--path', required=True)
+    e.add_argument('--tickets-json')
+    c = sub.add_parser('check-tracks')
+    c.add_argument('--path', required=True)
+    c.add_argument('--version', required=True)
     s = sub.add_parser('show')
     s.add_argument('--path', required=True)
     s.add_argument('--line', action='store_true')
@@ -567,7 +717,7 @@ def main(argv):
     args = ap.parse_args(argv)
     import holds  # noqa: E402  the caller's done rule for the CLI is the mirror's
     done = holds.mirror_done
-    return {'show': cmd_show, 'propose': cmd_propose, 'apply': cmd_apply}[args.verb](args, done)
+    return {'export-json': cmd_export, 'check-tracks': cmd_check_tracks, 'show': cmd_show, 'propose': cmd_propose, 'apply': cmd_apply}[args.verb](args, done)
 
 
 if __name__ == '__main__':

@@ -383,7 +383,7 @@ function cli(argv) {
 
 module.exports = {
   load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
-  itemMembership, hasDeliberateOverride, recordedDesired, additiveReconcile, dropRetiredItems,
+  itemMembership, hasDeliberateOverride, recordedProfileCategory, recordedDesired, additiveReconcile, dropRetiredItems,
   addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,
 };
 

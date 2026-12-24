@@ -6,7 +6,7 @@
 set -u
 
 BASH32_SHA256=3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4
-BASH32_URL=https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+BASH32_URLS="https://ftpmirror.gnu.org/gnu/bash/bash-3.2.57.tar.gz https://mirrors.kernel.org/gnu/bash/bash-3.2.57.tar.gz https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz"
 
 refuse() { echo "check-bash32-parse: $1" >&2; exit 2; }
 usage() { refuse "usage: check-bash32-parse.sh --bash <path> | --build <dir>"; }
@@ -52,7 +52,7 @@ work="$(tmpdir)" || refuse "cannot make a temp dir"
 trap '"$rm_bin" -rf "$work"' EXIT
 
 build() {
-    local dir="$1" tarball got
+    local dir="$1" tarball got url
     case ":$PATH:" in *::* | *:[^/]*) refuse "--build requires absolute PATH entries" ;; esac
     mkdir -p -- "$dir" || refuse "cannot make $dir"
     dir="$(CDPATH='' cd -- "$dir" && pwd && printf x)" || refuse "cannot enter $1"
@@ -60,8 +60,17 @@ build() {
     dir=${dir%$'\n'}
     tarball="$dir/bash-3.2.57.tar.gz"
     if [ ! -f "$tarball" ]; then
-        curl -fsSL --retry 3 -o "$work/fetched" "$BASH32_URL" || refuse "cannot fetch $BASH32_URL"
-        mv "$work/fetched" "$tarball" || refuse "cannot store $tarball"
+        for url in $BASH32_URLS; do
+            if curl -fsSL --connect-timeout 15 --max-time 60 --retry 2 --retry-max-time 60 -o "$work/fetched" "$url"; then
+                got="$(sha256_hex "$work/fetched")" || refuse "cannot hash the download from $url"
+                [ "$got" = "$BASH32_SHA256" ] || refuse "sha256 mismatch for the download from $url"
+                mv "$work/fetched" "$tarball" || refuse "cannot store $tarball"
+                break
+            fi
+            echo "check-bash32-parse: cannot fetch $url" >&2
+            "$rm_bin" -f "$work/fetched"
+        done
+        [ -f "$tarball" ] || refuse "cannot fetch bash-3.2.57 from any mirror"
     fi
     got="$(sha256_hex "$tarball")" || refuse "cannot hash $tarball"
     [ "$got" = "$BASH32_SHA256" ] || refuse "sha256 mismatch for $tarball"

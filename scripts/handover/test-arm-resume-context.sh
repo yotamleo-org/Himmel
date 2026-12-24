@@ -268,7 +268,7 @@ rc=$?
 assert_rc "e1: chief handover, no --context, exits 0" 0 "$rc"
 assert_contains "e1: guard line defaults chief to 1m" 'context=1m (default)' "$out"
 assert_contains_either "e1: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
-assert_contains "e1: unpinned chief takes its routed Opus, 1M with no suffix" 'model=claude-opus-5-5 runs 1M without a suffix' "$out"
+assert_contains "e1: unpinned chief takes its routed Opus, 1M with no suffix" 'model=claude-opus-5-6 runs 1M without a suffix' "$out"
 
 HO_E1C=$(make_handover "arm-context-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_E1C" --dry-run 2>&1)
@@ -445,9 +445,9 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         rc=$?
         assert_rc "j4: precondition, the non-chief real arm succeeds" 0 "$rc"
         ROW_J4=$(cat "$CACHE_J4"/launch-logs/*.log 2>/dev/null)
-        assert_contains "j4: a non-chief arm writes a worker launch record with profile, lane native and role" "headed-arm-worker: profile=user lane=native model=claude-sonnet-5-5 role=resume session=" "$ROW_J4"
+        assert_contains "j4: a non-chief arm writes a worker launch record with profile, lane native and role" "headed-arm-worker: profile=user lane=native model=claude-sonnet-5-6 role=resume session=" "$ROW_J4"
         case "$ROW_J4" in
-            *" route_id="[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]" asked_effort=high"*)
+            *" route_id="[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]" asked_effort=medium"*)
                 echo "PASS j4: the resume's launch record carries its route id and asked effort" ;;
             *) echo "FAIL j4: the resume's launch record carries its route id and asked effort: '$ROW_J4'"; FAILED=$((FAILED + 1)) ;;
         esac

@@ -1772,7 +1772,7 @@ launch):
     # edit .claude/settings.json there
 
 If this is a heredoc that only MENTIONS a settings path in its body (the
-write target is some other file) and its consumer is not a bare \`cat\`, the
+write target is some other file) and its consumer is not a bare \`cat\` or \`tee\`, the
 guard cannot tell it from a write: write that file with the
 Write tool instead and retry.
 $([ "${SHFMT_NOTE:-0}" = 1 ] && echo "shfmt is not on PATH, so the heredoc could not be read as data; install shfmt (a station install goes to a test VM first).")
@@ -2145,6 +2145,7 @@ _py_body_readonly() {
             json | pathlib | collections | itertools | datetime | path | load | loads | dumps | get | keys | values | items | read | read_text | readlines | splitlines) ;;
             strip | rstrip | lstrip | find | split | join | startswith | endswith | lower | upper | expanduser | home | joinpath | exists | isfile | isdir | basename | dirname | format | append | sort | index | count) ;;
             d | data | f | k | v | x | i | j | n | e | s | t | p | h | cfg | conf | config | settings | hooks | line | lines | text | name | names | key | val | value | result | item) ;;
+            w | watch | hits | hit | sys | stdin | argv | out | rows | row | res | ok | pr | prs) ;;
             *) return 1 ;;
         esac
     done <<< "$words"
@@ -3955,7 +3956,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 elif [ "$hd_rc" -eq 0 ]; then
                     hd_text=$(printf '%s' "$hd_pos" | jq -r '
                         if length > 0
-                            and all(.[]; .prog == "cat" and .argv[0].raw == "cat" and .opaque == null
+                            and all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and .opaque == null
                                 and (.via | length) == 0 and (.assigns | length) == 0
                                 and all(.redirs[]?;
                                     if .hdoc == true then .text != null and (.text | contains("\\") | not)
@@ -4790,7 +4791,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         exit 0
     fi
 
-    [ "$mentions_settings" = "1" ] || _RO_LS=1
+    _RO_LS=1
     if [ "$TOK" = 1 ] && [ "$dir_dest" = "1" ] && [ "$dirdest_climb" = "0" ] \
         && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] \
         && [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "0" ] && [ "$t3_dest" = "0" ] \

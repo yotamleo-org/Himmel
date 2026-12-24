@@ -116,7 +116,11 @@ mkdir -p "$MEDIA"
         && ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i frames.ffconcat -c:v libx264 -pix_fmt yuv420p -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart -y raw.mp4 \
         && ffmpeg -y -v error -i raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -metadata:s:v:0 encoder= -fflags +bitexact -movflags +faststart rec.mp4 \
         && rm -f raw.mp4 \
-        && ffmpeg -hide_banner -loglevel error -i rec.mp4 -c copy -metadata title=x -y tagged.mp4
+        && ffmpeg -hide_banner -loglevel error -i rec.mp4 -c copy -metadata title=x -y tagged.mp4 \
+        && ffmpeg -y -v error -i rec.mp4 -i rec.mp4 -filter_complex hstack=inputs=2,format=yuv420p -c:v libx264 -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart ba-raw.mp4 \
+        && ffmpeg -y -v error -i ba-raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -fflags +bitexact -movflags +faststart ba.mp4 \
+        && rm -f ba-raw.mp4 \
+        && ffmpeg -hide_banner -loglevel error -i ba.mp4 -c copy -metadata title=x -y ba-tagged.mp4
 ) || { echo "FAIL - could not generate the media fixtures" >&2; exit 1; }
 
 cat > "$SUITE/mk.mjs" <<'JS'
@@ -136,6 +140,7 @@ for (const side of ['before', 'after']) {
     for (const n of ['screenshot.png', 'recording.mp4', 'transcript.txt']) { files[n] = existsSync(`${dir}/${side}/${n}`) ? sha(rd(`${side}/${n}`)) : null; assets[`${side}-${n}`] = files[n]; }
     sides[side] = { recorded_at: '2026-12-07T03:00:00Z', ref: side === 'before' ? base : head, driver_blob: blob(rd('driver.sh')), exit: side === 'before' ? 1 : 0, claim: side === 'before' ? 'fails: the thing is missing' : 'holds', size: '160x45', duration_ms: 1000, sandbox: 'bwrap', toolchain: `main@${head}`, test: false, stable: { captures: 2, gap_ms: 500, byte_identical: true }, text_hashes: { 'final.txt': sha(rd(`${side}/final.txt`)), frames }, files };
 }
+if (existsSync(`${dir}/before-after.mp4`)) assets['before-after.mp4'] = sha(rd('before-after.mp4'));
 assets['driver.sh'] = sha(rd('driver.sh'));
 assets['manifest.json'] = null;
 const m = { schema: 1, kind: 'himmel-pr-evidence', ticket: 'TEST-1', slug, pr: 12, base, head, host, tag, sandbox: 'bwrap', toolchain: `main@${head}`, test: false, driver: { path: 'scripts/evidence/drivers/test/1.sh', blob: blob(rd('driver.sh')), claim: 'the fixture claim' }, not_shown: ['the fixture path'], sides, assets, marker: `<!-- himmel:evidence-${head} -->` };
@@ -168,6 +173,7 @@ mk_clean() {
         for n in 00000 00001 00002 00003; do printf 'fixture label | fixture claim\nrow two text %s\nrow three text\n' "$n" > "$d/$side/frames/$n.txt"; done
         printf 'fixture label | fixture claim\nrow two text final\nrow three text\n' > "$d/$side/final.txt"
     done
+    cp "$MEDIA/ba.mp4" "$d/before-after.mp4"
     resync "$d" "${2:-$SLUG}" "${3:-$HOST}"
 }
 mk_clean "$CLEAN"
@@ -336,6 +342,12 @@ work n4; cp "$MEDIA/plte.png" "$W/after/screenshot.png"; resync "$W"; run_gate "
 work o2; ffmpeg -hide_banner -loglevel error -i "$MEDIA/rec.mp4" -c copy -bsf:v h264_mp4toannexb -f h264 -y "$MEDIA/raw.h264" 2>/dev/null; cp "$MEDIA/raw.h264" "$W/before/recording.mp4"; resync "$W"; run_gate "$W"; finding "(o) a raw .h264 stream named recording.mp4 gives media-shape" media-shape before/recording.mp4
 work o1; cp "$MEDIA/tagged.mp4" "$W/after/recording.mp4"; resync "$W"; run_gate "$W"; finding "(o) an MP4 with a title tag gives media-tag" media-tag after/recording.mp4
 run_gate "$CLEAN"; clean_ok "(o) the recipe MP4 passes"
+work o3; cp "$MEDIA/ba-tagged.mp4" "$W/before-after.mp4"; resync "$W"; run_gate "$W"; finding "(o) a before-after.mp4 with a title tag gives media-tag" media-tag before-after.mp4
+work o4; printf 'not a video\n' > "$W/before-after.mp4"; resync "$W"; run_gate "$W"; finding "(o) a before-after.mp4 that is not an MP4 gives media-shape" media-shape before-after.mp4
+work o5; cp "$MEDIA/rec.mp4" "$W/before-after.mp4"; resync "$W"; run_gate "$W"; clean_ok "(o) a before-after.mp4 of any even size passes"
+work o6; printf 'x' >> "$W/before-after.mp4"; run_gate "$W"; finding "(o) a changed before-after.mp4 byte gives hash-mismatch" hash-mismatch before-after.mp4
+work o7; rm -f "$W/before-after.mp4"; run_gate "$W"; finding "(o) a before-after.mp4 listed in the manifest but missing gives hash-mismatch" hash-mismatch before-after.mp4
+work o8; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); delete m.assets["before-after.mp4"]; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json"; run_gate "$W"; finding "(o) a before-after.mp4 the manifest does not list gives hash-mismatch" hash-mismatch before-after.mp4
 
 work p1; printf 'x' >> "$W/before/screenshot.png"; run_gate "$W"; finding "(p) one changed byte in an asset gives hash-mismatch" hash-mismatch before/screenshot.png
 work p2; printf '# one more\n' >> "$W/driver.sh"; run_gate "$W"; finding "(p) a changed driver.sh gives hash-mismatch" hash-mismatch driver.sh

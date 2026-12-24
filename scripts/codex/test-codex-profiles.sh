@@ -47,8 +47,8 @@ git -C "$T/pinsrc" add -A
 git -C "$T/pinsrc" -c user.name=t -c user.email=t@example.invalid commit -q -m pin || exit 1
 PIN="$(git -C "$T/pinsrc" rev-parse HEAD)"
 jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '{profiles:{
-  design:{fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
-  creative:{fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
+  design:{resolve:"addon",fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
+  creative:{resolve:"addon",fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
 
 mkdir -p "$CODEX_HOME/skills/.system/imagegen" "$CODEX_HOME/skills/userskill" "$CODEX_HOME/plugins/cache"
 printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml"
@@ -367,6 +367,15 @@ expect_ok "13 the copy drops the .git directory" test ! -e "$H/skills/taste-skil
 expect_ok "13 and keeps the skill" test -f "$H/skills/taste-skill/SKILL.md"
 bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "13 check is OK" "$?" 0
 rm -rf "$T/plug/c/skills/taste-skill/.git"
+
+fresh
+bash "$CP" --apply --profile design >/dev/null 2>&1
+mkdir "$H/skills/a1/.in_use"
+out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "15 check ignores an empty .in_use dir Claude Code adds inside a skill" "$rc:$out" "0:OK codex_design"
+expect_ok "15 apply leaves a skill with only an .in_use dir UNCHANGED" grep -qxF "UNCHANGED $H/skills/a1" <<<"$(bash "$CP" --apply --profile design 2>&1)"
+printf 'edited\n' >> "$H/skills/a1/SKILL.md"
+bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "15 check still fails on a real difference beside the .in_use dir" "$?" 1
 
 expect_ok "14 every shipped profile has a purpose and is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and .uiProfile == true)' "$HERE/codex-profiles.json"
 out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?

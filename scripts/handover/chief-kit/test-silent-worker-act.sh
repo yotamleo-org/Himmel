@@ -24,7 +24,8 @@ LIVE_PID=""
 trap '[ -z "$LIVE_PID" ] || kill "$LIVE_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 NOW="$(date +%s)"
-old() { touch -d "@$((NOW - $2 * 60))" "$1"; }
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
+old() { touch_at "$((NOW - $2 * 60))" "$1"; }
 
 BUCKET="$WORK/bucket"; mkdir -p "$BUCKET"
 CHIEF_DOC="$BUCKET/DEMO-chief-2026-11-25.md"

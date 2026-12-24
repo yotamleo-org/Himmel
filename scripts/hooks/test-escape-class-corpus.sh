@@ -54,6 +54,7 @@ block-rogue-claude-schedule.sh|||deny|||HIMMEL_CONFIG_DIR=@@T@@/wgcfg|||-|||scht
 block-station-load-test.sh|||deny|||HIMMEL_WORKER=1|||-|||seq 32 | xargs -P 32 -I{} bash x.sh
 block-subagent-release-operator.sh|||deny-subagent|||-|||-|||node /x/scripts/jira/dist/index.js release operator spec-review R1 --keys K-2
 block-tail-pipe-on-gates.sh|||deny|||-|||-|||bash scripts/ci/run-shell-tests.sh | tail -5
+block-unbounded-tmp-walk.sh|||deny|||-|||-|||find ~/himmel_tmp -type f
 block-write-into-main-checkout.sh|||deny|||-|||-|||echo x > @@REPO@@/f
 guard-bus-store.sh|||deny|||-|||-|||cat ~/.himmel/bus/foo
 guard-chief-ctl-role.sh|||deny|||-|||-|||bash scripts/handover/chief-kit/chief-ctl.sh halt

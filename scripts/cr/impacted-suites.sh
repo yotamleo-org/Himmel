@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/impacted-suites.sh — which test suites exercise the files a PR
 # changed.
 #
@@ -118,7 +119,7 @@
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
 #       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
-#       named test-<edited stem>.sh (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       named test-<edited stem>.sh or listed in FAST_LOCAL_ALWAYS (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -191,6 +192,13 @@ scripts/lint/test-check-mcp-sdk-v1.sh
 scripts/parity/test-guard-conformance.sh
 scripts/parity/test-ws5-invariants.sh
 "
+FAST_LOCAL_ALWAYS="
+scripts/ci/test-check-manifest-coverage.sh
+scripts/ci/test-ci-main-cron.sh
+scripts/docs/test-workflow-page-drift.sh
+scripts/evidence/test-mutate-targets.sh
+scripts/models/test-prompt-targets.sh
+"
 FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=1800
 FL_SUITE_CAP=60
@@ -233,7 +241,7 @@ io_fail() {
 }
 
 usage() {
-    sed -n '2,/^set -uo/p' "$0" | sed -n 's/^# \{0,1\}//p' >&2
+    sed -n '2,/^set -uo/p' "$0" | sed '/^# shellcheck /d' | sed -n 's/^# \{0,1\}//p' >&2
 }
 
 lister_files() {
@@ -450,12 +458,12 @@ ensure_deps() {
     local suite="$1" dir cmd rc
     dir=$(pkg_dir_for "$suite") || return 0
     [ -d "$dir/node_modules" ] && return 0
-    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&2; return 2; }
+    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&"$run_err"; return 2; }
     echo "impacted-suites: installing deps for ${dir} (${cmd})" >&2
     rc=0
     (cd "$dir" && eval "$cmd") || rc=$?
     if [ "$rc" -ne 0 ]; then
-        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&2
+        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&"$run_err"
         return 2
     fi
     echo "impacted-suites: installed deps for ${dir}" >&2
@@ -494,6 +502,8 @@ range=""
 runner_path=""
 runner_check_mode=0
 run_path=""
+run_uncut=0
+run_err=2
 from_file=""
 selector_miss=0
 red_file=""
@@ -561,6 +571,9 @@ while [ "$#" -gt 0 ]; do
             runner_path="$2"; shift 2 ;;
         --runner-check) runner_check_mode=1; shift ;;
         --selector-miss) selector_miss=1; shift ;;
+        --pkg-dir)
+            [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --pkg-dir requires a path" >&2; exit 2; }
+            pkg_dir_for "$2"; exit $? ;;
         --paths-file)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --paths-file requires a path" >&2; exit 2; }
             paths_file="$2"; shift 2 ;;
@@ -570,6 +583,7 @@ while [ "$#" -gt 0 ]; do
         --run)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --run requires a path" >&2; exit 2; }
             run_path="$2"; shift 2 ;;
+        --uncut) run_uncut=1; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "impacted-suites.sh: unknown flag: $1" >&2; exit 2 ;;
         *)
@@ -672,6 +686,10 @@ if [ "$record" -eq 1 ] && [ "$shell_only" -eq 0 ]; then
     rec_l1=$(lister_id 2>&1) || rec_l1_rc=$?
 fi
 
+if [ "$run_uncut" -eq 1 ] && [ -z "$run_path" ]; then
+    echo "impacted-suites.sh: --uncut requires --run" >&2; exit 2
+fi
+
 if [ -n "$runner_path" ]; then
     runner_for "$runner_path"
     exit $?
@@ -689,9 +707,16 @@ if [ -n "$run_path" ]; then
     top=$(git rev-parse --show-toplevel) || { echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2; }
     cd "$top" || exit 2
     run_tmp=""
+    [ "${QUIET_RUN_UNCUT:-}" != 1 ] || run_uncut=1
+    run_max=16384
+    [ -z "${QUIET_RUN_MAX_BYTES+set}" ] || run_max="$QUIET_RUN_MAX_BYTES"
+    case "$run_uncut:$run_max" in
+        1:*) ;;
+        0:|0:0*|0:*[!0-9]*|0:?|0:??|0:???|0:??????????*) echo "impacted-suites.sh: QUIET_RUN_MAX_BYTES must be an integer of 1000 or more, got '$run_max'" >&2; exit 2 ;;
+    esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
         echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
@@ -700,8 +725,42 @@ if [ -n "$run_path" ]; then
     trap 'exit 130' INT
     trap 'exit 143' TERM
     export TMPDIR="$run_tmp" TMP="$run_tmp" TEMP="$run_tmp" HIMMEL_TMP_ROOT="$run_tmp"
-    run_suite "$run_path"
-    exit $?
+    if [ "$run_uncut" -eq 1 ]; then
+        run_suite "$run_path"
+        exit $?
+    fi
+    run_log="$run_log_root/impacted-run-$(date +%Y%m%d-%H%M%S)-$$.log"
+    : > "$run_log" || { echo "impacted-suites.sh: cannot write $run_log" >&2; exit 2; }
+    exec 3>&2
+    run_err=3
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 129' HUP
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 130' INT
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 143' TERM
+    run_rc=0
+    run_suite "$run_path" > "$run_log" 2>&1 || run_rc=$?
+    run_bytes=$(LC_ALL=C wc -c < "$run_log" | tr -d ' ')
+    if [ "$run_bytes" -le "$run_max" ]; then
+        cat "$run_log"
+        rm -f "$run_log"
+        exit "$run_rc"
+    fi
+    run_note="impacted-suites: exit=$run_rc, output cut from $run_bytes bytes (log: $run_log; --uncut prints all)"
+    run_budget=$(( run_max - $(printf %s "$run_note" | LC_ALL=C wc -c) - 2 ))
+    if [ "$run_budget" -gt 0 ]; then
+        run_excerpt="$run_tmp/excerpt"
+        {
+            echo "--- failure lines ---"
+            LC_ALL=C grep -aE 'FAIL|ERROR|Error:|AssertionError|✖|×|not ok|fatal:' "$run_log" | LC_ALL=C cut -b1-300 | head -n 40 || true
+            echo "--- tail ---"
+            tail -n 15 "$run_log" | LC_ALL=C cut -b1-300
+            echo "--- head ---"
+            head -n 5 "$run_log" | LC_ALL=C cut -b1-300
+        } > "$run_excerpt"
+        head -c "$run_budget" "$run_excerpt"
+        echo
+    fi
+    echo "$run_note"
+    exit "$run_rc"
 fi
 
 if [ -z "$range" ]; then
@@ -902,7 +961,16 @@ function strip(s,    i, n, c, q, p) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 { t = strip($0); L[NR] = t }
-t ~ re { v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
+t ~ re {
+    v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
+    while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
+        nm = substr(v, RSTART, RLENGTH - 1); sub(/\+$/, "", nm); A[++k] = nm
+        rest = substr(v, RSTART + RLENGTH)
+        if (match(rest, /[ \t;][A-Za-z_][A-Za-z0-9_]*\+?=/)) { body = substr(rest, 1, RSTART - 1); v = substr(rest, RSTART + 1) } else { body = rest; v = "" }
+        if ((nm "=" body) ~ re) { V[nm] = 1; found = 1 }
+    }
+    if (!found) for (i = 1; i <= k; i++) V[A[i]] = 1
+}
 END {
     for (i = 1; i <= NR; i++) {
         if (L[i] ~ /^[ \t]*#/) continue
@@ -979,6 +1047,57 @@ if [ "$grep_rc" -gt 1 ]; then
     exit 2
 fi
 LC_ALL=C tr '\0' '\n' < "$work/varsrc.raw" | sed "s/^${head_sha}://" > "$varsrc" || io_fail "listing variable-sourcing files"
+
+asg_prose_awk() {
+    cat <<'EOF'
+function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
+    sub(/^[ \t]*/, "", l)
+    if (l ~ /^export[ \t]/) return 0
+    sub(/^(local|readonly)[ \t]+/, "", l)
+    if (!match(l, /^[A-Za-z_][A-Za-z0-9_]*\+?=/)) return 0
+    nm = substr(l, 1, RLENGTH - 1); sub(/\+$/, "", nm)
+    v = substr(l, RLENGTH + 1); q = substr(v, 1, 1)
+    if (q != "\047" && q != "\"") return 0
+    rest = substr(v, 2); e = index(rest, q)
+    if (e == 0) return 0
+    val = substr(rest, 1, e - 1); after = substr(rest, e + 1)
+    if (after !~ /^[ \t]*(#.*)?$/) return 0
+    if (q == "\"" && val ~ /\$\(|`/) return 0
+    n = split(val, tok, /[ \t]+/); w = 0
+    for (i = 1; i <= n; i++) if (tok[i] ~ /^[(\[]?[A-Za-z]+[,.;:)\]\047!?]*$/) w++
+    if (w < 3 || tok[1] ~ /^(bash|sh|zsh|dash|node|nodejs|python[0-9.]*|perl|ruby|exec|env|eval|source|command|timeout|nohup|xargs|sudo|time|bun|npx|npm|git|make)$/ || tok[1] !~ /^[A-Za-z]/) return 0
+    PN = nm
+    return 1
+}
+FNR == NR { if (prose($0)) P[PN] = 1; else real = 1; next }
+{ L[++N] = $0 }
+END {
+    if (real) { print 1; exit }
+    for (nm in P) {
+        for (i = 1; i <= N; i++) {
+            if (L[i] ~ /^[ \t]*#/) continue
+            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
+            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            u = L[i]; gsub(/[0-9]*>&[0-9-]*/, "", u)
+            if (u ~ /[;&|]/ || L[i] !~ /^[ \t]*(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_warning|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print 1; exit }
+        }
+    }
+}
+EOF
+}
+asg_keeps_edge() {
+    local f="$1" grc=0 keep
+    git show "${head_sha}:${f}" > "$work/asg.src" || io_fail "reading ${f} for its assignments"
+    grep -E -f "$work/asgpats" "$work/asg.src" > "$work/asg.lines" || grc=$?
+    [ "$grc" -le 1 ] || io_fail "reading the assignment lines of ${f}"
+    [ -s "$work/asg.lines" ] || return 0
+    asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
+    keep=$(awk -f "$work/asg.awk" "$work/asg.lines" "$work/asg.src") || io_fail "classifying the assignments of ${f}"
+    [ -n "$keep" ]
+}
 
 content_rules() {
     cat <<'EOF'
@@ -1567,8 +1686,13 @@ while [ -s "$front" ]; do
     cat "$work/hit.src" "$work/hit.dir" "$work/hit.import" > "$work/src.out" || io_fail "merging source-closure hits"
     if [ -s "$work/hit.asg" ] && [ -s "$varsrc" ]; then
         grep_rc=0
-        grep -Fx -f "$varsrc" "$work/hit.asg" >> "$work/src.out" || grep_rc=$?
+        grep -Fx -f "$varsrc" "$work/hit.asg" > "$work/hit.asg.src" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
+        while IFS= read -r hit; do
+            [ -n "$hit" ] || continue
+            asg_keeps_edge "$hit" || continue
+            printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a variable sourcer"
+        done < "$work/hit.asg.src"
     fi
     if [ -s "$work/hit.asgshort" ]; then
         short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
@@ -1663,6 +1787,23 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
         esac
     fi
 done < "$work/tree-invariants"
+
+mt_suite=scripts/evidence/test-mutate-targets
+mt_suite="${mt_suite}.sh"
+case "$suites_set" in
+    *$'\n'"$mt_suite"$'\n'*)
+        mt_rc=0
+        git grep -h '^# mutate:' "$head_sha" -- scripts/evidence/drivers/ > "$work/mt-raw" || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "listing the mutation targets"
+        mt_rc=0
+        sed -E 's/^# mutate:[[:space:]]*//; s/:.*$//' "$work/mt-raw" | grep -v '^$' > "$work/mt-paths" || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "listing the mutation target paths"
+        mt_rc=0
+        grep -q '^scripts/evidence/drivers/' "$work/changed" || { [ -s "$work/mt-paths" ] && grep -qxF -f "$work/mt-paths" "$work/changed"; } || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "matching the mutation targets"
+        [ "$mt_rc" -ne 0 ] || printf '%s\n' "$mt_suite" >> "$found" || io_fail "recording the mutation target suite"
+        ;;
+esac
 
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
@@ -1780,7 +1921,71 @@ if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "
 fi
 printf '%s' "$tree_shape" > "$work/diff.shape" || io_fail "writing the tree-shape list"
 printf '%s\n' "$changed" > "$work/diff.changed" || io_fail "writing the diff list"
-if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then select_changed "$work/diff.changed" "$work/diff.shape"; fi
+memo_sum() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d ' ' -f 1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d ' ' -f 1
+    else return 1
+    fi
+}
+memo_open() {
+    memo_file=""
+    [ "${HIMMEL_IMPACTED_MEMO:-1}" != 0 ] || return 1
+    [ "$check" -eq 0 ] && [ "$record" -eq 0 ] && [ "$selector_miss" -eq 0 ] && [ -z "$paths_file" ] || return 1
+    [ "$plan" -eq 0 ] || [ "$shell_only" -eq 0 ] || return 1
+    local lid ah gc key
+    case "$mb$head_sha" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#mb}" -eq "${#head_sha}" ] || return 1
+    lid=$(lister_id 2>/dev/null) || return 1  # swallow-ok: a lister id that cannot be computed bypasses the memo and the selection runs uncached
+    [ -n "$lid" ] || return 1
+    ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failed hash bypasses the memo
+    [ -n "$ah" ] || return 1
+    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" | git hash-object --stdin) || return 1
+    gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1  # swallow-ok: rc checked, no git dir bypasses the memo
+    case "$gc" in /*) ;; *) gc="$top/$gc" ;; esac
+    memo_dir="$gc/impacted-memo"
+    if [ -L "$memo_dir" ] || { [ -e "$memo_dir" ] && [ ! -d "$memo_dir" ]; }; then return 1; fi
+    mkdir -p "$memo_dir" 2>/dev/null && chmod 700 "$memo_dir" 2>/dev/null || return 1
+    memo_file="$memo_dir/$key"
+    [ ! -L "$memo_file" ] || { memo_file=""; return 1; }
+}
+memo_read() {
+    local h1 h2 h3 h4 h5 want_lines want_sum got_dropped body_sum body_lines
+    [ -f "$memo_file" ] || return 1
+    { IFS= read -r h1 && IFS= read -r h2 && IFS= read -r h3 && IFS= read -r h4 && IFS= read -r h5; } < "$memo_file" || return 1
+    [ "$h1" = "impacted-memo v1" ] && [ "$h5" = "---" ] || return 1
+    want_lines="${h2#lines }"; want_sum="${h3#sha256 }"; got_dropped="${h4#dropped }"
+    [ "$h2" != "$want_lines" ] && [ "$h3" != "$want_sum" ] && [ "$h4" != "$got_dropped" ] || return 1
+    case "$want_lines$got_dropped" in ''|*[!0-9]*) return 1 ;; esac
+    tail -n +6 "$memo_file" > "$work/memo.body" 2>/dev/null || return 1
+    body_lines=$(wc -l < "$work/memo.body" | tr -d ' ')
+    [ "$body_lines" = "$want_lines" ] || return 1
+    body_sum=$({ printf 'dropped %s\n' "$got_dropped"; cat "$work/memo.body"; } | memo_sum) || return 1
+    [ "$body_sum" = "$want_sum" ] || return 1
+    cp "$work/memo.body" "$impacted" || return 1
+    dropped_comment_only="$got_dropped"
+}
+memo_write() {
+    local tmp sum
+    [ -n "$memo_file" ] || return 0
+    sum=$({ printf 'dropped %s\n' "$dropped_comment_only"; cat "$impacted"; } | memo_sum) || return 0
+    tmp=$(mktemp "$memo_dir/.tmp.XXXXXX" 2>/dev/null) || return 0  # prim-ok: the memo entry must be renamed inside its own directory; swallow-ok: no temp file means no memo write
+    if printf 'impacted-memo v1\nlines %s\nsha256 %s\ndropped %s\n---\n' "$(wc -l < "$impacted" | tr -d ' ')" "$sum" "$dropped_comment_only" > "$tmp" \
+       && cat "$impacted" >> "$tmp" && mv -f -- "$tmp" "$memo_file"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 0
+}
+if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then
+    memo_file=""
+    impacted="$work/impacted"
+    if memo_open && memo_read; then
+        :
+    else
+        select_changed "$work/diff.changed" "$work/diff.shape"
+        [ -z "$memo_file" ] || memo_write
+    fi
+fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     echo "impacted-suites: dropped-comment-only=${dropped_comment_only}" >&2
 fi
@@ -1818,6 +2023,8 @@ js_ci_refusal() {
             echo "CI skips it (test.skip unless WHISPER_INTEGRATION_TEST is set): run it locally"; return 0 ;;
         scripts/config-ui/tests/design-layer.test.ts)
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
+        scripts/lib/tests/*.test.mjs)
+            echo "CI runs it only inside its shell suite, so CI writes no line for it: run it locally"; return 0 ;;
     esac
     case "$cmd" in
         *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*|"bash scripts/handover/chief-kit/readiness-adapter-suite.sh")
@@ -1887,6 +2094,9 @@ fast_local_class() {
         if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
         awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
             {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+            printf '%s\n' "$FAST_LOCAL_ALWAYS" | LC_ALL=C sort -u > "$dir/always" || exit 2
+            LC_ALL=C comm -12 "$dir/always" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.always" || exit 2
+            mv "$dir/candidates.always" "$dir/candidates" || exit 2
             if [ "$(cat "$work/fl.mode")" = full ]; then
                 printf '%s\n' "$FAST_LOCAL_FLOOR" | LC_ALL=C sort -u > "$dir/floor" || exit 2
                 LC_ALL=C comm -12 "$dir/floor" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.floor" || exit 2
@@ -2600,6 +2810,18 @@ fl_p3_rows() {
     done < "$fl_run_dir/P3/rows"
 }
 
+fl_base_refusal() {
+    local text first n=0
+    if ! text=$(git show "$mb:scripts/ci/run-shell-tests.sh" 2>/dev/null); then  # swallow-ok: an unreadable base runner is refused as protocol unknown
+        echo base-runner-protocol-unknown; return 0
+    fi
+    n=$(grep -cxE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]*' <<< "$text") || :  # swallow-ok: grep -c exits 1 on a zero count, which refuses as legacy
+    first=$(grep -m1 -vE '^[[:space:]]*(#|$)' <<< "$text") || :  # swallow-ok: no code line leaves first empty, which refuses as protocol unknown
+    if [ "$n" = 0 ]; then echo base-runner-legacy
+    elif [ "$n" != 1 ] || [ "$first" != 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2' ]; then echo base-runner-protocol-unknown
+    fi
+}
+
 fl_remove_base() {
     if git worktree list --porcelain | grep -Fx "worktree $fl_base_wt" >/dev/null; then
         git worktree remove --force "$fl_base_wt" 2>/dev/null || :
@@ -2866,13 +3088,15 @@ fl_fast_local() {
                         fi
                     done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
                     if [ -s "$work/fl.p3" ]; then
-                        if git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
+                        local refusal
+                        refusal=$(fl_base_refusal)
+                        if [ -z "$refusal" ] && git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
                             fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
                             fl_p3_rows > "$work/fl.p3.rows"
                             fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
                             fl_remove_base
                         else
-                            awk -F '\t' -v OFS='\t' '$2=="fail" && $3!="new-suite-fail" {$3="base-check-invalid"} {print}' "$fl_row_file" > "$work/fl.no-base"
+                            awk -F '\t' -v OFS='\t' -v reason="${refusal:-base-check-invalid}" '$2=="fail" && $3!="new-suite-fail" {$3=reason} {print}' "$fl_row_file" > "$work/fl.no-base"
                             mv "$work/fl.no-base" "$fl_row_file"
                         fi
                     fi

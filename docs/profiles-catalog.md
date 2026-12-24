@@ -13,6 +13,8 @@ Five sources, one row each:
 | route | `scripts/lanes/routing-table.json` |
 | antigravity | `scripts/t3/antigravity-profiles.json` |
 
+Harness matrix (which profile runs on Claude, Antigravity and Codex, and why): [profiles-matrix.md](profiles-matrix.md).
+
 A route's model column is its resolved class (leaf, standard, deep, top); several rows for one kind are listed in table order.
 
 | name | kind | model | effort | tools | MCP | permission mode | launch line |
@@ -27,10 +29,11 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | code | launch | - | - | enable: typescript-lsp@claude-plugins-official, pyright-lsp@claude-plugins-official, code-simplifier@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code)"` |
 | code-ui | launch | - | - | enable: playwright@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh code-ui)"` |
 | console-judge | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh console-judge)" --mcp-config "$(bash scripts/lanes/profile-settings.sh console-judge --mcp-config)" --strict-mcp-config` |
+| creative | launch | - | - | enable: domain-modeling@himmel, plannotator-effective-html@himmel, frontend-design@claude-plugins-official, ui-ux-pro-max@himmel, cook@himmel, impeccable@himmel, taste-skill-core@himmel, shadcn-mcp@himmel, builder-visual@himmel, unslop-ui@himmel, context7@claude-plugins-official, ai-image-prompts@himmel, higgsfield-skills@himmel, higgsfield-prompting@himmel, emilkowalski-skills@himmel, animejs-skills@himmel, gsap-skills@himmel, lottie-motion-design@himmel, motion-lexicon@himmel, playground@claude-plugins-official, threejs-skills@himmel, diagram-design@himmel, archify@himmel, frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh creative)"` |
 | design | launch | - | - | enable: domain-modeling@himmel, plannotator-effective-html@himmel, frontend-design@claude-plugins-official, ui-ux-pro-max@himmel, cook@himmel, impeccable@himmel, taste-skill-core@himmel, shadcn-mcp@himmel, builder-visual@himmel, unslop-ui@himmel, context7@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design)"` |
 | design-3d | launch | - | - | enable: threejs-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-3d)"` |
 | design-a11y | launch | - | - | enable: platform-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-a11y)"` |
-| design-diagram | launch | - | - | enable: diagram-design@himmel, builder-visual@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-diagram)"` |
+| design-diagram | launch | - | - | enable: diagram-design@himmel, archify@himmel, builder-visual@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-diagram)"` |
 | design-imagegen | launch | - | - | enable: taste-skill-core@himmel, ai-image-prompts@himmel, higgsfield-skills@himmel, higgsfield-prompting@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-imagegen)"` |
 | design-motion | launch | - | - | enable: emilkowalski-skills@himmel, animejs-skills@himmel, gsap-skills@himmel, lottie-motion-design@himmel, motion-lexicon@himmel, playground@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-motion)"` |
 | design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, popular-web-designs@himmel, design-md@himmel, hermes-artifact-design@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
@@ -45,15 +48,16 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | release-manager | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh release-manager)" --mcp-config "$(bash scripts/lanes/profile-settings.sh release-manager --mcp-config)" --strict-mcp-config` |
 | signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)" --mcp-config "$(bash scripts/lanes/profile-settings.sh signer --mcp-config)" --strict-mcp-config` |
 | t3-relay | launch | - | - | enable: -; deny: Agent, Task | himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh t3-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh t3-relay --mcp-config)" --strict-mcp-config` |
-| telegram | launch | - | - | enable: obsidian-triage@himmel, i-have-adhd@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
+| telegram | launch | - | - | enable: obsidian-triage@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
 | user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, graphify@himmel, pstack@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
 | worker-bus | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-bus)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-bus --mcp-config)" --strict-mcp-config` |
 | worker-docs | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-docs)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-docs --mcp-config)" --strict-mcp-config` |
 | worker-e2e | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, playwright, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-e2e)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-e2e --mcp-config)" --strict-mcp-config` |
 | worker-eval | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-eval)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-eval --mcp-config)" --strict-mcp-config` |
+| worker-gcp | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-gcp)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-gcp --mcp-config)" --strict-mcp-config` |
 | worker-impl | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-impl)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-impl --mcp-config)" --strict-mcp-config` |
 | worker-vm | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback | qmd, himmel-bus | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh worker-vm)" --mcp-config "$(bash scripts/lanes/profile-settings.sh worker-vm --mcp-config)" --strict-mcp-config` |
-| auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default | `claude --agent auditor` |
+| auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default | `claude --agent auditor` |
 | brief-drafter | agent | sonnet | medium | Read, Write, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent brief-drafter` |
 | closure-critic | agent | sonnet | high | Read, Bash, Write | - | default | `claude --agent closure-critic` |
 | closure-writer | agent | sonnet | medium | Read, Edit | - | default | `claude --agent closure-writer` |
@@ -61,25 +65,25 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | comment-sicko | agent | sonnet | medium | Read, Edit, Bash, WebFetch, WebSearch | - | default | `claude --agent comment-sicko` |
 | edit-runner | agent | haiku | medium | Read, Edit, Write, Bash, WebFetch, WebSearch | - | default | `claude --agent edit-runner` |
 | haiku-worker | agent | haiku | medium | -; deny: Agent, mcp__t3-code__t3_thread_launch, mcp__t3-code__create_threads, mcp__t3-code__delegate_task | - | default | `claude --agent haiku-worker` |
-| judge | agent | opus | high | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent judge` |
-| judge-ro | agent | opus | high | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
+| judge | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge` |
+| judge-ro | agent | opus | medium | Read, Bash, Write, WebFetch, WebSearch | - | default | `claude --agent judge-ro` |
 | page-reviewer | agent | sonnet | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent page-reviewer` |
 | ticket-auditor | agent | haiku | medium | Read, Bash, WebFetch, WebSearch | - | default | `claude --agent ticket-auditor` |
-| audit | route | deep | high | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
+| audit | route | deep | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind audit` |
 | browser-check | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind browser-check` |
 | build | route | standard | high, medium | - | - | - | `node scripts/lanes/route.mjs ask --kind build` |
 | chief | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief` |
 | chief-coordination | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-coordination` |
 | chief-judgement | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-judgement` |
 | chief-operator | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind chief-operator` |
-| closure-round | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind closure-round` |
+| closure-round | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind closure-round` |
 | comment-review | route | leaf | medium | himmel-ops:comment-review | - | - | `node scripts/lanes/route.mjs ask --kind comment-review` |
 | consult | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind consult` |
 | critic-plan | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-plan` |
 | critic-spec | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind critic-spec` |
-| design | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind design` |
-| docs | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs` |
-| docs-leg | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind docs-leg` |
+| design | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind design` |
+| docs | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind docs` |
+| docs-leg | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind docs-leg` |
 | draft | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind draft` |
 | edit-list | route | leaf | medium | edit-runner | - | - | `node scripts/lanes/route.mjs ask --kind edit-list` |
 | extract | route | leaf | medium | haiku-worker | - | - | `node scripts/lanes/route.mjs ask --kind extract` |
@@ -90,26 +94,39 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | plan-writing | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind plan-writing` |
 | proof-run | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind proof-run` |
 | relay | route | leaf | low | - | - | - | `node scripts/lanes/route.mjs ask --kind relay` |
-| release-manager | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind release-manager` |
+| release-manager | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind release-manager` |
 | research | route | standard | medium | auditor | - | - | `node scripts/lanes/route.mjs ask --kind research` |
 | review | route | standard | high | - | - | - | `node scripts/lanes/route.mjs ask --kind review` |
 | ship-only-resume | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ship-only-resume` |
-| spec | route | deep | high | - | - | - | `node scripts/lanes/route.mjs ask --kind spec` |
+| spec | route | deep | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind spec` |
 | ticket-audit | route | leaf | medium | ticket-auditor | - | - | `node scripts/lanes/route.mjs ask --kind ticket-audit` |
 | ui-implement | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ui-implement` |
+| vault-enrich | route | leaf | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind vault-enrich` |
 | chief | antigravity | - | - | fromProfiles: chief | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile chief` |
+| code-ui | antigravity | - | - | fromProfiles: code-ui | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile code-ui` |
 | creative | antigravity | - | - | fromProfiles: design, design-imagegen, design-motion, design-3d, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile creative` |
 | design | antigravity | - | - | fromProfiles: design, design-imagegen, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design` |
+| design-a11y | antigravity | - | - | fromProfiles: design-a11y | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-a11y` |
+| design-reference | antigravity | - | - | fromProfiles: design-reference | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-reference` |
+| design-trial | antigravity | - | - | fromProfiles: design-trial | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-trial` |
+| lane-content | antigravity | - | - | fromProfiles: lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-content` |
+| lane-impl | antigravity | - | - | fromProfiles: lane-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-impl` |
 | worker | antigravity | - | - | fromProfiles: worker-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
+| worker-bus | antigravity | - | - | fromProfiles: worker-bus | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-bus` |
+| worker-docs | antigravity | - | - | fromProfiles: worker-docs | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-docs` |
+| worker-e2e | antigravity | - | - | fromProfiles: worker-e2e | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-e2e` |
+| worker-eval | antigravity | - | - | fromProfiles: worker-eval | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-eval` |
+| worker-gcp | antigravity | - | - | fromProfiles: worker-gcp | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-gcp` |
+| worker-vm | antigravity | - | - | fromProfiles: worker-vm | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-vm` |
 
 ## Near-duplicates (no pruning)
 
 Overlaps found in the sources above. Nothing is pruned or changed here; a later decision owns that.
 
-- `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
-- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) differ in tools only by: judge-ro adds Write.
-- `design`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
-- Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `creative`, `worker` — `creative` exists only in `scripts/t3/antigravity-profiles.json`.
+- `worker-*` launch profiles (worker-bus, worker-docs, worker-e2e, worker-eval, worker-gcp, worker-impl, worker-vm) share one deny list in `scripts/lanes/plugin-profiles.json`: Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, DesignSync, NotebookEdit, RemoteTrigger, ReportFindings, ScheduleWakeup, SendFeedback.
+- `judge` and `judge-ro` agents (`.claude/agents/judge.md`, `.claude/agents/judge-ro.md`) have the same tools.
+- `design`, `creative`, `chief` appear in both `scripts/lanes/plugin-profiles.json` and `scripts/t3/antigravity-profiles.json`.
+- Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.
 
 ## T3 provider instances and profile purposes
 
@@ -128,6 +145,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_code` | Claude | code | no | Interactive coding kit add-on |
 | `claudeAgent_code-ui` | Claude | code-ui | no | Playwright browser MCP add-on |
 | `claudeAgent_console-judge` | Claude | console-judge | no | Read-only PR judge & trust reviewer |
+| `claudeAgent_creative` | Claude | creative | yes | Art director: imagery, motion, 3D, diagrams & slides — NOT Minerva specs |
 | `claudeAgent_design` | Claude | design | yes | UI/UX & visual frontend only — NOT Minerva software specs |
 | `claudeAgent_design-3d` | Claude | design-3d | yes | Three.js & React Three Fiber 3D add-on — NOT Minerva specs |
 | `claudeAgent_design-a11y` | Claude | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
@@ -152,11 +170,24 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_worker-docs` | Claude | worker-docs | no | Minerva software specs, implementation plans & docs |
 | `claudeAgent_worker-e2e` | Claude | worker-e2e | no | Headless browser & E2E verification builds |
 | `claudeAgent_worker-eval` | Claude | worker-eval | no | Evaluation & benchmark runs |
+| `claudeAgent_worker-gcp` | Claude | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
 | `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
 | `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
 | `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
+| `antigravity_code-ui` | Antigravity | code-ui | no | Playwright browser MCP add-on |
 | `antigravity_creative` | Antigravity | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs |
 | `antigravity_design` | Antigravity | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs |
+| `antigravity_design-a11y` | Antigravity | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
+| `antigravity_design-reference` | Antigravity | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
+| `antigravity_design-trial` | Antigravity | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `antigravity_lane-content` | Antigravity | lane-content | no | Vault & content lane worker |
+| `antigravity_lane-impl` | Antigravity | lane-impl | no | Dispatched lane implementation worker |
 | `antigravity_worker` | Antigravity | worker | no | Code builds, Minerva software specs/plans, critics & research |
+| `antigravity_worker-bus` | Antigravity | worker-bus | no | Himmel-bus integration builds |
+| `antigravity_worker-docs` | Antigravity | worker-docs | no | Minerva software specs, implementation plans & docs |
+| `antigravity_worker-e2e` | Antigravity | worker-e2e | no | Headless browser & E2E verification builds |
+| `antigravity_worker-eval` | Antigravity | worker-eval | no | Evaluation & benchmark runs |
+| `antigravity_worker-gcp` | Antigravity | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
+| `antigravity_worker-vm` | Antigravity | worker-vm | no | Test-VM & infrastructure verification builds |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |

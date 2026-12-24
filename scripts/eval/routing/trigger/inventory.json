@@ -1,6 +1,6 @@
 {
   "_comment": "The skill trigger check's listing: the routing inventory's plugins and MCP servers, plus the himmel-gh and himmel-jira plugin roots, with manual-only entries left out as Claude Code leaves them out. external resolves against this folder.",
-  "plugins": ["handover", "himmel-ops", "qmd", "lean-skills", "i-have-adhd", "obsidian-triage"],
+  "plugins": ["handover", "himmel-ops", "qmd", "lean-skills", "obsidian-triage"],
   "mcp": {"himmel-bus": "marketplace/plugins/himmel-bus/server/index.mjs"},
   "external": "../external.json",
   "roots": ["plugins/himmel-gh", "plugins/himmel-jira"],

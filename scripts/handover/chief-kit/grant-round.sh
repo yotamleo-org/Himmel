@@ -20,7 +20,7 @@
 #       when it carries one), and every record in the qid parses;
 #   (b) the PR is an OPEN same-repo type/slug branch that has reached the cap
 #       (.round >= 3) and has .head state, i.e. there is a round to grant;
-#   (c) <new-head> is the PR's live head, re-read under the counter lock;
+#   (c) <new-head> is the PR's live head, or its branch's local tip on top of it, re-read under the lock;
 #   (d) the qid is unconsumed: no *.verdicts file names it, so one record buys
 #       one round across every branch (the judge_nogo_record / judge_scope_record
 #       rule).
@@ -50,9 +50,9 @@
 # PR form in four places:
 #   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
 #       its `branch:` line must name <branch>);
-#   (b) the branch's local tip and its pushed tip (GRANT_ROUND_REMOTE, default
-#       origin) must both equal <new-head>, read again under the lock; a mismatch
-#       is exit 15, as for a PR whose live head moved;
+#   (b) the branch's local tip must equal <new-head>, and its pushed tip (GRANT_ROUND_REMOTE,
+#       default origin) must equal it, be an ancestor of it or be absent, read again under
+#       the lock; a mismatch is exit 15, as for a PR whose live head moved;
 #   (c) the branch has no open PR (listed with a GRANT_ROUND_NET_TIMEOUT bound, again
 #       under the lock): an open PR is exit 12, a failed lookup exit 13; the form
 #       needs GNU timeout or gtimeout for that bound and is exit 5 without one;
@@ -62,8 +62,8 @@
 # granting a round. Record check (a), the live-head checks (c), the qid rule (d), both
 # locks and the worker and relay refusals are as above, and the record must be a
 # signed GO in both forms. The .round/.head and standing-finding checks (exit 16) do
-# not apply, and the cap condition becomes: <branch>.size0 holds an armed
-# `<S0> <head>` line, else exit 12. It appends `0000000000000000000000000000000000000000 <new-head> <qid>/<name>`
+# not apply, and the cap condition becomes: <branch>.size0 holds an armed `<S0> <head>`
+# line or an unconsumed `rebase` line (overwritten; size0= then reads rebase:<head>), else exit 12. It appends `0000000000000000000000000000000000000000 <new-head> <qid>/<name>`
 # to <branch>.verdicts (an all-zero first field keeps the 3-field grammar and never
 # names a real head, so the head's judge NO-GO unlock stays whole), and rewrites
 # .size0 to `rebase <new-head> <qid>/<name>`: the next start at <new-head> re-arms it at
@@ -79,7 +79,7 @@
 # unresolved / 4 no qualifying signed record / 5 lock or state error (--branch: or no timeout binary) / 12 not
 # grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
 # is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
-# is not the live PR head (--branch form: not the local and pushed tip, or the remote read failed) / 16 policy: a
+# is neither the live PR head nor the local tip on top of it (--branch form: see (b), or the remote read failed) / 16: a
 # judge GO record with no standing Critical/Important finding on the previous head.
 # Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
@@ -87,6 +87,15 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "grant-round: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/handover/chief-kit/grant-round.sh || exit 96
 
 usage() {
     echo "usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]" >&2
@@ -150,13 +159,18 @@ case "$NET_TIMEOUT" in ''|*[!0-9]*) NET_TIMEOUT=20 ;; esac
 LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
+local_descendant() {
+    [ "$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")" = "$HEAD_SHA" ] || return 1
+    [ -z "$1" ] || { [ "$1" != "$HEAD_SHA" ] && git -C "$PRIMARY" merge-base --is-ancestor "$1" "$HEAD_SHA" 2>/dev/null; }
+}
+live_ok() { [ -n "$1" ] && { [ "$1" = "$HEAD_SHA" ] || local_descendant "$1"; }; }
 tip_ok() {
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] || return 1
     lsr="$("$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch")" || return 1
     pushed_tip="$(printf '%s\n' "$lsr" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
-    [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
+    [ "$local_tip" = "$HEAD_SHA" ] && { [ "$pushed_tip" = "$HEAD_SHA" ] || local_descendant "$pushed_tip"; }
 }
 pr_exists() {
     open_prs="$(cd "$PRIMARY" && "$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" "$GH" pr list --head "$branch" --state open --limit 200 --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length')" || return 2
@@ -169,7 +183,7 @@ if [ "$BRANCH_FORM" = 1 ]; then
         echo "grant-round: '$branch' is not a type/slug branch" >&2
         exit 12
     fi
-    tip_ok || { echo "grant-round: $HEAD_SHA is not the local and pushed tip of $branch (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
+    tip_ok || { echo "grant-round: $HEAD_SHA is not the local tip of $branch with a pushed tip equal to it, behind it or absent (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
     pr_exists; pr_rc=$?
     [ "$pr_rc" -ne 0 ] || { echo "grant-round: $branch already has an open PR; grant it with the PR form" >&2; exit 12; }
     [ "$pr_rc" -eq 1 ] || { echo "grant-round: cannot list the open PRs of $branch; refusing" >&2; exit 13; }
@@ -183,8 +197,8 @@ else
         echo "grant-round: PR $PR head branch '$branch' is not a type/slug branch" >&2
         exit 12
     fi
-    if [ "$live_head" != "$HEAD_SHA" ]; then
-        echo "grant-round: $HEAD_SHA is not PR $PR's live head ($live_head); a record for an older head grants nothing" >&2
+    if ! live_ok "$live_head"; then
+        echo "grant-round: $HEAD_SHA is neither PR $PR's live head ($live_head) nor the local tip of $branch on top of it; a record for another head grants nothing" >&2
         exit 15
     fi
 fi
@@ -307,8 +321,14 @@ if [ "$REBASELINE" = 1 ]; then
     size0_line=""
     if [ -f "$size0_f" ] && [ ! -L "$size0_f" ]; then size0_line="$(cat "$size0_f")"; fi
     size0_re="^([0-9]+) [0-9a-f]{40}([0-9a-f]{24})?\$"
-    [[ $size0_line =~ $size0_re ]] || fail 12 "no armed size baseline (.size0) for $branch; there is nothing to re-baseline"
-    size0_old="${BASH_REMATCH[1]}"
+    size0_rebase_re="^rebase ([0-9a-f]{40}([0-9a-f]{24})?) [A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\$"
+    if [[ $size0_line =~ $size0_re ]]; then
+        size0_old="${BASH_REMATCH[1]}"
+    elif [[ $size0_line =~ $size0_rebase_re ]]; then
+        size0_old="rebase:${BASH_REMATCH[1]}"
+    else
+        fail 12 "no armed size baseline (.size0) for $branch; there is nothing to re-baseline"
+    fi
     { [ ! -e "$verd_f" ] || { [ -f "$verd_f" ] && [ ! -L "$verd_f" ]; }; } || fail 5 "$verd_f is not a plain file"
 else
     [ -f "$round_f" ] && [ ! -L "$round_f" ] && [ -f "$head_f" ] && [ ! -L "$head_f" ] \
@@ -350,7 +370,7 @@ if [ "$BRANCH_FORM" = 1 ]; then
     tip_ok || fail 15 "$branch tip moved while the lock was taken"
 else
     view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
-    [ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \
+    live_ok "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" \
         && [ "$(printf '%s' "$view2" | jq -r '.headRefName // empty')" = "$branch" ] \
         || fail 15 "PR $PR head moved while the lock was taken"
     [ "$(printf '%s' "$view2" | jq -r '.state // empty')" = "OPEN" ] \

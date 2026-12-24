@@ -515,6 +515,33 @@ the script only WARNs and the dependency chain stops at the first green PR. `.en
 `ARMAUTOMERGE` is only the **default** used when `--automerge` was not passed
 on this invocation; an explicit flag always wins over it.
 
+**Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
+`cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
+and `ProtectProc=invisible`. V8 needs memory that is both writable and
+executable, so with the first setting every scheduled job that starts Node dies
+with `SIGTRAP` in `v8::Isolate::Initialize`. With the second, cron jobs get
+their own `/tmp` and share no file there with your sessions. With the third, a
+cron job cannot see other users' processes, so himmel's process-ancestry check
+refuses it. Turn all three off in one drop-in, which a package update leaves
+alone. Write the whole file, because a file with one line drops the other two:
+
+```bash
+sudo mkdir -p /etc/systemd/system/cronie.service.d
+sudo tee /etc/systemd/system/cronie.service.d/10-himmel-compat.conf <<'EOF'
+[Service]
+MemoryDenyWriteExecute=no
+PrivateTmp=no
+ProtectProc=default
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart cronie.service
+```
+
+This lifts three of the sandbox limits on every cron job on the machine, not only himmel's.
+Check the result with `bash scripts/himmel-doctor.sh --only C146`: the
+**C146-cronie-compat** check fails on the first setting, warns on the other two
+and prints the same fix. It only reads the unit and never runs `sudo`.
+
 **Jira CLI.** No env-assignment prefix on the invocation other than a bare
 literal `JIRA_PROJECT_KEY=<KEY>` and the innocuous
 `LANG`/`LANGUAGE`/`LC_*`/`TZ` locale prefixes:
@@ -796,9 +823,10 @@ the required-environment table.
 
 The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question, it never skips one), the scope
-(`project` or `user`), the vault, the handover mode, the plugin set (`lean`), lanes,
-always-on, graph choices, cadences, the PHI declaration, the secrets walk and the
-Telegram bridge. Each question prints its own choices and help text, and `--dry-run`
+(`project` or `user`), the vault, the handover mode, lanes, always-on, graph choices,
+the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
+the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
+wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
 shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
@@ -1220,6 +1248,9 @@ fires:
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
   (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
   enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
+  On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
+  **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
+  crash under cronie on Arch/CachyOS" above.
 - **macOS:** uses `crontab`, which ships with the system. Armed resumes use cron
   there, not `at`. There is nothing to install or enable. Cron cannot read
   `~/Documents`, `~/Desktop` or `~/Downloads`: see the macOS notes under
@@ -1717,6 +1748,12 @@ A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a v
   }
 ]
 ```
+
+If you re-run `adopt.sh` on a machine that uses the opt-ins, pass them again:
+`--with-qmd` (qmd search), `--with-jira` (the Jira CLI) and, with
+`--scope project` and `--profile core` or `all`, `--with-guard-plugin` (the
+`himmel-guard` plugin). A run without them leaves what is installed in place
+but does not re-run those steps.
 
 For per-repo opt-out, env-var disable, dry-run mode, and full operational reference, see [`docs/luna/end-session-wiki.md`](../luna/end-session-wiki.md).
 

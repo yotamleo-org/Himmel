@@ -22,7 +22,7 @@ while IFS="$TAB" read -r class ere extra; do
   if [ -z "$class" ] || [ -z "$ere" ] || [ -n "$extra" ]; then bad="$bad [$class: not two columns]"; continue; fi
   case "$class" in
     ui-deps) continue ;;
-    ui | t2 | t3 | vm-only | darwin) ;;
+    ui | non-ui | t2 | t3 | vm-only | darwin | browser) ;;
     *) bad="$bad [unknown class $class]"; continue ;;
   esac
   printf '' | grep -E -- "$ere" >/dev/null 2>&1
@@ -41,15 +41,26 @@ is() {
   got=$(classes "$1")
   if [ "$got" = "$2" ]; then pass "$1 is $2"; else fail "$1: want '$2', got '$got'"; fi
 }
-is scripts/config-ui/public/x.js ui
+is scripts/config-ui/public/x.js "browser ui"
 is scripts/machine-setup/x.sh "t2 t3"
 is scripts/vm/x.sh "t3 vm-only"
-is scripts/config-ui/x.json ui
+is scripts/config-ui/x.json "browser ui"
 is site/src/x.json ui
 is launchd/x.plist darwin
 is launchd/x.sh darwin
 is x/y.plist darwin
 is scripts/setup.sh t2
+is scripts/machine-setup/macos.sh "darwin t2 t3"
+
+is marketplace/plugins/himmel-ops/skills/s/t.html "non-ui ui"
+is docs/page.html "non-ui ui"
+is scripts/evidence/x.html "non-ui ui"
+is scripts/eval/x.html "non-ui ui"
+is scripts/config-ui/public/x.html "browser ui"
+
+nonui=$(grep "^non-ui$TAB" "$TSV" | cut -f2 | paste -sd' ' -)
+if [ "$nonui" = "^marketplace/plugins/ ^docs/ ^scripts/evidence/ ^scripts/eval/" ]; then pass "non-ui holds only the plugin, docs, evidence and eval trees"
+else fail "non-ui rows: $nonui"; fi
 
 vm=$(grep "^vm-only$TAB" "$TSV")
 if [ "$vm" = "vm-only$TAB^scripts/vm/" ]; then pass "vm-only holds only scripts/vm/"

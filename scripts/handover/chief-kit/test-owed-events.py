@@ -103,14 +103,14 @@ class DueEvents(unittest.TestCase):
         self.run_events()
         self.assertEqual(len(self.rows()), 2)
 
-    def test_a_windowed_proof_row_wakes_its_proof_worker_on_its_date_and_not_before(self):
+    def test_proof_wakes_independently_of_dates_in_text_and_metadata(self):
         due = '2026-11-20'
         day = 1795132800
         row = self.owed_step(KP + '-10210 PR #9: the 5-day count: owed → proof by ' + due, 'proof', due)
         self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', KP + '-10210', '--text', 'operator taps by ' + due,
                  '--metadata', json.dumps({'actor': 'operator', 'action': 'next-step', 'due': due}))
         before = self.run_events(now=day - 1)
-        self.assertEqual((before['pending'], (self.b / 'proof-wakes').exists()), ([], False), 'the day before: no wake')
+        self.assertEqual((before['pending'], (self.b / 'proof-wakes').exists()), ([row], False), 'open proof wakes immediately')
         result = self.run_events(now=day)
         self.assertEqual(result['pending'], [row], '11532-no-proof-brief-written: one notice on the window end date, none for the operator row')
         self.assertFalse((self.b / 'proof-wakes').exists(), '11532-no-proof-brief-written: and no brief file is written (the launcher builds it)')
@@ -119,15 +119,26 @@ class DueEvents(unittest.TestCase):
         next_day = self.run_events(now=day + 86400)
         self.assertEqual(next_day['pending'].count(row), 1, 'past due and windowed, the row is named once')
 
-    def test_an_undated_or_closed_proof_row_never_wakes(self):
-        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
+    def test_legacy_proof_dates_neither_gate_nor_sort_pending(self):
+        ledger = self.b / 'owed.jsonl'
+        rows = [dict(op='add', id='o1', epoch=1, key='ACME-2', kind='step', actor='proof',
+                     text='legacy step', source_pr=42, due='2099-12-31'),
+                dict(op='add', id='o2', epoch=2, key='ACME-1', kind='proof', text='legacy notice', due='2000-01-01'),
+                dict(op='add', id='o3', epoch=3, key='ACME-3', kind='step', actor='proof', text='undated notice')]
+        ledger.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        result = self.run_events()
+        self.assertEqual(result['pending'], ['o1', 'o2', 'o3'])
+        self.assertEqual((result['invalid_ids'], result['stale_ids']), ([], []))
+
+    def test_only_open_proofs_wake(self):
+        opened = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
                  '--metadata', '{"due":"2026-12-31"}')
         closed = self.owed_step('a proof already run', 'proof', '2026-11-16')
         validation = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'validate it',
                               '--metadata', json.dumps({'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending', 'owed_refs': [closed]}))
         self.owe('close', '--id', closed, '--key', 'validated:' + validation)
         result = self.run_events()
-        self.assertEqual(result['pending'], [])
+        self.assertEqual(result['pending'], [opened])
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')
@@ -250,10 +261,10 @@ class SpoolDrain(unittest.TestCase):
         self.assertEqual([r['identity'] for r in rows], [r['identity'] for r in owed])
         self.assertEqual({r['chief'] for r in rows}, {'chief-a'})
         self.assertEqual(rows[0]['text'], KP + '-10441 PR #5614: the live proof: owed → proof by 2026-11-16')
-        self.assertEqual((rows[0]['actor'], rows[0]['due'], rows[0]['action'], rows[0]['capability'], rows[0]['wake']),
-                         ('proof', '2026-11-16', 'next-step', 'read-only proof worker', 'complete the accepted PR #5614 remainder'))
+        self.assertEqual((rows[0]['actor'], 'due' in rows[0], rows[0]['action'], rows[0]['capability'], rows[0]['wake']),
+                         ('proof', False, 'next-step', 'read-only proof worker', 'complete the accepted PR #5614 remainder'))
         self.assertEqual(sorted(c['identity'] for c in self.claims(self.a)), sorted(r['identity'] for r in owed))
-        self.assertEqual(result['stale_step_ids'], [rows[0]['id']])
+        self.assertEqual(result['pending'], [rows[0]['id']])
         self.assertEqual(result['invalid_ids'], [])
         self.assertTrue(result['summary'].startswith('2:'), result['summary'])
         self.assertEqual(result['spool_bad'], [])
@@ -347,7 +358,7 @@ class SpoolDrain(unittest.TestCase):
         rows = self.steps(self.a)
         self.assertEqual(len(rows), 1)
         self.assertEqual(result['spool_bad'], [1])
-        self.assertEqual(result['stale_ids'], [rows[0]['id']])
+        self.assertEqual(result['pending'], [rows[0]['id']])
 
     def test_an_add_the_ledger_refuses_is_reported_claimed_first_and_drained_later(self):
         self.put(self.two_lines())
@@ -558,7 +569,7 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual((rid in out['pending'], rid in out['stale_ids'], rid in out['stale_step_ids'], rid in out['invalid_ids']),
                          (True, False, False, False), 'a woken row is a proof wake, not a stale step: expiry is its clock')
         plain = self.proof_row('a plain source_pr row', due='2026-11-17')
-        self.assertIn(plain, self.run_events(now=later)['stale_step_ids'])
+        self.assertNotIn(plain, self.run_events(now=later)['stale_step_ids'])
 
     def test_expired_notice_once(self):
         rid = self.woken('merged:' + KP + '-10210')
@@ -573,22 +584,78 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual(len(self.notices('proof-wake-expired')), 1)
         self.assertEqual(second['pending'].count(rows[0]['id']), 1)
 
-    def test_staged_notice_weekly(self):
+    def close(self, rid, key='seen'):
+        self.owe('close', '--id', rid, '--key', key)
+
+    def open_notices(self, event):
+        return [r for r in self.notices(event) if not r['closed']]
+
+    def test_staged_notice_is_one_open_row_across_weeks_and_returns_a_week_after_it_was_acknowledged(self):
         vm = self.proof_row('run it on a fresh test VM')
-        self.proof_row('ask Goomal to run it on the Mac station')
+        mac = self.proof_row('ask Goomal to run it on the Mac station')
         self.run_events()
-        self.assertEqual(sorted(r['text'].split(': ')[0] for r in self.notices('proof-staged')), [KP + '-10210'] * 2)
-        self.assertEqual(len(self.notices('proof-staged')), 2)
+        self.assertEqual(sorted(r['source_id'] for r in self.notices('proof-staged')), [vm, mac])
         digest = self.notices('operator-digest')
-        self.assertEqual(len(digest), 1, 'a Mac need also gets an operator-digest item, a VM need does not')
-        self.assertIn('Mac station', digest[0]['text'])
-        self.run_events(now=self.now + 3600)
-        self.assertEqual(len(self.notices('proof-staged')), 2, 'the same week: no new notice')
-        self.run_events(now=self.now + 8 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 4, 'one notice per row per ISO week while the row is open')
+        self.assertEqual([r['source_id'] for r in digest], [mac], 'a Mac need also gets an operator-digest item, a VM need does not')
+        self.assertEqual(digest[0]['text'], 'Needs you: ' + KP + '-10210 waits on a Mac: ask Goomal to run it on the Mac station.')
+        self.assertEqual(self.run_events(now=self.now + 8 * 86400)['operator_digest'], [digest[0]['id']])
+        self.assertEqual((len(self.notices('proof-staged')), len(self.notices('operator-digest'))), (2, 1), 'another ISO week adds no copy')
+        self.close(digest[0]['id'], 'telegram-msg-7')
+        for row in self.notices('proof-staged'):
+            self.close(row['id'])
         self.owe('close', '--id', vm, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1', now=self.now)
         self.run_events(now=self.now + 16 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 5, 'only the still-open row is noticed')
+        self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'the chief is reminded of the open row only')
+        self.assertEqual(self.open_notices('operator-digest'), [], 'a delivered ask is not sent again')
+
+    def test_an_ask_that_is_a_question_keeps_its_own_end_mark(self):
+        self.proof_row('can you run it on the Mac station?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('Mac station?'))
+
+    def test_a_question_cut_for_length_keeps_its_end_mark(self):
+        self.proof_row('can you run it on the Mac station ' + 'and check the output ' * 15 + 'today?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('…?'))
+
+    def weekly(self, event, source, text, actor):
+        return self.owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', os.urandom(32).hex(),
+                        '--metadata', json.dumps(dict(actor=actor, action='notify', event=event, source_id=source)))
+
+    def test_weekly_copies_written_before_are_folded_into_one_plain_ask(self):
+        mac = self.proof_row('run it on the Mac station')
+        old = [self.weekly('operator-digest', mac, 'bypass wording', 'operator') for _ in range(2)]
+        staged = [self.weekly('proof-staged', mac, 'waits', 'chief') for _ in range(2)]
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('proof-staged')], staged[1:])
+        asks = self.open_notices('operator-digest')
+        self.assertEqual([r['id'] for r in asks], out['operator_digest'])
+        self.assertEqual(len(asks), 1)
+        self.assertNotIn(asks[0]['id'], old)
+        self.assertTrue(asks[0]['text'].startswith('Needs you: '))
+
+    def test_an_ask_acknowledged_under_the_old_identity_is_not_raised_again(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close(self.weekly('operator-digest', mac, 'old', 'operator'))
+        self.assertEqual((self.run_events()['operator_digest'], self.open_notices('operator-digest')), ([], []))
+
+    def test_closing_one_weekly_copy_does_not_drop_an_ask_still_waiting(self):
+        mac = self.proof_row('run it on the Mac station')
+        copies = [self.weekly('operator-digest', mac, 'old', 'operator') for _ in range(2)]
+        self.close(copies[0], 'duplicate')
+        self.assertEqual(len(self.run_events()['operator_digest']), 1)
+
+    def test_a_notice_that_outlived_its_closed_source_is_closed(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close_proof(mac)
+        stale = self.weekly('operator-digest', mac, 'stale', 'operator')
+        other = self.weekly('operator-digest', KP + '-1', 'a readiness ask', 'operator')
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('operator-digest')], [other])
+        self.assertNotIn(stale, out['operator_digest'])
+
+    def close_proof(self, rid):
+        self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
 
 if __name__ == '__main__':

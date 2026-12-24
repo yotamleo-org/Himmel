@@ -52,9 +52,9 @@ const OP1_ZERO = show({
   'user@1000.service': { MemoryLow: '0', MainPID: '812', NRestarts: '0' },
 });
 const OP1_SET = show({
-  'user.slice': { MemoryLow: '15032385536' },
-  'user-1000.slice': { MemoryLow: '15032385536' },
-  'user@1000.service': { MemoryLow: '15032385536', MainPID: '812', NRestarts: '0' },
+  'user.slice': { MemoryLow: '16106127360' },
+  'user-1000.slice': { MemoryLow: '16106127360' },
+  'user@1000.service': { MemoryLow: '16106127360', MainPID: '812', NRestarts: '0' },
 });
 
 test('check_forward_pass_when_live_equals_profile', () => {
@@ -69,18 +69,19 @@ test('check_mismatch_prints_FAIL_unit_property_want_got_and_exits_1', () => {
   const h = home();
   ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], OP1_ZERO);
   const live = show({
-    'user.slice': { MemoryLow: '15032385536' },
+    'user.slice': { MemoryLow: '16106127360' },
     'user-1000.slice': { MemoryLow: '0' },
-    'user@1000.service': { MemoryLow: '15032385536', MainPID: '812', NRestarts: '0' },
+    'user@1000.service': { MemoryLow: '16106127360', MainPID: '812', NRestarts: '0' },
   });
   const r = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1'], live);
   assert.equal(r.code, 1);
-  assert.deepEqual(r.out.trim().split('\n'), ['FAIL user-1000.slice MemoryLow 15032385536 0']);
+  assert.deepEqual(r.out.trim().split('\n'), ['FAIL user-1000.slice MemoryLow 16106127360 0']);
 });
 
 test('check_normalises_sizes_so_14G_equals_its_bytes', () => {
   assert.equal(cgroup.normalize('MemoryLow', '14G'), '15032385536');
   assert.equal(cgroup.normalize('MemoryLow', '15032385536'), '15032385536');
+  assert.equal(cgroup.normalize('MemoryLow', '15G'), '16106127360');
   assert.equal(cgroup.normalize('MemoryMax', 'infinity'), 'infinity');
   assert.equal(cgroup.normalize('MemoryHigh', '1536M'), '1610612736');
 });
@@ -93,7 +94,7 @@ test('check_rollback_compares_with_the_forward_capture_not_the_profile', () => {
   assert.equal(back.out.trim(), 'PASS');
   const stuck = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1', '--rollback'], OP1_SET);
   assert.equal(stuck.code, 1);
-  assert.match(stuck.out, /^FAIL user\.slice MemoryLow 0 15032385536$/m);
+  assert.match(stuck.out, /^FAIL user\.slice MemoryLow 0 16106127360$/m);
 });
 
 test('check_rollback_without_a_capture_refuses', () => {
@@ -118,17 +119,17 @@ test('check_fails_when_a_services_MainPID_or_NRestarts_changed', () => {
   const h = home();
   ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], OP1_ZERO);
   const pid = show({
-    'user.slice': { MemoryLow: '15032385536' },
-    'user-1000.slice': { MemoryLow: '15032385536' },
-    'user@1000.service': { MemoryLow: '15032385536', MainPID: '999', NRestarts: '0' },
+    'user.slice': { MemoryLow: '16106127360' },
+    'user-1000.slice': { MemoryLow: '16106127360' },
+    'user@1000.service': { MemoryLow: '16106127360', MainPID: '999', NRestarts: '0' },
   });
   const a = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1'], pid);
   assert.equal(a.code, 1);
   assert.match(a.out, /^FAIL user@1000\.service MainPID 812 999$/m);
   const nr = show({
-    'user.slice': { MemoryLow: '15032385536' },
-    'user-1000.slice': { MemoryLow: '15032385536' },
-    'user@1000.service': { MemoryLow: '15032385536', MainPID: '812', NRestarts: '3' },
+    'user.slice': { MemoryLow: '16106127360' },
+    'user-1000.slice': { MemoryLow: '16106127360' },
+    'user@1000.service': { MemoryLow: '16106127360', MainPID: '812', NRestarts: '3' },
   });
   const b = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1'], nr);
   assert.equal(b.code, 1);
@@ -198,7 +199,7 @@ test('check_fails_when_the_value_was_already_at_the_target_before_the_step', () 
   ctl(h, ['capture', '--stage', '1a', '--step', 'OP-1'], OP1_SET);
   const r = ctl(h, ['check', '--stage', '1a', '--step', 'OP-1'], OP1_SET);
   assert.equal(r.code, 1);
-  assert.match(r.out, /^FAIL user\.slice MemoryLow 15032385536 <already-set>$/m);
+  assert.match(r.out, /^FAIL user\.slice MemoryLow 16106127360 <already-set>$/m);
 });
 
 test('check_without_a_capture_refuses_even_for_a_step_with_no_service', () => {

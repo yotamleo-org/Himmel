@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import type { BridgeSpawn, PermissionMode } from "./run";
-import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, type FetchImageFn } from "./poller";
+import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -1793,7 +1793,7 @@ test("makeFetchVoice success: returns transcript, dest keyed by update_id + real
   const dests: string[] = [];
   const { deps, failed } = voiceDeps({ download: async (_fp, dest) => { dests.push(dest); return true; } });
   const fv = makeFetchVoice(deps);
-  expect(await fv("f", 30, 7)).toBe("hello");
+  expect(await fv("f", 30, 7)).toEqual({ transcript: "hello", path: expect.stringContaining("30.oga") });
   expect(failed.length).toBe(0);
   expect(dests[0].endsWith("30.oga")).toBe(true);
 });
@@ -1897,16 +1897,17 @@ test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (
   expect(lines.length).toBe(3);
 });
 
-test("makeFetchVoice: oga source file is unlinked after successful transcription (no dead-weight audio)", async () => {
+test("makeFetchVoice: the audio is kept after a successful transcription, so the chief line can name it", async () => {
   const unlinked: string[] = [];
   const { deps } = voiceDeps({
+    download: async (_fp, dest) => { writeFileSync(dest, "x"); return true; },
     transcribe: async (p: string) => { unlinked.push(p); return "hello"; },
   });
   const fv = makeFetchVoice(deps);
   const result = await fv("f", 40, 7);
-  expect(result).toBe("hello");
-  expect(unlinked[0]).toMatch(/40/);
-  expect(unlinked[0]).toMatch(/\.oga$/);
+  expect(result).toEqual({ transcript: "hello", path: unlinked[0] });
+  expect(unlinked[0]).toMatch(/40\.oga$/);
+  expect(existsSync(unlinked[0])).toBe(true);
 });
 
 test("ingest voice with caption: caption + [voice transcript unavailable] forwarded when transcription fails", async () => {
@@ -4062,9 +4063,9 @@ test("kind groups K11: a fallback row Telegram does not take is queued once to t
   const r = root();
   await appendOutboxLine(r, KG_ALERTS, { text: "alert one", fallback_chat: 7, fallback_group: "alerts", fallback_console: "chief-x" });
   const sent: [number, string][] = [];
-  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {});
+  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {}, react(true, []));
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the alerts group did not take this) alert one", format: true, console: "chief-x" }]);
-  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
   expect(kgRows(r, "__chat__")).toHaveLength(1);
 });
 
@@ -4072,7 +4073,7 @@ test("kind groups K11: the fallback prefix names the group the row was routed to
   for (const [group, prefix] of [["errors", "errors"], ["needs-you", "needs-you"], ["sign-in", "sign-in"], ["Bad Name!", "routed"], [7, "routed"]] as const) {
     const r = root();
     await appendOutboxLine(r, KG_ALERTS, { text: "line", fallback_chat: 7, fallback_group: group });
-    await flushOutboxes(r, async () => undefined, undefined, async () => {});
+    await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
     expect(kgRows(r, "__chat__").map((x) => x.text), String(group)).toEqual([`(the ${prefix} group did not take this) line`]);
   }
 });
@@ -4094,7 +4095,7 @@ test("re-routed group line: one failed group send then a success delivers to the
   await retryRow(r);
   const calls: number[] = [];
   const pauses: number[] = [];
-  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); });
+  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(calls).toEqual([KG_ALERTS, KG_ALERTS]);
   expect(pauses).toEqual([1000]);
   expect(kgRows(r, "__chat__")).toEqual([]);
@@ -4104,7 +4105,7 @@ test("re-routed group line: a group send that throws once is retried the same wa
   const r = root();
   await retryRow(r);
   let n = 0;
-  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {});
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {}, react(true, []));
   expect(n).toBe(2);
   expect(kgRows(r, "__chat__")).toEqual([]);
 });
@@ -4115,7 +4116,7 @@ test("negative control: a group send that always fails is tried three times, the
   let n = 0;
   const pauses: number[] = [];
   const send = async () => { n++; return undefined; };
-  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); });
+  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
@@ -4131,7 +4132,7 @@ test("re-routed group line: when the fallback fires the poller log and route.log
   const logs: string[] = [];
   const origError = console.error;
   console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
-  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}); }
+  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}, react(true, [])); }
   finally { console.error = origError; }
   expect(logs.some((l) => /group:go-grants/.test(l) && /3 tries/.test(l) && /ETIMEDOUT reaching api\.telegram\.org/.test(l))).toBe(true);
   const line = readFileSync(join(r, "route.log"), "utf8").trim().split("\n").pop()!;
@@ -4143,14 +4144,14 @@ test("re-routed group line: a thrown error is kept as the cause when a later try
   const r = root();
   await retryRow(r);
   let n = 0;
-  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {});
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {}, react(true, []));
   expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/ECONNRESET/);
 });
 
 test("re-routed group line: a no-id send names that as the cause, and a row with no fallback is still sent once", async () => {
   const r = root();
   await retryRow(r);
-  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
   expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/no message id/);
   const r2 = root();
   await appendOutboxLine(r2, KG_ALERTS, { text: "plain" });
@@ -4256,195 +4257,245 @@ test("under lockdown the clippings chat saves nothing and the gate is not consul
   } finally { c.done(); }
 });
 
-import { routeInbound, lockedNow, afkTapUnlessLocked, makeLegacyPeerReply, type BrakeHook } from "./poller";
-import { routeBrake, type BrakeDeps, type SpawnResult } from "./brake-route";
-import { brakeClaim } from "./router";
+import { routeInbound, lockedNow } from "./poller";
 
-const BOP = 7;
-const HALT_SOFT = (hold: boolean, pause: boolean) => JSON.stringify({ v: 1, gen: 1, id: "brk-1-20261207T120000Z-ab12", tier: "soft", state: "active", ts: "2026-12-07T12:00:00Z", actor: "cli:test", source: "cli", message: "m", pause_launches: pause, hold_merges: hold, receipt: null, escalated_from: null });
-function brakeHome(state: "none" | "soft" | "hard-ish"): string {
-  const h = mk("brake-home-");
-  const cp = join(h, ".himmel/state/cp");
-  mkdirSync(cp, { recursive: true });
-  if (state === "soft") { writeFileSync(join(cp, "HALT.json"), HALT_SOFT(true, true)); writeFileSync(join(cp, "PAUSE"), "brk-1-20261207T120000Z-ab12\n"); }
-  if (state === "hard-ish") writeFileSync(join(cp, "MERGE_FREEZE"), "x\n");
-  return h;
-}
-async function withHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
-  const prior = process.env.HOME;
-  process.env.HOME = home;
-  try { return await fn(); } finally { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior; }
-}
-type BrakeRig = { hook: BrakeHook; spawned: string[][]; audits: any[]; replies: string[]; routed: string[]; routes: string[]; chatRoutes: any; inboundCalls: string[]; inbound: (m: any) => Promise<void>; deliver: (text: string, over?: any) => Promise<void> };
-function brakeRig(botName: string | null = "ourbot"): BrakeRig {
-  const spawned: string[][] = [], audits: any[] = [], replies: string[] = [], routed: string[] = [], routes: string[] = [], inboundCalls: string[] = [];
-  const claimed = new Set<number>();
-  const spawn = async (argv: string[], opts: { stdin?: string }): Promise<SpawnResult> => {
-    spawned.push(argv.slice(3));
-    const op = argv[3] === "bridge-txn" ? JSON.parse(opts.stdin ?? "{}") : null;
-    let out = "stub";
-    if (op?.op === "claim") { out = JSON.stringify({ ok: !claimed.has(op.update_id), outcome: claimed.has(op.update_id) ? "replay" : "claimed" }); claimed.add(op.update_id); }
-    else if (op?.op === "confirm") out = JSON.stringify({ ok: true, outcome: "ok", digest: "d", receipt: "brk-1-20261207T120000Z-ab12", token_id: "t" });
-    else if (op) out = JSON.stringify({ ok: true, outcome: "retired" });
-    else if (argv.includes("snapshot")) out = JSON.stringify({ digest: "d", confirmed: [], roots: [], spared: [], protected: [], completeness: "complete" });
-    return { code: 0, stdout: out, stderr: "", timedOut: false };
-  };
-  const deps: BrakeDeps = { access: () => ({ allowFrom: [String(BOP)] }), botUsername: () => botName, spawn, nowMs: Date.now, repoRoot: "/repo", reply: async (_c, t) => { replies.push(t); }, audit: async (f) => { audits.push(f); } };
-  const hook: BrakeHook = { botUsername: () => botName, route: async (m, c) => { routed.push(c.kind); await routeBrake("/bridge", m, c, deps); } };
-  const chatRoutes = { reply: async () => { routes.push("reply"); return false; }, noModel: async () => { routes.push("noModel"); return false; } };
-  const inbound = async (m: any) => { inboundCalls.push(m.text); };
-  let uid = 100;
-  const deliver = (text: string, over: any = {}) => routeInbound({ from: BOP, chat_id: BOP, text, ts: Math.floor(Date.now() / 1000), update_id: uid++, forwarded: false, caption: false, ...over }, chatRoutes, inbound, hook);
-  return { hook, spawned, audits, replies, routed, routes, chatRoutes, inboundCalls, inbound, deliver };
-}
-const FIVE = ["/brake x", "/kill why", "/kill confirm 0a1b2c3d", `/resume brk-1-20261207T120000Z-ab12`, "/resume confirm 0a1b2c3d"];
-
-test("PB1: an operator /brake in a private chat reaches the spawn before any other route", async () => {
-  const r = brakeRig();
-  await r.deliver("/brake now");
-  expect(r.spawned.map((a) => a[0])).toEqual(["bridge-txn", "soft-halt"]);
-  expect(r.routes).toEqual([]);
-  expect(r.inboundCalls).toEqual([]);
+test("RI1: routeInbound hands a plain message to inbound, and a /brake or /kill is ordinary text", async () => {
+  const seen: string[] = [];
+  const chatRoutes = { reply: async () => false };
+  for (const text of ["hello", "/brake", "/kill now"]) {
+    await routeInbound({ from: 1, chat_id: 1, text, ts: 0, update_id: 1, forwarded: false, caption: false } as any, chatRoutes, async (m) => { seen.push(m.text); });
+  }
+  expect(seen).toEqual(["hello", "/brake", "/kill now"]);
+  expect(typeof lockedNow).toBe("function");
 });
 
-test("PB2: under the independent lockdown flag, and under a hard brake state, all 5 forms reach routeBrake", async () => {
-  const flagRoot = root();
-  writeFileSync(join(flagRoot, "lockdown"), "locked\n");
-  const hard = brakeHome("hard-ish");
-  await withHome(hard, async () => {
-    expect(lockedNow(flagRoot)).toBe(true);
-    for (const t of FIVE) { const r = brakeRig(); await r.deliver(t); expect(r.routed.length, t).toBe(1); expect(r.inboundCalls, t).toEqual([]); }
+test("a fallback naming a private chat off the allowlist is never sent, on a plain row or an owed one", async () => {
+  const hex = "a".repeat(64);
+  for (const extra of [{}, { console: "chief-x", request_id: `${hex}-0`, request_hash: hex }]) {
+    const r = root(), sent: number[] = [];
+    await appendOutboxLine(r, KG_ALERTS, { text: "private words", fallback_chat: 999, fallback_group: "alerts", ...extra });
+    const outbox = join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl");
+    if (extra.request_id) writeFileSync(`${outbox}.retry-${extra.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
+    await flushOutboxes(r, async (c: number) => { sent.push(c); return undefined; }, undefined, async () => {}, react(true, []));
+    expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([]);
+    expect(kgRows(r, "__chat__")).toEqual([]);
+    if (extra.request_id) expect(readFileSync(outbox, "utf8")).toContain("private words");
+  }
+});
+
+test("an owed row still falls back to the operator's own private chat", async () => {
+  const hex = "b".repeat(64), r = root(), sent: number[] = [];
+  await appendOutboxLine(r, KG_ALERTS, { text: "ask", console: "chief-x", request_id: `${hex}-0`, request_hash: hex, fallback_chat: 7, fallback_group: "alerts" });
+  writeFileSync(join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl") + `.retry-${hex}-0`, JSON.stringify({ attempts: 2, next: 0 }));
+  await flushOutboxes(r, async (c: number) => { sent.push(c); return c === 7 ? 77 : undefined; }, undefined, async () => {}, react(true, []));
+  expect(sent).toEqual([KG_ALERTS, 7]);
+});
+
+test("the outbox timer hands the flush its allowlist: the operator's DM gets the fallback and a foreign chat does not", async () => {
+  const r = root(), sent: number[] = [], outbox = join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl");
+  for (const [mark, dm] of [["c", 999], ["d", 7]] as const) {
+    const id = `${mark.repeat(64)}-0`;
+    await appendOutboxLine(r, KG_ALERTS, { text: "ask", console: "chief-x", request_id: id, request_hash: mark.repeat(64), fallback_chat: dm, fallback_group: "alerts" });
+    writeFileSync(`${outbox}.retry-${id}`, JSON.stringify({ attempts: 2, next: 0 }));
+  }
+  let reached = () => {};
+  const own = new Promise<void>((done) => { reached = done; });
+  const stop = startFlushTimers({ root: r, send: async (c: number) => { sent.push(c); if (c !== 7) return undefined; reached(); return 77; }, flushMs: 10, monitorMs: 10, monitor: () => null,
+    react: { allowed: (c) => isAllowed({ allowFrom: ["7"] }, c), send: async () => true } });
+  await own;
+  stop();
+  expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([7]);
+});
+
+const markFixture = () => {
+  const reacted: [number, number, string][] = [], said: string[] = [];
+  const mark = makeMark({
+    allow: (from) => from === 7, operator: () => 7, chiefChat: (chat) => chat !== -99,
+    react: async (chat, id, emoji) => { reacted.push([chat, id, emoji]); return true; },
+    say: async (_chat, text) => { said.push(text); },
   });
+  return { mark, reacted, said };
+};
+const fromOp = (over: object) => ({ chat: { id: 7 }, from: { id: 7 }, message_id: 5, ...over });
+
+test("the operator's text, voice, photo and file are marked; nobody else's and no other chat's", () => {
+  const { mark, reacted, said } = markFixture();
+  for (const [i, over] of [{ text: "a" }, { voice: {} }, { photo: [{}] }, { document: {} }].entries()) mark(fromOp({ ...over, message_id: i + 1 }));
+  mark(fromOp({ text: "a", from: { id: 8 } }));
+  mark(fromOp({ text: "a", chat: { id: -99 } }));
+  mark(fromOp({ text: "a", sender_chat: { id: 7 } }));
+  mark(fromOp({ new_chat_title: "x" }));
+  expect(reacted).toEqual([1, 2, 3, 4].map((id) => [7, id, SEEN_REACTION]));
+  expect(said).toEqual([]);
 });
 
-test("PB3: a /kill sent as a reply, or from a profile chat, is claimed before those routes run", async () => {
-  const r = brakeRig();
-  r.chatRoutes.reply = async () => { r.routes.push("reply"); return true; };
-  await r.deliver("/kill why", { reply_to_message_id: 5, reply_to_bot: true, reply_to_text: "peer x · hello" });
-  await r.deliver("/brake", { chat_id: BOP, from: BOP });
-  expect(r.routes).toEqual([]);
-  expect(r.routed).toEqual(["kill", "brake"]);
+test("a kind of message the bridge cannot pass on gets one plain line, never silence", () => {
+  const { mark, reacted, said } = markFixture();
+  mark(fromOp({ video_note: {} }));
+  mark(fromOp({ sticker: {} }));
+  mark(fromOp({ story: {} }));
+  expect(said).toEqual([UNSUPPORTED_NOTE, UNSUPPORTED_NOTE, UNSUPPORTED_NOTE]);
+  expect(reacted).toEqual([]);
 });
 
-test("PB4: ineligible brake verbs are consumed and audited with no other dispatch", async () => {
-  const r = brakeRig();
-  await r.deliver("/brake x", { forwarded: true });
-  await r.deliver("/kill y", { from: 99, chat_id: 99 });
-  await r.deliver("/resume nonsense", { caption: true });
-  expect(r.spawned).toEqual([]);
-  expect(r.audits.length).toBe(3);
-  expect(r.inboundCalls).toEqual([]);
-  expect(r.routes).toEqual([]);
+test("a kind nobody listed gets the plain line too, and a service message stays silent", () => {
+  const { mark, reacted, said } = markFixture();
+  const kinds = ["game", "invoice", "paid_media", "giveaway", "checklist", "a_kind_from_next_year"];
+  for (const k of kinds) mark(fromOp({ [k]: {} }));
+  expect(said).toEqual(kinds.map(() => UNSUPPORTED_NOTE));
+  for (const k of ["new_chat_members", "left_chat_member", "new_chat_title", "pinned_message", "message_auto_delete_timer_changed", "forum_topic_created"]) mark(fromOp({ [k]: {} }));
+  expect(said).toHaveLength(kinds.length);
+  expect(reacted).toEqual([]);
 });
 
-test("PB5: a model-tagged brake verb is claimed and refused", async () => {
-  const r = brakeRig();
-  await r.deliver("MODEL: opus /kill");
-  await r.deliver("model:x /brake");
-  expect(r.replies).toEqual(["no model tag on brake verbs", "no model tag on brake verbs"]);
-  expect(r.spawned).toEqual([]);
-  expect(r.inboundCalls).toEqual([]);
-});
-
-test("PB6: a hard or broken brake locks every lock site like the independent lockdown; soft and none do not", async () => {
+test("a voice record says it is voice even when nothing was downloaded", async () => {
   const r = root();
-  const hardHome = brakeHome("hard-ish"), softHome = brakeHome("soft"), noneHome = brakeHome("none");
-  const probe = async (home: string) => withHome(home, async () => {
-    const out: Record<string, unknown> = { lockedNow: lockedNow(r) };
-    const taps: number[] = [];
-    afkTapUnlessLocked<number>(r, (t) => { taps.push(t); return true; })(1);
-    out.tap = taps.length;
-    const peer = makeLegacyPeerReply({ root: r, operatorChat: () => 7, reply: async () => {} });
-    out.peer = await peer({ from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · q" } as any);
-    let afk = 0; const notices: string[] = [];
-    const auto = { enabledOps: new Set<string>(), authorize: () => false, fire() {}, afkSudo: () => { afk++; return false; } } as any;
-    await handleInbound(r, { from: 7, chat_id: 7, text: "hello", ts: Math.floor(Date.now() / 1000), update_id: 1 } as any, async () => {}, auto, spawnHighTriage, () => true, async (_c, t) => { notices.push(t); });
-    out.afk = afk; out.notices = notices;
-    const s = "PBS"; await ensureSession(r, s); await writeMeta(r, s, freshMeta(7));
-    await appendLine(join(sessionDir(r, s), "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
-    let ran = 0;
-    await makeRunFn(r, "/repo", async () => { ran++; return { code: 0, capped: false, pid: 1 }; })(s);
-    out.ran = ran;
-    return out;
+  await ingestUpdates(r, [{ update_id: 1, message: { chat: { id: 7 }, from: { id: 7 }, message_id: 9, caption: "memo", voice: { file_id: "v" } } }], () => true, undefined, async () => null);
+  const [rec] = readFileSync(join(r, "inbound.jsonl"), "utf8").trim().split("\n").map((l) => inboundToDelivered(JSON.parse(l)));
+  expect([rec.voice, rec.voice_path]).toEqual([true, undefined]);
+});
+
+test("a refused mark is replaced by one short line on that same message", async () => {
+  const said: [string, number][] = [];
+  let answered = () => {};
+  const line = new Promise<void>((done) => { answered = done; });
+  const mark = makeMark({
+    allow: () => true, operator: () => 7, chiefChat: () => true,
+    react: async () => false,
+    say: async (_chat, text, replyTo) => { said.push([text, replyTo]); answered(); },
   });
-  const h = await probe(hardHome), s = await probe(softHome), n = await probe(noneHome);
-  expect(h).toMatchObject({ lockedNow: true, tap: 0, peer: false, afk: 0, ran: 0 });
-  expect(h.notices).toEqual(["locked, reset at the station"]);
-  for (const x of [s, n]) { expect(x).toMatchObject({ lockedNow: false, tap: 1, afk: 1 }); expect(x.notices).toEqual([]); }
-  expect(lockedNow(r)).toBe(false);
-  writeFileSync(join(r, "lockdown"), "locked\n");
-  await withHome(noneHome, async () => { expect(lockedNow(r)).toBe(true); });
+  mark(fromOp({ text: "a" }));
+  await line;
+  expect(said).toEqual([[SEEN_NOTE, 5]]);
 });
 
-test("PB7: poller.ts calls lockdownEnabled( only inside lockedNow, and locks at every site", () => {
-  const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8");
-  expect(src.match(/lockdownEnabled\(/g)?.length).toBe(1);
-  expect(src).toMatch(/export const lockedNow = \(root: string\): boolean => lockdownEnabled\(root\) \|\| brakeTelegramLocked\(\);/);
-  expect(src.match(/lockedNow\((?:d\.)?root\)/g)?.length).toBe(9);
-  expect(src).toContain("locked: () => lockedNow(root)");
-  expect(src).toContain("writeBrakeAwareMarker(root)");
+test("every message of a batch is marked before the first transcription starts", async () => {
+  const r = root(), order: string[] = [];
+  const up = (update_id: number, over: object) => ({ update_id, message: { chat: { id: 7 }, from: { id: 7 }, message_id: update_id, ...over } });
+  await ingestUpdates(r, [up(1, { voice: { file_id: "v" } }), up(2, { text: "next" })], () => true, undefined,
+    async () => { order.push("transcribe"); return { transcript: "hi", path: "/att/1.oga" }; }, undefined, undefined, (m) => order.push(`mark ${m.message_id}`));
+  expect(order).toEqual(["mark 1", "mark 2", "transcribe"]);
 });
 
-test("PB8: a redelivered confirm after an ack failure spawns its action exactly once", async () => {
-  const r = brakeRig();
-  const rec = { from: BOP, chat_id: BOP, text: "/kill confirm 0a1b2c3d", ts: Math.floor(Date.now() / 1000), update_id: 77, forwarded: false, caption: false } as any;
-  const handle = (i: any) => routeInbound(i, r.chatRoutes, r.inbound, r.hook);
-  const { handleBatch } = await import("./poller");
-  const failAck = async () => { throw new Error("ack failed"); };
-  await handleBatch([rec], handle, undefined, failAck);
-  await handleBatch([rec], handle, undefined, failAck);
-  expect(r.spawned.filter((a) => a[0] === "hard-kill").length).toBe(1);
-  expect(r.spawned.filter((a) => a[0] === "bridge-txn").length).toBe(3);
+test("voice, photo and file records carry message id and reply-to, and a voice record its audio path", async () => {
+  const r = root();
+  const up = (update_id: number, over: object) => ({ update_id, message: { chat: { id: 7 }, from: { id: 7 }, message_id: update_id + 100, reply_to_message: { message_id: 44 }, ...over } });
+  await ingestUpdates(r, [up(1, { voice: { file_id: "v" } }), up(2, { photo: [{ file_id: "p" }] }), up(3, { document: { file_id: "d", file_name: "a.pdf" } })], () => true,
+    async () => "/att/2.jpg", async () => ({ transcript: "hi", path: "/att/1.oga" }), async () => "/att/3.pdf");
+  const recs = readFileSync(join(r, "inbound.jsonl"), "utf8").trim().split("\n").map((l) => inboundToDelivered(JSON.parse(l)));
+  expect(recs.map((x) => [x.message_id, x.reply_to_message_id, x.caption, x.voice_path ?? x.image_path ?? x.document_path])).toEqual([
+    [101, 44, true, "/att/1.oga"], [102, 44, true, "/att/2.jpg"], [103, 44, true, "/att/3.pdf"],
+  ]);
 });
 
-test("PB10: a command for another bot keeps its base route, /lockdown still writes the flag", async () => {
-  const r = brakeRig("ourbot");
-  await r.deliver("/brake@otherbot hello");
-  expect(r.routed).toEqual([]);
-  expect(r.inboundCalls).toEqual(["/brake@otherbot hello"]);
-  const dir = root();
-  const gate = { authorize: () => true, reply: async () => {} } as any;
-  await handleInbound(dir, { from: 7, chat_id: 7, text: "/lockdown", ts: Math.floor(Date.now() / 1000), update_id: 5, forwarded: false, caption: false } as any, async () => {}, undefined, undefined, () => true, undefined, undefined, "ourbot", gate);
-  expect(readFileSync(join(dir, "lockdown"), "utf8")).toBe("locked\n");
+test("a media reply to a sudo prompt reaches the code gates with no reply-to, as before; a typed one keeps it", async () => {
+  for (const [caption, expected] of [[true, undefined], [false, 44]] as const) {
+    const seen: (number | undefined)[] = [];
+    const gate = (m: { reply_to_message_id?: number }) => { seen.push(m.reply_to_message_id); return true; };
+    await handleInbound(root(), { from: 7, chat_id: 7, text: "x", caption, forwarded: false, reply_to_message_id: 44 }, async () => {}, { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: gate });
+    expect(seen).toEqual([expected]);
+  }
 });
 
-test("PB12: the serial brake route returns at once, runs actions in order, and stamps each with its arrival time", async () => {
-  const { makeSerialBrakeRoute } = await import("./poller");
-  const order: string[] = [], arrived: number[] = [];
-  let finish!: () => void;
-  const lastDone = new Promise<void>((res) => { finish = res; });
-  let release!: () => void;
-  const gate = new Promise<void>((res) => { release = res; });
-  let clock = 1000;
-  const route = makeSerialBrakeRoute(async (_m, c, at) => { order.push(`start:${c.kind}`); arrived.push(at); if (c.kind === "resume") await gate; order.push(`end:${c.kind}`); if (c.kind === "brake") finish(); }, () => (clock += 10), () => {});
-  const msg = { from: BOP, chat_id: BOP, text: "x", ts: 0 } as any;
-  await route(msg, { kind: "resume", receipt: "r" } as any);
-  await route(msg, { kind: "brake", text: "" } as any);
-  expect(order).toEqual(["start:resume"]);
+const react = (ok: boolean, calls: unknown[]) => ({ allowed: (chat: number) => chat === 7, send: async (...a: [number, number, string]) => { calls.push(a); return ok; } });
+
+test("a reaction row changes the mark and sends no text; a bad or foreign one is dropped and blocks nothing", async () => {
+  const r = root(), calls: unknown[] = [], texts: string[] = [];
+  await replyViaOutbox(r, 7, "first");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  for (const row of [{ reaction: "👍", message_id: 5 }, { reaction: "👍", chat: 999, message_id: 5 }, { reaction: 3, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
+  expect(calls).toEqual([[7, 5, "👍"]]);
+  expect(texts).toEqual(["first", "last"]);
+});
+
+test("a reaction row without a chat marks the message in the outbox's own chat", async () => {
+  const r = root(), calls: unknown[] = [], texts: string[] = [];
+  await appendOutboxLine(r, 7, { reaction: "👍", message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
+  expect(calls).toEqual([[7, 5, "👍"]]);
+  expect(texts).toEqual([]);
+});
+
+test("a chat that refuses the reaction gets one short line instead, once", async () => {
+  const r = root(), calls: unknown[] = [], texts: [string, number | undefined][] = [];
+  await appendOutboxLine(r, 7, { reaction: "👍", message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const send = async (_c: number, text: string, replyTo?: number) => { texts.push([text, replyTo]); };
+  await flushOutboxes(r, send, undefined, undefined, react(false, calls));
+  await flushOutboxes(r, send, undefined, undefined, react(false, calls));
+  expect(texts).toEqual([["👍 read", 5]]);
+});
+
+test("a reaction row that names a chat marks nothing and sends nothing, in another chat or its own", async () => {
+  const r = root(), calls: unknown[] = [], sent: unknown[] = [];
+  await ensureSession(r, "group_-1001");
+  await writeMeta(r, "group_-1001", { chat_id: -1001, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "group_-1001"), "outbox.jsonl");
+  for (const chat of [-5000, -1001]) await appendLine(file, JSON.stringify({ reaction: "sixteen chars ok", chat, message_id: 1 }));
+  await flushOutboxes(r, async (c, text) => { sent.push([c, text]); }, undefined, undefined, { allowed: () => true, send: async (...a) => { calls.push(a); return false; } });
+  expect([calls, sent]).toEqual([[], []]);
+});
+
+test("a row with any other mark sets nothing and sends nothing", async () => {
+  const r = root(), texts: string[] = [], calls: unknown[] = [];
+  for (const reaction of ["sixteen chars ok", "👎", "👀"]) await appendOutboxLine(r, 7, { reaction, message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(false, calls));
+  expect([calls, texts]).toEqual([[], []]);
+});
+
+test("an outbox row that is no object, or whose text is no string, is skipped and the later rows go out", async () => {
+  const r = root(), texts: string[] = [];
+  await ensureSession(r, "__chat__");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "__chat__"), "outbox.jsonl");
+  for (const row of ["stray", 5, true, null, ["a"], { text: 5 }, { text: {} }, { text: "chief reply" }]) await appendLine(file, JSON.stringify(row));
+  await flushOutboxes(r, async (_c, text) => { texts.push(text.slice(0)); }, undefined, undefined, react(true, []));
+  expect(texts).toEqual(["chief reply"]);
+});
+
+test("a null inbound or monitor row does not hold the cursor", async () => {
+  const r = root(), seen: string[] = [], lines: string[] = [];
+  mkdirSync(join(r, "monitor"), { recursive: true });
+  await appendLine(join(r, "inbound.jsonl"), "null");
+  await appendLine(join(r, "inbound.jsonl"), JSON.stringify({ update_id: 1, from: 7, chat_id: 7, text: "next" }));
+  await ingestBatch(r, async (rec) => { seen.push(rec.text); });
+  expect(seen).toEqual(["next"]);
+  await appendLine(join(r, "monitor", "outbox.jsonl"), "null");
+  await appendLine(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "alert", at: new Date().toISOString() }));
+  await flushMonitor(r, async (text) => { lines.push(text); return true; }, Date.now());
+  expect(lines).toEqual(["alert"]);
+});
+
+test("a reaction row never sends text, whatever else it carries", async () => {
+  const r = root(), calls: unknown[] = [], sent: unknown[] = [], hex = "e".repeat(64);
+  await ensureSession(r, "group_-1001");
+  await writeMeta(r, "group_-1001", { chat_id: -1001, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await ensureSession(r, "__chat__");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "group_-1001"), "outbox.jsonl");
+  const extras = [{ text: "free text", fallback_chat: 7 }, { text: "owed text", console: "chief-x", request_id: `${hex}-0`, request_hash: hex }, { text: "with a file", document_path: "/att/a.txt" }];
+  for (const [i, extra] of extras.entries()) await appendLine(file, JSON.stringify({ reaction: "👍", message_id: i + 1, ...extra }));
+  for (let pass = 0; pass < 2; pass++) await flushOutboxes(r, async (c, text) => { sent.push([c, text]); }, async () => false, async () => {}, { allowed: () => true, send: async (...a) => { calls.push(a); return true; } });
+  expect(sent).toEqual([]);
+  expect(calls).toEqual([1, 2, 3].map((id) => [-1001, id, "👍"]));
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+test("the drain never overlaps itself, and a kick during a pass runs one more pass", async () => {
+  let release = () => {}, running = 0, passes = 0, most = 0;
+  const drain = makeDrain(async () => {
+    most = Math.max(most, ++running);
+    passes++;
+    if (passes === 1) await new Promise<void>((done) => { release = done; });
+    running--;
+  });
+  const drained = drain.kick();
+  void drain.kick(); void drain.kick();
+  expect(drain.busy()).toBe(true);
   release();
-  await lastDone;
-  expect(order).toEqual(["start:resume", "end:resume", "start:brake", "end:brake"]);
-  expect(arrived).toEqual([1010, 1020]);
-});
-
-test("PB13: a failing brake action is logged and does not stall the chain", async () => {
-  const { makeSerialBrakeRoute } = await import("./poller");
-  const logs: string[] = [], ran: string[] = [];
-  let finish!: () => void;
-  const lastDone = new Promise<void>((res) => { finish = res; });
-  const route = makeSerialBrakeRoute(async (_m, c) => { ran.push(c.kind); if (c.kind === "kill") throw new Error("boom"); finish(); }, Date.now, (l) => logs.push(l));
-  const msg = { from: BOP, chat_id: BOP, text: "x", ts: 0 } as any;
-  await route(msg, { kind: "kill", reason: "" } as any);
-  await route(msg, { kind: "brake", text: "" } as any);
-  await lastDone;
-  expect(ran).toEqual(["kill", "brake"]);
-  expect(logs.length).toBe(1);
-  expect(logs[0]).toContain("boom");
-});
-
-test("PB14: brake replies go straight to the operator's chat, never through the shared outbox session or the sent ledger", () => {
-  const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8");
-  const hook = src.slice(src.indexOf("const brakeHook: BrakeHook"), src.indexOf("const chatRoutes: ChatRoutes"));
-  expect(hook).toContain("reply: async (chat, text) => { await sendMessage(token, chat, text); }");
-  expect(hook).not.toContain("replyViaOutbox");
+  await drained;
+  expect([passes, most, drain.busy()]).toEqual([2, 1, false]);
 });
