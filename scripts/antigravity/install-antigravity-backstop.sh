@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
         --enable-global) ENABLE=1; GLOBAL=1 ;;
         --disable-global) DISABLE=1 ;;
         --home)
-            [ $# -ge 2 ] && [ -n "$2" ] || { printf 'install-antigravity-backstop: --home needs a directory\n' >&2; exit 2; }
+            [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || { printf 'install-antigravity-backstop: --home needs a directory\n' >&2; exit 2; }
             HOMES+=("$2")
             shift
             ;;
@@ -153,7 +153,7 @@ install_target() {
 
 remove_target() {
     local target="$1"
-    local dir parent rest
+    local dir parent rest seen try
     dir="$(dirname "$target")"
     parent="$(dirname "$dir")"
 
@@ -161,31 +161,36 @@ remove_target() {
         printf 'install-antigravity-backstop: refusing symlink target or ancestor at %s\n' "$target" >&2
         return 1
     fi
-    if [ ! -f "$target" ]; then
-        printf 'ABSENT      : %s\n' "$target"
+    for try in 1 2 3; do
+        if [ ! -f "$target" ]; then
+            printf 'ABSENT      : %s\n' "$target"
+            return 0
+        fi
+        seen="$(cat "$target")" || return 1
+        if ! jq -e 'type == "object"' <<<"$seen" >/dev/null 2>&1; then
+            printf 'install-antigravity-backstop: malformed JSON object in %s\n' "$target" >&2
+            return 1
+        fi
+        if ! jq -e --arg k "$BACKSTOP_KEY" 'has($k)' <<<"$seen" >/dev/null 2>&1; then
+            printf 'UNCHANGED   : %s\n' "$target"
+            return 0
+        fi
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf 'WOULD REMOVE: %s\n' "$target"
+            return 0
+        fi
+        rest="$(jq --arg k "$BACKSTOP_KEY" 'del(.[$k])' <<<"$seen")" || return 1
+        [ "$(cat "$target" 2>/dev/null)" = "$seen" ] || continue
+        if [ "$rest" = "{}" ]; then
+            rm -f "$target" || return 1
+        else
+            printf '%s\n' "$rest" | atomic_write "$target" || return 1
+        fi
+        printf 'REMOVED     : %s\n' "$target"
         return 0
-    fi
-    if ! jq -e 'type == "object"' "$target" >/dev/null 2>&1; then
-        printf 'install-antigravity-backstop: malformed JSON object in %s\n' "$target" >&2
-        return 1
-    fi
-    if ! jq -e --arg k "$BACKSTOP_KEY" 'has($k)' "$target" >/dev/null 2>&1; then
-        printf 'UNCHANGED   : %s\n' "$target"
-        return 0
-    fi
-    if [ "$DRY_RUN" -eq 1 ]; then
-        printf 'WOULD REMOVE: %s\n' "$target"
-        return 0
-    fi
-    rest="$(jq --arg k "$BACKSTOP_KEY" 'del(.[$k])' "$target")" || return 1
-    if [ "$rest" = "{}" ]; then
-        rm -f "$target" || return 1
-        rmdir "$dir" 2>/dev/null || true
-    else
-        printf '%s\n' "$rest" | atomic_write "$target" || return 1
-    fi
-    printf 'REMOVED     : %s\n' "$target"
-    return 0
+    done
+    printf 'install-antigravity-backstop: %s kept changing over %s tries; left as it is, run --disable-global again\n' "$target" "$try" >&2
+    return 1
 }
 
 BACKSTOP_KEY="himmel-antigravity-backstop"

@@ -2,7 +2,7 @@
 # evidence: a plain Antigravity backstop install leaves a bare Antigravity and the .gemini home vanilla, a Himmel profile home stays wired, and the global backstop is opt-in and removable without touching the user's own hooks.
 # not-shown: a live Antigravity session or T3 Code, which the sandbox has neither, and macOS
 # billed-exempt: the driver runs the installer against a scratch HOME and T3 home; no model call is made
-# mutate: scripts/antigravity/install-antigravity-backstop.sh:227
+# mutate: scripts/antigravity/install-antigravity-backstop.sh::case "$profile_hexes" in
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -41,14 +41,16 @@ step "the .gemini home/config/hooks.json" vanilla "$(if [ -e "$HOME/.gemini/conf
 step "profile home config/hooks.json" vanilla "$(if [ -e "$prof/config/hooks.json" ]; then echo wired; else echo vanilla; fi)"
 
 echo "a profile home named with --home"
-bash "$inst" --home "$prof" >"$w/home.out" 2>&1
+bash "$inst" --home "$prof" >"$w/home.out" 2>&1 || fail "the --home run exited non-zero: $(cat "$w/home.out")"
 step "profile home" wired "$(yn has_key "$prof/config/hooks.json")"
 step "bare antigravity home" vanilla "$(yn has_key "$bare/config/hooks.json")"
 
 echo "opting in, then out"
-bash "$inst" --enable-global >"$w/enable.out" 2>&1
+bash "$inst" --enable-global >"$w/enable.out" 2>&1 || fail "--enable-global exited non-zero: $(cat "$w/enable.out")"
 step "the .gemini home after --enable-global" wired "$(yn has_key "$HOME/.gemini/config/hooks.json")"
-bash "$inst" --disable-global >"$w/disable.out" 2>&1
+step "non-profile provider home after --enable-global" wired "$(yn has_key "$extra/config/hooks.json")"
+bash "$inst" --disable-global >"$w/disable.out" 2>&1 || fail "--disable-global exited non-zero: $(cat "$w/disable.out")"
+step "opt-in marker after --disable-global" gone "$(if [ -e "$HIMMEL_CONFIG_DIR/agy-global-backstop" ]; then echo present; else echo gone; fi)"
 step "the .gemini home after --disable-global" vanilla "$(yn has_key "$HOME/.gemini/config/hooks.json")"
 step "bare home after --disable-global" vanilla "$(yn has_key "$bare/config/hooks.json")"
 step "the user's own hook in the bare home" kept "$(if user_kept "$bare/config/hooks.json"; then echo kept; else echo lost; fi)"

@@ -329,5 +329,52 @@ if [ -n "$HIMMEL_FLOCK_BIN" ]; then
     fi
 fi
 
+echo "== 15. a hook saved while --disable-global is replacing the file survives =="
+RACE="$TMP/race"
+RF="$RACE/home/.gemini/config/hooks.json"
+mkdir -p "$RACE/home/.gemini/config" "$RACE/bin"
+cat > "$RACE/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+"$REAL_JQ" "$@"; rc=$?
+case "$*" in
+    *'del(.[$k])'*)
+        n=$(( $(cat "$RACE_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$RACE_COUNT"
+        if [ "$n" -le "$RACE_SAVES" ]; then
+            printf '{"saved-%s":{},"himmel-antigravity-backstop":{}}\n' "$n" > "$RACE_FILE"
+        fi
+        ;;
+esac
+exit "$rc"
+STUB
+chmod +x "$RACE/bin/jq"
+race_run() {
+    rm -f "$RACE/count"
+    printf '%s\n' "$1" > "$RF"
+    env PATH="$RACE/bin:$PATH" REAL_JQ="$(command -v jq)" RACE_COUNT="$RACE/count" RACE_FILE="$RF" RACE_SAVES="$2" \
+        HOME="$RACE/home" T3CODE_HOME="$RACE/t3" HIMMEL_CONFIG_DIR="$RACE/conf" bash "$INSTALLER" --disable-global 2>&1
+}
+for start in '{"himmel-antigravity-backstop":{}}' '{"old":{},"himmel-antigravity-backstop":{}}'; do
+    out_r="$(race_run "$start" 1)"; rc_r=$?
+    if [ "$rc_r" -eq 0 ] && jq -e 'has("saved-1") and (has("himmel-antigravity-backstop") | not)' "$RF" >/dev/null 2>&1; then
+        ok "a hook saved between read and replace survives ($start)"
+    else
+        bad "a hook saved between read and replace was lost (rc=$rc_r out=$out_r)"
+    fi
+done
+out_r="$(race_run '{"himmel-antigravity-backstop":{}}' 99)"; rc_r=$?
+if [ "$rc_r" -ne 0 ] && grep -q "kept changing" <<<"$out_r" && jq -e 'has("himmel-antigravity-backstop")' "$RF" >/dev/null 2>&1; then
+    ok "a file that keeps changing is refused and left alone"
+else
+    bad "a file that keeps changing was not refused (rc=$rc_r out=$out_r)"
+fi
+
+echo "== 16. --home never takes a flag as its directory =="
+(cd "$RACE" && HOME="$RACE/home" T3CODE_HOME="$RACE/t3" bash "$INSTALLER" --home --dry-run >/dev/null 2>&1); rc_a=$?
+if [ "$rc_a" -eq 2 ] && [ ! -e "$RACE/--dry-run" ]; then
+    ok "--home followed by a flag is a usage error and writes nothing"
+else
+    bad "--home took a flag as a directory (rc=$rc_a)"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
