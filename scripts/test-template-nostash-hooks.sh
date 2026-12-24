@@ -39,6 +39,9 @@ check() {
 # shellcheck source=lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$HERE/lib/fixture-tempdir.sh"
+# shellcheck source=lib/suite-refuse.sh
+# shellcheck disable=SC1091
+. "$HERE/lib/suite-refuse.sh"
 
 FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
 _d=''
@@ -273,7 +276,10 @@ mk_c1_repo() {
   (cd "$dir" && bash "$dir/scripts/hooks/install-nostash-hooks.sh" >/dev/null 2>&1)
 }
 
-C1A=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1a fixture dir"; fails=$((fails+1)); }
+c1_left_out=0
+if suite_lacks "rows C1a, C1b and C1c: need the vault template's own pre-commit hooks, which come from github.com" git ls-remote --exit-code https://github.com/pre-commit/pre-commit-hooks HEAD; then c1_left_out=1; fi
+
+[ "$c1_left_out" -eq 1 ] || C1A=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1a fixture dir"; fails=$((fails+1)); }
 if [ -n "${C1A:-}" ]; then
   mk_c1_repo "$C1A"
   printf '{"k": 2}   ' > "$C1A/20-Areas/settings.json"
@@ -288,7 +294,7 @@ if [ -n "${C1A:-}" ]; then
   [ "$c1a_rc" -ne 0 ] && echo "  C1a output: $c1a_out"
 fi
 
-C1B=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1b fixture dir"; fails=$((fails+1)); }
+[ "$c1_left_out" -eq 1 ] || C1B=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1b fixture dir"; fails=$((fails+1)); }
 if [ -n "${C1B:-}" ]; then
   mk_c1_repo "$C1B"
   printf '{not json\n' > "$C1B/40-Archive/legacy.json"
