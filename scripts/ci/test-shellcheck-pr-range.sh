@@ -418,7 +418,9 @@ B=1
 C=1
 '; commit_case mf_fork; MF_FORK=$(git rev-parse HEAD)
 w scripts/zzown.sh '#!/usr/bin/env bash
-echo own
+x=1
+( x=2 )
+echo "$x"
 '; w scripts/zzboth.sh '#!/usr/bin/env bash
 A=2
 echo 1
@@ -513,6 +515,22 @@ sweep; rc=$?
 grep -q 'STUB shard' "$T/sweep.out" && ok "sweep_ok: shard output is preserved" || bad "sweep_ok: no shard output: $(head -3 "$T/sweep.out" | tr '\n' '|')"
 grep -E 'gh-ci-cache.sh' "$T/stub.log" | grep -q 'check-ci-watch.sh' \
   && ok "sweep_ok: a lib and its consumer share one shard" || bad "sweep_ok: lib and consumer split: $(tr '\n' '|' < "$T/stub.log")"
+mkdir -p "$T/realsc"
+cat > "$T/realsc/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+while [ $# -gt 0 ] && [ "$1" != "--files" ]; do shift; done
+shift
+exec shellcheck "$@"
+STUB
+chmod +x "$T/realsc/pre-commit"
+if command -v shellcheck > /dev/null 2>&1; then
+  git checkout -q -f "$MF_HEAD" || bad "mf: checkout of the merged branch failed"
+  SHELLCHECK_OPTS=--exclude=SC2034 PATH="$T/realsc:$PATH" bash "$SPR" "$MF_TIP" > "$T/sweep.out" 2>&1; rc=$?
+  [ "$rc" -ne 0 ] && grep -q '^In scripts/zzown\.sh line ' "$T/sweep.out" && grep -q 'SC2031' "$T/sweep.out" \
+    && ok "merged_forward_own_error_fails: an SC2031 in a branch-changed file still fails the range lint" || bad "merged_forward_own_error_fails: rc $rc: $(head -c 400 "$T/sweep.out" | tr '\n' '|')"
+else
+  bad "no shellcheck on PATH; merged_forward_own_error_fails cannot run"
+fi
 : > "$T/empty.list"; printf '\n\n' > "$T/blank.list"
 for lst in "$T/empty.list" "$T/blank.list" "$T/nolist.txt"; do
   : > "$T/stub.log"
