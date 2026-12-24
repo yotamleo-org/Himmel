@@ -672,7 +672,7 @@ fi
 rm -rf "$t"
 
 echo "== C7: one lookup per 100 branches, a partial answer, the probe deadline =="
-t="$(mktemp -d)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c7.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 make_wt_repo "$t/repo"
 for i in $(seq 1 101); do
     git -C "$t/repo" worktree add -q --no-checkout -b "feat/b$i" "$t/wt$i"
@@ -689,6 +689,8 @@ calls="$(wc -l < "$t/stub/calls" | tr -d ' ')"
 if [ "$calls" = 2 ] && grepq "$out" -F '(branch feat/b99) maps to a MERGED PR'; then pass "C7 101 branches -> 2 lookups, the second page is read"; else fail "C7 pages: calls=$calls; $(printf '%s' "$out" | grep C7)"; fi
 out="$(c7_run C7_STUB_DROP=feat/b5)"
 if grepq "$out" -F 'WARN C7-shipped: merged-PR worktree scan is not judged healthy: looked at 100 of 101 branches' && ! grepq "$out" 'OK   C7'; then pass "C7 an unanswered name -> WARN, never OK"; else fail "C7 partial: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=09)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && ! grepq "$out" -F 'state not read'; then pass "C7 a probe limit with a leading zero is a decimal number"; else fail "C7 leading zero: $(printf '%s' "$out" | grep -A1 C7)"; fi
 out="$(c7_run DOCTOR_C7_PROBE_SECS=0)"
 if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'state not read'; then pass "C7 past the probe deadline -> still warned, state not read"; else fail "C7 deadline: $(printf '%s' "$out" | grep -A1 C7)"; fi
 rm -rf "$t"

@@ -340,7 +340,7 @@ check_c7() {
     local wt_path="" wt_branch="" is_locked=0 is_detached=0
     local n=0 probe_until="" probe_secs="${DOCTOR_C7_PROBE_SECS:-15}"
     local -a paths=() branches=()
-    case "$probe_secs" in ''|*[!0-9]*) probe_secs=15 ;; esac
+    case "$probe_secs" in ''|*[!0-9]*) probe_secs=15 ;; *) probe_secs=$((10#$probe_secs)) ;; esac
 
     _c7_eval_record() {
         [ -n "$wt_path" ] || return 0
