@@ -468,6 +468,8 @@ AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
     || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
 AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
 ac_switch() (
+    claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    case "$claude" in /*) ;; *) claude="$PWD/$claude" ;; esac
     if [ -z "${HANDOVER_DIR:-}" ]; then
         unset HANDOVER_DIR
         cd "$HERE/../.." || return 2
@@ -479,8 +481,9 @@ ac_switch() (
         [ "${HANDOVER_DIR+set}" = set ] \
             || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
             || return 2
-        for settings in "$HOME/.claude/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; do
-            [ ! -e "$settings" ] || jq -e '(.env.HANDOVER_DIR // "") == ""' "$settings" >/dev/null 2>&1 || return 2
+        for settings in "$HOME/.claude/settings.json" "$claude/settings.json"; do
+            { [ ! -e "$settings" ] && [ ! -L "$settings" ]; } \
+                || jq -se 'length == 1 and (.[0].env.HANDOVER_DIR // "") == ""' "$settings" >/dev/null 2>&1 || return 2
         done
         [ -d handovers ] || return 2
     fi

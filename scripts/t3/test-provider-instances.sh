@@ -1441,6 +1441,7 @@ if pid == 0:
 print(pid, flush=True)
 time.sleep(600)' > "$T/w/ended" & ZPARENT=$!
 i=0; while ! ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null | grep -q '^Z' && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+expect_ok "Wf6 the made-up process has ended and is still listed" grep -q '^Z' <<<"$(ps -o stat= -p "$(cat "$T/w/ended")")"
 w_reset working
 printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$(cat "$T/w/ended")" > "$W/server-runtime.json"
 out="$(w_run --apply)"; rc=$?
@@ -1496,12 +1497,19 @@ git init -q "$G/tree"
 printf '{"handover":{"mode":"inline"}}' > "$G/cache/install-profile.json"
 g_inline() {
     printf '{"providerInstances":{}}' > "$G/s.json"
-    ( GEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null )
+    ( GEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
     env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
 }
 expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000
 printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/profile/settings.json"
 expect_eq "Wg5 not when the active Claude settings name another folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
+mkdir -p "$G/repo/relative" "$G/dangling"
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/repo/relative/settings.json"
+expect_eq "Wg5 nor when they are in a folder given relative to the caller" "$(g_inline CLAUDE_CONFIG_DIR=relative)" none
+ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
+expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
+expect_eq "Wg5 nor when a second object hides the folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
 printf '{"env":' > "$G/home/.claude/settings.json"
 expect_eq "Wg5 nor when Claude's settings cannot be read" "$(g_inline CLAUDE_CONFIG_DIR="$G/home/.claude")" none
 
