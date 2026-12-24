@@ -143,7 +143,7 @@ under your Codex home, one at a time.
   of the source. A `.jsonl` is compressed like a Claude transcript. A
   `.jsonl.zst` is copied byte for byte after `zstd -t` passes on it; a corrupt
   one is refused, named in the output, and makes the run exit 1.
-- The ledger key is the session file name without `.zst`. Codex renames a file
+- The ledger key is the session's path below the source, without `.zst`. Codex renames a file
   when it compresses it, so a session copied as `.jsonl` and later renamed to
   `.jsonl.zst` with an unchanged modification time is the same session and is
   not copied again. A `.jsonl.zst` with a newer modification time (resumed
@@ -161,13 +161,15 @@ under your Codex home, one at a time.
   taken with `sqlite3 -readonly ... .backup`, never `cp`, so a database in use
   is copied as a consistent snapshot including its write-ahead rows. The
   snapshot must pass `PRAGMA integrity_check` before it is compressed to
-  `<name>.db.zst`; otherwise the file is named as `FAILED` and not recorded.
+  the database's own name plus `.zst`; otherwise the file is named as `FAILED` and
+  not recorded. A database written to while it is copied is left for the next run.
   Needs `sqlite3`, and free space in the scratch root for one snapshot at a
   time.
 - A database's age is the later of the database and its `-wal` file. Its
-  `-wal` and `-shm` files are not copied on their own. Opening a database
-  makes SQLite rewrite its `-shm` index file; the database and its `-wal` file
-  are never changed.
+  `-wal` and `-shm` files are not copied on their own. Opening a database that
+  has write-ahead rows makes SQLite rewrite its `-shm` index file; the database
+  and its `-wal` file are never changed, and a closed database gets no new file
+  beside it.
 - Not copied: the `brain` step files and `.jsonl` logs. They are not in the
   `conversations` folder, and this page does not copy them.
 - The script copies only; it never deletes a source file. Deleting old

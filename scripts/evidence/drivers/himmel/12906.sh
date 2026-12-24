@@ -42,7 +42,8 @@ zstd -t -q "$w/codex-out/rollout-top.jsonl.zst" || fail "the top-level copy fail
 
 echo "2. codex: a session renamed to .jsonl.zst after the first run"
 touch -r "$w/codex/rollout-top.jsonl" "$w/ref-top"
-zstd -q --rm "$w/codex/rollout-top.jsonl" -o "$w/codex/rollout-top.jsonl.zst"
+zstd -q --rm "$w/codex/rollout-top.jsonl" -o "$w/codex/rollout-top.jsonl.zst" || fail "the session could not be renamed"
+[ ! -e "$w/codex/rollout-top.jsonl" ] || fail "the session kept its old name"
 touch -r "$w/ref-top" "$w/codex/rollout-top.jsonl.zst"
 rows="$(wc -l < "$w/codex-out/ledger.tsv")"
 rm "$w/codex/rollout-corrupt.jsonl.zst"
@@ -76,7 +77,7 @@ touch -d "60 days ago" "$w"/agy/conv.db*
 agy_before="$(src_sum "$w/agy")"
 mkdir "$w/plain"
 cp "$w/agy/conv.db" "$w/plain/c.db"
-[ "$(sqlite3 "$w/plain/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" != 110 ] || { touch "$w/stop"; fail "a plain cp of the database already holds every row, so the fixture is not live"; }
+[ "$(sqlite3 "$w/plain/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" = 10 ] || { touch "$w/stop"; fail "a plain cp of the database does not hold its 10 older rows alone, so the fixture is not live"; }
 out="$(bash "$tool" --kind antigravity --source "$w/agy" --dest "$w/agy-out" 2>&1)"; rc=$?
 printf '%s\n' "$out" | tail -3
 agy_after="$(src_sum "$w/agy")"

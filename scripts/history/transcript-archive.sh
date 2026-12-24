@@ -67,6 +67,12 @@ if stat -c '%s %Y' "$HERE" >/dev/null 2>&1; then # gnu-ok: BSD stat is the else 
 else
     stat_fields() { stat -f '%z %m' "$1"; }
 fi
+source_fields() {
+    local own wal
+    own="$(stat_fields "$1")" || return 1
+    if [ "$KIND" = antigravity ] && [ -f "$1-wal" ] && wal="$(stat_fields "$1-wal")" && [ "${wal#* }" -gt "${own#* }" ]; then own="${own% *} ${wal#* }"; fi
+    printf '%s\n' "$own"
+}
 
 ROOT="$(himmel_tmp_root 2>/dev/null)" || ROOT="${TMPDIR:-}"
 [ -n "$ROOT" ] || die "no scratch root"
@@ -99,9 +105,8 @@ while IFS= read -r -d '' f; do
     case "$rel" in
         *$'\t'*|*$'\n'*) skipped_name=$((skipped_name + 1)); continue ;;
     esac
-    fields="$(stat_fields "$f")" || continue
+    fields="$(source_fields "$f")" || continue
     mt="${fields#* }"
-    if [ "$KIND" = antigravity ] && [ -f "$f-wal" ] && wal="$(stat_fields "$f-wal")" && [ "${wal#* }" -gt "$mt" ]; then mt="${wal#* }"; fi
     isz=0
     case "$rel" in *.zst) isz=1 ;; esac
     printf '%s\t%s\t%s\t%s\t%s\n' "${rel%.zst}" "${fields% *}" "$mt" "$rel" "$isz" >> "$WORK/all.tsv" || die "cannot write the scratch list; free space in $ROOT"
@@ -199,7 +204,11 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
     if [ "$KIND" = antigravity ]; then
         bak="$WORK/backup.db"
         rm -f "$bak"
-        if ! (cd "$WORK" && sqlite3 -init /dev/null -readonly -cmd '.timeout 5000' "$src" ".backup backup.db") >/dev/null 2> "$WORK/backup.err"; then
+        db="$src"
+        if [ ! -s "$src-wal" ]; then
+            db="${src//%/%25}"; db="${db//\?/%3f}"; db="file:${db//#/%23}?immutable=1"
+        fi
+        if ! (cd "$WORK" && sqlite3 -init /dev/null -readonly -cmd '.timeout 5000' "$db" ".backup backup.db") >/dev/null 2> "$WORK/backup.err"; then
             echo "[$i/$TOTAL] FAILED $srel: the database backup failed: $(tail -n 1 "$WORK/backup.err")"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi
@@ -229,8 +238,8 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
         echo "[$i/$TOTAL] FAILED $srel: the copy did not pass zstd -t, not recorded"
         rm -f "$tmp"; failed=$((failed + 1)); continue
     fi
-    now_fields="$(stat_fields "$src" 2>/dev/null)" || now_fields=""
-    if [ "$KIND" != antigravity ] && [ "$now_fields" != "$size $mtime" ]; then
+    now_fields="$(source_fields "$src" 2>/dev/null)" || now_fields=""
+    if [ "$now_fields" != "$size $mtime" ]; then
         echo "[$i/$TOTAL] CHANGED $srel while copying, left for the next run"
         rm -f "$tmp"; changed=$((changed + 1)); continue
     fi

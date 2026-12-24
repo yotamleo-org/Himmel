@@ -229,7 +229,8 @@ out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 echo "== codex: a session copied as .jsonl, then updated and compressed, is copied again"
 build_codex
 a="rollout-2026-10-01T10-00-00-aaaa"
-out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 0 ] && "$REAL_ZSTD" -t -q "$CDEST/$a.jsonl.zst" || fail "setup: the first copy failed (rc=$rc): $out"
 "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && fail "setup: late turn already archived"
 printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
 "$REAL_ZSTD" -q --rm "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
@@ -266,6 +267,15 @@ out="$(run --kind nope --source "$CSRC" --dest "$WORK/x")"; rc=$?
 [ "$rc" -eq 2 ] && pass "unknown --kind is a usage error" || fail "unknown kind rc=$rc"
 
 echo "== antigravity: a live database with a write-ahead file goes through a backup"
+sq() { "$REAL_SQLITE" -init /dev/null "$@"; }
+REAL_SQLITE="$(command -v sqlite3)"; export REAL_SQLITE
+cat > "$WORK/shim/sqlite3" <<'SHIM'
+#!/usr/bin/env bash
+"$REAL_SQLITE" "$@"; rc=$?
+case "$*" in *.backup*) [ -z "${SHIM_WRITE:-}" ] || touch "$SHIM_WRITE" ;; esac
+exit "$rc"
+SHIM
+chmod +x "$WORK/shim/sqlite3"
 ASRC="$WORK/agy"
 ADEST="$WORK/agy-archive"
 rm -rf "$ASRC" "$ADEST"
@@ -298,22 +308,43 @@ asnap() { (cd "$ASRC" && find . -type f ! -name '*-shm' -exec sha256sum {} + | s
 abefore="$(asnap)"
 mkdir -p "$WORK/rc-home"; printf '.headers on\n.mode box\n' > "$WORK/rc-home/.sqliterc"
 cpdir="$WORK/plain-cp"; mkdir -p "$cpdir"; cp "$ASRC/conv-live.db" "$cpdir/c.db"
-[ "$(sqlite3 "$cpdir/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" != "110" ] && pass "a plain cp of the live database misses the write-ahead rows" || fail "a plain cp already has every row; the fixture is not live"
+[ "$(sq "$cpdir/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" = "10" ] && pass "a plain cp of the live database misses the write-ahead rows" || fail "a plain cp does not hold the 10 checkpointed rows alone; the fixture is not live"
 out="$(HOME="$WORK/rc-home" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 0 ] && pass "antigravity run exits 0, also with a personal .sqliterc" || fail "antigravity run rc=$rc: $out"
 rm -rf "$WORK/open" && mkdir "$WORK/open"
 if "$REAL_ZSTD" -t -q "$ADEST/conv-live.db.zst" && "$REAL_ZSTD" -dc "$ADEST/conv-live.db.zst" > "$WORK/open/c.db"; then
-    [ "$(sqlite3 "$WORK/open/c.db" 'SELECT count(*) FROM t')" = "110" ] && [ "$(sqlite3 "$WORK/open/c.db" 'PRAGMA integrity_check')" = "ok" ] && pass "the copy opens and returns all 110 rows" || fail "backup copy row count wrong"
+    [ "$(sq "$WORK/open/c.db" 'SELECT count(*) FROM t')" = "110" ] && [ "$(sq "$WORK/open/c.db" 'PRAGMA integrity_check')" = "ok" ] && pass "the copy opens and returns all 110 rows" || fail "backup copy row count wrong"
 else
     fail "no valid compressed backup of the live database"
 fi
-"$REAL_ZSTD" -dc "$ADEST/old/conv-quiet.db.zst" > "$WORK/open/q.db" 2>/dev/null && [ "$(sqlite3 "$WORK/open/q.db" 'SELECT count(*) FROM t')" = "2" ] && pass "a nested quiet database is copied too" || fail "quiet database missing"
+"$REAL_ZSTD" -dc "$ADEST/old/conv-quiet.db.zst" > "$WORK/open/q.db" 2>/dev/null && [ "$(sq "$WORK/open/q.db" 'SELECT count(*) FROM t')" = "2" ] && pass "a nested quiet database is copied too" || fail "quiet database missing"
 [ ! -e "$ADEST/conv-live.db-wal.zst" ] && [ ! -e "$ADEST/conv-live.db-shm.zst" ] && [ ! -e "$ADEST/old/log.jsonl.zst" ] && pass "write-ahead files and logs are not copied on their own" || fail "copied a side file"
 [ "$(asnap)" = "$abefore" ] && pass "antigravity source untouched" || fail "antigravity source changed"
 rows="$(wc -l < "$ADEST/ledger.tsv" | tr -d ' ')"
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"
 grep -q 'nothing to copy' <<< "$out" && [ "$(wc -l < "$ADEST/ledger.tsv" | tr -d ' ')" -eq "$rows" ] && pass "second run copies nothing" || fail "second antigravity run copied: $out"
 touch "$WORK/db-stop"; wait "$holder"
+
+echo "== antigravity: a closed database in write-ahead mode is copied without a new file beside it"
+rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
+q="$ASRC/closed 100% #1?.db"
+sq "$q" "PRAGMA journal_mode=WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('a'),('b'),('c');" >/dev/null
+touch -d "60 days ago" "$q"
+abefore="$(cd "$ASRC" && ls -lA)"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+"$REAL_ZSTD" -dc "$ADEST/closed 100% #1?.db.zst" > "$WORK/open/w.db" 2>/dev/null
+[ "$rc" -eq 0 ] && [ "$(sq "$WORK/open/w.db" 'SELECT count(*) FROM t')" = 3 ] && pass "the copy holds its 3 rows" || fail "closed database rc=$rc: $out"
+[ "$(cd "$ASRC" && ls -lA)" = "$abefore" ] && pass "no -wal or -shm file appears beside it" || fail "the source folder changed: $(ls -A "$ASRC")"
+
+echo "== antigravity: a database written to during the copy waits for the next run"
+rm -rf "$ADEST"
+out="$(SHIM_WRITE="$q" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 3 ] && grep -q 'CHANGED closed' <<< "$out" && [ -z "$(find "$ADEST" -name '*.zst')" ] && [ ! -s "$ADEST/ledger.tsv" ] && pass "a new turn in the database: not copied, not recorded, exit 3" || fail "changed database rc=$rc: $out"
+touch -d "60 days ago" "$q"
+out="$(SHIM_WRITE="$q-wal" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 3 ] && [ ! -s "$ADEST/ledger.tsv" ] && pass "a new turn in the write-ahead file: the same" || fail "changed write-ahead file rc=$rc: $out"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"
+grep -q 'nothing to copy' <<< "$out" && pass "an old database with a fresh write-ahead file is too young to copy" || fail "copied a database in use: $out"
 
 echo "== antigravity: a database that will not open is refused and named"
 rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
@@ -322,13 +353,17 @@ out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED broken.db' <<< "$out" && [ ! -e "$ADEST/broken.db.zst" ] && pass "refused, named, not copied" || fail "broken db rc=$rc: $out"
 
 echo "== no model or network use"
-guard_hits() { grep -v '^ *#' | grep -v -e 'lib/claude-config-dir.sh' -e '^usage()' | sed -E -e 's/"[$]KIND" (=|!=) [a-z]+//g' -e 's/^KIND=[a-z]+//' -e 's/claude[|]codex[|]antigravity//' -e 's/^ *(claude|codex)[)]//' -e 's#[.]codex/sessions##g' | grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b'; }
+guard_hits() { grep -v '^ *#' | grep -v -e 'lib/claude-config-dir.sh' | sed -E -e 's/^usage[(][)] [{] echo "Usage: [^"$`]*" >&2; exit 2; [}]$//' -e 's/"[$]KIND" (=|!=) [a-z]+//g' -e 's/^KIND=[a-z]+//' -e 's/^case "[$]KIND" in claude[|]codex[|]antigravity[)]//' -e 's/^ *(claude|codex)[)]//' -e 's#[.]codex/sessions##g' | grep -E '\b(curl|wget|ssh|scp|nc|ncat|claude|codex|gemini|openrouter)\b'; }
 names="$(guard_hits < "$TOOL")"
 if [ -n "$names" ]; then fail "script names a network or model tool: $names"; else pass "script names no network or model tool"; fi
 missed=""
 # shellcheck disable=SC2016 # the shapes are literal script text, never expanded
 for shape in 'curl x' 'if curl x; then' 'elif curl x; then' 'while curl x; do' 'until curl x; do' '! curl x' 'else curl x' 'exec curl x' 'command curl x' 'timeout 5 curl x' 'x | codex exec' 'a && claude -p' '$(wget x)' '`ssh h`' '/usr/bin/curl -s "$u"' '"curl" -s x' 'x=$(curl)' 'curl;' 'wget|sh'; do
     [ -n "$(printf '%s\n' "    $shape" | guard_hits)" ] || missed="$missed [$shape]"
+done
+# shellcheck disable=SC2016 # the shapes are literal script text, never expanded
+for shape in 'usage() { echo "Usage: x" >&2; curl x; exit 2; }' 'usage() { echo "Usage: $(curl x)" >&2; exit 2; }' 'x claude|codex|antigravity'; do
+    [ -n "$(printf '%s\n' "$shape" | guard_hits)" ] || missed="$missed [$shape]"
 done
 [ -z "$missed" ] && pass "the guard check catches every command position" || fail "the guard check misses:$missed"
 # shellcheck disable=SC2016 # literal script text, never expanded
