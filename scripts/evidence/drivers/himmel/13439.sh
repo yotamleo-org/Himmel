@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: on a ledger of 20,000 requests and rulings, the three steps that took most of a release state read each need under 1.5 seconds of computing, name the right rows, and one added void ruling changes the answer at once.
 # verify: fix
-# mutate: scripts/jira/src/release/request-queue.ts::const phases = lastPhases(l);
+# mutate: scripts/jira/src/release/request-queue.ts::.filter((q) => stranded(q, phases));
 # not-shown: the station's real ledger, which is private; there one full read went from 27.1 to 3.8 seconds of computing with the same output, byte for byte (https://nodejs.org/api/process.html#processcpuusagepreviousvalue)
 # billed-exempt: hermetic evidence driver; runs the real release code under node type stripping on generated rows, no model call and no network
 set -uo pipefail
