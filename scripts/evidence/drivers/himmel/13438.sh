@@ -56,5 +56,6 @@ echo "run-hourly rc=$rc"
 [ "$rc" -eq 0 ] || fail "the hourly job failed"
 printf '%s\n' "$out" | grep -q 'prune summary — 1 pruned' || fail "the log has no cleanup summary"
 [ ! -d "$wt" ] || fail "the merged worktree is still there"
+printf '%s\n' "$out" | grep -q 'daily worktree report ran out of time' || fail "the hanging report never ran into its limit"
 
 echo "EVIDENCE-CLAIM holds"

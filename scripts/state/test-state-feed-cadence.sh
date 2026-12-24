@@ -163,6 +163,9 @@ check "a good report clears the report alarm" '! ls "$TMP/alert-sent"/state-chor
 fresh; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly
 check "a good report between timeouts sets the count back" '[ "$(reports)" = 5 ] && [ ! -s "$TMP/alerts.log" ]'
 
+fresh; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_HANG=1 hourly; next_day; STUB_REPORT_RC=1 hourly; : >"$TMP/alerts.log"; next_day; STUB_REPORT_HANG=1 hourly
+check "a report that fails outright between timeouts sets the count back" '! grep -q "state-chores-report" "$TMP/alerts.log"'
+
 fresh; hourly; hourly
 check "the report does not run again within the day" '[ "$(reports)" = 1 ]'
 touch -d '23 hours ago' "$TMP/state/report-last"; hourly

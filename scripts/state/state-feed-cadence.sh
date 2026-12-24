@@ -94,7 +94,7 @@ daily_report() {
             n=$((n + 1)); echo "$n" >"$count"
             echo "WARN state-feed: the daily worktree report ran out of time ($n in a row); the cleanup is not affected"
             [ "$n" -lt 3 ] || alert_fail state-chores-report "the daily worktree report ran out of time three days in a row" "nobody sees which work folders are kept or which branches never landed" run-hourly ;;
-        *) echo "ERR state-feed: worktree prune failed (step: report, rc=$rrc)"; return 1 ;;
+        *) rm -f "$count"; echo "ERR state-feed: worktree prune failed (step: report, rc=$rrc)"; return 1 ;;
     esac
 }
 
