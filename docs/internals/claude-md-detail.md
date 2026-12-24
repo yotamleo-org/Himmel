@@ -167,7 +167,8 @@ deep, gemini-helium standard).
 
 When Claude usage reads spent, the router itself moves a spec, design, audit or docs
 thread to the Antigravity T3 lane. A Claude outage with usage left does not make it
-move one. It decides from the usage reading `scripts/lanes/resolve.mjs` takes from
+move one. The Gemini model's own usage must read open. The router decides from the usage
+reading `scripts/lanes/resolve.mjs` takes from
 `scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent;
 all Gemini models draw one quota group, so one reading covers each of them. An unknown
 or empty Gemini usage keeps the thread on Claude: unknown usage is never chosen

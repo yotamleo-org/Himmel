@@ -1595,6 +1595,7 @@ test('a build or a critic starts on Antigravity or Codex without a reason, and a
   const v = (kind, instance, model, effort, extra = []) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance, '--role', 't3', ...extra], env));
   for (const [kind, instance, model, provider] of [
     ['build', 'antigravity_worker', 'gemini-4-neon', 'google-antigravity'],
+    ['build', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
     ['critic-spec', 'antigravity_worker', 'gemini-4-carbon', 'google-antigravity'],
     ['critic-plan', 'codex_worker', 'gpt-6.2-sol', 'openai-codex'],
   ]) {
@@ -1605,6 +1606,7 @@ test('a build or a critic starts on Antigravity or Codex without a reason, and a
   for (const [model, effort] of [['gemini-helium', 'high'], ['gemini-4-neon', 'low']]) {
     const r = v('build', 'antigravity_worker', model, effort);
     assert.deepEqual([r.ok, r.no_reason], [false, true], `${model} at ${effort}`);
+    assert.equal(v('build', 'antigravity_worker', model, effort, ['--reason=the files are generated and only need a rename']).ok, true, `${model} at ${effort} with a reason`);
   }
 });
 
