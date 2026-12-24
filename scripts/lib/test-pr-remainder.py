@@ -255,7 +255,7 @@ class Remainders(unittest.TestCase):
         self.assertIn('unknown', got)
         self.assertNotIn('unknown', [n[0] for n in ps.needs('', [pr_remainder_units('## Ticket coverage\n- x: deferred -> ACME-9\n')])])
 
-    def test_remaining_heading_is_read_only_where_nothing_else_is_recorded(self):
+    def test_remaining_heading_is_read_beside_every_other_record(self):
         listed = '## Remaining\n- docs page\n- VM proof\n\n'
         self.assertEqual(self.cli(None, listed), 'remaining\tdocs page; VM proof\n')
         for head in ('## Remaining (not blocking)', '## Remaining, not in this PR', '## Remaining steps', '## remaining:'):
@@ -265,13 +265,52 @@ class Remainders(unittest.TestCase):
         self.assertEqual(pr_remainder_units('## Remaining\n- x: deferred -> ACME-9\n')['kind'], 'remaining')
         for rest in ('## Ticket coverage\n- run it: owed -> proof by 2026-12-05\n', '## Ticket coverage\n- x: deferred -> ACME-9\n',
                      '## Ticket coverage\n- run it: owed -> nobody\n', 'Remaining: S1 code\n'):
-            with self.subTest(rest=rest):
-                self.assertEqual(pr_remainder_units(listed + rest), pr_remainder_units(rest))
-                self.assertEqual(pr_remainder_units(rest + '\n' + listed), pr_remainder_units(rest))
+            for body in (listed + rest, rest + '\n' + listed):
+                with self.subTest(body=body):
+                    a = pr_remainder_units(body)
+                    self.assertEqual(a['kind'], 'remaining')
+                    self.assertIn('docs page; VM proof', a['text'])
         for body in ('## Remaining\n- none\n- N/A.\n', '## Remaining\n\nNothing left.\n', '### Remaining\n- x\n',
                      '## Ticket coverage\n- x: done\n', '## Remaining\n## Notes\n- x\n'):
             with self.subTest(body=body):
                 self.assertEqual(pr_remainder_units(body)['kind'], 'none')
+
+    LISTED = '## Remaining\n- docs page\n- VM proof\n\n'
+
+    def test_a_remaining_list_counts_beside_a_deferred_line(self):
+        rest = '## Ticket coverage\n- S2 deferred -> ACME-9\n'
+        for body in (self.LISTED + rest, rest + '\n' + self.LISTED):
+            with self.subTest(body=body):
+                a = pr_remainder_units(body)
+                self.assertEqual((a['kind'], a['handed']), ('remaining', []))
+                self.assertEqual(a['text'], 'docs page; VM proof; S2 deferred -> ACME-9')
+                self.assertEqual(self.cli(None, body), 'remaining\tdocs page; VM proof; S2 deferred -> ACME-9\n')
+
+    def test_a_remaining_list_counts_beside_an_owed_line_which_stays_visible(self):
+        line = 'run it: owed -> proof by 2026-12-05'
+        a = pr_remainder_units(self.LISTED + '## Ticket coverage\n- ' + line + '\n')
+        self.assertEqual((a['kind'], a['text']), ('remaining', 'docs page; VM proof; ' + line))
+        self.assertEqual([r['text'] for r in a['owed_lines']], [line])
+        self.assertFalse(a['nowrite'])
+
+    def test_a_remaining_list_counts_beside_a_remaining_line(self):
+        a = pr_remainder_units(self.LISTED + 'Remaining: S1 code\n')
+        self.assertEqual((a['kind'], a['text']), ('remaining', 'S1 code; docs page; VM proof'))
+
+    def test_a_list_that_says_none_or_only_repeats_adds_nothing(self):
+        cover = '## Ticket coverage\n- the docs page: deferred -> ACME-9\n- S3 deferred -> ACME-8\n'
+        for listed in ('- none\n', '- the docs page: deferred -> ACME-9\n', '- The docs  page.\n- S3 deferred -> ACME-8.\n'):
+            with self.subTest(listed=listed):
+                self.assertEqual(pr_remainder_units('## Remaining\n' + listed + cover), pr_remainder_units(cover))
+                self.assertEqual(pr_remainder_units(cover)['kind'], 'handed-off')
+        owed = '## Ticket coverage\n- run it: owed -> proof by 2026-12-05\n'
+        for listed in ('- run it\n', '- run it: owed -> proof by 2026-12-05\n'):
+            with self.subTest(listed=listed):
+                self.assertEqual(pr_remainder_units('## Remaining\n' + listed + owed), pr_remainder_units(owed))
+
+    def test_a_repeated_item_is_dropped_and_the_others_stay(self):
+        a = pr_remainder_units('## Remaining\n- the docs page\n- the parser\n## Ticket coverage\n- the docs page: deferred -> ACME-9\n')
+        self.assertEqual((a['kind'], a['text']), ('remaining', 'the parser; the docs page: deferred -> ACME-9'))
 
     def test_a_remaining_list_is_no_write_only_when_every_item_is(self):
         self.assertFalse(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- fix the parser\n')['nowrite'])
