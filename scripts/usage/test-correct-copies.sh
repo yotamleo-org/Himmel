@@ -274,11 +274,12 @@ vanished() {
   local d="$ROOT/$1"
   local s="$d/projects/slug"
   mkdir -p "$s" "$d/projects/other"
-  thread > "$s/$2.jsonl"
+  thread "${4:-}" > "$s/$2.jsonl"
   { thread "$MARK"; call 04T10:00:11 m1 "$TEXT"; } > "$s/$3.jsonl"
   call 04T10:00:31 z1 "$TEXT" > "$s/stays.jsonl"
   collect_without_the_rule "$d/store" "$d/projects"
-  rm "$s/$2.jsonl"; mv "$s/$3.jsonl" "$d/projects/other/$3.jsonl"
+  [ -n "${4:-}" ] || rm "$s/$2.jsonl"
+  mv "$s/$3.jsonl" "$d/projects/other/$3.jsonl"
   fix --store "$d/store" --projects "$d/projects" --apply > /dev/null || printf 'refused '
   call 04T10:00:12 m2 "$TEXT" >> "$d/projects/other/$3.jsonl"
   collect "$d/store" "$d/projects"
@@ -290,6 +291,8 @@ lower="$({ state_order oa; state_order ob; } | LC_ALL=C sort | head -n 1 | sed '
 higher=oa; [ "$lower" != oa ] || higher=ob
 check "the original is gone and its copy moved and grows: no call is lost, in both orders of the state names" \
   "6/6 6/6" "$(vanished j "$higher" "$lower") $(vanished i "$lower" "$higher")"
+check "no run read the original, one of two copies moved and grows: no call is lost, in both orders of the state names" \
+  "6/6 6/6" "$(vanished unread1 "$higher" "$lower" "$MARK") $(vanished unread2 "$lower" "$higher" "$MARK")"
 
 stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
 unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }
