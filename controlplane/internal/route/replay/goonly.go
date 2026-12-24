@@ -56,8 +56,8 @@ type goInput struct {
 // centi parses a decimal with at most two places into hundredths, exactly.
 func centi(s string) (int64, error) {
 	whole, frac, _ := strings.Cut(s, ".")
-	if len(frac) > 2 {
-		return 0, fmt.Errorf("replay: %q has more than two decimals", s)
+	if len(frac) > 2 || strings.ContainsAny(s, "+-") {
+		return 0, fmt.Errorf("replay: %q is not an unsigned value with at most two decimals", s)
 	}
 	frac += strings.Repeat("0", 2-len(frac))
 	w, err := strconv.ParseInt(whole, 10, 64)

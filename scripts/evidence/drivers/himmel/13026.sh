@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the offline route replay carries every required class in both its frozen parity set and its Go-only set, and each manifest equals the required list in required.json, so a lost fixture class turns the replay red before a cutover.
 # verify: feature
-# mutate: controlplane/internal/route/replay/required.json:5
-# not-shown: the Go race tests (https://go.dev/doc/articles/race_detector), the pinned pre-cutover program runs and the report diff, which need a Go toolchain; scripts/himmel/test-route-replay.sh runs them, and macOS
+# mutate: controlplane/internal/route/replay/required.json::"skipped-seven-day-over",
+# not-shown: the Go race tests (https://go.dev/doc/articles/race_detector), the pinned pre-cutover program runs and the report diff, which need a Go toolchain (scripts/himmel/test-route-replay.sh runs them), and macOS behaviour
 # billed-exempt: reads committed fixture files only; no model call is made
 set -u
 
@@ -16,7 +16,7 @@ bad=""
 check_set() {
     local name="$1" manifest="$2" fixtures="$3" var="$4" total=0 missing="" class golist
     [ -s "$manifest" ] && [ -s "$fixtures" ] || { bad="$bad $name-files"; echo "$name: manifest or fixtures missing"; return; }
-    while IFS= read -r class; do
+    while IFS= read -r class || [ -n "$class" ]; do
         [ -n "$class" ] || continue
         total=$((total + 1))
         grep -qF "{\"class\":\"$class\"," "$fixtures" || missing="$missing $class"

@@ -33,8 +33,8 @@ func TestFixtureValueIsNotExecuted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []Snapshot{
-		{Lane: "claudex", Claudex: "x'; touch " + marker + "; echo '"},
-		{Lane: "openrouter", OrCost: "1'; touch " + marker + "; echo '"},
+		{Lane: "claudex", Platform: "linux", Claudex: "x'; touch " + marker + "; echo '"},
+		{Lane: "openrouter", Platform: "linux", OrCost: "1'; touch " + marker + "; echo '"},
 	} {
 		_, _, _ = sp.Run(s)
 	}
@@ -53,7 +53,7 @@ func TestRelativeScratch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := sp.Run(Snapshot{Lane: "claudex", Claudex: "funded"}); err != nil {
+	if _, _, err := sp.Run(Snapshot{Lane: "claudex", Platform: "linux", Claudex: "funded"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -89,5 +89,18 @@ func TestLostCoverageIsRedWithoutEligibleRows(t *testing.T) {
 	}
 	if rep.Status != "FAIL" {
 		t.Fatalf("status %s with all coverage lost", rep.Status)
+	}
+}
+
+func TestClassLabelNeedsItsContent(t *testing.T) {
+	for _, tc := range []struct{ file, from, to, want string }{
+		{"goonly/cases.jsonl", `"fact":"control_state_unverified"},"expect":"LOCKED"`, `"fact":"store_write_lock_timeout"},"expect":"BUSY"`, "goonly:LOCKED"},
+		{"parity/snapshots.jsonl", `"age":700`, `"age":10`, "parity:stale-age"},
+	} {
+		fx := copyTree(t)
+		edit(t, fx, tc.file, tc.from, tc.to)
+		cfg := baseCfg(t)
+		cfg.FixturesDir, cfg.CorpusDir, cfg.Pinned = fx, filepath.Join(fx, "samples"), echoPinned{}
+		redWith(t, cfg, tc.want+" does not carry")
 	}
 }

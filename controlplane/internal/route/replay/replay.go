@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -74,6 +75,9 @@ func Run(cfg Config) (*Report, error) {
 	for _, m := range fx.MissingClasses() {
 		fail("missing required fixture class " + m)
 	}
+	for _, m := range fx.Mislabelled() {
+		fail("fixture class " + m + " does not carry the feature it names")
+	}
 	if err := VerifyPins(cfg.RepoRoot, fx.Pins); err != nil {
 		fail(err.Error())
 	} else {
@@ -99,6 +103,10 @@ func Run(cfg Config) (*Report, error) {
 			tok, lane, err := pin.Run(s)
 			if err != nil {
 				return nil, fmt.Errorf("parity %s: %w", s.Class, err)
+			}
+			if s.Platform == "darwin" && runtime.GOOS != "darwin" {
+				// Not part of the report: the golden report is the same on every system.
+				fmt.Fprintf(os.Stderr, "route-replay: parity %s ran as %s, not as Darwin; only a run on macOS exercises it\n", s.Class, runtime.GOOS)
 			}
 			legacy := Project(s.input())
 			status := "ok"
