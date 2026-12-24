@@ -1143,8 +1143,37 @@ printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { mv "%
 new77 move77
 cp "$tmp/rib77" "$rib"
 m77="$root/tester/move77/DEMO-nextleg-${today}A-chief.md"
-check "12377 A4 an inbox that becomes a link after the list is not followed either" \
-    "$(grep -c 'words only this user may read' "$m77" 2>/dev/null)/$(para77 "$m77" | grep -c '^> could not be read: ')" "0/1"
+check "12377 A4 an inbox that becomes a link after the list is not followed either: the words come from the folder opened before" \
+    "$(grep -c 'words only this user may read' "$m77" 2>/dev/null)/$(para77 "$m77" | grep -c '^> A second invented rule\.$')" "0/1"
+
+mkdir -p "$root/tester/held77/specs/decisions" "$tmp/other77/specs/decisions/inbox"
+f77h="$(add77 session-h "$root/tester/held77" "$tmp/words77b")"
+cp "$tmp/private77" "$tmp/other77/specs/decisions/inbox/${f77h##*/}"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" "$root/tester/held77" "$root/tester/held77" "$tmp/other77" "$root/tester/held77" > "$rib"
+new77 held77
+cp "$tmp/rib77" "$rib"
+rm -f "$root/tester/held77"; mv "$root/tester/held77.away" "$root/tester/held77"
+h77="$(grep -l "^$wait77: 1\$" "$root/tester/held77/DEMO-nextleg-${today}A-chief.md" "$tmp/other77/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)"
+check "12377 A4 the words shown are those of the folder that was opened before the list" \
+    "$(grep -c 'words only this user may read' "$h77" 2>/dev/null)/$(para77 "$h77" | grep -c '^> A second invented rule\.$')" "0/1"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - 12377 A4 a folder that may be entered but not read: this runs as root"
+else
+    for _s in specs specs/decisions; do
+        g77="only77${_s##*/}"
+        mkdir -p "$root/tester/$g77"
+        f77g="$(add77 session-g "$root/tester/$g77" "$tmp/words77b")"
+        chmod 0311 "$root/tester/$g77/$_s"
+        l77="$(bash "$rib" list --bucket "$root/tester/$g77" 2>/dev/null)"
+        new77 "$g77"
+        chmod 0755 "$root/tester/$g77/$_s"
+        g77="$root/tester/$g77/DEMO-nextleg-${today}A-chief.md"
+        check "12377 A4 $_s may be entered but not read: list and the hand-over both show the words" \
+            "$l77/$(para77 "$g77" | grep -cxF "$f77g")/$(para77 "$g77" | grep -c '^> A second invented rule\.$')" "$f77g/1/1"
+    done
+fi
 
 mkdir -p "$root/tester/temp77" "$tmp/latetemp"
 add77 session-t "$root/tester/temp77" "$tmp/words77b" >/dev/null

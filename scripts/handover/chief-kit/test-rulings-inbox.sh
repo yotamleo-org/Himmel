@@ -261,6 +261,25 @@ foreign "a finished file without the words" cut
 foreign "a finished file that does not say what the words are kept as" blank
 foreign "a pipe with the name of the finished file" pipe
 
+P="$W/no-python"; mkdir -p "$P" "$W/badpython"
+printf '#!/bin/sh\nexit 1\n' > "$W/badpython/python3"; chmod +x "$W/badpython/python3"
+run add --bucket "$P" --line 'an invented rule' --words-file "$w"
+waits="$out"
+blind() { rc=0; # shellcheck disable=SC2030,SC2031
+ out="$(PATH="$W/badpython:$PATH" bash "$SUT" "$@" --bucket "$P" 2>"$W/err")" || rc=$?; err="$(cat "$W/err")"; }
+told() { printf '%s\n' "$err" | grep -c 'cannot be compared.*python3.*still waits'; }
+blind "done" "$waits" --as 12
+same "A2 done without a working python3: exit 1, it says so, and only the waiting file is there" "$rc/$(told)/$(find "$P" -type f)" "1/1/$waits"
+blind "done" "$waits" --as 12
+same "A2 a second done without a working python3 says the same" "$rc/$(told)/$(find "$P" -type f)" "1/1/$waits"
+blind list
+same "A2 list without a working python3 still shows the words" "$rc/$out" "0/$waits"
+{ sed -n '1,4p' "$waits"; echo 'kept as: 12'; sed '1,4d' "$waits"; } > "$waits.done"
+blind "done" "$waits" --as 12
+same "A2 with the right finished file there, done without a working python3 does not call it wrong" "$rc/$(told)/$(bytes_kept "$waits" "$w")" "1/1/same"
+run "done" "$waits" --as 12 --bucket "$P"
+same "A2 done completes it once python3 works again" "$rc/$(bytes_kept "$waits.done" "$w")/$([ -e "$waits" ] && echo there || echo gone)" "0/same/gone"
+
 V="$W/late-pipe"; mkdir -p "$V" "$W/pipegrep"
 run add --bucket "$V" --line 'an invented rule' --words-file "$w"
 waits="$out"
