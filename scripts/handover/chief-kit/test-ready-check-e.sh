@@ -17,7 +17,7 @@ cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 [ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
-cp "$HERE/../../cr/claude-floor.mjs" "$OUT_ANCHOR/scripts/cr/"
+cp "$HERE/../../cr/claude-floor.mjs" "$HERE/../../cr/lane-classify.sh" "$OUT_ANCHOR/scripts/cr/"
 mkdir -p "$OUT_ANCHOR/scripts/lib"
 cp "$HERE/../../lib/station-id.cjs" "$HERE/../../lib/policy-home.cjs" "$OUT_ANCHOR/scripts/lib/"
 cp "$HERE/../../chokepoints.json" "$OUT_ANCHOR/scripts/chokepoints.json"
@@ -127,7 +127,7 @@ NOTE 26. not re-run (status read)
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
 [WARN] 21. ticket comments of $KP-100 not checked: no worker handover doc named $KP-100-N*.md under $tmp/no-handovers
-[PASS] 22. lane gate: not owed — no worker launch record names branch feat/${kpl}-100-thing, so it reads as Claude-built
+[PASS] 22. lane gate: not owed — worker launch record(s) for branch feat/${kpl}-100-thing name lane(s) native
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)

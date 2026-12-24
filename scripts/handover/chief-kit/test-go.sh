@@ -404,7 +404,8 @@ printf '%s\n' "$READY_REPO/.git/objects" > "$S10/.git/objects/info/alternates"
 ready_pass_origin "$S10" "$(git -C "$READY_REPO" rev-parse refs/remotes/origin/main)"
 cp "$HERE/../../cr/ledger-amend-auth.js" "$S10/scripts/cr/ledger-amend-auth.js"
 cp "$HERE/../../cr/clear-review-marker.sh" "$S10/scripts/cr/clear-review-marker.sh"
-cp "$HERE/../../cr/claude-floor.mjs" "$S10/scripts/cr/claude-floor.mjs"
+cp "$HERE/../../cr/claude-floor.mjs" "$HERE/../../cr/lane-classify.sh" "$S10/scripts/cr/"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$S10" b
 cp "$HERE/../../cr/review-round.sh" "$S10/scripts/cr/review-round.sh"
 printf 'HANDOVER_DIR=%s\n' "$S10_REAL" > "$S10/.env"
 S10_GO=".locks/go/77.$SHA"
@@ -734,6 +735,7 @@ git -C "$TP21_ANCHOR" remote add origin "$TP21_ORIGIN"
 git -C "$TP21_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TP21_ORIGIN" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TP21_ANCHOR"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$TP21_ANCHOR" b
 for shape in scripts/lib/fixtures/anything.txt scripts/lib/env-alias.sh; do
   rc=0; out="$(READY_STUB_TRUST_FILE="$shape" HANDOVER_DIR="$ROOT21" bash "$SCRIPT" --contract yes 85 "$SHA" 2>&1)" || rc=$?
   check    "6033: plain GO on $shape -> exit 8" "$rc" "8"

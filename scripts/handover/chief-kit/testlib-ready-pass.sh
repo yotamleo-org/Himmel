@@ -12,8 +12,37 @@
 # other call to the next gh on PATH, so a suite's own gh stub keeps working.
 # Prepend <dir> to PATH for the go.sh call only.
 KP=${KP:-HIMMEL}
+
+ready_pass_stamp() {
+    local cache="$1" anchor="$2" bucket b
+    shift 2
+    [ "$#" -gt 0 ] || set -- b
+    bucket=$(. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)/go-gate.sh" && go_repo_bucket "$anchor") || return 1
+    mkdir -p "$cache/launch-logs" || return 1
+    for b in "$@"; do
+        printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=worker session=stamp session_id=s0 branch=%s repo=%s launched=2026-11-28T10:00:00Z\n' \
+            "$b" "$bucket" >> "$cache/launch-logs/ready-pass-stamp.log"
+    done
+}
+
+ready_pass_default_anchor() {
+    local a="${READY_CHECK_ANCHOR:-}"
+    if [ -z "$a" ]; then
+        a=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+            git -C "$READY_PASS_CHIEFKIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || a=""
+        case "$a" in
+            */.git) a="${a%/.git}" ;;
+            *) a=$(cd "$READY_PASS_CHIEFKIT/../../.." && pwd) ;;
+        esac
+    fi
+    printf '%s' "$a"
+}
+
 ready_pass_bin() {
     export GH_PR_SNAPSHOT_CACHE_DIR="$1/snapshot-cache"
+    : "${HIMMELCTL_CACHE_DIR:=$1/launch-cache}"
+    export HIMMELCTL_CACHE_DIR
+    ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$(ready_pass_default_anchor)" b || return 1
     mkdir -p "$1" "$1/envroot" "$1/quota" || return 1
     READY_PASS_DIR="$1"
     export GH_READ_ENV_ROOT="$1/envroot" HIMMEL_QUOTA_DIR="$1/quota" READY_STUB_GATE_FILE="$1/owner-gate.mjs"

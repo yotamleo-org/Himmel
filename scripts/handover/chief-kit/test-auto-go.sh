@@ -75,6 +75,7 @@ git -C "$ANCHOR" remote add origin "$tmp/origin.git"
 git -C "$ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$tmp/origin.git" symbolic-ref HEAD refs/heads/main
 export READY_GO_ANCHOR="$ANCHOR" READY_CHECK_ANCHOR="$ANCHOR" AUTO_GO_ANCHOR="$ANCHOR"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$ANCHOR" b
 AUDIT="$HANDOVER_DIR/u/$VBUCKET/auto-go.jsonl"
 VDIR="$HANDOVER_DIR/u/$VBUCKET/verdicts"
 

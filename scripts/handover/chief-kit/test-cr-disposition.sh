@@ -86,6 +86,7 @@ FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 SHA=$(ready_pass_repo "$REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export READY_STUB_HEAD="$SHA" READY_STUB_BRANCH="$BR"
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$(ready_pass_default_anchor)" "$BR" gql-other t14 t14n t14b t15
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 export READY_STUB_GQL_BRANCH=gql-other
 ready_pass_ledger "$REPO" "$SHA"
@@ -203,6 +204,7 @@ git -C "$TA" add -A; git -C "$TA" -c user.name=t -c user.email=t@t commit -q -m 
 git -C "$TA" remote add origin "$TO"; git -C "$TA" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$TO" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh
+ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$TA" "$BR" gql-other t14 t14n t14b t15
 verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow-up:$KP-6352"
 gos --trust-reviewed JT1 90 "$SHA"
 check    "7: chief follow-up on a trust-path Important -> exit 9" "$rc" "9"

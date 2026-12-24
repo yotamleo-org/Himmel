@@ -342,6 +342,7 @@ rm -rf "$V29"
 fx29_git checkout -q -B fix/x "$A29"
 bash "$HERE/../../cr/set-impl-family.sh" --model claude-sonnet-5-5 --source t3:w29 --actor launcher --worktree "$fx29" >/dev/null || exit 1
 R29_CACHE=$HIMMELCTL_CACHE_DIR R29_N=0
+ready_pass_stamp "$R29_CACHE" "$(ready_pass_default_anchor)" b fix/x
 R29="$GO_TMP/r29-threads"; mkdir -p "$R29"
 # shellcheck disable=SC2016  # the stub body must expand at run time, not here
 printf '#!/usr/bin/env bash\ncat "%s/$3.json"\n' "$R29" > "$R29/t3"; chmod +x "$R29/t3"
@@ -350,6 +351,7 @@ rverdict() {
   local qid="$1" head="$2" model="$3" lane="$4" provider="$5" opt="$6" extra="${7:-}" rid tid vf="$V29/$1/judge.md"
   R29_N=$((R29_N + 1)); tid="r29-$R29_N"
   export HIMMELCTL_CACHE_DIR="$GO_TMP/r29-cache-$R29_N" HIMMEL_ROUTE_LEDGER="$GO_TMP/r29-ledger-$R29_N.jsonl"
+  ready_pass_stamp "$HIMMELCTL_CACHE_DIR" "$(ready_pass_default_anchor)" b fix/x || return 1
   rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id) || return 1
   printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"%s","value":"high"}]}}\n' "$tid" "$provider" "$model" "$opt" > "$R29/$tid.json"
   bash "$HERE/../launch-record.sh" "$tid" bare "$lane" judge "t3:$tid" "$model" "$rid" high --provider "$provider" --head "$head" --branch fix/x --pr 93 >/dev/null || return 1
