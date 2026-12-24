@@ -337,7 +337,7 @@ sync_again() {
 }
 restarts() { grep -c ' restart ' "$SS_SC_CALLS"; }
 phead() { pgit rev-parse HEAD; }
-remembered() { head -n 1 "$REC" 2>/dev/null; }
+remembered() { head -n 1 "$REC" 2>/dev/null; } # read-sink-ok: a file of this suite's own scratch folder
 fresh_bridge() { rm -f "$REC" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
 age_stamp() { echo $(($(date +%s) - 601)) > "$W/bridge-restart.ts"; }
 
