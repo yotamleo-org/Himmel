@@ -2,7 +2,7 @@
 # evidence: With no switch set and nothing left in the old memory-backed location, the test-suite slots and the VM slot lock lie below the user's state folder; while the old location is still there, a new copy keeps using it and sees what an older copy holds.
 # verify: fix
 # mutate: scripts/lib/suite-semaphore.sh::old=$(_suite_sem_legacy_dir)
-# not-shown: an older copy that starts after a new one took a slot below the state folder creates the old folder again and does not count that slot; the VM run log, which only scripts/vm/test-after-report.sh shows; see https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/enforcement.md
+# not-shown: the name of the folder above state, which the suites check; an older copy that starts after a new one took a slot below the state folder creates the old folder again and does not count that slot; the VM run log, which only scripts/vm/test-after-report.sh shows; see https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/enforcement.md
 # shellcheck disable=SC1090,SC2012
 set -u
 
@@ -26,14 +26,14 @@ new_vm() {
 }
 
 got="$(new_sem 'suite_sem_dir')"
-[ "$got" = "$d/user/.himmel/state/suite-semaphore" ] || fail "the suite slots do not lie below the state folder"
+case "$got" in "$d/user/"*/state/suite-semaphore) ;; *) fail "the suite slots do not lie below the state folder" ;; esac
 echo "1. nothing old there: the suite slots lie below the state folder"
 new_sem 'suite_sem_acquire suite hint && suite_sem_release' || fail "no slot could be taken there"
 [ "$(ls -ld "$got" | cut -c1-10)" = "drwx------" ] || fail "the new folder is open to others"
 echo "2. that folder is for its owner only"
 
 got="$(new_vm 'vm_ar_lock_file himmel-vm-ar-1.lock')"
-[ "$got" = "$d/user/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] || fail "the VM slot lock does not lie below the state folder"
+case "$got" in "$d/user/"*/state/vm-locks/himmel-vm-ar-1.lock) ;; *) fail "the VM slot lock does not lie below the state folder" ;; esac
 echo "3. nothing old there: the VM slot lock lies below the state folder"
 : > "$d/old/himmel-vm-ar-1.lock"
 got="$(new_vm 'vm_ar_lock_file himmel-vm-ar-1.lock')"
