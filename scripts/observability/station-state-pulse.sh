@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run]
+# Usage: station-state-pulse.sh run | arm [--dry-run] | status | disarm [--dry-run] | heal-setting
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StatePulse"
@@ -118,8 +118,31 @@ healable_count() {
     case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
 }
 
+heal_setting() {
+    local cfg="${HOME:-}/.himmel/config.json" v
+    [ -e "$cfg" ] || { echo on; return 0; }
+    v="$(jq -r 'if type != "object" then "bad" elif has("station") | not then "on" elif (.station | type) != "object" then "bad" elif .station | has("heal") | not then "on" elif .station.heal == "on" or .station.heal == "off" then .station.heal else "bad" end' "$cfg" 2>/dev/null)" || v=""
+    case "$v" in
+        on) echo on ;;
+        off) echo off ;;
+        bad) echo "station.heal is not on or off" ;;
+        *) echo "config.json cannot be read" ;;
+    esac
+}
+
+heal_off() {
+    local why="station.heal is off" since="$STATE_DIR/station-heal-off-since"
+    [ "$1" = off ] || why="$1"
+    if [ "$1" = off ] && [ ! -s "$since" ]; then
+        date +%s | atomic_write "$since" || FAILED="${FAILED:+$FAILED; }station_heal since-unwritable"
+    fi
+    printf '== %s station_heal skipped: %s\n' "$(date -u +%FT%TZ)" "$why" >> "$LOG" 2>/dev/null
+    state_health_skip "$HEALTH_DIR" station_heal "" "$why" || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
+}
+
 heal_refresh() {
     local cur
+    [ "$(heal_setting)" = on ] || return 0
     case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
     grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
     cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
@@ -129,7 +152,7 @@ heal_refresh() {
 }
 
 step_station() {
-    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
+    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind heal
     statefile="$STATE_DIR/station-sync.state"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
@@ -138,8 +161,12 @@ step_station() {
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
+    heal="$(heal_setting)"
+    [ "$heal" != on ] || rm -f "$STATE_DIR/station-heal-off-since"
     if [ "$behind" -gt 0 ]; then
-        if [ -z "$bucket" ]; then
+        if [ "$heal" != on ]; then
+            heal_off "$heal"
+        elif [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
         else
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
@@ -410,6 +437,7 @@ case "$sub" in
     run) cmd_run "$@" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
+    heal-setting) heal_setting ;;
     disarm) cmd_disarm "$@" ;;
-    *) echo "Usage: station-state-pulse.sh <run|arm|status|disarm>" >&2; exit 64 ;;
+    *) echo "Usage: station-state-pulse.sh <run|arm|status|disarm|heal-setting>" >&2; exit 64 ;;
 esac

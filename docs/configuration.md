@@ -632,6 +632,7 @@ not under an unprotected path below is protected.
 | `bridge.whisper` | yes | `scripts/telegram/transcribe.ts` | Whisper program and model the Telegram poller runs. |
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
+| `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |

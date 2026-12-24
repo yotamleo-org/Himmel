@@ -191,6 +191,7 @@ const SCHEMA = {
       },
     },
     jira: section(optionalObject({ sectorField: STRING })),
+    station: section(optionalObject({ heal: { type: 'enum', values: ['on', 'off'] } })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },
       shift_idle_min: { type: 'int', min: 1, max: 1440 },

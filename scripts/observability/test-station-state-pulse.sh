@@ -457,6 +457,7 @@ rm -f "$SC_DOWN" "$SC_ENABLED"
 mkdir -p "$COPY"; : > "$COPY/.cursor.json"
 mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"
 echo v-old > "$COPY.versions.tsv"
+rm -rf "$PULSE_STATE_DIR/usage"
 fresh; run_pulse
 check "32 with no chief doc the copy step still runs, rc 0" "$rc" 0
 contains "32 it renews the copy of the project" "$calls" "jira ACME mirror --root $COPY"
@@ -501,5 +502,36 @@ fresh; out="$(PULSE_OWED='' HANDOVER_DIR="$W/bucket" bash "$SCRIPT" run 2>&1)"; 
 check "37 the real owed-events call passes with a chief doc" "$rc" 0
 contains "37 and the spool step ends good" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":0'
 contains "37 and goes on to the close sweep" "$calls" "sweep "
+
+CFG="$HOME/.himmel/config.json"; SINCE="$PULSE_STATE_DIR/station-heal-off-since"
+heal_run() { fresh; rm -f "$PULSE_STATE_DIR/state-pulse.log"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo aaa > "$W/head"; echo "BEHIND:plugins" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
+mkdir -p "$HOME/.himmel"
+echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; rm -f "$SINCE"; heal_run
+lacks "38 station.heal off starts no heal" "$calls" "--heal"
+check "38 and the pulse passes" "$rc" 0
+lacks "38 and sends no alert" "$calls" "alert fail"
+contains "38 the record is a skip with its reason" "$(cat "$H/station_heal.json" 2>/dev/null)" '"note":"skipped:station.heal is off"'
+contains "38 and never good" "$(cat "$H/station_heal.json" 2>/dev/null)" '"last_ok_ts":0'
+contains "38 the pulse log says it" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "station_heal skipped: station.heal is off"
+check "38 and keeps the time it began" "$(grep -cE '^[0-9]+$' "$SINCE" 2>/dev/null)" 1
+echo 1000 > "$SINCE"; heal_run
+check "38 a later pulse keeps the first time" "$(cat "$SINCE" 2>/dev/null)" 1000
+for c in on unset; do
+    case "$c" in on) echo '{"version":1,"station":{"heal":"on"}}' > "$CFG" ;; unset) echo '{"version":1}' > "$CFG" ;; esac
+    echo 1000 > "$SINCE"; heal_run
+    contains "39 $c: the heal is started as before" "$calls" "sync --heal"
+    check "39 $c: and the since file is gone" "$([ -e "$SINCE" ] && echo yes || echo no)" no
+done
+echo '{"version":1,"station":{"heal":"maybe"}}' > "$CFG"; heal_run
+lacks "40 an invalid value starts no heal" "$calls" "--heal"
+check "40 and does not fail the pulse" "$rc" 0
+contains "40 and is named" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:station.heal is not on or off"
+echo 'not json' > "$CFG"; heal_run
+lacks "40 an unreadable file starts no heal" "$calls" "--heal"
+contains "40 and is named too" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:config.json cannot be read"
+echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; run_pulse
+contains "41 the sync after a merge is not touched by the setting" "$calls" "sync --files"
+rm -f "$CFG" "$SINCE"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

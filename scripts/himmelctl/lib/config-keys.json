@@ -67,6 +67,7 @@
     { "path": "bridge.enabled", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "schema", "explanation": "Whether the Telegram bridge is enabled." },
     { "path": "bridge.envPath", "protected": true, "owner": "scripts/himmelctl/lib/luna-config.js", "kind": "schema", "explanation": "Env file the Telegram bridge reads." },
     { "path": "bridge.whisper", "protected": true, "owner": "scripts/telegram/transcribe.ts", "kind": "schema", "explanation": "Whisper program and model the Telegram poller runs." },
+    { "path": "station.heal", "protected": false, "owner": "scripts/observability/station-state-pulse.sh", "kind": "schema", "explanation": "Whether the station pulse may heal a station that is behind: on (default) or off." },
     { "path": "vm.mode", "protected": false, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "Where test VMs run: local, remote or none." },
     { "path": "vm.remote", "protected": true, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "SSH target, port and key of the remote VM host." },
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },

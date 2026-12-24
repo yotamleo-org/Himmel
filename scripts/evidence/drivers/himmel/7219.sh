@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A Jira write through the CLI's client changes the written ticket's file in the local copy in the same call, and a station pulse with no chief document renews the copy and its version list (https://bun.sh/docs/runtime/typescript).
+# evidence: A Jira write through the CLI's client changes the written ticket's file in the local copy in the same call, and a station pulse with no chief document renews the copy and its version list; the spool step passes with the real owed-events, and station.heal off skips the heal (https://bun.sh/docs/runtime/typescript).
 # not-shown: the real Jira (a stand-in fetch for https://developer.atlassian.com/cloud/jira/platform/ answers), the command layer above the client, and a pulse started by the station's own timer
 # verify: fix
 # tools: bun
@@ -64,4 +64,19 @@ HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w
     PULSE_SYNC="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \
     bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with a chief document failed: $(tail -n 3 "$w/pulse.log")"
 echo "   the spool step ends good"
+
+echo "4. a station that is behind, with healing switched off"
+mkdir -p "$HOME/.himmel"
+printf '{"version":1,"station":{"heal":"off"}}\n' > "$HOME/.himmel/config.json"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\ncase "$*" in *--heal*) : > "%s/heal-started" ;; esac\n' "$w" > "$w/sync"
+chmod +x "$w/sync"
+echo "BEHIND:plugins" > "$w/pulse/station-sync.state"
+HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/ok" PULSE_GIT="$w/git-stub" \
+    PULSE_SYNC="$w/sync" PULSE_OWED="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \
+    bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with healing off failed: $(tail -n 3 "$w/pulse.log")"
+[ ! -e "$w/heal-started" ] || fail "a heal was started although healing is off"
+grep -q 'skipped:station.heal is off' "$w/pulse/health/station_heal.json" 2>/dev/null || fail "the skipped heal is not recorded with its reason"
+grep -q 'station_heal skipped: station.heal is off' "$w/pulse/state-pulse.log" || fail "the pulse log does not say the heal was skipped"
+echo "   the heal is recorded as skipped, with its reason"
 echo "EVIDENCE-CLAIM holds"
