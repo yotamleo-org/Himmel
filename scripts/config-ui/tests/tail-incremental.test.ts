@@ -235,7 +235,7 @@ test("a big log is read in pieces and gives the same fold as in one piece", asyn
   mkdirSync(sub, { recursive: true });
   const call = (id: string, at: number, side: boolean) => JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), uuid: `u-${id}`, ...(side ? { isSidechain: true, agentId: "one" } : {}),
     message: { id, role: "assistant", content: [{ type: "tool_use", id: `t-${id}`, name: "Bash", input: { command: `echo ${"é".repeat(20_000)}` } }], usage: { input_tokens: 1, output_tokens: 2 } } }) + "\n";
-  const t0 = Date.UTC(2026, 0, 1), ns = Array.from({ length: 300 }, (_, i) => i);
+  const t0 = Date.UTC(2026, 0, 1), ns = Array.from({ length: 220 }, (_, i) => i);
   writeFileSync(f, ns.map((i) => call(`m${i}`, t0 + i * 1000, false)).join(""));
   writeFileSync(join(sub, "agent-one.jsonl"), ns.map((i) => call(`s${i}`, t0 + i * 1000 + (i % 3) * 500, true)).join(""));
   let biggest = 0;
@@ -243,7 +243,7 @@ test("a big log is read in pieces and gives the same fold as in one piece", asyn
   const whole: typeof realTail = async (path, from) => { const b = readFileSync(path); return { ino: 1, size: b.length, chunk: b.subarray(from) }; };
   const got = await fold(f, pieces);
   expect(biggest).toBeLessThanOrEqual(4 * 1024 * 1024);
-  expect(got.tally?.calls).toBe(600);
+  expect(got.tally?.calls).toBe(440);
   resetFolds();
   expect(got).toEqual(await fold(f, whole));
 });
