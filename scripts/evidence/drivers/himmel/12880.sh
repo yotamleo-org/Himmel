@@ -34,8 +34,7 @@ check 'open work -> /no/such/file.md'
 [ "$rc" -eq 1 ] && [ "$said" = 'add the retry' ] || fail "a file that does not exist counts as a home"
 
 echo "3. open work, a ticket key"
-project=HIMMEL
-check "open work -> $project-9001"
+check 'open work -> BETA-9001'
 [ "$rc" -eq 0 ] && [ -z "$said" ] || fail "a ticket key was refused as a home"
 
 echo "EVIDENCE-CLAIM holds"
