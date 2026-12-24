@@ -22,6 +22,7 @@ UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
 DOCTOR_CMD="${HIMMEL_T3_DOCTOR_CMD:-NODE_MAJOR_DRIFT_OK=1 bash scripts/himmel-doctor.sh --no-color}"
 UNINSTALL_CMD="${HIMMEL_T3_UNINSTALL_CMD:-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state}"
 INV_ALLOW_HOME=(
+    'qmd checkout, kept and named: the run passes --yes, which never confirms its removal (manifest row qmd-fork)::\.himmel/qmd-fork(/|$)'
     'third-party caches other tools write while himmel runs (manifest row third-party-caches, class keep)::\.npm/_cacache(/|$)|\.cache/node-gyp(/|$)|\.cache/qmd/models(/|$)|\.bun/install/cache(/|$)|\.claude/plugins/cache(/|$)'
     'npm update-check stamp, npm writes it::\.npm/_update-notifier-last-checked$'
     'Claude Code config and lock, theirs::\.claude\.json[^/]*$'

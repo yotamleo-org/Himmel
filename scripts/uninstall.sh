@@ -2928,6 +2928,15 @@ fi
 
 _QMD_FORK_BUILD_ALLOWLIST="node_modules dist"
 
+qmd_fork_removal_confirmed() {
+  local _ans=""
+  [ "$YES" -ne 1 ] && [ "$_TTY_FD8" -eq 1 ] || return 1
+  printf '  Remove the qmd search tool himmel installed at %s? Your search index stays. [y/N] ' "$1"
+  read -r _ans <&8 || { _ans=""; echo ""; }
+  case "$_ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
+  return 1
+}
+
 qmd_unwire_fork_checkout() {
   local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop
   verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
@@ -2993,8 +3002,14 @@ EOF
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would ask before removing $resolved (kept with --yes or no terminal); your search index stays"
+    prov_read_outcome kept "$u" "not-confirmed"
+    return 0
+  fi
+  qmd_fork_removal_confirmed "$resolved" || { echo "  kept: $resolved (not confirmed)"; prov_read_outcome kept "$u" "not-confirmed"; return 0; }
   if guarded run rm -rf -- "$resolved"; then
-    [ "$DRY_RUN" -eq 0 ] && echo "  removed: $resolved (qmd fork checkout)"
+    echo "  removed: $resolved (qmd fork checkout)"
     prov_read_outcome removed "$u" "$reason"
   else
     echo "  WARN: could not remove $resolved" >&2
@@ -3096,26 +3111,6 @@ qmd_unwire_global_symlink() {
   fi
 }
 
-qmd_unwire_collection() {
-  local u="$1" verdict action reason name
-  verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd collection: could not read current state" >&2; return 0; }
-  action="${verdict%% *}"; reason="${verdict#* }"
-  name=$(printf '%s' "$u" | jq -r '.unit // empty')
-  if [ "$action" != "remove" ] || [ -z "$name" ]; then
-    echo "  kept: ${name:-the qmd index collection} ($reason)"
-    prov_read_outcome kept "$u" "$reason"
-    return 0
-  fi
-  if run qmd_cmd collection remove "$name"; then
-    [ "$DRY_RUN" -eq 0 ] && echo "  removed: qmd collection '$name'"
-    prov_read_outcome removed "$u" "$reason"
-  else
-    echo "  WARN: could not remove qmd collection '$name'" >&2
-    fail_step "qmd-fork ledger remove: collection $name"
-    prov_read_outcome failed "$u" "step-failed"
-  fi
-}
-
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3136,7 +3131,8 @@ if [ "$LEDGER_OK" -eq 1 ]; then
   while IFS= read -r _u; do
     [ -n "$_u" ] || continue
     [ "$(printf '%s' "$_u" | jq -r '.kind // ""')" = "collection" ] || continue
-    [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_collection "$_u"
+    echo "  kept: $(printf '%s' "$_u" | jq -r '.unit // "a qmd collection"') (your search index is never changed)"
+    prov_read_outcome kept "$_u" "index-never-changed"
   done <<EOF
 $_qmd_units
 EOF
