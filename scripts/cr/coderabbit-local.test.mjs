@@ -681,7 +681,7 @@ test('the judge disposition asks the route verifier for the branch-scoped API ju
   const anchor = mkdtempSync(join(tmpdir(), 'crl-anchor-'));
   roots.push(anchor);
   const head = sh(f.repo, 'rev-parse', 'HEAD');
-  const lib =join(anchor, 'scripts', 'lib');
+  const lib = join(anchor, 'scripts', 'lib');
   const verdicts = join(anchor, 'root', 'u', 'b', 'verdicts', 'q1');
   const seen = join(anchor, 'seen');
   mkdirSync(lib, { recursive: true });

@@ -209,9 +209,11 @@ out=$(nopr --branch-disposition false); check 'a disposition flag other than tru
 has 'disposition flag reason' "$out" 'invalid branch-disposition'
 out=$(verify --bound-from branch/judge.md --branch-disposition true); check 'the disposition flag with a PR is refused' "$?" 2
 has 'disposition with PR reason' "$out" 'invalid branch-disposition'
+DBRANCH=feat/codex-work
+DREPO=$NWO
 disp() {
-    ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch "${DBRANCH:-feat/codex-work}" \
-        --model gemini-4-carbon --provider gemini --effort high --repo "${DREPO:-$NWO}" --bound-from branch/judge.md --branch-disposition true 2>&1 )
+    ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch "$DBRANCH" \
+        --model gemini-4-carbon --provider gemini --effort high --repo "$DREPO" --bound-from branch/judge.md --branch-disposition true 2>&1 )
 }
 out=$(DREPO=github.com/nobody/other disp); check 'the disposition refuses another repo' "$?" 2
 has 'other repo reason' "$out" 'origin does not match its launch record'
@@ -389,6 +391,10 @@ check "26. a verdict that is not the recorded source is refused" "$rc" 2
 has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
+OSNAP="$(sed '/^branch: /a bound-from: other/judge.md' "$PFILE")"
+out="$(route_check "$OSNAP" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+check "27b. a verdict whose bound-from names another record is refused" "$rc" 2
+has "27c. names bound-from" "$out" "bound-from"
 printf 'VETO-FIXTURE: rule.\n' > "$TMP/qveto.md"
 rm -f "$LOGS/api-judge-prepr.log"
 VPREPR="$(mk_route "$SHA")"
