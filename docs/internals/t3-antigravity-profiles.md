@@ -431,7 +431,8 @@ It asks the installer's own functions in dry-run mode, writes nothing and prints
 
 | State | Row |
 |---|---|
-| no set-up home lacks the block | `OK` |
+| every set-up home has the block | `OK` |
+| no harness home is set up | `INFO` |
 | the block was chosen and a set-up home lacks it | `WARN` naming the file, with a command that adds only the block |
 | a set-up home lacks it and no install record says it was chosen | `INFO` |
 | the installer leaves the file alone: principles written by hand, a changed block, a link, a read-only or unreadable file | `INFO` saying what is there |

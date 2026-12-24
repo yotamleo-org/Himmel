@@ -5890,7 +5890,7 @@ _c123_rules_scan() (
 )
 
 _c123_rules() {
-    local scan state file choice="" lacks="" has="" note="" add="" tpl="docs/setup/user-scope-claude-md-template.md"
+    local scan state file choice="" lacks="" has="" note="" unsure="" add="" tpl="docs/setup/user-scope-claude-md-template.md"
     if ! scan="$(_c123_rules_scan 2>/dev/null)"; then
         emit INFO C123-harness-sources "rules: not checked, because jq or a file this check needs is missing"
         return 0
@@ -5907,23 +5907,25 @@ _c123_rules() {
                 esac ;;
             has) has="${has:+$has, }$file" ;;
             changed) has="${has:+$has, }$file"; note="${note:+$note; }the block in $file differs from the current text and is kept" ;;
-            hand) note="${note:+$note; }$file states the principles by hand" ;;
-            linked) note="${note:+$note; }$file is a link, sits in a linked folder or is not a regular file" ;;
-            locked) note="${note:+$note; }$file is read-only and has no block" ;;
+            hand) unsure=1; note="${note:+$note; }$file states the principles by hand" ;;
+            linked) unsure=1; note="${note:+$note; }$file is a link, sits in a linked folder or is not a regular file" ;;
+            locked) unsure=1; note="${note:+$note; }$file is read-only and has no block" ;;
             elsewhere) note="${note:+$note; }the block is in ~/.gemini/AGENTS.md instead of $file" ;;
-            unread) note="${note:+$note; }$file could not be read" ;;
-            *) note="${note:+$note; }the block markers in $file are unclear" ;;
+            unread) unsure=1; note="${note:+$note; }$file could not be read" ;;
+            *) unsure=1; note="${note:+$note; }the block markers in $file are unclear" ;;
         esac
     done <<EOF
 $scan
 EOF
     if [ -n "$lacks" ] && [ "$choice" = chosen ]; then
         emit WARN C123-harness-sources "rules: the working-principles block was chosen on this computer but is missing from $lacks" \
-            "cd $(printf %q "$REPO_ROOT") && bash -c '. scripts/lib/provenance.sh && . scripts/lib/user-claude-md.sh$add'   # adds only the block"
+            "cd $(printf %q "$REPO_ROOT") && DRY_RUN=0 bash -c '. scripts/lib/provenance.sh && . scripts/lib/user-claude-md.sh$add'   # adds only the block"
     elif [ -n "$lacks" ] && [ "$choice" = unread ]; then
         note="the install record could not be read, so it is unknown whether the block missing from $lacks was chosen${note:+; $note}"
     elif [ -n "$lacks" ]; then
         note="no install record says that the optional working-principles block was chosen; ${has:+it is in $has and }not in $lacks${note:+; $note}"
+    elif [ -n "$has" ] && [ -n "$unsure" ]; then
+        note="the working-principles block is in $has; $note"
     elif [ -n "$has" ]; then
         emit OK C123-harness-sources "rules: no set-up home lacks the working-principles block; it is in $has"
     elif [ -z "$note" ]; then
