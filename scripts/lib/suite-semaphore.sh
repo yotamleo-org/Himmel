@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/suite-semaphore.sh -- the machine-wide suite concurrency budget
 # Sourced by the two suite chokepoints: scripts/quiet-run.sh
-# (label `suite`) and scripts/ci/run-shell-tests.sh.
-# While copies from before the move still run, a slot is one folder below the state folder and
-# the same folder in the old place, taken in that order. _suite_sem_old_half names the old one;
-# without it every run uses the state folder only.
+# (label `suite`) and scripts/ci/run-shell-tests.sh. A slot has a second half in the old place, named by _suite_sem_old_half alone.
 
 # shellcheck disable=SC2034  # SUITE_SEM_WAITED/GRANT/DEADLINE/ACQUIRED_AT are outputs read by the caller
 _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

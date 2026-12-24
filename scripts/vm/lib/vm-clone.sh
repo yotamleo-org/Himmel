@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # vm-clone.sh — SOURCED library: the VirtualBox linked-clone / restore / ssh primitives shared by after-report.sh and its siblings.
 # Sets no shell options and installs no traps; the caller sources port-alloc.sh and vm-lock.sh first and may define fail().
-# A held clone slot is fd 201 on the lock file below the state folder and fd 202 on the one in the old place, which
-# vm_ar_old_lock_file names while copies from before the move still run; llm-slim-vm.sh closes both for its background child.
+# A clone slot is held on fd 201 (state folder) and fd 202 (old place, vm_ar_old_lock_file); llm-slim-vm.sh closes both for its child.
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 
