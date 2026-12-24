@@ -17,6 +17,7 @@ RIF="$HERE/rulings-in-force.sh"
 W="$(himmel_tmp_mkdir rulings-inbox-test)" || exit 1
 trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
+cd "$W" || exit 1
 unset HIMMEL_BUCKET_DIR CHIEF_BUCKET CLAUDE_CODE_SESSION_ID T3_THREAD_ID
 fails=0
 same() { if [ "$2" = "$3" ]; then printf 'ok - %s\n' "$1"; else printf "FAIL - %s (got '%s', want '%s')\n" "$1" "$2" "$3"; fails=$((fails + 1)); fi; }
@@ -189,6 +190,62 @@ else
         same "A2 a folder without write right: exit 1, Operator rule: and the caller's id" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$(ready session-five)" "1/1/1"
     fi
     chmod 755 "$R/specs/decisions/inbox"
+fi
+
+K="$W/clock"; mkdir -p "$K" "$W/badclock"
+printf '#!/bin/sh\nexit 1\n' > "$W/badclock/date"; chmod +x "$W/badclock/date"
+rc=0; err="$(PATH="$W/badclock:$PATH" bash "$SUT" add --bucket "$K" --line 'an invented rule' --words-file "$w" 2>&1)" || rc=$?
+same "A1 a clock that fails: exit 1, Operator rule:, and nothing is handed in" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$(find "$K" -type f | wc -l | tr -d ' ')" "1/1/0"
+
+N="$W/name-taken"; NI="$N/specs/decisions/inbox"; mkdir -p "$NI" "$W/lateln"
+printf 'the finished words of another session\n' > "$W/other.done"
+cat > "$W/lateln/ln" <<'LN'
+#!/bin/sh
+for target; do :; done
+if [ ! -e "$LATE_ONCE" ]; then : > "$LATE_ONCE"; cp "$LATE_DONE" "$target.done"; fi
+exec "$LATE_LN" "$@"
+LN
+chmod +x "$W/lateln/ln"
+rc=0; out="$(LATE_ONCE="$W/late-once" LATE_DONE="$W/other.done" LATE_LN="$(command -v ln)" PATH="$W/lateln:$pin:$PATH" bash "$SUT" add --bucket "$N" --line 'an invented rule' --words-file "$w" 2>"$W/err")" || rc=$?
+same "A2 a name that is finished while add runs is not used: the words wait under the next one" "$rc/$out/$(bytes_kept "$NI/$stamp-2.txt" "$w")" "0/$NI/$stamp-2.txt/same"
+same "A2 the finished file of the other session is unchanged and alone" "$(cmp -s "$NI/$stamp-1.txt.done" "$W/other.done" && echo same || echo differ)/$([ -e "$NI/$stamp-1.txt" ] && echo there || echo gone)" "same/gone"
+run list --bucket "$N"
+same "A2 list shows the words handed in meanwhile" "$rc/$out" "0/$NI/$stamp-2.txt"
+
+foreign() {
+    local name="$1" bucket="$W/foreign-$2" waits
+    mkdir -p "$bucket"
+    run add --bucket "$bucket" --line 'an invented rule' --words-file "$w"
+    waits="$out"
+    case "$2" in
+        empty) : > "$waits.done" ;;
+        other) cp "$W/other.done" "$waits.done" ;;
+        link) ln -s "$bucket/nowhere" "$waits.done" ;;
+        linked) { sed -n '1,4p' "$waits"; echo 'kept as: 12'; sed '1,4d' "$waits"; } > "$bucket/copy"; ln -s "$bucket/copy" "$waits.done" ;;
+        folder) mkdir "$waits.done" ;;
+        cut) { sed -n '1,4p' "$waits"; echo 'kept as: 12'; echo; } > "$waits.done" ;;
+    esac
+    run "done" "$waits" --as 12 --bucket "$bucket"
+    same "A2 $name is there already: done refuses and the words still wait" "$rc/$(bytes_kept "$waits" "$w")" "1/same"
+    run list --bucket "$bucket"
+    same "A2 $name does not take the words off the list" "$rc/$out" "0/$waits"
+}
+foreign "an empty finished file" empty
+foreign "a finished file with other words" other
+foreign "a finished file that is a link to nothing" link
+foreign "a finished file that is a link to the right words" linked
+foreign "a folder with the name of the finished file" folder
+foreign "a finished file without the words" cut
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - A2 a closed folder above the inbox: this runs as root"
+else
+    C="$W/closed"; mkdir -p "$C"
+    run add --bucket "$C" --line 'an invented rule' --words-file "$w"
+    chmod 000 "$C/specs/decisions"
+    run list --bucket "$C"
+    chmod 755 "$C/specs/decisions"
+    same "A2 list with a closed folder above the inbox: exit 1 and a word about it, never an empty list" "$rc/$out/$(printf '%s\n' "$err" | grep -c 'cannot be read')" "1//1"
 fi
 
 Q="$W/report"; mkdir -p "$Q/specs/decisions"

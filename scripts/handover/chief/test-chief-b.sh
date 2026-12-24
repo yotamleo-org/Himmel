@@ -1110,6 +1110,42 @@ $f77n
 > A second invented rule./## Current direction"
 HANDOVER_DIR="$root" bash "$QL" release "$n77" "$(token_of "$out77n")" >/dev/null 2>&1
 
+new77() { local said; said="$(chief new --bucket "$1" 2>/dev/null)"; HANDOVER_DIR="$root" bash "$QL" release "$root/tester/$1/DEMO-nextleg-${today}A-chief.md" "$(token_of "$said")" >/dev/null 2>&1; }
+printf 'words only this user may read\n' > "$tmp/private77"
+for _s in rep r; do
+    mkdir -p "$root/tester/path77$_s"
+    [ "$_s" = rep ] || add77 session-p "$root/tester/path77$_s" "$tmp/words77b" >/dev/null
+    ln -s "$tmp/private77" "$root/tester/path77$_s/DEMO-nextleg-${today}A-chief.md.$_s"
+    new77 "path77$_s"
+    check "12377 A4 a link beside the new document (.$_s) does not lead the chief into another file" "$(cat "$tmp/private77" 2>/dev/null)" "words only this user may read"
+    printf 'words only this user may read\n' > "$tmp/private77"
+done
+check "12377 A4 the words still reach the document beside that link" "$(grep -c '^> A second invented rule\.$' "$root/tester/path77r/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)" "1"
+
+mkdir -p "$root/tester/swap77"
+f77s="$(add77 session-s "$root/tester/swap77" "$tmp/words77b")"
+cp "$rib" "$tmp/rib77"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || ln -sf "%s" "%s"\n' "$tmp/rib77" "$tmp/private77" "$f77s" > "$rib"
+new77 swap77
+cp "$tmp/rib77" "$rib"
+s77="$root/tester/swap77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 a waiting file that becomes a link after the list is not followed, and the document says it could not be read" \
+    "$(grep -c 'words only this user may read' "$s77" 2>/dev/null)/$(para77 "$s77" | grep -c '^> could not be read: ')" "0/1"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - 12377 A4 a closed folder above the inbox: this runs as root"
+else
+    mk91 shut77 "(46) other ruling" "-" "$dir91"
+    mkdir -p "$root/tester/shutdst77"
+    add77 session-c "$root/tester/shut77" "$tmp/words77b" >/dev/null
+    chmod 000 "$root/tester/shut77/specs/decisions"
+    xrun92 shut77 shutdst77
+    chmod 755 "$root/tester/shut77/specs/decisions"
+    check "12377 A4 an inbox under a closed folder is named as unknown, never left out" \
+        "$(grep -c "^$wait77: unknown in " "$doc92x" 2>/dev/null)/$(printf '%s\n' "$out92x" | grep -c 'could not list the words handed in')" "1/1"
+fi
+
 mkdir -p "$tmp/a5/state/tester/demo"
 cp -R "$fixture_repo" "$tmp/a5/Demo"
 git -C "$tmp/a5/Demo" add -A && git -C "$tmp/a5/Demo" -c user.name=fixture -c user.email=fixture commit -qm fixture && git -C "$tmp/a5/Demo" worktree add -q -b work "$tmp/a5/linked"
