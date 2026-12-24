@@ -50,8 +50,8 @@ unset HIMMEL_REPO CR_LEDGER CR_PROFILE CR_REQUIRE_CROSS_MODEL GH_TOKEN GITHUB_TO
 
 w="$d/work"
 { git init -q -b main "$w" && cd "$w"; } || { echo "setup: work repo"; exit 2; }
-git config user.email t@t
-git config user.name t
+git config user.email fixture
+git config user.name fixture
 git config commit.gpgsign false
 commit() { echo "$1" > "$1.md" && git add "$1.md" && git commit -q -m "$1"; }
 commit base
@@ -71,6 +71,7 @@ for n in one two three four; do
         one) [ "$rc|$round" = "0|1" ] || fail "one panel run did not count one round" ;;
         four)
             grep 'refused another round' "$d/err"
+            grep -q 'new product work after three rounds' "$d/err" || fail "the fourth run was not refused by the round cap"
             [ "$rc|$round|$runs" = "8|3|3" ] || fail "the fourth round was not refused" ;;
     esac
 done

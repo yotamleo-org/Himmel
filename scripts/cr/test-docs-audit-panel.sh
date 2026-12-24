@@ -620,4 +620,58 @@ docs_branch feat/code
 rr start --branch "$rb" --head "$head_now" --base-sha "$(git -C "$work" rev-parse main)"
 check "$(cat "$stdout_file")|$(rounds)" "1|1" "R-e control: a code branch counts as before"
 
+ctx_row() {
+    export STUB_CTX="$tmp/ctx-$1"
+    rm -f "$STUB_CTX"
+    panel
+    unset STUB_CTX
+    check "$rc|$(rounds)" "0|2" "R-f $1 round 2 runs"
+}
+for n in gone-a gone-b; do echo "$n text" > "$work/$n.md"; done
+awk 'BEGIN { for (i = 1; i <= 20; i++) print "line " i }' > "$work/long.md"
+git -C "$work" checkout -q main
+git -C "$work" add -A
+git -C "$work" commit -q -m "docs to change"
+git -C "$work" push -q origin main
+
+rb=docs/gone
+git -C "$work" checkout -q -b "$rb" main
+git -C "$work" rm -q gone-a.md && git -C "$work" commit -q -m "drop a"
+head_now="$(git -C "$work" rev-parse HEAD)"
+panel
+git -C "$work" rm -q gone-b.md && git -C "$work" commit -q -m "drop b"
+head_now="$(git -C "$work" rev-parse HEAD)"
+ctx_row gone
+contains "$(cat "$tmp/ctx-gone" 2>/dev/null)" "-gone-a text" "R-f a branch that only deletes docs keeps its context"
+
+rb=docs/quoted
+git -C "$work" checkout -q -b "$rb" main
+docs_commit "quoted one" 'né.md'
+panel
+docs_commit "quoted two" 'né2.md'
+ctx_row quoted
+contains "$(cat "$tmp/ctx-quoted" 2>/dev/null)" "+quoted one" "R-f a branch of quoted paths keeps its context"
+
+rb=docs/plus
+git -C "$work" checkout -q -b "$rb" main
+awk '{ print } NR == 2 { print "++ marker" } NR == 18 { print "late line" }' "$work/long.md" > "$work/long.tmp" && mv "$work/long.tmp" "$work/long.md"
+git -C "$work" add -A && git -C "$work" commit -q -m "plus one"
+head_now="$(git -C "$work" rev-parse HEAD)"
+panel
+docs_commit "plus two" plus-two.md
+ctx_row plus
+contains "$(cat "$tmp/ctx-plus" 2>/dev/null)" '{"range":["long.md",20,20]}' "R-f an added line that begins with ++ is not read as a file header"
+
+cp "$root/scripts/cr/review-round.sh" "$tmp/review-round.keep"
+printf '#!/usr/bin/env bash\ncase "$*" in start*) echo 1 ;; *--unanswered*) exit 9 ;; esac\n' > "$root/scripts/cr/review-round.sh"
+qb="docs/q;\$(true)"
+git -C "$repo" checkout -q -b "$qb" "$head_feat"
+export STUB_OUT="" STUB_ERR="panel-availability: fake ok" STUB_RC=0
+rc=$(run_sut --head "$head_feat" --branch "$qb")
+check "$rc" "0" "R-g rc"
+contains "$(cat "$stderr_file")" "abort --unanswered --branch $(printf '%q' "$qb") --head $head_feat" "R-g the recovery command quotes the branch"
+unset STUB_OUT STUB_ERR STUB_RC
+git -C "$repo" checkout -q feat
+cp "$tmp/review-round.keep" "$root/scripts/cr/review-round.sh"
+
 [ "$fail" -eq 0 ] && echo "PASS test-docs-audit-panel" || exit 1

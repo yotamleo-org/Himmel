@@ -154,7 +154,7 @@ GUEOF
     done
     case "$gu_rc" in
         0) echo "docs-audit-panel: no external critic answered at $docs_audit_head - the round was given back (round, reviewed head: $gu_out)" >&2 ;;
-        9) echo "docs-audit-panel: the give-back at $docs_audit_head is unfinished (review-round.sh abort rc=9) - run review-round.sh abort --unanswered --branch $branch --head $docs_audit_head before the next round" >&2 ;;
+        9) echo "docs-audit-panel: the give-back at $docs_audit_head is unfinished (review-round.sh abort rc=9) - run review-round.sh abort --unanswered --branch $(printf '%q' "$branch") --head $docs_audit_head before the next round" >&2 ;;
     esac
     return "$gu_rc"
 }
@@ -267,17 +267,18 @@ else
                 if [ -z "$ctx_tmp" ]; then
                     ctx_fail="the context file could not be created"
                 elif ! ctx_ranges="$(git diff -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$db_sha...$docs_audit_head" 2>/dev/null | awk '
-                        /^\+\+\+ / { f = ""; p = substr($0, 5); if (substr(p, 1, 2) == "b/") { p = substr(p, 3); if (p !~ /["\\[:cntrl:]]/) f = p } next }
+                        /^diff --git / { h = 1; f = ""; next }
+                        h && /^\+\+\+ / { f = ""; p = substr($0, 5); if (substr(p, 1, 2) == "b/") { p = substr(p, 3); if (p !~ /["\\[:cntrl:]]/) f = p } next }
+                        /^@@ / { h = 0 }
                         /^@@ / && f != "" && match($0, /[+][0-9]+(,[0-9]+)?/) {
                             s = substr($0, RSTART + 1, RLENGTH - 1); n = split(s, a, ",")
                             ln = (n > 1) ? a[2] + 0 : 1
                             if (ln > 0) printf "{\"range\":[\"%s\",%d,%d]}\n", f, a[1] + 0, a[1] + ln - 1
                         }')"; then
                     ctx_fail="the whole branch's hunks could not be read"
-                elif [ -z "$ctx_ranges" ]; then
-                    rm -f "$ctx_tmp"; ctx_tmp=""
-                elif ! printf '%s\n\n%s\n' "$ctx_ranges" "$branch_diff" > "$ctx_tmp"; then
-                    ctx_fail="the context file could not be written"
+                else
+                    [ -n "$ctx_ranges" ] || ctx_ranges='{"range":["(no citable line)",1,1]}'
+                    printf '%s\n\n%s\n' "$ctx_ranges" "$branch_diff" > "$ctx_tmp" || ctx_fail="the context file could not be written"
                 fi
                 if [ -n "$ctx_fail" ]; then
                     rm -f "$panel_tmp"
