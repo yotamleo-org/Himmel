@@ -54,6 +54,11 @@ exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
 if [ -z "$HEAL" ]; then himmel_flock 9; elif ! himmel_flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
 found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
+owed_before=""
+case ",${found#BEHIND:}," in
+    *,bridge_restart-failed,*) owed_before="bridge_restart-failed" ;;
+    *,bridge_restart-waiting,*) owed_before="bridge_restart-waiting" ;;
+esac
 stale_final() {
     local f="$1" s i
     while IFS=' ' read -r s i _; do
@@ -117,7 +122,7 @@ if [ -n "$HEAL" ]; then
     echo "HEAL$heal_want"
 fi
 echo "SYNC start=$(date -u +%FT%TZ) pr=${PR:-none}${HEAL:+ heal}"
-echo "BEHIND:pending" > "$STATE" 2>/dev/null
+echo "BEHIND:pending${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
 
 bypass_step() {
     local out rc
@@ -135,7 +140,7 @@ elif [ -n "$PR" ]; then
     GH="${SS_GH:-$GH_READ_BIN}"
     paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json files -q '.files[].path' 2>/dev/null)" \
         || { bypass_step
-             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}" > "$STATE" 2>/dev/null
+             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
@@ -227,21 +232,63 @@ done
 
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
+BRIDGE_REC="$(dirname "$STATE")/bridge-restart.sha"
 SC="${SS_SYSTEMCTL:-systemctl}"
-if [ -z "$bridge" ]; then echo "SKIP bridge_restart no-bridge-path"
-elif ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
+bridge_diff() { git -C "$PRIMARY" diff --quiet "$1" "$2" -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; }
+bridge_upstream() {
+    local om rc
+    om="$(git -C "$PRIMARY" rev-parse -q --verify 'origin/main^{commit}' 2>/dev/null)" || return 2 # swallow-ok: rc 2 is reported as git-unanswered and keeps the restart owed
+    git -C "$PRIMARY" merge-base --is-ancestor "$om" "$2" 2>/dev/null; rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
+    bridge_diff "$1" "$om"; rc=$?
+    case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
+bridge_owed=""
+if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
 elif ! "$SC" --user is-enabled "$BRIDGE_UNIT" >/dev/null 2>&1; then echo "SKIP bridge_restart unit-not-enabled"
 else
-    now="$(date +%s)"
-    last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"  # swallow-ok: no stamp yet means never restarted; the case below reads empty as 0
-    case "$last" in ''|*[!0-9]*) last=0 ;; esac
-    if [ $((now - last)) -lt 600 ]; then echo "SKIP bridge_restart debounce"
-    else
-        "$SC" --user restart "$BRIDGE_UNIT" >/dev/null 2>&1; rc=$?
-        echo "STEP bridge_restart rc=$rc"
-        if [ "$rc" -eq 0 ]; then echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
-        else failed="${failed:+$failed,}bridge_restart-failed"; fi
+    head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
+    rec="$(head -n 1 "$BRIDGE_REC" 2>/dev/null)" # swallow-ok: no record reads as no remembered commit
+    case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
+    [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
+    due=""; hold=""
+    if [ -z "$head" ]; then hold="git-unanswered"
+    elif [ -n "$rec" ]; then
+        bridge_diff "$rec" "$head"; rc=$?
+        case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
+    elif [ -n "$bridge$owed_before" ]; then due=1
     fi
+    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ]; then
+        oid="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json mergeCommit -q '.mergeCommit.oid' 2>/dev/null)" || oid="" # swallow-ok: an empty oid holds the restart and marks it owed
+        if [ -z "$oid" ] || ! git -C "$PRIMARY" merge-base --is-ancestor "$oid" "$head" 2>/dev/null; then
+            hold="merge-not-in-checkout"
+        fi
+    fi
+    if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
+        bridge_upstream "${rec:-$head}" "$head"; rc=$?
+        case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
+    fi
+    [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
+    if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
+    elif [ -z "$due" ]; then
+        if [ -n "$rec" ]; then echo "SKIP bridge_restart no-bridge-change"; else echo "SKIP bridge_restart no-bridge-path"; fi
+    else
+        now="$(date +%s)"
+        last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"  # swallow-ok: no stamp yet means never restarted; the case below reads empty as 0
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        if [ $((now - 10#$last)) -lt 600 ]; then echo "SKIP bridge_restart debounce"; bridge_owed="bridge_restart-waiting"
+        else
+            "$SC" --user restart "$BRIDGE_UNIT" >/dev/null 2>&1; rc=$?
+            echo "STEP bridge_restart rc=$rc"
+            if [ "$rc" -eq 0 ]; then
+                echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
+                mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono="" # swallow-ok: without it the doctor judges by time
+                printf '%s\n%s\n' "$head" "$mono" | atomic_write "$BRIDGE_REC"
+                bridge_upstream "$head" "$head" || bridge_owed="bridge_restart-waiting"
+            else failed="${failed:+$failed,}bridge_restart-failed"; fi
+        fi
+    fi
+    if [ -n "$HEAL" ] && [ -n "$owed_before" ]; then bridge_owed="$owed_before"; fi
 fi
 
 clone="${SS_QMD_CLONE:-$HOME/.himmel/qmd-fork}"
@@ -259,6 +306,7 @@ fi
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
 [ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"
+[ -z "$bridge_owed" ] || case ",$behind," in *",$bridge_owed,"*) ;; *) behind="${behind:+$behind,}$bridge_owed" ;; esac
 [ -z "$refused" ] || case ",$behind," in *",$refused,"*) ;; *) behind="${behind:+$behind,}$refused" ;; esac
 
 if [ -n "$HEAL" ] && [ -n "$failed" ]; then
