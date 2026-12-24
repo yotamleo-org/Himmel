@@ -610,7 +610,7 @@ for shape in delegated-wake leading-slash leading-dollar plain; do
 done
 echo "claude-no-sender (a Claude transcript user row is the operator's only when it carries origin.kind human)"
 CF="$HERE/fixtures/hop-brief-claude"
-for shape in delegated-wake leading-slash leading-dollar plain-sdk; do
+for shape in delegated-wake leading-slash leading-dollar plain-sdk scheduled-task-note webhook-fire; do
     sf="$CF/claude-$shape.jsonl"
     probe kinds "$sf" "$CHIEF" >"$T/cn-$shape.kinds"
     check "claude $shape: the row names no human origin, so it is an unreadable sender, neither eligible nor a delivery" 'grep -q "^L3 unreadable-sender - - " "$T/cn-$shape.kinds"'
