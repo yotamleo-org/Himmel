@@ -50,9 +50,9 @@ named="$(node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1
 
 echo "the context probe"
 probe() {
-    CONTEXT_PROBE_ROUTE_MJS="$1" node --input-type=module -e 'const { routedModelArgs } = await import(process.argv[1]); process.stdout.write(routedModelArgs().join(" "));' "$PWD/scripts/lanes/profile-context-probe.mjs" 2>&1
+    PROBE="$PWD/scripts/lanes/profile-context-probe.mjs" CONTEXT_PROBE_ROUTE_MJS="$1" node --input-type=module -e 'const { routedModelArgs } = await import(process.env.PROBE); process.stdout.write(routedModelArgs().join(" "));' 2>"$w/probe.err"
 }
-got="$(probe "$w/route-ok.mjs")" || fail "the context probe takes no routed model: $got"
+got="$(probe "$w/route-ok.mjs")" || fail "the context probe takes no routed model: $(cat "$w/probe.err")"
 echo "$got"
 [ "$got" = "--model stub-context-probe --effort low" ] || fail "the context probe does not pass the router's answer: $got"
 got="$(probe "$w/route-fail.mjs")" && fail "the context probe goes on with no routed model: $got"
