@@ -2675,12 +2675,13 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         expect(() => specSign.signCheck({ keys, spec: l.f.spec, plan: l.f.plan, verdicts: l.f.verdicts }), 'sign-check refuses, so sign-launch starts no signer').toThrow(/ambiguous or unaccounted latest return/);
         vi.stubEnv('HIMMEL_CONSOLE', '1');
         writeFileSync(join(root, 'verbatim.txt'), `approve 1-5\nread ${named.join('\nread ')}\n`);
-        const out: string[] = [];
-        const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
+        const out: string[] = []; const kept = readFileSync(l.spec);
+        const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); if (s.includes(' signed for ')) unlinkSync(l.spec); });
         try {
           await cli('operator', 'spec', 'R1', '--keys', keys.join(','), '--spec', l.f.spec, '--plan', l.f.plan, '--verdict', l.f.verdicts[0], '--verdict', l.f.verdicts[1],
             '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'), '--read-return', named[0], '--read-return', named[1]);
         } finally { log.mockRestore(); }
+        expect(existsSync(l.spec), 'the return was gone before its line was printed').toBe(false); writeFileSync(l.spec, kept);
         const row = readOperatorRecords('spec', specEnv())[0];
         expect(out.filter(x => x.startsWith('RETURN-READ'))).toEqual([`RETURN-READ ${row.id} ${named[0]}: SPEC FINDINGS 4`, `RETURN-READ ${row.id} ${named[1]}: PLAN FINDINGS 3`]);
         expect(row.capped_carry!.pins).toEqual(expect.arrayContaining([l.spec, l.planned].map(path => ({ role: 'history', path, sha256: sha(path) }))));
@@ -2719,6 +2720,8 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         ['no Reviewed line', l => only(l, l.put(l.paper, 'spec', 'SPEC FINDINGS 1\n')), unclear],
         ['two Reviewed lines', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\nReviewed: spec ${OTHER}\n\nSPEC FINDINGS 1\n`)), unclear],
         ['a second Reviewed line in bold as a list item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n- **Reviewed**: spec ${OTHER.slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold with underscores', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n__Reviewed:__ spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line as a numbered item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n1. Reviewed: spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
         ['a plan return that names no plan', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
         ['a spec return with a full later spec and a 12-character signed plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
         ['a spec return with a 12-character signed spec and a full later plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 12)}, plan ${sha(l.plan)}\n\nSPEC FINDINGS 1\n`)), unclear],
