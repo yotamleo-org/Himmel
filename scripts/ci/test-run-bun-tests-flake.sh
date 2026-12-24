@@ -80,7 +80,7 @@ case "$BUN_STUB_MODE" in
   live) live_write ;;
   livenonl) live_write; printf 'Ran 1 test across 1 file'; exit 0 ;;
   rc86) if [ "$n" -eq 1 ]; then exit 86; fi ;;
-  hangonce) if [ "$n" -eq 1 ]; then exec sleep 300; fi ;;
+  hangonce) if [ "$n" -eq 1 ]; then printf '(fail) %0290d\n' 1 2 3 4; exec sleep 300; fi ;;
   failthenlive) if [ "$n" -eq 1 ]; then exit 1; fi; live_write ;;
   own)
     own=$(mktemp -d "${TMPDIR:-/tmp}/bun-stub.XXXXXX") || exit 1

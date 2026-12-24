@@ -242,7 +242,7 @@ if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
   repo=$(_flake_repo_id "$ROOT")
 fi
 sha=$(git -C "$ROOT" rev-parse HEAD)
-cases=$(awk '/\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\]|\[TIMEOUT\])/ {print substr(file,1,300); print substr($0,1,300); if (++n == 3) exit}' "$logs/1.log")
+cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
 if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
   if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
       --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \
