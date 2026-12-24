@@ -477,7 +477,7 @@ else:
     thread("t-woke", 790, payload={"snoozedUntil": FUTURE, "snoozedAt": at(0)},
            runs=[{"status": "failed", "completed": at(9)}])
     thread("t-asks", 780, payload={"snoozedUntil": FUTURE, "snoozedAt": at(5)})
-    c.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('q','t-asks','pending','approval',?,?)",
+    c.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('q','t-asks','pending','command',?,?)",
               (at(1), json.dumps({"createdAt": at(1)})))
     thread("t-null", 770, payload={"pullRequests": "absent"})
     thread("t-tie-B", 760)
