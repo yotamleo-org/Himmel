@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the station's periodic run drains owe-spool rows into owed.jsonl and syncs the station to a newly merged main with no kit console waiter running, runs heal and usage only when no waiter is live, and a re-run changes nothing
 # verify: fix
-# mutate: scripts/handover/chief-kit/owed-events.py:330
+# mutate: scripts/handover/chief-kit/owed-events.py:436
 set -u
 # not-shown: a real launchd timer firing the run and the station's installed_plugins.json moving (https://en.wikipedia.org/wiki/Launchd); the sync, heal and usage steps are stubs
 

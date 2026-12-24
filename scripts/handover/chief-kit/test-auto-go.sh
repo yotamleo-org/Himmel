@@ -67,6 +67,7 @@ mkdir -p "$ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
+cp "$HERE/../../lib/ticket-status.sh" "$HERE/../../lib/required-checks.sh" "$HERE/../../lib/prim.sh" "$HERE/../../lib/status-marker.sh" "$ANCHOR/scripts/lib/"
 printf '[]\n' > "$ANCHOR/scripts/guardrails/himmel-adapters.json"
 printf '[]\n' > "$ANCHOR/scripts/guardrails/himmel-adopted.json"
 git -C "$ANCHOR" add -A
