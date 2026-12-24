@@ -40,7 +40,7 @@ verdict:
   t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
   session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
              or it is still listed although its session ended
-A lost run is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
+A lost run that T3 did not note is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
 So a wake by hand takes two or three runs. Prints and sends ids and times only.
 """
 EXITS = """\
