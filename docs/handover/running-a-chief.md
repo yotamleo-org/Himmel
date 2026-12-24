@@ -185,8 +185,8 @@ bash scripts/handover/chief-kit/thread-doc.sh set --thread <own thread id> --doc
 After a compaction the hook then prints one line with that path and, when the file has
 a `## Live state` section, its first line and length. A chief thread without a record is
 told so; a worker thread without one hears nothing. When the hook cannot tell which
-thread it runs in, it says that no file can be named. A thread can set only its own record, a
-helper inside it none.
+thread it runs in, it says that no file can be named. Set only your own thread's record: a
+direct call that names another thread is refused, and so is one from a helper.
 
 It then acquires the queue lock on that document and prints the
 `release-token:` line. **That token belongs to the chief you are about to
