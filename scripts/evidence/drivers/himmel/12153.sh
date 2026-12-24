@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an unlanded-work scan that runs out of its time budget says how far it got, and the doctor warns instead of calling it healthy
 # verify: fix
-# mutate: scripts/unlanded-work.sh::    if over_budget; then partial=1; break; fi
+# mutate: scripts/unlanded-work.sh::branches=""::+5
 # not-shown: a real slow repository or GitHub (the budget is set to 0 here, see https://git-scm.com/docs/git-for-each-ref for the listing), the --health scan and the budget the doctor sets in a full run (the suites cover both)
 set -uo pipefail
 
