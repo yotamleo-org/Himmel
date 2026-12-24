@@ -338,7 +338,7 @@ sync_again() {
 restarts() { grep -c ' restart ' "$SS_SC_CALLS"; }
 phead() { pgit rev-parse HEAD; }
 remembered() { head -n 1 "$REC" 2>/dev/null; }
-fresh_bridge() { rm -f "$REC" "$W/bridge-restart.want" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
+fresh_bridge() { rm -f "$REC" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
 age_stamp() { echo $(($(date +%s) - 601)) > "$W/bridge-restart.ts"; }
 
 fresh_bridge; phead > "$REC"
@@ -374,7 +374,8 @@ chmod +x "$W/gh-merge"
 out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 2>&1)"
 check "a3 the PR's merge commit is not in HEAD: no restart" "$(restarts)" 0
 check "a3 state carries the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
-rm -f "$REC"
+fresh_bridge
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 >/dev/null 2>&1
 sync_again
 check "a4 retry, nothing remembered, origin/main still old: no restart of the old code" "$(restarts)" 0
 check "a4 and the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
@@ -382,10 +383,38 @@ pgit merge -q --ff-only "$oid"
 sync_again
 check "a4 the merge has arrived: exactly one restart" "$(restarts)" 1
 check "a4 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pahead scripts/lib/release-only.sh
+printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) echo %s ;; *) echo scripts/lib/release-only.sh ;; esac\n' "$(pgit rev-parse refs/remotes/origin/main)" > "$W/gh-merge"
+pgit update-ref refs/remotes/origin/main HEAD
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 10 >/dev/null 2>&1
+pcommit scripts/lib/after-release.sh
+sync_again scripts/lib/after-release.sh
+check "a6 a merge that never reaches main holds no later restart" "$(restarts)" 1
+check "a6 and leaves no marker" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) exit 1 ;; *) echo scripts/lib/unknown.sh ;; esac\n' > "$W/gh-merge"
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
+age_stamp; sync_again
+check "a7 the merge commit is unknown: the marker stays until the checkout moves" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pcommit scripts/lib/unknown.sh; : > "$SS_SC_CALLS"
+sync_again
+check "a7 the checkout moved: restarts" "$(restarts)" 1
+check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pahead scripts/lib/killed.sh
+sync_again scripts/lib/killed.sh
+echo BEHIND:pending > "$SS_STATE"
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a8 a killed sync lost the marker: the arrived merge still restarts" "$(restarts)" 1
 pgit update-ref refs/remotes/origin/main HEAD
 
 fresh_bridge; echo BEHIND:bridge_restart-waiting > "$SS_STATE"
-SS_T_ENABLED=1 sync_again
+SS_T_ENABLED=1 SS_T_ENABLED_SAYS="" sync_again
 check "a5 systemctl gives no answer: the owed restart stays owed" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
 SS_T_ENABLED=1 SS_T_ENABLED_SAYS=disabled sync_again
 check "a5 control: a disabled unit owes nothing" "$(cat "$SS_STATE")" "ok"

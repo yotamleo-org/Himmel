@@ -233,7 +233,6 @@ done
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
 BRIDGE_REC="$(dirname "$STATE")/bridge-restart.sha"
-BRIDGE_WANT="$(dirname "$STATE")/bridge-restart.want"
 SC="${SS_SYSTEMCTL:-systemctl}"
 bridge_diff() { git -C "$PRIMARY" diff --quiet "$1" "$2" -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; }
 bridge_upstream() {
@@ -243,14 +242,6 @@ bridge_upstream() {
     case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
     bridge_diff "$1" "$om"; rc=$?
     case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
-}
-bridge_arrived() {
-    local c
-    [ -s "$BRIDGE_WANT" ] || return 0
-    while IFS= read -r c; do
-        git -C "$PRIMARY" merge-base --is-ancestor "$c" "$1" 2>/dev/null || return 1
-    done < "$BRIDGE_WANT"
-    rm -f "$BRIDGE_WANT"
 }
 bridge_owed=""
 if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
@@ -262,7 +253,7 @@ else
     rec="$(head -n 1 "$BRIDGE_REC" 2>/dev/null)" # swallow-ok: no record reads as no remembered commit
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
     [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
-    due=""; hold=""
+    due=""; hold=""; unsure=""
     if [ -z "$head" ]; then hold="git-unanswered"
     elif [ -n "$rec" ]; then
         bridge_diff "$rec" "$head"; rc=$?
@@ -270,20 +261,19 @@ else
     elif [ -n "$bridge$owed_before" ]; then due=1
     fi
     if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ]; then
-        oid="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json mergeCommit -q '.mergeCommit.oid' 2>/dev/null)" || oid="" # swallow-ok: an empty oid holds the restart and marks it owed
-        if [ -z "$oid" ] || ! git -C "$PRIMARY" merge-base --is-ancestor "$oid" "$head" 2>/dev/null; then
-            hold="merge-not-in-checkout"
-            [ -z "$oid" ] || echo "$oid" >> "$BRIDGE_WANT"
-        fi
+        oid="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json mergeCommit -q '.mergeCommit.oid' 2>/dev/null)" || oid="" # swallow-ok: an empty oid keeps the marker until the checkout moves
+        if [ -z "$oid" ]; then unsure=1
+        elif ! git -C "$PRIMARY" merge-base --is-ancestor "$oid" "$head" 2>/dev/null; then hold="merge-not-in-checkout"; fi
     fi
-    [ -n "$hold" ] || bridge_arrived "$head" || hold="merge-not-in-checkout"
     if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
         bridge_upstream "${rec:-$head}" "$head"; rc=$?
         case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
     fi
+    if [ "$hold" = merge-not-in-checkout ] && [ -z "$rec" ]; then printf '%s\n\n' "$head" | atomic_write "$BRIDGE_REC"; fi
     [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
     if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
     elif [ -z "$due" ]; then
+        if [ -n "$unsure" ] || { [ "$owed_before" = bridge_restart-waiting ] && [ "$rec" = "$head" ]; }; then bridge_owed="bridge_restart-waiting"; fi
         if [ -n "$rec" ]; then echo "SKIP bridge_restart no-bridge-change"; else echo "SKIP bridge_restart no-bridge-path"; fi
     else
         now="$(date +%s)"
@@ -297,7 +287,7 @@ else
                 echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
                 mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono="" # swallow-ok: without it the doctor judges by time
                 printf '%s\n%s\n' "$head" "$mono" | atomic_write "$BRIDGE_REC"
-                bridge_upstream "$head" "$head" || bridge_owed="bridge_restart-waiting"
+                if [ -n "$unsure" ] || ! bridge_upstream "$head" "$head"; then bridge_owed="bridge_restart-waiting"; fi
             else failed="${failed:+$failed,}bridge_restart-failed"; fi
         fi
     fi
