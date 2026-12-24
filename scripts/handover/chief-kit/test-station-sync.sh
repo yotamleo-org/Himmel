@@ -273,7 +273,7 @@ unit="$(basename "$HERE/../../telegram/systemd/telegram-bridge.service")"
 cat > "$W/systemctl" <<'EOF2'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$SS_SC_CALLS"
-[ "$2" = "is-enabled" ] && exit "${SS_T_ENABLED:-0}"
+[ "$2" = "is-enabled" ] && { echo "${SS_T_ENABLED_SAYS:-}"; exit "${SS_T_ENABLED:-0}"; }
 [ "$2" != "show" ] || echo "${SS_T_MONO:-}"
 exit 0
 EOF2
@@ -338,7 +338,7 @@ sync_again() {
 restarts() { grep -c ' restart ' "$SS_SC_CALLS"; }
 phead() { pgit rev-parse HEAD; }
 remembered() { head -n 1 "$REC" 2>/dev/null; }
-fresh_bridge() { rm -f "$REC" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
+fresh_bridge() { rm -f "$REC" "$W/bridge-restart.want" "$W/bridge-restart.ts" "$SS_STATE"; : > "$SS_SC_CALLS"; }
 age_stamp() { echo $(($(date +%s) - 601)) > "$W/bridge-restart.ts"; }
 
 fresh_bridge; phead > "$REC"
@@ -374,6 +374,22 @@ chmod +x "$W/gh-merge"
 out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 2>&1)"
 check "a3 the PR's merge commit is not in HEAD: no restart" "$(restarts)" 0
 check "a3 state carries the marker" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+rm -f "$REC"
+sync_again
+check "a4 retry, nothing remembered, origin/main still old: no restart of the old code" "$(restarts)" 0
+check "a4 and the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only "$oid"
+sync_again
+check "a4 the merge has arrived: exactly one restart" "$(restarts)" 1
+check "a4 the marker is gone" "$(cat "$SS_STATE")" "ok"
+pgit update-ref refs/remotes/origin/main HEAD
+
+fresh_bridge; echo BEHIND:bridge_restart-waiting > "$SS_STATE"
+SS_T_ENABLED=1 sync_again
+check "a5 systemctl gives no answer: the owed restart stays owed" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+SS_T_ENABLED=1 SS_T_ENABLED_SAYS=disabled sync_again
+check "a5 control: a disabled unit owes nothing" "$(cat "$SS_STATE")" "ok"
+check "a5 and neither restarts" "$(restarts)" 0
 
 fresh_bridge; phead > "$REC"
 pcommit scripts/lanes/one.json

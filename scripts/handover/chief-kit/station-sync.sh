@@ -233,6 +233,7 @@ done
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
 BRIDGE_REC="$(dirname "$STATE")/bridge-restart.sha"
+BRIDGE_WANT="$(dirname "$STATE")/bridge-restart.want"
 SC="${SS_SYSTEMCTL:-systemctl}"
 bridge_diff() { git -C "$PRIMARY" diff --quiet "$1" "$2" -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; }
 bridge_upstream() {
@@ -243,9 +244,19 @@ bridge_upstream() {
     bridge_diff "$1" "$om"; rc=$?
     case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
 }
+bridge_arrived() {
+    local c
+    [ -s "$BRIDGE_WANT" ] || return 0
+    while IFS= read -r c; do
+        git -C "$PRIMARY" merge-base --is-ancestor "$c" "$1" 2>/dev/null || return 1
+    done < "$BRIDGE_WANT"
+    rm -f "$BRIDGE_WANT"
+}
 bridge_owed=""
 if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
-elif ! "$SC" --user is-enabled "$BRIDGE_UNIT" >/dev/null 2>&1; then echo "SKIP bridge_restart unit-not-enabled"
+elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # swallow-ok: no answer at all (no user bus) keeps an owed restart owed
+    echo "SKIP bridge_restart unit-not-enabled"
+    [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
     head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
     rec="$(head -n 1 "$BRIDGE_REC" 2>/dev/null)" # swallow-ok: no record reads as no remembered commit
@@ -262,8 +273,10 @@ else
         oid="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json mergeCommit -q '.mergeCommit.oid' 2>/dev/null)" || oid="" # swallow-ok: an empty oid holds the restart and marks it owed
         if [ -z "$oid" ] || ! git -C "$PRIMARY" merge-base --is-ancestor "$oid" "$head" 2>/dev/null; then
             hold="merge-not-in-checkout"
+            [ -z "$oid" ] || echo "$oid" >> "$BRIDGE_WANT"
         fi
     fi
+    [ -n "$hold" ] || bridge_arrived "$head" || hold="merge-not-in-checkout"
     if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
         bridge_upstream "${rec:-$head}" "$head"; rc=$?
         case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
