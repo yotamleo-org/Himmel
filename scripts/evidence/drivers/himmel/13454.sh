@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/second-opinion.py::!= sys.argv[3]: sys.exit(1)
 # evidence: A flagged clip that changes during the codex step, or vanishes before the scan, gives error and keeps its flag; an unchanged harmless clip gives safe. (https://docs.python.org/3/library/hashlib.html)
-# not-shown: the real codex review, which is replaced by a stub (https://docs.python.org/3/library/unittest.mock.html)
+# not-shown: the real codex review, which is replaced by a stub (https://docs.python.org/3/library/unittest.html)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
