@@ -47,6 +47,7 @@ MANIFEST="$ARCHIVE/MANIFEST.jsonl"
 JUDGE_AGE=21600
 FIXTURE_AGE=7200
 SESSION_AGE=3600
+BROKEN_AGE=86400
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
@@ -80,7 +81,7 @@ proc_start() {
     echo "$1"
 }
 
-LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0
+LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0; UNREAD_REF=""
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
@@ -92,8 +93,13 @@ if [ -d "$SESSIONS" ]; then
         if [ -z "$sid" ]; then
             fpid="${f##*/}"; fpid="${fpid%.json}"
             case "$fpid" in *[!0-9]*) ;; *) kill -0 "$fpid" 2>/dev/null || continue ;; esac
-            UNREAD_ALL=1
-            echo "tmp-reap: session record $f cannot be read, every session folder is kept"
+            if [ $((NOW - $(mtime "$f"))) -lt "$BROKEN_AGE" ]; then
+                UNREAD_ALL=1
+                echo "tmp-reap: session record $f cannot be read, every session folder is kept while it is under $((BROKEN_AGE / 3600))h old"
+            else
+                { [ -n "$UNREAD_REF" ] && [ ! "$UNREAD_REF" -nt "$f" ]; } || UNREAD_REF="$f"
+                echo "tmp-reap: session record $f cannot be read and is over $((BROKEN_AGE / 3600))h old, only session folders changed since it was written are kept"
+            fi
             continue
         fi
         if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ] && [ -d "/proc/$spid" ]; }; then
@@ -117,7 +123,12 @@ $1
 session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 " in *"
 $1
-"*) return 0 ;; esac; return 1; }
+"*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
+changed_since() {
+    local o
+    o="$(find "$1" -newer "$2" -print 2>/dev/null)" || return 0
+    [ -n "$o" ]
+}
 
 CENSUS_WARNED=0
 detached() {
@@ -422,7 +433,7 @@ if [ -d "$CLAUDE_ROOT" ]; then
         printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
         live=0
-        if session_live "$id"; then live=1; elif session_unread "$id"; then live=3; fi
+        if session_live "$id"; then live=1; elif session_unread "$id" "$d"; then live=3; fi
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
 fi
