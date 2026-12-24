@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/usage/test-reread-report.sh -- fixture test for reread-report.sh.
 # Platform guard: pure bash 3.2-safe + jq + node.
+# Promise: (what would break) a copied call is counted twice, a T3 thread loses its role, or a finished call is reported as skipped.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,12 +64,14 @@ chmod 000 "$PROJ/locked" || exit 1
 rep() { bash "$REPORT" --projects "$PROJ" "$@"; }
 
 J="$(rep --day 2026-11-04 --json)" || exit 1
-cell() { printf '%s' "$J" | jq -r --arg s "$1" --arg h "$2" ".rows[] | select(.session == \$s and .hour == \$h) | $3"; }
+cell() { printf '%s' "$J" | jq -r --arg s "$1" --arg h "$2" ".rows[] | select(.session == \$s and .hour == \$h and .role != \"helper\") | $3"; }
+hcell() { printf '%s' "$J" | jq -r --arg s "$1" --arg h "$2" ".rows[] | select(.session == \$s and .hour == \$h and .role == \"helper\") | $3"; }
 
 check "the report script exists and prints JSON" "2026-11-04" "$(printf '%s' "$J" | jq -r '.day')"
-check "a duplicated message counts once: turns of the worker hour 10 include the subagent" "3" "$(cell $W '2026-11-04 10' .turns)"
-check "cache-read tokens of the worker hour 10 (duplicate dropped, subagent folded in)" "3500" "$(cell $W '2026-11-04 10' .cache_read)"
-check "average context per turn of the worker hour 10" "1233" "$(cell $W '2026-11-04 10' .avg_context)"
+check "a duplicated message counts once: turns of the worker hour 10, helpers apart" "2" "$(cell $W '2026-11-04 10' .turns)"
+check "cache-read tokens of the worker hour 10 (duplicate dropped, helper apart)" "3000" "$(cell $W '2026-11-04 10' .cache_read)"
+check "average context per turn of the worker hour 10" "1600" "$(cell $W '2026-11-04 10' .avg_context)"
+check "the helper of the worker hour 10 has a row of its own" "1 500" "$(hcell $W '2026-11-04 10' '"\(.turns) \(.cache_read)"')"
 check "a second hour is its own row" "4000" "$(cell $W '2026-11-04 11' .cache_read)"
 check "a worker title maps to role worker" "worker" "$(cell $W '2026-11-04 10' .role)"
 check "a chief title maps to role chief" "chief" "$(cell $C '2026-11-04 10' .role)"
@@ -77,13 +80,15 @@ check "a session with no cache-read line prints zero" "0" "$(cell $Z '2026-11-04
 check "a session with no cache-read line still counts its turn" "1" "$(cell $Z '2026-11-04 12' .turns)"
 check "--day leaves the next day out" "0" "$(printf '%s' "$J" | jq '[.rows[] | select(.hour | startswith("2026-11-05"))] | length')"
 check "a malformed line is skipped and counted" "1" "$(printf '%s' "$J" | jq -r '.totals.skipped_malformed')"
-check "a parent file older than the day still names the role of its recent subagent turn" "worker" "$(cell $P '2026-11-04 13' .role)"
+check "a parent file older than the day still names its recent helper turn" "ACME-9003-N9003-bg" "$(hcell $P '2026-11-04 13' .name)"
 if [ "$(id -u)" != 0 ]; then
   check "an unreadable project directory is counted, not silently empty" "1" "$(printf '%s' "$J" | jq -r '.totals.unreadable')"
 fi
 check "the day total of cache reads" "8500" "$(printf '%s' "$J" | jq -r '.totals.cache_read')"
 check "rows run biggest cache-read first" "$W" "$(printf '%s' "$J" | jq -r '.rows[0].session')"
-check "by_role names the worker share of the day" "88.2" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | .share')"
+check "by_role names the worker share of the day" "82.4" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | .share')"
+check "by_role names the helper share of the day" "5.9" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "helper") | .share')"
+check "by_role gives the worker session-hours, tokens per hour and context per call" "3 2333 1803" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | "\(.hours) \(.cache_read_per_hour) \(.avg_context)"')"
 check "by_role names the chief share of the day" "10.6" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "chief") | .share')"
 
 ALL="$(rep --json)" || exit 1
@@ -99,6 +104,90 @@ check "an unknown flag is refused" "2" "$(rep --nope >/dev/null 2>&1 && echo 0 |
 check "a bad day is refused" "2" "$(rep --day tomorrow >/dev/null 2>&1 && echo 0 || echo $?)"
 check "an impossible calendar date is refused" "2" "$(rep --day 2026-02-31 >/dev/null 2>&1 && echo 0 || echo $?)"
 check "a leap day is accepted" "0" "$(rep --day 2028-02-29 >/dev/null 2>&1 && echo 0 || echo $?)"
+
+row() { arow "$@" | jq -c .; }
+noid() { arow "$@" | jq -c 'del(.requestId, .message.id)'; }
+split() { arow "$1" "$2" "$3" 10 1000 "$4" | jq -c --argjson o "$5" '.message.usage.output_tokens = $o | .message.usage.cache_creation = {ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 500}'; }
+title() { jq -nc --arg s "$1" --arg t "$2" '{type:"custom-title",customTitle:$t,sessionId:$s}'; }
+q() { printf '%s' "$R" | jq -r "$1"; }
+run() { R="$(bash "$REPORT" --projects "$1" --day 2026-11-04 --json)" || exit 1; }
+owners() { q '[.rows | group_by(.session)[] | "\(.[0].session):\(map(.turns) | add)"] | join(" ")'; }
+
+history() {
+  row "$1" 2026-11-04T10:00:00.000Z h1 10 1000 0
+  row "$1" 2026-11-04T10:10:00.000Z h2 10 1000 0
+}
+
+for pair in "0001 0002" "0002 0001"; do
+  O="${pair% *}"; K="${pair#* }"; D="$ROOT/copy-$O/slug"; mkdir -p "$D" || exit 1
+  history "$O" > "$D/$O.jsonl"
+  sleep 0.1
+  { history "$K"; row "$K" 2026-11-04T11:00:00.000Z k1 10 1000 0; } > "$D/$K.jsonl"
+  run "${D%/slug}"
+  check "original $O, copy $K with rewritten session ids: each call once, on the file made first" \
+    "$(printf '%s\n%s\n' "$O:2" "$K:1" | sort | tr '\n' ' ' | sed 's/ $//')" "$(owners)"
+  check "original $O: the copies left out are counted" "2" "$(q .totals.copies_left_out)"
+done
+
+D="$ROOT/verbatim/slug"; mkdir -p "$D" || exit 1
+history 0009 > "$D/0001.jsonl"
+sleep 0.1
+history 0009 > "$D/0009.jsonl"
+run "$ROOT/verbatim"
+check "a copy that keeps the old session id loses even when its file is the older one" "0009:2" "$(owners)"
+
+D="$ROOT/partial/slug"; mkdir -p "$D" || exit 1
+row 0001 2026-11-04T10:10:00.000Z h2 10 1000 0 > "$D/0001.jsonl"
+sleep 0.1
+history 0002 > "$D/0002.jsonl"
+run "$ROOT/partial"
+check "a partial copy loses to the file whose calls start earlier" "0002:2" "$(owners)"
+
+D="$ROOT/control/slug"; mkdir -p "$D" || exit 1
+{ row 0001 2026-11-04T10:00:00.000Z x 10 1000 0; row 0001 2026-11-04T10:00:00.000Z y 10 1000 0
+  noid 0001 2026-11-04T10:01:00.000Z n 10 1000 0; noid 0001 2026-11-04T10:01:00.000Z n 10 1000 0; } > "$D/0001.jsonl"
+noid 0002 2026-11-04T10:01:00.000Z n 10 1000 0 > "$D/0002.jsonl"
+run "$ROOT/control"
+check "equal figures under two ids stay two calls, and calls without an id swallow none" "0001:4 0002:1" "$(owners)"
+check "nothing of the control is a copy" "0" "$(q .totals.copies_left_out)"
+
+D="$ROOT/cut/slug"; mkdir -p "$D" || exit 1
+{ split 0001 2026-11-04T10:00:00.000Z f 0 0; split 0001 2026-11-04T10:00:00.000Z f 500 5; split 0001 2026-11-04T10:00:00.000Z g 0 0; } > "$D/0001.jsonl"
+split 0002 2026-11-04T10:00:00.000Z g 500 5 > "$D/0002.jsonl"
+run "$ROOT/cut"
+check "an unfinished line with its finished line, here or in another file, is not skipped" "2 0" "$(q '"\(.totals.turns) \(.totals.skipped_malformed)"')"
+split 0001 2026-11-04T10:00:00.000Z lost 0 0 > "$D/0001.jsonl"
+cp "$D/0001.jsonl" "$D/0003.jsonl"
+rm "$D/0002.jsonl"
+run "$ROOT/cut"
+check "an unfinished line alone is one lost call, named by its reason" "0 1 1" "$(q '"\(.totals.turns) \(.totals.skipped_malformed) \(.totals.skipped_by_reason["cache-split-mismatch"])"')"
+
+D="$ROOT/roles/slug"; mkdir -p "$D" || exit 1
+n=0; WANT=""
+while IFS='|' read -r want name; do
+  n=$((n + 1))
+  { title "r$n" "$name"; row "r$n" 2026-11-04T10:00:00.000Z "r$n" 10 1000 0; } > "$D/r$n.jsonl"
+  WANT="${WANT}r$n=$want "
+done <<'ROLES'
+sub-chief|E15 T9 Sub-Chief: fleet
+chief|Epoch 16 chief priorities
+judge|E16 Trust Judge: a head
+judge|E16 T2 critic: a spec
+worker|E16 T7 worker fix the report
+worker|Linux Ship ACME-9001
+worker|E16 GCP Builder: a runner
+worker|T12-F: a follow-up
+worker|T3 builder: a gate
+other|T3 Code (background compaction)
+other|Fix the judge gate
+ROLES
+n=$((n + 1))
+{ jq -nc --arg s "r$n" '{type:"ai-title",aiTitle:"E16 T7 worker: ai named",sessionId:$s}'; row "r$n" 2026-11-04T10:00:00.000Z "r$n" 10 1000 0; } > "$D/r$n.jsonl"
+WANT="${WANT}r$n=worker "
+run "$ROOT/roles"
+for w in $WANT; do
+  check "role of title ${w%=*}" "${w#*=}" "$(q ".rows[] | select(.session == \"${w%=*}\") | .role")"
+done
 
 chmod 700 "$PROJ/locked"
 BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"

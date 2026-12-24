@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/reread-report.sh -- per-session, per-hour table of cache re-read tokens from the Claude Code transcripts.
-# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a malformed turn/title line, an unreadable usage block or a turn with no usable timestamp is skipped and counted in totals.skipped_malformed. Exit: 0 printed, 2 a bad argument.
+# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a call that stands in several files counts once, for the file that made it first (totals.copies_left_out); helpers under subagents/ have rows of their own, role helper; by_role hours are session-hours; a malformed turn/title line is skipped and counted in totals.skipped_malformed, and a call with an unreadable usage block or no usable timestamp only if no good line of it is found in any file (totals.skipped_by_reason). Exit: 0 printed, 2 a bad argument.
 # Platform guard: bash 3.2-safe wrapper + node.
 set -uo pipefail
 
@@ -79,11 +79,21 @@ for (const slug of dirs(root)) {
 const cells = new Map();
 const sessions = new Map();
 let skipped = 0;
-const sess = (id) => { if (!sessions.has(id)) sessions.set(id, { tc: null, ac: null, name: null }); return sessions.get(id); };
+const sess = (id) => { if (!sessions.has(id)) sessions.set(id, { tc: null, ac: null, tcTitle: null, acTitle: null, name: null }); return sessions.get(id); };
+const reasons = {};
+const miss = (code) => { skipped += 1; reasons[code] = (reasons[code] ?? 0) + 1; };
+const lost = new Map();
+const found = new Set();
+const refuse = (key, code) => {
+  if (key.startsWith("o:")) miss(code);
+  else if (!lost.has(key) || code < lost.get(key)) lost.set(key, code);
+};
+const calls = new Map();
+const earlier = (a, b) => { const i = a.findIndex((v, n) => v !== b[n]); return i >= 0 && a[i] < b[i]; };
 
 const recent = new Set();
 for (const f of files) {
-  try { f.old = Boolean(day) && statSync(f.path).mtimeMs < dayStartMs; } catch { unreadable += 1; f.old = true; f.gone = true; }
+  try { const st = statSync(f.path); f.born = st.birthtimeMs; f.old = Boolean(day) && st.mtimeMs < dayStartMs; } catch { unreadable += 1; f.old = true; f.gone = true; }
   if (!f.old) recent.add(f.session);
 }
 
@@ -95,6 +105,7 @@ for (const f of files) {
   const previous = { get: (k) => seen.get(k) ?? null };
   const s = sess(f.session);
   let off = 0;
+  let first = Infinity;
   const rl = createInterface({ input: createReadStream(f.path), crlfDelay: Infinity });
   try {
   for await (const line of rl) {
@@ -103,32 +114,47 @@ for (const f of files) {
     const isTitle = !f.sub && (line.includes("\"type\":\"custom-title\"") || line.includes("\"type\":\"ai-title\""));
     if (!isTurn && !isTitle) continue;
     let r;
-    try { r = JSON.parse(line); } catch { skipped += 1; continue; }
-    if (r === null || typeof r !== "object") { skipped += 1; continue; }
-    if (isTitle && r.type === "custom-title") { s.tc = line; if (typeof r.customTitle === "string") s.name = r.customTitle; continue; }
-    if (isTitle && r.type === "ai-title") { s.ac = line; if (s.name === null && typeof r.aiTitle === "string") s.name = r.aiTitle; continue; }
+    try { r = JSON.parse(line); } catch { miss("bad-json"); continue; }
+    if (r === null || typeof r !== "object") { miss("not-an-object"); continue; }
+    if (isTitle && r.type === "custom-title") { s.tc = line; if (typeof r.customTitle === "string") s.name = s.tcTitle = r.customTitle; continue; }
+    if (isTitle && r.type === "ai-title") { s.ac = line; if (typeof r.aiTitle === "string") { s.acTitle = r.aiTitle; if (s.name === null) s.name = r.aiTitle; } continue; }
     if (r.type !== "assistant" || !r.message || typeof r.message !== "object" || !r.message.usage) continue;
     let folded;
-    try { folded = foldUsageCall(previous, r, at); } catch (e) { if (e instanceof UsageError) { skipped += 1; continue; } throw e; }
-    if (folded.excluded) { seen.delete(folded.key); continue; }
+    try { folded = foldUsageCall(previous, r, at); } catch (e) { if (e instanceof UsageError) { refuse(e.key, e.code); continue; } throw e; }
+    if (folded.excluded) { seen.delete(folded.key); found.add(folded.key); continue; }
     const hour = hourOf(r.timestamp);
-    if (hour === null) { skipped += 1; continue; }
+    if (hour === null) { refuse(folded.key, "no-timestamp"); continue; }
+    first = Math.min(first, Date.parse(r.timestamp));
+    const copy = Boolean(r.forkedFrom) || (typeof r.sessionId === "string" && r.sessionId !== f.session);
     const u = folded.next.usage;
-    seen.set(folded.key, { ...folded.next, hour, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead });
+    seen.set(folded.key, { ...folded.next, hour, copy, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead });
   }
   } catch (e) {
     if (typeof e.code !== "string" || !/^E[A-Z]+$/.test(e.code)) throw e;
     unreadable += 1;
     continue;
   }
-  for (const t of seen.values()) {
-    if (day && !t.hour.startsWith(day)) continue;
-    const k = `${f.session}|${t.hour}`;
-    const c = cells.get(k) ?? { session: f.session, hour: t.hour, turns: 0, cache_read: 0, ctx: 0 };
-    c.turns += 1; c.cache_read += t.cr; c.ctx += t.ctx;
-    cells.set(k, c);
+  for (const [key, t] of seen) {
+    let id = `${f.path}|${key}`;
+    if (!key.startsWith("o:")) id = key;
+    const call = { session: f.session, sub: f.sub, hour: t.hour, cr: t.cr, ctx: t.ctx, rank: [t.copy, f.sub, first, f.born, f.path] };
+    const had = calls.get(id);
+    if (!had) calls.set(id, { call, files: 1 });
+    else { had.files += 1; if (earlier(call.rank, had.call.rank)) had.call = call; }
   }
 }
+
+let copies = 0;
+for (const [id, { call, files: n }] of calls) {
+  found.add(id);
+  if (day && !call.hour.startsWith(day)) continue;
+  copies += n - 1;
+  const k = `${call.session}|${call.hour}|${call.sub}`;
+  const c = cells.get(k) ?? { session: call.session, sub: call.sub, hour: call.hour, turns: 0, cache_read: 0, ctx: 0 };
+  c.turns += 1; c.cache_read += call.cr; c.ctx += call.ctx;
+  cells.set(k, c);
+}
+for (const [key, code] of lost) if (!found.has(key)) miss(code);
 
 const scratch = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "reread-role."));
 const roleOf = new Map();
@@ -146,36 +172,53 @@ try {
   }
 } finally { rmSync(scratch, { recursive: true, force: true }); }
 
-const rows = [...cells.values()].map((c) => ({
-  session: c.session, name: sessions.get(c.session)?.name ?? null, hour: c.hour, role: roleOf.get(c.session) ?? "unknown",
-  turns: c.turns, cache_read: c.cache_read, avg_context: Math.round(c.ctx / c.turns),
-})).sort((a, b) => b.cache_read - a.cache_read || a.session.localeCompare(b.session) || a.hour.localeCompare(b.hour));
+const t3Role = (title) => {
+  const cut = title.indexOf(":");
+  const head = cut < 0 ? title : title.slice(0, cut);
+  if (/^Linux Ship [A-Z]+-[0-9]+/i.test(head)) return "worker";
+  if (cut < 0 && !/^(E|Epoch |T)[0-9]+\b/i.test(head)) return "other";
+  if (/\bsub-?chief\b/i.test(head)) return "sub-chief";
+  if (/\b(judge|critic)\b/i.test(head)) return "judge";
+  if (/\b(worker|builder)\b/i.test(head) || /^T[0-9]+-[A-Z]\b/.test(head)) return "worker";
+  return /\bchief\b/i.test(head) ? "chief" : "other";
+};
+for (const [id, role] of roleOf) {
+  const title = sessions.get(id).tcTitle ?? sessions.get(id).acTitle;
+  if (role === "other" && title !== null) roleOf.set(id, t3Role(title));
+}
+
+const sorted = [...cells.values()].map((c) => ({
+  session: c.session, name: sessions.get(c.session)?.name ?? null, hour: c.hour, role: c.sub ? "helper" : roleOf.get(c.session) ?? "unknown",
+  turns: c.turns, cache_read: c.cache_read, avg_context: Math.round(c.ctx / c.turns), ctx: c.ctx,
+})).sort((a, b) => b.cache_read - a.cache_read || a.session.localeCompare(b.session) || a.hour.localeCompare(b.hour) || a.role.localeCompare(b.role));
+const rows = sorted.map(({ ctx, ...r }) => r);
 
 const total = rows.reduce((n, r) => n + r.cache_read, 0);
 const turns = rows.reduce((n, r) => n + r.turns, 0);
 const share = (n) => (total === 0 ? 0 : Math.round((n * 1000) / total) / 10);
 const group = (keyOf) => {
   const m = new Map();
-  for (const r of rows) { const k = keyOf(r); const g = m.get(k) ?? { cache_read: 0, turns: 0 }; g.cache_read += r.cache_read; g.turns += r.turns; m.set(k, g); }
+  for (const r of sorted) { const k = keyOf(r); const g = m.get(k) ?? { cache_read: 0, turns: 0, ctx: 0, hours: 0 }; g.cache_read += r.cache_read; g.turns += r.turns; g.ctx += r.ctx; g.hours += 1; m.set(k, g); }
   return m;
 };
-const byRole = [...group((r) => r.role)].map(([role, g]) => ({ role, turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read) })).sort((a, b) => b.cache_read - a.cache_read);
+const byRole = [...group((r) => r.role)].map(([role, g]) => ({ role, turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read), hours: g.hours, cache_read_per_hour: Math.round(g.cache_read / g.hours), avg_context: Math.round(g.ctx / g.turns) })).sort((a, b) => b.cache_read - a.cache_read);
 const bySession = [...group((r) => r.session)].map(([session, g]) => ({ session, name: sessions.get(session)?.name ?? null, role: roleOf.get(session) ?? "unknown", turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read) })).sort((a, b) => b.cache_read - a.cache_read);
 const report = {
   day: day || null, rows, by_role: byRole, top_sources: bySession.slice(0, 3),
-  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped, unreadable, role_errors: roleErrors },
+  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped, skipped_by_reason: reasons, copies_left_out: copies, unreadable, role_errors: roleErrors },
 };
 if (unreadable > 0 || roleErrors > 0) process.stderr.write(`reread-report: ${unreadable} unreadable path(s), ${roleErrors} role lookup(s) failed: the report is incomplete\n`);
 
 if (jsonOut === "1") { process.stdout.write(JSON.stringify(report) + "\n"); }
 else {
   const lines = [];
-  lines.push(`re-read report ${day || "all days"}: ${bySession.length} sessions, ${turns} turns, ${total} cache-read tokens, ${skipped} lines skipped`);
-  lines.push("session   hour           role     turns   cache_read  avg_ctx  name");
-  for (const r of rows.slice(0, +top)) lines.push(`${r.session.slice(0, 8)}  ${r.hour}  ${r.role.padEnd(7)} ${String(r.turns).padStart(6)} ${String(r.cache_read).padStart(12)} ${String(r.avg_context).padStart(8)}  ${r.name ?? ""}`);
+  const why = Object.keys(reasons).sort().map((k) => `${k} ${reasons[k]}`).join(", ");
+  lines.push(`re-read report ${day || "all days"}: ${bySession.length} sessions, ${turns} turns, ${total} cache-read tokens, ${copies} copies left out, ${skipped} skipped${why ? ` (${why})` : ""}`);
+  lines.push("session   hour           role       turns   cache_read  avg_ctx  name");
+  for (const r of rows.slice(0, +top)) lines.push(`${r.session.slice(0, 8)}  ${r.hour}  ${r.role.padEnd(9)} ${String(r.turns).padStart(6)} ${String(r.cache_read).padStart(12)} ${String(r.avg_context).padStart(8)}  ${r.name ?? ""}`);
   if (rows.length > +top) lines.push(`(${rows.length - +top} more rows: --top ${rows.length} or --json)`);
   lines.push("by role:");
-  for (const g of byRole) lines.push(`  ${g.role.padEnd(8)} ${String(g.turns).padStart(7)} turns ${String(g.cache_read).padStart(13)} cache-read ${String(g.share).padStart(5)}%`);
+  for (const g of byRole) lines.push(`  ${g.role.padEnd(9)} ${String(g.turns).padStart(7)} turns ${String(g.cache_read).padStart(13)} cache-read ${String(g.share).padStart(5)}% ${String(g.hours).padStart(5)} session-hours ${String(g.cache_read_per_hour).padStart(11)} cache-read/hour ${String(g.avg_context).padStart(8)} context/call`);
   lines.push("top sources (share of the day cache-read tokens):");
   bySession.slice(0, 3).forEach((g, i) => lines.push(`  ${i + 1}. ${g.session.slice(0, 8)} ${g.role} ${g.name ?? ""} ${g.turns} turns ${g.cache_read} ${g.share}%`));
   process.stdout.write(lines.join("\n") + "\n");
