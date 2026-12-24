@@ -617,7 +617,7 @@ class SpoolDrain(unittest.TestCase):
             real(fd, bytes(data)[:7])
             raise OSError(28, 'No space left on device')
         argv = ['spool', '--spool', str(self.spool), '--key', KP + '-10441', '--pr', '5615', '--repo', 'owner/repo']
-        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')), \
+        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))), \
                 mock.patch.object(sys, 'stderr', io.StringIO()):
             rc = mod.main(argv)
         self.assertEqual(rc, 4)
@@ -678,7 +678,7 @@ class SpoolDrain(unittest.TestCase):
         replacement = self.spool.with_name('replacement')
         replacement.write_bytes(self.spool.read_bytes())
         with open(self.spool, 'rb') as held, mock.patch.object(mod, 'spool_lock', lock), \
-                mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')):
+                mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))):
             fcntl.flock(held, fcntl.LOCK_EX)
             worker = threading.Thread(target=lambda: result.update(rc=mod.main(argv)))
             worker.start()
