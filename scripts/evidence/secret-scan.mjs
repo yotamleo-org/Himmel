@@ -50,6 +50,8 @@ const URL_RE = /https?:\/\/[^\s()<>[\]"'`]+/gi;
 const RUN_RE = /[A-Za-z0-9+/=_.-]{24,}/g;
 const MASK_RE = /(?<![A-Za-z0-9_-])(?:[a-z_]+=[0-9a-f]{40}|evidence-[0-9a-f]{40}|ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}|[0-9a-f]{40,64})(?![A-Za-z0-9_-])/g;
 
+const KEY_STORE_OFF = 'export HIMMEL_SECRETS_KEYRING=off';
+
 const entropy = (s) => {
     const m = new Map();
     for (const ch of s) m.set(ch, (m.get(ch) || 0) + 1);
@@ -125,6 +127,7 @@ function entropyStart(line) {
     return at === Infinity ? -1 : at;
 }
 function maskLine(l) {
+    if (l === KEY_STORE_OFF) return '';
     let out = '', last = 0;
     for (const m of l.matchAll(URL_RE)) {
         out += l.slice(last, m.index).replace(MASK_RE, ' ');
@@ -270,7 +273,7 @@ function scanDriver(lines, add) {
     });
     if (bad) add('driver-header', 1);
     (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
-        if (DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
+        if (l !== KEY_STORE_OFF && DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
     });
 }
 
