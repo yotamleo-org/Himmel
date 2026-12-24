@@ -2,7 +2,7 @@
 // Usage: bun scripts/telegram/e2e/harness.ts [--rows 1.6,M1] [--json <file>] [--keep] [--throwaway-thread]
 // Default: stub T3 command, fake Telegram, scratch HOME; nothing leaves the machine.
 // --throwaway-thread: starts one real T3 thread on the cheapest model and runs the single-thread rows against it.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
@@ -45,10 +45,19 @@ const since = (t: Trace | undefined, key: "picked" | "marked" | "first" | "threa
   return to === undefined ? null : Math.max(0, to - from);
 };
 
+async function redirectHostNs(target: string): Promise<boolean> {
+  Bun.plugin({ name: "scratch-host-ns", setup(build) {
+    build.onLoad({ filter: /[\\/]release[\\/]fence-ancestry\.ts$/ }, ({ path }) => ({ loader: "ts", contents: readFileSync(path, "utf8").replace("join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns')", JSON.stringify(target)) }));
+  } });
+  const { hostNsFile } = await import("../../jira/src/release/fence-ancestry");
+  return hostNsFile() === target;
+}
+
 async function child(): Promise<number> {
   const { dir, real } = (await Bun.stdin.json()) as { dir: string; real?: Real };
   if (process.env.E2E_T3_DIR !== dir || process.env.HOME !== join(dir, "home")) { console.error("harness: only the harness starts this"); return 3; }
   const refused = refuseSudo();
+  if (!(await redirectHostNs(join(dir, "home", ".claude", "handover", "bridge", "host-ns")))) { console.error("harness: host-ns would be written into the account home; not starting the poller"); return 3; }
   const tg = makeFakeTelegram(TOKEN);
   globalThis.fetch = tg.fetch;
   const world = makeWorld(dir, tg, FIXTURE_THREAD, real);

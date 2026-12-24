@@ -13,11 +13,18 @@ describe.if(posix)("the harness against the real poller", () => {
   let run = "";
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "tg-e2e-test-"));
-    const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--json", join(dir, "rows.json")], { stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--keep", "--json", join(dir, "rows.json")], { stdout: "pipe", stderr: "pipe" });
     const [table, err, rc] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     run = `${rc} ${err}\n${table}`;
   }, 300_000);
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const scratch = () => /scratch kept in (\S+)/.exec(run)?.[1];
+  afterAll(() => {
+    for (const d of [dir, scratch()]) if (d) rmSync(d, { recursive: true, force: true });
+  });
+
+  test.if(process.platform === "linux")("the poller's host-ns lands in the scratch home", () => {
+    expect(readFileSync(join(scratch()!, "home", ".claude", "handover", "bridge", "host-ns"), "utf8")).toStartWith("pid:[");
+  });
 
   test("every path is printed and none fails", () => {
     expect(run).toStartWith("0 ");
