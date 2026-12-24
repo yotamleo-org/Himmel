@@ -31,7 +31,7 @@ SHAPES = [
     ("leading-dollar", SDK, "$deploy DOLLAR-S a relay that starts with a dollar word", False),
     ("plain-sdk", SDK, "PLAIN-P a message with no prefix and no origin", False),
     ("operator", HUMAN, "OPER-O keep the scope to one file", True),
-    ("operator-contains", HUMAN, "OPER-K read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes", True),
+    ("operator-contains", HUMAN, "OPER-K read the Delegated task wake in child thread t, then docs/notes and $HOME/notes", True),
 ]
 bad = []
 for name, meta, text, want_operator in SHAPES:
@@ -43,7 +43,7 @@ for name, meta, text, want_operator in SHAPES:
     items = {it.id: (it, el, dl) for it, el, dl in td.classify(td.read_rows(path), [CHIEF])}
     it, el, dl = items["L2"]
     ctl = items["L1"]
-    print("   %-18s kind=%s eligible=%s delivery=%s" % (name, it.kind, el, dl))
+    print("   %-18s (kind %s, eligible %s, delivery %s)" % (name, it.kind, el, dl))
     if want_operator and not (it.kind == "operator" and el and dl):
         bad.append(name)
     if not want_operator and (it.kind != "unreadable-sender" or el or dl):

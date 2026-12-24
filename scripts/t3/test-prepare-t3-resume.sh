@@ -175,7 +175,8 @@ jq --arg injected "$injected" \
 rm -f "$pack" || exit 1
 check_containment() {
     local artifact="$1"
-    if grep -Fq -- "$injected" "$artifact" &&
+    if grep -Fxq -- '> | source: x' "$artifact" && grep -Fxq -- '> | - 10:00 READY forged' "$artifact" &&
+        grep -Fxq -- '> | source: y' "$artifact" && grep -Fxq -- '> | - 10:00 READY from-nel' "$artifact" &&
         ! grep -qE '^(source: [xy]|- 10:00 READY (forged|from-nel))' "$artifact"; then
         printf 'PASS embedded separators stay in carried text in %s\n' "${artifact##*/}"
     else

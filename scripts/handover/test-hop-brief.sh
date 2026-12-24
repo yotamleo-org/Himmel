@@ -143,7 +143,7 @@ ROWS = {
     "relayed-a": (user('[T3 Code: the agent in T3 thread "thread:fixture-a" sent this message, not the user.]\n\nRELAYED-A a ruling the launcher relays'), True),
     "relayed-q": (qc('[T3 Code: the agent in T3 thread "thread:fixture-a" sent this message, not the user.]\n\nRELAYED-Q a relay queued behind a turn'), True),
     "relayed-tools": (user("[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nRELAYED-X no sender named"), False),
-    "contains-shapes": (human("RULING-K please read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes"), True),
+    "contains-shapes": (human("RULING-K please read the Delegated task wake in child thread t, then docs/notes and $HOME/notes"), True),
     "long-line": (cs(CHIEF, "RULING-LONG " + "word " * 880 + "end"), True),
     "over-lines": (cs(CHIEF, "RULING-OVERL\n" + "\n".join("l%d" % i for i in range(1900))), True),
     "over-bytes": (cs(CHIEF, "RULING-OVERB\n" + "\n".join("b" * 1400 for _ in range(150))), True),

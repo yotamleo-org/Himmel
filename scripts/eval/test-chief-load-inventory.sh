@@ -43,7 +43,7 @@ check "verdict-go.sh is not also counted as go.sh" 'python3 "$CLI" --projects "$
     echo '{"type":"custom-title","customTitle":"S-2026-10-14Z-roadmap-chief"}'
     echo '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"OPER-O keep the scope to one file"}}'
     echo '{"type":"assistant","message":{"id":"s1","usage":{"input_tokens":3},"content":[{"type":"text","text":"x"}]}}'
-    echo '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"OPER-K read the Delegated task wake in child thread t, then /tmp/notes"}}'
+    echo '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"OPER-K read the Delegated task wake in child thread t, then docs/notes"}}'
     echo '{"type":"assistant","message":{"id":"s2","usage":{"input_tokens":5},"content":[{"type":"text","text":"x"}]}}'
     echo '{"type":"user","promptSource":"sdk","message":{"role":"user","content":"Delegated task node:t:1 (Fixture) in child thread th [completed]:\nWAKE-D done"}}'
     echo '{"type":"assistant","message":{"id":"s3","usage":{"input_tokens":7},"content":[{"type":"text","text":"x"}]}}'
