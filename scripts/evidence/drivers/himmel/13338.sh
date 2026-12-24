@@ -8,7 +8,7 @@ set -u
 suite=scripts/hooks/test-guard-worker-cache-ttl.sh
 [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13338.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -f "$w/out"; rmdir "$w"' EXIT
+trap 'rm -rf "$w"' EXIT
 TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
 rc=$?
 bad=""
