@@ -23,8 +23,10 @@ the path, names the file: a path may hold a TAB). Messages hold no TAB or
 newline. Exit 0 (with or without findings), 3 when `import yaml` fails, 2 on a
 usage error. Any other failure is an uncaught exception, so a non-zero exit.
 """
-import os
 import sys
+if not sys.flags.isolated and not getattr(sys.flags, "safe_path", False):
+    sys.path = [p for p in sys.path[1:] if p not in ("", ".")]
+import os
 
 try:
     import yaml

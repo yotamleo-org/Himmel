@@ -83,13 +83,19 @@ _spare_unknown() {
   echo "bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason=$1"
 }
 
+_run_producer() {
+  local err
+  err="$(bash "$PRODUCER" </dev/null 2>&1 >/dev/null)" || true
+  [ -z "$err" ] || printf '%s\n' "$err" | grep '^WARN usage-cache-producer:' >&2 || true
+}
+
 _spare_refresh() {
   local now="$1" stamp=""
   [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ] || return 0
   stamp=$(jq -r '.primaries_refreshed_at | if type == "number" then floor else empty end' "$CACHE" 2>/dev/null)
   if is_int "$stamp" && [ $((now - stamp)) -le "$MAX_AGE" ]; then return 0; fi
   CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=300 USAGE_PRODUCER_CALLER="bank-preflight/fable-spare" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+    _run_producer
 }
 
 _spare_window() {
@@ -1015,9 +1021,22 @@ fi
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
 is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
 
+_id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
+# shellcheck source=usage-cache-identity.sh
+# shellcheck disable=SC1090,SC1091
+{ [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
+if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+  export CLAUDE_ACCOUNT_CONFIG
+fi
+
 if [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ]; then
-  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+  _force="${USAGE_FORCE_REFRESH:-}"
+  if [ -f "$CACHE" ] && [ -n "$(current_account_hash 2>/dev/null)" ] && usage_cache_account_mismatch "$CACHE"; then
+    _force=1
+  fi
+  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_FORCE_REFRESH="$_force" USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
+    _run_producer
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit BANK-UNKNOWN; }
@@ -1059,13 +1078,6 @@ if { [ -n "$fh" ] && ! is_num "$fh"; } || { [ -n "$sd" ] && ! is_num "$sd"; }; t
   echo "bank-preflight: malformed primary" >&2; emit BANK-UNKNOWN
 fi
 
-_id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
-# shellcheck source=usage-cache-identity.sh
-# shellcheck disable=SC1090,SC1091
-{ [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
-if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
-  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
-fi
 if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
   echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
 fi

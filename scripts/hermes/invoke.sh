@@ -235,7 +235,7 @@ else
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-gate_out="$(bash "$SCRIPT_DIR/egress-gate.sh" --prompt-file "$prompt_file" --snapshot ${provider:+--provider "$provider"})" || exit 4
+gate_out="$(bash "$SCRIPT_DIR/egress-gate.sh" --prompt-file "$prompt_file" --snapshot ${provider:+--provider "$provider"} ${model:+--model "$model"})" || exit 4
 case "$gate_out" in */hermes-snapshot.*) ;; *) gate_out="" ;; esac
 if [ -z "$gate_out" ] || [ ! -d "$gate_out" ] || [ -L "$gate_out" ]; then
     echo "invoke.sh: the egress gate returned no usable prompt snapshot — refusing to dispatch a prompt path that can change after the gate" >&2

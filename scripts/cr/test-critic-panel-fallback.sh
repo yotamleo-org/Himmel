@@ -811,7 +811,7 @@ check_contains "24j: the floor's review counts" "$(cat "$tmp/err24j")" "panel-av
 
 floor_run q CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
 check "24q: no critic answered and the floor failed: exactly one alert" "$(n_lines "$tmp/alerts24q")" "1"
-check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic codex-exhausted|critic-no-review|"
+check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic critics-unavailable|critic-no-review|"
 check_contains "24q: the alert says there was no review" "$(cat "$tmp/alerts24q")" "got no review: no non-Claude critic answered on"
 check_contains "24q: the alert names the floor's exit" "$(cat "$tmp/alerts24q")" "ran rc=1"
 check_contains "24q: the alert carries a Do: step" "$(cat "$tmp/alerts24q")" ". Do: rerun the critic panel"

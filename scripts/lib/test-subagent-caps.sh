@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # Tests for scripts/lib/subagent-caps.sh and the launch paths that use it:
 # every claude session himmel launches starts with
 # CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2 and CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=20,
 # and a Haiku session starts with the Agent tool disallowed.
-#
 # Usage: bash scripts/lib/test-subagent-caps.sh
 # Platform guard: any POSIX bash 3.2+; the HEADED cases stub konsole and
 # pgrep, so they run on Linux and macOS alike (HEADED_ARM_UNAME=Linux).
@@ -192,13 +192,29 @@ mkdir -p "$CFX/marketplace/plugins/himmel-bus/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$CFX/marketplace/plugins/himmel-bus/bin/bus"
 chmod +x "$CFX/marketplace/plugins/himmel-bus/bin/bus"
 mkdir -p "$TMP/chief-home"
+_anc_ok=1; _d="$TMP/chief-work"
+while :; do
+    _o="$(stat -c %u "$_d" 2>/dev/null || stat -f %u "$_d" 2>/dev/null)"
+    case "$_o" in 0|"$(id -u)") ;; *) _anc_ok=0 ;; esac
+    [ "$_d" = / ] && break; _d="$(dirname "$_d")"
+done
+if [ "$_anc_ok" -eq 0 ]; then
+    echo "skip chief rows: an ancestor of the work dir is owned by another user (sandboxed runner); covered standalone and by CI shell-unit"
+else
 cline="$( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR="$TMP/chief-root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$TMP/chief-work" bash "$CFX/scripts/handover/chief/chief.sh" new --bucket capsrepo --dry-run 2>&1 | grep -E '^(would-)?launch: ' )"
 has "chief: the printed launch line exports the spawn depth" "$cline" "$DEPTH"
 has "chief: the printed launch line exports the concurrency cap" "$cline" "$CONC"
 check "chief: both claude commands (bus-exec and direct) carry the caps in their env prefix" \
     "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC $BACK ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude " | wc -l | tr -d ' ')" "2"
-
+CROOT="$TMP/chief-croot"; mkdir -p "$CROOT"
+( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR="$TMP/chief-root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+    HIMMEL_TMP_ROOT="$CROOT" CHIEF_WORK_DIR="$TMP/chief-work" bash "$CFX/scripts/handover/chief/chief.sh" new --bucket capsrepo --name 'ran --dry-run first' >/dev/null 2>&1 )
+check "chief: free text naming --dry-run on a real launch still makes its session dir" "$(find "$CROOT" -mindepth 1 -maxdepth 1 -name 'session.*' | wc -l | tr -d ' ')" "1"
+fi
+for _s in scripts/handover/chief/chief.sh scripts/luna/pipeline-cadence.sh; do
+    check "lazy mode is never decided from a raw scan of the argument text: $_s" "$(grep -c 'case " \$\* " in' "$ROOT/$_s")" "0"
+done
 echo ""
 echo "=== 3c. arm-resume.sh's relaunch entry (cron backend, dry run) ==="
 AFX="$TMP/arm"; mkdir -p "$AFX/bin" "$AFX/home" "$AFX/ho" "$AFX/repo"
@@ -289,6 +305,22 @@ for f in $found; do
         *) bad "new: $f sets the launch env but is not a known launch site; wire scripts/lib/subagent-caps.sh into it and add it to SITES" ;;
     esac
 done
+
+echo ""
+echo "=== 12917. a read-only source mints no session dir ==="
+LROOT="$TMP/lroot"
+before="$(find "$LROOT" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')"
+got=$(HIMMEL_TMP_ROOT="$LROOT" SUBAGENT_CAPS_LAZY=1 bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[4]#TMPDIR=}"' _ "$LIB")
+check "lazy: no session dir is made on source" "$(find "$LROOT" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')" "$before"
+has "lazy: the printed TMPDIR is still a session path under the root" "$got" "$LROOT/session."
+made=$(HIMMEL_TMP_ROOT="$LROOT" SUBAGENT_CAPS_LAZY=1 bash -c '. "$1"; subagent_caps_prepare_launch; [ -d "${SUBAGENT_CAPS_ENV[4]#TMPDIR=}" ] && echo made' _ "$LIB")
+check "lazy: prepare_launch makes the dir before a launch" "$made" "made"
+made=$(HIMMEL_TMP_ROOT="$LROOT" SUBAGENT_CAPS_LAZY=1 bash -c '. "$1"; subagent_caps_export; [ -d "$TMPDIR" ] && echo made' _ "$LIB")
+check "lazy: subagent_caps_export makes the dir it exports" "$made" "made"
+before="$(find "$TMP/troot" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+run_headed_arm --dry-run >/dev/null 2>&1
+check "headed-arm --dry-run runs to its end" "$?" "0"
+check "headed-arm --dry-run mints no session dir" "$(find "$TMP/troot" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" "$before"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

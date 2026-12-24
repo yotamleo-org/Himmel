@@ -38,6 +38,7 @@ const GRANTED = [
 ];
 const GRANTED_SET = new Set(GRANTED.map(([c, p, u]) => `${c} x ${p} x ${u}`));
 const isGranted = (c, p, u) => GRANTED_SET.has(`${c} x ${p} x ${u}`);
+const isSalusRead = (p, u) => p === "xai-grokbot" && u === "luna-mcp-read";
 
 const matrixPath = join(dirname(fileURLToPath(import.meta.url)), "egress-matrix.json");
 const m = JSON.parse(readFileSync(matrixPath, "utf8"));
@@ -112,6 +113,10 @@ for (const p of providers) {
       assert(effective === "allow" && rule && rule.corpus === "salus" && rule.provider === p &&
         rule.purpose === "inference" && rule.hard === undefined,
         `salus x ${p} x ${u} must be allow via its OWN ${p} row (decision 1375 R2), got ${effective}`);
+    } else if (isSalusRead(p, u)) {
+      assert(effective === "allow" && rule && rule.verdict === "allow+log" && rule.corpus === "salus" && rule.provider === p &&
+        rule.purpose === u && rule.hard === undefined && /decision 2209/.test(rule.why),
+        `salus x ${p} x ${u} must be allow+log via its OWN row citing decision 2209, got ${effective}`);
     } else if (isGranted("salus", p, u)) {
       assert(effective === "conditional" && rule && rule.corpus === "salus" && rule.provider === p &&
         rule.purpose === u && rule.grant === "egress.google_private_corpora_ok" && rule.hard === undefined,
@@ -638,15 +643,19 @@ assert(providers.includes("google-antigravity"), "google-antigravity provider mu
         `salus x ${p} x ${u} must stay HARD deny (inference only)`);
     }
   }
-  const salusAllowProviders = m.rules.filter(r => r.corpus === "salus" && (r.verdict === "allow" || r.verdict === "allow+log")).map(r => r.provider).sort();
-  assert(JSON.stringify(salusAllowProviders) === JSON.stringify([...salusSix].sort()),
-    `salus allow rows must name exactly the six ruled providers, got ${JSON.stringify(salusAllowProviders)}`);
+  const salusAllowProviders = m.rules.filter(r => r.corpus === "salus" && (r.verdict === "allow" || r.verdict === "allow+log"))
+    .map(r => `${r.provider} x ${r.purpose} = ${r.verdict}`).sort();
+  const salusAllowWanted = [...salusSix.map(p => `${p} x inference = allow`), "xai-grokbot x luna-mcp-read = allow+log"].sort();
+  assert(JSON.stringify(salusAllowProviders) === JSON.stringify(salusAllowWanted),
+    `salus allow rows must be exactly the six inference harnesses plus the xai-grokbot luna-mcp-read cell, got ${JSON.stringify(salusAllowProviders)}`);
   for (const p of providers.filter(x => !salusSix.includes(x) && x !== "local-ollama" && x !== "ollama-cloud").concat(["brand-new-provider", "xai", "grok", "github-copilot"])) {
     for (const u of purposes) {
       const res = evaluate("salus", p, u);
       if (isGranted("salus", p, u)) {
         assert(res.effective === "conditional" && res.rule?.grant === "egress.google_private_corpora_ok" && res.rule.hard === undefined,
           `salus x ${p} x ${u} must be conditional via its OWN granted row`);
+      } else if (isSalusRead(p, u)) {
+        assert(res.effective === "allow" && res.rule?.verdict === "allow+log", `salus x ${p} x ${u} must be allow+log (decision 2209)`);
       } else {
         assert(res.effective === "deny", `salus x ${p} x ${u} must deny (not one of the six ruled harnesses)`);
       }
@@ -668,6 +677,17 @@ assert(providers.includes("google-antigravity"), "google-antigravity provider mu
     const idx = m.rules.findIndex(r => r.corpus === "salus" && r.provider === p && r.purpose === "inference");
     assert(idx >= 0 && idx < wildIdx, `the salus x ${p} allow row must precede the salus hard wildcard`);
   }
+  const readIdx = m.rules.findIndex(r => r.corpus === "salus" && r.provider === "xai-grokbot");
+  assert(readIdx >= 0 && readIdx === wildIdx - 1, `the salus x xai-grokbot read row must sit directly above the salus hard wildcard (got ${readIdx}, ${wildIdx})`);
+  assert(m.rules.filter(r => r.corpus === "salus" && r.provider === "xai-grokbot").length === 1, "salus must have exactly one xai-grokbot row");
+  assert(!m.rules.some(r => r.corpus === "salus" && r.provider === "openai-chatgpt"), "salus must have no openai-chatgpt row");
+  for (const p of ["xai-grokbot", "openai-chatgpt"]) {
+    for (const u of purposes.concat(["luna-mcp-write"]).filter(x => !isSalusRead(p, x))) {
+      const res = evaluate("salus", p, u);
+      assert(res.effective === "deny" && res.rule?.provider === "*" && res.rule.hard === true,
+        `salus x ${p} x ${u} must stay HARD deny via the salus wildcard, got ${res.effective}`);
+    }
+  }
   for (const p of ["cursor", "grok-harness", "copilot-cli"])
     assert(typeof m.providers[p]?.region === "string" && m.providers[p].region.length > 0, `provider ${p} must declare a region`);
 }
@@ -680,8 +700,8 @@ assert(!purposes.includes("luna-mcp-write"), "purpose luna-mcp-write must not be
 assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name luna-mcp-write yet");
 {
   const readRules = m.rules.filter(r => r.purpose === "luna-mcp-read");
-  assert(readRules.length === 15, `exactly 15 rules may name luna-mcp-read, got ${readRules.length}`);
-  for (const r of readRules.filter(x => x.corpus !== "gmail"))
+  assert(readRules.length === 16, `exactly 16 rules may name luna-mcp-read, got ${readRules.length}`);
+  for (const r of readRules.filter(x => x.corpus !== "gmail" && x.corpus !== "salus"))
     assert(mcpReadProviders.includes(r.provider) && mcpReadCorpora.includes(r.corpus) && r.verdict === "allow+log" && r.hard === undefined,
       `luna-mcp-read rule ${r.corpus} x ${r.provider} must be a non-hard allow+log over a listed corpus and provider`);
   for (const p of mcpReadProviders) {
@@ -702,12 +722,12 @@ assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name lun
       }
     }
     for (const c of corpora.filter(x => !mcpReadCorpora.includes(x) && x !== "gmail")) {
-      for (const u of purposes) {
+      for (const u of purposes.filter(x => !(c === "salus" && isSalusRead(p, x)))) {
         assert(evaluate(c, p, u).effective === "deny", `${c} x ${p} x ${u} must deny (not a qmd read corpus)`);
       }
     }
     for (const c of ["salus", "voice-audio"]) {
-      for (const u of purposes) {
+      for (const u of purposes.filter(x => !(c === "salus" && isSalusRead(p, x)))) {
         const { effective, rule } = evaluate(c, p, u);
         assert(effective === "deny" && rule && rule.corpus === c && rule.provider === "*" && rule.purpose === "*" && rule.hard === true,
           `${c} x ${p} x ${u} must deny via the HARD ${c} wildcard, got ${effective}`);
@@ -719,7 +739,7 @@ assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name lun
     assert(readIdx >= 0 && denyIdx > readIdx && wildIdx > denyIdx,
       `himmel-code x ${p}: the luna-mcp-read allow must precede the provider-wide deny, which must precede the himmel-code wildcard allow (got ${readIdx}, ${denyIdx}, ${wildIdx})`);
     const salusIdx = m.rules.findIndex(r => r.corpus === "salus" && r.provider === "*" && r.purpose === "*" && r.hard === true);
-    assert(salusIdx >= 0 && salusIdx < readIdx, `the salus hard wildcard must precede every ${p} luna-mcp-read row`);
+    assert(salusIdx >= 0 && salusIdx < readIdx, `the salus hard wildcard must precede every non-salus ${p} luna-mcp-read row`);
   }
   assert(evaluate("himmel-code", "brand-new-provider", "inference").effective === "allow",
     "the himmel-code wildcard allow must stay open for providers that have no deny row of their own");

@@ -37,6 +37,7 @@ import { readonlyTools, toolBudget, ToolRefusal } from './readonly-tools.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 import { BudgetRefusal, LINES, openProbe } from '../verify/llm-health-budget.mjs';
 
 const require = createRequire(import.meta.url);
@@ -172,12 +173,12 @@ function nanoPerToken(price) {
   return BigInt(n);
 }
 function priceOf(model) {
-  let table;
-  try { table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')); } catch { refuse('price table is unreadable'); }
-  if (!table?.models || !Object.hasOwn(table.models, model)) refuse(`no price for model ${model}`);
-  const p = table.models[model];
-  return { input: nanoPerToken(p.input), cached: nanoPerToken(p.cached_input), output: nanoPerToken(p.output),
-    batchInput: nanoPerToken(p.batch_input), batchOutput: nanoPerToken(p.batch_output), effort: p.effort !== false };
+  let rows;
+  try { rows = loadPrices(); } catch { refuse('price table is unreadable'); }
+  const p = apiPriceFor('gemini', model, rows);
+  if (!p) refuse(`no price for model ${model}`);
+  return { input: nanoPerToken(p.input), cached: nanoPerToken(p.cacheRead), output: nanoPerToken(p.output),
+    batchInput: nanoPerToken(p.api.batchInput), batchOutput: nanoPerToken(p.api.batchOutput), effort: p.api.effort };
 }
 
 export const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0')}`;

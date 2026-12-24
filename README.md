@@ -11,6 +11,10 @@ review, and stops unfinished pull requests from merging. You can run agents in
 parallel or walk away while they work, and step in only when a real decision
 needs your call.
 
+himmel is the control plane for your AI workflows, not another harness: it
+governs, inventories, controls and observes the agents you already run, for
+cost, safety and quality, and every part of it turns on or off on its own.
+
 [Quickstart](#quickstart) ·
 [Safety layers](#how-himmel-keeps-code-safe) ·
 [How a change ships](#how-a-change-clears-himmel) ·
@@ -119,13 +123,14 @@ himmel. Start with **Guarded Core** in two minutes, then turn on optional tracks
 only when they fit your workflow. Every track turns off cleanly:
 
 <p align="center">
-  <img src="docs/assets/modular-tracks.svg" alt="Modular adoption tracks in himmel: start with Guarded Core (--scope project) for isolated branches, secret and destructive guards, local git checks, local web UI, and clean uninstall; optionally add Independent Review (--with-codex or Claude alone), Shifts and Spend Guard, Parallel Fleet, or Second Brain and Mobile (luna install profile)." width="960">
+  <img src="docs/assets/modular-tracks.svg" alt="Modular adoption tracks in himmel: start with Guarded Core (--scope project) for isolated branches, the secret-file guard, local git checks, local web UI, and clean uninstall; optionally add the destructive-command guard (--with-guard-plugin), Independent Review (--with-codex or Claude alone), Shifts and Spend Guard, Parallel Fleet, or Second Brain and Mobile (luna install profile)." width="960">
 </p>
 
-- **Start here — Guarded Core (`--scope project`):** Worktree isolation,
-  secret-file and destructive-command guards, local git commit and push checks,
-  the local UI (`himmelctl ui`), and clean, reversible uninstall. Complete on
-  its own.
+- **Start here — Guarded Core (`--scope project`):** Worktree isolation, the
+  secret-file guard, local git commit and push checks, the local UI
+  (`himmelctl ui`), and clean, reversible uninstall. Complete on its own. The
+  destructive-command guard ships in the `himmel-guard` plugin: recommended but
+  off by default; tick it in the installer or pass `--with-guard-plugin`.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
   cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
@@ -223,8 +228,16 @@ variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 
 himmel uses a two-part layout (plus an optional vault): your cloned `~/himmel`
 folder holds the shared orchestration and tooling on your machine, each
-repository you adopt gets lightweight local guards and worktree scripts, and an
-optional `luna` vault stores cross-session notes if you turn it on.
+repository you adopt gets local guards and copies of himmel's helper scripts in
+its `scripts/` folder, and an optional `luna` vault stores cross-session notes
+if you turn it on.
+
+`--scope project` keeps the adopted repository's own settings in that
+repository, but not every write: even a project install puts the plugin cache
+and marketplace list, the status-line config, a trust entry, the `himmelctl`
+launchers, the installer's cache and the install record in your home folder.
+[What changes on your machine](docs/setup/footprint.md) lists every path and
+what `uninstall` does with it.
 
 <p align="center">
   <img src="docs/assets/what-runs-where.svg" alt="What runs where in himmel: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit and push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine including the local web UI, /pr-check review engine, chief and worker fleet, /afk-shift, and install/upgrade/uninstall; the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, local qmd search, graphify maps, and Telegram mobile alerts." width="960">
@@ -232,7 +245,8 @@ optional `luna` vault stores cross-session notes if you turn it on.
 
 | Capability | Adopted repo (`--scope project`) | Shared `~/himmel` clone | Optional vault (`luna` install profile) |
 |---|---|---|---|
-| Worktree, secret & destructive-command guards | Yes | Yes (+ attestation & secret gates) | — |
+| Worktree & secret-file guards | Yes | Yes (+ attestation & secret gates) | — |
+| Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
 | Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
 | Handovers & usage-cap auto-relaunch* | Setup & resume | Full write, ship & relaunch | Stored & indexed in vault |

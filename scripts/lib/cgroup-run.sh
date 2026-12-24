@@ -14,6 +14,29 @@ CR_PROC_CGROUP="${CGROUP_RUN_PROC_CGROUP:-/proc/self/cgroup}"
 CR_FS="${CGROUP_RUN_FS:-/sys/fs/cgroup}"
 CR_OOM_ADJ="${CGROUP_RUN_OOM_ADJ:-/proc/self/oom_score_adj}"
 CR_FSE="$CR_HERE/../handover/fleet-slice-exec.sh"
+CR_META=""
+CR_META_SC=""
+CR_META_TMO=""
+
+cr_meta_write() {
+  local dir="${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}/cgroup-scopes"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  CR_META="$dir/$CR_UNIT.meta"
+  printf 'launcher_pid=%s\nparent_pid=%s\n' "$$" "$PPID" > "$CR_META" 2>/dev/null || CR_META=""
+}
+
+cr_meta_rm() {
+  [ -n "$CR_META" ] || return 0
+  if [ -n "$CR_META_SC" ] && [ -n "$CR_META_TMO" ] \
+    && "$CR_META_TMO" -k 1 3 "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  if [ -n "$CR_META_SC" ] && [ -z "$CR_META_TMO" ] \
+    && "$CR_META_SC" --user is-active --quiet "$CR_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$CR_META"
+}
 
 cr_armed() {
   [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && [ ! -e "$CR_STATE/cgroup-run.off" ] && [ -e "$CR_SLICE_FILE" ]
@@ -83,15 +106,17 @@ cr_ticket() {
 }
 
 cr_row() {
-  local cause="$1" bound="$2" reason="${3:-}" peak="${4:-}" host ts
+  local cause="$1" bound="$2" reason="${3:-}" peak="${4:-}" swap="${5:-}" stall="${6:-}" host ts
   command -v jq >/dev/null 2>&1 || return 0
   host="$(hostname 2>/dev/null || echo unknown)"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local row
-  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" --arg ticket "$(cr_ticket)" \
+  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" --arg swap "$swap" --arg stall "$stall" --arg ticket "$(cr_ticket)" \
     '{v: 1, ts: $ts, host: $host, source: "result", kind: "cgroup-event", unit: $unit, class: "suite", cause: $cause, bound: ($bound == "true")}
      + (if $ticket != "" then {ticket: $ticket} else {} end)
      + (if $peak != "" then {peak_bytes: ($peak | tonumber)} else {} end)
+     + (if $swap != "" then {swap_peak_bytes: ($swap | tonumber)} else {} end)
+     + (if $stall != "" then {mem_full_stall_us: ($stall | tonumber)} else {} end)
      + (if $reason != "" then {reason: $reason} else {} end)' 2>/dev/null)" || return 0
   cr_append_event "$row" 2>/dev/null || cr_warn "cgroup-events row not written ($cause)"
 }
@@ -116,7 +141,7 @@ cr_append_event() (
 )
 
 cr_child() {
-  local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" rc
+  local res="$1" unit="$2" mode="$3" adj="$4" cpath scoped=no peak="" swap="" stall="" rc line=""
   shift 4
   [ "${1:-}" = -- ] && shift
   cpath="$(cr_cgroup_path)" || cpath=""
@@ -131,7 +156,17 @@ cr_child() {
   if [ "$scoped" = yes ] && [ -r "$CR_FS$cpath/memory.peak" ]; then
     read -r peak < "$CR_FS$cpath/memory.peak" || peak=""
   fi
-  printf 'started=1\nscoped=%s\npeak=%s\n' "$scoped" "$peak" >> "$res"
+  if [ "$scoped" = yes ] && [ -r "$CR_FS$cpath/memory.swap.peak" ]; then
+    read -r swap < "$CR_FS$cpath/memory.swap.peak" || swap=""
+  fi
+  if [ "$scoped" = yes ] && [ -r "$CR_FS$cpath/memory.pressure" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        "full "*total=*) stall="${line##*total=}"; stall="${stall%% *}" ;;
+      esac
+    done < "$CR_FS$cpath/memory.pressure"
+  fi
+  printf 'started=1\nscoped=%s\npeak=%s\nswap_peak=%s\nfull_stall_us=%s\n' "$scoped" "$peak" "$swap" "$stall" >> "$res"
   return "$rc"
 }
 
@@ -141,6 +176,17 @@ cr_plain() {
   cr_warn "$1 - running unscoped"
   shift
   exec "$@"
+}
+
+cr_thrash() {
+  local peak="$1" swap="$2" stall="$3" mh="$4" stall_cap="${HIMMEL_CGROUP_THRASH_STALL_US:-30000000}" swap_cap="${HIMMEL_CGROUP_THRASH_SWAP_BYTES:-268435456}"
+  case "$stall_cap" in ''|*[!0-9]*) stall_cap=30000000 ;; esac
+  case "$swap_cap" in ''|*[!0-9]*) swap_cap=268435456 ;; esac
+  if [ "${stall:-0}" -ge "$stall_cap" ] \
+    || { [ "${swap:-0}" -ge "$swap_cap" ] && [ -n "$peak" ] && [ "$peak" -ge "$mh" ]; }; then
+    cr_warn "cgroup thrash detected in $CR_UNIT: peak=${peak:-?} memory.high=$mh swap_peak=${swap:-0} full_stall_us=${stall:-0}; set SHELLCHECK_RANGE_JOBS=1 and run fewer concurrent suites"
+    cr_row cgroup-thrash "$CR_BOUND" "swap or reclaim stall over the thrash threshold" "$peak" "$swap" "$stall"
+  fi
 }
 
 cr_unit_evidence() {
@@ -159,7 +205,7 @@ cr_unit_evidence() {
 
 cr_run() {
   local mode=enforce reason="" busctl="" tmo="" sc="" sdrun="" vals mh mx ms oom tso adj
-  local slice_max cpath="" caller="" usermgr=no rt res epoch rc k v name started=no scoped=no peak=""
+  local slice_max cpath="" caller="" usermgr=no rt res epoch rc k v name started=no scoped=no peak="" swap="" stall=""
   local -a opts envargs
   [ ! -e "$CR_STATE/cgroup-run.observe" ] || mode=observe
   CR_BOUND=false
@@ -201,6 +247,9 @@ cr_run() {
   fi
   [ -z "$reason" ] || { [ -z "${res:-}" ] || rm -f "$res"; cr_plain "$reason" "$@"; }
   if [ "$usermgr" = yes ]; then CR_UNIT="$CR_UNIT.scope"; else CR_UNIT="$CR_UNIT.service"; fi
+  cr_meta_write
+  CR_META_SC="$sc" CR_META_TMO="$tmo"
+  trap cr_meta_rm EXIT
 
   if [ "$mode" = enforce ] && [ -n "$sc" ]; then
     slice_max="$("$tmo" -k 1 3 "$sc" --user show -p MemoryMax himmel-batch.slice 2>/dev/null)" || slice_max=""
@@ -255,7 +304,7 @@ cr_run() {
   fi
 
   while IFS='=' read -r k v; do
-    case "$k" in started) started=yes ;; scoped) scoped="$v" ;; peak) peak="$v" ;; esac
+    case "$k" in started) started=yes ;; scoped) scoped="$v" ;; peak) peak="$v" ;; swap_peak) swap="$v" ;; full_stall_us) stall="$v" ;; esac
   done < "$res"
   rm -f "$res"
 
@@ -265,11 +314,15 @@ cr_run() {
     cr_warn "the scope did not start the command - running unscoped"
     cr_row unscoped false "the scope did not start the command"
     export HIMMEL_BATCH_SCOPE=1
+    cr_meta_rm
     exec "$@"
   fi
   if [ "$scoped" = yes ]; then
     case "$peak" in ''|*[!0-9]*) peak="" ;; esac
-    cr_row scoped "$CR_BOUND" "" "$peak"
+    case "$swap" in ''|*[!0-9]*) swap="" ;; esac
+    case "$stall" in ''|*[!0-9]*) stall="" ;; esac
+    cr_row scoped "$CR_BOUND" "" "$peak" "$swap" "$stall"
+    cr_thrash "$peak" "$swap" "$stall" "$mh"
     [ "$rc" -eq 0 ] || cr_unit_evidence "$CR_UNIT" "$sc" "$tmo"
   else
     CR_BOUND=false

@@ -18,7 +18,7 @@ Optional registry fields per profile:
   names stay; a name that matches nothing is noted on stderr. Pinned and local skills are not filtered.
 - `excludeSkills`: a list of skill names dropped from the plugin skills (applied after `skillAllow`, so a
   name in both is dropped). Both exist because agy lists a limited number of skills per thread: the
-  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds every profile at 22 or fewer.
+  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds the four hand profiles at 22 or fewer.
 - `localSkills`: `[{"path": "<repo-relative dir>", "include": ["<skill>", ...]}]`: skills that live in this
   repo, resolved against the checkout that runs the script (no `..`, no absolute path; each skill needs a
   `SKILL.md`, else rc 2). Re-run `--apply` from the primary checkout after a merge, because a skill path
@@ -48,7 +48,7 @@ Optional registry fields per profile:
 
 | Profile | Instance | Scope | For | Skills |
 |---|---|---|---|---|
-| `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 |
+| `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 ; `archify` is in `excludePlugins` of `design` and `creative`: both sit at the 22-skill cap, so it stays Claude-only (`design-diagram`, `creative`) until an operator swaps a skill out |
 | `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting`, `higgsfield-prompting` |
 | `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied), plus local `gemini-prompting`; the `himmel-bus` MCP server |
 | `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans`, plus local `gemini-prompting` |
@@ -86,7 +86,7 @@ A T3 project with no pinned default model inherits the last instance used, so a 
 a chief one can start as the chief. Pin each non-himmel project's default instance (see "Antigravity
 profile instances" in `docs/internals/t3-provider-instances.md`).
 
-`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace), loaded via `localSkills` on all four profiles (`design`, `creative`, `worker`, `chief`): general Gemini 4 habits, per-model Carbon/Neon/Hydrogen prompting styles and multimodal/cache guidance (`references/gemini-4.md`), Antigravity's native `image-generator` (Nano Banana) guide and routing vs. Higgsfield (`references/antigravity-image-generator.md`), and the Higgsfield codec rule
+`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace), loaded via `localSkills` on all four profiles (`design`, `creative`, `worker`, `chief`): general Gemini 4 habits, per-model Carbon/Neon/Helium prompting styles and multimodal/cache guidance (`references/gemini-4.md`), Antigravity's native `image-generator` (Nano Banana) guide and routing vs. Higgsfield (`references/antigravity-image-generator.md`), and the Higgsfield codec rule
 (`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
 `ffmpeg -c:v libx264 -pix_fmt yuv420p`). `higgsfield-prompting` is loaded via `localSkills` from
 `marketplace/plugins/higgsfield-prompting/skills` (and excluded from `excludePlugins` so an installed
@@ -111,6 +111,35 @@ The bar for a pin is nothing above LOW. The `cook` exception applies only to tha
 
 Start a creative thread the same way as a design one: `antigravity_creative` with `gemini-4-neon`. Provision
 with `bash scripts/t3/antigravity-profiles.sh --apply --profile creative`, then `--smoke --profile creative`.
+
+## Generated profiles
+
+Every other Claude launch profile that can run on Antigravity has an entry with `"generated": true`.
+`node scripts/lanes/profile-matrix.mjs --write` owns those entries: change the role in
+`scripts/lanes/plugin-profiles.json` or the decision in `scripts/lanes/profile-matrix.json` and
+regenerate, never edit one by hand (`--check` fails in CI). [profiles-matrix.md](../profiles-matrix.md)
+lists what each cell does not load.
+
+- `resolve`: `role` (base minus drop, plus enable, plus floor) or `addon` (enable only). The entry
+  decides, never its name. A registry with a `fromProfiles` entry that lacks the key is refused, so add it
+  to a `T3_AP_REGISTRY` copy made before the key existed.
+- `allowPluginSkills`: plugin ids whose skills pass the `skillAllow` filter. Only those plugins' copies
+  pass, not a same-named skill of another plugin. A generated role entry copies
+  the `worker` entry's `skillAllow` and names its role's own plugins here.
+- `generated`: marks the entry as the generator's. It must carry `fromProfiles` and `resolve`.
+
+The plugin, skill, pinned-checkout and root-skill link resolution lives in
+`scripts/t3/lib/profile-skills.sh`; the script sources it.
+
+### Launch sweep
+
+`scripts/t3/profile-launch-sweep.sh` (`--help` lists the flags) proves each cell with one live T3 thread
+per instance, on a test VM only, from the primary checkout or its worktree at the same commit. The primary,
+the project and the checkout the sweep runs from need that commit and no local change under `scripts/`,
+`.codex/` or `.agents/` (the proof file aside), with no file marked assume-unchanged or skip-worktree. It writes
+`sweep.jsonl` and `launch-matrix.md`, and with `--write-proof` records each cell in
+`scripts/lanes/profile-launch-proof.json`. The checklists and reply schema are in `scripts/t3/sweep/`.
+`--operator-chief` is for the operator only; without it the sweep never starts `antigravity_chief`.
 
 ## The chief profile
 
@@ -433,6 +462,38 @@ command it runs may write its own hook log.
 sandbox for `HOME` and `T3CODE_HOME`, a local git repo as the pinned source, a stub backstop; no
 network, nothing under the real `~/.t3`, `~/.gemini`, `~/.himmel` or `~/.claude`). Run it from a
 worktree: on the primary checkout a suite that sets a registered seam exits 96 by design.
+
+## History cleanup (opt in)
+
+Nothing deletes the Antigravity data T3 keeps in each provider home, which grew about 11 GB a month on one
+station. `bash scripts/t3/agy-history-clean.sh run` is the opt-in job that does.
+
+- **Order: copy first, then clean.** Take and verify the compressed history copy
+  ([session history](../setup/session-history.md); its Antigravity source support is still to come),
+  then clean. The job cannot check that a copy exists, so a real run needs `--apply --copy-confirmed`: the
+  second flag is your statement that the copy is done. `--apply` alone exits 2 and deletes nothing.
+- **Dry run by default.** `run` prints, per home, each conversation and work folder it would remove (id, KiB,
+  age) and a total, and changes nothing. The default age is 30 days, the same as Claude Code
+  (`--older-than <days>`); the newest 5 conversations per home stay whatever their age (`--keep-recent <n>`).
+- **What goes.** For each conversation older than the age: `<home>/antigravity-acp/conversations/<id>.db` with its
+  `-wal` and `-shm` files, and everything in `brain/<id>/` except its top-level `*.md` files (the artifact files
+  the Antigravity docs say a clean keeps). Age and newest-N ranking use the latest modification time across
+  the database, its sidecars and all files and directories under `brain/<id>/`, including the folder itself.
+  A work folder without a database uses its own tree for the age check. Stop writers before the copy and
+  keep them stopped through cleanup. A write after the last check can still race with removal.
+- **What stays.** A conversation whose id appears in a running process's command line, or whose database a process
+  holds open (`lsof`, when installed); anything a symlink points through; every young conversation.
+- **Layout is taken from a station measurement, not from vendor docs.** `conversations/*.db` and `brain/<id>/`
+  under `antigravity-acp/` are what the 2026-12-17 audit found. The job never calls `agy conversations clean`
+  (it has no flag that names a provider home, and the himmel guard refuses probing it against one), so the first
+  dry run on a real station is the check: if it lists nothing, the layout differs and the job needs a fix.
+- **Schedule: off until you arm it.** `agy-history-clean.sh arm` installs the daily user timer
+  `himmel-agy-history-clean` (systemd only, no cron fallback); `arm` schedules only a dry run whose list
+  lands in the journal. Verify a fresh copy before each manual `run --apply --copy-confirmed`.
+  The timer refuses those flags. `status` and `disarm` do what they say; `--dry-run` on `arm` or `disarm` changes nothing.
+- It never calls agy, writes no harness setting, and never touches a Codex, Claude or Gemini store.
+
+Test: `bash scripts/quiet-run.sh suite -- bash scripts/t3/test-agy-history-clean.sh` (synthetic homes only).
 
 ## Live check notes
 

@@ -36,13 +36,14 @@ for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh led
          known-findings.sh known-findings.json critic-pre-existing-tag.py; do
     cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh handover-path.sh user-slug.sh \
          forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh outside-contributors.sh himmel-tmp.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
+cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
-git -C "$fx" -c init.defaultBranch=main init -q
+git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
 LA="$fx/scripts/cr/ledger-append.sh"
 

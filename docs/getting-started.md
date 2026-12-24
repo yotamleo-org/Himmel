@@ -18,8 +18,11 @@ step 10 undoes the install. A different result means stop and read
 [daily-loop walkthrough](daily-loop.md), which narrates every hook, is
 *optional depth*; the steps below stand on their own.
 
-> **What is himmel?** A control plane for coding agents, running on Claude
-> Code today. Each change is built
+> **What is himmel?** The control plane for AI workflows: it governs and
+> watches the coding agents you already run (Claude Code, and Codex for the
+> guardrails), and
+> each part turns on or off on its own. It is not itself a harness, the program
+> that runs the agent. Each change is built
 > in its own worktree, passes git gates and tests, is reviewed (by a second
 > model too, once you add one), and merges through one gate. Hooks refuse
 > risky actions before they run, so the rules hold even when nobody remembers
@@ -153,11 +156,21 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git status --short
 ```
 
-These steps were run with project scope only. A `--scope user` install wires the
-harness for every project on the machine instead (see
+These steps were run with project scope only. A `--scope user` install wires
+himmel for every project on the machine instead (see
 [setup/install.md](setup/install.md)); steps 8 to 10 are not written for it.
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
+
+Project scope keeps this project's own settings in this project, but it does
+not keep every write there. Even this install writes to your home folder: the
+plugin cache and the marketplace list under `~/.claude/plugins/`, the
+status-line config `~/.claude/claude-hud.json`, a trust entry for the project
+in `~/.claude.json`, the `himmelctl` and `himmel` launchers in `~/.local/bin`,
+the installer's cache in `~/.claude/himmel/`, and the install record and a copy
+of the uninstaller in `~/.himmel/`.
+[What changes on your machine](setup/footprint.md) lists every path and what
+uninstall does with it.
 
 If `bun` is installed, the starter install also sets up qmd, the local search
 tool. That is the longest part of this step and downloads about 3 GB: a
@@ -273,8 +286,8 @@ install profile lands, the Windows caveat, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
-> **Developing himmel itself** (running the repo standalone, hacking on the
-> harness) is a different path: see
+> **Developing himmel itself** (running the repo standalone, hacking on its
+> code) is a different path: see
 > [setup/new-machine.md](setup/new-machine.md#4-himmel-repo).
 
 ## Minimal config

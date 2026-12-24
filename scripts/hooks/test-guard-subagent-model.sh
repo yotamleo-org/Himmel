@@ -345,8 +345,10 @@ RC=$(run_hook rt-second-line "$(payload_full '' sonnet medium $'x\nROUTE: resear
 assert_rc "a ROUTE line on the second line does not count" 2 "$RC"
 RC=$(run_hook rt-tier-line "$(payload_full '' opus medium $'x\nTIER: one verdict-grade call, needs Opus')")
 assert_rc "an untyped Opus call with a TIER line and no ROUTE line is DENIED" 2 "$RC"
+RC=$(run_hook rt-gp-reason "$(payload_full general-purpose sonnet medium $'x\nREASON: one hard call needs taste')")
+assert_rc "a REASON line is a reason: a general-purpose call with no ROUTE line is allowed" 0 "$RC"
 RC=$(run_hook rt-gp-markers "$(payload_full general-purpose sonnet medium $'x\nESCALATION: one hard call needs taste\nDELTA-JUDGE: 0123abcd')")
-assert_rc "an ESCALATION line is a reason: a general-purpose call with no ROUTE line is allowed" 0 "$RC"
+assert_rc "the retired ESCALATION and DELTA-JUDGE lines are no reason: a general-purpose call with no ROUTE line is DENIED" 2 "$RC"
 RC=$(run_hook rt-implement "$(payload_full '' sonnet medium "$(RP implement)")")
 assert_rc "an untyped call opening ROUTE: implement on sonnet at medium is allowed" 0 "$RC"
 RC=$(run_hook rt-review "$(payload_full '' sonnet high "$(RP review)")")
@@ -361,7 +363,7 @@ RC=$(run_hook rt-critic-med "$(payload_full '' sonnet medium "$(RP critic-spec)"
 assert_rc "a ROUTE: critic-spec call on sonnet at medium is DENIED by the router, not by the leaf check" 2 "$RC"
 assert_contains "the router's deny names the route's effort" "high" "$(cat "$TMP/err-rt-critic-med")"
 
-echo "--- fork, unmapped types and the escalation marker"
+echo "--- fork, unmapped types and the retired escalation marker"
 for case_name in fork:fork unmapped:some-plugin:agent; do
     n="${case_name%%:*}"; t="${case_name#*:}"; rm -f "$TMP/led-$n.jsonl"
     RC=$(run_hook "rt-$n" "$(payload_full "$t" sonnet medium x)" HIMMEL_ROUTE_LEDGER="$TMP/led-$n.jsonl")
@@ -369,9 +371,16 @@ for case_name in fork:fork unmapped:some-plugin:agent; do
     assert_empty "a $n call leaves no ask row" "$(rows_in "$TMP/led-$n.jsonl" | grep -v '^0$')"
 done
 rm -f "$TMP/led-esc.jsonl"
-RC=$(run_hook rt-esc "$(payload_full judge fable high $'x\nESCALATION: the verdict turns on a new ruling')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc.jsonl")
-assert_rc "a judge with an ESCALATION line and no ROUTE line is allowed" 0 "$RC"
-assert_rc "the escalation is a logged deviation" "deviation ESCALATION" "$(jq -r '.event + " " + .reason_source' "$TMP/led-esc.jsonl")"
+RC=$(run_hook rt-esc "$(payload_full judge fable high $'x\nREASON: the verdict turns on a new ruling')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc.jsonl")
+assert_rc "a judge with a REASON line and no ROUTE line is allowed" 0 "$RC"
+assert_rc "the reason is a logged deviation" "deviation REASON" "$(jq -r '.event + " " + .reason_source' "$TMP/led-esc.jsonl")"
+rm -f "$TMP/led-esc2.jsonl"
+RC=$(run_hook rt-esc2 "$(payload_full judge fable high $'x\nESCALATION: the verdict turns on a new ruling')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc2.jsonl")
+assert_rc "a judge with only the retired ESCALATION line is DENIED" 2 "$RC"
+esc2_dev=""; esc2_jq=0
+[ ! -e "$TMP/led-esc2.jsonl" ] || esc2_dev=$(jq -r 'select(.event == "deviation")' "$TMP/led-esc2.jsonl") || esc2_jq=$?
+assert_rc "the ledger after the retired ESCALATION line is absent or parses" 0 "$esc2_jq"
+assert_empty "the retired ESCALATION line leaves no deviation row" "$esc2_dev"
 rm -f "$TMP/led-cj.jsonl"
 RC=$(run_hook rt-cj "$(payload_full console-judge opus high x)" HIMMEL_ROUTE_LEDGER="$TMP/led-cj.jsonl")
 assert_rc "a console-judge call with no ROUTE line is allowed" 0 "$RC"
@@ -382,19 +391,33 @@ RC=$(run_hook rt-j3 "$(payload_full '' opus medium $'ROUTE: judge first non-trus
 assert_rc "a first non-trust judge opening the J3 line passes on opus at medium" 0 "$RC"
 RC=$(run_hook rt-j3-high "$(payload_full '' opus high $'ROUTE: judge first non-trust abc1234\nx')" "${EF[@]}")
 assert_rc "the same J3 line at high is DENIED" 2 "$RC"
-RC=$(run_hook rt-j1 "$(payload_full judge opus high x)" "${EF[@]}")
-assert_rc "a typed judge with no ROUTE line passes at high" 0 "$RC"
-RC=$(run_hook rt-j1-med "$(payload_full judge opus medium x)" "${EF[@]}")
-assert_rc "a typed judge with no ROUTE line is DENIED at medium" 2 "$RC"
+RC=$(run_hook rt-j1 "$(payload_full judge opus medium x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line passes at medium" 0 "$RC"
+RC=$(run_hook rt-j1-high "$(payload_full judge opus high x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line is DENIED at high" 2 "$RC"
+RC=$(run_hook rt-j0 "$(payload_full judge-ro opus high $'ROUTE: judge first trust abc1234\nx')" "${EF[@]}")
+assert_rc "judge-ro on opus at high opening ROUTE: judge first trust passes (J0)" 0 "$RC"
 RC=$(run_hook rt-j-pin "$(payload_full judge opus '' x)" "${EF[@]}" "${REPO_DEFS[@]}")
 assert_rc "a typed judge with no effort is allowed from its file's pin" 0 "$RC"
-RC=$(run_hook rt-delta "$(payload_full judge-ro sonnet high $'x\nDELTA-JUDGE: 0123abcd')")
-assert_rc "a judge carrying a DELTA-JUDGE line on sonnet passes" 0 "$RC"
-HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESCALATION: one hard call, needs taste'
+RC=$(run_hook rt-delta "$(payload_full judge-ro sonnet high $'ROUTE: judge re-judge finding 0123abcd\nx')")
+assert_rc "a judge opening ROUTE: judge re-judge finding on sonnet at high passes (J2)" 0 "$RC"
+RC=$(run_hook rt-delta-old "$(payload_full judge-ro sonnet high $'x\nDELTA-JUDGE: 0123abcd')")
+assert_rc "a judge carrying only the retired DELTA-JUDGE line on sonnet is DENIED" 2 "$RC"
+assert_contains "the DELTA-JUDGE deny names the ROUTE form" "ROUTE: judge re-judge finding <head sha>" "$(errof rt-delta-old)"
+assert_contains "the DELTA-JUDGE deny says the line is retired" "retired" "$(errof rt-delta-old)"
+RC=$(run_hook rt-delta-old-opus-high "$(payload_full judge opus high $'x\nESCALATION: the verdict turns on a new ruling')" "${EF[@]}")
+assert_rc "an Opus judge at an off-route effort (high) with a bare ESCALATION line and no ROUTE line is DENIED (codex-2 of PR 6547)" 2 "$RC"
+RC=$(run_hook rt-reason-opus-high "$(payload_full judge opus high $'x\nREASON: the verdict turns on a new ruling')" "${EF[@]}")
+assert_rc "an Opus judge at an off-route effort (high) with a usable REASON line and no ROUTE line is allowed" 0 "$RC"
+RC=$(run_hook rt-reason-opus-weak "$(payload_full judge opus high $'x\nREASON: n/a')" "${EF[@]}")
+assert_rc "an Opus judge at an off-route effort (high) with a placeholder REASON line is DENIED" 2 "$RC"
+HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nREASON: one hard call, needs taste'
 RC=$(run_hook rt-hard "$(payload_full '' fable high "$HC")")
 assert_rc "a ROUTE: hard-call call on fable passes" 0 "$RC"
-RC=$(run_hook rt-hard-no "$(payload_full '' fable high $'x\nESCALATION: one hard call, needs taste')")
-assert_rc "the same fable call with only an ESCALATION reason is allowed" 0 "$RC"
+RC=$(run_hook rt-hard-no "$(payload_full '' fable high $'x\nREASON: one hard call, needs taste')")
+assert_rc "the same fable call with only a REASON reason is allowed" 0 "$RC"
+RC=$(run_hook rt-hard-old "$(payload_full '' fable high $'x\nESCALATION: one hard call, needs taste')")
+assert_rc "the same fable call with only the retired ESCALATION line is DENIED" 2 "$RC"
 
 echo "--- the effort field"
 RC=$(run_hook rt-noeff "$(payload_full '' sonnet '' "$(RP research)")" "${EF[@]}")
@@ -512,7 +535,7 @@ for t in himmel-ops:comment-review ticket-auditor edit-runner haiku-worker; do
 done
 RC=$(run_hook rp-haiku "$(payload_full ticket-auditor haiku medium "$(RP research)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
 assert_rc "a leaf type opening ROUTE: research on haiku stays DENIED" 2 "$RC"
-RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus high "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-otherkind.jsonl")
+RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus medium "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-otherkind.jsonl")
 assert_rc "rp-otherkind matches the stated route" 0 "$RC"
 assert_rc "rp-otherkind records the self-declared kind" "self-declared" "$(jq -r '.warnings[] | select(. == "self-declared")' "$TMP/rp-otherkind.jsonl")"
 RC=$(run_hook rp-notleaf "$(payload_full brief-drafter sonnet medium "$(RP research)")" "${REPO_DEFS[@]}" HIMMEL_ROUTE_LEDGER="$TMP/rp-notleaf.jsonl")
@@ -607,7 +630,7 @@ RC=$(run_hook g1-weak "$(payload_full '' fable medium $'ROUTE: research\nREASON:
 assert_rc "G1: a junk reason does not count" 2 "$RC"
 assert_contains "G1: the deny says why the reason did not count" "distinct words" "$(errof g1-weak)"
 
-RC=$(run_hook g3-yes "$(payload_full '' claude-opus-5-6 medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
+RC=$(run_hook g3-yes "$(payload_full '' claude-opus-5-9 medium "ROUTE: research"$'\n'"$WHY")" "${CODE[@]}")
 assert_rc "G3: an unregistered Claude id with a reason is allowed" 0 "$RC"
 assert_contains "G3: it is warned as unregistered-model" "unregistered-model" "$(errof g3-yes)"
 for p in "ROUTE: research"$'\n'"$WHY" "$(RP research)"; do
@@ -628,9 +651,11 @@ RC=$(run_hook g6-weak "$(payload_full '' '' '' $'ROUTE: research\nREASON: x x x 
 assert_rc "G6: no model and a junk reason is DENIED" 2 "$RC"
 assert_contains "G6: that deny asks for a model" "explicit model" "$(errof g6-weak)"
 
-RC=$(run_hook g7 "$(payload_full '' fable medium $'ROUTE: research\nESCALATION: the verdict turns on a new ruling')" "${CODE[@]}" HIMMEL_ROUTE_LEDGER="$TMP/g7.jsonl")
-assert_rc "G7: an ESCALATION line alone allows" 0 "$RC"
-assert_rc "G7: the row carries reason_source ESCALATION and the line's text" "ESCALATION the verdict turns on a new ruling" "$(jq -r '.reason_source + " " + .reason' "$TMP/g7.jsonl")"
+RC=$(run_hook g7 "$(payload_full '' fable medium $'ROUTE: research\nREASON: the verdict turns on a new ruling')" "${CODE[@]}" HIMMEL_ROUTE_LEDGER="$TMP/g7.jsonl")
+assert_rc "G7: a REASON line alone allows" 0 "$RC"
+assert_rc "G7: the row carries reason_source REASON and the line's text" "REASON the verdict turns on a new ruling" "$(jq -r '.reason_source + " " + .reason' "$TMP/g7.jsonl")"
+RC=$(run_hook g7-old "$(payload_full '' fable medium $'ROUTE: research\nESCALATION: the verdict turns on a new ruling')" "${CODE[@]}" HIMMEL_ROUTE_LEDGER="$TMP/g7-old.jsonl")
+assert_rc "G7: the retired ESCALATION line alone is DENIED" 2 "$RC"
 
 echo "--- G9a, G9b: the guard's exit table"
 make_repo "$TMP/r-stub"
@@ -696,7 +721,11 @@ marker_case() {
     if [ "$which" = E ]; then
         if printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
         run_hook mk-e "$(payload_full judge opus high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl" >/dev/null
-        if jq -e '.reason_source == "ESCALATION"' "$TMP/led-mk.jsonl" >/dev/null 2>&1; then got_s=1; else got_s=0; fi
+        if jq -e '.reason_source == "REASON"' "$TMP/led-mk.jsonl" >/dev/null 2>&1; then got_s=1; else got_s=0; fi
+    elif [ "$which" = X ]; then
+        if printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
+        run_hook mk-x "$(payload_full judge opus high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl" >/dev/null
+        if jq -e '.reason_source != null' "$TMP/led-mk.jsonl" >/dev/null 2>&1; then got_s=1; else got_s=0; fi
     else
         if printf '%s' "$(payload_full judge-ro sonnet high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
         RC=$(run_hook mk-d "$(payload_full judge-ro sonnet high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl")
@@ -704,16 +733,21 @@ marker_case() {
     fi
     assert_rc "$label: guard-agent-model.sh and guard-subagent-model.sh both count it as $want" "$want $want" "$got_a $got_s"
 }
-marker_case "a plain ESCALATION line" E 1 $'x\nESCALATION: one hard call needs taste'
-marker_case "an indented ESCALATION line" E 1 $'x\n   ESCALATION: indented reason here'
-marker_case "an ESCALATION line with a carriage return" E 1 $'x\nESCALATION: carriage return reason\r'
-marker_case "an ESCALATION mid-sentence" E 0 $'see ESCALATION: mid sentence'
-marker_case "an ESCALATION with an empty reason" E 0 $'x\nESCALATION:'
-marker_case "a plain DELTA-JUDGE line" D 1 $'x\nDELTA-JUDGE: 0123abcd'
-marker_case "an indented DELTA-JUDGE line" D 1 $'x\n  DELTA-JUDGE: 0123abcd'
-marker_case "a DELTA-JUDGE line with a carriage return" D 0 $'x\nDELTA-JUDGE: 0123abcd\r'
-marker_case "a DELTA-JUDGE mid-sentence" D 0 $'note DELTA-JUDGE: 0123abcd is fine'
-marker_case "a DELTA-JUDGE with a 6-hex head" D 0 $'x\nDELTA-JUDGE: 0123ab'
+marker_case "a plain REASON line" E 1 $'x\nREASON: one hard call needs taste'
+marker_case "an indented REASON line" E 1 $'x\n   REASON: indented reason here'
+marker_case "a REASON line with a carriage return" E 1 $'x\nREASON: carriage return reason\r'
+marker_case "a REASON mid-sentence" E 0 $'see REASON: mid sentence'
+marker_case "a REASON with an empty reason" E 0 $'x\nREASON:'
+marker_case "a plain retired ESCALATION line" X 0 $'x\nESCALATION: one hard call needs taste'
+marker_case "an indented retired ESCALATION line" X 0 $'x\n   ESCALATION: indented reason here'
+marker_case "a retired ESCALATION line with a carriage return" X 0 $'x\nESCALATION: carriage return reason\r'
+marker_case "a plain ROUTE re-judge finding line" D 1 $'ROUTE: judge re-judge finding 0123abcd\nx'
+marker_case "a ROUTE re-judge finding line with a carriage return" D 1 $'ROUTE: judge re-judge finding 0123abcd\r\nx'
+marker_case "an indented ROUTE re-judge finding line" D 0 $'  ROUTE: judge re-judge finding 0123abcd\nx'
+marker_case "a ROUTE re-judge finding line on the second line" D 0 $'x\nROUTE: judge re-judge finding 0123abcd'
+marker_case "a ROUTE re-judge finding mid-sentence" D 0 $'note ROUTE: judge re-judge finding 0123abcd is fine'
+marker_case "a plain retired DELTA-JUDGE line" D 0 $'x\nDELTA-JUDGE: 0123abcd'
+marker_case "an indented retired DELTA-JUDGE line" D 0 $'x\n  DELTA-JUDGE: 0123abcd'
 
 echo ""
 echo "Results: $pass passed, $fail failed"

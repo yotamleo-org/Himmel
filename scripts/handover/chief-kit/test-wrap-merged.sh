@@ -34,6 +34,8 @@ SCRIPT="$HERE/wrap-merged.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/wm-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd)"
+. "$HERE/../../lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$HERE/../../.." "$W/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+SCRIPT="$W/np/scripts/handover/chief-kit/wrap-merged.sh"
 export HOME="$W/home"
 SENT="$HOME/.himmel/state/jira-mirror/HIMMEL.versions.tsv"
 mkdir -p "${SENT%/*}"

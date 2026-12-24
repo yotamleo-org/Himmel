@@ -2363,9 +2363,7 @@ async function closureWriterBlock(key: string, kind: Kind, rows: Rows, kinds: Ki
 async function closureWriter(specs: string, key: string, kind: Kind): Promise<string> {
   const dir = ledgerDirOf(specs);
   if (await realpath(dir) !== dir) throw new Error(`closure-pack: ${dir} is not canonical`);
-  for (const other of (await listDir(dir)).filter(n => KEY_FOLDER.test(n))) {
-    if (await readClosureScope(specs, other)) throw new Error(`closure-pack: ${other} has a live closure scope; use --restore`);
-  }
+  if (await readClosureScope(specs, key)) throw new Error(`closure-pack: ${key} has a live closure scope; use --restore`);
   const rows = await loadLedger(specs, key);
   const round = closureRound(key, rows, kind);
   const sameRound = KINDS.filter(k => kindRound(rows, k) + 1 === round);

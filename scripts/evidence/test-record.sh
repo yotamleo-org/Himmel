@@ -4,7 +4,7 @@
 # Nearest test: test-render.sh covers the renderer alone; it never runs a driver, a sandbox or a refusal path of record.sh.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
-[ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
+case "$(uname -s)" in Linux|Darwin) ;; *) echo "$(basename "$0"): Linux and Darwin only" >&2; exit 2 ;; esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REC_SRC="$ROOT/scripts/evidence/record.sh"
@@ -21,7 +21,7 @@ skip() { SKIPN=$((SKIPN + 1)); printf 'SKIP %s\n' "$1"; }
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 tmp_home_dir="$(himmel_tmp_home_root)" || tmp_home_dir=""
 baseline_runs=""
-[ -d "$tmp_home_dir" ] && baseline_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+[ -d "$tmp_home_dir" ] && baseline_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' | sed 's|.*/||' | sort)"
 SUITE="$(himmel_tmp_mkdir test-record)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
 OUTSIDE="$(himmel_tmp_mkdir test-record-outside)" || { echo "FAIL - no disk-backed scratch" >&2; exit 1; }
 trap 'chmod -R u+rwX "$SUITE" "$OUTSIDE" 2>/dev/null; rm -rf "$SUITE" "$OUTSIDE"' EXIT
@@ -53,8 +53,8 @@ GHF="$SUITE/ghfixture"
 BIN="$SUITE/bin"
 mkdir -p "$BIN" "$GHF"
 fg() { git -C "$FIX" -c user.name=t -c user.email=t@t.invalid "$@"; }
-TFILES="scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
-scripts/evidence/opened-trace.py
+TFILES="scripts/evidence/record.sh scripts/evidence/mutate-resolve.awk scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh
+scripts/evidence/opened-trace.py scripts/evidence/pty-record.py scripts/evidence/macos-sandbox.sb
 scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh
 scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh .gitleaks.toml"
 
@@ -133,7 +133,236 @@ export EVIDENCE_CHROMIUM="$BIN/chromium" EVIDENCE_FFMPEG="$BIN/ffmpeg"
 build_fixture
 set_driver "$BOTH"
 
+if [ "$(uname -s)" = Darwin ]; then
+    if [ ! -x /usr/bin/sandbox-exec ] || [ "$gl_ok" -ne 1 ]; then
+        skip "darwin rows: sandbox-exec or gitleaks missing"
+    else
+        mvrec() {
+            local side="$1" expect="$2" r; shift 2
+            r="$HEAD_SHA"; [ "$side" = before ] && r="$BASE_SHA"
+            ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode verify --ticket TEST-1 --side "$side" --ref "$r" --driver-ref "$HEAD_SHA" --expect "$expect" --out "$OUTD" --pin-ref HEAD "$@" 2>&1)"; RC=$?
+        }
+        diag() { printf 'rc=%s; refusal: %s; transcript: %s' "$RC" "$(printf '%s' "$ROUT" | head -2 | tr '\n' '|')" "$(head -c 300 "$OUTD/transcript.txt" 2>/dev/null | tr '\n' '|')"; }
+        mtargets() {
+            printf 'SIB=%q\nREAL_HOME=%q\nVARF=%q\nPRIVF=%q\nLSOCK=%q\nLPORT=%q\nFPID=%q\nLAUNCHED=%q\n' \
+                "${SIB:-}" "${REAL_HOME:-}" "${VARF:-}" "${PRIVF:-}" "${LSOCK:-}" "${LPORT:-}" "${FPID:-}" "${LAUNCHED:-}" > "$FIX/targets.env"
+        }
+        mprobe() {
+            local name="$1" body="$2"
+            set_driver "$body"$'\n''echo "EVIDENCE-CLAIM holds"'
+            outd "mp-$name"; rec after --no-media
+        }
+        mrow() {
+            if [ "$RC" -eq 0 ] && grep -qx "$2" "$OUTD/transcript.txt" && { [ -z "${3:-}" ] || grep -qx "$3" "$OUTD/transcript.txt"; }; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'); transcript: $(head -c 400 "$OUTD/transcript.txt" 2>/dev/null | tr '\n' '|'))"; fi
+        }
+
+        build_fixture
+        printf 'echo keep\necho old\necho tail\n' > "$FIX/mod.sh"
+        fg add -A && fg commit -q -m seed
+        BASE_SHA="$(fg rev-parse HEAD)"
+        printf 'echo keep\necho new\necho tail\n' > "$FIX/mod.sh"
+        set_driver 'out="$(bash mod.sh 2>&1)"
+case "$out" in *new*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: no new line"; exit 1 ;; esac'
+        outd mv-b; mvrec before fails; rb=$RC; grep -q '"side": "before"' "$OUTD/side.json" 2>/dev/null || rb=99
+        outd mv-a; mvrec after holds; ra=$RC; grep -q '"side": "after"' "$OUTD/side.json" 2>/dev/null || ra=99
+        outd mv-m; mvrec mutant fails --base "$BASE_SHA" --mutate 'mod.sh::echo new'; rm_=$RC; grep -q '"side": "mutant"' "$OUTD/side.json" 2>/dev/null || rm_=99
+        if [ "$rb" -eq 0 ] && [ "$ra" -eq 0 ] && [ "$rm_" -eq 0 ]; then pass "mac-verify-before-after-mutant"; else bad "mac-verify-before-after-mutant (rc=$rb/$ra/$rm_; last: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"; fi
+        if grep -q '"platform": "darwin"' "$OUTD/side.json" && grep -q '"trace": "deferred-linux"' "$OUTD/side.json" && grep -q '"sandbox": "sandbox-exec"' "$OUTD/side.json" && [ ! -e "$OUTD/opened.txt" ] && ! grep -q opened_sha256 "$OUTD/side.json"; then pass "darwin-side-records-deferred-linux"; else bad "darwin-side-records-deferred-linux ($(cat "$OUTD/side.json" 2>/dev/null | tr '\n' ' ' | head -c 300))"; fi
+        if ! grep -Eq 'systemd-run|bwrap|Linux only|inotify' <<< "$ROUT"; then pass "(I10) no Linux-only refusal on Darwin"; else bad "(I10) refusal: $ROUT"; fi
+
+        build_fixture
+        for g in /opt/homebrew/bin/git /opt/homebrew/bin/python3; do [ -x "$g" ] || { H_OK=0; break; }; H_OK=1; done
+        if [ "${H_OK:-0}" -eq 1 ]; then
+            mprobe homebrew '/opt/homebrew/bin/git --version >/dev/null 2>&1; echo "BGIT=$?"
+/opt/homebrew/bin/python3 -c "print(1)" >/dev/null 2>&1; echo "BPY=$?"'
+            mrow "mac-homebrew-git-python3" 'BGIT=0' 'BPY=0'
+        else
+            skip "mac-homebrew-git-python3: no Homebrew git and python3"
+        fi
+        if [ -x /usr/bin/git ] && [ -x /usr/bin/python3 ] && /usr/bin/git --version >/dev/null 2>&1 && /usr/bin/python3 -c 'print(1)' >/dev/null 2>&1; then
+            mprobe xcode '/usr/bin/git --version >/dev/null 2>&1; echo "XGIT=$?"
+/usr/bin/python3 -c "print(1)" >/dev/null 2>&1; echo "XPY=$?"'
+            mrow "mac-xcode-shim-git-python3" 'XGIT=0' 'XPY=0'
+        else
+            skip "mac-xcode-shim-git-python3: no xcode-select git and python3"
+        fi
+
+        printf 'canary-sibling\n' > "$OUTSIDE/sibling-canary"
+        SIB="$OUTSIDE/sibling-canary"
+        mtargets
+        mprobe sibling '. ./targets.env
+cat app.txt >/dev/null 2>&1; echo "OWN=$?"
+cat "$SIB" >/dev/null 2>&1; echo "SIB=$?"'
+        if [ "$RC" -eq 0 ] && grep -qx 'OWN=0' "$OUTD/transcript.txt" && grep -q '^SIB=' "$OUTD/transcript.txt" && ! grep -qx 'SIB=0' "$OUTD/transcript.txt"; then pass "mac-run-read-sibling-denied"; else bad "mac-run-read-sibling-denied ($(diag))"; fi
+
+        build_fixture; set_driver "$BOTH"
+        sed -i.bak 's|^run="\$canon_run"$|ln -s "$canon_run" "$canon_run.lnk" \&\& run="$canon_run.lnk"|' "$FIX/scripts/evidence/record.sh"
+        rm -f "$FIX/scripts/evidence/record.sh.bak"
+        set_driver "$BOTH"
+        outd nr; rec after --no-media
+        refused "mac-run-not-realpath-refused" no-sandbox-available
+        if [ -z "$(find "$EVIDENCE_RUN_DIR" -name raw.log 2>/dev/null)" ]; then pass "mac-run-not-realpath-refused: nothing ran inside the sandbox"; else bad "mac-run-not-realpath-refused: raw.log exists"; fi
+        chmod -R u+rwX "$EVIDENCE_RUN_DIR" 2>/dev/null; rm -rf "$EVIDENCE_RUN_DIR"/himmel-evidence.*
+
+        build_fixture
+        REAL_HOME="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+        VAR_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"
+        PRIV_ROOT=/private
+        PRIV_TMP="$PRIV_ROOT/t""mp"
+        VARF="$VAR_TMP/himmel-test-record-canary.$$"
+        PRIVF="$PRIV_TMP/himmel-test-record-canary.$$"
+        printf 'canary\n' > "$VARF" 2>/dev/null
+        printf 'canary\n' > "$PRIVF" 2>/dev/null
+        mtargets
+        mprobe homeread '. ./targets.env
+ls "$REAL_HOME" >/dev/null 2>&1; echo "HOMELS=$?"
+cat "$VARF" >/dev/null 2>&1; echo "VARF=$?"
+cat "$PRIVF" >/dev/null 2>&1; echo "PRIVT=$?"'
+        for want in HOMELS VARF PRIVT; do
+            case "$want" in HOMELS) label=mac-home-read-denied ;; VARF) label=mac-private-var-folders-read-denied ;; PRIVT) label=mac-private-tmp-read-denied ;; esac
+            if [ "$RC" -eq 0 ] && grep -q "^$want=" "$OUTD/transcript.txt" && ! grep -qx "$want=0" "$OUTD/transcript.txt" && ! grep -qx "$want=126" "$OUTD/transcript.txt"; then pass "$label"; else bad "$label ($(diag))"; fi
+        done
+        if [ -r "$VAR_TMP/himmel-test-record-canary.$$" ] && [ -r "$PRIV_TMP/himmel-test-record-canary.$$" ]; then pass "mac-private-canaries readable from the host (denials are not vacuous)"; else bad "mac-private-canaries unreadable from the host"; fi
+        rm -f "$VAR_TMP/himmel-test-record-canary.$$" "$PRIV_TMP/himmel-test-record-canary.$$"
+
+        mprobe rawlog '{ echo x >> ../raw.log; } 2>/dev/null; echo "APP=$?"
+{ : > ../timing.log; } 2>/dev/null; echo "TRUNC=$?"
+rm -f ../raw.log 2>/dev/null; echo "RMRAW=$?"
+{ echo x > ../ev/driver.sh; } 2>/dev/null; echo "EVW=$?"
+{ echo x > ../forged; } 2>/dev/null; echo "ROOTW=$?"
+{ echo ok > "$HOME/h"; } 2>/dev/null; echo "HOMEW=$?"
+{ echo ok > "$TMPDIR/t"; } 2>/dev/null; echo "TMPW=$?"'
+        if [ "$RC" -eq 0 ] && grep -qx 'HOMEW=0' "$OUTD/transcript.txt" && grep -qx 'TMPW=0' "$OUTD/transcript.txt" && ! grep -Eqx '(APP|TRUNC|RMRAW|EVW|ROOTW)=0' "$OUTD/transcript.txt" && grep -q '^APP=' "$OUTD/transcript.txt" && grep -q '^ROOTW=' "$OUTD/transcript.txt" && head -1 "$OUTD/transcript.txt" >/dev/null; then pass "mac-write-raw-log-denied"; else bad "mac-write-raw-log-denied ($(diag))"; fi
+
+        cat > "$FIX/probe-conn.py" <<'PY'
+import socket, sys
+u = socket.socket(socket.AF_UNIX)
+try:
+    u.connect(sys.argv[1])
+    print('UNIX=connected')
+except OSError:
+    print('UNIX=denied')
+t = socket.socket()
+try:
+    t.connect(('127.0.0.1', int(sys.argv[2])))
+    print('TCP=connected')
+except OSError:
+    print('TCP=denied')
+PY
+        cat > "$FIX/probe-pty.py" <<'PY'
+import pty
+try:
+    pty.openpty()
+    print('PTY=opened')
+except OSError:
+    print('PTY=denied')
+PY
+        cat > "$FIX/probe-sockin.py" <<'PY'
+import os, socket
+os.chdir(os.environ['TMPDIR'])
+try:
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind('s')
+    srv.listen(1)
+    cli = socket.socket(socket.AF_UNIX)
+    cli.connect('s')
+    print('SOCKIN=ok')
+except OSError:
+    print('SOCKIN=denied')
+PY
+        cat > "$FIX/probe-procinfo.py" <<'PY'
+import ctypes, errno, sys
+pid = int(sys.argv[1])
+libc = ctypes.CDLL(None, use_errno=True)
+mib = (ctypes.c_int * 4)(1, 14, 1, pid)
+size = ctypes.c_size_t(0)
+r = libc.sysctl(mib, 4, None, ctypes.byref(size), None, 0)
+print('SYSCTL rc=%d errno=%s' % (r, errno.errorcode.get(ctypes.get_errno(), ctypes.get_errno())))
+buf = ctypes.create_string_buffer(512)
+r2 = libc.proc_pidinfo(pid, 3, 0, buf, 512)
+print('PIDINFO rc=%d' % r2 if r2 <= 0 else 'PIDINFO rc=%d' % r2)
+PY
+        python3 -I -c '
+import os, socket, sys, time
+u = socket.socket(socket.AF_UNIX); u.bind(sys.argv[1]); u.listen(5)
+t = socket.socket(); t.bind(("127.0.0.1", 0)); t.listen(5)
+open(sys.argv[2], "w").write(str(t.getsockname()[1]))
+time.sleep(600)' "$SUITE/ls.sock" "$SUITE/ls.port" &
+        LSPID=$!
+        sleep 300 &
+        FPID=$!
+        n=0; until [ -s "$SUITE/ls.port" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        LPORT="$(cat "$SUITE/ls.port" 2>/dev/null)"
+        LSOCK="$SUITE/ls.sock"
+        mtargets
+        mprobe sockets '. ./targets.env
+python3 -I probe-conn.py "$LSOCK" "$LPORT"
+python3 -I probe-sockin.py
+kill -0 "$FPID" 2>/dev/null; echo "KILL=$?"
+python3 -I probe-procinfo.py "$FPID"'
+        if [ "$RC" -eq 0 ] && grep -qx 'UNIX=denied' "$OUTD/transcript.txt" && grep -qx 'TCP=denied' "$OUTD/transcript.txt"; then pass "mac-socket-connect-denied"; else bad "mac-socket-connect-denied ($(diag))"; fi
+        if [ "$RC" -eq 0 ] && grep -qx 'SOCKIN=ok' "$OUTD/transcript.txt"; then pass "mac-socket-in-run-tmp-allowed"; else bad "mac-socket-in-run-tmp-allowed ($(diag))"; fi
+        if [ "$RC" -eq 0 ] && grep -q '^KILL=' "$OUTD/transcript.txt" && ! grep -qx 'KILL=0' "$OUTD/transcript.txt" && kill -0 "$FPID" 2>/dev/null; then pass "mac-signal-others-denied"; else bad "mac-signal-others-denied ($(diag))"; fi
+        if [ "$RC" -eq 0 ] && grep -qx 'SYSCTL rc=-1 errno=EPERM' "$OUTD/transcript.txt" && grep -Eqx 'PIDINFO rc=(-1|0)' "$OUTD/transcript.txt"; then pass "mac-process-info-others-denied"; else bad "mac-process-info-others-denied ($(diag))"; fi
+        kill "$LSPID" "$FPID" 2>/dev/null; wait "$LSPID" "$FPID" 2>/dev/null
+
+        LAUNCHED="$OUTSIDE/launched"
+        mtargets
+        mprobe exec '. ./targets.env
+launchctl submit -l himmel.test.record -- /usr/bin/touch "$LAUNCHED" >/dev/null 2>&1; echo "LC=$?"
+osascript -e "return 1" >/dev/null 2>&1; echo "OSA=$?"
+open -a Finder >/dev/null 2>&1; echo "OPEN=$?"'
+        sleep 1
+        launchctl remove himmel.test.record >/dev/null 2>&1
+        if [ "$RC" -eq 0 ] && grep -qx 'LC=126' "$OUTD/transcript.txt" && [ ! -e "$OUTSIDE/launched" ]; then pass "mac-launchctl-submit-denied"; else bad "mac-launchctl-submit-denied ($(diag))"; fi
+        if [ "$RC" -eq 0 ] && grep -qx 'OSA=126' "$OUTD/transcript.txt"; then pass "mac-osascript-denied"; else bad "mac-osascript-denied"; fi
+        if [ "$RC" -eq 0 ] && grep -qx 'OPEN=126' "$OUTD/transcript.txt"; then pass "mac-open-denied"; else bad "mac-open-denied"; fi
+        mprobe pty 'python3 -I probe-pty.py'
+        if [ "$RC" -eq 0 ] && grep -qx 'PTY=denied' "$OUTD/transcript.txt"; then pass "mac-guest-pty-denied"; else bad "mac-guest-pty-denied ($(diag))"; fi
+        python3 -I -c 'import os, pty, time; m, s = pty.openpty(); print(os.ttyname(s), flush=True); time.sleep(30)' > "$SUITE/other-tty" &
+        OTPID=$!
+        n=0; until [ -s "$SUITE/other-tty" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        OTTY="$(cat "$SUITE/other-tty")"
+        mprobe othertty "e=\$( ( echo x > '$OTTY' ) 2>&1 ); case \"\$e\" in *'Operation not permitted'*) echo TTYW=eperm ;; *) echo TTYW=other ;; esac"
+        if [ -n "$OTTY" ] && ( : > "$OTTY" ) 2>/dev/null && [ "$RC" -eq 0 ] && grep -qx 'TTYW=eperm' "$OUTD/transcript.txt"; then pass "mac-other-tty-write-denied"; else bad "mac-other-tty-write-denied ($(diag))"; fi
+        kill "$OTPID" 2>/dev/null; wait "$OTPID" 2>/dev/null
+
+        left="$(find "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'himmel-evidence.*' 2>/dev/null)"
+        [ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
+    fi
+    printf '%s passed, %s failed, %s skipped\n' "$P" "$FAILN" "$SKIPN"
+    [ "$FAILN" -eq 0 ] && [ "$P" -gt 1 ]
+    exit $?
+fi
+
 if [ "$cap_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+
+mkdir -p "$SUITE/e4bin"
+printf '#!/usr/bin/env bash\n: > %q\nexit 1\n' "$FIX/bwrap.called" > "$SUITE/e4bin/bwrap"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$SUITE/e4bin/systemd-run"
+chmod +x "$SUITE/e4bin/bwrap" "$SUITE/e4bin/systemd-run"
+e4_variant() {
+    build_fixture
+    sed -i.bak "s|^    for d in \$dirs; do\$|    case \"\$1\" in bwrap\|systemd-run) printf '%s\\\\n' \"$SUITE/e4bin/\$1\"; return 0 ;; esac\n&|$1" "$FIX/scripts/evidence/record.sh"
+    rm -f "$FIX/scripts/evidence/record.sh.bak"
+    set_driver "$BOTH"
+    rm -f "$FIX/bwrap.called"
+    outd e4; rec after --no-media
+}
+e4_variant ""
+if [ -e "$FIX/bwrap.called" ] && [ "$RC" -eq 2 ] && no_out && ! printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+    refused "(E4) an unusable bwrap refuses before any side is recorded" no-sandbox-available
+else
+    bad "(E4) rc=$RC called=$([ -e "$FIX/bwrap.called" ] && echo yes || echo no) out=$ROUT"
+fi
+e4_variant ";s|^    need_sandbox\$|    echo E4-PAST-PROBE >\&2; exit 97|"
+if [ "$RC" -eq 97 ] && [ ! -e "$FIX/bwrap.called" ] && printf '%s\n' "$ROUT" | grep -q 'E4-PAST-PROBE'; then
+    pass "(E4) control: the same run reaches the probe point"
+else
+    bad "(E4) control rc=$RC out=$ROUT"
+fi
+build_fixture
+set_driver "$BOTH"
 
 if [ "$sb_ok" -eq 1 ]; then
     set_driver 'echo "ENVNAMES: $(env | cut -d= -f1 | LC_ALL=C sort | tr "\n" " ")"
@@ -483,6 +712,10 @@ printf '# x\n' >> "$FIX/.gitleaks.toml"
 outd v1b; rec after --no-sandbox --no-media
 if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main .gitleaks.toml'; then pass "(v1) a changed .gitleaks.toml gives toolchain-not-main"; else bad "(v1) gitleaks config (rc=$RC; got: $ROUT)"; fi
 fg checkout -q -- .gitleaks.toml
+printf '# x\n' >> "$FIX/scripts/evidence/mutate-resolve.awk"
+outd v1c; rec after --no-sandbox --no-media
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main scripts/evidence/mutate-resolve.awk'; then pass "(v1) a changed mutate-resolve.awk gives toolchain-not-main"; else bad "(v1) resolver (rc=$RC; got: $ROUT)"; fi
+fg checkout -q -- scripts/evidence/mutate-resolve.awk
 outd v1c
 ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --test-gh "$GHF" --no-sandbox --no-media 2>&1)"; RC=$?
 { [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED toolchain-not-main'; } && pass "(v1) no --pin-ref and no origin/main exits 2" || bad "(v1) no pin (rc=$RC; got: $ROUT)"
@@ -667,6 +900,33 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
     set_driver 'echo "EVIDENCE-CLAIM fails: x"; exit 1'
     mut x8 mod.sh:1; mut_ok "(R-v4) a lines-removed-only PR may mutate any line of a modified file"
 
+    seed
+    printf 'echo keep\necho new\necho tail\n' > "$FIX/mod.sh"
+    printf 'echo twice\necho twice\n' > "$FIX/dup.sh"
+    printf '%s\n' 'echo '"'"'a\nb $x'"'"' | cat' > "$FIX/bs.sh"
+    printf 'if true; then\n  :\nfi\n' > "$FIX/blk.sh"
+    printf 'if true; then\n  echo ok\nfi\n' > "$FIX/syn.sh"
+    ln -s mod.sh "$FIX/link.sh"
+    set_driver 'out="$(bash mod.sh) $(bash bs.sh)"
+case "$out" in *new*"a\nb"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    mut t1 'mod.sh::echo new'; mut_ok "mutant: text form is blanked and the mutant fails"
+    mut t2 'mod.sh::echo keep::+1'; mut_ok "mutant: text with an offset resolves to the line below"
+    mut t3 'bs.sh::echo '"'"'a\nb $x'"'"' | cat'; mut_ok "mutant: text with a backslash and a dollar matches literally"
+    mut t4 'dup.sh::echo twice'; vrefused "mutant: ambiguous text refuses" mutate-invalid
+    mut t5 'mod.sh::echo nowhere'; vrefused "mutant: no-match refuses" mutate-invalid
+    mut t6 'mod.sh::echo tail::+1'; vrefused "mutant: past-end refuses" mutate-invalid
+    mut t7 'mod.sh::'; vrefused "mutant: empty refuses" mutate-invalid
+    mut t8 'mod.sh::echo new::+31'; vrefused "mutant: an offset above 30 refuses" mutate-invalid
+    mut t9 'mod.sh::echo keep'; vrefused "mutant: text outside the new-side hunk refuses" mutate-invalid
+    mut t10 'blk.sh::fi'; vrefused "mutant: text on a block keyword refuses" mutate-invalid
+    mut t11 'syn.sh::if true; then'; vrefused "mutant: text breaks syntax refuses" mutate-invalid
+    mkdir -p "$SUITE/awklog"
+    printf '#!/usr/bin/env bash\ncase "$*" in *mutate-resolve*) echo called >> "%s/awk.log" ;; esac\nexec %s "$@"\n' "$SUITE/awklog" "$(command -v awk)" > "$SUITE/awklog/awk"; chmod +x "$SUITE/awklog/awk"
+    rm -f "$SUITE/awklog/awk.log"
+    PATH="$SUITE/awklog:$PATH" mut t12 'link.sh::echo new'
+    if [ ! -e "$SUITE/awklog/awk.log" ]; then vrefused "mutant: text on a symlink refuses before the resolver" mutate-invalid; else bad "mutant: text on a symlink refuses before the resolver (awk ran)"; fi
+    mut t13 'mod.sh:2'; mut_ok "mutant: the line form of the same target still works"
+
     shm=""
     for m in $(findmnt -rn -t tmpfs -o TARGET 2>/dev/null); do
         case "$m" in */shm) [ -w "$m" ] && shm="$m" ;; esac
@@ -679,7 +939,7 @@ case "$out" in *new*added-one*moved-one*"const a"*added-tsv*#tag*json-row*"a: 1"
         printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "%s/bwrap.argv"\nexec /usr/bin/bwrap "$@"\n' "$SUITE" > "$SUITE/v20bin/bwrap"; chmod +x "$SUITE/v20bin/bwrap"
         argv_has_pair() { awk -v want="$1" 'prev == "--tmpfs" && $0 == want { f = 1 } { prev = $0 } END { exit f ? 0 : 1 }' "$SUITE/bwrap.argv"; }
         v20_shim() {
-            sed 's|^    for d in /usr/bin /bin; do$|    command -v "$1" \&\& return 0\n&|' "$FIX/scripts/evidence/record.sh" > "$SUITE/v20rec" && cp "$SUITE/v20rec" "$FIX/scripts/evidence/record.sh"
+            sed 's|^    for d in $dirs; do$|    command -v "$1" \&\& return 0\n&|' "$FIX/scripts/evidence/record.sh" > "$SUITE/v20rec" && cp "$SUITE/v20rec" "$FIX/scripts/evidence/record.sh"
             fg add -A && fg commit -q -m shimmed
         }
         v20_rec() {
@@ -821,7 +1081,7 @@ sentinel_want="$(date -d '2020-01-02 03:04:00' +%s)" # gnu-ok: Linux-only suite
 left="$(find "$EVIDENCE_RUN_DIR" "$HOME/himmel_tmp" -maxdepth 2 -name 'himmel-evidence.*' 2>/dev/null)"
 [ -z "$left" ] && pass "no himmel-evidence.* dir survives in the fixture roots" || bad "fixture run dirs survive"
 now_runs=""
-[ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
+[ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' | sed 's|.*/||' | sort)"
 new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
 [ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
 if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then

@@ -82,11 +82,6 @@ export function createBudget({ deadlineMs = 75000, deadlineAt, outerDeadlineAt, 
   };
   return {
     remaining,
-    persistenceTimeout() {
-      const left = (outerDeadlineAt ?? Infinity) - clock();
-      if (left <= 0) throw Object.assign(new Error('collection persistence deadline exhausted'), { code: 'DEADLINE' });
-      return Math.min(1000, left);
-    },
     take() {
       remaining();
       if (requests >= Math.min(80, maxRequests)) throw Object.assign(new Error('collection request budget exhausted'), { code: 'BUDGET' });

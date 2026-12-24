@@ -16,8 +16,8 @@
 # predicate rtk rejects (-not/-exec/-o/-a/-delete/!/\(…\)) or silently
 # drops (-prune), it suppresses the rewrite — empty output means the
 # original command runs unmodified through the normal permission flow.
-# Simple finds and other commands keep rtk's rewrite verbatim, except
-# claudex git rewrites (see the lane suppression below).
+# Other rewrites are forwarded only when decided (claudex git is dropped);
+# undecided ones are dropped (a worker's git commit passes as is).
 #
 # Rejected-token set verified against rtk 0.40.0 (see
 # test-rtk-hook-guard.sh). -prune is included although rtk only warns
@@ -31,8 +31,9 @@
 # DID emit output but the command value can't be extracted (output-shape
 # drift), output that still contains an `rtk find ` rewrite is
 # SUPPRESSED rather than forwarded — forwarding a rewrite this guard
-# could not scan resurrects the original bug. Non-find output carries no
-# rewrite the guard acts on and is forwarded verbatim.
+# could not scan resurrects the original bug. Non-find output is forwarded
+# only when it carries a permissionDecision (see above).
+# git-env-ok: the hook runs no git; it only matches the word in command text.
 set -uo pipefail
 
 payload=$(cat 2>/dev/null || true)
@@ -51,6 +52,11 @@ if [ -z "$out" ] && [ "${HIMMEL_CONSOLE_LEG:-}" = "1" ] && command -v jq >/dev/n
             permissionDecision: "allow"}}' 2>/dev/null) || out=""
 fi
 [ -n "$out" ] || exit 0
+
+forward() {
+    grep -Eq '"permissionDecision"[[:space:]]*:' <<< "$out" || return 0
+    printf '%s\n' "$out"
+}
 
 config_dir="${CLAUDE_CONFIG_DIR:-}"
 while [ "$config_dir" != "/" ] && [ "${config_dir%/}" != "$config_dir" ]; do
@@ -113,7 +119,7 @@ if [ -z "$cmd" ]; then
     case "$out" in
     *'"rtk find '*) exit 0 ;;
     esac
-    printf '%s\n' "$out"
+    forward
     exit 0
 fi
 
@@ -126,4 +132,4 @@ case "$cmd" in
     ;;
 esac
 
-printf '%s\n' "$out"
+forward

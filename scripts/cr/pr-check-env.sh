@@ -91,7 +91,7 @@ fi
 
 for v in "${VARS[@]}"; do
     case "$v" in
-        CR_PROFILE|CR_CLAUDE_AGENTS|CR_REQUIRE_CROSS_MODEL|CR_FLOOR_FALLBACK|HIMMEL_DOC_FRESHNESS) : ;;
+        CR_PROFILE|CR_CLAUDE_AGENTS|CR_REQUIRE_CROSS_MODEL|CR_FLOOR_FALLBACK|CR_SINGLE_FAMILY|CR_IMPL_FAMILY_SINCE|HIMMEL_DOC_FRESHNESS) : ;;
         *) echo "pr-check-env: variable is not in the policy allowlist" >&2; exit 2 ;;
     esac
     case "$v" in
@@ -107,7 +107,19 @@ done
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"
-load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${VARS[@]}" || true
+DOTENV_VARS=()
+POLICY_VARS=()
+for v in "${VARS[@]}"; do
+    case "$v" in
+        CR_SINGLE_FAMILY) : ;;
+        CR_IMPL_FAMILY_SINCE) POLICY_VARS[${#POLICY_VARS[@]}]="$v" ;;
+        *) DOTENV_VARS[${#DOTENV_VARS[@]}]="$v" ;;
+    esac
+done
+[ "${#DOTENV_VARS[@]}" -eq 0 ] || load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${DOTENV_VARS[@]}" || echo "pr-check-env: load_dotenv failed; its values stay unset" >&2
+[ "${#POLICY_VARS[@]}" -eq 0 ] || load_policy --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${POLICY_VARS[@]}" || echo "pr-check-env: the policy config is unreadable; its values stay unset" >&2
+sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
 
 _pce_unset_text() {
     case "$1" in
@@ -118,10 +130,18 @@ _pce_unset_text() {
 
 for v in "${VARS[@]}"; do
     val="${!v:-}"
+    if [ "$v" = "CR_SINGLE_FAMILY" ]; then
+        val=""
+        [ "$sf_mode" != declared ] || val="$sf_family"
+    fi
     if [ -z "$val" ]; then
         val="$(_pce_unset_text "$v")"
     fi
     echo "pr-check-env: $v=$val"
+
+    if [ "$v" = "CR_SINGLE_FAMILY" ]; then
+        echo "pr-check-env: CR_SINGLE_FAMILY_MODE=$sf_mode"
+    fi
 
     if [ "$v" = "CR_REQUIRE_CROSS_MODEL" ]; then
         norm="$(printf '%s' "${CR_REQUIRE_CROSS_MODEL:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"

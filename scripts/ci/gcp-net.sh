@@ -62,6 +62,7 @@ PROXY_HOSTS=(
     github-cloud.s3.amazonaws.com dependabot-actions.githubapp.com api.snapcraft.io
     .githubusercontent.com .pkg.github.com .blob.core.windows.net
     registry.npmjs.org pypi.org files.pythonhosted.org nodejs.org downloads.claude.ai
+    cdn.playwright.dev playwright.download.prss.microsoft.com
     archive.ubuntu.com security.ubuntu.com "$REGION.gce.archive.ubuntu.com"
 )
 GCP_HOSTS=(

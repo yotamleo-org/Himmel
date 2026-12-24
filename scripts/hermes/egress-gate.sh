@@ -55,7 +55,7 @@
 #
 #
 # Usage: egress-gate.sh --prompt-file <path> [--provider <hermes-provider>]
-#                       [--snapshot]
+#                       [--model <vendor/model>] [--snapshot]
 # Exit: 0 permitted (or not a gated corpus) · 2 usage · 4 refused (fail-closed)
 # Stdout: with --snapshot and exit 0, the snapshot directory (see SNAPSHOT).
 #
@@ -75,6 +75,7 @@ refuse() { echo "egress-gate: REFUSED — $1" >&2; exit 4; }
 
 prompt_file=""
 provider=""
+model=""
 want_snapshot=0
 snapdir=""
 snapshot=""
@@ -86,6 +87,8 @@ while [ $# -gt 0 ]; do
                        prompt_file="$2"; shift 2 ;;
         --provider)    [ $# -ge 2 ] || { echo "egress-gate: --provider requires a value" >&2; exit 2; }
                        provider="$2"; shift 2 ;;
+        --model)       [ $# -ge 2 ] || { echo "egress-gate: --model requires a value" >&2; exit 2; }
+                       model="$2"; shift 2 ;;
         --snapshot)    want_snapshot=1; shift ;;
         *) echo "egress-gate: unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -210,6 +213,10 @@ esac
 
 [ -f "$EVAL" ] || refuse "egress-matrix evaluator not found ($EVAL) — cannot evaluate corpus \"$corpus\" x provider \"$mprov\""
 command -v node >/dev/null 2>&1 || refuse "node not found — cannot run the egress-matrix evaluator"
+if [ "$corpus" = salus ] && [ "$mprov" = openrouter ]; then
+    node "$SCRIPT_DIR/../lib/salus-model-blocklist.mjs" "--model=$model" \
+        || refuse "the salus model blocklist does not clear model \"${model:-<none given>}\" for corpus \"salus\" on OpenRouter"
+fi
 line="$(node "$EVAL" "$corpus" "$mprov" "$PURPOSE" 2>/dev/null)" || refuse "egress-matrix evaluator failed for corpus \"$corpus\" x provider \"$mprov\""
 verdict="${line%%$'\t'*}"
 note="${line#*$'\t'}"

@@ -15,19 +15,19 @@ const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'higgsfield-prompting');
 const SKILL_DIR = join(PLUGIN, 'skills', 'higgsfield-prompting');
 const ID = 'higgsfield-prompting@himmel';
 
-test('higgsfield-prompting@himmel is enabled by design-imagegen and no other profile, base or floor', () => {
+test('higgsfield-prompting@himmel is enabled by design-imagegen and creative and no other profile, base or floor', () => {
   assert.ok(!REG.base.includes(ID), 'base would put it in every worker');
   assert.ok(!REG.floor.includes(ID), 'floor would put it in every worker');
   const on = Object.entries(REG.profiles).filter(([, p]) => (p?.enable ?? []).includes(ID)).map(([n]) => n);
-  assert.deepEqual(on, ['design-imagegen']);
+  assert.deepEqual(on, ['design-imagegen', 'creative']);
   assert.ok(REG.catalog.includes(ID), 'catalog must list it so other profiles resolve it false');
 });
 
-test('resolver output lists it on for design-imagegen and off for every other profile', () => {
+test('resolver output lists it on for design-imagegen and creative and off for every other profile', () => {
   const registry = loadRegistry(REG_PATH);
   for (const name of Object.keys(REG.profiles).filter((n) => REG.profiles[n])) {
     const enabled = resolveProfile(registry, name, { installed: [] }).enabledPlugins[ID];
-    assert.equal(enabled === true, name === 'design-imagegen', `${name}: ${ID} = ${enabled}`);
+    assert.equal(enabled === true, ['design-imagegen', 'creative'].includes(name), `${name}: ${ID} = ${enabled}`);
   }
 });
 

@@ -47,6 +47,7 @@ for t in anchor-handoff.sh clear-review-marker.sh \
     echo "echo $t" >"$ORIGIN/scripts/cr/$t"
 done
 echo 'echo mog' >"$ORIGIN/scripts/handover/merge-on-green.sh"
+echo 'echo mfp' >"$ORIGIN/scripts/handover/merge-fork-pr.sh"
 echo 'echo go' >"$ORIGIN/scripts/handover/chief-kit/go.sh"
 echo 'echo gate' >"$ORIGIN/scripts/handover/chief-kit/himmel-gate.sh"
 echo 'echo verdict' >"$ORIGIN/scripts/handover/chief-kit/write-verdict.sh"
@@ -287,6 +288,17 @@ echo ': edited' >>"$WT/scripts/handover/merge-on-green.sh"
 run "merge-on-green.sh edited, go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
 run "merge-on-green.sh edited, review-round -> allow" 0 "$(payload "$RR" "$WT")" "$HR"
 g -C "$WT" checkout -q -- scripts/handover/merge-on-green.sh
+MFP='bash scripts/handover/merge-fork-pr.sh'
+run "clean tree, bash scripts/handover/merge-fork-pr.sh -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
+echo ': edited' >>"$WT/scripts/handover/merge-fork-pr.sh"
+run "edited merge-fork-pr.sh -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+need_in_err "deny names merge-fork-pr.sh" "scripts/handover/merge-fork-pr.sh"
+need_in_err "merge-fork-pr.sh deny prints the anchored spelling" "bash $PRIMARY/scripts/handover/merge-fork-pr.sh <args>"
+g -C "$WT" checkout -q -- scripts/handover/merge-fork-pr.sh
+echo ': edited' >>"$WT/scripts/cr/anchor-handoff.sh"
+run "edited anchor-handoff.sh, merge-fork-pr -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+g -C "$WT" checkout -q -- scripts/cr/anchor-handoff.sh
+run "merge-fork-pr.sh restored -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
 chmod +x "$WT/scripts/handover/chief-kit/go.sh"
 run "chmod +x on go.sh -> deny" 2 "$(payload "$GO" "$WT")" "$HR"
 chmod -x "$WT/scripts/handover/chief-kit/go.sh"
@@ -298,6 +310,7 @@ mv "$TMP/mog.real" "$WT/scripts/handover/merge-on-green.sh"
 mv "$WT/scripts/handover" "$WT/scripts/handover-real"
 ln -s handover-real "$WT/scripts/handover"
 run "symlinked scripts/handover dir, merge-on-green -> deny" 2 "$(payload "$MOG" "$WT")" "$HR"
+run "symlinked scripts/handover dir, merge-fork-pr -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
 rm "$WT/scripts/handover"
 mv "$WT/scripts/handover-real" "$WT/scripts/handover"
 mv "$WT/scripts/handover/chief-kit" "$WT/scripts/handover/chief-kit-real"
@@ -680,6 +693,19 @@ no_line_starting "R5 space anchor, bash -n prints no runnable line" "bash "
 need_in_err "R5 space anchor, bash -n says the chief merges" "the chief merges"
 run "R6 bash -n on the path -> deny" 2 "$(payload "bash -n $W1" "$WT")" "$HR"
 need_line "R6 the printed line keeps -n" "bash -n $ANCH"
+for n in merge-on-green merge-fork-pr; do
+    run "floor-1 [$n] writer of a file naming it -> deny" 2 \
+        "$(payload "echo 'bash scripts/handover/$n.sh 1' > notes.sh" "$WT")" "$HR"
+done
+FP=scripts/handover/merge-fork-pr.sh
+for w in "\"\$HIMMEL_REPO/$FP\"" "\"\${HIMMEL_REPO}/$FP\"" "\$HIMMEL_REPO/$FP" "\${HIMMEL_REPO}/$FP"; do
+    run "floor-3 bash $w 1 -> deny" 2 "$(payload "bash $w 1" "$WT")" "$HR"
+    need_line "floor-3 [$w] prints the anchor literal" "bash $PRIMARY/$FP 1"
+    need_in_err "floor-3 [$w] names merge-fork-pr.sh in the refusal" "spelling of merge-fork-pr.sh is refused"
+    need_in_err "floor-3 [$w] claims no allow rule for merge-fork-pr.sh" "no allow rule covers merge-fork-pr.sh"
+done
+run "floor-3 space anchor, merge-fork-pr -> deny" 2 "$(payload "bash \"\$HIMMEL_REPO/$FP\" 1" "$WT")" "HIMMEL_REPO=$TMP/sp ace"
+need_line "floor-3 space anchor prints the relative spelling" "bash $FP 1"
 run "R7 the path as write-verdict.sh's argument -> deny" 2 \
     "$(payload "bash scripts/handover/chief-kit/write-verdict.sh $W1 4918" "$WT")" "$HR"
 need_line "R7 the printed line keeps the script and its argument" "bash scripts/handover/chief-kit/write-verdict.sh $ANCH 4918"
@@ -2378,11 +2404,14 @@ printf '%s\n' '#!/usr/bin/env bash' '# header' 'set -uo pipefail' '' "$AH_CASE" 
 # shellcheck disable=SC2016 # the entry's literal hand-off line
 printf '%s\n' "$AH_CASE" '. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2' 'echo go' >"$PRIMARY/scripts/handover/chief-kit/go.sh"
 # shellcheck disable=SC2016 # the entry's literal hand-off line
+printf '%s\n' '#!/usr/bin/env bash' 'set -u' "$AH_CASE" '. "$_ah_d/../cr/anchor-handoff.sh" || exit 2' 'echo mfp' >"$PRIMARY/scripts/handover/merge-fork-pr.sh"
+# shellcheck disable=SC2016 # the entry's literal hand-off line
 printf '%s\n' '#!/usr/bin/env bash' 'set -uo pipefail' "$AH_CASE" '. "$_ah_d/anchor-handoff.sh" || exit 2' 'echo wv' >"$PRIMARY/scripts/cr/write-verdicts.sh"
 g -C "$PRIMARY" commit -qam 'entries source the hand-off'
 BASE_MAIN=$(g -C "$PRIMARY" rev-parse refs/heads/main)
 g -C "$WT" reset -q --hard "$BASE_MAIN"
 echo 'echo mog v2' >"$PRIMARY/scripts/handover/merge-on-green.sh"
+echo 'echo mfp v2' >"$PRIMARY/scripts/handover/merge-fork-pr.sh"
 echo 'echo go v2' >"$PRIMARY/scripts/handover/chief-kit/go.sh"
 echo 'echo write-verdicts v2' >"$PRIMARY/scripts/cr/write-verdicts.sh"
 echo 'echo review-round v2' >"$PRIMARY/scripts/cr/review-round.sh"
@@ -2390,6 +2419,10 @@ g -C "$PRIMARY" commit -qam 'main moves on'
 run "behind main, untouched merge-on-green.sh -> allow" 0 "$(payload "$MOG" "$WT")" "$HR"
 no_spelling_deny "behind main, untouched merge-on-green.sh"
 run "behind main, untouched go.sh -> allow" 0 "$(payload "$GO" "$WT")" "$HR"
+run "behind main, untouched merge-fork-pr.sh -> allow" 0 "$(payload "$MFP" "$WT")" "$HR"
+echo ': edited' >>"$WT/scripts/handover/merge-fork-pr.sh"
+run "behind main, dirty merge-fork-pr.sh -> deny" 2 "$(payload "$MFP" "$WT")" "$HR"
+g -C "$WT" checkout -q -- scripts/handover/merge-fork-pr.sh
 run "behind main, untouched scripts/cr writer -> allow" 0 "$(payload 'bash scripts/cr/write-verdicts.sh' "$WT")" "$HR"
 run "behind main, two untouched writers in one call -> deny (not one simple command)" 2 \
     "$(payload 'bash scripts/cr/write-verdicts.sh; bash scripts/handover/merge-on-green.sh' "$WT")" "$HR"
@@ -3134,6 +3167,71 @@ grep x scripts/cr/*.sh; echo $\
 for t13 in scripts/cr/impacted-suites.sh scripts/cr/panel-first-pass.sh scripts/handover/merge-on-green.sh; do
     g -C "$WT" checkout -q -- "$t13"
 done
+
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 echo prose with \$ and > names a script -> allow" 0 \
+    "$(payload 'echo "see scripts/cr/impacted-suites.sh for $HOME > x"' "$WT")" "$HR"
+run "12991 echo prose with an arrow names a script -> allow" 0 \
+    "$(payload 'echo "scripts/cr/ledger-append.sh -> done"' "$WT")" "$HR"
+run "12991 pgrep pattern names a script -> allow" 0 \
+    "$(payload "pgrep -f 'cr/impacted-suites.sh'" "$WT")" "$HR"
+run "12991 echo redirected to a file still names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" > out.txt' "$WT")" "$HR"
+run "12991 real run with a redirect -> deny" 2 \
+    "$(payload 'bash scripts/cr/impacted-suites.sh > out.txt' "$WT")" "$HR"
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 real run through a glob loop -> deny" 2 \
+    "$(payload 'for f in scripts/cr/*.sh; do bash $f; done' "$WT")" "$HR"
+run "12991 real run through a glob operand -> deny" 2 \
+    "$(payload 'bash scripts/cr/impacted-*.sh' "$WT")" "$HR"
+run "12991 echo piped into a shell that runs a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" | bash' "$WT")" "$HR"
+run "12991 echo appended to a file names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" >> out.txt' "$WT")" "$HR"
+run "12991 here-string names a script -> deny" 2 \
+    "$(payload 'cat <<< "scripts/cr/impacted-suites.sh"' "$WT")" "$HR"
+run "12991 echo piped into tee names a script -> deny" 2 \
+    "$(payload 'echo "scripts/cr/impacted-suites.sh" | tee out.txt' "$WT")" "$HR"
+# shellcheck disable=SC2016 # the payload text is literal on purpose
+run "12991 git with an unsafe option expansion naming a script -> deny" 2 \
+    "$(payload 'git log --word-diff-regex=$x scripts/cr/impacted-suites.sh' "$WT")" "$HR"
+
+JH_U=$(id -u)
+JH_ROOT="$TMP/disk"
+mkdir -m 700 "$JH_ROOT" "$JH_ROOT/claude-$JH_U" "$JH_ROOT/claude-$JH_U/j13150"
+JH_EV="$JH_ROOT/claude-$JH_U/j13150/evidence.md"
+JH_LEGACY=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL no legacy judge root"; exit 1; }
+JH_MADE=0
+[ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
+JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
+JH_BODY="Checked scripts/handover/chief-kit/go.sh:40 and scripts/cr/review-round.sh:2929.${NL}HIMMEL_CONSOLE_LEG=1 bash scripts/handover/merge-on-green.sh is the chief's; scripts/cr/write-verdicts.sh sweep is untouched."
+run "13150 evidence heredoc citing go.sh and review-round.sh, judge scratch root -> allow" 0 \
+    "$(payload "cat > $JH_EV <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+run "13150 the same evidence heredoc under the legacy judge scratch root -> allow" 0 \
+    "$(payload "cat > $JH_LJ/evidence.md <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+run "13150 control: the same body in an unquoted heredoc -> deny" 2 \
+    "$(payload "cat > $JH_EV <<EOF${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+run "13150 control: the evidence heredoc chained with go.sh -> deny" 2 \
+    "$(payload "cat > $JH_EV <<'EOF' && bash scripts/handover/chief-kit/go.sh 1 abc${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+run "13150 control: a guarded script run after the terminator -> deny" 2 \
+    "$(payload "cat > $JH_EV <<'EOF'${NL}${JH_BODY}${NL}EOF${NL}bash scripts/cr/write-verdicts.sh sweep" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+run "13150 control: the evidence heredoc to a worktree file -> deny" 2 \
+    "$(payload "cat > $WT/evidence.md <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
+rm -rf "$JH_LJ"
+[ "$JH_MADE" = 0 ] || rmdir "$JH_LEGACY" 2>/dev/null
+run "13150 rg naming a target in its pattern over a relative path -> allow" 0 \
+    "$(payload 'rg -n "repeat_stop\(\)|go\.sh" scripts/cr/review-round.sh' "$WT")" "$HR"
+run "13150 rg naming clear-review-marker.sh in its pattern -> allow" 0 \
+    "$(payload 'rg -n "pr_head_certified\(\)|clear-review-marker.sh" scripts/cr/review-round.sh' "$WT")" "$HR"
+for v in \
+    'rg --pre bash "go\.sh" scripts/cr/review-round.sh' \
+    'rg --pre=scripts/cr/write-verdicts.sh x scripts/cr/review-round.sh' \
+    'rg --hostname-bin=scripts/cr/write-verdicts.sh x scripts/cr/review-round.sh' \
+    'rg "go\.sh" scripts/cr/review-round.sh | bash'; do
+    run "13150 rg control [$v] -> deny" 2 "$(payload "$v" "$WT")" "$HR"
+done
+run "13150 rg control: RIPGREP_CONFIG_PATH in the hook env -> deny" 2 \
+    "$(payload 'rg -n "repeat_stop\(\)|go\.sh" scripts/cr/review-round.sh' "$WT")" "$HR" "RIPGREP_CONFIG_PATH=$TMP/c"
 
 echo
 if [ "$FAILED" -eq 0 ]; then

@@ -25,14 +25,20 @@ A="$tmp/anchor"; LOG="$tmp/log"
 mkdir -p "$A/scripts/cr/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
 [ -f "$HERE/outside-security-audit.sh" ] && cp "$HERE/outside-security-audit.sh" "$A/scripts/cr/"
 for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js known-findings.json critics.json; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
-for f in outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
+for f in station-id.cjs policy-home.cjs outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
+EXCEPT_FIX="$A/scripts/ci/fixtures/maintainer-except-contexts.txt"
+mkdir -p "$A/scripts/ci/fixtures" && cp "$HERE/../ci/fixtures/maintainer-except-contexts.txt" "$EXCEPT_FIX"
+. "$HERE/../lib/maintainer-except-contexts.sh" || exit 1
+EXCEPT_NAME=$(maintainer_except_contexts "$A" | sed -n 1p)
+printf 'second-listed-name\n' >> "$EXCEPT_FIX"
 cp "$HERE/../ci/outside-lint-surface.txt" "$A/scripts/ci/"
 AUDIT="$A/scripts/cr/outside-security-audit.sh"
 PERSP="$A/scripts/cr/perspectives/outside-security.md"
 printf '# fixture outside-security perspective\n' > "$PERSP"
 cat > "$A/scripts/handover/chief-kit/ready-check.sh" <<'STUB'
 #!/usr/bin/env bash
-[ "${1:-}" = --outside ] || exit 2
+printf '%s\n' "$*" > "$LOG/rc.argv"
+[ "$#" -eq 4 ] && [ "$1" = --target ] && [ "$3" = --outside ] || exit 2
 printf 'outside-pr: %s\n' "${RC_ANSWER:-yes}"
 STUB
 cat > "$A/scripts/check-ci.sh" <<'STUB'
@@ -45,9 +51,9 @@ STUB
 cat > "$A/scripts/cr/pr-check-outside.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$LOG/pco.argv"; printf '%s\n' "${HIMMEL_REPO:-}" > "$LOG/pco.repo"
-[ "$#" -eq 5 ] && [ "$1" = --pr ] && [ "$3" = --head ] && [ "$5" = --fetch-only ] || exit 2
+[ "$#" -eq 7 ] && [ "$1" = --pr ] && [ "$3" = --head ] && [ "$5" = --target ] && [ "$7" = --fetch-only ] || exit 2
 [ "${STUB_PCO_RC:-0}" = 0 ] || exit "$STUB_PCO_RC"
-git fetch -q --no-tags origin "+refs/pull/$2/head:refs/himmel/outside/$2" || exit 2
+git -C "$6" fetch -q --no-tags origin "+refs/pull/$2/head:refs/himmel/outside/$2" || exit 2
 echo "outside-pr: yes $2 $4 ${STUB_BRANCH:-feat/outside-thing} base=main authorized=fetch-only"
 STUB
 cat > "$A/scripts/lib/go-gate.sh" <<'STUB'
@@ -81,10 +87,12 @@ CR_OK="[$(cr_row 136622811 CodeRabbit success 'Review completed')]"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
-    "pr view") printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
+    "pr view") printf 'GH_REPO=%s %s\n' "${GH_REPO:-}" "$*" > "$LOG/gh-prview.argv"; printf '{"author":{"login":"Stranger","id":"U_stranger"},"headRefName":"%s","headRefOid":"%s","baseRefName":"main","state":"%s"}\n' \
         "${STUB_BRANCH:-feat/outside-thing}" "$STUB_OID" "${STUB_STATE:-OPEN}" ;;
-    "repo view") printf '{"owner":{"login":"acme"},"name":"widget","defaultBranchRef":{"name":"main"}}\n' ;;
-    "api repos/acme/widget/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
+    "repo view") printf 'GH_REPO=%s\n' "${GH_REPO:-}" >> "$LOG/gh-repoview.argv"
+        t=$(git rev-parse --show-toplevel) || exit 1
+        printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${STUB_REPO_OWNER-acme}" "${STUB_REPO_NAME-$(basename "$t")}" ;;
+    "api repos/acme/primary/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -105,6 +113,8 @@ git init -q --bare -b main "$O"
     git add -A && git commit -q -m base && git remote add origin "$O" && git push -q origin main
 ) || { echo "FAIL: fixture setup" >&2; exit 1; }
 git clone -q "$O" "$P"
+git -C "$P" config "url.$O.insteadOf" https://github.com/acme/primary.git
+git -C "$P" remote set-url origin https://github.com/acme/primary.git
 for k in diff.evil.command diff.evil.textconv filter.evil.clean filter.evil.smudge; do git -C "$P" config "$k" "touch $CANARY"; done
 GCD="$P/.git"; LEDGER="$GCD/cr-critic-scores.jsonl"
 
@@ -229,8 +239,14 @@ reset; audit STUB_CHECKCI_RC=1; expect_none "T3.3 check-ci exit 1" 6; eq "$(call
 reset; audit STUB_CHECKCI_RC=2; expect_none "T3.3 check-ci exit 2 (DEADLINE-PENDING)" 6
 has "$err" "check-ci" "T3.3 the refusal names check-ci"
 reset; audit CR_APP=0 CR_PROFILE=none CR_BOT_USER_ID=4242 CHECK_CI_DISTINCT_DEADLINE=1
-eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120 --except-context codeowner-review-gate" "T3.22 check-ci argv is exact"
+eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120 --except-context $EXCEPT_NAME" "T3.22 check-ci argv is exact, the excepted name read from the maintainer fixture"
 eq "$(cat "$LOG/checkci.env" 2>/dev/null)" "CR_APP=unset CR_PROFILE=unset CR_BOT_USER_ID=unset CHECK_CI_DISTINCT_DEADLINE=unset" "T3.22 check-ci sees the four vars unset"
+mv "$EXCEPT_FIX" "$tmp/except-fixture.aside"
+reset; audit
+mv "$tmp/except-fixture.aside" "$EXCEPT_FIX"
+eq "$(cat "$LOG/checkci.argv" 2>/dev/null)" "7 --max-wait 120" "T3.22 adopter machine (no maintainer fixture): check-ci gets no --except-context"
+eq "$rc" 0 "T3.22 adopter machine: stage 1 completes and the audit succeeds"
+eq "$(called)" yes "T3.22 adopter machine: the audit goes on to the critic"
 reset; newpr 'mkdir -p .github/workflows && echo x > .github/workflows/x.yml'
 audit; expect_none "T3.3 a diff touching the lint surface" 6
 has "$err" "16d" "T3.3 the lint-surface refusal names 16d"
@@ -262,6 +278,57 @@ reset; ln -s "$A" "$tmp/anchor-link"
 audit HIMMEL_REPO="$tmp/anchor-link"
 eq "$rc/$(audits)" "0/1" "HIMMEL_REPO spelled through a symlink to the anchor writes the row"
 eq "$(cat "$LOG/pco.repo" 2>/dev/null)" "$tmp/anchor-link" "the pr-check-outside.sh call receives the caller's HIMMEL_REPO, not the audit's own root"
+eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 no --target: the fetch names the cwd's top level as its target"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 no --target: the PR is read from the cwd repository's slug"
+eq "$(cat "$LOG/rc.argv" 2>/dev/null)" "--target $P --outside 7" "Q1 no --target: ready-check --outside is pointed at the cwd's top level"
+
+target_audit() {
+    local dir="$1"; shift
+    out=$(cd "$dir" && env HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="$H" STUB_CR_STATUSES="$CR_OK" \
+        bash "$AUDIT" --pr 7 --head "$H" "$@" 2>"$tmp/err"); rc=$?
+    err=$(cat "$tmp/err")
+}
+reset; newpr 'echo target >> f.txt'
+target_audit "$A" --target "$P"
+expect_row "Q1 --target names a repository other than the cwd (the anchor)" pass ""
+eq "$(cat "$LOG/pco.argv" 2>/dev/null)" "--pr 7 --head $H --target $P --fetch-only" "Q1 --target: the fetch is passed the target"
+eq "$(git -C "$P" rev-parse --verify --quiet refs/himmel/outside/7 2>/dev/null)" "$H" "Q1 --target: the PR head is in the target"
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 --target: the PR is read from the target's slug (gh repo view ran in the target, not the anchor)"
+eq "$(cat "$LOG/rc.argv" 2>/dev/null)" "--target $P --outside 7" "Q1 --target: ready-check --outside is pointed at the target"
+if [ -e "$A/.git/cr-critic-scores.jsonl" ] || [ -e "$A/.git/outside-audits" ]; then fail "Q1 --target: the anchor got a ledger or a report"; else pass "Q1 --target: the anchor got no ledger and no report"; fi
+reset; out=$(cd "$A" && env GH_REPO=evil/elsewhere HOME="$tmp/home" PATH="$tmp/bin:$PATH" LOG="$LOG" HIMMEL_REPO="$A" STUB_OID="$H" STUB_CR_STATUSES="$CR_OK" \
+    bash "$AUDIT" --pr 7 --head "$H" --target "$P" 2>"$tmp/err"); rc=$?
+expect_row "Q1 a caller's GH_REPO" pass ""
+has "$(cat "$LOG/gh-prview.argv" 2>/dev/null)" "GH_REPO=acme/primary pr view 7 " "Q1 a caller's GH_REPO does not steer the PR read off the target"
+eq "$(cat "$LOG/gh-repoview.argv")" "GH_REPO=" "Q1 a caller's GH_REPO never reaches the audit's slug read"
+git -C "$P" remote add upstream https://github.com/upstream/primary.git
+reset; STUB_REPO_OWNER=upstream target_audit "$A" --target "$P"
+expect_none "Q1 two remotes: gh's default is not origin" 2
+has "$err" "is not upstream/primary, the repository gh resolves" "Q1 two remotes: the refusal names gh's repository"
+for log in rc gh-prview pco; do
+    eq "$([ -e "$LOG/$log.argv" ] && echo ran)" "" "Q1 two remotes: $log not run"
+done
+git -C "$P" remote remove upstream
+git -C "$P" config --add remote.origin.url https://github.com/acme/primary.git
+reset; target_audit "$A" --target "$P"
+expect_none "Q1 an origin with two URLs" 2
+has "$err" "the target's origin has 2 URLs; exactly one is required" "Q1 two origin URLs: the refusal names the count"
+eq "$([ -e "$LOG/rc.argv" ] && echo ran)" "" "Q1 multiple origin URLs: ready-check not run"
+git -C "$P" config --replace-all remote.origin.url https://github.com/acme/primary.git
+for bad in 'ac me' 'acme;x' 'acme/x' ''; do
+    reset; STUB_REPO_OWNER="$bad" target_audit "$A" --target "$P"
+    expect_none "Q1 an owner outside [A-Za-z0-9._-] ('$bad')" 2
+    has "$err" "cannot resolve the repository" "Q1 an owner outside [A-Za-z0-9._-] ('$bad'): the refusal names it"
+    reset; STUB_REPO_NAME="$bad" target_audit "$A" --target "$P"
+    expect_none "Q1 a name outside [A-Za-z0-9._-] ('$bad')" 2
+    has "$err" "cannot resolve the repository" "Q1 a name outside [A-Za-z0-9._-] ('$bad'): the refusal names it"
+done
+reset; mkdir -p "$tmp/not-a-repo-dir"
+target_audit "$P" --target "$tmp/not-a-repo-dir"
+expect_none "Q1 a --target outside any git work tree" 2
+has "$err" "not inside a git work tree" "Q1 a --target outside any git work tree: the refusal names it"
+reset; target_audit "$P" --target
+expect_none "Q1 --target with no directory is a usage error" 2
 
 for cp in 342200252 342200253 342200254 342200255 342200256 342201246 342201247 342201250 342201251 \
           342200213 342200214 342200215 342200216 342200217 357273277; do
@@ -438,7 +505,7 @@ expect_row "T3.19 a trust-path hit stays pass" pass ""
 has "$(cat "$(last report)" 2>/dev/null)" "scripts/lib/x.sh" "T3.19 the hit is flagged in the report"
 reset; audit STUB_BRANCH=fork-only-branch
 eq "$rc/$(last branch)" "0/fork-only-branch" "T3.19 a fork branch absent from the base repo completes"
-eq "$(cat "$LOG/tp.argv" 2>/dev/null)" "acme/widget 7 $H main $A" "T3.19 trust_path_check reads the default branch, never headRefName"
+eq "$(cat "$LOG/tp.argv" 2>/dev/null)" "acme/primary 7 $H main $A" "T3.19 trust_path_check reads the default branch, never headRefName"
 reset; newpr 'printf "\000\001bin" > blob.bin'
 audit; expect_row "T3.19 a binary file stays pass" pass ""
 has "$(cat "$(last report)" 2>/dev/null)" "blob.bin" "T3.19 the binary file is flagged in the report"

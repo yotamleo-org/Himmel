@@ -73,6 +73,7 @@
     {
       "name": "telegram-himmel",
       "source": "./plugins/telegram-himmel",
+      "version": "0.0.27",
       "description": "[yotamleo fork] Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. Forked from telegram@claude-plugins-official v0.0.6 — see marketplace/plugins/telegram-himmel/README.md.",
       "author": {
         "name": "Anthropic (upstream) / yotamleo (fork)"
@@ -124,21 +125,6 @@
         "vendored",
         "skills",
         "context-floor"
-      ]
-    },
-    {
-      "name": "i-have-adhd",
-      "source": "./plugins/i-have-adhd",
-      "description": "[himmel vendor, no carried delta] ayghri/i-have-adhd's Claude Code plugin, copied verbatim at commit 1ecea199: one disable-model-invocation skill (/i-have-adhd) that shapes output for an ADHD reader, plus a SessionStart hook that injects it only when ~/.claude/.i-have-adhd-always exists. No per-prompt hook, no network, no writes. See marketplace/plugins/i-have-adhd/README.md.",
-      "author": {
-        "name": "Ayoub G. (upstream) / yotamleo (vendor)"
-      },
-      "license": "MIT",
-      "keywords": [
-        "himmel",
-        "vendored",
-        "output-style",
-        "adhd"
       ]
     },
     {
@@ -402,6 +388,26 @@
         "url": "https://github.com/cathrynlavery"
       },
       "homepage": "https://github.com/cathrynlavery/diagram-design"
+    },
+    {
+      "name": "archify",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/tt-a1i/archify.git",
+        "path": "archify",
+        "sha": "fdca69ddb12499a0f1c9264f1857a8410bf3df49"
+      },
+      "description": "[tt-a1i/archify, Apache-2.0 (historical MIT preserved), vendor + attribution only, no carried delta] Diagram skill: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline and waterfall diagrams as standalone HTML with SVG/WebM export. Root-skill shape: git-subdir path archify (SKILL.md at the subdir root; the companion archify-pr skill is not packaged). Runtime is local Node; a bounded 24 h update-awareness check calls archify.si and is disabled with ARCHIFY_UPDATE_CHECK_DISABLED=1. Explicit HTTPS git url, pinned to a full sha fdca69ddb12499a0f1c9264f1857a8410bf3df49 per himmel supply-chain policy. Design kit, design-diagram add-on only (UNPROVEN shape, never the design core).",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
+      "author": {
+        "name": "tt-a1i",
+        "url": "https://github.com/tt-a1i"
+      },
+      "homepage": "https://github.com/tt-a1i/archify",
+      "license": "Apache-2.0"
     },
     {
       "name": "builder-visual",

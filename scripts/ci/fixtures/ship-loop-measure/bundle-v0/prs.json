@@ -1,0 +1,122 @@
+[
+ {
+  "number": 9101,
+  "title": "fixture 9101",
+  "createdAt": "2026-12-10T08:00:00Z",
+  "mergedAt": "2026-12-10T10:00:00Z",
+  "headRefName": "fix/acme-9101-v0",
+  "headRefOid": "91a2000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f910100000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 2,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "91a1000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "91a2000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  }
+ },
+ {
+  "number": 9102,
+  "title": "fixture 9102",
+  "createdAt": "2026-12-10T11:00:00Z",
+  "mergedAt": "2026-12-10T14:00:00Z",
+  "headRefName": "fix/acme-9102-v0",
+  "headRefOid": "92b3000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f910200000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 3,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "92b1000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "92b2000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    },
+    {
+     "commit": {
+      "oid": "92b3000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  }
+ },
+ {
+  "number": 9103,
+  "title": "fixture 9103",
+  "createdAt": "2026-12-10T15:00:00Z",
+  "mergedAt": "2026-12-10T16:00:00Z",
+  "headRefName": "fix/acme-9103-v0",
+  "headRefOid": "93c1000000000000000000000000000000000000",
+  "baseRefOid": "0f00000000000000000000000000000000000000",
+  "mergeCommit": {
+   "oid": "f910300000000000000000000000000000000000"
+  },
+  "author": {
+   "login": "yotamleo"
+  },
+  "commits": {
+   "totalCount": 1,
+   "nodes": [
+    {
+     "commit": {
+      "oid": "93c1000000000000000000000000000000000000",
+      "parents": {
+       "totalCount": 1
+      }
+     }
+    }
+   ]
+  },
+  "reviewThreads": {
+   "totalCount": 0,
+   "nodes": []
+  }
+ }
+]

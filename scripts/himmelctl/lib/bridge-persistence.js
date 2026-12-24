@@ -236,6 +236,13 @@ function xmlEscape(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function lintPlist(file) {
+  if (!which('plutil')) return { ok: true };
+  const r = spawnSync('plutil', ['-lint', file], { encoding: 'utf8' });
+  if (r.error || r.status === 0) return { ok: true };
+  return { ok: false, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
+}
+
 function launchAgentLoaded() {
   if (!haveLaunchctl()) return null;
   const r = spawnSync('launchctl', ['print', `${launchDomain()}/${LAUNCHD_LABEL}`], { encoding: 'utf8' });
@@ -293,9 +300,14 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
       fs.mkdirSync(path.dirname(plistPath), { recursive: true });
       const tmp = `${plistPath}.tmp-${process.pid}`;
       fs.writeFileSync(tmp, rendered, 'utf8');
+      const lint = lintPlist(tmp);
+      if (!lint.ok) {
+        fs.unlinkSync(tmp);
+        throw Object.assign(new Error(`plutil -lint rejected the rendered plist: ${lint.out}`), { lintFailed: true });
+      }
       fs.renameSync(tmp, plistPath);
     } catch (e) {
-      const detail = `failed to write ${plistPath}: ${e.message}`;
+      const detail = e.lintFailed ? `${e.message} — nothing was written to ${plistPath}` : `failed to write ${plistPath}: ${e.message}`;
       return bootedOut
         ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — the old job was already booted out, so the bridge is NOT running. Remediation: fix the error and re-run.`)
         : { ok: false, actions: [], detail };
