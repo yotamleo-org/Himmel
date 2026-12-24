@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: on a ledger of 20,000 requests and rulings, the three steps that took most of a release state read each need under 1.5 seconds of computing, name the right rows, and one added void ruling changes the answer at once.
+# evidence: on ledgers of 20,000 to 40,000 requests and rulings, the three steps that took most of a release state read each need under 1.5 seconds of computing, name the right rows, and one added void ruling changes the answer at once.
 # verify: fix
 # mutate: scripts/jira/src/release/request-queue.ts::.filter((q) => stranded(q, phases));
 # not-shown: the station's real ledger, which is private; there one full read went from 27.1 to 3.8 seconds of computing with the same output, byte for byte (https://nodejs.org/api/process.html#processcpuusagepreviousvalue)
@@ -35,14 +35,14 @@ const { reduce } = await from('reducer');
 const N = 20_000, V = 'v1.0.0', ts = '2026-12-01T00:00:00.000Z';
 const op = { kind: 'add', from_v: null, to_v: V };
 const chain = (rows) => ({ rows, verified: rows, bad: [], badKeys: new Set(), unparseable: false, head: '' });
-const ids = [...Array(N).keys()];
+const ids = [...Array(N).keys()], twice = [...Array(2 * N).keys()];
 const ruling = (i, phase) => ({ id: `R-${i}`, epoch: 1, req: `Q-${i}`, ts, verb: 'add', key: `X-${i}`, op, outcome: 'approved', class: 'bug', sector: '', ground: '', reason: '', supersedes: [], authority: { kind: 'rm', ref: null }, phase });
-const ledger = (decisions, extra) => ({
+const ledger = (decisions, extra, rows = ids) => ({
   decl: { project: 'X', release: V, versions: [V], current: V, mode: 'live', decision: 'd', ts }, baselines: [], base_history: [],
-  rulings: chain([...ids.map((i) => ruling(i, 'receipted')), ...extra]),
+  rulings: chain([...rows.map((i) => ruling(i, 'receipted')), ...extra]),
   operator: chain(ids.slice(0, decisions).map((i) => ({ id: `O-${i}`, kind: 'decision', ts, decision: null, keys: [`X-${i}`], op: 'add', from_v: null, to_v: V }))),
   events: chain([]),
-  requests: chain(ids.map((i) => ({ req: `Q-${i}`, ts, from: 'x', verb: 'add', key: `X-${i}`, from_v: null, to_v: V, why: '', evidence: null, state: `ruled:R-${i}` }))),
+  requests: chain(rows.map((i) => ({ req: `Q-${i}`, ts, from: 'x', verb: 'add', key: `X-${i}`, from_v: null, to_v: V, why: '', evidence: null, state: `ruled:R-${i}` }))),
 });
 const step = (name, fn, read) => {
   const t0 = process.cpuUsage();
@@ -51,12 +51,12 @@ const step = (name, fn, read) => {
   const ms = Math.round((user + system) / 1000);
   console.log(`${name}: ${read(out)}; ${ms < 1500 ? 'quick' : 'SLOW'} (${ms} ms of computing)`);
 };
-const same = ledger(0, []), changed = ledger(0, [ruling(7, 'void')]), owed = ledger(1_500, []);
+const same = ledger(0, [], twice), changed = ledger(0, [ruling(7, 'void')], twice), owed = ledger(1_500, []);
 step('void, unchanged', () => voidedRequests(same), (r) => `[${r.map((q) => q.req)}]`);
 step('void, one row added', () => voidedRequests(changed), (r) => `[${r.map((q) => q.req)}]`);
 step('owed placements', () => decisionStatus(owed, () => [], () => null), (r) => `${r.length} rows, all with their own request and ruling: ${r.every((x) => x.last_request?.id === x.key.replace('X', 'Q') && x.ruling?.id === x.key.replace('X', 'R'))}`);
 const admissions = ids.map((i) => ({ ts, version: V, key: `X-${i}`, kind: 'filed', actor: 'x' }));
-step('ticket records', () => reduce({ ...same, issues: new Map(), mirrorSync: ts, admissions }).records, (r) => `${r.length} rows, all with their own ruling: ${r.every((x) => x.placement === 'in' && x.ruling === x.key.replace('X', 'R') && x.bookkeeping === 'admission:filed')}`);
+step('ticket records', () => reduce({ ...ledger(0, []), issues: new Map(), mirrorSync: ts, admissions }).records, (r) => `${r.length} rows, all with their own ruling: ${r.every((x) => x.placement === 'in' && x.ruling === x.key.replace('X', 'R') && x.bookkeeping === 'admission:filed')}`);
 EOF
 
 echo "1. the real release code on a generated ledger"

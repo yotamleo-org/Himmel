@@ -14,6 +14,7 @@ const ts = '2026-12-01T00:00:00.000Z';
 const op = { kind: 'add' as const, from_v: null, to_v: V };
 const chain = <T>(rows: T[]): Chain<T> => ({ rows, verified: rows, bad: [], badKeys: new Set(), unparseable: false, head: '' });
 const ids = [...Array(N).keys()];
+const twice = [...Array(2 * N).keys()];
 
 const ruling = (i: number, phase: RulingRow['phase']): RulingRow => ({
   id: `R-${i}`, epoch: 1, req: `Q-${i}`, ts, verb: 'add', key: `X-${i}`, op, outcome: 'approved', class: 'bug',
@@ -24,14 +25,14 @@ const asked = (i: number): RequestRow => ({
 }) as RequestRow;
 const decided = (i: number): OperatorRow => ({ id: `O-${i}`, kind: 'decision', ts, decision: null, keys: [`X-${i}`], op: 'add', from_v: null, to_v: V });
 
-const ledger = (decisions: number, extra: RulingRow[] = []): Loaded => ({
+const ledger = (decisions: number, extra: RulingRow[] = [], rows = ids): Loaded => ({
   k: Buffer.alloc(0),
   decl: { project: 'X', release: V, versions: [V], current: V, mode: 'live', decision: 'd', ts },
   baselines: [], base_history: [],
-  rulings: chain([...ids.map((i) => ruling(i, 'receipted')), ...extra]),
+  rulings: chain([...rows.map((i) => ruling(i, 'receipted')), ...extra]),
   operator: chain(ids.slice(0, decisions).map(decided)),
   events: chain([]),
-  requests: chain(ids.map(asked)),
+  requests: chain(rows.map(asked)),
 });
 
 function timed<T>(fn: () => T): { out: T; ms: number } {
@@ -43,8 +44,8 @@ function timed<T>(fn: () => T): { out: T; ms: number } {
 
 describe('the cost of one read of the release state', () => {
   it('finds the voided requests, and one new void row changes the answer', () => {
-    expect(voidedRequests(ledger(0))).toEqual([]);
-    const { out, ms } = timed(() => voidedRequests(ledger(0, [ruling(7, 'void')])));
+    expect(voidedRequests(ledger(0, [], twice))).toEqual([]);
+    const { out, ms } = timed(() => voidedRequests(ledger(0, [ruling(7, 'void')], twice)));
     expect(out.map((q) => q.req)).toEqual(['Q-7']);
     expect(ms).toBeLessThan(BUDGET_MS);
   });
