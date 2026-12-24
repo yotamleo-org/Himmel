@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: CLAUDE.md lets the two proof lines stand in any commit of a branch, the check that reads them accepts a later commit, and CLAUDE.md stays within its size limit.
-# mutate: limits/soft.tsv::claude-md.himmel-bytes
+# mutate: limits/soft.tsv::rule texts the operator approved that day
 # not-shown: the push hooks around that check, and whether an agent follows the sentence (https://github.com/yotamleo-org/Himmel)
 # verify: fix
 set -u
