@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a merge whose owed lines cannot be written to the owe spool ends with exit 29 and says to re-run, a re-run writes only the rows the spool lacks, and the merge-rows helper warns with the ticket key on a garbled GitHub answer and on a PR that is not a number.
+# verify: fix
 # mutate: scripts/handover/merge-on-green.sh:806
-# not-shown: the live merge call and the gate's refusals before it, the status-log row check, the ready-check item and the close reader's own refusal, which the unit suites cover
+# not-shown: the live merge call (https://cli.github.com/manual/gh_pr_merge) and the gate's refusals before it, the status-log row check, the ready-check item and the close reader's own refusal, which the unit suites cover
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

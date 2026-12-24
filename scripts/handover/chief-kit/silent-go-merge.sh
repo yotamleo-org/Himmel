@@ -281,7 +281,7 @@ merge_press() {
                 || echo "silent-go-merge: the chief doc line for PR $pr was not written" >&2
             [ "$contract" != no ] \
                 || row owed "$pr" "$head" contract-no "merge timer: PR #$pr merged with contract=no, so the ticket is not complete: dispatch its next slice"
-            row owed "$pr" "$head" owed-missing "merge timer: PR #$pr merged, but owed lines are missing from the owe spool (merge-on-green rc=29) and the timer does not press it again: on this station, with the same state dir, run: cd \"$REPO\" && bash scripts/handover/merge-on-green.sh $pr${jt:+ $jt} --go \"$GOROOT/.locks/go/$pr.$head\"" ;;
+            row owed "$pr" "$head" owed-missing "merge timer: PR #$pr merged, but owed lines are missing from the owe spool or could not be checked (merge-on-green rc=29) and the timer does not press it again: on this station, with the same state dir, run: cd \"$REPO\" && bash scripts/handover/merge-on-green.sh $pr${jt:+ $jt} --go \"$GOROOT/.locks/go/$pr.$head\"" ;;
         28)
             hold "$pr" "$head" "$class" not-pressed ;;
         *)
