@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The Status page shows a path on an external Mac disk, under /Volumes, as "(file)", also when the disk name has a space, and leaves a route such as /api/status as it is.
+# evidence: The Status page shows a path on an external Mac disk, under /Volumes, as "(file)", also when the disk name has a space, and leaves a route such as /api/status as it is. (its rows: https://bun.sh/docs/cli/test)
 # not-shown: the page on a real Mac with its work folders on an external disk (https://developer.apple.com/documentation/foundation/filemanager)
+# verify: fix
 # tools: bun
 # mutate: scripts/config-ui/status-reader.ts::usr|private|Volumes
 set -u
