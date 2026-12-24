@@ -3398,8 +3398,8 @@ st_reuse=$(
   # shellcheck disable=SC2034  # read by the functions just evaluated
   suite_ident=$(proc_tree_process_identity "$_p") watch_pid=''
   _suite_stop
-  wait "$_p" 2>/dev/null
-  st_alive "$_p" || printf 'stopped'
+  st_wait '! st_alive "$_p"' && printf 'stopped'
+  kill "$_p" 2>/dev/null
 )
 if [ "$st_reuse" = 'kept stopped' ]; then
   pass "51: a reused process number is left alone, the recorded process is stopped"
