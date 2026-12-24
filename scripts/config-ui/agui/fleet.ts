@@ -1074,7 +1074,8 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
   const refill = async (h: Head): Promise<boolean> => {
     while (h.more && h.i >= h.lines.length) {
       const got = await tailRead(h.path, h.file.st, seam);
-      if (!got || got.reset) return false;
+      if (!got) { h.more = false; break; }
+      if (got.reset) return false;
       take(h, got);
     }
     return true;
