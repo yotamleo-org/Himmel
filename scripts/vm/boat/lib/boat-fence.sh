@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # boat-fence.sh — the one list of paths that never leave the station for a boat sandbox (sourced).
 # secret_path <path>: exit 0 when the path is fenced, 1 when it may be sent.
-# session_files <root> <base commit | none> <NUL-separated list> [<folder that holds the copies>]: print the listed files that have the shape of a recorded session
-#   or cannot be read, except a file equal to the base commit; any other exit than 0 means they were not judged.
+# session_files <root> <base commit | none> <NUL-separated list> [<folder that holds the copies>]: print the listed files that have the shape of a recorded session or cannot be read, except a file equal to the base commit; any other exit than 0 means they were not judged.
 
 secret_path() {
     case "/$1" in
