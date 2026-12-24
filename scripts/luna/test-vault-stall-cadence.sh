@@ -1058,6 +1058,16 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$V/.git/hooks/pre-commit"
 run_ac >/dev/null
 assert_eq "T66c control: off main a PR-lane path is committed" "docs/probe.md " "$(head_files)"
 
+mkdir -p "$TMP/clock"
+real_date="$(command -v date)"
+cat >"$TMP/clock/date" <<SHIM
+#!/usr/bin/env bash
+if [ "\$*" = "+%s" ]; then cat "$TMP/clock/now"; else exec "$real_date" "\$@"; fi
+SHIM
+chmod +x "$TMP/clock/date"
+"$real_date" +%s >"$TMP/clock/now"
+PATH="$TMP/clock:$PATH"
+
 mkvault
 seen_of() { printf '%s/staged-seen.%s' "$S" "$(printf '%s' "$(cd "$V" && pwd -P)" | cksum | cut -d' ' -f1)"; }
 seed_seen() {
@@ -1205,13 +1215,6 @@ out="$(run_sut)"
 assert_has "T75 once the quiet time is over, a sync that had its turns is a STALL" "vault-stall: STALL (1 staged" "$out"
 
 mkvault
-mkdir -p "$TMP/clock"
-real_date="$(command -v date)"
-cat >"$TMP/clock/date" <<SHIM
-#!/usr/bin/env bash
-if [ "\$*" = "+%s" ]; then cat "$TMP/clock/now"; else exec "$real_date" "\$@"; fi
-SHIM
-chmod +x "$TMP/clock/date"
 base=$(($(date +%s) - 36000))
 at() { echo $((base + ($1 * 60 + $2 - 947) * 60)); }
 echo synced >"$V/sync.md"; git -C "$V" add sync.md
@@ -1224,10 +1227,80 @@ for hm in "15 55" "16 00" "16 10" "16 15" "16 25" "16 30" "21 45"; do
     case "$m" in 00 | 15 | 30 | 45) ;; *) other_commit clip.md "$(at "$h" "$m")"; continue ;; esac
     [ "$h" -lt 21 ] || other_commit clip.md "$(at 21 43)"
     at "$h" "$m" >"$TMP/clock/now"
-    timeline="$timeline$h:$m $(PATH="$TMP/clock:$PATH" run_sut | grep -m1 -oE 'vault-stall: (ok|STALL)' | cut -d' ' -f2); "
+    timeline="$timeline$h:$m $(run_sut | grep -m1 -oE 'vault-stall: (ok|STALL)' | cut -d' ' -f2); "
 done
 assert_eq "T76 the 2026-11-21 times: sync last at 15:47, other commits landing, STALL at the 16:30 pass" \
     "16:00 ok; 16:15 ok; 16:30 STALL; 21:45 STALL; " "$timeline"
+"$real_date" +%s >"$TMP/clock/now"
+
+checked_vault() {
+    mkvault
+    echo note >"$V/notes.md"; git -C "$V" add notes.md
+    other_commit clip.md "$(ago 0)"
+    seed_seen "$(ago 180)" notes.md
+}
+assert_unchecked() {
+    assert_has "$1 is reported as not checked" "vault-stall: ALERT stuck-check-failed" "$2"
+    assert_not_has "$1 is not ok" "vault-stall: ok" "$2"
+    assert_not_has "$1 is no STALL" "vault-stall: STALL" "$2"
+}
+
+checked_vault
+HOME="$TMP/home" CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/dedupe" CADENCE_ALERT_SEND_CMD="$TMP/sender.sh" \
+    bash "$ROOT/scripts/luna/cadence-alert.sh" fail vault-stall "an earlier stall" >/dev/null 2>&1
+mark="$(find "$TMP/dedupe" -type f)"
+assert_eq "T77 setup: an alert stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
+out="$(TMPDIR="$TMP/nowhere" run_sut)"; rc=$?
+assert_eq "T77 exits 0" "0" "$rc"
+assert_unchecked "T77 a pass without a scratch folder" "$out"
+assert_eq "T77 the alert still stands" "yes" "$([ -f "$mark" ] && echo yes || echo no)"
+
+for what in tree commit; do
+    mkvault
+    echo note >"$V/notes.md"; git -C "$V" add notes.md
+    GIT_COMMITTER_DATE="@$(ago 30) +0000" git -C "$V" commit -q -m sync
+    obj="$(git -C "$V" rev-parse HEAD)"; [ "$what" = commit ] || obj="$(git -C "$V" rev-parse 'HEAD^{tree}')"
+    echo again >"$V/notes.md"; git -C "$V" add notes.md
+    other_commit clip.md "$(ago 0)"
+    seed_seen "$(ago 60)" notes.md
+    rm -f "$V/.git/objects/${obj:0:2}/${obj:2}"
+    assert_unchecked "T78 a history with an unreadable $what" "$(run_sut)"
+done
+
+checked_vault
+chmod 000 "$(seen_of)"
+if [ -r "$(seen_of)" ]; then echo "SKIP T79 an unreadable record (this user reads every file)"; else
+    assert_unchecked "T79 a record that cannot be read" "$(run_sut)"
+    chmod 600 "$(seen_of)"
+    assert_eq "T79 the record keeps the path's time" "$(ago 180)" "$(seen_time notes.md)"
+fi
+
+checked_vault
+mkdir "$(seen_of).tmp"
+assert_unchecked "T80 a record that cannot be written" "$(run_sut)"
+
+mkvault
+git -C "$V" checkout -q --orphan unborn
+seed_seen "$(ago 180)" README.md
+assert_has "T81 control: a branch without a commit is checked" "vault-stall: STALL (3 staged" "$(run_sut --dry-run)"
+
+mkvault
+odd_a=$'\002a.md'; odd_b=$'\002b.md'
+for p in "$odd_a" "$odd_b" notes.md; do echo n >"$V/$p"; git -C "$V" add -- "$p"; done
+GIT_COMMITTER_DATE="@$(ago 30) +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" notes.md
+assert_has "T82 names that start with 0x02 do not hide what their commit held" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$(run_sut)"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 30) +0000" git -C "$V" commit -q -m sync
+echo again >"$V/notes.md"; git -C "$V" add notes.md
+for m in 600 599 598 597 596 595 594; do other_commit clip.md "$(ago "$m")"; done
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" notes.md
+assert_has "T83 backdated commits do not hide an older commit that held the note" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$(run_sut)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

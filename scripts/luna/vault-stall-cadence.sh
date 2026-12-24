@@ -25,7 +25,7 @@
 # DETECT: staged paths exist AND the newest commit is older than VAULT_STALL_MIN minutes (default 25,
 # two missed syncs) OR a staged path is stuck: a pass first saw it that long ago (record
 # <state dir>/staged-seen.<cksum of the vault>; a commit holding the path restarts it, an unstaged path
-# leaves it, the script's own repair commit restarts the wait; --dry-run never writes it; broken = empty).
+# leaves it, the script's own repair commit restarts the wait; --dry-run never writes it; garbled = empty; a check that fails alerts, never ok).
 # The refusal is reproduced by running the vault's own pre-commit hook, fixers included, in a scratch
 # repo holding the vault's index and only the STAGED blobs (plus the hook's config and scripts/): what
 # the sync's commit saw, as the no-stash hook reads a working tree that may have moved on since. The
@@ -431,25 +431,34 @@ seen_file() {
     printf '%s/staged-seen.%s' "$STATE_DIR" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
 }
 stuck_paths() {
-    local vault="$1" dry="$2" now="$3" thr="$4" file work since summary rep=0
+    local vault="$1" dry="$2" now="$3" thr="$4" file work since summary rep=0 rc=0
     STUCK=0 STUCK_AGE=0
     file="$(seen_file "$vault")"
     work="$(tmpdir)" || return 1
     git -C "$vault" diff --cached --no-renames --name-only -z | LC_ALL=C tr '\n\0' '\001\n' >"$work/staged" \
         || { rm -rf "$work"; return 1; }
     : >"$work/seen"; : >"$work/log"; : >"$work/new"
-    if [ -f "$file" ] && [ "$(tail -c 1 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 00 ]; then
-        LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen"
+    if [ -f "$file" ]; then
+        [ -r "$file" ] || { rm -rf "$work"; return 1; }
+        if [ "$(tail -c 1 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 00 ]; then
+            LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen" || { rm -rf "$work"; return 1; }
+        fi
     fi
-    since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")"
-    [ -z "$since" ] || git -C "$vault" log --no-show-signature --since="@$since +0000" --diff-merges=first-parent --no-renames --name-only -z --format='%x02%ct' 2>/dev/null \
-        | LC_ALL=C tr '\n\0' '\001\n' >"$work/log"
+    since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
+    if [ -n "$since" ] && git -C "$vault" rev-parse -q --verify HEAD >/dev/null; then
+        git -C "$vault" log --no-show-signature --format='%ct %H' >"$work/all" 2>/dev/null || { rm -rf "$work"; return 1; }
+        LC_ALL=C awk -v s="$since" '$1 + 0 >= s + 0 { print $2 }' "$work/all" >"$work/revs" || { rm -rf "$work"; return 1; }
+        if [ -s "$work/revs" ]; then
+            git -C "$vault" log --no-show-signature --no-walk --stdin --diff-merges=first-parent --no-renames --name-only -z \
+                --format='/%ct' <"$work/revs" 2>/dev/null | LC_ALL=C tr '\n\0' '\001\n' >"$work/log" || { rm -rf "$work"; return 1; }
+        fi
+    fi
     if [ -f "$STATE_DIR/remediated.tsv" ]; then
         rep="$(awk -F'\t' -v v="$vault" -v now="$now" '$3 == v && $1 + 0 <= now && $1 + 0 > m { m = $1 + 0 } END { printf "%d", m }' "$STATE_DIR/remediated.tsv")"
     fi
     summary="$(LC_ALL=C awk -v now="$now" -v thr="$thr" -v rep="$rep" -v out="$work/new" '
         kind == "log" {
-            if (sub(/^\002/, "")) { ct = $0 + 0; head = 1; next }
+            if (sub(/^\//, "")) { ct = $0 + 0; head = 1; next }
             if (head) { sub(/^\001/, ""); head = 0 }
             if (ct > held[$0]) held[$0] = ct
             next
@@ -465,16 +474,18 @@ stuck_paths() {
             printf "%d %s\n", t, $0 > out
             if (now - (t < rep + 0 ? rep : t) >= thr * 60) { n++; if (now - t > oldest) oldest = now - t }
         }
-        END { printf "%d %d", n, int(oldest / 60) }' kind=log "$work/log" kind=seen "$work/seen" kind=staged "$work/staged")" \
-        && read -r STUCK STUCK_AGE <<<"$summary"
+        END { printf "%d %d", n, int(oldest / 60) }' kind=log "$work/log" kind=seen "$work/seen" kind=staged "$work/staged")" || { rm -rf "$work"; return 1; }
+    read -r STUCK STUCK_AGE <<<"$summary" || { rm -rf "$work"; return 1; }
     if [ "$dry" -eq 0 ]; then
         if [ ! -s "$work/new" ]; then
-            rm -f "$file"
+            rm -f "$file" || rc=1
         elif ! { (umask 077 && LC_ALL=C tr '\001\n' '\n\0' <"$work/new" >"$file.tmp") && mv -f "$file.tmp" "$file"; }; then
             echo "vault-stall: cannot write $file"
+            rc=1
         fi
     fi
     rm -rf "$work"
+    return "$rc"
 }
 
 staged_entries() {
@@ -644,7 +655,8 @@ cmd_run() {
         last="$(git -C "$vault" log -1 --format=%ct 2>/dev/null)"; last="${last:-0}"
         age=$(((now - last) / 60))
     fi
-    stuck_paths "$vault" "$dry" "$now" "$((10#$thr))"
+    stuck_paths "$vault" "$dry" "$now" "$((10#$thr))" \
+        || { alert "stuck-check-failed (no scratch dir, or the index, history or record cannot be read or written)" "$dry"; return 0; }
     local quiet=0 counts
     [ "$age" -ge "$((10#$thr))" ] || quiet=1
     [ "$STUCK" -eq 0 ] || quiet=0

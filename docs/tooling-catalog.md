@@ -1699,10 +1699,16 @@ no resident poller and no tokens. Pure bash + `gh` +
   then starts again. A path is stuck when the later of that time and the
   cadence's own last repair commit is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
   number of stuck paths and the age of the oldest. `--dry-run` writes no record;
-  an unreadable or half-written one counts as nothing seen. The cadence
-  reproduces the refusal with `git hook run pre-commit` (the content fixers
-  are SKIP-ed, so nothing is rewritten). It remediates only two classes, and
-  only under `handovers/`. A shellcheck or check-json finding gets the
+  a half-written one counts as nothing seen. When this check cannot be made
+  (no scratch folder, or the index, history or record cannot be read, or the
+  record cannot be written) the pass alerts `stuck-check-failed`, prints no
+  `ok` and clears no alert. The cadence
+  reproduces the refusal with `git hook run pre-commit` in a scratch copy of
+  the staged blobs, content fixers included, so they rewrite only the copy.
+  The hook run that checks a repair in the vault skips `trailing-whitespace`
+  and `end-of-file-fixer` (only the first when the repair is for the second),
+  and the repair commit skips both. It remediates only shellcheck, check-json,
+  end-of-file-fixer and gitleaks findings, and only under `handovers/`. A shellcheck, check-json or end-of-file-fixer finding gets the
   canonical `^handovers/` exclude. A gitleaks finding whose secret fully
   matches one entry of a CLOSED shape list (lock token, 40-hex sha, revision
   token, the template's own regexes) gets that regex in `.gitleaks.toml`.

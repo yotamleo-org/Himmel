@@ -16,6 +16,7 @@ base="$(mktemp -d "${TMPDIR:?}/ev10625.XXXXXX")" || setup_error tmpdir # prim-ok
 trap 'rm -rf -- "$base"' EXIT
 mkdir -p "$base/home" "$base/vault" "$base/state" || setup_error dirs
 export HOME="$base/home"
+export VAULT_STALL_MIN=25
 vault="$(cd "$base/vault" && pwd -P)" || setup_error vault
 
 git init -q "$vault" || setup_error init
