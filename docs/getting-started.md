@@ -170,15 +170,19 @@ of the uninstaller in `~/.himmel/`.
 uninstall does with it.
 
 A starter install does not set up qmd, the local search tool. To add it later,
-install `bun`, then run this from your project's root:
+install `bun` from https://bun.sh, then run this from your project's root. It
+repeats the project install and adds qmd:
 
 ```bash
 bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd
 ```
 
-It downloads up to about 3 GB. The download and a `himmel` search collection in
-`~/.config/qmd` live in your home folder, and the qmd search server on port 8181
-serves every project on the machine.
+You should see `Wiring qmd search`. It downloads up to about 3 GB. The download and
+a `himmel` search collection in `~/.config/qmd` live in your home folder. To let
+Claude use it, also run `claude plugin install qmd@himmel --scope project`. The
+command does not start the qmd search server: with that plugin, a Claude Code
+session starts it, and on Linux so does your next login. Once started, it keeps
+running on port 8181 and serves every project on the machine.
 [What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
 lists each path and how to remove it.
 
@@ -197,12 +201,10 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 
 ### 8. Commit and merge the install
 
-Run from `~/try-himmel`. On a machine without the `pre-commit` tool the
-installer places plain git hooks, and the commit hook then refuses a commit
-made directly on `main`. (With `pre-commit` present the hooks run whatever
-your `.pre-commit-config.yaml` lists, and a starter install writes none, so
-nothing refuses.) Commit on a branch and
-fast-forward either way:
+Run from `~/try-himmel`. The installer places plain git hooks, and the commit hook
+refuses a commit made directly on `main`. (If your repository already has a
+`.pre-commit-config.yaml`, the hooks run what it lists instead.) Commit on a branch
+and fast-forward either way:
 
 ```bash
 git switch -c chore/install-himmel
@@ -214,9 +216,7 @@ git merge --ff-only chore/install-himmel
 
 Where the plain git hooks run, the commit-msg gate wants a ticket reference in
 every message (`COMMIT REJECTED: no ticket reference matched`). With no
-`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above); for a repo with
-no ticket convention, `TICKET_ID_REQUIRED=0 git commit …` switches the
-requirement off. On a repo whose `main` is branch-protected, push the branch and
+`JIRA_PROJECT_KEY` set, `#<number>` satisfies it (as above). On a repo whose `main` is branch-protected, push the branch and
 merge it through a PR instead; if your default branch has another name, use it
 in place of `main`. If the repo has an `origin`, push `chore/install-himmel`
 and merge it through a PR before step 9, because the worktree is cut from
@@ -227,11 +227,9 @@ install is in `main`'s history before step 9.)
 You should see: `git log --oneline -1` on `main` shows
 `chore: install himmel #1`, and `git status` is clean.
 
-`.claude/settings.json` carries the path of your himmel download (the status
-line and `HIMMEL_REPO` point at `~/himmel`), so the commit above bakes this
-machine's path into the project. That is fine for a throwaway; in a repo you
-share, a teammate whose download sits elsewhere needs those two values changed
-to their own path.
+The path of your himmel download is in `.claude/settings.local.json`, which git
+ignores, so the commit above does not carry it. A teammate who wants the status
+line runs the install once on their own machine.
 
 ### 9. Create the worktree, then relaunch inside it
 
@@ -337,9 +335,10 @@ bash scripts/clean.sh        # prune merged-PR worktrees
 > **Handover in your own project.** The install copies `/handover-resume`.
 > `/handover` and `/handover-setup` come with the `handover` plugin, which a
 > starter project does not enable; add it from the project's root with
-> `claude plugin install handover@himmel --scope project`. `/handover-setup` asks
-> where notes live: a vault folder or a separate git repo (either through
-> `HANDOVER_DIR`), or an inline `handovers/` folder in the repo. `/handover`
+> `claude plugin install handover@himmel --scope project`, commit the changed
+> settings and restart Claude Code. `/handover-setup` asks where notes live. Choose
+> a vault folder or a separate git repo: an inline `handovers/` folder is not found
+> from a worktree. `/handover`
 > writes into an existing tracked item, and a fresh project has none. Only a
 > himmel checkout has been shown running the commands that create an item or write
 > a note (`new-*`, end-session). The scripts that open, merge and flush a handover
@@ -394,14 +393,15 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 > [configuration.md](configuration.md#41-env--the-file-based-config). The
 > directive also can't relax any safety rail. The guards your install has still
 > apply. In a himmel checkout, a review must also pass before a PR is opened,
-> commit messages need the `Platforms tested:` and `Security reviewed:` lines,
-> and history rewrites and edits to your own settings stay refused.
+> one commit of the branch must carry the `Platforms tested:` line (for script
+> changes) and the `Security reviewed:` line (for anything but docs), and history
+> rewrites and edits to your own settings stay refused.
 
 **Enable it in the launching shell** (it's read at session start):
 
 ```bash
 HIMMEL_INITIATIVE=all claude        # the four interactive steps
-HIMMEL_INITIATIVE=prcheck,pr claude # just CR + open the PR
+HIMMEL_INITIATIVE=prcheck,pr claude # just review and open the PR
 ```
 
 An unset, falsy or typo value is **OFF** (the default). The full grammar (a
@@ -442,8 +442,8 @@ implement) and hands off.
 
 ## You're in control
 
-himmel makes the workflow *structurally* safe, but nothing is hidden, and every
-guard is yours to lift:
+himmel makes the workflow *structurally* safe, but nothing is hidden, and the
+rules are yours to read and change:
 
 - **Everything is plain files.** Rules live in [`CLAUDE.md`](../CLAUDE.md), hooks
   and permissions in `.claude/settings.json`, gates in `.pre-commit-config.yaml`.
@@ -455,25 +455,16 @@ guard is yours to lift:
   may refuse a command in an unattended session; that check is not himmel's.
   The full inventory:
   [`docs/internals/enforcement.md`](internals/enforcement.md).
-- **Nearly every guard has an off switch.** Each session hook is bypassed by an
-  env var set in the launching shell, e.g. `EDIT_ON_MAIN_OK=1 claude` to edit
-  `main`, or `READ_SECRETS_OK=1 claude` if the (deliberately strict)
-  secret-read guard blocks a file you need to inspect. A small set of gates is
-  deliberately hard (secret-leak scans, the human-only public merge). The
-  per-gate map, including that list, is in
-  [configuration.md](configuration.md); the
-  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery flow for
-  each guard.
-- **No surprise network or spend, with three named exceptions.** Optional
-  integrations are opt-in; headless Claude calls are gated; the local
-  Jira CLI talks only to your own Atlassian site. Each exception has a switch:
-  a throttled session-start update check (a plain `git fetch` of your own
-  himmel clone's remote, no data sent; `UPDATE_CHECK_DISABLE=1`); the
-  usage-cap auto-relaunch, which schedules a local session relaunch when a cap
-  approaches (`AUTO_ARM_DISABLE=1`); and `/pr-check`'s external review
-  critics, which run only where you configured their lane (`CR_PROFILE=none`
-  forces a Claude-only automated review with no external spend). The full map:
-  [configuration.md](configuration.md).
+- **A refusal tells you what to do.** Each guard names the reason and the way on.
+  [configuration.md](configuration.md) lists every guard, and the
+  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery steps.
+- **No surprise network or spend.** Optional integrations are opt-in, headless
+  Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
+  site. In your project one exception remains: `/pr-check` calls an external
+  reviewer where you configured one. A himmel checkout adds two: an update check at
+  session start (a plain `git fetch` of your own himmel clone's remote, no data
+  sent) and a scheduled relaunch near a usage cap. The settings for all three are
+  in [configuration.md](configuration.md).
 
 ## Where to go next
 

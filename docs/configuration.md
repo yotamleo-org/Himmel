@@ -840,7 +840,7 @@ and the config UI's Health page show the resolved pair.
 | `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `local` or `none` |
 | `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github`, `bitbucket` or `local-git` (`none` is env-only) |
 | `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. `#N` is always accepted too |
-| `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned (nothing reads it yet): the test command run at a head for `forge=local-git`. Once it has a reader, an unset value will make the local check refuse, so READY will be impossible |
+| `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
 To clear a choice back to detection: `git config --unset himmel.tracker` (or
 `himmel.forge`).
@@ -906,8 +906,9 @@ flag and state, and the effective set.
 
 As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
 no standing claude row. A separate `standby` list holds one Gemini API reviewer.
-It is tried only when no `hard` reviewer gave a result, not after a timeout or
-rate limit, and only in the himmel repository. The top-level `claude_floor` field is not a panel row:
+It is off unless the operator sets `CR_IMPL_FAMILY_SINCE` under `"policy"` in
+`~/.himmel/config.json`. Then it is tried only when no `hard` reviewer gave a result,
+not after a timeout or rate limit, and only in the himmel repository. The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
 out (quota), or when no non-Claude critic answered for a lasting reason, and it
 sends a loud alert to Telegram and the chief every time. The Claude API lane is
@@ -1174,15 +1175,16 @@ restart.
 
 Ordered from least to most autonomous. Every rung has an off switch; all are
 opt-in except the cap watchdogs (rung 2), which are on by default in a himmel
-checkout (a project install does not wire them):
+checkout (a project install does not wire them, the Mac setup script offers to):
 
 1. **Initiative directive** (`HIMMEL_INITIATIVE`) — the session drives
    *finished* work through review/PR/ticket/handover on its own. Warn-only;
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
-   scheduled relaunch and force a handover. The one default-on rung, but only in
-   a himmel checkout: it is wired in the checkout's own `.claude/settings.json`,
-   and the installer does not add it to a project. Kill with `AUTO_ARM_DISABLE=1`.
+   scheduled relaunch and force a handover. On by default in a himmel
+   checkout. The installer does not add it to a project, but the Mac setup script
+   `scripts/machine-setup/macos.sh` offers to turn it on for every project of your
+   user. Kill with `AUTO_ARM_DISABLE=1`.
 3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`, Telegram `/arm`) — a
    scheduled task relaunches `claude` with a handover at a chosen time.
 4. **Armed auto-merge** (`ARMAUTOMERGE=1` + `merge-on-green.sh`) — merges a
