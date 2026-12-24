@@ -77,6 +77,8 @@ scripts/security/test-security-audit-cadence.sh	8
 #   2026-12-24: four heavy suites met in one shard of #8066 and two of them ran out of time. Their rows
 #   carry the median of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
 #   claude-api from four runs, evidence/test-gate and headed-arm-worker-c from three.
+#   headed-arm-worker.sh, headed-arm-worker-d and test-suite-concurrency, which met in one shard of #8048,
+#   carry the median of the green pull request runs of the same day (seven, five and seven runs).
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
@@ -268,7 +270,7 @@ scripts/ci/test-shell-extended-nightly-issue.sh	1
 scripts/ci/test-shell-unit-dispatch-name.sh	0
 scripts/ci/test-shellcheck-pr-range.sh	38
 scripts/ci/test-site-sidebar-slugs.sh	1
-scripts/ci/test-suite-concurrency.sh	155
+scripts/ci/test-suite-concurrency.sh	180
 scripts/ci/test-suite-ledger.sh	1
 scripts/ci/test-suite-lock-brand-gap.sh	70
 scripts/ci/test-suite-lock-orphan-reaper.sh	16
@@ -500,10 +502,10 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	289
+scripts/handover/chief-kit/test-headed-arm-worker.sh	237
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	194
+scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
