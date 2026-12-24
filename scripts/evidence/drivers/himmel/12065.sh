@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/docs-audit-panel.sh::review_round="$(bash "$round_script" start
 set -uo pipefail
+# not-shown: a real critic, a real GitHub answer to the compare call (https://docs.github.com/en/rest/commits/commits#compare-two-commits), a later round's increment, a judge GO past the cap, and the way out for a branch that is stopped by exit 10.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -42,7 +43,8 @@ esac
 EOF
 chmod +x "$d/bin/gh"
 
-export HOME="$d/home" PATH="$d/bin:$PATH" PANEL_CALLS="$d/calls" HIMMEL_SECRETS_KEYRING=off GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1
+export HOME="$d/home" PATH="$d/bin:$PATH" PANEL_CALLS="$d/calls" GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1
+export HIMMEL_SECRETS_KEYRING=off
 unset HIMMEL_REPO CR_LEDGER CR_PROFILE CR_REQUIRE_CROSS_MODEL GH_TOKEN GITHUB_TOKEN
 : > "$PANEL_CALLS"
 
