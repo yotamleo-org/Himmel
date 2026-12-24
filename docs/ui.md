@@ -206,8 +206,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   own state database (`$T3CODE_HOME` or `~/.t3`, `userdata/statev2.sqlite`, opened read-only): the
   token counts T3 Code stores for each turn, priced from `scripts/lanes/lib/model-prices.tsv`, so there is
   no second collector and no second price list. A turn with no model or no price row shows its tokens
-  and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for subagents apart
-  is not added, and days are UTC. T3's Claude sessions write the transcripts the phase table already
+  and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for helpers apart
+  is added and priced at the turn's own model, and days are this machine's local days. T3's Claude sessions write the transcripts the phase table already
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
   added a second time. With no T3 Code store the card is absent. The page only reads:
   `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every

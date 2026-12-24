@@ -2,7 +2,7 @@
 # tools: bun
 # verify: fix
 # mutate: scripts/config-ui/cost.ts::if (from && dayOf(from) === picked) stepped++;
-# evidence: the cost page shows the Haiku miss rate over the extract, edit-list and relay rules: one stepped-up ask of three is 33.3% (https://www.anthropic.com/claude/haiku)
+# evidence: the cost page shows, over the extract, edit-list and relay rules, how many Haiku asks were later sent to a stronger model: one of three is 33.3% (https://www.anthropic.com/claude/haiku)
 # not-shown: real calls to Haiku, replaced by ledger rows the router writes into a scratch folder (https://www.anthropic.com/claude/haiku)
 set -u
 
@@ -28,11 +28,11 @@ try {
   const section = buildRouteSection([], rows, day);
   const rules = [...new Set(rows.filter((r) => r.event === "ask" && r.class === "leaf").map((r) => r.rule))].sort().join(", ");
   const html = renderCost({ ...buildCostModel([], day), route: section }, { open: [] });
-  const shown = html.match(/Haiku misses:[^<]*/)?.[0] ?? "no miss line";
+  const shown = html.match(/\d+ of \d+ Haiku asks? later sent[^<]*/)?.[0] ?? "no rate line";
   console.log(`Haiku rules: ${rules}`);
   console.log(shown);
-  const ok = rules === "H1, H2, W9" && shown === "Haiku misses: 1 of 3 Haiku asks stepped up to a higher class (33.3%)";
-  console.log(ok ? "EVIDENCE-CLAIM holds" : "EVIDENCE-CLAIM fails: the miss rate over the three rules is not shown");
+  const ok = rules === "H1, H2, W9" && shown === "1 of 3 Haiku asks later sent to a stronger model in the same session (33.3%)";
+  console.log(ok ? "EVIDENCE-CLAIM holds" : "EVIDENCE-CLAIM fails: the rate over the three rules is not shown");
   process.exit(ok ? 0 : 1);
 } catch (e) {
   console.log(`EVIDENCE-CLAIM fails: ${e.name} while counting`);
