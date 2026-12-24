@@ -427,9 +427,9 @@ A machine with the raw user-level wire, not the wrapped form, still guards every
 
 ## Antigravity stays vanilla outside himmel
 
-The install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
+A fresh install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
 or the bare T3 `antigravity` provider home). Only the himmel profile homes (`antigravity_chief`, `antigravity_worker`)
-carry the hooks. To opt in for every Antigravity session on the machine, run
+carry the hooks. A machine that already has the global entry keeps it until you opt out. To opt in for every Antigravity session on the machine, run
 `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks. Detail:
 [Antigravity profiles](../internals/t3-antigravity-profiles.md#the-global-backstop-is-opt-in).

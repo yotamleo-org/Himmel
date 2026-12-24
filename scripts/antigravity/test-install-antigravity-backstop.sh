@@ -266,19 +266,68 @@ mk_scratch "$TMP/sx-empty"; printf '{"profiles":{}}\n' > "$TMP/sx-empty/scripts/
 before_g="$(cat "$V/home/.gemini/config/hooks.json")"
 before_p="$(cat "$VP/prof222/config/hooks.json")"
 before_x="$(cat "$VP/$PROF_HEX/config/hooks.json")"
-for reg in "$TMP/sx-missing" "$TMP/sx-corrupt" "$TMP/sx-empty"; do
+mk_scratch "$TMP/sx-array"; printf '{"profiles":["worker"]}\n' > "$TMP/sx-array/scripts/t3/antigravity-profiles.json"
+for reg in "$TMP/sx-missing" "$TMP/sx-corrupt" "$TMP/sx-empty" "$TMP/sx-array"; do
     out_f="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$reg/scripts/antigravity/install-antigravity-backstop.sh" --disable-global 2>&1)"; rc_f=$?
     if [ "$rc_f" -ne 0 ] && [ -e "$MARKER" ] \
         && [ "$(cat "$V/home/.gemini/config/hooks.json")" = "$before_g" ] \
         && [ "$(cat "$VP/prof222/config/hooks.json")" = "$before_p" ] \
         && [ "$(cat "$VP/$PROF_HEX/config/hooks.json")" = "$before_x" ] \
-        && printf '%s' "$out_f" | grep -q 'refuses'; then
+        && grep -q refuses <<<"$out_f"; then
         ok "--disable-global refuses and touches nothing with registry ${reg##*/}"
     else
         bad "--disable-global did not fail closed with registry ${reg##*/} (rc=$rc_f out=$out_f)"
     fi
 done
 rm -f "$MARKER"
+
+echo "== 12. --home stays one home even when opted in =="
+rm -f "$V/home/.gemini/config/hooks.json"
+: > "$MARKER"
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --home "$VP/prof222" >/dev/null 2>&1; rc_o=$?
+if [ "$rc_o" -eq 0 ] && [ ! -e "$V/home/.gemini/config/hooks.json" ]; then
+    ok "with the marker present --home still writes only the named home"
+else
+    bad "--home ran the global scope because of the marker (rc=$rc_o)"
+fi
+rm -f "$MARKER"
+
+echo "== 13. a failed --enable-global never leaves the global scope wired without a marker =="
+mkdir -p "$V/home/.gemini/config"
+ln -sf "$TMP/evil.json" "$V/home/.gemini/config/hooks.json"
+HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --enable-global >/dev/null 2>&1; rc_p=$?
+if [ "$rc_p" -ne 0 ] && [ -f "$MARKER" ]; then
+    ok "a partly failed opt-in exits non-zero and keeps the marker"
+else
+    bad "a partly failed opt-in wired homes and recorded nothing (rc=$rc_p)"
+fi
+rm -f "$MARKER" "$V/home/.gemini/config/hooks.json" "$VP/$BARE_HEX/config/hooks.json"
+: > "$V/not-a-dir"
+HOME="$V/home" T3CODE_HOME="$V/t3" HIMMEL_CONFIG_DIR="$V/not-a-dir" bash "$INSTALLER" --enable-global >/dev/null 2>&1; rc_u=$?
+if [ "$rc_u" -ne 0 ] && [ ! -e "$V/home/.gemini/config/hooks.json" ] && ! has_key "$VP/$BARE_HEX/config/hooks.json"; then
+    ok "an unwritable marker folder fails before anything is wired"
+else
+    bad "an unwritable marker folder still wired the global scope (rc=$rc_u)"
+fi
+
+echo "== 14. opt-out waits for a run that holds the lock =="
+. "$REPO/scripts/lib/flock.sh"
+if [ -n "$HIMMEL_FLOCK_BIN" ]; then
+    : > "$MARKER"
+    exec 8>"$HIMMEL_CONFIG_DIR/agy-global-backstop.lock"
+    himmel_flock 8
+    HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --disable-global >/dev/null 2>&1 8>&- &
+    dis_pid=$!
+    sleep 3
+    held=0; [ -e "$MARKER" ] && held=1
+    exec 8>&-
+    wait "$dis_pid"; rc_l=$?
+    if [ "$held" -eq 1 ] && [ "$rc_l" -eq 0 ] && [ ! -e "$MARKER" ]; then
+        ok "--disable-global waits for the lock, then removes the marker"
+    else
+        bad "--disable-global did not wait for the lock (held=$held rc=$rc_l)"
+    fi
+fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

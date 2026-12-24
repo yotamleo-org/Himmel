@@ -195,13 +195,22 @@ T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
 AGY_PROVIDERS_DIR="$T3_HOME/userdata/providers/antigravity"
 rc=0
 
+lock_global() {
+    [ "$DRY_RUN" -eq 0 ] && [ -d "$CONF_DIR" ] || return 0
+    # shellcheck source=../lib/flock.sh
+    # shellcheck disable=SC1091
+    . "$SCRIPT_DIR/../lib/flock.sh" || return 1
+    [ -n "$HIMMEL_FLOCK_BIN" ] || return 0
+    exec 9>>"$CONF_DIR/agy-global-backstop.lock" && himmel_flock 9
+}
+
 if [ "$DISABLE" -eq 1 ]; then
     # shellcheck source=../lib/sha256-bin.sh
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
     [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
     registry="$SCRIPT_DIR/../t3/antigravity-profiles.json"
-    profile_names="$(jq -r '.profiles | keys_unsorted[]' "$registry" 2>/dev/null)" || profile_names=""
+    profile_names="$(jq -r '.profiles | objects | keys_unsorted[]' "$registry" 2>/dev/null)" || profile_names=""
     [ -n "$profile_names" ] || { printf 'install-antigravity-backstop: --disable-global refuses: profile registry %s is missing, unreadable or lists no profiles; nothing was touched\n' "$registry" >&2; exit 1; }
     profile_hexes=" "
     while IFS= read -r pname; do
@@ -209,6 +218,7 @@ if [ "$DISABLE" -eq 1 ]; then
         phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || exit 1
         profile_hexes="$profile_hexes$phex "
     done <<< "$profile_names"
+    lock_global || exit 1
     remove_target "$HOME/.gemini/config/hooks.json" || rc=1
     if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
         shopt -s nullglob
@@ -235,7 +245,18 @@ if [ "$DISABLE" -eq 1 ]; then
     exit "$rc"
 fi
 
-if [ -f "$MARKER" ] && [ ! -L "$MARKER" ]; then GLOBAL=1; fi
+if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    if [ -L "$MARKER" ] || [ -L "$CONF_DIR" ]; then
+        printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC2174 # only the leaf config dir needs 0700
+    mkdir -p -m 700 "$CONF_DIR" && lock_global && : > "$MARKER" || exit 1
+    printf 'CHANGED     : %s\n' "$MARKER"
+elif [ "$GLOBAL" -eq 1 ] || [ -f "$MARKER" ]; then
+    lock_global || exit 1
+fi
+if [ "${#HOMES[@]}" -eq 0 ] && [ -f "$MARKER" ] && [ ! -L "$MARKER" ]; then GLOBAL=1; fi
 
 for hdir in ${HOMES[@]+"${HOMES[@]}"}; do
     install_target "$hdir/config/hooks.json" || rc=1
@@ -257,13 +278,4 @@ fi
 
 install_target "$HOME/.gemini/config/hooks.json" || rc=1
 
-if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$rc" -eq 0 ]; then
-    if [ -L "$MARKER" ] || [ -L "$CONF_DIR" ]; then
-        printf 'install-antigravity-backstop: refusing symlink marker or config dir at %s\n' "$MARKER" >&2
-        exit 1
-    fi
-    # shellcheck disable=SC2174 # only the leaf config dir needs 0700
-    mkdir -p -m 700 "$CONF_DIR" && : > "$MARKER" || exit 1
-    printf 'CHANGED     : %s\n' "$MARKER"
-fi
 exit "$rc"
