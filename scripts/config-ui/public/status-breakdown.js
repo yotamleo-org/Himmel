@@ -62,12 +62,14 @@ const promiseText = (model, n) => model.promises.find((p) => String(p.n) === Str
 const groupName = (model, g) => (g.startsWith("area:") ? g.slice(5) : titleOf(model, g));
 const nameOf = (model, field, v) => (field === "promise" ? promiseName(model, v) : field === "group" ? groupName(model, v) : v);
 
+const valueOf = (field, epics) => (field === "promise" ? (t) => String(t.promise) : field === "group" ? (t) => groupOf(t, epics) : prioOf);
+
 /** The rows of the board at the level that is open: promises or priorities first, then what is inside one. */
 export function rowsOf(model, ui) {
   const at = depth(ui), { all, epics } = indexOf(model);
   if (at === 2) return [];
   const field = levels(ui)[at], own = { ...ui, epics }, groups = new Map();
-  const value = field === "promise" ? (t) => String(t.promise) : field === "group" ? (t) => groupOf(t, epics) : prioOf;
+  const value = valueOf(field, epics);
   for (const t of all) {
     if (!kept(t, own)) continue;
     const v = value(t);
@@ -258,9 +260,36 @@ const SORTS = {
   prio: (a, b) => rank(a.priority) - rank(b.priority),
 };
 const SORT_NAMES = [["step", "Furthest along"], ["changed", "Last changed"], ["created", "Newest ticket"], ["prio", "Jira priority"]];
-const FIRST = 14, NEXT = 100;
+const FIRST = 14, NEXT = 100, GROUP_FIRST = 5;
 
-export function ticketList(model, ui, go, label, tickets) {
+/**
+ * The list split by the field of the board's rows, in their order. What a group has open sits in `ui.shown`, which
+ * the page empties whenever the level, the step or a filter changes.
+ */
+function groups(model, ui, go, board, tickets, opts) {
+  const field = levels(ui)[depth(ui)], value = valueOf(field, ui.epics), split = new Map(), step = ui.prefs?.per || NEXT;
+  for (const t of tickets) {
+    const v = value(t);
+    if (!split.has(v)) split.set(v, []);
+    split.get(v).push(t);
+  }
+  return [...new Set([...board.map((r) => r.value), ...split.keys()])].filter((v) => split.has(v)).map((v) => {
+    const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
+    const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
+    const fold = btn("w21-fold", "", () => keep({ shut: !state.shut }));
+    g.dataset.group = v;
+    fold.setAttribute("aria-expanded", String(!state.shut));
+    fold.append(chev(), make("b", "", nameOf(model, field, v)), fmt(mine.length));
+    head.append(fold);
+    g.append(head);
+    if (state.shut) return g;
+    g.append(...mine.slice(0, shown).map((t) => ticketRow(t, opts, go)));
+    if (mine.length > shown) g.append(btn("w21-more", `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
+    return g;
+  });
+}
+
+export function ticketList(model, ui, go, label, tickets, board) {
   const f = make("section", "w21-list"), right = make("span", "w21-right"), sort = Object.hasOwn(SORTS, ui.sort ?? "") ? ui.sort : "step", per = ui.prefs?.per ?? 0;
   right.append(make("span", "w21-lbl", "Sort"), pick("Sort", SORT_NAMES, sort, (v) => go({ sort: v, page: 0 })));
   f.append(cap(label, tickets.length, right));
@@ -268,8 +297,12 @@ export function ticketList(model, ui, go, label, tickets) {
     f.append(emptyNote(model, ui, go));
     return f;
   }
-  const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui }, shown = ui.shown ?? FIRST;
-  const pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
+  const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
+  if (board) {
+    f.append(listHead(), ...groups(model, ui, go, board, rows, opts));
+    return f;
+  }
+  const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
   f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
@@ -375,7 +408,7 @@ function rowName(model, r, go, into) {
 function board(model, ui, go, rows, unread) {
   const look = ui.prefs?.look ?? "fill", asPct = !!ui.prefs?.pct, column = ui.prefs?.bar === "col";
   const f = make("div"), wrap = make("div", "w21-scroll"), grid = make("div", `w21-grid w21-look-${look}`), stages = model.stages.filter((s) => !list(ui.hide).includes(s.id));
-  const c = scopeCounts(model, ui);
+  const c = scopeCounts(model, ui), picked = new Set(list(ui.step).filter((id) => id !== DROPPED));
   grid.style.setProperty("--cols", String(stages.length));
   boardHead(model, ui, go, grid, stages, c, unread);
   wrap.append(grid);
@@ -389,7 +422,9 @@ function board(model, ui, go, rows, unread) {
     const open = (s) => () => go(into({ step: liveSteps(s).filter((q) => q.id !== DROPPED).map((q) => q.id).join(",") }));
     const mine = (s) => () => r.tickets.filter((t) => stageOf(t.step) === s.id);
     const shares = (s) => [[`all ${s.label.toLowerCase()}`, c.stage[s.id] ?? 0], [r.name, x.total]];
-    const number = (s, n, whole) => (unread && s.id === "done" ? "–" : asPct ? pct(n, whole) : fmt(n));
+    const inPicked = (s) => (s.steps.some((q) => picked.has(q.id)) ? r.tickets.filter((t) => stageOf(t.step) === s.id && picked.has(t.step)).length : null);
+    const count = (s, n) => (inPicked(s) === null ? fmt(n) : `${fmt(inPicked(s))} of ${fmt(n)}`);
+    const number = (s, n, whole) => (unread && s.id === "done" ? "–" : asPct ? pct(n, whole) : count(s, n));
     row.dataset.row = r.value;
     row.append(rowName(model, r, go, into));
     if (look === "stack") {
@@ -397,11 +432,11 @@ function board(model, ui, go, rows, unread) {
       for (const s of stages) {
         const n = x.stage[s.id] ?? 0;
         if (!n) continue;
-        const b = btn("w21-sg", number(s, n, x.total), open(s));
+        const b = btn(inPicked(s) === null ? "w21-sg" : "w21-sg w21-of", number(s, n, x.total), open(s));
         b.dataset.stage = s.id;
         b.style.setProperty("flex", `${n} 0 0`);
         paint(b, s.id);
-        b.setAttribute("aria-label", `${s.label}, ${r.name}: ${fmt(n)}`);
+        b.setAttribute("aria-label", `${s.label}, ${r.name}: ${count(s, n)}`);
         peek(b, s.id, `${s.label} · ${r.name}`, mine(s), shares(s));
         bar.append(b);
       }
@@ -419,7 +454,7 @@ function board(model, ui, go, rows, unread) {
         cell.dataset.stage = s.id;
         paint(cell, s.id);
         cell.style.setProperty("--h", String(Math.round(12 + 58 * share)));
-        cell.setAttribute("aria-label", `${s.label}, ${r.name}: ${fmt(n)}`);
+        cell.setAttribute("aria-label", `${s.label}, ${r.name}: ${count(s, n)}`);
         bar.style.setProperty("width", `${Math.max(3, Math.round(100 * share))}%`);
         cell.append(bar, make("span", "", number(s, n, whole)));
         peek(cell, s.id, `${s.label} · ${r.name}`, mine(s), shares(s));
@@ -438,9 +473,10 @@ function board(model, ui, go, rows, unread) {
 
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
-  const el = make("div", "w21-breakdown"), rows = ui.step ? [] : rowsOf(model, ui), unread = !model.closed;
+  const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed;
   el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
-  if (!rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui))));
+  const split = ui.step && depth(ui) < 2 ? rows : null;
+  if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
   return el;
 }

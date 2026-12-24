@@ -103,11 +103,17 @@
 .w21-look-heat .w21-c i{display:none}
 .w21-stk{grid-column:2/-1;display:flex;gap:2px;height:32px;margin:8px 2px}
 .w21-sg{min-width:30px;padding:0 7px;border-radius:4px;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;background:color-mix(in srgb,var(--s) 46%,var(--surface))}
+.w21-sg.w21-of{min-width:78px}
 .w21-hint{margin:0;padding:2px 20px 10px;font-size:12.5px;color:var(--muted)}
 
 /* lists of tickets */
 .w21-cap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px 8px;font-size:13px;color:var(--muted)}
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
+.w21-grp{border-top:1px solid var(--rule)}
+.w21-grp>.w21-cap+.w21-tk{border-top:0}
+.w21-fold{display:flex;gap:8px;align-items:center;text-align:left}
+.w21-fold[aria-expanded="true"] .w21-chev{transform:rotate(135deg)}
+.w21-fold:hover b{color:var(--accent)}
 .w21-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .w21-ty{justify-self:start;padding:0 6px;border:1px solid var(--line-2);border-radius:4px;font-size:11.5px;line-height:1.5;color:var(--muted);white-space:nowrap}
 .w21-ty-bug{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,transparent)}

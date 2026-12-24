@@ -188,3 +188,102 @@ test("no w21 browser test is switched off, the measure covers each width on file
   expect(measured.sort()).toEqual(Object.keys(JSON.parse(source("fixtures/w21-metrics.json"))).map(Number).sort());
   expect(source("status-live-check.ts")).toContain("startServer({ readOnly: true, noIdle: true })");
 });
+
+const TODO = "todo/backlog,todo/design,todo/signed,todo/ready,todo/waits,todo/part,todo/last";
+const rowsIn = (el: El) => el.find((e) => e.className === "w21-rowg").map((r) => r.dataset.row);
+const ticketsIn = (el: El) => el.find((e) => e.className === "w21-tk w21-cols").map((r) => r.dataset.ticket.replace("PROJ-", "")).sort();
+const foldOf = (g: El) => g.find((e) => e.className === "w21-fold")[0];
+const listCount = (el: El) => el.find((e) => e.className === "w21-list")[0].find((e) => e.className === "w21-cap")[0].children[1];
+const groupsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => [foldOf(g).tags("b")[0].textContent, foldOf(g).children.at(-1), ...ticketsIn(g)]);
+const moreIn = (el: El) => el.find((e) => e.className === "w21-grp").flatMap((g) => g.find((e) => e.className === "w21-more"));
+const many = (n: number) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low" })) });
+
+test("13493: a picked step keeps the board's rows and splits its list by priority, in their order", () => {
+  const { el } = draw({ by: "prio", step: "todo/design" });
+  expect(rowsIn(el)).toEqual(["Highest", "High", "Medium", "Low"]);
+  expect(groupsIn(el)).toEqual([["High", "1", "2"]]);
+  const all = draw({ by: "prio", step: TODO }).el;
+  expect(groupsIn(all)).toEqual([["Highest", "1", "3"], ["High", "3", "2", "4", "6"], ["Medium", "2", "5", "7"], ["Low", "1", "1"]]);
+  expect(listCount(all)).toBe("7");
+});
+
+test("13493: the same for other steps, and grouped by promise and by epic or area", () => {
+  expect(groupsIn(draw({ by: "prio", step: "todo/signed,go/queue" }).el)).toEqual([["Highest", "2", "12", "3"]]);
+  expect(groupsIn(draw({ by: "prio", step: "checks/failing,review/open" }).el)).toEqual([["High", "2", "11", "9"]]);
+  expect(groupsIn(draw({ step: TODO }).el)).toEqual([["Calendar", "3", "2", "3", "6"], ["Reports", "3", "4", "5", "7"], ["Outside the promises", "1", "1"]]);
+  const inside = draw({ promise: "1", step: "todo/design,go/queue" }).el;
+  expect(groupsIn(inside)).toEqual([["Calendar that people use every day", "1", "2"], ["Platform", "1", "12"]]);
+  expect(listCount(inside)).toBe("2");
+});
+
+test("13493: a dropped ticket has no row and is still in its group", () => {
+  expect(groupsIn(draw({ by: "prio", step: "done/dropped" }).el)).toEqual([["Low", "1", "14"]]);
+});
+
+test("13493: a cell opens the next level grouped by its field, and only the last level is flat", () => {
+  const { el, went } = draw({ by: "prio" });
+  el.marked("row", "High")[0].marked("stage", "todo")[0].onclick!();
+  expect(went[0]).toMatchObject({ prio: "High" });
+  const next = draw({ by: "prio", ...went[0] }).el;
+  expect(groupsIn(next).map((g) => g.slice(0, 2))).toEqual([["Calendar", "2"], ["Reports", "1"]]);
+  const last = draw({ by: "prio", prio: "High", promise: "1", step: "todo/design" }).el;
+  expect(groupsIn(last)).toEqual([]);
+  expect(ticketsIn(last)).toEqual(["2"]);
+});
+
+test("13493: without a picked step there are rows and no list, and the last level is flat (control)", () => {
+  for (const ui of [{}, { by: "prio" }, { promise: "1" }]) {
+    const { el } = draw(ui);
+    expect(rowsIn(el).length).toBeGreaterThan(1);
+    expect(el.find((e) => e.className === "w21-list")).toEqual([]);
+  }
+  const last = draw({ by: "prio", prio: "High", promise: "1" }).el;
+  expect(groupsIn(last)).toEqual([]);
+  expect(ticketsIn(last)).toEqual(["13", "2", "6"]);
+});
+
+test("13493: a group is a button that folds it, and every group is open at first", () => {
+  const { el, went } = draw({ by: "prio", step: TODO });
+  const folds = el.find((e) => e.className === "w21-fold");
+  expect(folds.map((f) => [f.tag, f.attrs["aria-expanded"]])).toEqual(Array(4).fill(["button", "true"]));
+  folds[1].onclick!();
+  const shut = draw({ by: "prio", step: TODO, ...went[0] }).el;
+  expect(groupsIn(shut)[1]).toEqual(["High", "3"]);
+  expect(foldOf(shut.marked("group", "High")[0]).attrs["aria-expanded"]).toBe("false");
+  expect(ticketsIn(shut)).toEqual(["1", "3", "5", "7"]);
+});
+
+test("13493: each group shows its first five lines and its own Show more, so every heading is near the top", () => {
+  const ui = { by: "prio", step: "todo/design" }, { el, went } = draw(ui, many(500));
+  const sizes = (e: El) => groupsIn(e).map((g) => [g[0], g[1], g.length - 2]);
+  const more = (e: El) => moreIn(e).map((b) => b.textContent);
+  expect(sizes(el)).toEqual([["Highest", "250", 5], ["Low", "250", 5]]);
+  expect(more(el)).toEqual(["Show more · 245 left", "Show more · 245 left"]);
+  moreIn(el)[1].onclick!();
+  expect(sizes(draw({ ...ui, ...went[0] }, many(500)).el)).toEqual([["Highest", "250", 5], ["Low", "250", 105]]);
+});
+
+test("13493: with pages on a group still starts with five lines, and Show more adds a page", () => {
+  const ui = { by: "prio", step: "todo/design", prefs: { look: "fill", bar: "row", pct: false, per: 25 } }, { el, went } = draw(ui, many(80));
+  expect(groupsIn(el).map((g) => g.length - 2)).toEqual([5, 5]);
+  expect(el.find((x) => x.className === "w21-pager")).toEqual([]);
+  moreIn(el)[0].onclick!();
+  expect(groupsIn(draw({ ...ui, ...went[0] }, many(80)).el).map((g) => g.length - 2)).toEqual([30, 5]);
+});
+
+test("13493: a cell of the picked step's column says how many of its tickets are in the step, and the others stay", () => {
+  const cellOf = (el: El, row: string, stage: string) => el.marked("row", row)[0].marked("stage", stage)[0];
+  for (const look of ["fill", "heat", "num", "stack"]) {
+    const prefs = { look, bar: "row", pct: false, per: 0 }, { el } = draw({ by: "prio", step: "todo/design", prefs });
+    expect([look, cellOf(el, "High", "todo").textContent]).toEqual([look, "1 of 3"]);
+    expect(cellOf(el, "High", "todo").attrs["aria-label"]).toBe("Not started, High: 1 of 3");
+    expect(cellOf(el, "Highest", "todo").textContent).toBe("0 of 1");
+    expect(cellOf(el, "High", "review").textContent).toBe("1");
+  }
+  const two = draw({ by: "prio", step: "todo/design,todo/part,review/open" }).el;
+  expect(cellOf(two, "High", "todo").textContent).toBe("2 of 3");
+  expect(cellOf(two, "High", "review").textContent).toBe("1 of 1");
+  const share = draw({ by: "prio", step: "todo/design", prefs: { look: "fill", bar: "row", pct: true, per: 0 } }).el;
+  expect(cellOf(share, "High", "todo").textContent).toEndWith("%");
+  expect(cellOf(draw({ by: "prio" }).el, "High", "todo").textContent).toBe("3");
+});
