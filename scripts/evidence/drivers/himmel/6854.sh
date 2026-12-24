@@ -12,11 +12,12 @@ fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 S="scripts/himmelctl/test/test-standalone-bundle.sh"
 unset SUITE_LIVE_HARD SUITE_TIER_MODE
 
-mkdir "$T/tree" || fail "no scratch directory"
+mkdir "$T/tree" "$T/runs" || fail "no scratch directory"
+export HIMMEL_TMP_ROOT="$T/runs"
 tar --exclude=./.git -cf - . | tar -C "$T/tree" -xf - || fail "cannot copy the tree"
 cd "$T/tree" || fail "no copy of the tree"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-if ! { git init -q . && git add -A && git -c core.hooksPath=/dev/null commit -q -m tree; }; then fail "cannot commit the copy"; fi
+if ! { git init -q . && git config gc.auto 0 && git config maintenance.auto false && git add -A && git -c core.hooksPath=/dev/null commit -q -m tree; }; then fail "cannot commit the copy"; fi
 
 bad=""
 
