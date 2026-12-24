@@ -60,7 +60,7 @@ open() {
     SPEC_STATE=$1 FORGE=github CR_APP=0 GH_CMD="$w/bin/gh" HIMMEL_REPO="$anchor" WORKER_SESSION_JIRA_STATUS=0 \
         bash "$repo/scripts/lanes/worker-pr-open.sh" "$w/title" "$w/body" > "$w/out" 2>&1 || rc=$?
 }
-fail() { echo "EVIDENCE-CLAIM fails: $1"; tail -8 "$w/out"; exit 1; }
+fail() { tail -8 "$w/out"; echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 open NO-SPEC
 if grep -q '^pr create' "$ARGV_LOG"; then fail "a PR was opened for a core change with no spec"; fi
 [ "$rc" = 1 ] || fail "the open exited $rc"
