@@ -86,8 +86,10 @@ expect "writer: reads the spec and the plan for what it changed" says "$writer" 
 expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
 expect "writer: the reply names each unchanged line that still states the fact" says "$writer" 'and each unchanged line that still states the changed fact'
 expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact, and read no other file'
-expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 5'
-expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied'
+expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 4'
+expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied: stop and reply `NEEDS-DESIGN` with that finding'
+expect "recipe: NEEDS-DESIGN goes to the restore before any pack" says "$skill" 'When it replies `NEEDS-DESIGN`, build no page and no pack: go to the restore in step 5'
+expect "recipe: a refused seal has a way back" says "$skill" 'When a seal is refused, that critic corrects its return and you seal again'
 
 echo "== recipe text =="
 expect "recipe refuses next=signed" says "$skill" 'next=signed'
@@ -104,7 +106,7 @@ expect "the recipe section was found" [ "$recipe" != "$skill" ]
 for step in ListAgents sha256 '`diff' 'cp ' queue-lock 'grep '; do
     expect "recipe has no by-hand step: $step" [ "${recipe/"$step"/}" = "$recipe" ]
 done
-expect "at the cap: an edit outside a writer round has a route" says "$skill" 'for an edit made outside one, copy the sealed snapshot'
+expect "at the cap: an edit outside a writer round has a route" says "$skill" 'for an edit made outside one, or after `--after-check` removed the record, copy the sealed snapshot'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

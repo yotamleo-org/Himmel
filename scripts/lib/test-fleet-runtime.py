@@ -3421,6 +3421,11 @@ class KeyHeld(unittest.TestCase):
     def test_bad_key_and_missing_bucket_refuse(self):
         self.assertEqual(self.cli('not-a-key', '--bucket', self.bucket).returncode, 10)
         self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
+        loop = self.bucket / 'loop'
+        loop.symlink_to(loop)
+        p = self.cli(self.KEY, '--bucket', loop)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('no bucket directory', p.stderr)
         self.assertEqual(self.cli(self.KEY).returncode, 10)
 
     def test_a_malformed_manifest_exits_10_never_1(self):

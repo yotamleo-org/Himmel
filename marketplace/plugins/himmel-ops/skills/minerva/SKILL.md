@@ -352,7 +352,8 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      Open its prompt with `ROUTE: closure-round` and `REASON: the helper's model and
      effort are pinned by its agent file (decision 1606)`. When its reply names an
      unchanged line that still states a changed fact, send that line back to it before
-     step 5.
+     step 4. When it replies `NEEDS-DESIGN`, build no page and no pack: go to the
+     restore in step 5.
   4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
   5. One call builds both kinds' packs: `closure-pack <KEY> spec` and
      `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
@@ -368,7 +369,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      per key, so it checks both kinds and then removes the record. On a refusal,
      `--restore` and stop.
   8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
-     joined with `&&`, as Stage 2 does.
+     joined with `&&`, as Stage 2 does. When a seal is refused, that critic corrects its
+     return and you seal again. The scope record is gone by now, so to give the round up,
+     copy the sealed snapshots back by hand (the paragraph on sealed bytes below).
   9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
      chief runs `sign-check` (Stage 2's Sign check) and signs.
 
@@ -607,7 +610,8 @@ every open operator-critical finding. Whatever else wants an edit it cannot have
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
 made, put the sealed bytes back. `closure-pack <KEY> <kind> --restore` does that only while a
-closure round's scope record is live; for an edit made outside one, copy the sealed snapshot
+closure round's scope record is live; for an edit made outside one, or after `--after-check`
+removed the record, copy the sealed snapshot
 `<bucket>/specs/ledgers/spec-rounds/<KEY>/<sha>` over the file, `<sha>` being the file's
 sealed sha in `<KEY>.jsonl` beside that folder. A round past round 6 needs a
 `round-critical` record carrying the operator's quoted
