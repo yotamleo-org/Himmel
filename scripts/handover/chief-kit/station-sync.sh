@@ -122,7 +122,7 @@ if [ -n "$HEAL" ]; then
     echo "HEAL$heal_want"
 fi
 echo "SYNC start=$(date -u +%FT%TZ) pr=${PR:-none}${HEAL:+ heal}"
-echo "BEHIND:pending${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
+echo "BEHIND:pending" > "$STATE" 2>/dev/null
 
 bypass_step() {
     local out rc

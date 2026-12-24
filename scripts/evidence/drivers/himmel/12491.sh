@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
 # verify: fix
-# mutate: scripts/handover/chief-kit/station-sync.sh:310
+# mutate: scripts/handover/chief-kit/station-sync.sh::echo "ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$USAGE_DIAG/last-failure.txt"
 # not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store and a real multi-week stall (https://github.com/yotamleo-org/Himmel; a stubbed usage-compute that fails twice stands in), live transcripts, the --repo join, and macOS
 set -u
 

@@ -32,6 +32,7 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$(
 cat > "$W/update" <<'EOF2'
 #!/usr/bin/env bash
 echo "update $*" >> "$SS_CALLS"
+[ -z "${SS_T_SEEN:-}" ] || cat "$SS_STATE" > "$SS_T_SEEN"
 if [ "$1 $2" = "--only ${SS_T_FAIL:-}" ]; then
     # the real --only layout: the step's own error first, the status table after it
     printf '%s\n' "==> config UI rebuild" "    error: bun build exploded" "==> update chain status" \
@@ -383,7 +384,8 @@ sync_again scripts/lanes/two.json
 check "b second inside ten minutes: held" "$(restarts)" 1
 check "b the held restart is in the state" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
 age_stamp
-sync_again
+SS_T_SEEN="$W/seen" sync_again
+check "b while a sync runs the state is exactly BEHIND:pending, as chief-wait.sh and worker-event.sh read it" "$(cat "$W/seen")" "BEHIND:pending"
 check "b after the window, without a third merge: restarts" "$(restarts)" 2
 check "b the marker is gone" "$(cat "$SS_STATE")" "ok"
 
