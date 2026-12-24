@@ -186,7 +186,8 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
 test("the bell and the rail badge count the unowned pull request, the overdue hold and the chief's decision", async ({ page }) => {
   await open(page, "populated");
   await openHealth(page);
-  await expect(chiefLines(page)).toHaveCount(3);
+  await expect(chiefLines(page)).toHaveCount(4);
+  await expect(page.locator('[data-note="no-ledger"]')).toContainText("There is no owed ledger on this machine.");
   await expect(bell(page).locator("b")).toHaveCount(0);
   await expect(page.locator(".sh-badge")).toHaveCount(0);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("o/n#14");
@@ -478,7 +479,7 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
       }
     };
     await address(page, "view=needs");
-    await expect(status(page)).toContainText("Nothing is ready for you yet.");
+    await expect(status(page)).toContainText("Nothing needs you.");
     await shot("needs-empty");
 
     writeFileSync(ledger, row("s1", "Send the reply to the reader") + row("s2", "Sign the new terms", { ...READY, next_action: "Sign them in your account" }) + unready);
@@ -507,7 +508,7 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
     writeFileSync(ledger, readFileSync(ledger, "utf8").slice(0, -20));
     await numbers("?", "?");
     await address(page, "view=needs");
-    await expect(status(page)).toContainText("This list could not be read: 1 line of the owed ledger cannot be read.");
+    await expect(status(page)).toContainText("This list could not be read. See Fleet health");
     await expect(status(page)).not.toContainText("Nothing needs you");
     await shot("needs-failed");
   }
