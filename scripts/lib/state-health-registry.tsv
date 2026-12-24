@@ -1,6 +1,6 @@
 usage	active	1800	3600	~/.himmel/state/usage/build-checkpoint.json	usage	bash scripts/usage/usage-compute.sh --budget-seconds 90	bash scripts/observability/station-state-pulse.sh run	station-sync
 station_sync	active	900	3600	~/.himmel/state/station-sync.state	station_sync	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
-jira_copy	active	900	3600	~/.himmel/state/jira-mirror/HIMMEL/.cursor.json	jira_copy	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse	# env-literal-ok: the registry takes no variable; another project has no file there and is judged on the step record
+jira_copy	active	900	3600	~/.himmel/state/jira-mirror/HIMMEL/.cursor.json	jira_copy	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse # env-literal-ok: the registry takes no variable; another project has no file there and is judged on the step record
 owe_spool	active	900	3600	-	owe_spool	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 chief_load	active	900	3600	-	chief_load	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 board_json	active	900	3600	-	board_json	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
