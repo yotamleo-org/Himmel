@@ -59,8 +59,8 @@ echo base > "$R/base.txt"
 for b in nobody owned; do
     { git -C "$R" checkout -q -b "feat/demo-101-$b" main && echo work > "$R/$b.txt" && git -C "$R" add "$b.txt" && git -C "$R" commit -qm "$b" && git -C "$R" checkout -q main; } || fail "no unshipped branch"
 done
-printf 'feat/demo-101-owned\tteam a\n' > "$w/handovers/branch-owners.tsv"
-printf 'team a\tthr-a\n' > "$w/handovers/branch-teams.tsv"
+{ cd "$w/handovers" && printf 'feat/demo-101-owned\tteam a\n' > branch-owners.tsv \
+    && printf 'team a\tthr-a\n' > branch-teams.tsv && cd "$OLDPWD"; } || fail "no owner lists"
 
 chief() { (cd "$R" && USER_SLUG=tester CHIEF_WORK_DIR="$w/work" bash scripts/handover/chief/chief.sh "$@"); }
 out="$(chief new --bucket b 2>&1)" || { printf '%s\n' "$out" | tail -n 5; fail "chief new failed"; }
