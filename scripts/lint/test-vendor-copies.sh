@@ -18,8 +18,10 @@ copy_rows() {
     awk -F'\t' '$1 == "vendor" && sub(/^byte-identical copy of /, "", $4) {
         path = $2
         anchored = sub(/^\^/, "", path) + sub(/\$$/, "", path)
+        literal = path
+        gsub(/\\\./, "", literal)
         gsub(/\\\./, ".", path)
-        if (anchored != 2 || path !~ /^[A-Za-z0-9_.\/-]+$/) path = "NOT-ONE-PATH:" $2
+        if (anchored != 2 || literal !~ /^[A-Za-z0-9_\/-]+$/) path = "NOT-ONE-PATH:" $2
         print path "\t" $4
     }' "$1"
 }
@@ -30,9 +32,9 @@ check_copies() {
         case "$copy" in NOT-ONE-PATH:*) echo "$copy: the row must name exactly one path"; rc=1; continue ;; esac
         if [ ! -f "$root/$source" ]; then
             echo "$copy: its source $source does not exist"; rc=1
-        elif [ ! -e "$root/$copy" ]; then
+        elif [ ! -e "$root/$copy" ] && [ ! -L "$root/$copy" ]; then
             echo "$copy: not there yet"
-        elif cmp -s "$root/$source" "$root/$copy"; then
+        elif cmp -s "$root/$source" "$root/$copy" 2>/dev/null; then
             echo "$copy: same as $source"
         else
             echo "$copy: differs from $source"; rc=1
@@ -72,10 +74,15 @@ cp "$T/r/src/a-b.sh" "$T/r/$COPY"
 expect 0 "$COPY: same as src/a-b.sh" "a true copy passes"
 printf 'echo onE\n' > "$T/r/$COPY"
 expect 1 "$COPY: differs from src/a-b.sh" "one changed byte in the copy fails and names the file"
+rm "$T/r/$COPY"
+ln -s nowhere "$T/r/$COPY"
+expect 1 "$COPY: differs from src/a-b.sh" "a link that leads nowhere fails"
 rm "$T/r/src/a-b.sh"
 expect 1 "its source src/a-b.sh does not exist" "a copy without its source fails"
 printf 'vendor\t^plug/hooks/\t\tbyte-identical copy of src/a-b.sh\n' > "$T/list"
 expect 1 "must name exactly one path" "a row for a whole folder fails"
+printf 'vendor\t^plug/hooks/a-b.sh$\t\tbyte-identical copy of src/a-b.sh\n' > "$T/list"
+expect 1 "must name exactly one path" "a row with an unescaped dot, which fits other names too, fails"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
