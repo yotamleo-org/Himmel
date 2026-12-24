@@ -245,11 +245,31 @@ fi
 
 MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
-MARK_JQ='def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
+MARK_JQ='def arg_step($c):
+    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
+    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
+    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
+    elif $c == "\\" then .escape = true | .open = true
+    else .word += $c | .open = true end;
+  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
+      if .escape then .escape = false
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+      else arg_step($c) end)
+    | if .escape then .word += "\\" else . end
+    | if .open then .words + [.word] else .words end;
+  def settings_arg: reduce arg_words[] as $w ({};
+      if .done then .
+      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif $w == "--" then .done = true
+      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
+      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
+      else .flag = null end)
+    | .value // empty;
+  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
     | if $d == "antigravity" then $b != "antigravity_chief"
       elif $d == "claudeAgent" or $d == "codex" then
-        ([(.launchArgs, (.config | objects | .launchArgs)) | strings | scan("--settings[= ]+((?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|[^ ])+)")[0] | gsub("[\"\u0027]"; "") | split("/")[-1]]
+        ([(.launchArgs, (.config | objects | .launchArgs)) | strings | settings_arg | split("/")[-1]]
           + [.config | objects | .homePath | strings | scan("/codex-profiles/([^/]+)")[0]]
           + ($d | ascii_downcase + "_" | . as $pre | if ($b | startswith($pre)) then [$b | ltrimstr($pre)] else [] end)
         | map(ascii_downcase | rtrimstr(".json") | select(. != "" and . != "artifact-deny")))
