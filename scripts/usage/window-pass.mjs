@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/usage/window-pass.mjs - reads every transcript of one usage-compute.sh window in one process.
 //   plan: unit, rel, state key, saved schema (0 = none), saved offset per transcript. read: links the transcripts for attribution, folds their new bytes into states, writes the route-call facts; prints how many it read.
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { loadPrices } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
@@ -91,9 +91,25 @@ function transcriptMeta(path, fp) {
   };
 }
 
-function foldStates({ projects, files, pending, states, intervals, 'out-states': outStates, 'out-keys': outKeys }) {
+const SHORT_PATH_STATE = /^\d+_\d+_\.json$/;
+function keysOfDeletedFiles(states, emitted, { unit, ukey, files }) {
+  const path = join(emitted, `${ukey}.json`);
+  if (!isFile(path)) return [];
+  const have = new Set(files.map((f) => basename(f.rel, '.jsonl')));
+  const counted = Object.values(json(path)).map((row) => JSON.parse(row)).filter((r) => r.calls !== 0 && !have.has(r.session));
+  return [...new Set(counted.map((r) => r.session))].flatMap((session) => {
+    const end = `${`${session}.jsonl`.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}.json`;
+    const saved = readdirSync(states).filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
+      .filter(({ schema, meta }) => schema === 2 && meta.session === session && (meta.parent ?? session) === unit);
+    const last = saved.sort((a, b) => b.off - a.off)[0];
+    return last ? [`${last.name.slice(0, -'.json'.length)}\n`] : [];
+  });
+}
+
+function foldStates({ projects, files, pending, states, emitted, intervals, 'out-states': outStates, 'out-keys': outKeys }, units) {
   const held = new Set(lines(pending));
   const keys = [];
+  for (const u of units) if (!held.has(u.unit)) keys.push(...keysOfDeletedFiles(states, emitted, u));
   let shared;
   let read = 0;
   for (const line of lines(files)) {
@@ -193,7 +209,7 @@ function linkTranscripts(projects, shim, units) {
 function readWindow(a) {
   const units = json(a.units);
   linkTranscripts(a.projects, a.shim, units);
-  const read = foldStates(a);
+  const read = foldStates(a, units);
   writeFileSync(a['out-routes'], units.map((u) => routeFacts(a.projects, u)).join(''));
   return `${read}\n`;
 }
@@ -205,7 +221,7 @@ function planAndRead(a) {
   return legacy ? 'legacy\n' : readWindow(a);
 }
 
-const READ_ARGS = ['projects', 'units', 'files', 'pending', 'states', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes'];
+const READ_ARGS = ['projects', 'units', 'files', 'pending', 'states', 'emitted', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes'];
 const COMMANDS = {
   window: [planAndRead, ['names', ...READ_ARGS]],
   read: [readWindow, READ_ARGS],

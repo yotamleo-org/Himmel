@@ -1538,4 +1538,40 @@ head -c 20 "$ac" > "$ac.t"; mv "$ac.t" "$ac"
 ar_rc=0; arread "$AS" --ticket ACME-OLD >/dev/null 2>&1 || ar_rc=$?
 check "archive: a truncated archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
 
+DF="$M1/df"; DFP="$DF/projects/slug"; DFN=0
+dfgrow() {
+  DFN=$((DFN + 1))
+  arow "$LAT" "2026-11-05T10:00:0$DFN.000Z" "d$DFN" "$OP" 1000 100 5000 0 0 >> "$1"
+  m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+}
+dfday() { m1rows "$DF/store" | jq -cS --arg d "$1" 'select(.day == $d)' | sort; }
+dfcalls() { m1rows "$DF/store" | jq -s --arg d "$1" '[.[] | select(.day == $d) | .calls] | add // 0'; }
+m1lg_write "$DF" a
+arow "$LAT" 2026-11-04T10:00:08.000Z as2 "$OP" 500000 50000 1000000 0 0 > "$DFP/$LAT/subagents/agent-ld.jsonl"
+m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+df_before="$(dfday 2026-11-04)"
+check "deleted file: the finished day starts with four calls" "4" "$(dfcalls 2026-11-04)"
+rm "$DFP/$LAT/subagents/agent-la.jsonl" "$DFP/$LAT/subagents/agent-la.meta.json"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: a helper's file is deleted and its session goes on: the finished day keeps every row, the new day has its call" "$df_before/1" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: the next run keeps the day too" "$df_before/2" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+mkdir -p "$DF/projects/moved/$LAT"; mv "$DFP/$LAT.jsonl" "$DF/projects/moved/"; mv "$DFP/$LAT/subagents" "$DF/projects/moved/$LAT/"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+check "deleted file: files that moved to another project folder are not counted twice" "$df_before/3" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+rm "$DF/projects/moved/$LAT.jsonl"
+dfgrow "$DF/projects/moved/$LAT/subagents/agent-ld.jsonl"
+check "deleted file: the session's own file is deleted and a helper goes on: the finished day keeps every row" "$df_before/4" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+df_all="$(m1rows "$DF/store" | jq -cS . | sort)"
+rm -r "$DF/projects/moved"; m1run "$DF/store" "$DF/projects"
+check "deleted file: a session deleted as a whole keeps its rows" "$df_all" "$(m1rows "$DF/store" | jq -cS . | sort)"
+DF="$M1/dfz"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
+rm "$DFP/$LAT/subagents/agent-la.jsonl"
+jq -c 'map_values(fromjson | if .session == "agent-la" then .calls = 0 | .usd = 0 else . end | tojson)' "$DF/store/phase-cost-state/emitted/$LAT.json" > "$DF/closed.json"
+cp "$DF/closed.json" "$DF/store/phase-cost-state/emitted/$LAT.json"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: rows that were closed before do not come back" "0" \
+  "$(jq '[.[] | fromjson | select(.session == "agent-la") | .calls] | add' "$DF/store/phase-cost-state/emitted/$LAT.json")"
+
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

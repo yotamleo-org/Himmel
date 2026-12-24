@@ -104,7 +104,9 @@ session has that one phase; a chief or brief-drafter (and a subagent of a chief)
 (`<store>/phase-cost-state/`, one state file per transcript, named by a checksum of its path, the offset inside it), complete lines only (a last line with no newline waits), and appends a key's row only when
 its totals changed; the latest row for a (day, session, phase, account) is the total. What was
 emitted is kept per session in `<store>/phase-cost-state/emitted/`, one file per session.
-A key that disappears (a class change moved it) is closed with a zero row. The whole run
+A key that disappears (a class change moved it) is closed with a zero row. A deleted
+transcript is no such case: when another transcript of its session changes, the deleted
+one's saved state still counts, so a finished day keeps its rows. The whole run
 renices itself to 19 and, where `ionice` exists, to the idle io class. `--since` and
 the ticket selectors do not apply to phase-cost rows.
 
