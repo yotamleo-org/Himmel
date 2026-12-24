@@ -996,7 +996,7 @@ odated() { python3 -I "$HERE/proof_wake.py" dated --bucket "$OB" --now 180000000
 oadd proof '{"source_pr":9001}' >/dev/null
 R='ruled: the _old_ route is gone (see **doc** *2*)'
 mirror ACME-3361 Done
-before="$(cat "$OF")"
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
 orefused() {
     local want="$1"; shift
     oclose "$@" >"$WORK/ov.out" 2>&1; rc=$?
@@ -1018,31 +1018,31 @@ orefused 'takes no --proof-artifact' --chief Z --id o1 --proof-result OVERTAKEN 
 check "13361 OVERTAKEN takes no proof file" "$rc" "2"
 orefused '--ruling goes only with' --chief Z --id o1 --proof-result PASS --proof-artifact doc:1 --ruling "$R"
 check "13361 PASS takes no ruling" "$rc" "2"
-check "13361 every refusal leaves the row open" "$(cat "$OF")" "$before"
-check "13361 every refusal posts nothing" "$(cat "$C3" 2>/dev/null)" ""
+check "13361 every refusal leaves the row open" "$(cat "$OF")" "$before" # read-sink-ok: the test's own scratch file
+check "13361 every refusal posts nothing" "$(cat "$C3" 2>/dev/null)" "" # read-sink-ok: the test's own scratch file
 oclose --chief Z --id o1 --proof-result OVERTAKEN --ruling "$R" >"$WORK/ov.out" 2>&1; rc=$?
 check "13361 OVERTAKEN with a ruling closes the row" "$rc" "0"
 check "13361 the ledger line holds result, text and author" "$(jq -rs '.[-1] | [.op, .ref, .proof_result, .ruling, .ruled_by] | join("|")' "$OF")" "close|o1|OVERTAKEN|$R|Z"
-check "13361 the ticket comment holds text and author verbatim" "$(cat "$C3")" "PROOF o1 OVERTAKEN 2027-01-15 ruled-by=Z: $R"
+check "13361 the ticket comment holds text and author verbatim" "$(cat "$C3")" "PROOF o1 OVERTAKEN 2027-01-15 ruled-by=Z: $R" # read-sink-ok: the test's own scratch file
 check "13361 on a Done ticket no proof-failed row opens" "$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0"
 check "13361 an overtaken row is not counted as run" "$(odated)" "0/0"
 oadd >/dev/null
 Q="the chief's \"no\" covers it \\ all"
 oclose --chief Z --id o2 --proof-result OVERTAKEN --ruling "$Q" >/dev/null 2>&1; rc=$?
-check "13361 a ruling with quotes and a backslash is kept as it is" "$rc|$(jq -rs '.[-1].ruling' "$OF")|$(tail -n 1 "$C3")" "0|$Q|PROOF o2 OVERTAKEN 2027-01-15 ruled-by=Z: $Q"
+check "13361 a ruling with quotes and a backslash is kept as it is" "$rc|$(jq -rs '.[-1].ruling' "$OF")|$(tail -n 1 "$C3")" "0|$Q|PROOF o2 OVERTAKEN 2027-01-15 ruled-by=Z: $Q" # read-sink-ok: the test's own scratch files
 oadd >/dev/null
 LONG="$(printf 'word%.0s ' $(seq 1 1000))end"
 oclose --chief Z --id o3 --proof-result OVERTAKEN --ruling "$LONG" >/dev/null 2>&1; rc=$?
-check "13361 a very long ruling is one whole comment line" "$rc|$(tail -n 1 "$C3")" "0|PROOF o3 OVERTAKEN 2027-01-15 ruled-by=Z: $LONG"
+check "13361 a very long ruling is one whole comment line" "$rc|$(tail -n 1 "$C3")" "0|PROOF o3 OVERTAKEN 2027-01-15 ruled-by=Z: $LONG" # read-sink-ok: the test's own scratch file
 oadd >/dev/null
 n="$(grep -c '^comment ' "$WORK/calls3.log")"
 printf 'PROOF o4 OVERTAKEN 2027-01-15 ruled-by=Z: ruled and more\n' >> "$C3"
 oclose --chief Z --id o4 --proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
 check "13361 a longer line on the ticket is not read back as this one" "$rc|$(grep -c '^comment ' "$WORK/calls3.log")" "0|$((n + 1))"
 oadd ticket >/dev/null
-before="$(cat "$OF")"
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
 orefused 'only a proof row closes as OVERTAKEN' --chief Z --id o5 --proof-result OVERTAKEN --ruling ruled
-check "13361 a row that is no proof row is not closed as OVERTAKEN" "$rc|$(cat "$OF")" "2|$before"
+check "13361 a row that is no proof row is not closed as OVERTAKEN" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
 oadd proof '{"source_pr":9001}' >/dev/null
 oclose --chief Z --id o6 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "13361 (control) PASS closes as before" "$rc|$(jq -rs '.[-1] | has("proof_result")' "$OF")" "0|false"
@@ -1054,7 +1054,7 @@ quoting="$(oadd)"; quoted="$(oadd)"
 oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1; rc=$?
 check "13361 the close that quotes a PASS line goes through" "$rc" "0"
 oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
-check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1"
+check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1" # read-sink-ok: the test's own scratch file
 noart="$(oadd)"; before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
 orefused 'takes no --proof-artifact' --chief Z --id "$noart" --proof-result OVERTAKEN --ruling ruled --proof-artifact ''
 check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
