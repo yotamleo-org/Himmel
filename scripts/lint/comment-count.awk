@@ -185,7 +185,7 @@ function yaml_pin(pre, c,   h) {
 }
 
 function driver_field(p) {
-    return header && p ~ /^(\.\/)?scripts\/evidence\/drivers\/.*\.sh$/
+    return p ~ /^(\.\/)?scripts\/evidence\/drivers\/.*\.sh$/
 }
 
 function counted(p, t,   s, i, j, js, kind, c, code, e, rest, instr, shell) {

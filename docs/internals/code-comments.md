@@ -70,7 +70,7 @@ doc block. A license, directive, marker or link is kept only when it opens the c
 text (a link may follow `see`, `ref`, `per`, `from` or `source`): the same words later in
 a sentence keep nothing. In an evidence driver (`scripts/evidence/drivers/`), the header
 fields `evidence`, `verify`, `mutate`, `not-shown`, `size`, `tools` and `capture` are kept
-before the first code line, because the evidence tools read them. There is no keep marker.
+on any comment line that starts with one of those names, because the evidence tools read them. There is no keep marker.
 A comment about behaviour forced by an external dependency, platform or protocol stays by
 opening with the link to that constraint.
 Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc

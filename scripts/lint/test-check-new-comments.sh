@@ -836,7 +836,8 @@ driver() {
     DRV="$R/scripts/evidence/drivers/himmel/1.sh"
 }
 driver; header > "$DRV"; stage; want "a driver's header fields pass without a link" 0
-driver; { header; printf '%s evidence: after the code\n' "$HASH"; } > "$DRV"; stage; want "a header field after the first code line is counted" 1
+driver; printf '%s!/usr/bin/env bash\nset -u\n%s not-shown: a live server (https://example.invalid/x)\n' "$HASH" "$HASH" > "$DRV"; stage; want "a driver's field below the first code line passes" 0
+driver; { header; printf '%s narrate the next line\n' "$HASH"; } > "$DRV"; stage; want "an ordinary comment below the first code line of a driver is counted" 1
 driver; printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s narrate: the next line\nset -u\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$DRV"; stage; want "an unknown field in a driver header is counted" 1
 mkrepo
 header > "$R/src/n.sh"; stage; want "the same fields outside the drivers are counted" 1
