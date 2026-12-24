@@ -20,8 +20,8 @@ anchor="$w/himmel"
 mkdir -p "$w/fh/.config/himmel" "$anchor" "$w/repo" "$w/cache/launch-logs" "$w/handover" "$w/tmp-root"
 export HOME="$w/fh" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset DBUS_SESSION_BUS_ADDRESS CR_LEDGER HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE T3_THREAD_ID
-git config --global user.name t
-git config --global user.email t@localhost
+git config --global user.name fixture
+git config --global user.email fixture
 git config --global init.defaultBranch main
 printf '%064d\n' 1 > "$w/fh/.config/himmel/go-hmac.key"
 chmod 600 "$w/fh/.config/himmel/go-hmac.key"
