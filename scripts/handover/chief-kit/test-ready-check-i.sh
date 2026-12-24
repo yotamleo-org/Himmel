@@ -321,7 +321,7 @@ STUB_ROLLUP="$R4277"
 rc=0; out="$(run)" || rc=$?
 check "4277-real-rollup: exit 0" "$rc" "0"
 contains "4277-real-rollup: check 2 passes" "$out" "[PASS] 2."
-contains "4277-real-rollup: the snapshot query requests detailsUrl" "$(cat "$GH_LOG")" "completedAt detailsUrl checkSuite"
+contains "4277-real-rollup: the snapshot query requests detailsUrl" "$(cat "$GH_LOG")" "completedAt detailsUrl checkSuite" # read-sink-ok: the call log this suite's own gh stand-in writes in its temp dir
 
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41059698017/")) then .conclusion = "SKIPPED" else . end)' <<< "$R4277")"
