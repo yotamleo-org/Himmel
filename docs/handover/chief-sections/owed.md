@@ -317,10 +317,12 @@ acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
 close a chief notice. The tick sends no message. In stream mode the waiter's delivery
 service sends a digest item and closes it after a Telegram delivery receipt. Stream
-mode is off, so send each digest item yourself:
-`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc <absolute chief doc> --kind chief-ask operator "<row text>"`.
+mode is off, so send each digest item yourself. Save the row text to a file with an
+editor, never paste it into the command, because the shell runs backticks and `$(...)`
+in typed text. Then run
+`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`.
 It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
 `DELIVERED` bullet in the chief doc. Then run
-`owe.sh close --bucket <dir of this doc> --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
+`owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.
