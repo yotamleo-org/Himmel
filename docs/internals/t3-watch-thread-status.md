@@ -82,12 +82,14 @@ sending a marker: the verifier fails so the contract and this page are re-read b
 
 ## Threads that stand still because a run died
 
-When the agent's process dies between two turns, or T3 itself crashes, T3 wakes the thread. In three cases it wakes
-nobody, and `scripts/t3/lost-runs.sh` finds them:
+When the agent's process dies between two turns, or T3 itself crashes, T3 wakes a thread that declared its background
+run. T3 declares a plain `sleep` and a Monitor by itself. In four cases it wakes nobody, and
+`scripts/t3/lost-runs.sh` finds them:
 
 | Row | What happened | What the database shows |
 | --- | --- | --- |
 | `lost-run` | The settings of the profile changed while the thread waited for a background run | The run is gone from the list and its session is `stopped`. The last turn still reads `completed`, so only the comparison with an earlier look shows it |
+| `lost-run` | The agent's process died, and the lost run was not declared | T3 noted the loss in the last turn (`restartCancelledBackgroundWork`, no entry with `awaited`) and started no new turn |
 | `cut-off` | The session was closed, or its process was killed, in the middle of a turn | The last turn is `failed`, with the closed event stream or `process_killed_by_signal` as its error |
 | `past-limit` | A background run never ends | The run still stands in the list of a live session 2 hours and 10 minutes after the first look that saw it |
 

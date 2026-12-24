@@ -36,6 +36,7 @@ verdict:
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
+  t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
   session-unclear: the run left the list, but T3 does not say that its session ended
 A lost run is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
 So a wake by hand takes two or three runs. Prints and sends ids and times only.
@@ -191,6 +192,10 @@ class T3:
         return thread["id"] in self.limited
 
 
+def loss_note(thread):
+    return json.loads((thread["latest"] or {}).get("note") or "[]")
+
+
 def remember(t3, thread, old, now):
     run = thread["latest"]["id"] if thread["latest"] else None
     same_turn = old.get("run") == run and not thread["active"]
@@ -203,7 +208,8 @@ def remember(t3, thread, old, now):
     cut = None
     if not thread["active"] and t3.was_cut_off(thread):
         cut = old["cut"] if same_turn and old.get("cut") else now
-    return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut}
+    noted = (same_turn and old.get("noted")) or now
+    return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "noted": noted if loss_note(thread) else None}
 
 
 def findings(t3, thread, memory, limit, now):
@@ -215,10 +221,11 @@ def findings(t3, thread, memory, limit, now):
         return [{"kind": "cut-off" if memory["cut"] else "failed", "seen": memory["cut"] or now, "since": ended,
                  "tasks": {latest["id"]: {"awaited": True, "run": latest["id"]}}}]
     found = []
-    note, lost = json.loads(latest["note"] or "[]"), memory["lost"]
+    note, lost = loss_note(thread), memory["lost"]
     if note:
-        found.append({"kind": "lost-run", "seen": now, "since": ended,
-                      "tasks": {work.get("id") or "-": {"run": work.get("runId") or "-"} for work in note}})
+        found.append({"kind": "lost-run", "seen": memory["noted"], "since": ended,
+                      "tasks": {work.get("id") or "-": {"run": work.get("runId") or "-", "awaited": work.get("awaited") is True,
+                                                        "person": work.get("needsUserAction") is True} for work in note}})
     elif lost:
         dead = all(t3.session(task["session"]) in DEAD_SESSION for task in lost.values())
         found.append({"kind": "lost-run", "tasks": lost, "unclear": not dead, "seen": max(task["gone"] for task in lost.values()),
@@ -279,7 +286,7 @@ def why_not(t3, thread, finding, leads):
     if thread["queued"]:
         return "queued-message"
     own_wake = t3.rows("own wake", "effect:restart-continuation:" + latest["id"])
-    if latest["note"] not in (None, "[]") or (own_wake and own_wake[0][0] in ("pending", "running")):
+    if any(work.get("awaited") for work in loss_note(thread)) or (own_wake and own_wake[0][0] in ("pending", "running")):
         return "t3-has-it"
     if latest["status"] not in ("completed", "failed") or any(
             row[0] == STOP_REQUEST and row[2] == latest["id"] for row in t3.rows("items", thread["id"])):

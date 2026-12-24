@@ -77,7 +77,7 @@ else:
     turn("cut-off", "failed")
     db.execute(f"INSERT INTO {N}turn_items VALUES ('cut-off', 'turn-cut-off', 1, 'error', 'failed', ?)",
                (json.dumps({"failure": {"class": "transport_error", "code": "process_killed_by_signal"}}),))
-    turn("t3-wakes", "completed", restartCancelledBackgroundWork=[{"id": "job", "kind": "shell"}])
+    turn("t3-wakes", "completed", restartCancelledBackgroundWork=[{"id": "job", "kind": "shell", "awaited": True}])
     for tid in ("cut-off", "finished", "lost", "question", "t3-wakes"):
         roster(tid, "stopped")
     db.execute(f"INSERT INTO {N}runtime_requests VALUES ('question', 'user_input', 'pending', ?)", (ago(1),))

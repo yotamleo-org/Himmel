@@ -155,8 +155,9 @@ class World:
         path = self.record() / "seen.json"
         data = json.loads(path.read_text())
         for thread in data["threads"].values():
-            if thread["cut"]:
-                thread["cut"] -= seconds
+            for name in ("cut", "noted"):
+                if thread.get(name):
+                    thread[name] -= seconds
             for task in [*thread["tasks"].values(), *thread["lost"].values()]:
                 for name in ("first", "gone"):
                     if name in task:
@@ -366,7 +367,23 @@ def _(w):
 def _(w):
     w.lost()
     w.turn("t", note=[{"kind": "shell", "label": "SECRET-LABEL", "id": "job", "awaited": True}])
-    check("a loss note means T3 has it", ("lost-run:t3-has-it", []), (w.look("--wake"), w.calls()))
+    check("a loss note on a declared run means T3 has it", ("lost-run:t3-has-it", []), (w.look("--wake"), w.calls()))
+
+
+@case("a loss note on an undeclared run")
+def _(w):
+    w.thread("t")
+    w.turn("t", note=[{"kind": "shell", "label": "SECRET-LABEL", "id": "job"}])
+    check("T3 wakes nobody for it; without a lead it is only listed", ("lost-run:no-lead", []), (w.look("--wake"), w.calls()))
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "t"}]}))
+    check("with a lead it waits first", ("lost-run:wait", []), (w.look("--wake", "--bucket", str(bucket)), w.calls()))
+    w.later(100)
+    check("then the thread is woken", ("lost-run:woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
+    check("and only once", ("lost-run:already-woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
+    w.turn("t", note=[{"id": "job"}, {"id": "declared", "awaited": True}])
+    check("one declared run in the note is enough for T3", "lost-run:t3-has-it", w.look("--wake", "--bucket", str(bucket)))
 
 
 @case("a session that still lives")
