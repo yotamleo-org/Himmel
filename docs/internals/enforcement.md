@@ -600,7 +600,11 @@ normal suite load is worse than 600 s):
 | **fast guard / injector** | `15` | nothing slow runs *inside the hook's own runtime*: string analysis, a registry read, at most one `py_armor` call — **or** an outbound call that is `detach_run`-ed and therefore outside the bound |
 | **synchronous external call** | `60` | the hook itself blocks on `gh`, `at`/`crontab`, or ≥2 `py_armor` calls (each capped at `PY_ARMOR_TIMEOUT`, default 10 s) |
 
-Both tiers size a **single** hook. A `--chain` entry is bounded as
+A `--chain … --each` entry (see [One chain before a shell
+command](#one-chain-before-a-shell-command)) keeps the tier on each member and
+outlives the sum of them.
+
+Both tiers size a **single** hook. A plain `--chain` entry is bounded as
 a unit, so it takes `60` once it has several members regardless of their tier
 (`180`, declared, on the four Claude Code PreToolUse chains) —
 the bound has to cover them serially, or the tail of the chain is skipped
@@ -743,6 +747,73 @@ unchanged; only the launcher's own process count falls.
   its protocol is obeyed at any pace. A guard that still does not decide inside
   the stretched window is denied. A chain that sees no slowness keeps the
   windows above.
+
+### One chain before a shell command
+
+The 17 himmel-ops guards before one `Bash` call start as one entry, matcher `Bash`,
+timeout 400 s. The form is `--chain --entry-timeout-s=N --each [member options]
+"path" …`. The options before a path belong to that member only: `--window-s=S`
+(default 15), `--himmel-scope`, `--optional`, `--fail-closed-when "X=1"`. They mean
+what they mean on an entry of its own. The hooks after the command and the project's
+own hooks keep their entries.
+
+- **Windows.** Each member has its own full window and shares no budget. `N` is
+  at least the sum of the windows plus the larger of 30 s and `N`/12 + 10 s. That
+  margin pays for the runner's own work, and the wirer checks it. A member that
+  outlives its window is stopped and skipped, as Claude Code did with its own
+  entry. `guard-readiness-tools.sh` refuses the call instead while
+  `HIMMEL_READINESS=1`. When the entry can no longer give a member its full window,
+  20 s before the entry timeout, the call is refused, whichever guard it is.
+- **Hung members wait for each other.** Entries of their own hung side by side, for
+  60 s at most. In the chain all 17 members can take 340 s. When GitHub does not
+  answer, the two `gh` guards before a merge or commit take up to 120 s together.
+- **The first refusal ends the chain.** Later members do not run, and a refusal beats
+  an `allow` of an earlier member. An exit 2 with a text on stderr is passed on byte
+  for byte. An exit 0 with a JSON refusal stays one if it has a visible reason, sound
+  Unicode and only fields both harnesses take; the runner writes it anew from the
+  values it checked.
+- **Every other refusal ends the same way:** exit 2, a JSON refusal on stdout if the
+  guard gave one, and a text on stderr, the JSON reason first. That covers a JSON
+  refusal with another exit code, one without a reason, one with a wrong field, and an
+  exit 2 without a text. Claude Code and Codex both block on it.
+- **A pass keeps its text.** What a passing guard writes to stderr is passed on.
+- **A guard that ends by a signal refuses at once,** whatever holds its output. Only
+  the runner's own stop at the end of a window is not such a signal.
+- **What the runner cannot judge, it refuses:** a call that did not arrive whole, a
+  guard that cannot be started or whose output cannot be read, one that writes more
+  than 16 MiB, an answer a chain cannot pass on (`updatedInput`, `defer`, a decision
+  beside a key given twice, an `allow` with another event name, a byte order mark, a
+  broken text or a field the plain form does not have), a failed
+  look at whether the project is a himmel one, an error or a SIGTERM in the runner
+  itself, and any end but a silent exit 0 of a guard that must run.
+- **An end without a verdict refuses.** For `--chain … --each` `run-node.sh` waits for
+  node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends a
+  finished pass with 90 and a finished refusal with 92, and `run-node.sh` makes 0 and
+  2 of them. Any other end, a plain 0 or 2 included, becomes exit 2 with a text. The
+  runner removes the variable before it starts a guard; without it, it ends with 0 and
+  2. `run-node.sh` passes a TERM, INT or HUP on, and the runner then ends its running
+  guard. A SIGKILL on node leaves that guard running, as with an entry of its own. No
+  node found is still exit 0, outside readiness mode.
+- **A member that failed allows nothing.** With an exit code that is no refusal the
+  next guard runs, and the failure is shown as a system message. An `allow` with such a code is
+  dropped; an `ask` and a context stay.
+- **Other tools.** Each guard keeps its old entry for them, with `Bash` taken out
+  of the matcher. A guard that watched `*` has the matcher
+  `^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$`: every name but `Bash`,
+  without a lookahead, because Codex reads the same file with a regex engine that
+  has none. A list that holds a regex starts with `.*Bash.+|.+Bash.*|`: such a matcher
+  is unanchored, so `Bash` in it also took longer names. The new form means the same
+  anchored and unanchored.
+- **`Monitor`.** Claude Code gives a `Monitor` command to the `Bash` entries too, as
+  a `Bash` call. The guard for all tools keeps `Monitor` in its own entry, so it
+  runs twice there. That entry alone sees a WebSocket watch, and it alone sees that
+  the tool is not `Bash`.
+- **`guard-readiness-tools.sh` stays the first member.** Without a Node binary
+  `run-node.sh` reads the options up to the first path to decide whether it
+  refuses.
+- `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
+  ways, names a guard that is missing from the chain, and runs a table of every way a
+  guard can end against one entry of its own, read as Claude Code and as Codex.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a

@@ -1,10 +1,10 @@
 {
   "marketplace/plugins/himmel-ops/hooks/hooks.json": {
-    "reason": "matcher Bash/PowerShell keeps guard coverage of the PowerShell tool",
+    "reason": "a PowerShell matcher keeps guard coverage of the PowerShell tool",
     "lines": [
-      "        \"matcher\": \"Bash|PowerShell\",",
-      "        \"matcher\": \"Bash|PowerShell|mcp__.*\",",
-      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\","
+      "        \"matcher\": \"PowerShell\",",
+      "        \"matcher\": \".*Bash.+|.+Bash.*|PowerShell|mcp__.*\",",
+      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|PowerShell\","
     ]
   },
   "scripts/ci/suite-durations.tsv": {

@@ -516,16 +516,14 @@ EOF_PINS
         emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
-    local missing="" cmd rel target
+    local missing="" rel target
     for hooks_json in "${hooks_files[@]}"; do
-        while IFS= read -r cmd; do
-            [ -n "$cmd" ] || continue
-            rel="$(printf '%s\n' "$cmd" | sed -n 's#.*CLAUDE_PROJECT_DIR/\([^"]*\)".*#\1#p')"
+        while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             target="$REPO_ROOT/$rel"
             [ -f "$target" ] || missing="$missing $rel"
         done <<EOF_CMDS
-$(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // empty | select(contains("CLAUDE_PROJECT_DIR/"))' "$hooks_json" 2>/dev/null)
+$(jq -r '[(.hooks // {})[][]? | .hooks[]? | .command // empty | scan("CLAUDE_PROJECT_DIR/([^\"]*)\"")[0]] | unique[]' "$hooks_json" 2>/dev/null)
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
