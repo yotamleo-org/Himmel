@@ -76,7 +76,7 @@ STUBEOF
 chmod +x "$fb_bin/git"
 fb_err="$SB/fb.err"
 mkdir -p "$SB/.claude/projects/$(cd "$fb_repo" && pwd -P | sed 's/[^A-Za-z0-9]/-/g')/memory"
-( cd "$fb_repo" && PATH="$fb_bin:$PATH" env -u MEMDIR MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$fb_err" )
+( cd "$fb_repo" && PATH="$fb_bin:$PATH" env -u MEMDIR -u CLAUDE_CONFIG_DIR MEMORY_CAPTURE_LOG="$SB/capture.jsonl" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" >/dev/null 2>"$fb_err" )
 fb_rc=$?
 if grep -q 'not inside a git repo' "$fb_err"; then
     echo "FAIL git<2.31 fallback derives MEMDIR (stderr: $(cat "$fb_err"))"
@@ -276,6 +276,102 @@ lx "$LV" "$SN" "$SB/no-such-explained"
 assert_rc "E6 a missing explained file exits 2" 2 "$LL_RC"
 lx "$LV" "$SN" ""
 assert_rc "E8 an empty explained operand exits 2" 2 "$LL_RC"
+
+out_is() { assert_rc "$1" 0 "$([ "$LL_OUT" = "$2" ] && echo 0 || echo 1)"; }
+PROJECT=HIMMEL; TICKET="$PROJECT-9001"
+NOHOME="$SB/no-such-home.md"
+SENS='sensitive-named note api-token.md: gone, changed or not comparable; not opened'
+mk; printf 'keep\nadd the retry\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+printf 'add the retry :: open work\n' > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O1 open work with no home exits 1" 1 "$LL_RC"
+out_is "O1 prints the line" "add the retry"
+mk; printf 'keep\nalpha task\nbeta task\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+printf 'alpha task :: open work -> later\nbeta task :: open work -> %s\n' "$NOHOME" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O2 a word and a missing file are no home" 1 "$LL_RC"
+out_is "O2 both lines are printed" "$(printf 'alpha task\nbeta task')"
+mk; printf 'keep\nr1\nr2\nr3\nr4\nr5\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+printf 'add the retry\n' > "$SB/home.md"
+{ printf 'r1 :: open work -> %s\n' "$TICKET"
+  printf 'r2 :: open work -> %s \r\n' "$TICKET"
+  printf 'r3 :: open work -> %s\n' "$SB/home.md"
+  printf 'r4 :: open workshop notes, now in docs/x.md\n'
+  printf 'r5 :: rewritten: open work goes to tickets\n'; } > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O3 a ticket key, a file with text and the right reasons exit 0" 0 "$LL_RC"
+out_is "O3 prints nothing" ""
+mk; printf 'keep\nalpha task\nbeta task\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+: > "$SB/empty-home.md"; mkdir -p "$SB/home-dir"
+printf 'alpha task :: open work -> %s\nbeta task :: open work -> %s\n' "$SB/empty-home.md" "$SB/home-dir" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O5 an empty file and a folder are no home" 1 "$LL_RC"
+out_is "O5 both lines are printed" "$(printf 'alpha task\nbeta task')"
+mk; printf 'keep\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+printf 'kept text\nsentinel-o6\n' > "$SN/api-token.md"; printf 'kept text\n' > "$LV/api-token.md"; chmod 000 "$LV/api-token.md"
+ll "$LV" "$SN"
+assert_rc "O6 a shorter, unreadable secret-named note exits 1" 1 "$LL_RC"
+out_is "O6 only its file name is printed" "$SENS"
+printf '%s :: corrected by another session\n' "$SENS" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O6 an entry for the printed line exits 0" 0 "$LL_RC"
+chmod 600 "$LV/api-token.md"
+cp -p "$SN/api-token.md" "$LV/api-token.md"
+ll "$LV" "$SN"
+assert_rc "O6 an unchanged copy exits 0" 0 "$LL_RC"
+sleep 1; printf 'kept text\nsentinel-06\n' > "$LV/api-token.md"
+ll "$LV" "$SN"
+assert_rc "O6 other text of the same size exits 1" 1 "$LL_RC"
+out_is "O6 other text of the same size prints only the file name" "$SENS"
+mk; printf 'keep\nadd the retry\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+printf 'add the retry :: pure status, dropped\n' > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O7 pure status is no reason" 1 "$LL_RC"
+out_is "O7 prints the line" "add the retry"
+GOOD='add the retry :: wrong: moved, now removed'
+for why in 'open work -> later' "open work -> $NOHOME" 'pure status, dropped' ''; do
+    printf 'add the retry :: %s\n%s\n' "$why" "$GOOD" > "$EX"
+    lx "$LV" "$SN" "$EX"
+    assert_rc "O8 refused entry first exits 1 ('$why')" 1 "$LL_RC"
+    out_is "O8 refused entry first prints the line ('$why')" "add the retry"
+    printf '%s\nadd the retry :: %s\n' "$GOOD" "$why" > "$EX"
+    lx "$LV" "$SN" "$EX"
+    assert_rc "O8 refused entry second exits 1 ('$why')" 1 "$LL_RC"
+    out_is "O8 refused entry second prints the line ('$why')" "add the retry"
+done
+printf '%s\nadd the retry :: open work -> %s\n' "$GOOD" "$TICKET" > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O8 two good entries exit 0" 0 "$LL_RC"
+mk; printf 'keep\nr1\nr2\nr3\nr4\nr5\nr6\nr7\n' > "$SN/a.md"; printf 'keep\n' > "$LV/a.md"
+{ printf 'r1 :: pure-status, dropped\n'
+  printf 'r2 :: pure  status\n'
+  printf 'r3 :: open  work\n'
+  printf 'r4 :: open\twork\n'
+  printf 'r5 :: open_work\n'
+  printf 'r6 :: wrong, open work\n'
+  printf 'r7 :: history and open work\n'; } > "$EX"
+lx "$LV" "$SN" "$EX"
+assert_rc "O9 other spellings and a second place are refused" 1 "$LL_RC"
+out_is "O9 all seven lines are printed" "$(printf 'r1\nr2\nr3\nr4\nr5\nr6\nr7')"
+o9_err="$(MEMDIR="$LV" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$SN" --explained "$EX" 2>&1 >/dev/null)"
+assert_has "O9 the summary counts the refused entries" "7 unexplained, 7 refused entries" "$o9_err"
+O10S="$SB/o10-store"; mkdir -p "$O10S"
+git -C "$O10S" init -q . && git -C "$O10S" config user.email fixture && git -C "$O10S" config user.name fixture
+printf 'keep\n' > "$O10S/a.md"; printf 'sentinel-o10\n' > "$O10S/api-token.md"
+git -C "$O10S" add -A && git -C "$O10S" commit -q -m "pre-pass slim"
+o10_commit="$(git -C "$O10S" rev-parse HEAD)"
+o10_bin="$SB/o10-bin"; mkdir -p "$o10_bin"
+cat > "$o10_bin/git" <<STUBEOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" show "*":api-token.md "*) exit 1 ;;
+esac
+exec "$real_git" "\$@"
+STUBEOF
+chmod +x "$o10_bin/git"
+LL_OUT="$(PATH="$o10_bin:$PATH" MEMDIR="$O10S" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$o10_commit" 2>/dev/null)"; LL_RC=$?
+assert_rc "O10 a secret-named note is not taken out of a commit" 1 "$LL_RC"
+out_is "O10 only its file name is printed" "$SENS"
 LL_OUT="$(MEMDIR="$LV" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --explained "$EX" 2>/dev/null)"; LL_RC=$?
 assert_rc "E7 --explained without --lost-lines exits 2" 2 "$LL_RC"
 
