@@ -118,6 +118,7 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x1
@@ -272,6 +273,9 @@ done <<< "$NOT_RUN"
 for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
   check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
 done
+data=scripts/himmelctl/test/test-standalone-bundle.sh
+# shellcheck disable=SC2016
+check "$(grep '^live_hard_standalone=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data") $(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF '$live_hard_standalone ')" "1 1" "runner data-only pin stays in live_hard: $data"
 
 while IFS= read -r pin; do
   dist_lines="$(grep -vE '^[[:space:]]*#' "$ROOT/${pin%%::*}" | grep -F 'jira/dist')"
