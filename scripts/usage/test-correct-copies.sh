@@ -221,6 +221,76 @@ copy q
 GONE="$Q/projects/slug/a.jsonl" MOVED_TO="$Q/projects/a/a.jsonl" node --require "$ROOT/gone.cjs" "$HERE/correct-copies.mjs" --store "$Q/store" --projects "$Q/projects" --apply > "$ROOT/apply"; rc=$?
 check "a session file that moves during the run is read at its new place" "0/yes/9/3/1" "$rc/$([ -e "$Q/projects/a/a.jsonl" ] && echo yes || echo no)/$(total "$Q/store")/$(session_calls "$Q/store" a)/$(grep -c 'original file is gone: 0$' "$ROOT/apply")"
 
+copy x; X="$ROOT/x"
+mkdir "$X/projects/other"; mv "$X/projects/slug/b.jsonl" "$X/projects/other/b.jsonl"
+fix --store "$X/store" --projects "$X/projects" --apply > /dev/null
+collect "$X/store" "$X/projects"
+check "a copy that moved before the correction: the ticket totals are those of the rule" "$(tickets "$ROOT/new")" "$(tickets "$X/store")"
+
+copy q
+GONE="$Q/projects/slug/b.jsonl" MOVED_TO="$Q/projects/a/b.jsonl" node --require "$ROOT/gone.cjs" "$HERE/correct-copies.mjs" --store "$Q/store" --projects "$Q/projects" --apply > /dev/null
+collect "$Q/store" "$Q/projects"
+check "a copy that moves during the run: the ticket totals are those of the rule" "$(tickets "$ROOT/new")" "$(tickets "$Q/store")"
+
+two_parents() {
+  local d="$ROOT/$1"
+  local s="$d/projects/slug"
+  mkdir -p "$s/a/subagents"
+  call 04T10:00:01 a1 "$TEXT" > "$s/a.jsonl"
+  { call 04T10:00:02 x1 "$TEXT"; call 04T10:00:03 x2 "$TEXT"; } > "$s/a/subagents/agent-x.jsonl"
+  collect_without_the_rule "$d/store" "$d/projects"
+  mkdir -p "$s/b/subagents"
+  { call 04T10:00:01 a1 "$TEXT" "$MARK"; call 04T10:00:04 b1 "$TEXT"; } > "$s/b.jsonl"
+  { call 04T10:00:02 x1 "$TEXT" "$MARK"; call 04T10:00:03 x2 "$TEXT" "$MARK"; } > "$s/b/subagents/agent-x.jsonl"
+  if [ -n "${2:-}" ]; then
+    mkdir -p "$s/c/subagents"
+    call 04T10:00:05 c1 "$TEXT" > "$s/c.jsonl"
+    call 04T10:00:02 x1 "$TEXT" "$MARK" > "$s/c/subagents/agent-y.jsonl"
+  fi
+  collect_without_the_rule "$d/store" "$d/projects"
+}
+correct_collect_correct() {
+  local d="$ROOT/$1"
+  fix --store "$d/store" --projects "$d/projects" --apply > "$d/apply"
+  printf '%s' "$(total "$d/store")"
+  collect "$d/store" "$d/projects"
+  printf '/%s' "$(total "$d/store")"
+  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null
+  printf '/%s' "$(total "$d/store")"
+}
+two_parents n; N="$ROOT/n"; before="$(bytes "$N/store")"
+cp -Rp "$N/store" "$N/undone"
+fix --store "$N/undone" --projects "$N/projects" --apply > /dev/null
+fix --store "$N/undone" --undo "$(backup_of "$N/undone")" > /dev/null
+undone="$?/$([ "$before" = "$(bytes "$N/undone")" ] && echo same || echo changed)"
+kept="$(correct_collect_correct n)"
+check "a helper name under two parents: 4 calls stay, it is named as left out, --undo gives the bytes back" \
+  "4/4/4 1 0/same" "$kept $(grep -c '^helper names under two parents, left as they are: 1$' "$N/apply") $undone"
+two_parents y third
+check "its call also in a third helper file of another name: counted twice, none lost" "6/6/6" "$(correct_collect_correct y)"
+
+state_order() { printf '%s %s\n' "$(printf '%s' "slug/$1.jsonl" | cksum | tr ' ' _)" "$1"; }
+vanished() {
+  local d="$ROOT/$1"
+  local s="$d/projects/slug"
+  mkdir -p "$s" "$d/projects/other"
+  thread > "$s/$2.jsonl"
+  { thread "$MARK"; call 04T10:00:11 m1 "$TEXT"; } > "$s/$3.jsonl"
+  call 04T10:00:31 z1 "$TEXT" > "$s/stays.jsonl"
+  collect_without_the_rule "$d/store" "$d/projects"
+  rm "$s/$2.jsonl"; mv "$s/$3.jsonl" "$d/projects/other/$3.jsonl"
+  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null || printf 'refused '
+  call 04T10:00:12 m2 "$TEXT" >> "$d/projects/other/$3.jsonl"
+  collect "$d/store" "$d/projects"
+  printf '%s' "$(total "$d/store")"
+  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null
+  printf '/%s' "$(total "$d/store")"
+}
+lower="$({ state_order oa; state_order ob; } | LC_ALL=C sort | head -n 1 | sed 's/.* //')"
+higher=oa; [ "$lower" != oa ] || higher=ob
+check "the original is gone and its copy moved and grows: no call is lost, in both orders of the state names" \
+  "6/6 6/6" "$(vanished j "$higher" "$lower") $(vanished i "$lower" "$higher")"
+
 stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
 unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }
 for at in Z:apply /.commit:apply /.commit:collector .json:apply build-checkpoint.json:collector .commit.done:apply; do
