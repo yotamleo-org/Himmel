@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/worktree.sh::lib/flock.sh" || exit 2
 set -u
+# not-shown: the room check of a wave (test-gen-briefs.sh), the lock on each tree, --lock-wait, the prune inside `new`, and the perl fallback where flock (https://linux.die.net/man/1/flock) is missing.
 
 repo="${EVIDENCE_REPO:-$PWD}"
 
@@ -15,7 +16,7 @@ tmp="$(cd "$tmp" && pwd -P)"
 main="$tmp/main"
 mkdir -p "$tmp/home" "$tmp/handover" "$tmp/config"
 export HOME="$tmp/home" HANDOVER_DIR="$tmp/handover" HIMMEL_CONFIG_DIR="$tmp/config"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 
 git init -q "$main" || fail "the fixture repository could not be made"
 git -C "$main" config user.email fixture
