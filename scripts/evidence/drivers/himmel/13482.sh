@@ -36,7 +36,7 @@ record() {
     printf 'mac: %s\n' "$mac" >> "$file" || exit 2
 }
 
-printf 'console.log("");\n' > "$w/jira.js"
+printf 'console.log("");\n' > "$w/jira.js" || exit 2
 printf '#!/usr/bin/env bash\nexit 1\n' > "$w/gh" && chmod +x "$w/gh" || exit 2
 
 brief() {

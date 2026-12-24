@@ -719,12 +719,16 @@ sspec s10 '["jn301"]' 303; srefused "a qid whose NO-GO carries no cause is refus
 TF="$(krec jt301 judge "$HEAD40" 305 "nogo-cause: thin-question")"
 # shellcheck disable=SC2016  # the inner shell expands its own arguments
 TSHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$TF")"
-krec jt302 judge "0000000000000000000000000000000000000001" 306 "nogo-cause: thin-question" >/dev/null
+[ "${#TSHA}" = 64 ] && pass "supersedes: setup: the thin-question record has a digest" || fail "supersedes: setup: digest '$TSHA'"
+OF="$(krec jt302 judge "0000000000000000000000000000000000000001" 306 "nogo-cause: thin-question")"
+grep -q '^\*\*NO-GO\*\* for head .0000000000000000000000000000000000000001' "$OF" && grep -q '^mac: .' "$OF" \
+    && pass "supersedes: setup: the record at another head is there" || fail "supersedes: setup: no record at another head"
 sspec t1 '["jt301"]' 305; srun t1
 p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"])' 2>/dev/null)"
 [ "$s_rc" = 0 ] && pass "supersedes: a named thin-question NO-GO at the head dispatches" || fail "supersedes: thin-question rc=$s_rc: $(cat "$WORK/s.err")"
 has "supersedes: the write line pins the thin-question record" "$p" "--supersedes jt301/judge:$TSHA"
-has "cause: the brief says when thin-question applies" "$p" "\`thin-question\` when you lacked material to rule"
+has "cause: the brief says when thin-question applies" "$p" "\`thin-question\` only when the question or the material you were handed was too thin to rule"
+has "cause: missing coverage stays a defect" "$p" "A test, proof or coverage that the change itself should carry and does not is a \`defect\`."
 sspec t2 '["jt302"]' 306; srefused "a qid whose only thin-question NO-GO is at another head is refused" t2
 
 krec ja301 judge "$HEAD40" 304 "nogo-cause: authority" >/dev/null

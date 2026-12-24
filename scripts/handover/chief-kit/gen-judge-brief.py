@@ -681,7 +681,9 @@ def resolve_supersedes(s):
 
 CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies '
               'outside the diff, `authority` when the only blocker is a ruling only the operator can give, '
-              '`thin-question` when you lacked material to rule, else `defect`.')
+              '`thin-question` only when the question or the material you were handed was too thin to rule and nothing '
+              'you read points to a defect, else `defect`. A test, proof or coverage that the change itself should '
+              'carry and does not is a `defect`.')
 
 
 TREE_TEXT = ('(it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a '
