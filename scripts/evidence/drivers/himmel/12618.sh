@@ -14,7 +14,7 @@ if [ ! -f "$CHECK" ]; then
 fi
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12618.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 git init -q "$w/r" || fail "git init"
 cd "$w/r" || fail "cd"
