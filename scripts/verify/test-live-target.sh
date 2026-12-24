@@ -263,7 +263,13 @@ check "pick: an empty set picks nothing and exits 0" "$RC $(js 'j.required.lengt
 new_tree
 printf '[]\n' >"$T/home/machines.json"
 FAKE_PICK_LOG="$T/pick.log" route env HIMMEL_MACHINES_CONFIG="$T/home/machines.json" node "$T/scripts/verify/live-target.mjs" route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --pick --json
-check "pick: a registry hands the capability to the picker" "$RC $(js 'j.required[0].machine') [$(cat "$T/pick.log" 2>/dev/null)]" "0 mac-mini-1 [pick --capability macos-tart --json]"
+check "pick: a registry hands the capability to the picker" "$RC $(js 'j.required[0].machine') [$(cat "$T/pick.log" 2>/dev/null)]" "0 mac-mini-1 [pick --capability macos-tart --occupancy-json - --json]"
+
+new_tree
+cp "$REPO/scripts/lanes/balance-machines.mjs" "$T/scripts/lanes/balance-machines.mjs"
+printf '%s\n' '[{"id":"real-mac","environmentId":"e","os":"macos","arch":"arm64","maxSlots":1,"capabilities":["macos-tart"],"quotaPool":"q","enabled":true}]' >"$T/home/machines.json"
+route env HIMMEL_MACHINES_CONFIG="$T/home/machines.json" node "$T/scripts/verify/live-target.mjs" route --key DEMO-1 --recorded sandbox --changed-file scripts/machine-setup/macos.sh --pick --json
+check "pick: the real picker takes the call and names the machine" "$RC $(js 'j.required[0].machine')" "0 real-mac"
 
 new_tree
 printf '[]\n' >"$T/home/machines.json"
