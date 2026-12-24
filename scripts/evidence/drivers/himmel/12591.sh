@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: provider-instances.sh gives every T3 claudeAgent instance of the ten Decision 2011 profiles CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000, leaves design and the built-in instance without it, and adds none under .context-defaults-off
 # verify: fix
-# mutate: scripts/t3/provider-instances.sh:470
+# mutate: scripts/t3/provider-instances.sh:544
 set -u
 # not-shown: a live T3 thread compacting at 400000 (https://docs.claude.com/en/docs/claude-code/settings); the resolver is a stub, so the --settings files themselves are not read
 
@@ -16,15 +16,24 @@ export HIMMEL_TMP_ROOT="$w/disk"
 mkdir -p "$HOME" "$w/on" "$w/off" || fail "fixture folders"
 touch "$w/off/.context-defaults-off" || fail "fixture switch"
 
-cat > "$w/resolver.sh" <<'RES'
+r="$w/repo"
+mkdir -p "$r/scripts/himmelctl" || fail "fixture checkout"
+for d in lib lanes t3 codex guardrails antigravity himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$r/scripts/$d" || fail "fixture checkout: scripts/$d"
+done
+cp "$tree/scripts/chokepoints.json" "$r/scripts/chokepoints.json" || fail "fixture checkout: chokepoints.json"
+cat > "$r/scripts/lanes/profile-settings.sh" <<'RES'
 #!/usr/bin/env bash
 [ "${2:-}" = --mcp-config ] && exit 0
 echo "/stable/h1/$1.json"
 RES
-chmod +x "$w/resolver.sh" || fail "fixture resolver"
-export T3_PI_RESOLVER="$w/resolver.sh"
-export T3_PI_EMPTY_OK=operator
-export T3_PI_PROFILES="chief,worker-impl,worker-eval,worker-docs,worker-bus,worker-vm,worker-e2e,console-judge,lane-impl,lane-review,design"
+chmod +x "$r/scripts/lanes/profile-settings.sh" || fail "fixture resolver"
+git -C "$r" init -q || fail "fixture checkout: git init"
+pi_profiles="chief,worker-impl,worker-eval,worker-docs,worker-bus,worker-vm,worker-e2e,console-judge,lane-impl,lane-review,design"
+apply() {
+    env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" HIMMEL_TMP_ROOT="$HIMMEL_TMP_ROOT" T3_PI_PROFILES="$pi_profiles" \
+        HANDOVER_DIR="$1" bash "$r/scripts/t3/provider-instances.sh" --apply --settings-file "$2"
+}
 profiles="chief worker-impl worker-eval worker-docs worker-bus worker-vm worker-e2e console-judge lane-impl lane-review"
 echo '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_chief":{"driver":"claudeAgent","enabled":true}}}' > "$w/on.json"
 cp "$w/on.json" "$w/off.json" || fail "fixture settings"
@@ -32,7 +41,7 @@ cp "$w/on.json" "$w/off.json" || fail "fixture settings"
 win() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | if length == 0 then "none" else join(",") end' "$1"; }
 
 echo "1. context defaults on: apply"
-HANDOVER_DIR="$w/on" bash "$tree/scripts/t3/provider-instances.sh" --apply --settings-file "$w/on.json" > "$w/on.out" 2>&1 || { cat "$w/on.out"; fail "provider-instances.sh --apply refused"; }
+apply "$w/on" "$w/on.json" > "$w/on.out" 2>&1 || { cat "$w/on.out"; fail "provider-instances.sh --apply refused"; }
 bad=""
 for p in $profiles; do
     got="$(win "$w/on.json" "claudeAgent_$p")"
@@ -45,7 +54,7 @@ echo "   claudeAgent_design: $(win "$w/on.json" claudeAgent_design), claudeAgent
 [ -z "$bad" ] || fail "no 400000 window (or one where none belongs) for:$bad"
 
 echo "2. .context-defaults-off: apply"
-HANDOVER_DIR="$w/off" bash "$tree/scripts/t3/provider-instances.sh" --apply --settings-file "$w/off.json" > "$w/off.out" 2>&1 || { cat "$w/off.out"; fail "provider-instances.sh --apply refused with the switch"; }
+apply "$w/off" "$w/off.json" > "$w/off.out" 2>&1 || { cat "$w/off.out"; fail "provider-instances.sh --apply refused with the switch"; }
 for p in $profiles design; do
     [ "$(win "$w/off.json" "claudeAgent_$p")" = none ] || bad="$bad $p"
 done
