@@ -396,35 +396,41 @@ def walk(root, prefix, entries):
             walk(full, rel + b"/", entries)
     return entries
 
-def wipe(path):
-    if stat.S_ISDIR(os.lstat(path).st_mode):
-        os.chmod(path, 0o700)
-        for name in os.listdir(path):
-            wipe(os.path.join(path, name))
-        os.rmdir(path)
-    else:
-        os.unlink(path)
+def unlock(name, parent=None):
+    path_only = getattr(os, "O_PATH", 0)
+    if not path_only:
+        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+        return
+    fd = os.open(name, path_only | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        os.chmod("/proc/self/fd/%d" % fd, 0o700)
+    finally:
+        os.close(fd)
+
+def stop(error):
+    raise error
 
 def reuse(src, dst, entry):
     st = os.lstat(src)
     if not stat.S_ISREG(st.st_mode):
         return False
-    shutil.copyfile(src, dst)
-    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
-    os.chmod(dst, int(entry[1], 8))
+    with open(src, "rb") as source, open(dst, "xb") as target:
+        shutil.copyfileobj(source, target)
+        target.flush()
+        os.utime(target.fileno(), ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.fchmod(target.fileno(), int(entry[1], 8))
     return blob(dst, os.lstat(dst).st_size) == entry[2]
 
-def extra(path, prefix, want):
-    os.chmod(path, 0o700)
+def extra(top, want):
+    unlock(top)
     found = 0
-    for name in os.listdir(path):
-        full, rel = os.path.join(path, name), prefix + name
-        if rel == b".git":
-            continue
-        if stat.S_ISDIR(os.lstat(full).st_mode):
-            found += extra(full, rel + b"/", want)
-        elif rel not in want:
-            found += 1
+    for here, dirs, files, fd in os.fwalk(top, onerror=stop):
+        for name in dirs + files:
+            rel = os.path.relpath(os.path.join(here, name), top)
+            if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                unlock(name, fd)
+            elif rel not in want and rel.split(b"/")[0] != b".git":
+                found += 1
     return found
 
 def rebuild(root, want):
@@ -453,8 +459,8 @@ def rebuild(root, want):
                 have.add(rel)
             elif os.path.lexists(dst):
                 os.unlink(dst)
-    removed = extra(old, b"", want)
-    wipe(hold)
+    removed = extra(old, want)
+    shutil.rmtree(hold)
     return have, removed
 
 def kept(listing):
@@ -475,7 +481,7 @@ elif verb == "prune":
     if not stat.S_ISDIR(os.lstat(args[0]).st_mode):
         sys.exit(1)
     want = kept(os.path.join(args[1], b"keep"))
-    wipe(args[1])
+    shutil.rmtree(args[1])
     have, removed = rebuild(args[0], want)
     need = [k for k in sorted(want) if want[k][0] != "d" and k not in have]
     for k in need:
@@ -535,7 +541,7 @@ sync_difference() {
 }
 sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
-    boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
+    boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return 1
     record_checkout "$id" || return 1

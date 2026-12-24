@@ -48,7 +48,7 @@ run() {
     local wt="$1"
     shift
     pool run --billed --worktree "$wt" -- "$@"
-    jq -rj '.stdout // empty' "$case_dir/out" >"$case_dir/said"
+    jq -erj .stdout "$case_dir/out" >"$case_dir/said" 2>/dev/null || cp "$case_dir/out" "$case_dir/said"
 }
 log_line() { grep -F -- "$1" "$case_dir/err" | tail -n 1; }
 
@@ -59,8 +59,8 @@ echo "first worktree: exit $rc, $(log_line synced)"
 run "$two" sh -c 'cat f1.txt && test ! -e planted.log && test ! -e untracked && test ! -e empty && test ! -e .git/hooks/pre-commit && test -z "$(git config --get core.planted)"'
 echo "second worktree: exit $rc, printed $(cat "$case_dir/said"), $(log_line synced)"
 [ "$rc" = 0 ] && [ "$(cat "$case_dir/said")" = changed ] || fail "leftover-or-stale-file-exit-$rc"
-grep -q 'synced 1 changed' "$case_dir/err" || fail more-than-the-difference-sent
-! grep -q 'copying the whole checkout' "$case_dir/err" || fail full-copy-instead-of-difference
+grep -q 'synced 1 changed' "$case_dir/err" || fail full-copy-sent-not-the-difference
+! grep -q 'copying the whole checkout' "$case_dir/err" || fail full-copy-after-the-difference
 
 mv "$case_dir/bin/boat" "$case_dir/bin/boat.real" || fail setup-wrapper
 cat >"$case_dir/bin/boat" <<SH || fail setup-wrapper

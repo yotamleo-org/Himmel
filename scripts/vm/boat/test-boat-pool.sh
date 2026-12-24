@@ -564,6 +564,56 @@ differences() {
     check "a checkout folder turned into a link: a full copy" said "copying the whole checkout"
     check "a checkout folder turned into a link: the run passes" rc_is 0
 }
+swapped_folders() {
+    local nth
+    echo "== a folder swapped for a link during the cleanup ($SHELL_UNDER_TEST) =="
+    for nth in 1 2; do
+        new_case "swapped-$nth-$1"
+        mkdir -p "$CASE/box/tree/victim" "$CASE/box/ctl" "$CASE/outside"
+        echo mine >"$CASE/outside/mine"
+        chmod 755 "$CASE/outside"
+        : >"$CASE/box/ctl/keep"
+        sed -n "/^IFS= read -r -d '' TREE_PY <<'PY'/,/^PY$/p" "$POOL_SH" | sed '1d;$d' >"$CASE/tree.py"
+        cat >"$CASE/swap.py" <<'PY'
+import glob, os, shutil, sys, tempfile
+
+source, root, outside, nth = sys.argv[1:]
+seen = [0]
+
+def hooked(real):
+    def call(path, *args, **kwargs):
+        out = real(path, *args, **kwargs)
+        if os.path.basename(os.fsencode(path) if not isinstance(path, int) else b"") == b"victim":
+            seen[0] += 1
+            if seen[0] == int(nth):
+                for found in glob.glob(os.path.dirname(root) + "/.pool-old-*/tree/victim"):
+                    os.rename(found, root + ".moved")
+                    os.symlink(outside, found)
+                    open(root + ".swapped", "w").close()
+        return out
+    return call
+
+os.stat, os.lstat = hooked(os.stat), hooked(os.lstat)
+sys.argv = ["-c", "prune", root, os.path.dirname(root) + "/ctl"]
+exec(compile(open(source).read(), source, "exec"), {})
+PY
+        python3 -I "$CASE/swap.py" "$CASE/tree.py" "$CASE/box/tree" "$CASE/outside" "$nth" >/dev/null 2>&1
+        check "swap at look $nth: it was made" test -e "$CASE/box/tree.swapped"
+        check "swap at look $nth: nothing outside is deleted" test -f "$CASE/outside/mine"
+        check "swap at look $nth: no mode outside is changed" test "$(ls -ld "$CASE/outside" | cut -c1-10)" = drwxr-xr-x
+    done
+
+    two_trees "unrun-$1"
+    run -- true
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != prune ] || exit 1; done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    other -- sh -c 'for p in ../himmel-wt-ctl-*; do test ! -e "$p" || exit 41; done'
+    check "a remote step that never runs: the full copy runs" said "copying the whole checkout"
+    check "a remote step that never runs: its control folder is gone" rc_is 0
+}
 compare_faults() {
     local step fault
     echo "== a compare that fails means a full copy ($SHELL_UNDER_TEST) =="
@@ -607,6 +657,7 @@ SH
 }
 differences default
 compare_faults default
+swapped_folders default
 
 payloads() {
     local code
