@@ -47,9 +47,10 @@ environment sets `HIMMEL_REPO`, otherwise write the primary checkout's absolute 
 keep the relative spellings above at the primary root, which the project allow rules approve.
 `--contract` is the worker doc's `Completes ticket:` answer: without it a PR titled
 with a ticket key fails item 17 in both calls and `go.sh` writes nothing (exit 4).
-Pass `--jira-transition` unless the worker doc's `Completes ticket:` line says no
-(a brief whose scope states neither value has no such line and takes the yes
-wording, as the worker's own Ship step does); the `--worker-doc` line binds it either way.
+Pass `--jira-transition` unless the GO or the worker doc's `Completes ticket:` line
+says no; the `--worker-doc` line binds it either way. A missing line is never taken
+as yes: you find the answer before the GO, and the `completes-ticket:` line of the PR
+text is the worker's claim, which you confirm.
 Then send the worker `MERGED #<pr> → <sha>` by SendMessage quoting its token;
 the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
 non-zero is not `MERGED`: send the worker the exit and reason instead, and it
