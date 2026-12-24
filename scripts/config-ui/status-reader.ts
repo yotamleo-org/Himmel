@@ -22,9 +22,10 @@ export type StatusReader = {
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>; chainNotes(): unknown;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000;
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
+const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
@@ -141,6 +142,17 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
     return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
   });
+  const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
+    const { env } = settings();
+    if (process.platform === "win32" || !(env.HANDOVER_DIR || env.HIMMEL_FILL_ORDER)) return done({ value: null });
+    execFile("bash", [PRIORITY, "export-json"], { env: env as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
+      try {
+        if (err) throw err;
+        const { overlay } = JSON.parse(out) as { overlay: { title: string; buckets: { title: string; waves: string[][] }[] } | null };
+        done({ value: overlay && { title: plain(overlay.title), rows: overlay.buckets.map((b) => ({ title: plain(b.title), keys: b.waves.flat() })) } });
+      } catch { done({ value: { title: "The order of work", rows: [], unread: true } }); }
+    });
+  }));
   async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing">> {
     try {
       const { items, missing } = (await readQuestions()).value!;
@@ -169,6 +181,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const d = await db.read(readDb);
+    const order = (await readOrder()).value;
     await turn();
     const s = await t3.read(readT3);
     await turn();
@@ -180,7 +193,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), sources, slug }, version };
+    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), order, sources, slug }, version };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);

@@ -282,3 +282,20 @@ test("the Jira address is sent without an account, and a private value in a titl
   expect(JSON.stringify(m)).not.toContain(secret);
   expect(m.tickets.find((t) => t.key === "PROJ-5")!.openSubtasks).toBe(0);
 });
+
+test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
+  const b = boot({ env: { USER_SLUG: "tester" } });
+  const row = (id: string, title: string, keys: string[]) => ({ id, title, waves: [keys] });
+  const overlay = { buckets: [row("a", "Counting is wrong", ["PROJ-2", "PROJ-4"]), row("b", "Loading is slow", ["PROJ-11"]), row("c", "The calendar opens late", ["PROJ-1"]), row("d", "Reports wait", ["PROJ-6"])],
+    kind: "pivot", opened: "2026-01-15", title: "What hurts most, in this order" };
+  const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => (a < z ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);
+  const cand = { overlay, plan: { buckets: [] } };
+  const confirm = createHash("sha256").update("0\n" + JSON.stringify(sorted(cand))).digest("hex").slice(0, 12);
+  const dir = join(b.dir, "handover", "tester", "himmel", "specs", "priority");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "fill-order.jsonl"), JSON.stringify({ rev: 1, prev: "", confirm, at: "2026-01-15T00:00:00Z", by: "t", decision: 1, words: "w", yes: "y", ...cand }) + "\n");
+  expect((await b.model()).order).toEqual({ title: "What hurts most, in this order", rows: [
+    { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
+    { title: "The calendar opens late", state: "merged", keys: ["PROJ-1"] }, { title: "Reports wait", state: "waits", keys: ["PROJ-6"] },
+  ] });
+});

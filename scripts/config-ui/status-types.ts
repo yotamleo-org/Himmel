@@ -21,7 +21,11 @@ export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; te
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
 export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[] };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
+/** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
+export type OrderState = "waits" | "being built" | "in review" | "merged";
+export type Order = { title: string; rows: { title: string; state: OrderState; keys: string[] }[]; unread?: true };
 export type StatusModel = {
+  order?: Order;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;

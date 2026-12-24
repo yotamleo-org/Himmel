@@ -8,7 +8,7 @@ import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { operatorItems } from "./status-asks";
 import type { DbFacts } from "./status-db";
 import type { GhPr } from "./status-github";
-import type { Base, Closed, MergedPr, Note, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -32,6 +32,8 @@ export type Facts = {
   github: Map<number, GhPr> | null;
   /** The tickets of the planned chain steps, from the private chain file. */
   planned?: string[];
+  /** The overlay of the fill-order record, as its own export gave it. */
+  order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   sources: Record<SrcId, Src>;
   slug: string | null;
 };
@@ -186,6 +188,20 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     else tickets.push({ ...b, jira, ...(note ? { note } : {}), blockedBy: rest.blockedBy, prs: prsOf.get(b.key) ?? [], sessions: sessions.get(b.key) ?? [], openSubtasks: rest.openSubtasks });
   };
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
+  /** A ticket of any version; null = dropped, so it says nothing about its row. */
+  const orderState = (key: string): OrderState | null => {
+    const i = issues.get(key);
+    if (!i) return "waits";
+    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [], openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
+    if (step === "done/dropped") return null;
+    if (step === "done/merged") return "merged";
+    return /^(review|checks|go)\//.test(step) ? "in review" : step.startsWith("agent/") ? "being built" : "waits";
+  };
+  const order: Order | undefined = f.jira && f.order ? { ...f.order, rows: f.order.rows.flatMap((r) => {
+    const states = r.keys.map(orderState).filter((s) => s !== null);
+    const state: OrderState = states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built" : "waits";
+    return states.length ? [{ ...r, state }] : [];
+  }) } : undefined;
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {
       const i = issues.get(key)!, own = { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [] }, holds = holdsOf.get(key) ?? [];
@@ -235,6 +251,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
   };
   const model: StatusModel = {
+    ...(order ? { order } : {}),
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],

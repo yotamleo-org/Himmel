@@ -439,6 +439,22 @@ test("13493: a screen reader gets the whole list's promise sentence as text, onc
   expect(heard(model.promises.map((p) => ({ ...p, part: "Also in this version" })))).toEqual([[], 0]);
 });
 
+test("13085: the Status page lists the order of work with a title, a state and a link per ticket", async () => {
+  const order = { title: "What hurts most, in this order", rows: [{ title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }] };
+  await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      for (const words of ["What hurts most, in this order", "Counting is wrong", "in review"]) expect(box.textContent).toContain(words);
+      expect(box.tags("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-2", "#/status?t=PROJ-4"]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("13493: a flat list repeats everything in every row, as before (control)", () => {
   for (const ui of [{ by: "prio", prio: "Low", promise: "1", step: "todo/design" }, { by: "prio", prio: "Low", promise: "1" }]) {
     const { el } = draw(ui, like(12));

@@ -142,6 +142,16 @@
 .w21-pager button:disabled{color:var(--muted)}
 .w21-none{padding:16px 20px 20px;color:var(--muted)}
 .w21-none .w21-chip{margin-left:6px}
+.w21-order{padding:16px 20px;border-bottom:1px solid var(--rule)}
+.w21-order h2{margin:0 0 8px;font-size:16px;font-weight:600}
+.w21-order p{margin:0;color:var(--muted)}
+.w21-order ol{margin:0;padding-left:24px}
+.w21-order li{padding:5px 0}
+.w21-order li>div{display:inline-block;width:calc(100% - 110px);vertical-align:top}
+.w21-order li>div>b{display:block;font-weight:500}
+.w21-order small{display:flex;flex-wrap:wrap;gap:0 8px;font:11px/1.6 var(--font-mono)}
+.w21-order li>span{display:inline-block;width:100px;text-align:right;color:var(--muted);font-size:13px}
+.w21-order li>span[data-state="being built"],.w21-order li>span[data-state="in review"]{color:var(--beta)}
 .w21-status>h1{padding:16px 20px 0}
 
 /* the peek behind a number, and the full text of a name that does not fit */

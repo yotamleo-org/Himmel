@@ -105,6 +105,26 @@ export function statusPage(page) {
     const word = { promise: "promises", prio: "priorities", group: "epics and areas" }[rows[0]?.field];
     return still ? [make("span", "", `${fmt(still)} of ${fmt(rows.length)} ${word} not started`)] : [];
   }
+  function orderBox({ title, rows, unread }) {
+    const box = make("section", "w21-order"), list = make("ol");
+    box.append(make("h2", "", title));
+    if (unread) box.append(make("p", "", "The record of this order could not be read."));
+    for (const row of rows) {
+      const keys = make("small");
+      for (const key of row.keys) {
+        const a = make("a", "", key);
+        a.href = `#/status?t=${encodeURIComponent(key)}`;
+        keys.append(a);
+      }
+      const item = make("li"), name = make("div"), state = make("span", "", row.state);
+      name.append(make("b", "", row.title), keys);
+      state.dataset.state = row.state;
+      item.append(name, state);
+      list.append(item);
+    }
+    box.append(list);
+    return box;
+  }
   function content(m) {
     const seen = { ...ui, epics: indexOf(m).epics, prefs: viewSettings(storage()) }, crumbs = crumbsOf(m), ages = sourceLine(m, at, Date.now(), failed);
     if (has(ui.t)) {
@@ -114,7 +134,7 @@ export function statusPage(page) {
     }
     if (ui.view === "needs") return needsView(seen, crumbs);
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), ...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = () => ({
     asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
