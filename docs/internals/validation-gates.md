@@ -590,7 +590,8 @@ later judge's GO may supersede it by naming that exact record. A judge writing a
 `write-verdict.sh --cause <ci|outside-code|authority|thin-question|defect>`, as the signed header line `nogo-cause:`:
 `ci` when the only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a
 ticket record, say), `authority` when the only blocker is a ruling only the operator can give (any class set),
-`thin-question` when the judge lacked material to rule, `defect` for anything in the diff. Only a `ci`, `outside-code`,
+`thin-question` only when the question or the material handed over was too thin to rule and nothing read points to a
+defect, `defect` for anything in the diff, a test, proof or coverage it should carry included. Only a `ci`, `outside-code`,
 `authority` or `thin-question` NO-GO can be superseded. A `defect` NO-GO, one with no cause line (every NO-GO written
 before the option), an unsigned one and an edited one stand until a new head. An `authority` NO-GO is lifted only by a
 GO that also carries a signed `ruling: <id>` line (the writer's `--ruling <id>`, the spec's `ruling` key): the id must

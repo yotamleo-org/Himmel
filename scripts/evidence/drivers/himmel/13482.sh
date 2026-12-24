@@ -9,8 +9,9 @@ umask 077
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY
 w=$(mktemp -d "${TMPDIR:?}/judge13482.XXXXXX") || exit 2 # prim-ok: scratch home, verdicts and signing key for one run
+w=$(cd "$w" && pwd) || exit 2
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/handovers" "$w/repo" || exit 2
 cp -R scripts docs "$w/repo/" || exit 2
@@ -56,7 +57,7 @@ record nocause 2026-01-01T00:00:00Z NO-GO 3 ''
 
 brief 1 thin; rc=$?
 printf 'brief over a thin-question NO-GO: rc=%s\n' "$rc"
-[ "$rc" = 0 ] || { sed -n 's/^gen-judge-brief: \([^/]*\).*/refused: \1/p' "$w/thin.err" | tail -3; fail "no brief for the thin-question NO-GO"; }
+[ "$rc" = 0 ] || { sed -n 's#[^ ]*/[^ ]*#<path>#g; s/^gen-judge-brief: /refused: /p' "$w/thin.err" | tail -3; fail "no brief for the thin-question NO-GO"; }
 digest=$(go_record_sha256 < "$verdicts/thin/judge.md") || exit 2 # read-sink-ok: driver scratch file under $w created by this script
 grep -qF -- "--supersedes thin/judge:$digest" "$w/thin.out" || fail "the brief does not pin the thin-question record"
 echo 'the brief pins the record by its sha256'
