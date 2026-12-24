@@ -13,7 +13,9 @@ import re
 import shlex
 import shutil
 import socket
+import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -3037,7 +3039,8 @@ case "$1" in
         for f in "$d"/vm.*; do [ -e "$f" ] || continue; n=${f##*/vm.}; case "$n" in *.run) continue;; esac
           r=false; [ -e "$f.run" ] && r=true; printf '%s{"Name":"%s","Running":%s,"Source":"local"}' "$sep" "$n" "$r"; sep=,
         done; printf ']\n' ;;
-  clone) [ -e "$d/vm.$2" ] || { echo "no such VM $2" >&2; exit 1; }; cp "$d/vm.$2" "$d/vm.$3" ;;
+  get) [ -e "$d/vm.$2" ] && [ -e "$d/os.$2" ] || exit 1; printf '{"OS" : "%s", "Running" : false}\n' "$(cat "$d/os.$2")" ;;
+  clone) [ -e "$d/vm.$2" ] || { echo "no such VM $2" >&2; exit 1; }; [ -e "$d/clone.delay" ] && sleep "$(cat "$d/clone.delay")"; cp "$d/vm.$2" "$d/vm.$3" ;;
   set) [ -e "$d/vm.$2" ] || exit 1; shift 2; echo "$*" >>"$d/sets.log" ;;
   run) n=${@: -1}; [ -e "$d/vm.$n" ] || exit 1; : >"$d/vm.$n.run" ;;
   stop) rm -f "$d/vm.$2.run" ;;
@@ -3219,6 +3222,198 @@ class TestTartVM(unittest.TestCase):
             self.vm.run("id", sudo=True)
         r.assert_called_once_with("sudo -n bash -c id", sudo=False, timeout=300)
 
+    def _put_running(self, name, os_name=None):
+        (self.state / f"vm.{name}").write_text("x")
+        (self.state / f"vm.{name}.run").write_text("")
+        if os_name:
+            (self.state / f"os.{name}").write_text(os_name)
+
+    def test_concurrent_up_cannot_both_pass_the_macos_cap(self):
+        self._put_running("m0", "darwin")
+        (self.state / "clone.delay").write_text("0.6")
+        vms = [vmsdk.TartVM(n, {"os": "macos", "image": "tahoe-dev-base-v2"}) for n in ("g1", "g2")]
+        results = []
+
+        def go(vm):
+            try:
+                vm.up()
+                results.append("up")
+            except vmsdk.VMError as e:
+                results.append(str(e))
+
+        ts = [threading.Thread(target=go, args=(v,)) for v in vms]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(60)
+        self.assertEqual(sorted(r if r == "up" else "refused" for r in results),
+                         ["refused", "up"], results)
+        self.assertTrue(any("licence" in r for r in results if r != "up"))
+        self.assertEqual(len(self._running()), 2)
+
+    def test_admission_lock_times_out_with_a_clear_error_while_held(self):
+        with vmsdk._tart_admission_lock():
+            with self.assertRaisesRegex(vmsdk.VMError, "admission lock .* busy"):
+                with vmsdk._tart_admission_lock(timeout=0.3):
+                    pass
+        with vmsdk._tart_admission_lock(timeout=0.3):
+            pass
+
+    def test_running_linux_guest_does_not_count_against_the_macos_cap(self):
+        self._put_running("lin", "linux")
+        self._put_running("mac1", "darwin")
+        self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mac1", "t-mac_tahoe"])
+
+    def test_two_known_macos_still_refuse_even_beside_a_linux_guest(self):
+        self._put_running("lin", "linux")
+        self._put_running("mac1", "darwin")
+        self._put_running("mac2", "darwin")
+        with self.assertRaisesRegex(vmsdk.VMError, "licence"):
+            self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mac1", "mac2"])
+
+    def test_unknown_guest_os_is_counted_conservatively(self):
+        self._put_running("lin", "linux")
+        self._put_running("mystery1")
+        self._put_running("mystery2")
+        with self.assertRaisesRegex(vmsdk.VMError, "licence"):
+            self.vm.up()
+        self.assertEqual(self._running(), ["lin", "mystery1", "mystery2"])
+
+    def test_one_unknown_plus_a_linux_guest_still_allows_a_macos_guest(self):
+        self._put_running("lin", "linux")
+        self._put_running("mystery")
+        self.vm.up()
+        self.assertIn("t-mac_tahoe", self._running())
+
+    def test_a_linux_tart_guest_itself_is_never_capped(self):
+        self._put_running("m1", "darwin")
+        self._put_running("m2", "darwin")
+        lin = vmsdk.TartVM("lin_guest", {"os": "ubuntu", "image": "tahoe-dev-base-v2"})
+        lin.up()
+        self.assertIn(lin.vm, self._running())
+
+    @staticmethod
+    def _keys():
+        import paramiko
+        return paramiko.RSAKey.generate(2048), paramiko.RSAKey.generate(2048)
+
+    def _connect_with(self, key, vm=None):
+        """Drive TartVM.ssh() with a fake paramiko client presenting `key` as the host key."""
+        import paramiko
+
+        class _FakeClient:
+            def set_missing_host_key_policy(self, p):
+                self.policy = p
+
+            def connect(self, hostname, **kw):
+                self.policy.missing_host_key(self, hostname, key)
+
+            def close(self):
+                pass
+
+        vm = vm or self.vm
+        with mock.patch.object(paramiko, "SSHClient", _FakeClient), \
+             mock.patch.object(vmsdk.TartVM, "_ip", return_value="203.0.113.9"):
+            vm._client = None
+            return vm.ssh()
+
+    def test_first_connect_pins_the_host_key_and_later_connects_must_match(self):
+        k1, k2 = self._keys()
+        self._connect_with(k1)
+        kh = self.vm._known_hosts_file()
+        self.assertEqual(kh.stat().st_mode & 0o777, 0o600)
+        self.assertIn(self.vm.vm, kh.read_text())
+        self._connect_with(k1)
+        self.vm._client = None
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(k2)
+        self.assertIsNone(self.vm._client)
+        self.assertNotIn("203.0.113", kh.read_text())
+
+    def test_restore_clears_the_pin_so_the_regenerated_key_is_repinned(self):
+        k1, k2 = self._keys()
+        self.vm.up()
+        self._connect_with(k1)
+        self.vm.snapshot("clean")
+        self.vm.restore("clean")
+        self.assertFalse(self.vm._known_hosts_file().exists())
+        self._connect_with(k2)
+        self._connect_with(k2)
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(k1)
+
+    def test_a_freshly_cloned_guest_drops_a_stale_pin(self):
+        k1, k2 = self._keys()
+        self._connect_with(k1)
+        self.assertTrue(self.vm._known_hosts_file().exists())
+        self.vm.up()
+        self.assertFalse(self.vm._known_hosts_file().exists())
+        self._connect_with(k2)
+
+    def test_pinned_key_of_another_type_is_refused(self):
+        import paramiko
+        k1, _ = self._keys()
+        self._connect_with(k1)
+        with self.assertRaisesRegex(vmsdk.VMError, "host key MISMATCH"):
+            self._connect_with(paramiko.ECDSAKey.generate())
+
+    def test_a_start_that_never_lists_as_running_fails_and_is_killed(self):
+        proc = mock.Mock(**{"poll.return_value": None})
+        with mock.patch.object(vmsdk.TartVM, "_running", return_value=False):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "not listed as running"):
+                self.vm._await_running(limit=0.2)
+        proc.kill.assert_called_once_with()
+
+    def test_a_run_that_exits_just_after_the_guest_is_marked_running_succeeds(self):
+        proc = mock.Mock(returncode=0, **{"poll.return_value": 0})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=[False, True]):
+            self.vm._proc = proc
+            self.vm._await_running(limit=5)
+        proc.kill.assert_not_called()
+
+    def test_a_run_that_exits_while_the_guest_does_not_run_fails(self):
+        proc = mock.Mock(returncode=1, **{"poll.return_value": 1})
+        with mock.patch.object(vmsdk.TartVM, "_running", return_value=False):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "exited rc 1 before it was running"):
+                self.vm._await_running(limit=5)
+
+    def test_a_failed_status_read_stops_the_started_guest(self):
+        proc = mock.Mock(**{"poll.return_value": None})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=vmsdk.VMError("tart list broke")):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "tart list broke"):
+                self.vm._await_running(limit=5)
+        proc.kill.assert_called_once_with()
+
+    def test_two_first_connects_at_once_cannot_both_pin(self):
+        import paramiko
+        k1, k2 = self._keys()
+        policy = vmsdk._PinnedHostKeyPolicy(self.vm._known_hosts_file(), self.vm.vm)
+        save, errors, second = paramiko.HostKeys.save, [], []
+
+        def other():
+            try:
+                policy.missing_host_key(None, "h", k2)
+            except vmsdk.VMError as e:
+                errors.append(str(e))
+
+        def save_with_a_second_connect(keys, path):
+            if not second:
+                second.append(threading.Thread(target=other))
+                second[0].start()
+                second[0].join(1)
+            save(keys, path)
+
+        with mock.patch.object(paramiko.HostKeys, "save", save_with_a_second_connect):
+            policy.missing_host_key(None, "h", k1)
+            second[0].join(30)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("MISMATCH", errors[0])
+
     def test_missing_tart_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
              mock.patch.object(vmsdk.os, "access", return_value=False):
@@ -3228,6 +3423,77 @@ class TestTartVM(unittest.TestCase):
         self.assertIn("brew trust --formula openai/tools/softnet", hint)
         self.assertIn("brew install openai/tools/tart", hint)
         self.assertNotIn("cirruslabs", hint)
+
+
+class TestDriveClaudeMacGuest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.vm = vmsdk.TartVM("mac_tahoe", {"os": "macos", "image": "golden"})
+        self.bin = Path(self.tmp) / "bin"
+        self.bin.mkdir()
+
+    def _exe(self, path, body):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+        return path
+
+    def _drive(self, claude_path, cwd, timeout=600):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if "command -v claude" in cmd:
+                return 0, claude_path + "\n"
+            if cmd.endswith("&& pwd"):
+                return 0, cwd + "\n"
+            return 0, ""
+
+        with mock.patch.object(self.vm, "run", side_effect=fake_run):
+            self.vm.drive_claude("hello", cwd=cwd, timeout=timeout)
+        return calls
+
+    def _sh(self, cmd):
+        env = {"HOME": self.tmp, "PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+        return subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True, timeout=30)
+
+    def test_probes_with_the_zsh_login_shell_and_never_bash(self):
+        calls = self._drive("/opt/homebrew/bin/claude", self.tmp)
+        self.assertIn("zsh -lc 'command -v claude'", calls[0])
+        self.assertFalse(any("bash -lc" in c for c in calls), calls)
+
+    def test_probe_falls_back_to_the_known_install_paths(self):
+        self._exe(self.bin / "zsh", "exit 1")
+        claude = self._exe(Path(self.tmp) / ".local/bin/claude", "exit 0")
+        r = self._sh(self._drive(str(claude), self.tmp)[0])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(claude)))
+
+    def test_profile_noise_is_dropped_from_the_probed_path(self):
+        calls = self._drive("welcome back\n/opt/homebrew/bin/claude", self.tmp)
+        self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
+        self.assertNotIn("welcome back", calls[-1])
+
+    def test_logout_noise_after_the_probed_path_is_dropped(self):
+        calls = self._drive("/opt/homebrew/bin/claude\nbye", self.tmp)
+        self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
+
+    def test_launch_needs_no_timeout_binary_and_keeps_the_exit_status(self):
+        self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')
+        claude = self._exe(Path(self.tmp) / "claude", 'echo "ran $*"; exit 3')
+        launch = self._drive(str(claude), self.tmp)[-1]
+        self.assertFalse(launch.startswith("timeout "), launch)
+        r = self._sh(launch)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("ran hello --dangerously-skip-permissions", r.stdout)
+
+    def test_launch_kills_the_whole_session_at_the_timeout(self):
+        self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')
+        claude = self._exe(Path(self.tmp) / "claude", "sleep 20")
+        started = time.monotonic()
+        r = self._sh(self._drive(str(claude), self.tmp, timeout=1)[-1])
+        self.assertEqual(r.returncode, 124, r.stderr)
+        self.assertLess(time.monotonic() - started, 10)
 
 
 class TestVboxPowerOffAborted(unittest.TestCase):
