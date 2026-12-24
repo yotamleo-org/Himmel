@@ -144,7 +144,7 @@ cmd_status() {
   if paused; then
     echo "paused     $TASK (commented out in the crontab)"
   elif [ -n "$entry" ]; then
-    echo "ARMED     $TASK (cron: $(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
+    echo "ARMED      $TASK (cron: $(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
   else
     echo "not armed  $TASK"
   fi
