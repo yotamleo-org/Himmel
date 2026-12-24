@@ -24,19 +24,27 @@ Started a background command or a Monitor, and about to end your turn to wait fo
 says that only the user can end it. Do not declare a dev server or a subagent. Which ids are accepted:
 [t3-tool-call-rules.md](t3-tool-call-rules.md).
 
-A declared wait is not a guarantee. What T3 does with a Claude thread's run (read from T3's source, commit
-`8dac317c04`, `apps/server/src/orchestration-v2/`; not re-run here):
+A declared wait is not a guarantee. What T3 does with a Claude thread, seen on 24 December 2026 beside a real T3
+(0.1.18-nightly.20261223.6701):
 
-| What happens to the run | Declared | Undeclared |
-| --- | --- | --- |
-| It ends normally | the thread gets its result | the thread gets its result |
-| Lost in a T3 restart or a provider process crash | T3 can continue the thread | the note of the loss waits for the next message |
-| T3 closes the session itself (instance reconfigured or logged out, folder changed, process ended cleanly) | no wake | no wake |
+| What happens | Turn ended, run declared | Turn ended, run not declared | In the middle of a turn |
+| --- | --- | --- | --- |
+| The run ends normally | the thread gets its result | the thread gets its result | - |
+| The Claude process is killed | T3 wakes the thread with a note | T3 notes the loss, no wake: the note waits for the next message | the turn ends as `failed`, nobody wakes it |
+| T3 itself crashes and starts again | T3 wakes the thread with a note | as above, from T3's source, not tried | the turn goes on by itself |
+| The settings of the profile change | the run is gone, no note, no wake | the same | the turn ends as `failed`, nobody wakes it |
+| The run never ends | not tried | nobody notices | - |
 
-"Can continue" needs the setting `continueThreadsAfterServerUpdate` on. It does not happen after a failed or
-interrupted turn, or for a thread that is settled, archived, snoozed or holds an open question, and T3 stops after
-three continuations in a row within a few minutes. So after any wake, check what is really there before you go on.
+T3 declares a plain `sleep` command and a Monitor by itself. Every other run counts as declared only after
+`t3_background_wait`.
 
+A changed display name of a profile disturbs nothing, and sessions on other profiles go on. When a child fails this way,
+its parent is told. From T3's source, not tried: the wake needs the setting
+`continueThreadsAfterServerUpdate`, and it does not happen for a thread that is settled, archived, snoozed or holds an
+open question. So after any wake, check what is really there before you go on, and give a background run a
+limit of its own.
+
+## The T3 v2 wake contract
 
 T3 Code v2 wakes a thread on the events below. A red check does wake the thread (verified live on T3 v2, Epoch 13),
 so the follow-up above is met for check failures; the idle look in between is still not "green".
