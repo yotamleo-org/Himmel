@@ -752,4 +752,20 @@ grepq "$CFG_OUT" -F 'npm --prefix scripts/jira run build' || fail "caseS: an abs
 [ -e "$confS" ] && fail "caseS: an absent verb must write nothing (got: $(cat "$confS"))"
 echo "ok: caseS jira.testProject validates through the verb, writes the owning file, verifies after, and refuses without a verb"
 
+CFG_HOME="$work/homeT"
+jsonT="$CFG_HOME.himmelctl-cache/luna-config.json"
+run_cfg "$fxA" set station.heal off
+[ "$CFG_RC" -eq 0 ] || fail "caseT: set station.heal off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q '"heal": "off"' "$jsonT" || fail "caseT: config.json should hold heal off (got: $(cat "$jsonT" 2>&1))"
+run_cfg "$fxA" get station.heal
+grepq "$CFG_OUT" -F 'off' || fail "caseT: get should read off (got: $CFG_OUT)"
+run_cfg "$fxA" set station.heal maybe
+[ "$CFG_RC" -eq 2 ] || fail "caseT: a value other than on or off should exit 2 (got rc=$CFG_RC): $CFG_OUT"
+grepq "$CFG_OUT" -F 'must be one of [on, off]' || fail "caseT: the refusal should name the two values (got: $CFG_OUT)"
+grep -q '"heal": "off"' "$jsonT" || fail "caseT: a refused value must not be written"
+run_cfg "$fxA" reset station.heal
+[ "$CFG_RC" -eq 0 ] || fail "caseT: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q '"heal"' "$jsonT" && fail "caseT: reset should remove the leaf (got: $(cat "$jsonT"))"
+echo "ok: caseT station.heal is set, read, refused and reset"
+
 echo "PASS"
