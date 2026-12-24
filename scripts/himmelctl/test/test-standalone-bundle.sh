@@ -41,6 +41,17 @@ stubbin="$td/stubbin"
 mkdir -p "$stubbin"
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$stubbin/claude"
 chmod +x "$stubbin/claude"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$stubbin/atq"
+cat > "$stubbin/crontab" <<'SH'
+#!/usr/bin/env bash
+if [ "$*" = -l ]; then echo "no crontab for tester" >&2; exit 1; fi
+echo "crontab stand-in: refused a scheduler change: crontab $*" >&2
+exit 1
+SH
+for _sched in at atrm; do
+  printf '#!/usr/bin/env bash\necho "%s stand-in: refused a scheduler change" >&2\nexit 1\n' "$_sched" > "$stubbin/$_sched"
+done
+chmod +x "$stubbin/crontab" "$stubbin/at" "$stubbin/atq" "$stubbin/atrm"
 
 run_install() {
   HOME="$td/home" USERPROFILE="$td/home" \
