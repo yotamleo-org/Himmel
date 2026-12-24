@@ -1660,6 +1660,12 @@ reclaim_detached() {
         [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label is held ($WORKTREE_HOLD) — skipped ($wt)" >&2
         return 0
     fi
+    if ! superseded_ignored_ok "$wt"; then
+        keep_class "$wt" dirty
+        echo "WARN clean-garden: $label gained ignored files that may be user data during prune — kept ($wt)" >&2
+        note_stuck "$wt" "detached, and ignored files that may be user data appeared during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
     if [ -n "$pin" ] && ! git -C "$PRIMARY_WORKTREE" update-ref "$pin" "$head" "" 2>/dev/null; then
         have=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "$pin" 2>/dev/null || true)
         if [ "$have" != "$head" ]; then
@@ -2211,6 +2217,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             keep_class "$wt" live
             echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
             note_stuck "$wt" "a hold appeared during the prune"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if { [ "$tier_b" -eq 1 ] || t3_tree "$wt" || [ "$unlock_pending" -eq 1 ]; } && ! superseded_ignored_ok "$wt"; then
+            keep_class "$wt" dirty
+            echo "WARN clean-garden: $br gained ignored files that may be user data during prune — kept ($wt)" >&2
+            note_stuck "$wt" "ignored files that may be user data appeared during the prune"
             SKIPPED=$((SKIPPED+1)); continue
         fi
 

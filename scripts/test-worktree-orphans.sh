@@ -787,6 +787,7 @@ if [ -n "${FL_ON:-}" ] && [ "$*" = "$FL_ON" ] && [ ! -e "$FL_DONE" ]; then
         echo "$!" > "$FL_DONE"
         sleep 1
     else
+        [ -z "${FL_IGN_WT:-}" ] || echo kept > "$FL_IGN_WT/.env"
         echo 0 > "$FL_DONE"
     fi
 fi
@@ -945,6 +946,27 @@ for t in lm ld; do
             out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_L")
             expect "11433u $t control: the lock wait happened" "$out" test -e "$TMP_ROOT/fl.done"
             expect "11433u $t control: with nobody in the tree it goes" "$out" is_gone "$WT_L"
+        fi
+    done
+done
+
+for t in wd wm; do
+    [ "$t" = wd ] || [ "$(uname -s)" != Darwin ] || continue
+    for who in written nothing; do
+        s3_reset
+        n="$t-$who"
+        case "$t" in
+            wd) WT_I=$(mkw_detached "$RK" "$n") || exit 1 ;;
+            wm) WT_I=$(mkw "$RK" "$n" "feat/$n" 1 "$HOME/.t3/worktrees/proj/$n") || exit 1 ;;
+        esac
+        if [ "$who" = written ]; then
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_IGN_WT="$WT_I" s3 prune --only "$WT_I")
+            expect "11433w $t: an ignored file written during the lock wait survives" "$out" is_file "$WT_I/.env"
+            expect "11433w $t: the reason is reported" "$out" grepq "$out" -F "gained ignored files that may be user data during prune"
+            git -C "$RK" worktree remove --force "$WT_I" >/dev/null 2>&1
+        else
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_I")
+            expect "11433w $t control: with nothing written it goes" "$out" is_gone "$WT_I"
         fi
     done
 done
