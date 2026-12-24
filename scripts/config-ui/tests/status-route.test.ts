@@ -1,5 +1,6 @@
 // Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
 import { test, expect, afterEach } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,7 +73,7 @@ function withRecords() {
   ]);
   put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
   put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
-  mkdirSync(join(src.bucket, "specs/ledgers/spec-rounds"), { recursive: true });
+  execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
   for (const n of [36, 40, 41]) put(at.round(`feat/proj-${n}-x`), n === 40 ? "2\n" : "3\n");
   put(join(src.repo, ".git/cr-prepublish/feat/proj-41-x"), "passed\n");
   for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));

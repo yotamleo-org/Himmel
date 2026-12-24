@@ -28,6 +28,9 @@ function questionText(i: OwedItem): string {
 
 export const isOutsideAsk = (i: OwedItem) => i.actor === "operator" && i.source !== "owed ledger" && i.source !== "pool hold";
 
+const NOT_SPECS = /^(?:handoff items|chief doc .*|owed ledger|pool holds)$/;
+export const specsRead = (unread: string[], failed: string[]) => !unread.includes("unsigned specs") && !unread.includes("round ledger") && failed.every((f) => NOT_SPECS.test(f));
+
 const keyOf = (v: unknown) => (typeof v === "string" && IS_KEY.test(v) ? v : null);
 const wordsOf = (r: LedgerRow) => plainNeed(String(r.text ?? r.id)).text;
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
@@ -121,5 +124,5 @@ export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, t
 if (import.meta.main) {
   const owed = readOwed(process.env);
   if (owed.state !== "ok") { console.error(owed.reason); process.exit(1); }
-  console.log(JSON.stringify({ items: owed.items.filter(isOutsideAsk), missing: owed.failed }));
+  console.log(JSON.stringify({ items: owed.items.filter(isOutsideAsk), missing: owed.failed, specs: specsRead(owed.unread, owed.failed) }));
 }

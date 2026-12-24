@@ -1,6 +1,6 @@
 // The Live view: one track for each ticket, in three bands. Waves and Workflow share the small helpers and the header here.
 import { filters, match } from "./status-breakdown.js";
-import { unreadMark } from "./status.js";
+import { STOP, stageSum, stepCount, unreadMark } from "./status.js";
 import { droppedRows } from "./status-dropped.js";
 
 export const make = (tag, cls, text) => {
@@ -89,7 +89,7 @@ export function flowHead(grid, model, ui, go, tickets) {
     const top = press(btn("w21-shb", "", () => live.length && choose(live, all)), all), l = make("span", "w21-l"), bar = make("i");
     bar.style.setProperty("width", `${Math.max(2, Math.round((100 * n) / Math.max(1, tickets.length)))}%`);
     l.append(swatch(s.id), s.label);
-    top.append(l, make("b", "", live.length ? fmt(n) : "–"), bar);
+    top.append(l, make("b", "", stageSum(s, n)), bar);
     if (s.unread) { top.disabled = true; bar.remove(); top.querySelector("b").replaceChildren(unreadMark()); }
     const x = tip(btn("w21-hide", "×", () => go({ hide: [...hidden(ui), s.id].join(","), step: [...on].filter((id) => !live.includes(id)).join(",") })), "Hide this column");
     x.setAttribute("aria-label", `Hide ${s.label}`);
@@ -108,7 +108,7 @@ export function flowHead(grid, model, ui, go, tickets) {
       if (x.live) {
         const b = press(btn("w21-ss", "", () => choose([x.id], on.has(x.id))), on.has(x.id));
         const n = of.get(x.id) ?? 0;
-        b.append(make("b", "", n || x.count !== null ? fmt(n) : "–"), make("span", "", x.label));
+        b.append(make("b", "", stepCount(x, n)), make("span", "", x.label));
         if (s.unread) b.querySelector("b").replaceChildren(unreadMark());
         col.append(b);
       } else if (!ui.lfew) {
@@ -184,7 +184,7 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
     }
     if (k !== colOf(t)) { r.append(make("span", `w21-trk${past ? " w21-past" : ""}`)); continue; }
     past = false;
-    r.append(tint(tip(btn(`w21-pill${["checks/failing", "review/conflict", "todo/waits"].includes(t.step) ? " w21-stop" : ""}`, label(t), open), t.note || "Open the ticket"), stageOf(t)));
+    r.append(tint(tip(btn(`w21-pill${STOP.has(t.step) ? " w21-stop" : ""}`, label(t), open), t.note || "Open the ticket"), stageOf(t)));
   }
   grid.append(r);
 }
@@ -209,7 +209,7 @@ function zoomHead(grid, stage, cols, tickets, ui, go) {
       go({ step: [...on].join(",") });
     }), on.has(id));
     h.dataset.col = id;
-    h.append(make("b", "", step.live ? fmt(tickets.filter((t) => t.step === id).length) : "–"), make("span", "", step.label));
+    h.append(make("b", "", step.live ? stepCount(step, tickets.filter((t) => t.step === id).length) : "–"), make("span", "", step.label));
     if (stage.unread) h.querySelector("b").replaceChildren(unreadMark());
     if (!step.live) tip(h, "Nothing reports this step yet.");
     h.onpointerdown = (down) => {
@@ -292,7 +292,7 @@ export function live(model, ui, go) {
     if (tickets.length > shown) grid.append(btn("w21-more w21-wide", `Show more · ${fmt(tickets.length - shown)} left`, () => go({ lshown: shown + 40 })));
   };
   if (stage) {
-    band(stage.id, `Inside “${stage.label}”`, !stage.unread && stage.steps.some((x) => x.live) ? fmt(mine.length) : "–", INSIDE[stage.id], [...mine].sort(by));
+    band(stage.id, `Inside “${stage.label}”`, stage.unread ? "–" : stageSum(stage, mine.length), INSIDE[stage.id], [...mine].sort(by));
     root.append(...droppedRows(model, { ...ui, step: stage.id }, go));
     return root;
   }
@@ -308,6 +308,8 @@ export function live(model, ui, go) {
   add(waitsN, waitsN === 1 ? "waits on another ticket" : "wait on another ticket", { view: "waves", step: "" });
   add(design, design === 1 ? "needs a design" : "need a design", { view: "breakdown", step: "todo/design" });
   add(backlog, "in the backlog", { view: "breakdown", step: "todo/backlog" });
+  const named = ["todo/waits", "todo/design", "todo/backlog"];
+  for (const x of model.stages.find((s) => s.id === "todo").steps) if (!named.includes(x.id)) add(n(x.id), `in “${x.label}”`, { view: "breakdown", step: x.id });
   const { prs, sessions } = model.counts.elsewhere;
   root.append(foot, make("div", "w21-hint w21-elsewhere", `${many(prs, "pull request")} and ${many(sessions, "session")} on other versions or on none.`), ...droppedRows(model, ui, go));
   return root;

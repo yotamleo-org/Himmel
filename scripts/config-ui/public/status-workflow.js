@@ -1,4 +1,5 @@
 // The Workflow view: the chain of steps in four looks. The page passes the drawing as model.chain and this station's own notes as model.chainNotes.
+import { stageSum } from "./status.js";
 import { btn, fmt, make, many, pick, press, seg, swatch, tint, tip } from "./status-live.js";
 import { unreadMark } from "./status.js";
 
@@ -88,6 +89,7 @@ function detail(n, read, model, go) {
     d.append(line);
   }
   if (kind !== "rep") label(`${KINDS[kind][0]}. ${KINDS[kind][1]}`);
+  else if (n.id.includes("/") && read.count(n) === null) label("Its record could not be read, so nobody knows how many tickets stand here.");
   const row = make("div", "w21-sdr");
   if (n.key) row.append(btn("w21-chip", "Open the ticket that adds it", () => go({ t: n.key })));
   else if (n.id === "part") row.append(btn("w21-chip", `Open ${read.label(n)} in this step`, () => go({ view: "breakdown", step: "todo/part,todo/last" })));
@@ -163,7 +165,7 @@ export function workflow(model, ui, go) {
   const inside = (s) => (s.id === "done" ? go({ view: "breakdown", step: "done/merged" }) : go({ view: "live", zoom: s.id, step: "" }));
   const stageCount = (s) => {
     const live = s.steps.filter((x) => x.live && x.id !== "done/dropped");
-    return live.length ? fmt(live.reduce((n, x) => n + x.count, 0)) : "–";
+    return stageSum(s, live.reduce((n, x) => n + x.count, 0));
   };
   for (const s of model.stages) {
     const b = tint(tip(btn("w21-st", "", () => inside(s)), `Open the tickets in “${s.label}”.`), s.id), l = make("span", "w21-l");
@@ -206,7 +208,7 @@ export function workflow(model, ui, go) {
   const whos = [...new Set(ids.flatMap((k) => read.who(nodes[k])))], places = Object.entries(PLACE).filter(([p]) => ids.some((k) => (nodes[k].where ?? []).includes(p)));
   const field = (label, options, value, fn) => { const f = make("label", "w21-field"); f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn)); return f; };
   legend.append(field("Who does it", [["", "Anyone"], ...whos.map((w) => [w, w])], ui.ww, (v) => go({ ww: v })), field("Where it runs", [["", "Anywhere"], ...places], ui.wp, (v) => go({ wp: v })));
-  root.append(bar, legend, make("div", "w21-wfnote", "Under each name: who does the step and where it runs. No place means it runs on this local machine. A dash: nothing reports the step."));
+  root.append(bar, legend, make("div", "w21-wfnote", "Under each name: who does the step and where it runs. No place means it runs on this local machine. A dash: nothing reports the step, or its record could not be read."));
 
   const stage = make("div", "w21-kw");
   stage.dataset.look = look;

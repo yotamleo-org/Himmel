@@ -9,10 +9,11 @@ import { runningVersion } from "./roadmap";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
-import { createHistory } from "./status-history";
+import { commonDir, createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
 import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore } from "./status-types";
+import { readWaits } from "./status-waits";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -32,9 +33,9 @@ const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** What is owed. null rows = there is no ledger on this machine; the questions found outside it can still be there. null questions = they could not be read, or are still being read (outsideReading). */
-type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean; outsideReading?: boolean };
+type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean; outsideReading?: boolean; specsRead?: boolean };
 type GitRead = { of: Facts["git"] & {}; recent: MergedPr[] };
-type Questions = { items: OwedItem[]; missing: string[] };
+type Questions = { items: OwedItem[]; missing: string[]; specs: boolean };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
@@ -153,8 +154,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
       if (err) return fail(err);
       try {
-        const { items, missing } = JSON.parse(out) as Questions;
-        done({ value: { missing, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
+        const { items, missing, specs } = JSON.parse(out) as Questions;
+        done({ value: { missing, specs, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
       } catch (e) { fail(e); }
     });
   }), unshare);
@@ -172,13 +173,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       } catch { done({ value: { title: "The order of work", rows: [], unread: true } }); }
     });
   }), unshare);
-  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading">> {
+  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading" | "specsRead">> {
     try {
       const got = await readQuestions();
-      if (got.state === "reading") return { questions: null, outsideMissing: false, outsideReading: true };
-      const { items, missing } = got.value!;
-      return { questions: items, outsideMissing: missing.length > 0 };
-    } catch { return { questions: null, outsideMissing: true }; }
+      if (got.state === "reading") return { questions: null, outsideMissing: false, outsideReading: true, specsRead: false };
+      const { items, missing, specs } = got.value!;
+      return { questions: items, outsideMissing: missing.length > 0, specsRead: specs };
+    } catch { return { questions: null, outsideMissing: true, specsRead: false }; }
   }
   async function readOwed(env: Env): Promise<Got<OwedRead>> {
     const bucket = bucketWith(env, "owed.jsonl");
@@ -209,13 +210,14 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     await turn();
     const w = await workers.read(() => readWorkers(env));
     await turn();
+    const waits = await reuse("waits", async () => readWaits(env, await commonDir(o.repo)));
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);

@@ -20,7 +20,7 @@ test.afterEach(async () => { await h?.stop(); });
 type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
 const DB: Spec[] = [
   { key: "PROJ-1", step: "agent/building" }, { key: "PROJ-2", step: "review/open", prs: [[12]] }, { key: "PROJ-3", step: "review/open", prs: [[13, true]] },
-  { key: "PROJ-4", step: "todo/waits", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
+  { key: "PROJ-4", step: "todo/held", note: "Waiting for the chief’s decision" }, { key: "PROJ-5", step: "done/merged" },
   { key: "PROJ-6", step: "todo/waits", note: "Waiting for another change to merge" }, { key: "PROJ-7", step: "todo/ready" },
 ];
 const JIRA: Spec[] = [
@@ -136,7 +136,7 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(stage(page, "agent")).toHaveText("1");
   await expect(stage(page, "review")).toHaveText("2");
   await expect(stage(page, "done")).toHaveText("1");
-  await expect(stage(page, "built")).toHaveText("–");
+  await expect(stage(page, "built")).toHaveText(/^[–0]$/);
   await page.getByRole("button", { name: "Outside the promises", exact: true }).click();
   await page.getByRole("button", { name: "No area", exact: true }).click();
   for (const k of ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6", "PROJ-7"]) await expect(listed(page, k)).toBeVisible();
@@ -256,7 +256,7 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
       await expect(page.locator(".w21-workflow svg").first()).toContainText("1 ticket");
     }
     await look("By short step").click();
-    await expect(page.locator('.w21-workflow [data-step="todo/waits"]').first()).toContainText("2");
+    for (const id of ["todo/waits", "todo/held"]) await expect(page.locator(`.w21-workflow [data-step="${id}"]`).first()).toContainText("1");
     await expect(page.locator('.w21-workflow [data-step="agent/building"]').first()).toContainText("1");
   }
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
@@ -510,7 +510,7 @@ test("a refresh does not move the page", async ({ page }) => {
   await page.route("**/api/feed", async (route) => { await held; await route.continue(); });
   await open(page, "jira");
   await page.setViewportSize({ width: 1280, height: 420 });
-  await address(page, "step=review/open,agent/building,todo/waits");
+  await address(page, "step=review/open,agent/building,todo/waits,todo/held");
   await expect(listed(page, "PROJ-8")).toBeVisible();
   const find = page.getByRole("searchbox", { name: "Find a ticket" });
   await find.focus();

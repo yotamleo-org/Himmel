@@ -1,7 +1,7 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
   DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
+  paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows } from "./status-dropped.js";
 
@@ -227,12 +227,14 @@ const WAITS = {
   "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
+  "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
+  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "built/limit": { text: "A decision" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
 };
 /** The open tickets that hold one up, else what it waits on in words; a note is the ticket's own words. */
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
-  if (t.step === "todo/waits" && t.note) return { text: t.note, note: true };
+  if (["todo/waits", "todo/held"].includes(t.step) && t.note) return { text: t.note, note: true };
   return WAITS[t.step] ?? { text: t.owed > 0 ? "A proof" : "" };
 }
 function waitingOn(model, t, go) {
@@ -432,7 +434,7 @@ const toggle = (ui, ids, on) => {
 
 function stageHead(model, ui, go, s, c, unread) {
   const picked = new Set(list(ui.step)), ids = liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id), all = ids.length > 0 && ids.every((id) => picked.has(id));
-  const h = make("div", "w21-sh"), n = c.stage[s.id] ?? 0, wait = unread && s.id === "done", empty = !ids.length;
+  const h = make("div", "w21-sh"), n = c.stage[s.id] ?? 0, empty = !ids.length, wait = (unread && s.id === "done") || stageSum(s, n) === "–";
   const top = press(btn("w21-shb", "", ids.length ? () => go({ step: toggle(ui, ids, all) }) : null), all), l = make("span", "w21-shl"), bar = make("i");
   h.dataset.stage = s.id;
   top.disabled = empty || !!s.unread;
@@ -564,7 +566,7 @@ function board(model, ui, go, rows, unread) {
       row.append(bar);
     } else {
       for (const s of stages) {
-        const n = x.stage[s.id] ?? 0, hollow = !liveSteps(s).length;
+        const n = x.stage[s.id] ?? 0, hollow = stageSum(s, n) === "–";
         if (s.unread) {
           const none = make("span", "w21-c w21-c0");
           none.dataset.stage = s.id;

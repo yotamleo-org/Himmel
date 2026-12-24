@@ -130,7 +130,7 @@ test("Workflow draws 55 steps in four looks and opens a step", async ({ page }) 
   const look = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await expect(page.locator(".w21-kw .pele-node")).toHaveCount(55);
   await expect(page.locator(".w21-acr .w21-kc")).toHaveCount(6);
-  await expect(page.locator('.w21-st[data-stage="built"] b')).toHaveText("–");
+  await expect(page.locator('.w21-st[data-stage="built"] b')).toHaveText("0");
   const building = page.locator('.pele-node[data-id="s8"]');
   await expect(building).toContainText("1 ticket");
   await expect(page.locator(".w21-kw")).not.toContainText("000 tickets");

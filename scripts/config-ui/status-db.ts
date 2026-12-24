@@ -14,7 +14,15 @@ export type DbFacts = {
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
   rows: DbRow[];
+  signed: { pr: number; head: string }[];
+  parked: { repo: string; name: string }[];
+  gone: { repo: string; branch: string }[];
 };
+
+function signedOf(rows: { number: number; head: string; step: string }[]): DbFacts["signed"] {
+  const last = new Map(rows.map((r) => [`${r.number}@${r.head}`, r]));
+  return [...last.values()].filter((r) => r.step === "go-signed").map((r) => ({ pr: r.number, head: r.head }));
+}
 
 export function factsOf(db: Db): DbFacts {
   const all = (sql: string) => db.prepare(sql).all();
@@ -32,6 +40,9 @@ export function factsOf(db: Db): DbFacts {
       rows: all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").length
         ? all("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) })) : [],
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
+      signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
+      parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
+      gone: all("SELECT repo, branch FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch })),
     };
   } finally {
     db.exec("ROLLBACK");

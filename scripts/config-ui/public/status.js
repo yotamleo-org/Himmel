@@ -107,7 +107,7 @@ export const daysOld = (iso, now) => {
 };
 
 export const DROPPED = "done/dropped";
-export const STOP = new Set(["todo/waits", "built/vm", "built/held", "review/conflict", "checks/failing"]);
+export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "built/limit", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
 
 const INDEX = new WeakMap();
@@ -142,6 +142,7 @@ export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ??
 export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
 /** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
 export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");
+export const stageSum = (stage, n) => (n || stage.steps.some((x) => x.live && x.count !== null) ? fmt(n) : "–");
 export const versionName = (v) => (v.name === "none" ? "No version" : v.name);
 
 /** A peek at the tickets behind a number, drawn on hover by the page. */

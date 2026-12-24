@@ -107,7 +107,6 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
 }
 
-/** build gets the makers of a pull request, a ticket record and a hold, and gives [kind, subject, body] rows. */
 export function addEvents(scratch, build, now = new Date()) {
   const db = openWriter(dirs(scratch).dbPath), ts = now.toISOString();
   transact(db, (tx) => { for (const [kind, subject, body] of build({ pr, rec, hold })) tx.append(ev(kind, subject, body, ts)); }, { fence: { generation: 1, run: 'seed-run' } });
