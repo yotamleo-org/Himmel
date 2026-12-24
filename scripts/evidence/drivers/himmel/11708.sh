@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: each one-shot site has its own router row that answers the model and effort the site used before the row and names the site in the route ledger, the context probe and a bridge session start on the router's answer or not at all, the scheduled pipeline cadence takes each worker's model from the row of that worker and refuses to arm when the router gives none, no one-shot cadence script keeps a pinned model, the default config writer asks the router for its cadence models and stops when it gets none, and the vault enrichment script has a pending router row that keeps its Haiku model
+# evidence: each one-shot site has its own router row that answers the model and effort the site used before the row and names the site in the route ledger, the context probe and a bridge session start on the router's answer or not at all, the scheduled pipeline cadence takes each worker's model from the row of that worker and refuses to arm when the router gives none, no one-shot cadence script keeps a pinned model, the default config writer asks the router for its cadence models and stops when it gets none, the vault enrichment script has a pending router row that keeps its Haiku model, the graph batch client prints the model ids of the routing table, and the chief doc carries the helper table the router prints
 # verify: feature
-# mutate: scripts/luna/pipeline-cadence.sh::routed="$(route_worker pipeline-health)"
+# mutate: scripts/lanes/route.mjs::rows.push(`| The one hard call |
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
@@ -107,5 +107,15 @@ echo "the vault enrichment row"
 row="$(node scripts/lanes/route.mjs ask --kind vault-enrich --no-lanes 2>&1)" || fail "the router has no vault-enrich row: $(printf '%s' "$row" | head -c 200)"
 printf '%s' "$row" | node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8"));if(a.alias!=="haiku"||!a.pending||!a.pending.class)process.exit(1)' || fail "the vault-enrich row does not keep Haiku with its class pending"
 echo "vault-enrich keeps Haiku, class pending"
+
+echo "the copies outside the table"
+got="$(node scripts/graphify/semantic-batch.mjs models 2>&1)" || fail "the graph batch client prints no model map: $got"
+echo "$got"
+node -e 'const t=JSON.parse(require("fs").readFileSync("scripts/lanes/routing-table.json","utf8")).alias,m=JSON.parse(process.argv[1]);for(const a of ["haiku","sonnet","opus"])if(!m[a]||m[a]!==t[a])process.exit(1)' "$got" || fail "the graph batch client holds another model id than the routing table: $got"
+node scripts/lanes/route.mjs table --helper-doc > "$w/helpers.md" 2>&1 || fail "the router prints no helper table: $(head -c 200 "$w/helpers.md")"
+grep -qF '| `general-purpose` |' "$w/helpers.md" || fail "the helper table has no row for the one hard call"
+sed -n '/<!-- helper-table:start -->/,/<!-- helper-table:end -->/p' docs/handover/running-a-chief.md | grep -v '<!-- helper-table:' > "$w/doc.md"
+cmp -s "$w/helpers.md" "$w/doc.md" || fail "the helper table in running-a-chief.md is not the table the router prints"
+echo "helper table: $(wc -l < "$w/helpers.md" | tr -d ' ') lines, equal"
 
 echo "EVIDENCE-CLAIM holds"
