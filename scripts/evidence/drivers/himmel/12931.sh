@@ -71,11 +71,11 @@ printf '%s mac=%s\n' "$line" "$(go_msg_mac himmel-api-judge-v2 "$line")" > "$log
 ask() {
     # shellcheck disable=SC2016
     node --input-type=module -e '
-const [mod, root, head, anchor] = process.argv.slice(1);
+const [mod, root, head, anchor] = process.argv.slice(2);
 const { judgeDisposition } = await import(mod);
 const out = judgeDisposition(root, head, anchor);
 console.log(out.by ? `accepted ${out.by}` : `refused ${out.refused}`);
-' "$src/scripts/cr/coderabbit-local.mjs" "$w/repo" "$head" "$anchor" 2>&1
+' -- ask "$src/scripts/cr/coderabbit-local.mjs" "$w/repo" "$head" "$anchor" 2>&1
 }
 
 bad=""

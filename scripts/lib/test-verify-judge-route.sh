@@ -391,8 +391,12 @@ check "26. a verdict that is not the recorded source is refused" "$rc" 2
 has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
-OSNAP="$(sed '/^branch: /a bound-from: other/judge.md' "$PFILE")"
-out="$(route_check "$OSNAP" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+PWS="$(sed -n 's/^writer-session: //p' "$PFILE" | head -n 1)"
+bound_snap() { sed -e "/^branch: /a route-session: $PWS" -e "/^branch: /a bound-from: $1" "$PFILE"; }
+out="$(route_check "$(bound_snap "prepr/${PFILE##*/}")" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+check "27a. a verdict whose bound-from names itself verifies" "$rc" 0
+[ "$rc" -eq 0 ] || echo "$out"
+out="$(route_check "$(bound_snap other/judge.md)" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
 check "27b. a verdict whose bound-from names another record is refused" "$rc" 2
 has "27c. names bound-from" "$out" "bound-from"
 printf 'VETO-FIXTURE: rule.\n' > "$TMP/qveto.md"
