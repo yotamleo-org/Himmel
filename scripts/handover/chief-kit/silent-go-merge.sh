@@ -135,7 +135,7 @@ row() { [ "$dry" -eq 1 ] || printf '%s %s\n' "$(now_s)" "$*" >> "$state"; }
 log_awk() { cat "$state" 2>/dev/null | awk "$@"; }
 hist() {
     log_awk -v pr="$1" -v head="$2" '$3 == pr && $4 == head {
-            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|124)$/) r = 1; else if ($5 != "28") n++ }
+            if ($2 == "end") { open = 0; le = $1; lrc = $5; if ($5 == "crashed" || $5 ~ /^(0|15|17|18|27|29|124)$/) r = 1; else if ($5 != "28") n++ }
             if ($2 == "start") { open = 1; ls = $1 }
             if ($2 == "tried") lt = $1
         }
@@ -275,6 +275,13 @@ merge_press() {
                 || echo "silent-go-merge: the chief doc line for PR $pr was not written" >&2
             [ "$contract" != no ] \
                 || row owed "$pr" "$head" contract-no "merge timer: PR #$pr merged with contract=no, so the ticket is not complete: dispatch its next slice" ;;
+        29)
+            say "MERGED pr=$pr head=$head class=$class rc=29, owed lines not all recorded"
+            bash "$HERE/append-results.sh" "$CHIEF_DOC" "MERGE-RUNNER MERGED pr=$pr head=$head class=$class rc=29, owed lines not all recorded" </dev/null >/dev/null 2>&1 \
+                || echo "silent-go-merge: the chief doc line for PR $pr was not written" >&2
+            [ "$contract" != no ] \
+                || row owed "$pr" "$head" contract-no "merge timer: PR #$pr merged with contract=no, so the ticket is not complete: dispatch its next slice"
+            row owed "$pr" "$head" owed-missing "merge timer: PR #$pr merged, but owed lines are missing from the owe spool (merge-on-green rc=29) and the timer does not press it again: on this station, with the same state dir, run: cd \"$REPO\" && bash scripts/handover/merge-on-green.sh $pr${jt:+ $jt} --go \"$GOROOT/.locks/go/$pr.$head\"" ;;
         28)
             hold "$pr" "$head" "$class" not-pressed ;;
         *)
