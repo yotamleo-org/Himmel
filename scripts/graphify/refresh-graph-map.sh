@@ -1866,6 +1866,10 @@ def links_of(data):
         v = data.get("edges")
     return v if isinstance(v, list) else []
 
+# Optional 6th arg: the last good node count. The floor follows the larger of it and the live graph,
+# so a live graph that already shrank does not lower the floor. Explained nodes come off both.
+last = int(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else 0
+
 def load(path, require_nodes_list):
     try:
         with open(path, encoding="utf-8") as fh:
@@ -1914,12 +1918,21 @@ try:
     has_prior = True
 except OSError:
     has_prior = False
+def below_last_without_prior():
+    if staged_nodes >= last * pct // 100:
+        return
+    print("SHRINK 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
+    print("LAST %d unreadable" % last)
+    sys.exit(2)
+
 if not has_prior:
+    below_last_without_prior()
     print("NO_PRIOR 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
     sys.exit(0)
 
 prior_data = load(prior_path, True)
 if prior_data is None:
+    below_last_without_prior()
     print("PRIOR_UNPARSEABLE 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
     sys.exit(0)
 prior_nodes, prior_links, prior_hyper = len(prior_data[0]), len(prior_data[1]), len(prior_data[2])
@@ -1939,12 +1952,15 @@ if entries or gone:
 # which floors prior_links at 0 -- link_floor is then 0 too, so a prior with
 # no readable edge data never gates (the spec's "no prior signal" case falls
 # out for free; it never needs special-casing here).
-node_floor = cmp_nodes * pct // 100
+last_nodes = last - len(gone_ids)
+node_floor = max(cmp_nodes, last_nodes) * pct // 100
 link_floor = cmp_links * pct // 100
 shrunk = staged_nodes < node_floor or staged_links < link_floor
 print("%s %d %d %d %d %d %d" % ("SHRINK" if shrunk else "OK", prior_nodes, prior_links, prior_hyper, staged_nodes, staged_links, staged_hyper))
 if entries:
     print("SCOPE %d %d" % (cmp_nodes, cmp_links))
+if last_nodes > cmp_nodes:
+    print("LAST %d live" % last)
 prior_areas, staged_areas = area_counts(prior_data[0]), area_counts(staged_data[0])
 for a in sorted(prior_areas):
     if staged_areas.get(a, 0) < prior_areas[a]:
@@ -1965,10 +1981,19 @@ sys.exit(2 if shrunk else 0)
 PYEOF
     _scope_entries_file=""
     if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
-    _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources")" || _rc=$?
-    _unexplained="" _unexplained_n=0
+    _last_nodes="$(python3 "$HERE/graph-size.py" last "$OUT_DIR")" || _last_nodes=""
+    _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources" "$_last_nodes")" || _rc=$?
+    _unexplained="" _unexplained_n=0 _last_note=""
     while IFS= read -r _guard_line; do
       case "$_guard_line" in
+        LAST\ *)
+          read -r _guard_tag _last_n _last_live <<< "$_guard_line"
+          if [ "$_last_live" = "live" ]; then
+            _last_note=" -- nodes are compared with the last good size, $_last_n, which is larger than the live graph: if the live graph's smaller size is wanted, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun"
+          else
+            _last_note=" -- there is no readable live graph, so nodes are compared with the last good size, $_last_n: if a smaller graph is wanted, rerun once with a lower GRAPHIFY_PROMOTE_MIN_RETAIN_PCT"
+          fi
+          ;;
         SCOPE\ *)
           read -r _guard_tag _scope_n _scope_l <<< "$_guard_line"
           echo "refresh-graph-map: ignore rules changed since the last promote -- retain check over in-scope sources only (prior in scope: nodes $_scope_n, links $_scope_l)" >&2
@@ -2000,7 +2025,7 @@ PYEOF
         ;;
       SHRINK*)
         read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
-        echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}${_version_note}" >&2
+        echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}${_version_note}${_last_note}" >&2
         exit 2
         ;;
       NO_PRIOR*|OK*)

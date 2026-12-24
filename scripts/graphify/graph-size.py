@@ -2,6 +2,7 @@
 """The last good node count of a graphify out dir, and the floor under which a graph counts as shrunk.
 
 check <out>                 print one line when graph.json is below the floor, else nothing
+last <out>                  print the last good node count, or nothing when there is none
 record <out> [--keep-floor] make the present count the last good one; --keep-floor never lowers it below the floor
 """
 import json
@@ -49,10 +50,15 @@ def shrunk(out, count):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("check", "record"):
+    if len(argv) < 2 or argv[0] not in ("check", "last", "record"):
         print(__doc__, file=sys.stderr)
         return 2
     command, out = argv[0], argv[1]
+    if command == "last":
+        last = last_good(out)
+        if last is not None:
+            print(last[0])
+        return 0
     count = node_count(out)
     if command == "check":
         line = shrunk(out, count or 0)

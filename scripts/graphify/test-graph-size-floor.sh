@@ -79,6 +79,34 @@ out=$(refresh ok "$WS/ok"); rc=$?
 [ "$(last_good "$WS/ok/graphify-out")" = 1 ] && pass "P4 the promote records the node count" \
   || fail "P4 last good is $(last_good "$WS/ok/graphify-out"), want 1"
 
+echo "== promote over a graph that already shrank =="
+corpus_from_older_graphify "$WS/shr" 1
+S="$WS/shr/graphify-out"
+printf '{"nodes": 30, "at": "2026-01-01T00:00:00Z"}\n' > "$S/.graphify_size.json"
+out=$(refresh shr "$WS/shr"); rc=$?
+{ [ "$rc" -ne 0 ] && [ "$(last_good "$S")" = 30 ] && grep -q SHRUNK <<< "$(bash "$CHECK" --out "$S" 2>&1)"; } \
+  && pass "L1 the promote is refused, the last good size stays and so does the warning" \
+  || fail "L1 rc=$rc last good=$(last_good "$S"): $out"
+accept="$(sed -n 's/.*run: \(bash .* --accept-size\).*/\1/p' <<< "$out")"
+{ [ -n "$accept" ] && eval "$accept" >/dev/null 2>&1 && [ "$(last_good "$S")" = 1 ]; } \
+  && pass "L2 the command the refusal names records the new size" || fail "L2 command '$accept' last good=$(last_good "$S")"
+out=$(refresh shr "$WS/shr"); rc=$?
+{ [ -n "$accept" ] && [ "$rc" -eq 0 ] && ! grep -q SHRUNK <<< "$(bash "$CHECK" --out "$S" 2>&1)"; } \
+  && pass "L3 after it the promote goes through and the warning is gone" || fail "L3 rc=$rc: $out"
+corpus_from_older_graphify "$WS/wiped" 1
+rm -f "$WS/wiped/graphify-out/graph.json"
+printf '{"nodes": 30, "at": "2026-01-01T00:00:00Z"}\n' > "$WS/wiped/graphify-out/.graphify_size.json"
+out=$(refresh wiped "$WS/wiped"); rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$WS/wiped/graphify-out/graph.json" ] && [ "$(last_good "$WS/wiped/graphify-out")" = 30 ]; } \
+  && pass "L4 a wiped live graph is not replaced by a small one" || fail "L4 rc=$rc: $out"
+corpus_from_older_graphify "$WS/grew" 1
+printf '# b\ncontent\n' > "$WS/grew/notes/b.md"
+printf '{"nodes": 1, "at": "2026-01-01T00:00:00Z"}\n' > "$WS/grew/graphify-out/.graphify_size.json"
+out=$(refresh grew "$WS/grew"); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$WS/grew/graphify-out")" = 2 ]; } \
+  && pass "L5 control: a graph that grew is promoted and recorded" \
+  || fail "L5 rc=$rc last good=$(last_good "$WS/grew/graphify-out"): $out"
+
 echo "== ast-update =="
 AC="$WS/ast"; mkdir -p "$AC"; printf 'x = 1\n' > "$AC/code.py"
 out=$(STUB_NODES=40 bash "$HERE/ast-update.sh" "$AC" 2>&1); rc=$?
