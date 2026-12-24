@@ -45,17 +45,17 @@ sync_run() {
 
 first="$(sync_run 'scripts/telegram/poller.ts
 ')"
-printf '%s\n' "$first" | grep -E 'bridge_restart|^STATION='
+printf '%s\n' "$first" | grep -E 'bridge_restart|^STATION=' | sed 's/[=:]/& /g'
 n="$(wc -l < "$d/restarts" | tr -d ' ')"
-echo "restarts before the checkout moved: $n, state: $(cat "$d/state")"
+echo "restarts before the checkout moved: $n, state: $(sed 's/:/: /g' "$d/state")"
 [ "$n" = 0 ] || fail "the bridge was restarted on the old code"
 case "$(cat "$d/state")" in BEHIND:*bridge_restart-waiting*) ;; *) fail "the owed restart is not in the state" ;; esac
 
 pgit merge -q --ff-only refs/remotes/origin/main || fail "the scratch checkout did not move"
 second="$(sync_run '')"
-printf '%s\n' "$second" | grep -E 'bridge_restart|^STATION='
+printf '%s\n' "$second" | grep -E 'bridge_restart|^STATION=' | sed 's/[=:]/& /g'
 n="$(wc -l < "$d/restarts" | tr -d ' ')"
-echo "restarts after the checkout moved: $n, state: $(cat "$d/state")"
+echo "restarts after the checkout moved: $n, state: $(sed 's/:/: /g' "$d/state")"
 [ "$n" = 1 ] || fail "expected exactly one restart after the checkout moved, got $n"
 [ "$(cat "$d/restarts")" = "$(pgit rev-parse HEAD)" ] || fail "the restart did not load the merged commit"
 [ "$(cat "$d/state")" = ok ] || fail "the marker stayed after the restart"
