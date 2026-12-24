@@ -4915,7 +4915,10 @@ checkout workers branch from having pulled the merge. Spec:
 
 Fires on `AskUserQuestion`. A T3 child thread (`lineage.relationshipToParent`
 is `subagent`, looked up by `T3CODE_THREAD_ID`) is refused and told the parent
-thread to message; the hook header states the lookup and its fail-open log row.
+thread to message. The lookup reads T3's `statev2.sqlite` read-only; when it
+gives no answer (no database, locked, unknown thread, broken JSON, no `python3`)
+the call is allowed and one `lookup-unknown` row goes to the guard-refusals log.
+A child that also has `HIMMEL_CONSOLE_LEG=1` gets the worker text below instead.
 The hook also knows Codex's `request_user_input` and `request_user_input_async`,
 but `.codex/hooks.json` does not send them to it yet. `request_secret` from a
 child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
