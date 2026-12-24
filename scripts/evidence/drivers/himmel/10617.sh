@@ -40,7 +40,7 @@ else
 fi
 SHIM
 chmod +x "$work/bsd/date"
-line="$(grep -F -- "--until \"\$(date -u -d" "$suite" | head -n 1)"
+line="$(grep -F -- "--until \"\$(date -u -d '+30 days'" "$suite" | head -n 1)"
 # shellcheck disable=SC2016
 expr="$(printf '%s\n' "$line" | sed -n 's/.*--until "\(\$(date [^)]*)\)".*/\1/p')"
 [ -n "$expr" ] || fail "the far --until date expression is gone from the suite"

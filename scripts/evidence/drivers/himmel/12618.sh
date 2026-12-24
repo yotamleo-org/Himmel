@@ -38,7 +38,7 @@ cp "$ROOT/scripts/evidence/required.sh" "$w/a/scripts/evidence/required.sh"
 cp "$ROOT/scripts/verify/paths.tsv" "$w/a/scripts/verify/paths.tsv"
 for f in scripts/evidence/verify.py scripts/evidence/secret-scan.mjs scripts/lib/go-gate.sh scripts/lib/forge.sh scripts/lib/git-clean.sh scripts/lib/handover-path.sh \
     scripts/lib/load-dotenv.sh scripts/lib/user-slug.sh marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs; do
-    [ ! -f "$ROOT/$f" ] || cp "$ROOT/$f" "$w/a/$f"
+    [ ! -f "$ROOT/$f" ] || cp "$ROOT/$f" "$w/a/$f" || fail "cannot copy $f"
 done
 export HANDOVER_DIR="$w/handover" USER_SLUG=tester
 printf 'observe\n' > "$w/a/scripts/verify/gate-mode"
@@ -57,8 +57,10 @@ case "$side" in
     before | mutant) claim="fails: absent" ex=1; echo "EVIDENCE-CLAIM $claim" > "$out/transcript.txt" ;;
     *) echo "EVIDENCE-CLAIM holds" > "$out/transcript.txt"; [ "$scn" != fail ] || exit 1 ;;
 esac
+sha=$(openssl dgst -sha256 < "$out/opened.txt" | sed 's/^.* //')
+[ "${#sha}" -eq 64 ] || { echo "EVIDENCE-REFUSED no digest" >&2; exit 2; }
 printf '{"mode":"verify","side":"%s","ref":"%s","test":false,"exit":%s,"claim":"%s","sandbox":"bwrap","driver_blob":"%s","opened_sha256":"%s","run":"0"}\n' \
-    "$side" "$ref" "$ex" "$claim" "$DRIVER_BLOB" "$(openssl dgst -sha256 < "$out/opened.txt" | sed 's/^.* //')" > "$out/side.json"
+    "$side" "$ref" "$ex" "$claim" "$DRIVER_BLOB" "$sha" > "$out/side.json"
 exit 0
 STUB
 export REAL_RECORD="$ROOT/scripts/evidence/record.sh" SCENARIO="$w/scenario"
