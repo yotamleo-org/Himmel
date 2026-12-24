@@ -307,6 +307,16 @@ class SpoolDrain(unittest.TestCase):
             r = self.call(*args, lines=self.two_lines())
             self.assertEqual((r.returncode, r.stdout), (2, ''), args)
 
+    def test_10361_I3_the_lines_are_read_as_utf_8_whatever_the_locale(self):
+        env = {**os.environ, 'LC_ALL': 'C', 'PYTHONIOENCODING': 'latin-1'}
+        args = ['python3', str(self.tool), 'spool', '--identities', '--key', KP + '-1', '--pr', '9']
+        bad = subprocess.run(args, input=b'proof\t2026-11-16\task\t\xff\n', capture_output=True, env=env, timeout=20)
+        self.assertEqual((bad.returncode, bad.stdout), (2, b''), bad.stderr)
+        text = 'the live proof: owed \u2192 proof'
+        good = subprocess.run(args, input=('proof\t2026-11-16\task\t' + text + '\n').encode(), capture_output=True, env=env, timeout=20)
+        self.assertEqual((good.returncode, good.stdout.decode().split()),
+                         (0, [self.identity('proof', '2026-11-16', text, key=KP + '-1', pr=9)]), good.stderr)
+
     def test_10361_M1_missing_prints_each_identity_no_owed_or_unread_row_of_this_repo_holds(self):
         self.assertEqual(self.put(self.two_lines()).returncode, 0)
         self.assertEqual(self.put([], unread=True).returncode, 0)

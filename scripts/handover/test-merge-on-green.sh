@@ -604,6 +604,9 @@ case "$verb" in
                 [ "${n:-1}" -gt 1 ] && ph="${STUB_PR_HEAD_SECOND:-$ph}"
                 cf="${STUB_PR_CHANGED_FILES:-$(printf '%s' "${STUB_PR_FILES_JSON:-$def_files}" | jq length)}"
                 printf '{"head":{"sha":"%s"},"changed_files":%s}' "$ph" "$cf" | jq -r "$jqexpr" ;;
+            repos/old-owner/old-name)
+                [ -n "${STUB_REPO_FULL:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+                printf '%s' "$STUB_REPO_FULL" ;;
             */contents/.claude/settings.json\?ref=*)
                 # The repo's settings, read when its trust list is missing:
                 # none here, so the repo has not adopted himmel.
@@ -3854,7 +3857,7 @@ ob_n=0
 for ob_case in '{repo:"old-owner/old-name",owed_n:"2"}' '{repo:"old-owner/old-name"}'; do
     ob_n=$((ob_n + 1))
     ob_row "n9-$ob_n" "$ob_case"
-    STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n9-$ob_n" 29 "10361 N9: a row of the same number and head under another repository exits 29 ($ob_case)"
+    STUB_REPO_FULL=owner/repo STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n9-$ob_n" 29 "10361 N9: a row of the same number and head under another repository exits 29 ($ob_case)"
     assert_err_has "10361 N9: the message names the recorded repository" "old-owner/old-name"
     assert_err_has "10361 N9: the message names this repository" "owner/repo"
     ob_spool_empty "n9-$ob_n" "10361 N9: nothing was spooled"
@@ -3914,6 +3917,36 @@ ob_kinds n19 unread "10361 N19 control: there is one unread row"
 
 ob_row n21 '{repo:"old-owner/old-name",contract:"yes"}'
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n21 0 "10361 N21 control: a completing merge under another repository exits 0"
+
+STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_BODY="$ob_body" ob_merge n22 15 "10361 N22: an attempt that did not merge"
+if jq -e -s 'map(select(.event == "merge" and .result == "not-merged")) | length == 1' "$ob_tmp/n22/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+else fail "10361 N22: the attempt wrote its not-merged row (status rows: $(cat "$ob_tmp/n22/ts/status-events.jsonl" 2>/dev/null))"; fi
+STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n22 0 "10361 N22: owed lines replaced after a failed attempt and merged by hand exit 0"
+ob_spool_empty n22 "10361 N22: nothing was spooled"
+
+STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN STUB_PR_BODY="$ob_body" ob_merge n23 15 "10361 N23: an attempt whose end is unknown"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n23 29 "10361 N23 control: an attempt without a not-merged row still counts"
+assert_err_has "10361 N23 control: the message names one missing line" "1 of the 2 owed line(s)"
+
+STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_BODY="$ob_body" ob_merge n24 15 "10361 N24: an attempt that did not merge"
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n24 29 "10361 N24: the next attempt merges and its spool write fails"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n24 29 "10361 N24 control: a row written after the not-merged row counts"
+assert_err_has "10361 N24 control: the message names one missing line" "1 of the 2 owed line(s)"
+
+ob_row n25 '{repo:"old-owner/old-name",owed_n:"2"}'
+STUB_REPO_FULL=old-owner/old-name STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n25 0 "10361 N25: a recorded repository that keeps its own name is another repository"
+assert_gh_has "10361 N25: GitHub is asked for the recorded name" "api repos/old-owner/old-name"
+ob_spool_empty n25 "10361 N25: nothing was spooled"
+
+ob_row n26 '{repo:"old-owner/old-name",owed_n:"2"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n26 29 "10361 N26: a recorded name GitHub does not answer for exits 29"
+assert_err_has "10361 N26: the message says the name could not be checked" "could not be checked"
+assert_err_has "10361 N26: the message names the recorded repository" "old-owner/old-name"
+ob_spool_empty n26 "10361 N26: nothing was spooled"
+
+ob_row n27 "{owed_n:\"0\",owed_ids:\"${ob_ids%%,*}\"}"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n27 29 "10361 N27: a row that counted no owed line but holds identities exits 29"
+assert_err_has "10361 N27: the message says the row holds identities" "counts no owed line but holds identities"
 rm -rf "$ob_tmp"
 
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \

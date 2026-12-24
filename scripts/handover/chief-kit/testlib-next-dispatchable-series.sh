@@ -673,9 +673,9 @@ esac
 EOF
 chmod +x "$WORK/pm3/mrgh"
 M="$MPM"
-mk HIMMEL-91 "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR still open" "Edit scripts/lib/pm11.sh."
-mk HIMMEL-92 "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR merged on GitHub" "Edit scripts/lib/pm12.sh."
-mk HIMMEL-93 "To Do" Medium '[]' '[]' '[]' "pre-merge row retired by a not-merged row" "Edit scripts/lib/pm13.sh."
+mk "$KP-91" "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR still open" "Edit scripts/lib/pm11.sh."
+mk "$KP-92" "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR merged on GitHub" "Edit scripts/lib/pm12.sh."
+mk "$KP-93" "To Do" Medium '[]' '[]' '[]' "pre-merge row retired by a not-merged row" "Edit scripts/lib/pm13.sh."
 M="$M_SAVE"
 cat > "$WORK/pm3/status-events.jsonl" <<EOF
 {"ts":"t","event":"merge","key":"$KP-91","pr":"5020","head":"0000000000000000000000000000000000000020","contract":"yes","result":"pending","stage":"pre-merge"}
@@ -685,9 +685,9 @@ cat > "$WORK/pm3/status-events.jsonl" <<EOF
 EOF
 MERGE_ROWS_GH="$WORK/pm3/mrgh" NEXT_DISPATCH_MIRROR="$MPM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" require_ok pm3 bash "$SUT" --top 50 --workers-dir "$WORK/pm3/workers" --workers-from "$WORK/fleet5.json" || exit 1
 pm3=$RESULT_OUT
-has "a pre-merge row whose PR is still open is not done-pending" "$pm3" "HIMMEL-91	"
-lacks "a pre-merge row whose PR GitHub reports MERGED is done-pending (a kill after the merge keeps the record)" "$pm3" "HIMMEL-92	"
-has "a pre-merge row retired by a not-merged row is not done-pending" "$pm3" "HIMMEL-93	"
+has "a pre-merge row whose PR is still open is not done-pending" "$pm3" "$KP-91${TAB}"
+lacks "a pre-merge row whose PR GitHub reports MERGED is done-pending (a kill after the merge keeps the record)" "$pm3" "$KP-92${TAB}"
+has "a pre-merge row retired by a not-merged row is not done-pending" "$pm3" "$KP-93${TAB}"
 
 PMG="$WORK/pm-git"; mkdir -p "$PMG"
 M="$MPM"

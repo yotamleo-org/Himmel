@@ -232,8 +232,12 @@ def spool_probe(opt):
 
 
 def spool_held(fd, repo):
-    rows = [spool_row(line) for _, line in spool_lines(spool_read(fd)) if line.strip()]
-    return {row['identity'] for row in rows if row is not None and row['kind'] in ('owed', 'unread') and row['repo'] == repo}
+    held = set()
+    for _, line in spool_lines(spool_read(fd)):
+        row = spool_row(line) if line.strip() else None
+        if row is not None and row['kind'] in ('owed', 'unread') and row['repo'] == repo:
+            held.add(row['identity'])
+    return held
 
 
 def spool_missing(opt):
@@ -306,8 +310,7 @@ def spool_main(argv):
         rows.append(dict(kind='unread', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, identity=identity))
     else:
         try:
-            lines = sys.stdin.read()
-            lines.encode()
+            lines = sys.stdin.buffer.read().decode('utf-8')
         except UnicodeError:
             parser.error('an owed line is not valid UTF-8')
         for line in lines.split('\n'):

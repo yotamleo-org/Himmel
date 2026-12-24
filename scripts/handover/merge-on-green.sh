@@ -743,8 +743,12 @@ _merge_premerge_rows() {
     declare -F ts_state_dir >/dev/null || return 2
     log="$(ts_state_dir)/status-events.jsonl"
     [ -e "$log" ] || [ -L "$log" ] || { _merge_log_reachable "$log"; return; }
-    jq -Rr --arg p "$1" --arg h "$2" --arg r "${3:-}" --arg other "${4:-}" \
-        'fromjson? | objects | select(.event == "merge" and .stage == "pre-merge" and (.pr | tostring) == $p and .head == $h)
+    jq -Rrs --arg p "$1" --arg h "$2" --arg r "${3:-}" --arg other "${4:-}" --arg all "${5:-}" \
+        'reduce (split("\n")[] | fromjson? | objects | select(.event == "merge" and (.pr | tostring) == $p and .head == $h)) as $e ([];
+            if $e.stage == "pre-merge" then . + [$e]
+            elif $e.result == "not-merged" and $all == "" then map(select((.key | tostring) != ($e.key | tostring)))
+            else . end)
+        | .[]
         | ((.repo // "") == "" or .repo == $r) as $here
         | if $other == "" then
             select($here) | [(.key | tostring), (.contract | tostring), (.owed_n // "" | tostring), (.remainder // "" | tostring), (if has("owed_ids") then "=" + (.owed_ids | tostring) else "" end)] | @tsv
@@ -754,7 +758,7 @@ _merge_premerge_rows() {
 }
 _merge_premerge_count() {
     local rows
-    rows=$(_merge_premerge_rows "$pr_num" "$sha" "$nwo") || return 2
+    rows=$(_merge_premerge_rows "$pr_num" "$sha" "$nwo" "" all) || return 2
     printf '%s\n' "$rows" | awk -F'\t' -v k="$1" '$1 == k && $2 == "no" { n++ } END { print n + 0 }'
 }
 _merge_owe_ids_ok() {
@@ -844,7 +848,7 @@ _merge_owe_exit() {
     exit 0
 }
 _merge_owe_reconcile() {
-    local rnwo row other="" key rest contract owed_n remainder owed_ids body brc=0 rrc=0 mrc=0 refused="" bad=0 seen=0 owed_all="" owed_rc=1 who due ask text recorded=0 missing="" spool
+    local rnwo row other="" o full key rest contract owed_n remainder owed_ids body brc=0 rrc=0 mrc=0 refused="" bad=0 seen=0 owed_all="" owed_rc=1 who due ask text recorded=0 missing="" spool
     local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "merge-on-green: [dry-run] PR #$pr_num is merged; a re-run without --dry-run would check that its owed lines are in the owe spool. Writing nothing."
@@ -859,10 +863,18 @@ _merge_owe_reconcile() {
         exit 29
     fi
     if [ -n "$other" ]; then
-        other=${other##*$'\n'}
-        echo "merge-on-green: PR #$pr_num at $sha was merged as $other, and the repository is now ${rnwo:-<unknown>}: its owed lines were not checked. Compare the owe spool's rows of $other with the PR body and add what is missing by hand (exit 29)." >&2
-        audit "OWE-RECONCILE-FAILED reason=other-repo repo=$rnwo recorded=$other pr=#$pr_num sha=$sha"
-        exit 29
+        while IFS= read -r o; do
+            full=$("$GH_READ_BIN" api "repos/$o" --jq .full_name </dev/null) || full=""
+            [ "$full" != "$o" ] || continue
+            if [ -n "$rnwo" ] && [ "$full" = "$rnwo" ]; then
+                echo "merge-on-green: PR #$pr_num at $sha was merged as $o, and the repository is now $rnwo: its owed lines were not checked. Compare the owe spool's rows of $o with the PR body and add what is missing by hand (exit 29)." >&2
+                audit "OWE-RECONCILE-FAILED reason=other-repo repo=$rnwo recorded=$o pr=#$pr_num sha=$sha"
+            else
+                echo "merge-on-green: PR #$pr_num at $sha: a pre-merge row names $o, and the name could not be checked against ${rnwo:-<unknown>}: its owed lines were not checked. Re-run; if it stays, compare the owe spool's rows of $o with the PR body and add what is missing by hand (exit 29)." >&2
+                audit "OWE-RECONCILE-FAILED reason=repo-name-unchecked repo=$rnwo recorded=$o pr=#$pr_num sha=$sha"
+            fi
+            exit 29
+        done <<<"$other"
     fi
     [ -n "$row" ] || return 0
     row=${row##*$'\n'}
@@ -874,7 +886,13 @@ _merge_owe_reconcile() {
     rest=${rest#*$'\t'}
     remainder=${rest%%$'\t'*}
     owed_ids=${rest#*$'\t'}
-    [ "$contract" = no ] && [ "$owed_n" != 0 ] || return 0
+    [ "$contract" = no ] || return 0
+    if [ "$owed_n" = 0 ]; then
+        case "$owed_ids" in =?*) ;; *) return 0 ;; esac
+        audit "OWE-RECONCILE-FAILED reason=identities-malformed repo=$rnwo pr=#$pr_num sha=$sha owed_n=0"
+        echo "merge-on-green: PR #$pr_num: its pre-merge row counts no owed line but holds identities, so nothing shows that every line is in the owe spool: compare the spool with the edit history of the pull request's body and add what is missing by hand (exit 29)." >&2
+        exit 29
+    fi
     case "$owed_ids" in =*) recorded=1; owed_ids=${owed_ids#=} ;; esac
     body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$rnwo" --json body -q .body) || brc=$?
     if [ "$brc" -ne 0 ]; then
