@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: After a usage limit stopped a chief long ago and helpers under it and under a running chief just now, limit-stopped.sh names whom to write to, names a chief whose waiting message T3 holds back, never tells to write to a closed helper or to a thread that T3 starts by itself, and drops the chief once it runs again.
-# verify: feat
+# verify: feature
 # mutate: scripts/t3/limit-stopped.sh::todo.extend([thread["parent"]]
 set -uo pipefail
 # not-shown: A real account switch and the messages a chief sends (https://github.com/pingdotgg/t3code is not run).
