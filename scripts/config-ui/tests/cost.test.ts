@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { TOO_HIGH, buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -316,6 +316,25 @@ const T3_TURNS: T3Turn[] = [
   { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+
+test("cost: a day with Claude work in T3 Code since the copies began says its sum can be too high; earlier days and Codex-only days do not", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const days = { copied: "2026-12-15", codexOnly: "2026-12-16", before: "2026-12-14" };
+  const { env } = makeT3Home([
+    { thread: "a", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${days.copied}T10:00:00.000Z`, usage },
+    { thread: "b", driver: "codex", model: "gpt-6.1-sol", at: `${days.codexOnly}T10:00:00.000Z`, usage },
+    { thread: "a", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${days.before}T10:00:00.000Z`, usage },
+  ], { a: "A", b: "B" });
+  const store = join(env.HIMMEL_USAGE_STORE!, "records.jsonl");
+  writeFileSync(store, Object.values(days).map((day) => JSON.stringify(row({ session: "p1", phase: "build", usd: 1, day, mark: "counted" }))).join("\n") + "\n");
+  const page = (day: string) => renderCost(readCost(env, day), { open: [] });
+  expect(readCost(env, days.copied).tooHigh).toBe(TOO_HIGH);
+  expect(page(days.copied)).toContain(TOO_HIGH);
+  for (const day of [days.codexOnly, days.before]) {
+    expect(readCost(env, day)).toMatchObject({ state: "ok", usd: 1 });
+    expect(page(day)).not.toContain(TOO_HIGH);
+  }
+});
 
 test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
   const usage = use(100_000, 0, 0, 10_000);
