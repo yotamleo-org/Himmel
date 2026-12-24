@@ -3051,8 +3051,9 @@ def main():
             die('%s already exists in the bucket; refusing to overwrite a live worker doc' % (l['stem'] + '.md'))
         launchers[l['label']] = handover_path('launcher', a.bucket, l['label'])
         archived = os.path.join(glob.escape(archive), '*', glob.escape('launch-%s.sh' % l['label']))
-        if os.path.exists(launchers[l['label']]) or glob.glob(archived):
-            die('launch-%s.sh already exists in the bucket; refusing to overwrite a launcher' % l['label'])
+        found = [launchers[l['label']]] if os.path.exists(launchers[l['label']]) else glob.glob(archived)
+        if found:
+            die('%s already exists; refusing to overwrite a launcher' % found[0])
         folder = os.path.dirname(launchers[l['label']])
         try:
             os.makedirs(folder, exist_ok=True)
