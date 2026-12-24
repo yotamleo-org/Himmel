@@ -2247,7 +2247,8 @@ def main():
                           _helper_miss(fm)))
     cands.sort(key=lambda c: c[4], reverse=True)
     cands.sort(key=lambda c: (c[3], c[5], c[2]))
-    cands = [c[:3] for c in _reserve_oldest(cands, args.limit)]
+    cands = _reserve_oldest(cands, args.limit)
+    cands = [c[:3] for c in cands]
     matched_total = len(cands)
     cands = cands[: args.limit] if args.limit > 0 else cands
     remaining = matched_total - len(cands)

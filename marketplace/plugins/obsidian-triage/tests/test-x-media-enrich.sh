@@ -1164,6 +1164,12 @@ run_tool "$VOL" --dry-run --limit 4 >"$tmp/oldest4.out" 2>"$tmp/oldest4.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest4.out" | tr '\n' ' ')"
 assert "a 4-clip run alternates the two ends, half each" "e-newest a-oldest d-new b-older " "$plans"
 
+cp -r "$TOOLS_DIR" "$tmp/zero-share"
+sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
+PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VOL" --dry-run --limit 2 >"$tmp/zero.out" 2>"$tmp/zero.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"
+assert "control: with the reserved share at zero the oldest clip is not taken" "e-newest d-new " "$plans"
+
 echo "Test 23d: a deleted post goes terminal and is not selected again"
 grep -q '^enrichment_state: degraded_terminal$' "$VR/Clippings/clip.md" && a=ok || a=no
 assert "removed post is degraded_terminal" ok "$a"
