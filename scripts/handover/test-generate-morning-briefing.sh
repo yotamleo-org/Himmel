@@ -976,11 +976,14 @@ COPY_STORE="$TMP_ROOT/usage-copied"; mkdir -p "$COPY_STORE"
 jq -c '.id = "2026-12-23T08:00:00+01:00" | .opened = .id | .closed = "2026-12-23T20:00:00+01:00"' <<< "$ROW_DAY" > "$SH_DIR/shifts-copied.jsonl"
 HIMMEL_USAGE_STORE="$COPY_STORE" T3CODE_HOME="$T3_COPY" SHIFTS_FILE="$SH_DIR/shifts-copied.jsonl" MORNING_TODAY=2026-12-23 run_script --since "$MARKER" --out "$SH_DIR/copied.md" >/dev/null
 cp_md=$(cat "$SH_DIR/copied.md")
-assert_contains "copied sessions: the good day stays, the copied day is left out with the reason" "**\$20.50** on 2026-12-22 · left out for 2026-12-23, because copied T3 Code sessions are counted more than once" "$cp_md"
-assert_contains "copied sessions: the shift's cell says it too" "| left out on 2026-12-23 (copied T3 Code sessions are counted more than once) |" "$cp_md"
+assert_contains "copied sessions: the good day stays, the copied day is left out with the reason" "**\$20.50** on 2026-12-22 · left out for 2026-12-23, because copied T3 Code sessions can be counted more than once" "$cp_md"
+assert_contains "copied sessions: the shift's cell says it too" "| left out on 2026-12-23 (copied T3 Code sessions can be counted more than once) |" "$cp_md"
 assert_absent "copied sessions: the wrong sum appears nowhere" "9000" "$cp_md"
 HIMMEL_USAGE_STORE="$COPY_STORE" T3CODE_HOME="$T3_COPY" MORNING_TODAY=2026-12-24 run_script --since "$MARKER" --out "$SH_DIR/copied-only.md" >/dev/null
-assert_contains "copied sessions: with no good day the line is the reason alone" "Cost at list prices: left out for 2026-12-23, because copied T3 Code sessions are counted more than once" "$(cat "$SH_DIR/copied-only.md")"
+jq -c '.usd = null | .mark = "unpriced"' "$COPY_STORE/records.jsonl" > "$COPY_STORE/unpriced.jsonl" && mv "$COPY_STORE/unpriced.jsonl" "$COPY_STORE/records.jsonl"
+HIMMEL_USAGE_STORE="$COPY_STORE" T3CODE_HOME="$T3_COPY" MORNING_TODAY=2026-12-24 run_script --since "$MARKER" --out "$SH_DIR/copied-unpriced.md" >/dev/null
+assert_contains "copied sessions: a day without a priced total is not available, not left out" "Cost at list prices: not available" "$(cat "$SH_DIR/copied-unpriced.md")"
+assert_contains "copied sessions: with no good day the line is the reason alone" "Cost at list prices: left out for 2026-12-23, because copied T3 Code sessions can be counted more than once" "$(cat "$SH_DIR/copied-only.md")"
 
 echo "TEST: the Chiefs section lists each chief of the counted shifts with its span and shift"
 assert_contains "chiefs: heading"     "## 👥 Chiefs" "$sp"

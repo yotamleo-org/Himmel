@@ -317,7 +317,7 @@ const T3_TURNS: T3Turn[] = [
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
-test("cost: a day with Claude work in T3 Code since the copies began says its sum is too high; earlier days and Codex-only days do not", () => {
+test("cost: a day with Claude work in T3 Code since the copies began says its sum can be too high; earlier days and Codex-only days do not", () => {
   const usage = use(100_000, 0, 0, 10_000);
   const days = { copied: "2026-12-15", codexOnly: "2026-12-16", before: "2026-12-14" };
   const { env } = makeT3Home([
@@ -332,7 +332,7 @@ test("cost: a day with Claude work in T3 Code since the copies began says its su
   expect(page(days.copied)).toContain(TOO_HIGH);
   for (const day of [days.codexOnly, days.before]) {
     expect(readCost(env, day)).toMatchObject({ state: "ok", usd: 1 });
-    expect(page(day)).not.toContain("too high");
+    expect(page(day)).not.toContain(TOO_HIGH);
   }
 });
 

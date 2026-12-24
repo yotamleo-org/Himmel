@@ -31,7 +31,7 @@ export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomp
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
 const T3_COPIES_EARLIER_CALLS_SINCE = "2026-12-15";
-export const TOO_HIGH = "The dollars and calls of this day are too high: T3 Code copied earlier calls into new session files, and each copy is counted again";
+export const TOO_HIGH = "The dollars and calls of this day can be too high: when T3 Code continues a thread, it copies the earlier calls into a new session file, and each copy is counted again";
 const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases: [], basis: BASIS, coverageNote: COVERAGE_NOTE };
 
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");

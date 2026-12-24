@@ -634,11 +634,11 @@ if [ -f "$cost_reader" ]; then
     cost_tsv=$(COST_READER="$cost_reader" COST_DAYS="$cost_days" "${BRIEFING_BUN:-bun}" -e 'const { readCostAsync } = await import(process.env.COST_READER);
 for (const day of new Set(process.env.COST_DAYS.split(/\s+/).filter(Boolean))) {
   const m = await readCostAsync(process.env, day);
-  if (m.state === "ok" && m.tooHigh) console.log(day + "\tcopied");
-  else if (m.state === "ok" && m.usd !== null) console.log([day, m.usd.toFixed(2), m.mark === "unpriced" ? "at least " : ""].join("\t"));
+  if (m.state !== "ok" || m.usd === null) continue;
+  console.log(m.tooHigh ? day + "\tcopied" : [day, m.usd.toFixed(2), m.mark === "unpriced" ? "at least " : ""].join("\t"));
 }' 2>/dev/null) || cost_tsv=""
 fi
-copied_why="copied T3 Code sessions are counted more than once"
+copied_why="copied T3 Code sessions can be counted more than once"
 cost_of() { awk -F'\t' -v d="$1" -v b="$2" '$1 == d && $2 != "copied" { printf "%s%s$%s%s on %s", $3, b, $2, b, d }' <<<"$cost_tsv"; }
 cost_line=""; copied_days=""
 for _d in $prev_day $today; do

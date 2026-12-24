@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: on a day whose stored cost counts copied T3 Code sessions more than once, the Cost page says the sum is too high and the Morning report leaves it out with the reason; the day before keeps its sum in both (https://bun.sh/docs/api/sqlite)
+# evidence: on a day whose stored cost counts copied T3 Code sessions more than once, the Cost page says the sum can be too high and the Morning report leaves it out with the reason; the day before keeps its sum in both (https://bun.sh/docs/api/sqlite)
 # verify: fix
 # mutate: scripts/config-ui/cost.ts::...(copied ? { tooHigh: TOO_HIGH } : {}),
 # tools: bun
@@ -49,13 +49,13 @@ const { readCostAsync } = await import("$repo/scripts/config-ui/cost.ts");
 const { renderCost } = await import("$repo/scripts/config-ui/public/cost.js");
 for (const day of ["2026-12-22", "2026-12-23"]) {
   const html = renderCost(await readCostAsync({ HIMMEL_USAGE_STORE: "$w/usage", T3CODE_HOME: "$w/t3", HOME: "$w/home", PATH: process.env.PATH }, day), { open: [] });
-  console.log(day + ": " + (html.includes("of this day are too high") ? "says the sum is too high" : "says nothing"));
+  console.log(day + ": " + (html.includes("of this day can be too high") ? "says the sum can be too high" : html.includes("\$20.5 ") ? "shows \$20.5 and says nothing" : "says nothing"));
 }
 EOF
 page="$(bun "$w/page.ts" 2>&1)"
 echo "$page"
-[ "$page" = "2026-12-22: says nothing
-2026-12-23: says the sum is too high" ] || bad="$bad page"
+[ "$page" = "2026-12-22: shows \$20.5 and says nothing
+2026-12-23: says the sum can be too high" ] || bad="$bad page"
 
 echo
 [ -z "$bad" ] || fail "not as claimed:$bad"
