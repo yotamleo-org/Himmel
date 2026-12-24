@@ -482,7 +482,7 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
     return queued ? deliver(c, next, file, true) : hold(c, next, false);
   }
   const unsure = /WRITE_STATE: unknown/.test(sent.detail);
-  return finish(file, await tell(c, chat, `⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${unsure ? " — it may have arrived, check the thread" : " — nothing was sent"}.`));
+  return finish(file, await tell(c, chat, `⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${unsure ? " — it may have arrived, check the thread" : held.copy ? " — only the retired chief has it" : " — nothing was sent"}.`));
 }
 
 function parseQuiet(text: string, what: string): any {

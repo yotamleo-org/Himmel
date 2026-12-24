@@ -243,6 +243,14 @@ describe("routing follows the live chief", () => {
     expect(sent).toEqual([OLD, NEW]);
   });
 
+  test("a failed copy to the successor does not say nothing was sent", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]);
+    await refreshLiveChief(r, cli);
+    const out = await route(r, cli, async (to) => to === OLD ? { ok: true, detail: "", retired: true } : { ok: false, detail: "boom" }, plain("hi"));
+    const warning = out.map((m) => m.text).find((t) => t.includes("did not take"));
+    expect(warning).toBe('⚠️ T3 chief "Chief 2" did not take the message (boom) — only the retired chief has it.');
+  });
+
   test("a pointer of another project is not used", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]);
     await refreshLiveChief(r, cli);
