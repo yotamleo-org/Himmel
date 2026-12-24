@@ -1189,6 +1189,7 @@ scripts/test-uninstall-guard.sh	local	behaviour suite, 0 catches in the 400-PR a
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-provenance-qmd-ask.sh	local	behaviour suite, split from test-uninstall-provenance-qmd.sh
 scripts/test-uninstall-provenance-qmd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-tty-block.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance.sh	local	behaviour suite, 0 catches in the 400-PR audit window

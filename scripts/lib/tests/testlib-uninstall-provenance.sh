@@ -175,6 +175,13 @@ _run_uninstall_inner() {
 
 run_uninstall_fx() { export HIMMEL_UNINSTALL_REAL_HOME=1; run_uninstall "$@"; local rc=$?; unset HIMMEL_UNINSTALL_REAL_HOME; return "$rc"; }
 
+run_uninstall_ask() {
+  local RUN_TTY_ANSWER="y"$'\n'"$1"
+  shift
+  run_uninstall "$@"
+}
+KEPT_INDEX='kept: qmd-vault (your search index is never changed)'
+
 _red_seed_git_fork() {
   local dir="$1" bare
   mkdir -p "$dir"
