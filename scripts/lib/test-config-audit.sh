@@ -1058,6 +1058,20 @@ bid=$(v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash script
 kept "20i a named .env is backed up in a scratch home" "$H" "$bid"
 v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
 eq "20i and a backup that holds a .env restores there" 0 "$?"
+printf 'FAKE_KEY=made-later\n' > "$R/.env"
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>/dev/null); rc=$?
+eq "20k a restore that would change a .env the undo backup left out is refused" 1 "$rc"
+has "20k the refusal says why" "result=no-undo-backup" "$out"
+has "20k and names the variable" "set HIMMEL_CONFIG_AUDIT_ENV_FILE=" "$out"
+lacks "20k and prints no value" "made-" "$out"
+eq "20k the live .env stays" "FAKE_KEY=made-later" "$(cat "$R/.env")"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --file config.json --yes >/dev/null 2>&1
+eq "20k another file of that backup still restores" 0 "$?"
+v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20k with the file named the restore goes through" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+if grep -rqF "made-later" "$H/.himmel/state/config-audit/backups"; then pass "20k and the undo backup holds the later value"; else fail "20k and the undo backup holds the later value"; fi
+out=$(v "$H" "$V/account" env _CA_NOTE_FD=99 bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script note 2>/dev/null); rc=$?
+eq "20l a note that cannot be written does not stop the backup" 0 "$rc"
 vhome "$V"; bid=$(vpre "$V" "$V/account")
 kept "20j a .env under the scratch HOME is backed up" "$V" "$bid"
 

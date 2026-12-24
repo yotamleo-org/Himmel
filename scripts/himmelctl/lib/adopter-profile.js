@@ -606,7 +606,7 @@ function applyBehaviourConfig(values, opts = {}) {
   if (Object.keys(legacy).length) {
     const scope = require('../../lib/env-copy-scope.cjs');
     if (scope.leftOut(envFile, path.join(os.homedir(), '.himmel/env-backups'))) {
-      log(scope.note(envFile));
+      log(scope.note(envFile) + '. No old setting was moved out of it.');
       legacy = {};
     }
   }

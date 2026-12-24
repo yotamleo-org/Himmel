@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a settings write in a scratch home backs up no private settings file that lies outside it, and one the caller names is still backed up.
 # verify: fix
-# mutate: scripts/lib/config-audit.sh::m = m.filter(([n]) => n !== ".env");
+# mutate: scripts/lib/env-copy-scope.cjs::return !home || !under(real(envFile), real(home));
 # not-shown: the account's own home, which this driver never writes; its row is in the suite (https://github.com/yotamleo-org/Himmel/tree/main/scripts/lib)
 set -u
 

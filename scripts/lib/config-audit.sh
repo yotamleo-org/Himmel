@@ -242,7 +242,7 @@ function pre(target, script) {
     if (scope.leftOut(env[1], BACK)) {
       envLeftOut = env[1];
       m = m.filter(([n]) => n !== ".env");
-      fs.writeSync(Number(E.CA_NOTE_FD) || 2, scope.note(envLeftOut) + "\n");
+      try { fs.writeSync(Number(E.CA_NOTE_FD) || 2, scope.note(envLeftOut) + "\n"); } catch {}
     }
   }
   const files = {};
@@ -531,6 +531,9 @@ function restore(id, key, file, yes) {
   }
   let drops = false;
   todo = todo.map(([n, p, b, live]) => [n, p, b, live === undefined ? read(p) : live]).filter(([, , b, live]) => live === null || !live.equals(b));
+  const envPath = todo.filter(([n]) => n === ".env").map(([, p]) => p)[0];
+  if (envPath && require(E.CA_SCOPE).leftOut(envPath, BACK))
+    stop(`result=no-undo-backup id=${id} file=.env (the undo backup leaves it out, so its present values would be lost; nothing was written; set HIMMEL_CONFIG_AUDIT_ENV_FILE=${envPath.replace(/[\x00-\x1f\x7f]/g, "?")} to include it, or pass --file for another file)`);
   for (const [n, , b, live] of todo) {
     const was = keys(n, live), d = diff(was, keys(n, b));
     if (was === null && live.length) { drops = true; say(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
