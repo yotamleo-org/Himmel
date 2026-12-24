@@ -23,7 +23,8 @@ usage() {
     printf '  --global          this run only: also wire ~/.gemini and every provider home\n'
     printf '  --enable-global   record the opt-in marker, then wire the global scope; later plain runs keep it wired\n'
     printf '  --disable-global  drop the marker and remove only the Himmel entry from ~/.gemini and every non-profile provider home (registry profile homes stay wired)\n'
-    printf 'with none of the global flags and no marker, a plain run writes nothing global (vanilla by default)\n'
+    printf 'with none of the global flags and no marker, a plain run writes nothing global (vanilla by default);\n'
+    printf 'it refreshes the registry profile homes that exist and names a global entry that is still wired\n'
 }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -209,27 +210,41 @@ lock_global() {
     exec 9>>"$CONF_DIR/agy-global-backstop.lock" && himmel_flock 9
 }
 
-if [ "$DISABLE" -eq 1 ]; then
+load_profile_homes() {
+    local registry="$PRIMARY_ROOT/scripts/t3/antigravity-profiles.json" names pname phex
     # shellcheck source=../lib/sha256-bin.sh
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/sha256-bin.sh" 2>/dev/null
-    [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; exit 1; }
-    registry="$SCRIPT_DIR/../t3/antigravity-profiles.json"
-    profile_names="$(jq -r '.profiles | objects | keys_unsorted[]' "$registry" 2>/dev/null)" || profile_names=""
-    [ -n "$profile_names" ] || { printf 'install-antigravity-backstop: --disable-global refuses: profile registry %s is missing, unreadable or lists no profiles; nothing was touched\n' "$registry" >&2; exit 1; }
+    [ -n "${_SHA256_CMD:-}" ] || { printf 'install-antigravity-backstop: no sha256 tool on PATH\n' >&2; return 1; }
+    names="$(jq -r '.profiles | objects | keys_unsorted[]' "$registry" 2>/dev/null)" || names=""
+    [ -n "$names" ] || { printf 'install-antigravity-backstop: refuses: profile registry %s is missing, unreadable or lists no profiles; no provider home was touched\n' "$registry" >&2; return 1; }
     profile_hexes=" "
     while IFS= read -r pname; do
         [ -n "$pname" ] || continue
-        phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || exit 1
+        phex="$(printf '%s' "antigravity_$pname" | sha256_hex)" || return 1
         profile_hexes="$profile_hexes$phex "
-    done <<< "$profile_names"
+    done <<< "$names"
+}
+
+is_profile_home() {
+    case "$profile_hexes" in *" ${1##*/} "*) return 0 ;; esac
+    return 1
+}
+
+report_still_wired() {
+    jq -e --arg k "$BACKSTOP_KEY" 'type == "object" and has($k)' "$1" >/dev/null 2>&1 || return 0
+    printf 'STILL WIRED : %s (not kept up to date); keep it with --enable-global or remove it with --disable-global\n' "$1"
+}
+
+if [ "$DISABLE" -eq 1 ]; then
+    load_profile_homes || exit 1
     lock_global || exit 1
     remove_target "$HOME/.gemini/config/hooks.json" || rc=1
     if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
         shopt -s nullglob
         for hdir in "$AGY_PROVIDERS_DIR"/*; do
             [ -d "$hdir" ] && [ ! -L "$hdir" ] || continue
-            case "$profile_hexes" in *" ${hdir##*/} "*) continue ;; esac
+            ! is_profile_home "$hdir" || continue
             remove_target "$hdir/config/hooks.json" || rc=1
         done
         shopt -u nullglob
@@ -268,7 +283,22 @@ for hdir in ${HOMES[@]+"${HOMES[@]}"}; do
 done
 
 if [ "$GLOBAL" -eq 0 ]; then
-    [ "${#HOMES[@]}" -gt 0 ] || printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes\n'
+    [ "${#HOMES[@]}" -eq 0 ] || exit "$rc"
+    if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
+        load_profile_homes || exit 1
+        shopt -s nullglob
+        for hdir in "$AGY_PROVIDERS_DIR"/*; do
+            [ -d "$hdir" ] && [ ! -L "$hdir" ] || continue
+            if is_profile_home "$hdir"; then
+                install_target "$hdir/config/hooks.json" || rc=1
+            else
+                report_still_wired "$hdir/config/hooks.json"
+            fi
+        done
+        shopt -u nullglob
+    fi
+    report_still_wired "$HOME/.gemini/config/hooks.json"
+    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes\n'
     exit "$rc"
 fi
 

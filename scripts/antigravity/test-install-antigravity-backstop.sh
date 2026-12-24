@@ -178,11 +178,41 @@ printf '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout
 has_key() { jq -e 'has("himmel-antigravity-backstop")' "$1" >/dev/null 2>&1; }
 out_v="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_v=$?
 if [ "$rc_v" -eq 0 ] && [ ! -e "$V/home/.gemini" ] && [ ! -e "$VP/prof222/config/hooks.json" ] \
-    && ! has_key "$VP/$BARE_HEX/config/hooks.json" && grep -q "opt-in" <<<"$out_v"; then
-    ok "default run exits 0, writes no ~/.gemini and no provider home, and says it is opt-in"
+    && ! has_key "$VP/$BARE_HEX/config/hooks.json" && grep -q "opt-in" <<<"$out_v" && ! grep -q "STILL WIRED" <<<"$out_v"; then
+    ok "default run exits 0, writes no ~/.gemini and no bare or extra provider home, and says it is opt-in"
 else
     bad "default run wrote a global backstop or lacked the opt-in note (rc=$rc_v out=$out_v)"
 fi
+if has_key "$VP/$PROF_HEX/config/hooks.json"; then
+    ok "default run wires an existing registry profile home"
+else
+    bad "default run left a registry profile home without hooks (out=$out_v)"
+fi
+
+echo "== 7b. A plain run refreshes a stale profile home and names a global entry it leaves alone =="
+stale='{"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"exec bash /gone/adapter.sh","timeout":60}]}]}}'
+mkdir -p "$V/home/.gemini/config"
+for f in "$VP/$PROF_HEX/config/hooks.json" "$VP/prof222/config/hooks.json" "$V/home/.gemini/config/hooks.json"; do printf '%s\n' "$stale" > "$f"; done
+out_c="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --check 2>&1)"
+if grep -qF "WOULD UPDATE: $VP/$PROF_HEX/config/hooks.json" <<<"$out_c" && [ "$(cat "$VP/$PROF_HEX/config/hooks.json")" = "$stale" ]; then
+    ok "--check names the stale profile home and writes nothing"
+else
+    bad "--check missed or wrote the stale profile home (out=$out_c)"
+fi
+out_s="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_s=$?
+if [ "$rc_s" -eq 0 ] && ! grep -q '/gone/' "$VP/$PROF_HEX/config/hooks.json" \
+    && jq -e '.["himmel-antigravity-backstop"].PreToolUse[0].matcher == "*"' "$VP/$PROF_HEX/config/hooks.json" >/dev/null 2>&1; then
+    ok "a plain run refreshes a stale profile home"
+else
+    bad "a plain run left a stale profile home (rc=$rc_s out=$out_s)"
+fi
+if [ "$(grep -c "STILL WIRED" <<<"$out_s")" -eq 2 ] && grep -qF "STILL WIRED : $V/home/.gemini/config/hooks.json" <<<"$out_s" \
+    && [ "$(cat "$V/home/.gemini/config/hooks.json")" = "$stale" ] && [ "$(cat "$VP/prof222/config/hooks.json")" = "$stale" ]; then
+    ok "a plain run names each global entry still wired and leaves it alone"
+else
+    bad "a plain run hid or changed a global entry (out=$out_s)"
+fi
+rm -rf "$V/home/.gemini"; rm -f "$VP/prof222/config/hooks.json"
 
 echo "== 8. --home wires exactly the named home, never the global scope =="
 out_h="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" --home "$VP/prof222" 2>&1)"; rc_h=$?
@@ -279,6 +309,13 @@ for reg in "$TMP/sx-missing" "$TMP/sx-corrupt" "$TMP/sx-empty" "$TMP/sx-array"; 
         bad "--disable-global did not fail closed with registry ${reg##*/} (rc=$rc_f out=$out_f)"
     fi
 done
+mk_scratch "$TMP/sx-short"; printf '{"profiles":{"chief":{}}}\n' > "$TMP/sx-short/scripts/t3/antigravity-profiles.json"
+HOME="$V/home" T3CODE_HOME="$V/t3" HIMMEL_PRIMARY_ROOT="$REPO" bash "$TMP/sx-short/scripts/antigravity/install-antigravity-backstop.sh" --disable-global >/dev/null 2>&1; rc_sx=$?
+if [ "$rc_sx" -eq 0 ] && has_key "$VP/$PROF_HEX/config/hooks.json"; then
+    ok "--disable-global takes the profile list from the primary checkout, not from an older copy"
+else
+    bad "--disable-global unwired a profile home that only an older registry lacks (rc=$rc_sx)"
+fi
 rm -f "$MARKER"
 
 echo "== 12. --home stays one home even when opted in =="

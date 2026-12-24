@@ -1184,6 +1184,17 @@ if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ !
 else
     assert_fail "34b: vanilla default wrote a hooks.json"
 fi
+# shellcheck source=scripts/lib/sha256-bin.sh
+# shellcheck disable=SC1091
+AGY_PROF="$AGY_T3/userdata/providers/antigravity/$(. "$REAL_ROOT/scripts/lib/sha256-bin.sh"; printf %s antigravity_worker | sha256_hex)/config"
+mkdir -p "$AGY_PROF"
+printf '{"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_PROF/hooks.json"
+agy_run apply >/dev/null
+if grep -q 'antigravity-hook-adapter' "$AGY_PROF/hooks.json" && [ ! -e "$AGY_HOME/.gemini" ]; then
+    assert_pass "34b2: with no opt-in marker apply refreshes a Himmel profile home and leaves ~/.gemini alone"
+else
+    assert_fail "34b2: a stale Himmel profile home was not refreshed, or ~/.gemini was written"
+fi
 : > "$AGY_CONF/agy-global-backstop"
 agy_chk="$(agy_run check)"
 assert_contains "34c: opted in, check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
