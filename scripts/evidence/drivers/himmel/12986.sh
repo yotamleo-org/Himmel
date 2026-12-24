@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a T3 settings file that already carries claudeAgent_creative gets that instance adopted by provider-instances.sh from the registry's 28-plugin Claude creative profile, with no second instance made.
 # not-shown: the --apply write to the operator's real T3 Code settings file and a live Claude thread started on the instance
-# mutate: scripts/lanes/plugin-profiles.json:520
+# mutate: scripts/lanes/plugin-profiles.json:523
 set -uo pipefail
 umask 077
 
