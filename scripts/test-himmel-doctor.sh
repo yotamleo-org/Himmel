@@ -527,9 +527,12 @@ make_gh_stub() {
         cat > "$d/gh" <<EOF
 #!/bin/sh
 # Stub for: gh api graphql ... -f bN=BRANCH (C7's batched lookup). C7_STUB_DROP
-# names a branch GitHub leaves unanswered.
+# names a branch GitHub leaves unanswered, C7_STUB_FAIL one whose lookup fails.
 [ "\$1" = api ] || exit 9
 echo call >> "$d/calls"
+for a in "\$@"; do
+    [ -z "\${C7_STUB_FAIL:-}" ] || [ "\${a#b*=}" != "\$C7_STUB_FAIL" ] || exit 1
+done
 printf '{"data":{"repository":{'
 sep=
 for a in "\$@"; do
@@ -682,13 +685,15 @@ write_settings "$t/claude" "$WRAPPER"
 c7_run() {
     env DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
         FORGE=github GH_CMD="$t/stub/gh" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-        "$@" bash "$DOC" --only C7 --no-color 2>&1
+        C7_STUB_DROP="" C7_STUB_FAIL="" "$@" bash "$DOC" --only C7 --no-color 2>&1
 }
 out="$(c7_run)"
 calls="$(wc -l < "$t/stub/calls" | tr -d ' ')"
 if [ "$calls" = 2 ] && grepq "$out" -F '(branch feat/b99) maps to a MERGED PR'; then pass "C7 101 branches -> 2 lookups, the second page is read"; else fail "C7 pages: calls=$calls; $(printf '%s' "$out" | grep C7)"; fi
 out="$(c7_run C7_STUB_DROP=feat/b5)"
 if grepq "$out" -F 'WARN C7-shipped: merged-PR worktree scan is not judged healthy: looked at 100 of 101 branches' && ! grepq "$out" 'OK   C7'; then pass "C7 an unanswered name -> WARN, never OK"; else fail "C7 partial: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_FAIL=feat/b1)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'looked at 1 of 101 branches'; then pass "C7 a failed first lookup -> the next page is still read"; else fail "C7 failed page: $(printf '%s' "$out" | grep C7)"; fi
 out="$(c7_run DOCTOR_C7_PROBE_SECS=09)"
 if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && ! grepq "$out" -F 'state not read'; then pass "C7 a probe limit with a leading zero is a decimal number"; else fail "C7 leading zero: $(printf '%s' "$out" | grep -A1 C7)"; fi
 out="$(c7_run DOCTOR_C7_PROBE_SECS=0)"

@@ -13,7 +13,7 @@ printf '%s\n' '{"v":1,"kind":"refusal","guard":"guard-t3-thread-tools","rule":"m
 printf -- '---\nkey: "ACME-1"\nstatusCategory: "To Do"\n---\n\nguard-t3-thread-tools rule maintainer-inherit\n' > "$t/mirror/ACME-1.md"
 setup() { echo "setup: no scratch repo"; exit 2; }
 git init -q "$t/repo" || setup
-git -C "$t/repo" -c user.email=fixture -c user.name=fixture commit -q --allow-empty -m init || setup
+git -C "$t/repo" -c user.email=fixture -c user.name=fixture -c commit.gpgsign=false commit -q --allow-empty -m init || setup
 git -C "$t/repo" worktree add -q -b feat/one "$t/one" || setup
 git -C "$t/repo" worktree add -q -b feat/two "$t/two" || setup
 cat > "$t/bin/gh" <<EOF

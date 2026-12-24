@@ -415,7 +415,7 @@ $(git -C "$wt_root" worktree list --porcelain 2>/dev/null)
 EOF
     _c7_eval_record
 
-    local i=0 j forge asked=0 looked=0 answered verdict
+    local i=0 j forge asked=0 looked=0 silent=0 answered verdict
     forge="$(cd "$wt_root" 2>/dev/null && forge_detect 2>/dev/null)" || forge=""
     if [ "$forge" = github ] && command -v jq >/dev/null 2>&1; then
         local -a ask=() ask_at=()
@@ -433,7 +433,8 @@ EOF
                 j=$((j + 1))
             done <<< "$(_c7_batch_lookup "$wt_root" "${ask[@]:i:100}")"
             looked=$((looked + answered))
-            [ "$answered" -gt 0 ] || break
+            [ "$answered" -gt 0 ] || silent=$((silent + 1))
+            [ "$silent" -lt 2 ] || break
             i=$((i + 100))
         done
         if [ "$looked" -lt "$asked" ]; then
@@ -6009,7 +6010,7 @@ heavy_join() {
         while IFS= read -r row; do
             [ -n "$row" ] || continue
             n=$((n+1))
-            case "$row" in *"not judged healthy: looked at "*) HEAVY_INCOMPLETE=1 ;; esac
+            case "$row" in *'"msg":"merged-PR worktree scan is not judged healthy: looked at '*) HEAVY_INCOMPLETE=1 ;; esac
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
