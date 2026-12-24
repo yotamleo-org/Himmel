@@ -9,8 +9,7 @@ kit="scripts/handover/chief-kit"
 runner="scripts/ci/run-shell-tests.sh"
 [ -f "$kit/test-ready-check.sh" ] && [ -f "$runner" ] || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
 
-# shellcheck disable=SC2034
-SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT=""
+export SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT=""
 eval "$(awk '/^_suite_timeout_for\(\) \{$/ { p = 1 } p { print } p && /^}$/ { exit }' "$runner")"
 
 bad=""
