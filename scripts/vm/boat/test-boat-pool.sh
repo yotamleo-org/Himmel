@@ -1000,6 +1000,12 @@ PY
 session_files "$CASE/files" none "$CASE/list" | tr '\0' '\n' >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
 check "27 made-up sessions of Claude Code, Codex and T3 are recognised, 8 other files are not" test ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 27
+one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
+check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
+check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
+check "one file: a page is not one" test "$(one page.md fine/page.md)" = 1
+check "one file: a file that is not there counts as one" test "$(one gone.txt gone.txt)" = 0
+check "one file: without python3 it counts as one" test "$(PATH=/nowhere one page.md fine/page.md)" = 0
 
 if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash

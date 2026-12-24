@@ -16,3 +16,4 @@ secret_path() {
     return 1
 }
 session_files() { python3 -I "${BASH_SOURCE[0]%/*}/session-shape.py" "$@"; }
+recorded_session() { [ "$(python3 -I "${BASH_SOURCE[0]%/*}/session-shape.py" --one "$1" "$2" 2>/dev/null)" != clean ]; }

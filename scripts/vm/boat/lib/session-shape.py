@@ -2,6 +2,7 @@
 """session-shape.py - print the files of a list that have the shape of a recorded session, or that cannot be read.
 
 Usage: session-shape.py <root> <base commit | none> <NUL-separated list> [<folder that holds the copies>]
+       session-shape.py --one <path> <file>   prints "clean" when the file is neither
 """
 
 import hashlib
@@ -171,4 +172,9 @@ def main(root, base, listing, copies=None):
     sys.stdout.buffer.write(b"".join(name + b"\0" for name in left))
 
 
-main(*(os.fsencode(a) for a in sys.argv[1:]))
+args = [os.fsencode(a) for a in sys.argv[1:]]
+if args[:1] == [b"--one"]:
+    if not session(*args[1:]):
+        print("clean")
+else:
+    main(*args)
