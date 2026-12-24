@@ -1260,6 +1260,17 @@ eq "own-dir: every line of an own-folder graph node is dropped, another node kee
     "$(RETRIEVAL_EVAL_GRAPH_CMD="$W/graph-body" py -c 'import importlib.util,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print(m.arm_graphify("x", sys.argv[2], 5, 5)[1], end="")' "$EV" "$R")"
+cat > "$W/graph-quote" <<'EOF'
+#!/usr/bin/env bash
+printf 'NODE own [src=%s loc=L1] WHY own-first\nNODE quoted in the own body\nEDGE quoted in the own body\nown-last\n' scripts/eval/retrieval-eval/notes.md
+printf 'NODE other [src=docs/other.md loc=L1] WHY other-first\nsee [src=%s]\nother-last\n' scripts/eval/retrieval-eval/notes.md
+EOF
+chmod +x "$W/graph-quote"
+eq "own-dir: a body line that only looks like a record or a tag neither ends nor starts the dropping" \
+    "$(printf 'NODE other [src=docs/other.md loc=L1] WHY other-first\nother-last')" \
+    "$(RETRIEVAL_EVAL_GRAPH_CMD="$W/graph-quote" py -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(m.arm_graphify("x", sys.argv[2], 5, 5)[1], end="")' "$EV" "$R")"
 cat > "$W/qmd-cut" <<'EOF'
 #!/usr/bin/env python3
 import json, sys

@@ -443,11 +443,10 @@ def own_path(f):
 def own_dir_filter(files, text):
     kept, dropping = [], False
     for ln in text.splitlines(True):
-        if any(own_path(s) for s in re.findall(r"\[src=([^\s\]]+)", ln)):
-            dropping = True
-        elif dropping and ln.startswith(("NODE ", "EDGE ")):
-            dropping = False
-        if not dropping:
+        own = any(own_path(s) for s in re.findall(r"\[src=([^\s\]]+)", ln))
+        if re.match(r"NODE .*\[src=|EDGE .*--> ", ln):
+            dropping = own
+        if not (dropping or own):
             kept.append(ln)
     return [f for f in files if not own_path(f)], "".join(kept)
 
