@@ -7,9 +7,9 @@
 #   * The hook ALWAYS exits 0 (failure policy #27 — never block session end).
 #   * Default vault root is $HOME/Documents/luna (NOT the historical
 #     .../luna/luna double-segment, which was the bug that made every
-#     SessionEnd fail to find the Obsidian REST API key).
-#   * When no REST API key is available, the hook falls back to a direct
-#     on-disk write into <vault>/sessions/YYYY/MM/ instead of giving up.
+#     SessionEnd miss the vault).
+#   * The note is written straight to disk under <vault>/sessions/YYYY/MM/;
+#     curl is never called, whatever write_order the config saved.
 #   * Dry-run config renders to the log and writes no note file.
 #
 # Exit codes:
@@ -210,19 +210,6 @@ else
 fi
 rm -rf "$SB"
 
-run_hook_putfail() {
-    local sb="$1"
-    local payload
-    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
-        "$sb/transcript.jsonl" "$sb/proj")
-    printf '%s' "$payload" | \
-        env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
-            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="dummy-key" \
-            OBSIDIAN_API_URL="https://127.0.0.1:1" CLAUDE_PROJECT_DIR="$sb/proj" \
-        bash "$HOOK"
-    echo "$?"
-}
-
 if grep -q 'Documents/luna/luna' "$HOOK"; then
     fail "default vault root still contains the double-luna bug (Documents/luna/luna)"
 else
@@ -279,17 +266,17 @@ rm -rf "$SB"
 
 SB="$(make_sandbox)"
 RC="$(run_hook "$SB")"
-if [ "$RC" = "0" ]; then pass "hook exits 0 (no-key fallback)"; else fail "hook exit was $RC, expected 0"; fi
+if [ "$RC" = "0" ]; then pass "hook exits 0 (disk write)"; else fail "hook exit was $RC, expected 0"; fi
 NOTE="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
 if [ -n "$NOTE" ]; then
-    pass "FS fallback wrote a note ($(basename "$NOTE"))"
+    pass "disk write produced a note ($(basename "$NOTE"))"
 else
-    fail "FS fallback wrote no note under $SB/vault/sessions"
+    fail "disk write produced no note under $SB/vault/sessions"
 fi
 if grep -q 'local fs' "$(log_path_for "$SB/home" "$SB/proj")" 2>/dev/null; then
-    pass "log records the local-fs fallback"
+    pass "log records the local-fs write"
 else
-    fail "log does not mention local-fs fallback"
+    fail "log does not mention the local-fs write"
 fi
 if [ -n "$NOTE" ] && grep -q 'type: session' "$NOTE"; then
     pass "note carries the session frontmatter"
@@ -308,25 +295,10 @@ else
 fi
 rm -rf "$SB"
 
-SB="$(make_sandbox)"
-RC="$(run_hook_putfail "$SB")"
-if [ "$RC" = "0" ]; then pass "hook exits 0 (PUT-failure fallback)"; else fail "PUT-failure exit was $RC, expected 0"; fi
-NOTE="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
-if [ -n "$NOTE" ]; then
-    pass "PUT-failure fallback wrote a note ($(basename "$NOTE"))"
-else
-    fail "PUT-failure fallback wrote no note under $SB/vault/sessions"
-fi
-if grep -q 'local fs fallback' "$(log_path_for "$SB/home" "$SB/proj")" 2>/dev/null; then
-    pass "log records the PUT-failure local-fs fallback"
-else
-    fail "log does not mention the PUT-failure local-fs fallback"
-fi
-rm -rf "$SB"
-
 run_hook_curlshim() {
     local sb="$1" payload
-    mkdir -p "$sb/shim"
+    mkdir -p "$sb/shim" "$sb/vault/.obsidian/plugins/obsidian-local-rest-api"
+    printf '{"apiKey":"planted-key"}\n' > "$sb/vault/.obsidian/plugins/obsidian-local-rest-api/data.json"
     printf '#!/bin/sh\necho called >> "%s/curl.log"\nprintf 204\n' "$sb" > "$sb/shim/curl"
     chmod +x "$sb/shim/curl"
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
@@ -337,41 +309,29 @@ run_hook_curlshim() {
         bash "$HOOK"
     echo "$?"
 }
-SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude" "$SB/home/.claude/logs/end-session-wiki"
-printf '%s\n' '{"write_order":"disk-first"}' > "$SB/proj/.claude/end-session-wiki.json"
-printf 'stale\n' > "$(marker_path_for "$SB/home" "$SB/proj")"
-RC="$(run_hook_curlshim "$SB")"
-if [ "$RC" = "0" ]; then pass "hook exits 0 (write_order disk-first)"; else fail "disk-first exit was $RC, expected 0"; fi
-if [ -n "$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
-    pass "disk-first wrote the note to disk with an API key present"
-else
-    fail "disk-first wrote no note under $SB/vault/sessions"
-fi
-if [ ! -e "$SB/curl.log" ]; then pass "disk-first made no REST call"; else fail "disk-first called curl"; fi
-if grep -q 'wrote (local fs, disk-first)' "$(log_path_for "$SB/home" "$SB/proj")" 2>/dev/null \
-    && ! grep -q 'DEGRADED' "$(log_path_for "$SB/home" "$SB/proj")" 2>/dev/null; then
-    pass "disk-first logs its write and no DEGRADED line"
-else
-    fail "disk-first log is missing the write line or carries DEGRADED"
-fi
-if [ ! -e "$(marker_path_for "$SB/home" "$SB/proj")" ]; then pass "disk-first clears a stale degraded marker"; else fail "disk-first left the degraded marker"; fi
-rm -rf "$SB"
+for ORDER in unset disk-first rest-first sideways; do
+    SB="$(make_sandbox)"
+    mkdir -p "$SB/proj/.claude" "$SB/home/.claude/logs/end-session-wiki"
+    [ "$ORDER" = unset ] || printf '{"write_order":"%s"}\n' "$ORDER" > "$SB/proj/.claude/end-session-wiki.json"
+    printf 'stale\n' > "$(marker_path_for "$SB/home" "$SB/proj")"
+    RC="$(run_hook_curlshim "$SB")"
+    if [ "$RC" = "0" ] && [ -n "$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+        pass "write_order $ORDER: the note is written to disk"
+    else
+        fail "write_order $ORDER: no note on disk (rc $RC)"
+    fi
+    if [ ! -e "$SB/curl.log" ]; then pass "write_order $ORDER: curl is never called"; else fail "write_order $ORDER: curl was called"; fi
+    if [ ! -e "$(marker_path_for "$SB/home" "$SB/proj")" ]; then pass "write_order $ORDER: a stale degraded marker is cleared"; else fail "write_order $ORDER: the degraded marker was left"; fi
+    rm -rf "$SB"
+done
 
 SB="$(make_sandbox)"
-RC="$(run_hook_curlshim "$SB")"
-if [ "$RC" = "0" ] && [ -e "$SB/curl.log" ]; then pass "default write_order calls the REST API first"; else fail "default write_order made no REST call (rc $RC)"; fi
-rm -rf "$SB"
-
-SB="$(make_sandbox)"
-mkdir -p "$SB/proj/.claude"
-printf '%s\n' '{"write_order":"sideways"}' > "$SB/proj/.claude/end-session-wiki.json"
-RC="$(run_hook_curlshim "$SB")"
-if [ "$RC" = "0" ] && [ -e "$SB/curl.log" ] \
-    && grep -q "unknown write_order 'sideways' (using rest-first)" "$(log_path_for "$SB/home" "$SB/proj")" 2>/dev/null; then
-    pass "an unknown write_order is logged and behaves as rest-first"
+: > "$SB/vault/sessions"
+RC="$(run_hook "$SB" 2>"$SB/err")"
+if [ "$RC" = "0" ] && grep -F 'session note was NOT saved' "$SB/err" >/dev/null; then
+    pass "a failed disk write warns on stderr and still exits 0"
 else
-    fail "unknown write_order was not logged or did not fall back to rest-first"
+    fail "a failed disk write: rc $RC, stderr: $(cat "$SB/err")"
 fi
 rm -rf "$SB"
 
@@ -610,44 +570,6 @@ chmod 755 "$LOGF" 2>/dev/null
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-SHIMDIR="$SB/bin"; mkdir -p "$SHIMDIR"
-REAL_DATE="$(command -v date)"
-cat > "$SHIMDIR/date" <<EOF
-#!/usr/bin/env bash
-case "\$*" in
-    *%3N*) printf '%sN\n' "\$('$REAL_DATE' +%s)"; exit 0 ;;
-esac
-exec '$REAL_DATE' "\$@"
-EOF
-chmod +x "$SHIMDIR/date"
-cat > "$SHIMDIR/curl" <<'EOF'
-#!/usr/bin/env bash
-printf '200'
-EOF
-chmod +x "$SHIMDIR/curl"
-MARK="$SB/marker.txt"
-payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-RC="$(printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" PATH="$SHIMDIR:$PATH" \
-        LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="dummy-key" \
-        STUB_MODE="success" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$SB/pids" \
-        CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
-if [ "$RC" = "0" ]; then pass "GH#202: BSD-shaped %3N — hook still exits 0"; else fail "GH#202: exit was $RC, expected 0"; fi
-LOG10="$(log_path_for "$SB/home" "$SB/proj")"
-if grep -q 'wrote ' "$LOG10" 2>/dev/null \
-   && ! grep -Eq 'unbound variable|FAILED' "$LOG10" 2>/dev/null; then
-    pass "GH#202: REST-success log line survives a non-numeric %3N (no unbound-var crash)"
-else
-    fail "GH#202: non-numeric %3N crashed the success path before the 'wrote' log"
-fi
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
-if [ -s "$MARK" ]; then
-    pass "GH#202: crystallizer still spawns after a non-numeric %3N"
-else
-    fail "GH#202: %3N crash pre-empted the crystallizer spawn"
-fi
-rm -rf "$SB"
-
-SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '%s\n' '{"enabled":true,"crystallize_rules":"~/missing-rules.md"}' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
@@ -725,88 +647,6 @@ if grep -qxF 'arg=cfg-pin-model' "$ARGVD13" 2>/dev/null; then
     fail "model(hook): config model leaked into argv despite env override"
 else
     pass "model(hook): config model correctly absent when env override is set"
-fi
-rm -rf "$SB"
-
-SB="$(make_sandbox)"
-mkdir -p "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api" \
-         "$SB/home/Documents/vaultB/.obsidian/plugins/obsidian-local-rest-api"
-printf '{"apiKey":"primary-key-A"}\n' > "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api/data.json"
-printf '{"apiKey":"sibling-key-B"}\n' > "$SB/home/Documents/vaultB/.obsidian/plugins/obsidian-local-rest-api/data.json"
-SHIMDIR="$SB/bin"; mkdir -p "$SHIMDIR"
-cat > "$SHIMDIR/curl" <<'EOF'
-#!/usr/bin/env bash
-key=""; prev=""
-for a in "$@"; do
-    if [ "$prev" = "-H" ]; then
-        case "$a" in "Authorization: Bearer "*) key="${a#Authorization: Bearer }" ;; esac
-    fi
-    prev="$a"
-done
-if [ "$key" = "$ESW_STUB_OK_KEY" ]; then printf '200'; else printf '401'; fi
-EOF
-chmod +x "$SHIMDIR/curl"
-MARKER14="$(marker_path_for "$SB/home" "$SB/proj")"
-mkdir -p "$(dirname "$MARKER14")"; printf 'stale DEGRADED marker from a prior session\n' > "$MARKER14"
-payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-RC="$(printf '%s' "$payload" | env -u USERPROFILE OSTYPE="linux-gnu" OS="" PATH="$SHIMDIR:$PATH" \
-        HOME="$SB/home" LUNA_VAULT_PATH="$SB/home/Documents/vaultA" OBSIDIAN_API_KEY="" \
-        ESW_STUB_OK_KEY="sibling-key-B" STUB_MODE="noop" CRYSTALLIZE_PID_DIR="$SB/pids" \
-        CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
-LOG14="$(log_path_for "$SB/home" "$SB/proj")"
-if [ "$RC" = "0" ]; then pass "401-retry: hook exits 0"; else fail "401-retry: exit was $RC, expected 0"; fi
-if grep -q 'recovered with a sibling vault key' "$LOG14" 2>/dev/null; then
-    pass "401-retry: recovered via a sibling vault key"
-else
-    fail "401-retry: did not recover via a sibling key"
-fi
-if grep -q 'wrote sessions/' "$LOG14" 2>/dev/null && ! grep -q 'local fs fallback' "$LOG14" 2>/dev/null; then
-    pass "401-retry: took the REST success path (no disk fallback)"
-else
-    fail "401-retry: fell back to disk instead of recovering"
-fi
-if [ ! -f "$MARKER14" ]; then
-    pass "401-retry: healthy recovery PUT cleared the stale degradation marker"
-else
-    fail "401-retry: stale degradation marker survived a healthy recovery PUT"
-fi
-if grep -q 'sibling-key-B\|primary-key-A' "$LOG14" 2>/dev/null; then
-    fail "401-retry: an apiKey value leaked into the log"
-else
-    pass "401-retry: no apiKey value in the log (redaction holds)"
-fi
-rm -rf "$SB"
-
-SB="$(make_sandbox)"
-mkdir -p "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api"
-printf '{"apiKey":"primary-key-A"}\n' > "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api/data.json"
-SHIMDIR="$SB/bin"; mkdir -p "$SHIMDIR"
-cat > "$SHIMDIR/curl" <<'EOF'
-#!/usr/bin/env bash
-printf '401'
-EOF
-chmod +x "$SHIMDIR/curl"
-payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env -u USERPROFILE OSTYPE="linux-gnu" OS="" PATH="$SHIMDIR:$PATH" \
-    HOME="$SB/home" LUNA_VAULT_PATH="$SB/home/Documents/vaultA" OBSIDIAN_API_KEY="" \
-    STUB_MODE="noop" CRYSTALLIZE_PID_DIR="$SB/pids" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
-LOG14B="$(log_path_for "$SB/home" "$SB/proj")"
-NOTE="$(find "$SB/home/Documents/vaultA/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
-if grep -q 'local fs fallback' "$LOG14B" 2>/dev/null && [ -n "$NOTE" ]; then
-    pass "401-retry: all keys 401 -> on-disk fallback preserved"
-else
-    fail "401-retry: all-keys-401 did not fall back to disk"
-fi
-MARKER14B="$(marker_path_for "$SB/home" "$SB/proj")"
-if [ -f "$MARKER14B" ] && grep -q 'DEGRADED' "$MARKER14B" 2>/dev/null; then
-    pass "401-retry: degradation marker persisted on disk-only fallback"
-else
-    fail "401-retry: no degradation marker written on disk-only fallback"
-fi
-if grep -q 'primary-key-A' "$LOG14B" "$MARKER14B" 2>/dev/null; then
-    fail "401-retry: an apiKey value leaked into the log/marker on fallback"
-else
-    pass "401-retry: no apiKey value in the log or marker (redaction holds)"
 fi
 rm -rf "$SB"
 
@@ -929,30 +769,29 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-CURL_MARKER="$SB/curl-started"
-CURL_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-curl-stub.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
-cat > "$CURL_STUB_DIR/curl" <<'CURLSTUB'
+GIT_MARKER="$SB/git-started"
+GIT_STUB_DIR=$(mktemp -d -t esw-git-stub.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
+cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
-: > "$CURL_MARKER_FILE"
+: > "$GIT_MARKER_FILE"
 sleep 2
-printf '000'
-CURLSTUB
-chmod +x "$CURL_STUB_DIR/curl"
+exit 1
+GITSTUB
+chmod +x "$GIT_STUB_DIR/git"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"sigtest","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" > "$SB/payload.json"
 env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
-    LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="dummy-key" \
-    CLAUDE_PROJECT_DIR="$SB/proj" CURL_MARKER_FILE="$CURL_MARKER" \
-    PATH="$CURL_STUB_DIR:$PATH" \
+    LUNA_VAULT_PATH="$SB/vault" CLAUDE_PROJECT_DIR="$SB/proj" GIT_MARKER_FILE="$GIT_MARKER" \
+    PATH="$GIT_STUB_DIR:$PATH" \
     setsid bash "$HOOK" < "$SB/payload.json" &
 HOOK_PID=$!
 i=0
-while [ ! -e "$CURL_MARKER" ] && [ "$i" -lt 100 ]; do
+while [ ! -e "$GIT_MARKER" ] && [ "$i" -lt 100 ]; do
     sleep 0.1
     i=$((i + 1))
 done
-if [ ! -e "$CURL_MARKER" ]; then
-    fail "curl stub never started (test setup broken, not a hook bug)"
+if [ ! -e "$GIT_MARKER" ]; then
+    fail "git stub never started (test setup broken, not a hook bug)"
     kill -TERM -- -"$HOOK_PID" 2>/dev/null
     wait "$HOOK_PID" 2>/dev/null
 else
@@ -965,66 +804,7 @@ else
         fail "SIGTERM mid-run did not log cancelled-by-signal ($([ -r "$LOGP" ] && tail -3 "$LOGP" | tr '\n' '|' || echo '<no log>'))"
     fi
 fi
-rm -rf "$SB" "$CURL_STUB_DIR"
-
-SB="$(make_sandbox)"
-PORT_FILE="$SB/listener-port"
-setsid python3 - "$PORT_FILE" > /dev/null 2>&1 <<'PYEOF' &
-import socket, sys, time
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(('127.0.0.1', 0))
-s.listen(1)
-with open(sys.argv[1], 'w') as f:
-    f.write(str(s.getsockname()[1]))
-conn, _ = s.accept()
-time.sleep(120)
-PYEOF
-LISTENER_PID=$!
-i=0
-while [ ! -s "$PORT_FILE" ] && [ "$i" -lt 100 ]; do
-    sleep 0.1
-    i=$((i + 1))
-done
-if [ ! -s "$PORT_FILE" ]; then
-    fail "stub listener never reported its port (test setup broken, not a hook bug)"
-    kill "$LISTENER_PID" 2>/dev/null
-    wait "$LISTENER_PID" 2>/dev/null
-else
-    PORT="$(cat "$PORT_FILE")"
-    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"silentep","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-    printf '%s' "$payload" > "$SB/payload.json"
-    START=$(date +%s)
-    setsid env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
-        LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="dummy-key" \
-        OBSIDIAN_API_URL="http://127.0.0.1:$PORT" CLAUDE_PROJECT_DIR="$SB/proj" \
-        bash "$HOOK" < "$SB/payload.json" > /dev/null 2>&1 &
-    HOOK_PID=$!
-    j=0
-    while kill -0 "$HOOK_PID" 2>/dev/null && [ "$j" -lt 450 ]; do
-        sleep 0.1
-        j=$((j + 1))
-    done
-    if kill -0 "$HOOK_PID" 2>/dev/null; then
-        BOUNDED=0
-        kill -TERM -- -"$HOOK_PID" 2>/dev/null
-    else
-        BOUNDED=1
-    fi
-    wait "$HOOK_PID" 2>/dev/null
-    HOOK_RC=$?
-    END=$(date +%s)
-    ELAPSED=$((END - START))
-    kill -TERM -- -"$LISTENER_PID" 2>/dev/null
-    wait "$LISTENER_PID" 2>/dev/null
-    LOGP="$(log_path_for "$SB/home" "$SB/proj")"
-    if [ "$BOUNDED" -eq 1 ] && [ "$HOOK_RC" -eq 0 ] && [ "$ELAPSED" -lt 45 ] && [ -r "$LOGP" ] && grep -q 'local fs fallback' "$LOGP"; then
-        pass "silent (connects, never answers) endpoint bounded to ${ELAPSED}s via curl timeout, took the local-fs fallback"
-    else
-        fail "silent endpoint not bounded (bounded=$BOUNDED rc=$HOOK_RC elapsed=${ELAPSED}s log=$([ -r "$LOGP" ] && tail -3 "$LOGP" | tr '\n' '|' || echo '<no log>'))"
-    fi
-fi
-rm -rf "$SB"
+rm -rf "$SB" "$GIT_STUB_DIR"
 
 SB="$(make_sandbox)"
 run_hook "$SB" >/dev/null
@@ -1081,30 +861,29 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-CURL_MARKER="$SB/curl-started"
-CURL_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-curl-stub24.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
-cat > "$CURL_STUB_DIR/curl" <<'CURLSTUB'
+GIT_MARKER="$SB/git-started"
+GIT_STUB_DIR=$(mktemp -d -t esw-git-stub24.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
+cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
-: > "$CURL_MARKER_FILE"
+: > "$GIT_MARKER_FILE"
 sleep 2
-printf '000'
-CURLSTUB
-chmod +x "$CURL_STUB_DIR/curl"
+exit 1
+GITSTUB
+chmod +x "$GIT_STUB_DIR/git"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"f1test","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" > "$SB/payload.json"
 env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
-    LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="dummy-key" \
-    CLAUDE_PROJECT_DIR="$SB/proj" CURL_MARKER_FILE="$CURL_MARKER" \
-    PATH="$CURL_STUB_DIR:$PATH" \
+    LUNA_VAULT_PATH="$SB/vault" CLAUDE_PROJECT_DIR="$SB/proj" GIT_MARKER_FILE="$GIT_MARKER" \
+    PATH="$GIT_STUB_DIR:$PATH" \
     setsid bash "$HOOK" < "$SB/payload.json" &
 HOOK_PID=$!
 i=0
-while [ ! -e "$CURL_MARKER" ] && [ "$i" -lt 100 ]; do
+while [ ! -e "$GIT_MARKER" ] && [ "$i" -lt 100 ]; do
     sleep 0.1
     i=$((i + 1))
 done
-if [ ! -e "$CURL_MARKER" ]; then
-    fail "F1: curl stub never started (test setup broken, not a hook bug)"
+if [ ! -e "$GIT_MARKER" ]; then
+    fail "F1: git stub never started (test setup broken, not a hook bug)"
     kill -TERM -- -"$HOOK_PID" 2>/dev/null
     wait "$HOOK_PID" 2>/dev/null
 else
@@ -1122,7 +901,7 @@ else
         fail "F1: TERM mid-run then retry wrote $NOTE_COUNT24 notes (want 1 — claim was not released)"
     fi
 fi
-rm -rf "$SB" "$CURL_STUB_DIR"
+rm -rf "$SB" "$GIT_STUB_DIR"
 
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/.claude"
