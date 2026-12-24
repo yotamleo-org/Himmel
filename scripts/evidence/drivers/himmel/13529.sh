@@ -37,7 +37,7 @@ writeFileSync(paper, "a later version\n");
 let good = true;
 const row = (what: string, passes: boolean, ...named: string[]) => {
   const got = fold(...named);
-  console.log(`${what}: ${got.status === 0 ? "proof given" : `refused, ${got.stderr.trim().replaceAll(scratch, "<scratch>")}`}`);
+  console.log(`${what}: ${got.status === 0 ? "proof given" : /read the paper being signed/.test(got.stderr) ? "refused, it read the signed paper" : /unaccounted latest return/.test(got.stderr) ? "refused, unaccounted" : "refused"}`);
   if ((got.status === 0) !== passes) good = false;
 };
 writeFileSync(back, `Reviewed: spec ${sha(paper)}\n\nSPEC FINDINGS 1\n`);
