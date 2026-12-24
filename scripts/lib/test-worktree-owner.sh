@@ -48,10 +48,11 @@ new_repo() {
 }
 install_in() { (cd "$1" && bash "$1/scripts/hooks/install-worktree-owner-hook.sh" >"$TMP/out" 2>"$TMP/err"); }
 same_file() {
-    local inode
+    local inode sum
     inode=$(ls -i "$1")
     inode=${inode#"${inode%%[! ]*}"}
-    printf '%s %s' "${inode%% *}" "$(cksum <"$1")"
+    sum=$(cksum "$1")
+    printf '%s %s' "${inode%% *}" "${sum% *}"
 }
 plain_and_runnable() { [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ]; }
 admin_of() { git -C "$1" rev-parse --absolute-git-dir; }

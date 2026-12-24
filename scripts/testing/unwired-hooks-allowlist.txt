@@ -14,6 +14,7 @@ cadence-deny-powershell.sh|called by pipeline-cadence.sh and the cadence-approve
 check-main-ref-transaction.sh|called by himmel-doctor.sh and install-main-ref-transaction.sh, a doctor probe
 install-main-ref-transaction.sh|installer invoked from setup scripts, not a hook
 install-cr-pre-push-legacy.sh|installer for the legacy CR pre-push path, invoked from setup scripts, not a hook
+install-worktree-owner-hook.sh|installer for the worktree owner record's git hook, invoked from setup-hooks.sh, not a hook
 hook-integrity-lock.sh|called by hook-integrity.js and record-hook-integrity.sh, not a registered hook
 capture-baseline.sh|operator-run fixture capture for end-session-wiki golden notes, not a hook
 hook-integrity.js|module required by the himmel-ops plugin hook runner and block-worker-write-fence.sh
