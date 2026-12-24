@@ -2,7 +2,7 @@
 # evidence: the platform check accepts the three new matcher lines of the himmel-ops hook list next to the three old ones, and still refuses any other matcher line there and the same lines in another file
 # verify: fix
 # mutate: scripts/lint/platform-dropped-allow.json::.*Bash.+|.+Bash.*
-# not-shown: the hook list these lines are for, which lands in its own PR, and the new mutate line of driver 13001 (https://github.com/yotamleo-org/Himmel/blob/main/scripts/evidence/test-mutate-targets.sh)
+# not-shown: the hook list these lines are for, which lands in its own PR, and the new mutate line of driver 13001 (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
