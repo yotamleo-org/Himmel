@@ -46,7 +46,7 @@ brief() {
     printf '{"qid": "js%s", "ticket": "ACME-1", "pr": %s, "head": "%s", "supersedes": ["%s"], "question": "Does the change hold?", "reason": "Disputed review finding.", "prior": "ACME-0 (fixture). Source: none.", "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify"}}\n' \
         "$1" "$1" "$head" "$2" > "$w/$2.json" || exit 2
     env HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$w/no-policy.json" HIMMEL_CEILINGS_LEDGER="$w/no-ledger.tsv" \
-        BRIEF_LINT_JIRA_CLI="$w/jira.js" GEN_JUDGE_BRIEF_GH="$w/gh" GEN_JUDGE_BRIEF_INTERACTION=off UNGUARDED_LAUNCH_OK=1 \
+        BRIEF_LINT_JIRA_CLI="$w/jira.js" GEN_JUDGE_BRIEF_GH="$w/gh" GEN_JUDGE_BRIEF_INTERACTION=off \
         python3 "$tree/scripts/handover/chief-kit/gen-judge-brief.py" "$w/$2.json" --chief HIMMEL-nextleg-2026-12-24A-x-chief \
         --dispatch-json >"$w/$2.out" 2>"$w/$2.err"
 }
