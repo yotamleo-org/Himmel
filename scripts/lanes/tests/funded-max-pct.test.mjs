@@ -5,11 +5,11 @@
 // The default is 90, the SAME refuse point the dispatch preflight uses, so
 // bank-status and the dispatcher can no longer disagree in the 90-98 % band.
 import './lib/hermetic-config.mjs';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_FUNDED_MAX_PCT, fundedMaxPctForBank, parseFundedMaxPct, resolveFundedMaxPct } from '../funded-max-pct.mjs';
 import { guardState, spentNote } from '../bank-status-core.mjs';
@@ -21,6 +21,7 @@ const station = (text) => {
   else writeFileSync(configFile, text);
 };
 const setting = (value) => station(JSON.stringify({ policy: { FUNDED_MAX_PCT_CODEX: value } }));
+afterEach(() => station(null));
 
 test('codex: environment, then the station setting, then 90', () => {
   station(null);
@@ -33,14 +34,12 @@ test('codex: environment, then the station setting, then 90', () => {
   assert.equal(fundedMaxPctForBank('codex', { LANE_FUNDED_MAX_PCT: '60' }), 60);
   assert.equal(fundedMaxPctForBank('codex', { CLAUDEX_USAGE_REFUSE_PCT: '70' }), 70);
   assert.equal(fundedMaxPctForBank('codex', { LANE_FUNDED_MAX_PCT: 'abc' }), 95);
-  station(null);
 });
 
 test('the Codex setting does not reach Claude', () => {
   setting('50');
   assert.equal(fundedMaxPctForBank('claude', {}), 99);
   assert.equal(fundedMaxPctForBank('claude', { LANE_FUNDED_MAX_PCT: '60' }), 60);
-  station(null);
 });
 
 test('an invalid setting or a broken config file gives 90 and never throws', () => {
@@ -52,7 +51,6 @@ test('an invalid setting or a broken config file gives 90 and never throws', () 
     station(text);
     assert.equal(fundedMaxPctForBank('codex', {}), 90, text);
   }
-  station(null);
 });
 
 test('lane status and route guard agree on a 96% reading, and the refusal names the reading and the limit', () => {
@@ -63,6 +61,10 @@ test('lane status and route guard agree on a 96% reading, and the refusal names 
   delete env.LANE_FUNDED_MAX_PCT;
   delete env.CLAUDEX_USAGE_REFUSE_PCT;
   delete env.CODEX_USAGE_CACHE_TTL_SECONDS;
+  const bin = join(process.env.HOME, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  env.PATH = `${bin}${delimiter}${env.PATH}`;
   const script = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
   const status = () => spawnSync('bun', [script('usage-status.ts')], { encoding: 'utf8', env }).stdout.match(/^codex-t3 (\S+)/m)?.[1];
   const route = (...args) => spawnSync(process.execPath, [script('route.mjs'), ...args, '--class', 'himmel-code', '--reason', 'REASON: station limit test'], { encoding: 'utf8', env });
@@ -81,7 +83,6 @@ test('lane status and route guard agree on a 96% reading, and the refusal names 
     assert.match(refused.stdout, /bank-spent/);
     assert.match(refused.stdout, /96% used, limit 95%/);
   }
-  station(null);
 });
 
 test('the refusal names the reading of the window the lane is judged on, not a shorter one', () => {
