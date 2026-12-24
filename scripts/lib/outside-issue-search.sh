@@ -100,7 +100,7 @@ name=$(printf '%s' "${repo/\//__}" | tr '[:upper:]' '[:lower:]')
 record="$state/outside-issue-search/$ticket/$name.json"
 
 witness_ok() {
-    local w=$1 made wrepo wticket wsha wcmd wfail
+    local w=$1 rquery=$3 made wrepo wticket wsha wcmd wfail
     [ -f "$w" ] || { echo "outside-issue-search: no reproduction witness for $repo / $2" >&2; return 1; }
     made=$(jq -r '.created_epoch // empty' "$w" 2>/dev/null)
     wrepo=$(jq -r '.repo // empty' "$w" 2>/dev/null | tr '[:upper:]' '[:lower:]')
@@ -115,6 +115,9 @@ witness_ok() {
     fi
     if [ "$wrepo" != "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" ]; then
         echo "outside-issue-search: reproduction witness $w is for another repo" >&2; return 1
+    fi
+    if [ -z "$rquery" ] || [ "$(jq -r '.query // empty' "$w" 2>/dev/null)" != "$rquery" ]; then
+        echo "outside-issue-search: reproduction witness $w is for another search: record it again after the search" >&2; return 1
     fi
     if [ $((now - made)) -lt 0 ]; then
         echo "outside-issue-search: reproduction witness for $repo / $2 is dated in the future" >&2; return 1
@@ -161,14 +164,15 @@ if [ "$check" -eq 1 ]; then
         [ "$got" = "$need" ] || continue
         have_need=1
         [ -z "$hit" ] || continue
+        rquery=$(jq -r '.query // empty' "$f" 2>/dev/null)
         if [ "$have_title" -eq 1 ]; then
-            qkw=$(keywords "$(jq -r '.query // empty' "$f" 2>/dev/null)")
+            qkw=$(keywords "$rquery")
             [ -n "$qkw" ] && [ -n "$(comm -12 <(printf '%s\n' "$tkw" | sort -u) <(printf '%s\n' "$qkw" | sort -u))" ] || continue
         fi
         if [ "$need_witness" -eq 1 ]; then
             t=${f%/*}
             t=${t##*/}
-            if ! witness_ok "${f%.json}.witness" "$t"; then unwitnessed=$t; continue; fi
+            if ! witness_ok "${f%.json}.witness" "$t" "$rquery"; then unwitnessed=$t; continue; fi
         fi
         hit=$f
     done <<<"$files"
@@ -191,6 +195,7 @@ iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-
 if [ "$witness" -eq 1 ]; then
     wfile=${record%.json}.witness
     rm -f "$wfile" || { echo "outside-issue-search: cannot remove the previous witness $wfile" >&2; exit 1; }
+    rquery=$(jq -r '.query // empty' "$record" 2>/dev/null) # swallow-ok: no record leaves an empty query, which the check refuses
     head_sha=$(gh api --hostname github.com "repos/$repo/commits/HEAD" --jq .sha) || {
         echo "outside-issue-search: cannot read the HEAD of $repo from GitHub" >&2; exit 1; }
     if [ "$head_sha" != "$sha" ]; then
@@ -202,8 +207,8 @@ if [ "$witness" -eq 1 ]; then
     # shellcheck source=scripts/lib/prim.sh
     . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" || exit 1
     jq -n --arg repo "$repo" --arg ticket "$ticket" --arg sha "$sha" --arg command "$cmd_text" --arg failure "$failure" \
-        --arg at "$(iso "$now")" --argjson epoch "$now" \
-        '{repo:$repo, ticket:$ticket, sha:$sha, command:$command, failure:$failure, created_at:$at, created_epoch:$epoch}' \
+        --arg query "$rquery" --arg at "$(iso "$now")" --argjson epoch "$now" \
+        '{repo:$repo, ticket:$ticket, query:$query, sha:$sha, command:$command, failure:$failure, created_at:$at, created_epoch:$epoch}' \
         | atomic_write "$wfile" || exit 1
     echo "outside-issue-search: recorded reproduction claim for $repo at $sha in $wfile"
     exit 0

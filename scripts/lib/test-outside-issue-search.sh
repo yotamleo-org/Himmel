@@ -19,7 +19,9 @@ cat >"$tmp/bin/gh" <<'STUB'
 echo "$*" >>"$GH_STUB_LOG"
 [ -n "${GH_STUB_FAIL:-}" ] && exit 1
 case "$1 $2" in
-    "api --hostname") printf '%s\n' "${GH_STUB_HEAD:-}" ;;
+    "api --hostname")
+        [ -z "${GH_STUB_DURING:-}" ] || eval "$GH_STUB_DURING" >/dev/null 2>&1
+        printf '%s\n' "${GH_STUB_HEAD:-}" ;;
     "search issues") printf '%s\n' "${GH_STUB_ISSUES:-[]}" ;;
     "search prs") printf '%s\n' "${GH_STUB_PRS:-[]}" ;;
     *) exit 9 ;;
@@ -182,6 +184,9 @@ wit
 check "need-witness: fresh witness, exit 0" "$(nw)" 0
 bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha browse crash" --action new >/dev/null 2>&1
 check "need-witness: a new search drops the earlier witness, exit 8" "$(nw)" 8
+GH_STUB_DURING="bash '$SUT' --repo o/r --ticket TICKET_A --query 'alpha leak' --action new" wit
+check "need-witness: a search run while the witness waits on GitHub, exit 8" "$(chk --need-action new --title 'alpha leak' --need-witness)" 8
+mk TICKET_A "alpha browse crash" new
 wit
 cp "$WIT" "$tmp/good.witness" 2>/dev/null
 spoil() {
