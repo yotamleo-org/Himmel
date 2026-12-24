@@ -30,11 +30,11 @@ awk 'BEGIN {
 }' > "$d/ledger.jsonl"
 echo "fixture: 40 sessions, 30000 CR findings over 5000 tickets; limit ${cpu_limit}s of processor time, stopped after ${limit}s"
 
-TIMEFORMAT='%U %S'
+TIMEFORMAT='%3U %3S'
 { time HOME="$d/home" timeout "$limit" bash scripts/usage/usage-compute.sh --projects "$d/projects" --ledger "$d/ledger.jsonl" \
     --store "$d/store" --budget-seconds 0 --print > "$d/out.jsonl" 2> "$d/err.log"; } 2> "$d/cpu"
 rc=$?
-cpu="$(awk '{ printf "%d", $1 + $2 + 0.5 }' "$d/cpu")"
+cpu_ms="$(awk '{ gsub(/[.,]/, ""); print $1 + $2 }' "$d/cpu")"
 if [ "$rc" -eq 124 ]; then
     echo "usage-compute did not finish inside ${limit}s"
     echo "EVIDENCE-CLAIM fails: aggregation exceeded the ${limit}s limit"
@@ -45,8 +45,8 @@ if [ "$rc" -ne 0 ]; then
     echo "EVIDENCE-CLAIM fails: usage-compute exit $rc"
     exit 1
 fi
-echo "usage-compute used ${cpu}s of processor time"
-if [ "${cpu:-$cpu_limit}" -ge "$cpu_limit" ]; then
+echo "usage-compute used ${cpu_ms} ms of processor time"
+if [ "${cpu_ms:-$((cpu_limit * 1000))}" -ge "$((cpu_limit * 1000))" ]; then
     echo "EVIDENCE-CLAIM fails: aggregation used ${cpu_limit}s of processor time or more"
     exit 1
 fi
