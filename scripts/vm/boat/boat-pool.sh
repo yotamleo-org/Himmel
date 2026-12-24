@@ -202,7 +202,6 @@ forget() {
         | {state: (.sandboxes |= map(select(.slot != $slot))), out: $e}' --arg slot "$1")" || return 2
     now
     jq -ce --argjson now "$NOW" 'select(.id != null) | {id, type, created_at, ended_at: $now, seconds: ($now - .created_at)}' <<<"$gone" >>"$POOL/burn.jsonl"
-    rm -f "$POOL/manifests/$(jq -r '.id // "none"' <<<"$gone")"
     return 0
 }
 reconcile_slot() {
@@ -335,72 +334,230 @@ drop() {
 
 manifest() {
     local wt="$1" out="$2" p
-    git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z >"$out.z" || return 1
-    tr '\0' '\n' <"$out.z" | while IFS= read -r p; do
-        [ -n "$p" ] || continue
+    git -C "$wt" ls-files -co --exclude-standard -z >"$out.z" || return 1
+    while IFS= read -r -d '' p; do
         [ -f "$wt/$p" ] || continue
         secret_path "$p" && continue
-        if [ -x "$wt/$p" ]; then printf 'x\t%s\n' "$p"; else printf -- '-\t%s\n' "$p"; fi
-    done >"$out.modes" || return 1
-    cut -f2- "$out.modes" >"$out.paths" || return 1
-    (cd "$wt" && git hash-object --stdin-paths <"$out.paths") >"$out.shas" || return 1
-    paste "$out.shas" "$out.modes" >"$out"
+        printf '%s\0' "$p"
+    done <"$out.z" >"$out"
 }
-remove_remote() {
-    local id="$1"
+
+IFS= read -r -d '' TREE_PY <<'PY' || true
+import glob, hashlib, json, os, shutil, stat, sys, tempfile
+
+ME = os.getuid()
+
+def blob(path, size):
+    h = hashlib.sha1(b"blob %d\0" % size)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def text(raw):
+    return raw.decode("latin-1")
+
+def record(path, st, exact):
+    if stat.S_ISLNK(st.st_mode):
+        return ["l", text(os.readlink(path))]
+    if stat.S_ISREG(st.st_mode):
+        mode = "%o" % stat.S_IMODE(st.st_mode) if exact else "755" if st.st_mode & 0o100 else "644"
+        return ["f", mode, blob(path, st.st_size)]
+    if stat.S_ISDIR(st.st_mode):
+        return ["d", "%o" % stat.S_IMODE(st.st_mode) if exact else "755"]
+    return ["?"]
+
+def lines(entries):
+    return b"".join(json.dumps([text(k)] + entries[k]).encode() + b"\n" for k in sorted(entries))
+
+def digest(data):
+    print("DIGEST " + hashlib.sha256(data).hexdigest())
+
+def expected(root, listing):
+    entries = {}
+    with open(listing, "rb") as f:
+        names = f.read().split(b"\0")
+    for name in filter(None, names):
+        full = os.path.join(root, name)
+        entries[name] = record(full, os.lstat(full), False)
+        while b"/" in name:
+            name = name.rsplit(b"/", 1)[0]
+            entries[name] = ["d", "755"]
+    return entries
+
+def walk(root, prefix, entries):
+    for name in os.listdir(root):
+        full, rel = os.path.join(root, name), prefix + name
+        if rel == b".git":
+            continue
+        st = os.lstat(full)
+        entries[rel] = record(full, st, True) if st.st_uid == ME else ["?"]
+        if stat.S_ISDIR(st.st_mode):
+            walk(full, rel + b"/", entries)
+    return entries
+
+def unlock(name, parent=None):
+    path_only = getattr(os, "O_PATH", 0)
+    if not path_only:
+        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+        return
+    fd = os.open(name, path_only | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        os.chmod("/proc/self/fd/%d" % fd, 0o700)
+    finally:
+        os.close(fd)
+
+def stop(error):
+    raise error
+
+def reuse(src, dst, entry):
+    st = os.lstat(src)
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    with open(src, "rb") as source, open(dst, "xb") as target:
+        shutil.copyfileobj(source, target)
+        target.flush()
+        os.utime(target.fileno(), ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.fchmod(target.fileno(), int(entry[1], 8))
+    return blob(dst, os.lstat(dst).st_size) == entry[2]
+
+def extra(top, want):
+    unlock(top)
+    found = 0
+    for here, dirs, files, fd in os.fwalk(top, onerror=stop):
+        for name in dirs + files:
+            rel = os.path.relpath(os.path.join(here, name), top)
+            if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                unlock(name, fd)
+            elif rel not in want and rel.split(b"/")[0] != b".git":
+                found += 1
+    return found
+
+def rebuild(root, want):
+    hold = tempfile.mkdtemp(prefix=b".pool-old-", dir=os.path.dirname(root))
+    old = os.path.join(hold, b"tree")
+    os.rename(root, old)
+    os.mkdir(root)
+    have, real = set(), {b""}
+    for rel in sorted(want):
+        entry, src, dst = want[rel], os.path.join(old, rel), os.path.join(root, rel)
+        inside = os.path.dirname(rel) in real
+        if entry[0] == "d":
+            os.mkdir(dst)
+            if inside and os.path.isdir(src) and not os.path.islink(src):
+                real.add(rel)
+        elif entry[0] == "l":
+            if inside and os.path.islink(src) and text(os.readlink(src)) == entry[1]:
+                os.symlink(os.readlink(src), dst)
+                have.add(rel)
+        else:
+            try:
+                good = inside and reuse(src, dst, entry)
+            except OSError:
+                good = False
+            if good:
+                have.add(rel)
+            elif os.path.lexists(dst):
+                os.unlink(dst)
+    removed = extra(old, want)
+    shutil.rmtree(hold)
+    return have, removed
+
+def kept(listing):
+    with open(listing, "rb") as f:
+        return {row[0].encode("latin-1"): row[1:] for row in map(json.loads, f.read().splitlines())}
+
+verb, args = sys.argv[1], [os.fsencode(a) for a in sys.argv[2:]]
+if verb == "expected":
+    sys.stdout.buffer.write(lines(expected(args[0], args[1])))
+elif verb == "sum":
+    with open(args[0], "rb") as f:
+        digest(f.read())
+elif verb == "walk":
+    if not stat.S_ISDIR(os.lstat(args[0]).st_mode):
+        sys.exit(1)
+    digest(lines(walk(args[0], b"", {})))
+elif verb == "prune":
+    if not stat.S_ISDIR(os.lstat(args[0]).st_mode):
+        sys.exit(1)
+    want = kept(os.path.join(args[1], b"keep"))
+    shutil.rmtree(args[1])
+    for left in glob.glob(glob.escape(args[0]) + b"-ctl-*"):
+        extra(left, {})
+        shutil.rmtree(left)
+    have, removed = rebuild(args[0], want)
+    need = [k for k in sorted(want) if want[k][0] != "d" and k not in have]
+    for k in need:
+        print(json.dumps(text(k)))
+    print("END %d %d" % (len(need), removed))
+elif verb == "need":
+    want = kept(args[0])
+    with open(args[1], "rb") as f:
+        answer = f.read().splitlines()
+    end = answer[-1].split()
+    if len(end) != 3 or end[0] != b"END" or int(end[1]) != len(answer) - 1:
+        sys.exit(1)
+    for row in answer[:-1]:
+        name = json.loads(row).encode("latin-1")
+        if want[name][0] == "d":
+            sys.exit(1)
+        sys.stdout.buffer.write(b"./" + name + b"\0")
+    with open(args[2], "w") as f:
+        f.write("%d %d\n" % (len(answer) - 1, int(end[2])))
+PY
+
+tree_local() { python3 -I -c "$TREE_PY" "$@"; }
+tree_remote() {
+    local id="$1" out
     shift
-    boat_cli exec "$id" --cwd "$DEST" --timeout 120 -- "$@" </dev/null >/dev/null 2>&1 || { log "cannot $1 files on $id"; return 1; }
+    out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
+    jq -ej 'select(.exitCode == 0 and .stdoutTruncated == false) | .stdout' <<<"$out" 2>/dev/null
 }
-remote_paths() {
-    local id="$1" list="$2" g
-    shift 2
-    local -a batch=()
-    while IFS= read -r g; do
-        [ -n "$g" ] || continue
-        case "$g" in /* | .. | ../* | */../* | */..) log "refusing to touch '$g' on $id"; return 1 ;; esac
-        batch+=("$g")
-        [ "${#batch[@]}" -lt 100 ] || { remove_remote "$id" "$@" "${batch[@]}" || return 1; batch=(); }
-    done <"$list"
-    [ "${#batch[@]}" -eq 0 ] || remove_remote "$id" "$@" "${batch[@]}" || return 1
+send_files() {
+    local id="$1" wt="$2" list="$3" w="$SCRATCH/sync.$1" st
+    [ -s "$list" ] || return 0
+    mkdir -p "$list.stage" || return 1
+    tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
+    st=("${PIPESTATUS[@]}")
+    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
+}
+record_checkout() {
+    boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && find . -type d -exec chmod 755 {} + && find . -type f -perm -u+x -exec chmod 755 {} + &&
+        find . -type f ! -perm -u+x -exec chmod 644 {} + && git init -q . && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync' \
+        </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $1"; return 1; }
+}
+sync_difference() {
+    local id="$1" wt="$2" w="$SCRATCH/sync.$1" ctl="$DEST-ctl-$$-$RANDOM" answer want changed removed
+    tree_local expected "$wt" "$w.paths" >"$w.keep" 2>/dev/null || { log "cannot list the worktree files"; return 1; }
+    rm -rf "$w.ctl" && mkdir -p "$w.ctl" && cp "$w.keep" "$w.ctl/keep" || return 1
+    boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
+    tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
+    tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
+    send_files "$id" "$wt" "$w.need" || return 1
+    record_checkout "$id" || return 1
+    want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
+    answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
+    [ "$answer" = "$want" ] || { log "the checkout on $id differs from a full copy, or the compare gave no readable answer"; return 1; }
+    read -r changed removed <"$w.counts" || return 1
+    log "synced $changed changed, $removed removed to $id"
+}
+sync_whole() {
+    local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
+    boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
+    while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
+    send_files "$id" "$wt" "$w.all" || return 1
+    record_checkout "$id" || return 1
+    log "synced $n changed, 0 removed to $id"
 }
 sync_tree() {
-    local id="$1" wt="$2" prev="$3" old="$POOL/manifests/$1" w="$SCRATCH/sync.$1" st
-    manifest "$wt" "$w.new" || { log "cannot read the worktree files"; return 1; }
-    if [ "$prev" = "$wt" ] && [ -f "$old" ] &&
-        ! boat_cli exec "$id" --cwd "$DEST" --timeout 120 -- sh -c 'test -d .git && test -z "$(git status --porcelain --untracked-files=all)" &&
-            test "$(git rev-parse HEAD)" = "$(git rev-parse --verify -q refs/pool/sync)"' </dev/null >/dev/null 2>&1; then
-        log "the checkout on $id changed since its last sync; syncing it whole"
-        prev=""
+    local id="$1" wt="$2" prev="$3"
+    manifest "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    if [ -n "$prev" ]; then
+        sync_difference "$id" "$wt" && return 0
+        log "copying the whole checkout to $id"
     fi
-    if [ "$prev" != "$wt" ] || [ ! -f "$old" ]; then
-        boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
-        : >"$old" || return 1
-    fi
-    sort "$old" >"$w.old.s" && sort "$w.new" >"$w.new.s" &&
-        comm -13 "$w.old.s" "$w.new.s" | cut -f3- >"$w.changed" &&
-        cut -f3- "$old" | sort >"$w.old.p" && cut -f3- "$w.new" | sort >"$w.new.p" &&
-        comm -23 "$w.old.p" "$w.new.p" >"$w.gone" &&
-        awk -F '\t' 'NR == FNR {m[$3] = $2; next} ($3 in m) && m[$3] != $2 {print > (FILENAME ".mode" $2)}' "$old" "$w.new" &&
-        { [ ! -f "$w.new.modex" ] || cut -f3- "$w.new.modex" >"$w.plusx"; } &&
-        { [ ! -f "$w.new.mode-" ] || cut -f3- "$w.new.mode-" >"$w.minusx"; } &&
-        awk 'NR == FNR {n = split($0, a, "/"); p = a[1]; for (i = 1; i < n; i++) {d[p] = 1; p = p "/" a[i + 1]}; next} $0 in d' "$w.old.p" "$w.changed" >"$w.dirs" ||
-        { log "cannot compare the manifests"; return 1; }
-    remote_paths "$id" "$w.gone" rm -f -- || return 1
-    remote_paths "$id" "$w.dirs" rm -rf -- || return 1
-    if [ -s "$w.changed" ]; then
-        rm -rf "$w.stage" && mkdir -p "$w.stage" || return 1
-        sed 's|^|./|' "$w.changed" | tr '\n' '\0' | tar -C "$wt" --null -T - -cf - | tar -C "$w.stage" -xf -
-        st=("${PIPESTATUS[@]}")
-        if [ "${st[2]}" -ne 0 ] || [ "${st[3]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
-        boat_cli push "$id" "$w.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
-        rm -rf "$w.stage"
-    fi
-    [ ! -s "$w.plusx" ] || remote_paths "$id" "$w.plusx" chmod -- 755 || return 1
-    [ ! -s "$w.minusx" ] || remote_paths "$id" "$w.minusx" chmod -- 644 || return 1
-    boat_cli exec "$id" --cwd "$DEST" --timeout 300 -- sh -c '{ test -d .git || git init -q .; } && git add -A && git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync && git update-ref refs/pool/sync HEAD' \
-        </dev/null >/dev/null 2>&1 || { log "cannot record the synced checkout on $id"; return 1; }
-    mv -f "$w.new" "$old" || return 1
-    log "synced $(wc -l <"$w.changed" | tr -d ' ') changed, $(wc -l <"$w.gone" | tr -d ' ') removed to $id"
+    sync_whole "$id" "$wt"
 }
 stage_files() (
     shopt -s dotglob nullglob
@@ -480,8 +637,8 @@ on_exit() {
     exit "$rc"
 }
 setup() {
-    (umask 077 && mkdir -p "$POOL/manifests") || die 2 "no pool state directory"
-    SCRATCH="$(mktemp -d "$POOL/scratch.XXXXXX")" || die 2 "no scratch directory" # prim-ok: the scratch stays on the pool state's disk, beside the manifests it is moved into
+    (umask 077 && mkdir -p "$POOL") || die 2 "no pool state directory"
+    SCRATCH="$(mktemp -d "$POOL/scratch.XXXXXX")" || die 2 "no scratch directory" # prim-ok: the scratch stays on the pool state's disk
     pool_label || die 2 "cannot read or create the pool's label"
     trap on_exit EXIT
     trap 'exit 130' INT
