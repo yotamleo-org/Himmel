@@ -81,6 +81,15 @@ trusted=0
 for a in "$@"; do
   [ "$a" = "projects={\"$demo\"={trust_level=\"trusted\"}}" ] && trusted=1
 done
+if [ -n "${SMOKE_ENV_WITNESS:-}" ]; then
+  seen=empty; [ -n "${OPENROUTER_API_KEY:-}" ] && seen=set
+  other=empty; [ -n "${FIXTURE_API_KEY:-}" ] && other=set
+  argv=clean
+  if [ "$seen" = set ]; then
+    for a in "$@"; do case "$a" in *"$OPENROUTER_API_KEY"*) argv=carries-key ;; esac; done
+  fi
+  printf 'OPENROUTER_API_KEY=%s FIXTURE_API_KEY=%s argv=%s\n' "$seen" "$other" "$argv" >> "$SMOKE_ENV_WITNESS"
+fi
 hook=fixture-guard.sh
 case "${SMOKE_STUB_MODE:-clean}" in
   codex-nohook) hook="" ;;
@@ -370,6 +379,73 @@ done
 run clean --codex-only --timeout 20
 if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
 then pass "a codex run where a hook fired is a PASS naming that hook"; else fail "fired hook not named: $OUT"; fi
+
+OR_VAL="made-up-openrouter-13465"
+ENVW="$TMP/env-witness"
+FINDW="$TMP/find-witness"
+SEEBIN="$TMP/bin-seekey"; mkdir -p "$SEEBIN"
+cat > "$SEEBIN/find" <<EOF
+#!/usr/bin/env bash
+state=empty; [ -n "\${OPENROUTER_API_KEY:-}" ] && state=set
+printf '%s\n' "\$state" >> "$FINDW"
+exec "$(command -v find)" "\$@"
+EOF
+chmod +x "$SEEBIN/find"
+
+orun() {
+    local val="$1" set_val; shift
+    set_val=("OPENROUTER_API_KEY=$val")
+    [ "$val" != "<unset>" ] || set_val=()
+    : > "$ENVW"
+    : > "$FINDW"
+    set +e
+    OUT="$(env -u HIMMEL_BILLED_OK -u OPENROUTER_API_KEY ${set_val[@]+"${set_val[@]}"} \
+        FIXTURE_API_KEY=made-up-other SMOKE_ENV_WITNESS="$ENVW" SMOKE_CLAUDE_WITNESS="$ENVW" \
+        PATH="$SEEBIN:$BIN:$PATH" SMOKE_STUB_MODE=clean \
+        bash "$SMOKE" --from "$FIX" --timeout 20 "$@" 2>&1)"; RC=$?
+    set -e
+}
+refused() {
+    local name="$1" want="$2"
+    assert_rc 2 "$name exits 2" "$name: $OUT"
+    if grep -qF -- "$want" <<<"$OUT"; then pass "$name says why"; else fail "$name message lacks '$want': $OUT"; fi
+    if [ ! -s "$ENVW" ]; then pass "$name starts no model program"; else fail "$name started a model program: $(cat "$ENVW")"; fi
+}
+
+orun "$OR_VAL" --codex-only
+refused "a run with neither --billed nor the variable" "--billed or set HIMMEL_BILLED_OK=1"
+orun "$OR_VAL" --codex-only --openrouter-key
+refused "--openrouter-key alone, which does not open the paid gate," "--billed or set HIMMEL_BILLED_OK=1"
+orun "$OR_VAL" --billed --openrouter-key
+refused "--openrouter-key without --codex-only" "--openrouter-key needs --codex-only"
+orun "" --billed --codex-only --openrouter-key
+refused "--openrouter-key with an empty variable" "OPENROUTER_API_KEY is unset or empty"
+orun "<unset>" --billed --codex-only --openrouter-key
+refused "--openrouter-key with an unset variable" "OPENROUTER_API_KEY is unset or empty"
+
+orun "$OR_VAL" --billed --codex-only
+assert_rc 0 "--billed opens the paid gate without the variable" "billed: $OUT"
+if [ "$(cat "$ENVW")" = "OPENROUTER_API_KEY=empty FIXTURE_API_KEY=empty argv=clean" ]
+then pass "without --openrouter-key codex sees no OpenRouter key"; else fail "codex environment without --openrouter-key: $(cat "$ENVW")"; fi
+
+orun "$OR_VAL" --billed --codex-only --openrouter-key --keep
+assert_rc 0 "a run with --openrouter-key passes" "openrouter: $OUT"
+if [ "$(cat "$ENVW")" = "OPENROUTER_API_KEY=set FIXTURE_API_KEY=empty argv=clean" ]
+then pass "--openrouter-key gives codex that key, no other key and no key in its arguments"; else fail "codex environment with --openrouter-key: $(cat "$ENVW")"; fi
+if [ -s "$FINDW" ] && ! grep -q -x set "$FINDW"
+then pass "the demo's own commands do not get the key"; else fail "a command of the demo saw the key, or none was watched: $(cat "$FINDW")"; fi
+KEPT="$(printf '%s\n' "$OUT" | sed -n 's/^hook-smoke-demo: demo kept at \(.*\)$/\1/p' | head -1)"
+if [ -n "$KEPT" ] && [ -d "$KEPT" ] && ! grep -qF -- "$OR_VAL" <<<"$OUT" && ! grep -r -qF -- "$OR_VAL" "$KEPT"
+then pass "the key is in neither the output nor the kept demo folder"; else fail "the key leaked, or no demo folder was kept (kept='$KEPT')"; fi
+if [ -n "$KEPT" ]; then chmod -R u+w "$KEPT" 2>/dev/null || true; rm -rf "$KEPT" 2>/dev/null || true; fi
+
+set +e
+OUT="$(bash "$SMOKE" --help 2>&1)"
+set -e
+FLAT="$(tr -s '[:space:]' ' ' <<<"$OUT")"
+if grep -qF -- '--billed' <<<"$FLAT" && grep -qF -- '--openrouter-key' <<<"$FLAT" \
+    && grep -qF 'hooks of the checkout run unsandboxed and may be able to read the key' <<<"$FLAT"
+then pass "--help names both options and the risk to the key"; else fail "--help lacks an option or the warning: $OUT"; fi
 
 FIXNH="$TMP/fixture-nohooks"
 cp -r "$FIX" "$FIXNH"

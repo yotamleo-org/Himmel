@@ -268,7 +268,8 @@ account_accepted() {
 }
 account_accepted A
 account_accepted D
-refuse scripts/codex/hook-smoke-demo.sh bash 2 "HIMMEL_BILLED_OK"
+refuse scripts/codex/hook-smoke-demo.sh bash 2 "--billed or set HIMMEL_BILLED_OK=1"
+if grep -q -x -F '# billed-opt-in: --billed|HIMMEL_BILLED_OK' "$REPO_ROOT/scripts/codex/hook-smoke-demo.sh"; then pass "scripts/codex/hook-smoke-demo.sh declares --billed"; else fail "scripts/codex/hook-smoke-demo.sh does not declare --billed|HIMMEL_BILLED_OK"; fi
 refuse scripts/vm/adopt-plugins-e2e.sh bash 2 "HIMMEL_BILLED_OK" no-such-vm
 refuse scripts/handover/chief-kit/smoke-consult-sandbox.sh bash 0 "HIMMEL_BILLED_OK"
 
