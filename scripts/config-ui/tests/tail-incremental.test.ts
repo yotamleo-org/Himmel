@@ -275,6 +275,21 @@ test("a piece that cannot be read ends this read, and the next refresh goes on f
   expect((await fold(f, seam)).tally?.calls).toBe(2);
 });
 
+test("a session whose raw lines go while it is read again keeps its calls", async () => {
+  const d = tmp("pieces-"), f = join(d, "s.jsonl"), other = join(d, "other.jsonl");
+  writeFileSync(f, "");
+  writeFileSync(other, said("o", 1));
+  let data = Buffer.from(turn("a1", "2026-01-02T00:00:00Z")), ino = 1, shed = 0;
+  const seam: typeof realTail = async (_p, from) => {
+    if (ino === 2 && from && !shed++) await fold(other, realTail, 0);
+    return { ino, size: data.length, chunk: data.subarray(from, ino === 2 && !from ? data.length / 2 : undefined) };
+  };
+  expect((await fold(f, seam)).tally?.calls).toBe(1);
+  data = Buffer.from(turn("b1", "2026-01-01T00:00:01Z") + turn("b2", "2026-01-01T00:00:02Z")); ino = 2;
+  expect((await fold(f, seam)).tally?.calls).toBe(2);
+  expect(shed).toBeGreaterThan(0);
+});
+
 test("a fold keeps what the Fleet shows of a call and not the texts around it", async () => {
   const f = join(tmp("kept-"), "s.jsonl"), long = "z".repeat(50_000);
   const row = (o: object, s: number) => JSON.stringify({ timestamp: `2026-01-01T00:00:0${s}Z`, ...o }) + "\n";
