@@ -70,17 +70,19 @@ _vault_same() {
 }
 
 _vault_in_documents() {
-  local p="$1"
+  local p="$1" repo="${2%/.claude/*}"
   [ -n "${HOME:-}" ] && [ -d "$p/.obsidian" ] || return 1
   while [ "${p%/*}" != "$p" ]; do
+    [ "$p" -ef "$repo" ] && return 1
     p="${p%/*}"
     [ "$p" -ef "$HOME/Documents" ] && return 0
+    [ -e "$p/.git" ] && return 1
   done
   return 1
 }
 
 _vault_declared() {
-  local n="$1" registry="$2" v
+  local n="$1" registry="$2" config="$3" v
   if [ -n "${LUNA_VAULT_PATH:-}" ] && _vault_same "$n" "$LUNA_VAULT_PATH"; then
     return 0
   fi
@@ -89,11 +91,11 @@ _vault_declared() {
       if [ -n "$v" ] && _vault_same "$n" "$v"; then return 0; fi
     done < <(_vault_debom "$registry" | jq -r '(.vaults // {}) | to_entries[] | .value | strings' 2>/dev/null)
   fi
-  _vault_in_documents "$n"
+  _vault_in_documents "$n" "$config"
 }
 
 _vault_path_ok() {
-  local p="$1" registry="$2" n shown
+  local p="$1" registry="$2" config="$3" n shown
   n="$(_vault_norm "$p")"
   shown="${p//[[:cntrl:]]/?}"
   case "/${p//\\//}/" in
@@ -106,7 +108,7 @@ _vault_path_ok() {
     echo "vault-resolve: vault_path '$shown' is refused, no note is written: it is not an absolute path" >&2
     return 1
   fi
-  _vault_declared "$n" "$registry" && return 0
+  _vault_declared "$n" "$registry" "$config" && return 0
   echo "vault-resolve: vault_path '$shown' is refused, no note is written: you have not declared this vault; an entry in ~/.claude/luna-vaults.json allows it (/end-session-wiki-setup adds it)" >&2
   return 1
 }
@@ -122,7 +124,7 @@ resolve_vault_root() {
 
   cfg_vault_path="$(_vault_jq "$config" 'if has("vault_path") then .vault_path else "" end | tostring')"
   if [ -n "$cfg_vault_path" ]; then
-    _vault_path_ok "$cfg_vault_path" "$registry" || { printf ''; return 0; }
+    _vault_path_ok "$cfg_vault_path" "$registry" "$config" || { printf ''; return 0; }
     printf '%s\n' "$cfg_vault_path"
     return 0
   fi

@@ -166,6 +166,23 @@ printf '{"vaults":{"d":"%s"}}\n' "$SB/link-to-declared" >"$SB/reglink.json"
 tcfg "$SB/declared-vault"
 check "tracked config: a vault declared through a link -> honored" "$SB/declared-vault" "$(tres false "$SB/reglink.json")"
 
+CL="$SB/thome/Documents/clone"
+mkdir -p "$CL/.claude" "$CL/.obsidian" "$CL/notes/.obsidian" "$SB/thome/Documents/own/.obsidian" "$SB/thome/Documents/own/.git"
+ccfg() { printf '{"vault_path":"%s"}\n' "$1" >"$CL/.claude/end-session-wiki.json"; }
+cres() { HOME="$SB/thome" LUNA_VAULT_PATH='' resolve_vault_root "$CL/.claude/end-session-wiki.json" "${1:-$NOREG}" 2>/dev/null; }
+ccfg "$CL/notes"
+check "a vault inside the repo that names it, no .git there -> skip" "" "$(cres)"
+ccfg "$CL"
+check "a repo below ~/Documents that names itself -> skip" "" "$(cres)"
+printf '{"vaults":{"n":"%s"}}\n' "$CL/notes" >"$SB/regclone.json"
+ccfg "$CL/notes"
+check "a vault inside the repo that names it, with a registry entry -> honored" "$CL/notes" "$(cres "$SB/regclone.json")"
+ccfg "$SB/thome/Documents/own"
+check "a vault beside the repo that is a git checkout itself -> honored" "$SB/thome/Documents/own" "$(cres)"
+mkdir -p "$CL/.git"
+tcfg "$CL/notes"
+check "a vault inside another git checkout below ~/Documents -> skip" "" "$(tres)"
+
 ucfg() { printf '{"vault_path":"%s"}\n' "$1" >"$SB/untracked.json"; }
 ures() { HOME="$SB/thome" LUNA_VAULT_PATH='' resolve_vault_root "$SB/untracked.json" "${2:-$NOREG}" "${1:-false}"; }
 ucfg "$SB/outside-vault"
