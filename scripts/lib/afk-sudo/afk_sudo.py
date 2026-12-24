@@ -1263,8 +1263,8 @@ def in_chat(config, token, curl, chat, user):
 
 def notice_chat_members(config):
     """`notice-chat-members`: how many members the sudo chat has, read by the notice bot as root, so the doctor
-    can tell who can read a nonce there. Prints the count; with bridge_bot_id set to a third account it also says
-    whether the operator, the sudo bot and the bridge bot are each in the chat."""
+    can tell who can read a nonce there. Prints the count; with bridge_bot_id set to a third account and a count
+    of three or fewer, it also says whether the operator, the sudo bot and the bridge bot are each in the chat."""
     chat = notice_chat(config)
     if chat > 0:
         print("result=unset")
@@ -1288,14 +1288,16 @@ def notice_chat_members(config):
     seen = ""
     op, bridge = config.get("operator_id"), config.get("bridge_bot_id")
     bot = int(token.split(":")[0])
-    if type(op) is int and type(bridge) is int and bridge > 0 and len({op, bot, bridge}) == 3:
+    if type(op) is int and type(bridge) is int and bridge > 0 and len({op, bot, bridge}) == 3 and n <= 3:
         for name, user in (("operator", op), ("sudo_bot", bot), ("bridge_bot", bridge)):
             seen += f" {name}={in_chat(config, token, curl, chat, user)}"
         reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
         late = reply.get("result") if reply and reply.get("ok") is True else None
         if type(late) is int:
             n = max(n, late)
-        elif " operator=yes" in seen and (n <= 2 or (n == 3 and seen.count("=yes") == 3)):
+        elif n == 3 and seen.count("=yes") == 3:
+            seen = ""
+        elif " operator=yes" in seen and (n < 2 or (n == 2 and " sudo_bot=yes" in seen)):
             print("result=count-failed reason=api-not-ok")
             return 5
     print(f"result=members chat={chat}{seen} count={n}")
