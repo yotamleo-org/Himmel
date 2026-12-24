@@ -62,7 +62,8 @@ done
 echo "3. the slowest shard of the old runs, 1 is best, 1.3 the limit"
 bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger scripts/ci/suite-durations.tsv > "$T/balance" 2>&1
 rc=$?
-sed -n 's/.*floor=\([0-9.]*\).*/   \1/p' "$T/balance"
+sed -n 's/.*slowest.floor=\([0-9.]*\).*/   \1 with this list/p' "$T/balance"
 [ "$rc" -le 1 ] || { cat "$T/balance"; fail "the balance check could not finish, rc $rc"; }
 [ "$rc" -eq 0 ] || fail "the list does not balance the recorded runs"
+for f in $heavy; do grep -q "^$f	[1-9]" scripts/ci/suite-durations.tsv || fail "$f has no time"; done
 echo "EVIDENCE-CLAIM holds"
