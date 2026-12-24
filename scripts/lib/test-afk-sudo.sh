@@ -242,6 +242,8 @@ if rec["url"].endswith("/getChatMember"):
     f = "%s-user-%s" % (failf, rec["data"].get("user_id"))
     seat = open(f).read() if os.path.exists(f) else '{"status": "member"}'
     fail, members = fail or seat == "fail", None if seat == "fail" else json.loads(seat)
+    if os.path.exists(failf + "-joins"):
+        os.replace(failf + "-joins", failf + "-members")
 print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
@@ -415,6 +417,9 @@ rm -f "$tmp/tg-fail-user-$OP"
 seat "$sudo_id" '{"status": "left"}'
 assert_eq "$KP-12075: an absent sudo bot is said" "$(seats yes no yes)" "$(h 0 notice-chat-members)"
 rm -f "$tmp/tg-fail-user-$sudo_id"
+printf 4 > "$tmp/tg-fail-joins"
+assert_eq "$KP-12075: somebody who joins during the questions is counted" "$(seats yes yes yes | sed 's/count=3/count=4/')" "$(h 0 notice-chat-members)"
+printf 3 > "$tmp/tg-fail-members"
 for bad in "$OP" "$sudo_id" 0 -5 "\"$bridge_id\"" true null; do
     set_bridge "$bad"
     assert_eq "$KP-12075: bridge_bot_id $bad confirms nobody" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"

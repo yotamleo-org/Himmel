@@ -1291,6 +1291,12 @@ def notice_chat_members(config):
     if type(op) is int and type(bridge) is int and bridge > 0 and len({op, bot, bridge}) == 3:
         for name, user in (("operator", op), ("sudo_bot", bot), ("bridge_bot", bridge)):
             seen += f" {name}={in_chat(config, token, curl, chat, user)}"
+        reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
+        late = reply.get("result") if reply and reply.get("ok") is True else None
+        if type(late) is not int:
+            print("result=count-failed reason=api-not-ok")
+            return 5
+        n = max(n, late)
     print(f"result=members chat={chat}{seen} count={n}")
     return 0
 
