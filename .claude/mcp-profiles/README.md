@@ -38,8 +38,12 @@ group/world-readable one, and injects them into the server's env. Re-run the
 generator after changing a key.
 
 The generator writes only the profiles named in `profiles.json`. It never
-changes or deletes another `local.<name>.json` or that profile's secret files:
-such a profile is yours, and it goes on working. After changing its key, edit
+changes or deletes another `local.<name>.json`: such a profile is yours, and
+it goes on working as long as its secret files are there. Those are stored per
+server, not per profile. For a server that one of these profiles starts on
+your machine (not one reached over http or sse), the generator rewrites the
+files under `mcp-secrets/<server>/` that its own entry needs and deletes every
+other one, so give a server of your own its own name. After changing its key, edit
 the file under `mcp-secrets/<server>/` yourself. When himmel is installed from
 a release archive, an update makes a new folder: copy the profile into it and
 correct the path of `secret-launch.mjs` in the copy.
