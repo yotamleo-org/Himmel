@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: decision 2123 on the Antigravity lane: --exclude-family anthropic never selects claude-opus-5-5 (a Claude model on a google-antigravity lane is Anthropic), a spent Gemini pool fails over to the third-party pool, the quota probe reads agy usage --json and fails closed on an omitted remaining_fraction and on an agy that is not signed in, and the Claude bank refusal names antigravity-t3 only while the third-party pool has headroom
-# not-shown: a live agy reply, every agy here is a stub
-# mutate: scripts/lanes/route.mjs:315
+# verify: feature
+# mutate: scripts/lanes/route.mjs::NATIVE_ENTRIES.includes(entry) ? 'anthropic' : null
+# not-shown: a live agy reply, every agy here is a stub (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
