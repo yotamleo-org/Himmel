@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: dormant lanes route only on an exact opt-in of 1, the two run ledgers declare writer rotation, and the expired release-age rows are gone
-# mutate: scripts/lanes/resolve.mjs:47
-# not-shown: the ledger writers' rollover, critic text, dependency floors, luna-mcp version and marketplace text
+# verify: fix
+# mutate: scripts/lanes/resolve.mjs::ctx.env?.[lane.dormant.optInEnv] !== '1'
+# not-shown: the ledger writers' rollover, critic text, dependency floors, luna-mcp version and marketplace text (their suites do, https://github.com/yotamleo-org/Himmel)
 set -u
 
 probe="$(mktemp "${TMPDIR:?}/ev-13030.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox
