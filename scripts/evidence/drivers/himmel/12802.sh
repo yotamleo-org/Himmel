@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: starting a session in a linked worktree whose project-scope @himmel entry is behind the user-scope version prunes that entry through the SessionStart hook, with the worktree nudge off; the primary checkout and every other entry stay
-# mutate: scripts/hooks/inject-worktree-nudge.sh:55
+# mutate: scripts/setup/refresh-worktree-plugins.sh:162
 # not-shown: a real claude session picking up the pruned record, the no-user-scope STALE report, and hook wiring in plugin hooks.json
 set -u
 

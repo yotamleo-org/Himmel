@@ -117,7 +117,7 @@ test('submit, poll, results: one request per prompt at the batch rate, results k
   const reqs = seen.posts[0].requests;
   assert.deepEqual(reqs.map((r) => r.custom_id).sort(), f.prompt.map(sha).sort());
   const one = reqs.find((r) => r.custom_id === sha(f.prompt[0]));
-  assert.deepEqual(one.params, { model: 'claude-sonnet-5-5', max_tokens: 32000, output_config: { effort: 'high' }, messages: [{ role: 'user', content: f.prompt[0] }] });
+  assert.deepEqual(one.params, { model: 'claude-sonnet-5-6', max_tokens: 32000, output_config: { effort: 'high' }, messages: [{ role: 'user', content: f.prompt[0] }] });
   assert.deepEqual([...seen.keys], [DUMMY]);
   assert.equal(JSON.parse(readFileSync(join(f.batch, 'batch.json'), 'utf8')).batch_id, 'msgbatch_stub1');
 

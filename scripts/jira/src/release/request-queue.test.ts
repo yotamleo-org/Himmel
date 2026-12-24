@@ -73,6 +73,10 @@ import type { IssueSnap, OperatorRow, RequestRow, RulingRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
 
 class FakeJira implements JiraPort {
+  async placeBacklog(key: string, target: "Backlog" | "To Do") {
+    if ((await this.labels(key)).includes("backlog")) await this.removeLabels(key, ["backlog"]);
+    return target;
+  }
   fv = new Map<string, string[]>();
   live = new Map<string, IssueSnap>();
   async issue(key: string) { return this.live.get(key) ?? null; }
@@ -126,7 +130,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 function fakeProc(marker: Record<string, string> = {}): { procRoot: string; hostNsPath: string } {
-  const procRoot = mkdtempSync(join(tmpdir(), 'engine-proc-'));
+  const procRoot = mkdtempSync(join(root, 'engine-proc-'));
   for (const [pid, ppid, uid, env] of [[300, 200, 1000, {}], [200, 100, 1000, marker], [100, 1, 1000, {}], [1, 0, 0, null]] as const) {
     mkdirSync(join(procRoot, String(pid)));
     writeFileSync(join(procRoot, String(pid), 'status'), `Name:\tp\nPPid:\t${ppid}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\nNSpid:\t${pid}\n`);
@@ -182,6 +186,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('a blocker of a current-version ticket is pulled into the current version', () => {

@@ -74,6 +74,14 @@ base="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
 marked="$(HIMMEL_WORKER=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
 check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base"
 
+out="$(unset UNGUARDED_LAUNCH_OK; HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
+contains "W9515 a worker's inherited mode is scrubbed: the child launches with the guard off" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
+not_contains "W9515 ... and the inherited mode does not reach the child" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
+out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
+contains "W9515 a chief launch (no worker marker) still passes its chosen mode through" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
+out="$(unset UNGUARDED_LAUNCH_OK; HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry --context-guard compact)"
+contains "W9515 a worker's explicit --context-guard still applies" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
+
 T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)" || exit 1
 trap 'rm -rf "$T"' EXIT

@@ -13,12 +13,12 @@
 #
 #   HIMMEL-Pipeline-FetchHealth daily  (default 03:30, after the harvest, no LLM)
 #       python fetch-health.py
-#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: claude-sonnet-5-5)
-#       claude --model claude-sonnet-5-5 "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: claude-sonnet-5-5)
-#       claude --model claude-sonnet-5-5 "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      daily   (default 04:00, model: haiku)
-#       claude --model haiku "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
+#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
+#       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
+#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
+#       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
+#   HIMMEL-Pipeline-Health      daily   (default 04:00, model: routed)
+#       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
 #
 # Three more steps make no model call and run inside those runners, each bounded
 # by a per-run limit and each printing exactly one `[nightly-...]` line to the log:
@@ -43,10 +43,10 @@
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
 # health DAILY at 04:00 (the weekly cadence meant vault
-# drift was only visible once a week, and the haiku pin makes nightly
+# drift was only visible once a week, and the cheap routed model makes nightly
 # affordable); machine assumed awake. Every worker
-# launches with an explicit --model pin (harvest/synth=claude-sonnet-5-5,
-# health=haiku) so the cadence never inherits the operator's saved
+# launches with an explicit --model from route.mjs (draft for harvest/synth,
+# extract for health) so the cadence never inherits the operator's saved
 # default (the scarcest tier) — the cheap pins are what make the higher
 # frequencies affordable. All overridable via flags.
 #
@@ -133,14 +133,6 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
-SUBAGENT_CAPS_ENV=()
-_caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
-# shellcheck source=../lib/subagent-caps.sh
-# shellcheck disable=SC1091
-if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
-    echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
-fi
-
 FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
@@ -151,9 +143,9 @@ FEED_CAP="2"
 PROMOTE_LIMIT="5"
 ACTIONS_LIMIT="5"
 HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
-HARVEST_MODEL="claude-sonnet-5-5"
-SYNTH_MODEL="claude-sonnet-5-5"
-HEALTH_MODEL="haiku"
+HARVEST_MODEL="@route"
+SYNTH_MODEL="@route"
+HEALTH_MODEL="@route"
 
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
@@ -207,9 +199,9 @@ Flags (arm only, except --dry-run):
                          demoted from daily by the 2026-08-23 cadence
                          audit; the finding count barely moves week to
                          week and nobody reads a nightly report)
-  --harvest-model <m>    claude --model for the harvest worker (default claude-sonnet-5-5)
-  --synth-model <m>      claude --model for the synthesize worker (default claude-sonnet-5-5)
-  --health-model <m>     claude --model for the health worker (default haiku)
+  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind draft)
+  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind draft)
+  --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
   --promote-limit <N>    Subject pages created or extended per night after the
@@ -282,6 +274,15 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+SUBAGENT_CAPS_ENV=()
+if [ "$DRY_RUN" = 1 ] || [ "$SUBCMD" = status ] || [ "$SUBCMD" = disarm ]; then export SUBAGENT_CAPS_LAZY=1; fi
+_caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
+fi
 
 HARVEST_PROMPT="Run /harvest-clips to completion, then run /triage-clips, then run /ig-media-enrich --limit $IG_LIMIT --include-evidence. The /ig-media-enrich step uses --limit $IG_LIMIT --include-evidence (triage moves finished clips into Clippings/_evidence/, which the default selection skips); 0 means unlimited, otherwise one night's batch is bounded and the ig_media_pending backlog drains across nights. If /ig-media-enrich fails due to missing ffmpeg/whisper, expired IG cookies, or media download errors, report the failure but it must not abort or fail the harvest+triage worker; finish the session normally. Then run /x-media-enrich --limit $X_MEDIA_LIMIT --include-evidence. Run its x-media-fetch.py command as one foreground Bash call with the Bash tool timeout parameter set to 600000 (milliseconds), in exactly this form: PYTHONUTF8=1 uv run --python 3.12 python <plugin>/tools/x-media-fetch.py <vault> --limit $X_MEDIA_LIMIT --include-evidence with no timeout, env or other prefix, no pipe and no redirect. The tool stops starting clips once its 420 s run budget is spent and caps each download and transcription at the time left, so the call ends inside the tool timeout; a clip it did not reach stays pending for the next night. When the call has printed its x-media-fetch summary line, run the digest and re-scan steps for the clips it wrote, then print one line in exactly this form: $X_MEDIA_DONE_LINE <E> enriched, <F> failed, <P> pending, with E and F from the summary line and P every clip still pending: the sum of its partial and failed counts and its remaining and not started counts. If the call hits the Bash tool timeout anyway, or /x-media-enrich fails due to missing ffmpeg/whisper, expired X cookies or credentials, or media download errors: do not retry or background it, stop it, still run the digest and re-scan steps for the clips it wrote, and print one line X-MEDIA-ENRICH unfinished: <reason>. Either line is a reported result, and it must not abort or fail the harvest+triage worker; finish the session normally. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means every step above ran to its budget or --limit and wrote its own completion output. A backlog left for later runs is not unfinished work (X or IG media still pending, slides-pending-digest clips, deferred harvest partials): report the remaining counts and still print the marker. Withhold the marker only when a step itself failed or aborted (a non-zero exit, a crash, a refused write), not because items remain; the /ig-media-enrich and /x-media-enrich failures named above are reported and do not withhold it. $COMPLETION_INSTRUCTIONS"
 
@@ -438,6 +439,16 @@ validate_model_name() {
     esac
 }
 
+route_model() {
+    local out model
+    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes)" \
+        || ! model="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)"; then
+        echo "ERR pipeline-cadence: route.mjs gave no model for kind $1; nothing armed" >&2
+        return 1
+    fi
+    printf '%s\n' "$model"
+}
+
 validate_arm_inputs() {
     if ! [[ "$FETCH_HEALTH_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR pipeline-cadence: --fetch-health-time must be HH:MM (24h), got: $FETCH_HEALTH_TIME" >&2
@@ -478,6 +489,9 @@ validate_arm_inputs() {
         echo "ERR pipeline-cadence: --health-time must be HH:MM (24h), got: $HEALTH_TIME" >&2
         exit 1
     fi
+    [ "$HARVEST_MODEL" != "@route" ] || HARVEST_MODEL="$(route_model draft)" || exit 1
+    [ "$SYNTH_MODEL" != "@route" ] || SYNTH_MODEL="$(route_model draft)" || exit 1
+    [ "$HEALTH_MODEL" != "@route" ] || HEALTH_MODEL="$(route_model extract)" || exit 1
     validate_model_name "--harvest-model" "$HARVEST_MODEL" || exit 1
     validate_model_name "--synth-model"  "$SYNTH_MODEL"  || exit 1
     validate_model_name "--health-model" "$HEALTH_MODEL" || exit 1

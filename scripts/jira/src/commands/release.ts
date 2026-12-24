@@ -1,3 +1,5 @@
+import { ISSUE_KEY } from '../release/operator-acts.js';
+import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,7 @@ import { boundWriter, newestFixVersionEntry, type Getter } from '../release/vers
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
 import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
+import { bridgeWords } from '../release/bridge-words.js';
 import { verifyUpdate } from '../release/operator-words-spawn.js';
 import { readBodyFile } from './body-file.js';
 import { defaultRoot } from './mirror.js';
@@ -29,6 +32,7 @@ import {
   ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
+import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
@@ -42,6 +46,7 @@ import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
 
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
+  placeBacklog,
   async fixVersions(key) {
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
@@ -395,7 +400,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
 
 /** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
@@ -522,12 +527,19 @@ async function driftOf(release: string, o: { version?: string; keys?: string; mi
 
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
+  rel.command('repair-backlog <keys...>')
+    .description('Preview legacy backlog label repairs for explicit issue keys')
+    .option('--apply', 'Perform the reported transitions and label removals')
+    .action(async (keys: string[], o: { apply?: boolean }) => {
+      if (keys.some((key) => !ISSUE_KEY.test(key))) throw new Error('Expected Jira issue keys');
+      for (const key of new Set(keys)) console.log(await placeBacklog(key, 'repair', !!o.apply));
+    });
   rel.hook('preAction', (_release, action) => {
     const verb = action.name();
     const postsToJira = action.parent === rel
-      && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
+      && ((verb === 'leaks' && Boolean(action.opts().comment)) || (verb === 'repair-backlog' && Boolean(action.opts().apply)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
+    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || ((verb === 'repair' || verb === 'repair-backlog') && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
 
@@ -593,6 +605,19 @@ export function registerRelease(program: Command): void {
       const policy = specSignerPolicy();
       console.error(`signer policy: ${policy.value} (${policy.layer})${policy.value === 'invalid' ? ': ' + policy.reason : ''}`);
       for (const l of signerCheck(process.env, keys, mirror, { specText, policy })) console.log(l);
+    });
+
+  rel.command('allowance-status')
+    .description('A version\'s live-proof spend allowance, read fail-closed from every declared release\'s signed operator chain, with the release root, its bucket and seam_moved. Read-only')
+    .requiredOption('--version <v>', 'The version whose allowance to read')
+    .requiredOption('--json', 'Print the result as JSON')
+    .action((o: { version: string }) => {
+      try {
+        console.log(JSON.stringify(allowanceStatus(o.version)));
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 2;
+      }
     });
 
   rel.command('sign-check')
@@ -1013,6 +1038,23 @@ export function registerRelease(program: Command): void {
         process.exitCode = 2;
       }
     });
+  operator.command('bridge-words <release>')
+    .description('Record the operator\'s Telegram line on each ticket the bridge filed (exit 3 on any refusal)')
+    .option('--max <n>', 'Candidates per run', '3')
+    .option('--dry-run', 'Run every check and write nothing')
+    .action(async (release: string, o: { max: string; dryRun?: boolean }) => {
+      try {
+        if (!/^[1-9]\d*$/.test(o.max)) throw new Error('--max is a positive number');
+        const out = await bridgeWords(ctxFor(release), { max: Number(o.max), dryRun: o.dryRun }, {
+          verify: (id) => verifyUpdate(id), gitleaks: (file) => bucketGitleaks(file, process.env),
+        });
+        for (const l of out.lines) console.log(l);
+        if (out.refused) process.exitCode = 3;
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 3;
+      }
+    });
   operator.command('standing <release>')
     .description('Record a standing operator rule on a release declared before it existed (new releases get it at declare)')
     .requiredOption('--kind <kind>', 'blocker-pull | delivered-follows-merge')
@@ -1120,6 +1162,32 @@ export function registerRelease(program: Command): void {
       const keys = readFileSync(o.keysFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
       const r = coreSnapshot(ctxFor(release), { keys });
       console.log(`${r.id} core-snapshot of ${(r.keys ?? []).length} keys`);
+    });
+  operator.command('allowance <release>')
+    .description('Set a version\'s live-proof spend allowance: the operator at a terminal no Claude session started (refused in any agent session and on macOS)')
+    .requiredOption('--version <v>', 'A version of this release')
+    .option('--usd <n>', 'The allowance in USD, at most 6 decimals')
+    .option('--proof <keys...>', 'The proof tickets that may draw on it')
+    .option('--decision <n>', 'Operator decision number')
+    .option('--words <text>', 'The operator\'s words')
+    .option('--anchor-only', 'Write no row: re-read the verified chain and reset the ledger anchor to it')
+    .option('--carry-usd <n>', 'With --anchor-only, book this much as already spent on the version')
+    .action((release: string, o: { version: string; usd?: string; proof?: string[]; decision?: string; words?: string; anchorOnly?: boolean; carryUsd?: string }) => {
+      try {
+        if (o.anchorOnly) {
+          anchorOnly(ctxFor(release), { version: o.version, carryUsd: o.carryUsd });
+          console.log(`ledger anchor for ${o.version} reset to the verified chain of ${release}`);
+          return;
+        }
+        if (o.carryUsd !== undefined) throw new Error('release operator allowance: --carry-usd goes with --anchor-only');
+        const missing = (['usd', 'proof', 'decision', 'words'] as const).filter((k) => o[k] === undefined);
+        if (missing.length) throw new Error(`release operator allowance: missing ${missing.map((k) => `--${k}`).join(', ')}`);
+        const r = allowance(ctxFor(release), { version: o.version, usd: o.usd as string, proofs: o.proof as string[], decision: o.decision as string, words: o.words as string });
+        console.log(`${r.id} allowance $${r.usd} for ${r.version}: ${(r.proofs ?? []).join(', ')}`);
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = e instanceof AnchorError ? e.exitCode : 2;
+      }
     });
   operator.command('takeover <release>')
     .requiredOption('--epoch <n>', 'The epoch being taken over')

@@ -40,7 +40,45 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
   chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
   newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
-  a proof row with no `due` is written with a `now` wake (it runs at the next launcher pass), and refuses a caller-supplied `proof_wake`.
+  a proof row discards legacy `due` metadata and refuses a caller-supplied `proof_wake`. A keyed proof without a source PR gets a `now` wake:
+  `owe.sh add` marks such a row "run now", and the waiter may launch a worker for it, so do not add one only to tidy the ledger.
+- **A wrong owner or text is replaced, in one write.** `bash <kit>/owe.sh replace --bucket <dir> --id <oN> --chief <letter> --text "<one line>" [--metadata <JSON> | --metadata-stdin]`
+  appends the new row and the close of the old one (`superseded_by`) together, and prints the new id. The new row keeps the
+  key, the kind and every metadata field; `--metadata` lays fields over them and `null` drops one. `actor` may change, but never
+  to `proof`. `action` stays; only a step row with none may get `next-step`. The old row's `identity` is not copied, so a
+  replayed event still finds the old row and adds nothing. Proof rows are refused: they keep their id, and move only by
+  `rewake` or `close --superseded-by`. A row with another action (`notify`, `validate-proof`, ...) is refused too. It takes no
+  `--key`, `--kind` or `--identity`. Exit 1: the row is unknown or closed (the message names the successor); 2: refused;
+  4: the ledger cannot be read, locked or written. After a refusal nothing is written.
+- **An operator row is a prepared step.** The operator sees an item only when its row is ready:
+
+  ```bash
+  owe.sh add --bucket <dir> --chief <doc> --kind step --key <KEY> --text "Check that your Telegram work orders reach the chief" \
+    --metadata '{"actor":"operator","action":"next-step","due":"2026-12-24","answers":"o1525","capability":"own-account","next_action":"From your Telegram, send ..."}'
+  ```
+
+  Ready means `kind step`, `actor operator`, `action next-step`, a `next_action` that says the step in plain words (a command
+  or a path is allowed), a `due` date and a `capability` from the table. `answers` is optional: the id of the ledger row the
+  step answers, which must still be open. A ready row covers the row it answers, that row's notices and the notices that name
+  the ready row's own ticket key, so give the step the `--key` of the row it answers. After a plain close of a row, the step
+  that names it is reported with `its question is closed` until you close it too. To take a row over and keep the step, use
+  `replace`.
+
+  | Capability | The page says |
+  |---|---|
+  | `own-account` | Only your own account can do it. |
+  | `agents-refused` | Agents are not allowed to run it. |
+  | `guard` | It relaxes a guard. |
+  | `rule` | It changes a standing rule. |
+  | `root` | It needs your password or a protected file. |
+  | `protected-branch` | It moves a protected branch. |
+  | `paid` | It costs more than the approved limit. |
+  | `design` | You asked to see this design. |
+  | `your-decision` | You kept this decision for yourself. |
+
+- **Asks outside the ledger are yours to settle.** `bun scripts/config-ui/status-asks.ts` lists the operator's asks that
+  have no ledger row. Each one gets a step, or its line, finding or spec is settled. A `pool hold` entry in that list needs
+  nothing: the operator has already decided it.
 - **A proof that waits is rewoken, not dated.**
   `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>> --reason "<why it cannot run now>" [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha256 of the row text>]`
   closes the row with `rewake:<new id>` and adds its successor carrying `proof_wake` (kind, arg, reason, `since`, `origin_ts`,
@@ -54,7 +92,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   already holding a successor of another kind or arg, exits 1. `now` never passes a wrap. New row fields: `proof_wake`, `rewake_of`, `source_pr` (the merge a drained row came from); new events: `proof-staged`,
   `proof-wake-expired`, `proof-launch-failed`, `proof-wake-read-failed`.
 - **A fired wake launches its proof worker by code.** `bash <kit>/proof-launch.sh --bucket <dir> --doc <chief doc> --workers-from <manifest>`
-  reads `proof_wake.py fired` (a row with a live wake, or a `source_pr` and a `due` that has come, fires; a row with neither stays
+  reads `proof_wake.py fired` (a row with a fired wake or a `source_pr` without a wake runs in ledger order. A legacy keyed row with neither stays
   a notice), drops staged rows and rows an open `validate-proof` row names, and for each key with no live worker claims its rows
   (`<state>/proof-launch/<KEY>-<row set>-<attempt>.json`, created exclusively), has `gen-briefs.py` write one read-only `kind: proof`
   brief carrying a `proof-rows: <ids>` line, runs the launcher it wrote and `launch-confirm.sh`, and records `launched`, `refused`
@@ -63,8 +101,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
   `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
-  printed only: it never wakes the chief. A staged row gets a weekly `proof-staged` notice and, for an operator or Mac need, an
-  `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
+  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes in
+  a later ISO week. For an operator or Mac need it also gets one `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
   read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
   inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
@@ -72,12 +110,12 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   A chief doc is never gated.
 - **The tick ages it.** `owed=<n>:<oldest-age>` counts the open rows (hidden at 0; `?` when
   the ledger cannot be read). A `ticket` row with no key after 4 hours (`OWED_STALE_SECS`), and a
-  keyed `step` past its due date, add `ACTION owed-stale=<n>:<ids>`, then one clause per kind naming
+  keyed non-proof `step` past its due date, add `ACTION owed-stale=<n>:<ids>`, then one clause per kind naming
   its own ids. A ticket row: file the ticket, then close the row with its key. A step row: do the
   step and close the row with its evidence (a commit sha or a decision id), or re-date it with a new
   `owe.sh add` row and close this one with the decision id. A past-due step stays in the stale count
   and in `owed=` while it is open. The waiter wakes you (`WAKE tick changed=owed`) when that stale
-  count rises; closing the row ends it, and the age or an open row that is not stale never wakes.
+  count rises; closing the row ends it, and proof notices wake separately through `owed-notify`.
 - **A wrap that leaves its ticket open writes no owed row.** A `WRAPPED` whose worker doc says
   `Completes ticket: no` (a partial merge or a design worker) adds nothing to the ledger: only a real
   proof, ruling or operator ask is owed. A started ticket with no worker, no
@@ -104,8 +142,14 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   one line per open operator row with no delivered `OWED <key>` ask (the key is the row id or its ticket
   key; a ticket key a closed row also carried is used up, so a new row with it needs an ask keyed by its
   own id), and one per delivered ask whose key names no open operator row (an ask keyed to a closed row
-  or a used-up key is skipped); it prints nothing and exits 0 when they agree, 1 on drift, 2 on an
-  unreadable input or a `--bucket` that is not a directory. `chief-wait.sh` runs it on every tick and wakes
+  or a used-up key is skipped). After a `replace` or a supersede, an ask for the old id or its ticket key
+  counts for the new row; if the instructions changed, send the ask again under the new id, because this check cannot
+  see that. Then it prints `waiting-not-ready <id> <ticket> <what is missing>` for each
+  operator item that is not ready, notices included: all notices of one source are one item, named by the
+  source. Fill the gap with `replace`, or close the row. A row that a ready row covers is in neither line,
+  because the step's own row is the one to ask about. It prints nothing and exits 0 when there is nothing
+  to report, 1 on drift or a row that is not ready, 2 on an unreadable input or a `--bucket` that is not a
+  directory. `chief-wait.sh` runs it on every tick and wakes
   `WAKE waiting-ask-drift <ids>` when it exits 1 (the same ids wake again after `CHIEF_WAIT_ASKDRIFT_REWAKE_MIN`,
   default 60 minutes, while the drift stays; a chief with no `owed.jsonl` beside its doc has no list to
   compare and gets no wake); a chief running as a T3 thread without the waiter does not get that
@@ -133,7 +177,8 @@ six-column `list` output stays unchanged; `list --json [--all]` returns an array
 additive metadata and a `closed` boolean. Allowed metadata fields are `actor`, `action`,
 `validation`, `source_doc`, `source_label`, `evidence_path`, `evidence_hash`,
 `requirements_digest`, `original_requirements_digest`, `binding`, `recommendation`,
-`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, and
+`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, `answers`,
+`capability`, `source_id`, `due`, and
 `evidence_records` (multiple artifact paths with their full sha256 when readable),
 and `observation_counts` (per observation field: nonnegative integer `total`,
 `omitted`, `truncated_chars`, with omitted no greater than total).
@@ -199,7 +244,7 @@ and chief `rationale`, plus exact data-only `decision_json` bytes for later revi
 This records a decision, never grants permission. The CLI
 reads live requirements before and after the transition; the proof helper checks
 hashes and quoted citations but leaves semantic coverage to the chief. KEEP
-first appends an idempotent next step with `actor`, `capability`, `due` and `wake`.
+first appends an idempotent next step with `actor`, `capability` and `wake`. Only non-proof steps require `due`.
 The dispatcher reads settled KEEP `source_id` references to the newest validation,
 routes code to workers and read-only actions to proof, and retains operator staging.
 Pending validation never activates a replacement. The recorder binds exact open
@@ -211,7 +256,9 @@ whose DoD/Proof changed before settlement preserves a chief `action=requirements
 step (`actual_status`, old and new digests) and leaves the validation open.
 
 Partial merge `owed → proof by YYYY-MM-DD` steps preserve the actual proof actor
-and due date, list as executable proof rows, and leave the ticket To Do. Chief
+without storing a deadline, list as executable proof rows, and leave the ticket To Do, except
+that a ticket already `In Progress` stays `In Progress` while the owner is `proof by`
+(`ticket-status.sh`, rule D5d). Chief
 steps use the closed list `sign the spec` (or run `sign-launch.sh launch --keys <KEY>`), `sign the GO`, `sign the release`,
 `signature`, `chief signature`, `release operator step`, or `station step a worker
 is refused`. Code remains `Remaining:` work. Operator staging stays operator-owned.
@@ -239,33 +286,44 @@ the bad line with `owed-events.py spool --drop <line> --spool <spool>`, which ta
 spool lock and renames a rewritten copy over the spool, so an interrupted drop leaves it
 whole; it is the only way a line leaves the spool.
 
-Tick projects keyed step dates and readiness reminders into the same owed ledger.
+Tick projects keyed non-proof step dates and readiness reminders into the same owed ledger.
 A step expires after its accepted UTC by-date; missing/invalid evidence emits
 `ACTION owed-invalid=<source ids>` and never means Done. Keyless ticket filing debt
 keeps its existing four-hour clock. A live readiness decision `d` emits
-`# readiness-clock <JSON {version,key,stamp,since,age_s}>`; each elapsed 24-hour
-interval creates a distinct chief reminder, with one operator digest item per
-unchanged ruling. These reminders have no dispatch or hold effect.
+`# readiness-clock <JSON {version,key,stamp,since,age_s}>`. A tick that sees a
+decision 24 hours old or older writes one chief reminder for the current 24-hour
+interval. A second tick in that interval adds nothing. An interval with no tick
+gets no reminder later. Each unchanged ruling has one operator digest item. These
+reminders have no dispatch or hold effect.
 
-A past-due step, a step with a missing or invalid date and a proof row at its window
-end date get no row of their own (no `step-due`, `step-due-invalid` or `proof-wake`
+A past-due step, a step with a missing or invalid date and a ready proof row
+get no row of their own (no `step-due`, `step-due-invalid` or `proof-wake`
 notice is written; older ones may still be in the ledger). `ACTION owed-notify=<ids>`
 names those source rows themselves, so never close one of them as a delivery
 acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
 woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) launches its worker. The
-stream service reads ledger rows, not this line: a stream chief learns of a past-due
-step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
-wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching
-its window date, so stream mode stays unactivated until it does.
+stream service surfaces ready open proofs as `proof-pending` without acknowledging them.
+The compatibility field `overdue-proofs` counts all open proofs. Historical `due` fields
+affect neither the count nor the queue. Conditional rewakes still use their explicit trigger.
+Stream mode stays unactivated pending reconciliation for missing dates on non-proof steps.
 
 Readiness and operator reminders are still notification rows: `kind=ruling`,
 `action=notify`, with `actor`, `event` (`readiness-d24h`, `operator-digest`),
 `source_id`, `capability` and `wake`; their normal identity prevents reopening after
 acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
-`action=notify` rows are closed as received. The operator delivery service closes digest
-ids only after delivery; this unit does not send messages. Pending/acknowledged state
+`action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
+close a chief notice. A notice also closes when its source row closes: the next tick closes
+it with the key `source-closed:<source id>`. The tick sends no message. In stream mode the waiter's delivery
+service sends a digest item and closes it after a Telegram delivery receipt. Stream
+mode is off, so send each digest item yourself. Save the row text to a file with an
+editor, never paste it into the command, because the shell runs backticks and `$(...)`
+in typed text. Then run
+`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`.
+It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
+`DELIVERED` bullet in the chief doc. Then run
+`owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.

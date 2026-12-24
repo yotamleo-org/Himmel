@@ -46,6 +46,9 @@ sed 's/^WARN C42-sweep-health/INFO C42-sweep-health/' "$REAL" > "$WORK/before-c4
 doctor_regressions "$REAL" "$WORK/after-c32.txt" $ALLOW >/dev/null; expect_rc "C32 OK->WARN is allowlisted by name" 0 $?
 # shellcheck disable=SC2086
 doctor_regressions "$WORK/before-c42.txt" "$REAL" $ALLOW >/dev/null; expect_rc "C42 INFO->WARN is allowlisted by name" 0 $?
+{ cat "$REAL"; echo 'WARN C33-alert-delivery: a cadence failure alert could not be delivered to Telegram'; } > "$WORK/after-c33.txt"
+# shellcheck disable=SC2086
+doctor_regressions "$REAL" "$WORK/after-c33.txt" $ALLOW >/dev/null; expect_rc "an undelivered alert on a guest with no Telegram is allowlisted by name" 0 $?
 OUT="$(doctor_regressions "$REAL" "$WORK/after-c32.txt")"; rc=$?
 expect_rc "RED control: C32 OK->WARN with no allowlist regresses" 1 "$rc"
 expect_has "regression names the check" "WORSE C32-main-ref-guard OK WARN" "$OUT"
@@ -129,6 +132,16 @@ run_driver 0 'RESULT: 0 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver passes when the guest stage passes" 0 "$DRV_RC"
 expect_has "driver hands the targets to the guest" "UPGRADE_GRAPHIFY_VERSION='0.9.85'" "$(cat "$WORK/net.log")"
 expect_has "driver hands the ast-grep target to the guest" "UPGRADE_AST_GREP_VERSION='0.50.0'" "$(cat "$WORK/net.log")"
+
+read -r -a STAGED <<< "$(sed -n 's/^STAGE_PATHS=(\(.*\))$/\1/p' "$DRIVER")"
+imports="$(grep -rhoE "marketplace/[^']+\.mjs" "$REPO_ROOT/scripts/jira/src" --include='*.ts' --exclude='*.test.ts' | sort -u)"
+unstaged=""
+for f in $imports; do
+  covered=0
+  for s in ${STAGED[@]+"${STAGED[@]}"}; do case "$f" in "$s"|"$s"/*) covered=1 ;; esac; done
+  [ "$covered" = 1 ] || unstaged="$unstaged $f"
+done
+if [ -n "$imports" ] && [ -z "$unstaged" ]; then pass "the driver stages every marketplace file the jira CLI build imports"; else fail_case "the driver stages every marketplace file the jira CLI build imports (missing:${unstaged:- no import found})"; fi
 
 run_driver 1 'RESULT: 1 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver fails when the guest stage fails" 1 "$DRV_RC"

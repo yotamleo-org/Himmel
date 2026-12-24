@@ -9,7 +9,7 @@ W="$(mktemp -d -t luna-index-hygiene.XXXXXX)" || exit 1; trap 'rm -rf "$W"' EXIT
 
 export HOME="$W/home" XDG_CACHE_HOME="$W/home/.cache" XDG_CONFIG_HOME="$W/home/.config"
 mkdir -p "$HOME"
-unset INDEX_PATH QMD_MAINTENANCE_MARKER
+unset INDEX_PATH QMD_MAINTENANCE_MARKER QMD_CONFIG_DIR INDEX_NAME LUNA_HYGIENE_LIVE
 touch "$W/maintenance.marker"
 hygiene() { QMD_MAINTENANCE_MARKER="$W/maintenance.marker" bash "$SUT" "$@"; }
 
@@ -246,6 +246,78 @@ check "custom persisted deny prefix stays intact" 0 "$(cmp -s "$CFG.before" "$CF
 mv "$V" "$V.gone"
 python3 -I "$helper" --config "$CFG" luna --scan >/dev/null 2>&1
 check "missing vault refuses" 2 "$?"
+
+luna_ignores() { awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^    [^ ]/{ig=($0=="    ignore:")} f&&ig&&/^      - /{print $2}' "$1" | tr '\n' ' '; }
+IO_ALL='"sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "chats/**" "50-Journal/**" '
+
+V="$W/io1"; make_vault "$V"; CFG="$W/io1.yml"; write_cfg "$CFG" "$V"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"Clippings/_raw/**\""; print "      - \"chats/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
+cp "$CFG" "$W/io1.orig"
+out="$(hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --dry-run 2>&1)"; rc=$?
+check "--ignores-only --dry-run exits 0" 0 "$rc"
+check "--dry-run writes nothing" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 || echo 1)"
+check "--dry-run prints the four missing lines, not the present one" \
+  "+ sessions/**|+ handovers/**/archive/**|+ handovers/**/verdicts/**|+ 50-Journal/**" \
+  "$(sed -n 's/^luna-index-hygiene: + /+ /p' <<<"$out" | paste -sd'|' -)"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only >/dev/null 2>&1
+check "--ignores-only without --apply writes nothing" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 || echo 1)"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply --dry-run >/dev/null 2>&1
+check "--dry-run wins over --apply" 0 "$(cmp -s "$CFG" "$W/io1.orig" && echo 0 || echo 1)"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
+check "--ignores-only --apply exits 0" 0 "$?"
+check "missing lines appended once, existing order kept" \
+  '"Clippings/_raw/**" "chats/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "50-Journal/**" ' "$(luna_ignores "$CFG")"
+check "no membership key written" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
+check "the other collections are untouched" 0 "$(diff <(sed -n '/^  himmel:/,/^  luna:/p' "$W/io1.orig" | sed '$d') <(sed -n '/^  himmel:/,/^  luna:/p' "$CFG" | sed '$d') >/dev/null && echo 0 || echo 1)"
+check "no .graphifyignore is written" 0 "$([ ! -e "$V/.graphifyignore" ] && echo 0 || echo 1)"
+cp "$CFG" "$W/io1.once"
+out="$(hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply 2>&1)"
+check "a second run exits 0" 0 "$?"
+check "a second run adds no line" 0 "$(grep -c '^luna-index-hygiene: + ' <<<"$out")"
+check "a second run leaves the file byte-identical" 0 "$(cmp -s "$CFG" "$W/io1.once" && echo 0 || echo 1)"
+
+V="$W/io2"; make_vault "$V"; CFG="$W/io2.yml"; write_cfg "$CFG" "$V"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
+check "a collection with no ignore list gains all five lines" "$IO_ALL" "$(luna_ignores "$CFG")"
+check "and still no membership key" 0 "$(grep -c -E 'membership_mode|curated_(allow|deny)_prefixes' "$CFG")"
+
+V="$W/io3"; make_vault "$V"; CFG="$W/io3.yml"; write_cfg "$CFG" "$V"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"handovers/**\""; print "      - \"Clippings/_raw/**\""; print "      - \"sessions/_archive/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
+check "legacy-ignore removal does not run: legacy lines survive, new ones follow" \
+  '"handovers/**" "Clippings/_raw/**" "sessions/_archive/**" "sessions/**" "handovers/**/archive/**" "handovers/**/verdicts/**" "chats/**" "50-Journal/**" ' "$(luna_ignores "$CFG")"
+cp "$CFG" "$W/io3.ig"
+hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
+check "the default run still removes legacy ignores when membership is written" 0 "$(grep -c -E '      - "(handovers/\*\*|sessions/_archive/\*\*)"$' "$CFG")"
+
+V="$W/io6"; make_vault "$V"; CFG="$W/io6.yml"; write_cfg "$CFG" "$V"
+awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"chats/**\" # local policy"; print "      - sessions/**\t# tab comment"; print "      - \"50-Journal/** # Archive\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply >/dev/null 2>&1
+check "--apply with inline-comment lines exits 0" 0 "$?"
+check "inline-comment lines are not duplicated" "1 1" "$(grep -c -F 'chats/**' "$CFG") $(grep -c -F 'sessions/**' "$CFG")"
+check "a quoted glob holding a hash does not hide the real rule" 2 "$(grep -c -F '50-Journal/**' "$CFG")"
+check "the other two lines were added" 2 "$(grep -c -E 'handovers/\*\*/(archive|verdicts)/\*\*' "$CFG")"
+
+V="$W/io4"; make_vault "$V"; CFG="$W/io4.yml"; write_cfg "$CFG" "$V"
+hygiene --vault "$V" --qmd-config "$CFG" --ignores-only --apply --offload-root "$W/io4off" >/dev/null 2>&1
+check "--ignores-only with --offload-root exits 2" 2 "$?"
+
+mkdir -p "$XDG_CONFIG_HOME/qmd"; V="$W/io5"; make_vault "$V"; LIVE="$XDG_CONFIG_HOME/qmd/index.yml"; write_cfg "$LIVE" "$V"
+cp "$LIVE" "$W/io5.orig"
+hygiene --vault "$V" --qmd-config "$LIVE" --ignores-only --apply >/dev/null 2>&1
+check "the live config path is refused" 2 "$?"
+check "and the live config is untouched" 0 "$(cmp -s "$LIVE" "$W/io5.orig" && echo 0 || echo 1)"
+ln -s "$LIVE" "$W/io5.link"
+hygiene --vault "$V" --qmd-config "$W/io5.link" --ignores-only --dry-run >/dev/null 2>&1
+check "a symlink to the live config is refused too" 2 "$?"
+LUNA_HYGIENE_LIVE=1 hygiene --vault "$V" --qmd-config "$LIVE" --ignores-only --dry-run >/dev/null 2>&1
+check "LUNA_HYGIENE_LIVE=1 lifts the refusal (dry-run only here)" 0 "$?"
+check "and the lifted dry-run still wrote nothing" 0 "$(cmp -s "$LIVE" "$W/io5.orig" && echo 0 || echo 1)"
+hygiene --handover-slug acme/widget --vault "$V" --qmd-config "$LIVE" >/dev/null 2>&1
+check "the default run is not subject to the live-path refusal" 0 "$?"
+
+hygiene --help >/dev/null 2>&1; check "--help exits 0" 0 "$?"
+check "--help documents --ignores-only" 1 "$(hygiene --help 2>&1 | grep -c -e '--ignores-only is a station choice')"
 
 echo "pass=$PASS fail=$FAIL skip=$SKIP"
 [ "$FAIL" -eq 0 ]

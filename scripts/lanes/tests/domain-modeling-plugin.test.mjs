@@ -16,19 +16,19 @@ const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'domain-modeling');
 const ID = 'domain-modeling@himmel';
 const PIN = '49dd158d1076134a641b33efb035946536778336';
 
-test('domain-modeling@himmel is enabled by the design profile and no other profile, base or floor', () => {
+test('domain-modeling@himmel is enabled by the design profile and creative and no other profile, base or floor', () => {
   assert.ok(!REG.base.includes(ID), 'base would put it in every worker');
   assert.ok(!REG.floor.includes(ID), 'floor would put it in every worker');
   const on = Object.entries(REG.profiles).filter(([, p]) => (p?.enable ?? []).includes(ID)).map(([n]) => n);
-  assert.deepEqual(on, ['design']);
+  assert.deepEqual(on, ['design', 'creative']);
   assert.ok(REG.catalog.includes(ID), 'catalog must list it so other profiles resolve it false');
 });
 
-test('resolver output lists it on for design and off for every other profile', () => {
+test('resolver output lists it on for design and creative and off for every other profile', () => {
   const registry = loadRegistry(REG_PATH);
   for (const name of Object.keys(REG.profiles).filter((n) => REG.profiles[n])) {
     const enabled = resolveProfile(registry, name, { installed: [] }).enabledPlugins[ID];
-    assert.equal(enabled === true, name === 'design', `${name}: ${ID} = ${enabled}`);
+    assert.equal(enabled === true, ['design', 'creative'].includes(name), `${name}: ${ID} = ${enabled}`);
   }
 });
 

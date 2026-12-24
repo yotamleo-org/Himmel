@@ -10,7 +10,7 @@
 claude-md.himmel-bytes	4470	bytes	claude-md:himmel	Loaded into every session; the first turn was measured at 17,424 tokens on 2026-12-05.
 listing.project-chars	1183	chars	listing:project	Project commands and skills that every session lists by name and description.
 listing.plugin-chars	4552	chars	listing:plugins	Enabled in-repo plugin commands and skills that every session lists by name and description.
-doc.worker-preface	12700	bytes	doc:docs/handover/worker-preface.md	Read at the start of every worker.
+doc.worker-preface	12500	bytes	doc:docs/handover/worker-preface.md	Read at the start of every worker.
 doc.worker-preface-native	1700	bytes	doc:docs/handover/worker-preface-native.md	Read at the start of every native worker.
 doc.worker-preface-claudex	7500	bytes	doc:docs/handover/worker-preface-claudex.md	Read at the start of every claudex worker.
 doc.worker-preface-openrouter	2900	bytes	doc:docs/handover/worker-preface-openrouter.md	Read at the start of every openrouter worker.

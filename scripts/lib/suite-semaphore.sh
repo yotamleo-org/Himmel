@@ -186,7 +186,7 @@ _suite_sem_busy_report() {
         printf 'Retry, waiting up to 60s for a slot:\n'
         printf '  SUITE_LOCK_WAIT=60 %s\n' "$hint"
         printf 'Run it once; do not loop on rc 75.\n'
-        printf 'The budget is HIMMEL_SUITE_SLOTS (default 6), set in the LAUNCHING shell.\n'
+        printf 'The budget is HIMMEL_SUITE_SLOTS (default 3), set in the LAUNCHING shell.\n'
     } >&2
 }
 
@@ -207,13 +207,91 @@ _suite_sem_try_all() {
     return 1
 }
 
+_suite_sem_reap_scopes() {
+    local reaper="${HIMMEL_REAP_ORPHAN_SCOPES:-$_SUITE_SEM_LIB_DIR/../station-ops/reap-orphan-scopes.sh}" tmo='' out=''
+    [ -z "${_SUITE_SEM_SCOPES_REAPED:-}" ] || return 1
+    _SUITE_SEM_SCOPES_REAPED=1
+    [ -f "$reaper" ] || return 1
+    tmo=$(command -v timeout || command -v gtimeout) || tmo=''
+    if [ -n "$tmo" ]; then out=$("$tmo" 20 bash "$reaper" 2>/dev/null); else out=$(bash "$reaper" 2>/dev/null); fi
+    case "$out" in *'reap-orphan-scopes: stopped '*) return 0 ;; esac
+    return 1
+}
+
+_suite_sem_heavy_slots() {
+    local v="${HIMMEL_HEAVY_LINT_SLOTS:-}" cfg
+    cfg="${HIMMEL_CONFIG_JSON:-${HOME:-}/.himmel/config.json}"
+    if [ -z "$v" ] && [ -r "$cfg" ] && command -v jq >/dev/null 2>&1; then
+        v=$(jq -r '.policy.HIMMEL_HEAVY_LINT_SLOTS // empty' "$cfg" 2>/dev/null) || v=''
+    fi
+    _suite_sem_uint "$v" 2
+}
+
+_suite_sem_heavy_held_ok() {
+    local held="${HIMMEL_HEAVY_LINT_HELD:-}"
+    [ -n "$held" ] || return 1
+    case "$held" in "$(suite_sem_dir)"/heavy-lint/slot-*) ;; *) return 1 ;; esac
+    _suite_sem_read_owner "$held" || return 1
+    case "$SO_PID" in ''|*[!0-9]*) return 1 ;; esac
+    _suite_sem_is_ancestor "$SO_PID" || return 1
+    proc_tree_liveness_matches "$SO_PID" "$SO_ID"
+}
+
+SUITE_SEM_HEAVY_SLOT=''
+
+suite_sem_heavy_acquire() {
+    local label="${1:-heavy-lint}" hint="${2:-}" dir n poll wait deadline rc=0
+    local sv_slot="$SUITE_SEM_SLOT" sv_owner="$SUITE_SEM_OWNER_PID" sv_held="${HIMMEL_SUITE_SLOT_HELD:-}" sv_set="${HIMMEL_SUITE_SLOT_HELD+x}"
+    _suite_sem_heavy_held_ok && return 0
+    dir="$(suite_sem_dir)/heavy-lint"
+    n=$(_suite_sem_heavy_slots)
+    poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
+    wait=$(_suite_sem_uint "${HIMMEL_HEAVY_LINT_WAIT:-}" 1800)
+    deadline=$(( $(date +%s) + wait ))
+    if ! mkdir -p "$dir" 2>/dev/null; then
+        printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
+        return 2
+    fi
+    while :; do
+        if _suite_sem_try_all "$dir" "$n" "$label"; then
+            SUITE_SEM_HEAVY_SLOT="$SUITE_SEM_SLOT"
+            export HIMMEL_HEAVY_LINT_HELD="$SUITE_SEM_SLOT"
+            rc=0
+            break
+        else
+            rc=$?
+        fi
+        [ "$rc" -eq 2 ] && break
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            printf 'ERR suite-semaphore: all %s heavy-lint slot(s) busy after %ss; retry: %s\n' "$n" "$wait" "$hint" >&2
+            rc=75
+            break
+        fi
+        sleep "$poll"
+    done
+    SUITE_SEM_SLOT="$sv_slot"
+    SUITE_SEM_OWNER_PID="$sv_owner"
+    if [ -n "$sv_set" ]; then export HIMMEL_SUITE_SLOT_HELD="$sv_held"; else unset HIMMEL_SUITE_SLOT_HELD; fi
+    return "$rc"
+}
+
+suite_sem_heavy_release() {
+    [ -n "$SUITE_SEM_HEAVY_SLOT" ] || return 0
+    if _suite_sem_read_owner "$SUITE_SEM_HEAVY_SLOT" && [ "$SO_PID" = "$$" ]; then
+        rm -rf "$SUITE_SEM_HEAVY_SLOT"
+        unset HIMMEL_HEAVY_LINT_HELD
+    fi
+    SUITE_SEM_HEAVY_SLOT=''
+    return 0
+}
+
 _suite_sem_acquire_until() {
     local label="$1" hint="$2" deadline="$3" dir n poll rc
     if _suite_sem_held_ok; then
         return 0
     fi
     dir=$(suite_sem_dir)
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     if ! mkdir -p "$dir" 2>/dev/null; then
         printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
@@ -223,6 +301,9 @@ _suite_sem_acquire_until() {
         if _suite_sem_try_all "$dir" "$n" "$label"; then return 0; else rc=$?; fi
         [ "$rc" -eq 2 ] && return 2
         if [ "$(date +%s)" -ge "$deadline" ]; then
+            if _suite_sem_reap_scopes; then
+                if _suite_sem_try_all "$dir" "$n" "$label"; then return 0; fi
+            fi
             _suite_sem_busy_report "$dir" "$n" "$hint"
             return 75
         fi
@@ -434,6 +515,24 @@ _suite_sem_enqueue() {
     rm -f "$tmp" 2>/dev/null
     _SQ_NAME="$name"
     _SQ_OWN="$q/$name"
+    return 0
+}
+
+_suite_sem_sweep_dead() {
+    local name lr
+    while IFS= read -r -d '' name; do
+        name=${name##*/}
+        [[ $name =~ ^t\.[0-9]\.[0-9]{10}\.[A-Za-z0-9_-]+$ ]] || continue
+        [ "$name" != "$_SQ_NAME" ] || continue
+        if _suite_sem_read_ticket "$_SQ_QUEUE/$name"; then
+            lr=0
+            proc_tree_liveness_matches "$_SQ_TPID" "$_SQ_TID" || lr=$?
+            [ "$lr" -eq 1 ] || continue
+            _suite_sem_reap "$name" "$_SQ_TPID" "$_SQ_TID" || true
+        else
+            [ -f "$_SQ_QUEUE/$name" ] && rm -f "$_SQ_QUEUE/$name" 2>/dev/null
+        fi
+    done < <(find "$_SQ_QUEUE" -maxdepth 1 -mindepth 1 -type f -name 't.*' -mmin +1 -print0 2>/dev/null)  # gnu-ok: -maxdepth/-mindepth/-mmin/-print0 are BSD find too
     return 0
 }
 
@@ -655,7 +754,7 @@ suite_sem_acquire_ranked() {
         printf 'ERR suite-semaphore: the ranked acquire must be called from the waiting process, not a subshell\n' >&2
         return 2
     fi
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     _SQ_SLOTS="$n"
     if _suite_sem_held_ok; then
         _suite_sem_finish reentrant 0
@@ -671,6 +770,7 @@ suite_sem_acquire_ranked() {
         _suite_sem_queue_fallback "$_SQ_WHY"
         return $?
     fi
+    _suite_sem_sweep_dead
     _suite_sem_barrier enqueued
     if [ "$_SQ_BARRIER_ACTIVE" -eq 1 ] && [ "$(date +%s)" -ge "$_SQ_DEADLINE" ]; then
         _suite_sem_expire
@@ -701,7 +801,7 @@ suite_sem_acquire_ranked() {
             if [ ! -e "$_SQ_DIR/slot-$si" ] || _suite_sem_stale "$_SQ_DIR/slot-$si"; then slotstate=free; break; fi
             si=$((si + 1))
         done
-        if [ "$slotstate" = free ]; then free_seen=$((free_seen + 1)); else free_seen=0; fi
+        if [ "$slotstate" = free ]; then free_seen=$((free_seen + 1)); else free_seen=0; _suite_sem_reap_scopes || true; fi
         if [ "$first" = "$_SQ_NAME" ] || [ "$free_seen" -ge 2 ]; then
             _suite_sem_barrier pre-try
             if [ "$_SQ_BARRIER_ACTIVE" -eq 1 ] && [ "$(date +%s)" -ge "$_SQ_DEADLINE" ]; then

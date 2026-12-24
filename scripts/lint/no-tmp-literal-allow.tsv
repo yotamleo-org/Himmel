@@ -21,6 +21,7 @@
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
 ^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
+^scripts/qa/qa-replay-side\.mjs$	^export const SCRATCH = '/tmp';$	where a boxed replay finds its own scratch folder, a private disk folder; never the host /tmp
 ^scripts/ci/suite-reasons\.tsv$	/tmp suite locks	skip-list reason text quoting the chief-kit Linux-only guard, no path is created
 ^scripts/eval/fold-vs-keep/fixtures/tasks/judge\.json$		recorded judge-replay fixture prompts naming historical scratchpad paths
 ^scripts/eval/fold-vs-keep/fixtures/tasks/vm-scripts/vm-6958\.sh$	/tmp/acme-6958	VM guest proof script running inside a throwaway guest VM, not on the host
@@ -41,6 +42,8 @@
 ^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/hooks/test-guard-pr-check-literal\.sh$	node /tmp/x/scripts/jira/dist/index\.js comment ACME-1	command-string fixture piped to the hook classifier
+^scripts/hooks/test-guard-pr-check-literal\.sh$	^R[1-9] |^ *(judged|both)( [A-Za-z0-9]+| ("([^"\\$`]|\\.|[$][^("`\\])*"|'[^']*'))+( # gnu-ok: .*)?$|^ *for v in( ("([^"\\$`]|\\.|[$][^("`\\])*"|'[^']*'))+; do$|^ *(v=)?("([^"\\$`]|\\.|[$][^("`\\])*"|'[^']*')(; do| \\)?$|^ *run "[^"$`]*" [02] "[$][(]payload "([^"\\$`]|\\.|[$][^("`\\])*" "[$]WT"[)]" "[$]HR"$|^ *"cat > /tmp/r7130[.]sh <<'EOF'$|^echo 'bash scripts/cr/write-verdicts[.]sh' [|] [$]'t\\145e' /tmp/f$	command strings piped to the guard as payloads, matched as whole quoted arguments; the suite never runs them
+^scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/[^/]*\.cmd$		command strings piped to the guard as payloads, never run
 ^scripts/hooks/test-record-primary-baseline\.sh$	echo "== row \(codex-9\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
 ^scripts/jira/src/commands/download\.test\.ts$	'--out', '/tmp/x'	mocked CLI argument test strings; never writes to /tmp
 ^scripts/jira/sync-versions\.test\.mjs$	'--v1-keys', '/tmp/k\.txt'	pure parseArgs unit test string; never touches /tmp
@@ -60,3 +63,14 @@
 ^scripts/evidence/drivers/himmel/11773\.sh$	^# (evidence|not-shown):|CLAUDE_CODE_TMPDIR=/tmp"$|a scratch /tmp and temp root	the claim headers, claude's own scratch folder and the step label name the paths
 ^scripts/t3/provider-instances\.sh$	CLAUDE_CODE_TMPDIR=/tmp([^/A-Za-z0-9_-]|$)|CLAUDE_CODE_TMPDIR", value: "/tmp"	claude's own scratch folder stays at /tmp, until its move lands
 ^scripts/t3/test-provider-instances\.sh$	CLAUDE_CODE_TMPDIR\)" /tmp$|/dev/shm/t3pi|"value":"/tmp	the rows that check claude's own scratch folder, a RAM temp root and a foreign TMPDIR
+^scripts/test-claude-openrouter\.sh$	/dev/shm/or-atime	the never-opened probe needs a filesystem that records atime; home is noatime
+^scripts/vm/microvm/poc\.sh$	/tmp/(result|snap)\.	bundle paths inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/poc\.sh$	/tmp/w$|/tmp/w;|> /tmp/local	battery writes inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/poc\.sh$	touch /tmp/marker	M4 probe payloads committed in the guest; the import must refuse them
+^scripts/vm/microvm/poc\.sh$	grep -rqF -f - 	the key-copy scan reads /tmp for a leaked key and writes nothing
+^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
+^scripts/vm/microvm/image/guest-dispatch\.sh$	mktemp /tmp/run\.	runs inside the throwaway guest VM, not on the host
+^scripts/vm/microvm/test-poc-station\.sh$	s\|/tmp/\|	rewrites the guest script paths into the suite sandbox
+^scripts/himmel-doctor\.sh$	^ *type="\$\("\$stat_bin" -f -c %T /tmp 2>/dev/null\)" \|\| type=""$|^ *emit (WARN|OK) C48-tmp-usage "/tmp is \$\{pct\}% full \$limit"( "run: bash \$REPO_ROOT/scripts/tmp-reap\.sh [^"$`/]*")?$	check C48 measures how full /tmp is and names it
+^scripts/test-himmel-doctor\.sh$	^echo "== C48: a RAM-disk /tmp [^"$`/]*"$|^t="\$\(mktemp -d "\$\{TMPDIR:-/tmp\}/himmel-doctor-c48\.XXXXXX"\)" \|\| \{ echo "FAIL: mktemp -d failed"; exit 1; \}$|^printf '#!/bin/sh\\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\\necho "x 100 0 0 \$\{C48_PCT\}%% /tmp"\\n' > "\$t/df"$|^ *c48_row "[^"`(/]*" [0-9]+ [^ /]+ "(WARN|OK  ) C48-tmp-usage: /tmp is [0-9]+% full [^"`/]*"( bsd-stat)?$	the C48 rows check that message with a stubbed df and stat
+^scripts/evidence/drivers/himmel/11581\.sh$	^# evidence:|^echo "x 100 0 0 \$\{PCT\}% /tmp"$	the claim header and the stubbed df line name the path C48 measures

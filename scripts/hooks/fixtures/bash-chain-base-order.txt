@@ -21,6 +21,7 @@ guard-relay-writes.sh
 guard-bus-store.sh
 block-subagent-release-operator.sh
 block-station-load-test.sh
+block-unbounded-tmp-walk.sh
 guard-pr-check-literal.sh
 allow-thread-resolve.sh
 approval-grant-check.sh

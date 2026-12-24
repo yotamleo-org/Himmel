@@ -1,6 +1,6 @@
 ---
 name: guard-fp-eval
-description: Run the weekly guard false-positive eval: flag noisy guards, file or update one tuning ticket each.
+description: "Run the weekly guard false-positive eval: flag noisy guards, file or update one tuning ticket each."
 ---
 
 # guard-fp-eval

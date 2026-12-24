@@ -83,13 +83,19 @@ _spare_unknown() {
   echo "bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason=$1"
 }
 
+_run_producer() {
+  local err
+  err="$(bash "$PRODUCER" </dev/null 2>&1 >/dev/null)" || true
+  [ -z "$err" ] || printf '%s\n' "$err" | grep '^WARN usage-cache-producer:' >&2 || true
+}
+
 _spare_refresh() {
   local now="$1" stamp=""
   [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ] || return 0
   stamp=$(jq -r '.primaries_refreshed_at | if type == "number" then floor else empty end' "$CACHE" 2>/dev/null)
   if is_int "$stamp" && [ $((now - stamp)) -le "$MAX_AGE" ]; then return 0; fi
   CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=300 USAGE_PRODUCER_CALLER="bank-preflight/fable-spare" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+    _run_producer
 }
 
 _spare_window() {
@@ -662,8 +668,6 @@ mkdir -p "$SLOTS" 2>/dev/null
 fleet_reserved=0
 fleet_api_reserved=0
 fleet_legacy_api_reserved=0
-API_CAP="${HIMMEL_API_MAX_CONCURRENT:-10}"
-is_int "$API_CAP" || API_CAP=10
 _fleet_admitted=0
 _fleet_admit_iters=0
 # shellcheck source=scripts/lib/proc-tree.sh
@@ -821,16 +825,6 @@ if [ "$_fleet_admitted" -eq 0 ]; then
     emit SKIPPED-FLEET
   else
     echo "bank-preflight: not a declared launch (CADENCE_USAGE_LAUNCH unset) — reporting only, not refusing" >&2
-  fi
-elif [ "$LANE" = api ] && [ "$fleet_api_reserved" -ge "$API_CAP" ]; then
-  if [ "${FLEET_CAP_OK:-}" = "1" ]; then
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — FLEET_CAP_OK bypass in effect (launching shell only), proceeding" >&2
-  elif [ "$LAUNCH_INTENT" = "1" ]; then
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — skipping worker=$WORKER (HIMMEL_API_MAX_CONCURRENT)" >&2
-    _fleet_release_admit "$SLOTS/.admit"
-    emit SKIPPED-FLEET
-  else
-    echo "bank-preflight: api lane at/over its own cap ($fleet_api_reserved/$API_CAP) — not a declared launch (CADENCE_USAGE_LAUNCH unset), reporting only" >&2
   fi
 elif { [ "$LANE" != api ] || [ -n "${_managed_target:-}" ]; } && [ "$fleet_n" -ge "$FLEET_CAP" ]; then
   if [ "${FLEET_CAP_OK:-}" = "1" ]; then
@@ -1010,9 +1004,22 @@ fi
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
 is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
 
+_id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
+# shellcheck source=usage-cache-identity.sh
+# shellcheck disable=SC1090,SC1091
+{ [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
+if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+  export CLAUDE_ACCOUNT_CONFIG
+fi
+
 if [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ]; then
-  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+  _force="${USAGE_FORCE_REFRESH:-}"
+  if [ -f "$CACHE" ] && [ -n "$(current_account_hash 2>/dev/null)" ] && usage_cache_account_mismatch "$CACHE"; then
+    _force=1
+  fi
+  CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_FORCE_REFRESH="$_force" USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
+    _run_producer
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit BANK-UNKNOWN; }
@@ -1054,13 +1061,6 @@ if { [ -n "$fh" ] && ! is_num "$fh"; } || { [ -n "$sd" ] && ! is_num "$sd"; }; t
   echo "bank-preflight: malformed primary" >&2; emit BANK-UNKNOWN
 fi
 
-_id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
-# shellcheck source=usage-cache-identity.sh
-# shellcheck disable=SC1090,SC1091
-{ [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
-if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
-  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
-fi
 if usage_cache_account_mismatch "$CACHE" || [ "$_read_account" != "$(current_account_hash)" ]; then
   echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN
 fi
@@ -1143,8 +1143,12 @@ if is_num "$sd"; then
   } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
   if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
-    echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
-    emit SKIPPED-BANK "$_burst_base"
+    if [ "$lift" = true ]; then
+      echo "bank-preflight: warning: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — proceeding because usage-lift is active for worker=$WORKER" >&2
+    else
+      echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+      emit SKIPPED-BANK "$_burst_base"
+    fi
   fi
 fi
 emit PROCEED

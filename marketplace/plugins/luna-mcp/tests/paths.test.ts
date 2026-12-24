@@ -16,7 +16,7 @@ import {
   type DenyKind,
   type PolicyScope,
 } from "../src/paths.js";
-import { buildFixture, PHI, put, salusNote, LEAK } from "./helpers.js";
+import { buildFixture, buildSalusRoot, PHI, put, salusNote, scratch, LEAK } from "./helpers.js";
 
 const reader: PolicyScope = { vault: true, roles: ["reader"], allowHandoversRead: false };
 const readerPlain: PolicyScope = { vault: false, roles: ["reader"], allowHandoversRead: false };
@@ -243,6 +243,26 @@ describe("readVerified", () => {
     const root = fx.roots.get("luna")!;
     assert.equal(await kindOfAsync(() => readVerified(root, ["30-Resources", "salus-note.md"], reader, "whole")), "salus");
     assert.equal(await kindOfAsync(() => readVerified(root, ["30-Resources", "stale.md"], reader, "prefix")), "salus");
+  });
+
+  it("reads a repo: salus note only under a salus-index scope, and keeps every other refusal there", async (t) => {
+    const base = await scratch(t);
+    const root = await buildSalusRoot(base, base);
+    const salusIndex = { vault: false, roles: ["reader"], allowHandoversRead: false, salusIndex: true };
+    const other = { ...salusIndex, salusIndex: false };
+    for (const mode of ["whole", "prefix"] as const) {
+      assert.match((await readVerified(root, ["notes", "tagged.md"], salusIndex, mode)).text, new RegExp(PHI));
+      assert.match((await readVerified(root, ["notes", "odd-header.md"], salusIndex, mode)).text, new RegExp(PHI));
+      assert.equal(await kindOfAsync(() => readVerified(root, ["notes", "tagged.md"], other, mode)), "salus");
+      assert.equal(await kindOfAsync(() => readVerified(root, ["notes", "tagged.md"], reader, mode)), "salus");
+      assert.equal(await kindOfAsync(() => readVerified(root, ["notes", "odd-header.md"], other, mode)), "frontmatter");
+    }
+    for (const dir of [".git", ".claude", ".obsidian"]) {
+      assert.equal(await kindOfAsync(() => readVerified(root, [dir, "x.md"], salusIndex, "whole")), "dot-segment", dir);
+    }
+    assert.equal(await kindOfAsync(() => readVerified(root, ["alias-dot", "x.md"], salusIndex, "whole")), "dot-segment");
+    await put(root, "notes/binary.md", Buffer.from([0x23, 0x00, 0x62]));
+    assert.equal(await kindOfAsync(() => readVerified(root, ["notes", "binary.md"], salusIndex, "whole")), "not-text");
   });
 
   it("refuses non-markdown, oversized and binary files before returning content", async (t) => {

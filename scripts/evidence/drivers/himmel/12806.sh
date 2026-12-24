@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: himmelctl cgroup precheck --host refuses ManagedOOMMemoryPressure=kill while systemd-oomd.service is inactive and names the operator enable command, passes once oomd is active, and cgroup-units.sh nice-recipe prints a nice 10 ananicy rule that leaves kwin_wayland and plasmashell alone.
-# mutate: scripts/himmelctl/lib/cgroup.js:944
+# mutate: scripts/himmelctl/lib/cgroup.js:970
 # not-shown: a real systemd-oomd, a real negative-nice worker scope, the live ananicy-cpp daemon and the host's /etc/ananicy.d
 set -u
 

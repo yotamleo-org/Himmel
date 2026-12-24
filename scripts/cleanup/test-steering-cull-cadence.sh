@@ -49,6 +49,9 @@ chmod +x "$W/preflight.sh"
 export STUB_DIR="$W"
 
 export STEERING_CULL_CLAUDE="$W/claude.sh"
+printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$W/route-ok.mjs"
+printf 'process.exit(3);\n' > "$W/route-fail.mjs"
+export STEERING_CULL_ROUTE_MJS="$W/route-ok.mjs"
 export STEERING_CULL_PREFLIGHT_CMD="$W/preflight.sh"
 export STEERING_CULL_BACKEND=claude-cli
 export STEERING_CULL_STATE_DIR="$W/state"
@@ -84,6 +87,14 @@ has "claude gets plan permission mode" "arg=plan" "$W/argv"
 has "claude is restricted to the Read tool" "arg=--tools" "$W/argv"
 hasnt "claude never gets bypassPermissions" "bypassPermissions" "$W/argv"
 has "claude runs in the repo" "cwd=$P" "$W/argv"
+has "claude gets the routed model" "arg=stub-routed-alias" "$W/argv"
+
+rm -f "$W/argv" "$DOC"
+STEERING_CULL_ROUTE_MJS="$W/route-fail.mjs" bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/run-noroute.out" 2>&1
+check "a failing router exits 1" 1 $?
+[ ! -e "$W/argv" ] && pass "a failing router never calls claude" || fail "claude called with no routed model"
+[ ! -e "$DOC" ] && pass "a failing router writes no doc" || fail "doc written with no routed model"
+has "a failing router says so" "route.mjs gave no model" "$W/run-noroute.out"
 
 rm -f "$W/argv" "$DOC"
 echo "HOLD bank at 91%" > "$W/preflight"

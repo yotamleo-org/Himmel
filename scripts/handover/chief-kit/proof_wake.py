@@ -511,11 +511,7 @@ def row_fired(row, repo, today):
     wake = valid_wake(row)
     if wake:
         return wake_fired(wake, repo, today)
-    due = row.get('due', '')
-    try:
-        return row.get('source_pr') is not None and DAY.match(str(due)) is not None and today >= parse_day(due)
-    except ValueError:
-        raise ReadFailed('the due date %r is not a calendar day' % due) from None
+    return row.get('source_pr') is not None
 
 
 def today_of(now):
@@ -536,9 +532,9 @@ def fired(rows, repo, now):
             failed.append((row['id'], str(exc)))
             continue
         wake = valid_wake(row)
-        by_key.setdefault(row['key'], []).append({'id': row['id'], 'text': row.get('text', ''), 'kind': wake['kind'] if wake else 'date',
+        by_key.setdefault(row['key'], []).append({'id': row['id'], 'text': row.get('text', ''), 'kind': wake['kind'] if wake else 'now',
                                                   'staged': bool(staged_needs(row))})
-    return [{'key': k, 'kind': ','.join(sorted({r['kind'] for r in v})), 'rows': v} for k, v in sorted(by_key.items())], failed
+    return [{'key': k, 'kind': ','.join(sorted({r['kind'] for r in v})), 'rows': v} for k, v in by_key.items()], failed
 
 
 def expired(rows, now, fired_ids=()):
@@ -652,9 +648,7 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
     origin_ts = prior.get('origin_ts') or iso(now)
     today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
     new_wake = {'kind': kind, 'reason': reason, 'origin_ts': origin_ts, 'attempt': attempt}
-    if kind == 'now':
-        due = str(today)
-    else:
+    if kind != 'now':
         expires = parse_day(origin_ts[:10]) + datetime.timedelta(days=WINDOW_DAYS)
         if kind == 'date':
             if wake_day <= today:
@@ -664,7 +658,6 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
         elif expires < today:
             raise Refused(2, 'rewake %s: the wake window ended %s, 14 days after the first wake' % (kind, expires))
         new_wake.update(arg=arg, expires=str(expires))
-        due = arg if kind == 'date' else str(expires)
     if since:
         new_wake['since'] = since
     problem = validate_wake(new_wake)
@@ -673,7 +666,7 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
     new_id = 'o%d' % (len(adds) + 1)
     row = {'op': 'add', 'id': new_id, 'ts': iso(now), 'epoch': now}
     row.update({f: old[f] for f in COPIED if f in old})
-    row.update(identity=identity, proof_wake=new_wake, due=due, rewake_of=old_id)
+    row.update(identity=identity, proof_wake=new_wake, rewake_of=old_id)
     close = {'op': 'close', 'ref': old_id, 'ts': iso(now), 'epoch': now, 'chief': old.get('chief', ''), 'key': 'rewake:' + new_id}
     dump = lambda r: json.dumps(r, ensure_ascii=False, separators=(',', ':'))
     return new_id, [dump(row), dump(close)]
@@ -706,7 +699,7 @@ def one_line(text):
 def window_end(row):
     text = row.get('text', '')
     named = set(BY_DAY.findall(text)) if len(set(ANY_DAY.findall(text))) <= 1 else set()
-    for day in (named if len(named) == 1 else [row.get('due', '')]):
+    for day in named:
         try:
             return parse_day(str(day))
         except ValueError:
@@ -733,7 +726,7 @@ def sweep_disposition(row, today):
             return 'wake', 'date:%s' % end, 'its window runs to %s' % end
         return 'unparsed', '', 'its window ends %s, more than %d days out' % (end, WINDOW_DAYS)
     if len(set(ANY_DAY.findall(text))) > 1:
-        return 'unparsed', '', 'it names several dates and no due'
+        return 'unparsed', '', 'it names several dates'
     if EVENT_WORD.search(text):
         return 'now', '', 'it names an event that may already have happened'
     return 'unparsed', '', 'it names a wait with no end date'

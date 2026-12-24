@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { homeGrants, main, tick, type Options } from "../../station-ops/cgroup-warden";
+import { homeGrants, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
 
 const G = 1024 ** 3;
 const M = 1024 ** 2;
@@ -23,7 +23,7 @@ const SCOPES: Record<string, number[]> = {
   "t3code-claude-none.scope": [9999],
 };
 
-type BoxOpts = { homes?: Record<string, string[]>; observe?: boolean; chiefs?: unknown; usage?: Record<string, [number, number]> };
+type BoxOpts = { batch?: boolean; homes?: Record<string, string[]>; observe?: boolean; chiefs?: unknown; usage?: Record<string, [number, number]> };
 
 function box(opts: BoxOpts = {}) {
   const dir = mkdtempSync(join(tmpdir(), "warden-"));
@@ -45,6 +45,10 @@ function box(opts: BoxOpts = {}) {
       where[u] = d;
     }
   }
+  if (opts.batch) {
+    where["himmel-batch.slice"] = join(root, "himmel.slice", "himmel-batch.slice");
+    mkdirSync(where["himmel-batch.slice"], { recursive: true });
+  }
   mkdirSync(join(dir, ".himmel", "state", "cp"), { recursive: true });
   const chiefs = opts.chiefs === undefined ? { v: 1, chiefs: { x: { threadId: "fx-registry", state: "active" } }, epochs: {} } : opts.chiefs;
   if (chiefs !== null) writeFileSync(join(dir, ".himmel", "state", "cp", "chief-target.json"), typeof chiefs === "string" ? chiefs : JSON.stringify(chiefs));
@@ -54,6 +58,7 @@ function box(opts: BoxOpts = {}) {
   const o: Options = {
     env: { HOME: dir },
     cgroupRoot: root,
+    host: { cpus: 32, mem: 46 * G },
     fleet: async () => FLEET,
     systemctl: (args) => {
       calls.push(args);
@@ -61,6 +66,10 @@ function box(opts: BoxOpts = {}) {
       for (const p of props) {
         const [k, v] = p.split("=");
         if (k === "MemoryMax") writeFileSync(join(where[unit], "memory.max"), `${v === "infinity" ? "max" : v}\n`);
+        if (k === "MemoryHigh" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "memory.high"), `${v}\n`);
+        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v}\n`);
+        if (k === "IOWeight") writeFileSync(join(where[unit], "io.weight"), `default ${v}\n`);
+        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${Number(v.slice(0, -1)) * 1000} 100000\n`);
         if (k === "MemoryLow") writeFileSync(join(where[unit], "memory.low"), `${v}\n`);
       }
       return true;
@@ -133,6 +142,71 @@ describe("cgroup warden", () => {
     expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({});
   });
 
+  const mib = (f: number) => `${Math.floor((46 * G * f) / M) * M}`;
+  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "2400%", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
+  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "1600%", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
+
+  test("agent home slices and himmel-batch.slice get host-scaled parent caps, applied once, and no scope gets them", async () => {
+    const b = box({ batch: true, homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-b1.scope"], bb: ["t3code-claude-j1.scope"] } });
+    await tick(b.o);
+    for (const u of ["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice"]) expect(propsOf(b, u)).toMatchObject(AGENT_SLICE);
+    expect(propsOf(b, "himmel-batch.slice")).toEqual(BATCH_SLICE);
+    for (const u of ["t3code-claude-c1.scope", "t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).not.toHaveProperty("CPUQuota");
+    const slices = b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "slice");
+    expect(slices.map((r) => r.unit).sort()).toEqual(["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice", "himmel-batch.slice"]);
+    expect(slices[0].props).toContain("CPUQuota=2400%");
+    expect(Object.keys(propsOf(b, "t3code-claude-c1.scope"))).toEqual(["MemoryLow"]);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
+  });
+
+  test("a slice whose live values drift is capped again, an observe-mode warden caps no slice", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "max 100000\n");
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
+    const o = box({ batch: true, observe: true });
+    await tick(o.o);
+    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota="))).toBe(false);
+  });
+
+  test("a host without the io controller does not get its slice re-capped every pass", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "io.weight"));
+    rmSync(join(b.at("app-t3code-agents-aa.slice"), "io.weight"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+  });
+
+  test("a slice with no readable cpu files is re-capped when a readable limit drifts, and left alone otherwise", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "cpu.max"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+    writeFileSync(join(b.at("himmel-batch.slice"), "memory.max"), "max\n");
+    await tick(b.o);
+    expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
+  });
+
+  test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
+    expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
+    expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });
+    expect(sliceCaps("agents", { cpus: 4, mem: 8 * G }).CPUQuota).toBe(200);
+    expect(sliceCaps("agents", { cpus: 2, mem: 4 * G }).CPUQuota).toBe(100);
+    expect(sliceCaps("agents", { cpus: 1, mem: 2 * G }).CPUQuota).toBe(100);
+    const big = sliceCaps("agents", { cpus: 64, mem: 128 * G });
+    expect(big.CPUQuota).toBe(4800);
+    expect(big.MemoryMax).toBeLessThan(128 * G * 0.71);
+    expect(big.MemoryHigh).toBeLessThan(big.MemoryMax);
+  });
+
   test("a second pass over applied scopes changes nothing", async () => {
     const b = box();
     await tick(b.o);
@@ -191,8 +265,8 @@ describe("cgroup warden", () => {
     const b = box({ homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-s1.scope"], bb: ["t3code-claude-b1.scope"] } });
     writeFileSync(join(b.at("app-t3code-agents-bb.slice"), "memory.low"), `${G}\n`);
     await tick(b.o);
-    expect(propsOf(b, "app-t3code-agents-aa.slice")).toEqual({ MemoryLow: `${6 * G}` });
-    expect(propsOf(b, "app-t3code-agents-bb.slice")).toEqual({ MemoryLow: "0" });
+    expect(propsOf(b, "app-t3code-agents-aa.slice").MemoryLow).toBe(`${6 * G}`);
+    expect(propsOf(b, "app-t3code-agents-bb.slice").MemoryLow).toBe("0");
   });
 
   test("an OOM-killed worker gives one journal-sourced row", async () => {

@@ -32,9 +32,8 @@
 # origin the harness's go.sh and merge-on-green.sh use.
 # Sibling of check-cr-marker-on-pr-create.sh / block-merged-pr-commit.sh.
 #
-# Exit: 0 allow (incl. every fail-open path), 2 block (stderr shown to model).
-# the PR lookup itself (bounded `gh pr view`) fails CLOSED on a
-# real merge; the CR/CI gates' own API errors stay fail-open.
+# Exit: 0 allow, 2 block (stderr shown to model). On a real merge a missing
+# jq/gh or a failed PR, CI or review-thread read fails CLOSED.
 # Bypass: CR_MERGE_GATE_OK=1 and/or CI_MERGE_GATE_OK=1 in the LAUNCHING shell
 # (each gates its own check independently). CR_PROFILE=none skips the CR gate.
 # The chief-GO and trust-path gates have no bypass (see gates 3 and 4 above).
@@ -52,20 +51,30 @@ gate_anchor() {
 }
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unresolved-cr-merge.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-command -v jq >/dev/null 2>&1 || exit 0
 
-payload=$(cat) || exit 0
+IFS= read -r -d '' payload || true
 
 case "$payload" in
     *merge*|*\\*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*) ;;
     *) exit 0 ;;
 esac
 
-cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
+_deny() { echo "block-unresolved-cr-merge: $1" >&2; exit 2; }
+
+if ! command -v jq >/dev/null 2>&1; then
+    shopt -s nocasematch
+    _raw=${payload//\\[nrt]/ }
+    _raw=${_raw//[\\\"\'\`\$\{\}]/}
+    if [[ $_raw =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_-]|$) ]] && { [[ $_raw =~ merge([^[:alnum:]_]|$) ]] || [[ $_raw == *mergepullrequest* ]]; }; then
+        _deny "jq is not on PATH, so this gh merge command cannot be checked — refusing (GATE INTEGRITY: a missing tool must not read as an allow). Install jq, or use scripts/handover/merge-on-green.sh."
+    fi
+    exit 0
+fi
+
+cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) \
+    || _deny "jq could not parse the hook payload of a command naming merge — refusing (GATE INTEGRITY)."
 cmd=$(printf '%s' "$cmd" | tr -d '\r')
 [ -z "$cmd" ] && exit 0
-
-_deny() { echo "block-unresolved-cr-merge: $1" >&2; exit 2; }
 
 _norm() {
     printf '%s' "$1" | sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g' -e 's/\\//g' -e "s/['\"\$\`{}]//g" | tr '\n' "${2:- }"
@@ -159,7 +168,11 @@ if [ -n "$cwd" ] && command -v git >/dev/null 2>&1; then
 fi
 
 [ -z "$sel" ] && sel="$cwd_branch"
-[ -z "$sel" ] && exit 0
+case "$sel" in
+    ''|*[!0-9]*) reanchor=1 ;;
+    *) reanchor=0 ;;
+esac
+[ -z "$sel" ] && _deny "gh pr merge names no PR and the working directory has no branch to read one from — refusing (GATE INTEGRITY: the CR and CI gates cannot be asked). Pass the PR number. (For help run: gh help pr merge)"
 
 _gate4_bounded() {
     local secs=$1 out=$2 pid ticks=0
@@ -288,7 +301,7 @@ _gh_timed_out && _deny "a gh call binding PR #$sel to its repo timed out (10s bo
 _go_view "$sel" "$repo" || go_meta=""
 go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
 go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
-if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
+if { [ -z "$go_num" ] || [ -z "$go_sha" ]; } && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ] && { [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; }; then
     _go_view "$cwd_branch" "" || go_meta=""
     go_num=$(printf '%s' "$go_meta" | jq -r '.number // empty' 2>/dev/null || true)
     go_sha=$(printf '%s' "$go_meta" | jq -r '.headRefOid // empty' 2>/dev/null || true)
@@ -310,16 +323,27 @@ if ! { [ -r "$SCRIPT_DIR/../lib/review-merge-gate.sh" ] && . "$SCRIPT_DIR/../lib
     _deny "cannot load scripts/lib/review-merge-gate.sh — refusing (the CR gate must fail closed, not silently no-op)"
 fi
 
+gate_err=$(mktemp -t block-unresolved-cr-merge-gerr.XXXXXX) || _deny "cannot create a temp file to read the CR and CI gates' diagnostics — refusing (GATE INTEGRITY)"
+trap 'rm -f "$go_tmp" "$gh_to_flag" "${trust_tmp:-}" "$gate_err"' EXIT
+_strict_degrade() {
+    local line
+    cat "$gate_err" >&2 2>/dev/null
+    line=$(grep -E 'degraded \(.*\) - failing open|degraded\((status|threads) (query|parse) failed|cr-reviewer-gate: degraded \((CodeRabbit status query failed|reviewThreads (query|parse) failed)' "$gate_err" | grep -vE 'checkless PR|critics config unreadable|a reviewer read failed' | head -n 1)
+    [ -z "$line" ] || _deny "the $1 gate could not read what it needs ($line) — refusing (GATE INTEGRITY: a failed read must not read as an allow). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
+}
+
 reason=""
 rc=0
-reason=$(cr_merge_gate "$sel" "$repo") || rc=$?
-if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
+reason=$(cr_merge_gate "$sel" "$repo" 2>"$gate_err") || rc=$?
+if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
-        reason=$(cr_merge_gate "$cwd_branch" "") || rc=$?
+        reason=$(cr_merge_gate "$cwd_branch" "" 2>"$gate_err") || rc=$?
     fi
 fi
+[ "$rc" != "3" ] || _deny "the CR gate could not resolve PR '$sel' (gh pr view failed) — refusing (GATE INTEGRITY). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 _gh_timed_out && _deny "a gh call in the CR gate timed out (10s bound) or could not be bounded — refusing (GATE INTEGRITY: a hung read must not read as an allow). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
+_strict_degrade CR
 if [ "$rc" = "2" ]; then
     echo "block-unresolved-cr-merge: $reason (For help run: gh help pr merge)" >&2
     exit 2
@@ -333,14 +357,16 @@ fi
 
 ci_reason=""
 ci_rc=0
-ci_reason=$(ci_green_gate "$sel" "$repo") || ci_rc=$?
-if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
+ci_reason=$(ci_green_gate "$sel" "$repo" 2>"$gate_err") || ci_rc=$?
+if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ "$reanchor" = "1" ] && [ -n "$cwd_branch" ]; then
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         ci_rc=0
-        ci_reason=$(ci_green_gate "$cwd_branch" "") || ci_rc=$?
+        ci_reason=$(ci_green_gate "$cwd_branch" "" 2>"$gate_err") || ci_rc=$?
     fi
 fi
+[ "$ci_rc" != "3" ] || _deny "the CI gate could not resolve PR '$sel' (gh pr view failed) — refusing (GATE INTEGRITY). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 _gh_timed_out && _deny "a gh call in the CI gate timed out (10s bound) or could not be bounded — refusing (GATE INTEGRITY: a hung read must not read as an allow). Retry, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
+_strict_degrade CI
 if [ "$ci_rc" = "2" ]; then
     echo "block-red-ci-merge: $ci_reason" >&2
     exit 2

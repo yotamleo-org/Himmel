@@ -18,6 +18,7 @@ cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
+  "thread show") jq -c --arg k "$3" '{thread: ([.[] | select(.threadId == $k)] | first), messages: []}' "$STUB_LIST" ;;
   "thread send") echo "$*" >> "$STUB_LOG"; cat >> "$STUB_STDIN" ;;
 esac
 STUB

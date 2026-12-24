@@ -14,7 +14,7 @@ bad() { echo "  FAIL: $1"; printf '%s\n' "${OUT:-}"; FAIL=$((FAIL + 1)); }
 mkdir -p "$ROOT/bin" "$ROOT/noread"
 : > "$ROOT/noread/.env"
 export GH_READ_ENV_ROOT="$ROOT/noread" HIMMEL_SECRETS_KEYRING=off
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GH_BUDGET_FLOOR CHECK_CI_API_FLOOR
 cat > "$ROOT/bin/gh" <<'SH'
 #!/usr/bin/env bash
 set -u
@@ -146,6 +146,19 @@ export CORE=0
 run --run 123 --max-wait 40
 expect_rc 0 'core budget preflight waits before REST fetch'
 if [ -s "$CASE/sleeps" ]; then ok 'core budget wait uses sleep seam'; else bad 'missing core budget wait'; fi
+
+new_case
+fixture completed success completed success > "$CASE/response"
+export CORE=400
+run --run 123 --max-wait 60
+expect_rc 0 'core at 400 waits, then reads the run'
+expect_text 'core=400, floor=500' 'run mode waits under ghq_floor core, not CHECK_CI_API_FLOOR'
+new_case
+fixture completed success completed success > "$CASE/response"
+export CORE=400
+GHQ_SCAN_FLOOR=300 GH_BUDGET_FLOOR=1000 run --run 123 --max-wait 60
+expect_rc 0 'core at 400 over GHQ_SCAN_FLOOR=300 reads the run'
+if [ ! -s "$CASE/sleeps" ]; then ok 'GHQ_SCAN_FLOOR moves the run-mode wait and GH_BUDGET_FLOOR does not'; else bad 'run-mode wait ignored GHQ_SCAN_FLOOR'; fi
 
 new_case
 fixture completed success completed success > "$CASE/response"

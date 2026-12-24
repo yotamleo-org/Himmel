@@ -234,7 +234,7 @@ def build_entry(key, label, rows, bucket, day, merged):
             'why': 'proof wake %s fired for %s' % ('/'.join(sorted({r['kind'] for r in rows})), ids),
             'prior': '%s%s' % (key, ' and its merged PRs ' + merged if merged else ''),
             'scope': 'run each row read-only, write evidence', 'scope_short': 'read-only woken proof, one evidence file',
-            'writes': evidence, 'model': 'claude-sonnet-5-5', 'effort': 'medium', 'profile': 'worker-docs', 'completes': 'no',
+            'writes': evidence, 'model': 'claude-sonnet-5-6', 'effort': 'medium', 'profile': 'worker-docs', 'completes': 'no',
             'proof_rows': [{'id': r['id'], 'text': r['text']} for r in rows]}
 
 

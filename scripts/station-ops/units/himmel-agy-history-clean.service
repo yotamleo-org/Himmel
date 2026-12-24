@@ -1,0 +1,12 @@
+[Unit]
+Description=himmel Antigravity history clean (daily preview)
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+Environment=AGYCLEAN_PROVIDERS_DIR=@PROVIDERS@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/t3/agy-history-clean.sh run --dry-run@RUN_ARGS@
+TimeoutStartSec=1800

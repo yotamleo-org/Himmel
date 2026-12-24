@@ -33,7 +33,7 @@ TARGETS='clear-review-marker.sh cr-scores.sh
 doc-freshness-advisory.sh docs-audit-panel.sh impacted-suites.sh known-findings.sh
 ledger-append.sh orphan-check.sh panel-first-pass.sh pr-check-context.sh
 pr-check-env.sh review-round.sh write-verdicts.sh'
-HTARGETS='scripts/handover/merge-on-green.sh
+HTARGETS='scripts/handover/merge-on-green.sh scripts/handover/merge-fork-pr.sh
 scripts/handover/console-kit/go.sh scripts/handover/chief-kit/go.sh
 scripts/handover/console-kit/himmel-gate.sh scripts/handover/chief-kit/himmel-gate.sh
 scripts/handover/console-kit/write-verdict.sh scripts/handover/chief-kit/write-verdict.sh
@@ -55,6 +55,7 @@ names_target() {
         case "$1" in *[cC][rR]/"${t%.sh}"*) rc=0 ;; esac
     done
     case "$1" in *[hH]andover/merge-on-green*) rc=0 ;; esac
+    case "$1" in *[hH]andover/merge-fork-pr*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/go*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/himmel-gate*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/write-verdict*) rc=0 ;; esac

@@ -51,7 +51,7 @@ tickets not yet started are reported, never silently dropped.
 `/afk-shift`'s dispatch loop polls the marker between dispatches
 — this is the reference implementation. Any other
 long-running dispatch loop (AFK-mode Phase 3's manual runbook,
-autonomous loops) MUST poll the marker the same way, between dispatches:
+autonomous loops) must poll the marker the same way, between dispatches:
 
 ```bash
 if bash scripts/afk/stop-marker.sh check; then

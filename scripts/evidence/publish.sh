@@ -126,7 +126,10 @@ bundle="$(cd "$bundle" 2>/dev/null && pwd -P)"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$ROOT/scripts/lib/himmel-tmp.sh"
 run=""
+tid_pending=""
+ATTACH_BODY="Uploading the side-by-side video for the evidence comment. (upload ${RANDOM}${RANDOM}-$$)"
 cleanup() {
+    [ -z "$tid_pending" ] || tp comment_delete "$slug" "$tid_pending" >/dev/null 2>&1
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
         find "$run" -type d -exec chmod u+rwx -- {} \; 2>/dev/null || true
         find "$run" ! -type l -exec chmod u+rwX -- {} + 2>/dev/null || true
@@ -167,7 +170,8 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SAFE = /^[A-Za-z0-9._-]+$/;
 const FIXTURE = /^fixture-[A-Za-z0-9._-]+\/fixture-[A-Za-z0-9._-]+$/;
 const FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
-const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json'];
+const UPLOAD = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
+const INLINE = /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const refuse = (t, c = 1) => { process.stderr.write(`EVIDENCE-REFUSED ${t}\n`); process.exit(c); };
 const shown = (r) => (SAFE.test(r.split('/').pop()) && r.length < 120 ? r : '<unsafe-name>');
 const [cmd, ...a] = process.argv.slice(2);
@@ -176,7 +180,7 @@ if (cmd === 'sha') {
     process.stdout.write(`${sha(readFileSync(a[0]))}\n`);
 } else if (cmd === 'snap') {
     const [src, dst] = a;
-    const top = new Set(['driver.sh', 'manifest.json', 'release-notes.md', 'EVIDENCE.md']);
+    const top = new Set(['driver.sh', 'manifest.json', 'release-notes.md', 'EVIDENCE.md', 'before-after.mp4']);
     const out = new Set(['EVIDENCE.final.md', 'gate.json', 'published.json']);
     const side = new Set(['screenshot.png', 'recording.mp4', 'transcript.txt', 'final.txt']);
     const dirs = [];
@@ -242,7 +246,7 @@ if (cmd === 'sha') {
     if (!isObj(m)) refuse('manifest-shape');
     if (copy === 'copy') {
         mkdirSync(up, { mode: 0o700 });
-        const map = { 'driver.sh': 'driver.sh', 'manifest.json': 'manifest.json' };
+        const map = { 'driver.sh': 'driver.sh', 'manifest.json': 'manifest.json', 'before-after.mp4': 'before-after.mp4' };
         for (const s of ['before', 'after']) for (const f of FILES) map[`${s}-${f}`] = `${s}/${f}`;
         for (const n of UPLOAD) {
             writeFileSync(join(up, n), readFileSync(join(snap, map[n])), { mode: 0o600 });
@@ -259,6 +263,7 @@ if (cmd === 'sha') {
             if (h !== (m.assets || {})[n] || h !== (((m.sides || {})[s] || {}).files || {})[f]) refuse(`hash-mismatch ${n}`);
         }
     }
+    if (sha(bytes('before-after.mp4')) !== (m.assets || {})['before-after.mp4']) refuse('hash-mismatch before-after.mp4');
     const d = bytes('driver.sh');
     const b = blob(d);
     if (sha(d) !== (m.assets || {})['driver.sh'] || b !== (m.driver || {}).blob || b !== m.sides.before.driver_blob || b !== m.sides.after.driver_blob) refuse('hash-mismatch driver.sh');
@@ -266,14 +271,18 @@ if (cmd === 'sha') {
     const q = /manifest\.json\]\([^)]*\) sha256 `([0-9a-f]{64})`/.exec(readFileSync(join(snap, 'EVIDENCE.md'), 'utf8'));
     if (mh !== want || !q || q[1] !== mh) refuse('hash-mismatch manifest.json');
 } else if (cmd === 'final') {
-    const [snap, dest] = a;
+    const [snap, dest, inline] = a;
     const m = rj(join(snap, 'manifest.json'));
     let bad = false;
+    if (inline && !INLINE.test(inline)) refuse('inline-url');
     const body = readFileSync(join(snap, 'EVIDENCE.md'), 'utf8').replace(/\{\{asset:([^}]*)\}\}/g, (_, n) => {
         if (!UPLOAD.includes(n)) { bad = true; return ''; }
+        if (inline && n === 'before-after.mp4') return inline;
         return `https://github.com/${m.host}/releases/download/${m.tag}/${n}`;
     });
     if (bad) refuse('placeholder');
+    const urls = body.match(/https:\/\/github\.com\/user-attachments\/[^\s)]*/g) || [];
+    if (inline ? urls.length !== 1 || urls[0] !== inline : urls.length > 0) refuse('inline-url');
     writeFileSync(dest, body, { mode: 0o600 });
 } else if (cmd === 'pr') {
     const j = rj(a[0]);
@@ -306,6 +315,23 @@ if (cmd === 'sha') {
     process.stdout.write(best ? `${best}\n` : '\n');
 } else if (cmd === 'comment-json') {
     writeFileSync(a[1], JSON.stringify({ body: readFileSync(a[0], 'utf8') }), { mode: 0o600 });
+} else if (cmd === 'strays') {
+    const [login, text, ...files] = a;
+    for (const f of files) {
+        const j = rj(f);
+        for (const c of Array.isArray(j) ? j : []) {
+            if (isObj(c) && isObj(c.user) && c.user.login === login && typeof c.body === 'string' && c.body.startsWith(text) && !c.body.includes('<!-- himmel:evidence-') && Number.isInteger(c.id)) process.stdout.write(`${c.id}\n`);
+        }
+    }
+} else if (cmd === 'attach-id') {
+    const x = /#issuecomment-([0-9]+)\s*$/.exec(readFileSync(a[0], 'utf8'));
+    if (!x) process.exit(1);
+    process.stdout.write(`${x[1]}\n`);
+} else if (cmd === 'attach-url') {
+    const j = rj(a[0]);
+    const x = isObj(j) && typeof j.body === 'string' ? /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}(?![0-9a-zA-Z-])/.exec(j.body) : null;
+    if (!x || !INLINE.test(x[0])) process.exit(1);
+    process.stdout.write(`${x[0]}\n`);
 } else if (cmd === 'cid') {
     const j = rj(a[0]);
     if (!isObj(j) || !Number.isInteger(j.id) || j.id < 1) process.exit(1);
@@ -344,6 +370,7 @@ GHFX="$run/scratch/ghfx.mjs"
 cat > "$GHFX" <<'JSGHFX'
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, chmodSync, readdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import { createHash } from 'node:crypto';
 const argv = process.argv.slice(2);
 const ui = argv.indexOf('--upload-dir');
 const upDir = ui >= 0 ? argv[ui + 1] : '';
@@ -365,7 +392,8 @@ const tamper = () => {
 const known = { pr_view: () => ({ pr: Number(a[0]), slug: a[1] }), user: () => ({}), host_commits: () => ({ host: a[0] }), release_view: () => ({ tag: a[0], host: a[1] }),
     release_create: () => ({ tag: a[0], host: a[1], prerelease: true, target: 'main' }), asset_get: () => ({ tag: a[0], host: a[1], name: a[2] }),
     release_upload: () => ({ tag: a[0], host: a[1], names: a.slice(2).map((p) => basename(p)), clobber: false }), comments: () => ({ slug: a[0], pr: Number(a[1]), page: Number(a[2]) }),
-    comment_post: () => ({ slug: a[0], pr: Number(a[1]), input: basename(a[2]) }), comment_patch: () => ({ slug: a[0], id: Number(a[1]), input: basename(a[2]) }), comment_get: () => ({ slug: a[0], id: Number(a[1]) }) };
+    comment_post: () => ({ slug: a[0], pr: Number(a[1]), input: basename(a[2]) }), comment_patch: () => ({ slug: a[0], id: Number(a[1]), input: basename(a[2]) }), comment_get: () => ({ slug: a[0], id: Number(a[1]) }),
+    attach_supported: () => ({}), attach_comment: () => ({ slug: a[0], pr: Number(a[1]), file: basename(a[2]) }), comment_delete: () => ({ slug: a[0], id: Number(a[1]) }) };
 if (!known[op]) die(`unknown op ${op}`, 2);
 log(known[op]());
 const f = faults[op];
@@ -419,6 +447,23 @@ if (op === 'pr_view') {
     }
     wr('comments.json', list);
     out(c);
+} else if (op === 'attach_supported') {
+    if (!rd('attach.json')) die('flag --attach not found', 1);
+} else if (op === 'attach_comment') {
+    const list = rd('comments.json') || [];
+    const id = list.reduce((m, x) => Math.max(m, x.id), 1000) + 1;
+    const h = createHash('sha256').update(readFileSync(a[2])).digest('hex');
+    const url = `https://github.com/user-attachments/assets/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+    const html = `https://github.com/${a[0]}/pull/${a[1]}#issuecomment-${id}`;
+    const lead = a[3];
+    list.push({ id, body: faults.attach_no_url ? lead : `${lead}\n\n${url}`, user: { login: user.login }, author_association: user.author_association || 'MEMBER', html_url: html });
+    wr('comments.json', list);
+    if (faults.attach_lost) die('connection lost after the upload', 1);
+    process.stdout.write(`${html}\n`);
+} else if (op === 'comment_delete') {
+    const list = rd('comments.json') || [];
+    if (!list.some((x) => x.id === Number(a[1]))) die('comment not found');
+    wr('comments.json', list.filter((x) => x.id !== Number(a[1])));
 } else if (op === 'comment_get') {
     const c = (rd('comments.json') || []).find((x) => x.id === Number(a[1]));
     if (!c) die('comment not found');
@@ -487,6 +532,9 @@ tp() {
         comment_post) "$GH_BIN" api -X POST "repos/$1/issues/$2/comments" --input "$3" 2>"$errf" ;;
         comment_patch) "$GH_BIN" api -X PATCH "repos/$1/issues/comments/$2" --input "$3" 2>"$errf" ;;
         comment_get) "$GH_BIN" api "repos/$1/issues/comments/$2" 2>"$errf" ;;
+        attach_supported) local help_text; help_text="$("$GH_BIN" pr comment --help 2>"$errf")" && [[ $help_text == *--attach* ]] ;;
+        attach_comment) "$GH_BIN" pr comment "$2" --repo "$1" --body "$4" --attach "$3" 2>"$errf" ;;
+        comment_delete) "$GH_BIN" api -X DELETE "repos/$1/issues/comments/$2" 2>"$errf" ;;
     esac
 }
 tfail() { reject "transport-error $1"; }
@@ -520,7 +568,7 @@ fi
 nj assets "$run/scratch/rel.json" > "$run/scratch/rel.names"
 o="$(nj stage "$snap" "$upload" "$SNAPSHOT_MANIFEST_SHA256" check 2>&1)" || relay "$o" 1
 missing=()
-for n in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json; do
+for n in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json before-after.mp4; do
     if grep -qxF -- "$n" "$run/scratch/rel.names"; then
         tp asset_get "$tag" "$host" "$n" "$dl" >/dev/null || tfail asset_get
         [ "$(nj sha "$dl/$n")" = "$(nj sha "$upload/$n")" ] || reject "asset-differs $n"
@@ -532,25 +580,67 @@ if [ "${#missing[@]}" -gt 0 ]; then
     tp release_upload "$tag" "$host" "${missing[@]}" >/dev/null || tfail release_upload
 fi
 
-nj final "$snap" "$run/final/EVIDENCE.final.md" 2>"$errf" || { reject "placeholder"; }
+o="$(nj final "$snap" "$run/final/EVIDENCE.final.md" 2>&1)" || relay "$o" 1
 [ "$(nj sha "$snap/manifest.json")" = "$SNAPSHOT_MANIFEST_SHA256" ] || reject "hash-mismatch manifest.json"
 bash "$ROOT/scripts/evidence/gate.sh" "$snap" --final-body "$run/final/EVIDENCE.final.md" --report "$run/final/gate.json"; rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 
 tp user > "$run/scratch/user.json" || tfail user
 login="$(nj login "$run/scratch/user.json")" || tfail user
-page=1
 pages=()
-while [ "$page" -le 10 ]; do
-    tp comments "$slug" "$pr" "$page" > "$run/scratch/comments.$page.json" || tfail comments
-    pages+=("$run/scratch/comments.$page.json")
-    [ "$(nj count "$run/scratch/comments.$page.json")" -ge 100 ] || break
-    page=$((page + 1))
-done
+fetch_comments() {
+    local page=1
+    pages=()
+    while [ "$page" -le 10 ]; do
+        tp comments "$slug" "$pr" "$page" > "$run/scratch/comments.$page.json" || tfail comments
+        pages+=("$run/scratch/comments.$page.json")
+        [ "$(nj count "$run/scratch/comments.$page.json")" -ge 100 ] || break
+        page=$((page + 1))
+    done
+}
+sweep_attach() {
+    local id
+    fetch_comments
+    for id in $(nj strays "$login" "$ATTACH_BODY" "${pages[@]}"); do
+        tp comment_delete "$slug" "$id" >/dev/null || tfail comment_delete
+    done
+}
+fetch_comments
 cid="$(nj pick "$login" "${pages[@]}")"
+tid=""
+if tp attach_supported; then
+    if o="$(tp attach_comment "$slug" "$pr" "$upload/before-after.mp4" "$ATTACH_BODY")" && tid="$(printf '%s\n' "$o" | nj attach-id /dev/stdin)" && [ -n "$tid" ]; then
+        tid_pending="$tid"
+        if tp comment_get "$slug" "$tid" > "$run/scratch/attach.json" && inline="$(nj attach-url "$run/scratch/attach.json")" && [ -n "$inline" ]; then
+            o="$(nj final "$snap" "$run/final/EVIDENCE.final.md" "$inline" 2>&1)" || relay "$o" 1
+            bash "$ROOT/scripts/evidence/gate.sh" "$snap" --final-body "$run/final/EVIDENCE.final.md" --report "$run/final/gate.json"; rc=$?
+            [ "$rc" -eq 0 ] || exit "$rc"
+            printf 'EVIDENCE-INLINE %s\n' "$inline" >&2
+        else
+            tp comment_delete "$slug" "$tid" >/dev/null && tid_pending="" || tfail comment_delete
+            tid=""
+            printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
+        fi
+    else
+        sweep_attach
+        tid=""
+        printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
+    fi
+else
+    printf 'EVIDENCE-INLINE unavailable, using the release link\n' >&2
+fi
+
 nj comment-json "$run/final/EVIDENCE.final.md" "$run/final/comment.json" || reject "comment-failed"
-if [ -n "$cid" ]; then
+if [ -n "$tid" ] && [ -z "$cid" ]; then
+    cid="$tid"
     tp comment_patch "$slug" "$cid" "$run/final/comment.json" > "$run/scratch/resp.json" || tfail comment_patch
+    tid_pending=""
+elif [ -n "$cid" ]; then
+    tp comment_patch "$slug" "$cid" "$run/final/comment.json" > "$run/scratch/resp.json" || tfail comment_patch
+    if [ -n "$tid" ]; then
+        tp comment_delete "$slug" "$tid" >/dev/null || tfail comment_delete
+        tid_pending=""
+    fi
 else
     tp comment_post "$slug" "$pr" "$run/final/comment.json" > "$run/scratch/resp.json" || tfail comment_post
 fi

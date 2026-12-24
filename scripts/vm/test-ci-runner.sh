@@ -427,9 +427,6 @@ else
     bad "failed refresh: rc=$rc, gh=$(tr '\n' '|' < "$TMP/log/gh.argv")"
 fi
 
-echo "T16b build stages every file guest-provision installs"
-if sed -n '/^build()/,/^}/p' "$LOOP" | grep -q 'for f in .*egress-refresh.sh'; then ok "build stages egress-refresh.sh into the guest"; else bad "build never stages egress-refresh.sh (guest-provision's install would fail)"; fi
-
 echo "T16c build syncs the guest and refuses an empty wrapper before the hard power-off (the v2 image shipped 0-byte scripts)"
 reset_log
 run_loop build >"$TMP/out" 2>&1
@@ -439,6 +436,13 @@ if [ "$rc" -eq 0 ] && [ "$(tr '\n' '|' < "$TMP/log/vm.calls")" = "restore suite-
 else
     bad "build call order (rc=$rc): $(tr '\n' '|' < "$TMP/log/vm.calls")"
 fi
+echo "T16b build stages every script guest-provision runs or installs"
+# shellcheck disable=SC2016 # $here is the literal text in guest-provision.sh
+needed=$(grep -o '\$here/[A-Za-z0-9._-]*' "$PROVISION" | sed 's#^\$here/##' | sort -u)
+if [ -z "$needed" ]; then bad "found no \$here/ file in guest-provision.sh"; fi
+for f in guest-provision.sh $needed; do
+    if grep -qE "cat > [^ ]*/$f\$" "$TMP/log/ssh.argv"; then ok "build stages $f into the guest"; else bad "build never stages $f (guest provisioning would fail)"; fi
+done
 reset_log
 STUB_EMPTY_WRAPPER=1 run_loop build >"$TMP/out" 2>&1
 rc=$?

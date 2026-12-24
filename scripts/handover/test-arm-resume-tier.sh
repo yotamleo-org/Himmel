@@ -210,11 +210,11 @@ HO_A=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
 rc=$?
 assert_rc "a: unpinned non-chief arm exits 0" 0 "$rc"
-assert_contains "a: guard line reports the routed model, not an opus default" "arm-resume: model=claude-sonnet-5-5 (no --model given; route W2 for kind build" "$out"
+assert_contains "a: guard line reports the routed model, not an opus default" "arm-resume: model=claude-sonnet-5-6 (no --model given; route W2 for kind build" "$out"
 assert_not_contains "a: no opus default" "default to opus" "$out"
 assert_not_contains "a: guard line cites no ruling number" "ruling" "$out"
-assert_model_flag "a: relaunch command carries the routed model" claude-sonnet-5-5 "$out"
-assert_contains "a: relaunch command carries the routed effort" "--effort high " "$out"
+assert_model_flag "a: relaunch command carries the routed model" claude-sonnet-5-6 "$out"
+assert_contains "a: relaunch command carries the routed effort" "--effort medium " "$out"
 assert_not_contains "a: relaunch command carries no fable token" 'fable' "$out"
 
 out=$(run_arm --help 2>&1)
@@ -259,8 +259,8 @@ HO_D1=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D1" --dry-run 2>&1)
 rc=$?
 assert_rc "d1: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d1: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1 for kind chief" "$out"
-assert_model_flag "d1: relaunch command carries Opus" claude-opus-5-5 "$out"
+assert_contains "d1: guard line reports the chief route" "arm-resume: model=claude-opus-5-6 (no --model given; route C1 for kind chief" "$out"
+assert_model_flag "d1: relaunch command carries Opus" claude-opus-5-6 "$out"
 assert_contains "d1: relaunch command carries the chief effort" "--effort medium " "$out"
 assert_not_matches "d1: the relaunch command carries no --model= spelling" '(^|[[:space:]])--model=' "$out"
 
@@ -275,7 +275,7 @@ HO_D3=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D3" --dry-run 2>&1)
 rc=$?
 assert_rc "d3: unpinned chief arm exits 0" 0 "$rc"
-assert_contains "d3: guard line reports the chief route" "arm-resume: model=claude-opus-5-5 (no --model given; route C1" "$out"
+assert_contains "d3: guard line reports the chief route" "arm-resume: model=claude-opus-5-6 (no --model given; route C1" "$out"
 HO_D4=$(make_handover "arm-guard-chief.md")
 out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
@@ -348,13 +348,13 @@ HO_G1=$(make_handover "" '> **Leg kind:** design')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?
 assert_rc "g1: a design worker resume arms" 0 "$rc"
-assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-5 (no --model given; route W5 for kind design" "$out"
-assert_contains "g1: at high effort" "--effort high " "$out"
+assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-6 (no --model given; route W5 for kind design" "$out"
+assert_contains "g1: at medium effort" "--effort medium " "$out"
 HO_G2=$(make_handover "" '> **Leg kind:** build')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G2" --ship-only --dry-run 2>&1)
 rc=$?
 assert_rc "g2: a ship-only resume arms" 0 "$rc"
-assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-5 (no --model given; route W6 for kind ship-only-resume" "$out"
+assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-6 (no --model given; route W6 for kind ship-only-resume" "$out"
 assert_contains "g2: at medium effort" "--effort medium " "$out"
 HO_G3=$(make_handover "" '> **Proof leg:** ACME-1')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G3" --dry-run 2>&1)
@@ -367,7 +367,7 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_G5" --model opus --dry-run
 rc=$?
 assert_rc "g5: an explicit --model still arms" 0 "$rc"
 assert_contains "g5: the explicit pin is kept" "arm-resume: model=opus (explicitly pinned" "$out"
-assert_contains "g5: and the reason names the route it differs from" "route W2 for kind build says claude-sonnet-5-5" "$out"
+assert_contains "g5: and the reason names the route it differs from" "route W2 for kind build says claude-sonnet-5-6" "$out"
 HO_G6=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_G6" --dry-run --ship-only=x 2>&1)
 rc=$?
@@ -377,16 +377,16 @@ HO_H1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H1" --effort low --dry-run 2>&1)
 rc=$?
 assert_rc "h1: --effort low arms an unpinned resume" 0 "$rc"
-assert_contains "h1: the guard line names the explicit effort" "effort low (explicit --effort, over the route's high)" "$out"
+assert_contains "h1: the guard line names the explicit effort" "effort low (explicit --effort, over the route's medium)" "$out"
 assert_contains "h1: the relaunch carries the explicit effort" "--effort low " "$out"
-assert_not_contains "h1: and not the route's" "--effort high " "$out"
+assert_not_contains "h1: and not the route's" "--effort medium " "$out"
 HO_H2=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H2" --model opus --effort xhigh --dry-run 2>&1)
 rc=$?
 assert_rc "h2: --effort xhigh arms a pinned resume" 0 "$rc"
-assert_contains "h2: the guard line names the explicit effort" "effort xhigh (explicit --effort, over the route's high)" "$out"
+assert_contains "h2: the guard line names the explicit effort" "effort xhigh (explicit --effort, over the route's medium)" "$out"
 assert_contains "h2: the relaunch carries the explicit effort" "--effort xhigh " "$out"
-assert_not_contains "h2: and not the route's" "--effort high " "$out"
+assert_not_contains "h2: and not the route's" "--effort medium " "$out"
 HO_H3=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H3" --effort=medium --dry-run 2>&1)
 rc=$?

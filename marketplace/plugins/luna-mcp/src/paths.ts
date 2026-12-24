@@ -37,6 +37,8 @@ export interface PolicyScope {
   vault: boolean;
   roles: readonly string[];
   allowHandoversRead: boolean;
+  /** True only for the salus corpus of a named index: its notes are all salus, so the frontmatter tag refuses nothing there. */
+  salusIndex?: boolean;
 }
 
 export interface VerifyHooks {
@@ -271,7 +273,7 @@ export async function readVerified(
     const prefix = await readFully(fh, prefixLength, 0);
     if (prefix.includes(0)) throw new Denied("not-text");
     const head = prefix.toString("utf8");
-    const verdict = frontmatterVerdict(head);
+    const verdict = scope.salusIndex === true ? "clean" : frontmatterVerdict(head);
     if (verdict === "salus") throw new Denied("salus");
     if (verdict === "unreadable") throw new Denied("frontmatter");
     if (mode === "prefix") return { text: head, size: st.size, mtimeMs: st.mtimeMs, sha256: "" };

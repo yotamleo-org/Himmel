@@ -329,6 +329,7 @@ scripts/test-uninstall-real-home-callers.sh|real tree, selected by the content_r
 scripts/cr/test-pr-check-run.sh|real tree, selected by the scripts/*.sh scan_roots row
 scripts/test-check-plugin-drift.sh|real tree, selected by the *package.json scan_roots row
 scripts/cr/test-pr-check-rounds.sh|fixture root, not the repo tree
+scripts/hooks/test-block-unbounded-tmp-walk.sh|fixture payloads only, never walks the repo tree
 scripts/handover/chief-kit/test-go.sh|fixture root, not the repo tree
 scripts/handover/chief/test-chief-b.sh|fixture root, not the repo tree
 scripts/handover/chief/test-chief.sh|fixture root, not the repo tree
@@ -338,7 +339,8 @@ scripts/handover/test-move-renamed-dirs.sh|fixture root, not the repo tree
 scripts/lanes/bench/scorecard/test-agg-burn.sh|fixture root, not the repo tree
 scripts/release/test-tarball-vs-clone.sh|fixture root, not the repo tree
 scripts/test-tmp-reap.sh|fixture root, not the repo tree
-scripts/test-uninstall-b.sh|fixture root, not the repo tree'
+scripts/test-uninstall-b.sh|fixture root, not the repo tree
+scripts/verify/test-live-receipt.sh|fixture root, not the repo tree'
 
 is15_suites() {
   git -C "$1" ls-files -- 'scripts/**/test-*.sh' 'scripts/test-*.sh' \
@@ -437,7 +439,7 @@ tsel() {
   fi
 }
 
-for m in - fast all impacted; do
+for m in - fast all; do
   out=$(tsel "$m" hook); rc=$?
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' \
      && grepq "$out" -x "reason trust-path: $HOOK"; then
@@ -456,6 +458,32 @@ for m in - fast pr impacted; do
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && ! grepq "$out" '^suite '; then
     pass "IS25: a run-shell-tests.sh PR is full under tier mode $m"
   else fail "IS25: tier mode $m: rc=$rc out: $out"; fi
+done
+
+out=$(tsel impacted hook); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' && grepq "$out" -x "reason trust-path-pr-tier: $HOOK" \
+   && grepq "$out" -x 'tier pr' && grepq "$out" -x "suite $HOOK_T"; then
+  pass "IS32: a non-selector trust-path PR under impacted is impacted plus tier pr, not full"
+else fail "IS32: rc=$rc out: $out"; fi
+
+out=$(tsel pr hook)
+if ! grepq "$out" -x 'tier pr'; then pass "IS32b: pr mode prints no tier line (it is already the pr floor)"
+else fail "IS32b: out: $out"; fi
+
+(
+  cd "$TP" && for f in plan-shards.sh suite-tiers.tsv ci-trust-paths.txt; do
+         git checkout -q -b "sel-$f" refs/remotes/origin/main \
+           && printf '# y\n' >> "scripts/ci/$f" && git add -A && git commit -q -m "edit $f" || exit 1
+       done \
+    && git checkout -q -b sel-ci refs/remotes/origin/main \
+    && mkdir -p .github/workflows && printf '# y\n' > .github/workflows/ci.yml \
+    && git add -A && git commit -q -m "edit ci.yml"
+) || exit 1
+for b in sel-plan-shards.sh sel-suite-tiers.tsv sel-ci-trust-paths.txt sel-ci; do
+  out=$(tsel impacted "$b"); rc=$?
+  if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && grepq "$out" '^reason selector-path: ' && ! grepq "$out" -x 'tier pr'; then
+    pass "IS33: a $b edit (planner, tier list, trust list or workflow) stays FULL under impacted"
+  else fail "IS33: $b: rc=$rc out: $out"; fi
 done
 rm -rf "$TP"
 
@@ -602,5 +630,29 @@ if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full'; then
   pass "IS29: an octopus merge head keeps the given base and stays full"
 else fail "IS29: octopus: rc=$rc out: $out"; fi
 rm -rf "$MB"
+
+out=$(sel "$BASE" "$H_CODE"); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' && ! grepq "$out" 'selector-error' \
+   && [ ! -e "$SB/.git/impacted-memo" ]; then
+  pass "IS30: a base copy without the lister inputs bypasses the memo and stays impacted"
+else fail "IS30: bypass: rc=$rc out: $out"; fi
+
+g checkout -q -B withlib "$BASE"
+mkdir -p "$SB/scripts/lib"
+cp "$SRC_ROOT/scripts/lib/review-default-base.sh" "$SB/scripts/lib/review-default-base.sh"
+cp "$SRC_ROOT/scripts/ci/tree-invariant-suites.txt" "$SB/scripts/ci/tree-invariant-suites.txt"
+g add -A; g commit -q -m "chore: base ships the lister inputs"
+BASE2=$(g rev-parse HEAD)
+g update-ref refs/remotes/origin/main "$BASE2"
+printf '# edit\n' >> "$SB/scripts/tools/foo.sh"
+g commit -q -am "change foo on the new base"
+H_MEMO=$(g rev-parse HEAD)
+out1=$(sel "$BASE2" "$H_MEMO"); rc1=$?
+n_memo=$(find "$SB/.git/impacted-memo" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
+out2=$(sel "$BASE2" "$H_MEMO"); rc2=$?
+if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$out1" = "$out2" ] && [ "$n_memo" = 1 ] \
+   && grepq "$out1" -x 'mode impacted' && grepq "$out1" -x 'suite scripts/test-foo.sh'; then
+  pass "IS31: a base that ships the lister inputs memoises its --shell listing and a hit gives the same verdict"
+else fail "IS31: memo: rc=$rc1/$rc2 n=$n_memo out: $out1 / $out2"; fi
 
 rst_tally

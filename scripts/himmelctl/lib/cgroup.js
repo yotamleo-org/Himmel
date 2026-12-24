@@ -19,7 +19,9 @@ const WARDEN_FLAG = '"$HOME/.himmel/state/cgroup-warden.observe"';
 const WARDEN_WANTS = `"$HOME/.config/systemd/user/default.target.wants/${WARDEN_UNIT}"`;
 const CLASSES_SHELL = 'sed -n \'s/^ *"\\(t3code[^"]*\\)": "\\([a-z]*\\)",\\{0,1\\}$/Id=\\1\\nWardenClass=\\2\\n/p\' "$HOME/.himmel/state/cgroup-warden/classes.json"';
 const RESET_PROPS = ['MemoryHigh=infinity', 'MemoryMax=infinity', 'MemorySwapMax=infinity', 'MemoryLow=0', 'CPUWeight=100'];
+const SLICE_RESET_PROPS = RESET_PROPS.concat(['CPUQuota=', 'IOWeight=100']);
 const BATCH_PREFIX = 'himmel-batch';
+const WARDEN_SLICE_DROPINS = ['CPUWeight', 'CPUQuota', 'IOWeight', 'MemoryHigh', 'MemoryMax'];
 const OBSERVE_GUARD = 'test -e "$HOME/.himmel/state/cgroup-run.observe"';
 const OFF_FILE = '"$HOME/.himmel/state/cgroup-run.off"';
 
@@ -786,7 +788,7 @@ function touchedUnits(env, cls) {
       continue;
     }
     if (!r || !r.unit || !r.dir) continue;
-    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
+    units.set(r.dir, { unit: r.unit, dir: r.dir, cls: r.class, capped: r.class === 'slice' || Boolean(units.get(r.dir) && units.get(r.dir).capped), oomAdj: Boolean(r.oom_adj) || Boolean(units.get(r.dir) && units.get(r.dir).oomAdj) });
   }
   return [...units.values()].filter((t) => !cls || t.cls === cls);
 }
@@ -811,6 +813,22 @@ function restoreOomAdj(unit, dir, env) {
   return failures;
 }
 
+function revertRuntimeCaps(unit, env, sc) {
+  const runtime = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
+  const dir = path.join(runtime, 'systemd', 'user.control', `${unit}.d`);
+  let failures = '';
+  for (const prop of WARDEN_SLICE_DROPINS) {
+    try {
+      fs.rmSync(path.join(dir, `50-${prop}.conf`), { force: true });
+    } catch (err) {
+      failures += `FAIL ${unit}: ${err.message}\n`;
+    }
+  }
+  const reload = sc(['daemon-reload']); // t13b-ok: one-shot reload of the operator's own user manager after reset, no service started
+  if (reload.status !== 0) failures += `FAIL ${unit}: ${reload.error ? reload.error.message : reload.stderr}\n`;
+  return failures;
+}
+
 function reset(o) {
   const env = o.env || process.env;
   const sc = (args) => spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8', env });
@@ -818,8 +836,13 @@ function reset(o) {
   let stderr = '';
   for (const t of touchedUnits(env, o.cls)) {
     if (!fs.existsSync(t.dir)) continue;
-    const set = sc(['set-property', '--runtime', t.unit, ...RESET_PROPS]);
-    if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
+    const armed = t.capped && t.unit === `${BATCH_PREFIX}.slice`;
+    if (armed) {
+      stderr += revertRuntimeCaps(t.unit, env, sc);
+    } else {
+      const set = sc(['set-property', '--runtime', t.unit, ...(t.capped ? SLICE_RESET_PROPS : RESET_PROPS)]);
+      if (set.status !== 0) stderr += `FAIL ${t.unit}: ${set.error ? set.error.message : set.stderr}\n`;
+    }
     if (t.oomAdj) stderr += restoreOomAdj(t.unit, t.dir, env);
     stdout += sc(['show', t.unit, '-p', 'Id', ...WARDEN_PROPS.concat('CPUWeight').flatMap((p) => ['-p', p])]).stdout || '';
   }

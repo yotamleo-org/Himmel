@@ -14,15 +14,15 @@
 # of a CHILD process this script execs (via the forge seam below); it never
 # appears in the command the classifier reads.
 #
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]
+# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]
 #
 # Idempotent: finds an open PR for the current branch (forge_pr_find_open)
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
 # body file, on a body whose first heading is not a passing `## User summary`
-# (scripts/lib/pr_user_summary.py, open and update alike), or when opening (not updating) a PR before /pr-check finished: a
-# cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
+# (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
+# scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
 # the marker hold: its CI, the chief's judge and the signed GO stand in).
 # No retry logic — a classifier denial of THIS invocation is
@@ -46,7 +46,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/forge.sh"
 
 usage() {
-    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park]" >&2
+    echo "Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]" >&2
 }
 
 if [ "$#" -lt 2 ]; then
@@ -59,14 +59,22 @@ BODY_FILE="$1"; shift
 HUMANIZED_BODY=""
 BASE="main"
 PR_PARK=0
+NOTIFY_READY=0
+CHIEF_THREAD=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --base) BASE="${2:-main}"; shift 2 ;;
         --humanized-body) [ "$#" -ge 2 ] || { usage; exit 1; }; HUMANIZED_BODY="$2"; shift 2 ;;
         --pr-park) PR_PARK=1; shift ;;
+        --notify-ready) NOTIFY_READY=1; shift ;;
+        --chief-thread) [ "$#" -ge 2 ] || { usage; exit 1; }; NOTIFY_READY=1; CHIEF_THREAD="$2"; shift 2 ;;
         *) echo "ERR worker-pr-open: unknown arg: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" check ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} >&2 || exit 2
+fi
 
 if [ "$PR_PARK" -eq 1 ] && [ -n "${HIMMEL_HOLD_DOC:-}" ]; then
     WORKER_SESSION_JIRA_STATUS=0 bash "$HERE/../handover/chief-kit/append-results.sh" "$HIMMEL_HOLD_DOC" \
@@ -84,6 +92,7 @@ fi
 
 title=$(cat "$TITLE_FILE") # read-sink-ok: the caller's own title file, passed to gh verbatim
 body=$(cat "$BODY_FILE") # read-sink-ok: the caller's own body file, passed to gh verbatim
+PUBLISH_BODY_FILE="$BODY_FILE"
 
 if [ -z "$body" ]; then
     echo "ERR worker-pr-open: body file is empty: $BODY_FILE" >&2
@@ -99,6 +108,7 @@ fi
 if [ -n "$HUMANIZED_BODY" ]; then
     if python3 -I "$HERE/../../marketplace/plugins/himmel-ops/scripts/humanizer-facts.py" "$BODY_FILE" "$HUMANIZED_BODY"; then
         body=$(cat "$HUMANIZED_BODY")
+        PUBLISH_BODY_FILE="$HUMANIZED_BODY"
     else
         echo "humanizer: rewrite refused or checker unavailable; keeping original PR body" >&2
     fi
@@ -339,12 +349,11 @@ size_note_real() {
 holds_py="$HERE/../handover/chief-kit/holds.py"
 OW_LINE=""
 holds_narrow_check() {
-    local mode="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" rc=0 err off=0
+    local key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo out="" err
     if [ -z "$key" ] || [ -z "$doc" ]; then
         OW_LINE="outside-writes: unavailable (no hold key)"
         return 0
     fi
-    if [ -e "${HOME:-}/.himmel/state/holds/OFF" ]; then off=1; fi
     if ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ] \
         || ! repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
         OW_LINE="outside-writes: unavailable (holds.py cannot run)"
@@ -352,17 +361,10 @@ holds_narrow_check() {
     fi
     repo="${repo%/.git}"
     err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-holds-err.XXXXXX") || { OW_LINE="outside-writes: unavailable (mktemp failed)"; return 0; }
-    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || rc=$?
+    out=$(python3 -I "$holds_py" narrow --check --key "$key" --repo "$repo" --doc "$doc" --base "$BASE" 2>"$err") || true # swallow-ok: an overlap or fault never refuses the PR; the body line and stderr carry it
     OW_LINE=$(printf '%s\n' "$out" | awk '/^outside-writes:/ && !done { print; done = 1 }')
     if [ -z "$OW_LINE" ]; then OW_LINE="outside-writes: unavailable (holds.py gave no answer)"; fi
-    if [ "$mode" = gate ]; then
-        if [ "$rc" -eq 1 ] && [ "$off" -eq 0 ] && grep '^holds:' "$err" >/dev/null; then
-            cat "$err" >&2
-            rm -f "$err"
-            return 1
-        fi
-        cat "$err" >&2
-    fi
+    cat "$err" >&2
     rm -f "$err"
     return 0
 }
@@ -421,6 +423,27 @@ holds_register_park() {
         "LIVE — PR-OPEN-PARKED pr=$1 head=$head_sha" >&2
 }
 
+update_body_check() {
+    local rc=0 toplevel anchor
+    toplevel=$(git rev-parse --show-toplevel) || return 1
+    anchor=$(cd "$HERE/../.." && pwd) || return 1
+    # shellcheck disable=SC1091
+    . "$HERE/../lib/pr-head-reviewed.sh"
+    HIMMEL_REPO="$anchor" pr_prepublish_active "$toplevel" >/dev/null || rc=$?
+    [ "$rc" -ne 3 ] || return 0
+    if [ "$rc" -ne 0 ]; then
+        echo "ERR worker-pr-open: cannot tell whether this repo certifies PR bodies (exit $rc); the PR body is unchanged" >&2
+        return 1
+    fi
+    bash "$HERE/../ci/check-pr-body-local.sh" "$TITLE_FILE" "$PUBLISH_BODY_FILE" >&2 || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    printf '%s\n' "ERR worker-pr-open: the body breaks a rule or could not be checked (see above); the PR body is unchanged. The rules:" \
+        "  - each '## Ticket coverage' line reads '- the ask: done' or '- the ask: deferred -> KEY-123'" \
+        "  - Remaining: is a line of its own, never a list line; it names plain work that is left, without 'owed ->'" \
+        "  - a code change has a line 'RED -> GREEN: what failed before and passes now'" >&2
+    return 1
+}
+
 existing_pr=""
 find_open_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-find-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
 if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
@@ -462,14 +485,28 @@ if [ -z "$existing_pr" ]; then
     # the signed GO stand in for the record. The pending-marker hold above still applies.
     # shellcheck disable=SC1091
     . "$HERE/../lib/pr-head-reviewed.sh"
-    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha"; then
-        echo "ERR worker-pr-open: no /pr-check record for head $head_sha — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
-        exit 1
+    use_raw_body=0
+    if ! pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$PUBLISH_BODY_FILE"; then
+        if [ "$PUBLISH_BODY_FILE" != "$BODY_FILE" ] && pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$BODY_FILE"; then
+            use_raw_body=1
+        else
+            echo "ERR worker-pr-open: no /pr-check record for head $head_sha (or the PR title or body changed since the certificate) — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
+            exit 1
+        fi
     fi
-    if ! holds_narrow_check gate; then
-        echo "ERR worker-pr-open: refused — a file of this PR is held by a live rival (see above); message your chief with the HOLD-ASK line, then open the PR" >&2
-        exit 1
+    if [ "$use_raw_body" = 1 ]; then
+        echo "WARN worker-pr-open: humanized body is not the certified body; falling back to certified original body" >&2
+        PUBLISH_BODY_FILE="$BODY_FILE"
+        body=$(cat "$BODY_FILE") # read-sink-ok: the caller's own certified body file
+        body=$(printf '%s\n' "$body" | awk -v footer="$burn_line" '
+            /^(leg|worker)-burn:/ { if (!written) print footer; written = 1; next }
+            { print }
+            END { if (!written) print footer }
+        ')
+        body_contract_check || exit 1
+        set_pr_size_body_line
     fi
+    holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
     # CodeRabbit-trigger confirmation) into SEPARATE streams —
@@ -499,7 +536,8 @@ else
             exit 1
         fi
     fi
-    holds_narrow_check print
+    update_body_check || exit 1
+    holds_narrow_check
     holds_set_body_line
     measure_pr_size || echo "WARN worker-pr-open: $PR_SIZE_ERR; the body says unmeasured" >&2
     set_pr_size_body_line
@@ -536,3 +574,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+
+if [ "$NOTIFY_READY" -eq 1 ]; then
+    bash "$HERE/../t3/ready-wake.sh" send ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} --pr "$number" --url "$url" --head "$head_sha" >&2 || exit 1
+fi

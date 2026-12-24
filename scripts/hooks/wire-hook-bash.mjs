@@ -46,6 +46,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'guard-bus-store.sh',
   'block-subagent-release-operator.sh',
   'block-station-load-test.sh',
+  'block-unbounded-tmp-walk.sh',
   'guard-pr-check-literal.sh',
   'guard-chief-ctl-role.sh',
   'guard-outside-issue-create.sh',

@@ -109,6 +109,7 @@ printf "%s\n" "$*" >> "$D/systemctl.calls"
 case "$*" in
   *is-system-running*) [ "$(cat "$D/sysrun_rc" 2>/dev/null || echo 0)" = 0 ] && { echo running; exit 0; }; exit 1 ;;
   *reset-failed*) exit 0 ;;
+  *is-active*) [ "$(cat "$D/unit.ActiveState" 2>/dev/null || echo inactive)" = active ] || exit 3; exit 0 ;;
   "--user stop "*) echo stop >> "$D/order"; exit 0 ;;
   *ActiveState*) printf "ActiveState=%s\n" "$(cat "$D/unit.ActiveState" 2>/dev/null || echo inactive)"; exit 0 ;;
   *himmel-batch.slice*) printf "MemoryMax=%s\n" "$(cat "$D/slice_memmax" 2>/dev/null || echo 17179869184)"; exit 0 ;;
@@ -215,7 +216,7 @@ chk 3a "the ledger holds that one row only" 1 "$(lines "$(LEDGER)")"
 chk 3a "row carries the registry envelope" 5 "$(jq -r '[.v, .ts, .host, .source, .kind] | map(select(. != null)) | length' "$(LEDGER)")"
 mk_box 3b; arm; observe; echo 17179869184 > "$D/slice_memmax"
 run_in -- --kind suite -- "$D/cmd"
-chk 3b "observe never reads the batch slice: no systemctl call" 0 "$(lines "$D/systemctl.calls")"
+chk 3b "observe never reads the batch slice: no systemctl call but the exit is-active" 0 "$(grep -vc is-active "$D/systemctl.calls" 2>/dev/null || true)"
 chk 3b "observe: no batch-uncapped row" 0 "$(rowcount "$(LEDGER)" batch-uncapped)"
 
 echo "== 4. enforce: limits from cgroup/values.json, oom_score_adj 700 =="
@@ -406,26 +407,33 @@ chk 7d "an unknown kind does not run the command" 0 "$(lines "$D/cmd.log")"
 
 echo "== 8. run-shell-tests.sh re-execs only on an armed host =="
 rst_run() {
+  mkdir -p "$D/suites"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$D/suites/test-noop.sh"
   (cd "$ROOT" && env -i HOME="$D/home" PATH="$D/bin:/usr/bin:/bin" XDG_CONFIG_HOME="$D/home/.config" XDG_RUNTIME_DIR="$D/run" \
     CGROUP_RUN_PROC_CGROUP="$D/cg" FLEET_SLICE_PROC_CGROUP="$D/cg" CGROUP_RUN_FS="$D/fs" CGROUP_RUN_OOM_ADJ="$D/oom_adj" \
     CGROUP_RUN_VALUES="$VALUES" CGROUP_RUN_RUN_USER_DIR="$D/runuser" HIMMEL_CGROUP_EVENTS_LEDGER="$D/events.jsonl" \
-    SUITE_LOCK=0 "$BASH_ABS" "$RST" --list scripts/lib > "$D/out" 2> "$D/err" < /dev/null)
+    HIMMEL_SUITE_SEMAPHORE_DIR="$D/sem" SUITE_SANDBOX=off SUITE_LOCK=0 "$BASH_ABS" "$RST" --scan-repo-of-script "$@" > "$D/out" 2> "$D/err" < /dev/null)
   RC=$?
 }
 mk_box 8a
-rst_run
-chk 8a "unarmed host: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8a "unarmed host: a run exits 0" 0 "$RC"
 calls_empty 8a
 chk 8a "unarmed host: no row" 0 "$(lines "$(LEDGER)")"
 mk_box 8b; arm; observe
-rst_run
-chk 8b "armed host: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8b "armed host: a run exits 0" 0 "$RC"
 has 8b "armed host: the runner re-ran through the scope" "$D/busctl.calls" 'StartTransientUnit'
 chk 8b "armed host: one scoped row" 1 "$(rowcount "$(LEDGER)" scoped)"
 mk_box 8c; arm; observe; : > "$D/home/.himmel/state/cgroup-run.off"
-rst_run
-chk 8c "kill switch: --list exits 0" 0 "$RC"
+rst_run "$D/suites"
+chk 8c "kill switch: a run exits 0" 0 "$RC"
 calls_empty 8c
+mk_box 8d; arm; observe
+rst_run --list "$D/suites"
+chk 8d "armed host: --list exits 0" 0 "$RC"
+calls_empty 8d
+chk 8d "armed host: --list leaves no scoped row" 0 "$(rowcount "$(LEDGER)" scoped)"
 
 echo "== 9. the ledger append: shared lock, torn tail, modes =="
 mk_box 9a; arm; observe
@@ -474,5 +482,13 @@ mk_box 10c; arm; observe
 mk_stub git 'echo t3/92adaec0-85f5'
 run_in HIMMEL_TICKET=nonsense -- --kind suite -- "$D/cmd"
 chk 10c "no ticket is invented" null "$(rowval "$(LEDGER)" scoped ticket)"
+
+echo "== 11. the scope meta survives an exit while the unit is still active =="
+mk_box 11a; arm; observe
+run_in -- --kind suite -- "$D/cmd"
+chk 11a "unit gone: the meta is removed on exit" 0 "$(find "$D/home/.himmel/state/cgroup-scopes" -name '*.meta' 2>/dev/null | wc -l | tr -d ' ')"
+mk_box 11b; arm; observe; echo active > "$D/unit.ActiveState"
+run_in -- --kind suite -- "$D/cmd"
+chk 11b "unit still active: the meta is retained" 1 "$(find "$D/home/.himmel/state/cgroup-scopes" -name '*.meta' 2>/dev/null | wc -l | tr -d ' ')"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILED"; exit 1; fi

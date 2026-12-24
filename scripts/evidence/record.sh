@@ -15,7 +15,7 @@ refuse() {
 }
 usage() {
     if [ "$mode" = verify ]; then
-        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
+        printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
     printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
@@ -49,7 +49,12 @@ mask_extra_roots() {
     done
 }
 
-[ "$(uname -s)" = Linux ] || refuse "platform: Linux only"
+case "$(uname -s)" in
+    Linux) plat=linux ;;
+    Darwin) plat=darwin ;;
+    *) refuse "platform: unsupported" ;;
+esac
+DARWIN_TRACE=none
 
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
 no_media=0 no_sandbox=0 gh_flag=0
@@ -122,10 +127,13 @@ default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
 git -C "$ROOT" rev-parse -q --verify "$pin^{commit}" >/dev/null 2>&1 || refuse "toolchain-not-main $pin"
 pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
+pin_extra=""
+[ "$plat" != darwin ] || pin_extra="scripts/evidence/pty-record.py scripts/evidence/macos-sandbox.sb"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
     scripts/evidence/compose.mjs scripts/evidence/publish.sh scripts/evidence/prove.sh \
     scripts/handover/chief-kit/redact.mjs scripts/handover/chief-kit/bucket-gitleaks.sh scripts/guardrails/leak-classes.sh \
-    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py .gitleaks.toml; do
+    scripts/lib/session-lane.sh scripts/lib/himmel-tmp.sh scripts/evidence/opened-trace.py scripts/evidence/mutate-resolve.awk .gitleaks.toml \
+    $pin_extra; do
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
@@ -138,13 +146,30 @@ test_flag=false
 { [ -n "$test_gh" ] || [ "$no_sandbox" -eq 1 ] || [ -n "$pin_ref" ]; } && test_flag=true
 
 sys_tool() {
-    local d
-    for d in /usr/bin /bin; do
+    local d dirs="/usr/bin /bin"
+    [ "$plat" != darwin ] || dirs="/opt/homebrew/bin /usr/bin /bin"
+    for d in $dirs; do
         [ -x "$d/$1" ] && { printf '%s\n' "$d/$1"; return 0; }
     done
     return 1
 }
+now_ms() {
+    if [ "$plat" = darwin ]; then
+        "$PYTHON" -I -c 'import time; print(time.time_ns() // 1000000)'
+    else
+        date +%s%3N
+    fi
+}
+darwin_profile() { printf '%s\n' "$ROOT/scripts/evidence/macos-sandbox.sb"; }
 need_sandbox() {
+    if [ "$plat" = darwin ]; then
+        SANDBOX_EXEC="$(sys_tool sandbox-exec)" || refuse "no-sandbox-available"
+        [ -f "$(darwin_profile)" ] || refuse "no-sandbox-available"
+        REALPATH="$(sys_tool realpath)" || refuse "no-sandbox-available"
+        [ -z "${run:-}" ] || [ "$("$REALPATH" "$run" 2>/dev/null)" = "$run" ] || refuse "no-sandbox-available"
+        wrap=()
+        return 0
+    fi
     SYSTEMD_RUN="$(sys_tool systemd-run)" || refuse "no-sandbox-available"
     BWRAP="$(sys_tool bwrap)" || refuse "no-sandbox-available"
     "$BWRAP" --ro-bind / / true >/dev/null 2>&1 || refuse "no-sandbox-available"
@@ -167,6 +192,7 @@ sandbox_base() {
     while IFS= read -r arg; do bwrap_args+=("$arg"); done < <(mask_extra_roots "$ROOT" "$(dirname "$common")")
 }
 if [ -n "$probe_file" ]; then
+    [ "$plat" = linux ] || refuse "no-sandbox-available"
     [ -f "$probe_file" ] && [ ! -L "$probe_file" ] || refuse "probe-failed"
     probe_file="$(cd "$(dirname "$probe_file")" && pwd -P)/$(basename "$probe_file")"
     sys_tool ffprobe >/dev/null || refuse "tool-missing ffprobe"
@@ -182,11 +208,24 @@ if [ -n "$probe_file" ]; then
     exit 0
 fi
 for t in node gitleaks git; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
-TIMEOUT="$(sys_tool timeout)" || refuse "tool-missing timeout"
-SCRIPT="$(sys_tool script)" || refuse "tool-missing script"
-[ "$mode" != verify ] || command -v python3 >/dev/null 2>&1 || refuse "trace-unavailable"
-script_help="$("$SCRIPT" --help 2>&1)"
-case "$script_help" in *log-timing*) ;; *) refuse "tool-missing script" ;; esac
+if [ "$plat" = darwin ]; then
+    TIMEOUT="$(sys_tool timeout || sys_tool gtimeout)" || refuse "tool-missing timeout"
+    for t in git python3; do
+        tool_bin=""
+        for d in /opt/homebrew/bin /usr/bin; do
+            [ -x "$d/$t" ] && "$d/$t" --version >/dev/null 2>&1 && { tool_bin="$d/$t"; break; }
+        done
+        [ -n "$tool_bin" ] || refuse "tool-missing $t"
+    done
+    PYTHON="$(sys_tool python3)"
+    GUEST_BASH="$(sys_tool bash)" || refuse "tool-missing bash"
+else
+    TIMEOUT="$(sys_tool timeout)" || refuse "tool-missing timeout"
+    SCRIPT="$(sys_tool script)" || refuse "tool-missing script"
+    [ "$mode" != verify ] || command -v python3 >/dev/null 2>&1 || refuse "trace-unavailable"
+    script_help="$("$SCRIPT" --help 2>&1)"
+    case "$script_help" in *log-timing*) ;; *) refuse "tool-missing script" ;; esac
+fi
 FFMPEG="${EVIDENCE_FFMPEG:-ffmpeg}"
 if [ "$no_media" -eq 0 ]; then
     command -v "$FFMPEG" >/dev/null 2>&1 || refuse "tool-missing ffmpeg"
@@ -209,19 +248,20 @@ if [ -n "$test_gh" ]; then
         case "$real_dir" in "$base"/*) inside=1 ;; esac
     done
     [ "$inside" -eq 1 ] || refuse "invalid-test-gh"
-    bad_entries="$(find "$real_dir" \( -type l -o \( -type f -perm /111 \) -o \( ! -type d ! -type f \) \) 2>/dev/null)" || refuse "invalid-test-gh"
+    bad_entries="$(find "$real_dir" \( -type l -o \( -type f \( -perm -u+x -o -perm -g+x -o -perm -o+x \) \) -o \( ! -type d ! -type f \) \) 2>/dev/null)" || refuse "invalid-test-gh"
     [ -z "$bad_entries" ] || refuse "invalid-test-gh"
 fi
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$ROOT/scripts/lib/himmel-tmp.sh"
-run="" out_dirty=0 trace_pid=""
+run="" out_dirty=0 trace_pid="" shot_pids=()
 drop_out() {
     rm -rf -- "$out/frames" "$out/final.txt" "$out/transcript.txt" "$out/screenshot.png" "$out/recording.mp4" "$out/side.json" "$out/opened.txt"
 }
 cleanup() {
     local rc=$?
     [ -z "$trace_pid" ] || kill -KILL "$trace_pid" 2>/dev/null
+    for sp in ${shot_pids[@]+"${shot_pids[@]}"}; do pkill -KILL -P "$sp" 2>/dev/null; kill -KILL "$sp" 2>/dev/null; done
     if [ -n "${run:-}" ] && [ -d "$run" ] && [ ! -L "$run" ] && [ -O "$run" ]; then
         find "$run" -type d -exec chmod u+rwx -- {} \; 2>/dev/null || true
         find "$run" ! -type l -exec chmod u+rwX -- {} + 2>/dev/null || true
@@ -306,7 +346,8 @@ if (cmd === 'hash') {
         stable: kv.stable === '1' ? { captures: 2, gap_ms: 500, byte_identical: true } : null,
         text_hashes: textHashes(),
         tools: (kv.tools || '').split(' ').filter(Boolean),
-        ...(kv.mode === 'verify' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
+        ...(kv.platform === 'darwin' ? { platform: 'darwin', ...(kv.trace ? { trace: kv.trace } : {}) } : {}),
+        ...(kv.mode === 'verify' && kv.platform !== 'darwin' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
         files: { 'transcript.txt': fileHash('transcript.txt'), 'screenshot.png': fileHash('screenshot.png'), 'recording.mp4': fileHash('recording.mp4') },
     };
     writeFileSync(join(out, 'side.json'), `${JSON.stringify(side, null, 2)}\n`);
@@ -355,7 +396,8 @@ bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
     case "$t" in
         bun)
-            bun_bin="$(command -v bun)" && [ -x "$bun_bin" ] || refuse "tool-missing bun"
+            if [ "$plat" = darwin ]; then bun_bin="$(sys_tool bun)"; else bun_bin="$(command -v bun)"; fi
+            [ -n "$bun_bin" ] && [ -x "$bun_bin" ] || refuse "tool-missing bun"
             tools="bun" ;;
         *) refuse "tool-missing $t" ;;
     esac
@@ -368,11 +410,12 @@ cols="${size%x*}" rows="${size#*x}"
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
 
 apply_mutant() {
-    local path="${mutate%:*}" line="${mutate##*:}" entry status body bun numstat has_runtime=""
-    [ "$path" != "$mutate" ] && [[ $line =~ ^[1-9][0-9]*$ ]] || refuse "mutate-invalid"
+    local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
+    [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
     [ "${entry#*$'\t'}" = "$path" ] && [ -f "$run/work/$path" ] && [ ! -L "$run/work/$path" ] || refuse "mutate-invalid"
+    line="$(MUT_VALUE="$mutate" awk -f "$HERE/mutate-resolve.awk" "$run/work/$path")" || refuse "mutate-invalid"
     status="$(git -C "$ROOT" -c core.quotePath=false diff --name-status -M "$base" "$ref" 2>/dev/null \
         | awk -F'\t' -v p="$path" '$NF == p { print substr($1, 1, 1) }')"
     case "$status" in
@@ -401,12 +444,18 @@ apply_mutant() {
     case "$path" in
         *.sh) bash -n "$run/work/$path" >/dev/null 2>&1 ;;
         *.py) python3 -I -X "pycache_prefix=$run/scratch/pyc" -m py_compile "$run/work/$path" >/dev/null 2>&1 ;;
-        *.mjs|*.js) node --check "$run/work/$path" >/dev/null 2>&1 ;;
+        *.mjs|*.js|*.cjs) node --check "$run/work/$path" >/dev/null 2>&1 ;;
         *.ts|*.tsx|*.jsx)
-            bun="$(command -v bun)" || refuse "tool-missing bun"
-            "$TIMEOUT" --kill-after=5 60 "$BWRAP" "${bwrap_args[@]}" --ro-bind "$run/work" /run/work --ro-bind "$bun" /run/tools/bin/bun \
-                --chdir /run/work --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
-                --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1 ;;
+            if [ "$plat" = darwin ]; then
+                bun="$(sys_tool bun)" || refuse "tool-missing bun"
+                (cd "$run/work" && "$TIMEOUT" --kill-after=5 60 "$SANDBOX_EXEC" -f "$(darwin_profile)" -D "RUN=$run" \
+                    /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" "$bun" build --no-bundle "./$path" >/dev/null 2>&1)
+            else
+                bun="$(command -v bun)" || refuse "tool-missing bun"
+                "$TIMEOUT" --kill-after=5 60 "$BWRAP" "${bwrap_args[@]}" --ro-bind "$run/work" /run/work --ro-bind "$bun" /run/tools/bin/bun \
+                    --chdir /run/work --unshare-net --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
+                    --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1
+            fi ;;
         *.json) python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=sys.exit)' "$run/work/$path" >/dev/null 2>&1 ;;
         *.css|*.html|*.tsv) true ;;
         *) false ;;
@@ -416,7 +465,26 @@ apply_mutant() {
 side_env="$side"
 [ "$side" != mutant ] || side_env=after
 guest_path=/usr/local/bin:/usr/bin:/bin
-if [ "$no_sandbox" -eq 0 ]; then
+if [ "$plat" = darwin ]; then
+    guest_path=/opt/homebrew/bin:/usr/bin:/bin
+    if [ "$no_sandbox" -eq 0 ]; then
+        need_sandbox
+        [ "$side" != mutant ] || apply_mutant
+        sandbox="sandbox-exec"
+    else
+        [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
+        wrap=()
+        sandbox=none
+    fi
+    inner="cd $(printf '%q' "$run/work") && exec $(printf '%q' "$GUEST_BASH") $(printf '%q' "$run/ev/driver.sh")"
+    guest_env=("HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=en_US.UTF-8 TERM=xterm-256color
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side_env" "EVIDENCE_REPO=$run/work")
+    if [ "$no_sandbox" -eq 0 ]; then
+        rec_cmd=("$SANDBOX_EXEC" -f "$(darwin_profile)" -D "RUN=$run" /usr/bin/env -i "${guest_env[@]}" "$GUEST_BASH" -c "$inner")
+    else
+        rec_cmd=(/usr/bin/env -i "${guest_env[@]}" "$GUEST_BASH" -c "$inner")
+    fi
+elif [ "$no_sandbox" -eq 0 ]; then
     need_sandbox
     sandbox_base
     [ "$side" != mutant ] || apply_mutant
@@ -446,7 +514,7 @@ else
     sandbox=none
 fi
 
-if [ "$mode" = verify ]; then
+if [ "$mode" = verify ] && [ "$plat" = linux ]; then
     python3 -I "$ROOT/scripts/evidence/opened-trace.py" "$run/work" "$run/opened.txt" "$$" > "$run/trace.out" 2>/dev/null &
     trace_pid=$!
     n=0
@@ -457,16 +525,23 @@ if [ "$mode" = verify ]; then
     done
 fi
 
-start_ms="$(date +%s%3N)"
+start_ms="$(now_ms)"
 (
     ulimit -f 10240
     export SHELL=/bin/bash
-    "${wrap[@]+"${wrap[@]}"}" "$TIMEOUT" --kill-after=10 "${EVIDENCE_TIMEOUT:-300}" \
-        "$SCRIPT" -q -e -E never --log-out "$run/raw.log" --log-timing "$run/timing.log" -c "$cmd_str" \
-        </dev/null >/dev/null 2>"$run/script.err"
+    if [ "$plat" = darwin ]; then
+        cd "$run/work" || exit 97
+        "$TIMEOUT" --kill-after=10 "${EVIDENCE_TIMEOUT:-300}" \
+            "$PYTHON" -I "$ROOT/scripts/evidence/pty-record.py" --log-out "$run/raw.log" --log-timing "$run/timing.log" --size "${cols}x${rows}" -- "${rec_cmd[@]}" \
+            </dev/null >/dev/null 2>"$run/script.err"
+    else
+        "${wrap[@]+"${wrap[@]}"}" "$TIMEOUT" --kill-after=10 "${EVIDENCE_TIMEOUT:-300}" \
+            "$SCRIPT" -q -e -E never --log-out "$run/raw.log" --log-timing "$run/timing.log" -c "$cmd_str" \
+            </dev/null >/dev/null 2>"$run/script.err"
+    fi
 )
 drv_rc=$?
-duration_ms=$(($(date +%s%3N) - start_ms))
+duration_ms=$(($(now_ms) - start_ms))
 trace_rc=0
 if [ -n "$trace_pid" ]; then
     kill -TERM "$trace_pid" 2>/dev/null
@@ -481,7 +556,7 @@ if [ "$drv_rc" -eq 153 ] || [ "$raw_size" -ge 10485760 ]; then refuse "output-ca
 if [ -s "$run/script.err" ] || [ ! -f "$run/raw.log" ] || [ ! -f "$run/timing.log" ]; then
     refuse "script-error $(wc -c < "$run/script.err" 2>/dev/null || echo 0)"
 fi
-if [ "$mode" = verify ]; then
+if [ "$mode" = verify ] && [ "$plat" = linux ]; then
     [ "$trace_rc" -eq 0 ] && [ -f "$run/opened.txt" ] || refuse "trace-unavailable"
 fi
 
@@ -509,7 +584,12 @@ esac
 rm -f "$run/payload.txt"
 
 scrubs=("/home/work=<repo>" "/home/evidence=~" "/run/evidence/driver.sh=<driver>") # leak-allow: home-path | env-literal-ok: fixed guest scrub map
-if [ "$no_sandbox" -eq 1 ]; then scrubs+=("$run/work=<repo>" "$run/home=~" "$run/ev/driver.sh=<driver>"); fi
+if [ "$no_sandbox" -eq 1 ] || [ "$plat" = darwin ]; then
+    scrubs+=("$run/work=<repo>" "$run/home=~" "$run/ev/driver.sh=<driver>")
+    if [ "$plat" = darwin ]; then
+        case "$run" in /private/*) ;; *) scrubs+=("/private$run/work=<repo>" "/private$run/home=~" "/private$run/ev/driver.sh=<driver>") ;; esac
+    fi
+fi
 side_title="$(printf '%s' "$side" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')"
 rd_err="$(node "$ROOT/scripts/evidence/render.mjs" --raw "$run/raw.log" --timing "$run/timing.log" --size "$size" \
     --label "$side_title ${ref:0:12}" --claim "$claim_text" --scrub "${scrubs[@]}" --out "$run/render" 2>&1 >/dev/null)" || relay "$rd_err" "scanner-error"
@@ -537,7 +617,7 @@ drop_out
 mkdir -p "$out/frames" || refuse "scratch-unavailable"
 cp "$run/render/transcript.txt" "$run/render/final.txt" "$out/" || refuse "scratch-unavailable"
 cp "$run"/render/frames/*.txt "$out/frames/" || refuse "scratch-unavailable"
-[ "$mode" != verify ] || cp "$run/opened.txt" "$out/opened.txt" || refuse "scratch-unavailable"
+[ "$mode" != verify ] || [ "$plat" != linux ] || cp "$run/opened.txt" "$out/opened.txt" || refuse "scratch-unavailable"
 hashes_before="$(node "$run/scratch/evh.mjs" hash "$out")" || refuse "scratch-unavailable"
 
 stable=0
@@ -558,21 +638,49 @@ if [ "$no_media" -eq 0 ]; then
     fi
     [ -n "$BROWSER" ] || refuse "tool-missing chromium"
     (umask 077 && mkdir "$run/chrome" "$run/chrome-home") || refuse "scratch-unavailable"
-    shot() {
-        env -i PATH=/usr/bin:/bin HOME="$run/chrome-home" "$BROWSER" --headless --incognito --disable-extensions \
-            --disable-background-networking --no-first-run --disable-gpu --hide-scrollbars --user-data-dir="$run/chrome" \
+    shot_slot() {
+        env -i PATH=/usr/bin:/bin HOME="$3-home" "$BROWSER" --headless --incognito --disable-extensions \
+            --disable-background-networking --no-first-run --disable-gpu --hide-scrollbars --user-data-dir="$3" \
             "--host-resolver-rules=MAP * ~NOTFOUND" --window-size=1920,1080 --screenshot="$1" "file://$2" </dev/null >/dev/null 2>&1
-        [ -s "$1" ] || refuse "media-failed"
+        [ -s "$1" ]
     }
+    shot() {
+        shot_slot "$1" "$2" "$run/chrome" || refuse "media-failed"
+    }
+    shot_wait() {
+        local sp shot_bad=0
+        for sp in ${shot_pids[@]+"${shot_pids[@]}"}; do wait "$sp" || shot_bad=1; done
+        shot_pids=()
+        [ "$shot_bad" -eq 0 ] || refuse "media-failed"
+    }
+    chrome_jobs="${EVIDENCE_CHROMIUM_JOBS:-4}"
+    case "$chrome_jobs" in ""|*[!0-9]*|0) chrome_jobs=1 ;; esac
     shot "$run/cap1.png" "$run/render/final.html"
     sleep 0.5
     shot "$run/cap2.png" "$run/render/final.html"
     cmp -s "$run/cap1.png" "$run/cap2.png" || refuse "unstable-still" 1
     stable=1
     last_html="$(find "$run/render/frames" -name '*.html' | sort | tail -n 1)"
+    slot=0
     for h in "$run"/render/frames/*.html; do
-        if [ "$h" = "$last_html" ]; then cp "$run/cap1.png" "${h%.html}.png"; else shot "${h%.html}.png" "$h"; fi
+        if [ "$h" = "$last_html" ]; then
+            cp "$run/cap1.png" "${h%.html}.png"
+            continue
+        fi
+        prof="$run/chrome"
+        if [ "$slot" -gt 0 ]; then
+            prof="$run/chrome-s$slot"
+            [ -d "$prof" ] || (umask 077 && mkdir "$prof" "$prof-home") || refuse "scratch-unavailable"
+        fi
+        shot_slot "${h%.html}.png" "$h" "$prof" &
+        shot_pids+=("$!")
+        slot=$((slot + 1))
+        if [ "$slot" -ge "$chrome_jobs" ]; then
+            shot_wait
+            slot=0
+        fi
     done
+    shot_wait
     "$FFMPEG" -y -v error -nostdin -f concat -safe 0 -i "$run/render/frames.ffconcat" -c:v libx264 -pix_fmt yuv420p -r 8 \
         -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 \
         -movflags +faststart "$run/raw.mp4" </dev/null >/dev/null 2>&1 || refuse "media-failed"
@@ -586,5 +694,6 @@ fi
 
 node "$run/scratch/evh.mjs" side "$out" "mode=$mode" "side=$side" "recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "ref=$ref" \
     "driver_path=$driver_path" "driver_blob=$driver_blob" "driver_file=$run/ev/driver.sh" "exit=$drv_rc" "claim=$claim" \
-    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" || refuse "scratch-unavailable"
+    "duration_ms=$duration_ms" "size=$size" "sandbox=$sandbox" "toolchain=$toolchain" "test=$test_flag" "stable=$stable" "tools=$tools" \
+    "platform=$plat" "trace=$([ "$plat" = darwin ] && [ "$mode" = verify ] && [ "$DARWIN_TRACE" = none ] && printf '%s' deferred-linux)" || refuse "scratch-unavailable"
 printf 'EVIDENCE-RECORDED side=%s claim=%s\n' "$side" "$claim_kind"

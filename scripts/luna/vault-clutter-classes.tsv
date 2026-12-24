@@ -1,0 +1,24 @@
+# class	glob	suggested owner
+# glob: * crosses /, ? is one character, matched case-insensitively against the vault-relative path.
+# A leading / anchors the glob at the vault root and keeps * inside one path segment.
+# The first matching row wins. A class name starting with @ is not a report row: @not-curated
+# marks files that are never counted as curated notes (the sources that links are read from).
+critic-rounds	*.critic-*.md	minerva closure rounds: archive once the spec merges
+critic-rounds	*/critic-round-*	minerva closure rounds: archive once the spec merges
+critic-rounds	critic-round-*	minerva closure rounds: archive once the spec merges
+run-state-root	/*run-state*	the cadence that writes it: prune after its resume window
+run-state-root	/*.state.json	the cadence that writes it: prune after its resume window
+scratch-and-screenshots	scratch/*	operator: review and delete
+scratch-and-screenshots	*/scratch/*	operator: review and delete
+scratch-and-screenshots	_scratch/*	operator: review and delete
+scratch-and-screenshots	*/_scratch/*	operator: review and delete
+scratch-and-screenshots	screenshots/*	operator: review and delete
+scratch-and-screenshots	*/screenshots/*	operator: review and delete
+graph-dumps	graphify-out/*	luna-index-hygiene.sh --offload-root moves it out of the vault
+graph-dumps	*/graphify-out/*	luna-index-hygiene.sh --offload-root moves it out of the vault
+graph-dumps	60-maps/graph/*	graphmap-cadence.sh: regenerable export, offload or ignore
+graduated-clips	clippings/_done/*	archive-clips: retire past the archive window
+@not-curated	sessions/*	session transcripts, not curated notes
+@not-curated	handovers/*	operational handover trees, not curated notes
+@not-curated	.obsidian/*	editor settings
+@not-curated	clippings/_synthesis/*	generated synthesis proposals

@@ -1001,9 +1001,8 @@ for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
        GEMINI_QUOTA_NOW=1795000000 GEMINI_QUOTA_STATE_FILE="$W/gq-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 bash "$SUT" </dev/null 2>"$W/err.log")"
 done
 
-bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
 # shellcheck disable=SC2031
-check "burst: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+rm -f "$USAGE_LIFT_FILE"
 burst_decide() {
   CADENCE_USAGE_CACHE="$1/c.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/burst-ledger.jsonl" \
     CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
@@ -1017,7 +1016,7 @@ burst_verdict() {
   [ -z "${6:-}" ] || printf '%s %s\n' "$((now - 600))" "$6" >> "$d/usage-burst-history.tsv"
   burst_decide "$d"
 }
-check "burst: degraded, +10 in 57 min, standing lift valid -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
+check "burst: degraded, +10 in 57 min, no lift -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 check "burst: refusal names the cap variable" 1 "$(grep -c 'CADENCE_USAGE_BURST_CAP of 3 points' "$W/err.log")"
 burst_rows() { wc -l < "$W/burst-ledger.jsonl" | tr -d ' '; }
 burst_rows_before="$(burst_rows)"
@@ -1056,6 +1055,33 @@ check "burst: off still enforces the weekly ceiling -> SKIPPED-BANK" SKIPPED-BAN
   "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 100 10)"
 check "burst: unrelated ceiling refusal omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
+
+bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
+# shellcheck disable=SC2031
+check "burst lift: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+check "burst lift: standing lift, degraded +10 in 57 min -> PROCEED" PROCEED "$(burst_verdict null 20 10)"
+check "burst lift: standing lift warns on stderr" 1 \
+  "$(grep -cF 'warning: seven_day rose 10% to 20% within the hour' "$W/err.log")"
+check "burst lift: standing lift names the lift in the warning" 1 \
+  "$(grep -cF 'proceeding because usage-lift is active' "$W/err.log")"
+check "burst lift: standing lift prints no skip line" 0 "$(grep -c 'skipping worker=' "$W/err.log")"
+check "burst lift: standing lift ledger row is PROCEED with lift:true" true \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq '.verdict == "PROCEED" and .lift == true')"
+check "burst lift: standing lift, seven_day 100 still -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+check "burst lift: standing lift, burst cap off -> PROCEED" PROCEED \
+  "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 20 10)"
+check "burst lift: standing lift, burst cap off prints no burst warning" 0 \
+  "$(grep -c 'warning: seven_day rose' "$W/err.log")"
+write_lift $((NOW+3600)) "$ACCT"
+# shellcheck disable=SC2031
+check "burst lift: window lift is installed" false "$(jq -r '.standing // false' "$USAGE_LIFT_FILE")"
+check "burst lift: window lift, degraded +10 in 57 min -> PROCEED" PROCEED "$(burst_verdict null 20 10)"
+check "burst lift: window lift warns on stderr" 1 \
+  "$(grep -cF 'warning: seven_day rose 10% to 20% within the hour' "$W/err.log")"
+check "burst lift: window lift, seven_day 100 still -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+# shellcheck disable=SC2031
+rm -f "$USAGE_LIFT_FILE"
+check "burst lift: lift cleared, same burst -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 
 # shellcheck disable=SC2031
 rm -f "$USAGE_LIFT_FILE"
@@ -1183,7 +1209,7 @@ STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
@@ -1200,7 +1226,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.json" ;; esac
+    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
@@ -1215,7 +1241,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.json" ;; esac
+    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq
@@ -1246,5 +1272,75 @@ refresh_run; refresh_run
 check "spare: a stale cache is refreshed once and not again within 5 minutes" 1 "$(wc -l < "$W/oauth-calls" 2>/dev/null | tr -d ' ')"
 STAMP=$real spare_cache 40 $((real+72*H)) 0 $((real+72*H)); rm -f "$W/oauth-calls"; refresh_run
 check "spare: a fresh cache is not refreshed" no "$([ -e "$W/oauth-calls" ] && echo yes || echo no)"
+
+cat > "$W/swap-producer.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '%s' "${USAGE_FORCE_REFRESH:-}" > "$SWAP_SEEN"
+if [ "${USAGE_FORCE_REFRESH:-}" = 1 ] && [ -n "${SWAP_NEW:-}" ]; then printf '%s' "$SWAP_NEW" > "$CLAUDE_USAGE_CACHE"; fi
+EOF
+chmod +x "$W/swap-producer.sh"
+swap_run() {
+  printf '{"five_hour":{},"seven_day":{"utilization":0},"primaries_refreshed_at":%s,"account":"%s"}' "$NOW" "$1" > "$W/swap.json"
+  rm -f "$W/swap-seen"
+  SWAP_SEEN="$W/swap-seen" SWAP_NEW="$2" CADENCE_USAGE_CACHE="$W/swap.json" CADENCE_USAGE_PRODUCER="$W/swap-producer.sh" \
+    CADENCE_USAGE_LEDGER="$W/swap.jsonl" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+NOW=$(date +%s)
+fresh="{\"five_hour\":{},\"seven_day\":{\"utilization\":0},\"primaries_refreshed_at\":$NOW,\"account\":\"$ACCT\"}"
+check "account swap -> forced refresh, then PROCEED" PROCEED "$(swap_run deadbeefdeadbeef "$fresh")"
+check "account swap -> producer saw USAGE_FORCE_REFRESH=1" 1 "$(cat "$W/swap-seen")"
+check "account swap, probe fails -> BANK-UNKNOWN" BANK-UNKNOWN "$(swap_run deadbeefdeadbeef "")"
+check "same account -> PROCEED" PROCEED "$(swap_run "$ACCT" "")"
+check "same account -> refresh not forced" "" "$(cat "$W/swap-seen")"
+
+NULL_CLAUDE="$W/null-claude.js"
+cat > "$NULL_CLAUDE" <<'NULL_EOF'
+#!/usr/bin/env node
+const { createInterface } = require("node:readline");
+const reply = (id, response) => process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: id, response } }) + "\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.request.subtype === "initialize") return reply(m.request_id, { commands: [], account: {} });
+  if (m.request.subtype === "get_usage") reply(m.request_id, { rate_limits_available: true, rate_limits: null });
+});
+setInterval(() => {}, 1000);
+NULL_EOF
+chmod +x "$NULL_CLAUDE"
+null_probe_verdict() {
+  printf '{"account":"%s","five_hour":{"utilization":%s},"seven_day":{"utilization":%s},"primaries_refreshed_at":%s}' "$ACCT" "$1" "$2" "$3" > "$W/np.json"
+  rm -f "$W/np.json.probe-failed"
+  CADENCE_USAGE_CACHE="$W/np.json" CLAUDE_USAGE_PROBE_BIN="$NULL_CLAUDE" CLAUDE_USAGE_PROBE_TIMEOUT_MS=4000 \
+  CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" \
+    bash "$SUT" </dev/null 2>"$W/err.log"
+}
+check "13097: a stale low-utilisation cache stays BANK-STALE when the probe has no limits to report" BANK-STALE "$(null_probe_verdict 25 25 $((NOW-7200)))"
+check "13097: a stale high-utilisation cache stays refused when the probe has no limits to report" BANK-STALE "$(null_probe_verdict 95 95 $((NOW-7200)))"
+check "13097: the probe's no-limits reason is recorded for the operator" "claude-usage-probe: CLI has no rate limits to report right now" "$(head -n 1 "$W/np.json.probe-failed" 2>/dev/null)"
+check "13097: a fresh over-cap cache is still SKIPPED-BANK when the probe has no limits to report" SKIPPED-BANK "$(null_probe_verdict 95 95 "$(date +%s)")"
+check "13097: a fresh under-cap cache still PROCEEDs" PROCEED "$(null_probe_verdict 25 25 "$(date +%s)")"
+
+t3_verdict() {
+  local at i
+  at=$(jq -rn --argjson t "$(($(date +%s) - $3))" '$t | todateiso8601')
+  mkdir -p "$HOME/.t3/caches"
+  printf '%s' '{"oauthAccount":{"accountUuid":"uuid-bank-preflight-test","emailAddress":"a@example.invalid","organizationUuid":"org-1"}}' > "$HOME/.claude.json"
+  for i in "" _chief; do
+    printf '{"driver":"claudeAgent","enabled":true,"auth":{"status":"authenticated","email":"a@example.invalid","workspaceId":"org-1"},"usageLimits":{"checkedAt":"%s","windows":[{"id":"five_hour","label":"Session","usedPercent":%s},{"id":"seven_day","label":"Weekly","usedPercent":%s}]}}' \
+      "$at" "$1" "$2" > "$HOME/.t3/caches/claudeAgent$i.json"
+  done
+  null_probe_verdict 25 25 $((NOW-7200))
+  rm -rf "$HOME/.t3"
+}
+check "13097: a stale cache PROCEEDs on a fresh under-cap T3 Code reading" PROCEED "$(t3_verdict 30 40 120)"
+check "13097: a T3 Code reading of an exhausted five_hour is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 100 40 120)"
+check "13097: a T3 Code reading of an exhausted seven_day is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 30 100 120)"
+check "13097: a T3 Code reading past the age limit stays BANK-STALE" BANK-STALE "$(t3_verdict 30 40 3600)"
+
+printf '%s\n' '#!/usr/bin/env bash' 'echo "WARN usage-cache-producer: usage fetch failed (claude-usage-probe: spawn failed: EPERM); keeping previous cache" >&2' > "$W/producer-warns.sh"
+printf '%s' "$(stamp_account "$(fx 10 20 "$(date +%s)" "")")" > "$W/warn.json"
+CADENCE_USAGE_CACHE="$W/warn.json" CADENCE_USAGE_PRODUCER="$W/producer-warns.sh" CADENCE_USAGE_LEDGER="$W/ledger.jsonl" FLEET_PS_CMD="$NO_FLEET" \
+  bash "$SUT" </dev/null >/dev/null 2>"$W/warn.err"
+check "13036: the usage probe's failure reason reaches the preflight's stderr" "1" "$(grep -c 'spawn failed: EPERM' "$W/warn.err")"
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  claudeCacheReadings,
   formatBankAnnotation,
   formatMeasured,
   formatUnmeasurable,
@@ -509,4 +510,34 @@ test('bank-status does not refresh when CODEX_USAGE_CACHE is overridden without 
   const dir = makeTmpDir('lane-bank-refresh-seam-');
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: join(dir, 'missing.json') });
   assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+});
+
+test('an idle 5h window reads as 0% only beside a live weekly window in a fresh, account-matched cache', () => {
+  const dir = makeTmpDir('bank-status-idle-');
+  const config = join(dir, 'account.json');
+  writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: 'uuid-idle' } }));
+  const env = { CLAUDE_ACCOUNT_CONFIG: config };
+  const account = createHash('sha256').update('uuid-idle').digest('hex').slice(0, 16);
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const state = (over) => {
+    const cache = { five_hour: {}, seven_day: { utilization: 0, resets_at: nowSec + 3600 }, primaries_refreshed_at: nowSec, account, ...over };
+    const active = { ok: true, path: { kind: 'subscription', windows: ['5h', 'weekly'] } };
+    return guardState({ kind: 'measured', readings: claudeCacheReadings(cache, nowMs, env).readings }, active, 90);
+  };
+  assert.equal(state({}), 'funded');
+  assert.equal(state({ seven_day: { utilization: 95, resets_at: nowSec + 3600 } }), 'spent');
+  for (const over of [
+    { seven_day: undefined },
+    { seven_day: {} },
+    { seven_day: { utilization: 0, resets_at: nowSec - 1 } },
+    { seven_day: { utilization: 'x', resets_at: nowSec + 3600 } },
+    { five_hour: undefined },
+    { five_hour: { error: 'x' } },
+    { five_hour: { utilization: 12, resets_at: nowSec - 1 } },
+    { primaries_refreshed_at: undefined },
+    { primaries_refreshed_at: nowSec - 3600 },
+    { account: 'deadbeefdeadbeef' },
+    { account: null },
+  ]) assert.equal(state(over), 'unknown', JSON.stringify(over));
 });

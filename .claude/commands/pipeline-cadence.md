@@ -37,7 +37,7 @@ armed-but-wrong-model cadence is visible.
 
 **Auto-approve injection.** The runs fire in the luna vault cwd,
 which has no himmel `.claude/settings.json` — so without help, an autonomous run
-would STALL on the compound-bash permission prompt (the static
+would stall on the compound-bash permission prompt (the static
 matcher bails on any `$var`/`$()`/pipe/compound command, and a `< /dev/null` run has
 nobody to answer the prompt). At **arm time** the runner writes a tiny
 `cadence-settings.json` next to the `.sh` runners that wires himmel's
@@ -51,7 +51,7 @@ restores the auto-approve posture in the luna cwd. The fragment is created on
 - **Dedup safeguard:** `arm` refuses (rc=3) if any `HIMMEL-Pipeline-*` task
   already exists; `--force` deletes + replaces (never duplicates).
 - **Fail-closed:** any nonzero rc from the dedup listing (`crontab -l`)
-  is fatal (rc=2, stderr printed) UNLESS it matches a trusted empty
+  is fatal (rc=2, stderr printed) unless it matches a trusted empty
   signature (rc=1 with empty stderr, or the standard
   `no crontab for <user>` stderr) — a
   failed listing is never silently treated as "nothing armed", so arm

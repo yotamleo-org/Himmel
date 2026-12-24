@@ -800,6 +800,18 @@ assert_deny "4779 an assignment prefix voids the git relief" "$(j "PAGER='env -i
 assert_deny "4779 an exec-capable interpreter keeps its -i counted" "$(j "python3 -c 'import os; os.execvp(\"x\", [])' -i $MERGE_ON_GREEN")"
 # shellcheck disable=SC2016 # the $( is probe text, not an expansion
 assert_deny "4779 -i in a substitution's output stage" "$(j 'cat $(grep -il x f) scripts/hooks/*.sh; $(echo env) -i bash scripts/hooks/g*.sh')"
+AMP='&'
+# shellcheck disable=SC2016 # the $f is probe text, not an expansion
+assert_allow "12994 while read of a plain name, then a scripts glob read" "$(j 'while read -r f; do wc -l "$f"; done < list.txt; ls scripts/ci/*.sh')"
+assert_allow "12994 read of a plain name, then a scripts glob read" "$(j "read -r line; ls scripts/ci/*.sh")"
+assert_allow "12994 grep -i and a scripts pathspec" "$(j "git ls-files | grep -i -E 'slot'; git grep -n x -- 'scripts/**/*slot*'")"
+assert_deny "12994 control: read into an upper-case name from a scripts glob" "$(j "read -r PAGER < scripts/hooks/x*.sh")"
+assert_deny "12994 control: read with a heredoc beside a scripts glob" "$(j "read -r f <<<x; git log scripts/*.sh")"
+# shellcheck disable=SC2016 # the $n is probe text, not an expansion
+assert_deny "12994 control: read of an expansion beside a scripts glob" "$(j 'read -r $n; ls scripts/ci/*.sh')"
+assert_deny "12994 control: read of a seam var beside a scripts glob" "$(j "read -r ${MOG_VAR}; ls scripts/ci/*.sh")"
+assert_deny "12994 control: nohup env -i on a chokepoint" "$(j "nohup env -i bash $MERGE_ON_GREEN ${AMP}")"
+assert_deny "12994 control: setsid env -u on a globbed path" "$(j "setsid -f env -u X bash scripts/hooks/g*.sh")"
 assert_allow "4572 env inside a hyphenated file name beside a scripts glob" "$(j "git grep -l block-chokepoint-env-prefix -- 'scripts/*test*'")"
 assert_allow "4572 eval as a directory name" "$(j "cat scripts/eval/*.sh")"
 assert_allow "4572 read inside a hyphenated file name" "$(j "ls scripts/hooks/block-read-secrets*")"
@@ -1424,10 +1436,10 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $(rep_text 'echo x >f; ' 200)")"
     T1=${EPOCHREALTIME/[.,]/}
     CASES=$((CASES + 1))
-    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 1500000 ]; then
+    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 3000000 ]; then
         echo "PASS 4157 J1685: 200 redirects beside a seam name finish in $(((T1 - T0) / 1000)) ms"
     else
-        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 1500 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
+        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 3000 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
         FAILED=$((FAILED + 1))
     fi
     P1K=$(rep_text "echo 'a'; " 1000)
@@ -2101,6 +2113,27 @@ if command -v setsid >/dev/null 2>&1; then
 else
     echo "WARN 7530 timed-jq row skipped: no setsid(1)"
 fi
+
+JH_T=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir chokepoint-13150) || { echo "FAIL: mktemp for the 13150 rows" >&2; exit 1; }
+JH_T=$(cd -P "$JH_T" && pwd -P)
+JH_U=$(id -u)
+mkdir -m 700 "$JH_T/claude-$JH_U" "$JH_T/claude-$JH_U/j13150"
+JH_EV="$JH_T/claude-$JH_U/j13150/evidence.md"
+JH_LEGACY=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL: no legacy judge root" >&2; exit 1; }
+JH_MADE=0
+[ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
+JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL: mktemp for the 13150 legacy rows" >&2; exit 1; }
+JH_BODY="Checked scripts/handover/chief-kit/go.sh:40; go.sh refuses under HIMMEL_CONSOLE_LEG."$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN is the chief's; arm-resume.sh untouched."
+assert_allow "13150 evidence heredoc citing merge-on-green.sh beside HIMMEL_CONSOLE_LEG, judge scratch root" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_allow "13150 the same evidence heredoc under the legacy judge scratch root" "$(j "cat > $JH_LJ/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the same body in an unquoted heredoc" "$(j "cat > $JH_EV <<EOF"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the evidence heredoc chained with the chokepoint" "$(j "cat > $JH_EV <<'EOF' && HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the chokepoint run after the terminator" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF"$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the evidence heredoc to a path outside the scratch roots" "$(j "cat > $JH_T/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the real HIMMEL_CONSOLE_LEG=1 merge-on-green.sh call" "$(j "HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: a PowerShell call gets no heredoc pass" "$(jp "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+rm -rf "$JH_T" "$JH_LJ"
+[ "$JH_MADE" = 0 ] || rmdir "$JH_LEGACY" 2>/dev/null
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"

@@ -34,7 +34,7 @@ writeFileSync(join(logs, "hook-chain-skips.jsonl"), "");
 console.log(`fixture: two run logs, ${rows.length + 1} rows, 6 denials`);
 
 const { startServer } = await import(pathToFileURL(resolve("scripts/config-ui/server.ts")).href);
-const env = { PATH: process.env.PATH, HOME: home, HIMMEL_REPO: repo, HIMMELCTL_CACHE_DIR: join(root, "cache"),
+const env = { PATH: process.env.PATH, NODE_ENV: "test", HOME: home, HIMMEL_REPO: repo, HIMMELCTL_CACHE_DIR: join(root, "cache"),
   CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), CLAUDE_CONFIG_DIR: join(root, "claude"),
   HIMMEL_EVAL_RUNS_LEDGER: join(root, "none.jsonl"), HIMMEL_WORKER_SESSION_FAILURES_LEDGER: join(root, "none.jsonl") };
 const token = "e".repeat(64);
@@ -57,7 +57,7 @@ TS
 bun "$w/check.ts" "$w" || fail "a removed log is dropped from the answer without a word"
 [ -f scripts/config-ui/verify-chain-window.ts ] || fail "no verifier"
 rm -rf "$w/repo/.claude/worktrees"
-bun scripts/config-ui/verify-chain-window.ts --since 2026-12-07 --through 2026-12-08T00:00:00Z --read-only --repo "$w/repo" --home "$w/home" \
+NODE_ENV="test" bun scripts/config-ui/verify-chain-window.ts --since 2026-12-07 --through 2026-12-08T00:00:00Z --read-only --repo "$w/repo" --home "$w/home" \
     || fail "the verifier found a mismatch"
 echo "EVIDENCE-CLAIM holds"
 exit 0

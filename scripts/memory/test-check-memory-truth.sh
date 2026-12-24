@@ -8,7 +8,8 @@ CHECK="$(cd "$(dirname "$0")" && pwd)/check-memory-truth.sh"
 FAILED=0; SB="$(mktemp -d "${TMPDIR:-/tmp}/memtruth.XXXXXX")" || exit 2
 [ -d "$SB" ] || exit 2
 trap 'chmod -R u+rwx "$SB" 2>/dev/null; rm -rf "$SB"' EXIT
-MEM="$SB/mem"; REPO="$SB/repo"; MIRROR="$SB/mirror"
+MEM="$SB/mem"; REPO="$SB/repo"; MIRROR="$SB/mirror"; LEDGER="$SB/ledger"
+export MEMORY_TRUTH_LEDGER="$SB/no-ledger"
 
 ok() { if "${@:2}"; then echo "PASS $1"; else echo "FAIL $1"; FAILED=1; fi; }
 assert_rc() { if [ "$3" = "$2" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $1 (want $2, got $3)"; FAILED=1; fi; }
@@ -214,5 +215,125 @@ g rm -q -f scripts/models/supported-models.json && g commit -qm 'drop list'
 run
 assert_rc "T13 a missing registry on the ref is a setup error" 2 "$rc"
 ok "T13 names the missing registry" has "$out" "cannot read the model registry scripts/models/supported-models.json"
+
+{ g checkout -q HEAD~1 -- scripts/models/supported-models.json && g commit -qm 'restore list'; } || { echo "FAIL restore the registry"; exit 1; }
+tab="$(printf '\t')"
+ledger() { rm -rf "$LEDGER"; mkdir -p "$LEDGER"; printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\n' > "$LEDGER/c1.tsv"; }
+row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" >> "$LEDGER/c1.tsv"; }
+runk() { out="$(MEMORY_TRUTH_LEDGER="$LEDGER" MEMDIR="$MEM" MEMORY_TRUTH_REPO="$REPO" MEMORY_TRUTH_REF=main MEMORY_TRUTH_MIRROR="$MIRROR" JIRA_PROJECT_KEY=HIMMEL bash "$CHECK" 2>"$SB/err")"; rc=$?; err="$(cat "$SB/err")"; }
+WRONG='The merge queue runs on the Mac mini only'
+RIGHT='The merge queue runs on the station'
+
+echo "== T14 a corrected line that returns is reported in its own note and in another note, by names and numbers only"
+fresh; ledger; row a.md 5 wrong applied "$WRONG" 'ev: queue moved' "$RIGHT"
+note a.md "- $WRONG."
+note b.md "Intro.
+- $WRONG, they say."
+note c.md "- $RIGHT."
+runk
+assert_rc "T14 rc" 1 "$rc"
+ok "T14 same note as the row names" has "$out" "known-wrong a.md:5 c1.tsv:2"
+ok "T14 another note" has "$out" "known-wrong b.md:6 c1.tsv:2"
+ok "T14 the corrected line is not" lacks "$out" "c.md"
+ok "T14 no note text printed" lacks "$out" "merge queue"
+ok "T14 no ledger text printed" lacks "$out$err" "queue moved"
+ok "T14 the summary counts both" has "$out" "2 finding(s)"
+ok "T14 the summary counts the ledger rows" has "$out" "known-wrong: 1 ledger row(s) used, 0 malformed row(s) skipped"
+ok "T14 nothing on stderr" test -z "$err"
+
+echo "== T15 an abbreviated row matches a line that holds every piece in order"
+fresh; ledger; row notes.md 3 wrong applied 'The merge queue runs ... on the Mac mini only' ev "$RIGHT"
+note ab.md '- The merge queue runs wherever the chief points it, on the Mac mini only.'
+note ba.md '- Work stays on the Mac mini only, so The merge queue runs elsewhere.'
+runk
+assert_rc "T15 rc" 1 "$rc"
+ok "T15 the in-order line is reported" has "$out" "known-wrong ab.md:5 c1.tsv:2"
+ok "T15 the out-of-order line is not" lacks "$out" "ba.md"
+
+echo "== T16 rows that must not be used"
+fresh; ledger
+row notes.md 3 wrong applied 'too short to trust' ev 'fine'
+row notes.md 3 wrong applied "$WRONG" ev "$WRONG, but only on Tuesdays"
+row notes.md 3 wrong proposed "$WRONG" ev "$RIGHT"
+note short.md '- too short to trust'
+note same.md "- $WRONG"
+runk
+assert_rc "T16 rc" 0 "$rc"
+ok "T16 says the kind is not configured" has "$err" "known-wrong is not configured"
+ok "T16 no finding" lacks "$out" "known-wrong "
+
+echo "== T17 a secret-named note is counted, never opened; spaces fold; an Incident paragraph is skipped"
+fresh; ledger; row notes.md 3 wrong applied "$WRONG" ev "$RIGHT"
+note github-read-tokens.md "- $WRONG"
+chmod 000 "$MEM/github-read-tokens.md"
+note spaced.md "- The  merge queue   runs on the Mac${tab}mini only"
+note inc.md "Incident 2026-09-22: $WRONG,
+wrapped line: $WRONG.
+
+- $WRONG"
+runk
+chmod 600 "$MEM/github-read-tokens.md"
+assert_rc "T17 rc" 1 "$rc"
+ok "T17 the secret note is not opened" lacks "$out$err" "Permission denied"
+ok "T17 the secret note is skipped" has "$out" "1 skipped as sensitive"
+ok "T17 the secret note is not reported" lacks "$out" "github-read-tokens"
+ok "T17 folded spaces match" has "$out" "known-wrong spaced.md:5 c1.tsv:2"
+ok "T17 the Incident paragraph is not reported" lacks "$out" "inc.md:5"
+ok "T17 and not its wrapped line" lacks "$out" "inc.md:6"
+ok "T17 the line after the blank line is" has "$out" "known-wrong inc.md:8 c1.tsv:2"
+
+echo "== T18 a malformed row is skipped and counted, never fatal; a CRLF ledger works"
+fresh; ledger; row notes.md 3 wrong applied "$WRONG" ev "$RIGHT"
+printf 'broken\trow\n' >> "$LEDGER/c1.tsv"
+note a.md "- $WRONG"
+runk
+assert_rc "T18 rc" 1 "$rc"
+ok "T18 the good row still reports" has "$out" "known-wrong a.md:5 c1.tsv:2"
+ok "T18 the summary counts the malformed row" has "$out" "1 malformed row(s) skipped"
+fresh; ledger; printf 'notes.md\t3\twrong\tapplied\t%s\tev\t%s\r\n' "$WRONG" "$RIGHT" >> "$LEDGER/c1.tsv"
+note a.md "- $WRONG"
+runk
+ok "T18 a CRLF row matches" has "$out" "known-wrong a.md:5 c1.tsv:2"
+
+echo "== T18b a row with an extra column is malformed, never matched on a prefix"
+fresh; ledger
+printf 'notes.md\t3\twrong\tapplied\t%s\t%s\tev\t%s\n' "$WRONG" "tail" "$RIGHT" >> "$LEDGER/c1.tsv"
+note a.md "- $WRONG is not what the row said."
+runk
+assert_rc "T18b rc" 0 "$rc"
+ok "T18b the extra-column row is counted malformed" has "$out" "1 malformed row(s) skipped"
+
+echo "== T18c an unreadable ledger file is skipped with a note; the other files and kinds still run"
+fresh; ledger; row notes.md 3 wrong applied "$WRONG" ev "$RIGHT"
+printf 'note\tline\tverdict\taction\told text\tevidence\tnew text\n' > "$LEDGER/c2.tsv"
+chmod 000 "$LEDGER/c2.tsv" || { echo "FAIL T18c fixture chmod"; FAILED=1; }
+note a.md "- $WRONG"
+note dead.md 'Run `scripts/handover/console/console.sh next`.'
+runk
+if [ -r "$LEDGER/c2.tsv" ]; then readable=1; else readable=0; fi
+chmod 600 "$LEDGER/c2.tsv"
+if [ "$readable" = 1 ]; then
+    echo "SKIP T18c this user can read a mode-000 file"
+else
+    assert_rc "T18c rc" 1 "$rc"
+    ok "T18c names the skipped file" has "$err" "ledger file not readable, skipped: c2.tsv"
+    ok "T18c the readable ledger still reports" has "$out" "known-wrong a.md:5 c1.tsv:2"
+    ok "T18c the old kinds still report" has "$out" "dead-path dead.md:5"
+fi
+
+echo "== T19 with no ledger the three existing kinds print what they printed before, and the exit code is the same"
+fresh; note dead.md 'Run `scripts/handover/console/console.sh next`.'
+rm -rf "$LEDGER"
+runk
+assert_rc "T19 rc" 1 "$rc"
+ok "T19 stdout is the old output" test "$out" = "dead-path dead.md:5 scripts/handover/console/console.sh
+memory-truth: 1 finding(s) in 2 note(s) checked against main; 0 skipped as sensitive"
+ok "T19 one stderr line says the kind is not configured" test "$err" = "memory-truth: known-wrong is not configured: no usable row in the correction ledger $LEDGER"
+fresh; note live.md 'Run `scripts/handover/chief/chief.sh next`.'
+runk
+assert_rc "T19 a clean store still exits 0" 0 "$rc"
+mkdir -p "$LEDGER"
+runk
+assert_rc "T19 an empty ledger folder changes nothing" 0 "$rc"
 
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

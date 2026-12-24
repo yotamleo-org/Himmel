@@ -187,9 +187,9 @@ rejects "a file in two lists fails" "rule 2: docs/handover/worker-preface.md is 
 
 fresh
 edit $WS '.sites += [{id: "x", file: "docs/internals/lane-calibration.md", families: ["opus"], guide: "opus 6"}]'
-rejects "a wording-sites copy with guide opus 6 fails until every opus row says checked 6" "rule 3: docs/handover/worker-preface.md: checked opus 5.5, the newest guide cited is 6"
+rejects "a wording-sites copy with guide opus 6 fails until every opus row says checked 6" "rule 3: docs/handover/worker-preface.md: checked opus 5.6, the newest guide cited is 6"
 edit $REC '.surfaces[0].targets.opus.checked = "6"'
-rejects "one opus row checked 6 is not every opus row" "rule 3: docs/handover/afk-mode.md: checked opus 5.5"
+rejects "one opus row checked 6 is not every opus row" "rule 3: docs/handover/afk-mode.md: checked opus 5.6"
 edit $REC '(.surfaces[].targets.opus | select(. != null) | .checked) = "6"'
 accepts "every opus row checked 6 passes, tuned_for unchanged"
 

@@ -5,7 +5,7 @@ import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { hashKey, type Principal } from "../src/auth.js";
-import { mintKey } from "../src/cli/keys.js";
+import { mintKey, revokeKey } from "../src/cli/keys.js";
 import { dispatch } from "../src/core/dispatch.js";
 import { OPERATIONS } from "../src/core/operations.js";
 import { ConfigError, loadConfig, outcomeOf, startServer } from "../src/server.js";
@@ -18,9 +18,14 @@ import {
   makeWorld,
   PHI,
   PUBLIC_URL,
+  put,
   qmdHit,
+  salusNote,
   QMD_TOKEN,
   GMAIL_QMD_TOKEN,
+  SALUS_QMD_TOKEN,
+  buildSalusRoot,
+  startFakeQmd,
   scratch,
   LEAK,
   writeKeysRaw,
@@ -626,6 +631,232 @@ describe("a named index searched on its own", () => {
       assert.ok(!JSON.stringify(res.body).includes(LEAK), path);
     }
     assert.equal(world.gmailQmd!.requests.length, 0);
+    assert.equal(world.qmd.requests.length, 0);
+  });
+});
+
+describe("salus served from its own named index", () => {
+  const lex = [{ type: "lex", query: "needle" }];
+  const PLAIN = "notes/plain.md";
+  const TAGGED = "notes/tagged.md";
+
+  it("sends a salus search to the salus daemon alone and makes no request to the shared daemon", async (t) => {
+    const world = await makeWorld(t, { salus: true, gmail: true });
+    const { token } = await world.mint({ collections: ["salus"] });
+    world.salusQmd!.reply([qmdHit("salus", PLAIN), qmdHit("salus", TAGGED), qmdHit("salus", ".claude/x.md"), qmdHit("luna", "CLAUDE.md"), qmdHit("salus", "link-out.md")]);
+    const res = await world.ops("qmd_search", { searches: lex, collections: ["salus"] }, token);
+    assert.equal(res.status, 200);
+    assert.equal(world.qmd.requests.length, 0);
+    assert.equal(world.gmailQmd!.requests.length, 0);
+    assert.equal(world.salusQmd!.requests.length, 1);
+    assert.deepEqual(world.salusQmd!.requests[0]!.body!["collections"], ["salus"]);
+    assert.equal(world.salusQmd!.requests[0]!.headers["authorization"], `Bearer ${SALUS_QMD_TOKEN}`);
+    assert.deepEqual(res.body.result.hits.map((h: { collection: string; path: string }) => [h.collection, h.path]), [["salus", PLAIN], ["salus", TAGGED]]);
+    assert.ok(!JSON.stringify(res.body).includes(LEAK));
+    const row = (await lines(world)).at(-1)!;
+    assert.deepEqual([row.tool, row.collection, row.corpus, row.verdict], ["qmd_search", "salus", "salus", "allow"]);
+  });
+
+  it("answers 400 to salus mixed with another collection and calls no daemon", async (t) => {
+    const world = await makeWorld(t, { salus: true, gmail: true });
+    const { token } = await world.mint({ collections: ["luna", "gmail", "salus"] });
+    for (const collections of [["salus", "luna"], ["luna", "salus"], ["gmail", "salus"]]) {
+      const res = await world.ops("qmd_search", { searches: lex, collections }, token);
+      assert.equal(res.status, 400, collections.join());
+      assert.equal(res.body.error.code, "isolated_collection");
+    }
+    assert.equal(world.qmd.requests.length + world.gmailQmd!.requests.length + world.salusQmd!.requests.length, 0);
+  });
+
+  it("keeps salus out of a default search and out of a search for all", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const { token } = await world.mint({ collections: ["luna", "himmel", "salus"] });
+    world.qmd.reply([]);
+    const res = await world.ops("qmd_search", { searches: lex }, token);
+    assert.equal(res.status, 200);
+    assert.deepEqual(world.qmd.requests[0]!.body!["collections"], ["luna", "himmel"]);
+    assert.equal((await world.ops("qmd_search", { searches: lex, collections: ["all"] }, token)).status, 403);
+    assert.equal(world.qmd.requests.length, 1);
+    assert.equal(world.salusQmd!.requests.length, 0);
+    const { token: only } = await world.mint({ collections: ["salus"] });
+    const alone = await world.ops("qmd_search", { searches: lex }, only);
+    assert.equal(alone.status, 400);
+    assert.equal(alone.body.error.code, "isolated_collection");
+    assert.equal(world.qmd.requests.length, 1);
+    assert.equal(world.salusQmd!.requests.length, 0);
+  });
+
+  it("reads every note of the salus vault, tagged or not, in any folder, and still refuses the tag in luna", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const { token } = await world.mint({ collections: ["luna", "salus"] });
+    for (const path of [PLAIN, TAGGED, "notes/odd-header.md", "sessions/s1.md", "scripts/s1.md"]) {
+      const res = await world.ops("read_doc", { collection: "salus", path }, token);
+      assert.equal(res.status, 200, path);
+      assert.equal(res.body.result.collection, "salus");
+    }
+    const multi = await world.ops("multi_read", { entries: [{ collection: "salus", path: TAGGED }, { collection: "luna", path: "30-Resources/salus-note.md" }] }, token);
+    assert.deepEqual(multi.body.result.results.map((r: { ok: boolean }) => r.ok), [true, false]);
+    const tagged = await world.ops("read_doc", { collection: "luna", path: "30-Resources/salus-note.md" }, token);
+    assert.equal(tagged.status, 404);
+    assert.ok(!JSON.stringify(tagged.body).includes(PHI));
+    assert.equal((await lines(world)).at(-1)!.reason, "salus");
+    const listed = await world.ops("list_dir", { collection: "salus", dir: "notes" }, token);
+    assert.deepEqual(listed.body.result.entries.map((e: { name: string }) => e.name), ["odd-header.md", "plain.md", "tagged.md"]);
+    const recent = await world.ops("recent_docs", { collection: "salus", limit: 50 }, token);
+    assert.deepEqual(
+      recent.body.result.docs.map((d: { path: string }) => d.path).sort(),
+      ["notes/odd-header.md", PLAIN, TAGGED, "scripts/s1.md", "sessions/s1.md"],
+    );
+    assert.equal(world.qmd.requests.length + world.salusQmd!.requests.length, 0);
+  });
+
+  it("never defaults a mixed key to salus, keeps the key's order otherwise, and defaults a salus-only key to salus", async (t) => {
+    const world = await makeWorld(t, { salus: true, gmail: true });
+    for (const [collections, wanted] of [[["salus", "luna"], "luna"], [["luna", "salus"], "luna"], [["gmail", "luna"], "gmail"], [["salus", "gmail", "luna"], "gmail"]] as const) {
+      const { token } = await world.mint({ collections: [...collections] });
+      assert.equal((await world.ops("list_collections", {}, token)).body.result.default, wanted, collections.join());
+    }
+    const mixed = (await world.mint({ collections: ["salus", "luna"] })).token;
+    for (const op of ["list_dir", "recent_docs"]) {
+      const res = await world.ops(op, {}, mixed);
+      assert.deepEqual([res.status, res.body.result?.collection], [200, "luna"], op);
+    }
+    await world.ops("read_doc", { path: TAGGED }, mixed);
+    assert.equal((await lines(world)).at(-1)!.collection, "luna");
+    const own = (await world.mint({ collections: ["salus"] })).token;
+    assert.equal((await world.ops("list_collections", {}, own)).body.result.default, "salus");
+    assert.equal((await world.ops("read_doc", { path: PLAIN }, own)).body.result.collection, "salus");
+  });
+
+  it("refuses the tag in another named index too", async (t) => {
+    const world = await makeWorld(t, { salus: true, gmail: true });
+    await put(world.gmailRoot!, "2026/11/tagged.md", salusNote("Fixture mail"));
+    const { token } = await world.mint({ collections: ["gmail", "salus"] });
+    const res = await world.ops("read_doc", { collection: "gmail", path: "2026/11/tagged.md" }, token);
+    assert.equal(res.status, 404);
+    assert.equal((await lines(world)).at(-1)!.reason, "salus");
+  });
+
+  it("refuses dot-folders and escapes in salus on read, multi_read, list and recent", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const { token } = await world.mint({ collections: ["salus"] });
+    for (const dir of [".git", ".claude", ".obsidian", "notes/.claude"]) {
+      const read = await world.ops("read_doc", { collection: "salus", path: `${dir}/x.md` }, token);
+      assert.equal(read.status, 403, dir);
+      assert.match(read.body.error.message, /dot-folders are not readable/);
+      assert.equal((await lines(world)).at(-1)!.reason, "dot-segment");
+      assert.equal((await world.ops("list_dir", { collection: "salus", dir }, token)).status, 403, dir);
+      const multi = await world.ops("multi_read", { entries: [{ collection: "salus", path: `${dir}/x.md` }] }, token);
+      assert.equal(multi.body.result.results[0].ok, false);
+    }
+    for (const path of ["alias-dot/x.md", "link-out.md", "../outside/secret.md", "%2e%2e/outside/secret.md"]) {
+      const res = await world.ops("read_doc", { collection: "salus", path }, token);
+      assert.ok(res.status === 403 || res.status === 404, `${path} -> ${res.status}`);
+      assert.ok(!JSON.stringify(res.body).includes(LEAK), path);
+    }
+    const root = await world.ops("list_dir", { collection: "salus" }, token);
+    assert.deepEqual(root.body.result.entries.map((e: { name: string }) => e.name), ["notes", "scripts", "sessions"]);
+    const recent = await world.ops("recent_docs", { collection: "salus", limit: 50 }, token);
+    assert.ok(recent.body.result.docs.every((d: { path: string }) => !d.path.split("/").some((s) => s.startsWith("."))));
+  });
+
+  it("answers a Luna key about salus exactly as it answers about a collection that does not exist", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const { token } = await world.mint({ collections: ["luna"] });
+    const listed = await world.ops("list_collections", {}, token);
+    assert.deepEqual(listed.body.result, { collections: ["luna"], default: "luna" });
+    const ask = async (name: string): Promise<string> => {
+      const replies = [
+        await world.ops("read_doc", { collection: name, path: PLAIN }, token),
+        await world.ops("list_dir", { collection: name }, token),
+        await world.ops("recent_docs", { collection: name }, token),
+        await world.ops("multi_read", { entries: [{ collection: name, path: PLAIN }] }, token),
+        await world.ops("qmd_search", { searches: lex, collections: [name] }, token),
+        await world.ops("qmd_search", { searches: lex, collections: [name, "luna"] }, token),
+      ];
+      return JSON.stringify(replies.map((r) => [r.status, r.body])).replaceAll(name, "<name>");
+    };
+    assert.equal(await ask("salus"), await ask("nonesuch"));
+    assert.equal(world.salusQmd!.requests.length, 0);
+    const tools = await world.mcp("tools/list", {}, token);
+    assert.equal(tools.status, 200);
+    assert.doesNotMatch(JSON.stringify(tools.body), /salus/i);
+    const search = tools.body.result.tools.find((x: { name: string }) => x.name === "qmd_search");
+    assert.match(search.description, /medical/i);
+  });
+
+  it("denies salus to openai-chatgpt on search and read", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const { token } = await world.mint({ provider: "openai-chatgpt", collections: ["salus"] });
+    const search = await world.ops("qmd_search", { searches: lex, collections: ["salus"] }, token);
+    assert.deepEqual([search.status, search.body.error.code], [403, "egress_denied"]);
+    const read = await world.ops("read_doc", { collection: "salus", path: PLAIN }, token);
+    assert.deepEqual([read.status, read.body.error.code], [403, "egress_denied"]);
+    assert.equal(world.salusQmd!.requests.length, 0);
+  });
+
+  it("refuses salus from the shared index, by name and by corpus", async (t) => {
+    const fx = await scratch(t);
+    const root = await buildSalusRoot(fx, fx);
+    const repo = await buildRepo(t, { corpus: { luna: ["luna-personal"], salus: ["salus"], renamed: ["salus"] } });
+    const world = await makeWorld(t, { repo, roots: new Map([["salus", root], ["renamed", root]]) });
+    await writeKeysRaw(world.keysFile, [keyRecord("tok-shared", world.clock, { allowedCollections: ["salus", "renamed"] })]);
+    for (const collection of ["salus", "renamed"]) {
+      const read = await world.ops("read_doc", { collection, path: PLAIN }, "tok-shared");
+      assert.equal(read.status, 403, collection);
+      const search = await world.ops("qmd_search", { searches: lex, collections: [collection] }, "tok-shared");
+      assert.equal(search.status, 403, collection);
+    }
+    assert.equal((await lines(world)).at(-1)!.reason, "salus-shared-index");
+    assert.equal(world.qmd.requests.length, 0);
+  });
+
+  it("stops a revoked salus key on the next call while the Luna key keeps working", async (t) => {
+    const world = await makeWorld(t, { salus: true });
+    const luna = await world.mint({ collections: ["luna"] });
+    const salus = await world.mint({ collections: ["salus"] });
+    assert.equal((await world.ops("read_doc", { path: PLAIN }, salus.token)).status, 200);
+    await revokeKey(world.keysFile, salus.keyId);
+    assert.equal((await world.ops("read_doc", { path: PLAIN }, salus.token)).status, 401);
+    assert.equal((await world.ops("read_doc", { path: "CLAUDE.md" }, luna.token)).status, 200);
+  });
+
+  it("starts from LUNA_MCP_INDEXES and serves salus over the socket without touching the shared daemon", async (t) => {
+    const world = await makeWorld(t);
+    const base = await scratch(t);
+    const root = await buildSalusRoot(base, world.fx.outside);
+    const daemon = await startFakeQmd(t);
+    daemon.reply([qmdHit("salus", TAGGED)]);
+    await writeFile(join(base, "roots.json"), JSON.stringify(Object.fromEntries(world.fx.roots)));
+    await writeFile(join(base, "salus.yml"), `collections:\n  salus:\n    path: ${root}\n`);
+    await writeFile(join(base, "token"), SALUS_QMD_TOKEN, { mode: 0o600 });
+    await writeFile(join(base, "indexes.json"), JSON.stringify({ salus: { url: daemon.url, tokenFile: join(base, "token"), config: join(base, "salus.yml") } }));
+    const keysFile = join(base, "cfg", "keys.json");
+    const minted = await mintKey(
+      keysFile,
+      { principal: "grokbot", provider: "xai-grokbot", resource: PUBLIC_URL, roles: ["reader"], collections: ["salus"], ttlMs: 3600_000 },
+      { now: makeClock().now, randomBytes, listIsolated: async () => ["salus"] },
+    );
+    const server = await startServer({
+      HIMMEL_REPO: world.repo,
+      LUNA_MCP_PUBLIC_URL: PUBLIC_URL,
+      LUNA_MCP_COLLECTION_ROOTS: join(base, "roots.json"),
+      LUNA_MCP_INDEXES: join(base, "indexes.json"),
+      LUNA_MCP_KEYS_FILE: keysFile,
+      LUNA_MCP_AUDIT_FILE: join(base, "state", "audit.jsonl"),
+      QMD_URL: world.qmd.url,
+      QMD_HTTP_TOKEN_FILE: world.tokenFile,
+      LUNA_MCP_PORT: "0",
+    });
+    t.after(() => server.close());
+    const call = (op: string, body: unknown) =>
+      http(server.port, { method: "POST", path: `/luna/v1/ops/${op}`, headers: { host: HOST, authorization: `Bearer ${minted.token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const search = await call("qmd_search", { searches: lex, collections: ["salus"] });
+    assert.equal(search.status, 200);
+    assert.deepEqual(JSON.parse(search.text).result.hits.map((h: { path: string }) => h.path), [TAGGED]);
+    assert.equal((await call("read_doc", { path: TAGGED })).status, 200);
+    assert.equal((await call("read_doc", { path: ".claude/x.md" })).status, 403);
+    assert.equal(daemon.requests.length, 1);
     assert.equal(world.qmd.requests.length, 0);
   });
 });

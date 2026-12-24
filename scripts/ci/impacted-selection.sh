@@ -13,8 +13,8 @@
 # execs THAT copy, which makes the decision. A PR therefore cannot narrow its
 # own selection except by editing one of those files — and every one of them
 # is a trust path, which forces `full` here and a trust-reviewed GO at merge.
-# A base that predates this script decides `full`. Under SUITE_TIER_MODE=pr a
-# trust path forces `full` only when it is a selector-integrity path (below).
+# A base that predates this script decides `full`. Under impacted (not pr) a non-selector
+# trust path decides `mode impacted` plus a `tier pr` line; a selector path forces `full`.
 #
 # Output, one `key value` per line, in this order:
 #   mode full|impacted
@@ -88,6 +88,9 @@ if [ -z "${IMPSEL_BASE_TOOLS:-}" ]; then
   if git cat-file -e "${base_sha}:scripts/ci/tree-invariant-suites.txt" 2>/dev/null; then
     archive_paths+=(scripts/ci/tree-invariant-suites.txt)
   fi
+  if git cat-file -e "${base_sha}:scripts/lib/review-default-base.sh" 2>/dev/null; then
+    archive_paths+=(scripts/lib/review-default-base.sh)
+  fi
   if ! git archive --format=tar -o "$tools/base.tar" "$base_sha" -- "${archive_paths[@]}" \
      || ! tar -x -C "$tools" -f "$tools/base.tar"; then
     rm -f "$tools/base.tar"
@@ -110,9 +113,13 @@ trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$tools/scripts/ci/ci-trust-paths.txt" 
 : > "$tools/hits.z" || verdict_full "trust-match-failed" "$base_sha" "$selector_blob"
 grep -z -E -f <(printf '%s\n' "$trust_re") "$tools/changed.z" > "$tools/hits.z"; grc=$?
 hits=$(tr '\0' '\n' < "$tools/hits.z")
+trust_hit=""
 case $grc in
-  0) [ "${SUITE_TIER_MODE:-}" = pr ] \
-       || verdict_full "trust-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
+  0) case "${SUITE_TIER_MODE:-}" in
+       pr) ;;
+       impacted) trust_hit="${hits%%$'\n'*}" ;;
+       *) verdict_full "trust-path: ${hits%%$'\n'*}" "$base_sha" "$selector_blob" ;;
+     esac ;;
   1) ;;
   *) verdict_full "trust-match-failed" "$base_sha" "$selector_blob" ;;
 esac
@@ -120,7 +127,7 @@ esac
 case "${SUITE_TIER_MODE:-}" in
   pr|impacted)
     selector_re='^\.github/workflows/ci\.yml$
-^scripts/ci/(run-shell-tests\.sh|impacted-selection\.sh|ci-trust-paths\.txt|suite-tiers\.tsv)$
+^scripts/ci/(run-shell-tests\.sh|impacted-selection\.sh|plan-shards\.sh|shard-has-work\.sh|shard-manifest-verify\.sh|ci-trust-paths\.txt|suite-tiers\.tsv)$
 ^scripts/cr/impacted-
 ^scripts/cr/anchor-handoff\.sh$'
     : > "$tools/selector-hits.z" || verdict_full "selector-match-failed" "$base_sha" "$selector_blob"
@@ -137,8 +144,13 @@ if ! suites=$(bash "$tools/scripts/cr/impacted-suites.sh" "${base_sha}..${head_s
   verdict_full "selector-error" "$base_sha" "$selector_blob"
 fi
 
-printf 'mode impacted\nreason base-sourced selector\nbase %s\nhead %s\nselector %s\n' \
-  "$base_sha" "$head_sha" "${selector_blob:--}"
+if [ -n "$trust_hit" ]; then
+  printf 'mode impacted\nreason trust-path-pr-tier: %s\nbase %s\nhead %s\nselector %s\ntier pr\n' \
+    "$trust_hit" "$base_sha" "$head_sha" "${selector_blob:--}"
+else
+  printf 'mode impacted\nreason base-sourced selector\nbase %s\nhead %s\nselector %s\n' \
+    "$base_sha" "$head_sha" "${selector_blob:--}"
+fi
 printf '%s\n' "$changed" | sed 's/^/changed /'
 [ -z "$suites" ] || printf '%s\n' "$suites" | sed 's/^/suite /'
 exit 0

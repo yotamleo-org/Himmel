@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, and merge-on-green.sh starts station-sync in its own app.slice scope.
-# not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store, live transcripts, the --repo join, and macOS
-# size: 160x45
+# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
+# verify: fix
+# mutate: scripts/handover/chief-kit/station-sync.sh:310
+# not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store and a real multi-week stall (https://github.com/yotamleo-org/Himmel; a stubbed usage-compute that fails twice stands in), live transcripts, the --repo join, and macOS
 set -u
 
 limit=60
@@ -75,6 +76,36 @@ eval "$(sed -n '/^trigger_station_post_merge() {/,/^}/p' scripts/handover/merge-
 cat "$d/station.log" # read-sink-ok: the log of the fixture station
 if ! grep -q 'started by: systemd-run .*--slice=app.slice' "$d/station.log"; then
     echo "EVIDENCE-CLAIM fails: station-sync shares the worker's scope and dies when it stops"
+    exit 1
+fi
+mkdir -p "$d/ss/store"
+cat > "$d/ss/update" <<'EOS'
+#!/usr/bin/env bash
+[ "$1" = "--versions" ] && printf '    himmel         current  v1          v1\n'
+exit 0
+EOS
+cat > "$d/ss/usage" <<'EOS'
+#!/usr/bin/env bash
+echo "usage-compute: simulated stall" >&2
+exit 3
+EOS
+chmod +x "$d/ss/update" "$d/ss/usage"
+printf 'docs/x.md\n' > "$d/ss/files"
+ss_run() {
+    HOME="$d/home" SS_PRIMARY="$PWD" SS_UPDATE="$d/ss/update" SS_STATE="$d/ss/state" SS_QMD_CLONE="$d/ss/none" \
+        SS_USAGE_COMPUTE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" SS_USAGE_DIAG_DIR="$d/ss/store" \
+        bash scripts/handover/chief-kit/station-sync.sh --files "$d/ss/files" 2>&1
+}
+first="$(ss_run)"
+second="$(ss_run)"
+echo "first failing sync: $(printf '%s\n' "$first" | grep -c '^ALERT usage_store') alert lines"
+printf '%s\n' "$second" | grep '^ALERT usage_store' | sed 's/ diag=.*//'
+if printf '%s\n' "$first" | grep -q '^ALERT usage_store'; then
+    echo "EVIDENCE-CLAIM fails: a first failing usage_compute run already raised an ALERT"
+    exit 1
+fi
+if ! printf '%s\n' "$second" | grep -q '^ALERT usage_store .*consecutive_failures=2 last_rc=3'; then
+    echo "EVIDENCE-CLAIM fails: two failing usage_compute runs raised no ALERT"
     exit 1
 fi
 echo "EVIDENCE-CLAIM holds"

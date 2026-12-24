@@ -8,7 +8,7 @@ himmel seeded it from its shipped defaults at the first chief start and never ov
 1. Put what the operator asks for into the current release and do it now; defer only on an explicit "later" or "next release".
 2. When the operator names a version, use that version.
 3. Place any other ticket by priority: High and Highest into the current version, below High into the backlog.
-4. Give every ticket a version or the backlog label.
+4. Give every ticket a version or the status Backlog.
 5. Finish the current version before a later one; fill workers from the current version.
 6. Merged code belongs to the version open when it merged, whatever the ticket said before.
 7. Place by need against the version's goals; never gate on time or counts; file every owed ticket.

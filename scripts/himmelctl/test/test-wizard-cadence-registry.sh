@@ -84,4 +84,24 @@ console.log(dups.join(','));
 [ -z "$dupCheck" ] || fail "case c: duplicate cadence registry id(s): $dupCheck"
 echo "ok: case c — every cadence-registry.json id is unique"
 
+graphDesc=$("$node_bin" -e "
+const reg = require('$registry');
+const row = reg.cadences.find((r) => r.id === 'graphmap');
+process.stdout.write(row ? row.description : '');
+")
+[ -n "$graphDesc" ] || fail "case d: no graphmap row in the registry"
+case "$graphDesc" in *weekly*|*Weekly*) fail "case d: the graphmap description still says weekly: $graphDesc" ;; esac
+case "$graphDesc" in *"luna/himmel"*) fail "case d: the graphmap description still says the luna and himmel graphs are both refreshed: $graphDesc" ;; esac
+for want in 'hourly free structural (AST)' 'daily semantic refresh of himmel' 'luna graph is off unless opted in'; do
+  grepq "$graphDesc" -F -- "$want" || fail "case d: the graphmap description does not say: $want: $graphDesc"
+done
+guideRow=$(grep -F -- "id: 'graphmap', req: 'vault', d:" "$repo_root/docs/guide/installer-journey.html" || true)
+[ -n "$guideRow" ] || fail "case d: the installer journey page has no graphmap row"
+case "$guideRow" in *[Ww]eekly*) fail "case d: the installer journey graphmap row says weekly: $guideRow" ;; esac
+case "$guideRow" in *"luna/himmel"*) fail "case d: the installer journey graphmap row still says the luna and himmel graphs are both refreshed: $guideRow" ;; esac
+for want in 'hourly free structural (AST)' 'daily semantic refresh' 'luna graph is opt-in'; do
+  grepq "$guideRow" -F -- "$want" || fail "case d: the installer journey graphmap row does not say: $want: $guideRow"
+done
+echo "ok: case d — the graphmap description says hourly structural, daily semantic and Luna opt-in, with no weekly wording (registry and installer page)"
+
 echo "PASS"

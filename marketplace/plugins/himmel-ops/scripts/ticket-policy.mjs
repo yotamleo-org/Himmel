@@ -13,8 +13,13 @@ const HINTS = {
   'Agent detail': '<the repo paths it writes, on a line that starts with Writes; then contract, suites>',
 };
 
-export function renderTicketSkeleton() {
-  return SECTIONS.map((s) => `## ${s}\n${HINTS[s]}`).join('\n\n');
+const REPRO_FORMS = '"Repro: reproduced — <command and observed failure>" or "Repro: unverified — <why>"';
+
+const isBug = (type) => String(type ?? '').trim().toLowerCase() === 'bug';
+
+export function renderTicketSkeleton(type) {
+  const hint = (s) => (s === 'Proof' && isBug(type) ? `${HINTS[s]}\nRepro: reproduced — <command and observed failure>` : HINTS[s]);
+  return SECTIONS.map((s) => `## ${s}\n${hint(s)}`).join('\n\n');
 }
 
 export function isWarnOnlyType(type) {
@@ -190,6 +195,26 @@ export function sectionTexts(md, names) {
   return out;
 }
 
+/** The verdict of each "Repro:" line in Proof, outside code; an unreadable or placeholder one is null. */
+function reproLines(proof) {
+  const out = [];
+  for (const b of proof ?? []) {
+    if (b.kind !== 'list' && b.kind !== 'prose') continue;
+    const line = /^(?:\*\*|__)?repro(?:\*\*|__)?\s*:(?:\*\*|__)?\s*(.*)$/i.exec(b.text);
+    if (!line) continue;
+    const m = /^(reproduced|unverified)\s*[—-]\s*(.*)$/i.exec(line[1].replace(/(\*\*|__)$/, ''));
+    out.push(m && !isPlaceholder(m[2]) ? m[1].toLowerCase() : null);
+  }
+  return out;
+}
+
+const oneVerdict = (lines) => (lines.length > 0 && lines.every((v) => v !== null && v === lines[0]) ? lines[0] : undefined);
+
+/** 'reproduced' | 'unverified' when every Repro line in Proof says the same, else undefined. */
+export function reproVerdict(input) {
+  return oneVerdict(reproLines(sectionsOf(normalizeBody(input)).get('Proof')));
+}
+
 const realContent = (b) => (b.kind === 'list' || b.kind === 'code' || (b.kind === 'prose' && !b.bold)) && !isPlaceholder(b.text);
 
 function declared(blocks, name) {
@@ -244,6 +269,8 @@ export function validateTicketBody(input, context = {}) {
     if (LIST_SECTIONS.has(s) && !content.some((b) => b.kind === 'list' && !isPlaceholder(b.text)))
       out.push(diag('body.list.required', field, severity, `"## ${s}" has no bullet or numbered line beyond the placeholder`));
   }
+  if (isBug(context.issueType) && !oneVerdict(reproLines(found.get('Proof'))))
+    out.push(diag('proof.repro', 'body.Repro', severity, `a Bug says in "## Proof" whether it was reproduced: add one line ${REPRO_FORMS}`));
   if (needsMetric(context.labels)) {
     const value = declared(blocks, 'metric');
     if (value === undefined || isPlaceholder(value))
@@ -266,6 +293,7 @@ export function validateTicketBody(input, context = {}) {
 
 export function shortName(d) {
   const s = d.field.replace(/^body\./, '');
+  if (d.rule === 'proof.repro') return `Repro: (in Proof, ${REPRO_FORMS})`;
   if (d.rule === 'metric.required') return 'Metric (name the stability-scorecard metric this ticket moves)';
   if (d.rule === 'edges.required') return `Edges: (${d.message})`;
   if (d.rule === 'labels.mismatch') return `Labels (${d.message})`;
