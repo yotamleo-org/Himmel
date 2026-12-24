@@ -97,8 +97,8 @@ function finish(v: View, id: string, at: number, patch: Partial<Tool>): View {
 }
 
 function closeTexts(v: View): View {
-  let texts = v.texts;
-  for (const m of Object.values(texts)) if (m.open) texts = put(texts, m.id, { ...m, open: false });
+  const texts = inPlace ? v.texts : { ...v.texts };
+  for (const m of Object.values(texts)) if (m.open) texts[m.id] = { ...m, open: false };
   return { ...v, texts };
 }
 

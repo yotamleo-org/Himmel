@@ -1032,6 +1032,10 @@ function feed(f: FoldState, text: string): void {
   }
   tallyAdd(f.tally, f.seen, text);
 }
+const ownCopy = (v: View): View => ({
+  ...v, texts: { ...v.texts }, tools: { ...v.tools }, failures: [...v.failures],
+  entries: v.entries.map((e) => (e.kind === "tools" ? { ...e, ids: [...e.ids] } : e)),
+});
 function rebuild(f: FoldState): void {
   foldStats.rebuilds++;
   f.mapper = createJournalMapper(); f.view = initialView(); f.rounds = []; f.tally = emptyTally(); f.seen = new Set(); f.maxTs = -Infinity; f.held = 0;
@@ -1122,7 +1126,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
         if (next.i >= next.lines.length && !(await refill(next))) return again();
       }
     }
-    f.out = { view: f.view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+    f.out = { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }
   folds.set(journal, f);
   shed(limit);
