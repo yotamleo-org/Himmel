@@ -10,6 +10,7 @@ trap 'rm -rf "$T"' EXIT
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
+export HIMMEL_PROFILE_SETTINGS_DIR="$HOME/.himmel/launch-profiles"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -451,6 +452,7 @@ MP="$T/mh-p3.json"; printf '{"providerInstances":{}}' > "$MP"
 MH_S="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks)"
 MH_M="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks --mcp-config)"
 MH_SP="$PI_DIR/$(sha12 "$MH_S")/maintainer-hooks.json"
+MH_M="$(printf '%s' "$MH_M" | jq -c 'del(.mcpServers["himmel-bus"])')"
 MH_MP="$PI_DIR/mcp-$(sha12 "$MH_M")/maintainer-hooks.mcp.json"
 out="$(mh_run --maintainer-hooks --apply --settings-file "$MP" 2>&1)"; rc=$?
 expect_eq "P3 --maintainer-hooks --apply exits 0" "$rc" 0
@@ -495,7 +497,7 @@ expect_eq "P12 no other entry changed" "$(jq -S -c --arg id "$MID" '.providerIns
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
 nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
 nprof4="$(nprof)"
-err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
 expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
 expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
 expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
@@ -1249,6 +1251,92 @@ expect_fail "12911: no listed folder is under the system temp dir" grep -q "^$SR
 expect_fail "12911: no mktemp call names the system temp dir" grep -q "$SR/ram" "$SR/mktemp.log"
 expect_eq "12911: the scratch folder is removed when the run ends" "$(ls -A "$SR/root")" ""
 expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" ""
+
+NB="$T/nobus"
+NB_PROF="$NB/profiles"
+mkdir -p "$NB"
+NB_WORKERS="worker-impl worker-eval worker-docs worker-bus worker-vm worker-e2e worker-gcp chief"
+NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
+printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
+env T3_PI_RESOLVER= T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" bash "$GEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
+expect_eq "nobus: apply with the real profiles exits 0" "$?" 0
+rm -f "$CFG"
+mcp_of() { launch_args "$NB_S" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p'; }
+servers_of() { jq -c '.mcpServers | keys | sort' "$(mcp_of "$1")" 2>/dev/null; }
+want_of() { (cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs "$1" --mcp-config) | jq -c '.mcpServers | keys - ["himmel-bus"] | sort'; }
+for p in $NB_WORKERS; do
+    expect_eq "nobus: $p keeps every server but the bus" "$(servers_of "claudeAgent_$p")" "$(want_of "$p")"
+    f="$(mcp_of "claudeAgent_$p")"; d="${f%/*}"
+    expect_eq "nobus: $p file is named by its content" "${d##*/}" "mcp-$(sha12 "$(cat "$f")")"
+    expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
+done
+expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
+expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+shared="$(env HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" bash "$HERE/../lanes/profile-settings.sh" worker-impl --mcp-config)"
+expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
+
+cat > "$NB/resolver.sh" <<'RES'
+#!/usr/bin/env bash
+put() {
+  local h
+  if command -v sha256sum >/dev/null 2>&1; then h="$(printf '%s\n' "$2" | sha256sum | cut -c1-12)"
+  else h="$(printf '%s\n' "$2" | shasum -a 256 | cut -c1-12)"; fi
+  mkdir -p "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h"
+  printf '%s\n' "$2" > "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h/$3"
+  echo "$HIMMEL_PROFILE_SETTINGS_DIR/$1$h/$3"
+}
+if [ "${2:-}" = --mcp-config ]; then
+  put mcp- '{"mcpServers":{"himmel-bus":{"command":"x"}}}' "$1.mcp.json"; exit 0
+fi
+put "" '{}' "$1.json"
+RES
+chmod +x "$NB/resolver.sh"
+NB_O="$NB/only.json"; printf '{"providerInstances":{}}' > "$NB_O"
+env HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" T3_PI_RESOLVER="$NB/resolver.sh" T3_PI_PROFILES=onlybus bash "$GEN" --apply --settings-file "$NB_O" >/dev/null 2>&1
+only_f="$(launch_args "$NB_O" claudeAgent_onlybus | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')"
+expect_eq "nobus: an only-bus profile gets the strict empty list" "$(jq -c . "$only_f" 2>/dev/null)" '{"mcpServers":{}}'
+expect_eq "nobus: the empty list is named by its content" "$(basename "$(dirname "$only_f")")" "mcp-$(sha12 "$(cat "$only_f")")"
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+f="$(mcp_of claudeAgent_worker-impl)"
+expect_eq "nobus: the list folder is 700" "$(mode_of "$(dirname "$f")")" 700
+expect_eq "nobus: the list file is 600" "$(mode_of "$f")" 600
+
+mkdir -p "$NB/t3home/userdata"
+guard() {
+    cp "$1" "$NB/t3home/userdata/settings.json"
+    printf '{"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"Work","message":"go","modelSelection":{"instanceId":"%s","model":"m"}}}' "$2" \
+        | env -u T3_THREAD_TOOLS_OK -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u T3M_DB T3CODE_HOME="$NB/t3home" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" \
+            bash "$HERE/../hooks/guard-t3-thread-tools.sh" 2>&1
+}
+for p in $NB_WORKERS; do
+    out="$(guard "$NB_S" "claudeAgent_$p")"; rc=$?
+    expect_eq "nobus: the launch guard allows claudeAgent_$p" "$rc|$out" "0|"
+done
+out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
+expect_eq "nobus: the launch guard allows an only-bus entry" "$rc|$out" "0|"
+
+mkdir -p "$NB_PROF/mcp-ffffffffffff"
+for d in "$NB_PROF"/*/; do touch -t 200001010000 "${d%/}"; done
+mkdir -p "$NB/bin"
+for t in crontab atq at; do printf '#!/bin/sh\nexit 0\n' > "$NB/bin/$t"; chmod +x "$NB/bin/$t"; done
+env PATH="$NB/bin:$PATH" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" HIMMEL_PROFILE_GC_REF_FILES="$NB_S" bash "$HERE/../lanes/gc-launch-profiles.sh" >/dev/null 2>&1
+expect_eq "nobus: gc exits 0" "$?" 0
+expect_fail "nobus: control: gc removes a list nothing names" test -e "$NB_PROF/mcp-ffffffffffff"
+for p in $NB_WORKERS t3-relay worker-impl_relay; do
+    expect_ok "nobus: gc keeps the list the $p entry names" test -f "$(mcp_of "claudeAgent_$p")"
+done
+
+for p in $NB_WORKERS; do
+    f="$(mcp_of "claudeAgent_$p")"; cp "$f" "$NB/list.bak"
+    printf ' ' >> "$f"
+    out="$(guard "$NB_S" "claudeAgent_$p")"; rc=$?
+    expect_eq "nobus: control: claudeAgent_$p with one changed byte in its list is refused" "$rc" 2
+    expect_ok "nobus: the claudeAgent_$p refusal names the hash" grep -q 'does not match its resolved hash' <<<"$out"
+    cp "$NB/list.bak" "$f"
+done
+printf ' ' >> "$only_f"
+out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
+expect_eq "nobus: control: a changed only-bus list is refused" "$rc" 2
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

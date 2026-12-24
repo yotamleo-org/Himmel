@@ -404,9 +404,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {}
     },
@@ -444,9 +442,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {}
     },
@@ -484,9 +480,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {}
     },
@@ -524,9 +518,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {}
     },
@@ -565,8 +557,7 @@
         }
       ],
       "catalogMcpServers": [
-        "playwright",
-        "himmel-bus"
+        "playwright"
       ],
       "optionalMcpServers": [],
       "mcpServers": {}
@@ -605,9 +596,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "optionalMcpServers": [],
       "mcpServers": {}
     },

@@ -288,7 +288,27 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
+bus_free() {
+    local p="$1" src="$2" body hash dir out
+    if [ "$p" = t3-relay ] || [ ! -f "$src" ] || ! jq -e '.mcpServers | has("himmel-bus")' "$src" >/dev/null 2>&1; then
+        printf '%s' "$src"
+        return 0
+    fi
+    body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
+    if command -v sha256sum >/dev/null 2>&1; then hash="$(printf '%s\n' "$body" | sha256sum | cut -c1-12)"
+    else hash="$(printf '%s\n' "$body" | shasum -a 256 | cut -c1-12)"; fi
+    dir="${src%/*/*}/mcp-$hash"
+    out="$dir/$p.mcp.json"
+    mkdir -p "$dir" && chmod 700 "$dir" || return 1
+    if ! { printf '%s\n' "$body" > "$out.tmp.$$" && chmod 600 "$out.tmp.$$" && mv -f "$out.tmp.$$" "$out"; }; then
+        rm -f "$out.tmp.$$"
+        return 1
+    fi
+    printf '%s' "$out"
+}
+
 SUM_READ="$(cksum < "$FILE")"
+FULL='{}'
 GEN='{}'
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
@@ -311,9 +331,15 @@ for p in $PROFILES; do
     fi
     mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || die 2 "profile '$p' mcp-config did not resolve"
     case "$sp$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
+    full="$mp"
+    mp="$(bus_free "$p" "$mp")" || die 2 "profile '$p': cannot write its T3 server list (nothing written)"
     args="--settings $sp"
     [ -n "$mp" ] && args="$args --mcp-config $mp --strict-mcp-config"
     GEN="$(printf '%s' "$GEN" | jq --arg p "$p" --arg a "$args" '.[$p] = $a')" || die 2 "jq failed"
+    if [ "$mp" != "$full" ]; then
+        FULL="$(printf '%s' "$FULL" | jq --arg i "claudeAgent_$p" --arg lean "$args" --arg full "--settings $sp --mcp-config $full --strict-mcp-config" \
+            '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+    fi
 done
 MAINT_ARGS=""
 if [ "$MAINT" = 1 ]; then
@@ -321,6 +347,7 @@ if [ "$MAINT" = 1 ]; then
     { [ "$msp_rc" = 0 ] && [ -n "$msp" ]; } || die 2 "maintainer-hooks did not resolve to a settings file (nothing written)"
     mmp="$("$RESOLVER" maintainer-hooks --mcp-config --allow-maintainer 2>/dev/null)" || die 2 "maintainer-hooks mcp-config did not resolve (nothing written)"
     case "$msp$mmp" in *[[:space:]]*) die 2 "maintainer-hooks resolved to a path with whitespace; launchArgs would split it" ;; esac
+    mmp="$(bus_free maintainer-hooks "$mmp")" || die 2 "maintainer-hooks: cannot write its T3 server list (nothing written)"
     MAINT_ARGS="--settings $msp"
     [ -z "$mmp" ] || MAINT_ARGS="$MAINT_ARGS --mcp-config $mmp --strict-mcp-config"
 fi
@@ -402,10 +429,11 @@ while IFS=$'\t' read -r kind rid; do
 done <<EOF
 $RELAY_PLAN
 EOF
-NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
+NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
     .providerInstances[$id + "_relay"] =
-      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
+      ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")
+       | if $full[$id] != null and .config.launchArgs == $full[$id].lean then .config.launchArgs = $full[$id].full else . end))')" \
     || die 2 "relay merge failed"
 
 CAPS="$HERE/../lib/subagent-caps.sh"
