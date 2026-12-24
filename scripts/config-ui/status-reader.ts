@@ -42,9 +42,13 @@ function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>)
   return async () => {
     const age = last ? Math.abs(now() - last.at) : Infinity;
     if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; return (last = { ...r, at: now() }); });
-    if (!last || (age >= 5 * every && last.got && last.got.value !== null)) return { value: null, state: "reading" };
-    if (!last.got) throw last.error;
-    return last.got;
+    const use = last && (age < 5 * every || !last.got || last.got.value === null) ? last : await Promise.race([
+      null,
+      run!,
+    ]);
+    if (!use) return { value: null, state: "reading" };
+    if (!use.got) throw use.error;
+    return use.got;
   };
 }
 
