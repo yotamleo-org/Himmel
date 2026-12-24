@@ -153,7 +153,7 @@ core_spec_remedy() {
 }
 
 _core_spec_fix() {
-    local line=$1 key id dir rest branch root extra=""
+    local line=$1 key id dir rest branch root extra="" slice=""
     key=$(printf '%s\n' "$line" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1)
     # shellcheck source=/dev/null
     dir=$(. "$_CORE_SPEC_LIB/jira-project.sh" && jira_mirror_dir) || dir="<mirror dir>"
@@ -182,12 +182,16 @@ _core_spec_fix() {
                     echo "  jira release spec-check --mirror $dir $key   (names the stale record; a bare SPEC-STALE line means a file could not be read: repair it first)"
                     echo "Then, for every key that record covers:"
                     extra=" --supersedes <that O-id>" ;;
-                *) echo "Write and review a spec and plan with /minerva, then:" ;;
+                *) slice=1; echo "Write and review a spec and plan with /minerva, then:" ;;
             esac
             echo "  jira release sign-check $files"
             echo "  $signercheck"
             echo "  chief: jira release operator spec <release> $files --decision <n> --verbatim-file <file>$extra"
-            echo "  operator: jira release operator spec <release> $files --decision <n> $words$extra" ;;
+            echo "  operator: jira release operator spec <release> $files --decision <n> $words$extra"
+            if [ -n "$slice" ]; then
+                echo "If $key is a slice of a ticket with a signed spec that covers it, sign that spec again with $key added:"
+                echo "  jira release operator spec <release> --keys <every key of the parent's record>,$key --spec <parent spec> --plan <parent plan> --verdict <spec return> --verdict <plan return> --decision <n> --verbatim-file <file> --supersedes <the parent's O-id>"
+            fi ;;
         *"is not in the Jira mirror"*)
             echo "Use this instead of the line's hint (a plain 'jira mirror' ignores HIMMEL_JIRA_MIRROR), then run the gate again:"
             echo "  jira mirror --root $dir" ;;

@@ -1406,6 +1406,14 @@ has "FAIL core: $K core/loop.sh has no signed spec (NO-SPEC)"
 has "jira release operator spec <release> --keys $K "
 no_suite
 run 1 verify --branch topic --tip "$tip"
+cp "$mirror" "$tmp/mirror-row"
+printf 'parent: %s\n' "$K2" >> "$mirror"
+printf 'OK\n' > "${mirror%/*}/$K2.gate"
+refused
+has "FAIL core: $K core/loop.sh has no signed spec (NO-SPEC)"
+has "--keys <every key of the parent's record>,$K "
+cp "$tmp/mirror-row" "$mirror"
+rm "${mirror%/*}/$K2.gate"
 state OK
 certifies
 for answer in SPEC-STALE BYPASS-NEEDS-SPEC SPEC-NEEDS-OPERATOR SPEC-SIGNER-UNKNOWN UNKNOWN; do
@@ -1426,7 +1434,14 @@ mv "$tmp/cli" "$cli"
 mv "$helper" "$tmp/helper"
 refused
 has 'cannot load core-spec-gate.sh'
+: > "$helper"
+refused
+has 'cannot load core-spec-gate.sh'
 mv "$tmp/helper" "$helper"
+mv "${helper%/*}/jira-project.sh" "$tmp/jira-project.sh"
+refused
+has 'cannot resolve the Jira mirror'
+mv "$tmp/jira-project.sh" "${helper%/*}/jira-project.sh"
 state BYPASS
 certifies
 state NO-SPEC

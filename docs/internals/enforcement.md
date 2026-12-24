@@ -1514,7 +1514,10 @@ critic round (decisions 804 to 806).
   `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
   `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too,
   all through `scripts/lib/core-spec-gate.sh`. A direct `gh pr create` is not
-  gated there; Check 23 still refuses the merge.
+  gated there; Check 23 still refuses the merge. Prepublish and PR open read
+  the core list of the default branch, never the branch's own; Check 23 reads the
+  list of the checkout it runs from. The docs-only exception above does not apply
+  here, because these callers pass no docs-only flag.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
