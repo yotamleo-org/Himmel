@@ -138,7 +138,7 @@ bypass_step() {
 if [ -n "$HEAL" ]; then paths=""
 elif [ -n "$PR" ]; then
     GH="${SS_GH:-$GH_READ_BIN}"
-    paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json files -q '.files[].path' 2>/dev/null)" \
+    paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json baseRefName,files,mergeCommit -q '"PR-MERGE \(.baseRefName) \(.mergeCommit.oid // "")", .files[].path' 2>/dev/null)" \
         || { bypass_step
              mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
@@ -146,7 +146,8 @@ elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
 fi
 
-want=""; bridge=""
+want=""; bridge=""; pr_base=""; pr_oid=""
+case "$paths" in "PR-MERGE "*) read -r _ pr_base pr_oid <<< "${paths%%$'\n'*}"; paths="${paths#*$'\n'}" ;; esac
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 [ ! -f "$CUI_PENDING" ] || add config_ui
@@ -167,6 +168,7 @@ while IFS= read -r p; do
 done <<EOF
 $paths
 EOF
+case "$pr_base" in ''|main) ;; *) bridge="" ;; esac
 
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
@@ -241,8 +243,10 @@ bridge_upstream() {
     git -C "$PRIMARY" merge-base --is-ancestor "$om" "$2" 2>/dev/null; rc=$?
     case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
     bridge_diff "$1" "$om"; rc=$?
+    [ "$rc" != 1 ] || awaited="$om"
     case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
 }
+bridge_here() { git -C "$PRIMARY" merge-base --is-ancestor "$1" "$head" 2>/dev/null; }
 bridge_owed=""
 if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
 elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # swallow-ok: no answer at all (no user bus) keeps an owed restart owed
@@ -250,30 +254,31 @@ elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # s
     [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
     head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
-    rec="$(head -n 1 "$BRIDGE_REC" 2>/dev/null)" # swallow-ok: no record reads as no remembered commit
+    rec=""; mono=""; awaited=""
+    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
     [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
-    due=""; hold=""; unsure=""
+    [ -n "$rec" ] || mono=""
+    due=""; hold=""
     if [ -z "$head" ]; then hold="git-unanswered"
     elif [ -n "$rec" ]; then
         bridge_diff "$rec" "$head"; rc=$?
         case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
     elif [ -n "$bridge$owed_before" ]; then due=1
     fi
-    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ]; then
-        oid="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json mergeCommit -q '.mergeCommit.oid' 2>/dev/null)" || oid="" # swallow-ok: an empty oid keeps the marker until the checkout moves
-        if [ -z "$oid" ]; then unsure=1
-        elif ! git -C "$PRIMARY" merge-base --is-ancestor "$oid" "$head" 2>/dev/null; then hold="merge-not-in-checkout"; fi
+    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && ! bridge_here "${pr_oid:-unnamed}"; then
+        hold="merge-not-in-checkout"; awaited="${pr_oid:-unnamed}"
     fi
     if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
         bridge_upstream "${rec:-$head}" "$head"; rc=$?
         case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
     fi
-    if [ "$hold" = merge-not-in-checkout ] && [ -z "$rec" ]; then printf '%s\n\n' "$head" | atomic_write "$BRIDGE_REC"; fi
+    if [ -z "$head" ] || bridge_here "${awaited:-$head}"; then awaited=""; fi
+    if [ "$hold" = merge-not-in-checkout ]; then printf '%s\n%s\n%s\n' "${rec:-$head}" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"; fi
+    if [ -z "$hold" ] && [ -z "$due" ] && [ -n "$awaited" ]; then hold="merge-not-in-checkout"; fi
     [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
     if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
     elif [ -z "$due" ]; then
-        if [ -n "$unsure" ] || { [ "$owed_before" = bridge_restart-waiting ] && [ "$rec" = "$head" ]; }; then bridge_owed="bridge_restart-waiting"; fi
         if [ -n "$rec" ]; then echo "SKIP bridge_restart no-bridge-change"; else echo "SKIP bridge_restart no-bridge-path"; fi
     else
         now="$(date +%s)"
@@ -286,8 +291,10 @@ else
             if [ "$rc" -eq 0 ]; then
                 echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
                 mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono="" # swallow-ok: without it the doctor judges by time
-                printf '%s\n%s\n' "$head" "$mono" | atomic_write "$BRIDGE_REC"
-                if [ -n "$unsure" ] || ! bridge_upstream "$head" "$head"; then bridge_owed="bridge_restart-waiting"; fi
+                [ "$awaited" != unnamed ] || awaited=""
+                bridge_upstream "$head" "$head" || bridge_owed="bridge_restart-waiting"
+                [ -z "$awaited" ] || bridge_owed="bridge_restart-waiting"
+                printf '%s\n%s\n%s\n' "$head" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"
             else failed="${failed:+$failed,}bridge_restart-failed"; fi
         fi
     fi

@@ -369,7 +369,8 @@ fresh_bridge; phead > "$REC"
 pahead scripts/lib/unfetched.sh
 oid="$(pgit rev-parse refs/remotes/origin/main)"
 pgit update-ref refs/remotes/origin/main HEAD
-printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) echo %s ;; *) echo scripts/lib/unfetched.sh ;; esac\n' "$oid" > "$W/gh-merge"
+gh_merge() { printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) echo "PR-MERGE %s %s" ;; esac\necho %s\n' "$1" "$2" "$3" > "$W/gh-merge"; }
+gh_merge main "$oid" scripts/lib/unfetched.sh
 chmod +x "$W/gh-merge"
 out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 9 2>&1)"
 check "a3 the PR's merge commit is not in HEAD: no restart" "$(restarts)" 0
@@ -384,25 +385,40 @@ sync_again
 check "a4 the merge has arrived: exactly one restart" "$(restarts)" 1
 check "a4 the marker is gone" "$(cat "$SS_STATE")" "ok"
 
-fresh_bridge
+fresh_bridge; phead > "$REC"
 pahead scripts/lib/release-only.sh
-printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) echo %s ;; *) echo scripts/lib/release-only.sh ;; esac\n' "$(pgit rev-parse refs/remotes/origin/main)" > "$W/gh-merge"
+gh_merge release/1 "$(pgit rev-parse refs/remotes/origin/main)" scripts/lib/release-only.sh
 pgit update-ref refs/remotes/origin/main HEAD
 SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 10 >/dev/null 2>&1
+check "a6 a merge into another branch owes nothing here" "$(cat "$SS_STATE")" "ok"
 pcommit scripts/lib/after-release.sh
 sync_again scripts/lib/after-release.sh
-check "a6 a merge that never reaches main holds no later restart" "$(restarts)" 1
+check "a6 and holds no later restart" "$(restarts)" 1
 check "a6 and leaves no marker" "$(cat "$SS_STATE")" "ok"
 
 fresh_bridge
-printf '#!/usr/bin/env bash\ncase "$*" in *mergeCommit*) exit 1 ;; *) echo scripts/lib/unknown.sh ;; esac\n' > "$W/gh-merge"
+gh_merge main "" scripts/lib/unnamed.sh
 SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
-age_stamp; sync_again
-check "a7 the merge commit is unknown: the marker stays until the checkout moves" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
-pcommit scripts/lib/unknown.sh; : > "$SS_SC_CALLS"
 sync_again
-check "a7 the checkout moved: restarts" "$(restarts)" 1
+check "a7 GitHub names no merge commit yet: no restart of the old code" "$(restarts)" 0
+check "a7 and the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pcommit scripts/lib/unnamed.sh
+sync_again
+check "a7 the merge has arrived: one restart" "$(restarts)" 1
 check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pcommit docs/before.md
+pahead scripts/lib/awaited.sh; oid="$(pgit rev-parse refs/remotes/origin/main)"
+pgit reset -q --hard HEAD~1; pgit update-ref refs/remotes/origin/main HEAD
+gh_merge main "$oid" scripts/lib/awaited.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 12 >/dev/null 2>&1
+pgit merge -q --ff-only "$oid~1"; pgit update-ref refs/remotes/origin/main HEAD
+sync_again
+check "a9 the checkout moves by another merge only: the marker stays" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+pgit merge -q --ff-only "$oid"; pgit update-ref refs/remotes/origin/main HEAD
+sync_again
+check "a9 the awaited merge is here: one restart and no marker" "$(restarts) $(cat "$SS_STATE")" "1 ok"
 
 fresh_bridge
 pahead scripts/lib/killed.sh
@@ -667,11 +683,11 @@ check "35 main spent: the PR sync exits 0" "$rc" 0
 contains "35 main spent: the PR files read returns the paths, so the marketplace step runs" "$calls" "update --only marketplace"
 contains "35 main spent: the station is ok" "$out" "STATION=OK"
 lacks "35 main spent: no gh-pr-view failure" "$out" "STATION=failed:gh-pr-view"
-check "35 main spent: the PR read logs tok=read" "$(logn '^tok=read argv=pr view 7 --json files ')" 1
+check "35 main spent: the PR read logs tok=read" "$(logn '^tok=read argv=pr view 7 --json [A-Za-z,]*files')" 1
 check "35 main spent: no read logs tok=main" "$(logn '^tok=main ')" 0
 tt_pr "$W/emptyroot"
 contains "36 control, no read token: the marketplace step runs" "$calls" "update --only marketplace"
-check "36 control: the PR read logs tok=main" "$(logn '^tok=main argv=pr view 7 --json files ')" 1
+check "36 control: the PR read logs tok=main" "$(logn '^tok=main argv=pr view 7 --json [A-Za-z,]*files')" 1
 check "36 control: no call logs tok=read" "$(logn '^tok=read ')" 0
 
 HV="$W/heal-versions"
