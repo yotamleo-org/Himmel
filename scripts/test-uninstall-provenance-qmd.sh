@@ -1040,4 +1040,71 @@ check "RED39h changed checkout: keeps its reason line" "$(_has39 "$out39" "kept:
 check "RED39h changed checkout: no advice to delete it" "$(_has39 "$out39" 'delete this folder')" "0"
 unset out39 rc39 cmd39 ASK39 CMD39 LINK39 DEST39 _c _l _o _red38_args
 
+echo "==== RED40: an index inside the checkout keeps it; a symlink to a checkout already gone is removed ===="
+_args40=(--purge-state --skip-tasks --skip-plugins --skip-hooks)
+_index40() { mkdir -p "$(dirname "$1")"; printf 'the user index %s\n' "$2" > "$1"; cp "$1" "$SUITE_TMP/index40-$2"; }
+_kept40() {
+  local f="$2" o="$3"
+  check "RED40 $1: exit status" "$4" "0"
+  check "RED40 $1: the checkout stays" "$(_red38_there)" "yes"
+  check "RED40 $1: the index is byte-identical" "$(cmp -s "$f" "$SUITE_TMP/index40-$1" && echo same || echo differs)" "same"
+  check "RED40 $1: the reason is printed" "$(_has39 "$o" "kept: $CASE_QMD_FORK_DIR (a search index lies inside it)")" "1"
+  check "RED40 $1: nothing is asked" "$(_red38_asked "$o")" "0"
+  check "RED40 $1: no advice to delete it" "$(_has39 "$o" 'delete this folder')" "0"
+}
+for _c in "modules:node_modules/x/index.sqlite" "dist:dist/index.sqlite"; do
+  _l="${_c%%:*}"
+  _red38_seed "red40-$_l"
+  _index40 "$CASE_QMD_FORK_DIR/${_c#*:}" "$_l"
+  out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
+  _kept40 "$_l" "$CASE_QMD_FORK_DIR/${_c#*:}" "$out40" "$rc40"
+done
+
+_red38_seed red40-env
+_index40 "$CASE_QMD_FORK_DIR/dist/my.db" env
+out40=$(INDEX_PATH="$CASE_QMD_FORK_DIR/dist/my.db" run_uninstall_ask y "${_args40[@]}"); rc40=$?
+_kept40 env "$CASE_QMD_FORK_DIR/dist/my.db" "$out40" "$rc40"
+
+_red38_seed red40-link
+_index40 "$CASE_QMD_FORK_DIR/dist/my.db" link
+ln -s "$CASE_QMD_FORK_DIR/dist" "$CASE_DIR/by-another-name"
+out40=$(INDEX_PATH="$CASE_DIR/by-another-name/my.db" run_uninstall_ask y "${_args40[@]}"); rc40=$?
+_kept40 link "$CASE_QMD_FORK_DIR/dist/my.db" "$out40" "$rc40"
+
+_red38_seed red40-unreadable
+_index40 "$CASE_QMD_FORK_DIR/dist/locked/data" unreadable
+chmod 000 "$CASE_QMD_FORK_DIR/dist/locked"
+out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
+chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
+_kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40"
+
+_red38_seed red40-dry
+_index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" dry
+out40=$(run_uninstall --dry-run "${_args40[@]}"); rc40=$?
+_kept40 dry "$CASE_QMD_FORK_DIR/dist/index.sqlite" "$out40" "$rc40"
+check "RED40 dry: does not say it would ask" "$(_has39 "$out40" 'DRY: would ask')" "0"
+
+_red38_seed red40-record
+_index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" record
+out40=$(run_uninstall --yes "${_args40[@]}"); rc40=$?
+_kept40 record "$CASE_QMD_FORK_DIR/dist/index.sqlite" "$out40" "$rc40"
+check "RED40 record: the report counts it under its reason" "$(_has39 "$out40" 'index-inside 1')" "1"
+
+_red38_seed red40-outside
+_index40 "$CASE_DIR/.cache/qmd/index.sqlite" outside
+mkdir -p "$CASE_QMD_FORK_DIR/dist"; printf 'build\n' > "$CASE_QMD_FORK_DIR/dist/cli.js"
+out40=$(INDEX_PATH="$CASE_DIR/.cache/qmd/index.sqlite" run_uninstall_ask y "${_args40[@]}"); rc40=$?
+check "RED40 outside: exit status" "$rc40" "0"
+check "RED40 outside: still asked" "$(_red38_asked "$out40")" "1"
+check "RED40 outside: a y removes the checkout" "$(_red38_there)" "no"
+check "RED40 outside: the index is byte-identical" "$(cmp -s "$CASE_DIR/.cache/qmd/index.sqlite" "$SUITE_TMP/index40-outside" && echo same || echo differs)" "same"
+
+_red39_seed red40-gone
+mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/deleted-by-hand"
+out40=$(run_uninstall --yes "${_args40[@]}"); rc40=$?
+check "RED40 gone: exit status" "$rc40" "0"
+check "RED40 gone: the dead symlink is removed" "$(_link39)" "no"
+check "RED40 gone: and said so" "$(_has39 "$out40" "removed: $LINK39 (qmd global symlink)")" "1"
+unset out40 rc40 _c _l _args40 LINK39
+
 uninstall_prov_finish

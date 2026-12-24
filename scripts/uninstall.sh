@@ -2940,6 +2940,28 @@ qmd_fork_removal_confirmed() {
   return 1
 }
 
+qmd_fork_holds_index() {
+  local dir="$1" found idx="${INDEX_PATH:-}" hops=0
+  found=$(find "$dir" -name '*.sqlite' 2>/dev/null) || return 0
+  [ -z "$found" ] || return 0
+  [ -n "$idx" ] || return 1
+  case "$idx" in /*) ;; *) idx="$PWD/$idx" ;; esac
+  while [ -L "$idx" ]; do
+    [ "$hops" -lt 40 ] || return 0
+    hops=$((hops + 1))
+    found=$(readlink -- "$idx") || return 0
+    case "$found" in /*) idx="$found" ;; *) idx="$(dirname -- "$idx")/$found" ;; esac
+  done
+  idx=$(dirname -- "$idx")
+  while [ ! -d "$idx" ]; do idx=$(dirname -- "$idx"); done
+  idx=$(_qmd_canonical_dir "$idx") || return 0
+  while [ "$idx" != / ]; do
+    [ ! "$idx" -ef "$dir" ] || return 0
+    idx=$(dirname -- "$idx")
+  done
+  return 1
+}
+
 qmd_unwire_fork_checkout() {
   local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop
   verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
@@ -3005,6 +3027,11 @@ EOF
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
+  if qmd_fork_holds_index "$resolved"; then
+    echo "  kept: $resolved (a search index lies inside it)"
+    prov_read_outcome kept "$u" "index-inside"
+    return 0
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would ask before removing $resolved (kept with --yes or no terminal); your search index stays"
     prov_read_outcome kept "$u" "not-confirmed"
@@ -3016,7 +3043,6 @@ EOF
     return 0
   }
   if guarded run rm -rf -- "$resolved"; then
-    _QMD_FORK_REMOVED=1
     echo "  removed: $resolved (qmd fork checkout)"
     prov_read_outcome removed "$u" "$reason"
   else
@@ -3116,9 +3142,9 @@ qmd_unwire_global_symlink() {
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
-  if [ "$_QMD_FORK_REMOVED" -ne 1 ]; then
-    local fork target
-    fork="$(_qmd_fork_dir)"
+  local fork target
+  fork="$(_qmd_fork_dir)"
+  if [ -d "$fork" ]; then
     target="$(_qmd_canonical_dir "$cur_target" 2>/dev/null)" || target="$cur_target"
     case "$target/" in
       "$fork"/*|"$(_qmd_canonical_dir "$fork" 2>/dev/null || printf '%s' "$fork")"/*)
@@ -3156,7 +3182,6 @@ echo "[qmd] provenance-recorded qmd install:"
 # shellcheck source=lib/qmd-bin.sh
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 _qmd_stub_unit=""
-_QMD_FORK_REMOVED=0
 if [ "$LEDGER_OK" -eq 1 ]; then
   _qmd_units=$(prov_read_units --row qmd-fork)
   while IFS= read -r _u; do
