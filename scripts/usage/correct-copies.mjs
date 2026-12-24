@@ -210,7 +210,7 @@ async function planLosses(projects, holders) {
   const byName = new Set();
   let calls = 0;
   for (const [key, list] of shared) {
-    const owner = original.get(key) ?? list.find((s) => !s.rel && !s.nowAt) ?? list[0];
+    const owner = original.get(key) ?? list.find((s) => !s.rel && !s.nowAt) ?? list.find((s) => s.rel) ?? list[0];
     const losers = list.filter((s) => s !== owner && !s.later?.has(key));
     if (!losers.length) continue;
     calls += 1;
