@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the ready-check suite is four files — the CI runner gives each part the long time limit, each part has a tier row and a measured time, and together they hold as many check lines as the one file had.
+# evidence: the ready-check suite is four files — on Linux with the default settings the CI runner gives each part the long time limit, each part has one tier row and one measured time, and together they hold as many check lines as the one file had.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/handover/chief-kit/test-ready-check-j.sh
 # not-shown: the time of the slowest CI group, which only a full CI run after the merge can measure (https://github.com/yotamleo-org/Himmel), and a run of the four suites themselves
@@ -26,11 +26,11 @@ for part in "" -i -j -k; do
         bad="$bad part$part"
         continue
     fi
-    tier="$(awk -F'\t' -v k="$f" '$1 == k { print $2 }' scripts/ci/suite-tiers.tsv)"
-    secs="$(awk -F'\t' -v k="$f" '$1 == k { print $2 }' scripts/ci/suite-durations.tsv)"
-    n="$(grep -cE '^ *(check|contains|notcontains) ' "$f")"
-    echo "${f##*/}: limit $limit s, tier ${tier:-none}, listed at ${secs:-no} s, $n check lines"
-    [ "$limit" = 2700 ] && [ "$tier" = pr ] && [ -n "$secs" ] && [ "$n" -gt 0 ] || bad="$bad part$part"
+    tier="$(awk -F'\t' -v k="$f" '$1 == k { n++; v = $2 } END { print (n == 1 ? v : n + 0 " rows") }' scripts/ci/suite-tiers.tsv)"
+    secs="$(awk -F'\t' -v k="$f" '$1 == k { n++; v = $2 } END { print (n == 1 ? v : n + 0 " rows") }' scripts/ci/suite-durations.tsv)"
+    n="$(grep -cE '^[[:blank:]]*(check|contains|notcontains) ' "$f")"
+    echo "${f##*/}: limit $limit s, tier $tier, listed seconds $secs, $n check lines"
+    [ "$limit" = 2700 ] && [ "$tier" = pr ] && [[ $secs =~ ^[1-9][0-9]*$ ]] && [ "$n" -gt 0 ] || bad="$bad part$part"
     checks=$((checks + n))
 done
 echo "check lines in all parts: $checks, the one file had 609"
