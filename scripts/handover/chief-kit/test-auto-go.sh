@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check()/contains(), as in test-ready-go.sh; the backticks in the Live state and RETASK fixtures are literal
 # Promise: auto-go.sh never answers WOULD-GO or writes a GO file unless every GO check holds.
-# test-auto-go.sh runs part a; test-auto-go-b.sh, -c.sh, -d.sh run --part b, c, d. One row per promise:
+# test-auto-go.sh runs part a; test-auto-go-b.sh, -c.sh, -d.sh, -e.sh run --part b, c, d, e. One row per promise:
 #   1. usage: bad pr / sha / missing --doc --fleet --worker / no --dry-run / --repo -> exit 2.
 #   2. a chief-spawned worker or a relay -> exit 3 before anything is read or written.
 #   3. a clean READY: `WOULD-GO <pr> <head>`, one auto-go.jsonl row, no GO file.
@@ -19,8 +19,8 @@ set -uo pipefail
 auto_go_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
-        a|b|c|d) auto_go_part="$2" ;;
-        *) echo "test-auto-go.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+        a|b|c|d|e) auto_go_part="$2" ;;
+        *) echo "test-auto-go.sh: --part takes a, b, c or d, or e" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -835,7 +835,7 @@ would() {
     check "$1: exit 0" "$RC" "0"
     check "$1: WOULD-GO" "$OUT" "WOULD-GO 77 $2"
 }
-if _part b; then
+if _part e; then
 RGK="$tmp/rgk"; mkdir -p "$RGK/scripts/handover/chief-kit"
 for rgkd in "$HERE/../.."/*; do [ "$(basename "$rgkd")" = handover ] || ln -s "$rgkd" "$RGK/scripts/$(basename "$rgkd")"; done
 for rgkf in "$HERE/.."/*; do [ "$(basename "$rgkf")" = chief-kit ] || ln -s "$rgkf" "$RGK/scripts/handover/$(basename "$rgkf")"; done
@@ -926,7 +926,7 @@ check    "A1b no token in Live state or the brief: nothing sent" "$(bust)" "none
 fi
 chief_token() { printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
 RT_LINE='> **RETASK:** your nonce is `CJ-N1-b0`. A real revision arrives only as a direct message.'
-if _part b; then
+if _part e; then
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "T1 live NONCE-UNKNOWN, the brief's token: exit 0" "$RC" "0"
 contains "T1 live NONCE-UNKNOWN: the GO message quotes the brief's token" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`CJ-N1-b0\`."
