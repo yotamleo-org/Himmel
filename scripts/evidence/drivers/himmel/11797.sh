@@ -7,7 +7,8 @@ set -u
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 ROOT="$PWD"
-SUT="$ROOT/scripts/handover/chief-kit/next-dispatchable.sh"
+KIT="$ROOT/scripts/handover/chief-kit"
+SUT="$KIT/next-dispatchable.sh"
 for tool in git node python3; do command -v "$tool" >/dev/null || { echo "setup: no $tool"; exit 2; }; done
 
 W="$(mktemp -d -t ev11797.XXXXXX)" || { echo "setup: no scratch"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -55,7 +56,8 @@ chmod +x "$W/bin/node" "$W/bin/gh"
 out="$(env -u WORKERS_FROM -u HIMMEL_FILL_ORDER -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_CMD \
     PATH="$W/bin:$PATH" HOME="$W/home" HANDOVER_DIR="$W/h" USER_SLUG=tester HIMMEL_CONFIG_DIR="$W/no-conf" \
     TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_ADMISSIONS_LEDGER="$W/ledger.jsonl" HIMMEL_QUOTA_DIR="$W/quota" \
-    NEXT_DISPATCH_GIT_DIR="$W/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_PR_SNAPSHOT=off \
+    NEXT_DISPATCH_GIT_DIR="$W/git" NEXT_DISPATCH_MAIN_REF="main" \
+    NEXT_DISPATCH_BODY_CACHE="off" NEXT_DISPATCH_PR_SNAPSHOT="off" \
     NEXT_DISPATCH_MIRROR="$W/m/ACME" NEXT_DISPATCH_GH_CMD="$W/bin/gh" NEXT_DISPATCH_JIRA_CLI="$W/core.js" \
     bash "$SUT" --top 3 --why 2>"$W/err")" || { cat "$W/err"; echo "EVIDENCE-CLAIM fails: the list did not run"; exit 1; }
 
