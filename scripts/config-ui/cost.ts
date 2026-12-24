@@ -161,7 +161,7 @@ export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list pri
   "Partial usage is counted as far as the turn records it. Helper usage a turn records apart is added, split between new and cached input " +
   "like the turn's own input, so it is derived. Helper usage is priced at the turn's own model, so figures per model can be off. A T3 Claude session whose transcript the phase table already counts " +
   "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. " +
-  "Days are this machine's local days, as in T3 Code's usage view. T3 Code also counts sessions it did not start; this card does not. Antigravity reads about a quarter to a third low here, because its turn records hold less than T3 Code's own history.";
+  "Days are this machine's local days, as in T3 Code's usage view. T3 Code also counts sessions it did not start; this card does not. Antigravity reads low here against T3 Code's own history.";
 const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
 const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
 const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
@@ -276,6 +276,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
   const helped = mine.some((t) => t.helpers);
   const fullUnpriced = mine.filter((t) => t.avail && t.full == null).length;
+  const helpedTotal = mine.some((t) => t.helpers && t.usd != null);
   const group = (key: (t: Priced) => string) => {
     const m = new Map<string, Priced[]>();
     for (const t of mine) {
@@ -290,7 +291,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
     t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
-    state: "ok", day: picked, days, usd: total, full, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : helped ? "derived" : "counted",
+    state: "ok", day: picked, days, usd: total, full, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : helpedTotal ? "derived" : "counted",
     fullMark: fullUnpriced ? "unpriced" : full == null ? "nocount" : helped ? "derived" : "counted", fullUnpriced,
     turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
@@ -309,7 +310,7 @@ export type RouteCallRow = {
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
-  direction?: string; reason?: string; cost_delta?: number | null; ticket?: string; leg?: string;
+  direction?: string; reason?: string; cost_delta?: number | null; ticket?: string; leg?: string; tool_use_id?: string;
   outcome?: string; spare?: { account?: string; at?: string };
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
@@ -323,9 +324,13 @@ function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picke
   const leafRules = new Set(ledger.filter((l) => l.event === "ask" && l.class === "leaf" && l.rule).map((l) => l.rule));
   const open = new Map<string, LedgerRow[]>();
   let asks = 0, stepped = 0, noSession = 0;
-  for (const l of ledger) {
+  const keyOf = (l: LedgerRow) => JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
+  const stronger = (l: LedgerRow) => ((l.event === "ask" || l.event === "step") && !!l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up");
+  const lastLaunch = new Map<string, number>();
+  ledger.forEach((l, i) => { if (stronger(l) && l.tool_use_id) lastLaunch.set(keyOf(l), i); });
+  for (const [i, l] of ledger.entries()) {
     if (!l.rule || !leafRules.has(l.rule)) continue;
-    const key = JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
+    const key = keyOf(l);
     if (l.event === "ask" && l.class === "leaf") {
       if (!l.session) {
         if (dayOf(l) === picked) noSession++;
@@ -334,7 +339,8 @@ function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picke
       if (dayOf(l) === picked) asks++;
       const list = open.get(key);
       if (list) list.push(l); else open.set(key, [l]);
-    } else if (((l.event === "ask" || l.event === "step") && l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up")) {
+    } else if (stronger(l)) {
+      if (l.event === "ask" && !l.tool_use_id && (lastLaunch.get(key) ?? -1) > i) continue;
       const from = open.get(key)?.pop();
       if (from && dayOf(from) === picked) stepped++;
     }

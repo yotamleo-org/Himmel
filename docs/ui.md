@@ -209,7 +209,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for helpers apart
   is added and priced at the turn's own model, and days are this machine's local days. T3's Claude sessions write the transcripts the phase table already
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
-  added a second time. With no T3 Code store the card is absent. The page only reads:
+  added a second time. A second line gives the full T3 total, which includes those Claude dollars, so
+  don't add it to the phase table. With no T3 Code store the card is absent. The page only reads:
   `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
   soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
   differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.

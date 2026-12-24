@@ -5,7 +5,7 @@ import { esc } from "./render.js";
 
 const MARK = {
   counted: ["counted", "read from a ledger or the session's own usage"],
-  derived: ["derived", "a counted total split by phase with the last-tool rule"],
+  derived: ["derived", "a counted total split by phase with the last-tool rule, or T3 helper input split between new and cached like the turn's own input"],
   unpriced: ["no price yet", "a call's model has no price row; its dollars are not counted"],
   nocount: ["not countable yet", "no record splits it"],
   inphase: ["in the phase table", "T3's Claude sessions write transcripts the phase table already counts; tokens shown, dollars not added twice"],
@@ -114,9 +114,9 @@ export function renderCost(model, view = {}) {
   const miss = model?.route?.haikuMiss;
   const unrankedLine = unranked > 0 ? `<p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p>` : "";
   const missLine = (miss?.asks > 0
-    ? `<p class="sub">${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} later sent to a stronger model in the same session (${pct(miss.rate * 100)})</p>`
+    ? `<p class="sub">${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} sent again as the same kind of job to a stronger model in the same session (${pct(miss.rate * 100)}); a redo under another kind isn't seen</p>`
     : "") + (miss?.noSession > 0
-    ? `<p class="sub">${esc(tok(miss.noSession))} ask${miss.noSession === 1 ? " without a session is" : "s without a session are"} not counted</p>`
+    ? `<p class="sub">${esc(tok(miss.noSession))} ask${miss.noSession === 1 ? " without a session is" : "s without a session are"} not counted; a relay launch also has a counted one</p>`
     : "");
   const t3Opus = model?.route?.t3Opus || [];
   const t3NoRoute = model?.route?.t3NoRoute || 0;
