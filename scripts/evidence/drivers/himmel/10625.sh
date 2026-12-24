@@ -20,7 +20,7 @@ export VAULT_STALL_MIN=25
 vault="$(cd "$base/vault" && pwd -P)" || setup_error vault
 
 git init -q "$vault" || setup_error init
-git -C "$vault" config user.email sync@example.invalid
+git -C "$vault" config user.email fixture
 git -C "$vault" config user.name sync
 printf '#!/bin/sh\nexit 0\n' >"$vault/.git/hooks/pre-commit" || setup_error hook
 chmod +x "$vault/.git/hooks/pre-commit" || setup_error hook
