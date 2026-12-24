@@ -36,6 +36,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -389,7 +390,7 @@ def own_files(session_id, files):
 def still_ok(session_id, files, marks_folder=None):
     """The second look, directly before a session is opened: are its files still files of its own, and is it still without a mark?
 
-    Raises Stop when the marks cannot be read any more.
+    Looks at the files first. Raises Stop when they are fine and the marks cannot be read any more. A change after this answer is not seen.
     """
     return own_files(session_id, files) and session_id not in marks(marks_place(marks_folder))
 
@@ -410,17 +411,17 @@ def write_new(out, taken):
     if any('\n' in path for path in paths):
         raise Stop('a path holds a line break, so the list would be unclear')
     try:
-        f = os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb')
+        fd, mine = tempfile.mkstemp(prefix=os.path.basename(out) + '.', dir=os.path.dirname(out) or '.')
     except OSError:
-        raise Stop('the file for the list exists already or cannot be written') from None
-    mine = os.fstat(f.fileno())
+        raise Stop('the list cannot be written there') from None
     try:
-        with f:
+        with os.fdopen(fd, 'wb') as f:
             f.write(b''.join(os.fsencode(path) + b'\n' for path in paths))
+        os.link(mine, out)
     except OSError:
-        if os.path.lexists(out) and os.path.samestat(mine, os.lstat(out)):
-            os.unlink(out)
-        raise Stop('the list could not be written in full') from None
+        raise Stop('the list could not be written in full, its name is taken, or the drive gives no file a second name') from None
+    finally:
+        os.unlink(mine)
 
 
 class Parser(argparse.ArgumentParser):
