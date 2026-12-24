@@ -152,7 +152,40 @@ check "a session file that moved twice is no copy: nothing to do" "1/3" "$(grep 
 collect "$V/store" "$V/projects"
 check "and the collector counts its calls once at the new place" "3" "$(total "$V/store")"
 
+copy w; W="$ROOT/w"
+mkdir "$W/projects/other"; mv "$W/projects/slug/a.jsonl" "$W/projects/other/a.jsonl"
+fix --store "$W/store" --projects "$W/projects" --apply > "$ROOT/apply"
+check "the original's file moved since the last collector run: it keeps its 3, none decided by name" "9/3/1" \
+  "$(total "$W/store")/$(session_calls "$W/store" a)/$(grep -c 'original file is gone: 0$' "$ROOT/apply")"
+collect "$W/store" "$W/projects"
+check "and the collector then counts it once at its new place" "9/3" "$(total "$W/store")/$(session_calls "$W/store" a)"
+
+copy l; L="$ROOT/l"
+rm -r "$L/store"; mv "$L/projects/slug/a.jsonl" "$L/a.jsonl"
+collect_without_the_rule "$L/store" "$L/projects"
+fix --store "$L/store" --projects "$L/projects" --apply > "$ROOT/apply"
+check "the original was never read: its 3 calls are decided by name" "9/0/1" "$(total "$L/store")/$(session_calls "$L/store" a)/$(grep -c 'original file is gone: 3;' "$ROOT/apply")"
+mv "$L/a.jsonl" "$L/projects/slug/a.jsonl"
+collect "$L/store" "$L/projects"
+check "the original arrives after the correction and is counted too" "12/3" "$(total "$L/store")/$(session_calls "$L/store" a)"
+fix --store "$L/store" --projects "$L/projects" --apply > /dev/null
+check "a second correction then leaves its 3 calls only in the original" "9/3/$(rows "$ROOT/new")" "$(total "$L/store")/$(session_calls "$L/store" a)/$(rows "$L/store")"
+
+copy u; U="$ROOT/u"
+day() { rows "$1" | jq -c --arg d "$2" 'select(.day == $d)'; }
+stored_day() { grep "\"day\":\"$2\"" "$1/records.jsonl" | cksum; }
+seen_day() { jq -cS --arg d "$2" '[.meta.session, (.seen | with_entries(select((.value.attr // "") | startswith($d)))), (.agg | with_entries(select(.key | startswith($d))))]' "$1/phase-cost-state"/*.json | cksum; }
+later="$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)"
+fix --store "$U/store" --projects "$U/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+check "--until corrects the day it names" "$(day "$ROOT/new" 2026-11-04)" "$(day "$U/store" 2026-11-04)"
+check "and a later day stays byte for byte as it was" "$later/0" "$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)/$(grep -c '^2026-11-05' "$ROOT/apply")"
+collect "$U/store" "$U/projects"
+check "the collector then keeps both days" "$(day "$ROOT/new" 2026-11-04)/5" "$(day "$U/store" 2026-11-04)/$(day "$U/store" 2026-11-05 | jq -s 'map(.calls) | add')"
+fix --store "$U/store" --projects "$U/projects" --apply > /dev/null
+check "a later run without --until corrects the rest" "$(rows "$ROOT/new")" "$(rows "$U/store")"
+
 copy r; R="$ROOT/r/store"; before="$(bytes "$R")"
+check "a day in another form is refused" "1/$before" "$(fix --store "$R" --projects "$P" --until 4.11. --apply > /dev/null 2>&1; echo "$?/$(bytes "$R")")"
 mkdir "$ROOT/empty"
 refused() { fix "$@" > /dev/null 2> "$ROOT/err"; echo "$?/$(bytes "$R")"; }
 check "a wrong --projects folder is refused" "1/$before" "$(refused --store "$R" --projects "$ROOT/empty" --apply)"
@@ -173,14 +206,20 @@ cat > "$ROOT/gone.cjs" <<'JS'
 const fs = require('node:fs');
 const open = fs.openSync;
 fs.openSync = (path, ...rest) => {
-  if (String(path).endsWith('records.jsonl')) fs.rmSync(process.env.GONE, { force: true });
+  if (String(path).endsWith('records.jsonl') && fs.existsSync(process.env.GONE)) {
+    if (process.env.MOVED_TO) fs.renameSync(process.env.GONE, process.env.MOVED_TO); else fs.rmSync(process.env.GONE);
+  }
   return open(path, ...rest);
 };
 require('node:module').syncBuiltinESMExports();
 JS
-copy q; Q="$ROOT/q"
+copy q; Q="$ROOT/q"; mkdir "$P/a"
 GONE="$Q/projects/slug/a.jsonl" node --require "$ROOT/gone.cjs" "$HERE/correct-copies.mjs" --store "$Q/store" --projects "$Q/projects" --apply > /dev/null; rc=$?
 check "a session file that disappears during the run counts as gone: 9 calls, it keeps its 3" "0/no/9/3" "$rc/$([ -e "$Q/projects/slug/a.jsonl" ] && echo yes || echo no)/$(total "$Q/store")/$(session_calls "$Q/store" a)"
+
+copy q
+GONE="$Q/projects/slug/a.jsonl" MOVED_TO="$Q/projects/a/a.jsonl" node --require "$ROOT/gone.cjs" "$HERE/correct-copies.mjs" --store "$Q/store" --projects "$Q/projects" --apply > "$ROOT/apply"; rc=$?
+check "a session file that moves during the run is read at its new place" "0/yes/9/3/1" "$rc/$([ -e "$Q/projects/a/a.jsonl" ] && echo yes || echo no)/$(total "$Q/store")/$(session_calls "$Q/store" a)/$(grep -c 'original file is gone: 0$' "$ROOT/apply")"
 
 stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
 unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }

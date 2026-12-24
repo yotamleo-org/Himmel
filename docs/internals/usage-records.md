@@ -236,11 +236,15 @@ such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and
 ```
 node scripts/usage/correct-copies.mjs --store DIR --projects DIR            # print the change per day, write nothing
 node scripts/usage/correct-copies.mjs --store DIR --projects DIR --apply    # make the change
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR --until 2026-12-23 --apply    # leave later days as they are
 node scripts/usage/correct-copies.mjs --store DIR --undo DIR/before-copies-<UTC time>
 ```
 
 Run `usage-compute.sh` directly before it: a copy may already be stored while the original's
-last lines are not yet read, and such a call is decided by name.
+last lines are not yet read, and such a call is decided by name. When the collector reads that
+original later, the call counts twice until the correction runs again. So run both once more
+afterwards; the correction must then say "nothing to do". When it printed
+"calls whose original file is gone: 0", no such call exists.
 
 It works from the states, since they outlive their transcripts. A message or request id that
 counts in several states keeps one of them: the one whose transcript holds the record without
@@ -248,8 +252,8 @@ counts in several states keeps one of them: the one whose transcript holds the r
 first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
 In the last case the sums are right and the session may be the wrong one; the output counts
 these as "decided by name". When T3 moves a session file to another folder, the states of its
-older places are left out: only the one at the present place counts, or the longest if none is
-left. A state whose rows were closed because its transcript is gone is
+older places are left out: only the one at the present place counts, or the longest if there is
+none yet, and the file is read where it lies now. A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.
 
 The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own
