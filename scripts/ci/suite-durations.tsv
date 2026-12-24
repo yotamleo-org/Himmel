@@ -75,7 +75,7 @@ scripts/security/test-security-audit-cadence.sh	8
 #   them. The two in the Case 22w fixture (-worker.sh, -env.sh) keep their historical
 #   weights.
 #   2026-12-24: four heavy suites met in one shard of #8066 and two of them ran out of time. Their rows
-#   carry the rounded mean of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
+#   carry the median of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
 #   claude-api from four runs, evidence/test-gate and headed-arm-worker-c from three.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
@@ -191,7 +191,7 @@ marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	33
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	1
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	11
 scripts/agents-md/test-pointers.sh	0
-scripts/api-lane/test-claude-api.sh	321
+scripts/api-lane/test-claude-api.sh	308
 scripts/ci/test-apt-install.sh	7
 scripts/ci/test-cancel-superseded-runs.sh	1
 scripts/ci/test-check-ci-install-locks.sh	49
@@ -502,7 +502,7 @@ scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	289
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	225
+scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	194
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
 scripts/handover/chief-kit/test-himmel-gate.sh	1
@@ -1163,7 +1163,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
-scripts/test-adopt-sequences.sh	469
+scripts/test-adopt-sequences.sh	471
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382
@@ -1529,7 +1529,7 @@ scripts/test-worktree-resume.sh	64
 scripts/handover/chief-kit/test-file-slices.sh	12
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
-scripts/evidence/test-gate.sh	742
+scripts/evidence/test-gate.sh	714
 scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190
