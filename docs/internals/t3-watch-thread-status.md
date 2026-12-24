@@ -34,8 +34,8 @@ so the follow-up above is met for check failures; the idle look in between is st
 | `child_send_early` | message to a delegated child before its first report | one notice, with the last answer only; the send returns no `taskId` | live |
 | `child_send_late` | message to a delegated child after its report | the send returns a `taskId`; its answer comes as a notice of its own | live |
 | `send_in_turn` | ordinary send to a working thread where no message waits | it is read within the turn | live |
-| `send_behind_queue` | the same, behind a message older than five minutes | it waits for the end of the turn | live |
-| `send_steer` | the same, with `mode: "steer"` | it is read at once, before the messages that wait | live |
+| `send_behind_queue` | ordinary send to a working thread, behind a message that has waited more than five minutes | it waits for the end of the turn | live |
+| `send_steer` | send with `mode: "steer"` to a working thread, behind such a message | it is read at once, before the messages that wait | live |
 
 "Live" without a version means seen on 2026-12-24 on T3 `0.1.18-nightly.20261223.6701`, with Claude and one run per
 row (several for `toplevel_notify` and `child_send_early`, the latter also with Codex). "Source" means read in T3's public source at tag `v0.1.18-nightly.20261223.6701`,
