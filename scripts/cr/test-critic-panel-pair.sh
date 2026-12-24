@@ -263,7 +263,7 @@ shipped s1 docs claude-opus-5-5
 check "QC6: a docs head keeps one reviewer and no pair row" "$(caplist s1)|$(qj 'pair === undefined')" "codex |true"
 shipped s2 scope claude-opus-5-5
 check "QC6: a guard head is reviewed by two families" "$(caplist s2)|$(pr)" 'codex gemini-api |["met","","codex","gemini-api"]'
-shipped s3 scope claude-opus-5-5 FM_BEHAV=codex=quota
+shipped s3 scope claude-opus-5-5 FM_BEHAV=codex=quota5
 check "QC7: codex out of quota: the record says degraded, never met" "$(pr)" '["degraded","members-failed","gemini-api",""]'
 has "QC7: the run names the missing family" "$(cat "$W/err-s3")" "codex unavailable"
 shipped s4 scope claude-opus-5-5 FM_BEHAV=codex=timeout
