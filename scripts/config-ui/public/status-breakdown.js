@@ -332,7 +332,8 @@ function groups(model, ui, go, board, tickets, opts) {
     const fold = btn("w21-fold", "", () => keep({ shut: !state.shut }));
     g.dataset.group = v;
     fold.setAttribute("aria-expanded", String(!state.shut));
-    const own = Object.fromEntries(Object.entries(said).filter(([k]) => !whole[k])), same = sameLine(own, new Set([...heard, under.toLowerCase()]), mine[0].step);
+    const kept = mine.length === 1 && !whole.where ? { ...said, where: undefined } : said;
+    const own = Object.fromEntries(Object.entries(kept).filter(([k, fact]) => fact && !whole[k])), same = sameLine(own, new Set([...heard, under.toLowerCase()]), mine[0].step);
     const share = make("span", "w21-share"), bar = make("i");
     share.setAttribute("aria-hidden", "true");
     if (one) paint(bar, stageOf(mine[0].step));
@@ -344,7 +345,7 @@ function groups(model, ui, go, board, tickets, opts) {
     head.append(fold);
     g.append(head);
     if (state.shut) return g;
-    g.append(...mine.slice(0, shown).map((t) => ticketRow(t, { ...opts, said, gone, under }, go)));
+    g.append(...mine.slice(0, shown).map((t) => ticketRow(t, { ...opts, said: kept, gone, under }, go)));
     if (mine.length > shown) g.append(btn("w21-more", `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
     return g;
   }) };

@@ -340,6 +340,12 @@ test("13493: the place line leaves out the group's own name", () => {
   expect([textsIn(rowOf(inside, 2), "w21-wh"), textsIn(rowOf(inside, 12), "w21-wh")]).toEqual([[], []]);
 });
 
+test("13493: a lone ticket's place stays in its row, not in its group's heading", () => {
+  const { el } = draw(DESIGN, like(3, (i) => ({ priority: i ? "High" : "Low", promise: i ? 1 : 2, parent: null, area: i ? "Calendar" : "Reports" })));
+  expect(headsIn(el)).toEqual(["High 2 of 3 · Calendar", "Low 1 of 3"]);
+  expect(textsIn(rowOf(el, 500), "w21-wh")).toEqual(["Reports"]);
+});
+
 test("13493: a link to a blocker stays in its row", () => {
   const { el } = draw(DESIGN, like(4, () => ({ blockedBy: ["PROJ-503"] })));
   expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-503"]);
