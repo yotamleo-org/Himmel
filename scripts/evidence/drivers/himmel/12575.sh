@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 for dep in jq curl git; do command -v "$dep" >/dev/null 2>&1 || fail "$dep is not on PATH"; done
 hook="$PWD/scripts/hooks/end-session-wiki.sh"
 
-w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12575.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:?}/ev-12575.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"line one\nline two"}]}}' >"$w/transcript.jsonl"
