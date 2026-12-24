@@ -71,9 +71,13 @@ for name in files:
         lines = fh.read().split('\n')
     seen[name] = lines
     for number, line in enumerate(lines, 1):
-        if any(a in line for a in listed.get(name, [])):
-            continue
-        for sentence in re.split(r'(?<=[.!?|])\s+', line.strip()):
+        covered = [(at, at + len(a)) for a in listed.get(name, []) for at in [line.find(a)] if at >= 0]
+        end = 0
+        for sentence in re.split(r'(?<=[.!?])\s+', line):
+            start = line.index(sentence, end)
+            end = start + len(sentence)
+            if any(start < b and a < end for a, b in covered):
+                continue
             if MODEL.search(sentence) and CUE.search(sentence):
                 print(f'{name}:{number}: unlisted model-behaviour sentence: {sentence}')
                 bad += 1

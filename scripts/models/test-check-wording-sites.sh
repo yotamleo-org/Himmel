@@ -97,6 +97,15 @@ new_in "a new id in routing-table.json" scripts/lanes/routing-table.json claude-
 new_in "a new id in model-prices.tsv" scripts/lanes/lib/model-prices.tsv gemini-9-neon gemini \
   'printf "gemini-9-neon\t1\t2\t3\t4\t5\n" >> "$target"'
 
+# shellcheck disable=SC2016
+new_in "a gpt id whose version ends in a letter" scripts/lanes/lib/model-prices.tsv gpt-9o-mini gpt \
+  'printf "gpt-9o-mini\t1\t2\t3\t4\t5\n" >> "$target"'
+
+fresh
+target="$tmp/root/scripts/cr/critics.json"; edit '.panel += [{slug: "gemini-reviewer", provider: "gemini-cli", model: "gemini-4-neon"}]'
+out=$(drift); rc=$?
+rc_is "a critic slug and provider are not model ids" "$rc" 0
+
 fresh
 target="$tmp/root/scripts/lanes/routing-table.json"; edit '.alias.opus = "claude-opus-9-9"'
 printf 'claude-opus-9-9\t1\t2\t3\t4\t5\n' >> "$tmp/root/scripts/lanes/lib/model-prices.tsv"
@@ -145,6 +154,14 @@ rc_is "a registered sentence" "$rc" 0
 jq --arg a "$claim" '.sites = [] | .not_claims = [{file: "docs/page.md", anchor: $a, why: "fixture"}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
 out=$(lint); rc=$?
 rc_is "a sentence listed as not a claim" "$rc" 0
+printf '# Page\n\n%s Sonnet 5.6 is slower than Haiku 5.5.\n' "$claim" > "$lint_root/docs/page.md"
+out=$(lint); rc=$?
+rc_is "a sentence appended to a listed line" "$rc" 1
+has "a sentence appended to a listed line" "$out" "Sonnet 5.6 is slower"
+printf '| Opus 5.6 | Tends to pad reports |\n' > "$lint_root/docs/page.md"
+printf '{"data_sources":[],"sites":[],"not_claims":[]}\n' > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/table.json"
+out=$(bash "$LINT" --root "$lint_root" --inventory "$tmp/table.json" 2>&1); rc=$?
+rc_is "a table row naming a model in one cell and a behaviour in the next" "$rc" 1
 printf '# Page\n' > "$lint_root/docs/page.md"
 out=$(lint); rc=$?
 rc_is "a not_claims row whose line is gone" "$rc" 1

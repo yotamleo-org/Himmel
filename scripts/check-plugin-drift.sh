@@ -253,7 +253,7 @@ check_model_wording() {
 import hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
-ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(-\d+)+|(gpt)-\d+(\.\d+)?(-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(-\d+)+|(gpt)-\d+[a-z]*(\.\d+)?(-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
 
 try:
     if os.path.getsize(reg_path) == 0:
@@ -275,7 +275,8 @@ def strings(node):
     elif isinstance(node, dict):
         for key, value in node.items():
             yield key
-            yield from strings(value)
+            if key not in ('slug', 'provider'):
+                yield from strings(value)
     elif isinstance(node, list):
         for value in node:
             yield from strings(value)
