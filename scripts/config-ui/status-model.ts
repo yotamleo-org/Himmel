@@ -188,19 +188,24 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     else tickets.push({ ...b, jira, ...(note ? { note } : {}), blockedBy: rest.blockedBy, prs: prsOf.get(b.key) ?? [], sessions: sessions.get(b.key) ?? [], openSubtasks: rest.openSubtasks });
   };
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
-  /** A ticket of any version; null = dropped, so it says nothing about its row. */
-  const orderState = (key: string): OrderState | null => {
+  /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
+  const orderState = (key: string): OrderState | "unknown" | null => {
     const i = issues.get(key);
-    if (!i) return "waits";
-    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: sessions.get(key) ?? [], openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
+    if (!i) return "unknown";
+    const own = sessions.get(key) ?? [];
+    const step = stepOf(i, { prs: prsOf.get(key) ?? [], sessions: own, openBlockers: i.blockedBy.filter(isOpenKey), held: holdsOf.has(key) });
     if (step === "done/dropped") return null;
     if (step === "done/merged") return "merged";
-    return /^(review|checks|go)\//.test(step) ? "in review" : step.startsWith("agent/") ? "being built" : "waits";
+    if (/^(review|checks|go)\//.test(step)) return "in review";
+    if (step.startsWith("agent/")) return "being built";
+    return step === "todo/waits" && f.sources.db.state === "ok" && f.sources.t3.state === "ok" && own.every((s) => s.kind === "chief") ? "waits" : "unknown";
   };
+  const rowState = (states: (OrderState | "unknown")[]): OrderState | undefined =>
+    states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built"
+      : states.every((s) => s === "merged" || s === "waits") ? "waits" : undefined;
   const order: Order | undefined = f.jira && f.order ? { ...f.order, rows: f.order.rows.flatMap((r) => {
-    const states = r.keys.map(orderState).filter((s) => s !== null);
-    const state: OrderState = states.every((s) => s === "merged") ? "merged" : states.includes("in review") ? "in review" : states.includes("being built") ? "being built" : "waits";
-    return states.length ? [{ ...r, state }] : [];
+    const states = r.keys.map(orderState).filter((s) => s !== null), state = rowState(states);
+    return states.length ? [{ ...r, ...(state ? { state } : {}) }] : [];
   }) } : undefined;
   if (f.jira) {
     for (const key of keysOf.get(name!) ?? []) {

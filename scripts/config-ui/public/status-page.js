@@ -116,10 +116,14 @@ export function statusPage(page) {
         a.href = `#/status?t=${encodeURIComponent(key)}`;
         keys.append(a);
       }
-      const item = make("li"), name = make("div"), state = make("span", "", row.state);
+      const item = make("li"), name = make("div");
       name.append(make("b", "", row.title), keys);
-      state.dataset.state = row.state;
-      item.append(name, state);
+      item.append(name);
+      if (row.state) {
+        const state = make("span", "", row.state);
+        state.dataset.state = row.state;
+        item.append(state);
+      }
       list.append(item);
     }
     box.append(list);

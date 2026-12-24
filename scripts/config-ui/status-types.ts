@@ -23,7 +23,7 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
-export type Order = { title: string; rows: { title: string; state: OrderState; keys: string[] }[]; unread?: true };
+export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
 export type StatusModel = {
   order?: Order;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
