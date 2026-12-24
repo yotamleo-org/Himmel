@@ -10,7 +10,7 @@ import { EXPECTED_SCRIPT_ORDER } from '../hooks/wire-hook-bash.mjs';
 import { EXPECTED_HOOKS } from '../hooks/wire-plugin-hook-bash.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const INVENTORY = 'scripts/parity/hook-inventory.tsv';
+const INVENTORY = 'scripts/parity/fixtures/hook-inventory.tsv';
 const SETTINGS = '.claude/settings.json';
 const OPS_HOOKS = 'marketplace/plugins/himmel-ops/hooks/hooks.json';
 const KEY_COLUMNS = ['name', 'event', 'matcher'];

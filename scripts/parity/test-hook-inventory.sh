@@ -56,7 +56,7 @@ trap 'rm -rf "$tmp"' EXIT
 base="$tmp/base"
 copy="$tmp/copy"
 mkdir -p "$base/.claude" "$base/.chain" "$base/.arms" "$base/scripts/hooks" "$base/scripts/harnesses" \
-    "$base/scripts/parity" "$base/marketplace/plugins/demo/hooks" "$base/state/parity" "$base/state/decisions"
+    "$base/scripts/parity/fixtures" "$base/marketplace/plugins/demo/hooks" "$base/state/parity" "$base/state/decisions"
 
 cat > "$base/.claude/settings.json" <<'EOF'
 {"hooks": {
@@ -101,7 +101,7 @@ cat > "$base/scripts/harnesses/arms.json" <<'EOF'
  "tool_map": {"mcp_prefix": null, "tools": {"demo_shell": {"claude": "Bash"}}},
  "event_map": {"PreToolUse": "PreToolUse"}}
 EOF
-tr '~' '\t' > "$base/scripts/parity/hook-inventory.tsv" <<'EOF'
+tr '~' '\t' > "$base/scripts/parity/fixtures/hook-inventory.tsv" <<'EOF'
 # invented
 name~event~matcher~fail
 demo-a~PreToolUse~Bash~closed
@@ -149,18 +149,18 @@ fresh
 run "${LIST[@]}" --require-mapping
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'ok: 5 rows of the private list agree'; then ok "both lists agree"; else bad "both lists agree"; fi
 
-fresh; rm "$copy/scripts/parity/hook-inventory.tsv"
-public_red "no public list" "scripts/parity/hook-inventory.tsv is missing"
-fresh; swap scripts/parity/hook-inventory.tsv "$(printf 'demo-b\tPreToolUse\tBash\tclosed')" ""
+fresh; rm "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+public_red "no public list" "scripts/parity/fixtures/hook-inventory.tsv is missing"
+fresh; swap scripts/parity/fixtures/hook-inventory.tsv "$(printf 'demo-b\tPreToolUse\tBash\tclosed')" ""
 public_red "a row removed from the public list" "hook without a row: demo-b (PreToolUse, Bash)"
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" \"/hooks/demo-new.sh\""'
 public_red "a hook added to the settings" "hook without a row: demo-new (PreToolUse, Bash)"
 fresh; swap marketplace/plugins/demo/hooks/hooks.json demo-c.sh demo-new.sh
 public_red "a hook added to a plugin" "hook without a row: demo-new (Stop, *)"
 public_red "a row without a hook" "row without a hook: demo-c (Stop, *)"
-fresh; swap scripts/parity/hook-inventory.tsv "$(printf 'Bash\tclosed')" "$(printf 'Bash\topen')"
+fresh; swap scripts/parity/fixtures/hook-inventory.tsv "$(printf 'Bash\tclosed')" "$(printf 'Bash\topen')"
 public_red "a wrong fail mode" "wrong fail mode: demo-a (PreToolUse, Bash) is closed, the list says open"
-fresh; swap scripts/parity/hook-inventory.tsv "$(printf 'Stop\t*\topen')" "$(printf 'Stop\t*')"
+fresh; swap scripts/parity/fixtures/hook-inventory.tsv "$(printf 'Stop\t*\topen')" "$(printf 'Stop\t*')"
 public_red "a malformed public row" "malformed row: demo-c (Stop, *)"
 
 fresh; cell 'missing: DEMO-1' ''
