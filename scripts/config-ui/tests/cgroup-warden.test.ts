@@ -574,6 +574,25 @@ describe("cgroup warden asks for the Fleet view only when it needs it", () => {
     expect(await r.pass()).toBe(0);
   });
 
+  test("a worker that starts again under the same group name is asked about and limited in the pass that first sees it", async () => {
+    const r = run();
+    expect((await r.passes(14)).slice(-2)).toEqual([1, 0]);
+    r.reset(WORKER_UNIT, "memory.max", "max");
+    r.reset(WORKER_UNIT, "cgroup.procs", "9001");
+    r.view = { ...FLEET, t3Threads: FLEET.t3Threads.map((t: { threadId: string }) => (t.threadId === "fx-builder" ? { ...t, pids: [9001] } : t)) };
+    expect(await r.pass()).toBe(1);
+    expect(propsOf(r.b, WORKER_UNIT)).toEqual(WORKER);
+  });
+
+  test("a group that was empty for one pass counts as new once it has processes again", async () => {
+    const r = run();
+    expect((await r.passes(14)).slice(-2)).toEqual([1, 0]);
+    writeFileSync(join(r.b.at(WORKER_UNIT), "cgroup.procs"), "");
+    expect(await r.pass()).toBe(0);
+    writeFileSync(join(r.b.at(WORKER_UNIT), "cgroup.procs"), "9001\n");
+    expect(await r.pass()).toBe(1);
+  });
+
   test("a new group that stays unknown stops causing calls after 60 seconds", async () => {
     const r = run([CHIEF, JUDGE]);
     expect(await r.passes(2)).toEqual([1, 0]);
