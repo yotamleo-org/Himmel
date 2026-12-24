@@ -904,8 +904,8 @@ is a config error.
 `scripts/cr/critic-panel.sh --check` prints every row with its mode, required
 flag and state, and the effective set.
 
-As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. No Claude
-row ships in the panel. A separate `standby` list holds one Gemini API reviewer.
+As shipped: codex `hard`, `required: true`; CodeRabbit `best-effort`. There is
+no standing claude row. A separate `standby` list holds one Gemini API reviewer.
 It is tried only when no `hard` reviewer gave a result, not after a timeout or
 rate limit, and only in the himmel repository. The top-level `claude_floor` field is not a panel row:
 `critic-panel.sh` runs one Claude critic on your subscription only when codex ran
