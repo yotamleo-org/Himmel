@@ -135,29 +135,29 @@ git -C "$TR" init -q
 tcfg() { printf '{"vault_path":"%s"}\n' "$1" >"$TR/.claude/end-session-wiki.json"; git -C "$TR" add .claude/end-session-wiki.json; }
 tres() { HOME="$SB/thome" LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" resolve_vault_root "$TR/.claude/end-session-wiki.json" "${2:-$NOREG}" "${1:-false}"; }
 
-tcfg "/tmp/outside-vault"
+tcfg "$SB/outside-vault"
 check "tracked config: outside vault_path -> skip" "" "$(tres)"
 check "tracked config: outside vault_path + dry-run -> skip" "" "$(tres true)"
 tcfg "$SB/thome/Documents/realv/../../../etc"
 check "tracked config: traversal vault_path -> skip" "" "$(tres)"
 tcfg "relative/vault"
 check "tracked config: relative vault_path -> skip" "" "$(tres)"
-tcfg "/tmp/declared-vault"
-printf '{"vaults":{"d":"/tmp/declared-vault"}}\n' >"$SB/regd.json"
-check "tracked config: registry-declared vault_path -> honored" "/tmp/declared-vault" "$(tres false "$SB/regd.json")"
-printf '{"vaults":{"d":"/tmp/declared-vault/"}}\n' >"$SB/regd2.json"
-check "tracked config: registry value with a trailing slash matches" "/tmp/declared-vault" "$(tres false "$SB/regd2.json")"
-check "tracked config: LUNA_VAULT_PATH-declared vault_path -> honored" "/tmp/declared-vault" "$(LUNA_VAULT_PATH=/tmp/declared-vault tres)"
+tcfg "$SB/declared-vault"
+printf '{"vaults":{"d":"%s"}}\n' "$SB/declared-vault" >"$SB/regd.json"
+check "tracked config: registry-declared vault_path -> honored" "$SB/declared-vault" "$(tres false "$SB/regd.json")"
+printf '{"vaults":{"d":"%s"}}\n' "$SB/declared-vault/" >"$SB/regd2.json"
+check "tracked config: registry value with a trailing slash matches" "$SB/declared-vault" "$(tres false "$SB/regd2.json")"
+check "tracked config: LUNA_VAULT_PATH-declared vault_path -> honored" "$SB/declared-vault" "$(LUNA_VAULT_PATH="$SB/declared-vault" tres)"
 tcfg "$SB/thome/Documents/realv"
 check "tracked config: real ~/Documents vault -> honored" "$SB/thome/Documents/realv" "$(tres)"
 tcfg "$SB/thome/Documents/plain"
 check "tracked config: ~/Documents dir without .obsidian -> skip" "" "$(tres)"
 tcfg "$T/Documents/realv"
 check "tracked config: ~/ spelling of a real vault -> honored" "$T/Documents/realv" "$(tres)"
-printf '{"vault_path":"/tmp/outside-vault"}\n' >"$SB/untracked.json"
-check "untracked config: outside vault_path -> honored" "/tmp/outside-vault" \
+printf '{"vault_path":"%s"}\n' "$SB/outside-vault" >"$SB/untracked.json"
+check "untracked config: outside vault_path -> honored" "$SB/outside-vault" \
   "$(HOME="$SB/thome" resolve_vault_root "$SB/untracked.json" "$NOREG")"
-printf '{"vault_path":"/tmp/a/../../etc"}\n' >"$SB/untracked.json"
+printf '{"vault_path":"%s"}\n' "$SB/a/../../etc" >"$SB/untracked.json"
 check "untracked config: traversal vault_path -> skip" "" \
   "$(HOME="$SB/thome" resolve_vault_root "$SB/untracked.json" "$NOREG")"
 
