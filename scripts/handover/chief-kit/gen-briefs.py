@@ -137,6 +137,12 @@ worktree: <reason>` line, no brief or launcher for it, and the other workers pro
 (GEN_BRIEFS_PARALLEL_CMD replaces the one call, tests; GEN_BRIEFS_WORKTREE_CMD, set alone, replaces the per-worker call, called as `$CMD <branch>`, tests;
 --no-worktree skips it, but refuses a worker whose worktree does not exist yet and prints the
 worktree.sh line to run; it never creates one).
+Before the first worktree the wave's room is read with `scripts/_new-worktree.sh --room` (not with --no-worktree; a resume worker whose
+worktree exists takes no room). A wave that does not fit under the ceiling is pruned for once, with `scripts/worktree.sh prune
+--lock-wait 120` (an adopted --repo is not pruned), and read again; if it still does not fit nothing is created and the message says how
+many are free. The prune has no time limit and takes minutes, so run such a wave in the background. With the worktree_ceiling guard
+off (the default) there is no refusal and no prune. GEN_BRIEFS_ROOM_CMD and GEN_BRIEFS_PRUNE_CMD replace the two calls (tests); with
+GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_PARALLEL_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
 A worker with `worktree_mode: resume` (or `inherited.mode: resume` and no `worktree_mode`) is a branch that already exists, so its
 worktree comes back through `scripts/worktree.sh resume <branch>` (an adopter: `_new-worktree.sh <branch> --resume --no-install`;
 GEN_BRIEFS_WORKTREE_CMD is then called as `$CMD <branch> resume`). The call prints `RESUMED <path> <branch> <sha> <state>`; no brief
@@ -2783,6 +2789,55 @@ def lint_brief(doc, l, hroot):
             l['label'], r.returncode, ' '.join((r.stderr or r.stdout).split())))
 
 
+ROOM_RE = re.compile(r'ROOM live=(\d+) ceiling=(\d+)')
+PRUNE_BUSY = 'another prune holds the lock'
+
+
+def read_room(ctx, room_cmd):
+    argv = [room_cmd] if room_cmd else ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', '--room']
+    try:
+        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True)
+        out, err, rc = r.stdout, r.stderr, r.returncode
+    except OSError as e:
+        out, err, rc = '', str(e), 127
+    m = next((x for x in (ROOM_RE.fullmatch(s.strip()) for s in out.splitlines()) if x), None)
+    if rc != 0 or not m:
+        die('cannot read the worktree room (rc=%d: %s); nothing created' % (rc, ((err or out).strip().splitlines() or ['no output'])[-1][:120]))
+    return int(m.group(1)), int(m.group(2))
+
+
+def ceiling_disabled(ctx):
+    r = subprocess.run(['bash', ctx['kit'] + '/scripts/lib/worktree-ceiling.sh', 'enabled'], cwd=ctx['repo'], capture_output=True, text=True)
+    return r.stdout.strip() == 'disabled'
+
+
+def check_room(ctx, need):
+    room_cmd = os.environ.get('GEN_BRIEFS_ROOM_CMD')
+    live, ceiling = read_room(ctx, room_cmd)
+    if live + need <= ceiling or ceiling_disabled(ctx):
+        return
+    why = 'no prune ran (an adopted repo is not pruned)'
+    if not ctx['adapter']:
+        prune_cmd = os.environ.get('GEN_BRIEFS_PRUNE_CMD')
+        argv = [prune_cmd] if prune_cmd else ['bash', 'scripts/worktree.sh', 'prune', '--lock-wait', '120']
+        try:
+            r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True)
+            out, rc = r.stdout + r.stderr, r.returncode
+        except OSError as e:
+            out, rc = str(e), 127
+        said = next((s for s in reversed(out.splitlines()) if 'prune summary' in s or PRUNE_BUSY in s), '')
+        print('worktree prune: %s' % (said or 'rc=%d %s' % (rc, (out.strip().splitlines() or [''])[-1][:90])), flush=True)
+        live, ceiling = read_room(ctx, room_cmd)
+        if live + need <= ceiling:
+            return
+        if PRUNE_BUSY in said:
+            why = 'no prune ran (another prune held the lock for 120 s)'
+        else:
+            why = 'after a prune' if rc == 0 else 'after a prune that failed (rc=%d)' % rc
+    free = 'wave needs %d worktrees, %d free under the ceiling %d' % (need, max(0, ceiling - live), ceiling)
+    die('%s%s%s; nothing created' % (free, ' ' if why.startswith('after') else '; ', why))
+
+
 def new_worktree_argv(ctx, branch):
     return ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', branch, '--no-install']
 
@@ -3060,6 +3115,9 @@ def main():
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
     batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
+    need = 0 if a.no_worktree else sum(1 for l in workers if l.get('kind') != 'rm' and not (resumes(l) and os.path.isdir(l['wt'])))
+    if need and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
+        check_room(ctx, need)
     held = {}
     if batched:
         wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]
