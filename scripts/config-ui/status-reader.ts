@@ -144,7 +144,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   });
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
-    if (process.platform === "win32" || !(env.HANDOVER_DIR || env.HIMMEL_FILL_ORDER)) return done({ value: null });
+    if (!(env.HIMMEL_FILL_ORDER || inHandoverRoot(env, "specs/priority/fill-order.jsonl"))) return done({ value: null });
     execFile("bash", [PRIORITY, "export-json"], { env: env as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
       try {
         if (err) throw err;
