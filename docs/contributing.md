@@ -82,7 +82,8 @@ of truth. Highlights:
   the branch (a PR-description line counts at no gate).
 - **Fast-local record:** the pre-push gate reads the record that
   `impacted-suites.sh --fast-local` writes for your head and warns when it is
-  missing, stale or failing. Run the steps under
+  missing, stale or failing. A code push of a certified head does not read it
+  again; the merge check decides ([testing](internals/testing.md)). Run the steps under
   [Run the impacted tests before you push](#run-the-impacted-tests-before-you-push).
 - **PR mergeable + no force-push:** pre-push refuses pushes when the PR is
   CONFLICTING or when a force-push targets `main`.
