@@ -26,7 +26,7 @@ printf '{"providerInstances":{}}\n' > "$w/settings.json"
 cp "$w/settings.json" "$w/seed.json"
 out="$(env -i PATH="$PATH" HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk" HIMMEL_PROFILE_SETTINGS_DIR="$w/other" \
     T3_PI_PROFILES=alpha bash "$r/scripts/t3/provider-instances.sh" --apply --settings-file "$w/settings.json" 2>&1)"; rc=$?
-printf 'rc=%s\n' "$rc"
+printf 'exit code %s\n' "$rc"
 printf '%s\n' "$out" | grep -o 'REFUSED - [A-Z_]*' | head -n 3
 if [ "$rc" = 2 ] && grep -q 'REFUSED - HIMMEL_PROFILE_SETTINGS_DIR ' <<<"$out" && cmp -s "$w/settings.json" "$w/seed.json" && [ ! -e "$w/other" ]; then
     echo "EVIDENCE-CLAIM holds"
