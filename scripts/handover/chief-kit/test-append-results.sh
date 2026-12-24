@@ -413,17 +413,17 @@ if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && 
     chmod +x "$tmp/jira-real"
     export OWE_JIRA_CLI="$tmp/jira-real"
     fx="$tmp/fx16/specs/designs"; mkdir -p "$fx"
-    spec16="$fx/$K1-fixture.md"
+    spec16="$fx/$K1-fixture.md"; plan16="$fx/$K1-fixture-plan.md"
     printf '{"median_seq":1,"sigma":0.5,"dod":{"passed":true}}\n' > "$fx/est.json"
-    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$fx/plan.md" "$K1" > "$spec16"
-    printf '# plan\n' > "$fx/plan.md"
+    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$plan16" "$K1" > "$spec16"
+    printf '# plan\n' > "$plan16"
     printf 'SPEC CLEAN\n' > "$spec16.critic-spec-r1.md"
     printf 'PLAN CLEAN\n' > "$spec16.critic-plan-r1.md"
     seed_rc=0; seed_out="$(bun "$HERE/../../telegram/chief-route.ts" round-seed --all "$tmp/fx16/specs" 2>&1)" || seed_rc=$?
     [ "$seed_rc" -eq 0 ] || printf '%s\n' "$seed_out"
     check "16: the made-up spec's rounds are in its specs folder's ledger" "$seed_rc" 0
-    spec_sha="$(sha16 "$spec16")"; plan_sha="$(sha16 "$fx/plan.md")"
-    real16="LIVE — READY-TO-SIGN spec=$spec16 plan=$fx/plan.md spec-return=$spec16.critic-spec-r1.md plan-return=$spec16.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
+    spec_sha="$(sha16 "$spec16")"; plan_sha="$(sha16 "$plan16")"
+    real16="LIVE — READY-TO-SIGN spec=$spec16 plan=$plan16 spec-return=$spec16.critic-spec-r1.md plan-return=$spec16.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
     cp "$d16" "$tmp/d16.before"
     run16 unused "$d16" "$real16"
     check "16: the real verb's OK line is read: rc 0" "$rc" 0
@@ -436,8 +436,8 @@ if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && 
     contains "16: the real refusal is printed" "$err" "SIGN-CHECK REFUSED: "
     contains "16: the real refusal names the spec gate" "$err" "minerva-spec-gate"
 else
-    left_out=" (check 16's real-verb rows did not run)"
-    echo "SKIP: 16: the real-verb rows (no bun, sha tool or scripts/jira/node_modules)"
+    left_out=" (7 real-verb rows of check 16 did not run)"
+    echo "SKIP: 16: 7 real-verb rows (no bun, sha tool or scripts/jira/node_modules)"
 fi
 unset OWE_JIRA_CLI STUB_DIR
 
