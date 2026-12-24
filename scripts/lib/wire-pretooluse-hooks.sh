@@ -207,6 +207,7 @@ _wire_pretooluse_specs() {
     echo "$dry_msg"
     return
   fi
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings")
@@ -249,6 +250,7 @@ wire_sessionstart_hook() {
     echo "DRY: merge SessionStart hook $basename into $settings (prefix: $prefix)"
     return
   fi
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings")
@@ -308,6 +310,7 @@ wire_sessionend_hook() {
   fi
   se_pat="$( . "$(dirname "${BASH_SOURCE[0]}")/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SE_PAT:-}" )"
   [ -n "$se_pat" ] || { echo "wire-pretooluse-hooks: no SessionEnd pattern from unwire-pretooluse-hooks.sh" >&2; return 1; }
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings") # read-sink-ok: the caller-named settings.json under the operator-selected target, merged in place

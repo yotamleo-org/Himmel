@@ -48,6 +48,7 @@ wire_luna_vault() {
 
   local vault_fwd="${vault//\\//}"
 
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then

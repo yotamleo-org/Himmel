@@ -46,10 +46,7 @@ unwire_pretooluse_hooks() {
   if [ "${3:-}" = "--chain" ]; then pre_pat="$_UNWIRE_CHAIN_PAT"; what="PreToolUse chain"; fi
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
   [ -n "$pre_pat" ] || { echo "unwire-pretooluse-hooks: no hook-set list from wire-pretooluse-hooks.sh" >&2; return 1; }
-  if [ -L "$settings" ]; then
-    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
-    return 1
-  fi
+  settings_link_refused "$settings" && return 1
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
@@ -92,10 +89,7 @@ unwire_pretooluse_hooks() {
 unwire_sessionend_hook() {
   local settings="$1" dry_run="${2:-0}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
-  if [ -L "$settings" ]; then
-    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
-    return 1
-  fi
+  settings_link_refused "$settings" && return 1
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
@@ -132,10 +126,7 @@ unwire_sessionend_hook() {
 unwire_sessionstart_hook() {
   local settings="$1" dry_run="${2:-0}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
-  if [ -L "$settings" ]; then
-    echo "unwire-pretooluse-hooks: $settings is a symlink -- refusing to modify" >&2
-    return 1
-  fi
+  settings_link_refused "$settings" && return 1
   if [ ! -f "$settings" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0

@@ -11,23 +11,28 @@ _settings_write_mode() {
   printf '%s' "$m"
 }
 
+settings_link_refused() {
+  local link="$1" target
+  [ -L "$link" ] || return 1
+  target="$(readlink "$link")"
+  case "$target" in /*) ;; *) target="$(dirname "$link")/$target" ;; esac
+  echo "settings-write: $link is a link to $target and was not changed. Run this step against $target instead, or turn the link into a file and run it again." >&2
+}
+
 atomic_settings_write() {
   local target="${1:-}" content mode=""
   [ -n "$target" ] || return 2
-  if [ -L "$target" ]; then
-    echo "atomic-settings-write: $target is a symlink -- refusing to write through or replace it" >&2
-    return 1
-  fi
+  settings_link_refused "$target" && return 1
   content="$(cat)" || return 1
   if ! printf '%s' "$content" | jq -e . >/dev/null 2>&1; then
-    echo "atomic-settings-write: refusing empty or invalid JSON for $target" >&2
+    echo "settings-write: no usable JSON was produced for $target; the file is unchanged" >&2
     return 1
   fi
   if [ -e "$target" ]; then mode="$(_settings_write_mode "$target")" || mode=""; fi
   [ -n "$mode" ] || mode="$(printf '%03o' "$((0666 & ~$(umask)))")"
   printf '%s\n' "$content" | atomic_write "$target" || return 1
   chmod "$mode" "$target" || {
-    echo "atomic-settings-write: $target was written but its mode could not be set to $mode" >&2
+    echo "settings-write: $target was written but its mode could not be set to $mode" >&2
     return 1
   }
 }
