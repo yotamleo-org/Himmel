@@ -2,6 +2,7 @@
 # evidence: a review bundle from another station leaves that station's author entry out, so after the import the branch is still ready for the review gate here.
 # verify: fix
 # mutate: scripts/cr/claude-floor.mjs::if (EXCLUDED.has(o.kind)) return;
+# not-shown: a second physical station, a whole critic round and the review gate itself; the driver asks model-family.cjs, which the gate reads, and the bundle signature is ed25519 (https://www.rfc-editor.org/rfc/rfc8032).
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
