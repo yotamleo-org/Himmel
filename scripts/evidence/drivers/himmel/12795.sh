@@ -39,7 +39,7 @@ preflight() {
 rc=0
 out=$(preflight) || rc=$?
 [[ $rc == 2 && $out == *"matches author family"* ]] || fail "same-family default"
-echo '{"models":{"anthropic/claude-opus-5-6":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"openai","model":"gpt-6.3-astra"}],"allow_same_family_fallback":true}}' > "$policy"
+echo '{"models":{"anthropic/claude-opus-5-6":{"denied_kinds":["judge"]},"anthropic/claude-opus-5-5":{"denied_kinds":["judge"]}},"judge_fallback":{"order":[{"provider":"openai","model":"gpt-6.3-astra"}],"allow_same_family_fallback":true}}' > "$policy"
 rc=0
 out=$(preflight) || rc=$?
 [[ $rc == 2 && $out == *"provenance"* ]] || fail "unmarked route was accepted"
