@@ -51,7 +51,7 @@ allowed="$(cat "$w"/out.* | grep -c '^allowed$')"
 locked="$(cat "$w"/out.* | grep -c 'could not take the record lock')"
 tampered="$(cat "$w/out.7")"
 echo "20 hooks at once, h7 tampered: allowed=$allowed lock-denied=$locked"
-echo "h7: $tampered"
+echo "h7: ${tampered//"$w"/scratch}"
 
 bad=""
 [ "$allowed" -eq 19 ] || bad="$bad allowed=$allowed"
