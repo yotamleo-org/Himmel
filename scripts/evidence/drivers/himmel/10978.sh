@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the rule replay prices a session that opens with a <synthetic> assistant row at the model of its first real row, instead of skipping it as an unknown model (https://github.com/yotamleo-org/Himmel).
+# verify: fix
+# mutate: scripts/eval/compaction-handoff/compaction-defects.py::and t["model"] != "<synthetic>"
 # not-shown: a replay over real station transcripts and launch logs, which are private; the fixture is synthetic (https://github.com/yotamleo-org/Himmel)
 set -u
 umask 077
