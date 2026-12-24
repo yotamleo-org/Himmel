@@ -161,6 +161,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('rm-run: the on-demand release manager', () => {
@@ -892,7 +893,7 @@ describe('a delivered ticket in a later version follows its merge (decision 929)
 
 describe('the door rules every request; no model is asked', () => {
   beforeEach(() => {
-    vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(mkdtempSync(join(tmpdir(), 'door-credit-')), 'credit.json'));
+    vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(mkdtempSync(join(root, 'door-credit-')), 'credit.json'));
     judgeChild.on = true;
     judgeChild.spawns = [];
     judgeChild.reply = JSON.stringify([{ req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1.1.3', sector: 'Planning & tracking', ground: 'model', reason: 'a model ruled', supersedes: [] }]);
