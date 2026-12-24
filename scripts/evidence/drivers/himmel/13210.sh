@@ -49,7 +49,7 @@ db.close();
 let bad = 0;
 const check = (name: string, ok: boolean) => { console.log(`   ${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
 const session = "e".repeat(64);
-const s = startServer({ onIdle: () => {}, port: 0, token: session, env: { PATH: process.env.PATH, TZ: process.env.TZ, HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: join(w, "shifts.jsonl"), GH_CMD: join(w, "gh.sh"), CONFIG_UI_IDLE_MS: "60000" } });
+const s = startServer({ onIdle: () => {}, port: 0, token: session, env: { PATH: process.env.PATH, NODE_ENV: "test", TZ: process.env.TZ, HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: join(w, "shifts.jsonl"), GH_CMD: join(w, "gh.sh"), CONFIG_UI_IDLE_MS: "60000" } });
 try {
   const v: any = await (await fetch(`http://127.0.0.1:${s.port}/api/shift`, { headers: { "X-Himmel-Token": session } })).json();
   check("a shift is open", v.state === "open");

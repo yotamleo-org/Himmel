@@ -83,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   process.exitCode = undefined;
+  rmSync(root, { recursive: true, force: true });
 });
 
 type Held = Map<string, string[]>;
@@ -186,10 +187,15 @@ describe.skipIf(process.platform !== 'linux')('jira release from a test on the s
   });
 
   it('refuses a key mint at the declare call site once the state dir clears the write door', async () => {
-    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', mkdtempSync(join(tmpdir(), 'release-cli-state-')));
-    await expect(run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt')))
-      .rejects.toThrow('release operator declare: refused, nothing was written');
-    expect(existsSync(join(root, 'keys'))).toBe(false);
+    const state = mkdtempSync(join(tmpdir(), 'release-cli-state-'));
+    try {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
+      await expect(run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt')))
+        .rejects.toThrow('release operator declare: refused, nothing was written');
+      expect(existsSync(join(root, 'keys'))).toBe(false);
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 
   it('refuses repair --apply before the repair runs, and lets the dry run past the door', async () => {

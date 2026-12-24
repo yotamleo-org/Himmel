@@ -29,7 +29,7 @@ classes_of() {
     scripts/vm/*|scripts/lib/vmsdk.py|scripts/eval/lane-quality/pilot-4869/sandbox.sh|scripts/hermes/parity-measure.py|scripts/release/tarball-vs-clone.sh|scripts/eval/mcp-tasks-probe/probe.sh|scripts/verify/t3-lifecycle-vm.sh|scripts/evidence/drivers/*) echo harness ;;
   esac
   case "$f" in
-    scripts/eval/friction/friction.py|scripts/himmelctl/lib/graph-choices.js|scripts/himmelctl/lib/secrets-manifest.json|scripts/hooks/block-edit-live-settings.sh|scripts/hooks/check-hookspath.sh|scripts/hooks/guardrail-skip-in-himmel.js|scripts/hooks/inject-initiative.sh|scripts/lib/chokepoint-seam-guard.sh|scripts/machine-setup/full-plugin-enable.json|scripts/install/manifest.json|scripts/install/manifest-lint.mjs) echo text-only ;;
+    scripts/eval/friction/friction.py|scripts/himmelctl/lib/graph-choices.js|scripts/himmelctl/lib/secrets-manifest.json|scripts/hooks/block-edit-live-settings.sh|scripts/hooks/check-hookspath.sh|scripts/hooks/guardrail-skip-in-himmel.js|scripts/hooks/inject-initiative.sh|scripts/lib/chokepoint-seam-guard.sh|scripts/machine-setup/full-plugin-enable.json|scripts/install/manifest.json|scripts/install/manifest-lint.mjs|marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard.py) echo text-only ;;
   esac
   case "$f" in
     scripts/uninstall.sh|scripts/lib/provenance.sh|scripts/lib/cadence-format.sh|scripts/lib/unwire-*.sh|scripts/himmelctl/lib/migrate-scopes.js|scripts/himmelctl/lib/install-engine.js) echo removal-and-record ;;
