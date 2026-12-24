@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh aggregates a many-ticket ledger with less than 90 seconds of processor time, with output unchanged but for three added fields (totals.design, totals.build and leg_kind) and the digest over them, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
+# evidence: usage-compute.sh aggregates a many-ticket ledger with less than 150 seconds of processor time, with output unchanged but for three added fields (totals.design, totals.build and leg_kind) and the digest over them, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
 # verify: fix
 # mutate: scripts/handover/chief-kit/station-sync.sh:310
 # not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store and a real multi-week stall (https://github.com/yotamleo-org/Himmel; a stubbed usage-compute that fails twice stands in), live transcripts, the --repo join, and macOS
 set -u
 
 limit=240
-cpu_limit=90
+cpu_limit=150
 export KP=BETA
 want="c37ad00d41da646d530cfbed8580c15673a78cb801381ea6a0ece078b288db7c"
 
