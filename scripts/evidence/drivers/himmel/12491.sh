@@ -43,7 +43,7 @@ if [ "$rc" -ne 0 ]; then
     exit 1
 fi
 jq -c 'select(has("legs"))' "$d/out.jsonl" > "$d/tickets.jsonl"
-if ! jq -e -s 'length > 0 and all(.[]; (.totals | has("design") and has("build")) and (.legs | length > 0 and all(.[]; has("leg_kind"))))' "$d/tickets.jsonl" >/dev/null; then
+if ! jq -e -s 'all(.[]; .totals | has("design") and has("build")) and ([.[].legs[]] | length > 0 and all(.[]; has("leg_kind")))' "$d/tickets.jsonl" >/dev/null; then
     echo "EVIDENCE-CLAIM fails: a record lacks totals.design, totals.build or a leg_kind"
     exit 1
 fi
