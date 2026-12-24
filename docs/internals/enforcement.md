@@ -3356,8 +3356,9 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`; while the older
-`/tmp/himmel-suite-semaphore-<uid>.d` exists, that folder stays in use instead. Only the two
+(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`. While copies of
+himmel from before that move still run, a run also takes the same slot in the older
+`/tmp/himmel-suite-semaphore-<uid>.d` and holds both until it ends, so old and new copies share one budget. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once

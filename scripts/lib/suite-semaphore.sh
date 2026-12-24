@@ -2,6 +2,9 @@
 # scripts/lib/suite-semaphore.sh -- the machine-wide suite concurrency budget
 # Sourced by the two suite chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh.
+# While copies from before the move still run, a slot is one folder below the state folder and
+# the same folder in the old place, taken in that order. _suite_sem_old_half names the old one;
+# without it every run uses the state folder only.
 
 # shellcheck disable=SC2034  # SUITE_SEM_WAITED/GRANT/DEADLINE/ACQUIRED_AT are outputs read by the caller
 _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -10,6 +13,7 @@ _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$_SUITE_SEM_LIB_DIR/proc-tree.sh"
 
 SUITE_SEM_SLOT=''
+SUITE_SEM_OLD_SLOT=''
 SUITE_SEM_OWNER_PID=''
 
 _suite_sem_legacy_dir() {
@@ -20,21 +24,52 @@ _suite_sem_state_dir() {
     printf '%s/.himmel/state/suite-semaphore\n' "${HOME:-}"
 }
 
+_suite_sem_old_half() {
+    local new
+    [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ] && [ -n "${HOME:-}" ] || return 1
+    new=$(_suite_sem_state_dir)
+    case "$1" in
+        "$new"|"$new"/*) printf '%s%s\n' "$(_suite_sem_legacy_dir)" "${1#"$new"}" ;;
+        *) return 1 ;;
+    esac
+}
+
 suite_sem_dir() {
-    local old
+    local new old
     if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
         printf '%s\n' "$HIMMEL_SUITE_SEMAPHORE_DIR"
         return 0
     fi
-    old=$(_suite_sem_legacy_dir)
-    if [ -e "$old" ] || [ -L "$old" ] || [ -z "${HOME:-}" ]; then
+    if [ -z "${HOME:-}" ]; then
+        _suite_sem_legacy_dir
+        return 0
+    fi
+    new=$(_suite_sem_state_dir)
+    old=$(_suite_sem_old_half "$new") || old=''
+    if [ -e "$old" ] || [ -L "$old" ]; then
         printf '%s\n' "$old"
     else
-        _suite_sem_state_dir
+        printf '%s\n' "$new"
     fi
 }
 
+_suite_sem_first_dir() {
+    local dir new
+    dir=$(suite_sem_dir)
+    new=$(_suite_sem_state_dir)
+    [ "$dir" != "$(_suite_sem_old_half "$new")" ] || dir=$new
+    printf '%s\n' "$dir"
+}
+
 _suite_sem_ensure_dir() {
+    local old
+    case "$1" in */heavy-lint) _suite_sem_ensure_dir "${1%/*}" || return 1 ;; esac
+    _suite_sem_ensure_place "$1" || return 1
+    old=$(_suite_sem_old_half "$1") || return 0
+    _suite_sem_ensure_place "$old"
+}
+
+_suite_sem_ensure_place() {
     local dir="$1"
     if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
         mkdir -p "$dir" 2>/dev/null && return 0
@@ -158,9 +193,10 @@ _suite_sem_held_under() {
     if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
         set -- "$HIMMEL_SUITE_SEMAPHORE_DIR"
     else
-        set -- "$(suite_sem_dir)" "$(_suite_sem_legacy_dir)" "$(_suite_sem_state_dir)"
+        set -- "$(suite_sem_dir)" "$(_suite_sem_old_half "$(_suite_sem_state_dir)")"
     fi
     for dir in "$@"; do
+        [ -n "$dir" ] || continue
         case "$held" in "$dir$sub"/slot-*) ;; *) continue ;; esac
         case "${held#"$dir$sub"/slot-}" in ''|*[!0-9]*) continue ;; esac
         return 0
@@ -178,7 +214,16 @@ _suite_sem_held_ok() {
     proc_tree_liveness_matches "$SO_PID" "$SO_ID"
 }
 
-_suite_sem_try() {
+_suite_sem_drop() {
+    [ -n "$1" ] && _suite_sem_read_owner "$1" && [ "$SO_PID" = "$2" ] && rm -rf "$1"
+}
+
+_suite_sem_give_back() {
+    _suite_sem_drop "$2" "$3" || true
+    _suite_sem_drop "$1" "$3"
+}
+
+_suite_sem_take() {
     local slot="$1" label="$2" id detail
     mkdir "$slot" 2>/dev/null || return 1
     id=$(proc_tree_process_identity "$$") || id=''
@@ -191,14 +236,25 @@ _suite_sem_try() {
         rmdir "$slot" 2>/dev/null || rm -rf "$slot" 2>/dev/null
         return 1
     fi
+    return 0
+}
+
+_suite_sem_try() {
+    local slot="$1" label="$2" old held="$1"
+    _suite_sem_take "$slot" "$label" || return 1
+    if old=$(_suite_sem_old_half "$slot"); then
+        _suite_sem_take "$old" "$label" || { _suite_sem_drop "$slot" "$$"; return 1; }
+        held="$old"
+    fi
     SUITE_SEM_SLOT="$slot"
+    SUITE_SEM_OLD_SLOT="$old"
     SUITE_SEM_OWNER_PID="$$"
-    export HIMMEL_SUITE_SLOT_HELD="$slot"
+    export HIMMEL_SUITE_SLOT_HELD="$held"
     return 0
 }
 
 _suite_sem_log_long_held() {
-    local log="$1/long-held.log" slot="slot-$2" now="$3" age="$4" guard="$1/slot-$2/long-held.lock"
+    local log="$1/long-held.log" slot="slot-$2" now="$3" age="$4" guard="$5/long-held.lock"
     mkdir "$guard" 2>/dev/null || return 0
     if ! grep -qE "^[0-9]+ $slot pid=$SO_PID label=.* age=[0-9]+s started=$SO_STARTED detail=" "$log" 2>/dev/null; then
         { printf '%s %s pid=%s label=%s age=%s started=%s detail=%s\n' \
@@ -209,13 +265,15 @@ _suite_sem_log_long_held() {
 }
 
 _suite_sem_busy_report() {
-    local dir="$1" n="$2" hint="$3" i=1 now age cap suffix
+    local dir="$1" n="$2" hint="$3" i=1 now age cap suffix holder
     now=$(date +%s)
     cap=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_CAP:-}" 1200)
     {
         printf 'ERR suite-semaphore: all %s suite slot(s) on this machine are busy.\n' "$n"
         while [ "$i" -le "$n" ]; do
-            if _suite_sem_read_owner "$dir/slot-$i"; then
+            holder=$(_suite_sem_old_half "$dir/slot-$i") || holder=''
+            [ -f "$holder/owner" ] || holder="$dir/slot-$i"
+            if _suite_sem_read_owner "$holder"; then
                 suffix=''
                 case "$SO_STARTED" in
                     ''|*[!0-9]*) age='?' ;;
@@ -223,7 +281,7 @@ _suite_sem_busy_report() {
                         age="$((now - SO_STARTED))s"
                         if [ "$((now - SO_STARTED))" -gt "$cap" ]; then
                             suffix=" HELD PAST CAP detail=$SO_DETAIL"
-                            _suite_sem_log_long_held "$dir" "$i" "$now" "$age"
+                            _suite_sem_log_long_held "$dir" "$i" "$now" "$age" "$holder"
                         fi
                         ;;
                 esac
@@ -241,17 +299,21 @@ _suite_sem_busy_report() {
 }
 
 _suite_sem_try_all() {
-    local dir="$1" n="$2" label="$3" i=1 rc
+    local dir="$1" n="$2" label="$3" i=1 rc half again
+    _suite_sem_ensure_dir "$dir" || return 2
     while [ "$i" -le "$n" ]; do
         _suite_sem_try "$dir/slot-$i" "$label" && return 0
-        if _suite_sem_stale "$dir/slot-$i"; then
-            if _suite_sem_reclaim "$dir/slot-$i"; then rc=0; else rc=$?; fi
+        again=0
+        for half in "$dir/slot-$i" "$(_suite_sem_old_half "$dir/slot-$i")"; do
+            if [ -z "$half" ] || ! _suite_sem_stale "$half"; then continue; fi
+            if _suite_sem_reclaim "$half"; then rc=0; else rc=$?; fi
             if [ "$rc" -eq 3 ]; then
-                printf 'ERR suite-semaphore: cannot create the reclaim guard %s.reclaim (permission or IO failure, not contention)\n' "$dir/slot-$i" >&2
+                printf 'ERR suite-semaphore: cannot create the reclaim guard %s.reclaim (permission or IO failure, not contention)\n' "$half" >&2
                 return 2
             fi
-            _suite_sem_try "$dir/slot-$i" "$label" && return 0
-        fi
+            again=1
+        done
+        [ "$again" -eq 0 ] || { _suite_sem_try "$dir/slot-$i" "$label" && return 0; }
         i=$((i + 1))
     done
     return 1
@@ -288,26 +350,22 @@ _suite_sem_heavy_held_ok() {
 }
 
 SUITE_SEM_HEAVY_SLOT=''
+SUITE_SEM_HEAVY_OLD_SLOT=''
 
 suite_sem_heavy_acquire() {
     local label="${1:-heavy-lint}" hint="${2:-}" dir n poll wait deadline rc=0
-    local sv_slot="$SUITE_SEM_SLOT" sv_owner="$SUITE_SEM_OWNER_PID" sv_held="${HIMMEL_SUITE_SLOT_HELD:-}" sv_set="${HIMMEL_SUITE_SLOT_HELD+x}"
+    local sv_slot="$SUITE_SEM_SLOT" sv_old="$SUITE_SEM_OLD_SLOT" sv_owner="$SUITE_SEM_OWNER_PID" sv_held="${HIMMEL_SUITE_SLOT_HELD:-}" sv_set="${HIMMEL_SUITE_SLOT_HELD+x}"
     _suite_sem_heavy_held_ok && return 0
-    dir=$(suite_sem_dir)
-    _suite_sem_ensure_dir "$dir" || return 2
-    dir="$dir/heavy-lint"
+    dir="$(_suite_sem_first_dir)/heavy-lint"
     n=$(_suite_sem_heavy_slots)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     wait=$(_suite_sem_uint "${HIMMEL_HEAVY_LINT_WAIT:-}" 1800)
     deadline=$(( $(date +%s) + wait ))
-    if ! mkdir -p "$dir" 2>/dev/null; then
-        printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
-        return 2
-    fi
     while :; do
         if _suite_sem_try_all "$dir" "$n" "$label"; then
             SUITE_SEM_HEAVY_SLOT="$SUITE_SEM_SLOT"
-            export HIMMEL_HEAVY_LINT_HELD="$SUITE_SEM_SLOT"
+            SUITE_SEM_HEAVY_OLD_SLOT="$SUITE_SEM_OLD_SLOT"
+            export HIMMEL_HEAVY_LINT_HELD="$HIMMEL_SUITE_SLOT_HELD"
             rc=0
             break
         else
@@ -322,6 +380,7 @@ suite_sem_heavy_acquire() {
         sleep "$poll"
     done
     SUITE_SEM_SLOT="$sv_slot"
+    SUITE_SEM_OLD_SLOT="$sv_old"
     SUITE_SEM_OWNER_PID="$sv_owner"
     if [ -n "$sv_set" ]; then export HIMMEL_SUITE_SLOT_HELD="$sv_held"; else unset HIMMEL_SUITE_SLOT_HELD; fi
     return "$rc"
@@ -329,11 +388,11 @@ suite_sem_heavy_acquire() {
 
 suite_sem_heavy_release() {
     [ -n "$SUITE_SEM_HEAVY_SLOT" ] || return 0
-    if _suite_sem_read_owner "$SUITE_SEM_HEAVY_SLOT" && [ "$SO_PID" = "$$" ]; then
-        rm -rf "$SUITE_SEM_HEAVY_SLOT"
+    if _suite_sem_give_back "$SUITE_SEM_HEAVY_SLOT" "$SUITE_SEM_HEAVY_OLD_SLOT" "$$"; then
         unset HIMMEL_HEAVY_LINT_HELD
     fi
     SUITE_SEM_HEAVY_SLOT=''
+    SUITE_SEM_HEAVY_OLD_SLOT=''
     return 0
 }
 
@@ -342,10 +401,9 @@ _suite_sem_acquire_until() {
     if _suite_sem_held_ok; then
         return 0
     fi
-    dir=$(suite_sem_dir)
+    dir=$(_suite_sem_first_dir)
     n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
-    _suite_sem_ensure_dir "$dir" || return 2
     while :; do
         if _suite_sem_try_all "$dir" "$n" "$label"; then return 0; else rc=$?; fi
         [ "$rc" -eq 2 ] && return 2
@@ -370,10 +428,9 @@ suite_sem_acquire() {
 
 suite_sem_release() {
     [ -n "$SUITE_SEM_SLOT" ] || return 0
-    if _suite_sem_read_owner "$SUITE_SEM_SLOT" && [ "$SO_PID" = "$SUITE_SEM_OWNER_PID" ]; then
-        rm -rf "$SUITE_SEM_SLOT"
-    fi
+    _suite_sem_give_back "$SUITE_SEM_SLOT" "$SUITE_SEM_OLD_SLOT" "$SUITE_SEM_OWNER_PID" || true
     SUITE_SEM_SLOT=''
+    SUITE_SEM_OLD_SLOT=''
     return 0
 }
 
@@ -727,15 +784,20 @@ _suite_sem_degrade() {
 }
 
 _suite_sem_note_grant() {
-    local q="$_SQ_QUEUE" why='' newcount tmp label seen_live=0 name fail='' e entries cnt
-    if ! _suite_sem_read_owner "$SUITE_SEM_SLOT"; then
-        why='owner record missing'
-    elif [ "$SO_PID" != "$$" ] || [ "$SO_ID" != "$_SQ_ID" ]; then
-        why="owned by pid ${SO_PID:-?}"
-    fi
+    local q="$_SQ_QUEUE" why='' newcount tmp label seen_live=0 name fail='' e entries cnt half
+    for half in "$SUITE_SEM_SLOT" "$SUITE_SEM_OLD_SLOT"; do
+        if [ -z "$half" ] || [ -n "$why" ]; then
+            continue
+        elif ! _suite_sem_read_owner "$half"; then
+            why='owner record missing'
+        elif [ "$SO_PID" != "$$" ] || [ "$SO_ID" != "$_SQ_ID" ]; then
+            why="owned by pid ${SO_PID:-?}"
+        fi
+    done
     if [ -n "$why" ]; then
         printf 'suite-semaphore: slot lost (%s); re-queuing\n' "$why" >&2
-        SUITE_SEM_SLOT=''; SUITE_SEM_OWNER_PID=''
+        suite_sem_release
+        SUITE_SEM_OWNER_PID=''
         unset HIMMEL_SUITE_SLOT_HELD
         return 3
     fi
@@ -783,6 +845,10 @@ _suite_sem_note_grant() {
     return 0
 }
 
+_suite_sem_half_free() {
+    [ ! -e "$1" ] || _suite_sem_stale "$1"
+}
+
 suite_sem_acquire_ranked() {
     local label="$1" hint="$2" rank="${3:-}" n wait poll rc d g now first slotstate free_seen=0 firstiter=1 si
     _SQ_START=$(date +%s)
@@ -809,7 +875,7 @@ suite_sem_acquire_ranked() {
         _suite_sem_finish reentrant 0
         return 0
     fi
-    _SQ_DIR=$(suite_sem_dir)
+    _SQ_DIR=$(_suite_sem_first_dir)
     _suite_sem_ensure_dir "$_SQ_DIR" || return 2
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     if ! _suite_sem_enqueue; then
@@ -844,7 +910,7 @@ suite_sem_acquire_ranked() {
         slotstate=busy
         si=1
         while [ "$si" -le "$n" ]; do
-            if [ ! -e "$_SQ_DIR/slot-$si" ] || _suite_sem_stale "$_SQ_DIR/slot-$si"; then slotstate=free; break; fi
+            if _suite_sem_half_free "$_SQ_DIR/slot-$si" && _suite_sem_half_free "$(_suite_sem_old_half "$_SQ_DIR/slot-$si")"; then slotstate=free; break; fi
             si=$((si + 1))
         done
         if [ "$slotstate" = free ]; then free_seen=$((free_seen + 1)); else free_seen=0; _suite_sem_reap_scopes || true; fi
