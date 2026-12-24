@@ -239,6 +239,17 @@ out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
 grep -q 'nothing to copy' <<< "$out" && pass "and then it is stable" || fail "re-copied again: $out"
 
+echo "== codex: a session present as .jsonl and as .jsonl.zst is copied from the newer one"
+build_codex
+printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
+"$REAL_ZSTD" -q "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
+mkc "$a.jsonl" 60
+touch -d "50 days ago" "$CSRC/$a.jsonl.zst"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
+[ "$rc" -eq 0 ] && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the newer file wins" || fail "the older twin was copied (rc=$rc): $out"
+out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
+grep -q 'nothing to copy' <<< "$out" && pass "and the two files do not take turns" || fail "copied again: $out"
+
 echo "== codex: a corrupt .zst is refused and named"
 build_codex
 printf 'not a zstd stream' > "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
@@ -272,7 +283,8 @@ c.execute("PRAGMA wal_autocheckpoint=0")
 c.executemany("INSERT INTO t (v) VALUES (?)", [("live %d" % i,) for i in range(100)])
 c.commit()
 open(ready, "w").close()
-while not os.path.exists(stop):
+end = time.time() + 120
+while not os.path.exists(stop) and time.time() < end:
     time.sleep(0.1)
 c.close()
 PY
@@ -284,10 +296,11 @@ mkdir -p "$ASRC/old" && sqlite3 "$ASRC/old/conv-quiet.db" "CREATE TABLE t (id IN
 printf 'x\n' > "$ASRC/old/log.jsonl"; touch -d "60 days ago" "$ASRC/old/log.jsonl"
 asnap() { (cd "$ASRC" && find . -type f ! -name '*-shm' -exec sha256sum {} + | sort) | sha256sum; }
 abefore="$(asnap)"
+mkdir -p "$WORK/rc-home"; printf '.headers on\n.mode box\n' > "$WORK/rc-home/.sqliterc"
 cpdir="$WORK/plain-cp"; mkdir -p "$cpdir"; cp "$ASRC/conv-live.db" "$cpdir/c.db"
 [ "$(sqlite3 "$cpdir/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" != "110" ] && pass "a plain cp of the live database misses the write-ahead rows" || fail "a plain cp already has every row; the fixture is not live"
-out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
-[ "$rc" -eq 0 ] && pass "antigravity run exits 0" || fail "antigravity run rc=$rc: $out"
+out="$(HOME="$WORK/rc-home" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 0 ] && pass "antigravity run exits 0, also with a personal .sqliterc" || fail "antigravity run rc=$rc: $out"
 rm -rf "$WORK/open" && mkdir "$WORK/open"
 if "$REAL_ZSTD" -t -q "$ADEST/conv-live.db.zst" && "$REAL_ZSTD" -dc "$ADEST/conv-live.db.zst" > "$WORK/open/c.db"; then
     [ "$(sqlite3 "$WORK/open/c.db" 'SELECT count(*) FROM t')" = "110" ] && [ "$(sqlite3 "$WORK/open/c.db" 'PRAGMA integrity_check')" = "ok" ] && pass "the copy opens and returns all 110 rows" || fail "backup copy row count wrong"

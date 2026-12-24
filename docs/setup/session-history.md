@@ -174,9 +174,9 @@ under your Codex home, one at a time.
   Antigravity conversations is a separate step, after the copy is checked.
 
 **Running it.** Run these commands yourself in your own terminal or from your own
-scheduled job. A guard refuses an agent's Bash command that hands the T3
-Antigravity provider folder to a script, and this page does not change that
-guard. Do not paste an agent a rephrased command to get around it.
+scheduled job. If you use Antigravity inside T3 Code, its
+folder is protected: an agent's command that hands it to a script is refused, and
+this page does not change that. Do not paste an agent a rephrased command to get around it.
 
 ## Prune the copy
 

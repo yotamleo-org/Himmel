@@ -112,6 +112,10 @@ echo "scanned $n_scanned transcripts under $SRC"
 [ "$scan_incomplete" -eq 0 ] || echo "WARNING: part of the store could not be read, so this list is incomplete"
 [ "$skipped_name" -eq 0 ] || echo "skipped $skipped_name file(s) whose name holds a tab or newline"
 
+if [ "$KIND" = codex ]; then
+    { awk -F'\t' 'NR == FNR { if (!($1 in m) || $3 + 0 > m[$1]) { m[$1] = $3 + 0; w[$1] = $4 } next } w[$1] == $4' "$WORK/all.tsv" "$WORK/all.tsv" > "$WORK/newest.tsv" && mv -f "$WORK/newest.tsv" "$WORK/all.tsv"; } || die "cannot write the scratch list; free space in $ROOT"
+fi
+
 CUT=$((NOW - DAYS * 86400))
 : > "$WORK/done.tsv"
 [ ! -f "$LEDGER" ] || awk -F'\t' 'NF >= 4 { last[$1] = $2 "\t" $3 } END { for (k in last) print k "\t" last[k] }' "$LEDGER" > "$WORK/done.tsv" || die "cannot read the ledger $LEDGER"
@@ -195,11 +199,11 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
     if [ "$KIND" = antigravity ]; then
         bak="$WORK/backup.db"
         rm -f "$bak"
-        if ! (cd "$WORK" && sqlite3 -readonly -cmd '.timeout 5000' "$src" ".backup backup.db") >/dev/null 2>&1; then
-            echo "[$i/$TOTAL] FAILED $srel: the database backup failed"
+        if ! (cd "$WORK" && sqlite3 -init /dev/null -readonly -cmd '.timeout 5000' "$src" ".backup backup.db") >/dev/null 2> "$WORK/backup.err"; then
+            echo "[$i/$TOTAL] FAILED $srel: the database backup failed: $(tail -n 1 "$WORK/backup.err")"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi
-        if [ "$(sqlite3 -readonly "$bak" 'PRAGMA integrity_check' 2>/dev/null)" != ok ]; then
+        if [ "$(sqlite3 -init /dev/null -readonly "$bak" 'PRAGMA integrity_check' 2>/dev/null)" != ok ]; then
             echo "[$i/$TOTAL] FAILED $srel: the backup did not open cleanly, not recorded"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi
