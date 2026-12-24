@@ -313,7 +313,7 @@ check "$(printf '%s\n' "$reached" | unreadable)" "" "every reached file was read
 escaped="$(printf '%s\n' "$reached" | outside "$cr_guarded")"
 check "$escaped" "" "every file reached on the no path lies inside cr_guarded"
 
-fx="$(mktemp -d "${TMPDIR:-/tmp}/cr-closure.XXXXXX")" || exit 1
+fx="$(. "$ROOT/scripts/lib/prim.sh" && tmpdir)" || exit 1
 mkdir -p "$fx/scripts/jira/dist"
 : > "$fx/scripts/jira/dist/index.js"
 unpinned=""
