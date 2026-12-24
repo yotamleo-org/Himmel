@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
 // @ts-ignore the fixture is plain ESM
-import { HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -35,6 +35,17 @@ test("the open work rows come with their owner, and a database without the rows 
   expect(log.some((s) => s.includes("FROM rows"))).toBe(false);
 });
 
+test("a go counts only while it is the last word on a head, a held number only while its list is active", () => {
+  const dir = scratch(), s = seedStatusDb(dir, {}), step = (number: number, head_sha: string, name: string) => ["pr.go_step", "PROJ-2", { number, head_sha, step: name }];
+  addEvents(dir, ({ pr }: any) => [
+    ...["ready", "go-signed"].map((name) => step(12, HEAD, name)), step(13, HEAD, "go-signed"), step(13, HEAD, "judge"),
+    ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "active" }], ["queue.held", "old.md", { doc: "old.md", name: "13" }], ["queue.doc", "old.md", { doc: "old.md", repo: "o/n", state: "retired" }],
+    ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
+  ]);
+  const f = readDbFacts(s.env);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done" }]]);
+});
+
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {
   expect(readDbFacts(seed({ populated: false, enabled: false }).env)).toMatchObject({ enabled: false, tickets: [], lastIngest: null });
   expect(() => readDbFacts(seed({ absent: true }).env)).toThrow(/no database/);
@@ -56,7 +67,7 @@ test("reading changes nothing: the database bytes and time are the same after a 
 });
 
 type Rows = Record<string, any[]>;
-const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [] };
+const EMPTY: Rows = { sqlite_master: [], meta: [{ value: "1" }], ingest_runs: [], tickets: [], prs: [], merge_queue: [], ticket_holds: [], slices: [], v_partial_merges: [], events: [], queue_holds: [] };
 const fake = (rows: Rows, log: string[] = []) => ({
   prepare: (sql: string) => ({ all: () => { log.push(sql); const t = /FROM (\w+)/.exec(sql)![1]; if (!(t in rows)) throw new Error(`no such table: ${t}`); return rows[t]; } }),
   exec: (sql: string) => { log.push(sql); },

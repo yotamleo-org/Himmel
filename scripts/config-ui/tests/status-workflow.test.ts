@@ -89,6 +89,15 @@ test("a planned step is Planned without the private file, and the file brings it
   expect(planned(open({ keys: {} }, "s8", { Building: ["PROJ-9"] }))).toEqual([expect.stringContaining("PROJ-9")]);
 });
 
+test("a step whose record was not read shows a dash and says so when it is opened", () => {
+  const stages = (count: number | null) => ({ stages: structuredClone(fixture.model.stages).map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "todo/held" ? { ...x, count } : x)) })) });
+  const said = (count: number | null) => { const root = draw(null, { wn: "x6" }, stages(count)); return [root.all().find((e) => e.dataset.k === "x6")!.textContent, has(root, "w21-sd")[0].textContent]; };
+  expect(said(2)[0]).toStartWith("2 tickets");
+  expect(said(null)[0]).toStartWith("–");
+  expect(said(null)[1]).toContain("Its record could not be read");
+  expect(said(0)[1]).not.toContain("could not be read");
+});
+
 test("a joined step counts its parts,and what is not read yet is a dash", () => {
   const nodes = { a: { t: "Both", c: "todo", id: "part", o: 1, back: [] }, b: { t: "Owed", c: "done", id: "owedDone", o: 2, back: [] } };
   const text = (closed: unknown) => draw(null, { wn: "" }, { chain: { ...chain, nodes }, closed }).all().filter((e) => e.dataset.k).map((e) => e.textContent);

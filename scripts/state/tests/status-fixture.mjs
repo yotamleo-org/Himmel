@@ -107,13 +107,20 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
 }
 
+/** build gets the makers of a pull request, a ticket record and a hold, and gives [kind, subject, body] rows. */
+export function addEvents(scratch, build, now = new Date()) {
+  const db = openWriter(dirs(scratch).dbPath), ts = now.toISOString();
+  transact(db, (tx) => { for (const [kind, subject, body] of build({ pr, rec, hold })) tx.append(ev(kind, subject, body, ts)); }, { fence: { generation: 1, run: 'seed-run' } });
+  db.close();
+}
+
 export function addTicket(scratch, key, now = new Date()) {
   const db = openWriter(dirs(scratch).dbPath);
   transact(db, (tx) => tx.append(ev('ticket.record', key, rec(key, 'live'), now.toISOString())), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
 }
 
-const issue = (n, title, x = {}) => {
+export const issue = (n, title, x = {}) => {
   const f = { status: 'To Do', cat: 'To Do', res: null, fv: ['v1.9.1'], labels: [], type: 'Story', priority: 'Medium', parent: null, sector: 'Calendar', blockedBy: [], ...x };
   const j = JSON.stringify;
   return `---\nkey: "PROJ-${n}"\ntype: ${j(f.type)}\nstatus: ${j(f.status)}\nstatusCategory: ${j(f.cat)}\npriority: ${j(f.priority)}\nlabels: ${j(f.labels)}\nfixVersions: ${j(f.fv)}\nparent: ${j(f.parent)}\n`
