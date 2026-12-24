@@ -374,7 +374,7 @@ case "$CMD" in
         fi
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         if [ "$MERGED" -eq 1 ] && ! on_origin_main "$KEY"; then
-            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin and pass the sha the merge put on main (a squash merge has its own sha)" >&2
+            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin (a single-branch checkout needs the longer form in chief-sections/owed.md) and pass the full sha the merge put on main (a squash merge has its own sha)" >&2
             exit 2
         fi
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"

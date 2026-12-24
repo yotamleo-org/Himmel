@@ -351,8 +351,9 @@ check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 XB="$WORK/x-bucket"; mkdir -p "$XB"
 bash "$OWE" add --bucket "$XB" --chief Z --kind step --text exact >/dev/null
 git_t branch refs/remotes/origin/main "$C1" || fail "11781 fixture: no local branch named refs/remotes/origin/main"
-bash "$TOWE" close --bucket "$XB" --id o1 --key "$C1" --merged >/dev/null 2>&1; rc=$?
+out="$(bash "$TOWE" close --bucket "$XB" --id o1 --key "$C1" --merged 2>&1)"; rc=$?
 check "11781 without the remote ref a local branch of its full name does not count" "$rc" "2"
+contains "11781 without the remote ref the refusal names origin/main" "$out" "not a commit reachable from origin/main"
 git_t branch -q -D refs/remotes/origin/main || fail "11781 fixture: the full-name branch stayed"
 
 git_t update-ref refs/remotes/origin/main "$C1"
@@ -361,7 +362,8 @@ for t in off main; do bash "$OWE" add --bucket "$MB" --chief Z --kind step --tex
 before="$(cat "$MB/owed.jsonl")"
 out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key 8b4a6d2e --merged 2>&1)"; rc=$?
 check "11781 a merge claim with a commit not fetched yet exits 2" "$rc" "2"
-contains "11781 a merge claim with a commit not fetched yet says to fetch" "$out" "run git fetch origin and"
+contains "11781 a merge claim with a commit not fetched yet says to fetch" "$out" "run git fetch origin (a single-branch checkout needs the longer form in chief-sections/owed.md)"
+contains "11781 a merge claim with a commit not fetched yet asks for the full sha" "$out" "pass the full sha"
 out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged 2>&1)"; rc=$?
 check "11781 a merge claim with a commit that is not on origin/main exits 2" "$rc" "2"
 contains "11781 the refusal names origin/main" "$out" "not a commit reachable from origin/main"
