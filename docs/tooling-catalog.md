@@ -1696,8 +1696,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   records when it first saw every staged path
   (`~/.himmel/state/vault-stall/staged-seen.<cksum of the vault path>`); a path
   that is no longer staged leaves the record, and one a commit has held since
-  then starts again. A path is stuck when that time, or the cadence's own later
-  repair commit, is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
+  then starts again. A path is stuck when the later of that time and the
+  cadence's own last repair commit is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
   number of stuck paths and the age of the oldest. `--dry-run` writes no record;
   an unreadable or half-written one counts as nothing seen. The cadence
   reproduces the refusal with `git hook run pre-commit` (the content fixers

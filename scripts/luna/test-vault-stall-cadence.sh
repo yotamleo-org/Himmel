@@ -1086,6 +1086,7 @@ other_commit clip.md "$(ago 0)"
 seed_seen "$(ago 180)" notes.md
 out="$(run_sut)"
 assert_has "T67 a long-staged path beside a fresh commit of another path is a STALL" "vault-stall: STALL (1 staged, newest commit 0m old, 1 stuck, oldest 180m)" "$out"
+assert_has "T67 the alert gives the age of the stuck path" "(1 staged, 180m)" "$(sent)"
 
 mkvault
 echo note >"$V/notes.md"; git -C "$V" add notes.md
@@ -1111,6 +1112,21 @@ done
 assert_eq "T69 a note restaged at every pass of a vault whose sync commits is ok on every pass" \
     "vault-stall: ok vault-stall: ok vault-stall: ok vault-stall: ok " "$healthy"
 assert_eq "T69 nothing was sent" "" "$(sent)$(inbox)"
+
+mkvault
+echo first >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 110)" git -C "$V" commit -q -m first
+git -C "$V" switch -q -c other; echo theirs >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 100)" git -C "$V" commit -q -m theirs
+git -C "$V" switch -q -; echo ours >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 90)" git -C "$V" commit -q -m ours
+git -C "$V" merge -q other >/dev/null 2>&1; echo both >"$V/notes.md"; git -C "$V" add notes.md
+GIT_COMMITTER_DATE="@$(ago 20)" git -C "$V" commit -q -m merged
+echo later >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 40)" notes.md
+assert_eq "T69 the fixture holds one merge commit" "1" "$(git -C "$V" log --merges --oneline | wc -l | tr -d ' ')"
+assert_has "T69 a note that a merge commit held since then is not stuck" "0 stuck)" "$(run_sut)"
 
 mkvault
 echo note >"$V/notes.md"; git -C "$V" add notes.md

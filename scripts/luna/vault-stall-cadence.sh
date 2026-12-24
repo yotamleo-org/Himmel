@@ -442,7 +442,7 @@ stuck_paths() {
         LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen"
     fi
     since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")"
-    [ -z "$since" ] || git -C "$vault" log --no-show-signature --since="@$since +0000" --no-renames --name-only -z --format='%x02%ct' 2>/dev/null \
+    [ -z "$since" ] || git -C "$vault" log --no-show-signature --since="@$since +0000" --diff-merges=first-parent --no-renames --name-only -z --format='%x02%ct' 2>/dev/null \
         | LC_ALL=C tr '\n\0' '\001\n' >"$work/log"
     if [ -f "$STATE_DIR/remediated.tsv" ]; then
         rep="$(awk -F'\t' -v v="$vault" -v now="$now" '$3 == v && $1 + 0 <= now && $1 + 0 > m { m = $1 + 0 } END { printf "%d", m }' "$STATE_DIR/remediated.tsv")"
@@ -672,6 +672,7 @@ cmd_run() {
     out="$HOOK_OUT"; HOOK_OUT=""
     local hook_lines
     hook_lines="$(hook_log "$out")"
+    [ "$STUCK_AGE" -le "$age" ] || age="$STUCK_AGE"
     if [ "$hook_rc" -eq 0 ]; then
         out=""; rm -rf "$REPLAY_DIR"
         [ "$dry" -eq 1 ] || printf -- '--- hook output\n%s\n' "$hook_lines" >> "$STATE_DIR/last-run.log"
