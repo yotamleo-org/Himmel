@@ -3,7 +3,7 @@ import { test, expect, afterEach } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fold, foldStats, newTail, resetFolds, tailRead } from "../agui/fleet";
+import { fold, foldStats, newTail, readFleet, realTail, resetFolds, tailRead } from "../agui/fleet";
 import { startServer } from "../server";
 
 const TOKEN = "t".repeat(64);
@@ -123,6 +123,108 @@ test("a fold over the retention cap keeps its state and reads only what was appe
   expect(foldStats.bytes - afterFirst).toBe(Buffer.byteLength(turn("m2", "2026-01-01T00:00:02Z")));
   data = Buffer.concat([data, Buffer.from(turn("m3", "2026-01-01T00:00:00Z"))]);
   expect((await fold(f, seam)).tally?.calls).toBe(3);
+});
+
+const stamp = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+const said = (id: string, minute: number) => JSON.stringify({ type: "assistant", timestamp: stamp(minute), uuid: `u-${id}`, message: { id, role: "assistant", content: [{ type: "text", text: `${id} ${"y".repeat(5000)}` }], usage: { input_tokens: 1, output_tokens: 2 } } }) + "\n";
+const herd = (n: number) => {
+  const d = tmp("herd-");
+  const files = Array.from({ length: n }, (_, i) => join(d, `s${i}.jsonl`));
+  files.forEach((f, i) => writeFileSync(f, said(`a${i}`, i) + said(`b${i}`, i)));
+  return files;
+};
+const taken = async (run: () => Promise<unknown>) => { const at = foldStats.bytes; await run(); return foldStats.bytes - at; };
+const weigh = async (f: string) => {
+  resetFolds();
+  await fold(f);
+  const full = foldStats.held;
+  resetFolds();
+  await fold(f, realTail, 0);
+  const lean = foldStats.held;
+  resetFolds();
+  return { full, lean };
+};
+
+test("twenty sessions with nothing new: the second round reads no byte", async () => {
+  const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
+  expect(await taken(round)).toBeGreaterThan(0);
+  expect(await taken(round)).toBe(0);
+});
+
+test("twenty sessions and one new line: the second round reads exactly that line", async () => {
+  const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
+  await round();
+  const add = said("new", 30);
+  appendFileSync(files[3], add);
+  expect(await taken(round)).toBe(Buffer.byteLength(add));
+});
+
+test("over the limit the raw lines of the sessions that changed longest ago go first, and nothing is read again", async () => {
+  const files = herd(12), { full, lean } = await weigh(files[11]);
+  expect(full).toBeGreaterThan(lean);
+  const limit = 9 * lean + 3 * full + 1000, round = () => Promise.all(files.toReversed().map((f) => fold(f, realTail, limit)));
+  await round();
+  expect(foldStats.held).toBeLessThanOrEqual(limit);
+  expect(await taken(round)).toBe(0);
+  const late = (f: string) => {
+    mkdirSync(join(f.slice(0, -6), "subagents"), { recursive: true });
+    writeFileSync(join(f.slice(0, -6), "subagents", "agent-late.jsonl"), said("late", -1));
+    return taken(() => fold(f, realTail, limit));
+  };
+  const before = foldStats.rereads;
+  expect(await late(files[11])).toBe(Buffer.byteLength(said("late", -1)));
+  expect(foldStats.rereads).toBe(before);
+  expect(await late(files[0])).toBeGreaterThan(readFileSync(files[0]).length);
+  expect(foldStats.rereads).toBe(before + 1);
+});
+
+test("with more sessions than the limit holds, only those that changed longest ago are read again", async () => {
+  const files = herd(12), { lean } = await weigh(files[11]);
+  const limit = 8 * lean + 1000, round = () => Promise.all(files.toReversed().map((f) => fold(f, realTail, limit)));
+  await round();
+  expect(foldStats.held).toBeLessThanOrEqual(limit);
+  const oldest = files.slice(0, 4).reduce((n, f) => n + readFileSync(f).length, 0);
+  for (let i = 0; i < 3; i++) {
+    expect(await taken(round)).toBe(oldest);
+    expect(foldStats.held).toBeLessThanOrEqual(limit);
+  }
+  for (const f of files.slice(4)) expect(await taken(() => fold(f, realTail, limit))).toBe(0);
+});
+
+test("a session without its raw lines reads only the new line and equals a fold from scratch", async () => {
+  const f = herd(1)[0];
+  const { full, lean } = await weigh(f);
+  await fold(f, realTail, 0);
+  expect(foldStats.held).toBe(lean);
+  expect(lean).toBeLessThan(full);
+  const add = said("c0", 5), at = foldStats.bytes;
+  appendFileSync(f, add);
+  const inc = await fold(f, realTail, 0);
+  expect(foldStats.bytes - at).toBe(Buffer.byteLength(add));
+  expect(inc.tally?.calls).toBe(3);
+  resetFolds();
+  expect(await fold(f)).toEqual(inc);
+});
+
+test("a session that ended is dropped after the next rebuild", async () => {
+  const d = tmp("ended-"), slug = join(d, ".claude", "projects", "p"), sessions = join(d, ".claude", "sessions"), census = join(d, "census.json"), script = join(d, "fleet.sh");
+  for (const p of [slug, sessions]) mkdirSync(p, { recursive: true });
+  const run = (n: number) => `1a000000-0000-4000-8000-00000000000${n}`;
+  for (const n of [1, 2]) {
+    writeFileSync(join(slug, `${run(n)}.jsonl`), said(`m${n}`, n));
+    writeFileSync(join(sessions, `${n}.json`), JSON.stringify({ sessionId: run(n), status: "busy" }));
+  }
+  writeFileSync(script, `#!/bin/sh\ncat '${census}'\n`);
+  const read = (...ns: number[]) => taken(async () => {
+    writeFileSync(census, JSON.stringify({ census: "ok", sessions: ns.map((n) => ({ pid: String(n), name: `s${n}`, model: "opus", doc: "", status: "" })) }));
+    const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+    expect((await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s })).sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
+  });
+  const size = (n: number) => Buffer.byteLength(said(`m${n}`, n));
+  expect(await read(1, 2)).toBe(size(1) + size(2));
+  expect(await read(1, 2)).toBe(0);
+  expect(await read(1)).toBe(0);
+  expect(await read(1, 2)).toBe(size(2));
 });
 
 async function station(opts: { fleetMaxAgeMs: number }) {
