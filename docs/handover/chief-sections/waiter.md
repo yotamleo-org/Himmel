@@ -9,8 +9,10 @@ with Monitor `timeout_ms: 1800000`, `--workers-from <manifest>` and
 services pending READY/cleanup through worker-event between full ticks and
 continues while the chief is busy. It reconciles existing READY at startup;
 replay never authorizes a second GO. Ambiguous exact-head GO delivery requires
-chief reconciliation before any resend. Stream mode also needs `renudge_step`
-before it is switched on.
+chief reconciliation before any resend. The stream waiter does not yet send
+`WAKE worker-renudge` reminders. A start today prints
+`STREAM-REFUSED no-worker-wakes` and exits, so use the one-shot waiter. The
+stream supervisor's watchdog is a separate, detached process.
 
 `WAKE#<seq>` names the saved block in `out=`; service continues while you
 handle it. A WAKE may add an `absorbed since last wake:` wraps/merges line.
@@ -48,8 +50,9 @@ restart. A malformed wake row stays for reconciliation: its first supervisor fau
 emits REARM; a repeat within five minutes emits STOPPED reason=supervisor-repeat.
 Repair the persisted state before restarting after that stop; no row is discarded.
 
-Owed operator sends reuse a stable outbox identity for the chief, document,
-owed key and part number; conflicting content under that key is refused.
+An owed operator send is identified by the chat, the chief doc's folder (its real
+path, not the file name) and the owed key. Each part adds its number. Different text under the same
+identity is refused.
 The raw owed text binds its content hash; mirror titles cannot change the
 first enqueue's frozen parts. Only matching send receipts for every part
 permit `DELIVERED`; unrelated replies never count. Service passes enqueue or
@@ -58,6 +61,9 @@ pass (two-second helper timeout). Receipt-only checks run each pass even
 during send backoff. Ordinary in-flight delivery gets a 30-second grace
 (`CHIEF_WAIT_OPERATOR_GRACE_SEC`); after that, pending debt wakes/reminds on
 the existing notification cadence. Enqueueing alone never discharges debt.
+When every part has a receipt, the sender writes a `DELIVERED` bullet in the
+chief doc. The stream service then closes the operator row with
+`telegram-msg-<last part's message id>`.
 Part i waits for part i-1's receipt. Failed/corrupt requests retain their
 state for reconciliation while unrelated owed and ordinary replies proceed.
 Ordinary replies preserve their own order, with local completion markers
