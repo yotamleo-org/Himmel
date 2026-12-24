@@ -189,6 +189,15 @@ for w in $WANT; do
   check "role of title ${w%=*}" "${w#*=}" "$(q ".rows[] | select(.session == \"${w%=*}\") | .role")"
 done
 
+D="$ROOT/folder"; T="$D/-home-x--t3-worktrees-repo-t3-1"; mkdir -p "$T" "$D/-home-x-repo" || exit 1
+for n in "$T/w1|Faster final check" "$T/w2|E16 Trust Judge: a head" "$D/-home-x-repo/w3|Faster final check"; do
+  f="${n%%|*}"; s="${f##*/}"
+  { title "$s" "${n#*|}"; row "$s" 2026-11-04T10:00:00.000Z "$s" 10 1000 0; } > "$f.jsonl"
+done
+run "$D"
+check "a title without a role is a worker in a T3 worktree only, and a named role stays" "w1=worker w2=judge w3=other" \
+  "$(q '[.rows | sort_by(.session)[] | "\(.session)=\(.role)"] | join(" ")')"
+
 chmod 700 "$PROJ/locked"
 BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
 rep --day 2026-11-04 --json >/dev/null || exit 1

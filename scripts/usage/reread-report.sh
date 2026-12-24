@@ -67,7 +67,7 @@ const dirs = (p) => {
 for (const slug of dirs(root)) {
   if (!slug.isDirectory()) continue;
   for (const e of dirs(join(root, slug.name))) {
-    if (e.isFile() && e.name.endsWith(".jsonl")) files.push({ path: join(root, slug.name, e.name), session: e.name.slice(0, -6), sub: false });
+    if (e.isFile() && e.name.endsWith(".jsonl")) files.push({ path: join(root, slug.name, e.name), session: e.name.slice(0, -6), sub: false, t3: slug.name.includes("--t3-worktrees-") });
     else if (e.isDirectory()) {
       for (const s of dirs(join(root, slug.name, e.name, "subagents"))) {
         if (s.isFile() && s.name.endsWith(".jsonl")) files.push({ path: join(root, slug.name, e.name, "subagents", s.name), session: e.name, sub: true });
@@ -104,6 +104,7 @@ for (const f of files) {
   const seen = new Map();
   const previous = { get: (k) => seen.get(k) ?? null };
   const s = sess(f.session);
+  if (f.t3) s.t3 = true;
   let off = 0;
   let first = Infinity;
   const rl = createInterface({ input: createReadStream(f.path), crlfDelay: Infinity });
@@ -183,8 +184,11 @@ const t3Role = (title) => {
   return /\bchief\b/i.test(head) ? "chief" : "other";
 };
 for (const [id, role] of roleOf) {
-  const title = sessions.get(id).tcTitle ?? sessions.get(id).acTitle;
-  if (role === "other" && title !== null) roleOf.set(id, t3Role(title));
+  const s = sessions.get(id);
+  const title = s.tcTitle ?? s.acTitle;
+  if (role !== "other" || title === null) continue;
+  const named = t3Role(title);
+  roleOf.set(id, named === "other" && s.t3 ? "worker" : named);
 }
 
 const sorted = [...cells.values()].map((c) => ({
