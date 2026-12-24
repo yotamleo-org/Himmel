@@ -3327,4 +3327,58 @@ if pj_new 50; then
   rm -rf "$pj"
 fi
 
+echo "== Case 51: a stopped run leaves no suite behind =="
+st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
+st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
+st_case() {
+  local _jobs="$1" _sig="$2" _want="$3" _child="$4" _rc=not-ready _pid _run _f _foreign _live=""
+  pj_new "51 $_jobs/$_sig" || return
+  cat > "$pj/tree/scripts/t/test-long.sh" <<SHEOF
+#!/usr/bin/env bash
+echo \$\$ > "$pj/pid.test"
+sleep 600 & echo \$! > "$pj/pid.group"
+if [ "$_child" = own ]; then set -m; sleep 600 & echo \$! > "$pj/pid.own"; set +m; fi
+: > "$pj/ready"
+wait
+SHEOF
+  bash -c 'exec -a "$0" sleep 600' "$pj/tree/scripts/t/test-long.sh" &
+  _foreign=$!
+  set -m
+  # shellcheck disable=SC2016  # expands in the runner's own shell
+  pj_run SUITE_JOBS="$_jobs" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
+  _pid=$!
+  set +m
+  if st_wait '[ -e "$pj/ready" ]'; then
+    _run=$(cat "$pj/runner.pid")
+    if [ "$_sig" = none ]; then
+      kill "$(cat "$pj/pid.group")" 2>/dev/null
+    else
+      kill -s "$_sig" "$_run" 2>/dev/null
+    fi
+    st_wait '! st_alive "$_run"' || kill -KILL "$_run" 2>/dev/null
+    wait "$_pid" 2>/dev/null; _rc=$?
+    st_wait 'st_gone' || for _f in "$pj"/pid.*; do
+      ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
+    done
+  fi
+  if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
+    && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
+    pass "51: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
+  else
+    fail "51: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
+  fi
+  for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
+  kill -KILL "$_foreign" 2>/dev/null
+  rm -rf "$pj"
+}
+st_case 1 TERM 143 own
+st_int=130
+# shellcheck disable=SC2016  # expands in the runner's bash
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129
+st_case 1 INT "$st_int" own
+st_case 1 HUP 129 own
+st_case 1 none 0 group
+st_case 2 TERM 143 group
+
 rst_tally
