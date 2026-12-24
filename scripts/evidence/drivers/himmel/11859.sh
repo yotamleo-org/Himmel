@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/uninstall.sh::case "$_ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
 set -u
-# not-shown: a real install or a real qmd binary, index or server (https://github.com/yotamleo-org/qmd), the plugin, hook and task legs (himmelctl runs uninstall.sh through a shim that skips them), and the refusals the qmd provenance suite covers (n, empty, end of input, kept user work, symlinked path)
+# not-shown: a real install or a real qmd binary, index or server (https://github.com/tobi/qmd), the plugin, hook and task legs (himmelctl runs uninstall.sh through a shim that skips them), and the refusals the qmd provenance suite covers (n, empty, end of input, kept user work, symlinked path)
 
 tree=$PWD
 w="$(mktemp -d "${TMPDIR:?}/ev-11859.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
