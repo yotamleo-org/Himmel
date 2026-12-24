@@ -18,7 +18,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 HELP = """\
-Lists the open T3 threads of this project that stand still because a run or a session died.
+Lists the open T3 threads of this project that stand still because a run or a session died,
+or because a child thread waits for an approval.
 Without --wake it sends nothing and changes nothing in T3.
 
 One tab row per finding, then a line of counts:
@@ -28,20 +29,25 @@ kind:
   cut-off     the last turn failed because its session was closed or its process was killed
   past-limit  a run still stands in the list of a live session after the limit; never a Monitor
   failed      the last turn failed for another reason; never woken
+  approval    a child thread has waited for an approval for five minutes or longer. <ids> is the request, and the
+              message goes to the parent, once per request
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
   after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
-             next-time (over 10 threads in this run, or a second message for the same thread)
-  already-woken: this script told the thread about it before
+             next-time (over 10 messages in this run, or a second lost run of the same thread)
+  already-woken: this script told the thread, or for an approval the parent, about it before
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
+  only for approval, the parent is not told: parent-settled, parent-archived (or deleted), parent-snoozed,
+             parent-asks (it has an open question or approval itself)
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
   t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
   session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
              or it is still listed although its session ended
 A lost run that T3 did not note and no longer lists is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
-So a wake by hand takes two or three runs. Prints and sends ids and times only.
+So a wake by hand takes two or three runs. For an approval one run is enough. Prints and sends ids and times only,
+and in the message about an approval also its kind.
 """
 EXITS = """\
 Exit: 0 done; 1 a message could not be sent, or its fate is not known; 2 usage, or python3 is missing;
@@ -50,6 +56,7 @@ Record: ${XDG_STATE_HOME:-~/.local/state}/himmel/t3-lost-runs/seen.json and ledg
 Environment: T3_SEND_DB, T3CODE_HOME and T3_SEND_PROJECT, as for t3-send.sh.
 """
 HOLD_SECONDS = 90
+APPROVAL_SECONDS = 300
 MAX_WAKES = 10
 MAX_TRIES = 3
 SEND_SECONDS = 180
@@ -59,6 +66,7 @@ DEAD_SESSION = ("stopped", "error")
 STOP_REQUEST = "run_interrupt_request"
 ASKS = ("secret_request", "link_request", "handoff_request", "feedback_request", "user_input_request", "approval_request")
 NOT_ASKED_OF_A_PERSON = ("dynamic_tool_call", "auth_refresh")
+NO_APPROVAL = ("user_input", *NOT_ASKED_OF_A_PERSON)
 CLOSED_STREAM = "The provider event stream closed unexpectedly"
 FIELD = re.compile(r"[A-Za-z0-9:%_.+-]{1,512}")
 THREAD = re.compile(r"[A-Za-z0-9:%_.][A-Za-z0-9:%_.-]{0,511}")
@@ -80,6 +88,10 @@ SQL = {
     "session": f"SELECT status FROM {P}provider_sessions WHERE provider_session_id = ?",
     "questions": f"SELECT status, kind, created_at FROM {P}runtime_requests INDEXED BY {P}runtime_requests_thread_status_idx "
                  "WHERE thread_id = ? AND status IN ('pending', 'expired', 'cancelled')",
+    "requests": f"SELECT runtime_request_id, kind, created_at FROM {P}runtime_requests INDEXED BY {P}runtime_requests_thread_status_idx "
+                "WHERE thread_id = ? AND status = 'pending'",
+    "task": f"SELECT subagent_id FROM {P}subagents INDEXED BY {P}subagents_child_thread_idx WHERE child_thread_id = ? AND thread_id = ? "
+            "AND origin = 'app_owned' AND status IN ('pending', 'running', 'waiting') LIMIT 1",
     "items": "SELECT type, status, run_id, COALESCE(json_extract(payload_json, '$.secretStatus'), "
              "json_extract(payload_json, '$.linkStatus'), json_extract(payload_json, '$.handoffStatus')) "
              f"FROM {ITEMS} WHERE thread_id = ? AND type IN ({', '.join(repr(name) for name in (STOP_REQUEST, *ASKS))})",
@@ -112,6 +124,15 @@ def seconds_of(text):
 def is_closed(body):
     override = body.get("settledOverride")
     return override == "settled" or (override is None and bool(body.get("settledAt")))
+
+
+def is_snoozed(body):
+    return bool(body.get("snoozedUntil")) and seconds_of(body["snoozedUntil"]) > time.time()
+
+
+def parent_of(body):
+    lineage = body.get("lineage") or {}
+    return lineage.get("parentThreadId") if lineage.get("relationshipToParent") == "subagent" else None
 
 
 class T3:
@@ -259,33 +280,33 @@ class Leads:
             self.named |= {row.get("t3_thread") for row in fleet.get("workers") or fleet.get("legs") or []} - gone - {None, "pending"}
 
     def has(self, t3, thread):
-        lineage = thread["body"].get("lineage") or {}
-        parent = None
-        if lineage.get("relationshipToParent") == "subagent" and lineage.get("parentThreadId"):
-            parent = t3.body(lineage["parentThreadId"])
+        parent_id = parent_of(thread["body"])
+        parent = t3.body(parent_id) if parent_id else None
         return thread["id"] in self.named or (parent is not None and not is_closed(parent))
 
 
+def has_open_question(t3, thread_id):
+    return (any(row[0] == "pending" for row in t3.rows("questions", thread_id))
+            or any(kind != STOP_REQUEST and (status in ("pending", "running", "waiting") or answer == "pending")
+                   for kind, status, _, answer in t3.rows("items", thread_id)))
+
+
 def asks_a_person(t3, thread):
+    if has_open_question(t3, thread["id"]):
+        return "open-question"
     latest, verdict = thread["latest"], None
-    for status, kind, created in t3.rows("questions", thread["id"]):
-        if status == "pending":
-            return "open-question"
+    for _, kind, created in t3.rows("questions", thread["id"]):
         if kind not in NOT_ASKED_OF_A_PERSON and created >= (latest["started"] or latest["asked"]):
             verdict = "lost-question"
     for kind, status, run, answer in t3.rows("items", thread["id"]):
-        if kind == STOP_REQUEST:
-            continue
-        if status in ("pending", "running", "waiting") or answer == "pending":
-            return "open-question"
-        if run == latest["id"] and (status in ("cancelled", "interrupted", "failed") or answer == "cancelled"):
+        if kind != STOP_REQUEST and run == latest["id"] and (status in ("cancelled", "interrupted", "failed") or answer == "cancelled"):
             verdict = "lost-question"
     return verdict
 
 
 def why_not(t3, thread, finding, leads):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
-    if body.get("snoozedUntil") and seconds_of(body["snoozedUntil"]) > time.time():
+    if is_snoozed(body):
         return "snoozed"
     asked = asks_a_person(t3, thread)
     if asked:
@@ -355,15 +376,48 @@ def judge(t3, thread, memory, options, now):
         if verdict is None:
             verdict = "wait" if now - finding["seen"] < HOLD_SECONDS else "wake"
         shown = due if verdict in ("wait", "wake") else sorted(keys)
-        rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "since": finding["since"], "keys": due,
+        rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "to": thread["id"], "since": finding["since"], "keys": due,
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
-                     "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
+                     "ids": [named(keys[key]) for key in shown]})
+    rows += open_approvals(t3, thread, options, now)
+    return rows
+
+
+def named(text):
+    return text if FIELD.fullmatch(text) else "(unnamed)"
+
+
+def why_parent_is_not_told(t3, parent_id):
+    body = t3.body(parent_id)
+    if body is None:
+        return "parent-archived"
+    if is_closed(body):
+        return "parent-settled"
+    if is_snoozed(body):
+        return "parent-snoozed"
+    return "parent-asks" if has_open_question(t3, parent_id) else None
+
+
+def open_approvals(t3, thread, options, now):
+    rows, parent = [], parent_of(thread["body"])
+    for request, kind, created in t3.rows("requests", thread["id"]) if parent else ():
+        since = seconds_of(created)
+        if kind in NO_APPROVAL or now - since < APPROVAL_SECONDS:
+            continue
+        key = f"approval|{thread['id']}|-|{request}"
+        told = options.ledger.verdict(key)
+        rows.append({"kind": "approval", "verdict": why_parent_is_not_told(t3, parent) or told or "wake", "thread": thread["id"],
+                     "to": parent, "parent": parent, "since": stamp(since), "keys": [] if told else [key], "ids": [named(request)], "asks": named(kind),
+                     "task": "".join(f" (task {named(row[0])})" for row in t3.rows("task", thread["id"], parent))})
     return rows
 
 
 def text_for(row):
     ids = ", ".join(row["ids"])
+    if row["kind"] == "approval":
+        return (f"Automatic note: your child thread {row['thread']}{row['task']} has been waiting for an approval ({row['asks']}) since {row['since']}. "
+                "Look at it first. If it still waits and nobody will answer, task_cancel ends it, and you can give the work out again.")
     if row["kind"] == "cut-off":
         return (f"Automatic note: your turn {ids} was cut off at {row['since']}, because its session was closed or its process was ended. "
                 "Go on where you stopped. Look first at what you had begun and check what is really there. "
@@ -379,14 +433,14 @@ def text_for(row):
 def send(row):
     key = "lost-runs:" + hashlib.sha256("\n".join(row["keys"]).encode()).hexdigest()
     try:
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["thread"], "-"],
+        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["to"], "-"],
                               input=text_for(row), capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
-        print(f"lost-runs: the message to {row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
+        print(f"lost-runs: the message to {row['to']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
         return "unknown"
     if done.returncode == 0:
         return "sent"
-    print(f"lost-runs: no message to {row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
+    print(f"lost-runs: no message to {row['to']}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
     if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
@@ -433,17 +487,18 @@ def look(options, home, t3):
                 newest = max(newest, thread["latest"]["asked"])
             memory[thread_id] = remember(t3, thread, before["threads"].get(thread_id, {}), now)
             rows += judge(t3, thread, memory[thread_id], options, now)
-    if not all(THREAD.fullmatch(row["thread"]) for row in rows):
+    if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
-            if row["thread"] in due or len(due) == MAX_WAKES:
+            slot = row["keys"][0] if row["kind"] == "approval" else row["thread"]
+            if slot in due or len(due) == MAX_WAKES:
                 row["verdict"] = "next-time"
             else:
-                due[row["thread"]] = row
+                due[slot] = row
     for row in due.values():
         try:
             row["verdict"] = wake(t3, row, memory[row["thread"]], options)
@@ -469,7 +524,7 @@ def minutes(text):
 def main():
     parser = argparse.ArgumentParser(prog="lost-runs.sh", allow_abbrev=False, description=HELP, epilog=EXITS,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--wake", action="store_true", help="also send one message to each thread whose row says wake")
+    parser.add_argument("--wake", action="store_true", help="also send one message for each row that says wake")
     parser.add_argument("--bucket", metavar="DIR", help="a thread named in a *.fleet.json of this folder has a lead")
     parser.add_argument("--limit-minutes", type=minutes, default=130, metavar="N", help="when a run counts as endless (default 130)")
     options = parser.parse_args(sys.argv[2:])
