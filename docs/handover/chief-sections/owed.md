@@ -101,8 +101,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
   `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
-  printed only: it never wakes the chief. A staged row gets a weekly `proof-staged` notice and, for an operator or Mac need, an
-  `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
+  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes in
+  a later ISO week. For an operator or Mac need it also gets one `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
   read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
   inside its window, or names a VM, Mac or operator step; it blocks on any other row, on a proof owed line of the PR body with no row (it
@@ -315,7 +315,8 @@ Readiness and operator reminders are still notification rows: `kind=ruling`,
 acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
 `action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
-close a chief notice. The tick sends no message. In stream mode the waiter's delivery
+close a chief notice. A notice also closes when its source row closes: the next tick closes
+it with the key `source-closed:<source id>`. The tick sends no message. In stream mode the waiter's delivery
 service sends a digest item and closes it after a Telegram delivery receipt. Stream
 mode is off, so send each digest item yourself. Save the row text to a file with an
 editor, never paste it into the command, because the shell runs backticks and `$(...)`
