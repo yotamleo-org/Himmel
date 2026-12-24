@@ -34,4 +34,21 @@ echo "follow-web rung from FOLLOW_WEB_HERMES: $rung"
 
 [ "$verdict" = "dangerous" ] || fail "the scanner gave no verdict on an injection clip"
 [ "$rung" = "none" ] || fail "follow-web still builds a hermes rung"
+
+cat > "$w/py-gone" <<'SH'
+#!/usr/bin/env bash
+exec python3 -I -c "import sys, pathlib; r = pathlib.Path.read_bytes; pathlib.Path.read_bytes = lambda p: (r(p), p.unlink())[0] if str(p) == sys.argv[2] else r(p)
+$3" "$4" "$5"
+SH
+chmod +x "$w/py-gone" || fail "no wrapper"
+gone="$(env -u SECOND_OPINION_GUARD_ROOT SECOND_OPINION_GUARD_PY="$w/py-gone" HOME="$w/home" python3 -B -c '
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("so", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(m.run_guard(Path(sys.argv[2]))[0])
+' "$tools/second-opinion.py" "$w/clip.md")" || fail "the scanner call crashed"
+[ ! -e "$w/clip.md" ] || fail "the clip was not removed after the first read"
+echo "scanner verdict for a clip removed after the first read: $gone"
+[ "$gone" = "error" ] || fail "a clip that vanished before the scan got the verdict $gone"
 echo "EVIDENCE-CLAIM holds"
