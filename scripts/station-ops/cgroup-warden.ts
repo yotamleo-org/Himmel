@@ -19,7 +19,7 @@ type Changes = Generator<() => void, void>;
 export type Oom = { unit: string; ts: number };
 export type State = {
   since?: number; seen?: Set<string>; last?: Infos; slices?: Map<string, string>;
-  groups?: Map<string, number>; kept?: { at: number; groups: string; fleet: unknown };
+  groups?: Map<string, { at: number; pids: number[] }>; kept?: { at: number; groups: string; fleet: unknown };
 };
 export type Options = {
   env: Env;
@@ -301,13 +301,17 @@ export async function tick(o: Options): Promise<void> {
   const now = o.now ? o.now() : performance.now();
   const recent = (ts: number) => now >= ts && now - ts < KEEP_MS;
   let tree = scan(root);
-  const appeared = new Map(tree.scopes.map((s) => [s.dir, state.groups?.get(s.dir) ?? now]));
-  state.groups = appeared;
-  const groups = [...appeared.keys()].sort().join("\n");
+  const seen = new Map(tree.scopes.map((s) => {
+    const was = state.groups?.get(s.dir);
+    const same = was && (!s.pids.length || s.pids.some((p) => was.pids.includes(p)));
+    return [s.dir, { at: same ? was.at : now, pids: s.pids }];
+  }));
+  state.groups = seen;
+  const groups = [...seen.keys()].sort().join("\n");
 
   const kept = state.kept;
   let infos = kept && recent(kept.at) && kept.groups === groups ? classifyAll(tree.scopes, kept.fleet, readChiefs(o.env)) : null;
-  if (infos && tree.scopes.some((s) => infos!.get(s.unit)!.cls === "unknown" && recent(appeared.get(s.dir)!))) infos = null;
+  if (infos && tree.scopes.some((s) => infos!.get(s.unit)!.cls === "unknown" && recent(seen.get(s.dir)!.at))) infos = null;
   if (infos && !changes(o, tree, infos).next().done) infos = null;
   let due: Iterable<() => void> = [];
   if (!infos) {
