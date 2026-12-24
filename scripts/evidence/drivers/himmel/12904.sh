@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The scheduled history copy is off until armed, two runs copy the sessions that aged in between and leave the source untouched, and the doctor warns when the last good copy is older than retention minus copy age and stays quiet otherwise.
-# verify: fix
+# verify: feature
 # mutate: scripts/lib/doctor-history-checks.sh::gap=$((retention - older))
 set -u
 # not-shown: A real crontab, a real session store and Claude Code's own deletion sweep (https://code.claude.com/docs/en/settings-reference.md); the store, the clock and the crontab are synthetic fixtures.
