@@ -101,7 +101,7 @@ function keysOfDeletedFiles(states, emitted, { unit, ukey, files }) {
     const end = `${`${session}.jsonl`.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}.json`;
     const saved = readdirSync(states).filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
       .filter(({ schema, meta }) => schema === 2 && meta.session === session && (meta.parent ?? session) === unit);
-    const last = saved.sort((a, b) => b.off - a.off)[0];
+    const last = saved.sort((a, b) => b.off - a.off || (a.name < b.name ? -1 : 1))[0];
     return last ? [`${last.name.slice(0, -'.json'.length)}\n`] : [];
   });
 }
