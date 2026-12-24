@@ -106,9 +106,9 @@ bash scripts/t3/limit-stopped.sh
 The list looks back 24 hours. If the limit was reached earlier, add `--hours <n>`, here and in the
 message below.
 
-`newest_run` in the last line must be a few minutes old at most, since your own run is in it. If it
-is not, or if `T3_CTX_DB` or `T3CODE_HOME` is set and names another T3 home than yours, the list is
-not yours: do not trust it, and say so.
+`newest_run` in the last line must not be older than the message that started your present run, since
+that run is in the list's data. If it is older, or if `T3_CTX_DB` (without it, `T3CODE_HOME`) names
+another T3 home than yours, the list is not yours: do not trust it, and say so.
 
 The first field says what to do. Send with `t3_thread_send`:
 
@@ -116,8 +116,8 @@ The first field says what to do. Send with `t3_thread_send`:
 |---|---|
 | `direct` | Send the message below to this thread. |
 | `parent` | Send the message below to its parent, the third field, once for all its helpers. If that is your own thread, write to those helpers yourself. |
-| `later` | Nothing now. Its parent is stopped too, is in the list and handles it. Only a `pending` parent gets no message: run the list again at the check below, and if this row is a `parent` row by then, do what that row says. |
-| `closed` | Do not write to it. T3 closes a stopped helper within seconds, and a person can close one too; the list cannot tell which. Tell its parent, if that is open, has not had the message yet and is not a `later` row (then its own parent writes to it); without a parent, read the thread and decide. |
+| `later` | Nothing now. Its parent is stopped too, is in the list and handles it. Only a `pending` parent gets no message: run the list again at the check below, and if this row is a `parent` or `direct` row by then, do what that row says. |
+| `closed` | Do not write to it. T3 closes a stopped helper within seconds, and a person can close one too; the list cannot tell which. Tell its parent, if that is open, has not had the message yet and is not a `later` row (then its own parent writes to it) or a `pending` row (then T3 starts it; decide at the check below); without a parent, read the thread and decide. |
 | `check` | Read the thread. Do not send because of this row alone. A helper is `check` too when its parent is: decide about both together. |
 | `pending` | Nothing now. T3 starts the message that is queued there. If it is still `pending` at the check below, read the thread and decide. |
 

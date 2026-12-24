@@ -4,7 +4,7 @@ usage() {
     cat <<'EOF'
 Usage: limit-stopped.sh [--hours <n>]
 Lists the Claude threads of T3 Code whose latest run failed in the last <n> hours (default 24), and what to do with each.
-The failed parent of such a thread is listed too, as a check row when it is not a Claude thread.
+The failed parent of such a thread is listed too. One that is not a Claude thread is a check row, or pending.
 One tab row per thread, then a line of counts:
   <what> <threadId> <parentThreadId|-> r<failed run> <stoppedAt>
   stopped=<direct, parent, later and closed> check=<n> pending=<n> newest_run=<time|->
