@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# evidence: hooks of one session verified at the same time after main moved them are all allowed, and a tampered one is still denied.
+# evidence: hooks of one session verified at the same time after main moved them are all allowed; a tampered one, and one whose commit left main before the write, are denied.
 # verify: fix
-# mutate: scripts/hooks/hook-integrity.js::return repinBasis(current, relPath) === basis ? write(current) : RECORD_MOVED;
+# mutate: scripts/hooks/hook-integrity.js::if (anchorTipNow(gitDir, current.anchor_ref) !== tip) return RECORD_MOVED;
 # not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, macOS, the adoption of unpinned sourced libs
 set -u
 
 tree=$PWD
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 w="$(mktemp -d "${TMPDIR:?}/ev-10047.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 unset HIMMEL_HOOK_INTEGRITY_BYPASS_OK HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS HIMMEL_UPDATE_CHANNEL
@@ -34,7 +35,8 @@ printf '{"anchor_ref":"refs/remotes/origin/main","anchor":"%s","git_dir":"%s","p
     "$anchor" "$proj/.git" "$pins" >"$w/pins/s.json"
 printf '# tampered\n' >>"$proj/scripts/hooks/h7.sh"
 
-printf '#!/bin/sh\nsleep 0.06\nexec "%s" "$@"\n' "$(command -v git)" >"$w/bin/git"
+real="$(command -v git)"
+printf '#!/bin/sh\n: >>"%s"\nsleep 0.06\nexec "%s" "$@"\n' "$w/slowed" "$real" >"$w/bin/git"
 chmod +x "$w/bin/git"
 
 i=1
@@ -53,7 +55,23 @@ tampered="$(cat "$w/out.7")"
 echo "20 hooks at once, h7 tampered: allowed=$allowed lock-denied=$locked"
 echo "h7: ${tampered//"$w"/scratch}"
 
+printf '{"anchor_ref":"refs/remotes/origin/main","anchor":"%s","git_dir":"%s","pins":%s}\n' \
+    "$anchor" "$proj/.git" "$pins" >"$w/pins/r.json"
+rewritten="$(g commit-tree "$anchor^{tree}" -m rewritten)"
+mkdir "$w/bin2"
+printf '#!/bin/sh\ncase "$*" in *--find-object=*) "%s" -C "%s" update-ref refs/remotes/origin/main "%s"; : >"%s" ;; esac\nexec "%s" "$@"\n' \
+    "$real" "$proj" "$rewritten" "$w/replaced" "$real" >"$w/bin2/git"
+chmod +x "$w/bin2/git"
+# shellcheck disable=SC2016
+gone="$(PATH="$w/bin2:$PATH" CLAUDE_PROJECT_DIR="$proj" HIMMEL_HOOK_INTEGRITY_DIR="$w/pins" \
+    node -e 'const v = require(process.argv[1]).verifyProjectHookIntegrity(process.argv[2], "r"); console.log(v.ok ? "allowed" : `denied ${v.reason}`);' \
+    "$lib" "$proj/scripts/hooks/h1.sh" 2>&1)"
+echo "h1, whose commit left main after the last read: ${gone//"$w"/scratch}"
+
 bad=""
+[ -e "$w/slowed" ] || bad="$bad git-was-not-slowed"
+[ -e "$w/replaced" ] || bad="$bad main-was-not-rewritten"
+case "$gone" in denied*) ;; *) bad="$bad a-hook-from-a-commit-that-left-main-is-allowed" ;; esac
 [ "$allowed" -eq 19 ] || bad="$bad allowed=$allowed"
 [ "$locked" -eq 0 ] || bad="$bad lock-denied=$locked"
 case "$tampered" in *'first-parent anchor line'*) ;; *) bad="$bad tampered-not-denied-for-its-bytes" ;; esac
