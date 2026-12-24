@@ -161,9 +161,9 @@ BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
 stopped 'several processes at the limit'
 printf 'PASS: with several processes a blocked one that ignores SIGTERM is stopped at the limit, named, printed and failed\n'
 
-BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=5 BUN_TEST_TOTAL_S=8 hang hang
+BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=8 BUN_TEST_TOTAL_S=14 hang hang
 stopped 'one process at the limit'
-{ grep -q 'attempt 1: a bun process reached the 5 s limit' "$tmp/output" && grep -q 'attempt 2: a bun process reached the [1-3] s limit' "$tmp/output"; } ||
+{ grep -q 'attempt 1: a bun process reached the 8 s limit' "$tmp/output" && grep -q 'attempt 2: a bun process reached the [1-6] s limit' "$tmp/output"; } ||
   { printf 'FAIL: the rerun must get what is left of the total\n'; cat "$tmp/output"; exit 1; }
 printf 'PASS: with one process a child that ignores SIGTERM ends too, and the rerun gets what is left of the total\n'
 

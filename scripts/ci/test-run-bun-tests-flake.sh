@@ -80,6 +80,7 @@ case "$BUN_STUB_MODE" in
   live) live_write ;;
   livenonl) live_write; printf 'Ran 1 test across 1 file'; exit 0 ;;
   rc86) if [ "$n" -eq 1 ]; then exit 86; fi ;;
+  hangonce) if [ "$n" -eq 1 ]; then exec sleep 300; fi ;;
   failthenlive) if [ "$n" -eq 1 ]; then exit 1; fi; live_write ;;
   own)
     own=$(mktemp -d "${TMPDIR:-/tmp}/bun-stub.XXXXXX") || exit 1
@@ -111,6 +112,9 @@ run_stub_case rc86
 grep -q '^\[FLAKE\] scripts/config-ui — passed on single retry (first rc=86' "$tmp/output" || { printf 'FAIL: no FLAKE line for the retried bun exit 86\n'; exit 1; }
 ! grep -q 'live-state write' "$tmp/output" || { printf 'FAIL: a bun exit 86 with no witness hit was called a live-state write\n'; exit 1; }
 printf 'PASS: a bun exit 86 with no witness hit is retried, not called a live-state write\n'
+BUN_TEST_LIMIT_S=3 run_stub_case hangonce
+if [ "$rc" -ne 0 ] || [ "$(<"$tmp/stub-count")" != 2 ] || ! jq -e 'select(.kind == "flake" and (.case | contains("[TIMEOUT] scripts/config-ui")) and (.case | contains("last test file started")))' "$tmp/ledger.jsonl" > /dev/null; then printf 'FAIL: a hang that passes on the retry must be recorded with its [TIMEOUT] line (rc=%s)\n' "$rc"; cat "$tmp/ledger.jsonl" 2>/dev/null; exit 1; fi
+printf 'PASS: a hang that passes on the retry is recorded with its [TIMEOUT] line\n'
 run_stub_case failthenlive
 [ "$rc" -eq 86 ] && [ "$(<"$tmp/stub-count")" = 2 ] || { printf 'FAIL: a retry that writes the live state must exit 86 (rc=%s calls=%s)\n' "$rc" "$(cat "$tmp/stub-count" 2>/dev/null)"; exit 1; }
 grep -q '^\[FAIL\] scripts/config-ui — live-state write on the retry$' "$tmp/output" || { printf 'FAIL: a live write on the retry was not reported as one\n'; exit 1; }
@@ -127,4 +131,4 @@ if [ "$rc" -eq 0 ] || grep -q 'Ran 1 test' "$tmp/stub-output"; then
   exit 1
 fi
 printf 'PASS: the own-temp stub fails before the Ran line when its temp setup fails\n'
-printf '11 passed, 0 failed\n'
+printf '12 passed, 0 failed\n'
