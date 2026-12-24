@@ -2,7 +2,7 @@
 # evidence: station-sync.sh does not restart the Telegram bridge for a merge the main checkout does not have yet, keeps the station BEHIND, and restarts it exactly once after the checkout has moved, even with an empty file list.
 # verify: fix
 # not-shown: The real telegram-bridge.service, its 15-minute job and the live main checkout (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html); a stub counts the restarts, the checkout is a scratch repository.
-# mutate: scripts/handover/chief-kit/station-sync.sh::case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
+# mutate: scripts/handover/chief-kit/station-sync.sh::bridge_upstream "${rec:-$head}" "$head"; rc=$?
 set -u
 
 . scripts/lib/prim.sh
