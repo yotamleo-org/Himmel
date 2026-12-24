@@ -30,9 +30,9 @@ check() {
     [ "$rc" -eq "$expected" ] || no "lint exit $rc, expected $expected, for $file: $line"
     echo "ok   exit $rc  $file: $line"
 }
-doctor=scripts/himmel-doctor.sh
-suite=scripts/test-himmel-doctor.sh
-driver=scripts/evidence/drivers/himmel/11581.sh
+doctor="scripts/himmel-doctor.sh"
+suite="scripts/test-himmel-doctor.sh"
+driver="scripts/evidence/drivers/himmel/11581.sh"
 
 type_line="type=\"\$(\"\$stat_bin\" -f -c %T $t 2>/dev/null)\" || type=\"\""
 ok_line="emit OK C48-tmp-usage \"$t is \${pct}% full \$limit\""
