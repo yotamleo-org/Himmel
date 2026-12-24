@@ -15,8 +15,8 @@ w="$(mktemp -d "${HOME:?}/ev-13383.XXXXXX")" || fail "no scratch directory" # pr
 trap 'rm -rf "$w"' EXIT
 n=/dev/null
 export GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n"
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.invalid
-export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.invalid
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 export EVIDENCE_RUN_DIR="$w/run" EVIDENCE_CHROMIUM="$w/bin/chromium" EVIDENCE_FFMPEG="$w/bin/ffmpeg"
 mkdir -p "$w/bin" "$w/repo" || fail "no fixture directory"
 printf '#!/usr/bin/env bash\nfor a; do case "$a" in --screenshot=*) printf png > "${a#--screenshot=}" ;; esac; done\n' > "$w/bin/chromium"
