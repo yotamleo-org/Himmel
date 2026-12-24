@@ -1529,6 +1529,11 @@ reclaim_detached() {
         keep_by_rule "$wt" "$label"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
+    if ! superseded_ignored_ok "$wt"; then
+        echo "WARN clean-garden: $label changed during prune (ignored files) — kept ($wt)" >&2
+        note_stuck "$wt" "detached, and the worktree changed during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
     if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
         echo "OK clean-garden: reclaimed $label ($wt)${pin:+; tip kept on ${pin#refs/heads/}}"
         PRUNED=$((PRUNED+1))
@@ -1662,6 +1667,11 @@ reclaim_parked() {
         keep_by_rule "$wt" "parked $br"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
+    if ! superseded_ignored_ok "$wt"; then
+        echo "WARN clean-garden: parked $br changed during prune — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and the worktree changed during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
     if git -C "$PRIMARY_WORKTREE" worktree remove "$wt" >/dev/null 2>&1; then
         echo "OK clean-garden: reclaimed parked $br ($wt); branch $br kept ($unpushed unpushed commit(s))"
         PRUNED=$((PRUNED+1))
@@ -1753,6 +1763,11 @@ reclaim_superseded() {
     worktree_owners_forget
     if worktree_owner_keeps "$wt"; then
         keep_by_rule "$wt" "superseded $br"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if ! superseded_ignored_ok "$wt"; then
+        echo "WARN clean-garden: superseded $br changed during prune — kept ($wt)" >&2
+        note_stuck "$wt" "superseded, and the worktree changed during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     if git -C "$PRIMARY_WORKTREE" -c status.showUntrackedFiles=all worktree remove "$wt" >/dev/null 2>&1; then

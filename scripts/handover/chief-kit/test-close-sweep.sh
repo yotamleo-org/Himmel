@@ -933,7 +933,7 @@ exists "13521: T3 not readable keeps" "$C/unread"
 check "13521: T3 not readable is said" "$(rec_where "$S" N1)/$(rec_field "$S" N1 prune)" "done/kept:the T3 threads cannot be read"
 merged_rec 2 "$C/nofolder"
 mkdir -p "$W/t3nofolder"
-python3 -I - "$W/t3nofolder/statev2.sqlite" "$C/nofolder" <<'PY'
+python3 -I - "$W/t3nofolder/statev2.sqlite" "$C/nofolder" <<'PY' || bad "13521: setup: the made-up table with another folder key"
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
