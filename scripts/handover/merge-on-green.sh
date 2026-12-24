@@ -127,8 +127,8 @@
 # chief's inbox (HIMMEL_CONSOLE_NAME); unread (no usable answer) writes a row with verdict=unread and sends no inbox line.
 #
 # Exit codes:
-#   0   merged (including a confirmed remote merge where gh itself exited
-#       non-zero afterwards, and regardless of the post-merge prune outcome),
+#   0   merged with its owed lines spooled (including a confirmed remote merge where gh
+#       itself exited non-zero afterwards, and regardless of the post-merge prune outcome),
 #       or --dry-run passed, or no PR — nothing to merge
 #   2   a relative-entry copy that is not the anchor's handed off and was
 #       refused (anchor-handoff.sh): HIMMEL_REPO unset/empty, or
@@ -265,21 +265,20 @@
 #       HEAD carries commits the PR head does not (`git rev-list <head>..HEAD`
 #       non-empty), or whose HEAD cannot be compared with the PR head. Checked
 #       right after the PR metadata read, before any gate, on --dry-run too.
-#   26  partial-merge remainder: the merge is contract=no (no
-#       --jira-transition, or the brief says completes-ticket: no) on a ticket-tagged
-#       PR whose body has neither a `Remaining:` line nor a `<ask>: deferred -> <KEY>`
-#       line under `## Ticket coverage`, or whose every remaining ask is deferred to
-#       other tickets (this merge then completes the ticket), or whose `owed -> chief` line
-#       names a relative repo path (code, which belongs on a `Remaining:` line), or whose body
-#       cannot be read, or when the anchor's scripts/lib/pr_remainder.py is missing, prints no
-#       answer or gives no chief-owed field under --units. The refusal names the missing line
-#       or the path. Checked after the title gate, before the audit preflight, on --dry-run too.
-#       Also reached after a refused merge call, when the body as it reads after a
-#       restarted required check was awaited fails the same check (restart-gate-3d).
-#   27  --go was given and no OPEN PR resolved (no PR for the target, or it is
-#       CLOSED, or its state is empty or unknown): nothing was merged. A PR
-#       already MERGED at the head the GO file names exits 0 ("already
-#       merged"); --dry-run and a run without --go keep the clean no-op exit 0.
+#   26  partial-merge remainder: a contract=no merge (no --jira-transition, or the brief says
+#       completes-ticket: no) of a ticket-tagged PR whose body has no `Remaining:` line and no
+#       `<ask>: deferred -> <KEY>` line under `## Ticket coverage`, or whose every ask is deferred to
+#       other tickets (this merge then completes the ticket), or whose `owed -> chief` line names a
+#       relative repo path, or whose body or the anchor's pr_remainder.py answer cannot be read, or
+#       an owed line the owed ledger can never record (a unit separator, or a due date that is not
+#       YYYY-MM-DD), or an anchor without ts_owed_chief_steps or ts_owed_refused, or an owe spool or status log that cannot be written, or a pre-merge
+#       row that did not land. Before the audit preflight, on --dry-run too (the row check follows
+#       the preflight, not --dry-run); also after a refused merge call (restart-gate-3d).
+#   27  --go was given and no OPEN PR resolved (none for the target, or CLOSED, or its state is empty
+#       or unknown): nothing merged. MERGED at the GO head exits 0 ("already merged") unless its owed
+#       lines cannot be checked or written (29); --dry-run, or a run without --go on an unmerged PR, exits 0.
+#   29  merged, but its owed lines are not in the owe spool, a re-run could not check them, or the PR
+#       body no longer shows them all: re-run on this station, same state dir; it writes what it can.
 #
 # Environment:
 #   ARMAUTOMERGE           Must be truthy (1/true/on/yes) to enable at all.
@@ -732,6 +731,152 @@ jira_closed_pr_event() {
     return 0
 }
 
+_merge_log_reachable() {
+    local p=${1%/*}
+    while [ -n "$p" ] && [ ! -e "$p" ]; do
+        case $p in */*) p=${p%/*} ;; *) p=. ;; esac
+    done
+    [ -z "$p" ] || [ ! -d "$p" ] || [ -x "$p" ]
+}
+_merge_premerge_rows() {
+    local log
+    declare -F ts_state_dir >/dev/null || return 2
+    log="$(ts_state_dir)/status-events.jsonl"
+    [ -e "$log" ] || { _merge_log_reachable "$log"; return; }
+    jq -Rr --arg p "$1" --arg h "$2" --arg r "${3:-}" \
+        'fromjson? | objects | select(.event == "merge" and .stage == "pre-merge" and (.pr | tostring) == $p and .head == $h and ((.repo // "") == "" or (.repo // "") == $r)) | [(.key | tostring), (.contract | tostring), (.owed_n // "" | tostring)] | @tsv' "$log"
+}
+_merge_premerge_count() {
+    local rows
+    rows=$(_merge_premerge_rows "$pr_num" "$sha" "$nwo") || return 2
+    printf '%s\n' "$rows" | awk -F'\t' -v k="$1" '$1 == k && $2 == "no" { n++ } END { print n + 0 }'
+}
+_merge_owe_spool() {
+    local lines="" rc=0 n=0 who text spool err="" mode="${4:-}" out="" trc=0 errf done_as
+    local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
+    if [ "${PARTIAL_OWED_READ:-}" = ok ]; then
+        lines=$PARTIAL_OWED_LINES
+    elif [ "${PARTIAL_OWED_READ:-}" = unread ]; then
+        rc=1
+    elif declare -F ts_owed_lines >/dev/null; then
+        lines=$(printf '%s' "${partial_body//$'\r'/}" | ts_owed_lines) || rc=$?
+    else
+        rc=127
+    fi
+    if [ "$rc" -eq 0 ]; then
+        while IFS=$'\t' read -r who _; do [ -z "$who" ] || n=$((n + 1)); done <<<"$lines"
+        [ "$n" -gt 0 ] || { OWE_RESULT=none; return 0; }
+    fi
+    if ! declare -F ts_state_dir >/dev/null; then
+        OWE_RESULT="miss:?:write"
+        echo "merge-on-green: owed spool: no state dir, so the owed lines of $1 PR #$2 were not spooled: read the PR body and add a row per owed line" >&2
+        declare -F status_event >/dev/null && status_event event=owe-miss key="$1" pr="$2"
+        return 0
+    fi
+    spool="$(ts_state_dir)/owe-spool.jsonl"
+    errf=$(mktemp "${TMPDIR:-${HOME:-.}}/mog-owe-err.XXXXXX") || errf=/dev/null
+    if [ "$rc" -ne 0 ]; then
+        out=$(python3 -I "$tool" spool ${mode:+--if-absent} --unread --spool "$spool" --key "$1" --pr "$2" --repo "$3" 2>"$errf" </dev/null) || trc=$?
+        done_as=unread
+        OWE_RESULT="miss:?:write"
+    else
+        out=$(printf '%s\n' "$lines" | python3 -I "$tool" spool ${mode:+--if-absent} --spool "$spool" --key "$1" --pr "$2" --repo "$3" 2>"$errf") || trc=$?
+        done_as="spooled:${mode:+${out%%$'\n'*}}"
+        [ -n "$mode" ] || done_as="spooled:$n"
+        OWE_RESULT="miss:$n:write"
+    fi
+    err=$(cat "$errf") || err=""
+    [ "$errf" = /dev/null ] || rm -f "$errf"
+    if [ "$trc" -eq 0 ]; then OWE_RESULT=$done_as; return 0; fi
+    if [ "$trc" -eq 6 ] && [ -n "$mode" ]; then OWE_RESULT=present; return 0; fi
+    [ -z "$err" ] || printf '%s\n' "$err" >&2
+    echo "merge-on-green: owed spool: the owed lines of $1 PR #$2 were not spooled to $spool ($OWE_RESULT): add a row per owed line from the PR body" >&2
+    if [ "$rc" -eq 0 ]; then
+        while IFS=$'\t' read -r who _ _ text; do [ -z "$who" ] || echo "merge-on-green: owed line not spooled: $1 PR #$2: $text" >&2; done <<<"$lines"
+    fi
+    declare -F status_event >/dev/null && status_event event=owe-miss key="$1" pr="$2"
+    return 0
+}
+_merge_owe_exit() {
+    local state_dir="<no state directory>" count
+    case "$OWE_RESULT" in
+        miss:*)
+            count=${OWE_RESULT#miss:}
+            if declare -F ts_state_dir >/dev/null; then state_dir=$(ts_state_dir); fi
+            echo "merge-on-green: PR #$pr_num merged at $sha, but its ${count%%:*} owed line(s) are not in the owe spool ($state_dir/owe-spool.jsonl): re-run this same command on this station, with the same state dir ($state_dir), to write them (exit 29)." >&2
+            exit 29 ;;
+    esac
+    exit 0
+}
+_merge_owe_reconcile() {
+    local rnwo row key rest contract owed_n body brc=0 rrc=0 refused="" dropped=0 seen=0 short=0 owed_all="" owed_rc=1 who due ask text
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "merge-on-green: [dry-run] PR #$pr_num is merged; a re-run without --dry-run would check that its owed lines are in the owe spool. Writing nothing."
+        return 0
+    fi
+    rnwo=$(printf '%s' "$pr_url" | sed -n 's|^https://[^/]*/\([^/]*/[^/]*\)/pull/.*|\1|p')
+    row=$(_merge_premerge_rows "$pr_num" "$sha" "$rnwo") || rrc=$?
+    if [ "$rrc" -ne 0 ]; then
+        echo "merge-on-green: cannot read the status log to check PR #$pr_num's owed lines; re-run (exit 29)." >&2
+        audit "OWE-RECONCILE-FAILED reason=status-log-unreadable repo=$rnwo pr=#$pr_num sha=$sha"
+        exit 29
+    fi
+    [ -n "$row" ] || return 0
+    row=${row##*$'\n'}
+    key=${row%%$'\t'*}
+    rest=${row#*$'\t'}
+    contract=${rest%%$'\t'*}
+    owed_n=${rest#*$'\t'}
+    [ "$contract" = no ] && [ "$owed_n" != 0 ] || return 0
+    body=$("$GH_READ_BIN" pr view "$pr_num" --repo "$rnwo" --json body -q .body) || brc=$?
+    if [ "$brc" -ne 0 ]; then
+        echo "merge-on-green: cannot read PR #$pr_num's body to check its owed lines; re-run (exit 29)." >&2
+        audit "OWE-RECONCILE-FAILED reason=body-unreadable repo=$rnwo pr=#$pr_num sha=$sha"
+        exit 29
+    fi
+    partial_key=$key
+    partial_body=$body
+    PARTIAL_OWED_READ=""
+    if declare -F ts_owed_lines >/dev/null; then
+        owed_rc=0
+        owed_all=$(printf '%s' "${body//$'\r'/}" | ts_owed_lines) || owed_rc=$?
+    fi
+    if [ "$owed_rc" -eq 0 ] && [ -n "$owed_all" ]; then
+        if ! declare -F ts_owed_refused >/dev/null; then
+            echo "merge-on-green: cannot check PR #$pr_num's owed lines: the anchor's scripts/lib/ticket-status.sh has no ts_owed_refused; update the anchor and re-run (exit 29)." >&2
+            audit "OWE-RECONCILE-FAILED reason=no-owed-check repo=$rnwo pr=#$pr_num sha=$sha"
+            exit 29
+        fi
+        refused=$(printf '%s\n' "$owed_all" | ts_owed_refused) || refused=""
+    fi
+    if [ -n "$refused" ]; then
+        dropped=1
+        echo "merge-on-green: PR #$pr_num: the owed ledger cannot record these owed lines now, so they are not spooled: ${refused//$'\n'/; } — fix those lines in the PR body." >&2
+        PARTIAL_OWED_LINES=""
+        while IFS=$'\t' read -r who due ask text; do
+            [ -z "$who" ] || ! ts_owed_text_ok "$text" "$due" || PARTIAL_OWED_LINES+="$who"$'\t'"$due"$'\t'"$ask"$'\t'"$text"$'\n'
+        done <<<"$owed_all"
+        PARTIAL_OWED_READ=ok
+    fi
+    if [ "$owed_rc" -eq 0 ]; then
+        case "$owed_n" in ''|*[!0123456789]*) ;; *)
+            seen=$(printf '%s\n' "$owed_all" | awk '$0 != "" { n++ } END { print n + 0 }')
+            [ "$seen" -ge "$owed_n" ] || short=1 ;;
+        esac
+    fi
+    _merge_owe_spool "$key" "$pr_num" "$rnwo" if-absent
+    audit "OWE-RECONCILED repo=$rnwo pr=#$pr_num sha=$sha owe=$OWE_RESULT"
+    if [ "$short" -eq 1 ]; then
+        audit "OWE-RECONCILE-SHORT repo=$rnwo pr=#$pr_num sha=$sha seen=$seen owed_n=$owed_n"
+        dropped=1
+        echo "merge-on-green: PR #$pr_num: its body now shows $seen owed line(s), but $owed_n were counted at the merge: reconcile cannot prove every original line is in the spool; inspect the spool and add any missing row by hand (exit 29)." >&2
+    fi
+    case "$OWE_RESULT" in miss:*) _merge_owe_exit ;; esac
+    [ "$dropped" -eq 0 ] || exit 29
+    echo "merge-on-green: PR #$pr_num: owed-line check done (owe=$OWE_RESULT)." >&2
+    return 0
+}
+
 _not_open_exit() {
     echo "merge-on-green: PR is ${pr_state:-<unknown>} (not OPEN) — nothing to merge."
     if [ "$pr_state" = "CLOSED" ]; then
@@ -739,6 +884,9 @@ _not_open_exit() {
         [ -z "$_closed_nwo" ] || jira_closed_pr_event "$_closed_nwo" "$pr_num"
     fi
     audit "NOOP reason=pr-not-open state=${pr_state:-unknown} selector=${selector:-<cwd-branch>}"
+    if [ "$pr_state" = "MERGED" ] && { [ -z "$GO_FLAG" ] || [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; }; then
+        _merge_owe_reconcile
+    fi
     if [ "$pr_state" = "MERGED" ] && [ -n "$GO_FLAG" ] && [ "$(basename "$GO_FLAG")" = "$pr_num.$sha" ]; then
         echo "merge-on-green: PR #$pr_num is already merged at $sha — nothing to do." >&2
         exit 0
@@ -1837,7 +1985,7 @@ _partial_refuse() {
 }
 _partial_remainder_gate() {
     partial_key=""
-    MERGE_ROW_REMAINDER=""; MERGE_ROW_OWED=""; MERGE_ROW_OWED_DUE=""
+    MERGE_ROW_REMAINDER=""; MERGE_ROW_OWED=""; MERGE_ROW_OWED_DUE=""; PARTIAL_OWED_LINES=""; PARTIAL_OWED_READ=""
     if declare -F ticket_key_from_title >/dev/null; then partial_key=$(ticket_key_from_title "$fresh_title") || partial_key=""; fi
     if [ -n "$partial_key" ]; then
         _merge_contract
@@ -1867,13 +2015,17 @@ _partial_remainder_gate() {
                 audit "REFUSED reason=partial-remainder-handed-off repo=$nwo pr=#$pr_num key=$partial_key handed=$partial_handed"
                 _partial_refuse 26
             fi
-            partial_paths_rc=1
+            partial_paths_rc=3
             if declare -F ts_owed_chief_steps >/dev/null; then
                 partial_paths_rc=0
                 partial_paths=$(printf '%s' "$partial_body" | ts_owed_chief_steps "$himmel_repo/scripts/lib/pr_remainder.py" "$partial_key") || partial_paths_rc=$?
             fi
             if [ "$partial_paths_rc" -eq 3 ]; then
-                echo "merge-on-green: cannot read the owed lines of partial merge $partial_key (the anchor's scripts/lib/pr_remainder.py --units gave no chief-owed answer) — refusing. Re-run." >&2
+                if declare -F ts_owed_chief_steps >/dev/null; then
+                    echo "merge-on-green: cannot read the owed lines of partial merge $partial_key (the anchor's scripts/lib/pr_remainder.py --units gave no chief-owed answer) — refusing. Re-run." >&2
+                else
+                    echo "merge-on-green: cannot classify the owed lines of partial merge $partial_key: the anchor's scripts/lib/ticket-status.sh has no ts_owed_chief_steps — refusing. Update the anchor." >&2
+                fi
                 audit "REFUSED reason=partial-remainder-unreadable repo=$nwo pr=#$pr_num key=$partial_key"
                 _partial_refuse 26
             elif [ "$partial_paths_rc" -eq 0 ]; then
@@ -1881,6 +2033,39 @@ _partial_remainder_gate() {
                 echo "merge-on-green: PR #$pr_num has an invalid \`owed → chief\` step ($partial_paths) — refusing. Only a signature, release operator step or explicitly refused station step may owe chief. Use owed → proof for executable proof, or \`Remaining: <ask> (<paths>)\` for code (gh pr edit $pr_num --body-file <file>)." >&2
                 audit "REFUSED reason=partial-owed-names-path repo=$nwo pr=#$pr_num key=$partial_key"
                 _partial_refuse 26
+            fi
+            if declare -F ts_owed_lines >/dev/null && PARTIAL_OWED_LINES=$(printf '%s' "${partial_body//$'\r'/}" | ts_owed_lines); then
+                PARTIAL_OWED_READ=ok
+                if [ -n "$PARTIAL_OWED_LINES" ]; then
+                    if ! declare -F ts_owed_refused >/dev/null; then
+                        echo "merge-on-green: cannot check the owed lines of partial merge $partial_key: the anchor's scripts/lib/ticket-status.sh has no ts_owed_refused — refusing. Update the anchor." >&2
+                        audit "REFUSED reason=partial-remainder-unreadable repo=$nwo pr=#$pr_num key=$partial_key"
+                        _partial_refuse 26
+                    fi
+                    if partial_refused=$(printf '%s\n' "$PARTIAL_OWED_LINES" | ts_owed_refused); then
+                        partial_refused=$(printf '%s\n' "$partial_refused" | paste -sd ';' -)
+                        echo "merge-on-green: PR #$pr_num has an owed line the owed ledger cannot record (a unit separator in the line, or a due date that is not YYYY-MM-DD): $partial_refused — refusing. Fix the line (gh pr edit $pr_num --body-file <file>)." >&2
+                        audit "REFUSED reason=partial-owed-unrecordable repo=$nwo pr=#$pr_num key=$partial_key"
+                        _partial_refuse 26
+                    fi
+                fi
+            else
+                PARTIAL_OWED_LINES=""
+                PARTIAL_OWED_READ=unread
+            fi
+            if [ "$PARTIAL_OWED_READ" = unread ] || [ -n "$PARTIAL_OWED_LINES" ]; then
+                partial_spool_dir=""
+                declare -F ts_state_dir >/dev/null && partial_spool_dir=$(ts_state_dir)
+                partial_file="${partial_spool_dir:-<no state directory>}/owe-spool.jsonl"
+                if [ -n "$partial_spool_dir" ] \
+                    && ! python3 -I "$himmel_repo/scripts/handover/chief-kit/owed-events.py" spool --probe --spool "$partial_file" --status-log "$partial_spool_dir/status-events.jsonl" >/dev/null 2>&1; then
+                    partial_spool_dir=""
+                fi
+                if [ -z "$partial_spool_dir" ]; then
+                    echo "merge-on-green: PR #$pr_num has owed lines, but $partial_file or its status log cannot be written right now (held lock or no permission) — refusing before the merge. Re-run once it can be written." >&2
+                    audit "REFUSED reason=partial-owed-unspoolable repo=$nwo pr=#$pr_num key=$partial_key"
+                    _partial_refuse 26
+                fi
             fi
             MERGE_ROW_REMAINDER="${partial_ans%%$'\t'*}"
             if [ "$MERGE_ROW_REMAINDER" = owed ]; then
@@ -1963,12 +2148,33 @@ if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE$
     exit 16
 fi
 
+_merge_intent_refuse() {
+    echo "merge-on-green: PR #$pr_num has owed lines, but its pre-merge row did not land in $(declare -F ts_state_dir >/dev/null && ts_state_dir || echo '<no state directory>')/status-events.jsonl ($1) — refusing before the merge. Re-run once it can be written." >&2
+    audit "REFUSED reason=partial-owed-unspoolable repo=$nwo pr=#$pr_num sha=$sha phase=pre-merge-row"
+    _partial_refuse 26
+}
 _merge_intent_row() {
-    declare -F status_event >/dev/null && declare -F ticket_key_from_title >/dev/null || return 0
+    local need=0 before=0 after=0 owed_n=""
+    _merge_contract
+    if [ "$MERGE_ROW_CONTRACT" = no ] && [ -n "$PARTIAL_OWED_READ" ]; then
+        if [ "$PARTIAL_OWED_READ" = unread ]; then owed_n=unread; need=1
+        else
+            owed_n=$(printf '%s' "$PARTIAL_OWED_LINES" | grep -c .) || owed_n=0
+            [ "$owed_n" -eq 0 ] || need=1
+        fi
+    fi
+    if ! { declare -F status_event >/dev/null && declare -F ticket_key_from_title >/dev/null; }; then
+        [ "$need" -eq 0 ] || _merge_intent_refuse "the anchor's scripts/lib/ticket-status.sh has no status_event"
+        return 0
+    fi
     MERGE_INTENT_KEY=$(ticket_key_from_title "$fresh_title") || { MERGE_INTENT_KEY=""; return 0; }
     [ -n "$MERGE_INTENT_KEY" ] || return 0
-    _merge_contract
-    status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" repo="$nwo" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-merge ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"} || true
+    if [ "$need" -eq 1 ]; then before=$(_merge_premerge_count "$MERGE_INTENT_KEY") || _merge_intent_refuse "the status log cannot be read"; fi
+    status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" repo="$nwo" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-merge ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"} ${owed_n:+owed_n="$owed_n"} || true
+    if [ "$need" -eq 1 ]; then
+        after=$(_merge_premerge_count "$MERGE_INTENT_KEY") || _merge_intent_refuse "the status log cannot be read"
+        [ "$after" -eq $((before + 1)) ] || _merge_intent_refuse "the row was not appended"
+    fi
 }
 _merge_intent_row
 
@@ -2620,41 +2826,6 @@ _merge_pre_row() {
     status_event event=merge key="$key" pr="$2" head="$3" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-jira ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
 }
 
-_merge_owe_spool() {
-    local lines="" rc=0 n=0 who text spool err=""
-    local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
-    if declare -F ts_owed_lines >/dev/null; then
-        lines=$(printf '%s' "${partial_body//$'\r'/}" | ts_owed_lines) || rc=$?
-    else
-        rc=127
-    fi
-    if [ "$rc" -eq 0 ]; then
-        while IFS=$'\t' read -r who _; do [ -z "$who" ] || n=$((n + 1)); done <<<"$lines"
-        [ "$n" -gt 0 ] || { OWE_RESULT=none; return 0; }
-    fi
-    if ! declare -F ts_state_dir >/dev/null; then
-        OWE_RESULT="miss:?:write"
-        echo "merge-on-green: owed spool: no state dir, so the owed lines of $1 PR #$2 were not spooled: read the PR body and add a row per owed line" >&2
-        declare -F status_event >/dev/null && status_event event=owe-miss key="$1" pr="$2"
-        return 0
-    fi
-    spool="$(ts_state_dir)/owe-spool.jsonl"
-    if [ "$rc" -ne 0 ]; then
-        err=$(python3 -I "$tool" spool --unread --spool "$spool" --key "$1" --pr "$2" --repo "$3" 2>&1 </dev/null) && { OWE_RESULT=unread; return 0; }
-        OWE_RESULT="miss:?:write"
-    else
-        err=$(printf '%s\n' "$lines" | python3 -I "$tool" spool --spool "$spool" --key "$1" --pr "$2" --repo "$3" 2>&1) && { OWE_RESULT="spooled:$n"; return 0; }
-        OWE_RESULT="miss:$n:write"
-    fi
-    [ -z "$err" ] || printf '%s\n' "$err" >&2
-    echo "merge-on-green: owed spool: the owed lines of $1 PR #$2 were not spooled to $spool ($OWE_RESULT): add a row per owed line from the PR body" >&2
-    if [ "$rc" -eq 0 ]; then
-        while IFS=$'\t' read -r who _ _ text; do [ -z "$who" ] || echo "merge-on-green: owed line not spooled: $1 PR #$2: $text" >&2; done <<<"$lines"
-    fi
-    declare -F status_event >/dev/null && status_event event=owe-miss key="$1" pr="$2"
-    return 0
-}
-
 jira_auto_transition_on_merge() {
     local result stage="" first
     _merge_pre_row "$@"
@@ -2855,11 +3026,11 @@ _restart_check_pr_repo() {
 }
 
 _restart_pre_retry() {
-    local before="$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE"
+    local before="$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE|$PARTIAL_OWED_READ|$PARTIAL_OWED_LINES"
     if _restart_deadline_reached; then _restart_end_deadline; fi
     if [ "$fresh_private" != "true" ] && ! public_origin_merge_allowed "$nwo" "$fresh_default" "-restart"; then _restart_repo_changed; fi
     GH_READ_TIMEOUT="$RESTART_READ_SECS" _partial_remainder_gate
-    if [ "$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE" != "$before" ]; then _merge_intent_row; fi
+    if [ "$MERGE_ROW_REMAINDER|$MERGE_ROW_OWED|$MERGE_ROW_OWED_DUE|$PARTIAL_OWED_READ|$PARTIAL_OWED_LINES" != "$before" ]; then _merge_intent_row; fi
     GH_READ_TIMEOUT="$RESTART_READ_SECS" _plugin_bump_gate
 }
 
@@ -2984,7 +3155,7 @@ if [ "$merge_rc" -ne 0 ]; then
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash); MERGED at the certified sha/base although gh exited $merge_rc: ${merge_out:-<no output>}"
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
-        exit 0
+        _merge_owe_exit
     fi
     if [ "$post_state" = "OPEN" ]; then
         case ",$IC_VERDICTS," in *,uncertain@*) _ic_receipt_once merge-pending-unconfirmed unconfirmed ;; *) _ic_receipt_once merge-pending-unconfirmed not-merged ;; esac
@@ -3037,7 +3208,7 @@ if [ "$merge_rc" -eq 0 ]; then
         echo "merge-on-green: merged PR #$pr_num @ $sha (repo $nwo, squash). ${merge_out:-}"
         [ "$mr_fix" -eq 0 ] || main_recheck_dispatch "$nwo" "$default_branch"
         [ -z "$PRUNE_KEEP_HINT" ] || echo "$PRUNE_KEEP_HINT" >&2
-        exit 0
+        _merge_owe_exit
     fi
     if [ "$final_state" = CLOSED ]; then _ic_receipt_once merge-unconfirmed not-merged; else _ic_receipt_once merge-unconfirmed unconfirmed; fi
     echo "merge-on-green: gh accepted the merge but PR #$pr_num is '${final_state:-<unreadable>}' (not MERGED) after polling — refusing to report an unconfirmed merge. Check the PR; do NOT retry via a different command path." >&2

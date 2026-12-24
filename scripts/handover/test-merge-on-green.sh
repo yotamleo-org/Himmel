@@ -3440,7 +3440,7 @@ ob_merge() {
     local case="$1"; shift
     mkdir -p "$ob_tmp/$case/ts" "$ob_tmp/$case/handover"
     HIMMEL_CONSOLE_DOC='' HIMMEL_CONSOLE_NAME='' MOG_TS_DIR="$ob_tmp/$case/ts" HANDOVER_DIR="$ob_tmp/$case/handover" USER_SLUG=zed \
-        HANDOVER_REGISTRY="$ob_tmp/none.json" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_NUM=91 \
+        HANDOVER_REGISTRY="$ob_tmp/none.json" STUB_JIRA_BUILD=1 STUB_PR_TITLE="${STUB_PR_TITLE:-feat(jira): [ACME-374] reconciler}" STUB_NUM=91 \
         run_mog "$@"
 }
 ob_spooled() {
@@ -3472,11 +3472,12 @@ ob_spooled b "10194b: a body with one Remaining: line and two owed lines spools 
 assert_audit_has "10194b: the mixed body's MERGED line says spooled:2" "owe=spooled:2"
 
 mkdir -p "$(ob_spool c)"
-STUB_PR_BODY="$ob_body" ob_merge c 0 "10194b: an unwritable spool: the merge still exits 0"
-assert_audit_has "10194b: an unwritable spool is owe=miss:2:write" "owe=miss:2:write"
-ob_owe_miss c "10194b: an unwritable spool writes one owe-miss status row"
-assert_err_has "10194b: an unwritable spool's stderr names the proof line" "$ob_proof"
-assert_err_has "10194b: an unwritable spool's stderr names the operator line" "$ob_operator"
+STUB_PR_BODY="$ob_body" ob_merge c 26 "10194b: an unwritable spool: the merge refuses before it merges (exit 26)"
+assert_audit_has "10194b: an unwritable spool is refused as unspoolable" "REFUSED reason=partial-owed-unspoolable"
+assert_gh_lacks "10194b: an unwritable spool never reaches pr merge" "pr merge"
+assert_err_has "10194b: an unwritable spool's refusal names the spool" "owe-spool.jsonl"
+if [ ! -s "$ob_tmp/c/ts/status-events.jsonl" ] || jq -e -s 'map(select(.event == "owe-miss")) | length == 0' "$ob_tmp/c/ts/status-events.jsonl" >/dev/null; then pass
+else fail "10194b: a refusal before the merge writes no owe-miss row"; fi
 
 mkdir -p "$ob_tmp/d/ts"
 printf '{"kind":"claim","schema":1}\n' > "$(ob_spool d)"
@@ -3492,10 +3493,9 @@ ob_holder=$!
 ob_wait=0
 while [ ! -e "$ob_tmp/d/held" ] && [ "$ob_wait" -lt 200 ]; do sleep 0.05; ob_wait=$((ob_wait + 1)); done
 if [ -e "$ob_tmp/d/held" ]; then
-    OWE_SPOOL_LOCK_WAIT=1 STUB_PR_BODY="$ob_body" ob_merge d 0 "10194b: a spool lock held past OWE_SPOOL_LOCK_WAIT=1: the merge still exits 0"
-    assert_audit_has "10194b: a held lock is owe=miss:2:write" "owe=miss:2:write"
+    OWE_SPOOL_LOCK_WAIT=1 STUB_PR_BODY="$ob_body" ob_merge d 26 "10194b: a spool lock held past OWE_SPOOL_LOCK_WAIT=1: the merge refuses before it merges (exit 26)"
+    assert_gh_lacks "10194b: a held lock never reaches pr merge" "pr merge"
     if [ "$(cksum < "$(ob_spool d)")" = "$ob_sum" ]; then pass; else fail "10194b: a held lock changed the spool: $(cat "$(ob_spool d)")"; fi
-    ob_owe_miss d "10194b: a held lock writes one owe-miss status row"
 else
     fail "10194b setup: the lock holder never took the spool lock"
 fi
@@ -3513,6 +3513,215 @@ if [ -e "$(ob_spool f)" ]; then fail "10194b control: a contract-yes merge wrote
 STUB_PR_BODY=$'Remaining: slice 2\n' ob_merge g 0 "10194b control: a partial merge with only a Remaining: line"
 assert_audit_has "10194b control: a Remaining:-only merge is owe=none" "owe=none"
 if [ -e "$(ob_spool g)" ]; then fail "10194b control: a Remaining:-only merge wrote the spool ($(cat "$(ob_spool g)"))"; else pass; fi
+
+ob_sep=$'\037'
+ob_spool_empty() { if [ -s "$(ob_spool "$1")" ]; then fail "$2 (spool: $(cat "$(ob_spool "$1")"))"; else pass; fi; }
+ob_premerge() {
+    mkdir -p "$ob_tmp/$1/ts"
+    jq -nc --arg c "$2" --arg n "${3:-}" '{ts:"t",event:"merge",key:"ACME-374",pr:"91",head:"abc123def456",repo:"owner/repo",contract:$c,result:"pending",stage:"pre-merge"} + (if $n == "" then {} else {owed_n:$n} end)' \
+        >> "$ob_tmp/$1/ts/status-events.jsonl"
+}
+ob_lib() {
+    cp "$SCRIPT_DIR/../lib/ticket-status.sh" "$ob_tmp/lib-$1.sh"
+    printf '\n%s\n' "$2" >> "$ob_tmp/lib-$1.sh"
+    printf '%s' "$ob_tmp/lib-$1.sh"
+}
+ob_wrap_tool() {
+    cat > "$1/scripts/handover/chief-kit/owed-events.py" <<EOF
+import os, sys
+if "--probe" in sys.argv:
+    os.execv(sys.executable, [sys.executable, "-I", "$SCRIPT_DIR/chief-kit/owed-events.py"] + sys.argv[1:])
+sys.exit(4)
+EOF
+}
+ob_noisy_tool() {
+    cat > "$1/scripts/handover/chief-kit/owed-events.py" <<EOF
+import os, sys
+sys.stderr.write("owed-events: a line on stderr\n")
+sys.stderr.flush()
+os.execv(sys.executable, [sys.executable, "-I", "$SCRIPT_DIR/chief-kit/owed-events.py"] + sys.argv[1:])
+EOF
+}
+ob_last_err() { printf '%s\n' "$LAST_ERR" | tail -n 1; }
+
+ob_u1=$'## Ticket coverage\n- a: done\n- run the '"$ob_sep"' probe: owed '"$ob_arrow"' proof by '"$ob_d2"$'\n'
+STUB_PR_BODY="$ob_u1" ob_merge u1 26 "10361 U1: an owed line holding a unit separator is refused before the merge"
+assert_audit_has "10361 U1: the refusal says the line is unrecordable" "REFUSED reason=partial-owed-unrecordable"
+assert_err_has "10361 U1: the ask is named on stderr" "run the "
+assert_gh_lacks "10361 U1: no pr merge call" "pr merge"
+ob_spool_empty u1 "10361 U1: nothing was spooled"
+
+ob_u2_bad=0
+mkdir -p "$ob_tmp/u2bucket"
+for ob_n in $(seq 1 31) 127; do
+    printf -v ob_c '%b' "\\0$(printf '%o' "$ob_n")"
+    ob_t="ACME-374 PR #91: the line ${ob_c} here"
+    if ( . "$SCRIPT_DIR/../lib/ticket-status.sh" && ts_owed_text_ok "$ob_t" ); then ob_mine=ok; else ob_mine=refused; fi
+    if bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$ob_tmp/u2bucket" --chief c --kind step --key ACME-374 --text "$ob_t" >/dev/null 2>&1; then ob_theirs=ok; else ob_theirs=refused; fi
+    [ "$ob_mine" = "$ob_theirs" ] || { ob_u2_bad=1; fail "10361 U2: character $ob_n: ts_owed_text_ok says $ob_mine, owe.sh add --text says $ob_theirs"; }
+done
+[ "$ob_u2_bad" -ne 0 ] || pass
+if ( . "$SCRIPT_DIR/../lib/ticket-status.sh" && ts_owed_text_ok "x" "2026-12-01" && ! ts_owed_text_ok "x" "２０２６-12-01" && ! ts_owed_text_ok "x" "2026-12-01x" ); then pass
+else fail "10361 U2: a due date that is not ASCII YYYY-MM-DD is refused"; fi
+
+ob_lib_nostate=$(ob_lib nostate 'unset -f ts_state_dir status_event')
+TS_LIB_SRC="$ob_lib_nostate" STUB_PR_BODY="$ob_body" ob_merge p3 26 "10361 P3: an anchor without ts_state_dir refuses an owed partial merge"
+assert_gh_lacks "10361 P3: no pr merge call" "pr merge"
+
+mkdir -p "$ob_tmp/p6/ts/status-events.jsonl"
+STUB_PR_BODY="$ob_body" ob_merge p6 26 "10361 P6: a status log that is a directory refuses an owed partial merge"
+assert_err_has "10361 P6: the refusal names the status log" "status log"
+assert_gh_lacks "10361 P6: no pr merge call" "pr merge"
+
+ob_lib_silent=$(ob_lib silent 'status_event() { return 0; }')
+TS_LIB_SRC="$ob_lib_silent" STUB_PR_BODY="$ob_body" ob_merge p7 26 "10361 P7: a pre-merge row that did not land refuses an owed partial merge"
+assert_audit_has "10361 P7: the refusal is unspoolable" "REFUSED reason=partial-owed-unspoolable"
+assert_gh_lacks "10361 P7: no pr merge call" "pr merge"
+
+ob_lib_nostatus=$(ob_lib nostatus 'unset -f status_event')
+TS_LIB_SRC="$ob_lib_nostatus" STUB_PR_BODY="$ob_body" ob_merge p10 26 "10361 P10: an anchor with ts_state_dir but no status_event refuses an owed partial merge"
+assert_gh_lacks "10361 P10: no pr merge call" "pr merge"
+
+ob_premerge p11 no 2
+TS_LIB_SRC="$ob_lib_silent" STUB_PR_BODY="$ob_body" ob_merge p11 26 "10361 P11: an earlier pre-merge row of the same merge does not satisfy the row-landed check"
+assert_gh_lacks "10361 P11: no pr merge call" "pr merge"
+
+mkdir -p "$ob_tmp/p8/ts/owe-spool.jsonl"
+STUB_PR_BODY="$ob_body" ob_merge p8 26 "10361 P8: --dry-run of an owed partial merge with a directory spool refuses" -- --dry-run
+if [ "$(find "$ob_tmp/p8/ts" -mindepth 1 | wc -l)" -eq 1 ]; then pass; else fail "10361 P8: --dry-run created a file under the state dir: $(find "$ob_tmp/p8/ts")"; fi
+STUB_PR_BODY="$ob_body" ob_merge p9 0 "10361 P9 control: --dry-run of an owed partial merge with a writable spool exits 0" -- --dry-run
+if [ -z "$(find "$ob_tmp/p9/ts" -mindepth 1)" ]; then pass; else fail "10361 P9: --dry-run created a file under the state dir: $(find "$ob_tmp/p9/ts")"; fi
+
+ob_lib_nosteps=$(ob_lib nosteps 'unset -f ts_owed_chief_steps')
+TS_LIB_SRC="$ob_lib_nosteps" STUB_PR_BODY="$ob_body" ob_merge c1 26 "10361 C1: an anchor without ts_owed_chief_steps refuses a partial merge"
+assert_err_has "10361 C1: the refusal names ts_owed_chief_steps" "ts_owed_chief_steps"
+assert_gh_lacks "10361 C1: no pr merge call" "pr merge"
+ob_lib_norefused=$(ob_lib norefused 'unset -f ts_owed_refused')
+TS_LIB_SRC="$ob_lib_norefused" STUB_PR_BODY="$ob_body" ob_merge c2 26 "10361 C2: an anchor without ts_owed_refused refuses an owed partial merge"
+assert_err_has "10361 C2: the refusal names ts_owed_refused" "ts_owed_refused"
+
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge w1 29 "10361 W1: the probe passes and the spool write fails after the merge: exit 29"
+assert_audit_has "10361 W1: the MERGED line says the write failed" "owe=miss:2:write"
+ob_owe_miss w1 "10361 W1: the failed write leaves one owe-miss status row"
+case "$(ob_last_err)" in
+    *"owe-spool.jsonl"*"re-run this same command on this station"*"$ob_tmp/w1/ts"*) pass ;;
+    *) fail "10361 W1: the last stderr line names the spool, the state dir and the re-run: $(ob_last_err)" ;;
+esac
+assert_gh_has "10361 W1: the PR did merge" "pr merge"
+
+ob_premerge r1 no 2
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r1 0 "10361 R1: a re-run of the merged PR writes the owed lines"
+ob_spooled r1 "10361 R1: the spool holds both owed rows"
+assert_audit_has "10361 R1: the reconcile is audited" "OWE-RECONCILED"
+assert_audit_has "10361 R1: the reconcile wrote two rows" "owe=spooled:2"
+ob_premerge r1b no 2
+mkdir -p "$ob_tmp/go"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r1b 0 "10361 R1b: a re-run with the matching --go writes the owed lines" -- --go "$ob_tmp/go/91.abc123def456"
+ob_spooled r1b "10361 R1b: the spool holds both owed rows"
+
+ob_premerge r2 no 2
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r2 0 "10361 R2: the first re-run"
+ob_sum=$(cksum < "$(ob_spool r2)")
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r2 0 "10361 R2: the second re-run finds the rows present"
+assert_audit_has "10361 R2: the second re-run is owe=present" "owe=present"
+if [ "$(cksum < "$(ob_spool r2)")" = "$ob_sum" ]; then pass; else fail "10361 R2: the second re-run changed the spool"; fi
+
+ob_premerge r3 no 2
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r3 29 "10361 R3: a re-run whose spool write still fails exits 29"
+ob_premerge r4 no 2
+STUB_BODY_RC=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r4 29 "10361 R4: a re-run that cannot read the body exits 29"
+case "$(ob_last_err)" in
+    "merge-on-green: cannot read PR #91's body to check its owed lines; re-run (exit 29).") pass ;;
+    *) fail "10361 R4: the last stderr line is the exact body-read message: $(ob_last_err)" ;;
+esac
+
+ob_premerge r5 yes
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r5 0 "10361 R5 control: a re-run of a contract=yes merge writes nothing"
+ob_spool_empty r5 "10361 R5 control: nothing was spooled"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r6 0 "10361 R6 control: a re-run with no pre-merge row writes nothing"
+ob_spool_empty r6 "10361 R6 control: nothing was spooled"
+
+ob_premerge r7 no 2
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r7 0 "10361 R7: a re-run typed with --jira-transition still reconciles by the recorded contract" -- --jira-transition
+ob_spooled r7 "10361 R7: the spool holds both owed rows"
+
+ob_premerge r8 no 2
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r8 0 "10361 R8 control: --dry-run of a re-run writes nothing" -- --dry-run
+ob_spool_empty r8 "10361 R8 control: nothing was spooled"
+assert_audit_lacks "10361 R8 control: no reconcile audit line" "OWE-RECONCILED"
+
+ob_premerge r9 no 2
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r9 27 "10361 R9 control: a --go for another head still exits 27" -- --go "$ob_tmp/go/91.deadbeef"
+ob_spool_empty r9 "10361 R9 control: nothing was spooled"
+
+ob_premerge r10 no 3
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body"$'- the '"$ob_sep"' second probe: owed '"$ob_arrow"' proof by '"$ob_d2"$'\n' ob_merge r10 29 "10361 R10: a re-run whose body now holds an unrecordable line spools the others and exits 29"
+assert_err_has "10361 R10: the refused line is named" "second probe"
+if [ "$(wc -l < "$(ob_spool r10)")" -eq 2 ] && ! grep -q "$ob_sep" "$(ob_spool r10)" && ! grep -q 'second' "$(ob_spool r10)"; then pass
+else fail "10361 R10: the spool holds the two good rows and none with a unit separator (spool: $(cat "$(ob_spool r10)" 2>/dev/null))"; fi
+
+ob_premerge r11 no 2
+STUB_PR_TITLE="feat(jira): [OTHER-9] a retitled PR" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r11 0 "10361 R11: a re-run of a retitled PR spools under the recorded key"
+ob_spooled r11 "10361 R11: both rows carry the key of the pre-merge row"
+
+mkdir -p "$ob_tmp/r12/ts/status-events.jsonl"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r12 29 "10361 R12: a re-run whose status log cannot be read exits 29"
+assert_err_has "10361 R12: the message says the status log cannot be read" "cannot read the status log"
+
+ob_premerge r13 no 0
+STUB_BODY_RC=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r13 0 "10361 R13: a re-run of a merge that recorded owed_n=0 reads no body"
+ob_spool_empty r13 "10361 R13: nothing was spooled"
+
+ob_premerge r14 no 2
+MOG_ANCHOR_SETUP=ob_noisy_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r14 0 "10361 R14: a spool tool that also writes to stderr leaves the reconcile count exact"
+assert_audit_has "10361 R14: the count read only from stdout is exact" "owe=spooled:2"
+ob_spooled r14 "10361 R14: both rows are in the spool"
+
+ob_premerge r15 no 3
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r15 29 "10361 R15: a re-run whose body shows fewer owed lines than the merge counted writes the rest and exits 29"
+assert_audit_has "10361 R15: the shortfall is audited" "OWE-RECONCILE-SHORT"
+assert_err_has "10361 R15: the shortfall is named on stderr" "body now shows 2 owed line(s), but 3 were counted"
+ob_spooled r15 "10361 R15: the lines still in the body are spooled"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r15 29 "10361 R20: the same shortfall on a second re-run still exits 29, the rows being present does not close it"
+assert_audit_has "10361 R20: the shortfall is still audited" "OWE-RECONCILE-SHORT"
+assert_err_has "10361 R20: the message says the spool cannot be proven complete" "cannot prove every original line is in the spool"
+
+ob_premerge r22 no 2
+ob_edited="the live proof: owed $ob_arrow proof by $ob_d3"
+STUB_STATE=MERGED STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n' ob_merge r22 29 "10361 R22: a re-run whose body lost one of two owed lines writes the other and exits 29"
+STUB_STATE=MERGED STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- '"$ob_edited"$'\n' ob_merge r22 29 "10361 R22: editing the remaining line's due date gives two spool rows and still exits 29, the removed line was never written"
+assert_audit_has "10361 R22: the shortfall is still audited" "OWE-RECONCILE-SHORT"
+if jq -e -s --arg a "$ob_proof" --arg b "$ob_edited" 'map(.text) == [$a, $b]' "$(ob_spool r22)" >/dev/null 2>&1; then pass
+else fail "10361 R22: the spool holds the line and its edited copy, not the removed line (spool: $(cat "$(ob_spool r22)" 2>/dev/null))"; fi
+
+ob_premerge r23 no 2
+ob_lib_gone=$(ob_lib gone 'unset -f ts_state_dir')
+TS_LIB_SRC="$ob_lib_gone" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r23 29 "10361 R23: a re-run on an anchor without ts_state_dir exits 29, not a silent success"
+ob_premerge r24 no 2
+TS_LIB_SRC="$ob_lib_norefused" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r24 29 "10361 R24: a re-run on an anchor without ts_owed_refused exits 29"
+ob_spool_empty r24 "10361 R24: no unchecked line was spooled"
+
+ob_lib_relstate=$(ob_lib relstate 'ts_state_dir() { printf "%s" no-such-relative-state-dir; }')
+TS_LIB_SRC="$ob_lib_relstate" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r21 0 "10361 R21: a re-run whose state dir is a relative path that does not exist yet finds nothing to reconcile"
+
+ob_lib_noparse=$(ob_lib noparse 'ts_owed_lines() { return 1; }')
+ob_premerge r18 no 3
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r18 0 "10361 R18: a re-run whose owed-line parser fails writes an unread row and blames no body edit"
+assert_audit_lacks "10361 R18: no shortfall is audited" "OWE-RECONCILE-SHORT"
+
+if [ "$(id -u)" -ne 0 ]; then
+    ob_premerge r16 no 2
+    chmod a-x "$ob_tmp/r16/ts"
+    STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r16 29 "10361 R16: a re-run whose state dir cannot be searched exits 29, not a silent success"
+    chmod u+x "$ob_tmp/r16/ts"
+    assert_err_has "10361 R16: the message says the status log cannot be read" "cannot read the status log"
+    ob_premerge r17 no 2
+    chmod a-x "$ob_tmp/r17"
+    STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r17 29 "10361 R17: a re-run whose state dir sits under an unsearchable directory exits 29"
+    chmod u+x "$ob_tmp/r17"
+else
+    echo "  SKIP: running as root — directory permissions do not stop root, so R16 and R17 cannot be constructed"
+fi
 rm -rf "$ob_tmp"
 
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \

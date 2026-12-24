@@ -277,6 +277,22 @@ ledger under the row's identity, with the draining chief's name on the row. A ro
 another live bucket has claimed is that chief's; a row already in the ledger only gets its
 claim, so re-spooling a PR is safe. Rows never leave the spool on their own.
 
+Before the merge call, `merge-on-green.sh` refuses (exit 26) a partial merge whose owed lines
+cannot be recorded: a line holding a unit separator (the ledger refuses it on every drain) or
+a due date that is not `YYYY-MM-DD`, a spool or status log it cannot write right now
+(`owed-events.py spool --probe` writes nothing), a pre-merge row that did not land, or a
+missing owed-line helper in the anchor's `ticket-status.sh`. Nothing has merged then.
+When the spool write fails after the merge, the run ends with exit 29, not 0: the PR merged,
+its owed lines are not in the spool. Re-run the same command on this station, with the same
+state dir: a re-run of a merged PR reads the key and contract from its own pre-merge row, and
+`spool --if-absent` writes only the rows the spool lacks. The audit line
+`OWE-RECONCILED ... owe=<none|spooled:<n>|present|unread>` says what it did, and a further
+re-run finds `present`. `unread` means the owed-line reader failed while the spool was
+writable. A re-run also exits 29 when it cannot read the status log or the PR body, or the
+anchor lacks a helper it needs, and when the PR body now shows fewer owed lines than the merge
+counted (`OWE-RECONCILE-SHORT`): it writes the lines still there, and you add a row by hand for
+each line that was removed.
+
 A spool line the drain cannot read or add prints
 `ACTION owed-spool-bad=<line numbers>` (`=file` when the spool itself cannot be read or
 locked). `owed-events.py spool --check --spool <spool>` lists the bad lines. Rebuild a lost

@@ -3491,7 +3491,8 @@
         "24": "static re-check refusal: operational",
         "25": "local-commit guard refusal: operational",
         "26": "partial merge with no remainder in the PR body: operational",
-        "27": "--go given but no open PR resolved, nothing merged: operational"
+        "27": "--go given but no open PR resolved, nothing merged: operational",
+        "29": "merged, owed lines not spooled, not checkable or no longer all in the PR body: operational, a re-run writes what it can"
       }
     },
     "scripts/handover/chief-kit/go.sh": {

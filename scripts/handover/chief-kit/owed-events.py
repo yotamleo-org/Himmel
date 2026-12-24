@@ -20,11 +20,15 @@ JSON row per line, every access under an exclusive flock. A run given --spool,
 project's spooled rows into the bucket's ledger, claiming each row before adding it.
   owed-events.py spool --spool <file> --key <KEY> --pr <n> --repo <owner/name> [--unread]
       stdin: who<TAB>due<TAB>ask<TAB>text lines (pr_remainder.py --owed-lines)
+      --if-absent appends only the rows the spool does not already hold (a valid owed or unread row of the same
+      identity), prints how many it appended, and exits 6 when it appended none
+  owed-events.py spool --probe --spool <file> [--status-log <file>]
+      writes nothing: exit 0 when the spool (and the status log) could be written now, 4 when not
   owed-events.py drain --bucket <dir> --spool <file> --project <KEY> --handover-root <dir> [--chief <name>]
                            drains the project's spooled rows into the bucket's ledger and prints {"spool_bad": [...]}
   owed-events.py spool --check --spool <file>      prints the line numbers that do not parse
   owed-events.py spool --drop <line>[,<line>...] --spool <file>
-Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written.
+Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written, 6 --if-absent found every row already held.
 OWE_SPOOL_LOCK_WAIT (seconds, default 10) bounds every wait for the spool lock.
 """
 import argparse
@@ -35,6 +39,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -191,6 +196,34 @@ def spool_edit(opt, drop):
         os.close(fd)
 
 
+def writable_here(path, append):
+    if os.path.lexists(path):
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+        fd = os.open(path, (os.O_WRONLY | os.O_APPEND if append else os.O_RDWR) | os.O_NONBLOCK)
+        os.close(fd)
+        return True
+    near = os.path.dirname(os.path.abspath(path))
+    while not os.path.lexists(near):
+        near = os.path.dirname(near)
+    return os.path.isdir(near) and os.access(near, os.W_OK | os.X_OK)
+
+
+def spool_probe(opt):
+    try:
+        if os.path.lexists(opt.spool):
+            fd = spool_lock_current(opt.spool, os.O_RDWR)
+            os.close(fd)
+        elif not writable_here(opt.spool, False):
+            raise OSError('cannot create it: its directory is not writable')
+        if opt.status_log and not writable_here(opt.status_log, True):
+            raise OSError('cannot create it: its directory is not writable')
+    except (OSError, TimeoutError) as exc:
+        print('owed-events spool: probe: ' + str(exc), file=sys.stderr)
+        return 4
+    return 0
+
+
 def spool_main(argv):
     parser = argparse.ArgumentParser(prog='owed-events.py spool')
     parser.add_argument('--spool', required=True)
@@ -200,7 +233,18 @@ def spool_main(argv):
     parser.add_argument('--unread', action='store_true')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--drop')
+    parser.add_argument('--probe', action='store_true')
+    parser.add_argument('--status-log')
+    parser.add_argument('--if-absent', action='store_true')
     opt = parser.parse_args(argv)
+    if opt.status_log and not opt.probe:
+        parser.error('--status-log goes with --probe')
+    if opt.probe:
+        if opt.key is not None or opt.pr is not None or opt.repo is not None or opt.check or opt.drop is not None or opt.if_absent or opt.unread:
+            parser.error('--probe is a call of its own')
+        return spool_probe(opt)
+    if opt.if_absent and (opt.check or opt.drop is not None):
+        parser.error('--if-absent goes with a write, not --check or --drop')
     if opt.check or opt.drop is not None:
         if opt.check and opt.drop is not None:
             parser.error('--check and --drop are separate calls')
@@ -228,7 +272,7 @@ def spool_main(argv):
             rows.append(dict(kind='owed', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, who=who, due=due,
                              ask=ask, text=text, identity=identity, metadata=metadata))
     if not rows:
-        return 0
+        return 6 if opt.if_absent else 0
     try:
         os.makedirs(os.path.dirname(os.path.abspath(opt.spool)), exist_ok=True)
         fd = spool_lock_current(opt.spool, os.O_RDWR | os.O_CREAT)
@@ -236,7 +280,18 @@ def spool_main(argv):
         print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
         return 4
     try:
+        if opt.if_absent:
+            held = set()
+            for _, line in spool_lines(spool_read(fd)):
+                row = spool_row(line) if line.strip() else None
+                if row is not None and row['kind'] in ('owed', 'unread'):
+                    held.add((row['identity'], row.get('repo')))
+            rows = [r for r in rows if (r['identity'], opt.repo) not in held]
+            if not rows:
+                return 6
         spool_append(fd, b''.join(spool_line(r) for r in rows))
+        if opt.if_absent:
+            print(len(rows))
     except OSError as exc:
         print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
         return 4
