@@ -91,6 +91,9 @@ check "2 a failed fetch exits 1" "$rc" 1
 fresh; run_pulse
 contains "3 with no chief doc the focus step records a skip, not a failure" "$(cat "$H/focus_state.json")" "skipped:no-chief-doc"
 check "3 and the pulse still exits 0" "$rc" 0
+contains "3 with no chief doc the load rows go to the fixed folder under the state folder" "$calls" "chiefload --bucket $PULSE_STATE_DIR/chief-load --live-checkpoint"
+check "3 and the fixed folder exists" "$([ -d "$PULSE_STATE_DIR/chief-load" ] && echo yes || echo no)" yes
+lacks "3 and the load step is not recorded as a skip" "$(cat "$H/chief_load.json")" "skipped"
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 
 fresh; USAGE_RC=3 run_pulse
