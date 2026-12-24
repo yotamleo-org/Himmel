@@ -40,10 +40,12 @@ default_mapping() {
     printf '%s/%s/%s/specs/parity/hook-mapping.tsv\n' "$root" "$slug" "$(basename "$(dirname "$common")")"
 }
 
-if [ -z "$mapping" ]; then
-    mapping="$(default_mapping 2>/dev/null)" || mapping=""
+find_mapping() {
+    mapping="$(default_mapping 2>/dev/null)" || { echo "NOTE: the look-up of the private list failed; it may exist." >&2; mapping=""; }
     [ -f "$mapping" ] || mapping=""
-fi
+}
+
+[ -n "$mapping" ] || find_mapping
 [ -z "$mapping" ] || args+=(--mapping "$mapping")
 
 fails=0
@@ -186,6 +188,40 @@ private_red "a hook without a private row" 'hook without a row: demo-c Stop *'
 fresh; printf '{"id": "late", "hook_config": null}\n' > "$copy/scripts/harnesses/late.json"
 run "${LIST[@]}"
 if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'FAIL: 5 rows fail the private check;'; then ok "a harness registered later needs a status in every row"; else bad "a harness registered later needs a status in every row"; fi
+
+fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || true"'
+public_red "a chain whose failure is swallowed fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
+fresh; swap marketplace/plugins/demo/hooks/hooks.json '--optional' '--chain'
+public_red "a stop chain fails closed" "wrong fail mode: demo-c (Stop, *) is closed, the list says open"
+fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "prompt", "prompt": "demo"}, '
+public_red "a prompt hook needs a row" "hook without a row: prompt-hook-89e495e7 (Stop, *)"
+printf 'prompt-hook-89e495e7\tStop\t*\topen\n' >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+run
+if [ "$rc" -eq 0 ]; then ok "a row for a prompt hook passes"; else bad "a row for a prompt hook passes"; fi
+fresh
+swap .claude/settings.json '"PreToolUse": [' '"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash /hooks/demo-e.sh"}]}], "PreToolUse": ['
+swap .chain/hooks.json '--lifecycle demo-c.sh' '--lifecycle demo-c.sh+demo-e.sh'
+printf 'demo-e\tPostToolUse\tBash\topen\n' >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+printf 'demo-e\tPostToolUse\tBash\twired\topen\twired\topen\tmissing: none\t-\n' >> "$copy/state/parity/hook-mapping.tsv"
+private_red "a tool hook moved to another event" 'marked wired, but not wired: demo-e PostToolUse Bash [chain]'
+fresh; swap .chain/hooks.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "patch", "hooks": [{"type": "command", "command": "bash .chain/run-hook.sh demo-a.sh"}]}, '
+cell 'Edit|Write~wired~closed~missing: DEMO-1~-' 'Edit|Write~wired~closed~wired~closed'
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "a matcher in the harness's own tool name"; else bad "a matcher in the harness's own tool name"; fi
+swap .chain/hooks.json '"matcher": "patch"' '"matcher": "Edit"'
+private_red "a matcher that misses the harness's tool" 'marked wired, but not wired: demo-a PreToolUse Edit|Write [chain]'
+fresh; swap scripts/hooks/antigravity-hook-adapter.sh "$(printf 'demo-a.sh \\\n            demo-d.sh')" 'demo-a.sh # demo-d.sh'
+private_red "a name in a trailing comment is not wired" 'row without a hook: demo-d - -'
+fresh; perl -pi -e 's/\n/\r\n/' "$copy/state/parity/hook-mapping.tsv"
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "a list with CRLF line endings"; else bad "a list with CRLF line endings"; fi
+fresh; cell 'arms_fail' 'arms_fail~arms_fail'
+run "${LIST[@]}"
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'names a column twice'; then ok "a column named twice is refused"; else bad "a column named twice is refused"; fi
+fresh; rm "$copy/state/decisions/ruling-7-demo.md"; mkdir "$copy/state/decisions/ruling-7-attachments"
+private_red "a folder is not a decision file" 'exempt without a decision file: demo-b PreToolUse Bash [arms]'
+out="$(default_mapping() { return 1; }; mapping=""; find_mapping 2>&1)"
+if printf '%s\n' "$out" | grep -qF 'NOTE: the look-up of the private list failed'; then ok "a failed look-up of the private list is said"; else bad "a failed look-up of the private list is said"; fi
 
 fresh
 run

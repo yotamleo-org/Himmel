@@ -2,6 +2,7 @@
 // Reads which hooks each harness really runs and compares them with the public hook list and, where it exists, the private mapping.
 // Usage: node hook-inventory.mjs [--root <dir>] [--mapping <file>] [--require-mapping] [--show-open]; exit 0 agree, 1 differ, 2 usage or unreadable input.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ const SETTINGS = '.claude/settings.json';
 const OPS_HOOKS = 'marketplace/plugins/himmel-ops/hooks/hooks.json';
 const KEY_COLUMNS = ['name', 'event', 'matcher'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied']);
-const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptSubmit']);
+const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptSubmit', 'Stop', 'SubagentStop']);
 const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs']);
 const ADAPTER_PARTS = new Set(['antigravity-hook-adapter', 'run-node', 'hook-jq', 'himmel-scope', 'workflow-guards']);
 const MODE = /^(open|closed|closed-when:[A-Za-z_][A-Za-z0-9_]*=\S+)$/;
@@ -46,7 +47,7 @@ function* hookEntries(hooks) {
   for (const [event, groups] of Object.entries(hooks ?? {})) {
     for (const group of groups) {
       for (const hook of group.hooks ?? []) {
-        yield { event, matcher: group.matcher || '*', command: String(hook.command ?? '') };
+        yield { event, matcher: group.matcher || '*', command: String(hook.command ?? ''), hook };
       }
     }
   }
@@ -65,8 +66,12 @@ function claudeNames(command) {
   return names;
 }
 
+function promptName(hook) {
+  return `prompt-hook-${createHash('sha1').update(String(hook.prompt ?? '')).digest('hex').slice(0, 8)}`;
+}
+
 function claudeMode(event, command) {
-  if (!REFUSING_EVENTS.has(event) || /;\s*exit 0\s*$/.test(command)) return 'open';
+  if (!REFUSING_EVENTS.has(event) || /(?:;\s*exit 0|\|\|\s*(?:true|:|exit 0))\s*$/.test(command)) return 'open';
   const condition = command.match(/--fail-closed-when "([^"]+)"/);
   if (condition) return `closed-when:${condition[1]}`;
   return command.includes(' --chain ') && !command.includes(' --lifecycle ') ? 'closed' : 'open';
@@ -82,8 +87,8 @@ export function claudeHooks(root) {
   const rows = new Map();
   const seen = new Set();
   for (const source of sources) {
-    for (const { event, matcher, command } of hookEntries(readJson(join(root, source)).hooks)) {
-      for (const name of claudeNames(command)) {
+    for (const { event, matcher, command, hook } of hookEntries(readJson(join(root, source)).hooks)) {
+      for (const name of hook.type === 'prompt' ? [promptName(hook)] : claudeNames(command)) {
         const row = { name, event, matcher, fail: claudeMode(event, command) };
         const known = rows.get(keyOf(row));
         if (!known || strictness(row.fail) > strictness(known.fail)) rows.set(keyOf(row), row);
@@ -116,7 +121,7 @@ function chainWiring(root, harness) {
 }
 
 function adapterWiring(root, harness) {
-  const text = readFileSync(join(root, harness.adapter), 'utf8').replace(/^\s*#.*$/gm, '').replace(/\\\n\s*/g, '');
+  const text = readFileSync(join(root, harness.adapter), 'utf8').replace(/(^|[\s;])#.*$/gm, '$1').replace(/\\\n\s*/g, '');
   const stems = (part) => [...part.matchAll(/\b([a-z][a-z0-9-]*)\.sh\b/g)].map((m) => m[1]).filter((name) => !ADAPTER_PARTS.has(name));
   const placed = new Map();
   let inside = null;
@@ -189,19 +194,21 @@ export function reach(row, harness, claudeRows) {
   const claudeEvent = (event) => Object.entries(harness.event_map ?? {}).find(([, mapped]) => mapped === event)?.[0];
   const same = own.filter(({ event }) => claudeEvent(event) === row.event);
   if (!same.length) {
+    if (TOOL_EVENTS.has(row.event)) return { state: 'none' };
     const moved = own.filter(({ event }) => !claudeEvents.has(claudeEvent(event)));
     return moved.length ? { state: 'full', fail: weakest(moved) } : { state: 'none' };
   }
   if (!TOOL_EVENTS.has(row.event)) return { state: 'full', fail: weakest(same) };
   const wanted = wantedTools(row.matcher, harness);
-  const carriers = wanted.map(({ own: tool, claude }) => same.filter(({ covers }) => covers(tool) || covers(claude)));
+  const carriers = wanted.map(({ own: tool }) => same.filter(({ covers }) => covers(tool)));
   if (!wanted.length || carriers.every((used) => !used.length)) return { state: 'none' };
   return { state: carriers.every((used) => used.length) ? 'full' : 'part', fail: weakest(carriers.flat()) };
 }
 
 export function readList(path, valueColumns) {
-  const lines = readFileSync(path, 'utf8').split('\n').filter((line) => line !== '' && !line.startsWith('#'));
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line !== '' && !line.startsWith('#'));
   const header = (lines.shift() ?? '').split('\t');
+  if (new Set(header).size !== header.length) fail(`${path} names a column twice`);
   const wanted = [...KEY_COLUMNS, ...valueColumns];
   const rows = lines.map((line) => {
     const cells = line.split('\t');
@@ -239,7 +246,7 @@ function publicProblems(root, claudeRows) {
 function decisionExists(root, mapping, id) {
   const named = new RegExp(`(^|[^A-Za-z0-9])${id.replace(/[.]/g, '\\.')}([^A-Za-z0-9]|$)`);
   return [resolve(dirname(mapping), '..', 'decisions'), join(root, 'docs', 'decisions')]
-    .some((dir) => existsSync(dir) && readdirSync(dir).some((file) => named.test(file)));
+    .some((dir) => existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((entry) => entry.isFile() && named.test(entry.name)));
 }
 
 function cellProblem(row, harness, context) {
