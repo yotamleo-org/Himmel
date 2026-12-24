@@ -1822,7 +1822,7 @@ graphify section in `CLAUDE.md`.
 
 Configure in Claude Code settings (`~/.claude/settings.json`):
 
-- **obsidian-vault** (on demand): `uvx mcp-obsidian` pointing to the Luna vault path. Put its spec in `~/.config/himmel/mcp-on-demand.json` (`{"mcpServers":{"obsidian-vault":{...}}}`, same shape as `~/.claude.json`), **not** in `~/.claude.json`, which every session loads. Launch with `node scripts/mcp/build-mcp-profiles.mjs`, then `claude --strict-mcp-config --mcp-config .claude/mcp-profiles/local.vault.json`. The end-session-wiki hook writes session notes straight to disk.
+- **obsidian-vault** (on demand): `uvx mcp-obsidian` pointing to the Luna vault path. Put its spec in `~/.config/himmel/mcp-on-demand.json` (`{"mcpServers":{"obsidian-vault":{...}}}`, same shape as `~/.claude.json`), **not** in `~/.claude.json`, which every session loads. Launch with `node scripts/mcp/build-mcp-profiles.mjs`, then `claude --strict-mcp-config --mcp-config .claude/mcp-profiles/local.vault.json`. The server needs its companion plugin in that vault and that plugin's API key; the end-session-wiki hook needs neither and writes session notes straight to disk.
 - **atlassian**: Jira/Confluence MCP (requires token)
 
 ---
