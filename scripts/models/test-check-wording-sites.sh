@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
+# Promise: a new model id or a changed guide page is reported once with the sentences to re-check, an unreachable page never counts as unchanged, and a new unlisted sentence about a model's behaviour fails.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
