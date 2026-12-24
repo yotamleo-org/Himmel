@@ -22,7 +22,25 @@ LIFE="$HERE/t3-lifecycle-vm.sh"
 inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
 
 check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
-check "the clone-slot lock dir is read from vm-clone.sh" test -n "$(HIMMEL_VM_AR_LOCK_DIR="" inlib 'slot_lock_file himmel-vm-ar-1.lock')"
+mkdir -p "$TMP/home" "$TMP/old" "$TMP/vm/lib"
+printf '. %q\nvm_legacy_tmp() { printf "%%s\\n" %q; }\n' "$HERE/../vm/lib/vm-clone.sh" "$TMP/old" > "$TMP/vm/lib/vm-clone.sh"
+inslot() { HOME="$TMP/home" HIMMEL_VM_AR_LOCK_DIR="" VMS="$TMP/vm" OLD="$TMP/old" T2="$HERE/t2.sh" inlib '. "$T2"; VM_DIR="$VMS"; NEW="$HOME/.himmel/state/vm-locks"; '"$1"; } # read-sink-ok: sources t2.sh beside this suite
+check "the clone-slot lock file comes from vm-clone.sh" test "$(inslot 'slot_lock_file himmel-vm-ar-1.lock')" = "$TMP/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock"
+if command -v flock >/dev/null 2>&1 && bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
+    for take in 'lx_slot_lock himmel-ar-1' 'lx_slot_lock_shared himmel-ar-1 -s'; do
+        # prim-ok: probes both lock files the script under test holds
+        check "${take%% *} holds the slot in both places and frees both" inslot "$take"' || exit 1
+            ! flock -n "$NEW/himmel-vm-ar-1.lock" true && ! flock -n "$OLD/himmel-vm-ar-1.lock" true || exit 1
+            slot_close; flock -n "$NEW/himmel-vm-ar-1.lock" true && flock -n "$OLD/himmel-vm-ar-1.lock" true'
+        # prim-ok: stands in for an older copy that holds the old place
+        check "${take%% *} is refused beside an old copy and gives the new half back" inslot 'exec {o}>"$OLD/himmel-vm-ar-1.lock"; flock -n "$o" || exit 1
+            ! '"$take"' 2>/dev/null && [ -e "$NEW/himmel-vm-ar-1.lock" ] && flock -n "$NEW/himmel-vm-ar-1.lock" true'
+    done
+    check "two T2 jobs share both halves, and the first one out is not the last" inslot 'lx_slot_lock_shared himmel-ar-1 -s || exit 1
+        ( SLOT_FD="" SLOT_OLD_FD=""; lx_slot_lock_shared himmel-ar-1 -s && ! slot_flock -n -x )'
+else
+    ok "SKIP: the slot rows need flock and bash 4"
+fi
 
 for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
     scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do

@@ -85,26 +85,107 @@ slot_env() {
     env -u HIMMEL_VM_AR_LOCK_DIR HOME="$DH/$tag/home" HIMMEL_VM_AR_MAX=2 HIMMEL_VM_AR_SLOT_WAIT=0 LIBF="$LIB" OLD="$DH/$tag/tmp" \
         bash -c '. "$LIBF"; vm_legacy_tmp() { printf "%s\n" "$OLD"; }; eval "$1"' _ "$1" 2>&1
 }
+OLD_LIB="$WORK/old-copy.sh"
+cat > "$OLD_LIB" <<'EOS'
+_vm_fail() {
+    if declare -F fail >/dev/null 2>&1; then
+        fail "$1"
+    fi
+    echo "ERROR: vm-clone: $1" >&2
+    exit 1
+}
+
+vm_slot_acquire() {
+    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
+    case "$max" in
+        ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
+    esac
+    command -v flock >/dev/null 2>&1 || _vm_fail "'flock' not found on PATH — required to claim a clone slot (scripts/vm/after-report.sh's platform guard assumes it; install util-linux or equivalent)"
+    lock_dir="${HIMMEL_VM_AR_LOCK_DIR:?}"
+    mkdir -p "$lock_dir" || _vm_fail "cannot create lock directory $lock_dir"
+    slot_wait="${HIMMEL_VM_AR_SLOT_WAIT:-7200}"
+    CLONE_IDX=""
+    CLONE_FD=""
+    deadline=$(( $(date +%s) + slot_wait ))
+    while [ -z "$CLONE_IDX" ]; do
+        i=1
+        while [ "$i" -le "$max" ]; do
+            lockfile="$lock_dir/himmel-vm-ar-$i.lock"
+            fd=$(( 200 + i ))
+            eval "exec $fd>$(printf '%q' "$lockfile")" 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
+            # prim-ok: nonblocking multi-slot probe retains the winning fd in the caller; with_lock blocks inside a subshell.
+            if flock -n "$fd"; then
+                CLONE_IDX=$i
+                CLONE_FD=$fd
+                break
+            fi
+            eval "exec $fd>&-"
+            i=$((i + 1))
+        done
+        if [ -n "$CLONE_IDX" ]; then
+            break
+        fi
+        [ "$(date +%s)" -lt "$deadline" ] || _vm_fail "all $max clone slot(s) busy after ${slot_wait}s (HIMMEL_VM_AR_MAX=$max)"
+        sleep 5
+    done
+    CLONE_NAME="himmel-ar-$CLONE_IDX"
+}
+EOS
+old_slot_env() {
+    local tag="$1"; shift
+    HIMMEL_VM_AR_LOCK_DIR="$DH/$tag/tmp" HIMMEL_VM_AR_MAX=2 HIMMEL_VM_AR_SLOT_WAIT=0 LIBF="$OLD_LIB" \
+        bash -c '. "$LIBF"; eval "$1"' _ "$1" 2>&1
+}
+hold_slot() {
+    local env_fn="$1" tag="$2" up="$DH/$2/$1.up"
+    UP="$up" "$env_fn" "$tag" 'vm_slot_acquire && echo "$CLONE_IDX $$" > "$UP"; exec sleep 120' >/dev/null &
+    HOLD_PIDS+=($!)
+    await "$up" || fail_case "$env_fn did not take a slot ($tag)"
+    HOLD_PIDS+=("$(cut -d' ' -f2 "$up")")
+}
+holds_end() {
+    local p n=0
+    kill -9 "${HOLD_PIDS[@]}" 2>/dev/null; wait "${HOLD_PIDS[@]}" 2>/dev/null
+    for p in "${HOLD_PIDS[@]}"; do
+        while kill -0 "$p" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    done
+    HOLD_PIDS=()
+}
 if grep -q '^vm_legacy_tmp()' "$LIB"; then
     mkdir -p "$DH/fresh/home" "$DH/fresh/tmp"
     out=$(slot_env fresh 'vm_slot_acquire; echo "got $CLONE_IDX"')
     if grep -q '^got 1$' <<< "$out" && [ -f "$DH/fresh/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] \
-       && [ ! -e "$DH/fresh/tmp/himmel-vm-ar-1.lock" ] && [ "$(ls -ld "$DH/fresh/home/.himmel/state/vm-locks" | cut -c1-10)" = "drwx------" ]; then
-        pass "D1 with no switch and no old lock file the slot lock lies below the state folder, owner only"
+       && [ -f "$DH/fresh/tmp/himmel-vm-ar-1.lock" ] && [ "$(ls -ld "$DH/fresh/home/.himmel/state/vm-locks" | cut -c1-10)" = "drwx------" ]; then
+        pass "D1 with no switch the slot lock lies below the state folder, owner only, and in the old place"
     else fail_case "D1 $out"; fi
 
     mkdir -p "$DH/shared/home" "$DH/shared/tmp"
-    ( exec env HIMMEL_VM_AR_LOCK_DIR="$DH/shared/tmp" HIMMEL_VM_AR_MAX=2 bash -c '
-        # read-sink-ok: the library of this suite, passed below
-        . "$1"; vm_slot_acquire && echo "$CLONE_IDX" > "$2"; exec sleep 120' _ "$LIB" "$DH/shared/h" ) &
-    HOLD_PIDS+=($!)
-    await "$DH/shared/h"
-    out=$(slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"')
-    if grep -q '^got 2$' <<< "$out" && [ ! -e "$DH/shared/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] \
-       && [ -f "$DH/shared/home/.himmel/state/vm-locks/himmel-vm-ar-2.lock" ]; then
-        pass "D2 the old lock file is judged per slot: an old copy's slot 1 is not taken again, slot 2 has no old file"
+    hold_slot old_slot_env shared
+    out=$(slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"
+        [ -e "$HOME/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] && flock -n "$HOME/.himmel/state/vm-locks/himmel-vm-ar-1.lock" true && echo "slot 1 given back"')
+    if grep -q '^got 2$' <<< "$out" && grep -q '^slot 1 given back$' <<< "$out"; then
+        pass "D2 beside an old copy on slot 1 a new run gives back its new half of slot 1 and takes slot 2"
     else fail_case "D2 $out"; fi
-    kill "${HOLD_PIDS[@]}" 2>/dev/null; wait "${HOLD_PIDS[@]}" 2>/dev/null; HOLD_PIDS=()
+    hold_slot slot_env shared
+    out=$(old_slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"')
+    if [ "$(cut -d' ' -f1 "$DH/shared/slot_env.up")" = 2 ] && grep -q 'all 2 clone slot(s) busy' <<< "$out" && ! grep -q '^got' <<< "$out"; then
+        pass "D2b an old copy holds slot 1 and a new run slot 2: a second old copy gets no slot"
+    else fail_case "D2b new run: $(cat "$DH/shared/slot_env.up"), second old copy: $out"; fi
+    holds_end
+    out="$(slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"; vm_slot_release
+        for f in "$HOME/.himmel/state/vm-locks" "$OLD"; do flock -n "$f/himmel-vm-ar-1.lock" true && echo free; done')"
+    if [ "$out" = "$(printf 'got 1\nfree\nfree')" ]; then
+        pass "D2c killed holders free both halves, and a release frees both"
+    else fail_case "D2c $out"; fi
+
+    mkdir -p "$DH/loose/home/.himmel/state/vm-locks" "$DH/loose/tmp"
+    chmod 755 "$DH/loose/home/.himmel/state/vm-locks"
+    out=$(slot_env loose 'chmod() { return 1; }; vm_slot_acquire; echo "got $CLONE_IDX"'); rc=$?
+    out2=$(slot_env loose 'vm_slot_acquire; echo "got $CLONE_IDX"')
+    if [ "$rc" -ne 0 ] && ! grep -q '^got' <<< "$out" && grep -q '^got 1$' <<< "$out2" \
+       && [ "$(ls -ld "$DH/loose/home/.himmel/state/vm-locks" | cut -c1-10)" = "drwx------" ]; then
+        pass "D2d an open folder of our own is closed to others, and refused when that fails"
+    else fail_case "D2d rc=$rc $out / $out2"; fi
 
     mkdir -p "$DH/link/home" "$DH/link/tmp"
     echo keep > "$DH/link/victim"
