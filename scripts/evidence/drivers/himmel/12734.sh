@@ -18,7 +18,7 @@ mkdir -p "$w/home" "$w/bin" || fail "no scratch home"
 } > "$w/bin/bun"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/codex"
 chmod +x "$w/bin/bun" "$w/bin/codex" || fail "no stubs"
-node="$(command -v node)" || fail "no node to hand in"
+node="$(node -p process.execPath)" || fail "no node to hand in"
 ln -s "$node" "$w/bin/node" || fail "node was not linked"
 
 run() { env -i PATH="$w/bin:/usr/bin:/bin" HOME="$w/home" HIMMEL_ROUTE_LEDGER="$w/ledger.jsonl" "$@" 2>&1; }
