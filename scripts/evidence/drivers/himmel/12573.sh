@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: An armed and fired nightly runner starts claude with a 10 minute default time limit for a command and with background tasks switched off.
-# verify: feature
+# verify: fix
 # mutate: scripts/luna/pipeline-cadence.sh::export BASH_DEFAULT_TIMEOUT_MS=600000
 set -u
 # not-shown: that Claude Code then keeps the turn, which needs real runs on a test machine, and the two live nights (https://github.com/yotamleo-org/Himmel)
