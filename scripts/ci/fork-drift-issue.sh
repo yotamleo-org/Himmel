@@ -49,7 +49,7 @@ run() {
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
 find_open_issue() {
-  if [ "${DRY_RUN:-0}" = "1" ]; then
+  if [ "${DRY_RUN:-0}" = "1" ] && [ "${DRY_RUN_LOOKUP:-}" != live ]; then
     [ "${DRY_RUN_LOOKUP_FAIL:-0}" = "1" ] && return 1
     printf '%s' "${DRY_RUN_OPEN_ISSUE:-}"
     return 0
@@ -85,7 +85,7 @@ parse_report() {
     rest="${line#  }"
     if [ "$sec" = wording ]; then
       case "$rest" in
-        *": CURRENT"*) printf '%s\n' "$line" >> "$wd/other.txt" ;;
+        *": CURRENT"*|*": not configured"*) printf '%s\n' "$line" >> "$wd/other.txt" ;;
         *) printf '%s\n' "$rest" >> "$wd/wording.txt" ;;
       esac
       continue
@@ -194,14 +194,14 @@ build_body() {
     echo ""
     echo "_Maintained in place by the nightly \`fork-drift\` workflow; auto-closed when drift clears. Last drift detected: $(now)._"
     echo ""
-    echo "To resolve: run the action in each row, then this issue closes on the next nightly run."
+    echo "To resolve: run the action in each table row. For a wording finding, re-check the listed sites, then change scripts/upstreams.json as the finding says. The issue closes after the next nightly run that finds everything current."
     echo ""
     echo "<!-- fork-drift-behind: $names -->"
   } > "$body_file"
 }
 
 old_body() {
-  if [ "${DRY_RUN:-0}" = "1" ]; then printf '%s' "${DRY_RUN_OLD_BODY:-}"; return 0; fi
+  if [ "${DRY_RUN:-0}" = "1" ] && [ "${DRY_RUN_LOOKUP:-}" != live ]; then printf '%s' "${DRY_RUN_OLD_BODY:-}"; return 0; fi
   gh issue view "$1" --json body --jq .body 2>/dev/null
 }
 

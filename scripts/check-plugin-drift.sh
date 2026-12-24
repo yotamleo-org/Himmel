@@ -250,17 +250,18 @@ check_model_wording() {
     return 3
   fi
   python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
-import hashlib, json, os, re, subprocess, sys, tempfile
+import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
 ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(-\d+)+|(gpt)-\d+[a-z]*(\.\d+)?(-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
 
 try:
-    if os.path.getsize(reg_path) == 0:
-        sys.exit(0)
-    with open(reg_path, encoding='utf-8') as fh:
-        conf = json.load(fh).get('model_wording')
+    conf = None
+    if os.path.getsize(reg_path):
+        with open(reg_path, encoding='utf-8') as fh:
+            conf = json.load(fh).get('model_wording')
     if conf is None:
+        print('  model-wording: not configured in this registry')
         sys.exit(0)
     known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
     with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
@@ -317,19 +318,35 @@ for (name, family), where in sorted(new.items()):
           f'then add the id to model_wording.known_ids in scripts/upstreams.json){rows}')
     drift = True
 
-unchanged = 0
-for page in pages:
-    name, url = page.get('name', '?'), page.get('url', '')
+def fetch(url):
     with tempfile.TemporaryDirectory() as tmp:
         body_path = os.path.join(tmp, 'page')
         try:
             res = subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '-o', body_path,
-                                  '-w', '%{content_type}', url], capture_output=True, text=True, timeout=45)
-            with open(body_path, 'rb') as fh:
-                body = fh.read()
+                                  '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
         except (OSError, subprocess.SubprocessError):
-            res, body = None, b''
-    if res is None or res.returncode or not res.stdout.startswith('text/markdown') or not body or not page.get('sha256'):
+            return False, b''
+        if res.stdout.endswith((' 404', ' 410')) or (res.returncode == 0 and not res.stdout.startswith('text/markdown')):
+            return True, b''
+        try:
+            with open(body_path, 'rb') as fh:
+                return False, b'' if res.returncode else fh.read()
+        except OSError:
+            return False, b''
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    fetched = list(pool.map(lambda page: fetch(page.get('url', '')), pages))
+
+unchanged = 0
+for page, (gone, body) in zip(pages, fetched):
+    name, url = page.get('name', '?'), page.get('url', '')
+    if gone:
+        count, rows = listing(page.get('families', []))
+        print(f'  {name}: DRIFT    (page gone or moved: {url}; find its new address, re-check {count} wording sites, '
+              f'then set this page\'s url and sha256 in scripts/upstreams.json){rows}')
+        drift = True
+        continue
+    if not body or not page.get('sha256'):
         print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
         incomplete = True
         continue
@@ -1276,7 +1293,7 @@ esac
 
 echo ""
 if [ "$drift" -ne 0 ]; then
-  echo "DRIFT DETECTED — one or more plugins are behind upstream (see above)."
+  echo "DRIFT DETECTED — see the BEHIND and DRIFT rows above."
   if [ "$incomplete" -ne 0 ]; then
     echo "NOTE: some checks were also INCOMPLETE (see '? … UNCHECKED' above) — exit 2 takes precedence over exit 3."
   fi

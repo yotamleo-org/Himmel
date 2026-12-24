@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 f="$STUB_PAGES/${url##*/}"
+if [ -f "$f.code" ]; then printf 'text/html %s' "$(cat "$f.code")"; exit 22; fi
 [ -f "$f" ] || exit 22
 cat "$f" > "$out"
 if [ -f "$f.type" ]; then cat "$f.type"; else printf 'text/markdown; charset=utf-8'; fi
@@ -133,9 +134,48 @@ lacks "an unreachable page is not unchanged" "$out" "opus-guide: CURRENT"
 printf '<html>not found</html>\n' > "$tmp/pages/opus.md"
 printf 'text/html; charset=utf-8' > "$tmp/pages/opus.md.type"
 out=$(drift); rc=$?
-rc_is "an HTML page in place of markdown" "$rc" 3
-has "an HTML page in place of markdown" "$out" "opus-guide: ? page not fetched"
-lacks "an HTML page in place of markdown is not a change" "$out" "DRIFT"
+rc_is "an HTML page in place of markdown" "$rc" 2
+has "an HTML page in place of markdown" "$out" "opus-guide: DRIFT    (page gone or moved"
+
+rm "$tmp/pages/opus.md" "$tmp/pages/opus.md.type"
+printf 404 > "$tmp/pages/opus.md.code"
+out=$(drift); rc=$?
+rc_is "a page that answers 404" "$rc" 2
+has "a page that answers 404" "$out" "opus-guide: DRIFT    (page gone or moved"
+lists_family "a page that answers 404" "$out" opus
+printf 503 > "$tmp/pages/opus.md.code"
+out=$(drift); rc=$?
+rc_is "a page that answers 503" "$rc" 3
+has "a page that answers 503" "$out" "opus-guide: ? page not fetched"
+printf 'model list v2\n' > "$tmp/pages/models.md"
+out=$(drift); rc=$?
+rc_is "one page changed and one not fetched" "$rc" 2
+has "one page changed and one not fetched" "$out" "model-list: DRIFT"
+has "one page changed and one not fetched" "$out" "opus-guide: ? page not fetched"
+rm "$tmp/pages/opus.md.code"
+printf 'opus guide v1\n' > "$tmp/pages/opus.md"
+printf 'model list v1\n' > "$tmp/pages/models.md"
+
+printf 'not json\n' > "$tmp/root/scripts/lanes/lanes.json"
+out=$(drift); rc=$?
+rc_is "an unreadable model list" "$rc" 3
+fresh; rm "$tmp/root/scripts/models/wording-sites.json"
+out=$(drift); rc=$?
+rc_is "a missing inventory" "$rc" 3
+fresh; cp "$tmp/reg.json" "$tmp/reg.keep"
+printf 'not json\n' > "$tmp/reg.json"
+out=$(drift); rc=$?
+rc_is "an unreadable registry" "$rc" 3
+printf '{"entries":[]}\n' > "$tmp/reg.json"
+out=$(drift); rc=$?
+rc_is "a registry without the block" "$rc" 0
+has "a registry without the block" "$out" "not configured"
+cp "$tmp/reg.keep" "$tmp/reg.json"
+
+if jq -e --slurpfile inv "$INV" '([$inv[0].sites[].families[]] | unique) as $fam | .model_wording.pages
+  | length > 0 and (map(.name) | length == (unique | length))
+    and all(.[]; (.url | startswith("https://")) and (.sha256 | test("^[0-9a-f]{64}$")) and (.families | length > 0) and (.families - $fam == []))' \
+  "$ROOT/scripts/upstreams.json" >/dev/null; then ok; else bad "the real page list: empty, or a row with a bad name, address, sha256 or family"; fi
 
 lint_root="$tmp/lint"
 mkdir -p "$lint_root/docs" || exit 1

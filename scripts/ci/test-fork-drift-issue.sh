@@ -74,7 +74,7 @@ cat >"$mixed" <<'RPT'
   gh:gitleaks/gitleaks v8.30.1 (.github/workflows/ci.yml, .pre-commit-config.yaml): CURRENT  (latest v8.30.1)
   npm:react 19.3.0 (scripts/config-ui/agui-web): BEHIND   (latest 19.3.1 — bump)
 
-DRIFT DETECTED — one or more plugins are behind upstream (see above).
+DRIFT DETECTED — see the BEHIND and DRIFT rows above.
 RPT
 out="$(DRY_RUN=1 DRY_RUN_OPEN_ISSUE="" bash "$SCRIPT" 2 "$mixed" 2>&1)"
 b="$(body_of "$out")"
@@ -195,7 +195,23 @@ has '  - site-two docs/b.md' "$b" "wording: every listed site is in the body"
 has 'openai-models: ? page not fetched' "$b" "wording: an unfetched page is shown as unchecked"
 has 'fork-drift-behind: model-wording:claude-opus-9-9' "$b" "wording: the finding is in the machine marker"
 has '^### Needs update (0)' "$b" "wording: no pin row is added"
-rm -f "$words"
+has 'For a wording finding, re-check the listed sites' "$b" "wording: the closing line says what to do with a finding"
+
+live="$(mktemp -d "${two%/*}/fork-drift-live.XXXXXX")" || exit 1
+cat > "$live/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_CALLS"
+case "$1 $2" in
+  'issue list') echo 77 ;;
+  'issue view') echo '<!-- fork-drift-behind: npm:react -->' ;;
+esac
+GH
+chmod +x "$live/gh"
+out="$(PATH="$live:$PATH" GH_CALLS="$live/calls" DRY_RUN=1 DRY_RUN_LOOKUP=live bash "$SCRIPT" 2 "$words" 2>&1)"
+has '^DRY: gh issue edit 77 ' "$out" "live dry run: names the issue that is really open"
+has '-npm:react since last run' "$out" "live dry run: compares with the open issue's own list"
+if grep -Evq '^issue (list|view) ' "$live/calls"; then bad "live dry run: called gh to change something: $(cat "$live/calls")"; else ok "live dry run: only reads from GitHub"; fi
+rm -rf "$words" "$live"
 
 rm -f "$REP"
 echo ""
