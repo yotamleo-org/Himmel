@@ -599,6 +599,7 @@ case "$verb" in
                 # Head sha + changed_files, read before AND after
                 # the file listing (routed by call order, as for protection).
                 [ -n "$jqexpr" ] || { echo "gh stub: pulls/N missing --jq" >&2; exit 93; }
+                [ "${STUB_PR_HEAD_FAIL:-0}" = "1" ] && { echo "gh: HTTP 502" >&2; exit 1; }
                 n=$(grep -cE 'pulls/[0-9]+( |$)' "$GH_LOG" 2>/dev/null || echo 1)
                 ph="${STUB_PR_HEAD:-${STUB_SHA-abc123def456}}"
                 [ "${n:-1}" -gt 1 ] && ph="${STUB_PR_HEAD_SECOND:-$ph}"
@@ -3947,6 +3948,32 @@ ob_spool_empty n26 "10361 N26: nothing was spooled"
 ob_row n27 "{owed_n:\"0\",owed_ids:\"${ob_ids%%,*}\"}"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n27 29 "10361 N27: a row that counted no owed line but holds identities exits 29"
 assert_err_has "10361 N27: the message says the row holds identities" "counts no owed line but holds identities"
+
+if jq -e -s 'map(select(.event == "merge" and .result == "not-merged")) | length == 1 and .[0].repo == "owner/repo"' "$ob_tmp/n22/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+else fail "10361 N28: a not-merged row names its repository (status rows: $(cat "$ob_tmp/n22/ts/status-events.jsonl" 2>/dev/null))"; fi
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n28 29 "10361 N28: the merge's spool write fails"
+ob_row n28 '{repo:"old-owner/old-name",owed_n:"2"}'
+ob_row n28 '{repo:"old-owner/old-name",result:"not-merged",stage:"merge-failed"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n28 29 "10361 N28: a failed attempt in another repository leaves this repository's row"
+assert_err_has "10361 N28: the message names one missing line" "1 of the 2 owed line(s)"
+STUB_PR_BODY="$ob_body" ob_merge n28a 0 "10361 N28: a merge that spools its lines"
+ob_row n28a '{repo:"old-owner/old-name",owed_n:"2"}'
+ob_row n28a '{repo:"old-owner/old-name",result:"not-merged",stage:"merge-failed"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n28a 0 "10361 N28 control: beside that attempt a re-run with nothing missing exits 0"
+ob_spooled n28a "10361 N28 control: both rows are in the spool once"
+ob_row n28b '{owed_n:"2"}'
+ob_row n28b '{repo:"",result:"not-merged",stage:"merge-failed"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n28b 0 "10361 N28 control: a not-merged row without a repository still counts for all"
+ob_spool_empty n28b "10361 N28 control: nothing was spooled"
+
+ob_row n29 '{repo:"old-owner/old-name",owed_n:"2"}'
+STUB_REPO_FULL=old-owner/old-name STUB_PR_HEAD=fed654cba321 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n29 29 "10361 N29: a recorded name whose pull request has another head exits 29"
+assert_gh_has "10361 N29: GitHub is asked for that pull request" "api repos/old-owner/old-name/pulls/91"
+assert_err_has "10361 N29: the message says the name could not be checked" "could not be checked"
+ob_spool_empty n29 "10361 N29: nothing was spooled"
+ob_row n29a '{repo:"old-owner/old-name",owed_n:"2"}'
+STUB_REPO_FULL=old-owner/old-name STUB_PR_HEAD_FAIL=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n29a 29 "10361 N29: no answer about that pull request exits 29"
+assert_err_has "10361 N29: the message says so without an answer too" "could not be checked"
 rm -rf "$ob_tmp"
 
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \

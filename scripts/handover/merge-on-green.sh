@@ -746,7 +746,9 @@ _merge_premerge_rows() {
     jq -Rrs --arg p "$1" --arg h "$2" --arg r "${3:-}" --arg other "${4:-}" --arg all "${5:-}" \
         'reduce (split("\n")[] | fromjson? | objects | select(.event == "merge" and (.pr | tostring) == $p and .head == $h)) as $e ([];
             if $e.stage == "pre-merge" then . + [$e]
-            elif $e.result == "not-merged" and $all == "" then map(select((.key | tostring) != ($e.key | tostring)))
+            elif $e.result == "not-merged" and $all == "" then
+                map(select((.key | tostring) != ($e.key | tostring)
+                    or (($e.repo // "") != "" and (.repo // "") != "" and .repo != $e.repo)))
             else . end)
         | .[]
         | ((.repo // "") == "" or .repo == $r) as $here
@@ -865,7 +867,7 @@ _merge_owe_reconcile() {
     if [ -n "$other" ]; then
         while IFS= read -r o; do
             full=$("$GH_READ_BIN" api "repos/$o" --jq .full_name </dev/null) || full=""
-            [ "$full" != "$o" ] || continue
+            [ "$full" != "$o" ] || [ "$("$GH_READ_BIN" api "repos/$o/pulls/$pr_num" --jq .head.sha </dev/null)" != "$sha" ] || continue
             if [ -n "$rnwo" ] && [ "$full" = "$rnwo" ]; then
                 echo "merge-on-green: PR #$pr_num at $sha was merged as $o, and the repository is now $rnwo: its owed lines were not checked. Compare the owe spool's rows of $o with the PR body and add what is missing by hand (exit 29)." >&2
                 audit "OWE-RECONCILE-FAILED reason=other-repo repo=$rnwo recorded=$o pr=#$pr_num sha=$sha"
@@ -1624,7 +1626,7 @@ _ic_cmd_end() {
 _merge_not_merged_row() {
     _ic_receipt_once "$1"
     [ -n "$MERGE_INTENT_KEY" ] || return 0
-    status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" result=not-merged stage="$1" || true
+    status_event event=merge key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" repo="$nwo" result=not-merged stage="$1" || true
 }
 RESTART_ACTIVE=0
 RESTART_POLLS_RUN=0
