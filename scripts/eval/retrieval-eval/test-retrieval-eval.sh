@@ -1248,6 +1248,30 @@ eq "own-dir: no qmd, graphify or combined row lists or scores it" "4 clean" "$(o
 eq "own-dir control: the grep family never lists it" "5 clean" "$(own grep,grep-rtk,path,ident-grep,ident-grep-rtk)"
 eq "own-dir: graphify fills its top 5 from the files after it" "docs/n1.md docs/n2.md docs/n3.md docs/n4.md docs/n5.md" "$(py -c 'import json,sys
 print(" ".join(next(r for r in map(json.loads, open(sys.argv[1])) if r["arm"] == "graphify")["files"]))' "$W/outo/results.jsonl")"
+cat > "$W/graph-body" <<'EOF'
+#!/usr/bin/env bash
+printf 'Traversal: BFS\n\n'
+printf 'NODE own [src=%s loc=L1] WHY own-first\nown-second\nown-third\n' scripts/eval/retrieval-eval/notes.md
+printf 'NODE other [src=docs/other.md loc=L1] WHY other-first\nother-second\n'
+EOF
+chmod +x "$W/graph-body"
+eq "own-dir: every line of an own-folder graph node is dropped, another node keeps its lines" \
+    "$(printf 'Traversal: BFS\n\nNODE other [src=docs/other.md loc=L1] WHY other-first\nother-second')" \
+    "$(RETRIEVAL_EVAL_GRAPH_CMD="$W/graph-body" py -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(m.arm_graphify("x", sys.argv[2], 5, 5)[1], end="")' "$EV" "$R")"
+cat > "$W/graph-quote" <<'EOF'
+#!/usr/bin/env bash
+printf 'NODE own [src=%s loc=L1] WHY own-first\nNODE quoted in the own body\nEDGE client --> server\nown-last\n' scripts/eval/retrieval-eval/notes.md
+printf 'EDGE a --calls [EXTRACTED]--> b\n'
+printf 'NODE other [src=docs/other.md loc=L1] WHY other-first\nsee [src=%s]\nother-last\n' scripts/eval/retrieval-eval/notes.md
+EOF
+chmod +x "$W/graph-quote"
+eq "own-dir: a body line that only looks like a record or a tag neither ends nor starts the dropping" \
+    "$(printf 'EDGE a --calls [EXTRACTED]--> b\nNODE other [src=docs/other.md loc=L1] WHY other-first\nother-last')" \
+    "$(RETRIEVAL_EVAL_GRAPH_CMD="$W/graph-quote" py -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(m.arm_graphify("x", sys.argv[2], 5, 5)[1], end="")' "$EV" "$R")"
 cat > "$W/qmd-cut" <<'EOF'
 #!/usr/bin/env python3
 import json, sys

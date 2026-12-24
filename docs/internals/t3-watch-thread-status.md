@@ -17,6 +17,32 @@ What this means for himmel sessions:
 T3-side follow-up (not changed here): show a distinct "checks pending" state on a watched thread between turn-end
 and checks-finished, and wake the thread, or surface a banner, when a watched check ends red.
 
+## Waiting on your own background run
+
+Started a background command or a Monitor, and about to end your turn to wait for it? Declare it first:
+`t3_background_wait` with `{"taskIds": ["<id>"]}`. `waiting: false` clears the wait, and `needsUserAction: true`
+says that only the user can end it. Do not declare a dev server or a subagent. Which ids are accepted:
+[t3-tool-call-rules.md](t3-tool-call-rules.md).
+
+A declared wait is not a guarantee. What T3 did with a Claude thread in a trial on 24 December 2026
+(0.1.18-nightly.20261223.6701). A run that ends normally was not part of the trial:
+
+| What happens | Turn ended, run declared | Turn ended, run not declared | In the middle of a turn |
+| --- | --- | --- | --- |
+| The Claude process is killed | T3 stores a note of the loss and wakes the thread | T3 stores a note of the loss, no wake | the turn ends as `failed`, nobody wakes it |
+| T3 itself crashes and starts again | T3 stores a note of the loss and wakes the thread | not tried | the turn goes on by itself |
+| The settings of the profile change | the run is gone, no note, no wake | the same | the turn ends as `failed`, nobody wakes it |
+| The run never ends | not tried | nobody noticed in 6 minutes | - |
+
+T3 can count a run as declared without the call. In the trial it did so for `sleep 1500; echo ...`, but not for
+`sleep infinity`. From T3's source, not tried: it does so for a Monitor too. Do not rely on it, declare the run.
+
+A changed display name of a profile disturbed nothing, and sessions on other profiles went on. When a child's turn failed
+this way, its parent was told. From T3's source, not tried: the wake needs the setting
+`continueThreadsAfterServerUpdate`, and it does not happen for a thread that is settled, archived, snoozed or holds an
+open question. So after any wake, check what is really there before you go on, and give a background run a
+limit of its own.
+
 ## The T3 v2 wake contract
 
 T3 Code v2 wakes a thread on the events below. A red check does wake the thread (verified live on T3 v2, Epoch 13),
