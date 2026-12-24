@@ -35,6 +35,7 @@ done
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "line-board: cannot load git-clean.sh" >&2; exit 2; }
 git_env_scrub
+[ "$TSV" -eq 1 ] || command -v column >/dev/null 2>&1 || { echo "line-board: column not found" >&2; exit 2; }
 for tool in git jq node; do command -v "$tool" >/dev/null 2>&1 || { echo "line-board: $tool not found" >&2; exit 2; }; done
 for lib in prim handover-path go-gate go-head-nogo non-gating-contexts timeout-bin; do
     # shellcheck source=/dev/null
@@ -146,6 +147,7 @@ read_branch_answers() {
             fi
         elif [ "$R_WORD" = GO ]; then BRANCH_GO=$R_QID
         else NOGO=$R_QID; fi
+        [[ $R_AT < $NEWEST_AT ]] || NEWEST_AT=$R_AT
     done 4<<< "$(awk -F'\t' -v b="$branch" '$1 == b' <<< "$BRANCH_FILES")"
 }
 nogo_why() {
@@ -270,7 +272,7 @@ if [ -z "$V_WHY" ] && [ -n "$DB" ]; then
     REFS=$(git for-each-ref --format='%(refname)%09%(objectname)' refs/heads refs/remotes/origin | sed -E 's,^refs/(heads|remotes/origin)/,,' | awk -F'\t' '!seen[$1]++')
 fi
 ticket_of() { grep -oiE '[a-z][a-z0-9]*-[0-9]+' <<< "$1" | head -n 1 | tr '[:lower:]' '[:upper:]'; }
-forget_answers() { JUDGE_GO="" NOGO="" BAD="" BRANCH_GO="" OLD="" OLD_AT="" act="" why="" judge="-"; }
+forget_answers() { NEWEST_AT="" JUDGE_GO="" NOGO="" BAD="" BRANCH_GO="" OLD="" OLD_AT="" act="" why="" judge="-"; }
 
 [ -n "$DB" ] || row UNKNOWN - - - - - - - "$DB_WHY"
 while IFS=$'\t' read -r _ pr branch ticket head <&3; do
@@ -334,11 +336,11 @@ while IFS= read -r branch <&3; do
     ! git merge-base --is-ancestor "$head" refs/remotes/origin/main 2>/dev/null || continue
     forget_answers
     read_branch_answers "$branch" "$head"
-    [ -n "$BAD$NOGO$BRANCH_GO" ] || [[ $OLD_AT > $SINCE ]] || continue
+    [ -n "$BAD" ] || [[ $NEWEST_AT > $SINCE ]] || continue
     ticket=$(ticket_of "$branch")
     hold=$(open_hold "$ticket" "")
     if [ -n "$BAD" ]; then judge="?"; elif [ -n "$NOGO" ]; then judge="NO-GO $NOGO"; elif [ -n "$BRANCH_GO" ]; then judge="GO $BRANCH_GO"; else judge=$OLD; fi
-    if [ -n "$DB_WHY" ]; then act=UNKNOWN why=$DB_WHY
+    if [ -n "$DB_WHY$GH_WHY" ]; then act=UNKNOWN why=${DB_WHY:-$GH_WHY}
     elif [ -n "$hold" ]; then act=WAIT why=$hold
     elif [ -n "$BAD" ]; then act=UNKNOWN why=$BAD
     elif [ -n "$NOGO" ]; then act=WAIT why=$(nogo_why "$NOGO" "$head")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: one command shows what each open PR and judged branch waits for, says MERGE only for a head that go.sh has signed and whose checks pass again, and changes no file (https://github.com/yotamleo-org/Himmel).
+# evidence: one command shows what each open PR and judged branch waits for, says MERGE only for a head that go.sh has signed and whose checks pass again, and a plain run changes no file (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/handover/chief-kit/line-board.sh::elif [ "$go" = "?" ]
 # not-shown: the live GitHub read and a real ready-check run, since the sandbox has no network (https://cli.github.com/manual/gh_pr_list)
