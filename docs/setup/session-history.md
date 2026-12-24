@@ -168,8 +168,12 @@ under your Codex home, one at a time.
 - A database's age is the later of the database and its `-wal` file. Its
   `-wal` and `-shm` files are not copied on their own. Opening a database that
   has write-ahead rows makes SQLite rewrite its `-shm` index file; the database
-  and its `-wal` file are never changed, and a closed database gets no new file
-  beside it.
+  and its `-wal` file are never changed. A closed database gets no new file
+  beside it, unless write-ahead rows were left behind, for example by a crash:
+  then SQLite may create the `-shm` file again.
+- A database whose last write was cut off in the middle (a `-journal` file that
+  still has to be rolled back) is named as `FAILED` and not copied. Open it once
+  with the program that owns it, then run the copy again.
 - Not copied: the `brain` step files and `.jsonl` logs. They are not in the
   `conversations` folder, and this page does not copy them.
 - The script copies only; it never deletes a source file. Deleting old

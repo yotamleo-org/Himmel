@@ -276,6 +276,7 @@ case "$*" in *.backup*) [ -z "${SHIM_WRITE:-}" ] || touch "$SHIM_WRITE" ;; esac
 exit "$rc"
 SHIM
 chmod +x "$WORK/shim/sqlite3"
+export SHIM_WRITE=
 ASRC="$WORK/agy"
 ADEST="$WORK/agy-archive"
 rm -rf "$ASRC" "$ADEST"
@@ -343,8 +344,31 @@ out="$(SHIM_WRITE="$q" run --kind antigravity --source "$ASRC" --dest "$ADEST")"
 touch -d "60 days ago" "$q"
 out="$(SHIM_WRITE="$q-wal" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 3 ] && [ ! -s "$ADEST/ledger.tsv" ] && pass "a new turn in the write-ahead file: the same" || fail "changed write-ahead file rc=$rc: $out"
-out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"
-grep -q 'nothing to copy' <<< "$out" && pass "an old database with a fresh write-ahead file is too young to copy" || fail "copied a database in use: $out"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'nothing to copy' <<< "$out" && pass "an old database with a fresh write-ahead file is too young to copy" || fail "copied a database in use: $out"
+
+echo "== antigravity: a database left in the middle of a write is refused and named"
+rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC" "$WORK/torn"
+cat > "$WORK/torn.py" <<'PY'
+import shutil, sqlite3, sys
+live, store = sys.argv[1:3]
+c = sqlite3.connect(live, isolation_level=None)
+c.execute("PRAGMA journal_mode=DELETE")
+c.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+c.executemany("INSERT INTO t (v) VALUES (?)", [("kept " + "x" * 900,) for i in range(200)])
+c.execute("PRAGMA cache_size=2")
+c.execute("BEGIN")
+c.execute("UPDATE t SET v = 'half ' || v")
+for end in ("", "-journal"):
+    shutil.copyfile(live + end, store + end)
+c.execute("ROLLBACK")
+PY
+python3 -I "$WORK/torn.py" "$WORK/torn/t.db" "$ASRC/torn.db" || fail "setup: no torn database"
+touch -d "60 days ago" "$ASRC/torn.db" "$ASRC/torn.db-journal"
+[ "$(sq "file:$ASRC/torn.db?immutable=1" "SELECT count(*) > 0 FROM t WHERE v LIKE 'half %'" 2>/dev/null)" = 1 ] && pass "without its journal the database shows rows that were never committed" || fail "the fixture holds no uncommitted row"
+abefore="$(asnap)"
+out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
+[ "$rc" -eq 1 ] && grep -q 'FAILED torn.db' <<< "$out" && [ ! -e "$ADEST/torn.db.zst" ] && [ ! -s "$ADEST/ledger.tsv" ] && [ "$(asnap)" = "$abefore" ] && pass "refused, named, not copied, and the source is as it was" || fail "torn database rc=$rc: $out"
 
 echo "== antigravity: a database that will not open is refused and named"
 rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"

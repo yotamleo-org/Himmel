@@ -205,7 +205,7 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
         bak="$WORK/backup.db"
         rm -f "$bak"
         db="$src"
-        if [ ! -s "$src-wal" ]; then
+        if [ ! -s "$src-wal" ] && [ ! -s "$src-journal" ]; then
             db="${src//%/%25}"; db="${db//\?/%3f}"; db="file:${db//#/%23}?immutable=1"
         fi
         if ! (cd "$WORK" && sqlite3 -init /dev/null -readonly -cmd '.timeout 5000' "$db" ".backup backup.db") >/dev/null 2> "$WORK/backup.err"; then

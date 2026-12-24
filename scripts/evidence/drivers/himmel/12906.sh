@@ -25,6 +25,7 @@ zstd -q --rm "$w/codex/rollout-zst.jsonl" -o "$w/codex/rollout-zst.jsonl.zst"
 printf 'not a zstd stream' > "$w/codex/rollout-corrupt.jsonl.zst"
 rm "$w/codex/rollout-corrupt.jsonl"
 touch -d "60 days ago" "$w"/codex/rollout-*
+sq() { sqlite3 -init /dev/null "$@"; }
 src_sum() { (cd "$1" && find . -type f ! -name '*-shm' -exec sha256sum {} + | sort | sha256sum); }
 codex_before="$(src_sum "$w/codex")"
 
@@ -41,10 +42,10 @@ zstd -t -q "$w/codex-out/rollout-top.jsonl.zst" || fail "the top-level copy fail
 [ "$(src_sum "$w/codex")" = "$codex_before" ] || fail "the codex source changed"
 
 echo "2. codex: a session renamed to .jsonl.zst after the first run"
-touch -r "$w/codex/rollout-top.jsonl" "$w/ref-top"
+touch -r "$w/codex/rollout-top.jsonl" "$w/ref-top" || fail "the time of the session could not be kept"
 zstd -q --rm "$w/codex/rollout-top.jsonl" -o "$w/codex/rollout-top.jsonl.zst" || fail "the session could not be renamed"
 [ ! -e "$w/codex/rollout-top.jsonl" ] || fail "the session kept its old name"
-touch -r "$w/ref-top" "$w/codex/rollout-top.jsonl.zst"
+touch -r "$w/ref-top" "$w/codex/rollout-top.jsonl.zst" || fail "the time of the session could not be set back"
 rows="$(wc -l < "$w/codex-out/ledger.tsv")"
 rm "$w/codex/rollout-corrupt.jsonl.zst"
 out="$(bash "$tool" --kind codex --source "$w/codex" --dest "$w/codex-out" 2>&1)"; rc=$?
@@ -77,7 +78,7 @@ touch -d "60 days ago" "$w"/agy/conv.db*
 agy_before="$(src_sum "$w/agy")"
 mkdir "$w/plain"
 cp "$w/agy/conv.db" "$w/plain/c.db"
-[ "$(sqlite3 "$w/plain/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" = 10 ] || { touch "$w/stop"; fail "a plain cp of the database does not hold its 10 older rows alone, so the fixture is not live"; }
+[ "$(sq "$w/plain/c.db" 'SELECT count(*) FROM t' 2>/dev/null)" = 10 ] || { touch "$w/stop"; fail "a plain cp of the database does not hold its 10 older rows alone, so the fixture is not live"; }
 out="$(bash "$tool" --kind antigravity --source "$w/agy" --dest "$w/agy-out" 2>&1)"; rc=$?
 printf '%s\n' "$out" | tail -3
 agy_after="$(src_sum "$w/agy")"
@@ -86,9 +87,9 @@ wait "$holder"
 [ "$rc" -eq 0 ] || fail "the antigravity run exited $rc"
 zstd -t -q "$w/agy-out/conv.db.zst" || fail "no valid compressed database copy"
 zstd -dc "$w/agy-out/conv.db.zst" > "$w/open.db"
-echo "   rows in the copy: $(sqlite3 "$w/open.db" 'SELECT count(*) FROM t')"
-[ "$(sqlite3 "$w/open.db" 'SELECT count(*) FROM t')" = 110 ] || fail "the database copy does not hold all 110 rows"
-[ "$(sqlite3 "$w/open.db" 'PRAGMA integrity_check')" = ok ] || fail "the database copy does not open cleanly"
+echo "   rows in the copy: $(sq "$w/open.db" 'SELECT count(*) FROM t')"
+[ "$(sq "$w/open.db" 'SELECT count(*) FROM t')" = 110 ] || fail "the database copy does not hold all 110 rows"
+[ "$(sq "$w/open.db" 'PRAGMA integrity_check')" = ok ] || fail "the database copy does not open cleanly"
 
 echo "4. the database source is unchanged"
 [ "$agy_after" = "$agy_before" ] || fail "the antigravity source changed"
