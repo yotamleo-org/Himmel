@@ -202,6 +202,19 @@ test("13481: Needs you says nothing about an old Jira copy, a missing ledger or 
   }
 });
 
+test("13481: the link to Fleet health finds it, with the reason, when the first read failed", async () => {
+  await onPage("#/status?health=1", async () => new Response("no", { status: 500 }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).toContain("Fleet health 1 thing for the chief.");
+      expect(host.textContent).toContain("This list could not be read: The status could not be read: the server answered 500.");
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("the browser test drives every view the page offers", () => {
   const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
   for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));

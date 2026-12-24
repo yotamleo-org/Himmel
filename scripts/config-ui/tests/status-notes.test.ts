@@ -238,6 +238,19 @@ test("13481: only the cards of a failed read are marked as old, and a ready item
   expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "failed" } }))).toBe("");
 });
 
+test("13481: Fleet health says why the list was not read, so the link never opens on nothing", () => {
+  const rows: [object, string][] = [
+    [{ state: "failed", reason: "1 line of the owed ledger cannot be read." }, "This list could not be read: 1 line of the owed ledger cannot be read."],
+    [{ state: "failed" }, "This list could not be read."],
+    [{ state: "ok", outsideMissing: true }, "Some places could not be read, so this list may be incomplete."],
+  ];
+  for (const [owed, words] of rows) {
+    const box = health(needs({ owed }));
+    expect(lines(box)).toEqual([`${words}Chief acts`]);
+    expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here. The list may be incomplete.");
+  }
+});
+
 test("13481: a missing ledger has its line in Fleet health", () => {
   const box = health(needs({ owed: { state: "absent" } }));
   expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");

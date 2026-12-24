@@ -243,6 +243,8 @@ export function fleetHealth(needs) {
     line("not-ready", "info", notReady.length === 1 ? "1 item is marked for you, but is not ready" : `${notReady.length} items are marked for you, but are not ready`,
       [...why].flatMap(([words, refs], i) => [...(i ? [" "] : []), ...refList(refs), `. ${words}`]));
   }
+  const why = owed.state === "failed" && owed.reason ? `${UNREAD.slice(0, -1)}: ${owed.reason.replace(/[.\s]+$/, "")}.` : unreadWords(owed);
+  if (why) line("unread", "warn", why, []);
   if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
   const n = rows.children.length;
   summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));

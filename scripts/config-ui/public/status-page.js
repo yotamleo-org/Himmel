@@ -140,7 +140,7 @@ export function statusPage(page) {
     const box = make("div", "w21-none", failed || unknown || (ui.v ? `Reading ${versionName({ name: ui.v })}…` : "Reading the status…"));
     box.setAttribute("role", "status");
     if (unknown) box.append(btn("w21-chip", "Open the running version", () => go({ v: "" })));
-    return [make("h1", "", "Status"), box];
+    return [make("h1", "", "Status"), box, ...(failed && ui.health === "1" ? [health()] : [])];
   }
   function draw(moved = false) {
     if (!host) return;
