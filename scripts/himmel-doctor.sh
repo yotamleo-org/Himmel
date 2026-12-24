@@ -5601,7 +5601,7 @@ check_c118_sudo_chat() {
     elif [ "$n" -eq 3 ] && [[ $out != *$'\n'* ]] && [[ $out == "result=members chat="*" operator=yes sudo_bot=yes bridge_bot=yes count=3" ]]; then
         emit OK C118-sudo-chat "the sudo chat has 3 members (you, the sudo bot and the bridge bot)"
     elif [ "$n" -le 2 ] && [[ $out == *" operator="* && $out != *" operator=yes "* ]]; then
-        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members and Telegram does not confirm you as one of them: somebody else there can read a nonce" "open the sudo asks group with your own account and remove everyone but yourself and the sudo bot. If you are in it, make the sudo bot an administrator of the group, so Telegram answers for the other members"
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members and Telegram does not confirm you as one of them, so who can read a nonce there is not known" "open the sudo asks group with your own account and remove everyone but yourself and the sudo bot. If you are in it, make the sudo bot an administrator of the group, so Telegram answers for the other members"
     elif [ "$n" -gt 2 ]; then
         emit FAIL C118-sudo-chat "the sudo chat $chat has $n members, not confirmed as only you, the sudo bot and this station's bridge bot: anyone else there can read a nonce" "remove every other member from the sudo asks group. For the bridge bot to stay, set bridge_bot_id in $cfg to its numeric id and re-install afk-sudo: sudo bash scripts/lib/afk-sudo/install.sh $(id -un). If this still fails, make the sudo bot an administrator of the group, so Telegram answers for the other members"
     else
