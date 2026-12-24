@@ -45,7 +45,8 @@ import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
 
-const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
+const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')
+  .replace('## Proof\nfilled', '## Proof\nfilled\nRepro: reproduced — a.sh exits 1');
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 
@@ -172,7 +173,7 @@ describe('create — Bug default fixVersion wiring', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function createFields(args: string[]) {
@@ -194,8 +195,8 @@ describe('create — Bug default fixVersion wiring', () => {
     { id: '3', name: 'v1.0.2', released: false },
   ];
   const withVersions = (versions: unknown) =>
-    mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? versions : { key: 'ACME-1' },
+    mockRequest.mockImplementation(async (method: string, path: string) =>
+      method === 'GET' && !path.startsWith('/search/jql') ? versions : { key: 'ACME-1', issues: [] },
     );
   const postedFields = () => {
     const call = mockRequest.mock.calls.find((c) => c[0] === 'POST');
@@ -237,9 +238,9 @@ describe('create — Bug default fixVersion wiring', () => {
   });
 
   it('files with no fixVersion and a warning when the versions cannot be read', async () => {
-    mockRequest.mockImplementation(async (method: string) => {
-      if (method === 'GET') throw new Error('boom');
-      return { key: 'ACME-1' };
+    mockRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET' && !path.startsWith('/search/jql')) throw new Error('boom');
+      return { key: 'ACME-1', issues: [] };
     });
     await createFields(['--type', 'Bug', '--gate', 'receipt']);
     expect(postedFields().fixVersions).toBeUndefined();
@@ -329,7 +330,7 @@ describe('create — plain block rule', () => {
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
       throw new Error(`exit ${c}`);
     }) as never);
-    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function run(args: string[]) {
@@ -1605,6 +1606,31 @@ describe('create — Bug placement', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('labels an unverified Bug needs-repro', async () => {
+    await file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'Repro: unverified — no rig'));
+    expect(created()!['labels']).toContain('needs-repro');
+  });
+
+  it('labels nothing on a reproduced Bug', async () => {
+    await file();
+    expect(created()!['labels'] ?? []).not.toContain('needs-repro');
+  });
+
+  it('refuses a Bug with no Repro line before any write', async () => {
+    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    await expect(file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'it looks broken'))).rejects.toThrow('exit');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/Repro: reproduced — .*Repro: unverified — /s));
+  });
+
+  it('--skeleton --type Bug shows the Repro line', async () => {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', '--type', 'Bug', '--skeleton']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Repro: reproduced — '));
+  });
+
   it('files a Bug with no placement flag into the backlog by rule M: status Backlog, no version', async () => {
     await file();
     expect(created()!['fixVersions']).toBeUndefined();
@@ -2837,7 +2863,7 @@ describe('create --residual-of is placed by the door', () => {
 
 describe('create — duplicate gate', () => {
   type Open = { key: string; summary: string };
-  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: boolean };
+  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: { only: string; message: string } };
   const TITLE = 'Ship loop: refuse a duplicate ticket at filing';
   const NEAR = 'Ship loop: refuse a duplicate ticket when filing';
   let searches: string[];
@@ -2852,7 +2878,7 @@ describe('create — duplicate gate', () => {
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
+        if (o.searchFails && jql.includes(o.searchFails.only)) throw new Error(o.searchFails.message);
         const rows = jql.includes('linkedIssues') ? o.siblings : jql.includes('summary ~') ? o.titleHits : undefined;
         return { issues: (rows ?? []).map((r) => ({ key: r.key, fields: { summary: r.summary } })) };
       }
@@ -2978,11 +3004,25 @@ describe('create — duplicate gate', () => {
     expect(stderr()).toMatch(/extend ACME-60 with jira comment/);
   });
 
-  it('a search that fails files the ticket and says the check did not run', async () => {
-    play({ searchFails: true });
+  it.each([
+    ['open follow-up', 'linkedIssues', 'HTTP 400: bad JQL'],
+    ['open follow-up', 'linkedIssues', 'HTTP 500: server error'],
+    ['open follow-up', 'linkedIssues', 'fetch failed'],
+    ['close title', 'summary ~', 'HTTP 400: bad JQL'],
+    ['close title', 'summary ~', 'HTTP 500: server error'],
+    ['close title', 'summary ~', 'fetch failed'],
+  ])('a failed %s search (on %s: %s) refuses the create', async (_name, only, message) => {
+    play({ searchFails: { only, message } });
+    await expect(file(...FU)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
+  });
+
+  it('every duplicate search quotes the project key', async () => {
+    play();
     await file(...FU);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+    expect(searches.length).toBeGreaterThanOrEqual(2);
+    expect(searches.every((j) => j.includes('project = "ACME"'))).toBe(true);
   });
 });
 
@@ -3080,14 +3120,13 @@ describe('create — topic search over open tickets', () => {
       { type: 'paragraph', content: [{ type: 'text', text: 'because' }] },
     ],
   });
-  const play = (o: { searchFails?: boolean } = {}) => {
+  const play = () => {
     searches = [];
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
         const rows = jql.includes('text ~') ? held : [];
         return {
           issues: rows.map((r) => ({
@@ -3125,7 +3164,7 @@ describe('create — topic search over open tickets', () => {
     expect(stderr()).toMatch(/ACME-11001.*To Do.*extend ACME-11001 with jira comment, or pass --new-reason <why>/s);
     expect(stderr()).not.toMatch(/ACME-9000/);
     expect(created()).toBe(false);
-    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = ACME/.test(j))).toBe(true);
+    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = "ACME"/.test(j))).toBe(true);
   });
 
   it('the closest candidates are printed best first, with key, title and status', async () => {
@@ -3187,12 +3226,16 @@ describe('create — topic search over open tickets', () => {
     expect(searches).toEqual([]);
   });
 
-  it('a topic search that fails files the ticket and says the check did not run', async () => {
-    held = [HELD_11001];
-    play({ searchFails: true });
-    await fileTopic(NEW_TITLE, NEW_WHAT);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+  it.each(['HTTP 400: bad JQL', 'HTTP 500: server error', 'fetch failed'])('a topic search that fails (%s) refuses the create', async (message) => {
+    play();
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.startsWith('/search/jql') && decodeURIComponent(path).includes('text ~')) throw new Error(message);
+      return base(method, path, body);
+    });
+    await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
   });
 
   const CASE_1_TITLE = 'Safety & enforcement: the live-settings guard refuses a read-only command that names no settings file';
