@@ -7,9 +7,14 @@ set -u
 
 suite=scripts/hooks/test-guard-worker-cache-ttl.sh
 [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
-git rev-parse --show-toplevel >/dev/null 2>&1 || git init -q . || { echo "setup: no git checkout"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13338.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+made_git=""
+trap 'rm -rf "$w" ${made_git:+"$made_git"}' EXIT
+if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+    [ ! -e .git ] || { echo "setup: unusable .git here"; exit 2; }
+    made_git="$PWD/.git"
+    git init -q . || { echo "setup: no git checkout"; exit 2; }
+fi
 TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
 rc=$?
 bad=""
@@ -34,7 +39,7 @@ for row in \
 done
 
 echo "== whole suite exit $rc"
-[ "$rc" = 0 ] || { bad="$bad suite-rc$rc"; grep '^  FAIL ' "$w/out" | cut -c1-100; }
+[ "$rc" = 0 ] || { bad="$bad suite-rc$rc"; { grep '^  FAIL ' "$w/out" || tail -n 5 "$w/out"; } | cut -c1-100; }
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
