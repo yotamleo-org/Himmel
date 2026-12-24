@@ -1045,6 +1045,9 @@ quoting="$(oadd)"; quoted="$(oadd)"
 oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1
 oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1"
+noart="$(oadd)"; before="$(cat "$OF")"
+oclose --chief Z --id "$noart" --proof-result OVERTAKEN --ruling ruled --proof-artifact '' >/dev/null 2>&1; rc=$?
+check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")" "2|$before"
 unset OWE_JIRA_CLI
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }

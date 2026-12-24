@@ -22,7 +22,7 @@ OWE_ARGV=("$@")
 CMD="$1"; shift
 BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0; HAVE_PROOF_FLAG=0; HAVE_KIND=0; HAVE_IDENTITY=0
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
-PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""; RULING=""; HAVE_RULING=0
+PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""; RULING=""; HAVE_RULING=0; HAVE_ARTIFACT=0
 FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
 WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""; FIX_SHA=""
 while [ "$#" -gt 0 ]; do
@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
         --key) [ "$#" -ge 2 ] || usage; KEY="$2"; HAVE_KEY=1; shift 2 ;;
         --id) [ "$#" -ge 2 ] || usage; ID="$2"; shift 2 ;;
         --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
-        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
+        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; HAVE_PROOF_FLAG=1; HAVE_ARTIFACT=1; shift 2 ;;
         --ruling) [ "$#" -ge 2 ] || usage; RULING="$2"; HAVE_RULING=1; HAVE_PROOF_FLAG=1; shift 2 ;;
         --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
         --superseded-by) [ "$#" -ge 2 ] || usage; SUPERSEDED_BY="$2"; HAVE_SUP=1; shift 2 ;;
@@ -400,7 +400,7 @@ case "$CMD" in
                 [[ $RULING =~ [^[:space:]] ]] || { echo "owe: closing row $ID as OVERTAKEN needs --ruling <the ruling text>" >&2; exit 2; }
                 case "$RULING" in *[[:cntrl:]]*) echo "owe: --ruling must be one line with no control character" >&2; exit 2 ;; esac
                 check_chief
-                [ -z "$PROOF_ARTIFACT" ] || { echo "owe: --proof-result OVERTAKEN takes no --proof-artifact: nothing was run" >&2; exit 2; }
+                [ "$HAVE_ARTIFACT" -eq 0 ] || { echo "owe: --proof-result OVERTAKEN takes no --proof-artifact: nothing was run" >&2; exit 2; }
             elif [ "$HAVE_RULING" -eq 1 ]; then
                 echo "owe: --ruling goes only with --proof-result OVERTAKEN" >&2; exit 2
             fi
