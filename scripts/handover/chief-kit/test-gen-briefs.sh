@@ -416,6 +416,15 @@ mkdir -p "$WORK/b3"; : > "$WORK/b3/launch-N901.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/coll.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'launch-N901.sh already exists' "$WORK/coll.err" && [ ! -s "$WORK/b3/launch-N901.sh" ] && ! ls "$WORK/b3"/*.md >/dev/null 2>&1 && pass "an existing launcher is refused before anything is written" || fail "launcher collision rc=$rc"
 
+if [ "$(id -u)" = 0 ]; then
+    echo "SKIP unwritable launch folder row (root writes anywhere)"
+else
+    mkdir -p "$WORK/b3w/launch"; chmod 555 "$WORK/b3w/launch"
+    python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3w" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ro.err"; rc=$?
+    chmod 755 "$WORK/b3w/launch"
+    [ "$rc" = 1 ] && grep -q 'cannot be written' "$WORK/ro.err" && ! ls "$WORK/b3w"/*.md >/dev/null 2>&1 && pass "an unwritable launch folder is refused before any brief is written" || fail "unwritable launch folder rc=$rc"
+fi
+
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); d=dict(l[0]); d["label"]="N999"; d["keys"]=["'"$KP"'-9999"]; l.append(d); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/dupbr.json"
 python3 "$SUT" "$WORK/dupbr.json" --base 4ccb59d --chief BZ --bucket "$WORK/b4" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/dupbr.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'duplicate worker branches' "$WORK/dupbr.err" && pass "two workers sharing a branch are refused" || fail "dup branch rc=$rc"
