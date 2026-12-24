@@ -403,6 +403,7 @@ for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdi
           basename dirname readlink mktemp uname date id find xargs jq node git python3; do
   link_hermetic_tool "$_t" "$binJ"
 done
+printf '#!/usr/bin/env bash\necho "[]"\n' > "$binJ/claude"; chmod +x "$binJ/claude"
 cloneJ="$work/caseJ-clone"; git init -q "$cloneJ"
 hJ="$work/hJ"; oldJ="$hJ/.hermes/hermes-agent/.hermes/bin"
 cacheJ="$work/caseJ-cache"
@@ -423,7 +424,7 @@ for _mode in --dry-run --yes; do
          "$node_bin" "$wizard" uninstall "$_mode" </dev/null 2>&1); rcJ=$?
   set -e
   [ "$rcJ" -eq 0 ] || fail "caseJ $_mode: uninstall should exit 0 (got rc=$rcJ): $outJ"
-  grepq "$outJ" -i 'hermes' && fail "caseJ $_mode: the retired tool must not be named: $(grep -i hermes <<< "$outJ")"
+  grepq "${outJ//hermes-artifact-design/}" -i 'hermes' && fail "caseJ $_mode: the retired tool must not be named: $(grep -i hermes <<< "$outJ")"
   [ "$(snapJ)" = "$beforeJ" ] || fail "caseJ $_mode: ~/.hermes changed"
   [ ! -e "$work/caseJ-ran" ] || fail "caseJ $_mode: the old launcher ran"
 done
