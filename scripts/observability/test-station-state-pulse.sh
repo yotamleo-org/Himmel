@@ -429,7 +429,7 @@ check "30 and installs no unit" "$(find "$W/units" -type f 2>/dev/null | wc -l |
 out="$(PATH="$W/noflock" bash "$SCRIPT" arm --dry-run 2>&1)"; rc=$?
 check "30 a dry run refuses too" "$rc" 2
 
-mkdir -p "$W/node/scripts/hooks"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/node/scripts/hooks/"
+mkdir -p "$W/node/scripts/hooks"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/node/scripts/hooks/"; ln -s "$REPO_ROOT/scripts/lib" "$W/node/scripts/lib"
 run_node() { out="$(PULSE_REPO="$W/node" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; rm -f "$W/node/package.json"; run_node
