@@ -943,8 +943,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   const probeGemini = Boolean(
     cooling.has('anthropic')
     || ask.provider === 'google-antigravity'
-    || String(ask.named_lane ?? '').startsWith('antigravity-t3')
-    || Boolean(ask.exclude_family),
+    || String(ask.named_lane ?? '').startsWith('antigravity-t3'),
   );
   const statuses = deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini });
   snapshot.lanes = {
@@ -1116,10 +1115,10 @@ export function laneOfInstance(instance) {
   return null;
 }
 
-function findModelLaneId(registry, model) {
+function findModelLaneId(registry, model, lane = null) {
   const given = String(model ?? '').toLowerCase();
   const nonClaude = (registry.lanes ?? []).find((l) => l.class !== 'claude-tier' && (l.models ?? []).some((m) => m.id === given));
-  return nonClaude?.id ?? null;
+  return familyOf(given) === 'anthropic' && lane !== nonClaude?.id ? null : nonClaude?.id ?? null;
 }
 
 function compareNative(route, given, claudeAlias, isChief, instLane, add) {
@@ -1136,7 +1135,7 @@ function compareNative(route, given, claudeAlias, isChief, instLane, add) {
 }
 
 function compareCrossLane(table, registry, route, ask, given, baseRow, instLane, isChief, differences, add) {
-  const targetLaneId = instLane ?? findModelLaneId(registry, given.model);
+  const targetLaneId = instLane ?? findModelLaneId(registry, given.model, given.lane);
   const baseLaneId = baseChainEntryForLane(targetLaneId);
   const chainName = ask.role === 't3' && baseRow?.thread_chain ? baseRow.thread_chain : (baseRow?.chain ?? 'helper');
   const rec = baseLaneId ? resolveModel(registry, { lane: baseLaneId, modelClass: route.class, chain: chainName, effort: route.effort, kind: ask.kind, liftFloor: true }) : null;

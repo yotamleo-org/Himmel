@@ -597,10 +597,11 @@ The router and resolver read the same two pools (`runBankStatus` in
 `scripts/lanes/resolve.mjs`): each model gets the verdict of its own pool, an empty
 pool marks only the models that draw it spent, and a pool that cannot be read stays
 unknown rather than funded. The lane `antigravity-t3` itself reads open while either pool
-is open, so a spent Gemini pool fails over to `antigravity-third-party` and the reverse; an
-ask with `--exclude-family` also probes Antigravity, and excludes by the model's vendor
-family, so `claude-opus-5-5` on this lane never counts as outside `anthropic`. When the first pool cannot be read, `agy` itself is
-blind, so the second pool is not probed.
+is open, so a spent Gemini pool fails over to `antigravity-third-party` and the reverse.
+`--exclude-family` excludes by the model's vendor family, so `claude-opus-5-5` on this
+lane never counts as outside `anthropic`. A pool whose figure is missing doesn't stop the
+reading of the other one; when `agy` itself fails (missing, not signed in, timed out), the
+second pool is not probed.
 
 **When to send Claude work to this lane.** While Claude usage runs low and the
 third-party pool has room, work for Opus at `medium` or `high` effort can go to

@@ -146,8 +146,6 @@ run "CR2: inherited Codex caller omitting providerInstanceId refuses claude-sonn
     '{"himmel_lane":"codex","tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: build","role":"implementation","target":{"model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}}'
 mkdir -p "$TMP/t3cfg/userdata"
 printf '{"providerInstances":{"teamAgy":{"driver":"antigravity"},"teamGrok":{"driver":"grok"},"teamCodex":{"driver":"codex"},"claudeWorker":{"driver":"claudeAgent"}}}\n' >"$TMP/t3cfg/userdata/settings.json"
-mkdir -p "$TMP/t3cfg/userdata"
-printf '{"providerInstances":{"teamAgy":{"driver":"antigravity"},"teamGrok":{"driver":"grok"},"teamCodex":{"driver":"codex"},"claudeWorker":{"driver":"claudeAgent"}}}\n' >"$TMP/t3cfg/userdata/settings.json"
 run "CR2: custom providerInstances driver antigravity admits ranked claude-opus-5-5 on design" 0 - \
     "$(launch 'ROUTE: design' claude-opus-5-5 high teamAgy thought_level)" T3CODE_HOME="$TMP/t3cfg"
 run "CR2: custom providerInstances driver antigravity admits Carbon on design" 0 - \

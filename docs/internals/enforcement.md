@@ -6835,7 +6835,8 @@ Tests: `scripts/telegram/{router,auto-action,poller}.test.ts` (bun) +
 ## Claude invocation billing
 
 Subscription-authenticated `claude -p` / `--print` / `--bg` draws from the
-**same** 5-hour/weekly subscription usage budget as interactive sessions:
+**same** 5-hour/weekly subscription usage budget as interactive sessions (Claude models
+in Antigravity: [Antigravity pools](#antigravity-pools-and-the-claude-bank-fallback)):
 
 - Anthropic's Help Center says the Agent SDK, `claude -p` and third-party apps
   still draw from subscription limits.
@@ -6916,7 +6917,9 @@ usage counters, so counting lines instead of requests inflates the total by
 
 The Antigravity subscription holds two quota pools with separate 5-hour and
 weekly buckets; `scripts/lanes/lanes.json` names each model's pool in
-`quota.bank`:
+`quota.bank`. A Claude or GPT model run through `antigravity-t3` draws the
+Antigravity pool below, not the Anthropic 5-hour or weekly budget and not the
+Codex weekly budget:
 
 | Bank | `agy usage` group | Models |
 |---|---|---|

@@ -899,6 +899,15 @@ test('antigravity pools: a pool probed once serves every model that draws it', a
   assert.deepEqual([...calls].sort(), ['Claude and GPT models', 'Gemini Models']);
 });
 
+test('antigravity pools: a Gemini pool without a figure leaves the third-party pool readable', async () => {
+  const { runBankStatus } = await import('../resolve.mjs');
+  for (const [reason, claude, probes] of [['unreadable-usage-json', 'funded', 2], ['agy-not-signed-in', 'unknown', 1], ['probe-failed-or-timed-out', 'unknown', 1]]) {
+    const calls = [];
+    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': `UNKNOWN reason=${reason}`, 'Claude and GPT models': 'ADMIT' }, calls), { probeGemini: true });
+    assert.deepEqual([s.get('gemini-4-neon').guardState, s.get('claude-opus-5-5').guardState, calls.length], ['unknown', claude, probes], reason);
+  }
+});
+
 test('antigravity pools: when agy cannot be read the second pool is not probed and stays unknown', async () => {
   const { runBankStatus } = await import('../resolve.mjs');
   const calls = [];
@@ -919,14 +928,4 @@ test('antigravity pools: the lane is open while either pool has headroom and eac
   assert.deepEqual(at('EMPTY', 'EMPTY'), ['spent', 'spent', 'spent'], 'both pools spent closes the lane');
   assert.equal(at('ADMIT', undefined)[0], 'funded');
   assert.equal(at('EMPTY', undefined)[0], 'unknown', 'a spent pool beside an unreadable one is not a closed lane');
-});
-
-test('antigravity pools: the design, creative and chief threads read the antigravity-t3 lane verdict they delegate to', async () => {
-  const { runBankStatus } = await import('../resolve.mjs');
-  const at = (gemini, third) => {
-    const s = runBankStatus('/repo', {}, REG, poolRun({ 'Gemini Models': gemini, 'Claude and GPT models': third }), { probeGemini: true });
-    return ['antigravity-t3', 'antigravity-t3-design', 'antigravity-t3-creative', 'antigravity-t3-chief'].map((id) => s.get(id)?.guardState);
-  };
-  assert.deepEqual(at('EMPTY', 'ADMIT'), ['funded', 'funded', 'funded', 'funded'], 'a spent Gemini pool fails over for the delegating threads too');
-  assert.deepEqual(at('EMPTY', 'EMPTY'), ['spent', 'spent', 'spent', 'spent']);
 });

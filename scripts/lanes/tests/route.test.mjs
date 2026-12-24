@@ -1070,8 +1070,7 @@ test('a named lane needs the model the caller names', () => {
 test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
   const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
   for (const same of ['sonnet', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-5-6[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
-  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
-  assert.equal(out(helper('claude-sonnet-5-5')).route.lane, 'antigravity-t3');
+  for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
   assert.equal(cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--instance', 'claudeAgent']).status, 1);
   assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
   assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);

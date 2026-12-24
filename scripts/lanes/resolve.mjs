@@ -362,16 +362,17 @@ function probePool(repoRoot, env, run, group) {
   } catch (e) {
     out = e?.stdout ? String(e.stdout) : '';
   }
-  const verdict = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((w) => /^(GEMINI|THIRD-PARTY)-[A-Z]+$/.test(w)).at(-1);
+  const [verdict, reason] = String(out).split(/\r?\n/).map((l) => l.trim().split(/\s+/)).filter(([w]) => /^(GEMINI|THIRD-PARTY)-[A-Z]+$/.test(w)).at(-1) ?? [];
   const kind = verdict?.slice(verdict.lastIndexOf('-') + 1);
-  return { guardState: POOL_VERDICT[kind] ?? 'unknown', detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` };
+  const guardState = POOL_VERDICT[kind] ?? 'unknown';
+  return { guardState, blind: guardState === 'unknown' && reason !== 'reason=unreadable-usage-json', detail: `gemini-quota-probe ${verdict ?? 'no verdict'}` };
 }
 
 function geminiBanks(repoRoot, env, registry, run) {
   const pools = new Map();
   const poolOf = (bank) => {
     if (!pools.has(bank)) {
-      const blind = [...pools.values()].find((p) => p.guardState === 'unknown');
+      const blind = [...pools.values()].find((p) => p.blind);
       pools.set(bank, blind ? { guardState: 'unknown', detail: `${blind.detail} (agy unreadable, pool not probed)` } : probePool(repoRoot, env, run, POOL_GROUP[bank]));
     }
     return pools.get(bank);
@@ -388,12 +389,6 @@ function geminiBanks(repoRoot, env, registry, run) {
     for (const m of lane.models ?? []) {
       const bank = m.quota?.bank ?? 'antigravity-gemini';
       if (POOL_GROUP[bank]) banks.set(m.id, poolOf(bank));
-    }
-  }
-  const base = banks.get('antigravity-t3');
-  if (base) {
-    for (const lane of registry.lanes ?? []) {
-      if (lane.id.startsWith('antigravity-t3-') && lane.class === 't3-thread' && !lane.provider) banks.set(lane.id, base);
     }
   }
   return banks;
