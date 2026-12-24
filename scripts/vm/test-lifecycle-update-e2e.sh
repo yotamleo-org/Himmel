@@ -283,6 +283,7 @@ if [ -n "${FAKE_FAIL_MATCH:-}" ] && [[ "$last" == *"$FAKE_FAIL_MATCH"* ]]; then 
 case "$last" in
   'command -v rsync'*) exit 1 ;;
   *'-xf -'|'cat > '*) cat >/dev/null ;;
+  *'tempfile.gettempdir()'*) echo "${FAKE_GUEST_TMP-/guest-tmp}" ;;
   *'lifecycle-guest.sh stage-origin'*) echo "tree stage=aa clone=aa remote=origin dropped=0 tag=v1.1.2" ;;
   *'lifecycle-guest.sh update 1 '*) [ -z "${FAKE_UPDATE_SLEEP:-}" ] || sleep "$FAKE_UPDATE_SLEEP"; cat "$FAKE_UPDATE_1" ;;
   *'lifecycle-guest.sh update 2 '*) cat "$FAKE_UPDATE_2" ;;
@@ -413,13 +414,18 @@ check_case "L3: GREEN exits 0" rc_is 0
 got=$(ssh_order "$LOG")
 if [ "$got" = "$ORDER_FULL" ]; then pass "L3: guest step order"; else fail_case "L3: guest step order: got '$got'"; dump; fi
 if grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -qE 'RT_QMD=1 .*RT_UPDATE=1|RT_UPDATE=1 .*RT_QMD=1' && grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -q 'RT_SYS=1' && grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -q 'RT_PURGE=0'; then pass "L3: the assert env has RT_QMD=1, RT_UPDATE=1, RT_SYS=1 and RT_PURGE=0"; else fail_case "L3: the assert env"; dump; fi
-if grep -cE 'lifecycle-guest\.sh idem [^ ]*/inv-S [^ ]*/inv-U2' "$LOG" | grep -q '^1$'; then pass "L3: invS is taken and idem reads it"; else fail_case "L3: idem call"; fi
+if grep -cE 'lifecycle-guest\.sh idem /guest-tmp/inv-S /guest-tmp/inv-U2' "$LOG" | grep -q '^1$'; then pass "L3: idem reads invS and invU2 in the folder the guest named"; else fail_case "L3: idem call"; fi
 has "L3: GREEN result line" '^RESULT: GREEN stages-run=5/5 update-1=100s update-2=100s/180s sanity=6/6 checks=3$'
 hasnt "L3: no LC-CAUSE line on a green run" '^LC-CAUSE '
 hasnt "L3: no LC-FAIL line on a green run" '^LC-FAIL '
 check_case "L3: teardown is power_off then restore_snapshot" teardown_ran
 if grep -q 'rtk-ai/rtk' "$LOG" && grep -q 'sha256sum -c' "$LOG"; then pass "L3: rtk is provisioned from the pins with a checksum"; else fail_case "L3: rtk provisioning"; fi
 has "L3: every stage prints its LC-STAGE line" '^LC-STAGE uninstall rc=0 elapsed=[0-9]+s$'
+
+for bad in '' / tmp '/a b' '/a;b'; do
+    FAKE_GUEST_TMP="$bad" run_lc HEAD
+    if [ "$RC" -eq 2 ] && grep -qF "unusable guest temp folder '$bad'" <<<"$OUT" && ! grep -q 'rm -rf' "$LOG"; then pass "L3b: guest temp folder '$bad' is refused before anything is written there"; else fail_case "L3b: guest temp folder '$bad' (rc=$RC)"; dump; fi
+done
 
 upd_fx u-301 301
 upd_fx u-300 300

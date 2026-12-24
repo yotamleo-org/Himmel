@@ -82,12 +82,6 @@ sys.exit(1) if not u else print(u)
 fi
 case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac
 GHOME="/home/$GUEST_USER"
-GUEST_TMP=/tmp
-SRC=$GUEST_TMP/rt-src
-STAGE=$GUEST_TMP/rt-stage
-ORIGIN=$GUEST_TMP/rt-origin.git
-WORKDIR=$GUEST_TMP/rt-work
-GUEST_HELPER="$WORKDIR/lifecycle-guest.sh"
 GENV="env -i HOME=$GHOME PATH=$GHOME/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=$GHOME/.claude/himmel HIMMEL_UPDATE_INTERACTIVE=0"
 
 HOST_TMP=""
@@ -132,6 +126,14 @@ echo "[run] ref=$REF sha=$SHA clone=$CLONE_NAME snapshot=$SNAPSHOT budget=${BUDG
 vm_clone_ensure "$SNAPSHOT"
 vm_restore "$SNAPSHOT"
 vm_boot
+
+GUEST_TMP=$(vm_ssh "python3 -c 'import tempfile; print(tempfile.gettempdir())'" </dev/null) || fail "step guest-tmp failed"
+[[ "$GUEST_TMP" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || fail "unusable guest temp folder '$GUEST_TMP'"
+SRC=$GUEST_TMP/rt-src
+STAGE=$GUEST_TMP/rt-stage
+ORIGIN=$GUEST_TMP/rt-origin.git
+WORKDIR=$GUEST_TMP/rt-work
+GUEST_HELPER="$WORKDIR/lifecycle-guest.sh"
 
 REASONS=()
 CAUSES=()
