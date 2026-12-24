@@ -610,7 +610,8 @@ test('live repo decides all 35 launch profiles', () => {
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
-  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 27, 'emit is false in slice 1');
+  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'none').length, 15, 'codex does not emit yet');
+  assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof === 'unproven').length, 12, 'antigravity emits, with no live proof yet');
 });
 
 test('live repo names the tracking ticket of every missing cell', () => {

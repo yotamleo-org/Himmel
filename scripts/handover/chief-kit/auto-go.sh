@@ -17,8 +17,8 @@
 #   2. live head: the PR is OPEN, headRefOid == <head>, and its base is the default branch
 #   3. the completion contract, then ready-go.sh <pr> <head> prints READY-GO PASS (ready-check: head,
 #      CI, threads, CR-ledger ok row, trailers, ticket ids, coverage). The contract is the brief's
-#      `Completes ticket:` line, the PR body's `completes-ticket:` line and the PR body's remainder
-#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line is a
+#      `Completes ticket:` line above `## Results` (any no wins), the PR body's `completes-ticket:` line and the PR body's remainder
+#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line, or a list under `## Remaining`, is a
 #      remainder), judged in this order, the first match wins:
 #        - a body naming both yes and no, a body yes with a brief that says no or has no line, an
 #          unreadable remainder (no [KEY], no reader answer, an unreadable body) and a body yes
@@ -150,7 +150,7 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
-unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending 2>/dev/null || true
+unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending go_pr_hold 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
@@ -158,7 +158,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_trust_verdict >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
         || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
-        || ! declare -F go_judge_pending >/dev/null 2>&1; then
+        || ! declare -F go_judge_pending >/dev/null 2>&1 || ! declare -F go_pr_hold >/dev/null 2>&1; then
     echo "auto-go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker check must fail closed)" >&2
     exit 1
 fi
@@ -245,16 +245,6 @@ fail() {
     exit 10
 }
 
-jira_get() {
-    local common
-    if [ -n "${JIRA_CMD:-}" ]; then
-        "$JIRA_CMD" get "$1" 2>/dev/null
-    else
-        common=$(git -C "$ANCHOR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1  # swallow-ok: no repo means no Jira CLI, and the caller escalates check 4
-        JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$1" 2>/dev/null
-    fi
-}
-
 LEG=$(jq -r --arg w "$WORKER" "$JQ_W"'[W[]? | select(.label == $w)] | if length == 1 then "\(.[0].lane // "unknown")\t\(.[0].doc)" else "missing" end' "$FLEET" 2>/dev/null) || fail 1 "cannot read the fleet manifest $FLEET"  # swallow-ok: an unreadable manifest escalates at check 1
 [ -n "$LEG" ] || fail 1 "cannot read the fleet manifest $FLEET"
 [ "$LEG" != missing ] || fail 1 "worker $WORKER is not exactly once in the fleet manifest"
@@ -296,12 +286,12 @@ fi
 [ "$PR_BASE" = "$DEFAULT_BRANCH" ] || fail 2 "PR $PR is based on $PR_BASE, not the default branch $DEFAULT_BRANCH"
 add_check 2 pass
 
-CONTRACT=no; BRIEF=none
-BRIEF_YES_RC=0; BRIEF_NO_RC=0
-grep -qE '^> \*\*Completes ticket:\*\* yes([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_YES_RC=$?
-grep -qE '^> \*\*Completes ticket:\*\* no([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_NO_RC=$?
-[ "$BRIEF_YES_RC" -ne 0 ] || { CONTRACT=yes; BRIEF=yes; }
-[ "$BRIEF" = yes ] || [ "$BRIEF_NO_RC" -ne 0 ] || BRIEF=no
+BRIEF=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_DOC" |
+    sort |
+    head -n 1)
+CONTRACT=no
+[ -n "$BRIEF" ] || BRIEF=none
+[ "$BRIEF" != yes ] || CONTRACT=yes
 BODY_VALS=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | awk '
     /^[ \t]{0,3}(```|~~~)/ {
         s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
@@ -363,32 +353,13 @@ if [ "$RG_RC" -ne 0 ] || ! printf '%s\n' "$RG" | grep -qx 'READY-GO PASS'; then
 fi
 add_check 3 pass "$CONTRACT_WHY"
 
-TITLE=$("$GH_BIN" pr view "$PR" -R "$NWO" --json title --jq .title 2>/dev/null) || TITLE=""  # swallow-ok: a title with no key escalates at check 4 on the next lines
-KEYS=$(printf '%s' "$TITLE" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-[ -n "$KEYS" ] || fail 4 "PR $PR's title carries no ticket key, so its labels cannot be read"
-for key in $KEYS; do
-    JOUT=$(jira_get "$key") || fail 4 "cannot read $key from Jira"
-    printf '%s\n' "$JOUT" | head -n 1 | grep -q "^$key"$'\t' || fail 4 "Jira's answer for $key is not a ticket line"
-    LABELS=$(printf '%s\n' "$JOUT" | sed -n 's/^Labels: //p' | head -n 1 | tr ',' ' ')
-    for label in $LABELS; do
-        case "$label" in
-            held|operator-gated|operator-decision|operator|operator-present) fail 4 "$key carries the label $label" ;;
-        esac
-    done
-done
-[ -f "$DOC" ] || fail 4 "the chief doc $DOC is not a regular file"
-[ -r "$DOC" ] || fail 4 "cannot read the chief doc $DOC"
-HOLDS=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
-             s && /^[[:space:]]*([-*+][[:space:]]+)?merge-hold:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$DOC") \
-    || fail 4 "cannot read the chief doc $DOC"
-for tok in $(printf '%s\n' "$HOLDS" | tr -d '`' | tr ',;' '  '); do
-    tok="${tok#\#}"
-    [ "$tok" = all ] && fail 4 "the chief doc's Live state holds all merges (merge-hold: all)"
-    [ "$tok" = "$PR" ] && fail 4 "the chief doc's Live state holds PR $PR (merge-hold:)"
-    for key in $KEYS; do
-        [ "$tok" = "$key" ] && fail 4 "the chief doc's Live state holds $key (merge-hold:)"
-    done
-done
+HOLD_RC=0
+HOLD_WHY=$(GH="$GH_BIN" go_pr_hold "$NWO" "$PR" "$ANCHOR" "$DOC") || HOLD_RC=$?
+case "$HOLD_RC" in
+    1) ;;
+    0) fail 4 "$HOLD_WHY" ;;
+    *) fail 4 "cannot check the holds (go_pr_hold exit $HOLD_RC)" ;;
+esac
 [ -f "$WORKER_DOC" ] || fail 4 "the worker's brief $WORKER_DOC is not a regular file"
 [ -r "$WORKER_DOC" ] || fail 4 "cannot read the worker's brief $WORKER_DOC"
 BRIEF_RC=0

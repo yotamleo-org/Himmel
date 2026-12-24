@@ -83,10 +83,27 @@ new_case() {
 pool() {
     env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" \
         HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_POOL_STATE="$CASE/pool" \
-        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/out" 2>"$CASE/err"
+        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
 run() { pool run --billed --worktree "$WT" "$@"; }
+payload() { pool run --billed --payload "$CASE/payload" "$@"; }
+payload_case() {
+    new_case "$1"
+    mkdir "$CASE/payload"
+    echo one >"$CASE/payload/one.txt"
+}
+hold_payload() {
+    (LOG=held- payload -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
+    HOLD=$!
+    for _ in $(seq 600); do [ ! -e "$CASE/ready" ] || break; sleep 0.05; done
+    HOLDER="$(state '.sandboxes[0].busy.pid')"
+}
+held_ends() {
+    wait "$HOLD" 2>/dev/null
+    HOLD_RC=$?
+}
+gone() { [ ! -d "$F/sandboxes/$1" ] && grep -qx "delete $1" "$F/ended.log"; }
 
 echo "== refusals before any CLI call =="
 new_case refuse
@@ -441,9 +458,133 @@ check "a checkout that cannot be recorded: exit 125" rc_is 125
 check "a checkout that cannot be recorded: named" said "cannot record the synced checkout"
 check "a checkout that cannot be recorded: both sandboxes deleted" test "$(grep -c '^delete ' "$F/ended.log")" = 2
 
+payloads() {
+    local code
+    echo "== payload runs ($SHELL_UNDER_TEST) =="
+    payload_case "payload-$1"
+    payload -- sh -c 'cat one.txt'
+    check "payload-runs: exit 0" rc_is 0
+    check "payload-runs: the command sees the file" printed one
+    rm "$CASE/payload/one.txt"
+    echo two >"$CASE/payload/two.txt"
+    payload -- sh -c 'cat two.txt; ls -A'
+    check "payload-runs: a second payload reuses the sandbox" said "reused bx_fake1 (0 starts)"
+    check "payload-runs: it finds only its own files" test "$(cat "$CASE/out")" = "$(printf 'two\ntwo.txt')"
+
+    run -- true
+    check "payload-own-sandbox: a worktree run after a payload run starts its own" said "started bx_fake2"
+    payload_case "payload-second-$1"
+    run -- true
+    payload -- true
+    check "payload-own-sandbox: a payload run after a worktree run: exit 0" rc_is 0
+    check "payload-own-sandbox: a payload run after a worktree run starts its own" said "started bx_fake2"
+
+    payload_case "payload-snapshot-name-$1"
+    run --from payload -- true
+    check "payload-own-sandbox: a worktree run from a snapshot named payload: exit 0" rc_is 0
+    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    run --from payload -- true
+    check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
+
+    payload_case "payload-moved-$1"
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
+    rc=$?
+    check "payload-runs: a relative folder with CDPATH set: exit 0" rc_is 0
+    check "payload-runs: a relative folder with CDPATH set: its file is sent" printed one
+    mkdir "$CASE/elsewhere"
+    echo private >"$CASE/elsewhere/one.txt"
+    printf '#!/usr/bin/env bash\nmv %s %s && ln -s elsewhere %s\nexec %s "$@"\n' "$CASE/payload" "$CASE/payload.old" "$CASE/payload" "$(command -v cp)" >"$CASE/bin/cp"
+    chmod +x "$CASE/bin/cp"
+    PATH="$CASE/bin:$PATH" payload -- cat one.txt
+    rm "$CASE/bin/cp"
+    check "payload-fence: a folder swapped for a link during the copy: it was swapped" test -L "$CASE/payload"
+    check "payload-fence: a folder swapped for a link during the copy: the checked file is sent" printed one
+
+    payload_case "payload-refused-$1"
+    echo private >"$CASE/payload/server.pem"
+    payload -- true
+    check "payload-fence: exit 2" rc_is 2
+    check "payload-fence: named" said "fenced name server.pem"
+    rm "$CASE/payload/server.pem"
+    ln -s one.txt "$CASE/payload/link"
+    payload -- true
+    check "payload-fence: a symlink: exit 2" rc_is 2
+    check "payload-fence: a symlink: named" said "link is not a plain file"
+    rm "$CASE/payload/link" "$CASE/payload/one.txt"
+    payload -- true
+    check "payload-fence: an empty payload: exit 2" rc_is 2
+    check "payload-fence: an empty payload: named" said "it holds no file"
+    echo one >"$CASE/payload/one.txt"
+    for code in swap die; do
+        case "$code" in
+            swap) printf '#!/usr/bin/env bash\nln -sf two.txt "$2"\nexec %s "$@"\n' "$(command -v cp)" ;;
+            die) printf '#!/usr/bin/env bash\nkill -KILL "$PPID"\n' ;;
+        esac >"$CASE/bin/cp"
+        chmod +x "$CASE/bin/cp"
+        PATH="$CASE/bin:$PATH" payload -- true
+        check "payload-fence: a copy that is swapped for a link or cut short ($code): exit 2" rc_is 2
+        rm -f "$CASE/bin/cp" "$CASE/payload/one.txt"
+        echo one >"$CASE/payload/one.txt"
+    done
+    run --payload "$CASE/payload" -- true
+    check "payload-and-worktree: exit 2" rc_is 2
+    check "payload-and-worktree: named" said "--worktree and --payload exclude each other"
+    check "no refused payload reached the CLI" no_calls
+    printf '#!/usr/bin/env bash\necho private >%s\n' "$CASE/payload/late.pem" >"$F/on-exec"
+    chmod +x "$F/on-exec"
+    payload -- cat one.txt
+    check "payload-fence: a fenced file added after the check: the run goes on" printed one
+    check "payload-fence: a fenced file added after the check: it was there" test -e "$CASE/payload/late.pem"
+    check "payload-fence: a fenced file added after the check is not pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 one.txt"
+
+    for code in 7 124; do
+        payload_case "payload-exit-$code-$1"
+        payload -- sh -c "exit $code"
+        check "payload-exit-$code: the code is returned" rc_is "$code"
+        check "payload-exit-$code: the sandbox is deleted" gone bx_fake1
+        check "payload-exit-$code: it is forgotten" state_is '.sandboxes | length' 0
+    done
+
+    payload_case "payload-term-$1"
+    hold_payload
+    check "interrupted-run-is-dropped: the command runs" test -e "$CASE/ready"
+    kill -TERM "$HOLDER"
+    : >"$CASE/go"
+    held_ends
+    check "interrupted-run-is-dropped: exit 143" test "$HOLD_RC" = 143
+    check "interrupted-run-is-dropped: the sandbox is deleted" gone bx_fake1
+
+    payload_case "payload-kill-$1"
+    hold_payload
+    check "killed-run-is-reaped: the command runs" test -e "$CASE/ready"
+    kill -9 "$HOLDER"
+    held_ends
+    payload -- true
+    : >"$CASE/go"
+    check "killed-run-is-reaped: the next run: exit 0" rc_is 0
+    check "killed-run-is-reaped: its sandbox is deleted" gone bx_fake1
+    check "killed-run-is-reaped: the next run gets another sandbox" said "started bx_fake2"
+
+    payload_case "payload-expired-$1"
+    hold_payload
+    check "expired-lease-is-reaped: the command runs" test -e "$CASE/ready"
+    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    check "expired-lease-is-reaped: the sandbox was just used" state_is '.sandboxes[0].last_used' "$T0"
+    check "expired-lease-is-reaped: the holder is alive" kill -0 "$HOLDER"
+    payload -- true
+    check "expired-lease-is-reaped: the next run: exit 0" rc_is 0
+    check "expired-lease-is-reaped: its sandbox is deleted" gone bx_fake1
+    check "expired-lease-is-reaped: the next run gets another sandbox" said "started bx_fake2"
+    : >"$CASE/go"
+    held_ends
+    check "expired-lease-is-reaped: the late holder leaves the new sandbox alone" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake2","warm"]'
+}
+payloads default
+
 if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash
     core bash3
+    payloads bash3
 fi
 
 echo "boat-pool: $((CASES - FAILED)) passed, $FAILED failed"

@@ -25,6 +25,7 @@ cat > "$w/t3" <<EOF
 #!/usr/bin/env bash
 case "\$1 \$2" in
     "thread list") printf '[{"threadId":"id-a","title":"alpha","status":"idle","settled":false,"latestRunId":"run-1"}]\n' ;;
+    "thread show") printf '{"thread":{"threadId":"id-a","title":"alpha","status":"idle","settled":false,"latestRunId":"run-1"},"messages":[]}\n' ;;
     "thread send") cat > /dev/null; echo sent >> "$w/sends" ;;
 esac
 EOF
@@ -42,10 +43,10 @@ step() {
     [ "$rc" -eq "$want" ] || fail "fallback $1 as $2 gave rc $rc, want $want"
 }
 step 7 none worker msg
-step 6 unknown chief msg
+step 8 unknown chief msg
 [ ! -s "$w/sends" ] || fail "a refused fallback was sent"
 step 0 none chief msg
-step 6 none chief msg2
+step 8 none chief msg2
 [ "$(grep -c . "$w/sends")" -eq 1 ] || fail "the second fallback on one thread was sent"
 [ "$(jq -r .ruleId "$w/escalation.jsonl" | tr '\n' ' ')" = "A-worker-self-escalation C-write-state-unknown B-mcp-send-fallback C-step-cap-spent " ] || fail "the ledger does not hold the four decisions"
 

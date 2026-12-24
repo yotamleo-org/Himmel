@@ -526,7 +526,7 @@ if ! git rev-parse --verify -q "$base_ref" >/dev/null 2>&1; then
 fi
 
 gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }
-cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
+cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs scripts/lanes/model-price.mjs scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
 scripts/handover/resolve-active-item-report.sh
@@ -541,12 +541,12 @@ scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json 
 scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
 scripts/statusline/usage-cache-producer.sh
 scripts/handover/chief-kit/priority.sh scripts/handover/chief-kit/fill_order.py
-scripts/t3/thread-list.sh scripts/t3/thread-slots.sh
+scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh
 scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/openrouter-cost.sh
 scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json
 scripts/observability/quota-sources.ts
 scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts
-scripts/telegram/chief-route.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
+scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
 scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
@@ -567,7 +567,7 @@ scripts/handover/suite-coverage.sh
 scripts/luna/cadence-alert.sh scripts/luna/vault-stall-alert.sh scripts/luna/qmd-embed-model.sh scripts/luna/qmd-reindex.sh
 scripts/qmd/qmd-jina-gate.mjs scripts/qmd/vocab-expand.py scripts/station-ops/reap-orphan-scopes.sh
 scripts/evidence/verify.py"
-cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/untaint.sh' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/check-ci.sh'
+cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/' ':(top)scripts/ledger/' ':(top)scripts/peer-bridge/untaint.sh' ':(top)scripts/guardrails/lib.sh' ':(top)scripts/guardrails/phi-egress-lib.sh' ':(top)scripts/check-ci.sh'
     ':(top)scripts/ci/check-pr-body-local.sh'
     ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs' ':(top)scripts/lanes/model-price.mjs' ':(top)scripts/lanes/lib/model-prices.tsv'
     ':(top)scripts/handover/resolve-active-item.sh'
@@ -583,14 +583,14 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
     ':(top)scripts/handover/chief-kit/priority.sh' ':(top)scripts/handover/chief-kit/fill_order.py'
-    ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh'
+    ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh' ':(top)scripts/t3/chief-send.sh' ':(top)scripts/t3/t3-send.sh' ':(top)scripts/hooks/t3-maintainer-lib.sh'
     ':(top)scripts/lanes/usage-status.ts' ':(top)scripts/lanes/bank-status-core.mjs' ':(top)scripts/lanes/funded-max-pct.mjs' ':(top)scripts/lanes/openrouter-cost.sh'
     ':(top)scripts/lanes/resolve.mjs' ':(top)scripts/lanes/check.mjs' ':(top)scripts/lanes/probe.mjs'
     ':(top)scripts/lanes/set-lane-override.mjs' ':(top)scripts/lanes/profile-managed.cjs' ':(top)scripts/himmelctl/lib/config-keys.json'
     ':(top)scripts/observability/quota-sources.ts'
     ':(top)scripts/telegram/alibaba-probe-once.ts' ':(top)scripts/telegram/quota-gauge.ts'
     ':(top)scripts/telegram/quota-gauge-alibaba.ts'
-    ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
+    ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/live-chief.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
     ':(top)scripts/telegram/chief-heartbeat-watch.ts'
     ':(top)scripts/telegram/poller.ts' ':(top)scripts/telegram/router.ts'
     ':(top)scripts/telegram/lockdown.ts' ':(top)scripts/telegram/peer-notify-route.ts'

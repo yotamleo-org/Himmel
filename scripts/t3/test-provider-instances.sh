@@ -734,7 +734,7 @@ expect_eq "no relay copy of an antigravity_ id whose profile left the registry" 
 rm -f "$CFG"
 
 cat > "$T/agy-registry.json" <<'JSON'
-{"profiles":{"design":{"fromProfiles":["design"]}}}
+{"profiles":{"design":{"resolve":"addon","fromProfiles":["design"]}}}
 JSON
 cat > "$T/agy-plugin-profiles.json" <<'JSON'
 {"profiles":{"design":{"enable":[]}}}

@@ -1009,6 +1009,31 @@ describe('edit keeps the ticket standard', () => {
     expect(newViolations([], [d('metric.required', 'body.Metric', 'warning')])).toEqual([]);
   });
 
+  it.each([
+    ['lacks the Repro line', 'it looks broken'],
+    ['drops its Repro line', 'Repro: reproduced — a.sh exits 1'],
+  ])('an existing Bug that %s stays editable', async (_name, proof) => {
+    const body = (p: string) => `## Impact\na\n\n## What\nb\n\n## Why\nc\n\n## Plan\n1. d\n\n## DoD\n- e\n\n## Proof\n${p}\n\n## Agent detail\nf`;
+    const { markdownToAdf } = await import('../adf.js');
+    let sent: unknown;
+    (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string, b?: { fields?: { description?: unknown } }) => {
+      if (method === 'PUT') { sent = b?.fields?.description; return {}; }
+      if (String(path).includes('fields=description,labels,parent,issuetype')) {
+        return { fields: { issuetype: { name: 'Bug' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: markdownToAdf(body(proof)) } };
+      }
+      return { fields: { description: sent } };
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { registerEdit } = await import('./edit.js');
+    const p = new Command();
+    p.exitOverride();
+    registerEdit(p);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--desc', body('still broken')]);
+    expect(sent).toBeDefined();
+    expect(errors.mock.calls.join(' ')).not.toMatch(/Repro/);
+  });
+
   it('a read-back that fails after the PUT is reported as unconfirmed, not as a refusal', async () => {
     (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && String(path).includes('fields=description,labels,parent,issuetype')) {

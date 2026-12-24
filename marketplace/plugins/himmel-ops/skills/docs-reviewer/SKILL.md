@@ -1,6 +1,6 @@
 ---
 name: docs-reviewer
-description: Review a docs PR against the operator's recorded docs remarks. Use when a PR changes README, site/ or docs/ pages.
+description: Review a docs PR against the operator's recorded docs remarks. Use when judging a PR that changes README, site/ or docs/ pages.
 ---
 
 # docs-reviewer — the operator's remarks as the bar

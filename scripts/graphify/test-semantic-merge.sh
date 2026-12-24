@@ -129,5 +129,39 @@ echo "T9: merge keeps same-label nodes of different source files"
 merge_case 9 otherfile
 [ "$(ids "$MROOT/graph.json")" = "doc,ghost,twin " ] && pass "T9 other-file node kept" || fail "T9 got: $(ids "$MROOT/graph.json")"
 
+plan_case() {
+  local d="$WS/p$1" rel
+  mkdir -p "$d/out" "$d/docs/internals" "$d/docs/gen/x"
+  for rel in top.md docs/secrets.md docs/internals/secrets.md docs/internals/other.md docs/gen/a.md docs/gen/x/b.md; do printf 'x\n' > "$d/$rel"; done
+  printf '%b' "$2" > "$d/.graphifyignore"
+  [ -z "${3:-}" ] || printf '%s' "$3" > "$d/out/semantic-manifest.json"
+  python3 "$MERGE" plan --root "$d" --out "$d/out" --max-files 20 --plan "$d/plan.json" >/dev/null || fail "plan $1 exited non-zero"
+  PLAN="$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print("|".join(" ".join(p[k]) for k in ("batch","deleted","backed_off")))' "$d/plan.json")"
+}
+
+echo "T11: a file path in .graphifyignore is not corpus; only that exact path is dropped"
+plan_case 11 '# note\ndocs/internals/secrets.md\n'
+[ "$PLAN" = "docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/secrets.md top.md||" ] && pass "T11 only the named path left the plan" || fail "T11 got: $PLAN"
+
+echo "T12: a glob file path matches inside one path segment, and a leading slash anchors at the root"
+plan_case 12 'docs/gen/*.md\n/top.md\n'
+[ "$PLAN" = "docs/gen/x/b.md docs/internals/other.md docs/internals/secrets.md docs/secrets.md||" ] && pass "T12 glob and anchored paths dropped, deeper files kept" || fail "T12 got: $PLAN"
+
+echo "T13: a bare name and a negated .graphifyignore exclude no file"
+ALL="docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/internals/secrets.md docs/secrets.md top.md||"
+plan_case 13a 'secrets.md\n'
+[ "$PLAN" = "$ALL" ] && pass "T13 a bare name keeps every file" || fail "T13 bare got: $PLAN"
+plan_case 13b 'docs/internals/secrets.md\n!docs/internals/secrets.md\n'
+[ "$PLAN" = "$ALL" ] && pass "T13 a negation keeps every file" || fail "T13 negation got: $PLAN"
+
+echo "T14: a backed-off file that becomes ignored is planned as deleted, so the merge clears its stuck record"
+STUCK="$(python3 -c 'import hashlib,json;print(json.dumps({"version":1,"files":{},"stuck":{"docs/internals/secrets.md":{"hash":hashlib.sha256(b"x\n").hexdigest(),"attempts":3,"reason":"not extracted: x"}}}))')"
+plan_case 14 'docs/internals/secrets.md\n' "$STUCK"
+[ "$PLAN" = "docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/secrets.md top.md|docs/internals/secrets.md|" ] && pass "T14 deleted, no longer backed off" || fail "T14 got: $PLAN"
+
+echo "T15: the repo's own .graphifyignore drops docs/internals/secrets.md, which graphify never extracts"
+plan_case 15 "$(cat "$HERE/../../.graphifyignore")"
+[[ "$PLAN" != *docs/internals/secrets.md* && "$PLAN" == *docs/internals/other.md* ]] && pass "T15 secrets.md is not corpus, its neighbour is" || fail "T15 got: $PLAN"
+
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

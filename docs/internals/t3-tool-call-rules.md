@@ -189,7 +189,7 @@ Before widening a thread the dispatcher runs `node scripts/lanes/route.mjs escal
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
 
 **Caller.** `scripts/t3/t3-send.sh --mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]
-<threadId> <msg-file>` asks the evaluator before it sends: `auto_escalate` sends, `ask` exits 6, and `fail_closed` (or
+<threadId> <msg-file>` asks the evaluator before it sends: `auto_escalate` sends, `ask` exits 8, and `fail_closed` (or
 an evaluator that cannot run) exits 7, both with nothing sent. A missing caller or harness is a `fail_closed`. A send
 with no `--mcp-fallback` is not an escalation and is not checked, and the values are the caller's own word, so this
 records and limits a chief's fallback; it does not stop a session that omits the flag. No script asks the evaluator

@@ -55,7 +55,7 @@ mkdir -p "$BIN"
 mkdir -p "$ROOT/emptyroot" "$ROOT/ghr-root"; : > "$ROOT/emptyroot/.env"
 printf 'himmel_github_token_vm2=%s\n' ghp_CACHEREADTOKEN > "$ROOT/ghr-root/.env"
 export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GH_BUDGET_FLOOR CHECK_CI_API_FLOOR
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 # gh stub for test-check-ci-cache.sh. State dir: $GHC_DIR.
@@ -227,6 +227,19 @@ new_case
 echo 100 > "$CASE_DIR/rl_gql"
 CHECK_CI_API_FLOOR=0 cic_init "" ; CHECK_CI_API_FLOOR=0 cic_get 60 2>/dev/null
 if [ ! -s "$CASE_DIR/sleeps.log" ] && ! grep -q rate_limit "$CASE_DIR/calls.log"; then pass "4f CHECK_CI_API_FLOOR=0 opts out (no wait, no rate_limit call)"; else fail "4f opt-out" "sleeps=$(sleeps)"; fi
+
+new_case
+echo 1000000090 > "$CASE_DIR/rl_reset"; echo 100 > "$CASE_DIR/rl_core"; echo 400 > "$CASE_DIR/rl_gql"
+cic_init "" ; cic_get 60 2>"$CASE_DIR/err"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(sleeps)" = "92 " ] && grep -q 'graphql=400, floor=500' "$CASE_DIR/err"; then pass "4g GraphQL at 400 with REST low: the wait is under ghq_floor (500), not CHECK_CI_API_FLOOR"; else fail "4g PR-mode wait floor" "rc=$rc sleeps=$(sleeps) err=$(cat "$CASE_DIR/err")"; fi
+new_case
+echo 1000000090 > "$CASE_DIR/rl_reset"; echo 100 > "$CASE_DIR/rl_core"; echo 400 > "$CASE_DIR/rl_gql"
+GH_BUDGET_FLOOR=350 cic_init "" ; GH_BUDGET_FLOOR=350 cic_get 60 2>/dev/null; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass "4h GH_BUDGET_FLOOR=350 moves that wait: GraphQL at 400 is read at once"; else fail "4h PR-mode override" "rc=$rc sleeps=$(sleeps)"; fi
+new_case
+echo 400 > "$CASE_DIR/rl_gql"
+cic_init "" ; cic_get 60 2>/dev/null; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/sleeps.log" ] && [ "$(fetches)" -eq 1 ]; then pass "4i the fallback from REST keeps CHECK_CI_API_FLOOR (300): GraphQL at 400 is still used"; else fail "4i fallback floor" "rc=$rc sleeps=$(sleeps)"; fi
 
 new_case
 echo rl-once > "$CASE_DIR/mode"

@@ -4,8 +4,8 @@
 # Resolver for the graphify CLI; installs the pinned himmel fork with:
 # `uv tool install --with 'mcp>=1.30.0,<3' 'graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>'`.
 
-_graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.127+himmel.1}"; }
-_graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-cc8c2b66926757fc25997b9a78dcd3cbd9809533}"; }
+_graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.131+himmel.1}"; }
+_graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-d028523911d97c7f2c8773bf8e8d03cb5218128f}"; }
 _graphify_pypi_name() { printf '%s\n' "graphifyy"; }
 # `graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>`. With
 _graphify_spec() {
