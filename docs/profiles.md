@@ -128,6 +128,8 @@ If the entries are missing, set them up once, from the Himmel folder:
 2. For Codex: `bash scripts/codex/codex-profiles.sh --apply`
 3. For all vendors: `bash scripts/himmel-update.sh --only t3_providers`
 
+Run step 3 only while no session is working in T3 Code: it can end the open ones.
+
 Step 3 adds the entries to T3 Code. Its last table shows `t3_providers` with `updated`, or `up-to-date` when
 nothing was missing. After that, each Codex profile needs its own sign-in, in T3 Code's provider settings.
 If step 1 printed `NOLOGIN`, sign in to the plain Antigravity entry and run step 1 again.
