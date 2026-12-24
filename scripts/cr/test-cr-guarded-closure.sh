@@ -314,14 +314,12 @@ escaped="$(printf '%s\n' "$reached" | outside "$cr_guarded")"
 check "$escaped" "" "every file reached on the no path lies inside cr_guarded"
 
 fx="$(. "$ROOT/scripts/lib/prim.sh" && tmpdir)" || exit 1
-mkdir -p "$fx/scripts/jira/dist"
-: > "$fx/scripts/jira/dist/index.js"
+{ mkdir -p "$fx/scripts/jira/dist" && : > "$fx/scripts/jira/dist/index.js"; } || exit 1
 unpinned=""
 while IFS= read -r f; do
   case "$f" in scripts/jira/dist/*) continue ;; esac
   grep -qF 'jira/dist' "$ROOT/$f" || continue
-  mkdir -p "$fx/$(dirname "$f")"
-  cp "$ROOT/$f" "$fx/$f"
+  { mkdir -p "$fx/$(dirname "$f")" && cp "$ROOT/$f" "$fx/$f"; } || { echo "FAIL: cannot copy $f to the scratch folder"; exit 1; }
   case "$(ROOT="$fx" edges "$f")" in *scripts/jira/dist/*) unpinned="$unpinned$f " ;; esac
 done <<< "$reached"
 rm -rf "$fx"

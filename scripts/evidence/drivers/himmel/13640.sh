@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/test-cr-guarded-closure.sh::scripts/lib/go-gate.sh::dirname
 # not-shown: a really built Jira tool, whose place one empty index.js takes here (https://nodejs.org/api/modules.html)
-set -u
+set -uo pipefail
 
 setup() { echo "setup: $1"; exit 2; }
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -24,6 +24,12 @@ run() {
 
 run "no built tool"
 [ "$rc" -eq 0 ] || fail "the check is red without a built tool"
+
+other=scripts/guardrails/lib.sh
+echo 'node scripts/jira/dist/index.js' >> "$w/$other" || setup "cannot change $other"
+run "no built tool, a script without an entry starts it"
+{ [ "$rc" -ne 0 ] && [ "$(grep '^FAIL' "$w/out" | grep -vc '^FAIL: with a built scripts/jira/dist .*scripts/guardrails/lib\.sh')" -eq 0 ]; } || fail "a script without an entry is not named by the new row alone"
+cp "$other" "$w/$other" || setup "cannot restore $other"
 
 mkdir -p "$w/scripts/jira/dist" || setup "cannot make the folder"
 : > "$w/scripts/jira/dist/index.js" || setup "cannot write the stand-in"
