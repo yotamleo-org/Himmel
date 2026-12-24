@@ -304,7 +304,10 @@ wt_protected() {
     if [ "$WT_READ" = 0 ]; then
         WT_READ=1
         if out="$(git -C "$REPO" worktree list --porcelain 2>/dev/null)"; then
-            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p')"
+            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p' | while IFS= read -r w; do
+                printf '%s\n' "$w"
+                (cd "$w" 2>/dev/null && pwd -P) || :
+            done)"
         else
             WT_UNKNOWN=1
         fi
