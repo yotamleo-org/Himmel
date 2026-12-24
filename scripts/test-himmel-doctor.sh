@@ -1878,6 +1878,53 @@ if grepq "$out" 'INFO C77-bridge-stale' && grepq "$out" -F 'unreadable' && ! gre
 else
     fail "C77 unreadable start time -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+c77_old="$(git -C "$t/repo" rev-parse HEAD)"
+printf 'y\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_AUTHOR_DATE='2026-10-28T10:00:00Z' GIT_COMMITTER_DATE='2026-10-28T10:00:00Z' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: newer lib change'
+fake_systemctl "$t/probe" enabled 424242 0 '@1893000000'
+mv "$t/probe/systemctl" "$t/probe/systemctl.base"
+cat > "$t/probe/systemctl" <<STUB
+case "\$*" in *ActiveEnterTimestampMonotonic*) cat "$t/mono"; exit 0 ;; esac
+exec "$t/probe/systemctl.base" "\$@"
+STUB
+chmod +x "$t/probe/systemctl"
+c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1; }
+echo 555 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+    pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
+else
+    fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+if ! grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line claims no owed restart without the marker"
+else
+    fail "C77 owed without marker -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+printf 'BEHIND:bridge_restart-waiting\n' > "$t/home/.himmel/state/station-sync.state"
+out="$(c77_run)"
+if grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line says a restart is owed"
+else
+    fail "C77 fix line (owed) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+rm -f "$t/home/.himmel/state/station-sync.state"
+printf '%s\n555\n' "$(git -C "$t/repo" rev-parse HEAD)" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> OK (the remembered commit has it)"
+else
+    fail "C77 remembered commit has it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 999 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> time rule when the running start is not the recorded one (restarted by hand)"
+else
+    fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-stale'; then
