@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-run.sh — the station's only entry point for boat.dev sandboxes.
 # standalone-cli: operator — T0 live runs and diagnosis
-# Usage: boat-run.sh run --plan trial|paid20 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|rebind-ledger|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
+# Usage: boat-run.sh run --plan trial|paid20|paid100 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|rebind-ledger|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,13 +47,15 @@ now
 cfg() { jq -r "$1" "$CONFIG"; }
 
 load_config() {
-    jq -e 'type == "object" and (.account_id | test("^[A-Za-z0-9_-]+$")) and (.plan | IN("trial", "paid20")) and (.ticket | type) == "string"
+    local unknown
+    jq -e 'type == "object" and (.account_id | test("^[A-Za-z0-9_-]+$")) and (.plan | type) == "string" and (.ticket | type) == "string"
         and (.run_commit | test("^[0-9a-f]{40}$")) and (.poc_suites_sha256 | type) == "string"
         and (.model_case_sha256 | type) == "string" and (.run_budget_usd | type) == "number"
         and (.month_budget_usd | type) == "number"' "$CONFIG" >/dev/null 2>&1 || die 2 "run config missing or malformed"
     [ -n "$EVIDENCE" ] || die 2 "run config names no evidence directory"
     BOAT_ACCOUNT="$(cfg .account_id)"
     PLAN="$(cfg .plan)"
+    unknown="$(boat_plan_known "$PLAN")" || die 2 "$unknown"
     BOAT_GATES_DIR="$EVIDENCE/gates"
     # shellcheck disable=SC2034
     BOAT_ACCOUNTS_DIR="$EVIDENCE/accounts"
@@ -332,8 +334,8 @@ cmd_restore() {
     loss="$(boat_epoch "$(jq -r '.loss_date // empty' <<<"$rec")")" || die 2 "the reconcile record names no loss date"
     [ "$(jq -r .epoch <<<"$rec")" -ge "$loss" ] || die 2 "the reconcile record predates the loss"
     plan="$(jq -r .plan <<<"$rec")"
-    case "$plan" in trial|paid20) ;; *) die 2 "the reconcile record names no plan" ;; esac
-    missing="$(boat_start_gates_missing "$plan")" && die 2 "gate $missing is not yes"
+    boat_plan_known "$plan" >/dev/null || die 2 "the reconcile record names no plan"
+    missing="$(boat_cleanup_gates_missing "$plan")" && die 2 "gate $missing is not yes"
     boat_restore "r$BOAT_NOW-$$" || die 2 "the journal cannot prove the state; the account stays blocked"
     echo "restored"
 }
@@ -506,6 +508,15 @@ final_inventory() {
     save_run
 }
 
+cleanup_lock() {
+    local secs=600
+    [ "$TEST" = 0 ] || secs="${HIMMEL_BOAT_LOCK_SECS:-600}"
+    if [ "$PLAN" = paid100 ]; then boat_lock_wait "$secs" && now; else boat_lock; fi
+}
+grant_done() {
+    [ "$PLAN" != paid100 ] || boat_grant_done "$(jq -r --argjson i "$1" '.entries[$i].idempotency_key' <<<"$RUN")" || return 0
+}
+
 BOUND=""
 rebind_run_key() {
     local rk rid
@@ -522,7 +533,7 @@ cmd_cleanup() {
     LOCKED=" "
     load_config
     run_plan="$PLAN"
-    boat_lock || die 2 "account lock"
+    cleanup_lock || die 2 "account lock"
     boat_check_state || die 2 "state does not match the journal; run restore"
     for f in "$BOAT_STATE"/runs/*.json; do
         [ -f "$f" ] || continue
@@ -605,7 +616,7 @@ reload_run() { RUN="$(cat "$BOAT_STATE/runs/$RUN_ID.json")"; }
 teardown_own() {
     local i rc=0
     OWN_RUN=""
-    boat_lock || return 1
+    cleanup_lock || return 1
     now
     reload_run
     for i in $(open_entries); do
@@ -635,7 +646,8 @@ dispatch() {
         [ "$op" = create ] || path="/sandboxes/$source/fork"
         if reason="$(boat_start_gates_missing "$PLAN")"; then boat_unlock; log "gate $reason is not yes"; return 2; fi
         [ "$(boat_digest "$(jq -r .body <<<"$e")")" = "$(jq -r .body_sha256 <<<"$e")" ] || { hold_entry "$i" unresolved-intent; boat_unlock; return 5; }
-        end="$(boat_epoch "$(jq -r 'if .sandboxPlanKey == "trial" then .subscriptionTrialEndsAt else .subscriptionCurrentPeriodEnd end // ""' <<<"$LIMITS")")" || end=0
+        if [ "$PLAN" = paid100 ]; then end=$((BOAT_NOW + 60 + ttl))
+        else end="$(boat_epoch "$(jq -r 'if .sandboxPlanKey == "trial" then .subscriptionTrialEndsAt else .subscriptionCurrentPeriodEnd end // ""' <<<"$LIMITS")")" || end=0; fi
         if [ $((BOAT_NOW + 60 + ttl)) -gt "$(jq -r .cap_deadline <<<"$RUN")" ] || [ $((BOAT_NOW + 60 + ttl)) -gt "$end" ] ||
             [ $((BOAT_NOW + 60)) -gt "$(jq -r --argjson n $((BOAT_NOW + 86400)) '.idem_deadline // $n' <<<"$e")" ]; then
             if [ "$(jq -r '.attempts | length' <<<"$e")" = 0 ]; then set_entry "$i" '{"state":"void"}'; else hold_entry "$i" unresolved-intent; fi
@@ -649,6 +661,10 @@ dispatch() {
         rc=$?
         if [ "$rc" = 0 ] && ! boat_ledger_ok "$(jq -r .ledger.path "$(boat_account_record)")" "$(jq -r .ledger.inode "$(boat_account_record)")"; then
             reason=ledger-drift rc=4
+        fi
+        if [ "$rc" = 0 ] && [ "$PLAN" = paid100 ]; then
+            reason="$(boat_grant start "$LIMITS" $((60 + ttl)) "$idem")"
+            rc=$?
         fi
         if [ "$rc" != 0 ]; then
             [ "$(jq -r '.attempts | length' <<<"$e")" != 0 ] || set_entry "$i" '{"state":"void"}'
@@ -677,13 +693,14 @@ dispatch() {
             0:409)
                 case "$code" in
                     sandbox_restoring|idempotency_in_progress) boat_unlock; wait_for 5; continue ;;
-                    *) hold_entry "$i" unresolved-intent; boat_unlock; return 5 ;;
+                    *) hold_entry "$i" unresolved-intent; boat_unlock; grant_done "$i"; return 5 ;;
                 esac ;;
             0:4[0-9][0-9])
                 boat_start_result "$aid" refused
-                if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; return 5; fi
+                if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; grant_done "$i"; return 5; fi
                 set_entry "$i" '{"state":"void"}'
                 boat_unlock
+                grant_done "$i"
                 [[ "$code" =~ ^[a-z][a-z0-9_]{0,63}$ ]] && ! boat_key_shaped "$code" || code="no readable code"
                 log "the start was refused: HTTP $API_STATUS ($code)"
                 case "$API_STATUS" in 402|429) return 4 ;; *) return 5 ;; esac ;;
@@ -707,7 +724,7 @@ new_entry() {
     boat_lock || die 5 "account lock"
     NEW="$(jq -r '.entries | length' <<<"$RUN")"
     RUN="$(jq -c --arg op "$op" --arg role "$role" --arg idem "$idem" --arg body "$body" --arg sha "$(boat_digest "$body")" --arg src "$source" \
-        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" 0.5)" \
+        --argjson ttl "$ttl" --argjson r "$(boat_reservation "$ttl" "$(boat_size_factor small)")" \
         '.entries += [{op: $op, role: $role, state: "intent", ttl: $ttl, idempotency_key: $idem, body: $body, body_sha256: $sha, source: $src, attempts: [], reservation: $r}]' <<<"$RUN")"
     save_run
     boat_unlock
@@ -716,7 +733,7 @@ new_entry() {
 entry_id() { jq -r --argjson i "$1" '.entries[$i].id' <<<"$RUN"; }
 
 drop_fresh() {
-    boat_lock || return
+    cleanup_lock || return
     AUTH_PLAN="$PLAN"
     delete_entry "$1"
     AUTH_PLAN=""
@@ -748,7 +765,7 @@ check_sandbox() {
                         (select(.labels != ($e.body | fromjson | .labels)) | "labels"),
                         (select(((.ttlSeconds | type) == "number" and .ttlSeconds > 0 and .ttlSeconds == (.ttlSeconds | floor) and .ttlSeconds <= $e.ttl) | not) | "ttlSeconds")
                     ] | if length == 0 then "none" else join(",") end' <<<"$API_BODY" 2>/dev/null)" || bad=unreadable
-                [ "$bad" != none ] || return 0
+                [ "$bad" != none ] || { grant_done "$i"; return 0; }
                 break ;;
             init|provisioning|provisioned|cloning|forking|hydrating) ;;
             *) break ;;
@@ -759,6 +776,7 @@ check_sandbox() {
     [[ "$state" =~ ^[a-z_]{1,32}$ ]] && ! boat_key_shaped "$state" || state=unreadable
     log "a sandbox check failed: HTTP $API_STATUS, state $state, mismatched fields: ${bad:-not compared}"
     drop_fresh "$i"
+    grant_done "$i"
     return 5
 }
 
@@ -859,7 +877,7 @@ fork_job() {
 
 clean_jobs() {
     local i
-    boat_lock || return 5
+    cleanup_lock || return 5
     AUTH_PLAN="$PLAN"
     for i in "$@"; do clean_entry "$i"; done
     AUTH_PLAN=""
@@ -968,13 +986,14 @@ resolve_intents() {
             exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
             [[ "$LOCKED" == *" $RUN_ID "* ]] || flock -n "$fd" || continue # prim-ok: a held lock means a live owner
             dispatch "$i" || die 6 "an awaiting create intent is unresolved"
-            boat_lock || die 6 "account lock"
+            cleanup_lock || die 6 "account lock"
             set_entry "$i" '{"resolved_by_replay":true}'
             AUTH_PLAN="$PLAN"
             clean_entry "$i"
             [ -n "$(open_entries)" ] || final_inventory || die 6 "a resolved run is not clear"
             AUTH_PLAN=""
             boat_unlock
+            grant_done "$i"
         done
     done
 }
@@ -1002,7 +1021,7 @@ cmd_run() {
             *) die 2 "unknown argument" ;;
         esac
     done
-    [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20 --waves n[,n] --billed [--model-check] [--guard-proof] --log <file>"
+    [[ "$waves" =~ ^[1-6](,[1-6])*$ ]] && [ -n "$LOG_FILE" ] || die 2 "usage: run --plan trial|paid20|paid100 --waves n[,n] --billed [--model-check] [--guard-proof] --log <file>"
     [ "$guard" = 0 ] || [ "$plan" = paid20 ] || die 2 "--guard-proof requires --plan paid20; nothing was started"
     load_config
     [ "$plan" = "$PLAN" ] || die 2 "the run config names another plan"
@@ -1043,7 +1062,7 @@ cmd_run() {
     log_event start "$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" '{run_id: $r, plan: $p}')"
     golden || die $? "the golden sandbox failed"
     for n in ${waves//,/ }; do
-        [ "$first" = 1 ] || wait_minute $(($(jq -rn --arg p "$PLAN" 'if $p == "trial" then 4 else 9 end') - n)) || die 4 "no room in the minute window"
+        [ "$first" = 1 ] || wait_minute $(($(boat_plan_limits "$PLAN" "$(boat_limits_set "$PLAN")" | jq '.minute // 0') - n)) || die 4 "no room in the minute window"
         jobs=()
         for ((k = 1; k <= n; k++)); do
             fork_job "w$n-$k" || die $? "fork failed"

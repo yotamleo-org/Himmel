@@ -139,13 +139,45 @@ paid20_config() {
         | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .maxActiveSandboxes = 10
         | .starts = {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}})'
 }
+yes100() {
+    case "$1" in
+        go-live | oc5) gate "y-$1" "$1" paid100 yes 2026-12-19T09:00:30Z ;;
+        oc4) gate y-oc4 oc4 paid100 yes 2026-12-19T09:00:30Z "{\"cleanup_survives_withdrawal\": ${2:-true}}" ;;
+        oc6) gate y-oc6 oc6 paid100 yes 2026-12-19T10:00:00Z "$(jq -cn --arg s "${2:-A}" '{price_dollars: 100, limits_set: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
+        oc1) gate y-oc1 oc1 paid100 yes 2026-12-19T11:00:00Z "$(oc1_extra | jq -c '. + {extra_starts: "fail", auto_topup: "off", wallet_dollars: 0}')" ;;
+    esac
+}
+use_plan() { jq -c --arg p "$1" '.plan = $p' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"; }
+paid100_limits() {
+    fake '.limits |= (.billingStatus = "active" | .sandboxPlanKey = "box_100" | .sandboxPlanDollars = 100 | .subscriptionCurrentPeriodEnd = "2027-01-20T00:00:00Z"
+        | .planIncluded = {vmHoursRemaining: 100, periodEnd: "2027-01-20T00:00:00Z"} | .startLimitsWithWallet = null | .wallet = {balanceDollars: 0}
+        | .keepGoing = {mode: "fail"} | .maxActiveSandboxes = 330 | .activeSandboxes = 0 | .nextStartDollars = 0
+        | .starts = {minute: {limit: 33, used: 0}, hour: {limit: 231, used: 0}, day: {limit: 924, used: 0}})'
+    jq -c .limits "$CASE/fake.json" >"$CASE/limits.good"
+}
+good_limits() { fake ".limits = $(cat "$CASE/limits.good")"; }
+paid100_config() {
+    local g
+    use_plan paid100
+    for g in go-live oc4 oc5 oc6 oc1; do yes100 "$g"; done
+    paid100_limits
+}
+record() { jq -c "$2" "$CASE/evidence/gates/$1.json" >"$CASE/record.tmp" && mv "$CASE/record.tmp" "$CASE/evidence/gates/$1.json"; }
+granted_are() { [ "$(jq -c 'map(.id)' "$CASE/granted.json" 2>/dev/null)" = "$1" ]; }
+run100() { boat run --plan paid100 --waves "$1" --billed --log "$CASE/run-$2.log"; }
+seed_live100() {
+    seed_live "$1"
+    paid100_config
+    boat_append run "$(jq -c '.plan = "paid100"' "$CASE/state/runs/run1.json")"
+}
+hold_lock() { (exec 8>"$CASE/boat-account-$ACCT.lock"; flock 8; : >"$CASE/held"; exec sleep "$1") >/dev/null 2>&1 & for _ in $(seq 100); do [ -e "$CASE/held" ] && break; sleep 0.05; done; }
 run_setup() {
     local plan="${1:-trial}" s
     for s in a b c d e f; do printf 'scripts/%s/test-%s.sh\n' "$s" "$s"; done >"$CASE/inputs/poc-suites.txt"
     jq -c --arg p "$(sha256sum "$CASE/inputs/poc-suites.txt" | cut -d' ' -f1)" '.poc_suites_sha256 = $p' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
     boat enroll
     [ "$rc" = 0 ] || { echo "bad $NAME: enroll rc=$rc $(cat "$CASE/err")"; exit 1; }
-    if [ "$plan" = paid20 ]; then paid20_config; fi
+    case "$plan" in paid20) paid20_config ;; paid100) paid100_config ;; esac
     : >"$CASE/requests.jsonl"
 }
 entry() { jq -r ".entries[0].$1" "$CASE/state/runs/run1.json"; }
@@ -1521,6 +1553,257 @@ recover-unreadable-first-run-does-not-skip-the-next)
     ok "its sandbox is deleted" test "$(count_req 'DELETE /sandboxes/sbx_000002')" = 1
     ok "the unreadable run stays open" jq -e '.entries[0].state == "live"' "$CASE/state/runs/run1.json"
     ok "nothing is sent for it" test "$(count_req 'DELETE /sandboxes/sbx_000001')" = 0 ;;
+paid100-b1-five-yeses-run)
+    run_setup paid100
+    run100 2 a
+    ok "exit 0" rc_is 0
+    ok "three starts" test "$(starts)" = 3
+    ok "all deleted" all_deleted
+    ok "no start is left recorded" granted_are '[]' ;;
+paid100-b2-each-yes)
+    run_setup paid100
+    for g in go-live oc4 oc5 oc6 oc1; do
+        for change in missing no malformed; do
+            case "$change" in
+                missing) rm "$CASE/evidence/gates/y-$g.json" ;;
+                no) record "y-$g" '.decision = "no"' ;;
+                malformed) record "y-$g" '.decision = "perhaps"' ;;
+            esac
+            run100 1 "$g-$change"
+            ok "$g $change: exit 2" rc_is 2
+            ok "$g $change: named" said "gate $g is not yes"
+            yes100 "$g"
+        done
+    done
+    ok "no request" no_requests ;;
+paid100-b2-no-between-two-starts)
+    run_setup paid100
+    jq -cn --arg a "$ACCT" '{gate: "oc6", decision: "no", account_id: $a, plan: "paid100", date: "2026-12-20T09:00:00Z", recorded_by: "operator"}' >"$CASE/no.json"
+    fake ".on_request = {method: \"POST\", path: \"/fork\$\", file: \"$CASE/evidence/gates/later.json\", content: $(jq -Rs . "$CASE/no.json")}"
+    run100 2 a
+    ok "exit 2" rc_is 2
+    ok "named" said "gate oc6 is not yes"
+    ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
+    ok "cleaned up" all_deleted ;;
+paid100-b3-both-never-counts)
+    run_setup paid100
+    for g in go-live oc4 oc5; do
+        rm "$CASE/evidence/gates/y-$g.json"
+        run100 1 "$g-both"
+        ok "$g only for both: refused" said "gate $g is not yes"
+        yes100 "$g"
+        gate later "$g" both no 2026-12-20T09:00:00Z
+        run100 1 "$g-no"
+        ok "a later no to $g for both: refused" said "gate $g is not yes"
+        rm "$CASE/evidence/gates/later.json"
+    done
+    ok "no request" no_requests ;;
+paid100-b4-b5-the-new-conditions)
+    run_setup paid100
+    n=0
+    while IFS='|' read -r g change; do
+        n=$((n + 1))
+        record "y-$g" "$change"
+        run100 1 "$n"
+        ok "$g with $change: exit 2" rc_is 2
+        ok "$g with $change: named" said "gate $g is not yes"
+        yes100 "$g"
+    done <<'ROWS'
+oc6|.price_dollars = 20
+oc6|del(.asked_at)
+oc6|.asked_at = "2026-12-19T10:30:00Z"
+oc6|del(.quote_ref)
+oc6|del(.limits_set)
+oc6|.limits_set = "C"
+oc6|.plan = "both"
+oc1|.date = "2026-12-19T09:59:59Z"
+oc1|.extra_starts = "wallet"
+oc1|.auto_topup = "on"
+oc1|del(.wallet_dollars)
+oc1|.wallet_dollars = "none"
+oc1|.wallet_dollars = -1
+ROWS
+    ok "all rows were read" test "$n" = 13
+    ok "no request" no_requests ;;
+paid100-b6-another-plan)
+    run_setup paid100
+    n=0
+    while IFS='|' read -r text change; do
+        n=$((n + 1))
+        fake ".limits |= ($change)"
+        run100 1 "$n"
+        ok "$change: exit 5" rc_is 5
+        ok "$change: named" grep -qx "plan-mismatch $text" "$CASE/err"
+        good_limits
+    done <<'ROWS'
+box_250|.sandboxPlanKey = "box_250"
+box_100|.sandboxPlanDollars = 20
+unreadable|del(.sandboxPlanKey)
+unreadable|.sandboxPlanKey = "box 100;x"
+ROWS
+    ok "no start" test "$(count_req POST)" = 0
+    use_plan paid500
+    run100 1 unknown
+    ok "an unknown plan: exit 2" rc_is 2
+    ok "an unknown plan: named" said "unknown plan: paid500" ;;
+paid100-b7-answers-first | paid100-b7-answers-second)
+    run_setup paid100
+    n=0
+    while IFS='|' read -r half text change; do
+        [ "$NAME" = "paid100-b7-answers-$half" ] || continue
+        n=$((n + 1))
+        fake ".limits |= ($change)"
+        run100 1 "$n"
+        ok "$change: exit 4" rc_is 4
+        ok "$change: its text" grep -qx "boat: admission refused: $text" "$CASE/err"
+        good_limits
+    done <<'ROWS'
+first|account-cannot-start|.canStart = false
+first|account-cannot-start|.billingStatus = "past_due"
+first|extra-starts-not-fail|.keepGoing.mode = "wallet"
+first|wallet-ceiling|.startLimitsWithWallet = {day: 9}
+first|next-start-paid|.nextStartDollars = 0.03
+first|wallet-changed|.wallet.balanceDollars = 15
+second|period-rollover|.planIncluded.periodEnd = "2026-12-20T13:00:59Z"
+second|period-rollover|.subscriptionCurrentPeriodEnd = "2026-12-20T13:00:59Z"
+second|missing-counter|del(.wallet.balanceDollars)
+second|missing-counter|del(.activeSandboxes)
+second|missing-counter|del(.planIncluded.vmHoursRemaining)
+second|missing-counter|del(.subscriptionCurrentPeriodEnd)
+ROWS
+    ok "all rows were read" test "$n" = 6
+    ok "no start" test "$(count_req POST)" = 0 ;;
+paid100-b7-record-of-granted-starts)
+    run_setup paid100
+    echo '[{"id":' >"$CASE/granted.json"
+    run100 1 broken
+    ok "broken: exit 4" rc_is 4
+    ok "broken: named" said "admission refused: missing-counter"
+    rm "$CASE/granted.json"
+    mkdir "$CASE/granted.json.tmp"
+    run100 1 unwritable
+    ok "not writable: exit 4" rc_is 4
+    ok "not writable: named" said "admission refused: missing-counter"
+    ok "no start" test "$(count_req POST)" = 0 ;;
+paid100-b8-limits-and-the-pools-starts)
+    run_setup paid100
+    n=0
+    while read -r set text at field; do
+        n=$((n + 1))
+        yes100 oc6 "$set"
+        fake ".limits.$field = $at"
+        run100 1 "$n"
+        ok "set $set, $text at $at: exit 4" rc_is 4
+        ok "set $set, $text at $at: named" said "admission refused: $text"
+        good_limits
+    done <<'ROWS'
+A active-cap 6 activeSandboxes
+A remote-window-minute 9 starts.minute.used
+B active-cap 16 activeSandboxes
+B remote-window-day 739 starts.day.used
+ROWS
+    yes100 oc6
+    fake '.limits.activeSandboxes = 5'
+    jq -cn --argjson t "$T0" '[{id: "s1-pool", at: $t}]' >"$CASE/granted.json"
+    run100 1 pool
+    ok "the pool's open start counts: exit 4" rc_is 4
+    ok "the pool's open start counts: named" said "admission refused: active-cap"
+    ok "no start" test "$(count_req POST)" = 0
+    rm "$CASE/granted.json"
+    run100 1 below
+    ok "five machines at set A: exit 0" rc_is 0 ;;
+paid100-b8-second-try-with-five-machines)
+    run_setup paid100
+    fake '.limits.activeSandboxes = 5 | .faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 1}]'
+    run100 1 a
+    ok "exit 0" rc_is 0
+    ok "the create went out twice" test "$(count_req 'POST /sandboxes$')" = 2
+    ok "no start is left recorded" granted_are '[]' ;;
+paid100-b8-open-start-of-an-earlier-run)
+    run_setup paid100
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 3}]'
+    run100 1 a
+    ok "lost three times: exit 6" rc_is 6
+    ok "its record stays" test "$(jq length "$CASE/granted.json")" = 1
+    echo $((T0 + 300)) >"$CASE/clock"
+    run100 1 b
+    ok "the next run: exit 0" rc_is 0
+    ok "the open start was resolved" jq -es 'any(.[]; .entries[0].resolved_by_replay == true and .entries[0].state == "settled")' "$CASE"/state/runs/*.json
+    ok "no start is left recorded" granted_are '[]' ;;
+paid100-b9-hours)
+    run_setup paid100
+    fake '.limits |= (.activeSandboxes = 5 | .planIncluded.vmHoursRemaining = 20.98)'
+    run100 1 a
+    ok "a minute less than 21 hours: exit 4" rc_is 4
+    ok "a minute less than 21 hours: named" said "admission refused: included-hours"
+    ok "a minute less than 21 hours: no start" test "$(count_req POST)" = 0
+    fake '.limits.planIncluded.vmHoursRemaining = 21'
+    run100 1 b
+    ok "21 hours: exit 0" rc_is 0 ;;
+paid100-b11-no-to-oc6-then-a-new-one | paid100-b11-new-oc6-and-a-damaged-state)
+    seed_live100 false
+    case "$NAME" in
+        *new-one)
+            gate later oc6 paid100 no 2026-12-20T09:00:00Z
+            boat preflight
+            ok "nothing starts" said "gate oc6 is not yes" ;;
+        *)
+            gate later oc6 paid100 yes 2026-12-20T09:00:00Z '{"price_dollars": 100, "limits_set": "B", "asked_at": "2026-12-20T08:00:00Z", "quote_ref": "note#2"}'
+            boat preflight
+            ok "nothing starts before a new oc1" said "gate oc1 is not yes"
+            echo '{}' >"$CASE/state/meta.json"
+            gate rec reconcile paid100 yes 2026-12-20T11:00:00Z '{"scope": {"account": "acct_1"}, "loss_date": "2026-12-20T10:00:00Z"}'
+            boat recover
+            ok "the damaged state is refused" rc_is 2
+            boat restore
+            ok "restored" rc_is 0 ;;
+    esac
+    boat recover
+    ok "cleaned up" test "$rc:$(entry state)" = 0:settled ;;
+paid100-b11-no-to-oc4-without-survival | paid100-b11-no-to-oc4-with-survival)
+    case "$NAME" in *without*) seed_live100 false ;; *) seed_live100 true ;; esac
+    gate later oc4 paid100 no 2026-12-20T09:00:00Z
+    : >"$CASE/requests.jsonl"
+    boat recover
+    case "$NAME" in
+        *without*)
+            ok "not cleaned up" rc_is 6
+            ok "zero calls" no_requests ;;
+        *) ok "cleaned up" test "$rc:$(entry state)" = 0:settled ;;
+    esac ;;
+paid100-b12-upgrade-day)
+    run_setup paid20
+    paid100_limits
+    boat run --plan paid20 --waves 1 --billed --log "$CASE/old.log"
+    ok "after the upgrade: exit 5" rc_is 5
+    ok "after the upgrade: named" grep -qx plan-mismatch "$CASE/err"
+    use_plan paid100
+    for g in go-live oc4 oc5 oc6 oc1; do
+        run100 1 "before-$g"
+        ok "before the yes to $g: refused" test "$rc" = 2 -a -n "$(grep "gate $g is not yes" "$CASE/err")"
+        yes100 "$g"
+    done
+    fake '.limits.sandboxPlanKey = "box_101"'
+    run100 1 other
+    ok "another key: named" grep -qx "plan-mismatch box_101" "$CASE/err"
+    ok "up to here no start" test "$(count_req POST)" = 0
+    good_limits
+    run100 1 trial
+    ok "the trial: exit 0" rc_is 0
+    ok "the trial: two starts" test "$(jq '.sandboxes | length' "$CASE/fake.json")" = 2
+    ok "the trial: cleaned up" all_deleted ;;
+paid100-b13-cleaning-up-waits)
+    seed_live100 true
+    hold_lock 40
+    boat recover
+    ok "a lock held for 40 seconds: cleaned up" test "$rc:$(entry state)" = 0:settled ;;
+paid100-b13-lock-never-free)
+    seed_live100 true
+    hold_lock 100
+    HIMMEL_BOAT_LOCK_SECS=20 boat recover
+    ok "exit 2" rc_is 2
+    ok "named" said "account lock"
+    ok "nothing deleted" test "$(count_req DELETE)" = 0 ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"

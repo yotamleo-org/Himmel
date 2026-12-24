@@ -29,6 +29,41 @@ boat_env_refusal() {
 
 boat_key_shaped() { local a; for a in "$@"; do [[ "$a" =~ $BOAT_KEY_SHAPE_RE ]] && return 0; done; return 1; }
 
+boat_plan_known() {
+    local shown
+    case "$1" in trial | paid20 | paid100) return 0 ;; esac
+    shown="$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-' | cut -c1-32)"
+    ! boat_key_shaped "$shown" || shown=""
+    printf 'the run config names an unknown plan: %s\n' "${shown:-unreadable}"
+    return 1
+}
+
+boat_plan_fits() {
+    local plan="$1" limits="$2" ask="${3:-price}" key
+    jq -e --arg p "$plan" --arg ask "$ask" '
+        {trial: {key: "trial"}, paid20: {key: "box_20", dollars: 20}, paid100: {key: "box_100", dollars: 100}}[$p] as $want
+        | $want != null and .sandboxPlanKey == $want.key
+            and ($want.dollars == null or ($ask == "key" and $p != "paid100") or .sandboxPlanDollars == $want.dollars)' \
+        <<<"$limits" >/dev/null 2>&1 && return 0
+    if [ "$plan" = paid100 ]; then
+        key="$(jq -r '.sandboxPlanKey | strings' <<<"$limits" 2>/dev/null)" || key=""
+        [[ "$key" =~ ^[A-Za-z0-9_-]{1,32}$ ]] && ! boat_key_shaped "$key" || key=unreadable
+        printf 'plan-mismatch %s\n' "$key"
+    else
+        echo plan-mismatch
+    fi
+    return 1
+}
+
+boat_plan_limits() {
+    case "$1:${2:-}" in
+        trial:) echo '{"minute":4,"hour":20,"day":60,"active":2}' ;;
+        paid20: | paid100:A) echo '{"minute":9,"hour":48,"day":160,"active":6}' ;;
+        paid100:B) echo '{"minute":26,"hour":184,"day":739,"active":16}' ;;
+        *) return 1 ;;
+    esac
+}
+
 boat_gate_records() {
     local f raw date epoch
     for f in "$BOAT_GATES_DIR"/*.json; do
@@ -52,9 +87,10 @@ boat_gate_malformed() {
         [ -f "$f" ] || continue
         jq -se 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1 || return 0
         case "$(jq -sr --arg acct "$BOAT_ACCOUNT" --arg gate "$1" '.[0] | if .gate != $gate then "other"
-            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5")) and ((.account_id | type) != "string" or .account_id == "") then "bad-account"
+            elif ($gate | IN("oc1", "oc3", "go-live", "oc4", "oc5", "oc6")) and ((.account_id | type) != "string" or .account_id == "") then "bad-account"
             elif .account_id != $acct then "other"
-            elif $gate == "release" or ((.plan | IN("trial", "paid20", "both")) and ($gate != "oc1" or .plan != "both")) then "named"
+            elif $gate == "release" or ((.plan | IN("trial", "paid20", "paid100", "both")) and ($gate != "oc1" or .plan != "both")
+                and ($gate != "oc6" or .plan == "paid100") and ($gate != "oc3" or .plan != "paid100")) then "named"
             else "bad-plan" end' "$f")" in
             named) named=$((named + 1)) ;;
             bad-plan | bad-account) return 0 ;;
@@ -81,7 +117,10 @@ boat_gate_yes() {
     esac
 }
 
-boat_plan_filter() { printf '.plan == "%s" or .plan == "both"' "$1"; }
+boat_plan_filter() {
+    if [ "$1" = paid100 ]; then printf '.plan == "paid100" or (.plan == "both" and .decision == "no")'
+    else printf '.plan == "%s" or .plan == "both"' "$1"; fi
+}
 
 boat_oc1() {
     local rec
@@ -109,38 +148,65 @@ boat_oc3_timely() {
         | $yes != null and ([.[] | select(.decision == "no" and .epoch >= $yes)] | length) == 0' <<<"$rows" >/dev/null
 }
 
-boat_start_gates_missing() {
-    local plan="$1" gate
+boat_oc6() {
+    local rec asked
+    rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
+    jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B"))
+        and (.quote_ref | type) == "string" and (.quote_ref | test("[^ ]"))' <<<"$rec" >/dev/null 2>&1 || return 1
+    asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
+    [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
+    printf '%s\n' "$rec"
+}
+
+boat_limits_set() { [ "$1" != paid100 ] || boat_oc6 | jq -r .limits_set; }
+
+boat_consent_missing() {
+    local gate
     for gate in go-live oc4 oc5; do
-        boat_gate_yes "$gate" "$(boat_plan_filter "$plan")" || { printf '%s' "$gate"; return 0; }
+        boat_gate_yes "$gate" "$(boat_plan_filter "$1")" || { printf '%s' "$gate"; return 0; }
     done
+    return 1
+}
+
+boat_cleanup_gates_missing() {
+    local plan="$1"
+    ! boat_consent_missing "$plan" || return 0
     boat_oc1 "$plan" >/dev/null || { printf 'oc1'; return 0; }
     if [ "$plan" = paid20 ]; then boat_oc3_timely || { printf 'oc3'; return 0; }; fi
+    return 1
+}
+
+boat_start_gates_missing() {
+    local plan="$1" money
+    [ "$plan" = paid100 ] || { boat_cleanup_gates_missing "$plan"; return; }
+    ! boat_consent_missing "$plan" || return 0
+    money="$(boat_oc6)" || { printf 'oc6'; return 0; }
+    boat_oc1 "$plan" | jq -e --argjson money "$money" '.extra_starts == "fail" and .auto_topup == "off"
+        and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' >/dev/null 2>&1 || { printf 'oc1'; return 0; }
     return 1
 }
 
 boat_cleanup_authority() {
     local plan="$1" grant="$2"
     boat_oc1 "$plan" >/dev/null || return 1
-    boat_start_gates_missing "$plan" >/dev/null || return 0
+    boat_cleanup_gates_missing "$plan" >/dev/null || return 0
     [ "$(jq -r '.cleanup_survives_withdrawal == true' <<<"$grant" 2>/dev/null)" = true ]
 }
 
 boat_start_predicates() {
-    local plan="$1" limits="$2" oc1="$3" cap="$4" trial_end period key_exp
+    local plan="$1" limits="$2" oc1="$3" cap="$4" trial_end period key_exp reason
     key_exp="$(boat_epoch "$(jq -r '.expires_at // ""' <<<"$oc1")")" || { echo key-expiry-unreadable >&2; return 2; }
     [ "$key_exp" -gt $((BOAT_NOW + cap + 86400)) ] || { echo short-lived-key >&2; return 2; }
+    boat_plan_known "$plan" >/dev/null || { echo plan-unknown >&2; return 2; }
+    reason="$(boat_plan_fits "$plan" "$limits")" || { echo "$reason" >&2; return 5; }
     case "$plan" in
         trial)
-            [ "$(jq -r .sandboxPlanKey <<<"$limits")" = trial ] || { echo plan-mismatch >&2; return 5; }
             trial_end="$(jq -r '.subscriptionTrialEndsAt // ""' <<<"$limits")"
             [ "$trial_end" = "$(jq -r '.trial_end // ""' <<<"$oc1")" ] || { echo trial-end-differs >&2; return 5; }
             trial_end="$(boat_epoch "$trial_end")" || { echo trial-end-unresolved >&2; return 5; }
             [ "$trial_end" -gt $((BOAT_NOW + cap + 172800)) ] || { echo trial-ends-too-soon >&2; return 5; } ;;
         paid20)
-            jq -e '.sandboxPlanKey == "box_20" and .sandboxPlanDollars == 20' <<<"$limits" >/dev/null || { echo plan-mismatch >&2; return 5; }
             period="$(boat_epoch "$(jq -r '.subscriptionCurrentPeriodEnd // ""' <<<"$limits")")" || { echo period-unresolved >&2; return 5; }
             [ "$period" -gt $((BOAT_NOW + cap)) ] || { echo period-ends-too-soon >&2; return 5; } ;;
-        *) echo plan-unknown >&2; return 2 ;;
     esac
 }

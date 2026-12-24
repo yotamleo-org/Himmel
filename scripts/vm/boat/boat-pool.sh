@@ -11,6 +11,8 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SELF="$HERE/boat-pool.sh"
 # shellcheck source=lib/boat-gates.sh
 . "$HERE/lib/boat-gates.sh" || exit 2
+# shellcheck source=lib/boat-ledger.sh
+. "$HERE/lib/boat-ledger.sh" || exit 2
 # shellcheck source=lib/boat-fence.sh
 . "$HERE/lib/boat-fence.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
@@ -63,8 +65,9 @@ pause() {
 }
 
 boat_cli() {
-    env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
+    ${CLI_SECS:+timeout -k 2 "$CLI_SECS"} env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
 }
+account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
 need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on PATH"; }
 
 MALFORMED="the pool state is malformed; nothing is started or dispatched until drain clears it"
@@ -111,33 +114,45 @@ sweep_leases() {
 }
 
 load_config() {
-    jq -e 'type == "object" and (.account_id | type) == "string" and (.account_id | test("^[A-Za-z0-9_-]+$")) and (.plan | IN("trial", "paid20"))' \
+    local unknown
+    jq -e 'type == "object" and (.account_id | type) == "string" and (.account_id | test("^[A-Za-z0-9_-]+$")) and (.plan | type) == "string"' \
         "$BOAT_STATE/config.json" >/dev/null 2>&1 || die 2 "run config missing or malformed"
     [ -n "$EVIDENCE" ] || die 2 "run config names no evidence directory"
     # shellcheck disable=SC2034
     BOAT_ACCOUNT="$(jq -r .account_id "$BOAT_STATE/config.json")"
     PLAN="$(jq -r .plan "$BOAT_STATE/config.json")"
+    unknown="$(boat_plan_known "$PLAN")" || die 2 "$unknown"
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
 may_use() {
-    local missing
+    local missing most
     [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     need_cli
     load_config
+    if [ "$PLAN" = paid100 ]; then
+        command -v flock >/dev/null || die 2 "paid100 needs flock, so it works on Linux only"
+        [ "$LONGEST" -le 10800 ] || die 2 "the call allows more than 3 hours"
+    fi
     now
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
+    if [ "$PLAN" = paid100 ]; then
+        most="$(boat_plan_limits "$PLAN" "$(boat_limits_set "$PLAN")" | jq .active)" && [ -n "$most" ] || die 2 "gate oc6 is not yes"
+        [ "$MAX" -le "$most" ] || MAX="$most"
+    fi
     return 0
 }
 
 admit_start() {
-    local limits live reason
+    local limits units reason fits
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
-    live="$(state_read | jq '.sandboxes | length')" && [ -n "$live" ] || { echo state-malformed; return 4; }
-    reason="$(jq -rn --argjson l "$limits" --arg plan "$PLAN" --argjson live "$live" --argjson span $((TIMEOUT + IDLE_TTL)) '
+    units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
+        '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
+    fits="$(boat_plan_fits "$PLAN" "$limits" key)"
+    reason="$(jq -rn --argjson l "$limits" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) '
         def num: type == "number";
         [   (if $l.canStart == true and ($l | has("teamId") | not) then empty else "account-cannot-start" end),
-            (if $l.sandboxPlanKey == (if $plan == "trial" then "trial" else "box_20" end) then empty else "plan-mismatch" end),
+            (if $fits == "" then empty else $fits end),
             (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
             (if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
             (if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num)
@@ -149,7 +164,7 @@ admit_start() {
                 then (if ($l.trialComputeUsedSeconds | num) and ($l.trialComputeCapSeconds | num)
                     then ($l.trialComputeCapSeconds - $l.trialComputeUsedSeconds) / 3600 else null end)
                 else $l.planIncluded.vmHoursRemaining end) as $left
-                | if ($left | num) then (if ($live + 1) * $span / 3600 * 0.5 <= $left then empty else "included-hours" end) else "missing-counter" end)
+                | if ($left | num) then (if $units * $span / 3600 <= $left then empty else "included-hours" end) else "missing-counter" end)
         ] | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     [ -z "$reason" ] || { echo "$reason"; return 4; }
 }
@@ -225,9 +240,47 @@ reap_unrecorded() {
     return "$rc"
 }
 
+admit_swap() {
+    local missing
+    [ "$PLAN" = paid100 ] || { admit_start; return; }
+    now
+    if missing="$(boat_start_gates_missing "$PLAN")"; then echo "gate $missing is not yes"; return 5; fi
+    boat_grant look "$(account_limits)" "$LONGEST" ""
+}
+unplace() {
+    tx '([.sandboxes[] | select(.slot == $slot) | .created_at] | first) as $at
+        | (.starts | index($at)) as $i
+        | .sandboxes |= map(select(.slot != $slot))
+        | (if $i == null then . else del(.starts[$i]) end)
+        | {state: ., out: null}' --arg slot "$1" >/dev/null || die 2 "$MALFORMED"
+}
+claim() {
+    local slot="$1" reason rc=0 since=$SECONDS left=$((WAIT - WAITED))
+    [ "$left" -le 600 ] || left=600
+    boat_lock_wait "$left" || rc=4
+    WAITED=$((WAITED + SECONDS - since))
+    if [ "$rc" != 0 ]; then
+        unplace "$slot"
+        log "the account's lock stayed busy for $((SECONDS - since)) seconds"
+        log "admission refused: active-cap"
+        return "$rc"
+    fi
+    now
+    tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .busy.until = $until else . end) | {state: ., out: null}' \
+        --arg slot "$slot" --argjson pid "$$" --argjson until $((NOW + 900)) >/dev/null || die 2 "$MALFORMED"
+    if reason="$(boat_start_gates_missing "$PLAN")"; then reason="gate $reason is not yes" rc=5
+    elif reason="$(boat_grant start "$(account_limits)" "$LONGEST" "$slot")"; then boat_unlock; return 0
+    else reason="admission refused: $reason" rc=4; fi
+    boat_unlock
+    unplace "$slot"
+    log "$reason"
+    return "$rc"
+}
+grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
+
 start_one() {
     local hold="$1" reason slot out new rc id
-    reason="$(admit_start)" || { log "admission refused: $reason"; return 4; }
+    [ "$PLAN" = paid100 ] || reason="$(admit_start)" || { log "admission refused: $reason"; return 4; }
     now
     slot="s$NOW-$$-$RANDOM"
     out="$(tx 'if (.sandboxes | length) >= $max then {state: ., out: {refused: "pool-full"}}
@@ -239,6 +292,7 @@ start_one() {
         --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
     [ -z "$reason" ] || { log "admission refused: $reason"; return 4; }
+    [ "$PLAN" != paid100 ] || claim "$slot" || return
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
     [ -z "$FROM" ] || set -- "$@" --from "$FROM"
@@ -248,7 +302,7 @@ start_one() {
     if [ "$rc" != 0 ] || ! [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]]; then
         log "the start was refused or failed, and it is not retried: $(cli_reason "$SCRATCH/new.err")"
         tx '.sandboxes |= map(if .slot == $slot then .state = "lost" | .busy = null else . end) | {state: ., out: null}' --arg slot "$slot" >/dev/null || die 2 "$MALFORMED"
-        if reconcile_slot "$slot"; then forget "$slot"; else log "slot $slot may hold a sandbox; reap retries its cleanup"; fi
+        if reconcile_slot "$slot"; then forget "$slot"; grant_done "$slot"; else log "slot $slot may hold a sandbox; reap retries its cleanup"; fi
         return 4
     fi
     now
@@ -256,6 +310,7 @@ start_one() {
             | .busy = (if $hold == "hold" then {pid: $pid, since: $now, until: $until} else null end) else . end)),
         out: any(.sandboxes[]; .slot == $slot)}' \
         --arg slot "$slot" --arg id "$id" --arg hold "$hold" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)))" || die 2 "$MALFORMED"
+    grant_done "$slot"
     if [ "$out" != true ]; then
         log "slot $slot was dropped while $id started; deleting it"
         kill_sandbox "$id" || log "cannot delete $id; reap deletes it by label"
@@ -272,7 +327,7 @@ day_budget_left() {
     [ "$used" -lt "$DAY_BUDGET" ] || { echo local-day-budget; return 4; }
 }
 lease() {
-    local out old_id old_slot reason
+    local out old_id old_slot reason rc
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
@@ -286,12 +341,15 @@ lease() {
         --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse) LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"; log "reused $LEASE_ID (0 starts)" ;;
-        start) start_one hold || return 4; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
+        start) start_one hold || return; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"
-            if ! reason="$(admit_start)" || ! reason="$(day_budget_left)"; then
+            reason="$(admit_swap)" && reason="$(day_budget_left)"
+            rc=$?
+            if [ "$rc" != 0 ]; then
                 tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .state = "warm" | .busy = null else . end) | {state: ., out: null}' \
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
+                [ "$rc" != 5 ] || { log "$reason"; return 5; }
                 log "admission refused: $reason; idle $old_id is kept"
                 return 4
             fi
@@ -304,12 +362,34 @@ lease() {
     esac
     HELD="$HELD$LEASE_ID "
 }
+may_extend() {
+    local reason open waited=0 asked=0
+    while :; do
+        now
+        if reason="$(boat_start_gates_missing "$PLAN")"; then log "gate $reason is not yes"; return 5; fi
+        open="$(boat_granted "")"
+        reason="$(boat_grant extend "$(account_limits)" "$LONGEST" "")" && return 0
+        case "$reason" in
+            limits-unreadable)
+                [ "$asked" = 0 ] || break
+                asked=1 ;;
+            included-hours)
+                [ "$waited" -lt 60 ] && [ "$open$(boat_granted "")" != "[][]" ] || break
+                pause 5
+                waited=$((waited + 5)) ;;
+            *) break ;;
+        esac
+    done
+    log "admission refused: $reason"
+    return 4
+}
 renew() {
+    [ "$PLAN" != paid100 ] || may_extend || return
     now
     [ "$(tx '{state: (.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy.until = $until else . end)),
         out: any(.sandboxes[]; .id == $id and .busy.pid == $pid)}' \
         --arg id "$1" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)))" = true ] || { log "the lease of $1 was lost"; return 1; }
-    boat_cli extend "$1" --ttl $((TIMEOUT + IDLE_TTL)) </dev/null >/dev/null 2>&1
+    boat_cli extend "$1" --ttl $((TIMEOUT + IDLE_TTL)) </dev/null >/dev/null 2>&1 || return 1
 }
 release() {
     local id="$1" wt="${2-}"
@@ -671,14 +751,15 @@ cmd_acquire() {
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
         [ "$(grep -c . <<<"$ids")" -lt "$COUNT" ] || break
-        start_one free || exit 4
+        start_one free
+        case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
     done
     printf '%s\n' "$ids"
     ensure_watcher
 }
 
 cmd_run() {
-    local rc waited=0 tries=0
+    local rc tries=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     may_use
@@ -690,16 +771,20 @@ cmd_run() {
         case "$?" in
             0) ;;
             4) exit 125 ;;
+            5) exit 2 ;;
             *)
-                [ "$waited" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
+                [ "$WAITED" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
                 pause 5
-                waited=$((waited + 5))
+                WAITED=$((WAITED + 5))
                 tidy
                 continue ;;
         esac
-        if renew "$LEASE_ID" && prepare "$LEASE_ID"; then break; fi
+        renew "$LEASE_ID"
+        rc=$?
+        if [ "$rc" = 0 ] && prepare "$LEASE_ID"; then break; fi
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
+        case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
     remote "$LEASE_ID" "$@"
@@ -756,11 +841,14 @@ cmd_fanout() {
     want="$n"
     [ "$want" -le "$MAX" ] || want="$MAX"
     while [ "$got" -lt "$want" ]; do
-        lease "$WT" || break
+        lease "$WT"
+        rc=$?
+        [ "$rc" = 0 ] || break
         ids="$ids$LEASE_ID "
         printf '%s\n' "$LEASE_WT" >"$SCRATCH/prev.$LEASE_ID"
         got=$((got + 1))
     done
+    [ "$got" -gt 0 ] || [ "$rc" != 5 ] || exit 125
     [ "$got" -gt 0 ] || die 4 "no sandbox could be leased; no suite ran"
     log "fanout: $n suites on $got sandboxes"
     for id in $ids; do
@@ -865,7 +953,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 COUNT=1 NOWATCH=0
+WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
 [ "$#" -eq 0 ] || shift
@@ -899,6 +987,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -z "$ENVIRONMENT" ] || [ -z "$FROM" ] || die 2 "--environment and --from exclude each other"
 [ -z "$WT" ] || [ -z "$PAYLOAD" ] || die 2 "--worktree and --payload exclude each other"
+LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
 case "$verb" in
