@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a purge uninstall keeps the qmd checkout under --yes, asks under himmelctl at a terminal and keeps it on n, removes it after a y to its own question, never takes a collection out of the index, and still refuses a checkout beside the default path.
 # verify: fix
-# mutate: scripts/uninstall.sh::qmd_fork_removal_confirmed "$resolved" ||
+# mutate: scripts/uninstall.sh::case "$_ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
 set -u
 # not-shown: a real install or a real qmd binary, index or server (https://github.com/yotamleo-org/qmd), the plugin, hook and task legs (himmelctl runs uninstall.sh through a shim that skips them), and the refusals the qmd provenance suite covers (n, empty, end of input, kept user work, symlinked path)
 
