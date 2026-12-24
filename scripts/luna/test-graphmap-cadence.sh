@@ -22,9 +22,6 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/graphmap-cadence.sh"
-# shellcheck source=../lib/suite-refuse.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/suite-refuse.sh"
 
 PASS=0
 FAIL=0
@@ -2169,9 +2166,7 @@ else
         done
         printf '== crontab\n'; cat "$st/crontab" 2>/dev/null || true
     }
-    if [ -z "$g1_tree" ] && suite_lacks "row G1: needs a git worktree of the merge base, and the git folder is read-only here" test -w "$(git -C "$g1_repo" rev-parse --path-format=absolute --git-common-dir)"; then
-        :
-    elif [ -z "$g1_tree" ]; then
+    if [ -z "$g1_tree" ]; then
         fail "G1 could not add a detached worktree of the merge base $g1_base"
     else
         # shellcheck disable=SC2016  # the sed scripts are literal; the $ is a regex anchor
