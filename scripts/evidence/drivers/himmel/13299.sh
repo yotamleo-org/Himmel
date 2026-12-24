@@ -20,7 +20,7 @@ const t3 = async (args: string[]) => JSON.stringify(args[1] === "list"
   : { messages: [] });
 const sent: string[] = [];
 const said: string[] = [];
-await routeToConsole(root, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: "retired-chief", text: "status please", thread: true },
+await routeToConsole(root, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: "", text: "status please" },
   async (_chat: number, text: string) => { said.push(text); }, async (to: string, text: string) => { sent.push(`${to} ${text}`); return { ok: true, detail: "" }; }, { t3 });
 await chiefDeliveriesIdle?.();
 console.log(`told the operator: ${said.join(" | ")}`);

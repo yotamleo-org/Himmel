@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -61,6 +61,8 @@ function t3Command(): { cmd: string[]; env: Record<string, string | undefined> }
   if (T3_ACP_MCP_NODE && T3_ACP_MCP_ENTRYPOINT) return { cmd: [T3_ACP_MCP_NODE, T3_ACP_MCP_ENTRYPOINT], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } };
   return { cmd: [join(homedir(), ".t3", "bin", "t3")], env: process.env };
 }
+
+export const hasT3Program = (): boolean => existsSync(t3Command().cmd[0]);
 
 export const spawnT3Cli: T3Cli = async (args) => {
   const { cmd, env } = t3Command();
