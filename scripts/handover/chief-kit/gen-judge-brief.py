@@ -44,12 +44,12 @@ the `delta: no-op` write was refused; usually left out, see below), model_reason
 runs off Opus, --dispatch-json only; escalation_reason is the legacy key), supersedes (a list of qids whose NO-GOs for
 the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
 required). Each named qid's NO-GO records are listed, hashed and their cause read through
-go-gate.sh (one bash child); the spec is refused unless every one carries a ci, outside-code or
-authority cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's
+go-gate.sh (one bash child); the spec is refused unless every one carries a ci, outside-code,
+authority or thin-question cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's
 write-verdict.sh line, with the record's absolute path to read. When one has cause authority the
 spec also carries ruling (a positive whole number: the decision id of the operator ruling that settles
 it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no authority NO-GO is
-refused. Every rendered write line carries `--cause <ci|outside-code|authority|defect>` with the
+refused. Every rendered write line carries `--cause <ci|outside-code|authority|thin-question|defect>` with the
 sentence saying when each applies.
 
 A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
@@ -645,8 +645,8 @@ done
 
 def resolve_supersedes(s):
     """The records the re-judge supersedes: [(qid, path, name, sha256)], refusing unless each named qid holds a
-    NO-GO for the PR at the head and every one of them carries a ci, outside-code or authority cause; an authority
-    one needs the spec's ruling (a decision id), which a spec with no authority NO-GO may not carry."""
+    NO-GO for the PR at the head and every one of them carries a ci, outside-code, authority or thin-question cause; an
+    authority one needs the spec's ruling (a decision id), which a spec with no authority NO-GO may not carry."""
     try:
         r = subprocess.run(['bash', '-c', SUPERSEDE_CHILD, '_', ANCHOR, str(s['pr']), s['head']] + list(s['supersedes']),
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -666,9 +666,9 @@ def resolve_supersedes(s):
             die('supersedes: %s holds no NO-GO for head %s on PR %s, so there is nothing to supersede'
                 % (q, s['head'], s['pr']))
         for _, path, name, sha, cause in mine:
-            if cause not in ('ci', 'outside-code', 'authority'):
-                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci, outside-code or authority NO-GO can be '
-                    'superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
+            if cause not in ('ci', 'outside-code', 'authority', 'thin-question'):
+                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci, outside-code, authority or thin-question '
+                    'NO-GO can be superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
             auth = auth or cause == 'authority'
             out.append((q, path, name, sha))
     if auth and 'ruling' not in s:
@@ -680,8 +680,8 @@ def resolve_supersedes(s):
 
 
 CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies '
-              'outside the diff, `authority` when the only blocker is a ruling only the operator can give, else '
-              '`defect`.')
+              'outside the diff, `authority` when the only blocker is a ruling only the operator can give, '
+              '`thin-question` when you lacked material to rule, else `defect`.')
 
 
 TREE_TEXT = ('(it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a '
@@ -717,7 +717,7 @@ def persist_text(s, no_persist):
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the '
             'verdict line left out, then run '
             '`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s <GO|NO-GO> %s --pr %s '
-            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|authority|defect>%s%s` and put '
+            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|authority|thin-question|defect>%s%s` and put '
             'the path it prints in your reply. '
             '`<primary checkout>` is the directory holding the `.git` that '
             '`git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your '
