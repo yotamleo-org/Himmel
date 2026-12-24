@@ -53,7 +53,10 @@ mk owned
 mk free
 mkdir -p "$repo/.claude/worktrees/notes/secret-notes"
 printf 'n\n' > "$repo/.claude/worktrees/notes/secret-notes/n.txt"
-python3 -I - "$T3_USERDATA/statev2.sqlite" "$repo/.claude/worktrees/owned" <<'PY' || fail "made-up T3 database"
+name=statev2.sqlite
+db="$w/t3ud/$name"
+held="$repo/.claude/worktrees/owned"
+python3 -I - "$db" "$held" <<'PY' || fail "made-up T3 database"
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
