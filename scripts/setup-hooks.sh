@@ -93,6 +93,9 @@ $PYTHON -m pre_commit install --hook-type commit-msg
 if ! bash "$SCRIPT_DIR/hooks/install-main-ref-transaction.sh"; then
   echo "  WARNING: main-branch reference-transaction guard not installed (see above). Setup continues." >&2
 fi
+if ! bash "$SCRIPT_DIR/hooks/install-worktree-owner-hook.sh"; then
+  echo "  WARNING: worktree owner hook not installed (see above). Setup continues; new worktrees get no owner record." >&2
+fi
 
 echo "==> Done. Run '$PYTHON -m pre_commit run --all-files' to validate all hooks now."
 
