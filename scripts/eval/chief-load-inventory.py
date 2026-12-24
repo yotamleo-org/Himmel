@@ -92,7 +92,7 @@ def user_text(msg):
 
 def human_origin(origin):
     """The one positive operator signal a Claude Code row carries: `origin.kind == "human"`, set only when the sender
-    marked the message as typed by a person; a count on the station found none in T3 sessions. A row with no origin,
+    marked the message as typed by a person. A row with no origin,
     or any other kind (a T3 or SDK turn, a task notification, a peer), names no operator, and no text shape ever stands in for it."""
     return isinstance(origin, dict) and origin.get("kind") == "human"
 

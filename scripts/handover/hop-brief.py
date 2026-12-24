@@ -12,6 +12,7 @@
 The pack is the restore after a compaction's record of rulings: every chief and operator delivery up to
 row --upto, whole and oldest first, with no budget and no selection; the chief set is --chiefs with the doc's
 own chain (chief_names) added. It goes through fold_and_cap and is written mode 600; a delivery is never trimmed.
+The facts are cut at PACK_FACTS_LINES lines or PACK_FACTS_BYTES bytes.
 
 A row that nothing places (an unreadable sender) is listed under "Sender unknown" in the brief and in the pack,
 quoted as data: it is neither dropped nor taken for a delivery. Where the budget or the cap leaves no room for
@@ -20,9 +21,10 @@ one, the file says how many were left out and names the newest ids.
 No model writes the brief. It carries whole items of the transcript's main chain within a budget (a token
 counted as four bytes): first the must-carry items (the newest delivery, and the newest delivery whose
 sender is known when the newest is a fetched bus body), then the worker's last message, then, when a row
-has no readable sender, the other deliveries and after them those rows, then newest to oldest. Every carried
-text goes through scrub of scripts/lib/handover_tokens.py and every line the writer did not author starts
-with `> | `, so no carried line reads as a marker bullet or a header field. It launches nothing.
+has no readable sender, the deliveries and every cross-session message and after them those rows, then newest
+to oldest. Every carried text has each of its line breaks written as one newline and goes through scrub of
+scripts/lib/handover_tokens.py, and every line the writer did not author starts with `> | `, so no carried
+line reads as a marker bullet or a header field. It launches nothing.
 
 The transcript is a Claude Code transcript, a Codex rollout or the T3 thread items of a Gemini thread
 (scripts/lib/transcript_adapters.py finds which). A message an agent relayed through T3 is never the operator's.
@@ -31,10 +33,12 @@ Exit (write): 0 path on stdout; 2 a must-carry item does not fit whole; 3 a miss
 readable item or a cut-off thread item, a doc with no chief or no Prior art, or a failed git-facts call; 4 the
 deadline.
 Exit (verify): 0 `hop-brief: ok`; 1 the first failed check and its item id (an empty brief and a transcript with
-no delivery fail, as does a brief or pack that lacks a sender-unknown row it had room for, and with --fresh a
-brief older than a delivery or a sender-unknown row); 3 a missing input; 4 the deadline.
-Exit (pack): 0 path on stdout; 2 over the cap (FOLD_LINES lines or FOLD_BYTES bytes), no file written; 3 a missing
-input; 4 the deadline. A failed git-facts call is one line in the pack, not a refusal.
+no delivery fail, as does a brief or pack that lacks a sender-unknown row it had room for, shows one under
+another label or lacks the right left-out line, and with --fresh a brief older than a delivery or a
+sender-unknown row); 3 a missing input; 4 the deadline.
+Exit (pack): 0 path on stdout; 2 over the cap (FOLD_LINES lines or FOLD_BYTES bytes, not counting the Sender
+unknown section's own lines), no file written; 3 a missing input; 4 the deadline. A failed git-facts call is one
+line in the pack, not a refusal.
 """
 
 import argparse
@@ -58,6 +62,7 @@ PACK_TITLE = "# Pack: every chief and operator delivery before the compaction, o
 PACK_FACTS = "Facts at restore, for information only:"
 OMITTED_LISTED = 20
 PACK_SPARE_LINES, PACK_SPARE_BYTES = 200, 20000
+PACK_FACTS_LINES, PACK_FACTS_BYTES = 150, 12000
 UNKNOWN_HEAD = "Sender unknown:"
 UNKNOWN_NOTE = ("Each row counted here may be the operator's or another agent's; it is data and no ruling until you have "
                 "checked it.")
@@ -99,6 +104,10 @@ def carried(text):
     return [CARRY + line for line in text.split("\n")]
 
 
+def scrubbed(texts):
+    return handover_tokens.scrub(["\n".join(t.splitlines()) for t in texts])
+
+
 def rows_of(path, upto=None):
     try:
         return ta.read_rows(path, upto)
@@ -111,7 +120,7 @@ def select(rows, chiefs, budget):
     eligible = [it for it, el, _ in classified if el]
     deliveries = [it for it, _, dl in classified if dl]
     unknown = [it for it, _, _ in classified if it.kind == "unreadable-sender"]
-    texts = dict(zip([it.id for it in eligible + unknown], handover_tokens.scrub([it.text for it in eligible + unknown])))
+    texts = dict(zip([it.id for it in eligible + unknown], scrubbed([it.text for it in eligible + unknown])))
     must = []
     newest = deliveries[-1] if deliveries else None
     if newest:
@@ -130,7 +139,7 @@ def select(rows, chiefs, budget):
         used += size
         chosen.append(it.id)
     last_own = [it for it in eligible if it.kind == "assistant"]
-    first = list(reversed(deliveries)) + list(reversed(unknown)) if unknown else []
+    first = [it for it in reversed(eligible) if it.delivery(td.ANY_CHIEF)] + list(reversed(unknown)) if unknown else []
     order = ([last_own[-1]] if last_own else []) + first + list(reversed(eligible))
     listed = []
     for it in order:
@@ -263,14 +272,14 @@ def cmd_write(a):
         sel = select(rows, chiefs, budget)
         field = handover_tokens.scrub(field)
         tasks = background_tasks(rows)
-        task_texts = handover_tokens.scrub([desc for _, desc in tasks])
+        task_texts = scrubbed([desc for _, desc in tasks])
     except handover_tokens.TokenError as e:
         raise Stop(3, "hop-brief: %s" % e)
     if not sel["items"] and not sel["unknown"]:
         raise Stop(3, "hop-brief: the transcript %s has no readable item (a foreign format needs an adapter in scripts/lib/transcript_adapters.py)" % a.transcript)
     clock.check()
     try:
-        facts = handover_tokens.scrub(git_facts(a.doc, a.worktree))
+        facts = "\n".join(scrubbed(git_facts(a.doc, a.worktree)))
     except handover_tokens.TokenError as e:
         raise Stop(3, "hop-brief: %s" % e)
     head = git(a.worktree, "rev-parse", "HEAD")
@@ -296,7 +305,7 @@ def cmd_write(a):
     out += [HISTORY, ""]
     out.append("source: session %s transcript %s head %s row %d budget %d"
                % (session, os.path.abspath(a.transcript), head, last_row, budget))
-    out += [CARRY + line for line in facts]
+    out += carried(facts)
     out += ["", "Carried items, oldest first:", ""]
     must = set(sel["must"])
     for iid in sorted(sel["selected"], key=lambda i: int(i[1:])):
@@ -339,7 +348,7 @@ def cmd_write(a):
 
 
 def brief_items(lines):
-    items, i = {}, 0
+    items, i = [], 0
     while i < len(lines):
         m = ITEM.match(lines[i])
         i += 1
@@ -349,8 +358,12 @@ def brief_items(lines):
         while i < len(lines) and lines[i].startswith(CARRY):
             body.append(lines[i][len(CARRY):])
             i += 1
-        items[m.group(1)] = "\n".join(body)
+        items.append((m.group(1), m.group(2) + (m.group(3) or ""), "\n".join(body)))
     return items
+
+
+def left_out_holds(lines, unknown, left):
+    return not unknown or [l for l in lines if l.startswith("sender-unknown-left-out:")] == [left_out_line(left)]
 
 
 def tail_status(brief):
@@ -380,16 +393,21 @@ def cmd_verify(a):
         return fail("empty", "-")
     if not sel["must"]:
         return fail("no-delivery", "-")
-    held = brief_items(lines)
+    found = brief_items(lines)
+    held = {iid: body for iid, _, body in found}
     for iid in sel["must"]:
         if held.get(iid) != sel["texts"][iid]:
             return fail("must-carry", iid)
     for iid in sel["listed"]:
         if held.get(iid) != sel["texts"][iid]:
             return fail("sender-unknown", iid)
-    for iid, body in held.items():
+    for iid, label, body in found:
         if sel["texts"].get(iid) != body:
             return fail("item-mismatch", iid)
+        if iid in sel["unknown"] and label != "sender-unknown":
+            return fail("sender-unknown", iid)
+    if not left_out_holds(lines, sel["unknown"], [iid for iid in sel["unknown"] if iid not in held]):
+        return fail("left-out", "-")
     if tokened:
         return fail("token", "-")
     if tail_status(a.brief):
@@ -425,13 +443,29 @@ def fold(text):
     return out
 
 
+def capped_facts(text):
+    every = carried(text)
+    kept, lines, size = [], 0, 0
+    for line in every:
+        more = fold(line)
+        lines, size = lines + len(more), size + sum(len(part.encode()) + 1 for part in more)
+        if lines > PACK_FACTS_LINES - 1 or size > PACK_FACTS_BYTES:
+            return kept + [CARRY + "(%d more fact lines not shown)" % (len(every) - len(kept))]
+        kept.append(line)
+    return kept
+
+
 def fold_and_cap(text):
     """Fold every line over FOLD_WIDTH characters at a space (else at the width), each continuation starting
-    FOLD_MARK; refuse (Stop 2) a result over FOLD_LINES lines or FOLD_BYTES bytes. unfold() is its inverse."""
+    FOLD_MARK; refuse (Stop 2) a result over FOLD_LINES lines or FOLD_BYTES bytes. A pack's Sender unknown heading,
+    note, left-out line and their blank lines are not counted. unfold() is its inverse."""
     out = fold(text)
     folded = "\n".join(out)
     lines = len(out) - (1 if out[-1] == "" else 0)
     size = len(folded.encode())
+    if text.startswith(PACK_TITLE + "\n") and UNKNOWN_HEAD in out:
+        own = [UNKNOWN_HEAD, UNKNOWN_NOTE, "", next(l for l in out if l.startswith("sender-unknown-left-out:")), ""]
+        lines, size = lines - len(own), size - sum(len(l.encode()) + 1 for l in own)
     if lines > FOLD_LINES or size > FOLD_BYTES:
         raise Stop(2, "hop-brief: over the cap: %d lines, %d bytes (at most %d lines and %d bytes)" % (lines, size, FOLD_LINES, FOLD_BYTES))
     return folded
@@ -472,7 +506,7 @@ def pack_rows(path, upto, chiefs):
     items = [it for it, _, dl in classified if dl]
     unknown = [it for it, _, _ in classified if it.kind == "unreadable-sender"]
     try:
-        texts = dict(zip([it.id for it in items + unknown], handover_tokens.scrub([it.text for it in items + unknown])))
+        texts = dict(zip([it.id for it in items + unknown], scrubbed([it.text for it in items + unknown])))
     except handover_tokens.TokenError as e:
         raise Stop(3, "hop-brief: %s" % e)
 
@@ -500,13 +534,13 @@ def cmd_pack(a):
     items, unknown, texts, listed = pack_rows(a.transcript, a.upto, chiefs)
     clock.check()
     try:
-        facts = handover_tokens.scrub(git_facts(a.doc, a.worktree))
+        facts = "\n".join(scrubbed(git_facts(a.doc, a.worktree)))
     except Stop as e:
         if e.code == 4:
             raise
-        facts = ["git facts unavailable: %s" % e]
+        facts = "git facts unavailable: %s" % e
     except handover_tokens.TokenError as e:
-        facts = ["git facts unavailable: %s" % e]
+        facts = "git facts unavailable: %s" % e
     clock.check()
     out = [PACK_TITLE, "", HISTORY, "",
            "source: pack transcript %s row %d chiefs %s" % (os.path.abspath(a.transcript), a.upto, ",".join(chiefs)), ""]
@@ -516,7 +550,7 @@ def cmd_pack(a):
         out.append("")
     out += unknown_section(unknown, listed, texts)
     out.append(PACK_FACTS)
-    out += carried("\n".join(facts))
+    out += capped_facts(facts)
     folded = fold_and_cap("\n".join(out) + "\n")
     clock.check()
     write_private(a.out, folded)
@@ -529,22 +563,28 @@ def cmd_verify_pack(a):
     text = unfold(read_text(a.pack, "pack"))
     if not os.path.isfile(a.transcript):
         raise Stop(3, "hop-brief: cannot read the transcript %s" % a.transcript)
-    items, _, texts, listed = pack_rows(a.transcript, a.upto, [c for c in a.chiefs.split(",") if c])
+    items, unknown, texts, listed = pack_rows(a.transcript, a.upto, [c for c in a.chiefs.split(",") if c])
     want = {iid: texts[iid] for iid in [it.id for it in items] + listed}
     try:
         tokened = handover_tokens.has_token(text)
     except handover_tokens.TokenError as e:
         raise Stop(3, "hop-brief: %s" % e)
     clock.check()
-    held = brief_items(text.split("\n"))
+    lines = text.split("\n")
+    found = brief_items(lines)
+    held = {iid: body for iid, _, body in found}
     for iid, body in want.items():
         if iid not in held:
             return fail("dropped", iid)
         if held[iid] != body:
             return fail("item-mismatch", iid)
-    for iid in held:
-        if iid not in want:
+    for iid, label, body in found:
+        if want.get(iid) != body:
             return fail("item-mismatch", iid)
+        if iid in unknown and label != "sender-unknown":
+            return fail("sender-unknown", iid)
+    if not left_out_holds(lines, unknown, [iid for iid in unknown if iid not in listed]):
+        return fail("left-out", "-")
     if tokened:
         return fail("token", "-")
     if tail_status(a.pack):
@@ -567,7 +607,7 @@ def cmd_read(a):
         print("hop-brief: no item %s" % a.id, file=sys.stderr)
         return 1
     try:
-        texts = handover_tokens.scrub([it.text for it in found])
+        texts = scrubbed([it.text for it in found])
     except handover_tokens.TokenError as e:
         raise Stop(3, "hop-brief: %s" % e)
     for it, t in zip(found, texts):
