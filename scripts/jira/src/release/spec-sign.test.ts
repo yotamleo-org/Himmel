@@ -2700,14 +2700,14 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       });
 
       const only = (l: Later, path: string) => { for (const p of [l.spec, l.planned]) if (p !== path) unlinkSync(p); return [entry(path)]; };
-      const own = /read the paper being signed; its findings need an answer/; const unclear = /does not say which paper it read/; const foreign = /is no critic return of/;
+      const own = /read the paper being signed; its findings need an answer/; const latest = /sign with the latest round/; const unclear = /does not say which paper it read/; const foreign = /is no critic return of/;
       const refused: [string, (l: Later) => string[], RegExp][] = [
         ['only one of two is named', l => [entry(l.spec)], /unaccounted latest return: .*later-plan\.md\.critic-plan-r6\.md/],
         ['another hash', l => [entry(l.spec), `${l.planned}=${OTHER}`], /has another hash/],
         ['a missing file', l => [entry(l.spec), entry(l.planned), `${l.paper}.critic-spec-r9.md=${OTHER}`], /capped-fold: .*critic-spec-r9\.md/],
         ['no hash', l => [l.spec], /takes <absolute path>=<sha256>/],
-        ['a return to the signed spec', l => only(l, l.put(l.f.spec, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC FINDINGS 1\n`)), own],
-        ['a return to the signed plan', l => only(l, l.put(l.f.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\n`)), own],
+        ['a return to the signed spec', l => only(l, l.put(l.f.spec, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC FINDINGS 1\n`)), latest],
+        ['a return to the signed plan', l => only(l, l.put(l.f.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\n`)), latest],
         ['a signed return itself', l => [entry(l.f.verdicts[0])], own],
         ['a return that read the signed spec under another name', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).toUpperCase()}\n\nSPEC FINDINGS 1\n`)), own],
         ['a return that read the signed plan under another name', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan)}\n\nPLAN FINDINGS 1\n`)), own],
@@ -2733,7 +2733,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         const l = later(); const named = [entry(l.spec), entry(l.planned)];
         const chiefOnly = /--read-return needs a chief signature and HIMMEL_CONSOLE=1/;
         expect(() => sign(l.f, named, {}, sctx()), 'no chief marker').toThrow(chiefOnly);
-        expect(() => sign(l.f, named, {}, sctx({ ...specEnv(), HIMMEL_CONSOLE: '1', HIMMEL_CONSOLE_LEG: '1' })), 'a worker with the chief marker').toThrow(/HIMMEL_CONSOLE_LEG/);
+        expect(() => sign(l.f, named, {}, sctx({ ...specEnv(), HIMMEL_CONSOLE: '1', HIMMEL_CONSOLE_LEG: '1' })), 'a worker with the chief marker').toThrow(/a chief act on an operator decision; refused/);
         expect(() => sign(l.f, named, { signer: 'operator', words: 'yes', alert: () => 0 }), 'the operator').toThrow(chiefOnly);
         expect(() => sign(l.f, named, { verbatim: `approve ${named[0]}` }), 'one hash is not in the text').toThrow(/does not hold the sha256 of the named return .*later-plan/);
         expect(attemptFlags(), 'none of these reached the verifier').toEqual([]);
