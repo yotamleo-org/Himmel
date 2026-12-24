@@ -46,7 +46,9 @@ pattern="(^|[[:space:]])$(printf '%s' "$LINE" | sed 's/[][\.*^$+?(){}|/]/\\&/g')
 present() {
     local seen
     if ! seen="$(jira comments "$KEY")"; then return 2; fi
-    if [ "$RESULT" = OVERTAKEN ]; then grep -Fxq -- "$LINE" <<< "$seen"; else grep -Eq -- "$pattern" <<< "$seen"; fi
+    if [ "$RESULT" = OVERTAKEN ]; then grep -Fxq -- "$LINE" <<< "$seen"; return; fi
+    seen="$(sed '/^PROOF o[0-9]* OVERTAKEN /d' <<< "$seen")" || return 2
+    grep -Eq -- "$pattern" <<< "$seen"
 }
 post() {
     local dir rc

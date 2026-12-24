@@ -42,7 +42,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `ruled_by` into the ledger's close line. It counts as neither PASS nor FAIL and opens no `proof-failed-on-done` row.
   A plan or spec gate that waits for a `PASS` is not satisfied by it. It closes open rows only.
 - **A proof row has one rule.** A proof row is `kind proof` with no `action`, or `kind step` with `actor proof`
-  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact`, or the key
+  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact` (or the OVERTAKEN form above), or the key
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
   chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
   newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of

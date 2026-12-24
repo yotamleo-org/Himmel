@@ -1041,6 +1041,10 @@ check "13361 (control) and a passed row is counted as run" "$(odated)" "0/1"
 oadd >/dev/null
 oclose --chief Z --id o7 --proof-result FAIL --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "13361 (control) FAIL on a Done ticket still opens the proof-failed row" "$rc|$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0|1"
+quoting="$(oadd)"; quoted="$(oadd)"
+oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1
+oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1"
 unset OWE_JIRA_CLI
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
