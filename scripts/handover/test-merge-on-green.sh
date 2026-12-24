@@ -1701,7 +1701,9 @@ assert_err_has "13521: the missing table is said" "the T3 threads cannot be read
 rm -rf "$MOG_T3"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
 printf '.codex/\n' >> "$P_REPO/.git/info/exclude"
+git -C "$P_WT" check-ignore -q .codex/config.toml || fail "13521: setup: git does not ignore .codex/ in the fixture"
 mkdir -p "$P_WT/.codex"; printf 'mine\n' > "$P_WT/.codex/config.toml"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + an ignored .codex/config.toml → kept, exit 0"
