@@ -244,6 +244,8 @@ if rec["url"].endswith("/getChatMember"):
     fail, members = fail or seat == "fail", None if seat == "fail" else json.loads(seat)
     if os.path.exists(failf + "-joins"):
         os.replace(failf + "-joins", failf + "-members")
+    if os.path.exists(failf + "-late"):
+        os.replace(failf + "-late", failf)
 print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
@@ -419,7 +421,13 @@ assert_eq "$KP-12075: an absent sudo bot is said" "$(seats yes no yes)" "$(h 0 n
 rm -f "$tmp/tg-fail-user-$sudo_id"
 printf 4 > "$tmp/tg-fail-joins"
 assert_eq "$KP-12075: somebody who joins during the questions is counted" "$(seats yes yes yes | sed 's/count=3/count=4/')" "$(h 0 notice-chat-members)"
+printf getChatMemberCount > "$tmp/tg-fail-late"
+assert_eq "$KP-12075: a refused second count keeps a first count of 4" "$(seats yes yes yes | sed 's/count=3/count=4/')" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail"
 printf 3 > "$tmp/tg-fail-members"
+printf getChatMemberCount > "$tmp/tg-fail-late"
+assert_eq "$KP-12075: a refused second count confirms no three members" "result=count-failed reason=api-not-ok" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail"
 for bad in "$OP" "$sudo_id" 0 -5 "\"$bridge_id\"" true null; do
     set_bridge "$bad"
     assert_eq "$KP-12075: bridge_bot_id $bad confirms nobody" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"

@@ -2988,7 +2988,7 @@ if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members
 printf 'result=members chat=-5333001590 operator=yes sudo_bot=yes bridge_bot=yes count=3\n' > "$c118_t/answer"
 out="$(c118_run)"
 if grepq "$out" -F 'OK   C118-sudo-chat: the sudo chat has 3 members (you, the sudo bot and the bridge bot)'; then pass "C118 three confirmed members -> OK"; else fail "C118 three confirmed -> $(printf '%s' "$out" | grep -A1 C118)"; fi
-for seats in 'no yes no 2' 'no yes yes 2' 'yes yes no 3' 'yes yes unknown 3' 'no yes yes 3' 'yes no yes 3' 'yes yes yes 4'; do
+for seats in 'no yes no 2' 'no yes yes 2' 'unknown yes no 2' 'unknown yes yes 2' 'yes yes no 3' 'yes yes unknown 3' 'no yes yes 3' 'yes no yes 3' 'yes yes yes 4'; do
     read -r op_seat sudo_seat bridge_seat count <<< "$seats"
     printf 'result=members chat=-5333001590 operator=%s sudo_bot=%s bridge_bot=%s count=%s\n' "$op_seat" "$sudo_seat" "$bridge_seat" "$count" > "$c118_t/answer"
     out="$(c118_run)"

@@ -1293,10 +1293,11 @@ def notice_chat_members(config):
             seen += f" {name}={in_chat(config, token, curl, chat, user)}"
         reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
         late = reply.get("result") if reply and reply.get("ok") is True else None
-        if type(late) is not int:
+        if type(late) is int:
+            n = max(n, late)
+        elif " operator=yes" in seen and (n <= 2 or (n == 3 and seen.count("=yes") == 3)):
             print("result=count-failed reason=api-not-ok")
             return 5
-        n = max(n, late)
     print(f"result=members chat={chat}{seen} count={n}")
     return 0
 
