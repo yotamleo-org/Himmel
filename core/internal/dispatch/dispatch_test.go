@@ -34,7 +34,8 @@ const registryJSON = `{"guards": [
  {"id": "env", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "env.sh"},
  {"id": "slow", "tier": "workflow", "defaultMode": "enforce", "allowedModes": ["enforce", "warn", "off"], "script": "slow.sh"},
  {"id": "slow-hard", "tier": "hard", "mustRun": true, "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "slow-hard.sh"},
- {"id": "trig", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "trig.sh"}
+ {"id": "trig", "tier": "hard", "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "trig.sh"},
+ {"id": "dog-must", "tier": "hard", "role": "watchdog", "mustRun": true, "defaultMode": "enforce", "allowedModes": ["enforce"], "script": "dog-must.sh"}
 ], "limits": {}}`
 
 var scripts = map[string]string{
@@ -55,6 +56,7 @@ var scripts = map[string]string{
 	"dog-slow.sh":      "sleep 3\n",
 	"guard-slow.sh":    "sleep 3\n",
 	"trig.sh":          "echo 'trigger fired' >&2; exit 2\n",
+	"dog-must.sh":      "exit 1\n",
 }
 
 type fixture struct {
@@ -397,6 +399,14 @@ func TestWatchdogFailsOpen(t *testing.T) {
 	}
 }
 
+func TestMustRunWatchdogRefuses(t *testing.T) {
+	f := newFixture(t)
+	d := f.dispatch(f.opts("claude", "PreToolUse", "dog-must.sh"), bashCall("ls"))
+	if !d.Deny || !strings.Contains(d.Stderr+string(d.Stdout), "a hard guard that cannot run denies") {
+		t.Errorf("deny=%v stdout %s stderr %q", d.Deny, d.Stdout, d.Stderr)
+	}
+}
+
 func TestDeadline(t *testing.T) {
 	f := newFixture(t)
 	o := f.opts("claude", "PreToolUse", "slow.sh", "slow-hard.sh")
@@ -524,6 +534,26 @@ func TestTrigger(t *testing.T) {
 	}
 	if d := f.dispatch(f.opts("claude", "PreToolUse"), bashCall("rm -rf x")); !d.Deny {
 		t.Error("a matching trigger runs the member")
+	}
+}
+
+func TestTriggerSeesRawCharacters(t *testing.T) {
+	call := Call{Input: map[string]any{"tool_input": map[string]any{"edits": []any{map[string]any{"content": "a <b> c; x && y; say \"hi\"; C:\\dir; one\ntwo"}}}}}
+	for _, c := range []struct {
+		trigger string
+		want    bool
+	}{
+		{"a <b", true},
+		{"b> c", true},
+		{"x && y", true},
+		{"say \"hi\"", true},
+		{"C:\\\\dir", true},
+		{"one\ntwo", true},
+		{"absent", false},
+	} {
+		if got := (IndexMember{Trigger: c.trigger}).triggered(call); got != c.want {
+			t.Errorf("%q: triggered %v, want %v", c.trigger, got, c.want)
+		}
 	}
 }
 

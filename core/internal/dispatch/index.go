@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,24 +124,51 @@ func (m IndexMember) triggered(c Call) bool {
 	if m.Trigger == "" {
 		return true
 	}
-	subject := c.Command
-	if subject == "" {
-		if ti, ok := c.Input["tool_input"]; ok {
-			b, _ := json.Marshal(ti)
-			subject = string(b)
+	if c.Command != "" {
+		return triggerMatches(m.Trigger, c.Command)
+	}
+	ti, ok := c.Input["tool_input"]
+	if !ok {
+		return triggerMatches(m.Trigger, "")
+	}
+	var encoded bytes.Buffer
+	enc := json.NewEncoder(&encoded)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(ti); err != nil {
+		return true
+	}
+	texts := appendStrings([]string{strings.TrimSuffix(encoded.String(), "\n")}, ti)
+	return slices.ContainsFunc(texts, func(text string) bool { return triggerMatches(m.Trigger, text) })
+}
+
+func appendStrings(texts []string, value any) []string {
+	switch v := value.(type) {
+	case string:
+		return append(texts, v)
+	case map[string]any:
+		for _, item := range v {
+			texts = appendStrings(texts, item)
+		}
+	case []any:
+		for _, item := range v {
+			texts = appendStrings(texts, item)
 		}
 	}
-	if regexp.QuoteMeta(m.Trigger) == m.Trigger {
-		return strings.Contains(subject, m.Trigger)
+	return texts
+}
+
+func triggerMatches(trigger, subject string) bool {
+	if regexp.QuoteMeta(trigger) == trigger {
+		return strings.Contains(subject, trigger)
 	}
-	parsed, err := syntax.Parse(m.Trigger, syntax.POSIX)
+	parsed, err := syntax.Parse(trigger, syntax.POSIX)
 	if err != nil {
 		return true
 	}
 	if !hasAnchors(parsed, subject) {
 		return false
 	}
-	re, err := regexp.CompilePOSIX(m.Trigger)
+	re, err := regexp.CompilePOSIX(trigger)
 	return err != nil || re.MatchString(subject)
 }
 

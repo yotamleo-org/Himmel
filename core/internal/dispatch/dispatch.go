@@ -655,7 +655,7 @@ const roleWatchdog = "watchdog"
 
 func (m member) cannotRun(why string, crashOrStarve bool) (deny bool, text string) {
 	text = fmt.Sprintf("himmel: %s %s", m.base, why)
-	if m.role == roleWatchdog {
+	if m.role == roleWatchdog && !m.mustRun {
 		return false, text + "; a watchdog that cannot run warns"
 	}
 	if m.tier != config.TierWorkflow {
