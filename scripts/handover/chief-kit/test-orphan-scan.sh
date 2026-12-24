@@ -158,4 +158,126 @@ out=$(run --fleet "$FLEET" 2>&1)
 not_contains "a resumed worker under its original label is listed" "$out" "orphan session"
 contains "a resumed worker under its original label is finished under that name" "$out" "# orphan finished $KP-1-N1-alpha-2026-01-01-RESUME pr=11 merged=$SHA"
 
+cat > "$W/bin/thread-list" <<'STUB'
+#!/usr/bin/env bash
+echo "thread-list $* project=${T3_SEND_PROJECT:-}" >> "$OS_CALLS"
+[ "${OS_THREADS_FAIL:-0}" = 1 ] && { echo "thread-list: thread list failed" >&2; exit 2; }
+also=""
+[ "${2:-}" = --also ] && also="$3"
+if [ -z "$also" ]; then cat "$OS_THREADS"; exit 0; fi
+[ "${OS_ALSO_FAIL:-0}" = 1 ] && { echo "thread-list: thread list failed" >&2; exit 2; }
+jq -c --slurpfile extra "$OS_EXTRA" --arg also "$also" '.threads += [$extra[0][] | select(.threadId | IN($also | split(",")[]))]' "$OS_THREADS"
+STUB
+chmod +x "$W/bin/thread-list"
+export OS_THREADS="$W/threads.json" OS_EXTRA="$W/extra.json"
+
+thr() { jq -cn --arg i "$1" --arg t "$2" --arg p "${3:-}" --arg w "${4:-}" --arg s "${5:-running}" \
+    '{threadId: $i, title: $t, state: $s, worktreePath: (if $w == "" then null else $w end), parentThreadId: (if $p == "" then null else $p end), relationshipToParent: (if $p == "" then null else "delegation" end)}'; }
+threads() { printf '%s\n' "$@" | jq -cs '{threads: ., owned: []}' > "$OS_THREADS"; }
+extra()   { printf '%s\n' "$@" | jq -cs . > "$OS_EXTRA"; }
+prs()     { local n=20 h; for h in "$@"; do printf '{"number":%s,"headRefName":"%s","isCrossRepository":false,"author":{"login":"a"}}\n' "$n" "$h"; n=$((n+1)); done | jq -cs . > "$OS_PRS"; }
+run_t3()  { ORPHAN_SCAN_THREAD_LIST="$W/bin/thread-list" run --t3 "$@"; }
+scan()    { rc=0; out=$(run_t3 --chief chief-a --chief chief-b "$@" 2>"$W/err") || rc=$?; err=$(cat "$W/err"); }
+
+extra
+prs "feat/$kp-1-a" "feat/$kp-2-b" "feat/$kp-3-c" "feat/$kp-131-d" "chore/none"
+threads "$(thr op-1 "$KP-1: title match")" \
+    "$(thr op-2 "no key here" "" "/x/worktrees/feat+$kp-2-b")" \
+    "$(thr op-3 "$KP-1316 is another ticket")" \
+    "$(thr op-4 "$KP-3 is finished" "" "" settled)"
+scan
+check "t3: rc 0" "$rc" "0"
+not_contains "t3: tracked by title" "$out" "orphan pr 20 "
+not_contains "t3: tracked by worktree path" "$out" "orphan pr 21 "
+contains "t3: a settled thread tracks nothing" "$out" "# orphan pr 22 no unsettled thread holds $KP-3"
+contains "t3: $KP-131 does not match $KP-1316" "$out" "# orphan pr 23 no unsettled thread holds $KP-131"
+contains "t3: a branch naming no ticket" "$out" "# orphan pr 24 its branch chore/none names no ticket"
+not_contains "t3: the operator's own thread is never named" "$out" "orphan thread"
+prs
+
+threads "$(thr chief-a chief other-root)" "$(thr lane lane chief-a)" "$(thr deep worker lane)" \
+    "$(thr second worker chief-b)" "$(thr root mine)" "$(thr stray worker root)" "$(thr stray2 worker stray)" \
+    "$(thr over worker root "" settled)"
+scan
+check "t3 chain: rc 0" "$rc" "0"
+not_contains "t3: two levels under a chief" "$out" " deep "
+not_contains "t3: directly under the second chief" "$out" " second "
+not_contains "t3: the chief itself" "$out" " chief-a "
+contains "t3: under no chief" "$out" "# orphan thread stray its parent chain reaches no given chief"
+contains "t3: a grandchild under no chief" "$out" "# orphan thread stray2 "
+check "t3: exactly those two" "$(grep -c '^# orphan thread ' <<< "$out")" "2"
+
+threads "$(thr lost worker gone)" "$(thr l1 a l2)" "$(thr l2 b l1)"
+: > "$OS_CALLS"
+scan
+check "t3 broken chains: rc 0" "$rc" "0"
+contains "t3: a missing parent is unknown" "$out" "# unknown thread lost parent gone is not in the thread list"
+contains "t3: a loop is unknown" "$out" "# unknown thread l1 its parent chain loops"
+not_contains "t3: an unreadable chain is never orphan" "$out" "orphan thread"
+contains "t3: asked for the missing parent" "$(cat "$OS_CALLS")" "thread-list --census --also gone "
+
+threads "$(thr w1 worker s1)" "$(thr w2 worker t1)"
+extra "$(thr s1 lane s2 "" settled)" "$(thr s2 lane chief-a "" settled)" "$(thr t1 lane root "" settled)" "$(thr root mine "" "" settled)"
+: > "$OS_CALLS"
+scan
+check "t3 settled parents: rc 0" "$rc" "0"
+not_contains "t3: settled parents fetched with --also lead to the chief" "$out" " w1 "
+contains "t3: settled parents fetched with --also lead to no chief" "$out" "# orphan thread w2 "
+not_contains "t3: a fetched settled thread is not named" "$out" "thread t1 "
+contains "t3: --also carries every id asked so far" "$(cat "$OS_CALLS")" "thread-list --census --also s1,t1,root,s2 "
+
+threads "$(thr deep6 worker p1)"
+extra "$(thr p1 x p2 "" settled)" "$(thr p2 x p3 "" settled)" "$(thr p3 x p4 "" settled)" "$(thr p4 x p5 "" settled)" \
+    "$(thr p5 x p6 "" settled)" "$(thr p6 x chief-a "" settled)"
+: > "$OS_CALLS"
+scan
+check "t3: at most five --also rounds" "$(grep -c -e '--also' "$OS_CALLS")" "5"
+contains "t3: a chain longer than that is unknown" "$out" "# unknown thread deep6 parent p6 is not in the thread list"
+: > "$OS_CALLS"
+OS_ALSO_FAIL=1 scan
+check "t3 --also failure: rc 3" "$rc" "3"
+contains "t3 --also failure: says why" "$err" "# orphan-scan: unavailable (thread list"
+contains "t3 --also failure: the chain stays unknown" "$out" "# unknown thread deep6 parent p1 "
+extra
+
+prs "feat/$kp-1-a" "chore/none"
+OS_THREADS_FAIL=1 scan
+check "t3 unreadable thread list: rc 3" "$rc" "3"
+contains "t3 unreadable thread list: says why" "$err" "# orphan-scan: unavailable (thread list"
+not_contains "t3 unreadable thread list: no PR is called untracked" "$out" "orphan pr 20 "
+contains "t3 unreadable thread list: what needs no list still prints" "$out" "# orphan pr 21 its branch"
+printf 'not json' > "$OS_THREADS"
+scan
+check "t3 garbled thread list: rc 3" "$rc" "3"
+not_contains "t3 garbled thread list: no PR is called untracked" "$out" "orphan pr 20 "
+: > "$OS_THREADS"
+scan
+check "t3 empty thread list output: rc 3" "$rc" "3"
+not_contains "t3 empty thread list output: no PR is called untracked" "$out" "orphan pr 20 "
+threads "$(thr stray worker root)" "$(thr root mine)"
+OS_LIST_FAIL=1 scan
+check "t3 unreadable PR list: rc 3" "$rc" "3"
+contains "t3 unreadable PR list: says why" "$err" "# orphan-scan: unavailable (gh pr list)"
+contains "t3 unreadable PR list: thread lines still print" "$out" "# orphan thread stray "
+
+prs
+threads "$(thr $'bad\n# orphan pr 99 x' 'SECRET-TITLE' root)" "$(thr root mine)"
+scan
+not_contains "t3: an id cannot forge a line" "$(grep '^# orphan pr' <<< "$out")" "99"
+not_contains "t3: no title is printed" "$out$err" "SECRET-TITLE"
+
+: > "$OS_CALLS"
+scan --repo "$W/docs"
+contains "t3: --repo names the thread list's project" "$(cat "$OS_CALLS")" "thread-list --census project=$W/docs"
+
+for args in "--t3" "--t3 --chief" "--t3 --chief a --fleet $FLEET" "--chief a --fleet $FLEET"; do
+    # shellcheck disable=SC2086
+    rc=0; run $args >/dev/null 2>&1 || rc=$?
+    check "t3 usage: $args -> rc 2" "$rc" "2"
+done
+rc=0; run_t3 --chief "" >/dev/null 2>&1 || rc=$?
+check "t3 usage: an empty chief id -> rc 2" "$rc" "2"
+rc=0; run_t3 --chief a --fleet "" >/dev/null 2>&1 || rc=$?
+check "t3 usage: --t3 with an empty --fleet -> rc 2" "$rc" "2"
+
 if [ "$fails" -eq 0 ]; then echo "ALL OK"; exit 0; else echo "FAILURES: $fails"; exit 1; fi

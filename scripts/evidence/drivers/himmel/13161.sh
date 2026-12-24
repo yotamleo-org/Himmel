@@ -51,5 +51,15 @@ bash "$cad" disarm >/dev/null 2>&1 || fail "disarm failed"
 grep -q "# HIMMEL-StateFeed" "$w/tab" && fail "disarm left the entry"
 echo "3. arm installed */5, disarm removed it"
 
+scan="$PWD/scripts/handover/chief-kit/orphan-scan.sh"
+printf '#!/usr/bin/env bash\ncat "%s/threads.json"\n' "$w" > "$w/stub/thread-list"
+printf '#!/usr/bin/env bash\nprintf %%s %s\n' "'[{\"number\":7,\"headRefName\":\"feat/abc-1-x\",\"author\":{\"login\":\"a\"}},{\"number\":8,\"headRefName\":\"feat/abc-2-x\",\"author\":{\"login\":\"a\"}}]'" > "$w/stub/pr-gh"
+printf '{"threads":[{"threadId":"mine","title":"ABC-1","state":"running","parentThreadId":"chief"},{"threadId":"stray","title":"x","state":"running","parentThreadId":"root"},{"threadId":"root","title":"y","state":"running","parentThreadId":null}]}\n' > "$w/threads.json"
+chmod +x "$w/stub/thread-list" "$w/stub/pr-gh"
+got="$(ORPHAN_SCAN_THREAD_LIST="$w/stub/thread-list" ORPHAN_SCAN_GH="$w/stub/pr-gh" bash "$scan" --t3 --chief chief --repo "$w" 2>&1)" || fail "the T3 orphan scan exited non-zero"
+[ "$got" = "# orphan thread stray its parent chain reaches no given chief
+# orphan pr 8 no unsettled thread holds ABC-2" ] || fail "the T3 orphan scan did not name exactly the stray thread and the unheld PR"
+echo "4. orphan scan --t3: named the stray thread and the unheld PR, nothing else"
+
 echo "EVIDENCE-CLAIM holds"
 exit 0
