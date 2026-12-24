@@ -4296,8 +4296,8 @@ const GATE_ROWS: Array<[string, number, number, string, string | null]> = [
 test.each(GATE_ROWS)("who gets a run: %s", async (_name, from, chat_id, text, session) => {
   const r = root(); const ran: string[] = []; const said: string[] = [];
   await ingestUpdates(r, [{ update_id: 1, message: { message_id: 1, chat: { id: chat_id }, from: { id: from }, text } }], makeAllow(GATE_ACCESS));
-  let lines: any[] = [];
-  try { lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor")); } catch {}
+  const inbound = join(r, "inbound.jsonl");
+  const lines: any[] = existsSync(inbound) ? await readNewLines(inbound, inbound + ".cursor") : [];
   for (const l of lines) {
     await handleInbound(r, inboundToDelivered(l), async (s: string) => { ran.push(s); }, undefined, (f, c, sc) => isOperatorIdentity(GATE_ACCESS, f, c, sc),
       async (_c, t) => { said.push(t); }, (c) => requireMentionForChat(GATE_ACCESS, c), BOT);

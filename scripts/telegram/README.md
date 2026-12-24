@@ -769,10 +769,12 @@ still get through.
 
 ## Group messages
 
-Every plain message in an allowed group/channel is enqueued and starts a run at
-the default model unless the operator tags another (`model:<name>`); a group run
-is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings are ignored,
-and `requireMention` is how to keep a group quiet.
+Every plain message in an allowed group/channel is enqueued. When the session is
+idle it starts a run at the default model, or at the one the operator tags
+(`model:<name>`). A message that arrives while the session is running waits in
+the queue and is delivered at the default model, even when it carries a tag. A
+group run is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings
+are ignored, and `requireMention` is how to keep a group quiet.
 
 **Consolidation pattern:** Telegram channels don't contain groups. To funnel
 many sources through one allowlisted chat, forward/post their content INTO a

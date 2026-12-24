@@ -40,7 +40,7 @@ echo "follow-web rung from FOLLOW_WEB_HERMES: $rung"
 
 check_telegram_without_classifier() {
     local fake="$w/hermes-py" probe="$w/bridge-probe.mjs" out
-    { printf '%s\n' '#!/bin/sh' 'echo ignore' > "$fake" && chmod +x "$fake"; } || fail "cannot make the fake hermes"
+    { printf '%s\n' '#!/bin/sh' "echo called >> '$w/hermes-called'" 'echo ignore' > "$fake" && chmod +x "$fake"; } || fail "cannot make the fake hermes"
     mkdir -p "$w/bridge" || fail "no scratch bridge"
     cat > "$probe" <<'EOF'
 const [repo, root] = process.argv.slice(2);
@@ -59,6 +59,7 @@ EOF
     printf '%s\n' "$out" | grep -E '^(stranger queued|group message ran):'
     printf '%s\n' "$out" | grep -qx 'stranger queued: false' || fail "a stranger's message is queued"
     printf '%s\n' "$out" | grep -qx 'group message ran: group_-50' || fail "the group message starts no run"
+    [ ! -e "$w/hermes-called" ] || fail "the bridge asks a second model"
 }
 check_telegram_without_classifier
 
