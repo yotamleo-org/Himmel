@@ -96,6 +96,8 @@ const SHORT_PATH_STATE = /^\d+_\d+_\.json$/;
 const sumsOf = (rows, fields) => fields.map((f) => rows.reduce((sum, r) => sum + r[f], 0)).join(' ');
 const sumsOfRows = (rows) => sumsOf(rows, ['calls', 'in', 'out', 'cache_read', 'cc_5m', 'cc_1h']);
 const sumsOfState = ({ agg }) => sumsOf(Object.values(agg), ['calls', 'i', 'o', 'cr', 'c5', 'c1']);
+const nanoOfRows = (rows) => Math.round(rows.reduce((sum, r) => sum + (r.usd ?? 0), 0) * 1e9);
+const nanoOfState = ({ agg }) => Object.values(agg).reduce((sum, a) => sum + a.nano, 0);
 function keysOfDeletedFiles(states, namesOf, emitted, { unit, ukey, files }) {
   const path = join(emitted, `${ukey}.json`);
   if (!isFile(path)) return [];
@@ -103,8 +105,9 @@ function keysOfDeletedFiles(states, namesOf, emitted, { unit, ukey, files }) {
   const counted = Object.values(json(path)).map((row) => JSON.parse(row)).filter((r) => r.calls !== 0 && !have.has(r.session));
   return [...new Set(counted.map((r) => r.session))].flatMap((session) => {
     const end = `${`${session}.jsonl`.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}.json`;
-    const sums = sumsOfRows(counted.filter((r) => r.session === session));
-    const fits = (state) => Number(sumsOfState(state) === sums);
+    const rows = counted.filter((r) => r.session === session);
+    const [sums, nano] = [sumsOfRows(rows), nanoOfRows(rows)];
+    const fits = (state) => (sumsOfState(state) !== sums ? 0 : nanoOfState(state) !== nano ? 1 : 2);
     const saved = namesOf().filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
       .filter(({ schema, meta }) => schema === 2 && meta.session === session && (meta.parent ?? session) === unit);
     const last = saved.sort((a, b) => fits(b) - fits(a) || b.off - a.off || (a.name < b.name ? -1 : 1))[0];

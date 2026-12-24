@@ -1593,6 +1593,25 @@ rm "$DF/projects/moved/$LAT/subagents/agent-lc.jsonl"
 dfgrow "$DF/projects/moved/$LAT.jsonl"
 check "deleted file: a shorter file with as many calls and corrected tokens is remembered with its last rows" "$df_before/500000" \
   "$(dfday 2026-11-04)/$(dfday 2026-11-04 | jq -s '[.[] | select(.session == "agent-lc") | .in] | add')"
+df_orders=""
+for to in moved moved-b moved-c moved-d; do
+  DF="$M1/dfp-$to"; DFP="$DF/projects/slug"
+  m1lg_write "$DF" a
+  arow "$LAT" 2026-11-04T10:00:09.000Z pr1 "$OP" 400000 40000 1000000 0 0 > "$DFP/$LAT/subagents/agent-lp.jsonl"
+  m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+  df_old="$(jq -r 'select(.meta.session == "agent-lp") | input_filename' "$DF/store/phase-cost-state"/*.json)"
+  mkdir -p "$DF/projects/$to/$LAT"; mv "$DFP/$LAT.jsonl" "$DF/projects/$to/"; mv "$DFP/$LAT/subagents" "$DF/projects/$to/$LAT/"
+  dfgrow "$DF/projects/$to/$LAT.jsonl"
+  df_first="$(jq -r 'select(.meta.session == "agent-lp") | input_filename' "$DF/store/phase-cost-state"/*.json | LC_ALL=C sort | head -n 1)"
+  df_orders="$df_orders$([ "$df_first" = "$df_old" ] && echo old || echo new) "
+  jq -c '.agg |= map_values(.nano *= 2)' "$df_old" > "$DF/priced.json"; cp "$DF/priced.json" "$df_old"
+  df_before="$(dfday 2026-11-04)"
+  rm "$DF/projects/$to/$LAT/subagents/agent-lp.jsonl"
+  dfgrow "$DF/projects/$to/$LAT.jsonl"
+  check "deleted file: of two equally long states of a moved file the one with the stored cost counts ($to)" "$df_before" "$(dfday 2026-11-04)"
+done
+check "deleted file: these moves cover both orders of the two states' names" "new/old" \
+  "$(tr ' ' '\n' <<< "$df_orders" | grep . | sort -u | paste -sd/ -)"
 DF="$M1/dfz"; DFP="$DF/projects/slug"
 m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
 rm "$DFP/$LAT/subagents/agent-la.jsonl"
