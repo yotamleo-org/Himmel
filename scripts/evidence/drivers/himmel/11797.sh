@@ -14,7 +14,7 @@ for tool in git node python3; do command -v "$tool" >/dev/null || { echo "setup:
 W="$(mktemp -d -t ev11797.XXXXXX)" || { echo "setup: no scratch"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/home" "$W/h" "$W/bin" "$W/m/ACME" "$W/git"
-{ git -C "$W/git" init -q -b main && git -C "$W/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init; } \
+{ git -C "$W/git" init -q -b main && git -C "$W/git" -c user.name=t -c user.email=t -c commit.gpgsign=false commit -q --allow-empty -m init; } \
     || { echo "setup: no fixture repo"; exit 2; }
 
 ticket() {
