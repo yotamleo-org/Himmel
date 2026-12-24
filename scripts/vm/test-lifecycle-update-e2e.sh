@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-lifecycle-update-e2e.sh — hermetic coverage for lib/lifecycle-guest.sh and lifecycle-update-e2e.sh (real git, real helper, fake VBoxManage and ssh).
+# Promise: the lifecycle run fails on a slow second update, a failed sanity probe or a file left after uninstall, and passes a clean run; real git and the real guest helper, but fake VBoxManage and ssh, so no VM boots.
 # Platform guard (linux-only): the guest helper runs on Ubuntu guests. Usage: bash scripts/vm/test-lifecycle-update-e2e.sh
 # No pipefail: every assert is `producer | grep -q`, and an early grep exit would SIGPIPE the producer.
 # shellcheck disable=SC1090,SC2016,SC2015

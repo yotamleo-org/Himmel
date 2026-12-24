@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: The lifecycle harness fails a second himmel-update.sh run that overruns its wall-clock budget and passes one that meets it.
-# not-shown: A live VirtualBox guest run, the files vm_stage_tree does not carry, sanity and residue verdicts on a real guest, the release-tarball update route, the macOS lifecycle, the Arch guest and guard enforcement inside a live Claude Code session.
-# mutate: scripts/vm/lifecycle-update-e2e.sh:273
+# verify: feature
+# mutate: scripts/vm/lifecycle-update-e2e.sh::lc_fail update-2 budget
+# not-shown: A live VirtualBox guest run (https://www.virtualbox.org/manual/), the files vm_stage_tree does not carry, sanity and residue verdicts on a real guest, the release-tarball update route, the macOS lifecycle, the Arch guest and guard enforcement inside a live Claude Code session.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
