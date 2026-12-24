@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on while workspace-write and read-only still behave as the lanes ask, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
+# evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on while workspace-write and read-only still behave as the lanes ask, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex; the setup report says whether the floor is installed.
 # verify: feature
 # mutate: scripts/codex/verify-codex-floor-live.sh::write='sh -c "$PROBE_WRITE"
 # billed-exempt: the probe runs against a fake codex on PATH, so no model request can leave the machine
@@ -79,6 +79,18 @@ rc=$?
 sed "s#$w#<scratch>#g; s/^/   /" "$w/out"
 echo "   exit $rc"
 [ "$rc" -eq 3 ] || bad="$bad [no-codex:rc$rc]"
+
+report() {
+    echo
+    echo "\$ codex-floor-advisory.sh --strict # floor: $(basename "$3")"
+    env -i HOME="$w/home" PATH="$w/bin:$PATH" HIMMEL_CODEX_FLOOR_DIR="$3" bash scripts/machine-setup/codex-floor-advisory.sh --strict >"$w/out" 2>&1
+    rc=$?
+    sed "s#$w#<scratch>#g; s#$PWD#<repo>#g; s/^/   /" "$w/out"
+    echo "   exit $rc"
+    { [ "$rc" -eq "$1" ] && grep -qF -- "$2" "$w/out"; } || bad="$bad [report/$(basename "$3"):rc$rc]"
+}
+report 0 "Codex floor INSTALLED" "$w/floor"
+report 1 "Codex floor NOT INSTALLED" "$w/none"
 
 echo
 if [ -z "$bad" ]; then
