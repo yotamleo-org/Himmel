@@ -21,6 +21,7 @@ assert_count()    { local n; n="$(grep -cF -e "$2" "$1" || true)"; if [ "$n" = "
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_CODEX_FLOOR_DIR="$TMP/nofloor"
 
 STUB="$TMP/codex-stub.sh"
 cat > "$STUB" <<'STUB_EOF'
@@ -454,6 +455,15 @@ printf 'pr-review-toolkit-himmel@himmel\tinstalled, enabled\n' >> "$S/plugins.tx
 out="$(PATH="$NOJQ" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/fix-codex-home" QMD_HTTP_TOKEN=x bash "$FIX/scripts/codex/install-himmel-codex.sh" 2>&1)"
 assert_log_lacks "$S/calls.log" "plugin remove" "Q1 no refresh or prune without jq"
 if [ "$(grep -c 'jq not found' <<< "$out")" = 1 ]; then pass "Q1 prints one jq note"; else fail "Q1 jq note count wrong: $out"; fi
+
+echo "== scenario R: the installer ends with the Codex floor report =="
+mkdir -p "$TMP/r-bin"
+cp "$STUB" "$TMP/r-bin/codex"
+S="$TMP/R1"; mk_state "$S"
+out="$(PATH="$TMP/r-bin:$PATH" CODEX_BIN="$TMP/r-bin/codex" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
+if grepq "$out" -F 'Codex floor NOT INSTALLED'; then pass "R1 prints the floor report"; else fail "R1 printed no floor report"; fi
+S="$TMP/R2"; fix_state "$S" 2.0.0
+if out="$(frun "$S" 2>&1)" && grepq "$out" -F 'Codex floor report failed'; then pass "R2 a failing floor report never fails the install"; else fail "R2 missing report was fatal or silent: $out"; fi
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi

@@ -4494,6 +4494,23 @@ check_c77_bridge_stale() {
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
     [ -n "$started" ] || return 0
+    local fix_owed="" rec="" rec_mono="" mono rc
+    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in # swallow-ok: no state means nothing is known to be owed
+        *bridge_restart-*) fix_owed="a restart is owed (station-sync: bridge_restart marker) and the next station sync retries it; " ;;
+    esac
+    { IFS= read -r rec; IFS= read -r rec_mono; } 2>/dev/null < "$HOME/.himmel/state/bridge-restart.sha"
+    mono="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono=""
+    if [ -n "$rec" ] && [ -n "$rec_mono" ] && [ "$rec_mono" != 0 ] && [ "$mono" = "$rec_mono" ]; then
+        git -C "$REPO_ROOT" diff --quiet "$rec" HEAD -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; rc=$?
+        case "$rc" in
+            0)  emit OK C77-bridge-stale "$unit runs the checkout's scripts/telegram, scripts/lanes and scripts/lib (started by station-sync on ${rec:0:9})"
+                return 0 ;;
+            1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
+                emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                return 0 ;;
+        esac
+    fi
     case "$started" in
         @[0-9]*) started_ts="${started#@}" ;;
         *) started_ts="$(date -d "$started" +%s 2>/dev/null)" ;;  # gnu-ok: systemd on Linux prints a local-time stamp; BSD date cannot parse it, so the unreadable branch below covers it
@@ -4514,7 +4531,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"

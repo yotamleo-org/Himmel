@@ -18,13 +18,21 @@ The reviewers are the rows of `scripts/cr/critics.json`. As shipped:
 <!-- source: scripts/cr/critics.json -->
 
 - **codex**: an OpenAI GPT model through the Codex CLI (the row's `model`
-  field pins which one). Mode `hard`, `required`. This is the second model
-  family and, as shipped, the only one.
+  field pins which one). Mode `hard`, `required`. On an ordinary change this is
+  the only reviewer from a second model family, except in
+  [family mode](#two-reviewers-on-guard-changes): there `gemini-api` steps in
+  when Codex wrote the change or is out.
 - **coderabbit**: the CodeRabbit GitHub app on your repo. It reviews the pull
   request once it opens and posts threads and a commit status. Mode
   `best-effort`.
+- **gemini-api** and **claude-pair**: the reviewers that make two on a guard
+  change (see [Two reviewers on guard changes](#two-reviewers-on-guard-changes)).
+  The author's own model family is left out. One Gemini call may cost up to
+  1 USD; `claude-pair` uses your Claude subscription. The shipped `gemini-api`
+  row reviews only the himmel repo.
 
-The shipped file has no standing Claude critic. The order is:
+On ordinary changes the shipped file has no standing Claude critic. The order
+there is:
 
 1. codex reviews every change.
 2. CodeRabbit reviews as best effort.
@@ -161,7 +169,8 @@ A change to a guard (a hook, a gate, or another file the gate treats as
 high-risk) can need two reviewers from two different model families.
 
 - **When it applies.** Only in family mode, and only when the reviewer list
-  sets `pair_scope`. Without `pair_scope` the rule is off.
+  sets `pair_scope`. The shipped list sets it to `blast`. Without
+  `pair_scope` the rule is off.
 - **What blocks.** The review-owed marker does not clear, and the merge holds,
   until both reviewers have passed at the head. If the rule applies and its
   result cannot be read, it also holds. Re-run the panel.
@@ -170,6 +179,11 @@ high-risk) can need two reviewers from two different model families.
 - **A degraded result.** When no second family can review, the gate records
   `degraded` and its reason. A degrade lets the change continue with one
   review. It gives no extra authority to the Claude floor or to the merge.
+  Outside the himmel repo a guard change written by Claude ends this way once
+  Codex has reviewed it, until you add a reviewer from another family. If Codex
+  has not reviewed it either, the change waits.
+- **A short Claude budget.** When himmel's own budget check holds back
+  `claude-pair`, the guard change waits. That is not a degraded result.
 - **A spent Gemini budget.** When only the reserved Gemini budget is left, a
   guard change waits.
 <!-- source: scripts/cr/critic-pair.cjs, scripts/cr/clear-review-marker.sh -->
