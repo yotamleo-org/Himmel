@@ -33,7 +33,7 @@ ns_reads() { LC_ALL=C sort "$NS_JIRA_LOG" | paste -sd, -; }
 ns_row() { printf '%s\n' "$1" | grep -E "^(LOCAL|LOCAL\?|CLOUD|SERIES|DESIGN)	([^	]*	)?$2" | head -n 1; }
 ns_mirror() { M="$NS/$1/ACME"; mkdir -p "$M"; printf 'v1.0.1\tfalse\t\n' > "$NS/$1/ACME.versions.tsv"; }
 
-NS_M_SAVE="$M"; NS_PRS_SAVE="$(cat "$PRS_TSV")"; : > "$PRS_TSV"
+NS_M_SAVE="$M"; NS_PRS_SAVE="$(cat "$PRS_TSV")"; : > "$PRS_TSV" # read-sink-ok: the fixture file this suite writes in its own scratch folder
 
 ns_mirror twenty
 mk ACME-2001 "To Do" Medium '[]' '["v1.0.1"]' '[]' "hook one" "Edit scripts/hooks/ns-hook.sh only."
