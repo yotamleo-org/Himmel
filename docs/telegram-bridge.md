@@ -145,7 +145,8 @@ A line that reached a chief which has replied `RETIRED` is also copied to the
 successor; when there is no successor yet, you are told only the retired chief
 has it. The bridge checks this again behind every reply to a thread and every
 line it sent to the chief it already knew; the next line does not wait for that
-check.
+check. When T3 does not answer it, you are told that the chief could not be
+checked.
 
 The thread gets the `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
 with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).

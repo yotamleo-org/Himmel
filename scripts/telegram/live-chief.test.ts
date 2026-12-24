@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
+import { chiefDeliveriesIdle, recordAsk, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
 import { liveChiefPath, readLiveChief, refreshLiveChief, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
 const OLD = "11111111-1111-4111-8111-111111111111";
@@ -92,6 +92,13 @@ describe("who the live chief is", () => {
     writeFileSync(join(r, "consoles", "retired-chiefs.json"), "{torn");
     threads[0].said = ["RETIRED: again", "late"];
     expect(await live()).toBe(NEW);
+    threads[0].said = ["back"];
+    await refreshLiveChief(r, async () => "[]");
+    expect(await live()).toBe(NEW);
+    const [old] = threads.splice(0, 1);
+    await live();
+    threads.unshift(old);
+    expect(await live()).toBe(OLD);
   });
 
   test("a send that reports retired is remembered, and a later line to that thread is copied without a warning", async () => {
@@ -311,6 +318,29 @@ describe("routing follows the live chief", () => {
     expect(sent.map((s) => s.thread)).toEqual([OLD, NEW]);
   });
 
+  test("when the check for a retired chief fails, the operator is told the line may sit unread", async () => {
+    for (const how of ["T3 does not list", "T3 does not show that thread"]) {
+      const r = root(); const { cli } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-12-09T00:00:00Z" })]);
+      await refreshLiveChief(r, cli);
+      const failing: T3Cli = async (args) => { if (how === "T3 does not list" || args[2] === OLD) throw new Error("timed out"); return cli(args); };
+      const { sent, send } = sender();
+      const out = await route(r, failing, send, plain("hi", OLD, true));
+      expect(sent.map((s) => s.thread)).toEqual([OLD]);
+      expect(out.map((o) => o.text)).toContain('⚠️ your line went to T3 chief "11111111", but T3 did not say whether it is still working. If no answer comes, send the line again.');
+    }
+  });
+
+  test("an ordinary line still goes to the live chief when the retired one's replies cannot be read", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-12-09T00:00:00Z" })]);
+    await refreshLiveChief(r, cli);
+    age(r, 3_600_000);
+    const failing: T3Cli = async (args) => { if (args[2] === OLD) throw new Error("timed out"); return cli(args); };
+    const { sent, send } = sender();
+    const out = await route(r, failing, send, plain("hi"));
+    expect(sent.map((s) => s.thread)).toEqual([NEW]);
+    expect(out.map((o) => o.text)).toEqual(["→ T3 chief Chief 2"]);
+  });
+
   test("under lockdown a line is not sent and the operator is told", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
     await refreshLiveChief(r, cli);
@@ -386,9 +416,12 @@ describe("routing follows the live chief", () => {
     const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
     await refreshLiveChief(r, cli);
     threads[0].settled = true;
-    const { send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
+    await recordAsk(r, 7, "Needs you: sign the notes.");
+    const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
     const out = await route(r, cli, send, plain("hi"));
     expect(out.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
+    expect(sent[0].text).toContain("answers=1");
+    expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
   });
 
   test("a reply bound to a thread id survives a rename, and a reply to an ended thread goes to the live chief with the quote", async () => {
@@ -497,14 +530,14 @@ describe("ack", () => {
   });
 });
 
-function stubT3(dir: string, opts: { settled?: boolean; unlisted?: boolean; gone?: boolean; said?: string } = {}) {
+function stubT3(dir: string, opts: { settled?: boolean; unlisted?: boolean; gone?: boolean; theirs?: string; said?: string } = {}) {
   const db = new Database(join(dir, "t3.sqlite"));
   db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, provider_instance_id TEXT, payload_json TEXT)");
   db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_claude_chief', '{}')", [OLD]);
   db.close();
   mkdirSync(join(dir, "userdata"));
   writeFileSync(join(dir, "userdata", "settings.json"), JSON.stringify({ providerInstances: { claudeAgent_claude_chief: { driver: "claudeAgent", enabled: true } } }));
-  const row = JSON.stringify({ threadId: OLD, title: "c", status: "idle", settled: opts.settled === true, latestRunId: "r@" });
+  const row = JSON.stringify({ threadId: OLD, title: "c", status: "idle", projectId: opts.theirs, settled: opts.settled === true, latestRunId: "r@" });
   const messages = JSON.stringify(opts.said ? [{ role: "assistant", text: opts.said }] : []);
   const stub = [
     "#!/usr/bin/env bash",
@@ -630,12 +663,9 @@ describe("a delivery that waits outlives the process", () => {
 
   test("a held line keeps its time, and an old one is refused like a stale inbound line", async () => {
     const r = root();
-    await child(r, `${ok} await line("go ahead", 41, ok); process.exit(143);`);
-    const file = join(held(r), leftovers(r)[0]);
-    const waiting = JSON.parse(readFileSync(file, "utf8"));
-    expect(Math.abs(Date.now() / 1000 - waiting.msg.ts)).toBeLessThan(120);
-    waiting.msg.ts -= 3600;
-    writeFileSync(file, JSON.stringify(waiting));
+    const at = Math.floor(Date.now() / 1000) - 3600;
+    await child(r, `${ok} await routeToConsole(root, { from: 7, chat_id: 7, message_id: 41, ts: ${at} }, { kind: "console", name: "", text: "go ahead" }, async () => {}, ok, { t3 }); process.exit(143);`);
+    expect(JSON.parse(readFileSync(join(held(r), leftovers(r)[0]), "utf8")).msg.ts).toBe(at);
     const { sent, send } = sender();
     await restart(r, send);
     expect(sent).toEqual([]);
@@ -708,7 +738,7 @@ describe("a reply never reaches a chief of another project", () => {
   for (const form of ["T3 names another project", "the project check cannot run", "T3 no longer knows the thread"]) {
     test(`a reply to a live thread outside this project's list, ${form}`, async () => {
       const gone = form === "T3 no longer knows the thread";
-      const dir = root(); const { env } = stubT3(dir, { unlisted: true, gone });
+      const dir = root(); const { env } = stubT3(dir, { unlisted: true, gone, theirs: form === "T3 names another project" ? "another" : undefined });
       if (form === "T3 names another project") {
         const db = new Database(join(dir, "t3.sqlite"));
         db.run("CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT)");

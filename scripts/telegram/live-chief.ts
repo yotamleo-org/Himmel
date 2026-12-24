@@ -94,11 +94,15 @@ async function retired(cli: T3Cli, thread: string): Promise<boolean> {
   return (show?.messages ?? []).some((m: any) => m?.role === "assistant" && typeof m.text === "string" && m.text.startsWith("RETIRED"));
 }
 
+const unread = new Set<string>();
+export const repliesUnread = (thread: string): boolean => unread.has(thread);
+
 async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<LiveChief, "since"> | null> {
   const project = projectPath();
   const list = await ask(cli, ["thread", "list", "--json", "--project", project]);
   if (!Array.isArray(list)) throw new Error("t3 thread list did not print a JSON array");
   forgetEnded(root, list);
+  for (const t of list) unread.delete(t?.threadId);
   const chiefs = list
     .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? "") && t.threadId !== skip)
     .sort((a: any, b: any) => Number(b.pinned === true) - Number(a.pinned === true) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -108,6 +112,7 @@ async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<Liv
     try {
       if (await retired(cli, t.threadId)) { markRetired(root, t.threadId); continue; }
     } catch (e) {
+      unread.add(t.threadId);
       if (found) continue;
       throw e;
     }

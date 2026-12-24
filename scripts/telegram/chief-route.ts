@@ -16,7 +16,7 @@ import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
-import { hasT3Program, markRetired, readRetired, readLiveChief, refreshLiveChief, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
+import { hasT3Program, markRetired, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
@@ -507,8 +507,11 @@ async function chiefFor(c: Courier, held: Held): Promise<LiveChief | null> {
 }
 
 async function copyIfRetired(c: Courier, copy: Held): Promise<void> {
-  await refreshLiveChief(c.root, c.cli!).catch(e => console.error(`[chief-route] live chief not refreshed: ${e instanceof Error ? e.message : e}`));
+  let unchecked = false;
+  try { await refreshLiveChief(c.root, c.cli!); unchecked = repliesUnread(copy.ended!); }
+  catch (e) { unchecked = true; console.error(`[chief-route] live chief not refreshed: ${e instanceof Error ? e.message : e}`); }
   if (readRetired(c.root).has(copy.ended!)) await hold(c, copy, false);
+  else if (unchecked) await tell(c, copy.msg.chat_id, `⚠️ your line went to T3 chief "${copy.was}", but T3 did not say whether it is still working. If no answer comes, send the line again.`);
 }
 
 async function deliver(c: Courier, held: Held, file: string | null, queued: boolean): Promise<void> {
