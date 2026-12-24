@@ -12,7 +12,9 @@ RIF="$HERE/rulings-in-force.sh"
 . "$HERE/../../lib/permission-test.sh"
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/rulings-inbox-test.XXXXXX")" || exit 1
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$HERE/../../lib/himmel-tmp.sh"
+W="$(himmel_tmp_mkdir rulings-inbox-test)" || exit 1
 trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 unset HIMMEL_BUCKET_DIR CHIEF_BUCKET CLAUDE_CODE_SESSION_ID T3_THREAD_ID
