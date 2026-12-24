@@ -204,21 +204,25 @@ nopr() {
         --model gemini-4-carbon --provider gemini --effort high --repo "$NWO" --bound-from branch/judge.md "$@" 2>&1 )
 }
 out=$(nopr); check 'a PR-less branch GO is refused without the disposition flag' "$?" 2
-out=$(nopr --branch-disposition true); check 'a PR-less branch GO verifies under the disposition flag' "$?" 0
-out=$(nopr --branch-disposition false); check 'a disposition flag other than true is refused' "$?" 2
+out=$(nopr --branch-disposition true); check 'the disposition flag without a base is refused' "$?" 2
+out=$(nopr --branch-disposition true --base main); check 'a PR-less branch GO verifies under the disposition flag' "$?" 0
+out=$(nopr --branch-disposition false --base main); check 'a disposition flag other than true is refused' "$?" 2
 has 'disposition flag reason' "$out" 'invalid branch-disposition'
-out=$(verify --bound-from branch/judge.md --branch-disposition true); check 'the disposition flag with a PR is refused' "$?" 2
+out=$(verify --bound-from branch/judge.md --branch-disposition true --base main); check 'the disposition flag with a PR is refused' "$?" 2
 has 'disposition with PR reason' "$out" 'invalid branch-disposition'
 DBRANCH=feat/codex-work
 DREPO=$NWO
+DBASE=main
 disp() {
     ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch "$DBRANCH" \
-        --model gemini-4-carbon --provider gemini --effort high --repo "$DREPO" --bound-from branch/judge.md --branch-disposition true 2>&1 )
+        --model gemini-4-carbon --provider gemini --effort high --repo "$DREPO" --bound-from branch/judge.md --branch-disposition true --base "$DBASE" 2>&1 )
 }
 out=$(DREPO=github.com/nobody/other disp); check 'the disposition refuses another repo' "$?" 2
 has 'other repo reason' "$out" 'origin does not match its launch record'
 out=$(DBRANCH=feat/gemini-work disp); check 'the disposition refuses another branch' "$?" 2
 has 'other branch reason' "$out" 'branch'
+out=$(DBASE=other disp); check 'the disposition refuses another base' "$?" 2
+has 'other base reason' "$out" 'base does not match'
 cp "$src" "$TMP/src.bak"; echo x >> "$src"
 out=$(disp); check 'the disposition refuses an edited verdict' "$?" 2
 has 'edited verdict reason' "$out" 'recorded is missing or was changed'
@@ -383,20 +387,23 @@ route_check() {
     # shellcheck source=scripts/lib/go-gate.sh
     ( cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$1" "$REPO" "$SHA" prepr cross-family "$FX" "${@:2}" 2>&1 )
 }
-out="$(route_check "$PSNAP" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+out="$(route_check "$PSNAP" branch-disposition "prepr/${PFILE##*/}" main)"; rc=$?
 check "25. the disposition accepts the PR-less branch GO" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
-out="$(route_check "$PSNAP" branch-disposition other/judge.md)"; rc=$?
+out="$(route_check "$PSNAP" branch-disposition "prepr/${PFILE##*/}" feat/parent)"; rc=$?
+check "25a. a review against another base is not cleared" "$rc" 2
+has "25b. names the base" "$out" "base does not match"
+out="$(route_check "$PSNAP" branch-disposition other/judge.md main)"; rc=$?
 check "26. a verdict that is not the recorded source is refused" "$rc" 2
 has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
 PWS="$(sed -n 's/^writer-session: //p' "$PFILE" | head -n 1)"
 bound_snap() { sed -e "/^branch: /a route-session: $PWS" -e "/^branch: /a bound-from: $1" "$PFILE"; }
-out="$(route_check "$(bound_snap "prepr/${PFILE##*/}")" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+out="$(route_check "$(bound_snap "prepr/${PFILE##*/}")" branch-disposition "prepr/${PFILE##*/}" main)"; rc=$?
 check "27a. a verdict whose bound-from names itself verifies" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
-out="$(route_check "$(bound_snap other/judge.md)" branch-disposition "prepr/${PFILE##*/}")"; rc=$?
+out="$(route_check "$(bound_snap other/judge.md)" branch-disposition "prepr/${PFILE##*/}" main)"; rc=$?
 check "27b. a verdict whose bound-from names another record is refused" "$rc" 2
 has "27c. names bound-from" "$out" "bound-from"
 printf 'VETO-FIXTURE: rule.\n' > "$TMP/qveto.md"
@@ -408,7 +415,7 @@ check "28. judge-call records a PR-less branch NO-GO" "$rc" 0
 [ "$rc" -eq 0 ] || echo "$out"
 VFILE="$(jq -r .verdict_path "$LOGS/judge-call-prepr-veto.json" 2>/dev/null)"
 # shellcheck source=scripts/lib/go-gate.sh
-out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$REPO" "$SHA" prepr-veto cross-family "$FX" branch-disposition "prepr-veto/${VFILE##*/}" 2>&1)"; rc=$?
+out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$REPO" "$SHA" prepr-veto cross-family "$FX" branch-disposition "prepr-veto/${VFILE##*/}" main 2>&1)"; rc=$?
 check "29. the disposition refuses a NO-GO" "$rc" 2
 has "29b. names the NO-GO" "$out" "NO-GO"
 

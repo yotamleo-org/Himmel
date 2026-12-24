@@ -716,7 +716,7 @@ go_check_verdict_route() {
     [ -z "$vpr" ] || vargs+=(--pr "$vpr")
     bound=$(sed -n 's/^bound-from: //p' <<< "$header")
     if [ "${7:-}" = branch-disposition ] && [ -z "$vpr" ]; then
-        vargs+=(--branch-disposition true)
+        vargs+=(--branch-disposition true --base "${9:-}")
         [ -n "$bound" ] || bound=${8:-}
     fi
     [ -z "$bound" ] || vargs+=(--bound-from "$bound")
