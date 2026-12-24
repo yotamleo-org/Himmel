@@ -8,12 +8,9 @@ set -u
 suite=scripts/hooks/test-guard-worker-cache-ttl.sh
 [ -f "$suite" ] || { echo "EVIDENCE-CLAIM fails: suite-absent"; exit 1; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13338.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-made_git=""
-trap 'rm -rf "$w" ${made_git:+"$made_git"}' EXIT
+trap 'rm -rf "$w"' EXIT
 if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
-    [ ! -e .git ] || { echo "setup: unusable .git here"; exit 2; }
-    made_git="$PWD/.git"
-    git init -q . || { echo "setup: no git checkout"; exit 2; }
+    { mkdir "$w/tree" && cp -R .claude scripts "$w/tree/" && cd "$w/tree" && git init -q .; } || { echo "setup: no git checkout"; exit 2; }
 fi
 TMPDIR="$w" bash "$suite" >"$w/out" 2>&1
 rc=$?
