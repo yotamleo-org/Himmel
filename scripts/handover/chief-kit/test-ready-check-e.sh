@@ -514,7 +514,7 @@ NS_ORIGIN="$tmp/tp-origin-ns.git"; NS_ANCHOR="$tmp/tp-ns"
 git init -q --bare "$NS_ORIGIN"
 git clone -q "$TP_ANCHOR" "$NS_ANCHOR" 2>/dev/null
 printf '\nunset -f ts_owed_chief_steps\n' >> "$NS_ANCHOR/scripts/lib/ticket-status.sh"
-git -C "$NS_ANCHOR" -c user.name=t -c user.email=t@t commit -q -am "no classifier"
+git -C "$NS_ANCHOR" -c user.name=fixture -c user.email=fixture commit -q -am "no classifier"
 git -C "$NS_ANCHOR" remote set-url origin "$NS_ORIGIN"
 git -C "$NS_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$NS_ORIGIN" symbolic-ref HEAD refs/heads/main
@@ -529,7 +529,7 @@ NF_ORIGIN="$tmp/tp-origin-nf.git"; NF_ANCHOR="$tmp/tp-nf"
 git init -q --bare "$NF_ORIGIN"
 git clone -q "$TP_ANCHOR" "$NF_ANCHOR" 2>/dev/null
 printf '\nunset -f ts_owed_refused\n' >> "$NF_ANCHOR/scripts/lib/ticket-status.sh"
-git -C "$NF_ANCHOR" -c user.name=t -c user.email=t@t commit -q -am "no refused"
+git -C "$NF_ANCHOR" -c user.name=fixture -c user.email=fixture commit -q -am "no refused"
 git -C "$NF_ANCHOR" remote set-url origin "$NF_ORIGIN"
 git -C "$NF_ANCHOR" push -q origin HEAD:refs/heads/main 2>/dev/null
 git -C "$NF_ORIGIN" symbolic-ref HEAD refs/heads/main
