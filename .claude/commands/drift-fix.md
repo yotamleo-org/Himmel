@@ -59,7 +59,7 @@ staleness and only one of them is a `BEHIND` row:
   merged bump is exactly this case.
 
 `himmel-update.sh` is the engine for that second kind (graphify,
-qmd, the marketplaces, hermes, the jira dist). Running it first means step 2
+qmd, the marketplaces, the jira dist). Running it first means step 2
 reads drift against a machine that is actually current — and its own
 `--only <item>` flag is how you re-run a single step that did not land.
 
@@ -136,8 +136,6 @@ registry entry that declares a `fork` block (qmd, graphify). Those are our forks
 brought current in step 2C of this same run.
 
 **Ignore** the rest, and say which you ignored and why:
-- `mode: checkout` entries (hermes-agent) — a checkout to pull, not a version
-  bump; step 1A's hermes step is what moves it.
 - `commit_head` / vendored forks — a re-sync + delta audit, not a version bump.
 
 ## 2A. Upgrade the installed vendor CLIs

@@ -10502,13 +10502,13 @@ test("an owed chief-ask the needs-you group does not take reaches the DM with a 
   const row = JSON.parse(lines(outbox)[0]);
   const calls: Array<[number, string]> = [];
   const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
   expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
   expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);

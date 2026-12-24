@@ -125,7 +125,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 function fakeProc(marker: Record<string, string> = {}): { procRoot: string; hostNsPath: string } {
-  const procRoot = mkdtempSync(join(tmpdir(), 'engine-proc-'));
+  const procRoot = mkdtempSync(join(root, 'engine-proc-'));
   for (const [pid, ppid, uid, env] of [[300, 200, 1000, {}], [200, 100, 1000, marker], [100, 1, 1000, {}], [1, 0, 0, null]] as const) {
     mkdirSync(join(procRoot, String(pid)));
     writeFileSync(join(procRoot, String(pid), 'status'), `Name:\tp\nPPid:\t${ppid}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\nNSpid:\t${pid}\n`);
@@ -156,6 +156,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 const PAD_GRAMMARS = ['critic-spec-r9', 'critic-r9-plan', 'critic-r9a'];
@@ -1180,7 +1181,7 @@ describe('signed minerva specs', () => {
     writeFileSync(join(repo, 'notes', 'only-here.md'), 'x\n');
     const p = spec('K-1-check.md', join(repo, 'specs'), ['# K-1: a status check design',
       '## Fact ownership', '', '| fact | existing surfaces | owner |', '|---|---|---|', '| a | `notes/only-here.md` | `notes/only-here.md` |']);
-    const away = mkdtempSync(join(tmpdir(), 'not-himmel-'));
+    const away = mkdtempSync(join(root, 'not-himmel-'));
     const was = process.cwd();
     process.chdir(away);
     try {

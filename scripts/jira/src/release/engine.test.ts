@@ -175,6 +175,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('release engine', () => {
@@ -1448,7 +1449,7 @@ describe('release engine', () => {
   });
 
   it('a long async lock holder keeps its lock fresh and never unlinks a successor', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     await withLockAsync(dir, async () => {
       await new Promise((r) => setTimeout(r, 300));
@@ -1460,7 +1461,7 @@ describe('release engine', () => {
   });
 
   it('a second breaker never unlinks the successor\'s fresh lock', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
@@ -1475,7 +1476,7 @@ describe('release engine', () => {
   });
 
   it('a breaker leaves the lock in place while another breaker holds the break mutex', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
@@ -1487,7 +1488,7 @@ describe('release engine', () => {
   });
 
   it('a break removes the stale lock and leaves no mutex or tombstone behind', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'release-lock-'));
+    const dir = mkdtempSync(join(root, 'release-lock-'));
     const lock = join(dir, '.lock');
     writeFileSync(lock, 'crashed writer');
     const old = new Date(Date.now() - 120_000);
