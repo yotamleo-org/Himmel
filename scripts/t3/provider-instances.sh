@@ -249,7 +249,7 @@ MARK_JQ='def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
     | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
     | if $d == "antigravity" then $b != "antigravity_chief"
       elif $d == "claudeAgent" or $d == "codex" then
-        ([(.launchArgs, (.config | objects | .launchArgs)) | strings | scan("--settings[= ]+[\"\u0027]?([^ \"\u0027]+)")[0] | split("/")[-1]]
+        ([(.launchArgs, (.config | objects | .launchArgs)) | strings | scan("--settings[= ]+(?:\"([^\"]+)\"|\u0027([^\u0027]+)\u0027|[\"\u0027]?([^ \"\u0027]+))") | map(strings)[0] | split("/")[-1]]
           + [.config | objects | .homePath | strings | scan("/codex-profiles/([^/]+)")[0]]
           + ($d | ascii_downcase + "_" | . as $pre | if ($b | startswith($pre)) then [$b | ltrimstr($pre)] else [] end)
         | map(ascii_downcase | rtrimstr(".json") | select(. != "" and . != "artifact-deny")))

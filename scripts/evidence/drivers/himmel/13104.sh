@@ -28,6 +28,10 @@ env HIMMEL_TMP_ROOT="$base/root" T3_PI_RESOLVER="$base/resolver.sh" T3_PI_PROFIL
     T3_PI_CODEX_PROFILES="$base/stub.sh" bash scripts/t3/provider-instances.sh --apply --settings-file "$base/settings.json" >"$base/gen.log" 2>&1 \
     || setup_error "the generator: $(tail -n 2 "$base/gen.log")"
 
+for id in claudeAgent_worker-impl codex_worker-impl claudeAgent_chief claudeAgent_auditor; do
+    jq -e --arg i "$id" '.providerInstances[$i].environment | type == "array"' "$base/settings.json" >/dev/null || setup_error "no instance $id with an environment"
+done
+
 sha="$(printf '0123%.0s' 1 2 3 4 5 6 7 8 9 10)"
 refused() {
     local id="$1" kv no="" rc want
