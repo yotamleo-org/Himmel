@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a PR head whose only red checks are macos-cadence runs certifies and lists them as not gating, while a red Linux check beside them is still refused
-# not-shown: a live GitHub PR, branch protection, the legacy CHECK_CI_CACHE=0 watch path and the ready-check rows
+# not-shown: a live GitHub PR, branch protection, gh's real watch and the ready-check rows
 # mutate: scripts/check-ci.sh::required_gate 0::+20
 set -uo pipefail
 umask 077
@@ -36,7 +36,7 @@ if [ "$cmd" = pr ] && [ "${2:-}" = view ]; then
     exit 0
 fi
 case " $* " in
-    *" --watch "*) echo "All checks were successful"; exit 0 ;;
+    *" --watch "*) grep -q '^fail' "$GHC_ROWS" && exit 1; echo "All checks were successful"; exit 0 ;;
     *" --json bucket,name "*) cat "$GHC_ROWS"; exit 0 ;;
     *" --json bucket "*) awk -F'\t' '$1=="fail"{c++} END{print c+0}' "$GHC_ROWS"; exit 0 ;;
     *) exit 8 ;;
@@ -68,4 +68,15 @@ printf 'fail\tmacos-cadence / summary\nfail\tlint\npass\tunit-tests\n' > "$w/row
 rc="$(run)"
 echo "  exit $rc"
 [ "$rc" != 0 ] || fail "a red Linux check was ruled mergeable"
+
+echo "== the same two heads with CHECK_CI_CACHE=0"
+export CHECK_CI_CACHE=0
+rc="$(run)"
+echo "  exit $rc"
+[ "$rc" = 1 ] || fail "cache off: a red Linux check exited $rc, not 1"
+printf 'fail\tmacos-cadence / summary\npass\tunit-tests\n' > "$w/rows"
+rc="$(run)"
+echo "  exit $rc"; sed 's/^/  | /' "$w/err"
+[ "$rc" = 0 ] || fail "cache off: a head with only red macos-cadence checks exited $rc, not 0"
+grep -q 'macos-cadence / summary' "$w/err" || fail "cache off: the run is not listed as not gating"
 echo "EVIDENCE-CLAIM holds"

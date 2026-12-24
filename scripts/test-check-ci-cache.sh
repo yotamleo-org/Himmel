@@ -70,6 +70,9 @@ cat > "$BIN/gh" <<'EOF'
 #               err       fetch fails with a non-rate-limit error
 #               die       fetch is killed: exit 137, no output at all
 #               slow      fetch takes 0.4 s (widens a race)
+#   watch_real  --watch behaves like gh's: a red row exits 1 (at once with
+#               --fail-fast), else a pending row blocks, else 0
+#   required    the base branch requires the check this file names
 #   calls.log   every gh call, one line
 D="$GHC_DIR"
 echo "$*" >> "$D/calls.log"
@@ -101,7 +104,8 @@ if [ "$cmd" = "api" ]; then
             rl_state
             printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n\r\n{"data":{}}\n' "$gql" "$RESET"; exit 0 ;;
         *graphql*) echo "0 false null"; exit 0 ;;
-        *rules/branches*|*protection/required_status_checks*) exit 0 ;;
+        *rules/branches*) [ -f "$D/required" ] && printf '%s\t\n' "$(cat "$D/required")"; exit 0 ;;
+        *protection/required_status_checks*) exit 0 ;;
         *) echo '[]'; exit 0 ;;
     esac
 fi
@@ -119,6 +123,11 @@ fi
 # gh pr checks ...
 case " $* " in
     *" --watch "*)
+        if [ -f "$D/watch_real" ]; then
+            case " $* " in *" --fail-fast "*) grep -q '^fail' "$D/rows" && exit 1 ;; esac
+            grep -q '^pending' "$D/rows" && exec sleep 60
+            grep -q '^fail' "$D/rows" && exit 1
+        fi
         echo "All checks were successful"; exit 0 ;;
     *" --json bucket,name "*)
         n=$(grep -c -- '--json bucket,name' "$D/calls.log")
@@ -133,6 +142,7 @@ case " $* " in
         [ "$mode" = headflip ] && echo sha2 > "$D/head"
         exit 0 ;;
     *" --json bucket "*)
+        if [ "$mode" = err ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
         awk -F'\t' '$1=="fail"{c++} END{print c+0}' "$D/rows" 2>/dev/null; exit 0 ;;
     *)  exit 8 ;;
 esac
@@ -498,6 +508,32 @@ new_case
 printf 'fail\tmacos-cadence-lookalike / shell\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n7" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n7.rc")" -eq 1 ]; then pass "13h a lookalike workflow name still fails -> rc 1"; else fail "13h lookalike workflow" "rc=$(cat "$CASE_DIR/n7.rc") err=$(cat "$CASE_DIR/n7.err")"; fi
+
+nocache() {
+    local label="$1" how="$2" want="$3" flag=1 rc
+    shift 3
+    new_case
+    : > "$CASE_DIR/watch_real"; echo unit-tests > "$CASE_DIR/required"
+    printf '%b\n' "$@" > "$CASE_DIR/rows"
+    [ -z "${NOCACHE_MODE:-}" ] || echo "$NOCACHE_MODE" > "$CASE_DIR/mode"
+    if [ "$how" = off ]; then flag=0; else : > "$CASE_DIR/notadir"; export CHECK_CI_CACHE_DIR="$CASE_DIR/notadir"; fi
+    CHECK_CI_CACHE="$flag" run_ci "$CASE_DIR/r" 42 --max-wait 900
+    rc=$(cat "$CASE_DIR/r.rc")
+    if [ "$rc" -eq "$want" ]; then pass "$label -> rc $want"; else fail "$label" "rc=$rc want=$want err=$(cat "$CASE_DIR/r.err")"; fi
+}
+MAC='fail\tmacos-cadence / summary'
+listed() { grep -q -- '--watch' "$CASE_DIR/calls.log" && grep -q 'not gating' "$CASE_DIR/r.err" && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/r.err"; }
+nocache "19a cache off, red macos-cadence only" off 0 'pass\tunit-tests' "$MAC"
+if listed; then pass "19b cache off: gh's own watch, run listed under 'not gating'"; else fail "19b not-gating list" "err=$(cat "$CASE_DIR/r.err")"; fi
+nocache "19c cache off, red required Linux check" off 1 'fail\tunit-tests'
+nocache "19d cache off, red required Linux check beside a red macos-cadence" off 1 'fail\tunit-tests' "$MAC"
+nocache "19e cache unable to start, red macos-cadence only" broken 0 'pass\tunit-tests' "$MAC"
+if listed; then pass "19f cache unable to start: gh's own watch, run listed"; else fail "19f broken cache" "err=$(cat "$CASE_DIR/r.err")"; fi
+nocache "19g cache unable to start, red required Linux check beside it" broken 1 'fail\tunit-tests' "$MAC"
+nocache "19h cache off, all green" off 0 'pass\tunit-tests'
+nocache "19i cache off, red macos-cadence with a pending required check" off 2 'pending\tunit-tests' "$MAC"
+nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
+NOCACHE_MODE=err nocache "19k cache off, rows unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
 
 new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"
