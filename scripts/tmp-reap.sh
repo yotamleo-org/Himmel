@@ -86,6 +86,7 @@ if [ -d "$SESSIONS" ]; then
         [ -f "$f" ] || continue
         row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
         sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
+        [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
         case "$spid" in *[!0-9]*) spid="" ;; esac
         [ "$DARWIN" = 1 ] || case "$sstart" in *[!0-9]*) sstart="" ;; esac
         if [ -z "$sid" ]; then
@@ -95,7 +96,7 @@ if [ -d "$SESSIONS" ]; then
             echo "tmp-reap: session record $f cannot be read, every session folder is kept"
             continue
         fi
-        if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ]; }; then
+        if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ] && [ -d "/proc/$spid" ]; }; then
             UNREAD_IDS="$UNREAD_IDS
 $sid"; continue
         fi
