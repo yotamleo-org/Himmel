@@ -4,7 +4,7 @@ import { appendChain, readChain, writeSigned, type Chain } from './ledger.js';
 import { scopeOk, terminalOf } from './reducer.js';
 import { asksOperator, type TicketFacts } from './operator-work.js';
 import type { IssueSnap, Lease, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
-import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, pending, stranded, withdrawLocked } from './operator-acts.js';
+import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, lastPhases, pending, stranded, withdrawLocked } from './operator-acts.js';
 import { type Ctx, f, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
 
 const sameMove = (a: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>, b: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>): boolean =>
@@ -403,7 +403,8 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
 }
 
 export function voidedRequests(l: Loaded): RequestRow[] {
-  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(l, q));
+  const phases = lastPhases(l);
+  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(l, q, phases));
 }
 
 export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {
