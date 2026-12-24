@@ -137,12 +137,99 @@ agy_lane_role() {
     fi
 }
 
+go_head_nogo() {
+    local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
+    qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
+    [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
+    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        if ! mkdir "$tmpd/$q"; then rm -rf "$tmpd"; printf 'cannot stage the verdicts of %s\n' "$q"; return 2; fi
+        for rf in "$1/$q"/*.md; do
+            [ -e "$rf" ] || continue
+            cf="$tmpd/$q/${rf##*/}"
+            if ! cp "$rf" "$cf"; then rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2; fi
+            frc=0; hl=$(go_header_lines "$cf") && { grep -qxE -e "pr: ${2}" <<< "$hl" || frc=$?; } || frc=2
+            case "$frc" in
+                0) ;;
+                1) rm -f "$cf" || { rm -rf "$tmpd"; printf 'cannot set aside the verdict %s of another PR\n' "$rf"; return 2; } ;;
+                *) rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2 ;;
+            esac
+        done
+        sset=$(go_supersede_of "$tmpd/$q" "$4" "$5") || { rm -rf "$tmpd"; printf '%s\n' "$sset"; return 2; }
+        [ -n "$sset" ] || continue
+        t=${sset%%$'\n'*}
+        if [ -z "$oldest" ] || [[ $t < $oldest ]]; then oldest=$t; fi
+        named="$named${sset#*$'\n'}"$'\n'
+    done <<< "$qids"
+    rm -rf "$tmpd"
+    if [ -z "$oldest" ]; then
+        go_nogo_after "$1" "$2" "$3" "$4"
+        return
+    fi
+    sset="$oldest"$'\n'"$named"
+    go_nogo_after "$1" "$2" "$3" "$4" "$sset" "$5"
+}
+
+_GO_GATE_DIR=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
+
 go_gate() {
     local reason="" rc=0
     reason=$(_go_gate_verify "$@") || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        case "$1" in br-*) return 0 ;; esac
+        reason=$(_go_gate_nogo "$@") || rc=$?
+    fi
     [ "$rc" -eq 0 ] || [ -z "$reason" ] || printf '%s\n' "$reason"
     return "$rc"
 }
+
+_go_gate_nogo() (
+    LC_ALL=C
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
+    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
+    refuse() {
+        printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
+        exit 2
+    }
+    if [ -n "${HIMMEL_REPO:-}" ] && [ -d "$HIMMEL_REPO/scripts/lib" ] && ! _go_in_harness "$ng_lib" "$HIMMEL_REPO"; then
+        ng_anchor="$HIMMEL_REPO"
+    else
+        ng_anchor="$ng_lib/../.."
+    fi
+    ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
+    found=$(find -L "$root" -mindepth 3 -maxdepth 3 -name verdicts 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
+    [ -n "$found" ] || exit 0
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
+    cwd_repo=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cwd_repo=$(dirname "$common")
+    own=$(go_origin_slug "$ng_anchor") || refuse "the origin of $ng_anchor cannot be read, so himmel cannot be told from an adopted repository"
+    if [ "$own" = "$want" ]; then
+        scope=$(go_verdict_scope "$ng_anchor") || scope=""
+        at="$ng_anchor"
+        [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
+    else
+        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $ng_anchor cannot be read"
+        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be lower-cased"
+        while read -r _ url; do
+            url=${url%/}; url=${url%.git}
+            case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
+        done <<< "$urls"
+        ! git -C "$ng_anchor" cat-file -e "$sha^{commit}" 2>/dev/null \
+            || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
+        scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
+        at="${cwd_repo:-$ng_anchor}"
+    fi
+    [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
+    rc=0
+    why=$(go_head_nogo "$root/$scope/verdicts" "$pr" "$at" "$sha" "$scope") || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) printf 'PR #%s at %s: %s — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round.\n' "$pr" "$sha" "$why"
+           return 2 ;;
+        *) refuse "$why" ;;
+    esac
+)
 
 _go_gate_verify() {
     local LC_ALL=C

@@ -18,7 +18,7 @@ via flags):
 |---|---|---|---|
 | `HIMMEL-Pipeline-Harvest` | daily 02:00 | sonnet | `/harvest-clips`, then `/triage-clips` chained in the same session |
 | `HIMMEL-Pipeline-Synthesize` | daily 03:00 | sonnet | `/synthesize-clips`, then `/archive-clips` chained in the same session |
-| `HIMMEL-Pipeline-Health` | daily 04:00 | haiku | `obsidian-triage:vault-lint` (`/obsidian-health` stays available for manual use) |
+| `HIMMEL-Pipeline-Health` | weekly Sunday 04:00 (`--health-day daily` for nightly) | haiku | the `obsidian-triage:vault-lint` skill |
 
 Each job launches with an explicit cheap **`--model` pin** so the
 cadence never inherits the operator's saved default (the scarcest tier) — the
@@ -26,8 +26,9 @@ cheap pins are what make the higher frequencies affordable. **Daily**
 harvest+triage is cheap and idempotent so it keeps the `Clippings/` inbox
 flowing; **daily** synthesize+archive runs every night (synthesis is cheap
 enough once model-pinned, so cross-clip themes surface without a week's lag);
-**daily** health is the nightly vault check (weekly meant vault
-drift was only visible once a week, and the haiku pin makes nightly cheap).
+health runs **weekly** on Sunday by default, since the finding count barely
+moves week to week; `--health-day daily` makes it nightly, and the haiku pin
+keeps nightly cheap.
 
 Each task launches a **bounded interactive** claude session in the luna
 vault — `claude --model <pin> --settings <fragment> "<prompt>" < /dev/null`
