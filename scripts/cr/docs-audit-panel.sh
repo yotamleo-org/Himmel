@@ -263,7 +263,7 @@ else
                     give_back 5
                 fi
                 ctx_fail=""
-                ctx_tmp="$(mktemp "${TMPDIR:-/tmp}/cr-docs-audit-panel-ctx.XXXXXX")" || ctx_tmp=""
+                ctx_tmp="$(mktemp "${panel_tmp%/*}/cr-docs-audit-panel-ctx.XXXXXX")" || ctx_tmp=""
                 if [ -z "$ctx_tmp" ]; then
                     ctx_fail="the context file could not be created"
                 elif ! ctx_ranges="$(git diff -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$db_sha...$docs_audit_head" 2>/dev/null | awk '
