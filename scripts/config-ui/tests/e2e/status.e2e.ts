@@ -257,7 +257,7 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
       const into = process.env.STATUS_SHOTS;
       if (!into) return;
       for (const scheme of ["light", "dark"] as const) {
-        for (const [size, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]] as const) {
+        for (const [size, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]] as const) {
           await page.emulateMedia({ colorScheme: scheme });
           await page.setViewportSize({ width, height });
           await page.screenshot({ path: join(into, `${name}-${size}-${scheme}.png`) });

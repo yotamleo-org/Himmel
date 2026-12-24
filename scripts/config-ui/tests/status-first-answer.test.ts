@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { startServer } from "../server";
 import type { StatusModel } from "../status-types";
 import { breakdown } from "../public/status-breakdown.js";
+import { ticketPage } from "../public/status-ticket.js";
 import { live } from "../public/status-live.js";
 import { waves } from "../public/status-waves.js";
 import { workflow } from "../public/status-workflow.js";
@@ -164,6 +165,28 @@ test("13445 Waves: the head over the waves has the same dashes", () => {
 test("13445 Workflow: the short version has a dash for an unread stage", () => {
   const el = workflow(marked, {}, go) as unknown as El;
   expect(el.cls("w21-st").filter((b) => first(b) === DASH).map((b) => b.dataset.stage)).toEqual(UNREAD);
+});
+
+/** A ticket with an open pull request, as the server marks it before GitHub has answered, waiting on a ticket not started. */
+const unasked = () => {
+  const t = marked.tickets.find((x) => x.prs?.length && !x.step.startsWith("done/"))!, other = marked.tickets.find((x) => x.step.startsWith("todo/") && x.key !== t.key)!;
+  const tickets = marked.tickets.map((x) => (x.key === t.key ? { ...x, step: "checks/unknown", blockedBy: [other.key], prs: x.prs!.map((p) => ({ ...p, step: "checks/unknown", ci: "unknown" })) } : x));
+  return { key: t.key, other: other.key, model: { ...marked, tickets } };
+};
+
+test("13445 Ticket page: an unread ticket spans the unread stages and no check state is said", () => {
+  const { key, model } = unasked(), el = ticketPage(model, { t: key }, go) as unknown as El;
+  expect(el.cls("w21-lad").filter((c) => c.className.split(" ").includes("w21-cur")).map((c) => c.dataset.stage)).toEqual(UNREAD);
+  expect(el.cls("w21-f").filter((r) => r.className.split(" ").includes("w21-cur"))).toEqual([]);
+  expect(el.textContent).not.toContain("checks not known");
+  expect(el.textContent).not.toContain("no source says");
+});
+
+test("13445 Waves card: an unread ticket has a dash for its stage mark", () => {
+  const { key, other, model } = unasked(), cards = (waves(model, {}, go) as unknown as El).cls("w21-nd");
+  const card = (k: string) => cards.find((c) => c.dataset.ticket === k)!;
+  expect([card(key).cls("w21-sw").length, card(key).textContent.includes(DASH)]).toEqual([0, true]);
+  expect(card(other).cls("w21-sw").length).toBe(1);
 });
 
 test("13445 the progress bar draws the unread stages as one part", () => {
