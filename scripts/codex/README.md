@@ -108,15 +108,19 @@ It is opt-in and needs root once.
 
 > **Before you install:** the file covers every Codex run on the host, including
 > your interactive sessions and apps that drive Codex. A "full access" or "never
-> ask" choice (T3 Code's full-access Codex threads too) falls back to the narrower
-> value with a warning, and `codex exec` moves from `never` to `on-request`, where
-> a request to approve is rejected and returned to the model. Test your own lanes
-> and T3 threads against it first.
+> ask" choice falls back to the narrower value with a warning, and `codex exec`
+> moves from `never` to `on-request`, where a request to approve is rejected and
+> returned to the model. **T3 Code does not fall back: a full-access Codex thread
+> does not start.** Switch your T3 Codex threads, and T3's default for new ones, to
+> a narrower access mode first, and test your own lanes.
 >
 > Measured on Linux with codex-cli 0.180.0: a thread the app-server is asked to
-> start with `never` and `danger-full-access` (a full-access T3 thread) comes up
-> `on-request` and **read-only**, not `workspace-write`. `read-only` and
-> `workspace-write` runs keep their sandbox.
+> start with `never` and `danger-full-access` comes up `on-request` and
+> **read-only**, not `workspace-write`. `read-only` and `workspace-write` runs keep
+> their sandbox. With T3 Code 0.1.18-nightly.20261223.6701, a `full-access` thread
+> fails before any model request, with an error that names the policy, and an
+> `auto-accept-edits` thread works as before. T3's `approval-required` and `auto`
+> modes were not measured.
 
 If `/etc/codex/requirements.toml` already exists, merge it by hand: this command
 replaces it. From the repo root:
