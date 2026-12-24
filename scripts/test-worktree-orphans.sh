@@ -780,6 +780,7 @@ exec "$REAL_GIT" "$@"
 SHIM
 cat > "$SHIM3/flock" <<'SHIM'
 #!/usr/bin/env bash
+[ -z "${FL_RC:-}" ] || exit "$FL_RC"
 if [ -n "${FL_ON:-}" ] && [ "$*" = "$FL_ON" ] && [ ! -e "$FL_DONE" ]; then
     if [ -n "${FL_HOLD_WT:-}" ]; then
         (cd "$FL_HOLD_WT" && exec sleep 30) >/dev/null 2>&1 5>&- 6>&- 8>&- &
@@ -923,6 +924,41 @@ expect "11433t: the race fired" "$out" test -e "$TMP_ROOT/s3.done"
 expect "11433t: a branch that moves after its checkpoint keeps the tree" "$out" is_dir "$WT_TM"
 expect "11433t: the branch keeps the new commit" "$out" test "$(git -C "$RK" log -1 --format=%s fix/tm 2>/dev/null)" = race
 expect "11433t: the move is reported" "$out" grepq "$out" -F "fix/tm moved during prune"
+
+for t in lm ld; do
+    for who in entered nobody; do
+        s3_reset
+        n="$t-$who"
+        case "$t" in
+            lm) WT_L=$(mkw "$RK" "$n" "feat/$n" 1) || exit 1; said="feat/$n gained a hold during prune" ;;
+            ld) WT_L=$(mkw_detached "$RK" "$n") || exit 1; echo '{}' > "$WT_L/package-lock.json"; said="is held (in use by a live process) — skipped" ;;
+        esac
+        if [ "$who" = entered ]; then
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_L" s3 prune --only "$WT_L")
+            pid=$(cat "$TMP_ROOT/fl.done" 2>/dev/null || echo 999999)
+            expect "11433u $t: a process that enters during the lock wait keeps the tree" "$out" is_dir "$WT_L"
+            expect "11433u $t: the process is still alive" "$out" kill -0 "$pid"
+            expect "11433u $t: the hold is reported" "$out" grepq "$out" -F "$said"
+            kill "$pid" 2>/dev/null
+            git -C "$RK" worktree remove --force "$WT_L" >/dev/null 2>&1
+        else
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_L")
+            expect "11433u $t control: the lock wait happened" "$out" test -e "$TMP_ROOT/fl.done"
+            expect "11433u $t control: with nobody in the tree it goes" "$out" is_gone "$WT_L"
+        fi
+    done
+done
+
+for mode in fleet only; do
+    s3_reset
+    WT_X=$(mkw "$RK" "x-$mode" "feat/x-$mode" 1) || exit 1
+    args=(prune)
+    [ "$mode" = fleet ] || args=(prune --only "$WT_X")
+    out=$(FL_RC=71 s3 "${args[@]}")
+    expect "11433v $mode: a flock that exits 71 does not stop the prune" "$out" is_gone "$WT_X"
+    expect "11433v $mode: one WARN names the code" "$out" test "$(grep -c "WARN clean-garden: the lock tool exited 71" <<<"$out")" = 1
+    expect_not "11433v $mode: no other prune is claimed" "$out" grepq "$out" -F "another prune"
+done
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

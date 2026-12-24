@@ -121,7 +121,8 @@ One prune at a time: a fleet prune, and the prune phase of new, holds a lock on
 the repository. A second one says so and removes nothing (prune exits 0; new
 goes on and creates its tree). --dry-run takes no lock. Each removal also locks
 its own tree: a fleet prune keeps a tree another prune holds, --only waits up to
-30 s for it. A host with neither lock tool nor perl takes no lock.
+30 s for it. A host with neither lock tool nor perl takes no lock. A lock tool
+that exits with anything but 0 or 1 warns once, and the run goes on without one.
 
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
@@ -328,12 +329,18 @@ if [ "$NO_PRUNE" -eq 0 ] && [ -z "$ONLY_TARGET" ] && [ "$HEALTH" -eq 0 ] && [ "$
     exec 8>"$COMMON_DIR_ABS/himmel-worktree-prune.lock"
     fleet_wait=(-n)
     [ -z "$LOCK_WAIT" ] || fleet_wait=(-w "$LOCK_WAIT")
+    lock_rc=0
     # prim-ok: the lock spans the rest of the prune; with_lock scopes to one command
-    if ! himmel_flock "${fleet_wait[@]}" 8; then
+    himmel_flock "${fleet_wait[@]}" 8 || lock_rc=$?
+    if [ "$lock_rc" -eq 1 ]; then
         echo "clean-garden: another prune holds the lock — skipped"
         exec 8>&-
         if [ "$PRUNE_ONLY" -eq 1 ] || [ -z "$BRANCH" ]; then exit 0; fi
         NO_PRUNE=1
+    elif [ "$lock_rc" -ne 0 ]; then
+        echo "WARN clean-garden: the lock tool exited $lock_rc, so no lock could be taken — going on without one" >&2
+        exec 8>&-
+        unset -f himmel_flock
     fi
 fi
 
@@ -1551,7 +1558,7 @@ tree_release() {
     TREE_LOCK_OPEN=0
 }
 tree_claim() {
-    local wt="$1" label="$2" dir="$COMMON_DIR_ABS/himmel-worktree-prune.d" slug list wait_args
+    local wt="$1" label="$2" dir="$COMMON_DIR_ABS/himmel-worktree-prune.d" slug list wait_args lock_rc
     tree_release
     command -v himmel_flock >/dev/null 2>&1 || return 0
     slug=$(printf '%s' "$(basename "$wt")" | sed -E 's/[^A-Za-z0-9._-]/-/g')
@@ -1563,11 +1570,18 @@ tree_claim() {
     TREE_LOCK_OPEN=1
     wait_args=(-n)
     [ -z "$ONLY_TARGET" ] || wait_args=(-w 30)
+    lock_rc=0
     # prim-ok: the lock spans the re-check and the removal; with_lock scopes to one command
-    if ! himmel_flock "${wait_args[@]}" 6; then
+    himmel_flock "${wait_args[@]}" 6 || lock_rc=$?
+    if [ "$lock_rc" -eq 1 ]; then
         keep_class "$wt" live
         echo "WARN clean-garden: $label is in use: another prune is removing this tree — kept ($wt)" >&2
         SKIPPED=$((SKIPPED+1)); return 1
+    elif [ "$lock_rc" -ne 0 ]; then
+        echo "WARN clean-garden: the lock tool exited $lock_rc, so no lock could be taken — going on without one" >&2
+        tree_release
+        unset -f himmel_flock
+        return 0
     fi
     if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null); then
         echo "WARN clean-garden: $label: the worktree list could not be read — kept ($wt)" >&2
@@ -1637,6 +1651,15 @@ reclaim_detached() {
         PRUNED=$((PRUNED+1)); return 0
     fi
     tree_claim "$wt" "$label" || return 0
+    RESUME_HOLD_LOADED=0
+    FRESH_LOCK_DOCS_LOADED=0
+    FRESH_LOCK_DOCS_FAILED=0
+    if worktree_held "$wt" 0 0; then
+        keep_class "$wt" live
+        log "  keep $label ($WORKTREE_HOLD): $wt"
+        [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label is held ($WORKTREE_HOLD) — skipped ($wt)" >&2
+        return 0
+    fi
     if [ -n "$pin" ] && ! git -C "$PRIMARY_WORKTREE" update-ref "$pin" "$head" "" 2>/dev/null; then
         have=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "$pin" 2>/dev/null || true)
         if [ "$have" != "$head" ]; then
@@ -2182,15 +2205,13 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
-        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] || [ "${#remove_args[@]}" -gt 0 ]; then
-            FRESH_LOCK_DOCS_LOADED=0
-            FRESH_LOCK_DOCS_FAILED=0
-            if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
-                keep_class "$wt" live
-                echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
-                note_stuck "$wt" "a hold appeared during the prune"
-                SKIPPED=$((SKIPPED+1)); continue
-            fi
+        FRESH_LOCK_DOCS_LOADED=0
+        FRESH_LOCK_DOCS_FAILED=0
+        if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
+            keep_class "$wt" live
+            echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
+            note_stuck "$wt" "a hold appeared during the prune"
+            SKIPPED=$((SKIPPED+1)); continue
         fi
 
         if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
