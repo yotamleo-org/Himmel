@@ -40,7 +40,7 @@ verdict:
   t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
   session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
              or it is still listed although its session ended
-A lost run that T3 did not note is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
+A lost run that T3 did not note and no longer lists is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
 So a wake by hand takes two or three runs. Prints and sends ids and times only.
 """
 EXITS = """\
@@ -235,7 +235,8 @@ def findings(t3, thread, memory, limit, now):
         sure = {i: task for i, task in lost.items() if not task["ended"] and t3.session(task["session"]) in DEAD_SESSION}
         for tasks in ({i: task for i, task in lost.items() if i not in sure}, sure):
             if tasks:
-                found.append({"kind": "lost-run", "tasks": tasks, "unclear": tasks is not sure, "seen": max(task["gone"] for task in tasks.values()),
+                found.append({"kind": "lost-run", "tasks": tasks, "unclear": tasks is not sure,
+                              "person": any(task["person"] for task in lost.values()), "seen": max(task["gone"] for task in tasks.values()),
                               "since": stamp(min(task["gone"] for task in tasks.values()))})
     live = {i: task for i, task in memory["tasks"].items() if t3.session(task["session"]) in LIVE_SESSION}
     stale = {i: task for i, task in memory["tasks"].items() if i not in live}
@@ -289,7 +290,7 @@ def why_not(t3, thread, finding, leads):
     asked = asks_a_person(t3, thread)
     if asked:
         return asked
-    if any(task.get("person") for task in [*tasks, *thread["tasks"].values()]):
+    if any(task.get("person") for task in [finding, *tasks, *thread["tasks"].values()]):
         return "waits-for-person"
     if thread["queued"]:
         return "queued-message"
@@ -400,7 +401,7 @@ def wake(t3, row, memory, options):
         if thread is not None:
             fresh = [r for r in judge(t3, thread, remember(t3, thread, memory, now), options, now) if r["kind"] == row["kind"]]
     if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] for r in fresh):
-        return next((r["verdict"] for r in fresh if r["verdict"] != "wake"), "changed")
+        return next((r["verdict"] for r in fresh if r["verdict"] != "wake" and set(r["keys"]) & set(row["keys"])), "changed")
     options.ledger.write("claimed", row["keys"])
     result = send(row)
     if result == "unknown":
@@ -421,7 +422,7 @@ def save(path, data):
 def look(options, home, t3):
     options.ledger, options.leads = Ledger(home / "ledger.jsonl"), Leads(options.bucket)
     seen = home / "seen.json"
-    projects = json.loads(seen.read_text(encoding="utf-8"))["projects"] if seen.exists() else {}
+    projects = json.loads(seen.read_text(encoding="utf-8")).get("projects", {}) if seen.exists() else {}
     now, rows, memory, newest, failure = time.time(), [], {}, "-", None
     with t3:
         project = t3.project_id()

@@ -387,6 +387,8 @@ def _(w):
     w.later(100)
     check("then the thread is woken", ("lost-run:woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
     check("the message gives the end of the turn, not a time of the loss", (True, False), ("T3 noted the loss" in w.messages()[0], "missing since" in w.messages()[0]))
+    ended = w.db.execute(f"SELECT completed_at FROM {P}runs WHERE thread_id = 't'").fetchone()[0]
+    check("and that end is the turn's own", True, f"your turn ended at {ended} and" in w.messages()[0])
     check("and only once", ("lost-run:already-woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
     w.turn("t", note=[{"id": "job"}, {"id": "declared", "awaited": True}])
     check("one declared run in the note is enough for T3", "lost-run:t3-has-it", w.look("--wake", "--bucket", str(bucket)))
@@ -444,6 +446,53 @@ def _(w):
     w.later(100)
     check("the session's later end makes no loss of it; the run that was still there is woken", (["session-unclear ended", "woken job"], 1),
           (w.look("--wake") and sorted(f"{row[1]} {row[4]}" for row in w.rows), len(w.calls())))
+
+
+@case("a run for a person ended in a live session")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "login", "awaited": True, "needsUserAction": True}, {"taskId": "job", "awaited": True})
+    w.look()
+    w.list("t", {"taskId": "job", "awaited": True})
+    w.look()
+    w.list("t", session="stopped")
+    w.look()
+    w.later(100)
+    check("the other run's loss wakes nobody", ("lost-run:waits-for-person lost-run:waits-for-person", []), (w.look("--wake"), w.calls()))
+
+
+@case("a record of another form")
+def _(w):
+    w.cut()
+    (w.record() / "seen.json").write_text(json.dumps({"at": 1, "threads": {}}))
+    check("it counts as no earlier look", ("cut-off:wait", 0), (w.look("--wake"), w.rc))
+    w.later(100)
+    check("and the next look goes on from there", ("cut-off:woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("a second loss during the sends")
+def _(w):
+    w.thread("a")
+    w.turn("a", status="failed", error=CLOSED)
+    w.thread("t")
+    w.turn("t")
+    ended, job, last = ({"taskId": name, "awaited": True} for name in ("ended", "job", "last"))
+    w.list("t", ended, job, last)
+    w.look()
+    w.list("t", job, last)
+    w.look()
+    w.list("t", last, session="stopped")
+    w.look()
+    w.later(100)
+    (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE {P}provider_threads SET payload_json = ? WHERE thread_id = ?", ("{{}}", "t"))
+db.commit()' '{w.path}'
+""")
+    w.look("--wake")
+    check("the row gives the verdict on its own run", ({"a turn": "woken", "ended": "session-unclear", "job": "wait", "last": "session-unclear"}, 1),
+          ({"a turn" if row[2] == "a" else row[4]: row[1] for row in w.rows}, len(w.calls())))
 
 
 @case("a declared run told, an undeclared one due")

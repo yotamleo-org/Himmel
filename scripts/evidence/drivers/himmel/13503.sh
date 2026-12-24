@@ -100,7 +100,7 @@ record="$base/record/himmel/t3-lost-runs/seen.json"
 python3 -I "$base/build.py" "$state" build "$(pwd -P)" || setup_error database
 
 look() {
-    env -u T3_SEND_DB XDG_STATE_HOME="$base/record" T3CODE_HOME="$base/t3home" T3_SEND_BIN="$base/t3" bash scripts/t3/lost-runs.sh "$@" > "$base/out" 2>"$base/err" \
+    env -u T3_SEND_DB T3_SEND_PROJECT="$(pwd -P)" XDG_STATE_HOME="$base/record" T3CODE_HOME="$base/t3home" T3_SEND_BIN="$base/t3" bash scripts/t3/lost-runs.sh "$@" > "$base/out" 2>"$base/err" \
         || { cat "$base/err"; fail "lost-runs.sh $* ended with an error"; }
     awk -F'\t' 'NF > 1 {print $1, $2, $3}' "$base/out" | LC_ALL=C sort
 }
