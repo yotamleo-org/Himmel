@@ -92,23 +92,29 @@ lc_pull_status() {
     s=$(sed -nE 's/^    pull +([a-z-]+)( .*|)$/\1/p' "$1" 2>/dev/null | head -n 1)
     printf '%s' "${s:-absent}"
 }
+lc_dirty() {
+    local st
+    st=$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null) || { echo unreadable; return 1; }
+    printf '%s' "$st" | grep -c '' || true
+}
 lc_update() {
-    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 el rc fresh hb ha
+    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 ms rc fresh hb ha dirty
     [ -f "$src/scripts/himmel-update.sh" ] || { echo "update: no $src/scripts/himmel-update.sh" >&2; return 2; }
     mkdir -p "$work" || return 2
     ul="$HOME/.himmel/logs/himmel-update-latest"; ul="$ul.log"
     marker="$work/marker-$n"
     hb=$(git -C "$src" rev-parse HEAD 2>/dev/null)
-    echo "LC-DIRTY $(git -C "$src" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+    dirty=$(lc_dirty "$src") || { echo "update: git status fails in $src" >&2; return 2; }
+    echo "LC-DIRTY $dirty"
     touch "$marker"; t0=$(date +%s%3N) # gnu-ok: runs on the Ubuntu guest
-    ( cd "$src" && lc_env timeout -k "${LC_KILL_AFTER:-30}" "$hard" bash scripts/himmel-update.sh ) </dev/null >"$work/update-$n.console" 2>&1; rc=$?
-    el=$(( ($(date +%s%3N) - t0 + 999) / 1000 )) # gnu-ok: runs on the Ubuntu guest; a started second counts whole
-    if [ "$rc" -eq 137 ] && [ "$el" -ge "$hard" ]; then rc=124; fi
+    ( cd "$src" && lc_env timeout -s KILL "$hard" bash scripts/himmel-update.sh ) </dev/null >"$work/update-$n.console" 2>&1; rc=$?
+    ms=$(( $(date +%s%3N) - t0 )) # gnu-ok: runs on the Ubuntu guest; a started second counts whole
+    if [ "$rc" -eq 137 ] && [ "$ms" -ge $((hard * 1000)) ]; then rc=124; fi
     echo "LC-RC $rc"
-    echo "LC-ELAPSED $el"
+    echo "LC-ELAPSED $(( (ms + 999) / 1000 ))"
     ha=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-HEAD $hb $ha"
-    echo "LC-DIRTY-AFTER $(git -C "$src" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+    echo "LC-DIRTY-AFTER $(lc_dirty "$src")"
     rm -f "$work/update-$n.log"
     cp "$ul" "$work/update-$n.log" 2>/dev/null
     if [ -f "$ul" ] && [ "$ul" -nt "$marker" ]; then fresh=fresh; else fresh=stale; fi
@@ -157,7 +163,7 @@ lc_rtk_check() {
 }
 
 # shellcheck disable=SC2016 # jq variables, not the shell's
-LC_JQ_COVERS='def covers($t): (.matcher // "") as $m | $m == "" or $m == "*" or (try ($t | test("^(" + $m + ")$")) catch false);'
+LC_JQ_COVERS='def covers($t): .matcher as $m | $m == null or $m == "" or $m == "*" or (try ($t | test("^(" + $m + ")$")) catch false);'
 lc_find_settings_guard() {
     local f c
     for f in "$HOME/proj/.claude/settings.json" "$HOME/.claude/settings.json"; do

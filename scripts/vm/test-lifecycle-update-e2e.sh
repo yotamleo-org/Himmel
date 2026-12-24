@@ -21,7 +21,7 @@ has() { if grep -qE "$2" <<<"$OUT"; then pass "$1"; else fail_case "$1 (no line 
 hasnt() { if grep -qE "$2" <<<"$OUT"; then fail_case "$1 (unexpected line matching: $2)"; grep -E "$2" <<<"$OUT" | head -n 3 | sed 's/^/    /'; else pass "$1"; fi; }
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset HIMMEL_LC_UPDATE_BUDGET_S HIMMEL_LC_UPDATE_HARD_S
+unset HIMMEL_LC_UPDATE_BUDGET_S HIMMEL_LC_UPDATE_HARD_S UPD_AFTER
 
 if [ ! -f "$GUEST" ]; then
     fail_case "G1/G2/U1-U5: $GUEST is absent"
@@ -123,8 +123,13 @@ g2_world; echo '{}' >"$H/proj/.claude/settings.json"; sanity
 has "G2: no registration fails S2a" '^SANITY S2a FAIL — no block-read-secrets'
 g2_world; jq -n '{hooks: {PreToolUse: [{matcher: "Read", hooks: [{type: "command", command: "bash -c \"exit 2\" # block-read-secrets"}]}]}}' >"$H/proj/.claude/settings.json"; sanity
 has "G2: a wired hook that denies the control fails S2a" '^SANITY S2a FAIL — .*control rc=2'
-g2_world; jq '.hooks.PreToolUse |= map(.matcher = "Bash")' "$H/proj/.claude/settings.json" >"$G2/s.json"; mv "$G2/s.json" "$H/proj/.claude/settings.json"; sanity
-has "G2: a registration that does not cover Read fails S2a" '^SANITY S2a FAIL — no block-read-secrets'
+for m in '"Bash"' false; do
+    g2_world
+    if jq --argjson m "$m" '.hooks.PreToolUse |= map(.matcher = $m)' "$H/proj/.claude/settings.json" >"$G2/s.json" && grep -q block-read-secrets "$G2/s.json"; then
+        mv "$G2/s.json" "$H/proj/.claude/settings.json"; sanity
+        has "G2: a registration with matcher $m does not cover Read and fails S2a" '^SANITY S2a FAIL — no block-read-secrets'
+    else fail_case "G2: the fixture with matcher $m could not be written"; fi
+done
 g2_world; echo '{"enabledPlugins":{"himmel-guard@himmel":false}}' >"$H/.claude/settings.json"; sanity
 has "G2: a disabled plugin fails S2b" '^SANITY S2b FAIL — .*disabled'
 g2_world; echo '{"enabledPlugins":{"himmel-guard@himmel":false}}' >"$H/.claude/settings.json"
@@ -241,14 +246,23 @@ a=$(sed -n 's/^LC-HEAD \([0-9a-f]*\) .*/\1/p' <<<"$OUT"); b=$(sed -n 's/^LC-HEAD
 printf '#!/usr/bin/env bash\nsleep 30\n' >"$U4/src/scripts/himmel-update.sh"
 OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 1 2>&1)
 has "U4: the hard timeout reports rc 124" '^LC-RC 124$'
-printf '#!/usr/bin/env bash\ntrap "" TERM\nsleep 30\n' >"$U4/src/scripts/himmel-update.sh"
-OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" LC_KILL_AFTER=1 bash "$GUEST" update 1 "$U4/src" "$U4/wk" 1 2>&1)
-has "U4: an update that ignores TERM is killed and reports rc 124" '^LC-RC 124$'
-hasnt "U4: the kill comes long before the update's own 30 s" '^LC-ELAPSED ([3-9][0-9]|2[0-9])$'
+printf '#!/usr/bin/env bash\n( trap "" TERM; echo up >"$HOME/worker"; sleep 4; echo late >"$HOME/worker" ) &\nsleep 30\n' >"$U4/src/scripts/himmel-update.sh"
+OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 1 2>&1)
+has "U4: an update with a worker that ignores TERM reports rc 124" '^LC-RC 124$'
+has "U4: the kill comes long before the update's own 30 s" '^LC-ELAPSED ([1-9]|1[0-9])$'
+sleep 5
+expect "U4: the worker is killed with the update" "$(cat "$U4/home/worker" 2>/dev/null)" up
+printf '#!/usr/bin/env bash\nexit 137\n' >"$U4/src/scripts/himmel-update.sh"; upd
+has "U4: an early exit 137 is not a hard timeout" '^LC-RC 137$'
 printf '#!/usr/bin/env bash\necho rewritten >>tracked\n' >"$U4/src/scripts/himmel-update.sh"
 git -C "$U4/src" checkout -q -- tracked; upd
 has "U4: a tracked file rewritten by the update: clean before" '^LC-DIRTY 0$'
 has "U4: a tracked file rewritten by the update: counted after" '^LC-DIRTY-AFTER 1$'
+printf '#!/usr/bin/env bash\necho broken >.git/index\n' >"$U4/src/scripts/himmel-update.sh"
+git -C "$U4/src" checkout -q -- tracked; upd
+has "U4: an index the update broke is not a clean tree" '^LC-DIRTY-AFTER unreadable$'
+upd
+expect "U4: git status that fails before the run is rc 2" "$RC" 2
 OUT=$(HOME="$U4/home" bash "$GUEST" update 1 "$U4/nope" "$U4/wk" 1 2>&1); RC=$?
 expect "U4: a missing update script is rc 2" "$RC" 2
 
