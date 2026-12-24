@@ -788,6 +788,7 @@ if [ -n "${FL_ON:-}" ] && [ "$*" = "$FL_ON" ] && [ ! -e "$FL_DONE" ]; then
         sleep 1
     else
         [ -z "${FL_IGN_WT:-}" ] || echo kept > "$FL_IGN_WT/.env"
+        [ -z "${FL_HEAD_WT:-}" ] || { git -C "$FL_HEAD_WT" checkout -q --detach && git -C "$FL_HEAD_WT" commit -q --allow-empty --no-verify -m detached-work; } 5>&- 6>&- 8>&-
         echo 0 > "$FL_DONE"
     fi
 fi
@@ -970,6 +971,13 @@ for t in wd wm; do
         fi
     done
 done
+
+s3_reset
+WT_D=$(mkw "$RK" head-moved feat/head-moved 1) || exit 1
+out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HEAD_WT="$WT_D" s3 prune --only "$WT_D")
+expect "11433x: a commit made on a detached HEAD during the lock wait keeps the tree" "$out" test "$(git -C "$WT_D" log -1 --format=%s 2>/dev/null)" = detached-work
+expect "11433x: the move is reported" "$out" grepq "$out" -F "feat/head-moved moved during prune"
+git -C "$RK" worktree remove --force "$WT_D" >/dev/null 2>&1
 
 for mode in fleet only; do
     s3_reset
