@@ -296,4 +296,173 @@ else
   fail "LD12: expected rc 0, shards=20, OK and retries=0 on the control; rc=$rc_k out: $out_k"
 fi
 
+FXR="$RST_FIXTURE_DIR/fixtures/ledger-drift-renew"
+RN="$SUITE_LOCK_SANDBOX/renew"
+mkdir -p "$RN" || fail "LD13: cannot create the renew sandbox"
+row_of() { awk -F'\t' -v k="$2" '$1 == k { print $2 }' "$1" 2>/dev/null; }
+rows_in() { grep -vcE '^[[:space:]]*(#|$)' "$1" 2>/dev/null; }
+rows_of() { grep -vE '^[[:space:]]*#' "$1" 2>/dev/null; }
+rn_logs() {
+  local dir=$1 path=$2 i=0 sec
+  shift 2
+  mkdir -p "$dir"
+  for sec in "$@"; do
+    i=$((i + 1))
+    printf 'shell-unit-shard (ubuntu-latest, 1)\trun\t2026-01-01T00:00:00Z [PASS] %s (%ss)\n' "$path" "$sec" >> "$dir/run-$i.log"
+  done
+}
+renew() { bash "$LD" --renew "$1" --logs "$2" --ledger "$3" 2>&1; }
+
+echo "== LD13: --renew gives a row three times too low its median =="
+out=$(renew "$RN/new.tsv" "$FXR" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/new.tsv" scripts/x/test-low.sh)" = 300 ] \
+   && [ "$(row_of "$RN/new.tsv" scripts/x/test-steady.sh)" = 200 ] \
+   && [ "$(row_of "$RN/new.tsv" scripts/x/test-pct-only.sh)" = 20 ] \
+   && [ "$(row_of "$RN/new.tsv" scripts/x/test-sec-only.sh)" = 200 ] \
+   && grepq "$out" -x 'ledger-drift: renew changed scripts/x/test-low.sh old=100 new=300' \
+   && grepq "$out" -x 'ledger-drift: renew changed-rows=1' \
+   && grepq "$out" -x 'ledger-drift: renew runs=1001 1002 1003 1004 1005' \
+   && grepq "$out" -E '^ledger-drift: renew before slowest/floor=' \
+   && grepq "$out" -E '^ledger-drift: renew after slowest/floor=' \
+   && grep -qE '^#.*[0-9]{4}-[0-9]{2}-[0-9]{2}.*runs 1001 1002 1003 1004 1005' "$RN/new.tsv"; then
+  pass "LD13: the low row takes the median 300, the three rows inside the bounds stay, runs and balance printed"
+else
+  fail "LD13: rc=$rc out: $out"
+fi
+if [ "$(rows_in "$RN/new.tsv")" = "$(rows_in "$FXR/ledger.tsv")" ] \
+   && [ "$(rows_of "$RN/new.tsv" | cut -f1)" = "$(rows_of "$FXR/ledger.tsv" | cut -f1)" ]; then
+  pass "LD13: the same suites in the same order before and after"
+else
+  fail "LD13: the suites or their order changed"
+fi
+out=$(renew "$RN/again.tsv" "$FXR" "$RN/new.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'ledger-drift: renew changed-rows=0' && [ "$(rows_of "$RN/again.tsv")" = "$(rows_of "$RN/new.tsv")" ]; then
+  pass "LD13: a second run over the same logs changes no row"
+else
+  fail "LD13: the second run moved a row; rc=$rc out: $out"
+fi
+
+echo "== LD14: two values are too few =="
+rn_logs "$RN/two" scripts/x/test-low.sh 300 300 300
+rn_logs "$RN/two" scripts/x/test-steady.sh 900 900
+out=$(renew "$RN/two.tsv" "$RN/two" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/two.tsv" scripts/x/test-steady.sh)" = 200 ] \
+   && grepq "$out" -x 'ledger-drift: renew too-few scripts/x/test-steady.sh values=2'; then
+  pass "LD14: a suite with two values keeps its row and is named"
+else
+  fail "LD14: rc=$rc out: $out"
+fi
+
+echo "== LD15: only shell-unit-shard lines and shell suites count =="
+mkdir -p "$RN/jobs" || fail "LD15: cannot create the log dir"
+cp "$FXR"/run-*.log "$RN/jobs/" || fail "LD15: cannot copy the fixture logs"
+for i in 1001 1002 1003 1004 1005; do
+  printf '%s\trun\t2026-01-01T00:00:00Z [PASS] scripts/x/test-steady.sh (800s)\n' 'lanes-and-trust-suites' 'shell-unit-shard (macos-latest, 1)' >> "$RN/jobs/run-$i.log"
+  printf 'shell-unit-shard (ubuntu-latest, 1)\trun\t2026-01-01T00:00:00Z [PASS] scripts/x/test-js.mjs (800s)\n' >> "$RN/jobs/run-$i.log"
+done
+out=$(renew "$RN/jobs.tsv" "$RN/jobs" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(rows_of "$RN/jobs.tsv")" = "$(rows_of "$RN/new.tsv")" ]; then
+  pass "LD15: another job's lines and a .mjs suite change nothing"
+else
+  fail "LD15: rc=$rc out: $out"
+fi
+
+echo "== LD16: a log that cannot be read, or none that is usable, writes no list =="
+mkdir -p "$RN/bad/run-9999.log" || fail "LD16: cannot create the unreadable log"
+cp "$FXR"/run-*.log "$RN/bad/" || fail "LD16: cannot copy the fixture logs"
+out=$(renew "$RN/bad.tsv" "$RN/bad" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 2 ] && [ ! -e "$RN/bad.tsv" ] && grepq "$out" -F 'run-9999.log is not a readable log'; then
+  pass "LD16: one log that cannot be read -> rc 2, no list"
+else
+  fail "LD16: unreadable log: rc=$rc out: $out"
+fi
+out=$(renew "$RN/none.tsv" "$SUITE_LOCK_SANDBOX/empty" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 2 ] && [ ! -e "$RN/none.tsv" ] && grepq "$out" -F 'no suite timings'; then
+  pass "LD16: logs with no timings -> rc 2, no list"
+else
+  fail "LD16: no usable log: rc=$rc out: $out"
+fi
+mkdir -p "$RN/nologs" || fail "LD16: cannot create the dir with no log"
+out=$(renew "$RN/nologs.tsv" "$RN/nologs" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 2 ] && [ ! -e "$RN/nologs.tsv" ] && grepq "$out" -F 'is not a readable log'; then
+  pass "LD16: a dir with no log -> rc 2, no list"
+else
+  fail "LD16: no log: rc=$rc out: $out"
+fi
+
+echo "== LD17: even counts, one bound at a time, a suite with no row =="
+rn_logs "$RN/even" scripts/x/test-low.sh 100 103 101 102
+rn_logs "$RN/even" scripts/x/test-steady.sh 300 301 302 303
+rn_logs "$RN/even" scripts/x/test-fresh.sh 70 70 70
+out=$(renew "$RN/even.tsv" "$RN/even" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/even.tsv" scripts/x/test-steady.sh)" = 302 ] && [ "$(row_of "$RN/even.tsv" scripts/x/test-low.sh)" = 100 ]; then
+  pass "LD17: four values give the mean of the middle two, rounded up (301.5 -> 302)"
+else
+  fail "LD17: even count: rc=$rc out: $out"
+fi
+if [ "$(row_of "$RN/even.tsv" scripts/x/test-fresh.sh)" = 70 ] && grepq "$out" -x 'ledger-drift: renew changed scripts/x/test-fresh.sh old=none new=70'; then
+  pass "LD17: a suite with no row gets one"
+else
+  fail "LD17: no row added; out: $out"
+fi
+rn_logs "$RN/bounds" scripts/x/test-pct-only.sh 35 35 35
+rn_logs "$RN/bounds" scripts/x/test-sec-only.sh 250 250 250
+rn_logs "$RN/bounds" scripts/x/test-low.sh 74 74 74
+rn_logs "$RN/bounds" scripts/x/test-steady.sh 149 149 149
+out=$(renew "$RN/bounds.tsv" "$RN/bounds" "$FXR/ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/bounds.tsv" scripts/x/test-pct-only.sh)" = 20 ]; then
+  pass "LD17: 75% off but 15 s keeps the row"
+else
+  fail "LD17: percent only: rc=$rc out: $out"
+fi
+if [ "$(row_of "$RN/bounds.tsv" scripts/x/test-sec-only.sh)" = 200 ]; then
+  pass "LD17: 50 s off but exactly 25% keeps the row"
+else
+  fail "LD17: seconds only: out: $out"
+fi
+if [ "$(row_of "$RN/bounds.tsv" scripts/x/test-low.sh)" = 74 ] && [ "$(row_of "$RN/bounds.tsv" scripts/x/test-steady.sh)" = 149 ]; then
+  pass "LD17: past both bounds downwards changes the row"
+else
+  fail "LD17: downwards: out: $out"
+fi
+
+awk '/^cat .*FIXEOF.$/ { f = 1; next } f && /^FIXEOF$/ { exit } f' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/table.tsv"
+[ "$(rows_in "$RN/table.tsv")" -gt 100 ] || fail "LD18: the Case 22w table was not read"
+
+echo "== LD18: the upper limits =="
+rn_logs "$RN/cap" scripts/x/test-low.sh 1000 1000 1000
+rn_logs "$RN/cap" "$LD7_PANEL_SUITE" 1500 1500 1500
+out=$(renew "$RN/cap.tsv" "$RN/cap" "$RN/table.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/cap.tsv" scripts/x/test-low.sh)" = "$LD7_CEILING" ] \
+   && [ "$(row_of "$RN/cap.tsv" "$LD7_PANEL_SUITE")" = "$LD7_PANEL_CEILING" ] \
+   && grepq "$out" -x "ledger-drift: renew above-limit scripts/x/test-low.sh median=1000 limit=900 row=900" \
+   && grepq "$out" -x "ledger-drift: renew above-limit $LD7_PANEL_SUITE median=1500 limit=1350 row=1350"; then
+  pass "LD18: medians above the limits are written as 900 and 1350, with the real seconds named"
+else
+  fail "LD18: rc=$rc out: $out"
+fi
+
+echo "== LD19: the Case 22w table keeps its rows when the new list would break its bound =="
+rn_logs "$RN/w" "$LD7_PANEL_SUITE" 10 10 10
+rn_logs "$RN/w" scripts/x/test-low.sh 300 300 300
+out=$(renew "$RN/w.tsv" "$RN/w" "$RN/table.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$LD7_PANEL_SUITE")" = "$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE")" ] \
+   && [ "$(row_of "$RN/w.tsv" scripts/x/test-low.sh)" = 300 ] \
+   && grepq "$out" -x "ledger-drift: renew kept-case22w $LD7_PANEL_SUITE row=$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE") median=10"; then
+  pass "LD19: the table suite keeps its row and is named with both numbers; a suite outside the table still changes"
+else
+  fail "LD19: rc=$rc out: $out"
+fi
+
+echo "== LD20: the list goes only into a new file =="
+cp "$FXR/ledger.tsv" "$RN/input.tsv" || fail "LD20: cannot copy the input ledger"
+out=$(renew "$RN/input.tsv" "$FXR" "$RN/input.tsv"); rc_in=$?
+out_repo=$(renew "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$FXR" "$FXR/ledger.tsv"); rc_repo=$?
+if [ "$rc_in" -eq 2 ] && cmp -s "$RN/input.tsv" "$FXR/ledger.tsv" && [ "$rc_repo" -eq 2 ] \
+   && grepq "$out" -F 'never written over' && grepq "$out_repo" -F 'never written over'; then
+  pass "LD20: --renew refuses its input ledger and the repository's ledger"
+else
+  fail "LD20: input rc=$rc_in repo rc=$rc_repo out: $out / $out_repo"
+fi
+
 rst_tally
