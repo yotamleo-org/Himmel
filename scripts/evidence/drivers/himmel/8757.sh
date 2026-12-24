@@ -52,7 +52,7 @@ GRAPHIFY_MAP_BIN="$w/bin/graphify" bash "$REFRESH" --name ev --corpus-root "$c" 
 rc=$?
 echo "exit=$rc live nodes=$(count "$o/graph.json")"
 grep -E 'REFUSING|shrink guard|promote graph' "$w/promote.log" | sed "s|$w|<scratch>|g"
-[ "$rc" -ne 0 ] && [ "$(count "$o/graph.json")" = 30 ] || bad="$bad promoted-shrunken"
+[ "$rc" -ne 0 ] && grep -q 'REFUSING to promote' "$w/promote.log" && [ "$(count "$o/graph.json")" = 30 ] || bad="$bad promoted-shrunken"
 
 echo "== check: accept 100 nodes, cut to 7, accept again =="
 printf '{"notes/a.md": {"mtime": 0}}\n' > "$o/manifest.json"

@@ -1919,7 +1919,7 @@ try:
 except OSError:
     has_prior = False
 def below_last_without_prior():
-    if staged_nodes >= last * pct // 100:
+    if not last or staged_nodes >= max(1, last * pct // 100):
         return
     print("SHRINK 0 0 0 %d %d %d" % (staged_nodes, staged_links, staged_hyper))
     print("LAST %d unreadable" % last)
@@ -1981,7 +1981,10 @@ sys.exit(2 if shrunk else 0)
 PYEOF
     _scope_entries_file=""
     if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
-    _last_nodes="$(python3 "$HERE/graph-size.py" last "$OUT_DIR")" || _last_nodes=""
+    if ! _last_nodes="$(python3 "$HERE/graph-size.py" last "$OUT_DIR")"; then
+      echo "refresh-graph-map: REFUSING to promote -- the size record in $OUT_DIR cannot be read; to replace it, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun" >&2
+      exit 2
+    fi
     _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources" "$_last_nodes")" || _rc=$?
     _unexplained="" _unexplained_n=0 _last_note=""
     while IFS= read -r _guard_line; do

@@ -261,6 +261,11 @@ if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 
   echo "ast-update: FAILED -- could not snapshot $OUT_DIR/graph.json before the rebuild (unreadable or disk full), so the semantic nodes it would drop could not be restored; nothing run. Exiting 5" >&2
   exit 5
 fi
+_size_record="$OUT_DIR/.graphify_size.json"
+if [ -f "$_pre_ast" ] && [ ! -e "$_size_record" ] && [ ! -L "$_size_record" ]; then
+  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" >&2 \
+    || echo "ast-update: WARN could not record the graph size in $OUT_DIR" >&2
+fi
 if [ -f "$_pre_ast" ] \
    && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" unrestore --out "$OUT_DIR"; then
   _put_back="graph.json left as it was"

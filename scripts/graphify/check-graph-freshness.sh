@@ -141,9 +141,11 @@ fail() {
 
 SHRUNK_MSG="$(python3 "$HERE/graph-size.py" check "$OUT")" || fail "cannot compare the graph size in $OUT."
 if [ -n "$SHRUNK_MSG" ]; then
-  echo "graph-freshness: SHRUNK $SHRUNK_MSG." >&2
+  _size_tag=SHRUNK _size_hint="If the shrink was wanted"
+  case "$SHRUNK_MSG" in "the size record"*) _size_tag=SIZE-RECORD _size_hint="To replace the record" ;; esac
+  echo "graph-freshness: $_size_tag $SHRUNK_MSG." >&2
   echo "  $REMEDIATION" >&2
-  echo "  If the shrink was wanted: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT") --accept-size" >&2
+  echo "  $_size_hint: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT") --accept-size" >&2
 fi
 
 MANIFEST="$OUT/manifest.json"

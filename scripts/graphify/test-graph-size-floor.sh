@@ -91,13 +91,14 @@ accept="$(sed -n 's/.*run: \(bash .* --accept-size\).*/\1/p' <<< "$out")"
 { [ -n "$accept" ] && eval "$accept" >/dev/null 2>&1 && [ "$(last_good "$S")" = 1 ]; } \
   && pass "L2 the command the refusal names records the new size" || fail "L2 command '$accept' last good=$(last_good "$S")"
 out=$(refresh shr "$WS/shr"); rc=$?
-{ [ -n "$accept" ] && [ "$rc" -eq 0 ] && ! grep -q SHRUNK <<< "$(bash "$CHECK" --out "$S" 2>&1)"; } \
-  && pass "L3 after it the promote goes through and the warning is gone" || fail "L3 rc=$rc: $out"
+chk=$(bash "$CHECK" --out "$S" 2>&1); crc=$?
+{ [ -n "$accept" ] && [ "$rc" -eq 0 ] && [ "$crc" -eq 0 ] && ! grep -q SHRUNK <<< "$chk"; } \
+  && pass "L3 after it the promote goes through and the warning is gone" || fail "L3 rc=$rc check rc=$crc: $out $chk"
 corpus_from_older_graphify "$WS/wiped" 1
 rm -f "$WS/wiped/graphify-out/graph.json"
 printf '{"nodes": 30, "at": "2026-01-01T00:00:00Z"}\n' > "$WS/wiped/graphify-out/.graphify_size.json"
 out=$(refresh wiped "$WS/wiped"); rc=$?
-{ [ "$rc" -ne 0 ] && [ ! -e "$WS/wiped/graphify-out/graph.json" ] && [ "$(last_good "$WS/wiped/graphify-out")" = 30 ]; } \
+{ [ "$rc" -ne 0 ] && grep -q 'there is no readable live graph' <<< "$out" && [ ! -e "$WS/wiped/graphify-out/graph.json" ] && [ "$(last_good "$WS/wiped/graphify-out")" = 30 ]; } \
   && pass "L4 a wiped live graph is not replaced by a small one" || fail "L4 rc=$rc: $out"
 corpus_from_older_graphify "$WS/grew" 1
 printf '# b\ncontent\n' > "$WS/grew/notes/b.md"
@@ -118,6 +119,13 @@ out=$(refresh gone "$WS/gone"); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(last_good "$S")" = 1 ]; } \
   && pass "L6 the nodes of a deleted file come off the last good size" || fail "L6 rc=$rc last good=$(last_good "$S"): $out"
 
+corpus_from_older_graphify "$WS/bad" 1
+S="$WS/bad/graphify-out"
+printf 'not json\n' > "$S/.graphify_size.json"
+out=$(refresh bad "$WS/bad"); rc=$?
+{ [ "$rc" -ne 0 ] && grep -q 'REFUSING to promote.*size record' <<< "$out" && [ "$(cat "$S/.graphify_size.json")" = 'not json' ]; } \
+  && pass "L7 an unreadable size record refuses the promote" || fail "L7 rc=$rc: $out"
+
 echo "== ast-update =="
 AC="$WS/ast"; mkdir -p "$AC"; printf 'x = 1\n' > "$AC/code.py"
 out=$(STUB_NODES=40 bash "$HERE/ast-update.sh" "$AC" 2>&1); rc=$?
@@ -130,6 +138,46 @@ out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC" 2>&1); rc=$?
 out=$(STUB_NODES=38 bash "$HERE/ast-update.sh" "$AC" 2>&1); rc=$?
 [ "$(last_good "$AC/graphify-out")" = 38 ] && pass "A3 a run above the floor moves the last good count" \
   || fail "A3 last good is $(last_good "$AC/graphify-out"), want 38 (rc=$rc): $out"
+
+AC2="$WS/ast2"; mkdir -p "$AC2/graphify-out"; printf 'x = 1\n' > "$AC2/code.py"
+write_graph "$AC2/graphify-out/graph.json" 40
+out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC2" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(count "$AC2/graphify-out/graph.json")" = 10 ] && [ "$(last_good "$AC2/graphify-out")" = 40 ]; } \
+  && pass "A4 with no record yet, the count before the rebuild is recorded" \
+  || fail "A4 rc=$rc nodes=$(count "$AC2/graphify-out/graph.json") last good=$(last_good "$AC2/graphify-out"): $out"
+printf 'not json\n' > "$AC2/graphify-out/.graphify_size.json"
+out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC2" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(cat "$AC2/graphify-out/.graphify_size.json")" = 'not json' ] && grep -q 'size record.*cannot be read' <<< "$out"; } \
+  && pass "A5 a run leaves an unreadable size record as it is and says so" || fail "A5 rc=$rc: $out"
+
+echo "== the record file =="
+R="$WS/rec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'keep\n' > "$WS/victim"
+out=$(bash -c 'ln -s "$1" "$2/.graphify_size.json.$$"; exec python3 "$3" record "$2"' _ "$WS/victim" "$R" "$HERE/graph-size.py" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(cat "$WS/victim")" = keep ] && [ "$(last_good "$R")" = 5 ]; } \
+  && pass "R1 a planted link at the old temp name is not written through" || fail "R1 rc=$rc victim=$(cat "$WS/victim"): $out"
+R="$WS/mode"; mkdir -p "$R"; write_graph "$R/graph.json" 5
+( umask 022; python3 "$HERE/graph-size.py" record "$R" ) >/dev/null 2>&1
+mode=$(python3 -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$R/.graphify_size.json")
+[ "$mode" = 0o644 ] && pass "R2 the record keeps the mode the umask gives" || fail "R2 mode=$mode"
+R="$WS/fail"; mkdir -p "$R/.graphify_size.json"; write_graph "$R/graph.json" 5
+out=$(python3 "$HERE/graph-size.py" record "$R" 2>&1); rc=$?
+left=$(find "$R" -name '.graphify_size.json.*')
+{ [ "$rc" -ne 0 ] && [ -z "$left" ]; } && pass "R3 a failed write leaves no temp file" || fail "R3 rc=$rc left=$left: $out"
+R="$WS/pct"; mkdir -p "$R"; write_graph "$R/graph.json" 5
+printf '{"nodes": 100, "at": "2026-01-01T00:00:00Z"}\n' > "$R/.graphify_size.json"
+out=$(GRAPHIFY_PROMOTE_MIN_RETAIN_PCT=$'\xc2\xb2' python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && grep -q 'floor 90% = 90' <<< "$out"; } \
+  && pass "R4 a retain setting that is not ASCII digits falls back to 90" || fail "R4 rc=$rc: $out"
+R="$WS/one"; mkdir -p "$R"; printf '{"nodes": 1, "at": "2026-01-01T00:00:00Z"}\n' > "$R/.graphify_size.json"
+out=$(python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && grep -q ' 0 nodes.* 1 ' <<< "$out"; } \
+  && pass "R5 a record of 1 node and no graph is warned" || fail "R5 rc=$rc: $out"
+R="$WS/badrec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'not json\n' > "$R/.graphify_size.json"
+out=$(python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && grep -q 'size record .*/badrec/.graphify_size.json cannot be read.*check-graph-freshness.sh --accept-size' <<< "$out"; } \
+  && pass "R6 check names an unreadable size record and the way out" || fail "R6 rc=$rc: $out"
+out=$(bash "$CHECK" --out "$R" --accept-size 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 5 ]; } && pass "R7 --accept-size replaces an unreadable record" || fail "R7 rc=$rc: $out"
 
 echo "== freshness check =="
 C="$WS/chk"; O="$C/graphify-out"; mkdir -p "$O" "$C/notes"; printf '# a\n' > "$C/notes/a.md"
