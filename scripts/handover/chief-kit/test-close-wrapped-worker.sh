@@ -61,6 +61,7 @@ age_file() {
 }
 
 mkdir -p "$W/proc" "$W/bin" "$W/wt" "$W/handover-root"
+export HANDOVER_DIR="$W/handover-root"
 CALLS="$W/calls.log"
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || REPO_ROOT=""
@@ -2666,7 +2667,11 @@ rm -f "$O9662" "$R9662"
 
 post_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
-check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "$pre_handovers"
+if [ "$pre_handovers" = present ]; then
+    echo "SKIP: cannot judge no-leak: $REPO_ROOT/handovers was there before this suite started"
+else
+    check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "absent"
+fi
 
 echo "----"
 PKEY=ACME-9848
