@@ -20,7 +20,11 @@ const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
 function isMcpToolName(run) {
   const m = MCP_TOOL.exec(run);
-  return !!m && m[1].length < 32 && m[2].length < 32;
+  return !!m && m[1].length < 32 && (m[2].length < 32 || (run.length <= 64 && isPlainToolSegment(m[2])));
+}
+function isPlainToolSegment(tool) {
+  let ids = 0;
+  return tool.split('_').every((s) => (s.length <= 20 && WORD_SEGMENT.test(s)) || (SHORT_ID.test(s) && ++ids <= 2));
 }
 
 const WORD_SEGMENT =/^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
