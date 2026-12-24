@@ -2645,8 +2645,8 @@ the command.
 
 Every `jira release operator …` writer, and `jira create --decision`, calls
 `operatorFence` (`scripts/jira/src/release/engine-core.ts`) first. It refuses when
-`HIMMEL_CONSOLE_LEG`, `HIMMEL_RELEASE_MANAGER` or `HIMMEL_BRIDGE_SESSION` is `1`
-in its own environment, or in the start-up environment (`/proc/<pid>/environ`)
+`HIMMEL_CONSOLE_LEG`, `HIMMEL_RELEASE_MANAGER` or `HIMMEL_BRIDGE_SESSION` is `1`,
+or `HIMMEL_CONSOLE_LEG` is `t3` (a T3 worker instance), in its own environment, or in the start-up environment (`/proc/<pid>/environ`)
 of any ancestor (`scripts/jira/src/release/fence-ancestry.ts`). The Telegram
 bridge sets `HIMMEL_BRIDGE_SESSION=1` in every session it spawns, after the
 route's own env, so no route unsets it (`scripts/telegram/run.ts`, `sessionEnv`).
@@ -4972,7 +4972,6 @@ a refused send appends no record and no ack. No Bash-matcher entry runs the hook
 - The bus half is accident prevention: both halves read the caller's environment,
   so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
   write of the bus record passes. A ceilings-ledger row records it.
-- T3 workers do not carry `HIMMEL_CONSOLE_LEG` and are not covered.
 - A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
 - `HIMMEL_CONSOLE_JUDGE` is not in the launcher's `WORKER_SESSION_ENV_SCRUB`, so a
   session launched from a judge's shell keeps the judge's `LIVE` / `WRAPPED`
