@@ -55,7 +55,8 @@ beforeEach(() => {
   writeFileSync(join(root, '.cursor.json'), cursorText);
   writeFileSync(join(root, 'ACME-1.md'), 'stale\n');
   writeFileSync(join(root, 'ACME-2.md'), 'stale\n');
-  vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+  vi.stubEnv('JIRA_BASE_URL', 'https://127.0.0.1:9');
+  vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   vi.stubGlobal('fetch', fakeJira);
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
