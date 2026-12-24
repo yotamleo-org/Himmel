@@ -40,7 +40,8 @@ verdict:
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   only for approval, the parent is not told: parent-settled, parent-archived (or deleted), parent-snoozed,
-             parent-asks (it has an open question or approval itself)
+             parent-stopped (a person stopped its last turn), parent-asks (it has an open question or approval
+             itself, or is a thread that waits-for-person)
   waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
              wake until a newer turn starts, whoever starts it, or the thread is settled
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
@@ -329,6 +330,12 @@ def asks_a_person(t3, thread):
     return verdict
 
 
+def was_stopped(t3, thread):
+    latest = thread["latest"]
+    return latest is not None and (latest["status"] not in ("completed", "failed", *ACTIVE) or any(
+        row[0] == STOP_REQUEST and row[2] == latest["id"] for row in t3.rows("items", thread["id"])))
+
+
 def why_not(t3, thread, finding, person, leads):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
     if is_snoozed(body):
@@ -343,8 +350,7 @@ def why_not(t3, thread, finding, person, leads):
     own_wake = t3.rows("own wake", "effect:restart-continuation:" + latest["id"])
     if any(work.get("awaited") for work in loss_note(thread)) or (own_wake and own_wake[0][0] in ("pending", "running")):
         return "t3-has-it"
-    if latest["status"] not in ("completed", "failed") or any(
-            row[0] == STOP_REQUEST and row[2] == latest["id"] for row in t3.rows("items", thread["id"])):
+    if was_stopped(t3, thread):
         return "stopped"
     if any(link.get("watch") and link.get("source") != "stack-dismissed" for link in body.get("pullRequests") or []):
         return "waits-for-pr"
@@ -414,7 +420,7 @@ def named(text):
     return text if FIELD.fullmatch(text) else "(unnamed)"
 
 
-def why_parent_is_not_told(t3, parent_id):
+def why_parent_is_not_told(t3, parent_id, waited):
     body = t3.body(parent_id)
     if body is None:
         return "parent-archived"
@@ -422,7 +428,10 @@ def why_parent_is_not_told(t3, parent_id):
         return "parent-settled"
     if is_snoozed(body):
         return "parent-snoozed"
-    return "parent-asks" if has_open_question(t3, parent_id) else None
+    parent = t3.thread(parent_id)
+    if parent_id in waited or any(task["person"] for task in parent["tasks"].values()) or has_open_question(t3, parent_id):
+        return "parent-asks"
+    return "parent-stopped" if was_stopped(t3, parent) else None
 
 
 def open_approvals(t3, thread, options, now):
@@ -433,7 +442,7 @@ def open_approvals(t3, thread, options, now):
             continue
         key = f"approval|{thread['id']}|-|{request}"
         told = options.ledger.verdict(key)
-        rows.append({"kind": "approval", "verdict": why_parent_is_not_told(t3, parent) or told or "wake", "thread": thread["id"],
+        rows.append({"kind": "approval", "verdict": why_parent_is_not_told(t3, parent, options.waited) or told or "wake", "thread": thread["id"],
                      "to": parent, "parent": parent, "since": stamp(since), "keys": [] if told else [key], "ids": [named(request)], "asks": named(kind),
                      "task": "".join(f" (task {named(row[0])})" for row in t3.rows("task", thread["id"], parent))})
     return rows
@@ -503,15 +512,17 @@ def look(options, home, t3):
     options.ledger, options.leads = Ledger(home / "ledger.jsonl"), Leads(options.bucket)
     seen = home / "seen.json"
     projects = json.loads(seen.read_text(encoding="utf-8")).get("projects", {}) if seen.exists() else {}
-    now, rows, memory, newest, failure = time.time(), [], {}, "-", None
+    now, rows, threads, memory, newest, failure = time.time(), [], {}, {}, "-", None
     with t3:
         project = t3.project_id()
         before = projects.get(project, {"at": None, "threads": {}})
         for thread_id in t3.open_threads(project):
-            thread = t3.thread(thread_id)
+            threads[thread_id] = thread = t3.thread(thread_id)
             if thread["latest"]:
                 newest = max(newest, thread["latest"]["asked"])
             memory[thread_id] = remember(t3, thread, before["threads"].get(thread_id, {}), now)
+        options.waited = {thread_id for thread_id in memory if memory[thread_id]["person"]}
+        for thread_id, thread in threads.items():
             rows += judge(t3, thread, memory[thread_id], options, now)
     if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")

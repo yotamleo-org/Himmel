@@ -841,6 +841,9 @@ NO_ACT = {
     "parent-snoozed": lambda w, t: w.change(t, snoozedUntil=ago(-60)),
     "parent-asks": lambda w, t: w.question(t),
     "parent-asks, for an approval": lambda w, t: w.question(t, kind="command"),
+    "parent-stopped": lambda w, t: w.turn(t, status="interrupted"),
+    "parent-stopped, by a request": lambda w, t: w.item(t, "run_interrupt_request", "completed"),
+    "parent-asks, for a sign-in": lambda w, t: w.list(t, LOGIN),
     "parent-asks, for a secret": lambda w, t: w.item(t, "secret_request", "waiting", secretStatus="pending"),
 }
 
@@ -858,6 +861,19 @@ def _(w):
         check(f"{reason}: only listed, with the reason", "approval:" + reason.split(",")[0], w.verdicts().get(f"kid{n}"))
     check("only the parent that can act is told", ("approval:woken", 1, True),
           (w.verdicts().get("control"), len(w.calls()), "".join(w.calls()).endswith(" lead -")))
+
+
+@case("approval: the parent waited for a person")
+def _(w):
+    w.family("kid")
+    w.list("lead", LOGIN)
+    w.look()
+    w.list("lead")
+    w.approval("kid")
+    check("its sign-in is gone and nobody knows how it ended, so it is not told", (["approval:parent-asks", "lost-run:waits-for-person"], []),
+          (sorted(w.look("--wake").split()), w.calls()))
+    w.turn("lead", 2, start=0, end=0)
+    check("a newer turn lifts it", ("approval:woken", 1), (w.look("--wake"), len(w.calls())))
 
 
 @case("approval: the child itself gets nothing")
