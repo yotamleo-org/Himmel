@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: the real tmp-reap-cadence.sh arm leaves a crontab whose temp cleanup line is commented out byte for byte as it was, exits 2 with a line saying it is paused, and status says paused (crontab and disk-check stand-ins answer; not shown: the full update around this step, macOS).
+# evidence: the real tmp-reap-cadence.sh arm leaves a crontab whose temp cleanup line is commented out byte for byte as it was, exits 2 with a line saying it is paused, and status says paused.
 # verify: fix
 # mutate: scripts/luna/tmp-reap-cadence.sh::paused() { [
 set -u
+# not-shown: the system cron daemon, which skips a line whose first non-blank is # (https://man7.org/linux/man-pages/man5/crontab.5.html); crontab and disk-check stand-ins answer; the full update around this step and macOS are not run
 
 repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-paused.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
