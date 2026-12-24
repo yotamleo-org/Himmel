@@ -106,6 +106,17 @@ out=$(refresh grew "$WS/grew"); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(last_good "$WS/grew/graphify-out")" = 2 ]; } \
   && pass "L5 control: a graph that grew is promoted and recorded" \
   || fail "L5 rc=$rc last good=$(last_good "$WS/grew/graphify-out"): $out"
+corpus_from_older_graphify "$WS/gone" 1
+git -C "$WS/gone" init -q; git -C "$WS/gone" add notes
+S="$WS/gone/graphify-out"
+python3 -c 'import json,sys
+g = json.load(open(sys.argv[1]))
+g["nodes"] += [{"id": "g%d" % i, "label": "old%d" % i, "source_file": "notes/gone.md", "_origin": "ast"} for i in range(29)]
+json.dump(g, open(sys.argv[1], "w"))' "$S/graph.json"
+printf '{"nodes": 30, "at": "2026-01-01T00:00:00Z"}\n' > "$S/.graphify_size.json"
+out=$(refresh gone "$WS/gone"); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$S")" = 1 ]; } \
+  && pass "L6 the nodes of a deleted file come off the last good size" || fail "L6 rc=$rc last good=$(last_good "$S"): $out"
 
 echo "== ast-update =="
 AC="$WS/ast"; mkdir -p "$AC"; printf 'x = 1\n' > "$AC/code.py"
