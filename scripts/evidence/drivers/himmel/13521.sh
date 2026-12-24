@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: worktree.sh prune keeps a merged worktree that a T3 thread neither settled nor archived has, or that holds ignored files somebody may need, and still removes a merged worktree with neither.
-# mutate: scripts/lib/worktree-inuse.sh::case "$path/" in "$real"/*) WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0 ;; esac
+# mutate: scripts/lib/worktree-inuse.sh::if _worktree_holds "$real" "$path"; then WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0; fi
 set -u
 # not-shown: the live T3 database and the real GitHub PR list, replaced by a made-up database and a stub gh (https://cli.github.com/manual/gh_api)
 

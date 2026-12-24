@@ -214,6 +214,8 @@ worktree_intact() {
     return 1
 }
 
+: "${WORKER_SESSION_SCRATCH_OK:=0}"
+
 ignorable_artifact() {
     case "$1" in
         .codex/*|*/.codex/*)                   return 0 ;;
@@ -249,7 +251,7 @@ is_ignorable_ignored_stray() {
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
         0|3|5|6) return 0 ;;
-        4) [ "${WORKER_SESSION_SCRATCH_OK:-1}" -eq 1 ] ;;
+        4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -290,38 +292,72 @@ _worktree_path_absent() {
     return 0
 }
 
+t3_tree() {
+    case "$1" in */.t3/worktrees/*) return 0 ;; esac
+    [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
+    local path real
+    real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
+    for path in "$1" "$real"; do
+        while [ "${path%/*}" != "$path" ]; do
+            path="${path%/*}"
+            [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
+            [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
+        done
+    done
+    return 1
+}
+
 _worktree_load_owners() {
-    local userdata="${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}"
+    local home="${T3CODE_HOME:-${HOME:-}/.t3}" userdata
     [ -z "$WORKTREE_OWNERS_STATE" ] || return 0
-    if _worktree_path_absent "$userdata"; then WORKTREE_OWNERS_STATE="read"; return 0; fi
+    userdata="${T3_USERDATA:-$home/userdata}"
+    if _worktree_path_absent "$userdata" && _worktree_path_absent "$home"; then WORKTREE_OWNERS_STATE=absent; return 0; fi
     WORKTREE_OWNERS_STATE=unreadable
     WORKTREE_OWNERS=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
 import os, sqlite3, sys, urllib.parse
 
 con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
-for tid, path in con.execute(
-        "SELECT thread_id, json_extract(payload_json, '$.worktreePath') FROM orchestration_v2_projection_threads "
-        "WHERE deleted_at IS NULL AND archived_at IS NULL "
-        "AND json_extract(payload_json, '$.settledOverride') IS NOT 'settled'"):
-    if path:
+rows = con.execute(
+    "SELECT thread_id, json_extract(payload_json, '$.worktreePath'), archived_at, "
+    "json_extract(payload_json, '$.settledOverride') FROM orchestration_v2_projection_threads "
+    "WHERE deleted_at IS NULL").fetchall()
+if rows and not any(row[1] for row in rows):
+    sys.exit(1)
+for tid, path, archived, settled in rows:
+    if path and archived is None and settled != "settled":
         print("%s\t%s" % (tid, os.path.realpath(path)))
 PY
     ) && WORKTREE_OWNERS_STATE="read"
     return 0
 }
 
+worktree_owners_forget() {
+    WORKTREE_OWNERS_STATE=""
+    WORKTREE_OWNERS=""
+}
+
+_worktree_holds() {
+    local wt="$1" path="$2"
+    case "$path/" in "$wt"/*) return 0 ;; esac
+    while [ "${path%/*}" != "$path" ]; do
+        [ "$path" -ef "$wt" ] && return 0
+        path="${path%/*}"
+    done
+    return 1
+}
+
 worktree_owner_keeps() {
     local real tid path
     WORKTREE_KEEP_REASON=""
     _worktree_load_owners
-    if [ "$WORKTREE_OWNERS_STATE" != read ]; then
+    if [ "$WORKTREE_OWNERS_STATE" = unreadable ] || { [ "$WORKTREE_OWNERS_STATE" = absent ] && t3_tree "$1"; }; then
         WORKTREE_KEEP_REASON="the T3 threads cannot be read"
         return 0
     fi
     real=$(cd "$1" 2>/dev/null && pwd -P) || real="$1"
     while IFS=$'\t' read -r tid path; do
         [ -n "$path" ] || continue
-        case "$path/" in "$real"/*) WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0 ;; esac
+        if _worktree_holds "$real" "$path"; then WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0; fi
     done <<< "$WORKTREE_OWNERS"
     return 1
 }

@@ -509,6 +509,18 @@ push_to() { git -C "$1" push -q origin "$2" >/dev/null 2>&1 || { echo "setup: pu
 row_has() { grep -E -q -- "$2" <<<"$1"; }
 RA=$(mk_fix_repo repoA) || exit 1
 mkdir -p "$HOME/.t3/worktrees/proj"
+t3_table() {
+    mkdir -p "$1" && python3 -I - "$1/statev2.sqlite" "${@:2}" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, path in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t15-%d" % n, json.dumps({"worktreePath": path})))
+con.commit()
+PY
+}
+t3_table "$HOME/.t3/userdata" || exit 1
+t3_table "$TMP_ROOT/t3alt/userdata" || exit 1
 WT_T3=$(mkw "$RA" t3m feat/t3m 1 "$HOME/.t3/worktrees/proj/t3m") || exit 1
 out=$(RUN_REPO="$RA" run_wt prune)
 [ "$(uname -s)" = Darwin ] || expect "11433b R2: a T3 tree merged at its tip is pruned" "$out" is_gone "$WT_T3"
@@ -724,34 +736,36 @@ expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
 out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
 expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
 
-echo "CASE 13: 13521 keep rules on a plain prune: T3 owner and ignored user files"
-printf 'own-notes/\n' >> "$REPO/.git/info/exclude"
-K_IGN=$(mk_wt k13ign feat/k13ign 1) || exit 1
+echo "CASE 15: 13521 keep rules on a plain prune: T3 owner and ignored user files"
+printf 'own-notes/\n.superpowers/\n' >> "$REPO/.git/info/exclude"
+K_IGN=$(mk_wt k15ign feat/k15ign 1) || exit 1
 mkdir -p "$K_IGN/own-notes"; echo n > "$K_IGN/own-notes/n"
-K_OWN=$(mk_wt k13own feat/k13own 1) || exit 1
-K_DET=$(mk_detached k13det) || exit 1
-K_FREE=$(mk_wt k13free feat/k13free 1) || exit 1
-mkdir -p "$TMP_ROOT/t3ud"
-python3 -I - "$TMP_ROOT/t3ud/statev2.sqlite" "$K_OWN" "$K_DET" <<'PY'
-import json, sqlite3, sys
-con = sqlite3.connect(sys.argv[1])
-con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
-for n, path in enumerate(sys.argv[2:]):
-    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t13-%d" % n, json.dumps({"worktreePath": path})))
-con.commit()
-PY
-out=$(T3_USERDATA="$TMP_ROOT/t3ud" run_wt prune)
-expect "13: ignored user files keep a merged tree" "$out" is_file "$K_IGN/own-notes/n"
-expect "13: a thread's merged tree stays" "$out" is_dir "$K_OWN"
-expect "13: a thread's detached tree stays" "$out" is_dir "$K_DET"
-expect "13: the thread is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t13-0"
-expect "13: a merged tree with no thread is removed" "$out" is_gone "$K_FREE"
+K_SUP=$(mk_wt k15sup feat/k15sup 1) || exit 1
+mkdir -p "$K_SUP/.superpowers"; echo n > "$K_SUP/.superpowers/plan.md"
+K_OWN=$(mk_wt k15own feat/k15own 1) || exit 1
+K_DET=$(mk_detached k15det) || exit 1
+K_FREE=$(mk_wt k15free feat/k15free 1) || exit 1
+K_LAND=$(mk_wt k15land land/k15 1) || exit 1
+printf 'k15land\n' > "$REPO/k15land.txt"
+{ git -C "$REPO" add k15land.txt && git -C "$REPO" commit -q -m "landed k15"; } || exit 1
+push_branch main
+t3_table "$TMP_ROOT/t3ud" "$K_OWN" "$K_DET" "$K_LAND" || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3ud" run_wt prune --include-landed)
+STUCK15="$REPO/.git/sweep-health/stuck.tsv"
+expect "15: ignored user files keep a merged tree" "$out" is_file "$K_IGN/own-notes/n"
+expect "15: an ignored .superpowers folder keeps a merged tree" "$out" is_file "$K_SUP/.superpowers/plan.md"
+expect "15: a thread's merged tree stays" "$out" is_dir "$K_OWN"
+expect "15: a thread's detached tree stays" "$out" is_dir "$K_DET"
+expect "15: a landed tree with a thread stays" "$out" grepq "$out" -E "k15land.*keep-rule: owned by T3 thread t15-2"
+expect "15: the thread is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t15-0"
+expect "15: a merged tree with no thread is removed" "$out" is_gone "$K_FREE"
+expect "15: a tree kept for its files is in the stuck list" "$out" grepq "$(cat "$STUCK15" 2>/dev/null)" -F "k15ign"
+expect_not "15: a tree kept for its thread is not" "$out" grepq "$(cat "$STUCK15" 2>/dev/null)" -F "k15own"
 mkdir -p "$TMP_ROOT/t3bad"; echo "not a database" > "$TMP_ROOT/t3bad/statev2.sqlite"
-K_UNR=$(mk_wt k13unr feat/k13unr 1) || exit 1
+K_UNR=$(mk_wt k15unr feat/k15unr 1) || exit 1
 out=$(T3_USERDATA="$TMP_ROOT/t3bad" run_wt prune)
-expect "13: T3 not readable keeps" "$out" is_dir "$K_UNR"
-expect "13: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
-
+expect "15: T3 not readable keeps" "$out" is_dir "$K_UNR"
+expect "15: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

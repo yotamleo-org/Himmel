@@ -15,6 +15,7 @@ unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_LA
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
+unset T3_USERDATA T3CODE_HOME
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
 export MOG_STATION=true
@@ -1659,6 +1660,22 @@ assert_audit_has "13521: audit records the keep" "prune=keep-rule-kept"
 assert_err_has "13521: the file is named" "first: own-notes/"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf '.superpowers/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/.superpowers"; printf 'n\n' > "$P_WT/.superpowers/plan.md"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .superpowers folder → kept, exit 0"
+if [ -f "$P_WT/.superpowers/plan.md" ]; then pass; else fail "13521: .superpowers was removed"; fi
+assert_audit_has "13521: audit records that keep" "prune=keep-rule-kept"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+git -C "$P_REPO" config status.showUntrackedFiles no
+printf 'n\n' > "$P_WT/untracked-work"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + untracked work hidden by a git setting → kept, exit 0"
+if [ -f "$P_WT/untracked-work" ]; then pass; else fail "13521: hidden untracked work was removed"; fi
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_T3="$(mktemp -d "${TMPDIR:-/tmp}/mog-t3.XXXXXX")" || exit 1
 python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
 import json, sqlite3, sys
@@ -1680,7 +1697,8 @@ if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed";
 assert_audit_has "11j: audit records the deferral" "prune=own-cwd-deferred"
 assert_err_has "11j2: hint says the worktree was kept" "KEPT worktree '$P_WT'"
 assert_err_has "11j2: hint says why (the merge ran from inside it)" "merge ran from inside it"
-assert_err_has "11j2: hint carries the prune command" "git -C '$P_REPO' worktree remove '$P_WT' && git -C '$P_REPO' branch -D 'feat/mog-prune'"
+assert_err_has "11j2: hint carries the prune command" "bash '$P_REPO/scripts/clean.sh'"
+if grep -qF 'worktree remove' <<< "$LAST_ERR"; then fail "11j2: hint still names a removal by hand (err: $LAST_ERR)"; else pass; fi
 if [ "$(grep -cF 'KEPT worktree' <<< "$LAST_ERR")" = "1" ]; then pass; else fail "11j2: expected exactly one keep hint (err: $LAST_ERR)"; fi
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \

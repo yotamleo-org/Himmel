@@ -914,23 +914,42 @@ contains "13521: the log names the worktree and the file" "$(sweep_out)" "kept $
 absent "13521: ignored files on the harmless list only: removed" "$C/built"
 exists "13521: an idle thread's tree under .claude/worktrees stays" "$C/idle"
 check "13521: the record names the thread, matched through a symlink" "$(rec_field "$S" N3 prune)" "kept:owned by T3 thread t-idle"
-exists "13521: an idle thread's tree under .t3/worktrees stays" "$HOME/.t3/worktrees/proj/idle2"
+[ "$(uname -s)" = Darwin ] || exists "13521: an idle thread's tree under .t3/worktrees stays" "$HOME/.t3/worktrees/proj/idle2"
+[ "$(uname -s)" = Darwin ] || check "13521: the record names that thread" "$(rec_field "$S" N4 prune)" "kept:owned by T3 thread t-idle2"
 absent "13521: a settled thread owns nothing" "$C/settled"
 absent "13521: an archived thread owns nothing" "$C/archived"
 absent "13521: a finished clean tree without a thread is removed" "$C/free"
 exists "13521: a built dist folder keeps the tree (known cost)" "$C/dist"
+check "13521: the record of a built tree names the folder" "$(rec_where "$S" N8)/$(rec_field "$S" N8 prune)" "done/kept:ignored files that may be user data, first: dist/"
 check "13521: kept records are done, none failed or pending" "$(njson "$S/done")/$(njson "$S/failed")/$(njson "$S/pending")" "8/0/0"
 
-echo "ROW: 13521 T3 present but unreadable keeps; no T3 removes"
+echo "ROW: 13521 a question T3 cannot answer keeps; no T3 removes"
 reset_logs
 R="$W/repo-t3u"; S="$W/state-t3u"; DD="$W/docs-t3u"; mk_repo "$R" owner/repo; C="$R/.claude/worktrees"
 merged_rec 1 "$C/unread"
 mkdir -p "$W/t3bad"; echo "not a database" > "$W/t3bad/statev2.sqlite"
 T3_USERDATA="$W/t3bad" run_sweep "$S"
 exists "13521: T3 not readable keeps" "$C/unread"
-check "13521: T3 not readable is said" "$(rec_field "$S" N1 prune)" "kept:the T3 threads cannot be read"
-merged_rec 2 "$C/not3"
-T3_USERDATA="$W/no-such-t3" run_sweep "$S"
+check "13521: T3 not readable is said" "$(rec_where "$S" N1)/$(rec_field "$S" N1 prune)" "done/kept:the T3 threads cannot be read"
+merged_rec 2 "$C/nofolder"
+mkdir -p "$W/t3nofolder"
+python3 -I - "$W/t3nofolder/statev2.sqlite" "$C/nofolder" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-moved',NULL,NULL,?)", (json.dumps({"workspacePath": sys.argv[2]}),))
+con.commit()
+PY
+T3_USERDATA="$W/t3nofolder" run_sweep "$S"
+exists "13521: threads that name no folder keep" "$C/nofolder"
+check "13521: and it is said" "$(rec_field "$S" N2 prune)" "kept:the T3 threads cannot be read"
+merged_rec 3 "$C/notable"
+mkdir -p "$W/t3notable"
+T3CODE_HOME="$W/t3notable" run_sweep "$S"
+exists "13521: a T3 home without a table keeps" "$C/notable"
+check "13521: and that is said" "$(rec_field "$S" N3 prune)" "kept:the T3 threads cannot be read"
+merged_rec 4 "$C/not3"
+T3CODE_HOME="$W/no-such-t3" run_sweep "$S"
 absent "13521: a machine without T3 removes as before" "$C/not3"
 unset T3_USERDATA
 reset_logs

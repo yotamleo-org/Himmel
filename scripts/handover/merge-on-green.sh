@@ -2120,7 +2120,7 @@ prune_merged_worktree() {
     [ -n "$here" ] && here=$(cd "$here" 2>/dev/null && pwd)
     if [ -n "$here" ] && [ "$here" = "$path_norm" ]; then
         PRUNE_RESULT="own-cwd-deferred"
-        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Prune it from the primary checkout with: git -C '$primary' worktree remove '$path_norm' && git -C '$primary' branch -D '$branch'   (or just run: bash '$primary/scripts/clean.sh')"
+        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Prune it from the primary checkout with: bash '$primary/scripts/clean.sh'"
         return 0
     fi
 
@@ -2136,13 +2136,13 @@ prune_merged_worktree() {
         return 0
     fi
 
-    if worktree_keep_reason "$path_norm"; then
+    if WORKER_SESSION_SCRATCH_OK=0 worktree_keep_reason "$path_norm"; then
         PRUNE_RESULT="keep-rule-kept"
         echo "merge-on-green: merged worktree '$path_norm' was KEPT ($WORKTREE_KEEP_REASON) — NOT pruned; the merge itself is unaffected." >&2
         return 0
     fi
 
-    if ! git -C "$primary" worktree remove "$path_norm" >/dev/null 2>&1; then
+    if ! git -C "$primary" -c status.showUntrackedFiles=all worktree remove "$path_norm" >/dev/null 2>&1; then
         if worktree_intact "$primary" "$path_norm"; then
             PRUNE_RESULT="dirty-kept"
             echo "merge-on-green: merged worktree '$path_norm' was not removed (uncommitted work or untracked files) — git refused the removal; the worktree is still registered with its .git link present. Run scripts/clean.sh once it is clean." >&2
