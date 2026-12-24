@@ -392,10 +392,12 @@ got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
 if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
 rm -f "$T/userdata/statev2.sqlite"
 
+KNOWN=0.1.18-nightly.20261223.6701
+REC="$HERE/test-thread-list.recorded-$KNOWN.json"
 cat > "$T/listdb.py" <<'PY'
 import json, sqlite3, sys
-db, root, clifile = sys.argv[1:4]
-bulk = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+db, root = sys.argv[1:3]
+bulk = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 c = sqlite3.connect(db)
 c.executescript("""
 CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
@@ -413,14 +415,13 @@ CREATE TABLE orchestration_v2_projection_provider_session_bindings (provider_ses
 """)
 c.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (root,))
 T0 = "2026-12-01T00:00:00.000Z"
-cli = []
 
 
 def at(minute):
     return "2026-12-12T%02d:%02d:00.000Z" % (minute // 60, minute % 60)
 
 
-def thread(tid, minute, title=None, listed=True, want=None, runs=(), items=(), tasks=(), payload=None, **col):
+def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, **col):
     title = title or tid
     body = {"title": title, "createdAt": T0, "updatedAt": at(minute), "settledOverride": None, "pullRequests": [],
             "modelSelection": {"instanceId": "i", "model": "m"}, "activeProviderThreadId": None,
@@ -442,13 +443,6 @@ def thread(tid, minute, title=None, listed=True, want=None, runs=(), items=(), t
     if tasks:
         c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
                   ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": list(tasks)})))
-    if listed:
-        row = {"threadId": tid, "title": title, "status": "idle", "settled": False, "blockedOnThreadWait": False,
-               "providerInstanceId": "i", "model": "m", "createdAt": T0, "updatedAt": at(minute),
-               "openPullRequestCount": 0, "pendingBackgroundTasks": [], "snoozed": False,
-               "latestRunId": "%s/%d" % (tid, len(runs) - 1) if runs else None}
-        row.update(want or {})
-        cli.append(row)
 
 
 def done(minute=1):
@@ -458,89 +452,89 @@ def done(minute=1):
 FUTURE = "2999-01-01T00:00:00.000Z"
 if bulk:
     for n in range(bulk):
-        thread("thread:bulk:%05d" % n, n, runs=[done(), done(2)], want={"status": "completed"},
+        thread("thread:bulk:%05d" % n, n, runs=[done(), done(2)],
                payload={"worktreePath": "/wt/bulk%d" % n})
 else:
-    thread("t-title", 900, title='tab\there "quoted"\nsecond line', runs=[done()], want={"status": "completed"})
-    thread("t-arch", 890, listed=False, archived=T0)
-    thread("t-gone", 880, listed=False, deleted=T0)
-    thread("t-far", 870, listed=False, project="other")
-    thread("t-sub", 860, listed=False, payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": "subagent"}})
-    thread("t-side", 850, listed=False, payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": "fork", "sideChat": True}})
+    thread("t-title", 900, title='tab\there "quoted"\nsecond line', runs=[done()])
+    thread("t-arch", 890, archived=T0)
+    thread("t-step", 855,
+           payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": None, "workflowStep": True}})
+    thread("t-gone", 880, deleted=T0)
+    thread("t-far", 870, project="other")
+    thread("t-sub", 860, payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": "subagent"}})
+    thread("t-side", 850, payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": "fork", "sideChat": True}})
     thread("t-fork", 840, payload={"lineage": {"parentThreadId": "t-title", "relationshipToParent": "fork"}})
     thread("t-deleg", 830, payload={"delegatedFrom": {"environmentId": "e", "threadId": "x"}})
-    thread("t-set", 820, payload={"settledOverride": "settled"}, want={"settled": True})
-    thread("t-snooze", 810, payload={"snoozedUntil": FUTURE, "snoozedAt": at(5)}, want={"snoozed": True})
+    thread("t-set", 820, payload={"settledOverride": "settled"})
+    thread("t-snooze", 810, payload={"snoozedUntil": FUTURE, "snoozedAt": at(5)})
     thread("t-card", 805, payload={"snoozedUntil": FUTURE, "snoozedAt": at(0)},
            items=[{"type": "link_request", "status": "waiting", "nodeId": "n", "startedAt": at(2), "updatedAt": at(2)}])
-    thread("t-moved", 803, payload={"snoozedUntil": FUTURE, "snoozedAt": at(0)}, want={"snoozed": True},
+    thread("t-moved", 803, payload={"snoozedUntil": FUTURE, "snoozedAt": at(0)},
            items=[{"type": "link_request", "status": "waiting", "nodeId": "n", "startedAt": at(2), "updatedAt": at(2)}])
     c.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('m-user','t-moved','user',?,?)",
               (at(3), json.dumps({"text": "/compact", "createdBy": "user"})))
     thread("t-past", 800, payload={"snoozedUntil": T0, "snoozedAt": T0})
     thread("t-woke", 790, payload={"snoozedUntil": FUTURE, "snoozedAt": at(0)},
-           runs=[{"status": "failed", "completed": at(9)}], want={"status": "failed"})
+           runs=[{"status": "failed", "completed": at(9)}])
     thread("t-asks", 780, payload={"snoozedUntil": FUTURE, "snoozedAt": at(5)})
     c.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('q','t-asks','pending','approval',?,?)",
               (at(1), json.dumps({"createdAt": at(1)})))
-    thread("t-null", 770, payload={"modelSelection": "absent", "pullRequests": "absent"},
-           want={"providerInstanceId": None, "model": None})
+    thread("t-null", 770, payload={"pullRequests": "absent"})
     thread("t-tie-B", 760)
     thread("t-tie-a", 760)
-    thread("t-run", 750, runs=[done(), "running"], want={"status": "running", "openPullRequestCount": 1},
+    thread("t-run", 750, runs=[done(), "running"],
            payload={"worktreePath": "/wt/run", "pullRequests": [{"snapshot": {"state": "open"}},
                     {"snapshot": {"state": "merged"}}, {"source": "stack-dismissed"}]})
-    thread("t-wait", 740, runs=["running"], want={"status": "running", "blockedOnThreadWait": True},
+    thread("t-wait", 740, runs=["running"],
            items=[{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}])
-    thread("t-bg", 730, runs=[done()], tasks=[{"taskId": "b", "kind": "command"}],
-           want={"status": "completed", "pendingBackgroundTasks": [{"taskId": "b", "kind": "command"}]})
-    thread("t-agent", 720, runs=[done()], tasks=[{"taskId": "a", "kind": "subagent"}],
-           want={"status": "waiting", "pendingBackgroundTasks": [{"taskId": "a", "kind": "subagent"}]})
-    thread("t-held", 710, runs=[done(), {"status": "queued", "payload": {"queueHeld": True}}],
-           want={"status": "completed", "latestRunId": "t-held/0"})
-    thread("t-silent", 700, runs=[done(), {"status": "running", "payload": {"userMessageId": "m-idle"}}],
-           want={"status": "completed", "latestRunId": "t-silent/0"})
+    thread("t-bg", 730, runs=[done()], tasks=[{"taskId": "b", "kind": "command"}])
+    thread("t-agent", 720, runs=[done()], tasks=[{"taskId": "a", "kind": "subagent"}])
+    thread("t-held", 710, runs=[done(), {"status": "queued", "payload": {"queueHeld": True}}])
+    thread("t-silent", 700, runs=[done(), {"status": "running", "payload": {"userMessageId": "m-idle"}}])
     c.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('m-idle','t-silent','user',?,?)",
               (at(1), json.dumps({"text": " /Compact ", "createdBy": "agent", "creationSource": "server"})))
     thread("t-limit", 690, runs=[{"status": "failed", "completed": at(3)}, "queued"],
-           items=[{"type": "error", "status": "failed", "node": "root", "failure": {"class": "usage_limit", "message": "limit"}}],
-           want={"status": "failed", "latestRunId": "t-limit/0"})
+           items=[{"type": "error", "status": "failed", "node": "root", "failure": {"class": "usage_limit", "message": "limit"}}])
     thread("t-owed", 680, runs=[{"status": "completed", "completed": at(1), "payload": {
                "delegatedCompletion": {"disposition": "open", "delivery": {"messageId": "d"}}}}],
-           items=[{"type": "subagent", "status": "completed", "node": "s1", "origin": "app_owned", "subagentId": "s1"}],
-           want={"status": "waiting", "pendingBackgroundTasks": [{"taskId": "s1", "kind": "subagent"}]})
+           items=[{"type": "subagent", "status": "completed", "node": "s1", "origin": "app_owned", "subagentId": "s1"}])
     c.execute("INSERT INTO orchestration_v2_projection_subagents VALUES ('s1','t-owed','t-owed/0','app_owned','completed','claimed')")
-    thread("t-legacy", 670, payload={"pullRequests": "absent", "linkedPullRequest": {"number": 1}},
-           want={"openPullRequestCount": 1})
-    thread("t-skipped", 660, runs=[done(9), {"status": "cancelled", "completed": at(5), "payload": {"startedAt": None}}],
-           want={"status": "completed", "latestRunId": "t-skipped/0"})
+    thread("t-legacy", 670, payload={"pullRequests": "absent", "linkedPullRequest": {"number": 1}})
+    thread("t-skipped", 660, runs=[done(9), {"status": "cancelled", "completed": at(5), "payload": {"startedAt": None}}])
     thread("t-compact", 650, runs=[done(), {"status": "running", "payload": {"userMessageId": "m-failed"}}],
-           items=[{"type": "compaction", "status": "failed", "run": 1}], want={"status": "running"})
+           items=[{"type": "compaction", "status": "failed", "run": 1}])
     c.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('m-failed','t-compact','user',?,?)",
               (at(1), json.dumps({"text": "/compact", "createdBy": "agent", "creationSource": "server"})))
     thread("t-newer", 640, runs=[{"status": "failed", "completed": at(3)}, "queued"],
-           items=[{"type": "error", "status": "failed", "node": "root", "failure": {"class": "usage_limit", "message": "limit"}}],
-           want={"status": "queued"})
+           items=[{"type": "error", "status": "failed", "node": "root", "failure": {"class": "usage_limit", "message": "limit"}}])
     c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('ps','i',?,?)",
               (at(9), json.dumps({"lastError": "another error"})))
     c.execute("INSERT INTO orchestration_v2_projection_provider_session_bindings VALUES ('ps','t-newer')")
-    thread("t-delegwait", 630, runs=["running"], want={"status": "running", "blockedOnThreadWait": True},
+    thread("t-delegwait", 630, runs=["running"],
            items=[{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__delegate_task",
                    "input": {"mode": "wait"}}])
-    thread("t-busywait", 620, runs=["running"], want={"status": "running"},
+    thread("t-busywait", 620, runs=["running"],
            items=[{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"},
                   {"type": "command_execution", "status": "running"}])
+    thread("t-touched", 615, payload={"updatedAt": at(1)})
+    one = {"taskId": "a", "kind": "subagent"}
+    two = dict(one, taskId="b", childThreadId="c1")
+    far = dict(one, taskId="d", childThreadId="c9")
+    thread("t-back", 610, runs=[done()], tasks=[one, dict(one, childThreadId="c1"), two, far])
+    thread("t-itemback", 605, runs=[done()], tasks=[one, two],
+           items=[{"type": "subagent", "status": "running", "childThreadId": "c1", "nativeItemRef": {"nativeId": "a"}}])
+    thread("t-remote", 600, runs=[done()],
+           items=[{"type": "subagent", "status": "running", "origin": "app_owned", "subagentId": s, "childThreadId": None,
+                   "remoteChild": {"environmentId": "e", "threadId": t}} for s, t in (("r1", "x"), ("r2", "x"), ("r3", "y"))])
 c.commit()
-cli.sort(key=lambda r: r["updatedAt"], reverse=True)
-json.dump(cli, open(clifile, "w"))
 PY
 mkdir -p "$T/listdb/provider-processes" "$T/cli-only"
-live() { printf '{"version":1,"pid":%s}\n' "$$" > "$1/server-runtime.json"; }
+live() { printf '{"version":1,"pid":%s,"serverVersion":"%s"}\n' "$$" "${2:-$KNOWN}" > "$1/server-runtime.json"; }
 live "$T/listdb"; live "$T/cli-only"
 cp "$T/userdata/provider-processes/a.json" "$T/listdb/provider-processes/a.json"
-python3 -I "$T/listdb.py" "$T/listdb/statev2.sqlite" "$T/proj" "$T/listdb.json"
+python3 -I "$T/listdb.py" "$T/listdb/statev2.sqlite" "$T/proj"
 db_list() { T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/listdb}" bash "$LIST" "$@"; }
-cli_list() { STUB_LIST="$T/listdb.json" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/cli-only}" bash "$LIST" --no-procs; }
+cli_list() { STUB_LIST="$REC" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/cli-only}" bash "$LIST" --no-procs; }
 rm -f "$T/sentinel-called"
 cli_list >"$T/want" 2>/dev/null
 before="$(cksum < "$T/listdb/statev2.sqlite")"
@@ -548,17 +542,23 @@ expect_rc "DB1 the list comes from the database" 0 db_list --no-procs
 if diff <(jq -c '.threads[]' "$T/want") <(jq -c '.threads[]' "$T/out") >"$T/diff"; then ok "DB1 same threads, fields and order as the CLI list"; else bad "DB1 differs from the CLI list: $(cat "$T/diff")"; fi
 if [ ! -e "$T/sentinel-called" ] && [ ! -s "$T/err" ]; then ok "DB1 no CLI call and nothing on stderr"; else bad "DB1 CLI called or stderr: $(cat "$T/err")"; fi
 if [ "$(cksum < "$T/listdb/statev2.sqlite")" = "$before" ]; then ok "DB1 the database is unchanged"; else bad "DB1 the database changed"; fi
+tasks_of() { expect_jq "$1" ".threads[] | select(.threadId == \"$2\") | .backgroundTasks" "$3"; }
+expect_jq "T1 a workflow step thread is not listed" '[.threads[].threadId] | index("t-step")' 'null'
+expect_jq "T2 updatedAt is the table column's, not the payload's" '.threads[] | select(.threadId == "t-touched") | .updatedAt' '"2026-12-12T10:15:00.000Z"'
+tasks_of "T3 a repeated provider task gives the first its child thread, and another child still counts" t-back 2
+tasks_of "T4 a turn item gives a provider task its child thread" t-itemback 1
+tasks_of "T5 two tasks on one linked-environment thread count once, and another thread counts" t-remote 2
 expect_rc "DB2 the full list comes from the database" 0 db_list
 expect_jq "DB2 it carries worktree paths and pids" '.threads[] | select(.threadId == "t-run") | [.worktreePath, (.pids | sort)]' '["/wt/run",[200,201,202]]'
 mkdir -p "$T/home2"; cp -R "$T/listdb" "$T/home2/userdata"
 env -u T3_USERDATA -u T3_SEND_BIN HOME="$T/home" T3CODE_HOME="$T/home2" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
-expect_jq "DB3 T3CODE_HOME names the database" '.threads | length' "$(jq length "$T/listdb.json")"
+expect_jq "DB3 T3CODE_HOME names the database" '.threads | length' "$(jq length "$REC")"
 mkdir -p "$T/home3/.t3"; cp -R "$T/listdb" "$T/home3/.t3/userdata"
 env -u T3_USERDATA HOME="$T/home3" STUB_LIST="$T/list.json" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
 expect_jq "DB5 a named CLI with no T3_USERDATA answers, not the home database" '.threads | length' '5'
 
 fallback() {
-    LU="$2" STUB_LIST="$T/listdb.json" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$2" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
+    LU="$2" STUB_LIST="$REC" T3_SEND_PROJECT="${3:-$T/proj}" T3_USERDATA="$2" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
     if [ "$rc" = 0 ] && [ "$(jq -c '.threads' "$T/out")" = "$(jq -c '.threads' "$T/want")" ]; then ok "$1 falls back to the CLI list"; else bad "$1 (rc=$rc): $(cat "$T/err")"; fi
     if [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ] && grep -q 'thread-list list database: .*using the T3 CLI list' "$T/err"; then ok "$1 says so on one stderr line"; else bad "$1 stderr: $(cat "$T/err")"; fi
 }
@@ -589,7 +589,7 @@ kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
 mkdir -p "$T/bulk"
 live "$T/bulk"
-python3 -I "$T/listdb.py" "$T/bulk/statev2.sqlite" "$T/proj" "$T/bulk.json" 1200
+python3 -I "$T/listdb.py" "$T/bulk/statev2.sqlite" "$T/proj" 1200
 SECONDS=0
 LU="$T/bulk" expect_rc "B1 1200 threads list" 0 db_list --no-procs
 took=$SECONDS
@@ -606,18 +606,18 @@ from_db() {
 
 printf '#!/usr/bin/env bash\necho "server is not running" >&2\nexit 1\n' > "$T/down-t3"; chmod +x "$T/down-t3"
 dbcopy stopped
-printf '{"version":1,"pid":%s}\n' "$(sh -c 'echo $$')" > "$T/stopped/server-runtime.json"
+printf '{"version":1,"pid":%s,"serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$KNOWN" > "$T/stopped/server-runtime.json"
 T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/stopped" expect_rc "SR1 a stopped server with a run left running is left to the CLI, which refuses" 2 bash "$LIST" --no-procs
 dbcopy nothreads
 sql nothreads "DELETE FROM orchestration_v2_projection_threads"
 fallback "SR2 with an empty thread table" "$T/nothreads"
 dbcopy noruntime; rm "$T/noruntime/server-runtime.json"
 fallback "SR3 with no runtime file" "$T/noruntime"
-dbcopy halfruntime; printf '{"version":1,"pid":%s' "$$" > "$T/halfruntime/server-runtime.json"
+dbcopy halfruntime; printf '{"version":1,"serverVersion":"%s","pid":%s' "$KNOWN" "$$" > "$T/halfruntime/server-runtime.json"
 fallback "SR4 with a half-written runtime file" "$T/halfruntime"
-dbcopy textpid; printf '{"version":1,"pid":"%s"}\n' "$$" > "$T/textpid/server-runtime.json"
+dbcopy textpid; printf '{"version":1,"pid":"%s","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/textpid/server-runtime.json"
 fallback "SR5 with a pid that is no number" "$T/textpid"
-dbcopy owned; printf '{"version":1,"pid":%s,"ownerId":"o-1"}\n' "$$" > "$T/owned/server-runtime.json"
+dbcopy owned; printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/owned/server-runtime.json"
 fallback "SR6 with a live pid and no ownership file" "$T/owned"
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit()' "$T/owned/server-owner.sqlite"
 fallback "SR7 with a live pid and a free ownership lock" "$T/owned"
@@ -628,6 +628,16 @@ holder=$!
 for _ in $(seq 1 100); do [ -e "$T/owned.ready" ] && break; sleep 0.1; done
 from_db "SR9 a held ownership lock lists from the database" "$T/proj" owned
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+
+says() { if grep -q "$2" "$T/err"; then ok "$1"; else bad "$1: $(cat "$T/err")"; fi; }
+dbcopy known
+from_db "V1 a T3 version whose list rules are held lists from the database" "$T/proj" known
+dbcopy unknown; live "$T/unknown" 0.1.18-nightly.20261224.6720
+fallback "V2 with another T3 version" "$T/unknown"
+says "V2 the line names the version and says the command is slower" 'T3 version 0.1.18-nightly.20261224.6720.*slower'
+dbcopy noversion; printf '{"version":1,"pid":%s}\n' "$$" > "$T/noversion/server-runtime.json"
+fallback "V3 with no T3 version" "$T/noversion"
+says "V3 the line says no version is named and the command is slower" 'names no T3 version.*slower'
 
 git init -q "$T/repo"
 git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
@@ -641,6 +651,17 @@ dbcopy twice
 sql twice "UPDATE projection_projects SET project_id = 'empty', workspace_root = ?" "$T/link-a"
 sql twice "INSERT INTO projection_projects VALUES ('p', ?, NULL)" "$T/link-b"
 from_db "L5 a folder registered twice answers for the spelling that was asked" "$T/link-b" twice
+
+REAL_PROJ="$(cd "$T/proj" && pwd -P)"
+ln -s "$T/proj" "$T/link-c"
+dbcopy physical
+sql physical "UPDATE projection_projects SET project_id = 'empty', workspace_root = ?" "$T/link-a"
+sql physical "INSERT INTO projection_projects VALUES ('p', ?, NULL)" "$REAL_PROJ"
+from_db "L6 asked by a third name, the registration of the real folder answers" "$T/link-c" physical
+dbcopy aliases
+sql aliases "UPDATE projection_projects SET workspace_root = ?" "$T/link-a"
+sql aliases "INSERT INTO projection_projects VALUES ('empty', ?, NULL)" "$T/link-b"
+fallback "L7 with two other names registered and a third asked" "$T/aliases" "$T/link-c"
 
 mkdir -p "$T/scratch"
 TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1

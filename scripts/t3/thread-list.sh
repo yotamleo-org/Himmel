@@ -13,7 +13,7 @@
 #   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the rows, fields and order of `thread list`, which answers instead (one stderr line) when server-runtime.json names no live pid, or names an owner while no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA.
+# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the threads, order and values this script prints from `thread list`, under the rules of the T3 versions list_rules_known names; `thread list` answers instead, which is slower (one stderr line), when server-runtime.json names another T3 version or none, names no live pid, or names an owner while no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA. After each T3 update the list is slow again until someone reads T3's list rules at the new version, carries the changes into this script, records the list with them and adds the version to list_rules_known.
 # rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
 # rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
@@ -81,16 +81,24 @@ IN_IDS = "thread_id IN (SELECT value FROM json_each(?))"
 
 def owning_project(con, path):
     want, asked = os.path.realpath(path), os.path.abspath(path)
-    best = None
+    held = []
     for pid, root in con.execute(
             "SELECT project_id, workspace_root FROM projection_projects WHERE deleted_at IS NULL"):
         stored = os.path.expanduser(root)
         real = os.path.realpath(stored)
         if want == real or want.startswith(real.rstrip(os.sep) + os.sep):
-            rank = (len(real), (asked + os.sep).startswith(stored.rstrip(os.sep) + os.sep))
-            if best is None or rank > best[0]:
-                best = (rank, pid)
-    return best and best[1]
+            spelled = (asked + os.sep).startswith(stored.rstrip(os.sep) + os.sep)
+            held.append(((len(real), len(stored) if spelled else 0), pid, os.path.normpath(stored) == real))
+    if not held:
+        return None
+    held.sort(key=lambda h: h[0], reverse=True)
+    tied = [h for h in held if h[0][0] == held[0][0][0]]
+    if len(tied) > 1 and not held[0][0][1]:
+        tied = [h for h in tied if h[2]]
+        if not tied:
+            raise ValueError("several projects registered under other names hold the path")
+        return tied[0][1]
+    return held[0][1]
 
 
 def primary_path(path):
@@ -157,13 +165,17 @@ def background_tasks(thread, latest, runs, providers, items):
         return watches
     if latest["status"] not in SETTLED_FOR_WAIT:
         return []
-    tasks = {}
+    tasks, remote_keys = {}, {}
     active_provider = thread.get("activeProviderThreadId")
     for provider_id, payload in providers:
         if active_provider is None or provider_id == active_provider:
             for t in payload.get("pendingBackgroundTasks") or []:
-                if t.get("taskId"):
-                    tasks.setdefault(t["taskId"], t)
+                if not t.get("taskId"):
+                    continue
+                held = tasks.setdefault(t["taskId"], dict(t))
+                if (held.get("kind") == "subagent" and t.get("kind") == "subagent"
+                        and "childThreadId" not in held and t.get("childThreadId") is not None):
+                    held["childThreadId"] = t["childThreadId"]
     rolled_back = {r["run_id"] for r in runs if r["status"] == "rolled_back"}
     for it in items:
         p = it["payload"]
@@ -176,20 +188,39 @@ def background_tasks(thread, latest, runs, providers, items):
             task_id = p["subagentId"]
         else:
             task_id = (p.get("nativeItemRef") or {}).get("nativeId") or it["id"]
+        child, remote = p.get("childThreadId"), p.get("remoteChild")
+        remote_key = None
+        if kind == "subagent" and child is None and remote is not None:
+            remote_key = "%s:%s" % (remote.get("environmentId"), remote.get("threadId"))
+        held = tasks.get(task_id)
+        if held is not None:
+            if (kind == "subagent" and held.get("kind") == "subagent"
+                    and "childThreadId" not in held and task_id not in remote_keys):
+                if child is not None:
+                    held["childThreadId"] = child
+                elif remote_key is not None:
+                    remote_keys[task_id] = remote_key
+            continue
+        if remote_key is not None:
+            remote_keys[task_id] = remote_key
         if kind == "subagent":
             task = {"taskId": task_id, "kind": "subagent"}
-            if p.get("childThreadId") is not None:
-                task["childThreadId"] = p["childThreadId"]
+            if child is not None:
+                task["childThreadId"] = child
         elif kind == "command_execution":
             task = {"taskId": task_id, "kind": "monitor" if p.get("monitor") is True else "command"}
         else:
             task = {"taskId": task_id, "kind": "background_task"}
-        tasks.setdefault(task_id, task)
+        tasks[task_id] = task
     for task in watches:
         tasks[task["taskId"]] = task
     out, children = [], set()
     for task in tasks.values():
-        child = task.get("childThreadId") if task.get("kind") == "subagent" else None
+        child = None
+        if task.get("kind") == "subagent":
+            child = task.get("childThreadId")
+            if child is None:
+                child = remote_keys.get(task["taskId"])
         if child is not None:
             if child in children:
                 continue
@@ -276,7 +307,8 @@ def listing(con, project):
         "WHERE deleted_at IS NULL AND archived_at IS NULL AND project_id = ?", (project_id(con, project),))]
     rows = [r for r in rows
             if (r[2].get("lineage") or {}).get("relationshipToParent") != "subagent"
-            and (r[2].get("lineage") or {}).get("sideChat") is not True]
+            and (r[2].get("lineage") or {}).get("sideChat") is not True
+            and (r[2].get("lineage") or {}).get("workflowStep") is not True]
     rows.sort(key=lambda r: (instant(r[1]), collation_key(r[0])), reverse=True)
     ids = json.dumps([r[0] for r in rows])
 
@@ -332,7 +364,7 @@ def listing(con, project):
             {"id": item_id, "run_id": run_id, "type": "subagent", "status": "waiting", "payload": json.loads(payload)})
 
     out = []
-    for tid, _, thread in rows:
+    for tid, updated, thread in rows:
         by_ordinal = sorted(runs.get(tid, []), key=lambda r: (r["ordinal"], r["run_id"]), reverse=True)
         loud = [r for r in by_ordinal if not r["silent"]]
         latest = None
@@ -386,7 +418,7 @@ def listing(con, project):
             "settled": thread.get("settledOverride") == "settled",
             "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
             "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
-            "createdAt": iso(thread["createdAt"]), "updatedAt": iso(thread["updatedAt"]),
+            "createdAt": iso(thread["createdAt"]), "updatedAt": iso(updated),
             "openPullRequestCount": open_pull_requests(links),
             "pendingBackgroundTasks": tasks,
             "latestRunId": latest["run_id"] if latest else None,
@@ -495,6 +527,17 @@ except sqlite3.Error as e:
 sys.exit(1)
 PY
 }
+list_rules_known() {
+    local v why
+    v="$(jq -r '.serverVersion | strings' "$USERDATA/server-runtime.json" 2>/dev/null)" || v=""
+    case "$v" in
+        0.1.18-nightly.20261223.6701) return 0 ;;
+        '') why="server-runtime.json names no T3 version, so its list rules are unknown" ;;
+        *) why="this script does not hold the list rules of T3 version $v" ;;
+    esac
+    echo "thread-list list database: $why, and the slower t3 command has to answer"
+    return 1
+}
 server_alive() {
     local pid owner
     pid="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || pid=""
@@ -517,7 +560,7 @@ if [ "$CENSUS" = 1 ]; then
     esac
 elif [ -n "${T3_SEND_BIN:-}" ] && [ -z "${T3_USERDATA:-}" ]; then
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
-elif ! LIST="$(server_alive && census_db "$USERDATA/statev2.sqlite" "$PROJECT" "" list 2>&1)"; then
+elif ! LIST="$(server_alive && list_rules_known && census_db "$USERDATA/statev2.sqlite" "$PROJECT" "" list 2>&1)"; then
     echo "thread-list: $(redact_high "${LIST//$'\n'/ }"); using the T3 CLI list" >&2
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
 fi
