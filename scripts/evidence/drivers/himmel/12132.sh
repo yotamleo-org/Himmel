@@ -32,7 +32,7 @@ EOF
 chmod +x "$w/bin/gh"
 export PATH="$w/bin:$PATH"
 
-reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] // empty | select(. != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
+reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] | select(type == "string" and . != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
 nwo="$(reg gemini-api origin_nwo)" || { echo "setup: no single gemini-api repository in the registry"; exit 2; }
 codex_model="$(reg codex model)" || { echo "setup: no single codex model in the registry"; exit 2; }
 gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api model in the registry"; exit 2; }
@@ -160,7 +160,9 @@ author_case() {
     echo "   clear exit: $rc"
 }
 echo "== 4. an Antigravity branch authored on a google model, reviewed by a gemini critic"
-author_case gemini-4-neon agy
+google_author=gemini-4-carbon
+[ "$gemini_model" != "$google_author" ] || google_author=gemini-4-neon
+author_case "$google_author" agy
 has "$out" "reason=no-cross-model author=google" || bad="$bad agy-self-review-not-refused"
 [ "$rc" -eq 14 ] || bad="$bad agy-clear-exit-$rc"
 echo "== 5. a Codex branch authored on an openai model, reviewed by a gemini critic, no claude row"
