@@ -204,7 +204,7 @@ while [ $# -gt 0 ]; do
             shift 2 ;;
         --lock-wait)
             case "${2:-}" in
-                ''|*[!0-9]*) echo "ERR worktree: --lock-wait: needs whole seconds" >&2; exit 2 ;;
+                ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
             esac
             LOCK_WAIT="$((10#$2))"; shift 2 ;;
         --health)            HEALTH=1; shift ;;
@@ -1561,7 +1561,7 @@ tree_claim() {
     local wt="$1" label="$2" dir="$COMMON_DIR_ABS/himmel-worktree-prune.d" slug list wait_args lock_rc
     tree_release
     command -v himmel_flock >/dev/null 2>&1 || return 0
-    slug=$(printf '%s' "$(basename "$wt")" | sed -E 's/[^A-Za-z0-9._-]/-/g')
+    slug="$(basename "$wt" | sed -E 's/[^A-Za-z0-9._-]/-/g')-$(printf '%s' "$wt" | cksum | tr ' ' '-')"
     if ! mkdir -p "$dir" 2>/dev/null || ! exec 6>"$dir/$slug.lock"; then
         echo "WARN clean-garden: $label: its removal lock could not be opened — kept ($wt)" >&2
         note_stuck "$wt" "its removal lock could not be opened"

@@ -47,7 +47,7 @@ prune() { (cd "$main" && bash "$repo/scripts/worktree.sh" prune --pr-cache "$tmp
 
 echo "1. prune while the lock is held"
 out="$(prune)" || fail "the prune beside a held lock did not exit 0"
-printf '%s\n' "$out" | sed "s|$tmp|<tmp>|g"
+printf '%s\n' "${out//"$tmp"/<tmp>}"
 [ -d "$wt" ] || fail "the prune beside a held lock removed the merged tree"
 printf '%s\n' "$out" | grep -qF "another prune holds the lock — skipped" || fail "the prune beside a held lock did not say it was skipped"
 
@@ -57,7 +57,7 @@ holder=""
 
 echo "2. the same prune once the lock is free"
 out="$(prune)" || fail "the prune with a free lock did not exit 0"
-printf '%s\n' "$out" | sed "s|$tmp|<tmp>|g"
+printf '%s\n' "${out//"$tmp"/<tmp>}"
 [ ! -d "$wt" ] || fail "the prune with a free lock kept the merged tree"
 
 echo "EVIDENCE-CLAIM holds"

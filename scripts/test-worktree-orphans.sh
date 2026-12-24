@@ -746,6 +746,11 @@ hold_lock() {
     [ -e "$TMP_ROOT/held" ] || { echo "setup: lock holder never held $1" >&2; exit 1; }
 }
 drop_lock() { : >"$TMP_ROOT/release"; wait "$HOLDER" 2>/dev/null; }
+tree_lock() {
+    local p
+    p=$(cd "$1" && pwd -P) || return 1
+    printf '%s-%s.lock' "$(basename "$p" | sed -E 's/[^A-Za-z0-9._-]/-/g')" "$(printf '%s' "$p" | cksum | tr ' ' '-')"
+}
 
 SHIM3="$TMP_ROOT/race3-bin"
 mkdir -p "$SHIM3"
@@ -760,7 +765,7 @@ case "${S3_MODE:-}:$*" in
             echo "rc=$?" >> "$S3_OUT"
         fi ;;
     probe:*" worktree remove "*)
-        lock="$S3_REPO/.git/himmel-worktree-prune.d/$(basename "$last").lock"
+        lock="$S3_REPO/.git/himmel-worktree-prune.d/$(basename "$last")-$(printf '%s' "$last" | cksum | tr ' ' '-').lock"
         state=free
         if [ -e "$lock" ] && ! "$REAL_FLOCK" -n "$lock" true; then state=held; fi
         echo "$(basename "$last")=$state" >> "$S3_OUT" ;;
@@ -818,6 +823,8 @@ out=$(RUN_REPO="$RK" run_wt prune --dry-run)
 expect "11433q control: a dry run takes no lock and still plans" "$out" grepq "$out" -F "would prune feat/q1"
 out=$(RUN_REPO="$RK" run_wt prune --lock-wait 1)
 expect "11433q: --lock-wait gives up after its wait" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+out=$(RUN_REPO="$RK" run_wt prune --dry-run --lock-wait 99999999999999999999)
+expect "11433q: --lock-wait past the shell's integer range is refused" "$out" rc_is "$out" 2
 out=$(RUN_REPO="$RK" run_wt new fix/q3)
 expect "11433q3 R16c: new skips the prune beside a held lock" "$out" grepq "$out" -F "another prune holds the lock — skipped"
 expect "11433q3 R16c: new still creates the tree" "$out" is_dir "$RK/.claude/worktrees/fix+q3"
@@ -882,7 +889,7 @@ for t in bm bs bp bd; do
         bp) mkw "$RK" bp fix/bp 1 >/dev/null || exit 1; push_to "$RK" fix/bp ;;
         bd) mkw_detached "$RK" bd >/dev/null || exit 1 ;;
     esac
-    hold_lock "$RK/.git/himmel-worktree-prune.d/$t.lock"
+    hold_lock "$RK/.git/himmel-worktree-prune.d/$(tree_lock "$RK/.claude/worktrees/$t")"
     out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
     expect "11433s2 $t: a busy tree lock keeps the tree" "$out" is_dir "$RK/.claude/worktrees/$t"
     expect "11433s2 $t: it says another prune is removing it" "$out" grepq "$out" -F "in use: another prune is removing this tree — kept ($RK/.claude/worktrees/$t)"
@@ -895,7 +902,7 @@ done
 
 s3_reset
 WT_K1=$(mkw "$RK" k1 feat/k1 1) || exit 1
-hold_lock "$RK/.git/himmel-worktree-prune.d/k1.lock"
+hold_lock "$RK/.git/himmel-worktree-prune.d/$(tree_lock "$WT_K1")"
 (
     n=0
     while [ ! -e "$TMP_ROOT/fl.done" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
@@ -915,7 +922,7 @@ echo '{}' > "$WT_FH/package-lock.json"
 out=$(FL_ON="-n 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_FH" s3 prune)
 expect "11433s4: a process that enters before the forced remove keeps the tree" "$out" is_dir "$WT_FH"
 expect "11433s4: the late hold is reported" "$out" grepq "$out" -F "feat/fh gained a hold during prune"
-kill "$(cat "$TMP_ROOT/fl.done" 2>/dev/null || echo 999999)" 2>/dev/null
+[ ! -s "$TMP_ROOT/fl.done" ] || kill "$(cat "$TMP_ROOT/fl.done")" 2>/dev/null
 git -C "$RK" worktree remove --force "$WT_FH" >/dev/null 2>&1
 
 s3_reset
@@ -978,6 +985,15 @@ out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HEAD_WT="$WT_D" s3 prune --
 expect "11433x: a commit made on a detached HEAD during the lock wait keeps the tree" "$out" test "$(git -C "$WT_D" log -1 --format=%s 2>/dev/null)" = detached-work
 expect "11433x: the move is reported" "$out" grepq "$out" -F "feat/head-moved moved during prune"
 git -C "$RK" worktree remove --force "$WT_D" >/dev/null 2>&1
+
+s3_reset
+WT_P1=$(mkw "$RK" col+x fix/col1 1) || exit 1
+WT_P2=$(mkw "$RK" col-x fix/col2 1) || exit 1
+push_to "$RK" fix/col1
+push_to "$RK" fix/col2
+for t in "$WT_P1" "$WT_P2"; do out=$(RUN_REPO="$RK" run_wt prune --only "$t" --only-allow-unmerged); done
+locks=("$RK/.git/himmel-worktree-prune.d"/col-x*.lock)
+expect "11433y: trees whose names differ only by + and - get a lock each" "$out" test "${#locks[@]}" = 2
 
 for mode in fleet only; do
     s3_reset

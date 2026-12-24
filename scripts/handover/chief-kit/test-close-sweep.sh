@@ -869,6 +869,12 @@ check "11433b3: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
 exists "11433b3: the T3 tree is still there" "$T3WT"
 reset_logs
 
+tree_lock() {
+    local p
+    p=$(cd "$1" && pwd -P) || return 1
+    printf '%s-%s.lock' "$(basename "$p" | sed -E 's/[^A-Za-z0-9._-]/-/g')" "$(printf '%s' "$p" | cksum | tr ' ' '-')"
+}
+
 echo "ROW: 11433q2 a tree another prune holds past the wait is kept, never failed"
 reset_logs
 R="$W/repo-busy"; S="$W/state-busy"; DD="$W/docs-busy"; mk_repo "$R" owner/repo
@@ -876,8 +882,10 @@ wt=$(mk_wt "$R" wbusy fix/busy); tip=$(wt_commit "$wt" busy.txt "closed PR work"
 list_row owner/repo owner/repo fix/busy closed "$tip"
 mk_doc "$DD/ACME-9-N1-busy-2026-11-10.md" "$wt"; mk_rec "$S" 1 "$DD/ACME-9-N1-busy-2026-11-10.md" "$wt" "$R"
 mkdir -p "$R/.git/himmel-worktree-prune.d"
-himmel_flock "$R/.git/himmel-worktree-prune.d/wbusy.lock" sleep 90 & HOLDER=$!; PIDS="$PIDS $HOLDER"
-sleep 1
+rm -f "$W/held-busy"
+himmel_flock "$R/.git/himmel-worktree-prune.d/$(tree_lock "$wt")" bash -c ": > \"\$1\"; exec sleep 90" _ "$W/held-busy" & HOLDER=$!; PIDS="$PIDS $HOLDER"
+i=0; while [ ! -e "$W/held-busy" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+exists "11433q2: the other holder took the tree lock" "$W/held-busy"
 rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 run_sweep "$S" || rc=$?
 check "11433q2: the drain returns 0" "$rc" "0"
 check "11433q2: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
@@ -906,7 +914,7 @@ i=0
 while [ ! -e "$W/waiting" ] && [ "\$i" -lt 600 ]; do sleep 0.1; i=\$((i + 1)); done
 "$REAL_GIT" -C "$R" worktree remove "$wt"
 STUB
-himmel_flock "$R/.git/himmel-worktree-prune.d/wgone.lock" bash "$W/fl-bin/holder.sh" & HOLDER=$!; PIDS="$PIDS $HOLDER"
+himmel_flock "$R/.git/himmel-worktree-prune.d/$(tree_lock "$wt")" bash "$W/fl-bin/holder.sh" & HOLDER=$!; PIDS="$PIDS $HOLDER"
 i=0; while [ ! -e "$W/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 PATH="$W/fl-bin:$PATH" run_sweep "$S" || rc=$?
 wait "$HOLDER" 2>/dev/null

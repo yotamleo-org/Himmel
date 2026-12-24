@@ -139,7 +139,8 @@ worktree: <reason>` line, no brief or launcher for it, and the other workers pro
 worktree.sh line to run; it never creates one).
 Before the first worktree the wave's room is read with `scripts/_new-worktree.sh --room` (not with --no-worktree; a worker whose
 worktree exists takes no room). A wave that does not fit under the ceiling is pruned for once, with `scripts/worktree.sh prune
---lock-wait 120` (an adopted --repo is not pruned), and read again; if it still does not fit nothing is created and the message says how
+--lock-wait 120` (an adopted --repo is not pruned), and read again, counting the wave's missing trees again, since the prune
+can remove one the wave names; if it still does not fit nothing is created and the message says how
 many are free. The prune has no time limit and takes minutes, so run such a wave in the background. With the worktree_ceiling guard
 off (the default) the room is not read, and there is no refusal and no prune. GEN_BRIEFS_ROOM_CMD and GEN_BRIEFS_PRUNE_CMD replace the two calls (tests); with
 GEN_BRIEFS_WORKTREE_CMD or GEN_BRIEFS_PARALLEL_CMD set and no GEN_BRIEFS_ROOM_CMD the room is not read.
@@ -2811,11 +2812,16 @@ def ceiling_disabled(ctx):
     return r.stdout.strip() == 'disabled'
 
 
-def check_room(ctx, need):
+def trees_to_make(workers):
+    return sum(1 for l in workers if l.get('kind') != 'rm' and not os.path.isdir(l['wt']))
+
+
+def check_room(ctx, workers):
     if ceiling_disabled(ctx):
         return
     room_cmd = os.environ.get('GEN_BRIEFS_ROOM_CMD')
     live, ceiling = read_room(ctx, room_cmd)
+    need = trees_to_make(workers)
     if live + need <= ceiling:
         return
     why = 'no prune ran (an adopted repo is not pruned)'
@@ -2830,6 +2836,7 @@ def check_room(ctx, need):
         said = next((s for s in reversed(out.splitlines()) if 'prune summary' in s or PRUNE_BUSY in s), '')
         print('worktree prune: %s' % (said or 'rc=%d %s' % (rc, (out.strip().splitlines() or [''])[-1][:90])), flush=True)
         live, ceiling = read_room(ctx, room_cmd)
+        need = trees_to_make(workers)
         if live + need <= ceiling:
             return
         if PRUNE_BUSY in said:
@@ -3117,9 +3124,8 @@ def main():
     wt_cmd = os.environ.get('GEN_BRIEFS_WORKTREE_CMD')
     par_cmd = os.environ.get('GEN_BRIEFS_PARALLEL_CMD')
     batched = not a.no_worktree and not adapter and bool(par_cmd or not wt_cmd)
-    need = 0 if a.no_worktree else sum(1 for l in workers if l.get('kind') != 'rm' and not os.path.isdir(l['wt']))
-    if need and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
-        check_room(ctx, need)
+    if not a.no_worktree and trees_to_make(workers) and (os.environ.get('GEN_BRIEFS_ROOM_CMD') or not (wt_cmd or par_cmd)):
+        check_room(ctx, workers)
     held = {}
     if batched:
         wave = [l for l in workers if l.get('kind') != 'rm' and not resumes(l)]

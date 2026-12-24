@@ -2876,12 +2876,14 @@ test_generator_wave_one_worktree_call
 # shellcheck disable=SC2012,SC2016  # stub bodies are literal text; ls counts fixed names
 test_generator_wave_room() {
     local id="11433" rm="$WORK/room.sh" pr="$WORK/room-prune.sh" rr="$WORK/room-repo" rb="$WORK/room-bucket" f="$WORK/room.json" t rc
+    unset PRUNE_BUSY PRUNE_FREES PRUNE_RC PRUNE_CEIL PRUNE_DROPS
     printf '#!/usr/bin/env bash\ncat "$ROOM_STATE"\n' > "$rm"
     cat > "$pr" <<'EOF'
 #!/usr/bin/env bash
 echo call >> "$PRUNE_LOG"
 if [ "${PRUNE_BUSY:-0}" = 1 ]; then echo "clean-garden: another prune holds the lock — skipped"; exit 0; fi
-[ -z "${PRUNE_FREES:-}" ] || printf 'ROOM live=%s ceiling=3\n' "$PRUNE_FREES" > "$ROOM_STATE"
+[ -z "${PRUNE_DROPS:-}" ] || rmdir "$PRUNE_DROPS"
+[ -z "${PRUNE_FREES:-}" ] || printf 'ROOM live=%s ceiling=%s\n' "$PRUNE_FREES" "${PRUNE_CEIL:-3}" > "$ROOM_STATE"
 echo "clean-garden: prune summary — 0 pruned, 0 partial, 0 skipped, 0 failed"
 exit "${PRUNE_RC:-0}"
 EOF
@@ -2900,7 +2902,7 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$f" "$KP"
         printf 'ROOM live=%s ceiling=3\n' "$live" > "$WORK/room.state"
         env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" "$@" python3 "$SUT" "$file" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
     }
-    nothing_made() { [ ! -s "$WT_LOG" ] && ! ls "$rb"/*.md "$rb"/launch-*.sh >/dev/null 2>&1; }
+    nothing_made() { [ ! -s "$WT_LOG" ] && ! ls "$rb"/*.md >/dev/null 2>&1 && ! ls "$rb"/launch-*.sh >/dev/null 2>&1; }
     launchers() { ls "$rb"/launch-N97*.sh 2>/dev/null | wc -l | tr -d ' '; }
     calls() { wc -l < "$WORK/prune.log" | tr -d ' '; }
 
@@ -2934,12 +2936,16 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$f" "$KP"
         rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"; : > "$WORK/prune.log"
         mkdir -p "$rr/.claude/worktrees/fix+room-1" "$rr/.claude/worktrees/fix+room-2"
         printf 'ROOM live=%s ceiling=10\n' "$1" > "$WORK/room.state"
-        env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+        env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" "${@:2}" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
     }
     t="$(twothere 9)"; rc=$?
     [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10m two of three trees exist: the wave takes one place and is not pruned" || fail "$id R10m rc=$rc calls=$(calls): $t"
     t="$(twothere 10)"; rc=$?
     [ "$rc" = 1 ] && has "$id R10n two of three exist and the third does not fit" "$t" "wave needs 1 worktrees, 0 free under the ceiling 10 after a prune; nothing created" || fail "$id R10n rc=$rc: $t"
+    t="$(twothere 10 PRUNE_DROPS="$rr/.claude/worktrees/fix+room-1" PRUNE_FREES=9 PRUNE_CEIL=10)"; rc=$?
+    [ "$rc" = 1 ] && has "$id R10o a tree the prune removed needs a place again" "$t" "wave needs 2 worktrees, 1 free under the ceiling 10 after a prune; nothing created" || fail "$id R10o rc=$rc: $t"
+    t="$(twothere 10 PRUNE_DROPS="$rr/.claude/worktrees/fix+room-1" PRUNE_FREES=8 PRUNE_CEIL=10)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10p with room for both the wave runs after the prune removed a tree" || fail "$id R10p rc=$rc: $t"
     python3 -I -c 'import json,sys
 w=json.load(open(sys.argv[1]))[:2]; w[1]["worktree_mode"]="resume"; json.dump(w,open(sys.argv[2],"w"))' "$f" "$WORK/room-resume.json"
     mkdir -p "$WORK/room-wt"
