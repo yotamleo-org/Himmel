@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a plain Antigravity backstop install leaves a bare Antigravity and the .gemini home vanilla, a Himmel profile home stays wired, and the global backstop is opt-in and removable without touching the user's own hooks.
-# not-shown: a live Antigravity session or T3 Code, which the sandbox has neither, and macOS
+# not-shown: a live Antigravity session or T3 Code (https://github.com/pingdotgg/t3code), which the sandbox has neither, and macOS
 # billed-exempt: the driver runs the installer against a scratch HOME and T3 home; no model call is made
+# verify: feature
 # mutate: scripts/antigravity/install-antigravity-backstop.sh::case "$profile_hexes" in
 set -u
 
