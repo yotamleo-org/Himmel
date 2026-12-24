@@ -2527,7 +2527,8 @@ chmod 600 "$jn_tmp/home/.config/himmel/go-hmac.key"
     fixture_enter_git_init_dir "$jn_repo" || exit 1
     git -c init.defaultBranch=main init -q
     git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
-    git remote add origin "$(git -C "$jn_root" remote get-url origin)"
+    jn_url="$(git -C "$jn_root" remote get-url origin)" || exit 1
+    git remote add origin "$jn_url"
     printf 'a\n' > a.txt; git add a.txt && git commit -qm base
     git update-ref refs/remotes/origin/main HEAD
     git checkout -qb feat/jn-demo
@@ -2588,11 +2589,16 @@ jn_case d
 jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main --cause defect
 assert_eq "$jn_rc" 0 "JN.d the defect branch NO-GO is written (out: $jn_out)"
 jn_prs='[{"number":900}]'
-jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/judge:$(jn_sha "$(jn_file jnng judge)")"
+jn_pin="$(jn_sha "$(jn_file jnng judge)")"
+assert_eq "${#jn_pin}" 64 "JN.d the branch NO-GO has a digest"
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/judge:$jn_pin"
 assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the branch record itself (out: $jn_out)"
+assert_has "$jn_out" "is not a NO-GO of jnng for head $jn_head on PR 900" "JN.d the refusal says the branch record is not one of this PR"
 jn_imp="$(jn_file jnng import-pr900-judge)"
 assert_eq "${jn_imp##*/}" import-pr900-judge.md "JN.d the writer imported the branch NO-GO under the PR"
-jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/import-pr900-judge:$(jn_sha "$jn_imp")"
+jn_pin="$(jn_sha "$jn_imp")"
+assert_eq "${#jn_pin}" 64 "JN.d the imported NO-GO has a digest"
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/import-pr900-judge:$jn_pin"
 assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the imported defect NO-GO (out: $jn_out)"
 assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cause"
 jn_go
