@@ -180,6 +180,23 @@ has '^| yotamleo/current@dev | fork-behind | behind=2 ahead=0 | owner/current@tr
 has '^| yotamleo-org/effective-html@main | fork-behind | behind=2 ahead=0 | plannotator/effective-html@main | none: another branch of yotamleo-org/effective-html is HELD, so no sync and no use-upstream until the hold lifts |' "$b" "fork-behind: a held branch keeps its fork, never use-upstream or a sync"
 rm -f "$two"
 
+words="$(mktemp "${TMPDIR:-/tmp}/fork-drift-words.XXXXXX")" || exit 1
+cat > "$words" <<'RPT'
+== model wording (registry ids and prompting guides) ==
+  claude-opus-9-9: DRIFT    (new model id in scripts/lanes/lanes.json; family opus; 2 wording sites to re-check)
+      - site-one docs/a.md
+      - site-two docs/b.md
+  openai-models: ? page not fetched (https://example.invalid/models.md) — UNCHECKED
+RPT
+b="$(body_of "$(DRY_RUN=1 DRY_RUN_OPEN_ISSUE="" bash "$SCRIPT" 2 "$words" 2>&1)")"
+has '^### Wording sites to re-check' "$b" "wording: has its own section"
+has 'claude-opus-9-9: DRIFT' "$b" "wording: the finding is in the body"
+has '  - site-two docs/b.md' "$b" "wording: every listed site is in the body"
+has 'openai-models: ? page not fetched' "$b" "wording: an unfetched page is shown as unchecked"
+has 'fork-drift-behind: model-wording:claude-opus-9-9' "$b" "wording: the finding is in the machine marker"
+has '^### Needs update (0)' "$b" "wording: no pin row is added"
+rm -f "$words"
+
 rm -f "$REP"
 echo ""
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed."; exit 1; fi

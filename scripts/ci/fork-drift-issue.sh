@@ -67,7 +67,7 @@ parse_report() {
   local re_tag='latest tag ([^;]+); (fork synced to|installed) ([^ ]+)'
   local re_latest='latest ([^ )]+)'
   local re_fork='fork-behind upstream=([^ ]+) behind=([0-9]+) ahead=([0-9]+) action=(.+)\)$'
-  : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"
+  : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"; : > "$wd/wording.txt"
   local carried held
   carried="$(sed -n 's/^  \([^@ ]*\)@[^:]*: .*fork-behind upstream=[^ ]* behind=[0-9]* ahead=[1-9][0-9]*.*/\1/p' "$REPORT" | sort -u)"
   held="$(sed -n 's/^  \([^@ :]*\/[^@ :]*\)@[^: ]*: HELD .*/\1/p' "$REPORT" | sort -u)"
@@ -77,11 +77,19 @@ parse_report() {
       "== vendored forks"*) sec=vendored; continue ;;
       "== carried upstreams"*) sec=carried; continue ;;
       "== pinned tools"*) sec=pins; continue ;;
+      "== model wording"*) sec=wording; continue ;;
       "=="*) sec=""; continue ;;
       "  "*) ;;
       *) continue ;;
     esac
     rest="${line#  }"
+    if [ "$sec" = wording ]; then
+      case "$rest" in
+        *": CURRENT"*) printf '%s\n' "$line" >> "$wd/other.txt" ;;
+        *) printf '%s\n' "$rest" >> "$wd/wording.txt" ;;
+      esac
+      continue
+    fi
     if [[ "$rest" == *": VENDORED"* ]]; then
       printf -- '- %s\n' "$rest" >> "$wd/vendored.txt"
     elif [[ "$rest" == *": BEHIND"* ]]; then
@@ -139,7 +147,8 @@ parse_report() {
       printf '%s\n' "$line" >> "$wd/other.txt"
     fi
   done < "$REPORT"
-  cut -d'|' -f1 "$wd/behind.tsv" | LC_ALL=C sort > "$wd/behind-names.txt"
+  { cut -d'|' -f1 "$wd/behind.tsv"; sed -n 's/^\([^ ]*\): DRIFT .*/model-wording:\1/p' "$wd/wording.txt"; } \
+    | LC_ALL=C sort > "$wd/behind-names.txt"
 }
 
 build_body() {
@@ -160,6 +169,14 @@ build_body() {
       echo "Nothing is BEHIND upstream in this run."
     fi
     echo ""
+    if [ -s "$wd/wording.txt" ]; then
+      echo "### Wording sites to re-check"
+      echo ""
+      echo '```'
+      cat "$wd/wording.txt"
+      echo '```'
+      echo ""
+    fi
     if [ -s "$wd/vendored.txt" ]; then
       echo "### Vendored (upstream-owned pins) — no action unless upstream advances"
       echo ""
@@ -190,7 +207,7 @@ old_body() {
 
 delta_comment() {
   local num="$1" wd="$2" n added cleared d prev
-  n="$(wc -l < "$wd/behind.tsv" | tr -d ' ')"
+  n="$(wc -l < "$wd/behind-names.txt" | tr -d ' ')"
   if ! prev="$(old_body "$num")"; then
     printf 'Still drifting: %s items (change since last run unavailable)' "$n"
     return 0

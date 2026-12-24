@@ -244,6 +244,114 @@ if [ "${1:-}" = "--harness-plugins" ]; then
   exit $?
 fi
 
+check_model_wording() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  ? python3 not available — model wording UNCHECKED."
+    return 3
+  fi
+  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+import hashlib, json, os, re, subprocess, sys, tempfile
+
+reg_path, root = sys.argv[1], sys.argv[2]
+ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(-\d+)+|(gpt)-\d+(\.\d+)?(-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+
+try:
+    if os.path.getsize(reg_path) == 0:
+        sys.exit(0)
+    with open(reg_path, encoding='utf-8') as fh:
+        conf = json.load(fh).get('model_wording')
+    if conf is None:
+        sys.exit(0)
+    known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
+    with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
+        sites = [(s['id'], s['file'], s['families']) for s in json.load(fh)['sites']]
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    print('  model-wording: ? registry or wording inventory unreadable — UNCHECKED')
+    sys.exit(3)
+
+def strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield key
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+
+def model_id(text):
+    name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
+    if name.startswith('claude-'):
+        name = name.replace('.', '-')
+    found = ID.fullmatch(name)
+    if not found:
+        return None
+    return name, found.group(1) or found.group(3) or found.group(6)
+
+def listing(families):
+    rows = [(i, f) for i, f, fams in sites if set(fams) & set(families)]
+    return len(rows), ''.join(f'\n      - {i} {f}' for i, f in rows)
+
+drift = incomplete = False
+new = {}
+for rel in registries:
+    try:
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            if rel.endswith('.tsv'):
+                words = [l.split('\t')[0] for l in fh if l.strip() and not l.startswith('#')]
+            else:
+                words = list(strings(json.load(fh)))
+    except (OSError, ValueError):
+        print(f'  {rel}: ? model list unreadable — UNCHECKED')
+        incomplete = True
+        continue
+    for word in words:
+        found = model_id(word)
+        if found and found[0] not in known:
+            new.setdefault(found, set()).add(rel)
+for (name, family), where in sorted(new.items()):
+    count, rows = listing([family])
+    print(f'  {name}: DRIFT    (new model id in {", ".join(sorted(where))}; family {family}; {count} wording sites to re-check, '
+          f'then add the id to model_wording.known_ids in scripts/upstreams.json){rows}')
+    drift = True
+
+unchanged = 0
+for page in pages:
+    name, url = page.get('name', '?'), page.get('url', '')
+    with tempfile.TemporaryDirectory() as tmp:
+        body_path = os.path.join(tmp, 'page')
+        try:
+            res = subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '-o', body_path,
+                                  '-w', '%{content_type}', url], capture_output=True, text=True, timeout=45)
+            with open(body_path, 'rb') as fh:
+                body = fh.read()
+        except (OSError, subprocess.SubprocessError):
+            res, body = None, b''
+    if res is None or res.returncode or not res.stdout.startswith('text/markdown') or not body or not page.get('sha256'):
+        print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
+        incomplete = True
+        continue
+    got = hashlib.sha256(body).hexdigest()
+    if got == page['sha256']:
+        unchanged += 1
+        continue
+    count, rows = listing(page.get('families', []))
+    print(f'  {name}: DRIFT    (page changed: {url}; {count} wording sites to re-check, then set this page\'s '
+          f'sha256 to {got} in scripts/upstreams.json){rows}')
+    drift = True
+
+if not drift and not incomplete:
+    print(f'  model-wording: CURRENT  (no new model id; {unchanged} pages unchanged)')
+sys.exit(2 if drift else 3 if incomplete else 0)
+PY
+}
+
+if [ "${1:-}" = "--model-wording" ]; then
+  check_model_wording
+  exit $?
+fi
+
 manifest_version() {
   git show "$1" 2>/dev/null | python3 -c 'import json,sys
 try:
@@ -1150,6 +1258,15 @@ fi
 echo ""
 echo "== harness plugins (descriptor native pins vs installed versions) =="
 check_harness_plugins
+case $? in
+  0) ;;
+  2) drift=1 ;;
+  *) incomplete=1 ;;
+esac
+
+echo ""
+echo "== model wording (registry ids and prompting guides) =="
+check_model_wording
 case $? in
   0) ;;
   2) drift=1 ;;

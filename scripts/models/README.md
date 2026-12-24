@@ -54,8 +54,10 @@ per-family compaction ceiling, a price, or a tier-to-model map.
 - a row has no `guide` key, the value is malformed, its family is not one of the
   row's `families`, or a non-null `guide` has a source that does not mention prompting
   (whether a source is a prompting guide is for the reviewer to judge);
-- `restates` names no data source, or a data source path is not a file. So an
-edit to an anchored line fails CI until its row is checked and updated.
+- `restates` names no data source, or a data source path is not a file;
+- a data source's `key` is not in its JSON file, or its table holds no row.
+
+So an edit to an anchored line fails CI until its row is checked and updated.
 
 ## Edges
 
@@ -65,9 +67,32 @@ edit to an anchored line fails CI until its row is checked and updated.
   `retask-channel.md` and `lane-calibration.md`. A change to one of those
   lines must update both lists.
 - The ALLOW list is never edited from here.
-- The drift tracking of the guide pages (`scripts/upstreams.json`), the
-  registry-change drift rule and the lint for unregistered claims come in
-  later slices. They wait on the stale-model scan's current-models helper.
+
+## Unlisted sentences
+
+`bash scripts/models/check-wording-sites.sh` fails on a sentence that names a
+model version, states a behaviour and has no row. Add a `sites[]` row. When the
+sentence states no behaviour, add a `not_claims[]` row instead, with `file`,
+`anchor` and `why`. A `not_claims[]` row whose line is gone fails too.
+
+The check reads one line at a time and looks for set phrases. It does not see a
+claim that names no version, or one that wraps over two lines.
+
+## Drift
+
+`bash scripts/check-plugin-drift.sh` reads the `model_wording` block of
+`scripts/upstreams.json`. It prints one finding, with every site of the family,
+for each of these:
+
+- a model id in `lanes.json`, `critics.json`, `routing-table.json` or
+  `model-prices.tsv` that `known_ids` does not hold;
+- a tracked guide or model-list page whose sha256 changed.
+
+A page that cannot be fetched as markdown reads `UNCHECKED`. Re-check the listed
+sites, then add the id to `known_ids` or set the new sha256.
+
+`bash scripts/check-plugin-drift.sh --model-wording` runs this part alone and
+files nothing.
 
 ## Prompt targets
 
