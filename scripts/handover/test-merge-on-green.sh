@@ -3558,11 +3558,23 @@ for ob_n in $(seq 1 31) 127; do
     ob_t="ACME-374 PR #91: the line ${ob_c} here"
     if ( . "$SCRIPT_DIR/../lib/ticket-status.sh" && ts_owed_text_ok "$ob_t" ); then ob_mine=ok; else ob_mine=refused; fi
     if bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$ob_tmp/u2bucket" --chief c --kind step --key ACME-374 --text "$ob_t" >/dev/null 2>&1; then ob_theirs=ok; else ob_theirs=refused; fi
-    [ "$ob_mine" = "$ob_theirs" ] || { ob_u2_bad=1; fail "10361 U2: character $ob_n: ts_owed_text_ok says $ob_mine, owe.sh add --text says $ob_theirs"; }
+    [ "$ob_mine" = "$ob_theirs" ] || { ob_u2_bad=1; fail "10361 U2: character $ob_n (NUL is not tested: it cannot reach the shell): ts_owed_text_ok says $ob_mine, owe.sh add --text says $ob_theirs"; }
 done
 [ "$ob_u2_bad" -ne 0 ] || pass
 if ( . "$SCRIPT_DIR/../lib/ticket-status.sh" && ts_owed_text_ok "x" "2026-12-01" && ! ts_owed_text_ok "x" "２０２６-12-01" && ! ts_owed_text_ok "x" "2026-12-01x" ); then pass
 else fail "10361 U2: a due date that is not ASCII YYYY-MM-DD is refused"; fi
+ob_t="ACME-374 PR #91: a plain owed line"
+for ob_case in "$ob_d2=ok" "2026-12-1=refused"; do
+    ob_due=${ob_case%=*}; ob_want=${ob_case#*=}
+    ob_meta=""
+    if printf 'proof\t%s\tthe ask\t%s\n' "$ob_due" "$ob_t" | python3 -I "$SCRIPT_DIR/chief-kit/owed-events.py" spool --spool "$ob_tmp/u2due-$ob_want.jsonl" --key ACME-374 --pr 91 --repo owner/repo >/dev/null 2>&1; then
+        ob_meta=$(jq -c .metadata "$ob_tmp/u2due-$ob_want.jsonl")
+    fi
+    if ( . "$SCRIPT_DIR/../lib/ticket-status.sh" && ts_owed_text_ok "$ob_t" "$ob_due" ); then ob_mine=ok; else ob_mine=refused; fi
+    if printf '%s' "$ob_meta" | bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$ob_tmp/u2bucket" --chief c --kind step --key ACME-374 --text "$ob_t" --metadata-stdin >/dev/null 2>&1; then ob_theirs=ok; else ob_theirs=refused; fi
+    if [ -n "$ob_meta" ] && [ "$ob_mine $ob_theirs" = "$ob_want $ob_want" ]; then pass
+    else fail "10361 U2: due $ob_due with the spool row's metadata: ts_owed_text_ok says $ob_mine, owe.sh add says $ob_theirs, both should say $ob_want (metadata: ${ob_meta:-<none>})"; fi
+done
 
 ob_lib_nostate=$(ob_lib nostate 'unset -f ts_state_dir status_event')
 TS_LIB_SRC="$ob_lib_nostate" STUB_PR_BODY="$ob_body" ob_merge p3 26 "10361 P3: an anchor without ts_state_dir refuses an owed partial merge"
@@ -3661,7 +3673,10 @@ if [ "$(wc -l < "$(ob_spool r10)")" -eq 2 ] && ! grep -q "$ob_sep" "$(ob_spool r
 else fail "10361 R10: the spool holds the two good rows and none with a unit separator (spool: $(cat "$(ob_spool r10)" 2>/dev/null))"; fi
 
 ob_premerge r11 no 2
-STUB_PR_TITLE="feat(jira): [OTHER-9] a retitled PR" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r11 0 "10361 R11: a re-run of a retitled PR spools under the recorded key"
+ob_served_title() { GH_LOG=/dev/null "$1/bin/gh" pr view 91 --repo owner/repo --json title -q .title > "$ob_tmp/served-title"; }
+MOG_ANCHOR_SETUP=ob_served_title STUB_PR_TITLE="feat(jira): [OTHER-9] a retitled PR" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r11 0 "10361 R11: a re-run of a retitled PR spools under the recorded key"
+if grep -q 'OTHER-9' "$ob_tmp/served-title"; then pass
+else fail "10361 R11: the stub served the other key's title (served: $(cat "$ob_tmp/served-title"))"; fi
 ob_spooled r11 "10361 R11: both rows carry the key of the pre-merge row"
 
 mkdir -p "$ob_tmp/r12/ts/status-events.jsonl"
@@ -3671,6 +3686,9 @@ assert_err_has "10361 R12: the message says the status log cannot be read" "cann
 ob_premerge r13 no 0
 STUB_BODY_RC=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r13 0 "10361 R13: a re-run of a merge that recorded owed_n=0 reads no body"
 ob_spool_empty r13 "10361 R13: nothing was spooled"
+ob_premerge r13b no 0
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r13b 0 "10361 R13: a re-run of a merge that recorded owed_n=0 exits 0 with a readable body too"
+ob_spool_empty r13b "10361 R13: a readable body with owed lines spools nothing"
 
 ob_premerge r14 no 2
 MOG_ANCHOR_SETUP=ob_noisy_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r14 0 "10361 R14: a spool tool that also writes to stderr leaves the reconcile count exact"

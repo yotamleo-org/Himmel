@@ -291,7 +291,8 @@ re-run finds `present`. `unread` means the owed-line reader failed while the spo
 writable. A re-run also exits 29 when it cannot read the status log or the PR body, or the
 anchor lacks a helper it needs, and when the PR body now shows fewer owed lines than the merge
 counted (`OWE-RECONCILE-SHORT`): it writes the lines still there, and you add a row by hand for
-each line that was removed.
+each line that was removed. Two runs at the same time can leave duplicate spool rows, which the
+drain ignores.
 
 A spool line the drain cannot read or add prints
 `ACTION owed-spool-bad=<line numbers>` (`=file` when the spool itself cannot be read or

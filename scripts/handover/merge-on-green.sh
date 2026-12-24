@@ -278,7 +278,7 @@
 #       or unknown): nothing merged. MERGED at the GO head exits 0 ("already merged") unless its owed
 #       lines cannot be checked or written (29); --dry-run, or a run without --go on an unmerged PR, exits 0.
 #   29  merged, but its owed lines are not in the owe spool, a re-run could not check them, or the PR
-#       body no longer shows them all: re-run on this station, same state dir; it writes what it can.
+#       body shows fewer owed lines than the merge counted: re-run on this station, same state dir; it writes what it can.
 #
 # Environment:
 #   ARMAUTOMERGE           Must be truthy (1/true/on/yes) to enable at all.
