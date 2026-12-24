@@ -29,8 +29,8 @@
 # The refusal is reproduced by running the vault's own pre-commit hook, fixers included, in a scratch
 # repo holding the vault's index and only the STAGED blobs (plus the hook's config and scripts/): what
 # the sync's commit saw, as the no-stash hook reads a working tree that may have moved on since. The
-# fixers rewrite only the scratch copy; a fixer refusal (a writer that keeps dropping a final newline)
-# is named and alerted, never remediated here.
+# fixers rewrite only the scratch copy; a fixer refusal is named and alerted, except a missing final
+# newline under handovers/ (REMEDIATE below).
 #
 # CLASSIFY: failed hook ids come from pre-commit's `- hook id:` lines, files from
 # the `In <file> line <n>:` lines of shellcheck, check-json's `<file>: Failed…`
@@ -438,11 +438,12 @@ stuck_paths() {
     git -C "$vault" diff --cached --no-renames --name-only -z | LC_ALL=C tr '\n\0' '\001\n' >"$work/staged" \
         || { rm -rf "$work"; return 1; }
     : >"$work/seen"; : >"$work/log"; : >"$work/new"
-    if [ -f "$file" ]; then
-        [ -r "$file" ] || { rm -rf "$work"; return 1; }
-        if [ "$(tail -c 1 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 00 ]; then
-            LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen" || { rm -rf "$work"; return 1; }
-        fi
+    if [ -e "$file" ]; then
+        { [ -f "$file" ] && LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen"; } 2>/dev/null || { rm -rf "$work"; return 1; }
+        [ -z "$(tail -c 1 "$work/seen")" ] || : >"$work/seen"
+    fi
+    if ! git -C "$vault" rev-parse -q --verify "HEAD^{commit}" >/dev/null; then
+        (cd "$vault" && [ ! -e "$(git rev-parse --git-path "$(git symbolic-ref -q HEAD)")" ]) || { rm -rf "$work"; return 1; }
     fi
     since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
     if [ -n "$since" ] && git -C "$vault" rev-parse -q --verify HEAD >/dev/null; then

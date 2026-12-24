@@ -1284,6 +1284,23 @@ git -C "$V" checkout -q --orphan unborn
 seed_seen "$(ago 180)" README.md
 assert_has "T81 control: a branch without a commit is checked" "vault-stall: STALL (3 staged" "$(run_sut --dry-run)"
 
+for rec in with without; do
+    checked_vault
+    [ "$rec" = with ] || rm -f "$(seen_of)"
+    echo broken >"$V/.git/$(git -C "$V" symbolic-ref HEAD)"
+    assert_unchecked "T84 a branch file that cannot be read, $rec a record" "$(run_sut)"
+done
+
+checked_vault
+rm -f "$(seen_of)"; mkdir "$(seen_of)"
+assert_unchecked "T85 a folder in the record's place" "$(run_sut)"
+
+checked_vault
+mkdir -p "$TMP/failbin"
+printf '#!/bin/sh\nfor a; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$(seen_of)" "$(command -v tail)" >"$TMP/failbin/tail"
+chmod +x "$TMP/failbin/tail"
+assert_has "T86 the record is read once, so no second reader can lose it" "1 stuck" "$(PATH="$TMP/failbin:$PATH" run_sut --dry-run)"
+
 mkvault
 odd_a=$'\002a.md'; odd_b=$'\002b.md'
 for p in "$odd_a" "$odd_b" notes.md; do echo n >"$V/$p"; git -C "$V" add -- "$p"; done
