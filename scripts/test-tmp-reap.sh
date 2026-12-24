@@ -24,8 +24,6 @@
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
-[ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
 export TMP_REAP_SCOPE_REAPER
@@ -80,6 +78,86 @@ build_tree() {
 tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
 view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
 reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
+
+echo "== 0. a session record with no session id (made-up process table, any host) =="
+BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
+mkdir -p "$BR/bin" "$BR/home"
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$BR/bin/ps"
+printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
+chmod +x "$BR/bin/ps" "$BR/bin/lsof"
+bsid() { printf '%08d-0000-0000-0000-000000000000' "$1"; }
+BRUN="$(bsid 100)"; BNAMED="$(bsid 101)"; BNEWER="$(bsid 200)"
+broken_tree() {
+    local n
+    rm -rf "$BR/tmp" "$BS" "$BR/archive"; mkdir -p "$BCL" "$BS"
+    for n in 0 1 2 3 4 5 6 7 8 9 100 101 200; do mkd "$BCL/$(bsid "$n")"; done
+    find "$BCL" -exec touch -t "$OLD" {} +
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$BRUN" > "$BS/$$.json"
+    printf '{"sessionId":"%s"}\n' "$BNAMED" > "$BS/named.json"
+}
+broken_rec() { printf '{' > "$BS/$1.json"; [ -z "${2:-}" ] || touch -t "$2" "$BS/$1.json"; }
+finished_left() { local n c=0; for n in 0 1 2 3 4 5 6 7 8 9; do [ ! -d "$BCL/$(bsid "$n")" ] || c=$((c+1)); done; echo "$c"; }
+breap() {
+    HOME="$BR/home" HIMMEL_TMP_ROOT="$BR/disk" TMP_REAP_HOME="$BR/home" TMP_REAP_CRONTAB="$BR/none" TMP_REAP_ATQ="$BR/none" TMP_REAP_AT="$BR/none" \
+    TMP_REAP_PLATFORM=darwin TMP_REAP_PROC="$BR/no-proc" TMP_REAP_UID=99998 TMP_REAP_STATUS_FILE="$BR/state/last.json" \
+    TMP_REAP_TMP_ROOT="$BR/tmp" TMP_REAP_ARCHIVE_ROOT="$BR/archive" TMP_REAP_SESSIONS_DIR="$BS" PATH="$BR/bin:$PATH" bash "$SCRIPT" --apply 2>&1
+}
+broken_keeps_listed() {
+    exists "$1: a running session stays" "$BCL/$BRUN"
+    exists "$1: a session whose unreadable record names its id stays" "$BCL/$BNAMED"
+}
+sleep 3600 & BP=$!; D_PIDS="$D_PIDS $BP"
+
+broken_tree; broken_rec "$BP"
+out="$(breap)"; rc=$?
+check "0a. control: fresh record of a living process, rc 0" "$rc" 0
+check "0a. control: ... every finished folder is kept" "$(finished_left)" 10
+broken_keeps_listed "0a. control"
+contains "0a. control: ... the record is named" "$out" "session record $BS/$BP.json cannot be read"
+
+broken_tree; broken_rec "$BP" 200006010000
+touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
+out="$(breap)"; rc=$?
+check "0b. old record of a living process, rc 0" "$rc" 0
+check "0b. old record: ten finished sessions beside it are removed" "$(finished_left)" 0
+broken_keeps_listed "0b. control"
+exists "0b. control: a folder changed since the record was written stays" "$BCL/$BNEWER"
+contains "0b. control: ... and its row gives the reason" "$out" "$BCL/$BNEWER (session record cannot be read)"
+contains "0b. the old record is named with what it still keeps" "$out" "session record $BS/$BP.json cannot be read and is over 24h old, only session folders changed since it was written are kept"
+
+broken_tree; broken_rec 999999999
+out="$(breap)"; rc=$?
+check "0c. control: record of a dead process, rc 0" "$rc" 0
+check "0c. control: ... ten finished sessions are removed" "$(finished_left)" 0
+broken_keeps_listed "0c. control"
+
+broken_tree; broken_rec broken
+out="$(breap)"; rc=$?
+check "0d. control: fresh record whose name is no number, rc 0" "$rc" 0
+check "0d. control: ... every finished folder is kept" "$(finished_left)" 10
+broken_keeps_listed "0d. control"
+contains "0d. control: ... the record is named" "$out" "session record $BS/broken.json cannot be read"
+
+broken_tree; broken_rec broken 200006010000
+out="$(breap)"; rc=$?
+check "0e. old record whose name is no number, rc 0" "$rc" 0
+check "0e. ... does not hold the ten finished sessions for good" "$(finished_left)" 0
+broken_keeps_listed "0e. control"
+contains "0e. ... and is named with what it still keeps" "$out" "session record $BS/broken.json cannot be read and is over 24h old, only session folders changed since it was written are kept"
+
+broken_tree; broken_rec broken 200006010000; broken_rec "$BP" 200106010000
+touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
+out="$(breap)"
+exists "0f. control: of two old records, the older one decides what was changed since" "$BCL/$BNEWER"
+broken_keeps_listed "0f. control"
+
+broken_tree; broken_rec broken 200006010000; broken_rec "$BP"
+out="$(breap)"
+check "0g. control: a fresh record beside an old one keeps every folder" "$(finished_left)" 10
+broken_keeps_listed "0g. control"
+kill "$BP" 2>/dev/null
+
+[ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: the rows below read liveness from /proc ($fails failure(s) above)"; [ "$fails" -eq 0 ]; exit; }
 
 build_tree
 ( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
