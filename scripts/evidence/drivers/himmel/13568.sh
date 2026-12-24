@@ -52,7 +52,12 @@ stop_twice() {
     kill -"$signal" "$pid"
     i=0
     while [ ! -e "$EV/held" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
-    kill -"$signal" "$pid" 2>/dev/null
+    if [ ! -e "$EV/held" ] || ! kill -"$signal" "$pid" 2>/dev/null; then
+        echo "Setup failed: the second $signal did not reach the launcher during its clean-up"
+        kill -KILL "$stub" 2>/dev/null
+        kill -KILL -- "-$pid" 2>/dev/null
+        exit 2
+    fi
     : > "$EV/sent"
     wait "$pid" 2>/dev/null
     rc=$?
