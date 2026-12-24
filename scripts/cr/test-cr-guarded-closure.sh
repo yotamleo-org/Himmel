@@ -126,6 +126,7 @@ scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
 scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
@@ -311,6 +312,18 @@ check "$(printf '%s\n' "$reached" | unreadable)" "" "every reached file was read
 
 escaped="$(printf '%s\n' "$reached" | outside "$cr_guarded")"
 check "$escaped" "" "every file reached on the no path lies inside cr_guarded"
+
+fx="$(. "$ROOT/scripts/lib/prim.sh" && tmpdir)" || exit 1
+{ mkdir -p "$fx/scripts/jira/dist" && : > "$fx/scripts/jira/dist/index.js"; } || exit 1
+unpinned=""
+while IFS= read -r f; do
+  case "$f" in scripts/jira/dist/*) continue ;; esac
+  grep -qF 'jira/dist' "$ROOT/$f" || continue
+  { mkdir -p "$fx/$(dirname "$f")" && cp "$ROOT/$f" "$fx/$f"; } || { echo "FAIL: cannot copy $f to the scratch folder"; exit 1; }
+  case "$(ROOT="$fx" edges "$f")" in *scripts/jira/dist/*) unpinned="$unpinned$f " ;; esac
+done <<< "$reached"
+rm -rf "$fx"
+check "$unpinned" "" "with a built scripts/jira/dist no reached file leads into it, DIST_PRIMARY pins aside"
 
 without_pinned="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -vxF scripts/jira/src/release/pinned.ts)"
 red="$(printf '%s\n' "$reached" | outside "$without_pinned")"
