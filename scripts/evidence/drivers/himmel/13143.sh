@@ -130,6 +130,7 @@ echo "the client's own suite, the shipped table: exit $rc"
 grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
 [ "$rc" = 0 ] || fail "shipped-rows-exit-$rc"
 sent="$(sed -n 's/^PASS shipped-rows-are-sent: all \([0-9]*\) listed suites are picked$/\1/p' <<<"$suite" | head -n 1)"
+echo "picked: ${sent:-0}"
 [ "${sent:-0}" -ge 31 ] || fail "shipped-rows-picked-${sent:-0}"
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
