@@ -813,16 +813,19 @@ cat > "$LAST_DIR/python3" <<'SHIM'
 #!/usr/bin/env bash
 case " $* " in
     *statev2.sqlite*)
-        echo read >> "$READS"
+        : > "$READS/$$"
         "$REAL_PY" "$@"; rc=$?
-        if [ "$(wc -l < "$READS")" -eq 2 ]; then echo secret > "$WRITE_WT/.env" && : > "$WRITE_DONE"; fi
+        set -- "$READS"/*
+        if [ "$#" -eq 2 ]; then echo secret > "$WRITE_WT/.env" && : > "$WRITE_DONE"; fi
         exit "$rc" ;;
 esac
 exec "$REAL_PY" "$@"
 SHIM
 chmod +x "$LAST_DIR/python3"
 t3_table "$TMP_ROOT/t3last" || exit 1
+count_files() { set -- "$1"/*; echo "$#"; }
 for shape in detached parked superseded; do
+    mkdir -p "$TMP_ROOT/reads-$shape" || exit 1
     RW=$(mk_fix_repo "repoW$shape") || exit 1
     case "$shape" in
         detached) WT_W=$(mkw_detached "$RW" w) || exit 1 ;;
@@ -831,7 +834,7 @@ for shape in detached parked superseded; do
     esac
     out=$(T3_USERDATA="$TMP_ROOT/t3last" READS="$TMP_ROOT/reads-$shape" WRITE_WT="$WT_W" WRITE_DONE="$TMP_ROOT/wrote-$shape" REAL_PY="$(command -v python3)" CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RACE_PATH="$LAST_DIR" RUN_REPO="$RW" run_wt prune)
     expect "15: $shape: the file arrived during the second owner read" "$out" test -e "$TMP_ROOT/wrote-$shape"
-    expect "15: $shape: no owner read came after it" "$out" test "$(wc -l < "$TMP_ROOT/reads-$shape")" -eq 2
+    expect "15: $shape: no owner read came after it" "$out" test "$(count_files "$TMP_ROOT/reads-$shape")" -eq 2
     expect "15: $shape: a file written during the last owner read stays" "$out" is_file "$WT_W/.env"
     expect "15: $shape: and the change is said" "$out" grepq "$out" -F "changed during prune"
 done
