@@ -8,18 +8,26 @@ set -u
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 setup() { echo "EVIDENCE-SETUP $1"; exit 2; }
 claim_fails() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+cd "$ROOT" || setup "checkout"
 
 tmp="$(mktemp -d "${TMPDIR:?}/ev.XXXXXX")" || setup "scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 branch="fix/demo-1-thing"
 head="$(printf 'a%.0s' $(seq 40))"
-floor="$ROOT/scripts/cr/claude-floor.mjs"
+floor="$PWD/scripts/cr/claude-floor.mjs"
+ledger="$PWD/scripts/cr/ledger-append.sh"
+family="$PWD/scripts/lib/model-family.cjs"
+policy_dir() { HOME=$1 bash -c ". \"\$0\" && _himmel_policy_dir" "$PWD/scripts/lib/load-dotenv.sh"; }
 git init -q "$tmp/repo" || setup "scratch repository"
 
 station() {
-    mkdir -p "$tmp/$1/.himmel" "$tmp/$1/.config/himmel" || return 1
-    printf '{"station":{"id":"%s"}}\n' "$1" > "$tmp/$1/.himmel/config.json"
+    local dir
+    mkdir -p "$tmp/$1/.config/himmel" || return 1
+    dir="$(policy_dir "$tmp/$1")"
+    [ -n "$dir" ] || return 1
+    mkdir -p "$dir" || return 1
+    printf '{"station":{"id":"%s"}}\n' "$1" > "$dir/config.json"
     node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))' > "$tmp/$1/.config/himmel/go-hmac.key" || return 1
     at "$1" node "$floor" init-key >/dev/null
 }
@@ -27,12 +35,12 @@ at() {
     local s="$1"; shift
     (cd "$tmp/repo" && HOME="$tmp/$s" CR_FLOOR_KEY_DIR="$tmp/$s/keys" CR_LEDGER="$tmp/$s/ledger.jsonl" "$@")
 }
-review_row() { at "$1" bash "$ROOT/scripts/cr/ledger-append.sh" avail --branch "$branch" --head "$head" --model "$2" --status ok >/dev/null; }
+review_row() { at "$1" bash "$ledger" avail --branch "$branch" --head "$head" --model "$2" --status ok >/dev/null; }
 author_row() {
-    at "$1" bash "$ROOT/scripts/cr/ledger-append.sh" lineage --branch "$branch" --kind-of model --family anthropic \
+    at "$1" bash "$ledger" lineage --branch "$branch" --kind-of model --family anthropic \
         --model claude-sonnet-5-6 --source t3:demo --actor launcher >/dev/null
 }
-authors() { at station-a node "$ROOT/scripts/lib/model-family.cjs" authors "$branch"; }
+authors() { at station-a node "$family" authors "$branch"; }
 
 station station-a || setup "first station"
 station station-b || setup "second station"
