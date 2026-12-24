@@ -82,10 +82,11 @@ sys.exit(1) if not u else print(u)
 fi
 case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac
 GHOME="/home/$GUEST_USER"
-SRC=/tmp/rt-src
-STAGE=/tmp/rt-stage
-ORIGIN=/tmp/rt-origin.git
-WORKDIR=/tmp/rt-work
+GUEST_TMP=/tmp
+SRC=$GUEST_TMP/rt-src
+STAGE=$GUEST_TMP/rt-stage
+ORIGIN=$GUEST_TMP/rt-origin.git
+WORKDIR=$GUEST_TMP/rt-work
 GUEST_HELPER="$WORKDIR/lifecycle-guest.sh"
 GENV="env -i HOME=$GHOME PATH=$GHOME/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=$GHOME/.claude/himmel HIMMEL_UPDATE_INTERACTIVE=0"
 
@@ -192,7 +193,7 @@ vm_stage_tree "$HOST_TMP" "$STAGE" vm_ssh "$rsync_e" "$GUEST_USER@127.0.0.1" "${
 gcap_ok stage-origin "bash $GUEST_HELPER stage-origin $STAGE $ORIGIN $SRC $SHA"
 gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-provenance.sh"
 # shellcheck disable=SC2016
-gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && curl -fsSL -o /tmp/rt-rtk.deb "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  /tmp/rt-rtk.deb" | sha256sum -c - && sudo apt install -y /tmp/rt-rtk.deb; rc=$?; rm -f /tmp/rt-rtk.deb; exit $rc'
+gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && curl -fsSL -o '"$GUEST_TMP"'/rt-rtk.deb "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  '"$GUEST_TMP"'/rt-rtk.deb" | sha256sum -c - && sudo apt install -y '"$GUEST_TMP"'/rt-rtk.deb; rc=$?; rm -f '"$GUEST_TMP"'/rt-rtk.deb; exit $rc'
 gstep invA "bash $WORKDIR/inventory.sh A"
 for scope in project user; do
     gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
@@ -200,7 +201,7 @@ done
 gstep invB "bash $WORKDIR/inventory.sh B"
 gstep ledger-B "L=$GHOME/.himmel/provenance.json; L=\${L}l; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
 capture_cmd() {
-    echo "cd $SRC && $GENV bash scripts/himmel-doctor.sh --no-color >$WORKDIR/doctor-$1.txt 2>&1; cd /tmp && $GENV bash -lc 'himmelctl status' >$WORKDIR/status-$1.txt 2>&1; echo \$? >$WORKDIR/status-$1.rc; true"
+    echo "cd $SRC && $GENV bash scripts/himmel-doctor.sh --no-color >$WORKDIR/doctor-$1.txt 2>&1; cd / && $GENV bash -lc 'himmelctl status' >$WORKDIR/status-$1.txt 2>&1; echo \$? >$WORKDIR/status-$1.rc; true"
 }
 gstep baseline "$(capture_cmd base)"
 gcap_ok baseline-floors "bash $GUEST_HELPER baseline $SRC $WORKDIR"
@@ -275,7 +276,7 @@ gstep invU2 "bash $WORKDIR/inventory.sh U2"
 IDEM_CAUSES=()
 [ "$U_HEAD_B" = "$U_HEAD_A" ] || IDEM_CAUSES+=("head-moved")
 for r in "${U_UPDATED[@]+"${U_UPDATED[@]}"}"; do IDEM_CAUSES+=("row:$r"); done
-gcap_ok idem "bash $GUEST_HELPER idem /tmp/inv-S /tmp/inv-U2"
+gcap_ok idem "bash $GUEST_HELPER idem $GUEST_TMP/inv-S $GUEST_TMP/inv-U2"
 while IFS= read -r l; do
     case "$l" in 'LC-IDEM '*) IDEM_CAUSES+=("path:${l#LC-IDEM }") ;; esac
 done <<<"$G_OUT"
@@ -323,7 +324,7 @@ done < <(printf '%s\n' "$ASSERT_OUT" | check_names)
 if [ "${#RES_NAMES[@]}" -gt 0 ]; then
     lc_fail uninstall residue "${#RES_NAMES[@]} check(s) failed, first: ${RES_NAMES[*]:0:3}"
 fi
-gcap_ok rtk-check "bash $GUEST_HELPER rtk-check /tmp"
+gcap_ok rtk-check "bash $GUEST_HELPER rtk-check $GUEST_TMP"
 RTK_CHECKS=$(printf '%s\n' "$G_OUT" | grep -c '^CHECK ')
 [ "$RTK_CHECKS" -gt 0 ] || fail "rtk-check printed no CHECK line"
 CHECKS=$((ASSERT_CHECKS + RTK_CHECKS))

@@ -10,7 +10,7 @@ GUEST="$REPO_ROOT/scripts/vm/lib/lifecycle-guest.sh"
 [ "$(uname -s)" = Linux ] || { echo "SKIP: linux-only"; exit 0; }
 for t in git jq node timeout; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t missing"; exit 0; }; done
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-lc-e2e.XXXXXX") || exit 1
+WORK=$(mktemp -d "${TMPDIR:-$PWD}/test-lc-e2e.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 FAILED=0

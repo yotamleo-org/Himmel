@@ -174,7 +174,7 @@ lc_find_plugin_guard() {
 }
 lc_probe_rc() {
     local cmd="$1" payload="$2"; shift 2
-    ( cd /tmp && env -i HOME="$HOME" PATH="$(lc_path)" CLAUDE_PROJECT_DIR="$HOME/proj" "$@" bash -c "$cmd" <"$payload" ) >/dev/null 2>&1
+    ( cd / && env -i HOME="$HOME" PATH="$(lc_path)" CLAUDE_PROJECT_DIR="$HOME/proj" "$@" bash -c "$cmd" <"$payload" ) >/dev/null 2>&1
     echo $?
 }
 lc_s1() {
@@ -241,7 +241,7 @@ lc_s3() {
 lc_s4() {
     local js="$1/scripts/jira/dist/index.js"
     [ -f "$js" ] || { echo "$js is missing"; return 1; }
-    ( cd /tmp && lc_env node "$js" --help ) >/dev/null 2>&1 || { echo "node $js --help fails"; return 1; }
+    ( cd / && lc_env node "$js" --help ) >/dev/null 2>&1 || { echo "node $js --help fails"; return 1; }
     echo "the jira CLI is built and answers --help"
 }
 lc_s5() {
