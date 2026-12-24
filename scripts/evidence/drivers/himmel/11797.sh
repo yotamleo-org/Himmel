@@ -74,7 +74,7 @@ check "the next ticket takes the dropped slot" '^LOCAL	ACME-2004	'
 if [ "$bad" = 0 ]; then
     echo "EVIDENCE-CLAIM holds"
 else
-    printf '%s\n' "$out"
+    printf '%s\n' "$out" | grep -E '^(LOCAL|CLOUD|SERIES|# drop )'
     echo "EVIDENCE-CLAIM fails: a plain run still sorts, or does not judge a row by its live status and files"
     exit 1
 fi
