@@ -149,7 +149,9 @@ Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
 (the place other scheduled jobs report), and `/himmel-doctor` check
 `C149-history-copy-schedule` warns when the last successful copy is older than
 the longest safe gap, using the retention in your Claude Code settings
-(`cleanupPeriodDays`, read only; 30 when it is not set). If it warns, run the
+(`cleanupPeriodDays`, read only; 30 when it is not set). It also warns when the
+schedule was armed more than two days ago and has never run, and when
+`cleanupPeriodDays` is a value Claude Code refuses. If it warns, run the
 command it prints, then `status`.
 
 **5. Go back to Claude Code's default, yourself.** If you raised

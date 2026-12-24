@@ -77,18 +77,46 @@ bash "$CAD" arm --dest "$DEST" --bogus >/dev/null 2>&1; rc=$?
 echo "== arm, status, disarm"
 bash "$CAD" arm --dest "$DEST" --older-than 20 >"$WORK/arm.out" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && grep -q '^30 03 \* \* \* ' "$WORK/tab" && pass "arm installs one daily entry at 03:30" || fail "arm rc=$rc tab: $(cat "$WORK/tab" 2>/dev/null)"
-[ -x "$WORK/runner/transcript-archive-cadence.sh" ] && grep -q ' run --dest ' "$WORK/runner/transcript-archive-cadence.sh" && grep -q -- '--older-than 20' "$WORK/runner/transcript-archive-cadence.sh" && grep -q '\[exit rc=' "$WORK/runner/transcript-archive-cadence.sh" && pass "the runner is executable and runs the copy with its age" || fail "runner wrong"
-! grep -qE 'settings\.json|cleanupPeriodDays|rm |--delete' "$WORK/runner/transcript-archive-cadence.sh" && pass "the runner touches no setting and deletes nothing" || fail "runner mentions a setting or a delete"
+runner_now() { sed -n 's/^[^"]*"\([^"]*\)" # HIMMEL-HistoryArchive$/\1/p' "$WORK/tab"; }
+runners() { find "$WORK/runner" -name 'transcript-archive-cadence.*' ! -name '*.log*' | wc -l | tr -d ' '; }
+R1="$(runner_now)"
+[ -x "$R1" ] && grep -q ' run --dest ' "$R1" && grep -q -- '--older-than 20' "$R1" && grep -q '\[exit rc=' "$R1" && pass "the runner is executable and runs the copy with its age" || fail "runner wrong"
+grep -qxF "export HIMMEL_STATE_DIR=$HIMMEL_STATE_DIR" "$R1" && grep -qxF "export HIMMEL_JOBS_DIR=$HIMMEL_JOBS_DIR" "$R1" && pass "the runner keeps the state folders of the shell that armed it" || fail "runner lacks the state folders: $(cat "$R1")"
+grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/armed" && pass "arm records the schedule for the doctor" || fail "no record of the schedule"
+! grep -qE 'settings\.json|cleanupPeriodDays|rm |--delete' "$R1" && pass "the runner touches no setting and deletes nothing" || fail "runner mentions a setting or a delete"
 out="$(bash "$CAD" status 2>&1)"
 grep -q '^ARMED      HIMMEL-HistoryArchive (30 03 \* \* \*)' <<< "$out" && pass "status reads ARMED with the cron fields" || fail "status after arm: $out"
 bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 3 ] && [ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && pass "a second arm exits 3 and leaves one entry" || fail "second arm rc=$rc"
+[ "$(runner_now)" = "$R1" ] && [ "$(runners)" = 1 ] && pass "a refused second arm leaves the runner in force alone" || fail "second arm touched the runner"
+cp "$WORK/tab" "$WORK/tab.kept"; r1_sum="$(cksum < "$R1")"
+# shellcheck disable=SC2016  # the stub expands its own first argument
+printf '#!/usr/bin/env bash\n[ "$1" = "-l" ] && exec cat "%s"\nexit 1\n' "$WORK/tab" > "$STUB/crontab-broken"; chmod +x "$STUB/crontab-broken"
+HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-broken" bash "$CAD" arm --dest "$WORK/other" --force --older-than 5 >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 4 ] && cmp -s "$WORK/tab" "$WORK/tab.kept" && [ "$(cksum < "$R1")" = "$r1_sum" ] && [ "$(runners)" = 1 ] && pass "a failed crontab write exits 4 and the old schedule keeps its own runner" || fail "failed write rc=$rc, $(runners) runners"
+grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/armed" && pass "a failed arm leaves the record of the schedule alone" || fail "a failed arm changed the record"
 bash "$CAD" arm --dest "$DEST" --force --time 04:45 >/dev/null 2>&1
+[ "$(runner_now)" != "$R1" ] && [ -x "$(runner_now)" ] && [ "$(runners)" = 1 ] && pass "arm --force installs a new runner and removes the old one" || fail "force arm: $(runners) runners"
 [ "$(grep -c '# HIMMEL-HistoryArchive' "$WORK/tab")" = 1 ] && grep -q '^45 04 \* \* \* ' "$WORK/tab" && pass "arm --force replaces the entry" || fail "force arm: $(cat "$WORK/tab")"
 bash "$CAD" disarm --dry-run >/dev/null 2>&1
 grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && pass "disarm --dry-run keeps the entry" || fail "dry-run disarm removed it"
+bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && pass "disarm with a mistyped --dry-run exits 1 and keeps the entry" || fail "mistyped dry-run rc=$rc"
+COPY="$WORK/copy"; mkdir -p "$COPY/scripts/history" "$COPY/scripts/lib"
+cp "$CAD" "$COPY/scripts/history/"; cp "$HERE/../lib/"*.sh "$COPY/scripts/lib/"
+printf '#!/usr/bin/env bash\nexit 126\n' > "$COPY/scripts/lib/test-run-guard"
+git init -q "$COPY"
+for verb in disarm "arm --force --dest $DEST"; do
+    # shellcheck disable=SC2086
+    bash "$COPY/scripts/history/transcript-archive-cadence.sh" $verb >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 2 ] && grep -q '^45 04 .*# HIMMEL-HistoryArchive' "$WORK/tab" && [ "$(runners)" = 1 ] && pass "a guard that cannot run stops ${verb%% *} before any change" || fail "broken guard, ${verb%% *} rc=$rc"
+done
+sed 's/^45/# 45/' "$WORK/tab" > "$WORK/tab.off"; cp "$WORK/tab" "$WORK/tab.kept"; cp "$WORK/tab.off" "$WORK/tab"
+out="$(bash "$CAD" status 2>&1)"
+grep -q '^not armed' <<< "$out" && pass "an entry that is commented out reads not armed" || fail "commented entry: $out"
+cp "$WORK/tab.kept" "$WORK/tab"
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
-[ "$rc" -eq 0 ] && ! grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && [ ! -e "$WORK/runner/transcript-archive-cadence.sh" ] && pass "disarm removes the entry and the runner" || fail "disarm rc=$rc"
+[ "$rc" -eq 0 ] && ! grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && [ "$(runners)" = 0 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && pass "disarm removes the entry and the runner" || fail "disarm rc=$rc"
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && pass "disarm with nothing armed exits 0" || fail "second disarm rc=$rc"
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
@@ -122,6 +150,8 @@ echo "== failures and partial runs"
 first_ok="$(job_field last_success_ts)"
 out="$(run --source "$WORK/does-not-exist" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 2 ] && [ "$(job_field status)" = failed ] && [ "$(job_field error_code)" = rc-2 ] && [ "$(job_field last_success_ts)" = "$first_ok" ] && pass "a refused run exits 2, records failed and keeps the last success" || fail "refused run rc=$rc: $(cat "$HIMMEL_JOBS_DIR/history-archive.json")"
+run --source "$WORK/does-not-exist" --dest "$DEST" --older-than 1 >/dev/null
+grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/config" && pass "a failed run leaves the copy age of the last good copy alone" || fail "a failed run changed the copy age"
 out="$(run --dest)"; rc=$?
 [ "$rc" -eq 1 ] && pass "run with a flag as the --dest value exits 1" || fail "run bad usage rc=$rc"
 out="$(run --source "$SRC" --dest "$DEST" --bogus)"; rc=$?
@@ -147,8 +177,23 @@ out="$(doctor)"
 has "no status file is INFO: the schedule is opt-in" "$out" "INFO C149-history-copy-schedule"
 lacks "no status file is not a WARN" "$out" "WARN C149"
 
+armed_since() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'armed_ts=%s\nolder_than=20\ndest=%s\n' "$(days_ago "$1")" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/armed"; }
+armed_since 1
+out="$(doctor)"
+has "armed yesterday and not run yet is INFO" "$out" "INFO C149-history-copy-schedule"
+armed_since 3
+out="$(doctor)"
+has "armed three days ago and never run is WARN" "$out" "WARN C149-history-copy-schedule"
+has "the WARN says the schedule never ran" "$out" "has never run"
+rm -f "$HIMMEL_STATE_DIR/history-archive/armed"
+
 config 20
 status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
+out="$(doctor)"
+has "the recovery command keeps the copy age" "$out" " --older-than 20 "
+KEEP="$DEST"; DEST="$WORK/two words;x"; config 10; DEST="$KEEP"; status_file "$(days_ago 1)" "$(days_ago 25)" 0 ok
+has "the recovery command quotes the folder" "$(doctor)" "$(printf 'run --dest %q --older-than 10' "$WORK/two words;x")"
+config 20; status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
 out="$(doctor)"
 has "default retention 30, copy age 20, last copy 15 days ago: WARN" "$out" "WARN C149-history-copy-schedule"
 has "the WARN names the safe gap" "$out" "longest safe gap is 10 days"
@@ -180,7 +225,8 @@ has "a copy age at or above retention can never be safe: WARN" "$out" "WARN C149
 retention 0
 status_file "$(days_ago 1)" "$(days_ago 5)" 0 ok
 out="$(doctor)"
-has "a refused retention value falls back to the default 30" "$out" "OK   C149-history-copy-schedule"
+has "a retention value that Claude Code refuses is WARN" "$out" "WARN C149-history-copy-schedule"
+has "that WARN names the setting" "$out" "cleanupPeriodDays"
 rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": null, "exit_code": 2, "status": "failed", "error_code": "rc-2"}\n' "$(days_ago 1)" > "$HIMMEL_JOBS_DIR/history-archive.json"

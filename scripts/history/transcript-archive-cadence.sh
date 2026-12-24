@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # transcript-archive-cadence.sh - the daily session-history copy, opt-in. Usage: run --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] | arm --dest <dir> [--older-than <days>] [--budget-seconds <n>] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
-# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run; the doctor's C149 reads that file.
-# Exit: run passes through transcript-archive.sh (0 done, 1 failed check, 2 refused, 3 budget spent, run again) and exits 1 on its own usage errors. arm: 0 ok, 1 usage, 2 environment, 3 already armed (no --force), 4 crontab or runner write failed, 77 test-run guard. Platform: cron (Linux/macOS).
+# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run, and records the settings of the last good copy and of the schedule; the doctor's C149 reads those.
+# Exit: run passes through transcript-archive.sh (0 done, 1 failed check, 2 refused, 3 budget spent, run again) and exits 1 on its own usage errors. arm: 0 ok, 1 usage, 2 environment, 3 already armed (no --force), 4 crontab, runner or record write failed, 77 test-run guard. status: 0 ok, 1 usage or unreadable crontab. disarm: 0 ok or nothing armed, 1 usage, 2 the test-run guard failed, 4 crontab write failed, 77 test-run guard. Platform: cron (Linux/macOS).
 set -uo pipefail
 
 TASK_NAME="HIMMEL-HistoryArchive"
@@ -30,10 +30,20 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-write_config() {
-    local days="$1" dest="$2"
+write_record() {
+    local name="$1"
+    shift
     mkdir -p "$STATE_DIR" || return 1
-    printf 'older_than=%s\ndest=%s\n' "$days" "$dest" > "$STATE_DIR/config.new" && mv -f "$STATE_DIR/config.new" "$STATE_DIR/config"
+    printf '%s\n' "$@" > "$STATE_DIR/$name.$$" && mv -f "$STATE_DIR/$name.$$" "$STATE_DIR/$name"
+}
+
+guard() {
+    local rc=0
+    bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" "transcript-archive-cadence-$1" "$RUNNER_DIR" || rc=$?
+    case "$rc" in
+        0|77) return "$rc" ;;
+        *) err "the test-run guard failed (exit $rc); nothing was changed"; return 2 ;;
+    esac
 }
 
 cmd_run() {
@@ -60,8 +70,8 @@ cmd_run() {
         3) status=partial ;;
         *) status=failed; code="rc-$rc" ;;
     esac
-    job_status_write "$JOB" "$rc" "$status" "$code"
-    write_config "$days" "$dest" || err "could not record the copy age under $STATE_DIR"
+    job_status_write "$JOB" "$rc" "$status" "$code" || err "could not write the status file of this run"
+    [ "$rc" -ne 0 ] || write_record config "older_than=$days" "dest=$dest" || err "could not record the copy age under $STATE_DIR"
     echo "transcript-archive-cadence: $status rc=$rc older-than=$days"
     return "$rc"
 }
@@ -77,7 +87,12 @@ cron_read() {
         *) err "cannot read the crontab: $e"; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' | grep -F "# $TASK_NAME" || true; }
+drop_runner() {
+    local old
+    old="$(printf '%s\n' "$1" | head -n 1 | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p' | sed 's/\\%/%/g')"
+    case "$old" in "$RUNNER_DIR"/transcript-archive-cadence.*) [ "$old" = "${2:-}" ] || rm -f "$old" ;; esac
+}
 
 ARM_FORCE=0
 ARM_ENTRY=""
@@ -88,7 +103,7 @@ arm_edit() {
 disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
 
 cmd_arm() {
-    local time="03:30" dest="" days="$DEFAULT_DAYS" budget="" force=0 dry=0 root runner bash_bin entry guard_rc=0 rc was_armed=0
+    local time="03:30" dest="" days="$DEFAULT_DAYS" budget="" force=0 dry=0 root runner bash_bin entry rc old v
     while [ $# -gt 0 ]; do
         case "$1" in
             --dest|--older-than|--budget-seconds|--time)
@@ -111,27 +126,27 @@ cmd_arm() {
     root="$(resolve_primary)" || { err "cannot resolve the primary checkout"; return 2; }
     bash_bin="$(command -v bash)"
     cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then
-        was_armed=1
-        if [ "$force" -eq 0 ]; then
-            err "already armed: $TASK_NAME (use --force to replace)"
-            return 3
-        fi
+    old="$(cron_entry)"
+    if [ -n "$old" ] && [ "$force" -eq 0 ]; then
+        err "already armed: $TASK_NAME (use --force to replace)"
+        return 3
     fi
-    runner="$RUNNER_DIR/transcript-archive-cadence.sh"
-    entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
-    ARM_FORCE="$force"; ARM_ENTRY="$entry"
     if [ "$dry" -eq 1 ]; then
-        echo "DRY transcript-archive-cadence: would write $runner and install: $entry"
+        echo "DRY transcript-archive-cadence: would write a runner under $RUNNER_DIR and install: ${time#*:} ${time%:*} * * * <runner> # $TASK_NAME"
         return 0
     fi
-    bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" transcript-archive-cadence-arm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
+    guard arm || return
     mkdir -p "$RUNNER_DIR" || return 4
+    runner="$(mktemp "$RUNNER_DIR/transcript-archive-cadence.XXXXXX")" || return 4
+    entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
+    ARM_FORCE="$force"; ARM_ENTRY="$entry"
     # shellcheck disable=SC2016  # the runner's own $log and $rc must stay literal
     {
         printf '#!/usr/bin/env bash\n# transcript-archive-cadence runner - generated by transcript-archive-cadence.sh arm\n'
-        printf 'PATH=%q\nexport PATH\n' "$PATH"
+        printf 'export PATH=%q\n' "$PATH"
+        for v in HIMMEL_STATE_DIR HIMMEL_JOBS_DIR CLAUDE_CONFIG_DIR; do
+            [ -z "${!v:-}" ] || printf 'export %s=%q\n' "$v" "${!v}"
+        done
         printf 'log=%q\n' "$LOG"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
         printf 'echo "[fired $(date "+%%F %%T")]" >> "$log"\n'
@@ -139,22 +154,24 @@ cmd_arm() {
         [ -z "$budget" ] || printf ' --budget-seconds %s' "$budget"
         printf ' >> "$log" 2>&1\n'
         printf 'rc=$?\necho "[exit rc=$rc]" >> "$log"\nexit "$rc"\n'
-    } > "$runner.new" || { rm -f "$runner.new"; err "cannot write the runner $runner.new"; return 4; }
-    chmod +x "$runner.new" || { rm -f "$runner.new"; err "cannot chmod the runner $runner.new"; return 4; }
-    mv -f "$runner.new" "$runner" || { rm -f "$runner.new"; err "cannot install the runner $runner"; return 4; }
+    } > "$runner" || { rm -f "$runner"; err "cannot write the runner $runner"; return 4; }
+    chmod 700 "$runner" || { rm -f "$runner"; err "cannot chmod the runner $runner"; return 4; }
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || {
         rc=$?
-        [ "$was_armed" -eq 1 ] || [ "$rc" -eq 3 ] || rm -f "$runner"
+        rm -f "$runner"
         case "$rc" in
             3) err "already armed: $TASK_NAME (use --force to replace)" ;;
             *) err "crontab install failed"; rc=4 ;;
         esac
         return "$rc"
     }
+    drop_runner "$old" "$runner"
+    write_record armed "armed_ts=$(date +%s)" "older_than=$days" "dest=$dest" || { err "armed, but the schedule could not be recorded under $STATE_DIR, so the doctor cannot watch it"; return 4; }
     echo "transcript-archive-cadence ARMED: daily at $time, copying transcripts older than $days days to $dest - $runner"
 }
 
 cmd_status() {
+    [ $# -eq 0 ] || { err "unknown arg: $1"; return 1; }
     cron_read || return 1
     if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
@@ -166,15 +183,16 @@ cmd_status() {
 }
 
 cmd_disarm() {
-    local dry=0 guard_rc=0
-    [ "${1:-}" = "--dry-run" ] && dry=1
+    local dry=0 old
+    case "$#:${1:-}" in 0:) ;; 1:--dry-run) dry=1 ;; *) err "disarm takes only --dry-run, got: $*"; return 1 ;; esac
     cron_read || return 4
-    if [ -z "$(cron_entry)" ]; then echo "transcript-archive-cadence: nothing armed - disarm is a no-op"; return 0; fi
+    old="$(cron_entry)"
+    if [ -z "$old" ]; then echo "transcript-archive-cadence: nothing armed - disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY transcript-archive-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
-    bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" transcript-archive-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
+    guard disarm || return
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { err "crontab write failed"; return 4; }
-    rm -f "$RUNNER_DIR/transcript-archive-cadence.sh"
+    drop_runner "$old"
+    rm -f "$STATE_DIR/armed"
     echo "transcript-archive-cadence: disarmed (the copy already made stays where it is)"
 }
 
@@ -182,7 +200,7 @@ sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
     run) cmd_run "$@" ;;
     arm) cmd_arm "$@" ;;
-    status) cmd_status ;;
+    status) cmd_status "$@" ;;
     disarm) cmd_disarm "$@" ;;
     *) echo "Usage: transcript-archive-cadence.sh <run|arm|status|disarm>" >&2; exit 1 ;;
 esac
