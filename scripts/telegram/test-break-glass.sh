@@ -296,6 +296,15 @@ rm -f "$TMP/launcher2.rec"; BREAK_GLASS_FLEET="$FLEET2" bg launch-worker N2 bypa
 assert_rc "L20 a launcher in a bucket apart from the manifest starts from its sidecar path" 0 "$rc"
 wait_for "$TMP/launcher2.rec"
 [ -s "$TMP/launcher2.rec" ] && echo "PASS L21 and it ran" || { echo "FAIL L21 the bucket launcher never ran"; FAILED=$((FAILED + 1)); }
+mkdir -p "$BUCKET/launch"
+cat > "$BUCKET/launch/launch-N3.sh" <<EOF
+#!/usr/bin/env bash
+RECORD="$TMP/launcher3.rec" "$TMP/bin/record"
+EOF
+sha256sum "$BUCKET/launch/launch-N3.sh" > "${FLEET2%.json}.launchers.sha256"
+rm -f "$TMP/launcher3.rec"; BREAK_GLASS_FLEET="$FLEET2" bg launch-worker N3 bypass >/dev/null; rc=$?
+assert_rc "L20b a launcher recorded under launch/ passes the sha256 check" 0 "$rc"
+wait_for "$TMP/launcher3.rec"
 git init -q -b main "$TMP/foreign"; git -C "$TMP/foreign" commit -q --allow-empty -m f
 git -C "$TMP/foreign" worktree add -q "$TMP/fwt" -b feat/foreign
 mkleg N3 "$TMP/fwt"

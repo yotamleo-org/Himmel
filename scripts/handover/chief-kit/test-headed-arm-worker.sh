@@ -101,6 +101,13 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
+s23_before="$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
+s23_log="$tmp/s23-work/log"; mkdir -p "$tmp/s23-work"
+rc=0; out="$(FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
+  HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" bash "$SCRIPT" --no-profile \
+  PROJ-3748-N7-fleet "$fleet_doc" "$tmp/s23-work/signal" "$PAST" "$s23_log" claude-sonnet-5-5 2>&1)" || rc=$?
+check 'S2.3: the launch with LOG under a work dir succeeds' 0 "$rc"
+check 'S2.3: a launch with LOG under a work dir leaves the bucket top level unchanged' "$s23_before" "$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 if [ "${1:-}" = --fleet-rows-only ]; then
   [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
   echo "FAIL - fleet rows ($fails failure(s))"; exit 1

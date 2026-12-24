@@ -185,9 +185,18 @@ def live_workers(manifest, refused=()):
     return docs, keys
 
 
+def handover_path(*args):
+    """A path inside a bucket from handover-path.sh, the one place that names the sub-folders."""
+    r = subprocess.run(['bash', str(HERE.parent.parent / 'lib' / 'handover-path.sh')] + list(args), capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise RuntimeError('handover-path.sh %s failed: %s' % (args[0], r.stderr.strip() or 'rc=%d' % r.returncode))
+    return r.stdout.rstrip('\n')
+
+
 def allocate_label(bucket, manifest, claims):
     used = {c.get('label') for c in claims} | manifest_labels(manifest)
-    used |= {p.name[len('launch-'):-len('.sh')] for p in Path(bucket).glob('launch-N*.sh')}
+    folders = [Path(bucket), Path(handover_path('subdir', bucket, 'launch'))] + list(Path(handover_path('subdir', bucket, 'archive')).glob('*'))
+    used |= {p.name[len('launch-'):-len('.sh')] for folder in folders for p in folder.glob('launch-N*.sh')}
     for n in range(10000):
         label = 'N0%04d' % n
         if label not in used:
@@ -250,7 +259,7 @@ def arm(claims, claim, key, rows, ctx):
         return 'refused'
     if os.environ.get('PROOF_LAUNCH_KILL_AFTER') == 'gen-briefs':
         os._exit(137)
-    launcher = os.path.join(bucket, 'launch-%s.sh' % claim['label'])
+    launcher = handover_path('launcher', bucket, claim['label'])
     started = int(proof_wake.now_epoch())
     os.makedirs(work, exist_ok=True)
     with open(os.path.join(work, claim['stem'] + '.proof-launch.out'), 'w') as out:

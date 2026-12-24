@@ -43,6 +43,34 @@ else
     fail '(9565) a tick run over the stub forge wrote into the real holds log or register'
 fi
 rm -rf "$leak_home"
+effort_launcher_cases() (
+    local tag lf b out doc="$KP-901-N901-effort"
+    printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$W/effort-remap.tsv"
+    for tag in default remapped; do
+        lf=launch
+        [ "$tag" = default ] || { lf=launch-x; export HANDOVER_LAYOUT_TABLE="$W/effort-remap.tsv"; }
+        b="$W/effort-$tag"; mkdir -p "$b/$lf"
+        printf '# chief\n' > "$b/chief.md"
+        printf '# worker\n- 10:00 LIVE effort=high\n' > "$b/$doc.md"
+        printf 'export WORKER_SESSION_EFFORT=low\n' > "$b/$lf/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        contains "$tag: effort mismatch reads $lf/launch-<label>.sh" "$out" 'effort=MISMATCH:N901'
+        printf 'export WORKER_SESSION_EFFORT=high\n' > "$b/$lf/launch-N901.sh"
+        printf 'export WORKER_SESSION_EFFORT=low\n' > "$b/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        not_contains "$tag: the $lf/ launcher wins over a legacy top-level one" "$out" 'effort=MISMATCH'
+        rm -f "$b/$lf/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        contains "$tag: without a $lf/ launcher the legacy top-level one is read" "$out" 'effort=MISMATCH:N901'
+    done
+    [ "$fails" -eq 0 ]
+)
+if ! effort_launcher_cases; then fails=$((fails + 1)); fi
+if [ "${1:-}" = --launcher-effort-only ]; then
+    printf '\n%d failure(s)\n' "$fails"
+    [ "$fails" -eq 0 ]; exit $?
+fi
+
 idle_held_cases() (
     local stamp out fresh idle1 idle2 idle3 rc wakes
     export WORKERS=$KP-111-legN61

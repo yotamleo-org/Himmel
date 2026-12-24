@@ -150,7 +150,8 @@ exports the worker's worktree as WORKER_SESSION_REPO.
 --bucket: a bare name (no slash, e.g. `himmel`) resolves to <handover-root>/<user>/<name>, like
 chief.sh --bucket; a path is made absolute. A bucket inside a git checkout that is not under
 the handover root is refused. Output files, in the bucket: the brief
-`<KEY>-<label>-<slug>-<date>.md`, the launcher `launch-<label>.sh`, and
+`<KEY>-<label>-<slug>-<date>.md`, the launcher `launch-<label>.sh` in the launch sub-folder
+(scripts/lib/handover-path.sh names it; a label that has a launcher there, at the top or in the archive is refused), and
 `<input>.out` (the input plus each worker's nonce and doc stem). With --manifest,
 each launcher's sha256 is appended to `<manifest stem>.launchers.sha256` beside
 the manifest (sha256sum format), which Telegram /launch-worker checks. The manifest must be a
@@ -423,6 +424,15 @@ def station_key(key):
         sys.path.append(lib)
     from station_conf import station_value
     return station_value(key)
+
+
+def handover_path(*args):
+    """A path inside a bucket from handover-path.sh, the one place that names the sub-folders."""
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib', 'handover-path.sh')
+    r = subprocess.run(['bash', lib] + list(args), capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        die('handover-path.sh %s failed: %s' % (args[0], r.stderr.strip() or 'rc=%d' % r.returncode))
+    return r.stdout.rstrip('\n')
 
 
 def resolve_bucket(bucket, hroot, repo):
@@ -2994,6 +3004,8 @@ def main():
                 die('series ledger %s already exists; pick a new series or remove it' % sp['ledger'])
     os.makedirs(a.bucket, exist_ok=True)
 
+    archive = handover_path('subdir', a.bucket, 'archive')
+    launchers = {}
     for l in workers:
         check_lane_reads(l, a.handover_root)
         if l.get('kind') == 'proof':
@@ -3037,7 +3049,9 @@ def main():
             live_test_gate(l)
         if os.path.exists(os.path.join(a.bucket, l['stem'] + '.md')):
             die('%s already exists in the bucket; refusing to overwrite a live worker doc' % (l['stem'] + '.md'))
-        if os.path.exists(os.path.join(a.bucket, 'launch-%s.sh' % l['label'])):
+        launchers[l['label']] = handover_path('launcher', a.bucket, l['label'])
+        archived = os.path.join(glob.escape(archive), '*', glob.escape('launch-%s.sh' % l['label']))
+        if os.path.exists(launchers[l['label']]) or glob.glob(archived):
             die('launch-%s.sh already exists in the bucket; refusing to overwrite a launcher' % l['label'])
         if a.no_worktree and not rm and not os.environ.get('GEN_BRIEFS_NO_WT_CHECK'):
             top = subprocess.run(['git', '-C', l['wt'], 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
@@ -3099,7 +3113,8 @@ def main():
             f.write(render_rm_brief(l, ctx) if l.get('kind') == 'rm' else render_brief(l, ctx))
         if l.get('kind') != 'rm':
             lint_brief(doc, l, a.handover_root)
-        launcher = os.path.join(a.bucket, 'launch-%s.sh' % l['label'])
+        launcher = launchers[l['label']]
+        os.makedirs(os.path.dirname(launcher), exist_ok=True)
         with open(launcher, 'w') as f:
             f.write(render_launcher(l, ctx, doc))
         os.chmod(launcher, 0o755)
@@ -3124,8 +3139,8 @@ def main():
             arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
         for l in workers:
-            print('launch with: bash %s/launch-%s.sh' % (a.bucket, l['label']))
-        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote('%s/launch-%s.sh' % (a.bucket, l['label'])) for l in workers)))
+            print('launch with: bash %s' % launchers[l['label']])
+        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote(launchers[l['label']]) for l in workers)))
 
 
 if __name__ == '__main__':
