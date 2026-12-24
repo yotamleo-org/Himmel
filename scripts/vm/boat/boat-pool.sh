@@ -344,7 +344,7 @@ manifest() {
     done <"$out.z" >"$out"
 }
 
-HEAD_ID=none BASE=none LISTED=""
+HEAD_ID=none BASE=none
 commits() {
     HEAD_ID="$(git -C "$1" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || HEAD_ID=none
     BASE="$(ref="$(cd "$1" && cr_default_base_ref)" && git -C "$1" merge-base HEAD "$ref" 2>/dev/null)" || BASE=none
@@ -361,19 +361,19 @@ judge() {
 check_worktree() {
     commits "$WT"
     manifest "$WT" "$SCRATCH/check" || die 2 "cannot read the worktree files"
-    LISTED=$SECONDS
     judge "$WT" "$BASE" "$SCRATCH/check" || exit 2
 }
 list_worktree() {
-    if [ -n "$LISTED" ] && [ $((SECONDS - LISTED)) -le 5 ]; then cp "$SCRATCH/check" "$2"; return; fi
     commits "$1"
     manifest "$1" "$2"
 }
 keep_list() {
     local id="$1" names="$2" part="$SCRATCH/copy.$1" f
     now
-    (umask 077 && printf 'time %s\nhead %s\nbase %s\nsandbox %s\n\n' "$(jq -rn --argjson t "$NOW" '$t | todate')" "$HEAD_ID" "$BASE" "$id" >"$part") &&
-        tr '\n\000' '?\n' <"$names" >>"$part" && mv "$part" "$POOL/copy-$NOW-$id-$RANDOM.txt" ||
+    (umask 077 && printf 'started %s\nhead %s\nbase %s\nsandbox %s\n\n' "$(jq -rn --argjson t "$NOW" '$t | todate')" "$HEAD_ID" "$BASE" "$id" >"$part") &&
+        python3 -I -c 'import sys
+names = sys.stdin.buffer.read().replace(b"\\", b"\\\\").replace(b"\n", b"\\n")
+sys.stdout.buffer.write(names.replace(b"\0", b"\n"))' <"$names" >>"$part" && mv "$part" "$POOL/copy-$NOW-$id-$RANDOM.txt" ||
         { log "cannot write the list of the copied files; nothing is copied"; return 2; }
     for f in "$POOL"/copy-*.txt; do
         if [[ "$f" =~ /copy-([0-9]{1,12})-[A-Za-z0-9_-]+-[0-9]+\.txt$ ]] && [ -f "$f" ] && [ ! -L "$f" ] &&
@@ -747,7 +747,6 @@ cmd_run() {
         rc=1
         if renew "$LEASE_ID"; then prepare "$LEASE_ID"; rc=$?; fi
         case "$rc" in 0) break ;; 2) exit 2 ;; esac
-        LISTED=""
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }

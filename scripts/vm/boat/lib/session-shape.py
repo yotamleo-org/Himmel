@@ -5,17 +5,20 @@ Usage: session-shape.py <root> <base commit | none> <NUL-separated list> [<folde
        session-shape.py --one <path> <file>   prints "clean" when the file is neither
 """
 
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import zipfile
 import zlib
 
 WINDOW = 8192
 SQLITE = b"SQLite format 3\0"
-SEALED = (b"\x28\xb5\x2f\xfd", b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
 STORE_NAME = re.compile(rb"(?:^|/)(?:state(?:v2|_\d+)?|logs_\d+)\.(?:sqlite3?|db)[^/]*$", re.I)
 STORE_TABLE = re.compile(
     rb"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`\[]?"
@@ -30,12 +33,9 @@ CODEX_ROWS = ("session_meta", "response_item", "event_msg", "turn_context", "com
 CLAUDE_STREAM = ("system", "user", "assistant", "result", "stream_event")
 
 
-def peek(path):
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    try:
-        return os.read(fd, WINDOW)
-    finally:
-        os.close(fd)
+def whole(path):
+    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
+        return f.read() or b""
 
 
 def value_at(head):
@@ -99,8 +99,12 @@ def recorded(head):
     head = head.lstrip(JUNK)
     if head[:1] in (b"{", b"[") and shaped(value_at(head)):
         return True
+    return mostly_rows(head.split(b"\n"))
+
+
+def mostly_rows(lines):
     rows = others = 0
-    for line in head.split(b"\n"):
+    for line in lines:
         start = RECORD.search(line)
         if start and MARKS.search(line) and shaped(value_at(line[start.start():])):
             rows += 1
@@ -116,22 +120,41 @@ def store(name, head):
     return head[100:101] != b"\r" or page == 1 or page > len(head)
 
 
+def parts(data):
+    found, part, size = [], [], 0
+    for line in data.split(b"\n"):
+        part.append(line[:WINDOW])
+        size += len(part[-1]) + 1
+        if size >= WINDOW:
+            found.append(part)
+            part, size = [], 0
+    if found:
+        found[-1] += part
+    return found
+
+
+def holds(name, data):
+    if data.startswith(b"\x1f\x8b"):
+        return holds(name, gzip.decompress(data))
+    if data.startswith(b"PK\x03\x04"):
+        with zipfile.ZipFile(io.BytesIO(data)) as packed:
+            return any(holds(os.fsencode(f.filename), packed.read(f)) for f in packed.infolist())
+    if data.startswith(SEALED):
+        return True
+    if data.startswith(SQLITE):
+        return store(name, data[:WINDOW])
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        data = data.decode("utf-16", "ignore").encode("utf-8", "ignore")
+    if MARKS.search(data) is None:
+        return False
+    return recorded(data[:WINDOW]) or any(mostly_rows(part) for part in parts(data))
+
+
 def session(name, path):
     try:
-        head = peek(path)
-        if head.startswith(b"\x1f\x8b"):
-            head = zlib.decompressobj(31).decompress(head, WINDOW)
-    except (OSError, zlib.error):
+        return holds(name, whole(path))
+    except (OSError, EOFError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile):
         return True
-    if head.startswith(SEALED):
-        return True
-    if head.startswith(SQLITE):
-        return store(name, head)
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        head = head.decode("utf-16", "ignore").encode("utf-8", "ignore")
-    if b'{"' not in head and b'{ "' not in head and head.lstrip(JUNK)[:1] not in (b"{", b"["):
-        return False
-    return MARKS.search(head) is not None and recorded(head)
 
 
 def committed(base):

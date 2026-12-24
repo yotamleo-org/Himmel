@@ -793,7 +793,7 @@ copy_lists() { find "$CASE/pool" -name 'copy-*' -exec basename {} \; 2>/dev/null
 copy_list() { cat "$CASE"/pool/default/copy-*.txt; }
 turns_into_session() {
     claude_rows >"$CASE/rows"
-    printf '#!/usr/bin/env bash\ncp %s %s\n' "$CASE/rows" "$WT/a.txt" >"$F/$1"
+    printf '#!/usr/bin/env bash\ncp %q %q\n' "$CASE/rows" "$WT/a.txt" >"$F/$1"
     chmod +x "$F/$1"
 }
 sessions() {
@@ -826,7 +826,7 @@ sessions() {
     check "the file list is there after a normal end, one per copy" test -f "$list"
     check "the file list: only its owner can read it" test "$(ls -l "$list" | cut -c1-10)" = "-rw-------"
     check "the file list: time, head, base and sandbox" test "$(head -n 4 "$list" | tr '\n' ' ')" = \
-        "time 2026-12-20T12:00:00Z head $(git -C "$WT" rev-parse HEAD) base none sandbox bx_fake1 "
+        "started 2026-12-20T12:00:00Z head $(git -C "$WT" rev-parse HEAD) base none sandbox bx_fake1 "
     check "the file list: the paths" test "$(sed '1,5d' "$list" | tr '\n' ' ')" = \
         ".env.example .gitignore a.txt b.txt scripts/t/test-ok.sh scripts/t/test-ok2.sh scripts/t/test-red.sh "
     check "the file list: no contents" bash -c '! grep -q alpha "$0"' "$list"
@@ -868,6 +868,16 @@ sessions() {
     check "a file that becomes a session after the first look: named" said "refused copy: a.txt"
     check "a file that becomes a session after the first look: nothing is pushed" calls_are push 0
     check "a file that becomes a session after the first look: the sandbox is free again" state_is '.sandboxes[0].busy' null
+
+    new_case "list-fresh-$1"
+    echo x >"$WT/dropped.txt"
+    echo x >"$WT/two"$'\n'"lines"'\n.txt'
+    printf '#!/usr/bin/env bash\ncd %q && echo late >late.txt && echo dropped.txt >>.gitignore\n' "$WT" >"$F/on-new"
+    chmod +x "$F/on-new"
+    run -- cat late.txt
+    check "a file made while the sandbox starts: it is copied" printed late
+    check "a file ignored while the sandbox starts: it is not copied" not_pushed 'dropped\.txt'
+    check "the file list: a line break and a backslash in a name stay apart" bash -c 'grep -qxF "two\\nlines\\\\n.txt" "$0"' "$CASE/pool/default/$(copy_lists)"
 
     new_case "session-late-warm-$1"
     run -- true
@@ -930,7 +940,7 @@ echo "== the shape of a recorded session =="
 CASE="$WORK/shapes"
 mkdir -p "$CASE/files"
 python3 -I - "$CASE/files" <<'PY' || exit 1
-import gzip, json, os, sqlite3, sys
+import bz2, gzip, io, json, lzma, os, sqlite3, sys, zipfile
 
 root = sys.argv[1]
 long = "made up " * 4000
@@ -948,6 +958,14 @@ def put(name, data):
 
 def rows(*values):
     return "".join(json.dumps(v) + "\n" for v in values)
+
+
+def zipped(*members):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as f:
+        for member in members:
+            f.writestr(*member)
+    return out.getvalue()
 
 
 def store(name, *tables):
@@ -973,7 +991,16 @@ put("hit/claude-stream.txt", rows({"type": "system", "subtype": "init", "session
 put("hit/claude-utf16.txt", rows(prompt).encode("utf-16"))
 put("hit/claude-windows.txt", "\ufeff" + rows(prompt).replace("\n", "\r\n"))
 put("hit/claude.gz", gzip.compress(rows(prompt).encode()))
+put("hit/claude-late.txt", rows({"exported": "made up", "notes": long}, prompt))
+put("hit/claude-late-after-text.txt", "a line of text\n" * 2000 + rows(*[prompt] * 200))
+put("hit/claude-late.gz", gzip.compress(rows({"notes": long}, prompt).encode()))
+put("hit/claude.zip", zipped(("readme.txt", "made up"), ("notes.txt", rows(prompt))))
+put("hit/claude-inner.zip", zipped(("inner.zip", zipped(("notes.txt", rows(prompt))))))
+put("hit/broken.zip", zipped(("notes.txt", "made up"))[:40])
 put("hit/packed.bin", b"\x28\xb5\x2f\xfd made up")
+put("hit/packed.xz", lzma.compress(b"made up"))
+put("hit/packed.bz2", bz2.compress(b"made up"))
+put("hit/packed.7z", b"7z\xbc\xaf\x27\x1c made up")
 put("hit/codex-long-first-row.txt", rows(meta))
 put("hit/codex-later-rows.txt", rows({"timestamp": "t", "type": "response_item", "payload": {"type": "message", "role": "user"}}))
 put("hit/codex-history.txt", rows({"session_id": "s", "ts": 1, "text": "made up"}))
@@ -994,12 +1021,14 @@ put("fine/page.md", "# Rows\n\nA row looks like this:\n\n```json\n" + rows(promp
 put("fine/brackets.txt", "[" * 9000 + '"message"')
 put("fine/empty.txt", "")
 put("fine/plain.gz", gzip.compress(b"made up"))
+put("fine/plain.zip", zipped(("readme.txt", "made up"), ("folder/", "")))
+put("fine/long-page.md", "A line of text.\n" * 1500 + "```json\n" + rows(prompt) + "```\n" + "A line of text.\n" * 1500 + rows(prompt))
 store("fine/colours.bin", "colours")
 PY
 (cd "$CASE/files" && find . -type f | LC_ALL=C sort | sed 's|^\./||' | tr '\n' '\0') >"$CASE/list"
 session_files "$CASE/files" none "$CASE/list" | tr '\0' '\n' >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "27 made-up sessions of Claude Code, Codex and T3 are recognised, 8 other files are not" test ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 27
+check "36 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 36
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
