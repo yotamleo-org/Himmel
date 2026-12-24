@@ -428,28 +428,29 @@ run "S16: a settings directory ending in a newline is not canonical" 2 "\"claude
 run "S15: HOME unset and no settings directory: refused" 2 "\"claudeAgent_worker-impl\": $UNKNOWN_DIR" \
     "$(from_to codex claudeAgent_worker-impl)" -u HOME -u HIMMEL_PROFILE_SETTINGS_DIR
 
-PIH="$TMP/pihome" PIS="$TMP/pi/userdata/settings.json"
+PIH="$CT/pihome" PIS="$TMP/pi/userdata/settings.json"
 mkdir -p "$PIH" "$TMP/pi/userdata"
 printf '{"providerInstances":{}}\n' > "$PIS"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/agy-none.sh"
 N=$((N+1))
 if ! command -v node >/dev/null 2>&1; then
     echo "FAIL S8: node is not on PATH, so the real emitter cannot run"; FAIL=$((FAIL+1))
-elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator T3_PI_AGY_PROFILES="$TMP/agy-none.sh" \
+elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK -u T3_PI_AGY_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_DIR HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator \
         bash "$HOOKS/../t3/provider-instances.sh" --apply --settings-file "$PIS" >"$TMP/pi.out" 2>&1; then
     echo "FAIL S8: the real emitter failed: $(tail -n 3 "$TMP/pi.out")"; FAIL=$((FAIL+1))
 elif ! jq -e '[.providerInstances[] | select(.driver == "claudeAgent") | .config.launchArgs | select(test("--mcp-config"))] | length > 0' "$PIS" >/dev/null 2>&1; then
     echo "FAIL S8: no emitted instance carries an --mcp-config file"; FAIL=$((FAIL+1))
 else
     echo "ok   S8: the real emitter wrote its instances"
+    N=$((N+1))
+    if [ -z "$(find "$PIH/.himmel" -name .git 2>/dev/null)" ]; then echo "ok   S8: the emitter fetched no skill checkout"; else echo "FAIL S8: the emitter fetched a skill checkout"; FAIL=$((FAIL+1)); fi
     for id in $(jq -r '.providerInstances | to_entries[] | select(.value.driver == "claudeAgent") | .key' "$PIS"); do
-        run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi"
+        run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi" HIMMEL_PROFILE_SETTINGS_DIR="$PIH/.himmel/launch-profiles"
     done
     sed -n '/^# add to \.t3\.instance_narrow /,$p' "$TMP/pi.out" | grep -x '[A-Za-z0-9._-]*' \
         | jq -R . | jq -sc '{t3: {instance_narrow: .}}' > "$HOME/.himmel/config.json"
     for id in codex claudeAgent; do
         run "S8: narrowed to the printed list, delegate_task to the built-in $id: allowed" 0 - \
-            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi"
+            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi" HIMMEL_PROFILE_SETTINGS_DIR="$PIH/.himmel/launch-profiles"
     done
 fi
 

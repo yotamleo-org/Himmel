@@ -140,13 +140,12 @@ the Claude entries go ahead.
   environment above.
 - No `_relay` copy is made of any `antigravity_*` id, even one whose profile left the registry (the relay
   rule below): its `<id>_relay` home would be one no check ever passed. Each is skipped with a warning.
-- Seam: `T3_PI_AGY_PROFILES` replaces the `antigravity-profiles.sh` path (tests).
-- The test seams are registered in scripts/chokepoints.json: `T3_PI_RESOLVER`, `T3_PI_PROFILES`,
-  `T3_PI_EMPTY_OK`, `T3_PI_AGY_PROFILES`, `HIMMEL_PROFILE_SETTINGS_DIR`, and the unregistered children's
-  `HIMMEL_PROFILE_REPO` (`profile-settings.sh`), `PLUGIN_PROFILES_REGISTRY` and `PLUGIN_PROFILES_ADAPTERS`
-  (`plugin-profiles.mjs`). The script sources `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor
-  checkout, in a session with a Claude ancestor, one that differs from the session's launch environment
-  exits 96. `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
+- The script path is not a choice: it is the primary checkout's own `antigravity-profiles.sh`
+  (see "Inputs it takes only from the primary checkout").
+- Its seams are registered in scripts/chokepoints.json, and the script sources
+  `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor checkout, in a session with a Claude
+  ancestor, one that differs from the session's launch environment exits 96, before the check below.
+  `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
   `T3_PI_BUILTIN_RELAY` are not registered; the threat model and the accepted ceiling are in
   `docs/internals/t3-antigravity-profiles.md` ("The seams are fenced").
 - Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
@@ -165,8 +164,8 @@ installed, never from a Codex thread's own `CODEX_HOME`). The outcome table is o
 `--instance`, writes nothing and exits 2. An existing `codex_<p>` is never edited, the built-in `codex`
 never gets an entry, and a `codex_<p>` that `--list` names gets no `_relay` copy (a standalone `codex_*` instance keeps its relay copy). Any instance's `launchArgs`
 carrying `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
-`sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. Seam:
-`T3_PI_CODEX_PROFILES`. See `docs/internals/codex-profiles.md`.
+`sandbox_mode="danger-full-access"` or `approval_policy=never` exits 3 with nothing written. See
+`docs/internals/codex-profiles.md`.
 
 ## Relay copies (`.t3.relay_instances`)
 
@@ -278,7 +277,8 @@ pattern or are symlinks are never touched. A symlinked settings file is refused 
 link path named on stderr, nothing written): the script fails closed rather than follow or
 replace the link, so point `--settings-file` at the real file. `himmel-update`'s
 `t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
-`T3_PI_EMPTY_OK` unset, so test values exported in the caller's shell never reach the live sync. The live T3 settings file is fenced by `block-edit-live-settings`, so
+`T3_PI_EMPTY_OK` unset, so those three, exported in the caller's shell, never reach the live sync.
+Every other variable below reaches the script and is refused there. The live T3 settings file is fenced by `block-edit-live-settings`, so
 an agent applies it only through the update step:
 
 ```bash
@@ -288,9 +288,55 @@ bash scripts/himmel-update.sh --only t3_providers
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
 idempotent, and also runs at the end of every full `himmel-update.sh`.
 
+## Inputs it takes only from the primary checkout
+
+The script writes what the primary checkout's files define, whatever the caller exports. It finds
+that checkout from its own tree: a tree with no `.git` (a release install) is its own; otherwise it
+is the parent of the git common directory, read with no caller environment. From a linked worktree
+it then runs the primary checkout's resolver, registry, Antigravity and Codex scripts, never the
+worktree's. A tree that is not a worktree the primary lists is refused (rc 2).
+
+Each variable here must be unset, empty, or hold exactly the value shown (`<P>` is the primary
+checkout). Anything else is refused with `provider-instances: REFUSED - <NAME> is set, ...`, one
+line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
+
+| Variable | Expected value |
+|---|---|
+| `HIMMEL_REPO` | `<P>`, any spelling of that directory |
+| `T3_PI_RESOLVER` | `<P>/scripts/lanes/profile-settings.sh` |
+| `T3_PI_AGY_PROFILES` | `<P>/scripts/t3/antigravity-profiles.sh` |
+| `T3_PI_CODEX_PROFILES` | `<P>/scripts/codex/codex-profiles.sh` |
+| `T3_PI_EMPTY_OK` | `operator` |
+| `PLUGIN_PROFILES_REGISTRY` | `<P>/scripts/lanes/plugin-profiles.json` |
+| `PLUGIN_PROFILES_ADAPTERS` | `<P>/scripts/guardrails/himmel-adapters.json` |
+| `HIMMEL_PROFILE_REPO` | `<P>` |
+| `HIMMEL_PROFILE_SETTINGS_DIR` | `$HOME/.himmel/launch-profiles` |
+| `T3_AP_REGISTRY` | `<P>/scripts/t3/antigravity-profiles.json` |
+| `T3_AP_PLUGIN_PROFILES` | `<P>/scripts/lanes/plugin-profiles.json` |
+| `T3_AP_ADAPTER` | `<P>/scripts/hooks/antigravity-hook-adapter.sh` |
+| `T3_AP_BACKSTOP` | `<P>/scripts/antigravity/install-antigravity-backstop.sh` |
+| `HIMMEL_AGY_SKILL_CACHE` | `$HOME/.himmel/cache/agy-skills` |
+| `T3_CP_REGISTRY` | `<P>/scripts/codex/codex-profiles.json` |
+| `T3_CP_AGY_PROFILES` | `<P>/scripts/t3/antigravity-profiles.sh` |
+| `HIMMEL_CODEX_PROFILE_ROOT` | `$HOME/.himmel/codex-profiles` |
+| `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
+| `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
+| `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
+| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home (no home is then refreshed under it, and no child sees it) |
+
+`$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
+dropped before any child runs, and no child reads a global or system git config file.
+
+Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
+`T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
+(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch).
+
+Not covered: a caller that edits the code it runs, or sets a variable that makes bash, node or the
+loader run other code (`PATH`, `NODE_OPTIONS`, `BASH_ENV`).
+
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`).
+`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN15`, `C1` and `C2`).
 
 The chief-thread scripts (`t3-send.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests
