@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: CLAUDE.md lets the two proof lines stand in any commit of a branch, the check that reads them accepts a later commit, and CLAUDE.md stays within its size limit.
+# evidence: CLAUDE.md lets the two proof lines stand in any commit of a branch that is not a merge, the check that reads them accepts a later commit, and CLAUDE.md stays within its size limit.
 # mutate: limits/soft.tsv::rule texts the operator approved that day
 # not-shown: the push hooks around that check, and whether an agent follows the sentence (https://github.com/yotamleo-org/Himmel)
 # verify: fix
@@ -23,6 +23,8 @@ git init -q "$w/repo" || fail "no scratch repository"
 cd "$w/repo" || fail "no scratch folder"
 git config user.name driver || fail "no name"
 git config user.email driver@example.invalid || fail "no address"
+git config commit.gpgSign false || fail "signing is not off in the scratch repository"
+git config core.hooksPath "$w/no-hooks" || fail "no empty hooks folder"
 git commit -q --allow-empty -m base || fail "no base commit"
 base="$(git rev-parse HEAD)" || fail "no base"
 echo 'echo one' > a.sh
