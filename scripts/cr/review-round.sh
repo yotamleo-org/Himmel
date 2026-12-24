@@ -1980,7 +1980,7 @@ EOF_SNAP
         fi
         [ "$l8" = "**GO** for head \`$want\`." ] || [ "$l8" = "**GO** for head \`$want\`" ] || continue
         go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name" || continue
-        if printf '%s' "$snap" | go_header_lines /dev/stdin | grep -qx 'delta: no-op'; then
+        if grep -qx 'delta: no-op' <<< "$(printf '%s' "$snap" | go_header_lines /dev/stdin)"; then
             echo "review-round: $qid/$name is a carry record, not a review - it never stands in for the critics; a judge rules on $want itself, or /pr-check runs there" >&2
             continue
         fi

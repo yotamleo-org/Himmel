@@ -662,6 +662,15 @@ fi
 jg_clear 14 "13392 the clear takes no carry record as the judge GO -> exit 14"
 rm -rf "$tmp"
 
+jg_case
+rm -f "$jg_bucket/j8/judge.md"
+jg_gov j9 "delta-noop-$B" GO "$B" 2026-11-29T04:10:00Z "delta: no-op" "delta-judged: $sha" "delta-class: none" "delta-main: $(git -C "$tmp" rev-parse main)" "" "$(printf '%0200000d' 0)"
+jg_hand
+if [ "$jg_rc" -ne 0 ] && grep -qF "j9/delta-noop-$B is a carry record, not a review" "$jg_home/hand.err"; then pass; else
+    fail "13392 a carry record longer than a pipe holds is read the same (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+fi
+rm -rf "$tmp"
+
 jg_sup_case ci
 jg_expect 0 "9a a ci NO-GO at the head superseded by a signed same-head GO"
 if [ "$jg_out" = "sup1/judge" ]; then pass; else fail "9a the superseding GO is the one taken (out=$jg_out)"; fi
