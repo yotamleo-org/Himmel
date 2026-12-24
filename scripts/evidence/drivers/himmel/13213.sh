@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: himmelctl config sets, reads back and resets status.operatorView in a scratch home, unset reads off, and a value other than on or off is refused with nothing written.
+# evidence: himmelctl config sets, reads back and resets status.operatorView in a scratch config folder, unset reads off, and a value other than on or off is refused with nothing written.
 # verify: fix
 # mutate: scripts/himmelctl/bin.js::if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(
 # not-shown: the Status page, which does not read the setting yet (https://github.com/yotamleo-org/Himmel/blob/main/docs/configuration.md), a station's own settings file, and macOS
@@ -11,7 +11,7 @@ repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
 w="$(mktemp -d "${TMPDIR:?}/ev-13213.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 command -v node >/dev/null 2>&1 || fail "node is missing"
-mkdir -p "$w/home" "$w/conf"
+mkdir -p "$w/home" "$w/conf" || fail "no scratch folders"
 conf="$w/conf/himmel.conf"
 
 cfg() {
