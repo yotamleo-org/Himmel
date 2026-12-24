@@ -45,7 +45,7 @@ Keep this order: the pass is zero-loss only when every rail below holds.
    drop them (Jira, git history and the `sessions/` captures keep them). Work
    still to be done gets its home first (step 3). Only the reusable gotcha /
    decision compounds.
-6. **Run in a dedicated session.** A hurried inline trim loses recall hooks,
+6. **Run in a dedicated session, on Sonnet or a larger model.** A hurried inline trim loses recall hooks,
    and the judgement (what compounds, what is disposable) deserves its own
    context. When the size warning fires mid-task: note it, finish the task,
    run the `himmel-ops:memory-compound` skill in its own session. (Adding a genuinely new entry
@@ -155,8 +155,6 @@ into its prompt. It checks each line against main and returns one row per line t
 must change: `wrong`, `open work`, `in the repo`, `repo gap` or `history`, with
 evidence. A line with no row stays as it is. For each file it also returns the
 durable core in 1–3 lines, with its theme and `[[wikilinks]]`, for step 3.
-
-Readers write nothing.
 
 ### 3. Propagation review + Land (single-writer synthesis)
 Write the exact text of every protected line the readers returned to
