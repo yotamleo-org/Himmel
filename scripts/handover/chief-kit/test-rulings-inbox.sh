@@ -195,7 +195,7 @@ fi
 K="$W/clock"; mkdir -p "$K" "$W/badclock"
 printf '#!/bin/sh\nexit 1\n' > "$W/badclock/date"; chmod +x "$W/badclock/date"
 rc=0; err="$(PATH="$W/badclock:$PATH" bash "$SUT" add --bucket "$K" --line 'an invented rule' --words-file "$w" 2>&1)" || rc=$?
-same "A1 a clock that fails: exit 1, Operator rule:, and nothing is handed in" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$(find "$K" -type f | wc -l | tr -d ' ')" "1/1/0"
+same "A1 a clock that fails: exit 1, Operator rule:, and nothing is handed in" "$rc/$(printf '%s\n' "$err" | grep -c 'the time cannot be read.*Operator rule:')/$(find "$K" -type f | wc -l | tr -d ' ')" "1/1/0"
 
 N="$W/name-taken"; NI="$N/specs/decisions/inbox"; mkdir -p "$NI" "$W/lateln"
 printf 'the finished words of another session\n' > "$W/other.done"
@@ -212,6 +212,20 @@ same "A2 the finished file of the other session is unchanged and alone" "$(cmp -
 run list --bucket "$N"
 same "A2 list shows the words handed in meanwhile" "$rc/$out" "0/$NI/$stamp-2.txt"
 
+Z="$W/closed-at-once"; mkdir -p "$Z" "$W/quickln"
+cat > "$W/quickln/ln" <<'LN'
+#!/bin/sh
+"$LATE_LN" "$@" || exit
+for target; do :; done
+[ ! -e "$LATE_ONCE" ] || exit 0
+: > "$LATE_ONCE"
+PATH="$LATE_PATH" bash "$LATE_SUT" "done" "$target" --as 12 --bucket "$LATE_BUCKET" >/dev/null 2>&1
+LN
+chmod +x "$W/quickln/ln"
+was="$PATH"
+rc=0; out="$(LATE_ONCE="$W/quick-once" LATE_SUT="$SUT" LATE_BUCKET="$Z" LATE_PATH="$was" LATE_LN="$(command -v ln)" PATH="$W/quickln:$pin:$PATH" bash "$SUT" add --bucket "$Z" --line 'an invented rule' --words-file "$w" 2>"$W/err")" || rc=$?
+same "A2 words the chief keeps while add still runs are not handed in a second time" "$rc/$out/$(find "$Z" -type f)" "0/$Z/specs/decisions/inbox/$stamp-1.txt/$Z/specs/decisions/inbox/$stamp-1.txt.done"
+
 foreign() {
     local name="$1" bucket="$W/foreign-$2" waits
     mkdir -p "$bucket"
@@ -224,6 +238,8 @@ foreign() {
         linked) { sed -n '1,4p' "$waits"; echo 'kept as: 12'; sed '1,4d' "$waits"; } > "$bucket/copy"; ln -s "$bucket/copy" "$waits.done" ;;
         folder) mkdir "$waits.done" ;;
         cut) { sed -n '1,4p' "$waits"; echo 'kept as: 12'; echo; } > "$waits.done" ;;
+        blank) { sed -n '1,4p' "$waits"; echo 'kept as: '; sed '1,4d' "$waits"; } > "$waits.done" ;;
+        pipe) mkfifo "$waits.done" ;;
     esac
     run "done" "$waits" --as 12 --bucket "$bucket"
     same "A2 $name is there already: done refuses and the words still wait" "$rc/$(bytes_kept "$waits" "$w")" "1/same"
@@ -236,6 +252,25 @@ foreign "a finished file that is a link to nothing" link
 foreign "a finished file that is a link to the right words" linked
 foreign "a folder with the name of the finished file" folder
 foreign "a finished file without the words" cut
+foreign "a finished file that does not say what the words are kept as" blank
+foreign "a pipe with the name of the finished file" pipe
+
+V="$W/late-pipe"; mkdir -p "$V" "$W/pipegrep"
+run add --bucket "$V" --line 'an invented rule' --words-file "$w"
+waits="$out"
+{ sed -n '1,4p' "$waits"; echo 'kept as: 12'; sed '1,4d' "$waits"; } > "$waits.done"
+cat > "$W/pipegrep/grep" <<'GREP'
+#!/bin/sh
+rm -f "$LATE_DONE"; mkfifo "$LATE_DONE"
+exec "$LATE_GREP" "$@"
+GREP
+chmod +x "$W/pipegrep/grep"
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    rc=0; LATE_DONE="$waits.done" LATE_GREP="$(command -v grep)" PATH="$W/pipegrep:$PATH" "$_TIMEOUT_BIN" 20 bash "$SUT" list --bucket "$V" >/dev/null 2>&1 || rc=$?
+    same "A2 a finished file that turns into a pipe while list looks at it does not hold list up" "$rc" "0"
+else
+    echo "SKIP - A2 a finished file that turns into a pipe: no timeout command here"
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP - A2 a closed folder above the inbox: this runs as root"

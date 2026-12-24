@@ -1133,6 +1133,27 @@ s77="$root/tester/swap77/DEMO-nextleg-${today}A-chief.md"
 check "12377 A4 a waiting file that becomes a link after the list is not followed, and the document says it could not be read" \
     "$(grep -c 'words only this user may read' "$s77" 2>/dev/null)/$(para77 "$s77" | grep -c '^> could not be read: ')" "0/1"
 
+mkdir -p "$root/tester/move77" "$tmp/private77d"
+f77m="$(add77 session-m "$root/tester/move77" "$tmp/words77b")"
+cp "$tmp/private77" "$tmp/private77d/${f77m##*/}"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nbash "%s" "$@" || exit\n[ "$1" != list ] || { mv "%s" "%s.away" && ln -s "%s" "%s"; }\n' "$tmp/rib77" "${f77m%/*}" "${f77m%/*}" "$tmp/private77d" "${f77m%/*}" > "$rib"
+new77 move77
+cp "$tmp/rib77" "$rib"
+m77="$root/tester/move77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 an inbox that becomes a link after the list is not followed either" \
+    "$(grep -c 'words only this user may read' "$m77" 2>/dev/null)/$(para77 "$m77" | grep -c '^> could not be read: ')" "0/1"
+
+mkdir -p "$root/tester/temp77" "$tmp/latetemp"
+add77 session-t "$root/tester/temp77" "$tmp/words77b" >/dev/null
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nmade="$("%s" "$@")" || exit\nfor last; do :; done\ncase "$last" in *-chief.md.XXXXXX) rm -f "$made"; ln -s "%s" "$made" ;; esac\nprintf "%%s\\n" "$made"\n' "$(command -v mktemp)" "$tmp/private77" > "$tmp/latetemp/mktemp"
+chmod +x "$tmp/latetemp/mktemp"
+PATH="$tmp/latetemp:$PATH" new77 temp77
+check "12377 A4 a scratch file beside the document that becomes a link does not lead the chief into another file" \
+    "$(cat "$tmp/private77" 2>/dev/null)/$(grep -c '^> A second invented rule\.$' "$root/tester/temp77/DEMO-nextleg-${today}A-chief.md" 2>/dev/null)" "words only this user may read/1"
+printf 'words only this user may read\n' > "$tmp/private77"
+
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP - 12377 A4 a closed folder above the inbox: this runs as root"
 else
