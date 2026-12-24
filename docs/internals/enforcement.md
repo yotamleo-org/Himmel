@@ -1353,8 +1353,8 @@ then authenticated only by its trusted bundle signature.
 **Stations.** `scripts/lib/station-id.cjs` names a station: `.station.id` in
 `~/.himmel/config.json`, else the short host name. `ledger-append.sh` stamps it
 on every row it creates, and on signed lineage. A lineage row with a malformed
-id does not verify; one without the field still does. The `judge-go` and
-`evidence` rows stay unstamped and local.
+id does not verify; one without the field still does. The `judge-go` rows
+stay unstamped and local.
 
 **Floor stamps.** A new floor stamp is v3: the signature also covers
 `station_id`. A foreign station's stamp verifies only against

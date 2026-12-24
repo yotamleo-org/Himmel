@@ -552,8 +552,8 @@ if grep -Eq '^(route_id|route-session):' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a route field; pass --route-id and the writer records it" >&2
     exit 2
 fi
-if grep -Eq '^delta(-judged|-class)?:' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a delta:, delta-judged: or delta-class: line; --delta-noop <judged-head> makes the writer record them" >&2
+if grep -Eq '^delta(-judged|-class|-main)?:' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a delta:, delta-judged:, delta-class: or delta-main: line; --delta-noop <judged-head> makes the writer record them" >&2
     exit 2
 fi
 if grep -Eq '^open-threads-ok:' "$EVIDENCE"; then
@@ -831,6 +831,10 @@ if [ -n "$DNOOP" ]; then
     dn_class=$(in_reviewed bash "$ANCHOR/scripts/handover/chief-kit/delta-class.sh" --qid "$QID" "$DNOOP" "$HEAD" 2>/dev/null) || dn_class=trust # swallow-ok: a failed classifier reads trust, which refuses, on this line
     if [ "$dn_class" != none ]; then
         echo "write-verdict: --delta-noop refused - delta-class.sh classifies $DNOOP..$HEAD as '$dn_class', not none; a judge must rule on it (run from the repo under review); nothing written" >&2
+        exit 2
+    fi
+    if ! dn_main=$(in_reviewed go_clean_main_merge . "$DNOOP" "$HEAD"); then
+        echo "write-verdict: --delta-noop refused - $dn_main; nothing written" >&2
         exit 2
     fi
     dn_th="" dn_tb=""
@@ -1111,7 +1115,7 @@ if ! {
     { [ -z "$ROUTE_SESSION" ] || printf 'route-session: %s\n' "$ROUTE_SESSION"; } &&
     { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
     { [ -z "$BIND_FROM" ] || printf 'bound-from: %s\nbound-source-sha256: %s\nbound-pr-head: %s\nbound-by: write-verdict --bind; no new judgement\n' "$BIND_FROM" "$BIND_SHA" "$BIND_PRHEAD"; } &&
-    { [ -z "$DNOOP" ] || printf 'delta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$DNOOP"; } &&
+    { [ -z "$DNOOP" ] || printf 'delta: no-op\ndelta-judged: %s\ndelta-class: none\ndelta-main: %s\n' "$DNOOP" "$dn_main"; } &&
     { [ -z "$THREADS_NOTE" ] || printf 'open-threads-ok: %s\n' "$THREADS_NOTE"; } &&
     printf '\n' &&
     { [ -z "$REVIEWED" ] || printf 'reviewed-head: %s\nbound-by: write-verdict --bind-reviewed; the delta from the reviewed head is test-path-only or comment-only\n\n' "$REVIEWED"; } &&

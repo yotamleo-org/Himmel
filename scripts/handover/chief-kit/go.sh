@@ -128,7 +128,7 @@
 #      `delta: no-op` verdict (write-verdict.sh --delta-noop) that go-gate.sh's
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
-#      every hop of its chain as `none` (a trust-path or judged-finding delta); or any
+#      every hop of its chain as `none` (a trust-path or judged-finding delta) or a hop is no clean merge of main; or any
 #      read error on that path, or an unresolvable verdict scope: a real judge must rule;
 #      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
 #      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
@@ -581,7 +581,7 @@ fi
 
 # a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
 # while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
-# the delta of every hop of its chain still classifies none. A real GO at the head is
+# the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
 # or any read error refuses: it needs a real judge.

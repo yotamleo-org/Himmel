@@ -123,6 +123,7 @@ merge_case() {
     sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
     git -C "$tmp" checkout -q main
     sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk"
+    git -C "$tmp" update-ref refs/remotes/origin/main refs/heads/main
     git -C "$tmp" checkout -q feat/x
     git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "merge_case: merge-forward"
     git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
@@ -299,17 +300,9 @@ tests_carried() { case "$LAST_CLEAR_OUT" in *"TRIVIAL-DESCENDANT branch="*) retu
 
 tests_only_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
-run_clear "$tmp" 0 "7g a tests-only tip with no row of its own takes the tests-only carry -> exit 0"
-if tests_carried; then pass; else fail "7g: the tests-only carry must audit TRIVIAL-DESCENDANT (got: $LAST_CLEAR_OUT)"; fi
-rm -rf "$tmp"
-
-tests_only_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
-before=$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")
-run_clear "$tmp" 16 "7i a red check-ci on a tests-only tip -> exit 16"
-if [ -n "$before" ] && [ "$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "7i: only a merge-forward carry may write before check-ci"; fi
+run_clear "$tmp" 14 "7g a tests-only tip with no row of its own needs its own review -> exit 14"
+if tests_carried; then fail "7g: a tests-only tip takes no carry (got: $LAST_CLEAR_OUT)"; else pass; fi
+if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "7g: a refused clear must leave no carry row"; fi
 rm -rf "$tmp"
 
 for _kind in delegation preflight blast comments; do
@@ -658,6 +651,16 @@ jg_expect() {
     if [ "$jg_rc" -eq "$want" ]; then pass; else fail "$label: judge-go wants rc $want (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"; fi
     if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -eq 1 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
 }
+
+jg_case
+rm -f "$jg_bucket/j8/judge.md"
+jg_gov j9 "delta-noop-$B" GO "$B" 2026-11-29T04:10:00Z "delta: no-op" "delta-judged: $sha" "delta-class: none" "delta-main: $(git -C "$tmp" rev-parse main)"
+jg_hand
+if [ "$jg_rc" -ne 0 ] && grep -qF "j9/delta-noop-$B is a carry record, not a review" "$jg_home/hand.err"; then pass; else
+    fail "13392 a signed carry record stands in for no critic (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+fi
+jg_clear 14 "13392 the clear takes no carry record as the judge GO -> exit 14"
+rm -rf "$tmp"
 
 jg_sup_case ci
 jg_expect 0 "9a a ci NO-GO at the head superseded by a signed same-head GO"

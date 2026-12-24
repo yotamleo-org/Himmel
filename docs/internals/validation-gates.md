@@ -547,7 +547,7 @@ changed. The costs and rates were measured over the 663 PRs merged from
 | G1 `/pr-check` panel, codex included | the increment since the last counted round | 0.27 min median, 0.60 p90 | 63% of rounds record a finding | the increment only ([Review rounds](#review-rounds)) |
 | G2 targeted suites, local, sandboxed | the suites the delta reaches, run before the push when a fix changes a test | the suites' own run time; the rest go to CI | 24 of 33 sampled shard failures are suites the final diff names; shards are 62% of first CI failures | only the suites the delta reaches; item 19 carries an unchanged suite's PASS from an ancestor |
 | G3 CodeRabbit | the PR head | none of ours; the first thread comes a median 23 min after open | 14% of PRs get a thread | its own incremental review |
-| G4 judge on the diff | the delta since the judged head, prior findings, the coverage section | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a `none` delta after a GO (`delta-class.sh`, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `trust` or a failed read |
+| G4 judge on the diff | the whole change at the head (`git diff origin/main...<head>`), prior findings, the coverage section; after an earlier verdict also what is new since it. The GO counts for that head only | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a clean merge of main after a GO (`delta-class.sh` prints `none` and `review-round.sh clean-merge-forward` proves the merge, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `none`, `trust` or a failed read |
 | G5 full CI | the head's tree | 17.9 min median, plus about 2 min queue | about 36% of runs have a failed job | always (the floor) |
 | G6 record check, `ready-check.sh --only 7 <pr>` | the PR body, commits and ticket | seconds | 5% of NO-GO bodies name only record items | always |
 | G7 GO | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: a GO binds one head |
@@ -565,7 +565,9 @@ the PR's stale CI run (§7).
 later round reviews only the increment since the head the last counted round ran on (`review-round.sh start` prints
 it; the whole PR rides along as context). The increment's class decides what the round costs:
 
-- **carried**: a clean merge of the base into the reviewed head. No panel, nothing counted.
+- **carried**: a clean merge of the remote default branch into the reviewed head, proved by comparing the head's tree
+  with git's own merge of the two. No panel, nothing counted. It is the only head that counts as reviewed without a
+  round or a judge GO of its own.
 - **free** (`tests`, `comments`, `merge-resolution`, `fix`): the panel runs, nothing is counted. A free increment is
   at most 80 diff lines, a PR gets at most five, and past the cap the round blocks only on Critical or escape-class
   findings. `tests` is test paths only; `comments` is comment or blank lines only (a `#` line inside a heredoc counts

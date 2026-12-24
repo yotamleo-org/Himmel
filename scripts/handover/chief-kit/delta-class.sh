@@ -15,8 +15,8 @@
 #            of a CR-ledger finding recorded at the judged head, or a merge in the delta
 #            resolved a conflict or changed what a plain remerge gives (its non-empty
 #            remerge-diff is PR-authored code no judge has read; a merge that resolved only a plugin version line, scripts/lib/version-bump-only.sh, is not). Needs a judge.
-#   none     neither. The chief may record a `delta: no-op` verdict
-#            (write-verdict.sh --delta-noop) instead of dispatching a judge.
+#   none     neither. Needs a judge too, unless the new head is a clean merge of main
+#            (review-round.sh clean-merge-forward): then write-verdict.sh --delta-noop carries the GO.
 # It FAILS CLOSED: any read error (unreadable trust list, verdict or ledger, an
 # unknown sha, a bad regex, no verdict given) prints trust, never none; so does a
 # new head that does not descend from the judged head. A trust

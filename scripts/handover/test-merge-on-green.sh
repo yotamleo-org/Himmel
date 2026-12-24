@@ -2865,6 +2865,31 @@ MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d
 assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
 no_merge_call "11770-d: no merge call"
+cp "$GO_ROOT/.locks/go/77.$GO_SHA" "$GO_ROOT/plain-go"
+printf 'pr=77\nhead=%s\ntrust-reviewed=J\ncontract=yes\nmac=%s\n' "$GO_SHA" "$(bash -c '. "$1"; go_mac 77 "$2" owner/repo J yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$GO_SHA")" > "$GO_ROOT/.locks/go/77.$GO_SHA"
+git -C "$GO_READY_REPO" update-ref refs/heads/mog-carry "$GO_SHA"
+mog_carry_setup() {
+    local vf
+    mog_nogo_setup "$1" && cp "$SCRIPT_DIR/../lib/git-clean.sh" "$1/scripts/lib/git-clean.sh" && git -C "$1" fetch -q "$GO_READY_REPO" refs/heads/mog-carry || return 1
+    vf="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts/J/delta-noop-$GO_SHA.md"
+    mkdir -p "$(dirname "$vf")"
+    # shellcheck disable=SC2016  # literal backticks in the verdict line
+    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "$GO_OLD" > "$vf"
+    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" J "$3"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "delta-noop-$GO_SHA" < "$vf")" >> "$vf"
+}
+mog_carry_run() {
+    MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_carry_setup HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+        run_mog "$1" "$2" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+    rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
+}
+MOG_NOGO="" mog_carry_run 17 "13392 V11: a GO that rests on a carry record from before the rule → exit 17"
+assert_err_has "13392 V11: stderr says why" "names no main commit"
+assert_err_has "13392 V11: stderr names the way on" "ask your chief for a judge at this head and a fresh GO"
+assert_audit_has "13392 V11: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
+no_merge_call "13392 V11: no merge call"
+MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_carry_run 0 "13392 W3: the judge's own GO at the head beside that carry record → merged"
+assert_audit_has "13392 W3: MERGED recorded" "MERGED repo="
+mv "$GO_ROOT/plain-go" "$GO_ROOT/.locks/go/77.$GO_SHA"
 nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
 assert_audit_has "11770-e: MERGED recorded" "MERGED repo="

@@ -517,14 +517,20 @@ printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- read the
     cd "$DREPO" && git -c init.defaultBranch=main init -q && git config user.email t@t && git config user.name t \
         && git config commit.gpgsign false && printf '^scripts/ci/\n' > scripts/ci/ci-trust-paths.txt \
         && seq 1 10 > src/a.txt && printf 'c\n' > docs/c.md && git add -A && git commit -qm base \
-        && git update-ref refs/remotes/origin/main HEAD
+        && git update-ref refs/remotes/origin/main HEAD \
+        && printf 'j\n' > docs/judged.md && git add -A && git commit -qm "the judged change"
 ) || fail "delta fixture repo"
 DJ="$(git -C "$DREPO" rev-parse HEAD)"
+DB="$(git -C "$DREPO" rev-parse HEAD~1)"
 : > "$DREPO/.git/cr-critic-scores.jsonl"
 dcommit() {
-    git -C "$DREPO" checkout -q --detach "$DJ" && mkdir -p "$(dirname "$DREPO/$1")" && cat > "$DREPO/$1" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm "change $1" && git -C "$DREPO" rev-parse HEAD
+    git -C "$DREPO" checkout -q --detach "${2:-$DJ}" && mkdir -p "$(dirname "$DREPO/$1")" && cat > "$DREPO/$1" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm "change $1" && git -C "$DREPO" rev-parse HEAD
 }
 NDOC="$(printf 'more\n' | dcommit docs/c.md)"
+MT="$(printf 'm\n' | dcommit docs/m.md)^{tree}"
+DM="$(printf 'm\n' | dcommit docs/m.md "$DB")"
+git -C "$DREPO" update-ref refs/remotes/origin/main "$DM"
+NMERGE="$(git -C "$DREPO" commit-tree -p "$DJ" -p "$DM" -m "Merge main" "$MT" </dev/null)"
 NSRC="$(seq 1 10 | awk 'NR==3 { $0 = "three" } 1' | dcommit src/a.txt)"
 NCI="$(printf 'x\n' | dcommit scripts/ci/x.sh)"
 NHOOK="$(printf 'x\n' | dcommit src/hooks/h.sh)"
@@ -552,7 +558,10 @@ drun() {
     dj_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
 }
 dspec r1 101 "$NDOC" - 1;      drun r1
-if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a none delta after a GO is refused with the --delta-noop line"; else fail "delta none rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && [ "$(jf effort)" = "medium" ] && pass "delta: a none delta after a GO that is no merge of main dispatches a judge" || fail "delta none rc=$dj_rc model=$(jf model) effort=$(jf effort): $(cat "$WORK/dj.err")"
+has "delta: that judge reads the whole change" "$(jf prompt)" "git diff origin/main...$NDOC"
+dspec r1m 101 "$NMERGE" - 1;   drun r1m
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a clean merge of main after a GO is refused with the --delta-noop line"; else fail "delta clean merge rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
 dspec r2 102 "$NSRC" - 0;      drun r2
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a finding delta after a GO runs on sonnet" || fail "delta finding rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NSRC" ] && pass "delta: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "delta: finding delta first line: $(jf prompt | head -n 1)"

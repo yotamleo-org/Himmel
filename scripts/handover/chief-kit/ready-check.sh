@@ -54,7 +54,7 @@
 #      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
 #   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
 #      <head-sha> with status "ok": a critic avail row (not claude,
-#      claude-floor or codex-adv), or an evidence/judge-go/dependabot-go row for
+#      claude-floor or codex-adv), or a judge-go/dependabot-go row for
 #      this PR branch (dependabot-go: scripts/cr/dependabot-go.sh, a signed judge
 #      GO at this head on a Dependabot manifest-only PR). Another station's row in scope counts only when an imported, signed bundle covers it, and a PASS names the stations.
 #   5. Some non-merge commit of the PR carries the attestation trailers the
@@ -1263,7 +1263,8 @@ else
                 fromjson? | select(.head == $h and .status == "ok") |
                 select((.kind == "avail" and (.model | type) == "string" and .model != ""
                         and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
-                    or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
+                    or ((.kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true
+                            and ((.source // "") | tostring | contains("/delta-noop-") | not)))
                         and $b != "" and .branch == $b
                         and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
                 (.station_id // "local")' 2>/dev/null)
@@ -1276,8 +1277,8 @@ else
                     and ((.repo // "") | ascii_downcase) == $r
                     and (.source | type) == "string" and .source != ""
                     and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
-                    and ((.delta // "") == "" or .delta == "no-op")) |
-                [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' 2>/dev/null)
+                    and (.delta // "") == "") |
+                [.source, .source_sha256] | @tsv' 2>/dev/null)
             n_cf=0
             [ "${n_plain:-0}" -lt 1 ] || cf_sources=""
             if [ -n "$cf_sources" ]; then
@@ -1297,32 +1298,10 @@ else
                     cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
                     cf_vdir="$cf_rt/$cf_sc/verdicts"
                     cf_ok=0
-                    while IFS=$'\t' read -r cf_src cf_digest cf_delta cf_rhead cf_rsrc cf_rdigest; do
+                    while IFS=$'\t' read -r cf_src cf_digest; do
                         [ -n "$cf_src" ] || continue
                         cf_sup="" cf_valid=0
                         case "$cf_src" in
-                            (judge:*/delta-noop-*)
-                                [ "$cf_delta" = "no-op" ] || continue
-                                cf_ref=${cf_src#judge:}
-                                cf_qid=${cf_ref%%/*}
-                                case "$cf_qid" in
-                                    (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
-                                esac
-                                [ "${cf_ref#*/}" = "delta-noop-$SHA" ] || continue
-                                if ! cf_proof=$(go_cf_noop_root "$cf_rt" "$cf_qid" "$PR" "$ledger_branch" "$PWD" "$SHA" "$cf_anc" 2>&1); then
-                                    printf '%s\n' "$cf_proof"
-                                    continue
-                                fi
-                                read -r _ cf_p_noop cf_p_rname cf_p_rsha cf_p_rhead _ <<< "$cf_proof"
-                                if [ "$cf_p_noop" != "$cf_digest" ]; then
-                                    echo "no-op digest differs from the ledger row"
-                                    continue
-                                fi
-                                if [ "judge:$cf_qid/$cf_p_rname" != "$cf_rsrc" ] || [ "$cf_p_rsha" != "$cf_rdigest" ] || [ "$cf_p_rhead" != "$cf_rhead" ]; then
-                                    echo "root binding differs from the ledger row"
-                                    continue
-                                fi
-                                cf_valid=1 ;;
                             (judge:*/*)
                                 cf_ref=${cf_src#judge:}
                                 cf_qid=${cf_ref%%/*}
@@ -1389,6 +1368,15 @@ else
                         | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                     | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                         and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
+                item4_seen=$item4_anc item4_anc=""
+                while IFS= read -r item4_h; do
+                    [ -n "$item4_h" ] || continue
+                    if bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" >/dev/null 2>&1; then
+                        item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                    else
+                        cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
+                    fi
+                done <<< "$(printf '%s\n' "$item4_seen" | sort -u)"
                 n=0
                 [ -z "$item4_anc" ] || n=$(printf '%s\n' "$item4_anc" | wc -l | tr -d ' ')
             fi
@@ -1436,7 +1424,7 @@ else
                 fi
                 echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok$item4_sfx"
             else
-                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
+                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound judge-go row for $SHA with status=ok ($ledger)"
                 [ -z "${cf_notes:-}" ] || printf '       %s\n' "${cf_notes//$'\n'/; }"
                 mark_fail
             fi

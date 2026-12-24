@@ -217,6 +217,7 @@ scripts/cr/test-anchor-handoff.sh	pr	trust-path
 scripts/cr/test-artifact-critic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-class-recurrence.sh	local	behaviour suite, backfilled
 scripts/cr/test-claude-floor-review.sh	pr	trust-path
+scripts/cr/test-clean-main-merge.sh	pr	trust-path
 scripts/cr/test-clear-cr-marker.sh	pr	trust-path
 scripts/cr/test-coderabbit-yaml-carveouts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-cr-guarded-closure.sh	pr	catch:2878
@@ -460,6 +461,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	local	behaviour suite, 0 cat
 scripts/handover/chief-kit/test-pr-stall.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-priority-prune.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-queue-prune.sh	local	behaviour suite, new
+scripts/handover/chief-kit/test-read-version.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path

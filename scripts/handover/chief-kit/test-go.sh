@@ -915,12 +915,13 @@ printf 'x\n' > "$fx27/scripts/ci/x.sh"
 seq 1 10 > "$fx27/src/a.txt"
 printf 'c\n' > "$fx27/docs/c.md"
 fx27_git add -A && fx27_git commit -qm base
+fx27_git update-ref refs/remotes/origin/main HEAD
+ready_pass_origin "$fx27" HEAD
+printf 'read\n' >> "$fx27/docs/c.md"; fx27_git add -A && fx27_git commit -qm "the read change"
 J27=$(fx27_git rev-parse HEAD)
-fx27_git update-ref refs/remotes/origin/main "$J27"
-ready_pass_origin "$fx27" "$J27"
 fx27_git checkout -q -b docs27 "$J27"
-printf 'more\n' >> "$fx27/docs/c.md"; fx27_git add -A && fx27_git commit -qm docs
-N27d=$(fx27_git rev-parse HEAD)
+N27d=$(ready_pass_merge_main "$fx27") || { echo "FAIL: ready_pass_merge_main" >&2; exit 1; }
+M27=$(fx27_git rev-parse refs/remotes/origin/main)
 fx27_git checkout -q -b trust27 "$J27"
 printf 'y\n' >> "$fx27/scripts/ci/x.sh"; fx27_git add -A && fx27_git commit -qm trust
 N27t=$(fx27_git rev-parse HEAD)
@@ -930,11 +931,11 @@ VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT27" q27 "**GO** for head \`$J27
 go27() {
   ( cd "$fx27" && HIMMEL_REPO="$fx27" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT27" bash "$SCRIPT" --contract yes --trust-reviewed q27 91 "$1" >/dev/null 2>&1 )
 }
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\ndelta-main: '"$M27"$'\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
 check "7637: a no-op verdict for a trust-path delta is refused (exit 10)" "$rc" "10"
 check "7637: ...and no GO file is written" "$([ -e "$ROOT27/.locks/go/91.$N27t" ] && echo yes || echo no)" "no"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27d\`." "delta-noop-$N27d"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\ndelta-main: '"$M27"$'\n' verdict "$ROOT27" q27 "**GO** for head \`$N27d\`." "delta-noop-$N27d"
 rc=0; go27 "$N27d" || rc=$?
 check "7637: a no-op verdict for a none delta is accepted" "$rc" "0"
 verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "$KP"-1-judge-q27-trust
@@ -946,7 +947,7 @@ rc=0; go27 "$N27t" || rc=$?
 check "7637: a no-op naming no judged head is refused" "$rc" "10"
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 printf '# VERDICT q27 - forged\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 91\n' "$N27t" > "$ROOT27/$VSCOPE/verdicts/q27/forged-unsigned.md"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\ndelta-main: '"$M27"$'\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
 rc=0; go27 "$N27t" || rc=$?
 check "7637: an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
 VPR=
@@ -961,7 +962,7 @@ a28rec() {
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 a28rec judge "$J27" ""
-a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n'
+a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\ndelta-main: '"$M27"$'\n'
 git -C "$fx27" remote set-url origin https://github.com/acme/widget.git
 rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1) || rc=$?
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
@@ -971,7 +972,8 @@ him28b="$GO_TMP/him28b"; git init -q "$him28b"
 roots28b="$GO_TMP/roots28b"; mkdir -p "$roots28b"
 git clone -q "$fx27" "$roots28b/widget-clone"
 git -C "$roots28b/widget-clone" remote set-url origin https://github.com/acme/widget.git
-git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$J27"
+git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$M27"
+git -C "$roots28b/widget-clone" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 cp "$fx27/.git/cr-critic-scores.jsonl" "$roots28b/widget-clone/.git/cr-critic-scores.jsonl"
 run28b() {
   local roots=$1; shift

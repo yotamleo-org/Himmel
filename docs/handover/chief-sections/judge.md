@@ -113,7 +113,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `judge-ladder.sh breakglass <class>` routes it to the operator at once.
 - **A per-page docs review is a helper, not a judge**: it goes to `sonnet` per the
   helper table in [`running-a-chief.md`](../running-a-chief.md#helper-subagents).
-- **A later push needs a judge only when its delta does**: after a judge's GO,
+- **A later push needs a judge, unless it only merges main cleanly**: a GO counts for the exact head the
+  judge read. After a judge's GO,
   `bash scripts/handover/chief-kit/delta-class.sh --qid <qid> <judged head> <new head>`,
   run in the checkout holding both commits, prints one word and always exits 0:
   `trust` (a changed file, either name of a rename, matches `scripts/ci/ci-trust-paths.txt`
@@ -124,7 +125,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   regex) prints `trust`, never `none`. The judge names its findings in the verdict file as `finding: <path>[:<n>[-<m>]]` lines
   (no line numbers means the whole file; the line holds nothing else, and any other line starting
   `finding:` reads `trust`); a NO-GO that names none classifies `finding`.
-  `trust` and `finding` get a judge as before. On `none` skip the judge. First write the
+  All three get a judge. The one exception is a `none` whose new head is a clean merge of main into the
+  judged head: `bash scripts/cr/review-round.sh clean-merge-forward <judged head> <new head>` exits 0 and
+  prints the merged main commit (git's own merge of the two gives the same tree, byte for byte). A test-only
+  or comment-only commit, a version bump and a resolved conflict all need a judge. For the clean merge, first write the
   evidence file with the Write tool under `/tmp/claude-<uid>/` (a heredoc, `printf` or redirect
   is refused): plain lines, for example the `delta-class.sh` output, and none of the lines the
   writer refuses (`model:`, `effort:`, `delta:`, `prior:`, `flipped:` and the rest). Copy `<m>`
@@ -139,12 +143,15 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   it matches no allow rule, so in auto mode the classifier decides it. If both spellings are
   refused, dispatch an ordinary judge with `"delta_class": "none"` (Opus), never a
   `finding` brief. The writer re-runs the classifier, refuses
-  (exit 2) unless it prints `none`, and signs `delta: no-op`, `delta-judged: <sha>` and
-  `delta-class: none` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
+  (exit 2) unless it prints `none` and the merge is proved, and signs `delta: no-op`, `delta-judged: <sha>`,
+  `delta-class: none` and `delta-main: <main commit>` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
   the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
-  classifier whenever a head's only GO is a no-op and refuses (exit 10) unless it still prints
-  `none`, so a trust-path delta cannot merge on a no-op.
+  classifier and the merge proof whenever a head's only GO is a no-op and refuses (exit 10) unless both
+  hold; `merge-on-green.sh` asks again at the merge (exit 17). A record with no `delta-main:` line is from
+  before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
+  refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
+  `git fetch origin`.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
@@ -160,7 +167,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `delta-class.sh --qid <its qid> <that head> <head>` in the current checkout, so run it in the
   checkout that holds both commits. Leave `delta_class` out: `finding` runs on Sonnet with the
   `ROUTE: judge re-judge finding <head>` first line (takes no `tier`, refuses another model), `trust` keeps Opus, and
-  `none` is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
+  `none` is dispatched like a first judge (Opus, medium, the whole change), except a clean merge of main,
+  which is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
   `none` counts as `finding`, since a NO-GO head cannot carry a no-op. A declared
   `"delta_class": "finding"` that the classifier prints as `trust` is refused.
   `"delta_class": "none"` is only for the fallback above, when both no-op spellings are refused: it
@@ -194,8 +202,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   block: `class:` (`first`, `trust` or `finding`), `brief:` (the judge's prompt as a file) and
   `agent-input:` (the Agent object). Pass the `agent-input` object unchanged as the Agent call;
   do not run `delta-class.sh` or the generator first. A moved head or a short head that does not match it, a title
-  with no ticket key, a same-head NO-GO with no re-judge flag or a delta that classifies `none` exits non-zero with ONE reason line (for
-  `none` the generator's line names the `--delta-noop` write to run); fix that, never hand-build
+  with no ticket key, a same-head NO-GO with no re-judge flag or a clean merge of main exits non-zero with ONE reason line (for
+  the merge the generator's line names the `--delta-noop` write to run); fix that, never hand-build
   the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
   not touched. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:

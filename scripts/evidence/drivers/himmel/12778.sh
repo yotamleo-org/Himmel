@@ -32,6 +32,7 @@ sed 's/^l4$/L4/' "$r/c.txt" > "$w/c.new" || fail "main edit"
 cp "$w/c.new" "$r/c.txt" || fail "main edit"
 g commit -qam upstream || fail "main commit"
 base="$(g rev-parse --verify HEAD)" || fail "base"
+g update-ref refs/remotes/origin/main "$base" || fail "origin/main"
 g checkout -q feat/x || fail "branch"
 g merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "merge-forward"
 tip="$(g rev-parse --verify HEAD)" || fail "tip"
@@ -53,7 +54,7 @@ EOF
 cat > "$r/bin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
-    *"--json headRefName,baseRefOid"*) echo '{"headRefName":"feat/x","baseRefOid":"$base"}'; exit 0 ;;
+    *"--json headRefName"*) echo '{"headRefName":"feat/x","baseRefOid":"$base"}'; exit 0 ;;
     *"pr list"*"--head"*) echo "7 $tip"; exit 0 ;;
 esac
 exit 1

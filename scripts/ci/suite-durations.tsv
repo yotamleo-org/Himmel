@@ -299,6 +299,7 @@ scripts/cr/test-advisory-rows.sh	0
 scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
+scripts/cr/test-clean-main-merge.sh	10
 scripts/cr/test-clear-cr-marker.sh	534
 scripts/cr/test-coderabbit-yaml-carveouts.sh	0
 scripts/cr/test-cr-guarded-closure.sh	10
@@ -525,6 +526,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	1
 scripts/handover/chief-kit/test-pr-stall.sh	7
 scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
+scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
