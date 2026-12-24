@@ -115,8 +115,8 @@ broken_guard arm --force --dest "$DEST"
 sed 's/^45/# 45/' "$WORK/tab" > "$WORK/tab.off"; cp "$WORK/tab" "$WORK/tab.kept"; cp "$WORK/tab.off" "$WORK/tab"
 out="$(bash "$CAD" status 2>&1)"
 grep -q '^not armed' <<< "$out" && pass "an entry that is commented out reads not armed" || fail "commented entry: $out"
-bash "$CAD" disarm --dry-run >/dev/null 2>&1
-[ -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && pass "disarm --dry-run keeps the record of the schedule" || fail "dry-run disarm removed the record"
+bash "$CAD" disarm --dry-run >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && pass "disarm --dry-run exits 0 and keeps the record of the schedule" || fail "dry-run disarm rc=$rc, or it removed the record"
 cp "$HIMMEL_STATE_DIR/history-archive/armed" "$WORK/armed.kept"
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && cmp -s "$WORK/tab" "$WORK/tab.off" && pass "disarm of a commented-out entry forgets the schedule and leaves the line" || fail "disarm of a commented entry rc=$rc"
@@ -134,6 +134,39 @@ EOF
 chmod +x "$STUB/crontab-raced"
 HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-raced" bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 4 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && [ "$(runners)" = 0 ] && pass "an entry that is gone again when arm ends exits 4 and leaves no record" || fail "raced arm rc=$rc, $(runners) runners"
+ARMED="$HIMMEL_STATE_DIR/history-archive/armed"
+other="15 05 * * * \"$WORK/other-runner\" # HIMMEL-HistoryArchive"
+printf 'armed_ts=1\nolder_than=7\ndest=/other\n' > "$ARMED"; cp "$ARMED" "$WORK/armed.other"
+cat > "$STUB/crontab-replaced" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then cat "$WORK/tab"; exit 0; fi
+cat > /dev/null
+printf '%s\n' '$other' > "$WORK/tab"
+EOF
+chmod +x "$STUB/crontab-replaced"
+HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-replaced" bash "$CAD" arm --force --dest "$DEST" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 4 ] && cmp -s "$ARMED" "$WORK/armed.other" && [ "$(runners)" = 0 ] && pass "an arm that another arm replaced exits 4 and leaves the other schedule's record" || fail "replaced arm rc=$rc, $(runners) runners, record: $(cat "$ARMED" 2>&1)"
+cat > "$STUB/crontab-late" <<EOF
+#!/usr/bin/env bash
+if [ -e "$WORK/late" ]; then cat "$WORK/tab"; else : > "$WORK/late"; echo "no crontab for test" >&2; exit 1; fi
+EOF
+chmod +x "$STUB/crontab-late"
+HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-late" bash "$CAD" disarm >/dev/null 2>&1
+cmp -s "$ARMED" "$WORK/armed.other" && pass "a disarm that read an empty table keeps the record of a job armed since" || fail "disarm forgot a job that was armed meanwhile"
+: > "$WORK/tab"; rm -f "$ARMED"; mkdir "$ARMED"
+out="$(bash "$CAD" disarm 2>&1)"; rc=$?
+[ "$rc" -eq 4 ] && grep -q 'could not be removed' <<< "$out" && pass "a record that cannot be removed makes disarm exit 4" || fail "unremovable record rc=$rc: $out"
+rmdir "$ARMED"
+cat > "$STUB/crontab-unread" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then [ ! -e "$WORK/unread" ] || { echo "permission denied" >&2; exit 1; }; echo "no crontab for test" >&2; exit 1; fi
+cat > /dev/null
+: > "$WORK/unread"
+EOF
+chmod +x "$STUB/crontab-unread"
+out="$(HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-unread" bash "$CAD" arm --dest "$DEST" 2>&1)"; rc=$?
+[ "$rc" -eq 4 ] && ! grep -q 'cadence ARMED' <<< "$out" && pass "an arm whose entry cannot be read back exits 4 and does not say ARMED" || fail "unread arm rc=$rc: $out"
+rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}"; rm -f "$ARMED"
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && pass "an unknown verb exits 1" || fail "bogus verb rc=$rc"
 
@@ -241,6 +274,13 @@ has "exactly at the safe gap is still OK" "$out" "OK   C149-history-copy-schedul
 status_file "$(days_ago 1)" "$(days_ago 11)" 0 ok
 out="$(doctor)"
 has "one day past the safe gap is WARN" "$out" "WARN C149-history-copy-schedule"
+
+config 30; armed_since 1 20; status_file "$(days_ago 1)" "$(days_ago 1)" 0 ok
+out="$(doctor)"
+has "a corrected copy age whose first copy is still to come is WARN" "$out" "WARN C149-history-copy-schedule"
+has "its advice is to run the copy with the corrected age" "$out" " --older-than 20 "
+lacks "it does not ask for the re-arm that was already done" "$out" " --force"
+rm -f "$HIMMEL_STATE_DIR/history-archive/armed"; config 20
 
 retention 3650
 status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok

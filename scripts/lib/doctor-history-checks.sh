@@ -42,6 +42,10 @@ history_check_copy_schedule() {
     if [ -n "$dest" ]; then dest=$(printf '%q' "$dest"); else dest="<folder>"; fi
     fix="$tool run --dest $dest --older-than $plan   # then: $tool status"
     gap=$((retention - older))
+    if [ "$gap" -le 0 ] && [ "$plan" -lt "$retention" ]; then
+        emit WARN C149-history-copy-schedule "the last copy took only sessions older than $older days, not below the retention in force ($retention days); the schedule now uses $plan days but has not copied yet" "$fix"
+        return
+    fi
     if [ "$gap" -le 0 ]; then
         emit WARN C149-history-copy-schedule "the copy age ($older days) is not below the retention in force ($retention days): a session is deleted before it is old enough to copy" "re-arm with --older-than below $retention: $tool arm --dest $dest --older-than <days> --force"
         return
