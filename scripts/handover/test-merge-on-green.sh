@@ -3438,8 +3438,9 @@ ob_id() { printf '%s\n' "$ob_key" 91 "$1" "$2" "$3" | sha256sum | cut -d' ' -f1;
 ob_spool() { printf '%s' "$ob_tmp/$1/ts/owe-spool.jsonl"; }
 ob_merge() {
     local case="$1"; shift
-    mkdir -p "$ob_tmp/$case/ts" "$ob_tmp/$case/handover"
-    HIMMEL_CONSOLE_DOC='' HIMMEL_CONSOLE_NAME='' MOG_TS_DIR="$ob_tmp/$case/ts" HANDOVER_DIR="$ob_tmp/$case/handover" USER_SLUG=zed \
+    mkdir -p "$ob_tmp/$case/handover"
+    [ -n "${OB_TS:-}" ] || mkdir -p "$ob_tmp/$case/ts"
+    HIMMEL_CONSOLE_DOC='' HIMMEL_CONSOLE_NAME='' MOG_TS_DIR="${OB_TS:-$ob_tmp/$case/ts}" HANDOVER_DIR="$ob_tmp/$case/handover" USER_SLUG=zed \
         HANDOVER_REGISTRY="$ob_tmp/none.json" STUB_JIRA_BUILD=1 STUB_PR_TITLE="${STUB_PR_TITLE:-feat(jira): [ACME-374] reconciler}" STUB_NUM=91 \
         run_mog "$@"
 }
@@ -3529,9 +3530,17 @@ ob_lib() {
 ob_wrap_tool() {
     cat > "$1/scripts/handover/chief-kit/owed-events.py" <<EOF
 import os, sys
-if "--probe" in sys.argv:
+if {"--probe", "--identities", "--missing"} & set(sys.argv):
     os.execv(sys.executable, [sys.executable, "-I", "$SCRIPT_DIR/chief-kit/owed-events.py"] + sys.argv[1:])
 sys.exit(4)
+EOF
+}
+ob_fail_call() {
+    cat > "$1/scripts/handover/chief-kit/owed-events.py" <<EOF
+import os, sys
+if "$ob_fail_flag" in sys.argv:
+    sys.exit($ob_fail_rc)
+os.execv(sys.executable, [sys.executable, "-I", "$SCRIPT_DIR/chief-kit/owed-events.py"] + sys.argv[1:])
 EOF
 }
 ob_noisy_tool() {
@@ -3724,7 +3733,8 @@ TS_LIB_SRC="$ob_lib_relstate" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge
 
 ob_lib_noparse=$(ob_lib noparse 'ts_owed_lines() { return 1; }')
 ob_premerge r18 no 3
-TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r18 0 "10361 R18: a re-run whose owed-line parser fails writes an unread row and blames no body edit"
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r18 29 "10361 R18: a re-run whose owed-line parser fails after a counted merge writes an unread row and exits 29"
+assert_audit_has "10361 R18: the unread row is written" "owe=unread"
 assert_audit_lacks "10361 R18: no shortfall is audited" "OWE-RECONCILE-SHORT"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -3740,6 +3750,170 @@ if [ "$(id -u)" -ne 0 ]; then
 else
     echo "  SKIP: running as root — directory permissions do not stop root, so R16 and R17 cannot be constructed"
 fi
+
+ob_row() {
+    mkdir -p "$ob_tmp/$1/ts"
+    jq -nc '{ts:"t",event:"merge",key:"ACME-374",pr:"91",head:"abc123def456",repo:"owner/repo",contract:"no",result:"pending",stage:"pre-merge"} + '"$2" \
+        >> "$ob_tmp/$1/ts/status-events.jsonl"
+}
+ob_kinds() {
+    local got
+    got=$(jq -rs 'map(.kind) | join(",")' "$(ob_spool "$1")" 2>/dev/null)
+    if [ "$got" = "$2" ]; then pass; else fail "$3 (want kinds '$2', got '$got')"; fi
+}
+ob_texts() {
+    if jq -e -s --args 'map(.text) == $ARGS.positional' "${@:3}" < "$(ob_spool "$1")" >/dev/null 2>&1; then pass
+    else fail "$2 (spool: $(cat "$(ob_spool "$1")" 2>/dev/null))"; fi
+}
+ob_recorded() {
+    if jq -e -s --arg n "$2" --arg i "$3" 'map(select(.stage == "pre-merge")) | length == 1 and .[0].owed_n == $n and .[0].owed_ids == $i' \
+        "$ob_tmp/$1/ts/status-events.jsonl" >/dev/null 2>&1; then pass
+    else fail "$4 (status rows: $(cat "$ob_tmp/$1/ts/status-events.jsonl" 2>/dev/null))"; fi
+}
+ob_cov=$'## Ticket coverage\n- a: done\n'
+ob_new="another proof: owed $ob_arrow proof by $ob_d2"
+ob_swapped="$ob_cov- $ob_new"$'\n- '"$ob_operator"$'\n'
+ob_edit_body="$ob_cov- $ob_edited"$'\n- '"$ob_operator"$'\n'
+ob_ids="$(ob_id proof "$ob_d2" "$ob_proof"),$(ob_id operator "$ob_d3" "$ob_operator")"
+ob_unread_id=$(printf 'unread\n%s\n91\n' "$ob_key" | sha256sum | cut -d' ' -f1)
+ob_lib_noreader=$(ob_lib noreader 'unset -f ts_owed_lines')
+
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n1 29 "10361 N1: the spool write fails after the merge"
+ob_recorded n1 2 "$ob_ids" "10361 N1: the pre-merge row holds the identity of each owed line in body order"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n1 29 "10361 N1: a re-run whose body swapped one owed line for another exits 29"
+ob_texts n1 "10361 N1: the new line is in the spool" "$ob_new" "$ob_operator"
+assert_err_has "10361 N1: the message names one missing line" "1 of the 2 owed line(s)"
+assert_err_has "10361 N1: the message names the edit history" "edit history of the pull request's body"
+
+for ob_case in noparse noreader; do
+    ob_lib_v=$ob_lib_noparse
+    [ "$ob_case" = noparse ] || ob_lib_v=$ob_lib_noreader
+    MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge "n2-$ob_case" 29 "10361 N2: the spool write fails after the merge ($ob_case)"
+    TS_LIB_SRC="$ob_lib_v" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n2-$ob_case" 29 "10361 N2: an empty spool and no owed-line answer after a counted merge exits 29 ($ob_case)"
+    ob_kinds "n2-$ob_case" unread "10361 N2: one unread row is written ($ob_case)"
+    TS_LIB_SRC="$ob_lib_v" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n2-$ob_case" 29 "10361 N2: the next re-run still exits 29 ($ob_case)"
+    ob_kinds "n2-$ob_case" unread "10361 N2: there is still one unread row ($ob_case)"
+
+    STUB_PR_BODY="$ob_body" ob_merge "n3-$ob_case" 0 "10361 N3: the merge spools its lines ($ob_case)"
+    TS_LIB_SRC="$ob_lib_v" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n3-$ob_case" 0 "10361 N3: no owed-line answer while every recorded line is in the spool exits 0 ($ob_case)"
+    ob_kinds "n3-$ob_case" owed,owed "10361 N3: no unread row is added ($ob_case)"
+done
+
+STUB_PR_BODY="$ob_body" ob_merge n4 0 "10361 N4: the merge spools its lines"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n4 0 "10361 N4: a body with fewer lines exits 0 while every recorded line is in the spool"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n4 0 "10361 N4: a body with no owed line exits 0 while every recorded line is in the spool"
+ob_kinds n4 owed,owed "10361 N4: the spool is unchanged"
+
+TS_LIB_SRC="$ob_lib_noparse" MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n5 29 "10361 N5: the write of the unread row fails after the merge"
+ob_recorded n5 unread "$ob_unread_id" "10361 N5: the pre-merge row holds the identity of the unread row"
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n5 29 "10361 N5: a re-run that still cannot write the unread row exits 29"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n5 0 "10361 N5: a re-run whose body shows no owed line writes the unread row and exits 0"
+ob_kinds n5 unread "10361 N5: the unread row is in the spool"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n5 0 "10361 N5: a later re-run that reads lines exits 0"
+ob_kinds n5 unread,owed,owed "10361 N5: the lines it can read are written beside the unread row"
+
+ob_fail_flag=--missing
+for ob_fail_rc in 1 7; do
+    STUB_PR_BODY="$ob_body" ob_merge "n6-$ob_fail_rc" 0 "10361 N6: the merge spools its lines"
+    MOG_ANCHOR_SETUP=ob_fail_call STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n6-$ob_fail_rc" 29 "10361 N6: a look-up that ends with $ob_fail_rc and an empty answer exits 29"
+    assert_err_has "10361 N6: the message says the look-up failed" "could not be looked up"
+done
+ob_n=0
+for ob_case in "2=" "2=zz" "2=${ob_ids%%,*}" "2=$ob_ids," "2=$ob_ids,$ob_unread_id" "unread=" "=$ob_ids"; do
+    ob_n=$((ob_n + 1))
+    ob_row "n6b$ob_n" "{owed_n:\"${ob_case%%=*}\",owed_ids:\"${ob_case#*=}\"}"
+    STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n6b$ob_n" 29 "10361 N6: owed_n and owed_ids that do not fit exit 29 ($ob_case)"
+done
+
+ob_fail_flag=--identities
+for ob_fail_rc in 4 0; do
+    for ob_case in "" --dry-run; do
+        ob_n="n7-$ob_fail_rc$ob_case"
+        MOG_ANCHOR_SETUP=ob_fail_call STUB_PR_BODY="$ob_body" ob_merge "$ob_n" 26 "10361 N7: identities that cannot be computed refuse the merge (tool exit $ob_fail_rc $ob_case)" -- ${ob_case:+"$ob_case"}
+        assert_audit_has "10361 N7: the refusal has its own reason ($ob_n)" "REFUSED reason=partial-remainder-identities"
+        assert_err_has "10361 N7: the refusal has its own message ($ob_n)" "the identities of the owed lines could not be computed"
+        assert_err_lacks "10361 N7: the refusal blames no lock ($ob_n)" "held lock"
+        assert_gh_lacks "10361 N7: no pr merge call ($ob_n)" "pr merge"
+        if [ -z "$(find "$ob_tmp/$ob_n/ts" -mindepth 1)" ]; then pass; else fail "10361 N7: the refusal wrote under the state dir ($ob_n): $(find "$ob_tmp/$ob_n/ts")"; fi
+    done
+done
+
+ob_row n8a '{owed_n:"2"}'
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n8a 29 "10361 N8: an older row with a count and unreadable lines exits 29"
+ob_row n8b '{}'
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n8b 29 "10361 N8: an older row without a count and unreadable lines exits 29"
+ob_row n8c '{remainder:"owed"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n8c 29 "10361 N8: an older row that says owed and a body with no owed line exits 29"
+ob_row n8d '{remainder:"owed"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n8d 0 "10361 N8 control: an older row that says owed and a body with its lines exits 0"
+ob_spooled n8d "10361 N8 control: both rows are in the spool"
+ob_row n8e '{remainder:"remaining"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n8e 0 "10361 N8 control: an older row that says remaining and a body with no owed line exits 0"
+
+ob_n=0
+for ob_case in '{repo:"old-owner/old-name",owed_n:"2"}' '{repo:"old-owner/old-name"}'; do
+    ob_n=$((ob_n + 1))
+    ob_row "n9-$ob_n" "$ob_case"
+    STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge "n9-$ob_n" 29 "10361 N9: a row of the same number and head under another repository exits 29 ($ob_case)"
+    assert_err_has "10361 N9: the message names the recorded repository" "old-owner/old-name"
+    assert_err_has "10361 N9: the message names this repository" "owner/repo"
+    ob_spool_empty "n9-$ob_n" "10361 N9: nothing was spooled"
+done
+ob_row n9c '{repo:"old-owner/old-name",owed_n:"0"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n9c 0 "10361 N9 control: a row of another repository that counted no owed line exits 0"
+ob_row n9d '{owed_n:"2"}'
+ob_row n9d '{repo:"old-owner/old-name",owed_n:"2"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n9d 0 "10361 N9 control: a row for this repository decides beside one of another"
+ob_spooled n9d "10361 N9 control: both rows are in the spool"
+
+mkdir -p "$ob_tmp/n11/deadlog"
+: > "$ob_tmp/n11/file"
+ln -s "$ob_tmp/n11/gone" "$ob_tmp/n11/dead"
+ln -s "$ob_tmp/n11/gone" "$ob_tmp/n11/deadlog/status-events.jsonl"
+for ob_case in file dead dead/ts deadlog; do
+    OB_TS="$ob_tmp/n11/$ob_case" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n11 29 "10361 N11: a state folder that is no folder, or a log that leads nowhere, exits 29 ($ob_case)"
+    assert_err_has "10361 N11: the message says the status log cannot be read ($ob_case)" "cannot read the status log"
+done
+OB_TS="$ob_tmp/n11/none/ts" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n11 0 "10361 N15 control: a state folder that does not exist yet exits 0"
+if [ -e "$ob_tmp/n11/none" ]; then fail "10361 N15 control: the re-run created the state folder"; else pass; fi
+
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n12 29 "10361 N12: the spool write fails after the merge"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n12 0 "10361 N12 control: a re-run of the unchanged body exits 0"
+ob_spooled n12 "10361 N12 control: both rows are in the spool"
+
+TS_LIB_SRC="$ob_lib_noparse" STUB_PR_BODY="$ob_body" ob_merge n13 0 "10361 N13: a merge that cannot read its lines writes the unread row"
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n13 0 "10361 N13 control: a re-run finds the unread row and exits 0"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n13 0 "10361 N13 control: a re-run whose body shows no owed line exits 0"
+ob_kinds n13 unread "10361 N13 control: there is one unread row"
+
+ob_twice="$ob_cov- $ob_proof"$'\n- '"$ob_proof"$'\n'
+STUB_PR_BODY="$ob_twice" ob_merge n16 0 "10361 N16: a merge with the same owed line twice"
+head -n 1 "$(ob_spool n16)" > "$ob_tmp/n16/one"
+cp "$ob_tmp/n16/one" "$(ob_spool n16)"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_twice" ob_merge n16 0 "10361 N16 control: one row is enough for two equal lines"
+ob_kinds n16 owed "10361 N16 control: no second row is written"
+
+for ob_case in n17a n17b; do
+    ob_row "$ob_case" "{owed_n:\"1\",owed_ids:\"${ob_ids%%,*}\"}"
+    printf 'proof\t%s\tthe live proof\t%s\n' "$ob_d2" "$ob_proof" \
+        | python3 -I "$SCRIPT_DIR/chief-kit/owed-events.py" spool --spool "$(ob_spool "$ob_case")" --key ACME-374 --pr 91 --repo other/repo
+done
+STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n17a 0 "10361 N17 control: a line held only for another repository is written for this one"
+if jq -e -s 'map(.repo) == ["other/repo", "owner/repo"]' "$(ob_spool n17a)" >/dev/null 2>&1; then pass
+else fail "10361 N17 control: the spool holds one row per repository (spool: $(cat "$(ob_spool n17a)"))"; fi
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n17b 29 "10361 N17 control: when that write fails, the row of the other repository does not count"
+
+STUB_PR_BODY="$ob_body" ob_merge n18 0 "10361 N18: the merge spools its lines"
+MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_edit_body" ob_merge n18 29 "10361 N20 control: an edited line whose write fails exits 29"
+STUB_STATE=MERGED STUB_PR_BODY="$ob_edit_body" ob_merge n18 0 "10361 N18 control: an edited line is written as a new step and exits 0"
+ob_texts n18 "10361 N18 control: the spool holds the original lines and the edited one" "$ob_proof" "$ob_operator" "$ob_edited"
+
+TS_LIB_SRC="$ob_lib_noparse" MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n19 29 "10361 N19: the write of the unread row fails after the merge"
+TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n19 0 "10361 N19 control: a re-run that still cannot read writes the unread row and exits 0"
+ob_kinds n19 unread "10361 N19 control: there is one unread row"
+
+ob_row n21 '{repo:"old-owner/old-name",contract:"yes"}'
+STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n21 0 "10361 N21 control: a completing merge under another repository exits 0"
 rm -rf "$ob_tmp"
 
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \

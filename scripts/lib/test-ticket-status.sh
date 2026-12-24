@@ -412,8 +412,8 @@ check "10194 a missing reader is rc 3, never read as no path" "$?" 3
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$MRGH_LOG"
-case "$3" in 11) echo "OPEN h11" ;; 12) echo "MERGED h12" ;; 13) echo "MERGED h13" ;; 14) echo "MERGED other" ;;
-    16) case "$*" in *"--repo owner/r16"*) echo "MERGED h16" ;; *) echo "OPEN h16" ;; esac ;; *) exit 1 ;; esac
+case "$3" in 11) echo "OPEN 0000000000000000000000000000000000000011" ;; 12) echo "MERGED 0000000000000000000000000000000000000012" ;; 13) echo "MERGED 0000000000000000000000000000000000000013" ;; 14) echo "MERGED ffffffffffffffffffffffffffffffffffffffff" ;;
+    16) case "$*" in *"--repo owner/r16"*) echo "MERGED 0000000000000000000000000000000000000016" ;; *) echo "OPEN 0000000000000000000000000000000000000016" ;; esac ;; *) exit 1 ;; esac
 EOF
 export MRGH_LOG="$tmp/mrgh.log"
 chmod +x "$tmp/mrgh"
@@ -423,10 +423,10 @@ mrow() {
     printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","head":"%s","contract":"%s","result":"%s","stage":"%s"}\n' "$@" >> "$log"
 }
 : > "$log"
-mrow ACME-9101 11 h11 yes pending pre-merge
-mrow ACME-9102 12 h12 yes pending pre-merge
-mrow ACME-9103 13 h13 yes pending pre-merge
-printf '{"ts":"t","event":"merge","key":"ACME-9103","pr":"13","head":"h13","result":"not-merged","stage":"merge-failed"}\n' >> "$log"
+mrow ACME-9101 11 0000000000000000000000000000000000000011 yes pending pre-merge
+mrow ACME-9102 12 0000000000000000000000000000000000000012 yes pending pre-merge
+mrow ACME-9103 13 0000000000000000000000000000000000000013 yes pending pre-merge
+printf '{"ts":"t","event":"merge","key":"ACME-9103","pr":"13","head":"0000000000000000000000000000000000000013","result":"not-merged","stage":"merge-failed"}\n' >> "$log"
 mrow ACME-9104 14 h14 yes pending pre-merge
 mrow ACME-9105 15 h15 no pending pre-merge
 mrow ACME-9105 15 h15 no noop ""
@@ -448,8 +448,8 @@ ts_done_pending ACME-9101; check "merge-rows: ts_done_pending ignores an open PR
 ts_done_pending ACME-9102; check "merge-rows: ts_done_pending counts a pre-merge row of a merged PR" "$?" 0
 ts_done_pending ACME-9103; check "merge-rows: ts_done_pending ignores a not-merged PR" "$?" 1
 ts_partial_merge ACME-9105; check "merge-rows: ts_partial_merge reads the row that followed the pre-merge row" "$?" 0
-printf '{"ts":"t","event":"merge","key":"ACME-9106","pr":"16","head":"h16","repo":"owner/r16","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/repo.jsonl"
-printf '{"ts":"t","event":"merge","key":"ACME-9107","pr":"16","head":"h16","repo":"owner/other","contract":"yes","result":"pending","stage":"pre-merge"}\n' >> "$tmp/repo.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-9106","pr":"16","head":"0000000000000000000000000000000000000016","repo":"owner/r16","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/repo.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-9107","pr":"16","head":"0000000000000000000000000000000000000016","repo":"owner/other","contract":"yes","result":"pending","stage":"pre-merge"}\n' >> "$tmp/repo.jsonl"
 check "merge-rows: the read names the row's repo, so a same-numbered PR elsewhere is not credited" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -cE '"key":"[A-Z]+-910(6|7)"')" 1
 check "merge-rows: and only the row of the repo that merged is kept" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -c 'owner/r16')" 1
 : > "$MRGH_LOG"
@@ -673,7 +673,7 @@ ocell; r5; orow 3600 hold moved - '{"owner":"Bad Who","reason":"r"}'; TS_OWNER_H
 ochk "R13 a hold whose owner fails the pattern" "awaiting:chief:resume:$(iso_at 7200)"
 
 ocell; d6n; orow 90000 wrapped noop D6n
-orow 7200 merge pending - '{"pr":"11","head":"h11","contract":"no","stage":"pre-merge"}'; orow 60 sweep noop D6n
+orow 7200 merge pending - '{"pr":"11","head":"0000000000000000000000000000000000000011","contract":"no","stage":"pre-merge"}'; orow 60 sweep noop D6n
 ochk "X1 a pre-merge row whose PR is open is no anchor" "awaiting:chief:d6n:$(iso_at 90000)"
 ocell; owrap -; orow 3600 sweep miss - '{"stage":"merged-no-row","merged_pr":"5"}'
 ochk "X2 no merge row, a merged PR (D5c merged-no-row)" none
@@ -711,7 +711,7 @@ pk ACME-9403 7200 wrapped noop D6n; pk ACME-9403 3600 live deferred D5; pk ACME-
 pk ACME-9404 7200 wrapped noop D6n; pk ACME-9404 3600 pr-open moved D5
 pk ACME-9405 90000 wrapped noop D6n; pk ACME-9405 7200 hold moved D6n; pk ACME-9405 60 sweep noop D6n
 pk ACME-9406 3600 wrapped moved D6n
-pk ACME-9407 90000 wrapped noop D6n; pk ACME-9407 7200 merge pending - '{"pr":"11","head":"h11","contract":"no","stage":"pre-merge"}'; pk ACME-9407 60 sweep noop D6n
+pk ACME-9407 90000 wrapped noop D6n; pk ACME-9407 7200 merge pending - '{"pr":"11","head":"0000000000000000000000000000000000000011","contract":"no","stage":"pre-merge"}'; pk ACME-9407 60 sweep noop D6n
 pk ACME-9408 7200 wrapped noop D6n; pk ACME-9408 60 sweep noop D6n
 pk ACME-9409 7200 wrapped noop D6n; pk ACME-9409 3600 wrapped noop D5c
 parks=$(ts_park_since_rows "$plog")
@@ -897,7 +897,7 @@ cat > "$tmp/mrbin/gh" <<'EOF'
 printf '%s %s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" "$3" >> "$MR_TOK_LOG"
 [ -z "${MR_HANG:-}" ] || exec -a "mr-sleep-$MR_HANG" sleep 30
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${MR_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi
-[ "$1 $2" != "pr view" ] || echo "MERGED h12"
+[ "$1 $2" != "pr view" ] || echo "MERGED 0000000000000000000000000000000000000012"
 EOF
 chmod +x "$tmp/mrbin/gh"
 mr_t11() {
@@ -907,7 +907,7 @@ mr_t11() {
     env -u MERGE_ROWS_GH -u himmel_github_token_vm2 PATH="$tmp/mrbin:$PATH" GH_READ_ENV_ROOT="$root" MR_TOK_LOG="$tmp/mrtok.log" "$@" \
         python3 -I "$HERE/merge-rows-effective.py" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"'
 }
-printf '{"ts":"t","event":"merge","key":"ACME-9102","pr":"12","head":"h12","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/mr12.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-9102","pr":"12","head":"0000000000000000000000000000000000000012","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/mr12.jsonl"
 check "9479 T11: merge-rows keeps a merged PR's pre-merge row read through the router" "$(mr_t11 "$tmp/qroot")" 1
 check "9479 T11: merge-rows' PR read goes out on the read token" "$(grep -c '^ghp_TSREAD0123456789 pr view 12$' "$tmp/mrtok.log")" 1
 check "9479 T11 RED control: with no read token configured merge-rows reads on main" "$(mr_t11 "$tmp/qnoroot")" 1

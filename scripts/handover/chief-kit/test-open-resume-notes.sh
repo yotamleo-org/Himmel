@@ -48,7 +48,7 @@ echo $! > "$CHILD_PID_FILE"
 wait
 EOF
 printf '#!/usr/bin/env bash\nexit 2\n' > "$W/merge-fail"
-printf '#!/usr/bin/env bash\necho "OPEN abc"\n' > "$W/gh-open"
+printf '#!/usr/bin/env bash\necho "OPEN abc0000000000000000000000000000000000000"\n' > "$W/gh-open"
 chmod +x "$W/sweep" "$W/sweep-slow" "$W/sweep-term" "$W/merge-fail" "$W/gh-open"
 
 CN=0
@@ -287,7 +287,7 @@ run_owner "row17 merge fails"
 has "row 17: a merge seam that exits 2" "incomplete events-unreadable"
 newcase
 mknote DEMO-19-N19-a-2026-11-20-RESUME.md 2026-11-20T10:00:00Z; mkmirror DEMO-19 "In Progress" "In Progress"
-echo '{"ts":"2026-11-21T10:00:00Z","event":"merge","stage":"pre-merge","result":"pending","key":"DEMO-19","pr":"900","head":"abc","contract":"no"}' > "$E"
+echo '{"ts":"2026-11-21T10:00:00Z","event":"merge","stage":"pre-merge","result":"pending","key":"DEMO-19","pr":"900","head":"abc0000000000000000000000000000000000000","contract":"no"}' > "$E"
 MERGE_CMD=""
 run_owner "row17 real filter, PR open" "MERGE_ROWS_GH=$W/gh-open"
 has "row 17: a PR that never merged hides nothing (real filter)" "NOTE${TAB}DEMO-19${TAB}"

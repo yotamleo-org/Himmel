@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a merge whose owed lines cannot be written to the owe spool ends with exit 29 and says to re-run, a re-run writes only the rows the spool lacks, and the merge-rows helper warns with the ticket key on a garbled GitHub answer and on a PR that is not a number.
+# evidence: a merge whose owed lines cannot be written to the owe spool ends with exit 29 and says to re-run, a re-run writes only the rows the spool lacks, the look-up counts a recorded line that was replaced before the re-run as missing, and the merge-rows helper warns with the ticket key on a garbled GitHub answer and on a PR that is not a number.
 # verify: fix
-# mutate: scripts/handover/merge-on-green.sh:806
-# not-shown: the live merge call (https://cli.github.com/manual/gh_pr_merge) and the gate's refusals before it, the status-log row check, the ready-check item and the close reader's own refusal, which the unit suites cover
+# mutate: scripts/handover/merge-on-green.sh::out=$(python3 -I "$tool" spool --missing "$1"
+# not-shown: the live merge call (https://cli.github.com/manual/gh_pr_merge) and the gate's refusals before it, with the one for identities that cannot be computed; the status-log row check, the exit 29 of a whole re-run with a missing line, rows of older versions, a renamed repository, a state folder that is no folder, a MERGED answer without a full head, the ready-check item and the close reader's own refusal, which the unit suites cover
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -13,12 +13,12 @@ w="$(mktemp -d "${TMPDIR:?}/ev-10361.XXXXXX")" || fail "setup: no scratch direct
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/fh" "$w/state"
 export HOME="$w/fh" GIT_CONFIG_GLOBAL="$w/fh/.gitconfig" GIT_CONFIG_NOSYSTEM=1
-git config --global user.name t
-git config --global user.email t
+git config --global user.name fixture
+git config --global user.email fixture
 [ -f "$mog" ] && [ -f "$src/scripts/lib/merge-rows-effective.py" ] || fail "setup: no merge-on-green.sh or merge-rows-effective.py"
 
 extract() { awk -v f="$1" '$0 ~ "^" f "\\(\\) \\{" { on = 1 } on { print } on && /^}/ { exit }' "$mog"; }
-for fn in _merge_owe_spool _merge_owe_exit; do
+for fn in _merge_owe_spool _merge_owe_exit _merge_owe_ids_ok _partial_owed_identities _merge_owe_missing; do
     extract "$fn" > "$w/$fn.sh"
     [ -s "$w/$fn.sh" ] || fail "merge-on-green.sh has no $fn"
 done
@@ -32,10 +32,24 @@ export TICKET_STATUS_STATE_DIR="$w/state"
 . "$src/scripts/lib/ticket-status.sh"
 . "$w/_merge_owe_spool.sh"
 . "$w/_merge_owe_exit.sh"
-partial_body=\$(printf '## Ticket coverage\n- run the proof: owed -> proof by 2026-12-20\n- rotate the key: owed -> operator by 2026-12-21\n')
+partial_body=\$(printf '## Ticket coverage\n- run the proof: owed -> proof by 2026-12-20\n- %s: owed -> operator by 2026-12-21\n' "\${2:-rotate the key}")
 _merge_owe_spool ACME-1 91 owner/repo "\${1:-}"
 echo "owe=\$OWE_RESULT"
 _merge_owe_exit
+EOF
+
+cat > "$w/lookup.sh" <<EOF
+set -u
+himmel_repo="$src"
+export TICKET_STATUS_STATE_DIR="$w/state"
+. "$src/scripts/lib/ticket-status.sh"
+. "$w/_merge_owe_ids_ok.sh"
+. "$w/_partial_owed_identities.sh"
+. "$w/_merge_owe_missing.sh"
+lines=\$(printf '## Ticket coverage\n- run the proof: owed -> proof by 2026-12-20\n- rotate the key: owed -> operator by 2026-12-21\n' | ts_owed_lines) || exit 1
+ids=\$(_partial_owed_identities ACME-1 91 2 "\$lines") || exit 1
+missing=\$(_merge_owe_missing "\$ids" 2 owner/repo) || exit 1
+echo "recorded lines missing: \$missing"
 EOF
 
 spool="$w/state/owe-spool.jsonl"
@@ -76,6 +90,17 @@ bash "$w/harness.sh" if-absent > "$w/out" 2> "$w/err" || bad="$bad second-rerun-
 echo "   second: $(grep '^owe=' "$w/out") rows=$(wc -l < "$spool")"
 grep -q '^owe=present$' "$w/out" || bad="$bad not-present"
 [ "$(wc -l < "$spool")" -eq 2 ] || bad="$bad second-rows"
+
+echo "== one of the two lines is replaced before the re-run: the look-up finds the recorded one missing"
+: > "$spool"
+bash "$w/harness.sh" if-absent "renew the badge" > "$w/out" 2> "$w/err" || bad="$bad replaced-rerun-rc"
+bash "$w/lookup.sh" > "$w/look" 2> "$w/err" || bad="$bad replaced-lookup-rc"
+echo "   replaced: $(grep '^owe=' "$w/out") $(cat "$w/look")"
+grep -q '^recorded lines missing: 1$' "$w/look" || bad="$bad replaced-line-not-missed"
+bash "$w/harness.sh" if-absent > "$w/out" 2> "$w/err" || bad="$bad restored-rerun-rc"
+bash "$w/lookup.sh" > "$w/look" 2> "$w/err" || bad="$bad restored-lookup-rc"
+echo "   restored: $(grep '^owe=' "$w/out") $(cat "$w/look")"
+grep -q '^recorded lines missing: 0$' "$w/look" || bad="$bad restored-line-missed"
 
 echo "== the merge-rows helper on a garbled GitHub answer and on a PR that is not a number"
 printf '%s\n' '#!/bin/sh' "printf 'garbage\\n'" > "$w/gh"

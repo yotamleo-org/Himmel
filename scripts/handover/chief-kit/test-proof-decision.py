@@ -1412,6 +1412,32 @@ class ChiefDecision(unittest.TestCase):
                 r = self.effective(env, [self.pre_merge('77')])
                 self.assertEqual((bool(r.stdout), r.stderr), (kept, ''))
 
+    def test_10361_H9_a_state_without_a_full_head_warns_and_drops_the_row(self):
+        env = self.world()
+        for said in ('MERGED null', 'OPEN null', 'CLOSED null', 'MERGED abc0000', 'MERGED ' + 'g' * 40, 'MERGED ' + 'a' * 41):
+            with self.subTest(answer=said):
+                self.answer("printf '%s\\n' '" + said + "'")
+                r = self.effective(env, [self.pre_merge('77')])
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+                warned = self.warnings(r)
+                self.assertEqual(len(warned), 1, r.stderr)
+                self.assertIn(f"PR 77 answered '{said}'", warned[0])
+                self.assertTrue(warned[0].endswith(f' key={KP}-9848'), warned[0])
+
+    def test_10361_H10_a_state_without_a_full_head_refuses_the_close_of_its_own_key_and_of_no_other(self):
+        for said in ('MERGED null', 'OPEN null', 'MERGED abc0000'):
+            for key, refused in ((f'{KP}-9848', True), ('OTHER-1', False)):
+                with self.subTest(answer=said, key=key):
+                    env = self.world()
+                    (self.live / 'state' / 'status-events.jsonl').write_text('')
+                    self.merge(77, key=key, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+                    self.body(77, self.NO_CODE)
+                    self.answer("printf '%s\\n' '" + said + "'")
+                    r = self.decide('--check', env=env)
+                    self.assertEqual(r.returncode != 0, refused, r.stderr)
+                    if refused:
+                        self.assertIn(f"answered '{said}'", r.stderr)
+
     def test_10361_H4_a_garbled_answer_for_the_closing_ticket_refuses_the_close(self):
         env = self.world()
         self.merge(77, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')

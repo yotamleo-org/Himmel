@@ -18,7 +18,7 @@ run share a 45 s budget and ride the read token through gh-read.sh. MERGE_ROWS_G
 
 A row is dropped in silence only on a run's own `not-merged` row, or on GitHub's own answer: a well-formed `OPEN` or `CLOSED`
 state at any head, or `MERGED` at another head. Every other drop prints a `warn:` line on stderr whose last token is ` key=<KEY>`, once per key and PR: an rc-0 answer that is
-not two fields with a known state, an unreadable PR, a spent read budget, and a row whose PR is not a number. The exit code
+not a known state and a head of 40 lowercase hexadecimal characters (`MERGED null` is not one), an unreadable PR, a spent read budget, and a row whose PR is not a number. The exit code
 and stdout do not change; a reader that cannot tolerate a dropped row (proof-validate.py) reads the warning and its key.
 Usage: merge-rows-effective.py [<status-events.jsonl>]   (stdin when no file)
 """
@@ -46,6 +46,7 @@ GH_READ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gh-read.sh')
 
 
 STATES = ('OPEN', 'CLOSED', 'MERGED')
+HEAD_RE = re.compile(r'[0-9a-f]{40}')
 
 
 def merged_on_github(pr, head, repo, cache):
@@ -68,7 +69,7 @@ def merged_on_github(pr, head, repo, cache):
                              env=dict(os.environ, GH_READ_TIMEOUT=str(max(1, int(bound) - 1))))
         if out.returncode == 0:
             parts = out.stdout.split()
-            if len(parts) == 2 and parts[0] in STATES:
+            if len(parts) == 2 and parts[0] in STATES and HEAD_RE.fullmatch(parts[1]):
                 ok = parts[0] == 'MERGED' and (not head or parts[1] == head)
             else:
                 said = ' '.join(parts)[:80]

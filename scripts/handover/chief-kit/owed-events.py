@@ -24,11 +24,18 @@ project's spooled rows into the bucket's ledger, claiming each row before adding
       identity), prints how many it appended, and exits 6 when it appended none
   owed-events.py spool --probe --spool <file> [--status-log <file>]
       writes nothing: exit 0 when the spool (and the status log) could be written now, 4 when not
+  owed-events.py spool --identities --key <KEY> --pr <n> [--unread]
+      stdin: the same lines as a write; prints the identity each line gets, one per line in their order (one for
+      --unread), and opens no spool
+  owed-events.py spool --missing <id>[,<id>...] --spool <file> --repo <owner/name>
+      writes nothing; prints each given identity that no valid owed or unread row of that repository holds, one per
+      line: exit 0 when none is missing, 7 when one is (also without a spool file)
   owed-events.py drain --bucket <dir> --spool <file> --project <KEY> --handover-root <dir> [--chief <name>]
                            drains the project's spooled rows into the bucket's ledger and prints {"spool_bad": [...]}
   owed-events.py spool --check --spool <file>      prints the line numbers that do not parse
   owed-events.py spool --drop <line>[,<line>...] --spool <file>
-Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written, 6 --if-absent found every row already held.
+Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written, 6 --if-absent found every row already held,
+7 --missing found an identity the spool does not hold.
 OWE_SPOOL_LOCK_WAIT (seconds, default 10) bounds every wait for the spool lock.
 """
 import argparse
@@ -224,9 +231,33 @@ def spool_probe(opt):
     return 0
 
 
+def spool_held(fd, repo):
+    rows = [spool_row(line) for _, line in spool_lines(spool_read(fd)) if line.strip()]
+    return {row['identity'] for row in rows if row is not None and row['kind'] in ('owed', 'unread') and row['repo'] == repo}
+
+
+def spool_missing(opt):
+    held = set()
+    try:
+        fd = spool_lock_current(opt.spool, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            held = spool_held(fd, opt.repo)
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
+        return 4
+    missing = [identity for identity in opt.missing.split(',') if identity not in held]
+    for identity in missing:
+        print(identity)
+    return 7 if missing else 0
+
+
 def spool_main(argv):
     parser = argparse.ArgumentParser(prog='owed-events.py spool')
-    parser.add_argument('--spool', required=True)
+    parser.add_argument('--spool')
     parser.add_argument('--key')
     parser.add_argument('--pr', type=int)
     parser.add_argument('--repo')
@@ -236,9 +267,24 @@ def spool_main(argv):
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--status-log')
     parser.add_argument('--if-absent', action='store_true')
+    parser.add_argument('--identities', action='store_true')
+    parser.add_argument('--missing')
     opt = parser.parse_args(argv)
     if opt.status_log and not opt.probe:
         parser.error('--status-log goes with --probe')
+    if opt.identities:
+        if opt.spool is not None or opt.repo is not None or opt.probe or opt.check or opt.drop is not None or opt.if_absent or opt.missing is not None:
+            parser.error('--identities is a call of its own')
+        if not opt.key or opt.pr is None:
+            parser.error('--identities needs --key and --pr')
+    elif opt.spool is None:
+        parser.error('spool needs --spool')
+    if opt.missing is not None:
+        if opt.key is not None or opt.pr is not None or opt.unread or opt.probe or opt.check or opt.drop is not None or opt.if_absent:
+            parser.error('--missing is a call of its own')
+        if not opt.repo or not re.fullmatch(r'[0-9a-f]{64}(,[0-9a-f]{64})*', opt.missing):
+            parser.error('--missing takes identities of 64 hexadecimal characters like <id> or <id>,<id>, and needs --repo')
+        return spool_missing(opt)
     if opt.probe:
         if opt.key is not None or opt.pr is not None or opt.repo is not None or opt.check or opt.drop is not None or opt.if_absent or opt.unread:
             parser.error('--probe is a call of its own')
@@ -251,7 +297,7 @@ def spool_main(argv):
         if opt.drop is not None and not re.fullmatch(r'[1-9][0-9]*(,[1-9][0-9]*)*', opt.drop):
             parser.error('--drop takes line numbers like 2 or 2,4')
         return spool_edit(opt, {int(n) for n in opt.drop.split(',')} if opt.drop else set())
-    if not opt.key or opt.pr is None or not opt.repo:
+    if not opt.identities and (not opt.key or opt.pr is None or not opt.repo):
         parser.error('spool needs --key, --pr and --repo')
     ts = utc_stamp()
     rows = []
@@ -259,7 +305,12 @@ def spool_main(argv):
         identity = hashlib.sha256(('unread\n%s\n%d\n' % (opt.key, opt.pr)).encode()).hexdigest()
         rows.append(dict(kind='unread', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, identity=identity))
     else:
-        for line in sys.stdin.read().split('\n'):
+        try:
+            lines = sys.stdin.read()
+            lines.encode()
+        except UnicodeError:
+            parser.error('an owed line is not valid UTF-8')
+        for line in lines.split('\n'):
             if not line.strip():
                 continue
             fields = line.split('\t', 3)
@@ -271,6 +322,10 @@ def spool_main(argv):
                             capability='read-only proof worker' if who == 'proof' else who)
             rows.append(dict(kind='owed', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, who=who, due=due,
                              ask=ask, text=text, identity=identity, metadata=metadata))
+    if opt.identities:
+        for row in rows:
+            print(row['identity'])
+        return 0
     if not rows:
         return 6 if opt.if_absent else 0
     try:
@@ -281,12 +336,8 @@ def spool_main(argv):
         return 4
     try:
         if opt.if_absent:
-            held = set()
-            for _, line in spool_lines(spool_read(fd)):
-                row = spool_row(line) if line.strip() else None
-                if row is not None and row['kind'] in ('owed', 'unread'):
-                    held.add((row['identity'], row.get('repo')))
-            rows = [r for r in rows if (r['identity'], opt.repo) not in held]
+            held = spool_held(fd, opt.repo)
+            rows = [r for r in rows if r['identity'] not in held]
             if not rows:
                 return 6
         spool_append(fd, b''.join(spool_line(r) for r in rows))

@@ -56,7 +56,7 @@
         "19": { "class": "refusal", "meaning": "anchor unreadable: fails closed" },
         "21": { "class": "result", "meaning": "trust-path gate: PR touches a trust path or cannot be proven not to; routed to the chief" },
         "22": { "class": "refusal", "meaning": "main-red gate: main's CI state cannot be established (run list unreadable, a full window with no completed run, or a re-run whose previous attempt is unreadable); a red main alone no longer refuses a PR whose own CI passed" },
-        "29": { "class": "retry", "meaning": "merged, owed lines not spooled or not checkable, or the PR body shows fewer owed lines than the merge counted; a re-run on this station writes what it can" },
+        "29": { "class": "retry", "meaning": "merged, but an owed line the merge recorded is not in the owe spool, or a re-run could not check or write one; a re-run on this station writes the lines the PR body still shows, a line gone from the body is added by hand" },
         "30": { "class": "refusal", "meaning": "interaction gate: an early, late, final or retry call or tip check refused the merge (or could not answer) under enforce, or the tip moved after the last gate result; nothing merged" }
       }
     },

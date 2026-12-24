@@ -1266,18 +1266,18 @@ cat > "$WORK/pm-state/status-events.jsonl" <<EOF
 {"ts":"t","event":"merge","key":"$KP-9101","pr":"4376","head":"h76","contract":"no","result":"noop"}
 {"ts":"t","event":"merge","key":"$KP-9101","pr":"4330","head":"ccc","contract":"yes","result":"moved"}
 {"ts":"t","event":"merge","key":"$KP-9102","pr":"4399","head":"ddd","contract":"no","result":"noop"}
-{"ts":"t","event":"merge","key":"$KP-9101","pr":"4360","head":"g60","contract":"no","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"$KP-9101","pr":"4370","head":"g70","contract":"no","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"$KP-9101","pr":"4380","head":"g80","contract":"no","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"$KP-9101","pr":"4380","head":"g80","result":"not-merged","stage":"policy-refused"}
+{"ts":"t","event":"merge","key":"$KP-9101","pr":"4360","head":"0000000000000000000000000000000000000060","contract":"no","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-9101","pr":"4370","head":"0000000000000000000000000000000000000070","contract":"no","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-9101","pr":"4380","head":"0000000000000000000000000000000000000080","contract":"no","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-9101","pr":"4380","head":"0000000000000000000000000000000000000080","result":"not-merged","stage":"policy-refused"}
 EOF
 cat > "$WORK/mrgh-stub.sh" <<'EOF'
 #!/usr/bin/env bash
 # the merge-rows filter's gh seam: `pr view <n> --json state,headRefOid --jq ...`; PR 4380 answers MERGED, so only its not-merged row keeps it out
 case "$3" in
-    4360) echo "OPEN g60" ;;
-    4370) echo "MERGED g70" ;;
-    4380) echo "MERGED g80" ;;
+    4360) echo "OPEN 0000000000000000000000000000000000000060" ;;
+    4370) echo "MERGED 0000000000000000000000000000000000000070" ;;
+    4380) echo "MERGED 0000000000000000000000000000000000000080" ;;
     *) exit 1 ;;
 esac
 EOF

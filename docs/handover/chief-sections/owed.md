@@ -280,19 +280,39 @@ claim, so re-spooling a PR is safe. Rows never leave the spool on their own.
 Before the merge call, `merge-on-green.sh` refuses (exit 26) a partial merge whose owed lines
 cannot be recorded: a line holding a unit separator (the ledger refuses it on every drain) or
 a due date that is not `YYYY-MM-DD`, a spool or status log it cannot write right now
-(`owed-events.py spool --probe` writes nothing), a pre-merge row that did not land, or a
-missing owed-line helper in the anchor's `ticket-status.sh`. Nothing has merged then.
+(`owed-events.py spool --probe` writes nothing), owed lines whose identities cannot be
+computed (`spool --identities`), a pre-merge row that did not land, or a missing owed-line
+helper in the anchor's `ticket-status.sh`. Nothing has merged then. The pre-merge row keeps the
+number of owed lines (`owed_n`) and the identity of each (`owed_ids`), or the identity of the
+`unread` row when the lines could not be read.
 When the spool write fails after the merge, the run ends with exit 29, not 0: the PR merged,
 its owed lines are not in the spool. Re-run the same command on this station, with the same
 state dir: a re-run of a merged PR reads the key and contract from its own pre-merge row, and
 `spool --if-absent` writes only the rows the spool lacks. The audit line
 `OWE-RECONCILED ... owe=<none|spooled:<n>|present|unread>` says what it did, and a further
 re-run finds `present`. `unread` means the owed-line reader failed while the spool was
-writable. A re-run also exits 29 when it cannot read the status log or the PR body, or the
-anchor lacks a helper it needs, and when the PR body now shows fewer owed lines than the merge
-counted (`OWE-RECONCILE-SHORT`): it writes the lines still there, and you add a row by hand for
-each line that was removed. Two runs at the same time can leave duplicate spool rows, which the
-drain ignores.
+writable; a re-run of such a merge writes the `unread` row if it is absent, and the lines it
+can read beside it.
+
+After the write, the re-run looks up every identity the merge recorded
+(`owed-events.py spool --missing`). When all of them are in the spool it ends with 0, also when
+the body now shows fewer lines or its owed lines cannot be read. When one is missing it ends
+with 29 (`OWE-RECONCILE-MISSING`) and says how many: someone changed or removed that line
+before it was written. Its text is not stored, so read it in the edit history of the PR body
+and add the step by hand. Later re-runs of that PR still end with 29, and nothing waits for
+them. When the lines cannot be read and one is missing, the re-run also writes one `unread` row.
+A line that was only edited after the merge is written as a new step beside the old one.
+
+A re-run also ends with 29 when it cannot read the status log or the PR body, when the look-up
+fails, when the recorded identities do not fit the count, when the anchor lacks a helper it
+needs, when the ledger cannot record a line, and when the only pre-merge row with owed lines
+for this PR number and head names another repository (the repository was renamed after the
+merge; the message names both). A state folder that is a file, or a link without a target
+anywhere on the way to the status log, counts as a status log it cannot read; a state folder
+that does not exist yet does not. A pre-merge row of an older version holds no identities: then
+lines that cannot be read end with 29, and so does a body that shows fewer owed lines than the
+row counted, or none where the row says `remainder=owed` (`OWE-RECONCILE-SHORT`). Two runs at
+the same time can leave duplicate spool rows, which the drain ignores.
 
 A spool line the drain cannot read or add prints
 `ACTION owed-spool-bad=<line numbers>` (`=file` when the spool itself cannot be read or
