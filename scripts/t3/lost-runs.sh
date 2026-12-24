@@ -83,7 +83,7 @@ SQL = {
     "runs": "SELECT run_id, ordinal, status, requested_at, completed_at, json_extract(payload_json, '$.startedAt'), "
             "json_extract(payload_json, '$.restartCancelledBackgroundWork'), json_type(payload_json, '$.startedAt') "
             f"FROM {P}runs INDEXED BY {P}runs_thread_ordinal_idx WHERE thread_id = ?",
-    "lists": "SELECT provider_thread_id, provider_session_id, json_extract(payload_json, '$.pendingBackgroundTasks') "
+    "lists": "SELECT provider_thread_id, provider_session_id, json_extract(payload_json, '$.pendingBackgroundTasks'), driver "
              f"FROM {P}provider_threads INDEXED BY {P}provider_threads_thread_idx WHERE thread_id = ?",
     "session": f"SELECT status FROM {P}provider_sessions WHERE provider_session_id = ?",
     "questions": f"SELECT status, kind, created_at FROM {P}runtime_requests INDEXED BY {P}runtime_requests_thread_status_idx "
@@ -187,8 +187,11 @@ class T3:
                 shaped(work, (), LOSS)
         begun = [r for r in runs if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
         tasks, active_list = {}, body.get("activeProviderThreadId")
-        for list_id, session_id, pending in self.rows("lists", thread_id):
+        active = any(r["status"] in ACTIVE for r in runs)
+        for list_id, session_id, pending, driver in self.rows("lists", thread_id):
             if active_list in (None, list_id):
+                if pending is None and driver == "claudeAgent" and not active and self.session(session_id):
+                    shaped((), ("pendingBackgroundTasks",))
                 for task in json.loads(pending or "[]"):
                     shaped(task, ("taskId", "kind"), TASK)
                     tasks.setdefault(task["taskId"], {
@@ -196,7 +199,7 @@ class T3:
                         "run": task.get("runId") or "-", "session": session_id})
         return {
             "id": thread_id, "body": body, "tasks": tasks,
-            "active": any(r["status"] in ACTIVE for r in runs), "queued": any(r["status"] == "queued" for r in runs),
+            "active": active, "queued": any(r["status"] == "queued" for r in runs),
             "latest": max(begun, key=lambda r: (r["ended"] or r["started"] or r["asked"], r["ordinal"]), default=None),
         }
 

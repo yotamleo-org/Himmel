@@ -109,7 +109,7 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
   between two looks is not seen. Nothing tells a chief about such a thread yet.
 - Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
   running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
-  or added a field to a run, a loss note or a linked pull request. If T3 renames the whole list of runs
-  (`pendingBackgroundTasks`) or the whole loss note (`restartCancelledBackgroundWork`), the script cannot tell that
-  from a thread without one. Nobody is woken after that point. When a list is printed
+  or added a field to a run, a loss note or a linked pull request. A Claude thread between two turns always has its list
+  of runs (`pendingBackgroundTasks`), so a missing one counts as renamed; other agents may have none. If T3 renames the
+  whole loss note (`restartCancelledBackgroundWork`), the script cannot tell that from a turn without a loss. Nobody is woken after that point. When a list is printed
   all the same, the threads marked `woken` in it did get their message.

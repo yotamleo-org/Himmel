@@ -539,6 +539,18 @@ def _(w):
     w.turn("t")
     unreadable("pull request, watch")
     w.change("t", pullRequests=[])
+    w.thread("u")
+    w.turn("u")
+    w.list("u", JOB)
+    good = w.db.execute(f"SELECT payload_json FROM {P}provider_threads WHERE thread_id = 'u'").fetchone()[0]
+    renamed = f"UPDATE {P}provider_threads SET payload_json = ?, driver = ?, provider_session_id = ? WHERE thread_id = 'u'"
+    w.db.execute(renamed, (good.replace("pendingBackgroundTasks", "renamed"), "claudeAgent", "session-u"))
+    unreadable("list of runs, in one of two threads")
+    for text, driver, session in (("no list is normal for Codex", "codex", "session-u"), ("and for a thread that never had a session", "claudeAgent", None)):
+        w.db.execute(renamed, ("{}", driver, session))
+        w.look()
+        check(text, 0, w.rc)
+    w.db.execute(f"DELETE FROM {P}threads WHERE thread_id = 'u'")
     w.turn("t")
     check("the same state whole again: the thread is woken", "lost-run:woken", w.look("--wake"))
 
@@ -568,7 +580,7 @@ def _(w):
     w.later(100)
     (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
-db.execute("UPDATE {P}provider_threads SET payload_json = ? WHERE thread_id = ?", ("{{}}", "t"))
+db.execute("UPDATE {P}provider_threads SET payload_json = ? WHERE thread_id = ?", ("{{\\"pendingBackgroundTasks\\": []}}", "t"))
 db.commit()' '{w.path}'
 """)
     w.look("--wake")
