@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/docs-audit-panel.sh::review_round="$(bash "$round_script" start
 set -uo pipefail
-# not-shown: a real critic, a real GitHub answer to the compare call (https://docs.github.com/en/rest/commits/commits#compare-two-commits), a later round's increment, a judge GO past the cap, and the way out for a branch that is stopped by exit 10.
+# not-shown: a real critic, real GitHub answers to the default-branch, compare and check-runs calls (https://docs.github.com/en/rest/commits/commits#compare-two-commits), the fourth rounds that do run (a delta round on a finding at the reviewed head, the CI-red unlock, a signed grant), a given-back or carried round, what a later increment holds, a judge GO past the cap, and the way out after exit 10.
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
