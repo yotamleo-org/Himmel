@@ -82,9 +82,9 @@ core_spec_gate_range() (
     esac
     cli=$root/scripts/jira/dist/index.js
     [ -f "$cli" ] || { echo "FAIL unread (no jira CLI at $cli)"; exit 1; }
-    # shellcheck disable=SC2329
+    # shellcheck disable=SC2329 # core_key in core-spec-lines.sh calls it
     jira_run() { node "$cli" "$@" 2>&1; }
-    # shellcheck disable=SC2034
+    # shellcheck disable=SC2034 # core_spec_lines in core-spec-lines.sh reads it
     core_lib=$_CORE_SPEC_LIB
     rc=0
     out=$(core_spec_lines "$keys" "${paths%$'\n'}") || rc=$?

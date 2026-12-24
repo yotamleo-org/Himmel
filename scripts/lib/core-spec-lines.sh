@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154
+# shellcheck shell=bash disable=SC2154 # the caller sets core_list, core_lib and jira_run
 
 core_key() {
     local key="$1" out rc last verb ckey rest sline
