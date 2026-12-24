@@ -74,13 +74,13 @@ printf '%s\n' "$ev" | grep -v '^OK$\|^NO$'
 [ "$(printf '%s\n' "$ev" | tail -1)" = OK ] || fail "the eval reader still calls a row with no origin an operator"
 
 echo "3. a message with no sender is still in the hand-over brief, under its own heading"
-unset HIMMEL_CONSOLE_NAME HIMMEL_CONSOLE_LEG CLAUDE_CONFIG_DIR
+unset HIMMEL_CONSOLE_NAME HIMMEL_CONSOLE_LEG CLAUDE_CONFIG_DIR GIT_CONFIG_GLOBAL GIT_TEMPLATE_DIR XDG_CONFIG_HOME
 export HOME="$W/home"
 export HANDOVER_DIR="$W/handovers"
 export GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME" "$HANDOVER_DIR"
 git init -q -b fix/fixture "$W/wt" || fail "git init failed"
-git -C "$W/wt" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m base || fail "git commit failed"
+git -C "$W/wt" -c commit.gpgsign=false -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m base || fail "git commit failed"
 DOC="$HANDOVER_DIR/doc.md"
 python3 -I - "$W/brief.jsonl" "$DOC" <<'PY' || fail "no fixture transcript"
 import json, sys
