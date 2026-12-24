@@ -520,7 +520,8 @@ that changes `never_remote.py` or a sudoers file still needs this command at a t
 
 `helper_update.checkout` also names the one checkout whose `scripts/handover/chief-kit/brief-lint.sh` the
 `guards-off` rule treats as a reader of its brief. `helper_update.lint_sha256` pins that script's bytes:
-`install.sh` writes it from the checkout it runs from, replacing the previous value. The exception applies only to a
+`install.sh` writes it from the checkout it runs from, replacing the previous value. If that checkout has no
+`brief-lint.sh`, the old value stays, and a missing script never matches it. The exception applies only to a
 single-line command that runs that script on one brief, with both fields set and the bound script matching the pin. In
 every other case the request is judged by the whole-word rule. Re-run `install.sh` after `brief-lint.sh` changes;
 a `helper-update` carries no copy of it and leaves the pin as it was. A run that is killed is
