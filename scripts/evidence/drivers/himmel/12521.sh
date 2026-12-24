@@ -42,6 +42,6 @@ got=$(HOME="$h" USERPROFILE="$h" node -e '
 const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers["obsidian-vault"];
 process.stdout.write(require("child_process").spawnSync(p.command,p.args,{encoding:"utf8"}).stdout||"")' "$prof")
 [ "$got" = planted ] || fail "the user's saved profile no longer starts the server"
-[ "$bad" = 0 ] || { echo "EVIDENCE-CLAIM fails"; exit 1; }
+[ "$bad" = 0 ] || { echo "EVIDENCE-CLAIM fails: at least one check above is wrong"; exit 1; }
 echo "saved profile: unchanged, starts the server with its key"
 echo "EVIDENCE-CLAIM holds"
