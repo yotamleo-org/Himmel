@@ -602,6 +602,7 @@ wt_fixture ""
 run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "29: a worker doc with no resume_cwd is skipped" "$out" "worktree=skip:no-resume_cwd"
 
+mkdir -p "$WTR/.git/info"
 printf 'own-notes/\n' >> "$WTR/.git/info/exclude"
 wt_add feat+ign feat/ign
 WT_IGN="$WTR/.claude/worktrees/feat+ign"

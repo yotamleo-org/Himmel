@@ -2181,9 +2181,9 @@ cat > "$shimdir/git" <<GITSHIM
 REAL_GIT="$REAL_GIT"
 P_REPO_NORM="$P_REPO_NORM"
 P_WT_NORM="$P_WT_NORM"
-if [ "\$1" = "-C" ] && [ "\$3" = "worktree" ] && [ "\$4" = "remove" ]; then
+if [ "\$1" = "-C" ] && [ "\$5" = "worktree" ] && [ "\$6" = "remove" ]; then
     c2=\$(cd "\$2" 2>/dev/null && pwd -P) || c2="\$2"
-    c5=\$(cd "\$5" 2>/dev/null && pwd -P) || c5="\$5"
+    c5=\$(cd "\$7" 2>/dev/null && pwd -P) || c5="\$7"
     if [ "\$c2" = "\$P_REPO_NORM" ] && [ "\$c5" = "\$P_WT_NORM" ]; then
         # Reproduce the MEASURED wreck: contents + .git gone,
         # admin row pruned away, empty directory left, non-zero exit.

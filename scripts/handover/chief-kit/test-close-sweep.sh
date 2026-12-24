@@ -943,6 +943,7 @@ PY
 T3_USERDATA="$W/t3nofolder" run_sweep "$S"
 exists "13521: threads that name no folder keep" "$C/nofolder"
 check "13521: and it is said" "$(rec_field "$S" N2 prune)" "kept:the T3 threads cannot be read"
+unset T3_USERDATA
 merged_rec 3 "$C/notable"
 mkdir -p "$W/t3notable"
 T3CODE_HOME="$W/t3notable" run_sweep "$S"
@@ -951,7 +952,6 @@ check "13521: and that is said" "$(rec_field "$S" N3 prune)" "kept:the T3 thread
 merged_rec 4 "$C/not3"
 T3CODE_HOME="$W/no-such-t3" run_sweep "$S"
 absent "13521: a machine without T3 removes as before" "$C/not3"
-unset T3_USERDATA
 reset_logs
 
 echo
