@@ -1690,8 +1690,16 @@ no resident poller and no tokens. Pure bash + `gh` +
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
-  — every 15 min, catches a vault auto-commit stall (staged paths
-  plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
+  — every 15 min, catches a vault auto-commit stall: staged paths, and
+  either a last commit older than `VAULT_STALL_MIN` (default 25 min) or a stuck
+  path, so another writer's commit does not hide a refused sync. Each pass
+  records when it first saw every staged path
+  (`~/.himmel/state/vault-stall/staged-seen.<cksum of the vault path>`); a path
+  that is no longer staged leaves the record, and one a commit has held since
+  then starts again. A path is stuck when that time, or the cadence's own later
+  repair commit, is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
+  number of stuck paths and the age of the oldest. `--dry-run` writes no record;
+  an unreadable or half-written one counts as nothing seen. The cadence
   reproduces the refusal with `git hook run pre-commit` (the content fixers
   are SKIP-ed, so nothing is rewritten). It remediates only two classes, and
   only under `handovers/`. A shellcheck or check-json finding gets the

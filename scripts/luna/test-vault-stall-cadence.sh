@@ -1058,5 +1058,160 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$V/.git/hooks/pre-commit"
 run_ac >/dev/null
 assert_eq "T66c control: off main a PR-lane path is committed" "docs/probe.md " "$(head_files)"
 
+mkvault
+seen_of() { printf '%s/staged-seen.%s' "$S" "$(printf '%s' "$(cd "$V" && pwd -P)" | cksum | cut -d' ' -f1)"; }
+seed_seen() {
+    local t="$1" p; shift
+    mkdir -p "$S"
+    for p in "$@"; do printf '%s %s\0' "$t" "$p"; done >"$(seen_of)"
+}
+seen_time() {
+    local rec
+    while IFS= read -r -d '' rec; do
+        [ "${rec#* }" != "$1" ] || { printf '%s' "${rec%% *}"; return 0; }
+    done <"$(seen_of)"
+    return 1
+}
+seen_count() { tr -cd '\0' <"$(seen_of)" | wc -c | tr -d ' '; }
+ago() { echo $(($(date +%s) - $1 * 60)); }
+other_commit() {
+    echo "clip $2" >>"$V/$1"
+    git -C "$V" add -- "$1"
+    GIT_COMMITTER_DATE="@$2 +0000" GIT_AUTHOR_DATE="@$2 +0000" \
+        git -C "$V" -c user.name=clipper commit -q --only -m "clip $2" -- "$1"
+}
+
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 180)" notes.md
+out="$(run_sut)"
+assert_has "T67 a long-staged path beside a fresh commit of another path is a STALL" "vault-stall: STALL (1 staged, newest commit 0m old, 1 stuck, oldest 180m)" "$out"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+start="$(date +%s)"
+out="$(run_sut)"
+assert_has "T68 control: the same vault seen for the first time is ok" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$out"
+assert_eq "T68 the pass records the path at its own time" "yes" "$([ "$(seen_time notes.md)" -ge "$start" ] && echo yes || echo no)"
+assert_eq "T68 the record holds that one path" "1" "$(seen_count)"
+
+mkvault
+mkdir -p "$V/wiki"; echo v0 >"$V/wiki/hot.md"; git -C "$V" add wiki/hot.md
+GIT_COMMITTER_DATE="@$(ago 110)" git -C "$V" commit -q -m hot
+healthy=""
+for m in 100 85 70 55; do
+    echo "v$m" >"$V/wiki/hot.md"; git -C "$V" add wiki/hot.md
+    GIT_COMMITTER_DATE="@$(ago "$m")" git -C "$V" commit -q -m "sync $m"
+    echo "w$m" >"$V/wiki/hot.md"; git -C "$V" add wiki/hot.md
+    [ ! -f "$(seen_of)" ] || seed_seen "$(ago $((m + 15)))" wiki/hot.md
+    other_commit clip.md "$(ago 1)"
+    healthy="$healthy$(run_sut | grep -o 'vault-stall: [A-Za-z]*') "
+done
+assert_eq "T69 a note restaged at every pass of a vault whose sync commits is ok on every pass" \
+    "vault-stall: ok vault-stall: ok vault-stall: ok vault-stall: ok " "$healthy"
+assert_eq "T69 nothing was sent" "" "$(sent)$(inbox)"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 180)" notes.md
+git -C "$V" reset -q -- notes.md
+run_sut >/dev/null
+assert_eq "T70 an unstaged path leaves the record" "no" "$([ -f "$(seen_of)" ] && echo yes || echo no)"
+git -C "$V" add notes.md
+out="$(run_sut)"
+assert_has "T70 staged again, it starts anew" "0 stuck)" "$out"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+mkdir -p "$S"; printf '1700000000 notes.md' >"$(seen_of)"
+out="$(run_sut)"; rc=$?
+assert_eq "T71 a half-written record is no error" "0" "$rc"
+assert_has "T71 and counts as nothing seen" "vault-stall: ok (1 staged" "$out"
+assert_eq "T71 and is rewritten whole" "1" "$(seen_count)"
+printf 'garbage\0\0x y\0' >"$(seen_of)"
+out="$(run_sut)"
+assert_has "T71 a garbled record counts as nothing seen" "0 stuck)" "$out"
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+mkdir -p "$S"; printf 'garbage' >"$(seen_of)"
+out="$(run_sut)"
+assert_has "T71 the old condition alone still says STALL with a broken record" "vault-stall: STALL (1 staged, newest commit 120m old, 0 stuck)" "$out"
+
+mkvault
+echo note >"$V/notes.md"; git -C "$V" add notes.md
+other_commit clip.md "$(ago 0)"
+out="$(run_sut --dry-run)"
+assert_eq "T72 --dry-run leaves no record" "no" "$([ -f "$(seen_of)" ] && echo yes || echo no)"
+seed_seen "$(ago 180)" notes.md
+before_rec="$(cksum <"$(seen_of)")"
+out="$(run_sut --dry-run)"
+assert_has "T72 --dry-run reads the record" "vault-stall: STALL (1 staged, newest commit 0m old, 1 stuck" "$out"
+assert_eq "T72 --dry-run leaves the record as it was" "$before_rec" "$(cksum <"$(seen_of)")"
+
+mkvault
+odd_a='a space.md'; odd_u='ümläut.md'; odd_n=$'line\nbreak.md'
+for p in "$odd_a" "$odd_u" "$odd_n"; do echo n >"$V/$p"; git -C "$V" add -- "$p"; done
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" "$odd_a" "$odd_u" "$odd_n"
+out="$(run_sut)"
+assert_has "T73 a space, an umlaut and a line break are each found" "3 staged, newest commit 0m old, 3 stuck, oldest 60m)" "$out"
+assert_eq "T73 the line-break path keeps its time" "yes" "$([ "$(seen_time "$odd_n")" -le "$(ago 60)" ] && echo yes || echo no)"
+for p in "$odd_a" "$odd_u" "$odd_n"; do
+    GIT_COMMITTER_DATE="@$(ago 1)" git -C "$V" -c core.hooksPath=/dev/null commit -q --only -m one -- "$p"
+    echo again >>"$V/$p"; git -C "$V" add -- "$p"
+done
+out="$(run_sut)"
+assert_has "T73 and each starts anew once a commit held it" "0 stuck)" "$out"
+
+mkvault
+git -C "$V" mv README.md MOVED.md
+other_commit clip.md "$(ago 0)"
+seed_seen "$(ago 60)" README.md MOVED.md
+out="$(run_sut)"
+assert_has "T74 a staged rename counts as two paths" "2 staged, newest commit 0m old, 2 stuck" "$out"
+
+mkvault
+printf '#!/usr/bin/env bash\nfor f in $(cat list); do echo $f; done\n' >"$V/handovers/x.sh"
+git -C "$V" add handovers/x.sh
+seed_seen "$(ago 180)" handovers/x.sh
+out="$(run_sut)"
+assert_has "T75 setup: the first pass repairs" "REMEDIATED shellcheck" "$out"
+: >"$TMP/sent.log"
+out="$(run_sut)"
+assert_has "T75 a pass within the quiet time of its own repair is ok" "vault-stall: ok (1 staged" "$out"
+assert_eq "T75 and raises no alert" "" "$(sent)"
+awk -F'\t' -v t="$(ago 30)" 'BEGIN { OFS = "\t" } { $1 = t; print }' "$S/remediated.tsv" >"$TMP/t75.tsv" && cp "$TMP/t75.tsv" "$S/remediated.tsv"
+other_commit clip.md "$(ago 0)"
+out="$(run_sut)"
+assert_has "T75 once the quiet time is over, a sync that had its turns is a STALL" "vault-stall: STALL (1 staged" "$out"
+
+mkvault
+mkdir -p "$TMP/clock"
+real_date="$(command -v date)"
+cat >"$TMP/clock/date" <<SHIM
+#!/usr/bin/env bash
+if [ "\$*" = "+%s" ]; then cat "$TMP/clock/now"; else exec "$real_date" "\$@"; fi
+SHIM
+chmod +x "$TMP/clock/date"
+base=$(($(date +%s) - 36000))
+at() { echo $((base + ($1 * 60 + $2 - 947) * 60)); }
+echo synced >"$V/sync.md"; git -C "$V" add sync.md
+GIT_COMMITTER_DATE="@$(at 15 47) +0000" git -C "$V" commit -q -m "sync 15:47"
+echo "aws_key = \"$AWS_KEY\"" >"$V/handovers/n.md"; echo note >"$V/notes.md"
+git -C "$V" add handovers/n.md notes.md
+timeline=""
+for hm in "15 55" "16 00" "16 10" "16 15" "16 25" "16 30" "21 45"; do
+    h="${hm% *}"; m="${hm#* }"
+    case "$m" in 00 | 15 | 30 | 45) ;; *) other_commit clip.md "$(at "$h" "$m")"; continue ;; esac
+    [ "$h" -lt 21 ] || other_commit clip.md "$(at 21 43)"
+    at "$h" "$m" >"$TMP/clock/now"
+    timeline="$timeline$h:$m $(PATH="$TMP/clock:$PATH" run_sut | grep -m1 -oE 'vault-stall: (ok|STALL)' | cut -d' ' -f2); "
+done
+assert_eq "T76 the 2026-11-21 times: sync last at 15:47, other commits landing, STALL at the 16:30 pass" \
+    "16:00 ok; 16:15 ok; 16:30 STALL; 21:45 STALL; " "$timeline"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi
