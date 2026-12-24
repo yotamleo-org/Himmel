@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-13752.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export HOME="$w/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="/dev/null"
 unset T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID JIRA_PROJECT_KEY
 main="$w/main"
 mkdir -p "$HOME" "$main/scripts/hooks" "$main/scripts/lib/shims" || fail "no scratch folders"
@@ -31,7 +31,7 @@ git -C "$main" commit -q -m init || fail "the made-up repository has no first co
 echo "   the hook is installed;"
 
 echo "2. an agent makes a worktree on a new branch;"
-T3CODE_THREAD_ID=made-up-thread CLAUDE_CODE_SESSION_ID=made-up-session \
+T3CODE_THREAD_ID="made-up-thread" CLAUDE_CODE_SESSION_ID="made-up-session" \
     git -C "$main" worktree add -q -b fix/made-up-work "$w/tree-one" > "$w/add.out" 2>&1 || fail "git made no worktree"
 record="$main/.git/worktrees/tree-one/himmel-owner"
 [ -s "$record" ] || fail "the new worktree has no owner record"
