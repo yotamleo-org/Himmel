@@ -29,8 +29,8 @@
 # The refusal is reproduced by running the vault's own pre-commit hook, fixers included, in a scratch
 # repo holding the vault's index and only the STAGED blobs (plus the hook's config and scripts/): what
 # the sync's commit saw, as the no-stash hook reads a working tree that may have moved on since. The
-# fixers rewrite only the scratch copy; a fixer refusal is named and alerted, except a missing final
-# newline under handovers/ (REMEDIATE below).
+# fixers rewrite only the scratch copy; a fixer refusal is named and alerted, except one of
+# end-of-file-fixer under handovers/ (REMEDIATE below).
 #
 # CLASSIFY: failed hook ids come from pre-commit's `- hook id:` lines, files from
 # the `In <file> line <n>:` lines of shellcheck, check-json's `<file>: Failed…`
@@ -431,7 +431,7 @@ seen_file() {
     printf '%s/staged-seen.%s' "$STATE_DIR" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
 }
 stuck_paths() {
-    local vault="$1" dry="$2" now="$3" thr="$4" file work since summary rep=0 rc=0
+    local vault="$1" dry="$2" now="$3" thr="$4" file work end since summary rep=0 rc=0
     STUCK=0 STUCK_AGE=0
     file="$(seen_file "$vault")"
     work="$(tmpdir)" || return 1
@@ -440,10 +440,12 @@ stuck_paths() {
     : >"$work/seen"; : >"$work/log"; : >"$work/new"
     if [ -e "$file" ]; then
         { [ -f "$file" ] && LC_ALL=C tr '\n\0' '\001\n' <"$file" >"$work/seen"; } 2>/dev/null || { rm -rf "$work"; return 1; }
-        [ -z "$(tail -c 1 "$work/seen")" ] || : >"$work/seen"
+        end="$(tail -c 1 "$work/seen" && echo x)" || { rm -rf "$work"; return 1; }
+        case "$end" in x | $'\n'x) ;; *) : >"$work/seen" ;; esac
     fi
     if ! git -C "$vault" rev-parse -q --verify "HEAD^{commit}" >/dev/null; then
-        (cd "$vault" && [ ! -e "$(git rev-parse --git-path "$(git symbolic-ref -q HEAD)")" ]) || { rm -rf "$work"; return 1; }
+        (cd "$vault" && ref="$(git symbolic-ref -q HEAD)" && ref="$(git rev-parse --git-path "$ref")" && [ -n "$ref" ] && [ ! -e "$ref" ]) \
+            || { rm -rf "$work"; return 1; }
     fi
     since="$(LC_ALL=C awk '$1 ~ /^[0-9]+$/ && (!m || $1 + 0 < m) { m = $1 + 0 } END { if (m) printf "%d", m }' "$work/seen")" || { rm -rf "$work"; return 1; }
     if [ -n "$since" ] && git -C "$vault" rev-parse -q --verify HEAD >/dev/null; then

@@ -1297,9 +1297,24 @@ assert_unchecked "T85 a folder in the record's place" "$(run_sut)"
 
 checked_vault
 mkdir -p "$TMP/failbin"
-printf '#!/bin/sh\nfor a; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$(seen_of)" "$(command -v tail)" >"$TMP/failbin/tail"
+printf '#!/bin/sh\n: >"%s"\nfor a; do [ "$a" != "%s" ] || exit 1; done\nexec %s "$@"\n' "$TMP/tail-used" "$(seen_of)" "$(command -v tail)" >"$TMP/failbin/tail"
 chmod +x "$TMP/failbin/tail"
 assert_has "T86 the record is read once, so no second reader can lose it" "1 stuck" "$(PATH="$TMP/failbin:$PATH" run_sut --dry-run)"
+assert_eq "T86 setup: the stand-in tail ran" "yes" "$([ -e "$TMP/tail-used" ] && echo yes || echo no)"
+
+checked_vault
+printf '%s half a row' "$(ago 300)" >>"$(seen_of)"
+printf '#!/bin/sh\ncase "$*" in *"-c 1 "*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v tail)" >"$TMP/failbin/tail"
+assert_unchecked "T87 a record whose end cannot be read" "$(PATH="$TMP/failbin:$PATH" run_sut)"
+rm -f "$TMP/failbin/tail"
+
+checked_vault
+rm -f "$(seen_of)"
+printf '#!/bin/sh\ncase "$*" in *"HEAD^{commit}"* | *--git-path*) : >"%s"; exit 128 ;; esac\nexec %s "$@"\n' "$TMP/git-used" "$(command -v git)" >"$TMP/failbin/git"
+chmod +x "$TMP/failbin/git"
+assert_unchecked "T88 a Git folder that goes away after the index was read" "$(PATH="$TMP/failbin:$PATH" run_sut)"
+assert_eq "T88 setup: the stand-in git refused" "yes" "$([ -e "$TMP/git-used" ] && echo yes || echo no)"
+rm -f "$TMP/failbin/git"
 
 mkvault
 odd_a=$'\002a.md'; odd_b=$'\002b.md'
