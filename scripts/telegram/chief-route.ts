@@ -444,11 +444,20 @@ function retryAfterMs(): number {
 
 const working = new Set<Promise<void>>();
 const checks = new Set<Promise<void>>();
-function track(runs: Set<Promise<void>>, work: () => Promise<void>): void {
+function track(runs: Set<Promise<void>>, work: () => Promise<void>): Promise<void> {
   const run: Promise<void> = work()
     .catch(e => console.error(`[chief-route] delivery failed: ${e instanceof Error ? e.message : e}`))
     .finally(() => { runs.delete(run); });
   runs.add(run);
+  return run;
+}
+let lastCheck: Promise<void> = Promise.resolve();
+const checking = new Set<{ root: string; ended: string; turn: number }>();
+function checkInTurn(root: string, ended: string, turn: number, work: () => Promise<void>): void {
+  const before = lastCheck;
+  const mine = { root, ended, turn };
+  checking.add(mine);
+  lastCheck = track(checks, () => before.then(work).finally(() => { checking.delete(mine); sendWaiting(root); }));
 }
 export async function chiefDeliveriesIdle(): Promise<void> {
   while (working.size || checks.size) await Promise.all([...working, ...checks]);
@@ -457,7 +466,8 @@ export async function chiefDeliveriesIdle(): Promise<void> {
 type Msg = { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string };
 type Held = { msg: Msg; key: string; body: string; project?: string; want?: string; ended?: string; was?: string; tried?: boolean; waits?: boolean; why?: string; check?: boolean; thread?: string; label?: string; alias?: string; copy?: boolean };
 type Courier = { root: string; cli: T3Cli | null; send: T3Send; reply: ConsoleReplyFn };
-type Waiting = { c: Courier; held: Held; file: string | null; busy: boolean; nextAt: number; pointed: boolean; since: number; over: () => void };
+type Waiting = { c: Courier; held: Held; file: string | null; busy: boolean; nextAt: number; pointed: boolean; chosen?: boolean; since: number; turn: number; over: () => void };
+type Place = { since: number; turn: number };
 
 const heldDir = (root: string) => join(root, "consoles", "held");
 let heldSeq = 0;
@@ -483,9 +493,12 @@ async function tell(c: Courier, chat: number, text: string, name?: string): Prom
 const queues = new Map<string, Waiting[]>();
 const lockedAt = new Map<string, number>();
 
+let turns = 0;
 function enter(w: Waiting): void {
-  const q = queues.get(w.c.root);
-  if (q) q.push(w); else queues.set(w.c.root, [w]);
+  const q = queues.get(w.c.root) ?? [];
+  const i = q.findIndex(o => o.turn > w.turn);
+  q.splice(i < 0 ? q.length : i, 0, w);
+  queues.set(w.c.root, q);
 }
 
 function leave(w: Waiting, instead: Waiting[] = []): void {
@@ -542,21 +555,26 @@ export function sendWaiting(root: string, now = Date.now()): void {
     return;
   }
   const taken = new Set<string>();
+  const chosen = new Set<string>();
+  const waitsForEarlierCopy = (w: Waiting, thread: string) => w.chosen && !w.held.copy
+    && ([...chosen].some(t => t !== thread) || [...checking].some(k => k.root === root && k.turn < w.turn && k.ended !== thread));
   let open = true;
   for (const w of [...q]) {
     const { thread } = w.held;
     if (!w.busy && w.since <= (lockedAt.get(root) ?? 0)) begin(w, () => refuseLocked(w));
-    else if (open && !w.busy && w.nextAt <= now && !(thread && taken.has(thread))) begin(w, () => (thread ? sendNow(w) : findChief(w)));
+    else if (open && !w.busy && w.nextAt <= now && !(thread && (taken.has(thread) || waitsForEarlierCopy(w, thread)))) begin(w, () => (thread ? sendNow(w) : findChief(w)));
     else if (!w.busy && !w.file) begin(w, () => finish(w, `⚠️ your line has to wait, but the bridge cannot store it — ${fate(w.held)}.`));
     if (thread) taken.add(thread); else open = false;
+    if (thread && w.chosen) chosen.add(thread);
   }
 }
 
-async function hold(c: Courier, held: Held, at?: string | null, pointed = false, since = Date.now()): Promise<void> {
+async function hold(c: Courier, held: Held, at?: string | null, pointed = false, place?: Place): Promise<void> {
+  const { since, turn } = place ?? { since: Date.now(), turn: ++turns };
   const file = at ?? join(heldDir(c.root), heldName());
   let over!: () => void;
   const gone = new Promise<void>(done => { over = done; });
-  const w: Waiting = { c, held, file, busy: true, nextAt: 0, pointed, since, over };
+  const w: Waiting = { c, held, file, busy: true, nextAt: 0, pointed, since, turn, over };
   enter(w);
   if (!(await writeHeld(file, held))) w.file = null;
   w.busy = false;
@@ -618,6 +636,7 @@ async function findChief(w: Waiting): Promise<void> {
   if (!chief) return finish(w, held.copy ? `⚠️ ${held.was} has retired and there is no successor yet — only the retired chief has the line.` : `⚠️ no live chief${held.want ? ` for "chief:${held.want}"` : ""} — nothing was sent.`);
   w.held = { ...held, thread: chief.thread, label: chief.name };
   w.pointed = pointed;
+  w.chosen = true;
 }
 
 async function sendNow(w: Waiting): Promise<void> {
@@ -651,20 +670,21 @@ async function arrived(w: Waiting, saidRetired: boolean, bound: { close: () => P
   if (!c.cli || held.copy || !(gone || w.pointed)) { await dropHeld(file); return leave(w); }
   const copy: Held = { msg: held.msg, key: held.key, body: held.body, project: held.project, ended: thread, was: held.label, copy: true };
   leave(w);
-  if (gone && !checks.size) return hold(c, copy, file, false, w.since);
-  track(checks, async () => {
-    if (file) await writeHeld(file, { ...copy, check: true });
-    await copyIfRetired(c, copy, gone, file, w.since);
+  if (gone && !checks.size) return hold(c, copy, file, false, w);
+  const stored = file ? writeHeld(file, { ...copy, check: true }) : null;
+  checkInTurn(c.root, thread, w.turn, async () => {
+    await stored;
+    await copyIfRetired(c, copy, gone, file, w);
   });
 }
 
-async function copyIfRetired(c: Courier, copy: Held, gone: boolean, file: string | null, since: number, replayed = false): Promise<void> {
+async function copyIfRetired(c: Courier, copy: Held, gone: boolean, file: string | null, place: Place, replayed = false): Promise<void> {
   let unchecked = false;
   try { await askLiveChief(c.root, c.cli!); unchecked = repliesUnread(copy.ended!); }
   catch (e) { unchecked = true; console.error(`[chief-route] live chief not refreshed: ${e instanceof Error ? e.message : e}`); }
   let text: string | null = null;
   if (gone || readRetired(c.root).has(copy.ended!)) {
-    if (!replayed || !staleConsoleCommand(copy.msg.ts)) return hold(c, copy, file, false, since);
+    if (!replayed || !staleConsoleCommand(copy.msg.ts)) return hold(c, copy, file, false, place);
     text = `⚠️ stale, resend — ${fate(copy)}.`;
   } else if (unchecked) text = `⚠️ your line went to T3 chief "${copy.was}", but T3 did not say whether it is still working. If no answer comes, send the line again.`;
   if (!text || await tell(c, copy.msg.chat_id, text)) await dropHeld(file);
@@ -695,7 +715,7 @@ const replayCourier = (root: string, deps: ReplayDeps, to?: number): Courier => 
   reply: (chat, text, name) => appendOutboxLine(root, chat, { text, ...(name ? { console: name } : {}), ...(to ? { reply_to_message_id: to } : {}) }),
 });
 
-async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Waiting[]): Promise<void> {
+async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Waiting[], turn: number): Promise<void> {
   let held: Held;
   try {
     held = parseHeld(await readPlain(file));
@@ -710,7 +730,7 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
   const c = replayCourier(root, deps, held.msg.message_id);
   if (held.check) {
     const { check: _check, ...copy } = held;
-    track(checks, () => copyIfRetired(c, copy, false, file, Date.now(), true));
+    checkInTurn(root, copy.ended!, turn, () => copyIfRetired(c, copy, false, file, { since: Date.now(), turn }, true));
     return;
   }
   const { thread } = held;
@@ -720,12 +740,12 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
     if (await tell(c, held.msg.chat_id, text)) await dropHeld(file);
     return;
   }
-  loaded.push({ c, held, file, busy: false, nextAt: 0, pointed: true, since: Date.now(), over: () => {} });
+  loaded.push({ c, held, file, busy: false, nextAt: 0, pointed: true, since: Date.now(), turn, over: () => {} });
 }
 
 const operatorOf = (deps: ReplayDeps) => deps.operator ?? (async () => operatorChatId(await loadAccess()));
 
-async function loadHeld(root: string, names: string[], deps: ReplayDeps, loaded: Waiting[]): Promise<void> {
+async function loadHeld(root: string, names: string[], deps: ReplayDeps, loaded: Waiting[], turn: number): Promise<void> {
   const stuck: string[] = [];
   const attempt = async (name: string, work: (file: string) => Promise<void>) => {
     try { await work(join(heldDir(root), name)); }
@@ -734,7 +754,7 @@ async function loadHeld(root: string, names: string[], deps: ReplayDeps, loaded:
   for (const name of names.filter(f => f.endsWith(".tmp"))) await attempt(name, file => rm(file, { force: true }));
   const chat = await operatorOf(deps)();
   if (chat === null) { console.error("[chief-route] waiting deliveries left in place: the access list is empty or unreadable"); return; }
-  for (const name of names.filter(f => f.endsWith(".json"))) await attempt(name, file => loadOne(root, file, deps, loaded));
+  for (const name of names.filter(f => f.endsWith(".json"))) await attempt(name, file => loadOne(root, file, deps, loaded, turn + names.indexOf(name)));
   if (stuck.length) await tell(replayCourier(root, deps), chat, `⚠️ left behind in consoles/held, because it could not be read or removed: ${stuck.join(", ")}. The other waiting lines go on.`);
 }
 
@@ -746,11 +766,12 @@ export function replayHeld(root: string, deps: ReplayDeps): void {
     return;
   }
   if (!names.length) return;
-  const first: Waiting = { c: replayCourier(root, deps), held: { msg: { from: 0, chat_id: 0 }, key: "", body: "" }, file: null, busy: true, nextAt: 0, pointed: false, since: Date.now(), over: () => {} };
+  const first: Waiting = { c: replayCourier(root, deps), held: { msg: { from: 0, chat_id: 0 }, key: "", body: "" }, file: null, busy: true, nextAt: 0, pointed: false, since: Date.now(), turn: turns + 1, over: () => {} };
+  turns += names.length;
   enter(first);
   track(working, async () => {
     const loaded: Waiting[] = [];
-    try { await loadHeld(root, names, deps, loaded); }
+    try { await loadHeld(root, names, deps, loaded, first.turn); }
     finally { leave(first, loaded); sendWaiting(root); }
   });
 }

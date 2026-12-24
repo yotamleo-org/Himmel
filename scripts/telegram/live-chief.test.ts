@@ -312,6 +312,25 @@ describe("routing follows the live chief", () => {
     }
   });
 
+  test("a line for the successor waits for the copy of an earlier line that is still on its way", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await refreshLiveChief(r, cli);
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    const slow: T3Send = async (to, text, key) => { const out = send(to, text, key); if (to === OLD) await gate; return out; };
+    await routeToConsole(r, { from: 7, chat_id: 7 }, plain("one"), async () => {}, slow, { t3: cli });
+    await until(() => sent.length === 1);
+    threads[0].pinned = true; threads[0].said = ["RETIRED: handed over", "a late child report"]; threads.push(thread(NEW), thread(NEXT, { createdAt: "2026-11-01T00:00:00Z" }));
+    await refreshLiveChief(r, cli);
+    await routeToConsole(r, { from: 7, chat_id: 7 }, plain("two"), async () => {}, slow, { t3: cli });
+    await routeToConsole(r, { from: 7, chat_id: 7 }, plain("sent after two was held back", NEXT, true), async () => {}, slow, { t3: cli });
+    await until(() => sent.some((s) => s.thread === NEXT));
+    expect(sent.map((s) => s.thread)).toEqual([OLD, NEXT]);
+    release();
+    await chiefDeliveriesIdle();
+    expect(sent.filter((s) => s.thread === NEW).map((s) => s.text.split("] ")[1])).toEqual(["one", "two"]);
+  });
+
   test("a reply to a retired chief that is no longer the pointer is copied to the live one", async () => {
     const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-12-09T00:00:00Z" })]);
     expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
