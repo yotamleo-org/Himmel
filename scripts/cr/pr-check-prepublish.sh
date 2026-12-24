@@ -515,7 +515,11 @@ away() {
         return 1
     fi
     [ "$trial" = 0 ] || kept=$common/$store/.logs/$tip
-    [ ! -L "${kept%/*}" ] && mkdir -p "$kept" && kept="$kept/$(date -u +%Y%m%dT%H%M%SZ).$$" && mkdir "$kept" && rm -f "$tmp/away/answer" && cp -R "$tmp/away/." "$kept/" || return 1
+    if ! { [ ! -L "${kept%/*}" ] && mkdir -p "$kept" && kept="$kept/$(date -u +%Y%m%dT%H%M%SZ).$$" && mkdir "$kept" && rm -f "$tmp/away/answer" && cp -R "$tmp/away/." "$kept/"; }; then
+        suites_why="the logs cannot be saved" suites_fix="make room for them and rerun check; nothing was run here instead"
+        order=none
+        return 1
+    fi
     find "${kept%/*/*}" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
     echo "LOGS $place $kept"
     mkdir -p "${away_log%/*}" || return 1
@@ -609,6 +613,7 @@ suites() {
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
         away || bad=1
+        [ "$fast_place" != wanted ] || order=none
         [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
         [ -z "$order" ] || { awk -F '\t' 'FILENAME==ARGV[1] {here[$1]; next} $0 in here' "$tmp/station" "$tmp/local" > "$tmp/stay" && cp "$tmp/stay" "$tmp/local"; } || return 1
     fi

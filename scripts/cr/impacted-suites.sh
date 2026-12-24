@@ -3014,6 +3014,8 @@ fl_fast_local() {
     fl_status=complete fl_reason=- fl_child="" fl_record_written=0
     if [ -n "$fl_from_run" ]; then
         case "$(fl_header "$fl_from_run/record" status)" in complete|partial) ;; *) echo "FAST-LOCAL UNAVAILABLE (the finished run has no complete or partial record)" >&2; return 2 ;; esac
+        [ "$(fl_header "$fl_from_run/record" tree)" = "$fl_tree" ] || { echo "FAST-LOCAL UNAVAILABLE (the finished run's record names another tree, or none)" >&2; return 2; }
+        [ "$(fl_header "$fl_from_run/record" mb)" = "$mb" ] || { echo "FAST-LOCAL UNAVAILABLE (the finished run's record names another merge base, or none)" >&2; return 2; }
         fl_log_top=$(fl_header "$fl_from_run/roots" top) && fl_log_base=$(fl_header "$fl_from_run/roots" base) &&
             fl_log_tmp=$(fl_header "$fl_from_run/roots" tmp) && fl_log_home=$(fl_header "$fl_from_run/roots" home) || return 2
     fi

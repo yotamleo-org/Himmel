@@ -2958,7 +2958,17 @@ flr_from_run() {
     [ ! -f "$flr_rec" ] || record=$(cat "$flr_rec")
 }
 flr_nothing_ran() { [ ! -s "$flr_runs.suites" ] && [ ! -s "$flr_runs" ] && [ ! -e "$flr_runs.mutex" ]; }
-flr_result() { awk -F '\t' '/^scripts\// {print $1,$2,$3} /^(status|reason|P[123]_status|P[123]_runner_rc)\t/ {print $1,$2}' "$flr_rec"; }
+flr_result() {
+    awk -F '\t' '$1=="run_id" {run="/" $2 "/"}
+        /^scripts\// {at=index($3,run); if (run!="" && at) $3=substr($3,1,at) "<run>" substr($3,at+length(run)-1); print $1,$2,$3}
+        /^(status|reason|P[123]_status|P[123]_runner_rc)\t/ {print $1,$2}' "$flr_rec"
+}
+flr_invalid() {
+    local out rc
+    grepq "$record" -E '^status[[:space:]]+invalid$' || return 1
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source anchor 2>&1); rc=$?
+    [ "$rc" -eq 1 ] && grepq "$out" '^verdict invalid'
+}
 for scenario in clean reds compare budget flake cap capkill; do
     flr_case "$scenario"; flr_run
     here_rc=$rc here=$(flr_result)
@@ -2974,13 +2984,16 @@ if [ "$rc" -eq 1 ] && [ ! -e "$flr_rec" ] && [ -f "$FLH/trial-records/$flr_head.
 flr_from_run
 flr_from_run
 if [ "$rc" -eq 1 ] && flr_nothing_ran; then pass 'FL9 a red record stays red'; else fail "FL9 a red record: rc=$rc out=$out"; fi
-for edit in record:status:invalid record:status: P1/header:P1_canary_exit:x; do
+flr_other=0123456789abcdef0123456789abcdef01234567
+for edit in record:status:invalid record:status: P1/header:P1_canary_exit:x "record:tree:$flr_other" record:tree: record:tree:- "record:mb:$flr_other" record:mb: record:mb:-; do
     flr_case clean; flr_run
     flr_finished || fail 'FL9 the finished run could not be taken'
     file=${edit%%:*} edit=${edit#*:}
-    awk -F '\t' -v OFS='\t' -v key="${edit%%:*}" -v value="${edit#*:}" '$1==key {$2=value} {print}' "$FLH/finished/$file" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/$file"
+    awk -F '\t' -v OFS='\t' -v key="${edit%%:*}" -v value="${edit#*:}" '$1==key && value=="-" {next} $1==key {$2=value} {print}' "$FLH/finished/$file" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/$file"
     flr_from_run
-    if [ "$rc" -eq 2 ] && [ ! -e "$flr_rec" ] && flr_nothing_ran; then pass "FL9 refused: $file with $edit"; else fail "FL9 $file with $edit: rc=$rc out=$out"; fi
+    left=1
+    if [ "$file" = record ]; then [ -e "$flr_rec" ] || left=0; elif flr_invalid; then left=0; fi
+    if [ "$rc" -eq 2 ] && [ "$left" -eq 0 ] && flr_nothing_ran; then pass "FL9 refused: $file with $edit"; else fail "FL9 $file with $edit: rc=$rc out=$out record=$record"; fi
 done
 flr_case clean; flr_run
 flr_finished || fail 'FL9 the finished run could not be taken'

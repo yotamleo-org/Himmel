@@ -6,6 +6,7 @@
 set -uo pipefail
 BOAT_RUN_SECS=""
 BOAT_HOURS_STOP=60
+LOG_BYTES_MOST=100000000
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-offbox.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 enabled() {
@@ -43,7 +44,7 @@ while [ "$#" -gt 0 ]; do
         --order) case "$2" in google | boat-google) ;; *) die "unknown order $2" ;; esac; order=$2 ;;
         --jobs-file) jobs_file=$2 ;;
         --js-jobs) [[ "$2" =~ ^[1-9][0-9]?$ ]] || die "--js-jobs takes a number from 1 to 99"; js_jobs=$2 ;;
-        --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 100 to 4200"; BOAT_RUN_SECS=$2 ;;
+        --boat-secs) [[ "$2" =~ ^[1-9][0-9]{2,3}$ ]] && [ "$2" -gt 200 ] && [ "$2" -le 4200 ] || die "--boat-secs takes a number from 201 to 4200"; BOAT_RUN_SECS=$2 ;;
         --google-hostkey) hostkey=(--google-hostkey "$2") ;;
         --sent) sent=$2 ;;
         --answer) answer=$2 ;;
@@ -59,9 +60,11 @@ while [ "$#" -gt 0 ]; do
 done
 case "$verb:$mode" in
     judge:) mode=judge; [ -f "$sent/jobs" ] && [ -f "$sent/meta" ] && [ -f "$answer" ] && [ -n "$out" ] || die "judge needs --sent, --answer and --out" ;;
+    judge:*) die "judge takes no --mode" ;;
     run:all) [ -n "$order" ] && [ -f "$jobs_file" ] && [ -n "$jobs" ] && [ -n "$js_jobs" ] && [ -n "$out" ] || die "run --mode all needs --order, --base, --head, --jobs-file, --jobs, --js-jobs and --out" ;;
     *) [ -n "$mode" ] && [ -n "$jobs" ] && [ -f "$list" ] && [ -n "$out" ] || die "run needs --mode, --base, --head, --list, --jobs and --out" ;;
 esac
+[ "$mode" != batch ] || enabled || exit 3
 [ "$mode" = judge ] || [[ "$base $head" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || die "--base and --head take full commit ids"
 case "${HIMMEL_REPO:-}" in /*) ;; *) die "use an absolute HIMMEL_REPO" ;; esac
 . "$HIMMEL_REPO/scripts/lib/git-clean.sh" || exit 2
@@ -123,7 +126,7 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum 
 decode() { jq -rj --arg k "$1" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$tmp/stdout" 2>/dev/null; }
 
 why="" to="" log="" log_rc=125 log_why="" cut=false
-unpack() { base64 --decode 2>/dev/null | gzip -dc 2>/dev/null; }
+unpack() { base64 --decode 2>/dev/null | gzip -dc 2>/dev/null | head -c "$((LOG_BYTES_MOST + 1))" >"$tmp/raw" && [ "$(wc -c <"$tmp/raw")" -le "$LOG_BYTES_MOST" ]; }
 row() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
 sent_value() { sed -n "s/^$1=//p" "$sent/meta"; }
 answer_counts() {
@@ -141,7 +144,12 @@ read_log() {
         1) ;;
         *) log_why="twice"; return ;;
     esac
-    jq -j --arg kind "$kind" --arg name "$name" '.jobs[] | select(.kind == $kind and .name == $name) | .log' "$answer" | unpack >"$tmp/raw" || { log_why="not readable"; return; }
+    jq -j --arg kind "$kind" --arg name "$name" '.jobs[] | select(.kind == $kind and .name == $name) | .log' "$answer" | unpack || log_why="not readable"
+    if [ "$(wc -c <"$tmp/raw")" -gt "$LOG_BYTES_MOST" ]; then
+        log_why="cut off"
+        echo "pr-check-offbox: the log of $name is larger than $LOG_BYTES_MOST bytes, so it counts as cut off" >&2
+    fi
+    [ -z "$log_why" ] || return
     log_why=$(awk -v nonce="$(sent_value nonce)" -v head="$(sent_value head)" -v kind="$kind" -v name="$name" '
         { last = $0 }
         NR == 1 { first = $0 }
@@ -172,7 +180,7 @@ bad_log() {
 }
 file_of_run() {
     case "$(jq -r --arg k "$1" '.files[$k] | type' "$answer")" in
-        string) jq -j --arg k "$1" '.files[$k]' "$answer" | unpack >"$2" && [ -z "$(tail -c 1 "$2")" ] ;;
+        string) jq -j --arg k "$1" '.files[$k]' "$answer" | unpack && atomic_write "$2" <"$tmp/raw" && [ -z "$(tail -c 1 "$2")" ] ;;
         null) : >"$2" ;;
         *) return 1 ;;
     esac
@@ -184,7 +192,7 @@ judge_shell() {
         while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/shell"
         return
     fi
-    file_of_run manifest "$to/manifest" && file_of_run skips "$to/skip-passes.txt" || whole="the list of finished suites is not readable"
+    : >"$to/manifest" && : >"$to/skip-passes.txt" && file_of_run manifest "$to/manifest" && file_of_run skips "$to/skip-passes.txt" || whole="the list of finished suites is not readable"
     awk -v code="$log_rc" -v whole="$whole" '
         function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
         FILENAME == ARGV[1] { order[++total] = $0; next }
@@ -211,7 +219,7 @@ judge_shell() {
                 if (rest ~ /^[^ ]+ \(rc=[0-9]+, [0-9]+s\)$/) { seconds[suite] = rest; rc[suite] = rest; sub(/.*\(rc=/, "", rc[suite]); sub(/,.*/, "", rc[suite]) }
             }
             else if (tag == "SKIP") { skip[suite]++; sub(/^[^ ]+ +(— +)?/, "", rest); said[suite] = rest }
-            else if (tag == "FLAKE") note[suite] = "it passed only at the second try"
+            else if (tag == "FLAKE") flake[suite]++
             else if (tag == "QUARANTINE" || tag ~ /^CAP[ -]/) note[suite] = "the runner says " tag
         }
         END {
@@ -219,6 +227,8 @@ judge_shell() {
             if (whole == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
             if (whole == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
             if (whole == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
+            for (i = 1; i <= total; i++) if (fail[order[i]] || flake[order[i]] || order[i] in note || state[order[i]] == "unrun") told = 1
+            if (whole == "" && code == 1 && got && !told) whole = "the runner ended with exit 1, and no suite line says why"
             for (i = 1; i <= total; i++) {
                 s = order[i]
                 sub(/.*[ (]/, "", seconds[s]); sub(/s\)$/, "", seconds[s])
@@ -226,6 +236,7 @@ judge_shell() {
                 verdict = "red"; number = 125; reason = ""
                 if (whole != "") reason = whole
                 else if (fail[s]) { if (rc[s] + 0 > 0) number = rc[s] }
+                else if (flake[s]) reason = "it passed only at the second try"
                 else if (pass[s] == 1 && !skip[s] && rows[s] == 1 && ran[s] == "0") { verdict = "pass"; number = 0; if (s in part) reason = "skipped cases" }
                 else if (pass[s]) reason = "the log and the list of finished suites disagree"
                 else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
@@ -248,8 +259,13 @@ judge_js() {
         /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
         sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
         sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
-        sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ { ended = 1 }
-        END { print failed ? "failed" : (ended != 1) ? "early" : skipped ? "skipped" : "good" }
+        sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
+            sum = 0
+            n = split($0, word, /[ |()]+/)
+            for (i = 1; i < n; i++) if (word[i] ~ /^[0-9]+$/ && word[i + 1] ~ /^[a-z]/) sum += word[i]
+            if (match($0, /\([0-9]+\) *$/) && substr($0, RSTART + 1) + 0 == sum) ended = 1; else short = 1
+        }
+        END { print failed ? "failed" : (ended != 1 || short) ? "early" : skipped ? "skipped" : "good" }
     ' "$log")
     case "$found" in
         good) row "$name" pass 0 - "" ;;
@@ -263,7 +279,7 @@ unpack_fast() {
     while read -r tag name data; do
         [ "$tag" = OFFBOX-FAST ] || continue
         file="$to/fast/$name"
-        [[ "$name" =~ $form ]] && [ ! -e "$file" ] && mkdir -p "${file%/*}" && printf '%s' "$data" | unpack >"$file" || return 1
+        [[ "$name" =~ $form ]] && [ ! -e "$file" ] && mkdir -p "${file%/*}" && printf '%s' "$data" | unpack && atomic_write "$file" <"$tmp/raw" || return 1
     done <"$log"
     [ -f "$to/fast/roots" ]
 }
@@ -277,6 +293,7 @@ judge_other() {
     elif [ "$log_rc" != 0 ]; then row "$2" red "$log_rc" - ""
     elif [ "$1" = fast ] && ! grep -qE $'^status\t(complete|partial)$' "$to/fast/record"; then row "$2" red 125 - "exit 0, but its record is not complete or partial"
     elif [ "$1" = commands ] && grep -q '^FAIL ' "$log"; then row "$2" red 125 - "exit 0, but the log has a FAIL line"
+    elif [ "$1" = commands ] && [ "$(grep -cE '^OK documented commands: [1-9][0-9]* rows' "$log")" != 1 ]; then row "$2" red 125 - "stopped early"
     else row "$2" pass 0 - ""
     fi
 }
@@ -357,7 +374,7 @@ never_boat() {
     no_boat="this change may not go to Boat: its ticket can't be told"
     [ "$(git rev-parse --verify --quiet HEAD)" = "$head" ] && texts=$(git symbolic-ref --quiet --short HEAD && git -c log.showSignature=false log --format=%s "$base..$head" --) || return
     grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || return
-    printf '%s\n' "${texts//[!0-9]/$'\n'}" >"$tmp/numbers" || return
+    printf '%s\n' "${texts//[!0-9]/$'\n'}" | sed 's/^0*\([0-9]\)/\1/' >"$tmp/numbers" && numbers=$(printf '%s\n' "$numbers" | sed 's/^0*\([0-9]\)/\1/') || return
     grep -qxF -e "$numbers" "$tmp/numbers"
     case "$?" in
         0) no_boat="this change may not go to Boat" ;;
@@ -441,7 +458,11 @@ write_payload() {
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
-    [ -z "${SUITE_PARALLEL_DENY:-}" ] || cp "$SUITE_PARALLEL_DENY" "$tmp/payload/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
+    if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
+        [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
+        awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
+            refuse "the list of SUITE_PARALLEL_DENY holds something other than paths of suites"
+    fi
     mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
     sent="$out/sent"
 }
@@ -503,8 +524,9 @@ ask() {
     machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)
     address=""
     case "$place:$machine" in google:*" "*) address=${machine#* } machine=${machine%% *} ;; esac
+    ! take_answer || return 0
     case "$place:$rc:$said" in
-        *:0:* | *:91:*) take_answer; return ;;
+        *:0:* | *:91:*) return 1 ;;
         "google:75:every machine of Google is busy" | "boat:125:every sandbox is busy and the pool is full") why="only busy"; return 2 ;;
         google:125:* | boat:125:* | boat:2:*) ;;
         google:*) said=$(sed -n 's/^offbox-guest: //p' "$tmp/stderr" | tail -n 1 | plain) ;;

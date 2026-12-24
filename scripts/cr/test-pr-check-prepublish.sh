@@ -571,7 +571,7 @@ ox_case_offbox_drivers_local() {
     if ox_guest_has log evidence/drivers; then ox_fail "a driver path is in the guest's run"; fi
 }
 gxa=$ox/in-use
-GX_CASES="google-green google-red missing-row google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
+GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
 off-as-today certificate-v3 skips boat-not-measured trial"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
@@ -738,6 +738,17 @@ mv "$2/fewer" "$2/verdicts"'
     gx_publish "$CASE_NAME"
     gx_nothing 'a sent job has no single answer'
 }
+ox_case_logs_lost() {
+    gx google
+    gx_plan ok quick
+    : > "$W/.git/cr-prepublish-logs"
+    gx_nothing 'the logs cannot be saved'
+    gx_asked 1 0
+    [ ! -e "$W/.git/fast-local" ] || ox_fail "a run without its logs left a record"
+    rm "$W/.git/cr-prepublish-logs"
+    ox_check 0
+    gx_here
+}
 ox_case_google_down() {
     local does
     gx google
@@ -755,9 +766,12 @@ ox_case_google_down() {
 }
 ox_case_both_down() {
     gx google
-    gx_plan ok quick
+    gx_plan ok good.test.mjs
     echo '0 125 no machine of Google is left' > "$S/google.does"
     echo '0 90 tcl-expect is not the pinned package' > "$S/boat.does"
+    gx_nothing 'no result from a test machine'
+    gx_plan ok quick
+    : > "$S/google.calls" && : > "$S/boat.calls"
     gx_nothing 'no result from a test machine'
     rm "$S/boat.does" && echo 60 > "$S/hours" && : > "$S/google.calls"
     gx_nothing "Boat's plan has 60 hours left"
@@ -963,7 +977,7 @@ ox_case_listed() {
         gx_asked 1 0
     done
     if [ -e "$S/boat.status" ]; then ox_fail "Boat was asked about its hours"; fi
-    if grep -qE '7000[23]' "$C/out"; then ox_fail "a number of the list is named"; fi
+    if grep -qE '(^|[^[:alnum:]])0*7000[23]([^[:alnum:]]|$)' "$C/out"; then ox_fail "a number of the list is named"; fi
 }
 ox_case_station_row() {
     gx google

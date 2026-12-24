@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-google-pool.sh — offline self-test for google-pool.sh: the real program over a fake ssh whose machines are folders.
 # Usage: test-google-pool.sh [case...]
+# Promise: a check runs only on a machine of ours that shows our host key, and never once the money is used up.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 

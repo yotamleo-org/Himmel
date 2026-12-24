@@ -70,22 +70,26 @@ while IFS=$'\t' read -r name version _; do
 done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
-linger="/var/lib/systemd/linger/$user"
+linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user"
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
-gone() {
-    ! getent passwd "$user" >/dev/null && ! pgrep -u "$uid" >/dev/null && [ ! -e "$test_home" ] && [ ! -e "$linger" ] &&
-        [ -z "$(sudo -n find "${shared[@]}" -xdev -uid "$uid" -print -quit)" ]
+no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
+no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
+no_file() {
+    local found
+    found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit) && [ -z "$found" ]
 }
+gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         sudo -n find "${shared[@]}" -xdev -uid "$uid" -delete >/dev/null 2>&1
         sudo -n rm -f "$linger"
+        sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if [ -z "$(sudo -n find / /run -xdev -uid "$uid" -print -quit)" ]; then return 0; else return 1; fi
+            if no_file / /run; then return 0; else return 1; fi
         fi
         sleep 1
     done
@@ -124,11 +128,11 @@ test_home=$(getent passwd "$user" | cut -d: -f6)
 ! sudo -n -u "$user" test -w /var/run/docker.sock </dev/null || unfit "the user of this run may use docker"
 
 run="$test_home/himmel-offbox/run"
-co="$run/himmel" anchor="$run/anchor" result="$run/result" locks="$run/locks"
+co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
 plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.UTF-8 "$@"; }
 as_test() {
-    sudo -n -H -u "$user" env -i PATH="$run/bin:$run/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
+    sudo -n -H -u "$user" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
@@ -146,6 +150,27 @@ tar -C "$own" -cf - "${handed[@]}" |
 plain bash -c 'umask 022 && cd "$HOME/payload" && exec bash guest.sh' </dev/null >"$own/setup.log" &
 wait "$!" || exit 90
 
+end_all() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
+        no_process || { sleep 1; continue; }
+        return 0
+    done
+    die "a process of the suites cannot be ended"
+}
+end_all
+cat >"$own/ended.mjs" <<'REPORTER' || die "cannot write the reporter"
+export default async function* ended(source) {
+    for await (const event of source) {
+        if (event.type === 'test:summary' && event.data.file) yield `\nOFFBOX-NODE ended ${event.data.file}\n`;
+    }
+}
+REPORTER
+sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - anchor bin node </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
+    sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "$run/anchor" "$run/bin" "$run/node" </dev/null &&
+    links=$(sudo -n find "$kept" -type l -exec realpath -m {} +) && real_home=$(realpath "$test_home") || die "cannot set up the folder of the programs" # prim-ok: links to files, and to places that don't exist; canon_path takes an existing folder only
+case $'\n'"$links"$'\n' in *$'\n'"$real_home"/* | *$'\n'"$real_home"$'\n'*) die "a link in the folder of the programs leads into the home of the tests" ;; esac
+
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
     at awk base64 bash bison bun bwrap column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks gzip hexdump install ip jq killall less \
@@ -158,7 +183,7 @@ measured_git() {
         bash -c 'cd "$GIT_WORK_TREE" && "$@"' _ "${@:2}" </dev/null
 }
 tree_on_disk() {
-    measured_git "$1" bash -c 'git update-index -z --index-info <"$1" && git add -A && git write-tree --missing-ok' _ "$own/measure/entries"
+    measured_git "$1" bash -c 'git update-index -z --index-info <"$HOME/entries" && git add -A && git write-tree --missing-ok'
 }
 git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full-tree "$commit" </dev/null >"$own/measure/entries" &&
     before=$(tree_on_disk before) || die "cannot measure the checkout before the suites"
@@ -174,14 +199,6 @@ git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full
 ) &
 clock=$!
 
-end_all() {
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
-        ! pgrep -u "$uid" >/dev/null || { sleep 1; continue; }
-        return 0
-    done
-    die "a process of the suites cannot be ended"
-}
 jobs=0
 job() {
     local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc
@@ -213,14 +230,7 @@ if [ -s "$own/list" ]; then
     end_all
 fi
 
-plain tee "$run/ended.mjs" >/dev/null <<'REPORTER' || die "cannot write the reporter"
-export default async function* ended(source) {
-    for await (const event of source) {
-        if (event.type === 'test:summary' && event.data.file) yield `\nOFFBOX-NODE ended ${event.data.file}\n`;
-    }
-}
-REPORTER
-reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$run/ended.mjs --test-reporter-destination=stdout"
+reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"
 while IFS=$'\t' read -r _ suite sign; do
     jobs=$((jobs + 1))
     case "$suite" in
