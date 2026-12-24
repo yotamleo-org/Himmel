@@ -11,6 +11,7 @@ const NEWLINE = 10;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const or = (v, fallback) => (v === undefined || v === null || v === false ? fallback : v);
 const isFile = (p) => statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+const isDir = (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const lines = (path) => readFileSync(path, 'utf8').split('\n').filter((l) => l !== '');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 function parsed(line) {
@@ -92,16 +93,19 @@ function transcriptMeta(path, fp) {
 }
 
 const SHORT_PATH_STATE = /^\d+_\d+_\.json$/;
-function keysOfDeletedFiles(states, emitted, { unit, ukey, files }) {
+const callsOf = (rows) => rows.reduce((sum, { calls }) => sum + calls, 0);
+function keysOfDeletedFiles(states, names, emitted, { unit, ukey, files }) {
   const path = join(emitted, `${ukey}.json`);
   if (!isFile(path)) return [];
   const have = new Set(files.map((f) => basename(f.rel, '.jsonl')));
   const counted = Object.values(json(path)).map((row) => JSON.parse(row)).filter((r) => r.calls !== 0 && !have.has(r.session));
   return [...new Set(counted.map((r) => r.session))].flatMap((session) => {
     const end = `${`${session}.jsonl`.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}.json`;
-    const saved = readdirSync(states).filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
+    const calls = callsOf(counted.filter((r) => r.session === session));
+    const fits = ({ agg }) => Number(callsOf(Object.values(agg)) === calls);
+    const saved = names.filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
       .filter(({ schema, meta }) => schema === 2 && meta.session === session && (meta.parent ?? session) === unit);
-    const last = saved.sort((a, b) => b.off - a.off || (a.name < b.name ? -1 : 1))[0];
+    const last = saved.sort((a, b) => fits(b) - fits(a) || b.off - a.off || (a.name < b.name ? -1 : 1))[0];
     return last ? [`${last.name.slice(0, -'.json'.length)}\n`] : [];
   });
 }
@@ -109,7 +113,8 @@ function keysOfDeletedFiles(states, emitted, { unit, ukey, files }) {
 function foldStates({ projects, files, pending, states, emitted, intervals, 'out-states': outStates, 'out-keys': outKeys }, units) {
   const held = new Set(lines(pending));
   const keys = [];
-  for (const u of units) if (!held.has(u.unit)) keys.push(...keysOfDeletedFiles(states, emitted, u));
+  const names = isDir(states) ? readdirSync(states) : [];
+  for (const u of units) if (!held.has(u.unit)) keys.push(...keysOfDeletedFiles(states, names, emitted, u));
   let shared;
   let read = 0;
   for (const line of lines(files)) {
