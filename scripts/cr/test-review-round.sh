@@ -2561,7 +2561,7 @@ jn_write() {
 }
 jn_go() { jn_out="$(jn_env bash "$jn_root/scripts/cr/review-round.sh" judge-go --branch feat/jn-demo --head "$jn_head")"; jn_rc=$?; }
 jn_file() { find "$jn_ho" -path "*/verdicts/$1/$2.md" | head -n 1; }
-jn_sha() { HOME="$jn_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$jn_root/scripts/lib/go-gate.sh" < "$1"; }
+jn_sha() { case "$1" in "$jn_ho"/*) ;; *) return 1 ;; esac; HOME="$jn_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$jn_root/scripts/lib/go-gate.sh" < "$1"; }
 
 jn_case a
 jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main
