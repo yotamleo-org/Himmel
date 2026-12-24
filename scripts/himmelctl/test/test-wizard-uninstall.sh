@@ -404,12 +404,12 @@ for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdi
   link_hermetic_tool "$_t" "$binJ"
 done
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$binJ/claude"; chmod +x "$binJ/claude"
-cloneJ="$work/caseJ-clone"; git init -q "$cloneJ"
+hJ="$work/hJ"; cloneJ="$hJ/clone"; git init -q "$cloneJ"
 mkdir -p "$cloneJ/scripts" "$cloneJ/docs/setup"
 cp -R "$repo_root/scripts/lib" "$repo_root/scripts/machine-setup" "$cloneJ/scripts/"
 cp "$repo_root/docs/setup/user-scope-claude-md-template.md" "$cloneJ/docs/setup/"
-hJ="$work/hJ"; oldJ="$hJ/.hermes/hermes-agent/.hermes/bin"
-cacheJ="$work/caseJ-cache"
+oldJ="$hJ/.hermes/hermes-agent/.hermes/bin"
+cacheJ="$hJ/.claude/himmel"
 mkdir -p "$oldJ" "$hJ/.claude" "$cacheJ"
 printf '#!/usr/bin/env bash\ntouch "%s"\n' "$work/caseJ-ran" > "$oldJ/hermes"
 chmod +x "$oldJ/hermes"
@@ -425,8 +425,8 @@ namesOld 'install: hermes-artifact-design@himmel; hermes not installed' || fail 
 namesOld 'install: hermes-artifact-design@himmel' && fail "caseJ: the plugin name alone must pass"
 for _mode in --dry-run --yes; do
   set +e
-  outJ=$(PATH="$binJ" HOME="$hJ" USERPROFILE="$hJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
-         HIMMELCTL_REPO_ROOT="$repo_root" HIMMEL_UNINSTALL_REPO_ROOT="$cloneJ" BRIDGE_ROOT="$work/caseJ-bridge" TELEGRAM_CHANNEL_DIR="$work/caseJ-telegram" \
+  outJ=$(cd "$cloneJ" && PATH="$binJ" HOME="$hJ" USERPROFILE="$hJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_PROVENANCE_DIR="$cacheJ/provenance" HIMMEL_LUNA_CONFIG_PATH="$cacheJ/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+         HIMMELCTL_REPO_ROOT="$repo_root" HIMMEL_UNINSTALL_REPO_ROOT="$cloneJ" BRIDGE_ROOT="$hJ/.claude/channels/bridge" TELEGRAM_CHANNEL_DIR="$hJ/.claude/channels/telegram" \
          "$node_bin" "$wizard" uninstall "$_mode" </dev/null 2>&1); rcJ=$?
   set -e
   [ "$rcJ" -eq 0 ] || fail "caseJ $_mode: uninstall should exit 0 (got rc=$rcJ): $outJ"
