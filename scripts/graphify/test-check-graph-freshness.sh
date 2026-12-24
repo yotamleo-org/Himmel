@@ -338,6 +338,28 @@ out=$( bash "$SCRIPT" --out "$OUT" --max-age-days 7 2>&1 ); rc=$?
 [ "$rc" -eq 3 ] && [[ "$out" == *"(bound 7d): notes/sub.md"* ]] \
   && pass "T11l a file .graphifyignore does not name still trips the bound" || fail "T11l other file (rc=$rc): $out"
 
+new_sem_fixture t11m
+semantic_row_at "$OUT" "$(ts_hours_ago 2)" "" ""
+mkdir -p "$CORPUS/.agents/skills/check-ci" "$CORPUS/.claude/commands"
+printf '# stub\n' > "$CORPUS/.agents/skills/check-ci/SKILL.md"; printf '# command\n' > "$CORPUS/.claude/commands/check-ci.md"
+python3 -c 'import hashlib,json,sys
+h=lambda f: hashlib.sha256(open(sys.argv[2]+"/"+f,"rb").read()).hexdigest()
+s=".agents/skills/check-ci/SKILL.md"
+json.dump({"version":1,"files":{f:h(f) for f in ("real.md","notes/sub.md",".claude/commands/check-ci.md")},"stuck":{s:{"hash":h(s),"attempts":3,"reason":"not extracted: x"}}},open(sys.argv[1],"w"))' \
+  "$OUT/semantic-manifest.json" "$CORPUS"
+backdate_days "$CORPUS/.agents/skills/check-ci/SKILL.md" 8
+out=$( bash "$SCRIPT" --out "$OUT" --max-age-days 7 2>&1 ); rc=$?
+[ "$rc" -eq 3 ] && [[ "$out" == *"(bound 7d): .agents/skills/check-ci/SKILL.md"* ]] \
+  && pass "T11m control: an unstamped skill page without .graphifyignore -> rc=3 naming it" || fail "T11m control (rc=$rc): $out"
+cp "$HERE/../../.graphifyignore" "$CORPUS/.graphifyignore"
+out=$( bash "$SCRIPT" --out "$OUT" --max-age-days 7 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [[ "$out" == *"backed_off=0 unstamped=0 "* ]] && [[ "$out" != *"SEMANTIC-STALE"* ]] \
+  && pass "T11m the repo's .graphifyignore takes the skill page out of the counts -> rc=0 OK" || fail "T11m (rc=$rc): $out"
+printf '# changed\n' > "$CORPUS/.claude/commands/check-ci.md"; backdate_days "$CORPUS/.claude/commands/check-ci.md" 8
+out=$( bash "$SCRIPT" --out "$OUT" --max-age-days 7 2>&1 ); rc=$?
+[ "$rc" -eq 3 ] && [[ "$out" == *"(bound 7d): .claude/commands/check-ci.md"* ]] \
+  && pass "T11m a changed command page still trips the bound" || fail "T11m command page (rc=$rc): $out"
+
 new_sem_fixture t11j
 semantic_row_at "$OUT" "$(ts_hours_ago 2)" "" "$(csv_files templates/r 11)"
 out=$( bash "$SCRIPT" --out "$OUT" --max-age-days 7 2>&1 ); rc=$?
