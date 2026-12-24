@@ -19,7 +19,7 @@ cfg() {
         node "$repo/scripts/himmelctl/bin.js" config "$@" 2>&1)"
     rc=$?
     out="${out//"$w"/<scratch>}"
-    echo "   himmelctl config $* -> rc=$rc: $out"
+    echo "   himmelctl config $* -> rc=$rc: [$out]"
 }
 
 echo "1. unset, then get"
