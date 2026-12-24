@@ -514,7 +514,8 @@ differences() {
     run -- sh -c 'echo x >planted.log && echo x >untracked && mkdir -p empty/deeper locked && echo x >locked/f && chmod 000 locked &&
         chmod +x a.txt && chmod 600 b.txt && ln -sf b.txt link && rm ./-dash && mkdir ./-dash && ln -s /etc stray &&
         mkdir -p .git/hooks && echo "exit 1" >.git/hooks/pre-commit && chmod +x .git/hooks/pre-commit && git config core.planted yes &&
-        git update-index --assume-unchanged "sub dir/a file" && echo tampered >"sub dir/a file" && echo x >../outside'
+        git update-index --assume-unchanged "sub dir/a file" && echo tampered >"sub dir/a file" && echo x >../outside &&
+        mkdir -p ../himmel-wt-ctl-left/locked && echo x >../himmel-wt-ctl-left/keep && chmod 000 ../himmel-wt-ctl-left/locked'
     check "planted: the first run made its leftovers" rc_is 0
     : >"$F/pushed.log"
     other -- sh -c 'test ! -e planted.log || exit 11; test ! -e untracked || exit 12; test ! -e empty || exit 13; test ! -e locked || exit 14
@@ -524,6 +525,7 @@ differences() {
     check "a planted ignored file, untracked file, empty folder, mode, link, hook, config line and hidden file are all gone" rc_is 0
     check "planted: only the repaired files are sent" test "$(sent)" = "-dash sub dir/a file"
     check "planted: no full copy" not_said "copying the whole checkout"
+    check "a control folder an earlier run left is gone after a warm copy" test ! -e "$(box_dir)-ctl-left"
     check "a file outside the checkout stays, as after a full copy" test -f "$(box_dir)/../outside"
     check "planted: the checkout equals a full copy" same_as_full
     check "a full copy keeps the file outside the checkout too" test -f "$(box_dir)/../outside"

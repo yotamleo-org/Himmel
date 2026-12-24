@@ -343,7 +343,7 @@ manifest() {
 }
 
 IFS= read -r -d '' TREE_PY <<'PY' || true
-import hashlib, json, os, shutil, stat, sys, tempfile
+import glob, hashlib, json, os, shutil, stat, sys, tempfile
 
 ME = os.getuid()
 
@@ -482,6 +482,9 @@ elif verb == "prune":
         sys.exit(1)
     want = kept(os.path.join(args[1], b"keep"))
     shutil.rmtree(args[1])
+    for left in glob.glob(glob.escape(args[0]) + b"-ctl-*"):
+        extra(left, {})
+        shutil.rmtree(left)
     have, removed = rebuild(args[0], want)
     need = [k for k in sorted(want) if want[k][0] != "d" and k not in have]
     for k in need:
