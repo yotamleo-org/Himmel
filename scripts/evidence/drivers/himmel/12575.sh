@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With CLAUDE_END_SESSION_WIKI=opt-in a session is captured only from a repo whose config sets "enabled": true, into that repo's configured vault; a repo with no config is not captured, unset still captures everywhere and 0 still captures nothing.
-# not-shown: a live Claude Code session end, which the sandbox has no model to run, and the interactive setup command
+# not-shown: a live Claude Code session end, which the sandbox has no model to run, and the interactive setup command (https://code.claude.com/docs/en/hooks)
+# verify: feature
 # mutate: scripts/hooks/end-session-wiki.sh::if [ "$OPT_IN_MODE" = "1" ] && [ "$CFG_OPTED_IN" != "true" ]; then::+3
 set -u
 
