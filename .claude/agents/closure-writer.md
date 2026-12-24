@@ -34,5 +34,6 @@ Edit those files and no others.
 
 ## Reply
 
-Return, per finding, the lines changed (file and line range) and nothing else
-that you did not change. A finding you left open names the reason.
+Return, per finding, the lines changed (file and line range) and each unchanged
+line that still states the changed fact. Name nothing else that you did not
+change. A finding you left open names the reason.

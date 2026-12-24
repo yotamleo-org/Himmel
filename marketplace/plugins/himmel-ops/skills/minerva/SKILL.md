@@ -323,7 +323,7 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   round 5 sealed and the diff of each since, then `## findings the round must answer`:
   every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
   The critic gets the pack and the
-  charter's Closure mode, never the whole file. Dispatch it as the Closure round recipe below does (`closure-critic`), never a judge agent. The seal refuses a round-6 return
+  charter's Closure mode, and searches the sealed spec and plan only for the facts that changed. Dispatch it as the Closure round recipe below does (`closure-critic`), never a judge agent. The seal refuses a round-6 return
   without the marker line, one that reads a file round 5 did not seal, or one that does not answer
   each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
   This holds for every closure round past the cap, whatever opened it.
@@ -350,7 +350,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      (`CLOSURE_LINE_BUDGET` in `<himmel>/scripts/telegram/chief-route.ts`; the block does
      not carry it).
      Open its prompt with `ROUTE: closure-round` and `REASON: the helper's model and
-     effort are pinned by its agent file (decision 1606)`.
+     effort are pinned by its agent file (decision 1606)`. When its reply names an
+     unchanged line that still states a changed fact, send that line back to it before
+     step 5.
   4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
   5. One call builds both kinds' packs: `closure-pack <KEY> spec` and
      `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any

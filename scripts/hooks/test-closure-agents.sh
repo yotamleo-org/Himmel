@@ -84,6 +84,9 @@ expect "critic: a Fix says how each failing row or case passes" says "$critic" '
 expect "critic: the Fix (incomplete) form" says "$critic" 'Fix (incomplete):'
 expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number or step you changed'
 expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
+expect "writer: the reply names each unchanged line that still states the fact" says "$writer" 'and each unchanged line that still states the changed fact'
+expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact, and read no other file'
+expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 5'
 expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied'
 
 echo "== recipe text =="
