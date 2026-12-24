@@ -53,7 +53,7 @@ for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
 EOF
 chmod +x "$W/bin/node" "$W/bin/gh"
 
-out="$(env -u WORKERS_FROM -u HIMMEL_FILL_ORDER -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_CMD \
+out="$(env -u WORKERS_FROM -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_CMD \
     PATH="$W/bin:$PATH" HOME="$W/home" HANDOVER_DIR="$W/h" USER_SLUG=tester HIMMEL_CONFIG_DIR="$W/no-conf" \
     TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_ADMISSIONS_LEDGER="$W/ledger.jsonl" HIMMEL_QUOTA_DIR="$W/quota" \
     NEXT_DISPATCH_GIT_DIR="$W/git" NEXT_DISPATCH_MAIN_REF="main" \
