@@ -1889,7 +1889,7 @@ if ([].concat(rowsOf(none), none.skipped).some((l) => /session end hook/i.test(l
   || fail "caseAV: the install summary does not name the session end hook for a vault install"
 echo "ok: caseAV summary_names_session_end (applied + --dry-run, never on vault=none)"
 
-hookdir="$(mktemp -d "${TMPDIR:-/tmp}/aw-hook.XXXXXX")" || fail "caseAW: no temp dir"
+hookdir="$(mktemp -d "$work/aw-hook.XXXXXX")" || fail "caseAW: no temp dir"
 printf '{"hooks":[]}\n' > "$hookdir/array.json"
 printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash \\"/c/scripts/hooks/end-session-wiki.sh\\""}]}]}}\n' > "$hookdir/wired.json"
 printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash other.sh"}]}]}}\n' > "$hookdir/other.json"
