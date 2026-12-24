@@ -217,7 +217,10 @@ const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const artifactBytes = (art) => JSON.stringify(art) + "\n";
 const bundlePayload = (b) => Buffer.from(JSON.stringify(["himmel-station-bundle/v1", b.station_id, b.head, b.branch,
     sha256(b.rows.join("\n")), b.artifact === null ? null : sha256(artifactBytes(b.artifact))]));
-const EXCLUDED = new Set(["judge-go", "evidence", "lineage"]);
+const EXCLUDED = new Set([
+    "judge-go", "evidence",
+    "lineage",
+]);
 const parseRow = (l) => { try { const o = JSON.parse(l); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch (_) { return null; } };
 
 export function inScope(lines, head, branch) {
