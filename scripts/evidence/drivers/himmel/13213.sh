@@ -2,6 +2,7 @@
 # evidence: himmelctl config sets, reads back and resets status.operatorView in a scratch home, unset reads off, and a value other than on or off is refused with nothing written.
 # verify: fix
 # mutate: scripts/himmelctl/bin.js::if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(
+# not-shown: the Status page, which does not read the setting yet (https://github.com/yotamleo-org/Himmel/blob/main/docs/configuration.md), a station's own settings file, and macOS
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -10,13 +11,14 @@ repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
 w="$(mktemp -d "${TMPDIR:?}/ev-13213.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 command -v node >/dev/null 2>&1 || fail "node is missing"
-mkdir -p "$w/home"
-conf="$w/home/.himmel/himmel.conf"
+mkdir -p "$w/home" "$w/conf"
+conf="$w/conf/himmel.conf"
 
 cfg() {
-    out="$(HOME="$w/home" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$repo" \
+    out="$(HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$repo" \
         node "$repo/scripts/himmelctl/bin.js" config "$@" 2>&1)"
     rc=$?
+    out="${out//"$w"/<scratch>}"
     echo "   himmelctl config $* -> rc=$rc: $out"
 }
 
