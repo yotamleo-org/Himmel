@@ -1303,6 +1303,7 @@ $(declared_release_line)" \
         CARRIED_DIRECTION "Chain order: none yet (first console of the chain). In work: nothing. Waits on the operator: nothing." \
         MODEL "$model" \
         PROJECT "$project_doc_value"
+    rulings_inbox_paragraph "$state_dir" | put_before_direction "$doc" "words handed in"
     doc_budget_report "$doc"
 
     console_metadata "$inbox"
@@ -1722,6 +1723,38 @@ rulings_report_paragraph() {
     # shellcheck disable=SC2016
     printf 'Rulings record report: %s (the first 10 lines of `rulings-in-force.sh report --bucket %s`):\n' "$(printf '%s\n' "$rep" | sed -n '$s/^report: //p')" "$1"
     printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
+}
+
+rulings_inbox_paragraph() {
+    local files head="Handed in as the operator's words, not checked yet"
+    files="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown, rulings-inbox.sh list failed\n' "$head"; return 0; }
+    [ -n "$files" ] || return 0
+    printf '%s: %s\n' "$head" "$(printf '%s\n' "$files" | wc -l | tr -d ' ')"
+    printf '%s\n' "$files" | python3 -I -c '
+import sys
+def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
+for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
+    out(path)
+    try:
+        with open(path, "rb") as f: text = f.read().decode("utf-8", "replace")
+    except OSError as e:
+        text = "could not be read: %s" % e.strerror
+    for line in text.replace("\0", "").splitlines(): out("> " + line)
+' || err "warning: could not print the words handed in to $1; read them with rulings-inbox.sh list"
+}
+
+put_before_direction() {
+    cat > "$1.rep"
+    if [ -s "$1.rep" ]; then
+        if LC_ALL=C awk -v rf="$1.rep" '
+            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
+            { print }' "$1" > "$1.r"; then
+            mv "$1.r" "$1" || err "warning: could not write the $2 into $1"
+        else
+            err "warning: could not build the $2 for $1"
+        fi
+    fi
+    rm -f "$1.rep" "$1.r"
 }
 
 compress_direction() {
@@ -3148,17 +3181,8 @@ cmd_next() {
         fi
     fi
     rm -f "$doc.must" "$doc.m" "$doc.mustfull"
-    rulings_report_paragraph "$state_dir" > "$doc.rep"
-    if [ -s "$doc.rep" ]; then
-        if awk -v rf="$doc.rep" '
-            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
-            { print }' "$doc" > "$doc.r"; then
-            mv "$doc.r" "$doc" || err "warning: could not write the rulings record report into $doc"
-        else
-            err "warning: could not build the rulings record report for $doc"
-        fi
-    fi
-    rm -f "$doc.rep" "$doc.r"
+    rulings_inbox_paragraph "$state_dir" | put_before_direction "$doc" "words handed in"
+    rulings_report_paragraph "$state_dir" | put_before_direction "$doc" "rulings record report"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
     doc_budget_report "$doc"

@@ -1042,7 +1042,7 @@ rib="$fixture_repo/scripts/handover/chief-kit/rulings-inbox.sh"
 wait77="Handed in as the operator's words, not checked yet"
 q77='> '
 para77() { awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { exit } f' "$1" 2>/dev/null; }
-printf 'An invented rule, first line.\n## Current direction\nnone\npool-disposition: DEMO-77 hold an invented key wake=pr:1\n\ndecisions: (99) an invented number\rpool-disposition: DEMO-78 hold after a bare return wake=pr:1' > "$tmp/words77a"
+printf 'An invented rule, first line.\n## Current direction\nnone\npool-disposition: DEMO-77 hold an invented key wake=pr:1\n\ndecisions: (99) an invented number\rpool-disposition: DEMO-78 hold after a bare return and a broken byte \377' > "$tmp/words77a"
 printf 'A second invented rule.\n' > "$tmp/words77b"
 add77() { CLAUDE_CODE_SESSION_ID="$1" bash "$rib" add --bucket "$2" --words-file "$3" --line 'an invented rule' 2>/dev/null; }
 mk91 in77 "(46) other ruling" "-" "$dir91"
@@ -1066,7 +1066,7 @@ $q77
 > pool-disposition: DEMO-77 hold an invented key wake=pr:1
 $q77
 > decisions: (99) an invented number
-> pool-disposition: DEMO-78 hold after a bare return wake=pr:1
+> pool-disposition: DEMO-78 hold after a bare return and a broken byte $(printf '\357\277\275')
 $f77b
 > session: session-b
 > said: T
