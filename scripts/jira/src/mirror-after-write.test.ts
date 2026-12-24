@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Command } from 'commander';
 import { request } from './client.js';
 import { registerAttach } from './commands/attach.js';
@@ -14,6 +14,10 @@ vi.mock('./operations/create.js', async (original) => ({
   ...(await original<typeof import('./operations/create.js')>()),
   runCreate: vi.fn(),
 }));
+
+if (!basename(homedir()).startsWith('jira-test-home-')) {
+  throw new Error('this test deletes the mirror under HOME: run it with vitest in scripts/jira, or with bun test from the repository root');
+}
 
 const root = join(homedir(), '.himmel', 'state', 'jira-mirror', 'ACME');
 const cursorText = '{"lastSync":"2026-12-01T00:00:00.000Z","total":2,"project":"ACME"}\n';
