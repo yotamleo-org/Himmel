@@ -1676,7 +1676,7 @@ MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
 if [ -f "$P_WT/untracked-work" ]; then pass; else fail "13521: hidden untracked work was removed"; fi
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-MOG_T3="$(mktemp -d "${TMPDIR:-/tmp}/mog-t3.XXXXXX")" || exit 1
+MOG_T3="$(mktemp -d "${TMPDIR:?}/mog-t3.XXXXXX")" || exit 1
 python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
