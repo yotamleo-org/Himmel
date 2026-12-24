@@ -334,15 +334,16 @@ bash scripts/clean.sh        # prune merged-PR worktrees
                              #   session (or a teammate) resumes with full context; see below
 ```
 
-> **Handover in your own project.** The install copies the resume and
-> storage-setup scripts, so `/handover-setup` and `/handover-resume` run here.
-> `/handover-setup` asks where notes live: a folder in your vault or a separate
-> git repo (either through `HANDOVER_DIR`), or an inline `handovers/` folder in
-> the repo. `/handover` has no default: it writes into an existing tracked item,
-> and a fresh project has none. Only a himmel checkout has been shown running the
-> commands that create an item or write a note (`new-*`, end-session). The scripts
-> that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
-> `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
+> **Handover in your own project.** The install copies `/handover-resume`.
+> `/handover` and `/handover-setup` come with the `handover` plugin, which a
+> starter project does not enable; add it from the project's root with
+> `claude plugin install handover@himmel --scope project`. `/handover-setup` asks
+> where notes live: a vault folder or a separate git repo (either through
+> `HANDOVER_DIR`), or an inline `handovers/` folder in the repo. `/handover`
+> writes into an existing tracked item, and a fresh project has none. Only a
+> himmel checkout has been shown running the commands that create an item or write
+> a note (`new-*`, end-session). The scripts that open, merge and flush a handover
+> branch's PR (`pr-open.sh`, `pr-merge.sh`, `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
 > this repo's folder, in the place you chose. Where a note lands and how
 > `/handover-resume` reads it are in
 > [the daily-loop handover step](daily-loop.md#10-handover).

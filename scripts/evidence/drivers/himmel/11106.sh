@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: neither doc-term suite keeps an exception for getting-started.md, both pass, and each fails again when its old row is put back.
+# evidence: neither doc-term suite keeps an exception for getting-started.md, both pass, and each fails again when a row for that page is put back.
 # verify: fix
 # mutate: scripts/docs/test-docs-current-version.sh::setup/install.md
 # not-shown: the other pages' exception rows, which this change leaves as they are (https://github.com/yotamleo-org/Himmel)
@@ -46,7 +46,7 @@ put_back() {
 
 put_back "$current" 'getting-started.md' "PENDING='" \
     'not ok - docs/getting-started.md is clean now: remove it from PENDING'
-row="docs/getting-started.md${tab}install profile lands, the Windows caveat, and the adaptation checklist for a"
+row="docs/getting-started.md${tab}a sentence the page does not have"
 put_back "$dropped" "$row" "IFS= read -r -d '' ALLOW" \
     "$row" \
     'not ok - ALLOW entries no line carries any more (listed above): drop or update them'
