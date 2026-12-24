@@ -475,7 +475,7 @@ def _(w):
     w.list("t", JOB)
     w.look()
     w.later(131 * 60)
-    check("no wake while the thread waited for a person", ("lost-run:waits-for-person past-limit:waits-for-person", []), (w.look("--wake"), w.calls()))
+    check("no wake while the thread waited for a person", (["lost-run:waits-for-person", "past-limit:waits-for-person"], []), (sorted(w.look("--wake").split()), w.calls()))
     w.list("t", JOB, session="stopped")
     check("nor when the session ends with the run still listed", (True, []), (w.look("--wake") and all(row[1] == "waits-for-person" for row in w.rows), w.calls()))
     w.turn("t", 2, "completed", start=0, end=0)
