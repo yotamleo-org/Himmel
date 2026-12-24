@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the registered chief starts a maintainer, and a worker does not
-# verify: bug
+# verify: feature
 # mutate: scripts/hooks/t3-maintainer-lib.sh::and e.get("state") == "active"
 # not-shown: a live T3 call, and Codex and Antigravity chains; the guard runs on a made-up home, thread database, chief registry and records (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC1091,SC2015
