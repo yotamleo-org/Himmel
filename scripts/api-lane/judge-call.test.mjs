@@ -450,10 +450,21 @@ test('one account open: the same chain with only A spent proceeds on B and recor
   assert.equal(Object.keys(f.ledger().accounts.A?.jobs ?? {}).length, 0);
 });
 
+function limitEndsOnceClaudeRuns(f, limit) {
+  const bin = join(f.dir, 'bin');
+  const sleep = spawnSync('bash', ['-c', 'type -P sleep'], { encoding: 'utf8' }).stdout.trim();
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'sleep'), `#!/bin/bash
+[ "$1" = ${limit} ] || exec ${sleep} "$@"
+until [ -e "$STUB_LOG" ]; do ${sleep} 0.05; done
+`, { mode: 0o700 });
+  return { PATH: `${bin}:${process.env.PATH}`, QMD_KILL_GRACE_SECS: '60' };
+}
+
 test('a timed-out call is TIMEOUT and its reservation is settled in the ledger', () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');
-  const r = f.run([...f.args, '--timeout', '2'], { STUB_HOLD: f.p.hold, QMD_KILL_GRACE_SECS: '1' });
+  const r = f.run([...f.args, '--timeout', '3599'], { STUB_HOLD: f.p.hold, ...limitEndsOnceClaudeRuns(f, '3599') });
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.art.status, 'TIMEOUT');
   assert.equal(r.art.verdict_path, null);
