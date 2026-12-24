@@ -2517,6 +2517,88 @@ CR_LEDGER="$ledger" bash "$LA" amend --branch rr-pb4 --head "$head_a" --id pb-ru
 promote rr-pb4
 assert_eq "$rc" "0" "G1d a pushback the judge ruled (amended disproved) lets promote pass"
 
+jn_root="$(cd "$HERE/../.." && pwd)"
+jn_tmp="$tmp/rr-jn"
+jn_repo="$jn_tmp/repo"
+mkdir -p "$jn_repo" "$jn_tmp/disktmp" "$jn_tmp/bin" "$jn_tmp/home/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$jn_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$jn_tmp/home/.config/himmel/go-hmac.key"
+(
+    fixture_enter_git_init_dir "$jn_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
+    git remote add origin "$(git -C "$jn_root" remote get-url origin)"
+    printf 'a\n' > a.txt; git add a.txt && git commit -qm base
+    git update-ref refs/remotes/origin/main HEAD
+    git checkout -qb feat/jn-demo
+    printf 'b\n' >> a.txt; git commit -qam reviewed
+    printf 'c\n' >> a.txt; git commit -qam judged
+) || fail "JN fixture repo"
+jn_old="$(git -C "$jn_repo" rev-parse feat/jn-demo~1)"
+jn_head="$(git -C "$jn_repo" rev-parse feat/jn-demo)"
+cat > "$jn_tmp/bin/gh" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "pr view" ]; then printf '{"headRefName":"feat/jn-demo"}\n'; exit 0; fi
+exec "$tmp/thbin/gh" "\$@"
+EOF
+chmod +x "$jn_tmp/bin/gh"
+mkdir -p "$jn_repo/.git/cr-review-rounds/feat"
+printf '%s\n' 3 > "$jn_repo/.git/cr-review-rounds/feat/jn-demo.round"
+printf '%s\n' "$jn_old" > "$jn_repo/.git/cr-review-rounds/feat/jn-demo.head"
+printf '{"kind":"avail","branch":"feat/jn-demo","head":"%s","model":"stub","status":"ok"}\n' "$jn_old" > "$jn_repo/.git/cr-critic-scores.jsonl"
+jn_case() { jn_ho="$jn_tmp/handover-$1"; jn_prs='[]'; mkdir -p "$jn_ho"; }
+jn_env() {
+    ( cd "$jn_repo" && env PATH="$jn_tmp/bin:$fixture_path" HOME="$jn_tmp/home" HANDOVER_DIR="$jn_ho" USER_SLUG=tuser \
+        HIMMEL_TMP_ROOT="$jn_tmp/disktmp" HIMMEL_REPO="$jn_repo" CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555 \
+        CR_LEDGER="$jn_repo/.git/cr-critic-scores.jsonl" STUB_PRS="$jn_prs" STUB_THREADS="$(th_page "")" "$@" 2>&1 )
+}
+jn_ev_dir="$(HOME="$jn_tmp/home" HIMMEL_TMP_ROOT="$jn_tmp/disktmp" bash "$jn_root/scripts/judge-dir.sh" 11891)" || fail "JN judge dir"
+jn_write() {
+    local qid="$1" ans="$2" head="$3"; shift 3
+    printf 'class: other\nclass-reason: fixture\n\nabout %s at %s; jnng is answered\n' "$ans" "$head" > "$jn_ev_dir/$qid-$ans.md"
+    jn_out="$(jn_env bash "$jn_root/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --evidence-file "$jn_ev_dir/$qid-$ans.md" --model claude-opus-5-5 --effort high "$@")"; jn_rc=$?
+}
+jn_go() { jn_out="$(jn_env bash "$jn_root/scripts/cr/review-round.sh" judge-go --branch feat/jn-demo --head "$jn_head")"; jn_rc=$?; }
+jn_file() { find "$jn_ho" -path "*/verdicts/$1/$2.md" | head -n 1; }
+jn_sha() { HOME="$jn_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$jn_root/scripts/lib/go-gate.sh" < "$1"; }
+
+jn_case a
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.a the branch NO-GO at the head is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 8 "JN.a judge-go exits 8 on a branch NO-GO at the head (out: $jn_out)"
+assert_has "$jn_out" "jnng/judge.md rules NO-GO for $jn_head" "JN.a the refusal names the NO-GO file"
+
+jn_case b
+jn_write jnng NO-GO "$jn_old" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.b the branch NO-GO at another head is written (out: $jn_out)"
+jn_write jngo GO "$jn_head" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.b the branch GO at the head is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 0 "JN.b control: a NO-GO for another head does not refuse judge-go (out: $jn_out)"
+
+jn_case c
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-other --base main
+assert_eq "$jn_rc" 0 "JN.c the NO-GO for another branch is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 8 "JN.c a NO-GO for another branch at the same head also refuses judge-go (out: $jn_out)"
+assert_has "$jn_out" "jnng/judge.md rules NO-GO for $jn_head" "JN.c the refusal names the other branch's NO-GO file"
+
+jn_case d
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main --cause defect
+assert_eq "$jn_rc" 0 "JN.d the defect branch NO-GO is written (out: $jn_out)"
+jn_prs='[{"number":900}]'
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/judge:$(jn_sha "$(jn_file jnng judge)")"
+assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the branch record itself (out: $jn_out)"
+jn_imp="$(jn_file jnng import-pr900-judge)"
+assert_eq "${jn_imp##*/}" import-pr900-judge.md "JN.d the writer imported the branch NO-GO under the PR"
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/import-pr900-judge:$(jn_sha "$jn_imp")"
+assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the imported defect NO-GO (out: $jn_out)"
+assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cause"
+jn_go
+assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
+assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1
