@@ -13,6 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 HELPER="$HERE/billed-bypass-req.sh"
 FAILED=0
 TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/billed-bypass-req.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+TMP="$(cd "$TMP" && pwd -P)" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1"; echo "  want: $2"; echo "  got:  $3"; FAILED=1; fi; }
@@ -164,7 +165,8 @@ refused() {
     check "$1: no .req" "0" "$(reqs)"
     rm -f "$REQ"
 }
-refused "a retired claude id" "$RETIRED"
+refused "a superseded claude id" "$RETIRED"
+has "the refusal names the model" "model $RETIRED is not a current" "$OUT"
 refused "a current fable id" "$FABLE"
 refused "a current gpt id" "$GPT"
 refused "a word with a line break" "$SONNET"$'\n'"$OPUS"

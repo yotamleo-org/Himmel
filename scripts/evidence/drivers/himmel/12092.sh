@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/handover/chief-kit/billed-bypass-req.sh:61
+# mutate: scripts/handover/chief-kit/billed-bypass-req.sh::ids=$(for f in
 # evidence: The billed-run helper files a go-code request for the current Claude opus of the model registry, and the queue's own request check accepts it.
 # not-shown: a go code sent to the operator and a paid run starting on it; the running daemon is never started (https://github.com/yotamleo-org/Himmel)
 set -u
@@ -14,6 +14,7 @@ helper="$kit/billed-bypass-req.sh"
 
 . scripts/lib/prim.sh || fail "no prim.sh"
 tmp=$(tmpdir) || fail "no scratch directory"
+tmp=$(cd "$tmp" && pwd -P) || fail "no scratch directory"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/bucket/bypass-queue" || fail "no scratch directory"
 export HOME="$tmp/home"

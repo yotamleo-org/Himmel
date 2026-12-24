@@ -14,8 +14,8 @@
 #            --line "<the refused line>" [--api-account <account>] [--effort low|medium|high|xhigh]
 #            [--blocks "#<n> #<n>"] [--recommend go|no|no:<reason>]
 #
-# --bucket defaults to handover_root. Prints the .req path. Exit 0 filed; 2 usage or a field the daemon
-# would refuse; 3 the brief fails brief-lint; 4 the worker or ticket is still owned (a live worker or the
+# --bucket defaults to handover_root. Prints the .req path. Exit 0 filed; 2 usage, an unreadable registry,
+# a model that is not current or a field the daemon would refuse; 3 the brief fails brief-lint; 4 the worker or ticket is still owned (a live worker or the
 # family manifest); 5 a request of that name already exists.
 #
 # Test seams: BILLED_BYPASS_BRIEF_LINT (command run on the brief) and BILLED_BYPASS_ADMIT (command run
@@ -58,7 +58,7 @@ base=$(basename "$brief" .md)
 [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || die 2 "brief name $base is not <TICKET>-<n>-N<n>-<slug>"
 ids=$(for f in opus sonnet haiku; do bash "$LIB/supported-models.sh" list --current --lane none --family "$f" 2>&1 || exit 2; done) || die 2 "cannot read the model registry ${SUPPORTED_MODELS_FILE:-$LIB/../models/supported-models.json}, so no request was filed: ${ids%%. Fix the list*}"
 [ -n "$ids" ] || die 2 "the model registry ${SUPPORTED_MODELS_FILE:-$LIB/../models/supported-models.json} lists no current Claude opus, sonnet or haiku, so no request was filed"
-{ [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$ids"; } || die 2 "model$model is not a current Claude opus, sonnet or haiku of the model registry"
+{ [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$ids"; } || die 2 "model $model is not a current Claude opus, sonnet or haiku of the model registry"
 [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || die 2 "chief name $chief is not a session name"
 [[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]] || die 2 "effort $effort is not low, medium, high or xhigh"
 [[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || die 2 "blocks must be #<n> tokens separated by single spaces"
