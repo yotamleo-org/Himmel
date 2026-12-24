@@ -90,7 +90,9 @@ expect "recipe: a named unchanged line goes back to the writer" says "$skill" 's
 expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied: stop and reply `NEEDS-DESIGN` with that finding'
 expect "recipe: NEEDS-DESIGN goes to the restore before any pack" says "$skill" 'When it replies `NEEDS-DESIGN`, build no page and no pack: go to the restore in step 5'
 expect "recipe: a refused seal has a way back" says "$skill" 'When a seal is refused over the return itself, that critic corrects it and you seal again'
-expect "recipe: giving up takes the round before for every file" says "$skill" 'for every file of the key the one round r-1 sealed'
+expect "recipe: giving up takes the round before for every file" says "$skill" 'No seal of this round went through: give the round up. The scope record is gone by now, so copy the snapshots back by hand (the paragraph on sealed bytes below), for every file of the key the one round r-1 sealed'
+expect "recipe: after a first seal the round is finished, not given up" says "$skill" 'A seal of this round went through: the ledger holds the round for that kind, so finish it for the other one'
+expect "recipe: a critic never runs on a pack older than the file" says "$skill" 'do not dispatch that critic on the old pack'
 expect "recipe: a restore rebuilds the pages" says "$skill" 'run step 4 again for each page already built'
 
 echo "== recipe text =="
