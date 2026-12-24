@@ -955,8 +955,8 @@ python3 -I - "$W/t3empty/statev2.sqlite" <<'PY'
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
-for tid, path in (("t-null", None), ("t-blank", "")):
-    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", (tid, json.dumps({"worktreePath": path})))
+for tid, body in (("t-null", {"worktreePath": None}), ("t-blank", {"worktreePath": ""}), ("t-nokey", {})):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", (tid, json.dumps(body)))
 con.commit()
 PY
 T3_USERDATA="$W/t3empty" run_sweep "$S"
