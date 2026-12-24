@@ -102,8 +102,7 @@ BEGIN {
     }
     if (subj ~ /^feat[:(]/) { rank = 1; legacy = 1 }
     else if (subj ~ /^fix[:(]/) { rank = 2; legacy = 1 }
-    else if (subj ~ /^chore[:(]/) { rank = 3; legacy = 0 }
-    else if (match(subj, /^(refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
+    else if (match(subj, /^(chore|refactor|docs|test|ci|build|perf|style)[:(]/)) { ty = substr(subj, 1, RLENGTH - 1); print 5 TAB ((ty in area) ? area[ty] : cap(ty)) TAB 1; next }
     else { rank = 4; legacy = 0 }
     t = subj
     if (legacy) { i = index(subj, ": "); if (i) t = substr(subj, i + 2) }
@@ -128,7 +127,6 @@ BEGIN { FS = "\t"; rank = 0 }
         print ""
         if (rank == 1) print "### Added"
         else if (rank == 2) print "### Fixed"
-        else if (rank == 3) print "### Changed"
         else if (rank == 4) print "### Other"
         else {
             print "### Under the hood"; print ""
