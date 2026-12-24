@@ -51,7 +51,8 @@ for tid, parent, status, started, asked in (("parent", None, "completed", 600, N
                                             ("works", "parent", "running", 600, None), ("early", "parent", "running", 30, 2),
                                             ("person", None, "running", 30, 20)):
     lineage = {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}
-    db.execute(f"INSERT INTO {N}threads VALUES (?, 'p', NULL, NULL, 'claudeAgent_worker', ?)", (tid, json.dumps({"lineage": lineage})))
+    db.execute(f"INSERT INTO {N}threads VALUES (?, 'p', NULL, NULL, 'claudeAgent_worker', ?)", (tid, json.dumps({
+        "activeProviderThreadId": None, "lineage": lineage, "settledOverride": None, "settledAt": None, "snoozedUntil": None, "pullRequests": []})))
     db.execute(f"INSERT INTO {N}runs VALUES (?, ?, 1, 'claudeAgent', NULL, ?, ?, ?, ?)",
                ("turn-" + tid, tid, status, ago(started), ago(30) if status == "completed" else None, json.dumps({"startedAt": ago(started)})))
     if parent:
