@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: himmel no longer lists the obsidian-vault tool server as its own, still refuses what it refused, and leaves a user's own entry and saved profile alone.
 # verify: fix
-# not-shown: a real Claude Code session and a real server, which a small node program stands in for; macOS
 # mutate: templates/luna-second-brain/_profiles/salus/.claude/hooks/block-cloud-egress.sh::(cloud MCP disabled in the medical-PHI session
+# not-shown: a real Claude Code session and a real server, which a small node program stands in for; macOS (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 umask 077
 
