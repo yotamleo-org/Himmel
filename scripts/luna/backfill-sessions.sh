@@ -1255,7 +1255,7 @@ _early_resolve_cwd() {
     fi
     cfg_arg="/backfill-no-config-placeholder"
     [ -n "$repo_config" ] && [ -r "$repo_config" ] && cfg_arg="$repo_config"
-    vault_root="$(resolve_vault_root "$cfg_arg" "$VAULT_REGISTRY" "$DRY_RUN")"
+    vault_root="$(resolve_vault_root "$cfg_arg" "$VAULT_REGISTRY" "$DRY_RUN" 2>/dev/null)"
     [ -n "$vault_root" ] || return 1
     # shellcheck disable=SC2088
     case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
