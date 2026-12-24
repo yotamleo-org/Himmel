@@ -126,7 +126,9 @@ tx="$scratch/tx"
 mkdir -p "$tx/scripts/evidence" "$scratch/txd"
 cp "$RUN" scripts/evidence/mutate-resolve.awk "$tx/scripts/evidence/"
 printf '%s\n' '#!/usr/bin/env bash' 'x=1' 'y=2' '# a comment line' 'dup=1' 'dup=1' > "$tx/src.sh"
-ln -s src.sh "$tx/link.sh"
+mkdir -p "$scratch/outside"; cp "$tx/src.sh" "$scratch/outside/"
+ln -s src.sh "$tx/link.sh"; ln -s "$scratch/outside" "$tx/linked-dir"
+if [ -L "$tx/link.sh" ] && [ -f "$tx/linked-dir/src.sh" ]; then ok "the symbolic links of the fixture exist"; else bad "this file system makes no symbolic links"; fi
 git -C "$tx" init -q
 git -C "$tx" add -A
 git -C "$tx" -c user.name=t -c user.email=t@invalid commit -q -m fixture
@@ -144,7 +146,12 @@ text_row "a text target on a comment is obsolete-target" 'src.sh::a comment line
 text_row "an offset onto a comment is obsolete-target" 'src.sh::y=2::+1' obsolete-target
 text_row "a text target in a symbolic link is obsolete-target" 'link.sh::x=1' obsolete-target
 text_row "an absolute text target is obsolete-target" "$tx/src.sh::x=1" obsolete-target
-text_row "a text target through .. is obsolete-target" '../tx/src.sh::x=1' obsolete-target
+text_row "a text target below a linked folder is obsolete-target" 'linked-dir/src.sh::x=1' obsolete-target
+text_row "a text target through .. is obsolete-target" 'scripts/../src.sh::x=1' obsolete-target
+rm "$tx/scripts/evidence/mutate-resolve.awk"
+printf '#!/usr/bin/env bash\n# evidence: synthetic\n# mutate: src.sh:2\necho "EVIDENCE-CLAIM holds"\n' > "$scratch/txd/a.sh"
+out=$(bash "$tx/scripts/evidence/rerun-drivers.sh" --driver "$scratch/txd/a.sh" --report-only 2>&1); check "a missing resolver exits 2" "$?" 2
+case "$out" in *"cannot open "*mutate-resolve.awk*) ok "the missing resolver is named" ;; *) bad "missing resolver: $out" ;; esac
 
 after=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
 check "the checkout is unchanged" "$after" "$before"

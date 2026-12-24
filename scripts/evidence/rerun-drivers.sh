@@ -64,6 +64,7 @@ target_ok() {
     local path="${1%%:*}" line body
     [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || return 1
     [ -f "$clone/$path" ] && [ ! -L "$clone/$path" ] || return 1
+    case "$(cd "$(dirname "$clone/$path")" && pwd -P)/" in "$clone"/*) ;; *) return 1 ;; esac
     line="$(MUT_VALUE="$1" awk -f "$HERE/mutate-resolve.awk" "$clone/$path" 2>/dev/null)" || return 1
     body="$(sed -n "${line}p" "$clone/$path")"
     body="${body//[[:space:]]/}"
@@ -89,6 +90,7 @@ for drv in "${drivers[@]}"; do
         emit "$name" skipped "no # evidence: header"; c_skipped=$((c_skipped + 1)); continue
     fi
     target="$(sed -n 's/^# mutate:[[:space:]]*//p' "$drv_abs" | head -n1 | tr -d '\r')"
+    if [ -n "$target" ] && [ ! -r "$HERE/mutate-resolve.awk" ]; then echo "rerun-drivers: cannot open $HERE/mutate-resolve.awk" >&2; exit 2; fi
     if [ -n "$target" ] && ! target_ok "$target"; then
         emit "$name" obsolete-target "$target"; c_obsolete=$((c_obsolete + 1)); continue
     fi
