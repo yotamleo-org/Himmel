@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on while workspace-write and read-only still behave as the lanes ask, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
-# verify: feat
+# verify: feature
 # mutate: scripts/codex/verify-codex-floor-live.sh::write='sh -c "$PROBE_WRITE"
 # billed-exempt: the probe runs against a fake codex on PATH, so no model request can leave the machine
 set -uo pipefail
