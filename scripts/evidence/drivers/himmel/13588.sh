@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, and the same list of times balances the recorded runs of 2026-11-25 within the limit of 1.3.
 # verify: fix
-# mutate: scripts/ci/suite-durations.tsv::scripts/api-lane/test-claude-api.sh
+# mutate: scripts/ci/suite-durations.tsv::scripts/test-adopt-sequences.sh
 # not-shown: a finished GitHub run with the new plan, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
 # billed-exempt: holds a list of test file names for the shard plan and calls no model
 set -u
@@ -59,9 +59,10 @@ done
 [ "$planned" -eq 8 ] || fail "the plan holds $planned of the 8 heavy files"
 [ -z "$bad" ] || fail "heavy files meet in shard$bad"
 
-echo "3. the balance of the recorded runs"
+echo "3. the slowest shard of the old runs, 1 is best, 1.3 the limit"
 bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger scripts/ci/suite-durations.tsv > "$T/balance" 2>&1
 rc=$?
-grep -o 'slowest/floor=[0-9.]*' "$T/balance"
-[ "$rc" -eq 0 ] || fail "the list does not balance the recorded runs, rc $rc"
+sed -n 's/.*floor=\([0-9.]*\).*/   \1/p' "$T/balance"
+[ "$rc" -le 1 ] || { cat "$T/balance"; fail "the balance check could not finish, rc $rc"; }
+[ "$rc" -eq 0 ] || fail "the list does not balance the recorded runs"
 echo "EVIDENCE-CLAIM holds"
