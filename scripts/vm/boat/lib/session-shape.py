@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""session-shape.py - print the files of a list that have the shape of a recorded session, or that cannot be read.
+
+Usage: session-shape.py <root> <base commit | none> <NUL-separated list> [<folder that holds the copies>]
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import zlib
+
+WINDOW = 8192
+SQLITE = b"SQLite format 3\0"
+SEALED = (b"\x28\xb5\x2f\xfd", b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+STORE_NAME = re.compile(rb"(?:^|/)(?:state(?:v2|_\d+)?|logs_\d+)\.(?:sqlite3?|db)[^/]*$", re.I)
+STORE_TABLE = re.compile(
+    rb"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`\[]?"
+    rb"(?:orchestration_\w+|projection_\w+|threads?|thread_\w+|sessions?|messages?|logs)\b", re.I)
+MARKS = re.compile(
+    rb'"(?:sessionId|session_id|parentUuid|leafUuid|snapshot|message|role|payload|payload_json|itemId|threadId|thread_id)"')
+TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|["{}\[\],]', re.S)
+RECORD = re.compile(rb'\{ ?"')
+JUNK = b"\xef\xbb\xbf \t\r\n"
+JSON = json.JSONDecoder(strict=False)
+CODEX_ROWS = ("session_meta", "response_item", "event_msg", "turn_context", "compacted")
+CLAUDE_STREAM = ("system", "user", "assistant", "result", "stream_event")
+
+
+def peek(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        return os.read(fd, WINDOW)
+    finally:
+        os.close(fd)
+
+
+def value_at(head):
+    text, stack, end, tail = head.decode("utf-8", "replace"), [], 0, ""
+    for match in TOKEN.finditer(text):
+        token = match.group()
+        if token == '"':
+            break
+        if token in "{[":
+            stack.append("}" if token == "{" else "]")
+        elif token in "}]" and stack:
+            stack.pop()
+        elif token != ",":
+            continue
+        end = match.start() if token == "," else match.end()
+        tail = "".join(reversed(stack))
+        if not stack:
+            break
+    try:
+        return JSON.decode(text[:end] + tail)
+    except (ValueError, RecursionError):
+        return None
+
+
+def claude(row):
+    kind, message = row.get("type"), row.get("message")
+    if isinstance(row.get("sessionId"), str) and any(k in row for k in ("type", "message", "uuid", "timestamp", "display")):
+        return True
+    if "session_id" in row and (kind in CLAUDE_STREAM or ("ts" in row and "text" in row)):
+        return True
+    if ("parentUuid" in row and "isSidechain" in row) or ("leafUuid" in row and kind == "summary"):
+        return True
+    if kind == "file-history-snapshot" and "snapshot" in row:
+        return True
+    return isinstance(kind, str) and isinstance(message, dict) and ("role" in message or "content" in message)
+
+
+def codex(row):
+    kind = row.get("type")
+    if kind in CODEX_ROWS and isinstance(row.get("payload"), dict):
+        return True
+    return (kind == "thread.started" and "thread_id" in row) or (kind == "message" and "role" in row and "content" in row)
+
+
+def t3(row):
+    if isinstance(row.get("itemId"), str) and ("position" in row or "type" in row):
+        return True
+    if "payload_json" in row and any(k in row for k in ("thread_id", "turn_item_id", "stream_id", "event_type")):
+        return True
+    return isinstance(row.get("thread"), dict) and "threadId" in row["thread"] and "items" in row
+
+
+def shaped(value):
+    rows = value if isinstance(value, list) else [value]
+    if isinstance(value, dict) and isinstance(value.get("items"), list):
+        rows = rows + value["items"]
+    return any(isinstance(row, dict) and (claude(row) or codex(row) or t3(row)) for row in rows)
+
+
+def recorded(head):
+    head = head.lstrip(JUNK)
+    if head[:1] in (b"{", b"[") and shaped(value_at(head)):
+        return True
+    rows = others = 0
+    for line in head.split(b"\n"):
+        start = RECORD.search(line)
+        if start and MARKS.search(line) and shaped(value_at(line[start.start():])):
+            rows += 1
+        elif line.strip() and not start:
+            others += 1
+    return rows > 0 and rows >= others
+
+
+def store(name, head):
+    if STORE_NAME.search(name) or STORE_TABLE.search(head):
+        return True
+    page = int.from_bytes(head[16:18], "big")
+    return head[100:101] != b"\r" or page == 1 or page > len(head)
+
+
+def session(name, path):
+    try:
+        head = peek(path)
+        if head.startswith(b"\x1f\x8b"):
+            head = zlib.decompressobj(31).decompress(head, WINDOW)
+    except (OSError, zlib.error):
+        return True
+    if head.startswith(SEALED):
+        return True
+    if head.startswith(SQLITE):
+        return store(name, head)
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        head = head.decode("utf-16", "ignore").encode("utf-8", "ignore")
+    if b'{"' not in head and b'{ "' not in head and head.lstrip(JUNK)[:1] not in (b"{", b"["):
+        return False
+    return MARKS.search(head) is not None and recorded(head)
+
+
+def committed(base):
+    if base == b"none":
+        return {}
+    out = subprocess.run(["git", "ls-tree", "-r", "-z", base], capture_output=True, check=True).stdout
+    rows = (row.split(b"\t", 1) for row in out.split(b"\0") if row)
+    return {name: meta.split()[2].decode() for meta, name in rows}
+
+
+def unchanged(path, name, blobs):
+    if os.path.islink(path):
+        name = os.path.relpath(os.path.realpath(path), os.path.realpath(b"."))
+    if name not in blobs:
+        return False
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return False
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == blobs[name]
+
+
+def main(root, base, listing, copies=None):
+    with open(listing, "rb") as f:
+        names = [n[2:] if n.startswith(b"./") else n for n in f.read().split(b"\0") if n]
+    copies = os.path.abspath(copies) if copies else None
+    os.chdir(root)
+    hits = []
+    for name in names:
+        path = os.path.join(copies, name) if copies else name
+        if copies and os.path.islink(path):
+            path = name
+        if session(name, path):
+            hits.append((name, path))
+    blobs = committed(base) if hits else {}
+    left = [name for name, path in hits if not unchanged(path, name, blobs)]
+    sys.stdout.buffer.write(b"".join(name + b"\0" for name in left))
+
+
+main(*(os.fsencode(a) for a in sys.argv[1:]))
