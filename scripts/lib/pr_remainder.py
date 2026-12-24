@@ -68,6 +68,9 @@ def slices(line):
 
 
 def _plain(text):
+    m = HANDOFF_RE.search(text) or OWED_RE.search(text)
+    if m:
+        text = text[:m.start()] + re.sub(r'[ \t]*(?:→|->)[ \t]*', ' -> ', m.group(0), count=1)
     return ' '.join(text.split()).rstrip(' .:;,-')
 
 

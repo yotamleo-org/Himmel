@@ -312,6 +312,15 @@ class Remainders(unittest.TestCase):
         a = pr_remainder_units('## Remaining\n- the docs page\n- the parser\n## Ticket coverage\n- the docs page: deferred -> ACME-9\n')
         self.assertEqual((a['kind'], a['text']), ('remaining', 'the parser; the docs page: deferred -> ACME-9'))
 
+    def test_a_repeated_line_may_write_its_own_arrow_in_the_other_form(self):
+        for line, kind in (('S2 deferred -> ACME-9', 'handed-off'), ('S2 owed -> chief by 2026-12-30', 'owed')):
+            for arrow in ('\u2192', ' \u2192', '->', ' ->  '):
+                with self.subTest(line=line, arrow=arrow):
+                    body = '## Remaining\n- ' + line.replace(' -> ', arrow) + '\n## Ticket coverage\n- ' + line + '\n'
+                    self.assertEqual(pr_remainder_units(body)['kind'], kind)
+        a = pr_remainder_units('## Remaining\n- find "x->y" deferred -> ACME-9\n## Ticket coverage\n- find "x -> y" deferred -> ACME-9\n')
+        self.assertEqual(a['kind'], 'remaining')
+
     def test_an_item_that_differs_from_the_deferred_ask_is_other_work(self):
         for item, ask in (('PATH', 'path'), ('Makefile', 'makefile'), ('.env', 'env'), ('check for "x->y"', 'check for "x -> y"'),
                           ('check for "x\u2192y"', 'check for "x->y"')):
