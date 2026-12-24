@@ -186,7 +186,8 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
 test("the bell and the rail badge count the unowned pull request, the overdue hold and the chief's decision", async ({ page }) => {
   await open(page, "populated");
   await openHealth(page);
-  await expect(chiefLines(page)).toHaveCount(3);
+  await expect(chiefLines(page)).toHaveCount(4);
+  await expect(page.locator('[data-note="no-ledger"]')).toContainText("There is no owed ledger on this machine.");
   await expect(bell(page).locator("b")).toHaveCount(0);
   await expect(page.locator(".sh-badge")).toHaveCount(0);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("o/n#14");
