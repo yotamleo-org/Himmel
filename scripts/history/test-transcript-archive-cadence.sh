@@ -81,7 +81,7 @@ runner_now() { sed -n 's/^[^"]*"\([^"]*\)" # HIMMEL-HistoryArchive$/\1/p' "$WORK
 runners() { find "$WORK/runner" -name 'transcript-archive-cadence.*' ! -name '*.log*' | wc -l | tr -d ' '; }
 R1="$(runner_now)"
 [ -x "$R1" ] && grep -q ' run --dest ' "$R1" && grep -q -- '--older-than 20' "$R1" && grep -q '\[exit rc=' "$R1" && pass "the runner is executable and runs the copy with its age" || fail "runner wrong"
-grep -qxF "export HIMMEL_STATE_DIR=$HIMMEL_STATE_DIR" "$R1" && grep -qxF "export HIMMEL_JOBS_DIR=$HIMMEL_JOBS_DIR" "$R1" && pass "the runner keeps the state folders of the shell that armed it" || fail "runner lacks the state folders: $(cat "$R1")"
+grep -qxF "$(printf 'export HIMMEL_STATE_DIR=%q' "$HIMMEL_STATE_DIR")" "$R1" && grep -qxF "$(printf 'export HIMMEL_JOBS_DIR=%q' "$HIMMEL_JOBS_DIR")" "$R1" && pass "the runner keeps the state folders of the shell that armed it" || fail "runner lacks the state folders: $(cat "$R1")"
 grep -qx 'older_than=20' "$HIMMEL_STATE_DIR/history-archive/armed" && pass "arm records the schedule for the doctor" || fail "no record of the schedule"
 ! grep -qE 'settings\.json|cleanupPeriodDays|rm |--delete' "$R1" && pass "the runner touches no setting and deletes nothing" || fail "runner mentions a setting or a delete"
 out="$(bash "$CAD" status 2>&1)"
@@ -105,20 +105,35 @@ bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
 COPY="$WORK/copy"; mkdir -p "$COPY/scripts/history" "$COPY/scripts/lib"
 cp "$CAD" "$COPY/scripts/history/"; cp "$HERE/../lib/"*.sh "$COPY/scripts/lib/"
 printf '#!/usr/bin/env bash\nexit 126\n' > "$COPY/scripts/lib/test-run-guard"
-git init -q "$COPY"
-for verb in disarm "arm --force --dest $DEST"; do
-    # shellcheck disable=SC2086
-    bash "$COPY/scripts/history/transcript-archive-cadence.sh" $verb >/dev/null 2>&1; rc=$?
-    [ "$rc" -eq 2 ] && grep -q '^45 04 .*# HIMMEL-HistoryArchive' "$WORK/tab" && [ "$(runners)" = 1 ] && pass "a guard that cannot run stops ${verb%% *} before any change" || fail "broken guard, ${verb%% *} rc=$rc"
-done
+git init -q "$COPY" || fail "setup: no repository for the copy of the scripts"
+broken_guard() {
+    out="$(bash "$COPY/scripts/history/transcript-archive-cadence.sh" "$@" 2>&1)"; rc=$?
+    [ "$rc" -eq 2 ] && grep -q 'the test-run guard failed (exit 126)' <<< "$out" && grep -q '^45 04 .*# HIMMEL-HistoryArchive' "$WORK/tab" && [ "$(runners)" = 1 ] && pass "a guard that cannot run stops $1 before any change" || fail "broken guard, $1 rc=$rc: $out"
+}
+broken_guard disarm
+broken_guard arm --force --dest "$DEST"
 sed 's/^45/# 45/' "$WORK/tab" > "$WORK/tab.off"; cp "$WORK/tab" "$WORK/tab.kept"; cp "$WORK/tab.off" "$WORK/tab"
 out="$(bash "$CAD" status 2>&1)"
 grep -q '^not armed' <<< "$out" && pass "an entry that is commented out reads not armed" || fail "commented entry: $out"
+bash "$CAD" disarm --dry-run >/dev/null 2>&1
+[ -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && pass "disarm --dry-run keeps the record of the schedule" || fail "dry-run disarm removed the record"
+cp "$HIMMEL_STATE_DIR/history-archive/armed" "$WORK/armed.kept"
+bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && cmp -s "$WORK/tab" "$WORK/tab.off" && pass "disarm of a commented-out entry forgets the schedule and leaves the line" || fail "disarm of a commented entry rc=$rc"
+cp "$WORK/armed.kept" "$HIMMEL_STATE_DIR/history-archive/armed"
 cp "$WORK/tab.kept" "$WORK/tab"
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '# HIMMEL-HistoryArchive' "$WORK/tab" && [ "$(runners)" = 0 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && pass "disarm removes the entry and the runner" || fail "disarm rc=$rc"
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && pass "disarm with nothing armed exits 0" || fail "second disarm rc=$rc"
+cat > "$STUB/crontab-raced" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then echo "no crontab for test" >&2; exit 1; fi
+cat > /dev/null
+EOF
+chmod +x "$STUB/crontab-raced"
+HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-raced" bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 4 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && [ "$(runners)" = 0 ] && pass "an entry that is gone again when arm ends exits 4 and leaves no record" || fail "raced arm rc=$rc, $(runners) runners"
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && pass "an unknown verb exits 1" || fail "bogus verb rc=$rc"
 
@@ -177,7 +192,12 @@ out="$(doctor)"
 has "no status file is INFO: the schedule is opt-in" "$out" "INFO C149-history-copy-schedule"
 lacks "no status file is not a WARN" "$out" "WARN C149"
 
-armed_since() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'armed_ts=%s\nolder_than=20\ndest=%s\n' "$(days_ago "$1")" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/armed"; }
+retention 0
+out="$(doctor)"
+has "a refused retention value is WARN before anything ever ran" "$out" "WARN C149-history-copy-schedule"
+rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+
+armed_since() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'armed_ts=%s\nolder_than=%s\ndest=%s\n' "$(days_ago "$1")" "${2:-20}" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/armed"; }
 armed_since 1
 out="$(doctor)"
 has "armed yesterday and not run yet is INFO" "$out" "INFO C149-history-copy-schedule"
@@ -185,6 +205,19 @@ armed_since 3
 out="$(doctor)"
 has "armed three days ago and never run is WARN" "$out" "WARN C149-history-copy-schedule"
 has "the WARN says the schedule never ran" "$out" "has never run"
+armed_since 2 29
+has "with a safe gap of 1 day a schedule armed 2 days ago that never ran is WARN" "$(doctor)" "has never run"
+armed_since 1 30
+has "a scheduled copy age that can never be safe is WARN before the first run" "$(doctor)" "is not below the retention in force"
+armed_since 3 29; config 20
+status_file "$(days_ago 1)" "$(days_ago 4)" 2 failed
+out="$(doctor)"
+has "after a change from 20 to 29 days the gap of the new schedule counts" "$out" "longest safe gap is 1 days"
+has "the recovery command takes the copy age of the schedule" "$out" " --older-than 29 "
+armed_since 3 20; config 5
+status_file "$(days_ago 1)" "$(days_ago 15)" 0 ok
+has "a good run by hand with a smaller copy age does not widen the gap" "$(doctor)" "longest safe gap is 10 days"
+rm -f "$HIMMEL_JOBS_DIR"/*.json
 rm -f "$HIMMEL_STATE_DIR/history-archive/armed"
 
 config 20

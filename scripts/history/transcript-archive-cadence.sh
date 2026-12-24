@@ -167,6 +167,11 @@ cmd_arm() {
     }
     drop_runner "$old" "$runner"
     write_record armed "armed_ts=$(date +%s)" "older_than=$days" "dest=$dest" || { err "armed, but the schedule could not be recorded under $STATE_DIR, so the doctor cannot watch it"; return 4; }
+    if cron_read && ! printf '%s\n' "$CRON_TAB" | grep -xF "$entry" >/dev/null; then
+        rm -f "$STATE_DIR/armed" "$runner"
+        err "the crontab entry was removed again while it was being armed"
+        return 4
+    fi
     echo "transcript-archive-cadence ARMED: daily at $time, copying transcripts older than $days days to $dest - $runner"
 }
 
@@ -187,7 +192,11 @@ cmd_disarm() {
     case "$#:${1:-}" in 0:) ;; 1:--dry-run) dry=1 ;; *) err "disarm takes only --dry-run, got: $*"; return 1 ;; esac
     cron_read || return 4
     old="$(cron_entry)"
-    if [ -z "$old" ]; then echo "transcript-archive-cadence: nothing armed - disarm is a no-op"; return 0; fi
+    if [ -z "$old" ]; then
+        if [ "$dry" -eq 0 ] && [ -e "$STATE_DIR/armed" ]; then guard disarm || return; rm -f "$STATE_DIR/armed"; fi
+        echo "transcript-archive-cadence: nothing armed - no crontab entry to remove"
+        return 0
+    fi
     if [ "$dry" -eq 1 ]; then echo "DRY transcript-archive-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
     guard disarm || return
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { err "crontab write failed"; return 4; }

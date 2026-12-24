@@ -150,9 +150,12 @@ Each run records one status line in `~/.himmel/state/jobs/history-archive.json`
 `C149-history-copy-schedule` warns when the last successful copy is older than
 the longest safe gap, using the retention in your Claude Code settings
 (`cleanupPeriodDays`, read only; 30 when it is not set). It also warns when the
-schedule was armed more than two days ago and has never run, and when
-`cleanupPeriodDays` is a value Claude Code refuses. If it warns, run the
-command it prints, then `status`.
+schedule was armed more than two days ago (or longer ago than the longest safe
+gap, if that is shorter) and has never run, and when `cleanupPeriodDays` is a
+value Claude Code refuses. After a change of `--older-than` it uses the larger
+of the old and the new value until a run with the new one has succeeded. If it
+warns, follow the line it prints: a command to run, or the setting to correct
+yourself. Then run `status`.
 
 **5. Go back to Claude Code's default, yourself.** If you raised
 `cleanupPeriodDays`, remove that line from the Claude Code settings file where

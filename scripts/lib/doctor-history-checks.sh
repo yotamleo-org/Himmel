@@ -14,44 +14,51 @@ _hist_retention_days() {
     jq -r '.cleanupPeriodDays | if . == null then 30 elif type == "number" and . >= 1 and . == floor then . else "refused" end' "$f" 2>/dev/null || printf refused
 }
 
+_hist_num() { local v; v=$(_hist_conf "$1" "$2"); case "$v" in ''|*[!0-9]*) ;; *) printf '%s' "$v" ;; esac; }
+
 history_check_copy_schedule() {
     command -v jq >/dev/null 2>&1 || { emit INFO C149-history-copy-schedule "jq missing — the copy status file is not read"; return; }
-    local f conf armed armed_ts now ok_ts status rc older dest retention gap age days fix tool
+    local f state armed_ts now ok_ts status rc plan last older dest retention gap age days limit fix tool
     tool="bash $(printf '%q' "$REPO_ROOT/scripts/history/transcript-archive-cadence.sh")"
     f="$(_hist_jobs_dir)/history-archive.json"
-    conf="$(_hist_state_dir)/history-archive/config"
-    armed="$(_hist_state_dir)/history-archive/armed"
+    state="$(_hist_state_dir)/history-archive"
     now="${HIMMEL_DOCTOR_NOW:-$(date +%s)}"
-    armed_ts=$(_hist_conf "$armed" armed_ts)
-    if [ ! -f "$f" ]; then
-        case "$armed_ts" in
-            ''|*[!0-9]*) emit INFO C149-history-copy-schedule "the scheduled history copy has not run (it is opt-in)" "$tool arm --dest <folder>   # see docs/setup/session-history.md" ;;
-            *)
-                if [ $((now - armed_ts)) -gt $((2 * 86400)) ]; then
-                    emit WARN C149-history-copy-schedule "the history copy was scheduled $(((now - armed_ts) / 86400)) days ago and has never run" "$tool status   # then check that cron is running"
-                else
-                    emit INFO C149-history-copy-schedule "the history copy is scheduled; its first run is still to come"
-                fi ;;
-        esac
-        return
-    fi
-    ok_ts=$(jq -r '.last_success_ts // empty | tostring' "$f" 2>/dev/null)
-    status=$(jq -r '.status // empty' "$f" 2>/dev/null)
-    rc=$(jq -r '.exit_code // empty | tostring' "$f" 2>/dev/null)
-    [ -f "$conf" ] || conf="$armed"
-    older=$(_hist_conf "$conf" older_than); dest=$(_hist_conf "$conf" dest)
-    case "$older" in ''|*[!0-9]*) older=20 ;; esac
-    if [ -n "$dest" ]; then dest=$(printf '%q' "$dest"); else dest="<folder>"; fi
     retention=$(_hist_retention_days)
     case "$retention" in
         ''|*[!0-9]*) emit WARN C149-history-copy-schedule "cleanupPeriodDays in the Claude Code settings is no whole number of 1 or more, so the safe gap between copies is unknown" "correct or remove cleanupPeriodDays in the Claude Code settings yourself"; return ;;
     esac
-    fix="$tool run --dest $dest --older-than $older   # then: $tool status"
+    armed_ts=$(_hist_num "$state/armed" armed_ts)
+    if [ ! -f "$f" ] && [ -z "$armed_ts" ]; then
+        emit INFO C149-history-copy-schedule "the scheduled history copy has not run (it is opt-in)" "$tool arm --dest <folder>   # see docs/setup/session-history.md"
+        return
+    fi
+    plan=$(_hist_num "$state/armed" older_than)
+    last=$(_hist_num "$state/config" older_than)
+    plan="${plan:-${last:-20}}"
+    older="$plan"
+    [ -z "$last" ] || [ "$last" -le "$older" ] || older="$last"
+    dest=$(_hist_conf "$state/armed" dest)
+    [ -n "$dest" ] || dest=$(_hist_conf "$state/config" dest)
+    if [ -n "$dest" ]; then dest=$(printf '%q' "$dest"); else dest="<folder>"; fi
+    fix="$tool run --dest $dest --older-than $plan   # then: $tool status"
     gap=$((retention - older))
     if [ "$gap" -le 0 ]; then
         emit WARN C149-history-copy-schedule "the copy age ($older days) is not below the retention in force ($retention days): a session is deleted before it is old enough to copy" "re-arm with --older-than below $retention: $tool arm --dest $dest --older-than <days> --force"
         return
     fi
+    if [ ! -f "$f" ]; then
+        limit=2
+        [ "$gap" -ge "$limit" ] || limit="$gap"
+        if [ $((now - armed_ts)) -gt $((limit * 86400)) ]; then
+            emit WARN C149-history-copy-schedule "the history copy was scheduled $(((now - armed_ts) / 86400)) days ago and has never run" "$tool status   # then check that cron is running"
+        else
+            emit INFO C149-history-copy-schedule "the history copy is scheduled; its first run is still to come"
+        fi
+        return
+    fi
+    ok_ts=$(jq -r '.last_success_ts // empty | tostring' "$f" 2>/dev/null)
+    status=$(jq -r '.status // empty' "$f" 2>/dev/null)
+    rc=$(jq -r '.exit_code // empty | tostring' "$f" 2>/dev/null)
     case "$ok_ts" in
         ''|*[!0-9]*) emit WARN C149-history-copy-schedule "no successful copy on record (last status ${status:-?}, exit ${rc:-?})" "$fix"; return ;;
     esac
