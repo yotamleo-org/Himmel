@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards.
+# verify: fix
+# mutate: scripts/ci/suite-durations.tsv::scripts/api-lane/test-claude-api.sh
+# not-shown: a finished GitHub run with the new plan, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
+set -u
+
+. scripts/lib/prim.sh || exit 1
+T="$(tmpdir)" || exit 1
+trap 'rm -rf "$T"' EXIT
+fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
+
+arm="scripts/handover/chief-kit/test-headed-arm-worker"
+heavy="scripts/evidence/test-gate.sh scripts/test-adopt-sequences.sh scripts/api-lane/test-claude-api.sh $arm.sh $arm-b.sh $arm-c.sh $arm-d.sh $arm-e.sh"
+others="1028 900 854 853 814 724 606 585 574 534 528 528 525 512 504 486 481 480 428 406 405 403 400 400 388 382 381 374 372 372 362 359 355 352
+346 345 338 335 335 330 329 328 322 319 305 300 299 298 295 292 286 286 285 280 271 265 263 261 259 257 253 248 247 241 241 241 240 237 236 236
+235 229 228 225 224 220 216 214 214 212 211 209 208 196 196 192 191 191 190 190 188 187 185 178 176 172 169 166 162 161 161 159 158"
+
+awk -v r="$T/root/" '/^#/ || !NF { next } { print r $0 }' scripts/ci/suite-durations.tsv > "$T/seconds.tsv" || fail "no duration file"
+put() { mkdir -p "$T/root/${1%/*}" && printf '#!/usr/bin/env bash\n' > "$T/root/$1"; }
+for f in $heavy scripts/ci/test-suite-concurrency.sh; do put "$f" || fail "cannot write the file list"; done
+n=0
+for s in $others; do
+    f="scripts/zz/test-$(printf '%03d' "$n").sh"
+    put "$f" || fail "cannot write the file list"
+    printf '%s\t%s\n' "$T/root/$f" "$s" >> "$T/seconds.tsv"
+    n=$((n + 1))
+done
+echo "1. the list: the 8 heavy files, test-suite-concurrency.sh and $n other long files of #8048 by their seconds"
+
+mkdir "$T/shards" || fail "no scratch directory"
+export SUITE_DURATIONS="$T/seconds.tsv"
+plan() { bash scripts/ci/run-shell-tests.sh --list --shard "$1/20" "$T/root" > "$T/shards/$1" 2>/dev/null || echo "$1" >> "$T/red"; }
+for i in $(seq 1 20); do
+    plan "$i" &
+    [ $((i % 4)) -ne 0 ] || wait
+done
+[ ! -e "$T/red" ] || fail "the runner gave no plan for a shard"
+
+planned=0
+bad=""
+echo "2. the runner's plan, --list --shard 1/20 to 20/20"
+for i in $(seq 1 20); do
+    here=""
+    c=0
+    for f in $heavy; do
+        grep -qF -- "/$f" "$T/shards/$i" || continue
+        here="$here ${f##*/}"
+        c=$((c + 1))
+    done
+    planned=$((planned + c))
+    [ "$c" -gt 0 ] || continue
+    echo "   shard $i:$here"
+    [ "$c" -eq 1 ] || bad="$bad shard-$i-holds-$c"
+done
+[ "$planned" -eq 8 ] || fail "the plan holds $planned of the 8 heavy files"
+[ -z "$bad" ] || fail "heavy files share a shard:$bad"
+echo "EVIDENCE-CLAIM holds"
