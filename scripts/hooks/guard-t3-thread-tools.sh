@@ -168,7 +168,7 @@ A schedule meant to run unbound passes bindToCurrentThread: false." non-fresh-bo
 fi
 t3_tool="${tool#"$p"}"
 agy_role=""
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; guard_dir="$here"
 lib_ok=0
 # shellcheck source=scripts/hooks/t3-maintainer-lib.sh
 # shellcheck disable=SC1091
@@ -307,7 +307,7 @@ chief_verified() {
     [ -z "$maint_route" ] || return 1
     jq -e 'has("agent_id") | not' <<<"$input" >/dev/null 2>&1 || return 1
     declare -F agy_lane_role >/dev/null 2>&1 || load_go_gate
-    t3m_caller_is_chief "$(chief_nearest_ok)" "$caller_sid" "$here/../.."
+    t3m_caller_is_chief "$(chief_nearest_ok)" "$caller_sid" "$guard_dir/../.."
 }
 
 thread_exempt=0 inherit_tool=0 self_tool=0 sched_raw=""
@@ -386,8 +386,8 @@ if [ "$needs_lib" = 1 ]; then
                 | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
             # shellcheck source=scripts/lib/handover-path.sh
             # shellcheck disable=SC1091
-            work_root=$(. "$here/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$here/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
-            work_scope=$(go_verdict_scope "$here/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
+            work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
+            work_scope=$(go_verdict_scope "$guard_dir/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
             held=""
             if [ -z "$work" ] || [ -z "$work_root" ] || [ -z "$work_scope" ] \
                 || ! held=$(t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"); then
