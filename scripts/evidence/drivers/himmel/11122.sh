@@ -19,6 +19,7 @@ mkproc() {
 }
 mkdir -p "$w/proc/sys/kernel/random" "$w/userdata/provider-processes"
 echo boot-1 > "$w/proc/sys/kernel/random/boot_id"
+printf '{"version":1,"pid":%s}\n' "$$" > "$w/userdata/server-runtime.json"
 ra="0000000a-1111-4222-8333-444455556666"
 rb="0000000b-1111-4222-8333-444455556666"
 mkproc 100 t3code 1

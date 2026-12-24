@@ -12,6 +12,7 @@ command -v python3 >/dev/null 2>&1 || { echo "setup: no python3"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13241.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/userdata" "$w/proj"
+printf '{"version":1,"pid":%s}\n' "$$" > "$w/userdata/server-runtime.json"
 
 python3 -I - "$w/userdata/statev2.sqlite" "$w/proj" <<'PY' || { echo "setup: no database"; exit 2; }
 import json

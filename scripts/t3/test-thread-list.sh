@@ -4,7 +4,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
 # shellcheck source=../lib/timeout-bin.sh
 . "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
-unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3CODE_HOME
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3CODE_HOME GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3list-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -241,6 +241,11 @@ rm "$T/userdata4/statev2.sqlite"
 printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n' "$UA" > "$T/userdata4/logs/provider/events.t-reply.log"
 T3_USERDATA="$T/userdata4" expect_rc "R8 with no database a resumed session lists" 0 bash "$LIST"
 owner_of "R8 with no database the provider log names a --resume id" 240 '["t-reply"]'
+mkproc 270 sometool 240 /elsewhere
+mkproc 271 sleep 270 /elsewhere
+cuse 270 sometool --resume build-7
+T3_USERDATA="$T/userdata4" expect_rc "R9 a tool with its own --resume value lists" 0 bash "$LIST"
+expect_jq "R9 a --resume value that names no thread and is no UUID does not hide the session above it" '[.owned[] | select(.pid == 270 or .pid == 271) | .thread]' '["t-reply","t-reply"]'
 
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
 jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"
@@ -507,11 +512,31 @@ else:
     c.execute("INSERT INTO orchestration_v2_projection_subagents VALUES ('s1','t-owed','t-owed/0','app_owned','completed','claimed')")
     thread("t-legacy", 670, payload={"pullRequests": "absent", "linkedPullRequest": {"number": 1}},
            want={"openPullRequestCount": 1})
+    thread("t-skipped", 660, runs=[done(9), {"status": "cancelled", "completed": at(5), "payload": {"startedAt": None}}],
+           want={"status": "completed", "latestRunId": "t-skipped/0"})
+    thread("t-compact", 650, runs=[done(), {"status": "running", "payload": {"userMessageId": "m-failed"}}],
+           items=[{"type": "compaction", "status": "failed", "run": 1}], want={"status": "running"})
+    c.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('m-failed','t-compact','user',?,?)",
+              (at(1), json.dumps({"text": "/compact", "createdBy": "agent", "creationSource": "server"})))
+    thread("t-newer", 640, runs=[{"status": "failed", "completed": at(3)}, "queued"],
+           items=[{"type": "error", "status": "failed", "node": "root", "failure": {"class": "usage_limit", "message": "limit"}}],
+           want={"status": "queued"})
+    c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('ps','i',?,?)",
+              (at(9), json.dumps({"lastError": "another error"})))
+    c.execute("INSERT INTO orchestration_v2_projection_provider_session_bindings VALUES ('ps','t-newer')")
+    thread("t-delegwait", 630, runs=["running"], want={"status": "running", "blockedOnThreadWait": True},
+           items=[{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__delegate_task",
+                   "input": {"mode": "wait"}}])
+    thread("t-busywait", 620, runs=["running"], want={"status": "running"},
+           items=[{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"},
+                  {"type": "command_execution", "status": "running"}])
 c.commit()
 cli.sort(key=lambda r: r["updatedAt"], reverse=True)
 json.dump(cli, open(clifile, "w"))
 PY
 mkdir -p "$T/listdb/provider-processes" "$T/cli-only"
+live() { printf '{"version":1,"pid":%s}\n' "$$" > "$1/server-runtime.json"; }
+live "$T/listdb"; live "$T/cli-only"
 cp "$T/userdata/provider-processes/a.json" "$T/listdb/provider-processes/a.json"
 python3 -I "$T/listdb.py" "$T/listdb/statev2.sqlite" "$T/proj" "$T/listdb.json"
 db_list() { T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/listdb}" bash "$LIST" "$@"; }
@@ -539,7 +564,7 @@ fallback() {
 }
 fallback "F1 with no database" "$T/cli-only"
 mkdir -p "$T/locked" "$T/column" "$T/table"
-for d in locked column table; do cp "$T/listdb/statev2.sqlite" "$T/$d/statev2.sqlite"; done
+for d in locked column table; do cp "$T/listdb/statev2.sqlite" "$T/$d/statev2.sqlite"; live "$T/$d"; done
 python3 -I -c 'import sqlite3, sys, time
 c = sqlite3.connect(sys.argv[1]); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(60)' "$T/locked/statev2.sqlite" "$T/locked.ready" &
 holder=$!
@@ -563,12 +588,53 @@ expect_jq "C6 a changed row shows, and only once committed" '.threads[] | select
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
 mkdir -p "$T/bulk"
+live "$T/bulk"
 python3 -I "$T/listdb.py" "$T/bulk/statev2.sqlite" "$T/proj" "$T/bulk.json" 1200
 SECONDS=0
 LU="$T/bulk" expect_rc "B1 1200 threads list" 0 db_list --no-procs
 took=$SECONDS
 if [ "$took" -le 10 ] && [ "$(jq '.threads | length' "$T/out" 2>/dev/null)" = 1200 ]; then ok "B1 1200 threads list within 10s (${took}s)"; else bad "B1 no list of 1200 within 10s (${took}s)"; fi
 expect_jq "B1 all 1200 are listed, newest first" '[(.threads | length), .threads[0].threadId]' '[1200,"thread:bulk:01199"]'
+
+dbcopy() { mkdir -p "$T/$1"; cp "$T/home2/userdata/statev2.sqlite" "$T/$1/statev2.sqlite"; live "$T/$1"; }
+sql() { python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit()' "$T/$1/statev2.sqlite" "${@:2}"; }
+from_db() {
+    rm -f "$T/sentinel-called"
+    T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT="$2" T3_USERDATA="$T/$3" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
+    if [ "$rc" = 0 ] && [ ! -e "$T/sentinel-called" ] && [ "$(jq -c '.threads' "$T/out")" = "$(jq -c '.threads' "$T/want")" ]; then ok "$1"; else bad "$1 (rc=$rc): $(cat "$T/err")"; fi
+}
+
+printf '#!/usr/bin/env bash\necho "server is not running" >&2\nexit 1\n' > "$T/down-t3"; chmod +x "$T/down-t3"
+dbcopy stopped
+printf '{"version":1,"pid":%s}\n' "$(sh -c 'echo $$')" > "$T/stopped/server-runtime.json"
+T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/stopped" expect_rc "SR1 a stopped server with a run left running is left to the CLI, which refuses" 2 bash "$LIST" --no-procs
+dbcopy nothreads
+sql nothreads "DELETE FROM orchestration_v2_projection_threads"
+fallback "SR2 with an empty thread table" "$T/nothreads"
+dbcopy noruntime; rm "$T/noruntime/server-runtime.json"
+fallback "SR3 with no runtime file" "$T/noruntime"
+dbcopy halfruntime; printf '{"version":1,"pid":%s' "$$" > "$T/halfruntime/server-runtime.json"
+fallback "SR4 with a half-written runtime file" "$T/halfruntime"
+dbcopy textpid; printf '{"version":1,"pid":"%s"}\n' "$$" > "$T/textpid/server-runtime.json"
+fallback "SR5 with a pid that is no number" "$T/textpid"
+
+git init -q "$T/repo"
+git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$T/repo" worktree add -q -b wt "$T/wt-out" >/dev/null 2>&1
+dbcopy outside
+sql outside "UPDATE projection_projects SET workspace_root = ?" "$T/repo"
+from_db "WT1 a git worktree outside the project folder lists from the database" "$T/wt-out" outside
+
+ln -s "$T/proj" "$T/link-a"; ln -s "$T/proj" "$T/link-b"
+dbcopy twice
+sql twice "UPDATE projection_projects SET project_id = 'empty', workspace_root = ?" "$T/link-a"
+sql twice "INSERT INTO projection_projects VALUES ('p', ?, NULL)" "$T/link-b"
+from_db "L5 a folder registered twice answers for the spelling that was asked" "$T/link-b" twice
+
+mkdir -p "$T/scratch"
+TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1
+TMPDIR="$T/scratch" db_list >/dev/null 2>&1
+if [ -z "$(ls -A "$T/scratch")" ]; then ok "K1 no scratch folder is left behind"; else bad "K1 left: $(ls -A "$T/scratch")"; fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
