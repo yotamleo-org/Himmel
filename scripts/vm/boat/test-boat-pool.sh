@@ -841,7 +841,7 @@ sessions() {
     run -- cat fixture.jsonl
     check "an unchanged tracked fixture: exit 0" rc_is 0
     check "an unchanged tracked fixture: copied" printed '"sessionId":"made-up"'
-    check "the file list names the base" grep -qx "base $(git -C "$WT" rev-parse HEAD)" <(copy_list)
+    check "the file list names the base" test "$(copy_list | sed -n 3p)" = "base $(git -C "$WT" rev-parse HEAD)"
     : >"$F/calls.log"
     claude_rows >>"$WT/fixture.jsonl"
     run -- true
