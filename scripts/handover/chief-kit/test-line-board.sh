@@ -166,6 +166,7 @@ echo '{"id": 7, "reserved": false, "status": "in-force", "replaces": [], "ticket
 pr 135 fix/proj-45-plain-go CLEAN "$GREEN"; go_file 135 "$HEAD_" "$(go_mac 135 "$HEAD_" acme/himmel "" yes)"
 approved 137 fix/proj-46-trust-go CLEAN "$GREEN"; go_file 137 "$HEAD_" "$(go_mac 137 "$HEAD_" acme/himmel j137 yes)" j137
 approved 138 fix/proj-47-ci-nogo CLEAN "$GREEN"; EXTRA="nogo-cause: ci" verdict j138b NO-GO "$HEAD_" 138 fix/proj-47-ci-nogo 5
+approved 139 fix/proj-48-judged-plain-go CLEAN "$GREEN"; go_file 139 "$HEAD_" "$(go_mac 139 "$HEAD_" acme/himmel "" yes)"
 KEEP="$PRS"; approved 130 fix/proj-30-only-github CLEAN "$GREEN"; verdict j130b GO "$HEAD_" - fix/proj-30-only-github; PRS="$KEEP"
 pr 131 fix/proj-41-t3-judge CLEAN "$GREEN"; launch j131 "$HEAD_" fix/proj-41-t3-judge 20
 approved 132 fix/proj-42-t3-answered CLEAN "$GREEN"; launch j132 "$HEAD_" fix/proj-42-t3-answered 50
@@ -284,14 +285,15 @@ export STUB_READY_RC=0 STUB_READY_TEXT='READY-CHECK PASS'
 : > "$LOG"; board --ready-check
 row 122 MERGE "go.sh signed this head; ready-check, findings and predecessor pass now"
 row 101 'MERGE?' "not checked: contract, strength of the judge, check 26"
-same "only the head that go.sh signed says MERGE" "$(awk -F'\t' '$1 == "MERGE" { print $3 }' <<< "$OUT" | sort | tr '\n' ' ')" "122 135 137 "
-same "ready-check runs only for the MERGE? rows" "$(sed -n 's/^ready-check .* \([0-9]*\) [0-9a-f]*$/\1/p' "$LOG" | tr '\n' ' ')" "101 122 126 127 129 132 135 137 "
+same "only the head that go.sh signed says MERGE" "$(awk -F'\t' '$1 == "MERGE" { print $3 }' <<< "$OUT" | sort | tr '\n' ' ')" "122 135 137 139 "
+same "ready-check runs only for the MERGE? rows" "$(sed -n 's/^ready-check .* \([0-9]*\) [0-9a-f]*$/\1/p' "$LOG" | tr '\n' ' ')" "101 122 126 127 129 132 135 137 139 "
 same "a signed head is checked with its contract" "$(grep -c '^ready-check --require-contract --contract yes 122 ' "$LOG")" 1
 same "no TRUST-PATH yes: the findings check is told no" "$(grep -c '^findings check 101 [0-9a-f]* --trust-path no$' "$LOG")" 1
 export STUB_READY_TEXT='TRUST-PATH: yes\nREADY-CHECK PASS'
 : > "$LOG"; board --ready-check
 same "TRUST-PATH yes reaches the findings check" "$(grep -c '^findings check 101 [0-9a-f]* --trust-path yes$' "$LOG")" 1
 row 135 WAIT "trust path, the GO names no judge"
+row 139 WAIT "trust path, the GO names no judge"
 row 137 MERGE "go.sh signed this head"
 row 101 'MERGE?' "not checked: contract"
 export STUB_READY_TEXT='TRUST-PATH: no\nREADY-CHECK PASS'
