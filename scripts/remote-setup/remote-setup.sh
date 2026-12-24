@@ -277,6 +277,15 @@ rs_away_read() {
     pid=$(sed -n 's/^pid=//p' "$f" | head -n 1)
     renew=$(sed -n 's/^renew=//p' "$f" | head -n 1)
     case "$renew" in auto) form="auto" ;; tap) form="on your tap" ;; *) form="never" ;; esac
+    now=$(date +%s)
+    case "$exp" in
+        '' | *[!0-9]*) ;;
+        *)
+            if [ "$exp" -le "$now" ]; then
+                L_STATE=partial L_DETAIL="the away lease ended $(rs_iso "$exp")"
+                return 0
+            fi ;;
+    esac
     args=""
     case "$pid" in
         '' | *[!0-9]*) ;;
@@ -286,15 +295,10 @@ rs_away_read() {
         *bypass-launchd.sh*) ;;
         *) L_STATE=partial L_DETAIL="the away launcher is not running: start it again from your own terminal"; return 0 ;;
     esac
-    now=$(date +%s)
     case "$exp" in
         forever) L_STATE=ok L_DETAIL="running as a service, no end date"; L_CMD=""; return 0 ;;
         '' | *[!0-9]*) L_STATE=partial L_DETAIL="the expiry record cannot be read"; return 0 ;;
     esac
-    if [ "$exp" -le "$now" ]; then
-        L_STATE=partial L_DETAIL="the away lease ended $(rs_iso "$exp")"
-        return 0
-    fi
     left=$(( (exp - now) / 3600 ))
     L_STATE=ok L_CMD=""
     L_DETAIL="armed until $(rs_iso "$exp"), renews: $form"
@@ -308,8 +312,8 @@ rs_sudo_read() {
     L_STATE=off L_DETAIL="not set up (optional)" L_CMD=""
     [ -e "$helper" ] || [ -e "$conf" ] || return 0
     L_STATE=partial L_CMD="sudoedit /etc/himmel/afk-sudo.json"
-    [ -e "$helper" ] || L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
-    row=$(jq -r '[(.enabled == true), ((.operator_id // 0) != 0), ((.notice_chat_id // 0) != 0)] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
+    [ -x "$helper" ] || L_CMD='sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"'
+    row=$(jq -r 'def set_: (. // 0 | tostring) as $v | $v != "0" and $v != ""; [(.enabled == true), (.operator_id | set_), (.notice_chat_id | set_)] | map(tostring) | join(" ")' "$conf" 2> /dev/null) || row=""
     if [ -z "$row" ]; then
         L_DETAIL="installed, but its settings file cannot be read here"
         return 0
@@ -320,7 +324,7 @@ rs_sudo_read() {
     [ "$enabled" = true ] || missing="not enabled"
     [ "$op" = true ] || missing="${missing:+$missing, }no operator set"
     [ "$chat" = true ] || missing="${missing:+$missing, }no notice chat set"
-    [ -e "$helper" ] || missing="${missing:+$missing, }approval helper missing"
+    [ -x "$helper" ] || missing="${missing:+$missing, }approval helper missing"
     if [ -n "$missing" ]; then
         L_DETAIL="installed, not finished: $missing"
         return 0

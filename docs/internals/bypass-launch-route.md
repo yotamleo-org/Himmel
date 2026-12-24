@@ -440,8 +440,8 @@ does, the command waits for the operator.
   limit on every lease and moves the end forward before it arrives: in the last `BYPASSD_RENEW_WINDOW` seconds (default
   86400, always shorter than the lease) `auto` sets the end to now plus 7 days and tells the operator
   (`RENEWED auto until=…`); `tap` sends a go-code ask first (`go <code> → renew away launches for 7 days`), asks again
-  every `BYPASSD_TTL` seconds while unanswered, and stops asking after a `no`. The go is read from the operator's own
-  chat only, as for a launch, and a renewal go is taken while a launch is waiting for its own. The stop file always ends
+  every `BYPASSD_TTL` seconds while unanswered, and stops asking after a `no`. The go is read from the operator only, in
+  their own chat or the configured go-grants group, as for a launch, and a renewal go is taken while a launch is waiting for its own. The stop file always ends
   the daemon, and a daemon that is not running renews nothing, so a tap left unanswered ends the lease for good: nothing
   can restart it from Telegram, so choose `auto` when nobody can reach a terminal. `--renew` needs a dated `--until`;
   the service's `--until forever` has no end to renew. Every run writes `bypass-queue/.expiry` (0600: `expires=` epoch or

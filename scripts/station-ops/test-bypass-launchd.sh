@@ -1196,6 +1196,7 @@ reply "$OPERATOR" "$OPERATOR" "  GO   $(printf '%s' "$RCODE" | tr '[:upper:]' '[
 wait_for "$Q/daemon.log" "RENEWED tap"
 assert_eq "RN9: the operator's go renews for 7 days from now, never more" yes "$(within_week "$(expiry_field expires)")"
 assert_eq "RN9: the expiry file names the tap form" tap "$(expiry_field renew)"
+wait_for "$D/sent" "launches renewed until"
 assert_contains "RN9: the operator is told the new end" "renewed" "$(tail -n 1 "$D/sent")"
 assert_absent "RN9: the go code is in no daemon log line" "$RCODE" "$(cat "$Q/daemon.log")"
 assert_absent "RN9: the go code is not in the expiry file" "$RCODE" "$(cat "$Q/.expiry")"
@@ -1233,6 +1234,38 @@ reply "$OPERATOR" "$OPERATOR" "go $RCODE"
 ended
 assert_eq "RN14: a tap daemon ends at its end with the ask still open" 0 "$END_RC"
 assert_eq "RN14: the operator's go after the end renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+mkdir -p "$tmp/jqlate"
+printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)" > "$tmp/jqlate/jq"
+cat >> "$tmp/jqlate/jq" <<'STUB'
+out=$("$real" "$@"); rc=$?
+case "$out" in "go "*) echo 345600 > "$BYPASSD_TEST_DIR/clock" ;; esac
+[ -z "$out" ] || printf '%s\n' "$out"
+exit "$rc"
+STUB
+chmod +x "$tmp/jqlate/jq"
+
+setup rn-race
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE PATH="$tmp/jqlate:$tmp/clock:$PATH"
+wait_for "$D/sent" "→ renew"
+reply "$OPERATOR" "$OPERATOR" "go $(renew_code tail -n 1)"
+ended
+assert_eq "RN17: the end passing while the go is being read ends the daemon" 0 "$END_RC"
+assert_eq "RN17: and that go renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+setup rn-zero
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_LEASE=0604800
+wait_for "$Q/daemon.log" "RENEWED auto"
+assert_eq "RN18: a zero-padded lease is read as decimal" yes "$(within_week "$(expiry_field expires)")"
+stop
+
+setup rn-link
+printf 'keep\n' > "$D/victim"
+start_renew ""
+ln -s "$D/victim" "$Q/.expiry.$DPID"
+wait_path "$Q/.expiry"
+assert_eq "RN19: a planted link at the temporary expiry name is not written through" keep "$(cat "$D/victim")"
+stop
 
 setup rn-tap-stop
 start_renew tap BYPASSD_RENEW_WINDOW=$WIDE

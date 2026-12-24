@@ -501,6 +501,9 @@ case_status_away_part_reads_the_expiry_file() {
     check "it says the lease ended" has "$(part_field 1 detail)" "ended"
     check "partial fails status" eq "$RC" 3
     check "the next command shows the daemon" eq "$(part_field 1 command)" "node scripts/himmelctl/bin.js bypass status"
+    away_expiry "$((now - 60))" none 999999
+    run_sut --json "$T/in" status --json
+    check "a lease that ended with its daemon gone still says when" has "$(part_field 1 detail)" "the away lease ended"
     away_expiry "$future" auto 999999
     run_sut --json "$T/in" status --json
     check "a pid that is not the daemon is partial" eq "$(part_field 1 state)" partial
@@ -520,6 +523,7 @@ case_status_sudo_part_reads_the_station_config() {
     check "its next command is the installer" eq "$(part_field 2 command)" "sudo bash scripts/lib/afk-sudo/install.sh --user \"\$USER\""
     mkdir -p "$root/etc/himmel" "$root/usr/local/libexec/himmel"
     : > "$root/usr/local/libexec/himmel/afk-sudo"
+    chmod +x "$root/usr/local/libexec/himmel/afk-sudo"
     printf '{"enabled":false,"operator_id":0,"notice_chat_id":0,"notice_token":"CANARY-SUDO"}\n' > "$root/etc/himmel/afk-sudo.json"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "installed but not enabled is partial" eq "$(part_field 2 state)" partial
@@ -531,6 +535,14 @@ case_status_sudo_part_reads_the_station_config() {
     check "ok passes status" eq "$RC" 0
     check "no id or other field is shown" lacks "$(cat "$T/out")" "4242"
     check "no secret field is shown" lacks "$(cat "$T/out")" "CANARY-SUDO"
+    chmod -x "$root/usr/local/libexec/himmel/afk-sudo"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "a helper that cannot be run is partial" eq "$(part_field 2 state)" partial
+    chmod +x "$root/usr/local/libexec/himmel/afk-sudo"
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":"0"}\n' > "$root/etc/himmel/afk-sudo.json"
+    run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
+    check "a quoted zero id is not a notice chat" eq "$(part_field 2 state)" partial
+    printf '{"enabled":true,"operator_id":4242,"notice_chat_id":-1001234}\n' > "$root/etc/himmel/afk-sudo.json"
     mv "$root/usr/local/libexec/himmel/afk-sudo" "$root/helper.gone"
     run_sut --json --inject "RS_AFK_ROOT=$root" "$T/in" status --json
     check "a finished config with the helper gone is partial" eq "$(part_field 2 state)" partial

@@ -152,6 +152,7 @@ if [ -n "$RENEW_SET" ] && [ -z "$CHECK" ]; then
     case "$RENEW" in auto|tap) ;; *) die "--renew wants auto or tap" ;; esac
     [ "$until" != forever ] || die "--renew needs a dated --until: the service's --until forever never ends, so it has nothing to renew"
     [[ "$RENEW_WIN" =~ ^[0-9]{1,9}$ ]] && [[ "$LEASE" =~ ^[0-9]{1,9}$ ]] && [ "$LEASE" -gt 0 ] || die "BYPASSD_RENEW_WINDOW and BYPASSD_LEASE want whole seconds"
+    LEASE=$((10#$LEASE))
     [ "$LEASE" -le 604800 ] || LEASE=604800
     [ "$RENEW_WIN" -lt "$LEASE" ] || die "BYPASSD_RENEW_WINDOW must be shorter than the lease ($LEASE s), or every pass would renew"
 fi
@@ -1007,7 +1008,8 @@ iso_of() { date -u -d "@$1" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$1"
 write_expiry() {
     local tmp="$Q/.expiry.$$" shown=$EXPIRES
     [ "$until" != forever ] || shown=forever
-    if ! { ( umask 077; printf 'expires=%s\nuntil=%s\nrenew=%s\npid=%s\n' "$shown" "$until" "${RENEW:-none}" "$$" >"$tmp" ) 2>/dev/null \
+    rm -f "$tmp" 2>/dev/null
+    if ! { ( set -C; umask 077; printf 'expires=%s\nuntil=%s\nrenew=%s\npid=%s\n' "$shown" "$until" "${RENEW:-none}" "$$" >"$tmp" ) 2>/dev/null \
         && mv -f "$tmp" "$EXPIRY_FILE" 2>/dev/null; }; then # prim-ok: prim.sh would be one more unpinned file to source
         rm -f "$tmp"; log "expiry file not written"
     fi
@@ -1023,7 +1025,7 @@ renew_ask() {
     RENEW_POS=$(wc -c 2>/dev/null <"$INBOUND") || RENEW_POS=0; RENEW_POS=${RENEW_POS//[[:space:]]/}
     RENEW_ASKED=$(date +%s)
     log "ASK renew until=$(iso_of "$EXPIRES")"
-    send bypass-ask "go $RENEW_CODE → renew away launches for 7 days · no $RENEW_CODE → let them end
+    send bypass-ask "go $RENEW_CODE → renew away launches for $((LEASE / 86400)) days · no $RENEW_CODE → let them end
 Away launches end $(iso_of "$EXPIRES").
 After that they stop and cannot be restarted from Telegram: start them again from your own terminal.
 Expires 6 h"
@@ -1044,7 +1046,7 @@ renew_tick() {
         'select(.from == $op and (.chat_id == $op or ($gg != "" and (.chat_id | tostring) == $gg)) and .forwarded != true and .sender_chat == null) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
          select(. == ("go " + ($c|ascii_downcase)) or . == ("no " + ($c|ascii_downcase)))' 2>/dev/null | tail -n 1)
     case "$hit" in
-        go\ *) renew_lease tap; send bypass-result "Away launches renewed until $(iso_of "$EXPIRES")." ;;
+        go\ *) [ "$(date +%s)" -lt "$EXPIRES" ] || return 0; renew_lease tap;send bypass-result "Away launches renewed until $(iso_of "$EXPIRES")." ;;
         no\ *) RENEW_DECLINED=1 RENEW_CODE=''; log "RENEW-DECLINED until=$(iso_of "$EXPIRES")"; send bypass-result "Away launches will end $(iso_of "$EXPIRES"); not renewed." ;;
         *) [ $(( now - RENEW_ASKED )) -lt "$TTL" ] || renew_ask ;;
     esac
