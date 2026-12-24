@@ -312,6 +312,16 @@ class Remainders(unittest.TestCase):
         a = pr_remainder_units('## Remaining\n- the docs page\n- the parser\n## Ticket coverage\n- the docs page: deferred -> ACME-9\n')
         self.assertEqual((a['kind'], a['text']), ('remaining', 'the parser; the docs page: deferred -> ACME-9'))
 
+    def test_an_item_that_differs_in_case_is_other_work(self):
+        a = pr_remainder_units('## Remaining\n- PATH\n## Ticket coverage\n- path: deferred -> ACME-9\n')
+        self.assertEqual((a['kind'], a['text']), ('remaining', 'PATH; path: deferred -> ACME-9'))
+
+    def test_a_repeat_is_seen_whatever_the_arrow_and_its_spaces(self):
+        cover = '## Ticket coverage\n- S2 deferred -> ACME-9\n'
+        for item in ('S2 deferred \u2192 ACME-9', 'S2 deferred \u2192ACME-9', 'S2 deferred->ACME-9'):
+            with self.subTest(item=item):
+                self.assertEqual(pr_remainder_units('## Remaining\n- ' + item + '\n' + cover)['kind'], 'handed-off')
+
     def test_a_remaining_list_is_no_write_only_when_every_item_is(self):
         self.assertFalse(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- fix the parser\n')['nowrite'])
         self.assertTrue(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- no code: run the station check\n')['nowrite'])
