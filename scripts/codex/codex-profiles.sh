@@ -494,7 +494,7 @@ run_smoke() {
 for p in $SELECTED; do
     if [ "$MODE" = check ] && [ ! -e "$PROFILE_ROOT/$p" ] && [ ! -L "$PROFILE_ROOT/$p" ]; then
         ( prepare "$p" ); prc=$?
-        [ "$prc" = 0 ] || [ "$prc" = 2 ] || exit "$prc"
+        [ "$prc" = 0 ] || [ "$prc" = 2 ] || [ "$prc" = 3 ] || exit "$prc"
     else
         prepare "$p"
     fi

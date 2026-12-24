@@ -399,6 +399,9 @@ expect_eq "harness all: chief/antigravity is OPERATOR" "$(grep -c '^| chief/anti
 reset
 sweep --harness all --operator-chief; expect_eq "harness all with --operator-chief: eight threads" "$(ncalls)" 8
 reset
+sweep --harness all --model x; expect_eq "--model with --harness all is refused" "$?" 2
+expect_eq "--model with --harness all: no thread started" "$(ncalls)" 0
+reset
 echo "codex-cli 9.9.9" > "$STUB/codex.version"
 setup_refused "a codex version that differs from the pin" --harness codex
 

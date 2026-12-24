@@ -51,6 +51,7 @@ case "$HARNESS" in
     all) HARNESSES="antigravity codex" ;;
     *) die "unknown harness '$HARNESS' (antigravity, codex or all)" ;;
 esac
+[ "$HARNESS" != all ] || [ -z "$MODEL" ] || die "--model names a model of one harness; use --harness antigravity or codex"
 case " $CELLS " in *" chief/antigravity "*) [ "$OPERATOR_CHIEF" = 1 ] || die "chief/antigravity is started by the operator only (--operator-chief)" ;; esac
 command -v jq >/dev/null 2>&1 || die "jq is required"
 # shellcheck source=../lib/sha256-bin.sh

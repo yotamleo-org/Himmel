@@ -304,6 +304,8 @@ bash "$CP" --apply --profile design >/dev/null 2>"$T/sl.err"; rc=$?
 expect_eq "10 a skill holding a symlink exits 3" "$rc" 3
 expect_ok "10 the refusal names the symlink" grep -q "holds a symlink" "$T/sl.err"
 expect_ok "10 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
+out="$(bash "$CP" --check --profile design 2>/dev/null)"; rc=$?
+expect_eq "10 check of a never-applied profile with a symlinked skill is NOT OK, not a stop" "$rc:$out" "1:NOT OK codex_design; home missing"
 rm "$T/plug/a/skills/a1/link"
 
 fresh
