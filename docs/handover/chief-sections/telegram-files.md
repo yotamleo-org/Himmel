@@ -210,8 +210,10 @@ return`). The chief can read it and name it: `--read-return <absolute path>=<sha
 `release operator spec` with a chief signature and `HIMMEL_CONSOLE=1`; the `--verbatim-file` must hold each sha256. The
 verifier takes the same flag with `--keys`. The
 signed proof pins each named return, the command prints it with its last line, and the signature goes stale when
-a named return changes or another one arrives. A return is refused when it read the paper being signed, does not say which
-paper it read, belongs to another ticket or has another hash. `release sign-check` and `sign-launch.sh` have no such flag, so no
+a named return changes or another one arrives. A return is refused when it read the paper being signed, belongs to another
+ticket or has another hash, when its one `Reviewed:` line is anything but `spec <sha256>` or `spec <sha256>, plan <sha256>` (a plan
+return needs both), or when its last line is no verdict of its kind. The refusal names one later return at a time, so look for all
+of them before you write the decision's text. `release sign-check` and `sign-launch.sh` have no such flag, so no
 signer is started for such a paper.
 
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal

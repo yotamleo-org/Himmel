@@ -1090,6 +1090,9 @@ export function registerRelease(program: Command): void {
         throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file, not --words');
       }
       runReadbackGate();
+      const named = o.readReturn.map(entry => {
+        try { return `${entry}: ${readFileSync(entry.slice(0, -65), 'utf8').trim().split('\n').at(-1)}`; } catch { return `${entry}: its last line could not be read`; }
+      });
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes, readReturns: o.readReturn,
         policy: specSignerPolicy(),
@@ -1098,7 +1101,7 @@ export function registerRelease(program: Command): void {
           : { signer: 'chief' as const, verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} spec ${r.spec_path} signed for ${(r.keys ?? []).join(', ')}${r.signer === 'operator' ? ` (the operator signs ${(r.operator_keys ?? []).join(', ') || 'none'})` : ''}`);
-      for (const named of o.readReturn) console.log(`RETURN-READ ${r.id} ${named}: ${readFileSync(named.slice(0, -65), 'utf8').trimEnd().split('\n').at(-1)}`);
+      for (const line of named) console.log(`RETURN-READ ${r.id} ${line}`);
       if (r.signer === 'chief') {
         const copy = { oid: r.id, keys: (r.keys ?? []).join(', '), spec: r.spec_path ?? '', sha: r.spec_sha256 ?? '', page: sealedPage(r) ?? '-' };
         const rc = runSpecCopy(copy);
