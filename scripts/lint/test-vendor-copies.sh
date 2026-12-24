@@ -4,7 +4,9 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 LIST="$SELF_DIR/ticket-ref-allow.tsv"
-T="$(mktemp -d "${TMPDIR:-/tmp}/vendor-copies.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+# shellcheck source=../lib/prim.sh
+. "$SELF_DIR/../lib/prim.sh"
+T="$(tmpdir)" || { echo "FAIL: tmpdir failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 PASS=0; FAIL=0
