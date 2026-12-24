@@ -40,9 +40,10 @@ OSTYPE=linux-gnu bash "$repo/scripts/luna/pipeline-cadence.sh" arm --vault "$w/v
     || { tail -n 3 "$w/arm.out"; fail "arm did not finish"; }
 runner="$w/runners/pipeline-health.sh"
 [ -f "$runner" ] || fail "no health runner was written"
-grep -qF "$w/bin/claude" "$runner" || fail "the runner does not call the stand-in claude"
-sed "s#[^ ]*usage-preflight\\.sh#$w/bin/preflight#" "$runner" > "$w/fire.sh" || fail "no runner copy"
-grep -qF "$w/bin/preflight" "$w/fire.sh" || fail "the usage check was not replaced"
+grep -qF "$(printf %q "$w/bin/claude")" "$runner" || fail "the runner does not call the stand-in claude"
+preflight=$(printf %q "$w/bin/preflight")
+sed "s#[^ ]*usage-preflight\\.sh#$(printf '%s' "$preflight" | sed 's/[&#\\]/\\&/g')#" "$runner" > "$w/fire.sh" || fail "no runner copy"
+grep -qF "$preflight" "$w/fire.sh" || fail "the usage check was not replaced"
 
 echo "2. fire the health runner and read what claude received"
 sh "$w/fire.sh" > "$w/fire.out" 2>&1

@@ -113,7 +113,7 @@ build_hook_sandbox() {
     printf '%s' "$sb/scripts/luna/pipeline-cadence.sh"
 }
 
-TMP_ROOT=$(mktemp -d)
+TMP_ROOT=$(mktemp -d) || { echo "cannot make a scratch folder" >&2; exit 1; }
 export HOME="$TMP_ROOT/home"
 mkdir -p "$HOME"
 export HIMMEL_STATE_DIR="$TMP_ROOT/state"
@@ -409,7 +409,8 @@ assert_contains "synth runner stamps the format version"   "# himmel-cadence-run
 assert_contains "health runner stamps the format version"  "# himmel-cadence-runner-format: $FMT" "$health_sh"
 ENV_LINE='export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1'
 for what in harvest synth health; do
-    body=$(eval "printf '%s' \"\$${what}_sh\"")
+    body_var="${what}_sh"
+    body="${!body_var}"
     env_count=$(grep -cxF -- "$ENV_LINE" <<< "$body" || true)
     assert_rc "$what runner sets both Claude settings exactly once" 1 "$env_count"
     env_at=$(grep -nxF -- "$ENV_LINE" <<< "$body" | cut -d: -f1 || true)
