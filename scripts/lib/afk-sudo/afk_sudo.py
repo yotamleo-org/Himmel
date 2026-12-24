@@ -1240,9 +1240,31 @@ def notice_chat(config):
     return v if v is not None else int(config["operator_id"])
 
 
+def bot_get(config, token, curl, method, fields):
+    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/' + method)}\n"
+    cfg += "".join(f"data-urlencode = {curl_q(k + '=' + str(v))}\n" for k, v in fields)
+    try:
+        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
+                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
+        reply = json.loads(p.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return reply if isinstance(reply, dict) else {}
+
+
+def in_chat(config, token, curl, chat, user):
+    reply = bot_get(config, token, curl, "getChatMember", [("chat_id", chat), ("user_id", user)])
+    res = reply.get("result") if reply and reply.get("ok") is True else None
+    status = res.get("status") if isinstance(res, dict) else None
+    if status in ("creator", "administrator", "member") or (status == "restricted" and res.get("is_member") is True):
+        return "yes"
+    return "no" if status in ("restricted", "left", "kicked") else "unknown"
+
+
 def notice_chat_members(config):
     """`notice-chat-members`: how many members the sudo chat has, read by the notice bot as root, so the doctor
-    can tell that nobody but the operator and the sudo bot can read a nonce there. Prints the count only."""
+    can tell who can read a nonce there. Prints the count; with bridge_bot_id set to a third account it also says
+    whether the operator, the sudo bot and the bridge bot are each in the chat."""
     chat = notice_chat(config)
     if chat > 0:
         print("result=unset")
@@ -1255,19 +1277,21 @@ def notice_chat_members(config):
     if not curl:
         print("result=count-failed reason=no-curl")
         return 5
-    cfg = f"url = {curl_q(api_base(config) + '/bot' + token + '/getChatMemberCount')}\ndata-urlencode = {curl_q('chat_id=' + str(chat))}\n"
-    try:
-        p = subprocess.run([curl, "-q", "-sS", "-m", "10", "-K", "-"], input=cfg, capture_output=True, text=True,
-                           env={"PATH": FIXED_PATH, "LANG": "C.UTF-8"}, cwd="/", timeout=30)
-        reply = json.loads(p.stdout or "{}")
-    except (OSError, ValueError, subprocess.SubprocessError):
+    reply = bot_get(config, token, curl, "getChatMemberCount", [("chat_id", chat)])
+    if reply is None:
         print("result=count-failed reason=bad-response")
         return 5
-    n = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+    n = reply.get("result") if reply.get("ok") is True else None
     if not isinstance(n, int) or isinstance(n, bool):
         print("result=count-failed reason=api-not-ok")
         return 5
-    print(f"result=members chat={chat} count={n}")
+    seen = ""
+    op, bridge = config.get("operator_id"), config.get("bridge_bot_id")
+    bot = int(token.split(":")[0])
+    if type(op) is int and type(bridge) is int and bridge > 0 and len({op, bot, bridge}) == 3:
+        for name, user in (("operator", op), ("sudo_bot", bot), ("bridge_bot", bridge)):
+            seen += f" {name}={in_chat(config, token, curl, chat, user)}"
+    print(f"result=members chat={chat}{seen} count={n}")
     return 0
 
 

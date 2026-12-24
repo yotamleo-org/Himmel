@@ -238,6 +238,10 @@ n = len(os.listdir(d))
 json.dump(rec, open(os.path.join(d, "%03d.json" % n), "w"))
 # A failure answers as the Bot API does (its documented error body); the reason a notice failed is read from it.
 members = rec["url"].endswith("/getChatMemberCount") and int(open(failf + "-members").read() if os.path.exists(failf + "-members") else "2")
+if rec["url"].endswith("/getChatMember"):
+    f = "%s-user-%s" % (failf, rec["data"].get("user_id"))
+    seat = open(f).read() if os.path.exists(f) else '{"status": "member"}'
+    fail, members = fail or seat == "fail", None if seat == "fail" else json.loads(seat)
 print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"} if fail else {"ok": True, "result": members if members else {"message_id": 100 + n}}))
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
@@ -389,6 +393,32 @@ assert_eq "notice-chat-members reads the sudo chat's count as root" "result=memb
 assert_eq "and asks the Bot API for that chat" "$SUDO_CHAT" "$(tg notice getChatMemberCount chat_id)"
 printf 3 > "$tmp/tg-fail-members"
 assert_eq "a third member shows in the count" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+assert_eq "without bridge_bot_id nobody is looked up" "" "$(tg notice getChatMember user_id)"
+bridge_id=8123456
+sudo_id="${NTOK%%:*}"
+seat() { printf '%s' "$2" > "$tmp/tg-fail-user-$1"; }
+set_bridge() { python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["bridge_bot_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$1"; }
+seats() { printf 'result=members chat=%s operator=%s sudo_bot=%s bridge_bot=%s count=3' "$SUDO_CHAT" "$1" "$2" "$3"; }
+set_bridge "$bridge_id"
+assert_eq "$KP-12075: with bridge_bot_id the three members are confirmed" "$(seats yes yes yes)" "$(h 0 notice-chat-members)"
+asked=$(tg_by notice getChatMember | python3 -I -c 'import json, sys; print(" ".join(r["data"]["user_id"] for r in map(json.loads, sys.stdin) if r["url"].endswith("/getChatMember")))')
+assert_eq "$KP-12075: the operator, the sudo bot and the bridge bot are the ones looked up" "$OP $sudo_id $bridge_id" "$asked"
+for row in '{"status": "creator"}=yes' '{"status": "administrator"}=yes' '{"status": "restricted", "is_member": true}=yes' \
+    '{"status": "restricted", "is_member": false}=no' '{"status": "left"}=no' '{"status": "kicked"}=no' '{"status": "new-kind"}=unknown' 'fail=unknown'; do
+    seat "$bridge_id" "${row%=*}"
+    assert_eq "$KP-12075: a bridge bot answered ${row%=*} is ${row##*=}" "$(seats yes yes "${row##*=}")" "$(h 0 notice-chat-members)"
+done
+rm -f "$tmp/tg-fail-user-$bridge_id"
+seat "$OP" '{"status": "left"}'
+assert_eq "$KP-12075: an absent operator is said" "$(seats no yes yes)" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-user-$OP"
+seat "$sudo_id" '{"status": "left"}'
+assert_eq "$KP-12075: an absent sudo bot is said" "$(seats yes no yes)" "$(h 0 notice-chat-members)"
+rm -f "$tmp/tg-fail-user-$sudo_id"
+for bad in "$OP" "$sudo_id" 0 -5 "\"$bridge_id\"" true null; do
+    set_bridge "$bad"
+    assert_eq "$KP-12075: bridge_bot_id $bad confirms nobody" "result=members chat=$SUDO_CHAT count=3" "$(h 0 notice-chat-members)"
+done
 rm -f "$tmp/tg-fail-members"
 
 echo "== no code, a wrong code and an expired id all deny =="
