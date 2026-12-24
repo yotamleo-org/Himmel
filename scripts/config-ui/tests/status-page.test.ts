@@ -194,7 +194,7 @@ const rowsIn = (el: El) => el.find((e) => e.className === "w21-rowg").map((r) =>
 const ticketsIn = (el: El) => el.find((e) => e.className === "w21-tk w21-cols").map((r) => r.dataset.ticket.replace("PROJ-", "")).sort();
 const foldOf = (g: El) => g.find((e) => e.className === "w21-fold")[0];
 const listCount = (el: El) => el.find((e) => e.className === "w21-list")[0].find((e) => e.className === "w21-cap")[0].children[1];
-const groupsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => [foldOf(g).tags("b")[0].textContent, foldOf(g).children.find((c) => typeof c === "string" && c !== ""), ...ticketsIn(g)]);
+const groupsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => [foldOf(g).tags("b")[0].textContent, foldOf(g).find((e) => e.className === "w21-n")[0].textContent, ...ticketsIn(g)]);
 const moreIn = (el: El) => el.find((e) => e.className === "w21-grp").flatMap((g) => g.find((e) => e.className === "w21-more"));
 const many = (n: number) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low" })) });
 
@@ -293,18 +293,18 @@ const leadOf = (el: El) => el.find((e) => e.className === "w21-list")[0].find((e
 const colsIn = (el: El) => el.find((e) => e.className === "w21-tkh")[0].children.map((c) => (c as El).textContent).filter(Boolean);
 const rowOf = (el: El, key: number | string) => el.marked("ticket", `PROJ-${key}`)[0];
 const textsIn = (row: El, cls: string) => row.find((e) => e.className.split(" ")[0] === cls).map((e) => e.textContent);
-const like = (n: number, change: (i: number) => object = () => ({})) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low", jira: "Backlog", ...change(i) })) });
+const like = (n: number, change: (i: number) => object = () => ({})) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low", jira: "Backlog", prs: [], merged: [], ...change(i) })) });
 const DESIGN = { by: "prio", step: "todo/design" };
 
 test("13493: what every group shares stands once in the list's head, and its column is gone", () => {
   const { el } = draw(DESIGN, like(12));
-  expect(leadOf(el)).toBe(" · Needs a design · Backlog · waiting on a design · Calendar");
+  expect(leadOf(el)).toBe("Needs a design · Backlog · Calendar");
   expect(headsIn(el)).toEqual(["Highest 6 of 12", "Low 6 of 12"]);
   expect(foldOf(el.marked("group", "Low")[0]).textContent).toBe("Low6");
   expect(el.marked("group", "Low")[0].attrs.role).toBe("group");
-  expect(colsIn(el)).toEqual(["Ticket", "Pull request", "Age", "Jira"]);
+  expect(colsIn(el)).toEqual(["Ticket", "Age", "Jira"]);
   for (const cls of ["w21-stp", "w21-jst", "w21-won", "w21-ms", "w21-wh"]) expect([cls, textsIn(rowOf(el, 500), cls)]).toEqual([cls, []]);
-  expect(el.find((e) => e.className === "w21-list")[0].styles["--tk"]).toBe("9px 62px minmax(0,4.95fr) 86px 44px 104px");
+  expect(el.find((e) => e.className === "w21-list")[0].styles["--tk"]).toBe("9px 62px minmax(0,4.95fr) 44px 104px");
 });
 
 test("13493: a group's heading has its share of the list as a bar beside its number", () => {
@@ -316,9 +316,9 @@ test("13493: a group's heading has its share of the list as a bar beside its num
 
 test("13493: one ticket beyond the fifth that differs keeps the column filled for its whole group", () => {
   const { el } = draw(DESIGN, like(24, (i) => (i === 22 ? { jira: "Selected" } : {})));
-  expect(leadOf(el)).toBe(" · Needs a design · waiting on a design · Calendar");
+  expect(leadOf(el)).toBe("Needs a design · Calendar");
   expect(headsIn(el)).toEqual(["Highest 12 of 24 · Backlog", "Low 12 of 24"]);
-  expect(colsIn(el)).toEqual(["Ticket", "Jira status", "Pull request", "Age", "Jira"]);
+  expect(colsIn(el)).toEqual(["Ticket", "Jira status", "Age", "Jira"]);
   expect(textsIn(rowOf(el, 500), "w21-jst")).toEqual(["Backlog"]);
   expect(textsIn(rowOf(el, 501), "w21-jst")).toEqual([""]);
   expect(ticketsIn(el)).not.toContain("522");
@@ -326,9 +326,9 @@ test("13493: one ticket beyond the fifth that differs keeps the column filled fo
 
 test("13493: groups that disagree keep their columns, and only what differs stands in a group's heading", () => {
   const { el } = draw({ by: "prio", step: "todo/design,todo/ready" }, like(12, (i) => (i % 2 ? {} : { step: i % 4 ? "todo/ready" : "todo/design" })));
-  expect(leadOf(el)).toBe(" · Backlog · Calendar");
-  expect(headsIn(el)).toEqual(["Highest 6 of 12 · Needs a design · waiting on a design", "Low 6 of 12"]);
-  expect(colsIn(el)).toEqual(["Ticket", "Step", "Waiting on", "Pull request", "Age", "Jira"]);
+  expect(leadOf(el)).toBe("Backlog · Calendar");
+  expect(headsIn(el)).toEqual(["Highest 6 of 12 · Needs a design", "Low 6 of 12"]);
+  expect(colsIn(el)).toEqual(["Ticket", "Step", "Age", "Jira"]);
   expect([textsIn(rowOf(el, 501), "w21-stp"), textsIn(rowOf(el, 501), "w21-ms")]).toEqual([[""], []]);
   expect([textsIn(rowOf(el, 500), "w21-stp"), textsIn(rowOf(el, 500), "w21-ms")]).toEqual([["Needs a design"], ["Needs a design"]]);
 });
@@ -356,6 +356,36 @@ test("13493: the sentence about the bars goes while a status is open", () => {
   const hints = (ui: Patch) => draw(ui).el.find((e) => e.className === "w21-hint").map((e) => e.textContent).join(" ");
   expect(hints({ by: "prio" })).toContain("share of its row");
   expect(hints(DESIGN)).not.toContain("share of");
+});
+
+test("13493: a heading leaves out what the step already says, and keeps a go, a note and a proof", () => {
+  const lead = (step: string, extra: object = {}) => leadOf(draw({ by: "prio", step }, like(4, () => ({ step, ...extra }))).el);
+  expect(lead("review/open")).toBe("Waiting for review · Backlog · Calendar");
+  expect(lead("go/green")).toBe("CI passed · Backlog · waiting on the chief’s go · Calendar");
+  expect(lead("todo/waits", { note: "Held for the next version" })).toContain("Held for the next version");
+  expect(lead("todo/ready", { owed: 1 })).toContain("waiting on a proof");
+});
+
+test("13493: the pull request column goes when no ticket of the list has one, and stays for one beyond the fifth", () => {
+  const none = draw(DESIGN, like(24)).el;
+  expect(colsIn(none)).not.toContain("Pull request");
+  expect(textsIn(rowOf(none, 500), "w21-prs")).toEqual([]);
+  const one = draw(DESIGN, like(24, (i) => (i === 22 ? { prs: [{ number: 7 }] } : {}))).el;
+  expect(colsIn(one)).toContain("Pull request");
+  expect(textsIn(rowOf(one, 500), "w21-prs")).toEqual(["–"]);
+});
+
+test("13493: a promise shows its short part with the sentence in a tip, and nothing twice when the name is the sentence", () => {
+  const [first] = model.promises, parts = model.promises.map((p) => ({ ...p, part: "Also in this version" }));
+  const shown = (m: object) => {
+    const rows = draw({}, m).el, list = draw({ by: "prio", step: TODO }, m).el, promises = draw({ step: TODO }, m).el;
+    const row = rows.marked("row", "1")[0].find((e) => e.className === "w21-rn")[0], head = foldOf(promises.marked("group", "1")[0]);
+    const place = rowOf(list, 2), line = place.find((e) => e.className === "w21-wh")[0], title = place.find((e) => e.className === "w21-nm")[0];
+    return [row.attrs["aria-description"], head.tags("b")[0].dataset.tip, head.attrs["aria-description"], line.dataset.tip, title.attrs["aria-description"]];
+  };
+  expect(first.part).not.toBe(first.text);
+  expect(shown(model)).toEqual(Array(5).fill(first.text));
+  expect(shown({ ...model, promises: parts })).toEqual(Array(5).fill(undefined));
 });
 
 test("13493: a flat list repeats everything in every row, as before (control)", () => {

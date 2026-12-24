@@ -41,7 +41,7 @@ console.log("rows:", el.cls("w21-rowg").map((r) => r.dataset.row).join(" ") || "
 console.log("list:", list.cls("w21-cap")[0].children[1], "tickets,", list.cls("w21-tk w21-cols").length, "lines");
 console.log("groups:", list.cls("w21-grp").map((g) => {
   const [head] = g.cls("w21-fold");
-  return head ? `${head.children.find((c) => c.tag === "b").textContent}${head.children.find((c) => typeof c === "string" && c !== "")}(${g.cls("w21-tk w21-cols").length})` : "unnamed";
+  return head ? `${head.children.find((c) => c.tag === "b").textContent}${head.find((e) => e.className === "w21-n")[0].textContent}(${g.cls("w21-tk w21-cols").length})` : "unnamed";
 }).join(" ") || "none");
 console.log("shared:", list.cls("w21-same")[0]?.textContent ?? "nothing");
 console.log("rows repeat it:", list.cls("w21-stp").length ? "yes" : "no");
@@ -53,7 +53,7 @@ want='cell: 2 of 3
 rows: Highest High Medium Low
 list: 10 tickets, 10 lines
 groups: Highest1(1) High2(2) Medium3(3) Low4(4)
-shared:  · Needs a design · To Do · waiting on a design · Calendar
+shared: Needs a design · To Do · Calendar
 rows repeat it: no'
 [ "$out" = "$want" ] || fail "the picked step's list is not split the way the board is"
 echo "EVIDENCE-CLAIM holds"

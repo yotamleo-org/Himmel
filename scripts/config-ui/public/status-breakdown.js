@@ -59,6 +59,21 @@ const promiseName = (model, n) => {
   return !p ? `Promise ${n}` : model.promises.some((x) => x !== p && x.part === p.part) ? `${p.n}. ${p.text}` : p.part;
 };
 const promiseText = (model, n) => model.promises.find((p) => String(p.n) === String(n))?.text ?? "";
+/** A promise's sentence, when the name shown for it is only its short part. */
+const sentence = (model, n) => {
+  const text = promiseText(model, n);
+  return text && !promiseName(model, n).endsWith(text) ? text : "";
+};
+/** The same for a place line, when it starts with the promise. */
+const placeSentence = (model, t, place) => {
+  const name = promiseName(model, t.promise);
+  return place === name || place.startsWith(`${name} › `) ? sentence(model, t.promise) : "";
+};
+const explain = (el, long) => (long ? tip(el, long, true) : el);
+/** Heard once, after the name of what can be focused. */
+const describe = (el, ...long) => {
+  if (long.some(Boolean)) el.setAttribute("aria-description", long.filter(Boolean).join(" "));
+};
 const groupName = (model, g) => (g.startsWith("area:") ? g.slice(5) : titleOf(model, g));
 const nameOf = (model, field, v) => (field === "promise" ? promiseName(model, v) : field === "group" ? groupName(model, v) : v);
 
@@ -196,13 +211,18 @@ export function emptyNote(model, ui, go) {
   return n;
 }
 
-const WAITS = { "todo/design": "A design", "agent/building": "The agent", "review/open": "A reviewer", "review/conflict": "A fix", "checks/running": "CI", "checks/failing": "A fix", "go/green": "The chief’s go", "go/queue": "Its turn" };
+/** What a step waits on; `said` when the step's own name already says it, so that a heading need not. */
+const WAITS = {
+  "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
+  "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
+  "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
+};
 /** The open tickets that hold one up, else what it waits on in words; a note is the ticket's own words. */
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
   if (t.step === "todo/waits" && t.note) return { text: t.note, note: true };
-  return { text: WAITS[t.step] ?? (t.owed > 0 ? "A proof" : "") };
+  return WAITS[t.step] ?? { text: t.owed > 0 ? "A proof" : "" };
 }
 function waitingOn(model, t, go) {
   const { open, text } = waitOf(model, t), cell = make("span", "w21-won");
@@ -237,10 +257,10 @@ function placeIn(model, t, ui, under) {
 
 /** What a group's heading can say for its rows. Null is never the same: a link to a blocker stays in its row. */
 function factsOf(model, t, ui, under) {
-  const { open, text, note } = waitOf(model, t);
+  const { open, text, note, said } = waitOf(model, t);
   return {
     step: stepLabel(model, t.step), jira: jiraOf(t), where: placeIn(model, t, ui, under),
-    won: open ? null : note || !text ? text : `waiting on ${/^.[a-z ]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}`,
+    won: open ? null : said ? "" : note || !text ? text : `waiting on ${/^.[a-z ]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}`,
   };
 }
 const SAID = ["step", "jira", "won", "where"];
@@ -251,13 +271,14 @@ function sharedBy(facts) {
 }
 
 /** Shared facts as short labels, each said once; nothing when there is none left to say. */
-function sameLine(said, heard, step) {
+function sameLine(said, heard, step, long) {
   const line = make("span", "w21-same");
   for (const k of SAID) {
     const text = said[k]?.text;
     if (!text || heard.has(text.toLowerCase())) continue;
     heard.add(text.toLowerCase());
-    line.append(" · ", make("span", k === "step" && STOP.has(step) ? "w21-stop" : "", text));
+    const fact = make("span", k === "step" && STOP.has(step) ? "w21-stop" : "", text);
+    line.append(...(line.textContent ? [" · "] : []), k === "where" ? explain(fact, long) : fact);
   }
   return line.textContent ? line : null;
 }
@@ -275,18 +296,20 @@ export function ticketRow(ticket, opts, go) {
   }
   const now = Date.parse(model.generatedAt), where = said.where ? "" : placeIn(model, ticket, ui, under), created = dayOf(ticket.created, now), changed = dayOf(ticket.changed, now);
   if (!said.step) name.append(make("small", `w21-ms${stop}`, step));
-  if (where) name.append(make("small", "w21-wh", where));
+  const long = where ? placeSentence(model, ticket, where) : "";
+  if (where) name.append(explain(make("small", "w21-wh", where), long));
+  describe(name, long);
   if (ui.sort === "changed" && changed) name.append(make("small", "", `changed ${changed}`));
   const column = (key, cls, draw) => (gone.includes(key) ? "" : said[key] ? make("span", cls) : draw());
   row.append(
     sw(stageOf(ticket.step)), typeChip(ticket.type), name, column("step", "w21-stp", () => make("span", `w21-stp${stop}`, step)),
-    column("jira", "w21-jst", () => make("span", "w21-jst", jiraOf(ticket))), column("won", "w21-won", () => waitingOn(model, ticket, go)), pullRequests(model, ticket),
+    column("jira", "w21-jst", () => make("span", "w21-jst", jiraOf(ticket))), column("won", "w21-won", () => waitingOn(model, ticket, go)), column("prs", "w21-prs", () => pullRequests(model, ticket)),
     tip(make("span", "w21-age", daysOld(ticket.created, now)), created && `Created ${created}, last changed ${changed}.`, true), jiraLink(model, ticket.key),
   );
   return row;
 }
 
-const COLUMNS = [["9px", ""], ["62px", ""], ["2.1", "Ticket"], ["1.05", "Step", "step"], [".8", "Jira status", "jira"], ["1", "Waiting on", "won"], ["86px", "Pull request"], ["44px", "Age"], ["104px", "Jira"]];
+const COLUMNS = [["9px", ""], ["62px", ""], ["2.1", "Ticket"], ["1.05", "Step", "step"], [".8", "Jira status", "jira"], ["1", "Waiting on", "won"], ["86px", "Pull request", "prs"], ["44px", "Age"], ["104px", "Jira"]];
 export function listHead(gone = []) {
   const h = make("div", "w21-tkh");
   for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text));
@@ -294,7 +317,7 @@ export function listHead(gone = []) {
 }
 /** The list's columns without the dropped ones, whose width goes to the title. */
 function widths(gone) {
-  const spare = COLUMNS.reduce((n, [width, , key]) => n + (gone.includes(key) ? Number(width) : 0), 0);
+  const spare = COLUMNS.reduce((n, [width, , key]) => n + (gone.includes(key) && !width.endsWith("px") ? Number(width) : 0), 0);
   return COLUMNS.filter(([, , key]) => !gone.includes(key)).map(([width, text]) => (width.endsWith("px") ? width : `minmax(0,${+(Number(width) + (text === "Ticket" ? spare : 0)).toFixed(2)}fr)`)).join(" ");
 }
 
@@ -324,8 +347,12 @@ function groups(model, ui, go, board, tickets, opts) {
     return { v, under, said: sharedBy(split.get(v).map((t) => factsOf(model, t, ui, under))) };
   });
   const gone = ["step", "jira", "won"].filter((k) => all.every((x) => x.said[k]));
+  if (tickets.every((t) => !t.prs?.length && !t.merged.length)) gone.push("prs");
   const whole = Object.fromEntries(SAID.filter((k) => all.every((x) => x.said[k] && x.said[k].text === all[0].said[k]?.text)).map((k) => [k, all[0].said[k]]));
-  const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
+  const wholeLong = whole.where ? placeSentence(model, tickets[0], whole.where.text) : "";
+  const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step, wholeLong), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
+  const longest = Math.min(30, Math.max(...all.map((x) => x.under.length))), digits = fmt(tickets.length).length;
+  if (lead) describe(lead, wholeLong);
   return { gone, lead, list: all.map(({ v, under, said }) => {
     const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
     const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
@@ -333,15 +360,19 @@ function groups(model, ui, go, board, tickets, opts) {
     g.dataset.group = v;
     fold.setAttribute("aria-expanded", String(!state.shut));
     const kept = mine.length === 1 && !whole.where ? { ...said, where: undefined } : said;
-    const own = Object.fromEntries(Object.entries(kept).filter(([k, fact]) => fact && !whole[k])), same = sameLine(own, new Set([...heard, under.toLowerCase()]), mine[0].step);
+    const own = Object.fromEntries(Object.entries(kept).filter(([k, fact]) => fact && !whole[k])), place = own.where ? placeSentence(model, mine[0], own.where.text) : "";
+    const same = sameLine(own, new Set([...heard, under.toLowerCase()]), mine[0].step, place), long = field === "promise" ? sentence(model, v) : "";
     const share = make("span", "w21-share"), bar = make("i");
     share.setAttribute("aria-hidden", "true");
     if (one) paint(bar, stageOf(mine[0].step));
     bar.style.setProperty("width", `${Math.max(2, Math.round((100 * mine.length) / tickets.length))}%`);
     share.append(bar);
-    fold.append(chev(), make("b", "", under), fmt(mine.length), share, ...(same ? [same] : []));
+    g.style.setProperty("--name", `${longest}ch`);
+    g.style.setProperty("--digits", `${digits}ch`);
+    describe(fold, long, place);
+    fold.append(chev(), explain(make("b", "", under), long), make("span", "w21-n", fmt(mine.length)), share, ...(same ? [same] : []));
     g.setAttribute("role", "group");
-    g.setAttribute("aria-label", `${under} ${fmt(mine.length)} of ${fmt(tickets.length)}${same?.textContent ?? ""}`);
+    g.setAttribute("aria-label", `${under} ${fmt(mine.length)} of ${fmt(tickets.length)}${same ? ` · ${same.textContent}` : ""}`);
     head.append(fold);
     g.append(head);
     if (state.shut) return g;
@@ -466,7 +497,9 @@ function rowName(model, r, go, into) {
     small.textContent = "Nothing started";
     small.className = "w21-warn";
   }
-  cell.append(tip(name, r.kind === "promise" && promiseText(model, r.value) ? promiseText(model, r.value) : r.name, r.kind === "promise"), small);
+  const long = r.kind === "promise" ? sentence(model, r.value) : "";
+  describe(name, long);
+  cell.append(tip(name, long || r.name, !!long), small);
   return cell;
 }
 
