@@ -41,6 +41,7 @@ import { loadPeers } from "../../../marketplace/plugins/himmel-bus/lib/identity.
 export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
 const CONSOLE_DOC_CONCURRENCY = 16;
+const SESSIONS_AT_ONCE = 2;
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -1146,7 +1147,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   }));
   const seen = new Set<string>();
   const procRoot = procRootOf(opts.env, opts.platform);
-  const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
+  const rows = await mapLimit(census.sessions, SESSIONS_AT_ONCE, async (c): Promise<FleetRow | null> => {
     let launch: Record<string, string> = {};
     if (procRoot) try {
       const env = (await readFile(join(procRoot, c.pid, "environ"), "utf8")).split("\0");
@@ -1204,7 +1205,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       eval: role === "worker" || role === "judge" ? evalRowOf({ ...ids, lane, rounds, view, doc }) : null,
       runtime: runtimeOf(rec.startedAt ?? c.startedAt, edges.get(c.doc)?.at ?? t0, doc, wrapped, opts.now, docAt),
     };
-  }));
+  });
   const described: [FleetRow, string][] = [];
   census.sessions.forEach((c, i) => { const r = rows[i]; if (r && c.doc) described.push([r, c.doc]); });
   const taken = new Set(rows.map((r) => r?.name));
