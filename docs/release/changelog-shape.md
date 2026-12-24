@@ -87,7 +87,8 @@ folds the rest into one compact note.
   Added, Fixed and Other buckets. An unscoped `feat`, `fix` or
   non-conventional subject that fails the jargon check goes to Under the hood,
   and so does every unscoped `chore`, `docs`, `refactor`, `test`, `ci`,
-  `build`, `perf` or `style` subject.
+  `build`, `perf` or `style` subject. A breaking one (`chore!:`) stays under
+  Other unless it fails the jargon check.
 - The wording of each line is bounded by the commit subject. A subject that
   states no user benefit gives a headline that states none; the `## User
   summary` is how a commit adds one.
