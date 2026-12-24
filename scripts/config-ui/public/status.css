@@ -111,8 +111,8 @@
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
 .w21-grp{border-top:1px solid var(--rule)}
 .w21-grp>.w21-cap+.w21-tk{border-top:0}
-.w21-fold{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;text-align:left}
-.w21-fold b{flex:0 1 var(--name,auto);overflow-wrap:anywhere}
+.w21-fold{flex:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;text-align:left}
+.w21-fold b{flex:0 0 min(var(--name),55%);overflow-wrap:anywhere}
 .w21-n{min-width:var(--digits,0);font-variant-numeric:tabular-nums}
 .w21-share{flex:none;width:72px;height:3px;border-radius:2px;background:var(--rule)}
 .w21-share i{display:block;height:3px;border-radius:2px;background:var(--s,var(--muted))}
