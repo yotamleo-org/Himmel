@@ -3264,4 +3264,32 @@ out="$(c140_run "$t/crash.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
 rm -rf "$t"
 
+echo "== C48: a RAM-disk /tmp warns above 50%, every other or unreadable type at 80% =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c48.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "x 100 0 0 ${C48_PCT}%% /tmp"\n' > "$t/df"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$C48_TYPE"\n[ -n "$C48_TYPE" ]\n' > "$t/stat"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$2"\nexit 1\n' > "$t/bsd-stat"
+chmod +x "$t/df" "$t/stat" "$t/bsd-stat"
+c48_row() {
+    out="$(C48_PCT="$2" C48_TYPE="$3" HIMMEL_DOCTOR_TMP_DF="$t/df" HIMMEL_DOCTOR_TMP_STAT="$t/${5:-stat}" HOME="$t/home" bash "$DOC" --only C48 --no-color 2>&1)"
+    if grepq "$out" -F "$4"; then pass "C48 $1"; else fail "C48 $1 -> $(printf '%s' "$out" | grep C48)"; fi
+}
+for type in tmpfs ramfs; do
+    c48_row "$type at 60% warns and says it uses memory" 60 "$type" "WARN C48-tmp-usage: /tmp is 60% full (warn above 50%); it is a RAM disk ($type), so these files use memory"
+done
+c48_row "RAM disk at 51% warns" 51 tmpfs "WARN C48-tmp-usage"
+c48_row "RAM disk at 50% is OK" 50 tmpfs "OK   C48-tmp-usage"
+c48_row "RAM disk at 40% is OK" 40 tmpfs "OK   C48-tmp-usage: /tmp is 40% full (warn above 50%); it is a RAM disk (tmpfs), so these files use memory"
+c48_row "disk at 60% is OK" 60 btrfs "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "disk at 80% warns" 80 btrfs "WARN C48-tmp-usage: /tmp is 80% full (warn at 80%)"
+c48_row "disk at 85% warns" 85 btrfs "WARN C48-tmp-usage"
+c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
+c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
+c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat
+c48_row "BSD stat at 85% warns" 85 "" "WARN C48-tmp-usage" bsd-stat
+rm -rf "$t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
