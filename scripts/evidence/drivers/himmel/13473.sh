@@ -27,7 +27,7 @@ out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$tmp/none" TMP_RE
     TMP_REAP_STATUS_FILE="$tmp/status.json" TMP_REAP_T3_BIN="$tmp/none" bash "$repo/scripts/tmp-reap.sh" --dry-run 2>&1)" || fail "the dry run did not finish"
 printf '%s\n' "$out" | grep -F "$scratch" | sed "s|$tmp|<tmp>|g; s|claude-$(id -u)|claude-<uid>|g"
 
-verdict() { printf '%s\n' "$out" | grep -E "^$1 " | grep -qF "$scratch/$2"; }
+verdict() { awk -v word="$1" -v folder="$scratch/$2" '$1 == word && index($0, folder) {found = 1} END {exit !found}' <<< "$out"; }
 verdict REAP "$ended" || fail "the finished session's folder is not listed for removal"
 verdict KEEP "$live" || fail "the running session's folder is listed for removal"
 
