@@ -815,6 +815,17 @@ test("handleBatch handles every record when none throw", async () => {
   expect(handled).toEqual(["a", "b"]);
 });
 
+test("the inbox line is the operator's only when sender_chat matches the group", async () => {
+  const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
+  const r = root();
+  for (const sender_chat of [-1009999999, -777]) {
+    await handleInbound(r, { from: GROUP_ANONYMOUS_BOT_ID, chat_id: -1009999999, sender_chat, text: `as ${sender_chat}` },
+      async () => {}, undefined, (from, chat_id, senderChat) => isOperatorIdentity(access, from, chat_id, senderChat));
+  }
+  const lines = (await readFile(join(sessionDir(r, "group_-1009999999"), "inbox.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  expect(lines.map((l) => [l.text, l.operator])).toEqual([["as -1009999999", true], ["as -777", undefined]]);
+});
+
 test("ingest preserves sender_chat", async () => {
   const r = root();
   await ingestUpdates(r, [
