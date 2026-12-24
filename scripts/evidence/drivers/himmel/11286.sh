@@ -50,7 +50,7 @@ for name, meta, text, want_operator in SHAPES:
         bad.append(name)
     if not (ctl[0].kind == "cross-session" and ctl[0].sender == CHIEF and ctl[1] and ctl[2]):
         bad.append(name + "-chief-control")
-print("BAD=" + ",".join(bad))
+print("BAD=" + ", ".join(bad))
 PY
 )" || fail "the classifier did not run"
 printf '%s\n' "$out" | grep -v '^BAD='
