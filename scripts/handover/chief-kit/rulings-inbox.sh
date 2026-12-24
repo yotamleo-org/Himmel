@@ -9,13 +9,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
     cat >&2 <<'USAGE'
-usage: rulings-inbox.sh add --words-file <file> --line <one line> [--for us|repo:<path>|users] [--note <id>] [--bucket <dir>]
+usage: rulings-inbox.sh add --words-file <file> --line <one line> [--session <id>] [--for us|repo:<path>|users] [--note <id>] [--bucket <dir>]
        rulings-inbox.sh list [--bucket <dir>]
-       rulings-inbox.sh done <file> --as <decision number or reason> [--bucket <dir>]
+       rulings-inbox.sh done <file> (--as <decision number> | --reason <text>) [--bucket <dir>]
 
-add   puts the words, byte for byte, into a new file in the inbox and prints its path.
+add   puts the words, byte for byte, into a new file in the inbox and prints its path. --session names
+      the session that heard them; without it, that is the session that runs this command.
 list  prints the waiting files, oldest first.
-done  keeps the words in <file>.done with what they became and takes the file off the list.
+done  keeps the words in <file>.done with what they became and takes the file off the list: --as for a
+      rule, --reason for something that is none.
 
 The folder is --bucket, else HIMMEL_BUCKET_DIR, else the one chief.sh works in for this checkout.
 Exit: 0 done, 1 refused or not written, 2 usage.
@@ -27,7 +29,7 @@ die() { printf 'rulings-inbox: %s\n' "$1" >&2; exit 1; }
 
 not_handed_in() {
     # shellcheck disable=SC2016
-    printf 'rulings-inbox: %s, so the words are NOT handed in. Put them, unchanged, into your report under `Operator rule:`; whoever gets the report runs this command.\n' "$1" >&2
+    printf 'rulings-inbox: %s, so the words are NOT handed in. Put them, unchanged, into your report under `Operator rule:`, with the id `%s`; whoever gets the report runs this command with `--session %s`.\n' "$1" "$session" "$session" >&2
     exit 1
 }
 
@@ -65,17 +67,19 @@ trap 'exit 143' TERM
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-words="" line="" for_whom="?" note="" bucket="" as="" file=""
+words="" line="" for_whom="?" note="" bucket="" how="" as="" file=""
+session="$(printf '%s' "${CLAUDE_CODE_SESSION_ID:-${T3_THREAD_ID:-unknown}}" | tr -d '\r\n')"
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --words-file|--line|--for|--note|--bucket|--as)
+        --words-file|--line|--session|--for|--note|--bucket|--as|--reason)
             [ "$#" -ge 2 ] || usage
             case "$verb:$1" in
                 add:--words-file) words="$2" ;;
                 add:--line) line="$2" ;;
-                add:--for) case "$2" in us|users|repo:?*) one_line "$2" || die "--for takes one line"; for_whom="$2" ;; *) die "--for takes us, repo:<path> or users" ;; esac ;;
+                add:--session) one_line "$2" || die "--session takes one line that is not empty"; session="$2" ;;
+                add:--for) case "$2" in us|users|repo:?*) one_line "$2" ;; *) false ;; esac || die "--for takes us, repo:<path> or users in one line; if you are not sure, leave --for out, the chief decides"; for_whom="$2" ;;
                 add:--note) case "$2" in ''|*[![:graph:]]*) die "--note takes one short id without spaces" ;; esac; [ "${#2}" -le 80 ] || die "--note takes one short id"; note="$2" ;;
-                "done:--as") as="$2" ;;
+                "done:--as"|"done:--reason") [ -z "$how" ] || die "done takes one --as or one --reason, not both"; how="$1"; as="$2" ;;
                 *:--bucket) [ -n "$2" ] || usage; bucket="$2" ;;
                 *) usage ;;
             esac
@@ -92,7 +96,13 @@ if [ "$verb" = add ]; then
 fi
 if [ "$verb" = "done" ]; then
     [ -n "$file" ] || usage
-    one_line "$as" || die "--as must say in one line what the words became: a decision number or a reason"
+    case "$how" in
+        --as) case "$as" in ''|0*|*[!0-9]*) die "--as takes a decision number; for something that is not a rule use --reason <text>" ;; esac ;;
+        --reason)
+            one_line "$as" || die "--reason takes one line of text"
+            case "${as//[[:space:]]/}" in *[!0-9]*) ;; *) die "--reason is only a number; for a decision number use --as" ;; esac ;;
+        *) die "done needs --as <decision number> for a rule, or --reason <text> for something that is none" ;;
+    esac
 fi
 
 [ -n "$bucket" ] || bucket="${HIMMEL_BUCKET_DIR:-}"
@@ -103,10 +113,9 @@ fi
 inbox="$bucket/specs/decisions/inbox"
 
 cmd_add() {
-    local session said name n=1
+    local said name n=1
     [ -d "$bucket" ] || not_handed_in "the chief's folder $bucket is not there"
     { mkdir -p "$inbox" 2>/dev/null && [ -d "$inbox" ]; } || not_handed_in "$inbox cannot be made"
-    session="$(printf '%s' "${CLAUDE_CODE_SESSION_ID:-${T3_THREAD_ID:-unknown}}" | tr -d '\r\n')"
     said="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     name="${said//[-:]/}"
     tmp="$(mktemp "$inbox/.$name.XXXXXX")" || { tmp=""; not_handed_in "$inbox cannot be written"; }

@@ -1726,12 +1726,18 @@ rulings_report_paragraph() {
 }
 
 rulings_inbox_paragraph() {
-    local files head="Handed in as the operator's words, not checked yet"
-    [ -d "$1/specs/decisions/inbox" ] || return 0
-    files="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown, rulings-inbox.sh list failed\n' "$head"; return 0; }
+    local dir real more seen="" files="" head="Handed in as the operator's words, not checked yet"
+    for dir in "$@"; do
+        [ -d "$dir/specs/decisions/inbox" ] || continue
+        real="$(cd -P "$dir/specs/decisions/inbox" && pwd -P)" || real="$dir"
+        [ "$real" != "$seen" ] || continue
+        seen="$real"
+        more="$(bash "$kit/rulings-inbox.sh" list --bucket "$dir")" || { err "warning: could not list the words handed in to $dir"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$dir"; continue; }
+        [ -z "$more" ] || files="$files$more"$'\n'
+    done
     [ -n "$files" ] || return 0
-    printf '%s: %s\n' "$head" "$(printf '%s\n' "$files" | wc -l | tr -d ' ')"
-    printf '%s\n' "$files" | python3 -I -c '
+    printf '%s: %s\n' "$head" "$(printf '%s' "$files" | wc -l | tr -d ' ')"
+    printf '%s' "$files" | python3 -I -c '
 import sys
 def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
 for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
@@ -1741,7 +1747,7 @@ for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n
     except OSError as e:
         text = "could not be read: %s" % e.strerror
     for line in text.replace("\0", "").splitlines(): out("> " + line)
-' || err "warning: could not print the words handed in to $1; read them with rulings-inbox.sh list"
+' || err "warning: could not print the words handed in to $*; read them with rulings-inbox.sh list"
 }
 
 put_before_direction() {
@@ -3182,7 +3188,7 @@ cmd_next() {
         fi
     fi
     rm -f "$doc.must" "$doc.m" "$doc.mustfull"
-    rulings_inbox_paragraph "$state_dir" | put_before_direction "$doc" "words handed in"
+    rulings_inbox_paragraph "$state_dir" "$predecessor_dir" | put_before_direction "$doc" "words handed in"
     rulings_report_paragraph "$state_dir" | put_before_direction "$doc" "rulings record report"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
