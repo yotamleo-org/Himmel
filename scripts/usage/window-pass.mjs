@@ -93,17 +93,19 @@ function transcriptMeta(path, fp) {
 }
 
 const SHORT_PATH_STATE = /^\d+_\d+_\.json$/;
-const callsOf = (rows) => rows.reduce((sum, { calls }) => sum + calls, 0);
-function keysOfDeletedFiles(states, names, emitted, { unit, ukey, files }) {
+const sumsOf = (rows, fields) => fields.map((f) => rows.reduce((sum, r) => sum + r[f], 0)).join(' ');
+const sumsOfRows = (rows) => sumsOf(rows, ['calls', 'in', 'out', 'cache_read', 'cc_5m', 'cc_1h']);
+const sumsOfState = ({ agg }) => sumsOf(Object.values(agg), ['calls', 'i', 'o', 'cr', 'c5', 'c1']);
+function keysOfDeletedFiles(states, namesOf, emitted, { unit, ukey, files }) {
   const path = join(emitted, `${ukey}.json`);
   if (!isFile(path)) return [];
   const have = new Set(files.map((f) => basename(f.rel, '.jsonl')));
   const counted = Object.values(json(path)).map((row) => JSON.parse(row)).filter((r) => r.calls !== 0 && !have.has(r.session));
   return [...new Set(counted.map((r) => r.session))].flatMap((session) => {
     const end = `${`${session}.jsonl`.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}.json`;
-    const calls = callsOf(counted.filter((r) => r.session === session));
-    const fits = ({ agg }) => Number(callsOf(Object.values(agg)) === calls);
-    const saved = names.filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
+    const sums = sumsOfRows(counted.filter((r) => r.session === session));
+    const fits = (state) => Number(sumsOfState(state) === sums);
+    const saved = namesOf().filter((name) => name.endsWith(end) || SHORT_PATH_STATE.test(name)).map((name) => ({ name, ...json(join(states, name)) }))
       .filter(({ schema, meta }) => schema === 2 && meta.session === session && (meta.parent ?? session) === unit);
     const last = saved.sort((a, b) => fits(b) - fits(a) || b.off - a.off || (a.name < b.name ? -1 : 1))[0];
     return last ? [`${last.name.slice(0, -'.json'.length)}\n`] : [];
@@ -113,8 +115,9 @@ function keysOfDeletedFiles(states, names, emitted, { unit, ukey, files }) {
 function foldStates({ projects, files, pending, states, emitted, intervals, 'out-states': outStates, 'out-keys': outKeys }, units) {
   const held = new Set(lines(pending));
   const keys = [];
-  const names = isDir(states) ? readdirSync(states) : [];
-  for (const u of units) if (!held.has(u.unit)) keys.push(...keysOfDeletedFiles(states, names, emitted, u));
+  let names;
+  const namesOf = () => (names ??= isDir(states) ? readdirSync(states) : []);
+  for (const u of units) if (!held.has(u.unit)) keys.push(...keysOfDeletedFiles(states, namesOf, emitted, u));
   let shared;
   let read = 0;
   for (const line of lines(files)) {

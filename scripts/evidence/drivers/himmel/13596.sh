@@ -34,7 +34,7 @@ call 2026-11-05T10:00:00Z a2 >> "$p/$s.jsonl"
 echo "== the helper's file is deleted, the session goes on on 5 November"
 after="$(collect)"
 echo "$after"
-case "$before" in "2026-11-04: 2 calls, "*) ;; *) echo "setup: the first day doesn't have its two calls"; exit 2 ;; esac
+case "$before" in "2026-11-04: 2 calls, \$"[1-9]*) ;; *) echo "setup: the first day doesn't have its two calls and their cost"; exit 2 ;; esac
 [ "$(head -n 1 <<< "$after")" = "$before" ] || fail "the finished day changed"
 case "$after" in *"
 2026-11-05: 1 calls, "*) ;; *) fail "the new day doesn't have its one call" ;; esac
