@@ -11,8 +11,6 @@
 # Exit status: 2 for a bad, empty or missing label; 1 when a REQUIRED collection (1-4: home.meta, home.sha,
 # etc.sha, sys.meta) or the MANIFEST write/readback failed — each is named on stderr and the
 # rest are still collected; else 0.
-# The probes 5-8 (/tmp, packages, sizes, processes) are deliberately fail-open: /tmp churns
-# under the walk and the tools the others call may be absent.
 set -u
 export LC_ALL=C
 label=${1-}
@@ -40,8 +38,16 @@ need() { echo "inventory.sh: required collection failed: $1" >&2; bad=1; }
   } | sort >"$out/sys.meta"
 ) || need sys.meta
 find /tmp -xdev -mindepth 1 -not -path '/tmp/inv-*' -not -path '/tmp/rt-*' -printf '%y\t%m\t%s\t%p\t%l\n' 2>/dev/null | sort >"$out/tmp.meta"
+pm=
+if command -v dpkg-query >/dev/null 2>&1; then pm=dpkg-query; elif command -v pacman >/dev/null 2>&1; then pm=pacman; fi
+: >"$out/pkgs.list"
+case $pm in
+  dpkg-query) ( set -o pipefail; dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' 2>"$out/pkgs.err" | sed -n '/^config-files /d; /^not-installed /d; s/^[^ ]* //p' | sort >"$out/pkgs.list" ) || need packages ;;
+  pacman) ( set -o pipefail; pacman -Q 2>"$out/pkgs.err" | sort >"$out/pkgs.list" ) || need packages ;;
+esac
+[ -z "$pm" ] || [ -s "$out/pkgs.list" ] || need packages
 {
-  echo "## dpkg"; dpkg-query -W -f='${Package} ${Version}\n' | sort
+  echo "## packages"; cat "$out/pkgs.list"
   echo "## global node_modules"; ls -1 /usr/lib/node_modules /usr/local/lib/node_modules 2>&1
   echo "## user crontab"; cat /var/spool/cron/crontabs/"$(id -un)" 2>&1
   echo "## at queue"; sudo ls -1 /var/spool/at /var/spool/cron/atjobs 2>&1
