@@ -214,8 +214,6 @@ worktree_intact() {
     return 1
 }
 
-: "${WORKER_SESSION_SCRATCH_OK:=0}"
-
 ignorable_artifact() {
     case "$1" in
         .tokensave/*|*/.tokensave/*)           return 0 ;;
@@ -245,11 +243,11 @@ ignorable_artifact() {
 }
 
 is_ignorable_ignored_stray() {
-    local rc=0
+    local rc=0 scratch="${2:-0}"
     ignorable_artifact "$1" || rc=$?
     case "$rc" in
         0|3|5|6) return 0 ;;
-        4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        4) [ "$scratch" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }

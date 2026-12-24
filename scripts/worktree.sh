@@ -765,7 +765,7 @@ stray_ignored_verdict() {
     exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if ! is_ignorable_ignored_stray "$u"; then
+        if ! is_ignorable_ignored_stray "$u" "$WORKER_SESSION_SCRATCH_OK"; then
             n=$((n+1))
             [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
             printf '%s\tignored-user-data\t%s\n' "$wt" "$u" >&7
@@ -2005,7 +2005,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if WORKER_SESSION_SCRATCH_OK=0 worktree_keep_reason "$wt"; then
+        if worktree_keep_reason "$wt"; then
             keep_by_rule "$wt" "$br"
             SKIPPED=$((SKIPPED+1)); continue
         fi
@@ -2108,7 +2108,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
         fi
         worktree_owners_forget
-        if WORKER_SESSION_SCRATCH_OK=0 worktree_keep_reason "$wt"; then
+        if worktree_keep_reason "$wt"; then
             [ "$unlock_pending" -eq 0 ] || restore_lock \
                 || echo "WARN clean-garden: $br could not be re-locked ($wt); lock it again by hand" >&2
             keep_by_rule "$wt" "$br"

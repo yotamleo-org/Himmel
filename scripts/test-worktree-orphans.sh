@@ -736,8 +736,9 @@ find "$HUSK_CODEX" "$HUSK_NM" -exec touch -d '3 days ago' {} +
 out=$(RUN_REPO="$REPO2" run_wt prune)
 touch -d '2 days ago' "$REPO2/.git/stray-quarantine/"husk-codex.*.himmel-quarantined-at "$REPO2/.git/stray-quarantine/"husk-nm.*.himmel-quarantined-at
 out=$(RUN_REPO="$REPO2" run_wt prune)
-q_codex=$(find "$REPO2/.git/stray-quarantine" -path '*husk-codex.*/.codex/config.toml')
-q_nm=$(find "$REPO2/.git/stray-quarantine" -path '*husk-nm.*/node_modules/p/f')
+HUSK_Q="$REPO2/.git/stray-quarantine"
+q_codex=$(find "$HUSK_Q" -path '*husk-codex.*/.codex/config.toml')
+q_nm=$(find "$HUSK_Q" -path '*husk-nm.*/node_modules/p/f')
 expect "11: a quarantined husk holding .codex/config.toml is not deleted" "$out" test -n "$q_codex"
 expect "11: a quarantined husk holding node_modules only is deleted beside it" "$out" test -z "$q_nm" -a ! -e "$HUSK_NM"
 printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
@@ -821,7 +822,8 @@ if [ "$(uname -s)" != Darwin ]; then
     git -C "$RD" worktree lock --reason "claude agent x (pid $P2_DEAD)" "$WT_P2M" || exit 1
     P2_GD=$(git -C "$WT_P2M" rev-parse --absolute-git-dir)
     t3_table "$TMP_ROOT/t3take-m" || exit 1
-    out=$(T3_USERDATA="$TMP_ROOT/t3take-m" TAKE_ON=" -C $WT_P2M ls-files --others --ignored " TAKE_DB="$TMP_ROOT/t3take-m/statev2.sqlite" TAKE_WT="$WT_P2M" TAKE_DONE="$TMP_ROOT/take-m" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RD" run_wt prune)
+    P2_CALL=" -C $WT_P2M ls-files --others --ignored "
+    out=$(T3_USERDATA="$TMP_ROOT/t3take-m" TAKE_ON="$P2_CALL" TAKE_DB="$TMP_ROOT/t3take-m/statev2.sqlite" TAKE_WT="$WT_P2M" TAKE_DONE="$TMP_ROOT/take-m" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RD" run_wt prune)
     expect "15: P2 merged: the thread arrived during the prune" "$out" test -e "$TMP_ROOT/take-m"
     expect "15: P2 merged: a thread that takes the tree before the removal keeps it" "$out" is_dir "$WT_P2M"
     expect "15: P2 merged: and is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t-late"

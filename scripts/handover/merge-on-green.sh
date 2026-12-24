@@ -2136,7 +2136,7 @@ prune_merged_worktree() {
         return 0
     fi
 
-    if WORKER_SESSION_SCRATCH_OK=0 worktree_keep_reason "$path_norm"; then
+    if worktree_keep_reason "$path_norm"; then
         PRUNE_RESULT="keep-rule-kept"
         echo "merge-on-green: merged worktree '$path_norm' was KEPT ($WORKTREE_KEEP_REASON) — NOT pruned; the merge itself is unaffected." >&2
         return 0
