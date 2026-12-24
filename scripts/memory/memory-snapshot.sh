@@ -127,8 +127,8 @@ restore)
         hl="$(hash_in "$MEMDIR" "$n")"
         if [ -n "$hb" ] && [ "$hb" = "$hc" ]; then
             skipped=$((skipped+1))
-        elif [ -z "$hl" ] && { [ -e "$MEMDIR/$n" ] || [ -L "$MEMDIR/$n" ]; }; then
-            printf 'conflict: %s (cannot hash the live entry; left untouched)\n' "$n"
+        elif [ -L "$MEMDIR/$n" ] || { [ -z "$hl" ] && [ -e "$MEMDIR/$n" ]; }; then
+            printf 'conflict: %s (the live entry is a link, a folder or cannot be read; left untouched)\n' "$n"
             conflicts=$((conflicts+1))
         elif [ -n "$hb" ] && [ "$hl" = "$hc" ]; then
             cp -p "$before/$n" "$MEMDIR/$n" || die "cannot restore $n"
