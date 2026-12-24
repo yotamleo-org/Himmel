@@ -310,6 +310,7 @@ cxrun --only t3_providers
 unset CX_STUCK
 check_eq  "a home that stays stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
 
 echo "a working T3 session makes the step wait"
 STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
