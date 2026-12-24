@@ -13,14 +13,14 @@
 #   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread: it only runs `thread list` and `thread show`.
-# rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
+# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the rows, fields and order of `thread list`, which answers instead (one stderr line) when the database, a table or a column cannot be read, and always for a T3_SEND_BIN given without T3_USERDATA.
+# rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
 # rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
 # A process gets a thread by cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
 # (--session-id/--resume, or an agy --log-file) in statev2.sqlite or a provider log. Each also covers descendants.
 # Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc),
+# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default ${T3CODE_HOME:-$HOME/.t3}/userdata), T3_PROC (default /proc),
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
@@ -43,7 +43,7 @@ else
 fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
-USERDATA="${T3_USERDATA:-$HOME/.t3/userdata}"
+USERDATA="${T3_USERDATA:-${T3CODE_HOME:-$HOME/.t3}/userdata}"
 PROC="${T3_PROC:-/proc}"
 SHOW_TIMEOUT="${T3_LIST_SHOW_TIMEOUT:-5}"
 SHOW_JOBS="${THREAD_LIST_SHOW_JOBS:-6}"
@@ -176,6 +176,204 @@ def background_tasks(thread, latest, runs, providers, items):
     return out
 
 
+TRIMMED = "trim(json_extract(payload_json, '$.text'), char(%s))" % ",".join(map(str, (
+    9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+    8232, 8233, 8239, 8287, 12288, 65279)))
+
+
+def instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
+
+
+def iso(value):
+    at = instant(value).astimezone(timezone.utc)
+    return at.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (at.microsecond // 1000)
+
+
+def collation_key(value):
+    punctuation = "_-,;:!?."
+    primary = [(0, punctuation.index(c)) if c in punctuation else (1, ord(c.lower())) for c in value]
+    return primary, [c.isupper() for c in value]
+
+
+def open_pull_requests(links):
+    return sum(1 for link in links
+               if link.get("source") != "stack-dismissed"
+               and (link.get("snapshot") or {}).get("state") not in ("merged", "closed"))
+
+
+def snoozed(con, tid, thread, status, completed, silent_runs):
+    until = instant(thread.get("snoozedUntil"))
+    if until is None or until <= datetime.now(timezone.utc):
+        return False
+    share = thread.get("guestShare") or {}
+    if any(m.get("status") == "pending" for m in share.get("messages") or []):
+        return False
+    at = instant(thread.get("snoozedAt"))
+    row = con.execute(
+        "SELECT kind, payload_json FROM orchestration_v2_projection_runtime_requests WHERE thread_id = ? "
+        "AND status = 'pending' ORDER BY (kind = 'user_input'), created_at DESC, runtime_request_id DESC LIMIT 1",
+        (tid,)).fetchone()
+    request = None if row is None else (row[0], instant(json.loads(row[1])["createdAt"]))
+    if request is None or request[0] == "user_input":
+        cards = [json.loads(r[0]) for r in con.execute(
+            "SELECT payload_json FROM orchestration_v2_projection_turn_items WHERE thread_id = ? AND status = 'waiting' "
+            "AND (type = 'link_request' OR (type = 'secret_request' AND run_id IN (SELECT run_id "
+            "FROM orchestration_v2_projection_runs WHERE thread_id = ? "
+            "AND status IN ('preparing', 'starting', 'running', 'waiting'))))", (tid, tid))]
+        if cards:
+            authored = [instant(r[0]) for r in con.execute(
+                "SELECT updated_at FROM orchestration_v2_projection_messages WHERE thread_id = ? AND role = 'user' "
+                "AND json_extract(payload_json, '$.createdBy') = 'user' "
+                "AND json_extract(payload_json, '$.scheduledTaskId') IS NULL "
+                "AND NOT (coalesce(lower(" + TRIMMED + "), '') = '/compact' "
+                "AND coalesce(json_array_length(payload_json, '$.attachments'), 0) = 0 "
+                "AND json_extract(payload_json, '$.idleCompaction') IS NOT NULL)", (tid,))]
+            finished = [instant(r[0]) for r in con.execute(
+                "SELECT requested_at, run_id FROM orchestration_v2_projection_runs WHERE thread_id = ? AND status = 'completed'",
+                (tid,)) if r[1] not in silent_runs]
+            asking = []
+            for card in cards:
+                since = instant(card.get("startedAt") or card.get("updatedAt"))
+                if card.get("type") == "link_request" and any(t > since for t in authored + finished):
+                    continue
+                if card.get("nodeId") is not None:
+                    asking.append((instant(card.get("updatedAt")), since))
+            if asking:
+                since = max(asking)[1]
+                if request is None or since >= request[1]:
+                    request = ("user_input", since)
+    if request is not None and (request[0] != "user_input" or at is None or request[1] > at):
+        return False
+    return not (status == "failed" and (at is None or (completed is not None and instant(completed) > at)))
+
+
+def listing(con, project):
+    rows = [(tid, updated, json.loads(payload)) for tid, updated, payload in con.execute(
+        "SELECT thread_id, updated_at, payload_json FROM orchestration_v2_projection_threads "
+        "WHERE deleted_at IS NULL AND archived_at IS NULL AND project_id = ?", (project_id(con, project),))]
+    rows = [r for r in rows
+            if (r[2].get("lineage") or {}).get("relationshipToParent") != "subagent"
+            and (r[2].get("lineage") or {}).get("sideChat") is not True]
+    rows.sort(key=lambda r: (instant(r[1]), collation_key(r[0])), reverse=True)
+    ids = json.dumps([r[0] for r in rows])
+
+    runs, providers, items, prompts = {}, {}, {}, []
+    for tid, run_id, ordinal, status, completed, payload in con.execute(
+            "SELECT thread_id, run_id, ordinal, status, completed_at, payload_json "
+            "FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,)):
+        p = json.loads(payload)
+        runs.setdefault(tid, []).append(
+            {"run_id": run_id, "ordinal": ordinal, "status": status, "held": p.get("queueHeld"),
+             "started": p.get("startedAt"), "completed": completed,
+             "prompt": p.get("userMessageId"), "root": p.get("rootNodeId")})
+        prompts.append(p.get("userMessageId"))
+    idle = {r[0] for r in con.execute(
+        "SELECT message_id FROM orchestration_v2_projection_messages "
+        "WHERE message_id IN (SELECT value FROM json_each(?)) AND role = 'user' AND lower(" + TRIMMED + ") = '/compact' "
+        "AND coalesce(json_array_length(payload_json, '$.attachments'), 0) = 0 "
+        "AND (json_extract(payload_json, '$.idleCompaction') IS NOT NULL "
+        "OR (json_extract(payload_json, '$.createdBy') = 'agent' "
+        "AND json_extract(payload_json, '$.creationSource') = 'server'))", (json.dumps(prompts),))}
+    failed_compactions = {r[0] for r in con.execute(
+        "SELECT run_id FROM orchestration_v2_projection_turn_items "
+        "WHERE " + IN_IDS + " AND type = 'compaction' AND status = 'failed'", (ids,))}
+    silent_runs = set()
+    for mine in runs.values():
+        for r in mine:
+            r["silent"] = r["status"] != "failed" and r["prompt"] in idle and r["run_id"] not in failed_compactions
+            if r["silent"]:
+                silent_runs.add(r["run_id"])
+    for tid, provider_id, payload in con.execute(
+            "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
+            "WHERE " + IN_IDS, (ids,)):
+        providers.setdefault(tid, []).append((provider_id, json.loads(payload)))
+    for tid, item_id, run_id, kind, status, payload in con.execute(
+            "SELECT thread_id, turn_item_id, run_id, type, status, payload_json FROM orchestration_v2_projection_turn_items "
+            "WHERE " + IN_IDS + " AND status IN ('pending', 'running', 'waiting')", (ids,)):
+        if kind in EXECUTION_ITEMS:
+            items.setdefault(tid, []).append(
+                {"id": item_id, "run_id": run_id, "type": kind, "status": status, "payload": json.loads(payload)})
+    for tid, item_id, run_id, payload in con.execute(
+            "SELECT i.thread_id, i.turn_item_id, i.run_id, i.payload_json "
+            "FROM orchestration_v2_projection_subagents task "
+            "JOIN orchestration_v2_projection_runs r ON r.run_id = task.run_id "
+            "JOIN orchestration_v2_projection_turn_items i "
+            "ON i.node_id = task.subagent_id AND i.thread_id = task.thread_id AND i.type = 'subagent' "
+            "WHERE task.thread_id IN (SELECT value FROM json_each(?)) AND task.origin = 'app_owned' "
+            "AND task.status IN ('completed', 'interrupted', 'failed', 'cancelled') AND r.status <> 'rolled_back' "
+            "AND task.completion_delivery_state IN ('claimed', 'pending') "
+            "AND i.status IN ('completed', 'interrupted', 'failed', 'cancelled') "
+            "AND json_extract(r.payload_json, '$.delegatedCompletion.disposition') = 'open' "
+            "AND json_extract(r.payload_json, '$.delegatedCompletion.delivery.messageId') IS NOT NULL", (ids,)):
+        items.setdefault(tid, []).append(
+            {"id": item_id, "run_id": run_id, "type": "subagent", "status": "waiting", "payload": json.loads(payload)})
+
+    out = []
+    for tid, _, thread in rows:
+        by_ordinal = sorted(runs.get(tid, []), key=lambda r: (r["ordinal"], r["run_id"]), reverse=True)
+        loud = [r for r in by_ordinal if not r["silent"]]
+        latest = None
+        for r in loud:
+            if r["status"] == "queued" and r["held"] == 1:
+                continue
+            if r["status"] == "cancelled" and r["started"] is None and r["completed"] is not None and any(
+                    e["ordinal"] < r["ordinal"] and e["status"] != "queued"
+                    and (e["completed"] is None or instant(e["completed"]) >= instant(r["completed"])) for e in loud):
+                continue
+            latest = r
+            break
+        executed = [r for r in by_ordinal
+                    if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
+        last = max(executed, default=None, key=lambda r: (
+            r["completed"] is None, instant(r["completed"]) or datetime.min.replace(tzinfo=timezone.utc),
+            r["ordinal"], r["run_id"]))
+        if last is not None and last["status"] == "failed":
+            error = con.execute(
+                "SELECT payload_json FROM orchestration_v2_projection_turn_items WHERE thread_id = ? AND run_id = ? "
+                "AND type = 'error' AND status = 'failed' AND node_id IS ? "
+                "ORDER BY updated_at DESC, ordinal DESC, turn_item_id DESC LIMIT 1",
+                (tid, last["run_id"], last["root"])).fetchone()
+            failure = (json.loads(error[0]).get("failure") or {}) if error else {}
+            if failure.get("class") == "usage_limit":
+                session = con.execute(
+                    "SELECT json_extract(s.payload_json, '$.lastError') "
+                    "FROM orchestration_v2_projection_provider_session_bindings b "
+                    "JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = b.provider_session_id "
+                    "JOIN orchestration_v2_projection_threads t ON t.thread_id = b.thread_id "
+                    "WHERE b.thread_id = ? AND s.provider_instance_id = t.provider_instance_id "
+                    "ORDER BY s.updated_at DESC, s.provider_session_id DESC LIMIT 1", (tid,)).fetchone()
+                if session is None or session[0] is None or session[0] == failure.get("message"):
+                    latest = dict(last, status="failed")
+        activity = next((r for r in loud if r["status"] in ACTIVE + ("waiting",)), None)
+        active = next((r for r in loud if r["status"] in ACTIVE), None)
+        tasks = background_tasks(thread, latest, loud, providers.get(tid, []), items.get(tid, []))
+        status = latest["status"] if latest else "idle"
+        if status not in ("idle", "queued", "rolled_back") + ACTIVE + SETTLED_FOR_WAIT:
+            status = "failed"
+        if activity:
+            status = activity["status"]
+        elif status != "failed" and any(t.get("awaited") is True or t.get("kind") in ("subagent", "background_task") for t in tasks):
+            status = "waiting"
+        links = thread.get("pullRequests")
+        if links is None:
+            links = [{}] if thread.get("linkedPullRequest") else []
+        selection = thread.get("modelSelection") or {}
+        out.append({
+            "threadId": tid, "title": thread["title"], "status": status,
+            "settled": thread.get("settledOverride") == "settled",
+            "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
+            "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
+            "createdAt": iso(thread["createdAt"]), "updatedAt": iso(thread["updatedAt"]),
+            "openPullRequestCount": open_pull_requests(links),
+            "pendingBackgroundTasks": tasks,
+            "latestRunId": latest["run_id"] if latest else None,
+            "snoozed": snoozed(con, tid, thread, latest["status"] if latest else "idle",
+                               latest["completed"] if latest else None, silent_runs),
+        })
+    return out
+
+
 def census(con, project, also):
     rows = con.execute(
         "SELECT thread_id, title, created_at, updated_at, payload_json FROM orchestration_v2_projection_threads "
@@ -226,10 +424,7 @@ def census(con, project, also):
             "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
             "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
             "createdAt": created, "updatedAt": updated,
-            "openPullRequestCount": sum(
-                1 for link in thread.get("pullRequests") or []
-                if link.get("source") != "stack-dismissed"
-                and (link.get("snapshot") or {}).get("state") not in ("merged", "closed")),
+            "openPullRequestCount": open_pull_requests(thread.get("pullRequests") or []),
             "pendingBackgroundTasks": tasks,
             "latestRunId": latest["run_id"] if latest else None,
             "snoozed": later(thread.get("snoozedUntil")),
@@ -241,14 +436,14 @@ def census(con, project, also):
 
 def main(argv):
     db, project = argv[1], argv[2]
-    also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
+    also = [i for i in argv[3].split(",") if i]
     if not stat.S_ISREG(os.lstat(db).st_mode):
         raise ValueError("the database is not a regular file")
     con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True, timeout=2)
     try:
         con.execute("PRAGMA query_only=ON")
         con.execute("BEGIN")
-        json.dump(census(con, project, also), sys.stdout)
+        json.dump(listing(con, project) if argv[4] == "list" else census(con, project, also), sys.stdout)
     finally:
         con.close()
 
@@ -257,7 +452,7 @@ if __name__ == "__main__":
     try:
         main(sys.argv)
     except Exception as e:
-        print("thread-list census database: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        print("thread-list %s database: %s: %s" % (sys.argv[4], type(e).__name__, e), file=sys.stderr)
         sys.exit(1)
 PY
 }
@@ -266,11 +461,14 @@ if [ "$CENSUS" = 1 ]; then
     case "$rc:$LIST" in
         0:*) ;;
         *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*)
-            LIST="$(census_db "$USERDATA/statev2.sqlite" "$PROJECT" "$ALSO" 2>&1)" \
+            LIST="$(census_db "$USERDATA/statev2.sqlite" "$PROJECT" "$ALSO" census 2>&1)" \
                 || die 4 "this T3 CLI has no census flags and the database fallback failed: $LIST" ;;
         *) die 2 "thread list failed: $LIST" ;;
     esac
-else
+elif [ -n "${T3_SEND_BIN:-}" ] && [ -z "${T3_USERDATA:-}" ]; then
+    LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
+elif ! LIST="$(census_db "$USERDATA/statev2.sqlite" "$PROJECT" "" list 2>&1)"; then
+    echo "thread-list: $(redact_high "${LIST//$'\n'/ }"); using the T3 CLI list" >&2
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
 fi
 printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 || die 2 "thread list did not print a JSON array"
@@ -303,16 +501,20 @@ $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threa
 EOF
     done
     PAIRS=""
+    PARENT=()
     AGYPROCS=""
     for d in "$PROC"/[0-9]*; do
         [ -r "$d/stat" ] || continue
-        line="$(cat "$d/stat" 2>/dev/null)" || continue
+        line=""
+        { IFS= read -r -d '' line < "$d/stat"; } 2>/dev/null
+        [ -n "$line" ] || continue
         rest="${line##*) }"
         read -r _ ppid _ <<< "$rest"
         PAIRS="$PAIRS ${d##*/}:${ppid:-}"
+        PARENT[${d##*/}]="${ppid:-}"
         case "$line" in *"(agy) "*) AGYPROCS="$AGYPROCS ${d##*/}" ;; esac
     done
-    ppid_of() { local q; for q in $PAIRS; do [ "${q%%:*}" = "$1" ] && { printf '%s' "${q##*:}"; return; }; done; }
+    ppid_of() { printf '%s' "${PARENT[$1]:-}"; }
     OWNED=" "
     for r in $ROOTS; do
         case "${r%%:*}" in ""|*[!0-9]*) continue ;; esac
@@ -442,31 +644,37 @@ EOF
         i=$((i+1))
     done
 
-    NOWT="$(printf '%s' "$LIST" | jq -r --arg wt "$WT" '
+    NOWT="$(printf '%s' "$LIST" | jq -r --rawfile wt <(printf '%s' "$WT") '
         ($wt | split("\n") | map(select(length > 0) | split("\t") | .[0])) as $with
         | .[] | select(.settled != true and (.threadId | IN($with[]) | not)) | [(.threadId | @uri), .threadId] | @tsv')"
 
-    OWNJ="[]"
+    CWDS=""
     for pid in $OWNED; do
         cwd="$(readlink "$PROC/$pid/cwd" 2>/dev/null || true)"
-        tid=""; hits=0
-        if [ -n "$cwd" ]; then
-            while IFS="$(printf '\t')" read -r id path; do
-                [ -n "$id" ] && [ "$path" = "$cwd" ] && { tid="$id"; hits=$((hits+1)); }
-            done <<EOF
-$WT
-EOF
-        fi
-        [ "$hits" -eq 1 ] || tid="$(tag_of "$pid")"
-        [ -n "$tid" ] || tid="$(session_thread "$pid")"
-        OWNJ="$(printf '%s' "$OWNJ" | jq -c --argjson p "$pid" --arg t "$tid" '. + [{pid: $p, thread: (if $t == "" then null else $t end)}]')"
+        case "$cwd" in *$'\n'*) cwd="" ;; esac
+        CWDS="$CWDS$pid	$cwd
+"
     done
+    printf '%s' "$WT" > "$SHOWDIR/wt"
+    OWNT=""
+    while IFS="$(printf '\t')" read -r pid tid; do
+        [ -n "$pid" ] || continue
+        [ -n "$tid" ] || tid="$(tag_of "$pid")"
+        [ -n "$tid" ] || tid="$(session_thread "$pid")"
+        OWNT="$OWNT$pid	$tid
+"
+    done < <(printf '%s' "$CWDS" | awk '
+        { i = index($0, "\t") }
+        FILENAME != "-" { if (i) { p = substr($0, i + 1); n[p]++; t[p] = substr($0, 1, i - 1) }; next }
+        { c = substr($0, i + 1); printf "%s\t%s\n", substr($0, 1, i - 1), (c != "" && n[c] == 1) ? t[c] : "" }' "$SHOWDIR/wt" -)
+    OWNJ="$(printf '%s' "$OWNT" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t")
+        | {pid: (.[0] | tonumber), thread: (if (.[1] // "") == "" then null else .[1] end)})')"
 else
     OWNJ="[]"
     WT=""
 fi
 
-OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --arg wt "$WT" --argjson census "$CENSUS" '
+OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt <(printf '%s' "$WT") --argjson census "$CENSUS" '
     ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))}) | from_entries) as $paths
     | {threads: [.[] | . as $t
         | (if .settled == true then "settled"
