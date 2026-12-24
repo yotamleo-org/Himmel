@@ -811,6 +811,9 @@ real_git="$(command -v git)"
 printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$t/git.log" "$real_git" > "$t/bin/git"; chmod +x "$t/bin/git"
 out="$(cd "$t/repo" && PATH="$t/bin:$PATH" bash "$SCRIPT" --no-forge --base main --health 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q '^merge-base main feat/a-newer' "$t/git.log" && ! grep -qE '^(diff|apply|log) ' "$t/git.log"; then pass "--health asks merge-base only, no diff, apply or log"; else fail "health classifies -> rc=$rc $out"; fi
+printf '%040d\n' 1 > "$t/repo/.git/refs/heads/feat/c-gone"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/c-gone its commit cannot be read — branch not classified" ]; then pass "--health names a branch whose commit is gone"; else fail "health on a gone commit -> rc=$rc $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
