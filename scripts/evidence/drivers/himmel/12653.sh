@@ -44,8 +44,8 @@ EOS
 { git init -q -b main "$repo" && git -C "$repo" add -A && git -C "$repo" commit -q -m base; } || fail "fixture repo"
 base="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" update-ref refs/remotes/origin/main "$base"
-printf 'change\n' >"$repo/change"
-{ git -C "$repo" add change && git -C "$repo" commit -q -m change; } || fail "fixture change"
+for s in a b; do printf 'change\n' >"$repo/scripts/fx-$s.sh"; done
+{ git -C "$repo" add scripts && git -C "$repo" commit -q -m change; } || fail "fixture change"
 head="$(git -C "$repo" rev-parse HEAD)"
 rec="$repo/.git/fast-local/$head.tsv"
 
@@ -69,6 +69,7 @@ echo "--fast-local while every suite slot is busy"
 wait
 grep -E '^FAST-LOCAL (RECORD|SUMMARY)' "$w/run.log" | sed 's/^/> /'
 [ -f "$rec" ] || fail "no fast-local record was written"
+for s in a b; do cut -f1 "$rec" | grep -qx "scripts/test-fx-$s\.sh" || fail "the record does not list both fixture suites"; done
 
 gate() {
     local out rc=0
