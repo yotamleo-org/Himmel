@@ -301,6 +301,9 @@ func knobExplains(in Input, recorded, got string) bool {
 	if recorded == BankUnk || got == BankUnk {
 		return false
 	}
+	if recorded == Proceed && weeklyBurst(in) && !in.Lift {
+		return false
+	}
 	if recorded == BankStale || got == BankStale {
 		return in.Age > 0
 	}
@@ -318,7 +321,7 @@ func (fx *Fixtures) explain(r cadenceRow, got string) string {
 			return "env_unrecorded"
 		}
 	}
-	if got == Proceed && r.recorded == SkippedBnk && !r.in.FiveHour.IsNum() && r.in.SevenDay.IsNum() && r.burstGap && !r.in.Lift {
+	if got == Proceed && r.recorded == SkippedBnk && !r.in.FiveHour.IsNum() && r.in.SevenDay.IsNum() && r.in.SevenDay.V > burstCap && r.burstGap && !r.in.Lift {
 		return "burst_history_absent"
 	}
 	return ""

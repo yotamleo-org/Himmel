@@ -124,14 +124,11 @@ func Run(cfg Config) (*Report, error) {
 			}
 			delta := "-"
 			tok2, code := cfg.Admitter.Admit(s.input(), legacy)
-			if code == "" && tok2 != legacy {
-				fail(fmt.Sprintf("parity %s: admission %s differs from %s with no reason code", s.Class, tok2, legacy))
+			if f := fx.admissionFault(legacy, tok2, code); f != "" {
+				fail(fmt.Sprintf("parity %s: %s", s.Class, f))
 			}
 			if code != "" {
 				delta = code
-				if !fx.Deltas[code] {
-					fail(fmt.Sprintf("parity %s: admission difference %q is not an approved reason code", s.Class, code))
-				}
 			}
 			rep.Parity = append(rep.Parity, fmt.Sprintf("  %s: token=%s lane=%s delta=%s %s", s.Class, s.ExpectToken, s.ExpectLane, delta, status))
 		}

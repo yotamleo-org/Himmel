@@ -1,5 +1,7 @@
 package replay
 
+import "fmt"
+
 // Admitter is the decision engine seam. The Go route engine is not linked
 // behind it; ReferenceAdmitter is the offline reference.
 type Admitter interface {
@@ -13,6 +15,27 @@ type ReferenceAdmitter struct{}
 
 // estimateSeedPts is the 200 cp five-hour seed estimate, in points.
 const estimateSeedPts = 2.0
+
+// deltaTokens holds, per reason code, the token an admission may give for a legacy token.
+var deltaTokens = map[string]map[string]string{
+	"token_map": {BankStale: "NO-LAUNCH", BankUnk: "NO-LAUNCH"},
+	"estimate":  {Proceed: SkippedBnk},
+}
+
+// admissionFault says what is wrong with an admission, or nothing.
+func (fx *Fixtures) admissionFault(legacy, tok, code string) string {
+	switch {
+	case code == "" && tok != legacy:
+		return fmt.Sprintf("admission %s differs from %s with no reason code", tok, legacy)
+	case code == "":
+		return ""
+	case !fx.Deltas[code]:
+		return fmt.Sprintf("admission difference %q is not an approved reason code", code)
+	case deltaTokens[code][legacy] != tok:
+		return fmt.Sprintf("reason code %q does not allow admission %s for %s", code, tok, legacy)
+	}
+	return ""
+}
 
 // Admit implements Admitter.
 func (ReferenceAdmitter) Admit(in Input, legacy string) (string, string) {

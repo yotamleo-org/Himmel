@@ -15,7 +15,68 @@ func (silentAdmitter) Admit(Input, string) (string, string) { return Proceed, ""
 func TestAdmissionDifferenceWithoutReasonIsRed(t *testing.T) {
 	cfg := baseCfg(t)
 	cfg.Admitter, cfg.Pinned = silentAdmitter{}, echoPinned{}
-	redWith(t, cfg, "with no reason code")
+	redWith(t, cfg, "cadence line 8: admission PROCEED differs from BANK-STALE with no reason code")
+}
+
+type wrongTokenAdmitter struct{}
+
+func (wrongTokenAdmitter) Admit(in Input, legacy string) (string, string) {
+	tok, code := ReferenceAdmitter{}.Admit(in, legacy)
+	if code != "" {
+		tok = map[string]string{"token_map": Proceed, "estimate": "NO-LAUNCH"}[code]
+	}
+	return tok, code
+}
+
+func TestReasonCodeAllowsOnlyItsToken(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Admitter, cfg.Pinned = wrongTokenAdmitter{}, echoPinned{}
+	for _, want := range []string{
+		`parity stale-age: reason code "token_map" does not allow admission PROCEED for BANK-STALE`,
+		`cadence line 4: reason code "estimate" does not allow admission NO-LAUNCH for PROCEED`,
+		`cadence line 8: reason code "token_map" does not allow admission PROCEED for BANK-STALE`,
+	} {
+		redWith(t, cfg, want)
+	}
+}
+
+// The two frozen tables of 2026-11-28.1 give edit-list the same rule and different classes.
+func TestSampleEditListRowIsAmbiguous(t *testing.T) {
+	fx, err := LoadFixtures("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes := map[string]bool{}
+	for _, sum := range fx.Route.Candidates["2026-11-28.1"] {
+		o, ok := tableOnly(fx.Route.Tables[sum], "edit-list", fx.Route.Models["2026-11-28.1"])
+		if !ok || o.Rule != "E1" {
+			t.Fatalf("table %s gives %+v for edit-list", sum, o)
+		}
+		classes[o.Class] = true
+	}
+	if !classes["leaf"] || !classes["leaf-high"] {
+		t.Fatalf("the frozen tables give the classes %v", classes)
+	}
+	b, err := os.ReadFile("testdata/samples/route-ledger.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.Route.Baseline, fx.Disp.RouteNoEligible = nil, true
+	rep, err := ReplayRoute([]byte(strings.Split(string(b), "\n")[3]), fx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Ambiguous != 1 || rep.Eligible != 0 || rep.Unmatched != 0 || len(rep.Failures) != 0 {
+		t.Fatalf("the edit-list row alone: %+v", rep)
+	}
+}
+
+func TestRuleSeenOnlyWithoutItsClassIsRed(t *testing.T) {
+	fx := copyTree(t)
+	edit(t, fx, "samples/route-ledger.jsonl", `{"event":"ask"`, `{"event":"ask","route_id":"r00000000010","rule":"Q9","table_version":"2026-11-28.1","model":"claude-opus-5-5","asked":{"kind":"judge"}}`+"\n"+`{"event":"ask"`)
+	cfg := baseCfg(t)
+	cfg.FixturesDir, cfg.CorpusDir, cfg.Pinned = fx, filepath.Join(fx, "samples"), echoPinned{}
+	redWith(t, cfg, "route rule Q9: no eligible row")
 }
 
 func TestMissingPinIsRed(t *testing.T) {
@@ -36,7 +97,9 @@ func TestFixtureValueIsNotExecuted(t *testing.T) {
 		{Lane: "claudex", Platform: "linux", Claudex: "x'; touch " + marker + "; echo '"},
 		{Lane: "openrouter", Platform: "linux", OrCost: "1'; touch " + marker + "; echo '"},
 	} {
-		_, _, _ = sp.Run(s)
+		if _, lane, err := sp.Run(s); err != nil || lane != s.Lane {
+			t.Fatalf("%s: the program did not read its stand-in: lane %q, %v", s.Lane, lane, err)
+		}
 	}
 	if _, err := os.Lstat(marker); err == nil {
 		t.Fatal("a fixture value ran as shell")
@@ -81,6 +144,15 @@ func TestLiftExplainsNoBurstGap(t *testing.T) {
 	}
 }
 
+func TestBurstGapNeedsARiseAboveTheCap(t *testing.T) {
+	for v, want := range map[float64]string{2: "", 3: "", 3.1: "burst_history_absent"} {
+		r := cadenceRow{recorded: SkippedBnk, burstGap: true, in: Input{SevenDay: Reading{State: 1, V: v}}}
+		if why := (&Fixtures{}).explain(r, Proceed); why != want {
+			t.Errorf("a weekly reading of %v: explained as %q, want %q", v, why, want)
+		}
+	}
+}
+
 func TestKnobExplainsOnlyWhatItCanCause(t *testing.T) {
 	num := func(v float64) Reading { return Reading{State: 1, V: v} }
 	for _, tc := range []struct {
@@ -90,6 +162,9 @@ func TestKnobExplainsOnlyWhatItCanCause(t *testing.T) {
 	}{
 		{"a lower percent limit", SkippedBnk, Proceed, Input{FiveHour: num(80), SevenDay: num(80), Age: 30}, true},
 		{"a higher percent limit", Proceed, SkippedBnk, Input{FiveHour: num(100), Age: 30}, true},
+		{"a full week behind the burst guard", Proceed, SkippedBnk, Input{Lane: "native", SevenDay: num(100), BurstBase: num(90), Age: 30}, false},
+		{"an old reading behind the burst guard", Proceed, BankStale, Input{Lane: "native", SevenDay: num(50), BurstBase: num(40), Age: 700}, false},
+		{"a full week behind the burst guard with a lift", Proceed, SkippedBnk, Input{Lane: "native", SevenDay: num(100), BurstBase: num(90), Age: 30, Lift: true}, true},
 		{"a skip that no percent limit caused", Proceed, SkippedBnk, Input{SevenDay: num(50), Age: 30}, false},
 		{"a lower age limit", BankStale, Proceed, Input{FiveHour: num(20), Age: 30}, true},
 		{"a reading of this second", BankStale, Proceed, Input{FiveHour: num(20)}, false},
@@ -134,7 +209,9 @@ func TestLostCoverageIsRedWithoutEligibleRows(t *testing.T) {
 func TestClassLabelNeedsItsContent(t *testing.T) {
 	for _, tc := range []struct{ file, from, to, want string }{
 		{"goonly/cases.jsonl", `"fact":"control_state_unverified"},"expect":"LOCKED"`, `"fact":"store_write_lock_timeout"},"expect":"BUSY"`, "goonly:LOCKED"},
+		{"goonly/cases.jsonl", `[{"state":"unknown"},{"state":"failed"}]`, `[{"state":"failed"},{"state":"unknown"}]`, "goonly:missing_window_order"},
 		{"parity/snapshots.jsonl", `"age":700`, `"age":10`, "parity:stale-age"},
+		{"parity/snapshots.jsonl", `"unknown-account-mismatch","lane":"native","five_hour":"20","seven_day":"30"`, `"unknown-account-mismatch","lane":"native","five_hour":"","seven_day":""`, "parity:unknown-account-mismatch"},
 	} {
 		fx := copyTree(t)
 		edit(t, fx, tc.file, tc.from, tc.to)

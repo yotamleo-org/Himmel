@@ -185,10 +185,10 @@ func TestRedCases(t *testing.T) {
 		{"lost demonstrated route coverage", "demonstrated coverage lost", func(t *testing.T, fx, _ string) {
 			edit(t, fx, "route/coverage.json", `"X1"`, `"X1","Z9"`)
 		}},
-		{"a changed recorded route rule", "route line", func(t *testing.T, _, c string) {
+		{"a changed recorded route rule", "route line 3: recorded", func(t *testing.T, _, c string) {
 			edit(t, c, "route-ledger.jsonl", `"rule":"H1"`, `"rule":"F-J1"`)
 		}},
-		{"a changed route model", "route line", func(t *testing.T, _, c string) {
+		{"a changed route model", "route line 3: recorded", func(t *testing.T, _, c string) {
 			edit(t, c, "route-ledger.jsonl", `"rule":"H1","table_version":"2026-11-28.1","model":"claude-haiku-5-5"`, `"rule":"H1","table_version":"2026-11-28.1","model":"some-other-model"`)
 		}},
 		{"a route row without its class", "route rule H1: demonstrated coverage lost", func(t *testing.T, _, c string) {

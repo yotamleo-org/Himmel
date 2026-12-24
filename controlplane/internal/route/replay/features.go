@@ -17,9 +17,11 @@ var parityFeature = map[string]func(Snapshot, Input) bool{
 	"unknown-no-primary": func(_ Snapshot, in Input) bool {
 		return in.Lane == "native" && !in.FiveHour.IsNum() && !in.SevenDay.IsNum()
 	},
-	"unknown-account-mismatch": func(_ Snapshot, in Input) bool { return in.AccountBad },
-	"lift-on-burst":            func(_ Snapshot, in Input) bool { return weeklyBurst(in) && in.Lift },
-	"lift-off-burst":           func(_ Snapshot, in Input) bool { return weeklyBurst(in) && !in.Lift },
+	"unknown-account-mismatch": func(_ Snapshot, in Input) bool {
+		return in.AccountBad && (in.FiveHour.IsNum() || in.SevenDay.IsNum())
+	},
+	"lift-on-burst":  func(_ Snapshot, in Input) bool { return weeklyBurst(in) && in.Lift },
+	"lift-off-burst": func(_ Snapshot, in Input) bool { return weeklyBurst(in) && !in.Lift },
 	"burst-ignored-with-five-hour": func(_ Snapshot, in Input) bool {
 		return in.FiveHour.IsNum() && in.BurstBase.IsNum() && in.SevenDay.V-in.BurstBase.V > burstCap
 	},
@@ -51,11 +53,14 @@ func goFeature(class string, in goInput) bool {
 	case "zero_hold_admission":
 		return in.Fact == "admit_holds" && len(in.Holds) == 0
 	case "missing_window_order":
-		seen := map[string]bool{}
+		unknown := false
 		for _, w := range in.Windows {
-			seen[w.State] = true
+			if w.State == "failed" {
+				return in.Fact == "windows" && unknown
+			}
+			unknown = unknown || w.State == "unknown"
 		}
-		return in.Fact == "windows" && seen["unknown"] && seen["failed"]
+		return false
 	case "sum_80_01_plus_4_99_vs_85":
 		return in.Fact == "sum_cp" && len(in.Parts) == 2 && in.Parts[0] == "80.01" && in.Parts[1] == "4.99" && in.Limit == "85"
 	}

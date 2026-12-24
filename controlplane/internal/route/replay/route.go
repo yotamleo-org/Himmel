@@ -164,11 +164,13 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		asked, _ := m["asked"].(map[string]any)
 		kind, class, model := str(asked, "kind"), str(m, "class"), str(m, "model")
 		inc := func(why string) { rep.Incomplete++; rep.IncompleteBy[why]++ }
+		if rule != "" {
+			seenRule[rule] = true
+		}
 		if rule == "" || ver == "" || rid == "" || kind == "" || class == "" || model == "" {
 			inc("missing_field")
 			continue
 		}
-		seenRule[rule] = true
 		if fx.Route.LiveRules[rule] {
 			inc("live_lane_rule")
 			continue
