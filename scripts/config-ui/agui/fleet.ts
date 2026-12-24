@@ -1169,7 +1169,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       const mtimes = await Promise.all(paths.map((p) => stat(p).then((s) => s.mtimeMs, () => 0)));
       if (opts.now - Math.max(0, ...mtimes) > RECENT_MS && roleOf(c.name, c.doc) === "interactive") return null;
       seen.add(journal);
-      ({ view, tally, rounds } = await fold(journal));
+      ({ view, tally, rounds } = await fold(journal, opts.fsx?.tail));
     }
     let doc = "", docAt = opts.now;
     if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { }

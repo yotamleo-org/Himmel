@@ -3,7 +3,7 @@ import { test, expect, afterEach } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fold, foldStats, newTail, readFleet, realTail, resetFolds, tailRead } from "../agui/fleet";
+import { fold, foldStats, newTail, readFleet, realFs, realTail, resetFolds, tailRead } from "../agui/fleet";
 import { startServer } from "../server";
 
 const TOKEN = "t".repeat(64);
@@ -204,6 +204,30 @@ test("a session without its raw lines reads only the new line and equals a fold 
   expect(inc.tally?.calls).toBe(3);
   resetFolds();
   expect(await fold(f)).toEqual(inc);
+});
+
+test("the first build of twenty sessions has at most two transcripts open at a time", async () => {
+  const d = tmp("start-"), slug = join(d, ".claude", "projects", "p"), sessions = join(d, ".claude", "sessions"), census = join(d, "census.json"), script = join(d, "fleet.sh");
+  for (const p of [slug, sessions]) mkdirSync(p, { recursive: true });
+  const ns = Array.from({ length: 20 }, (_, i) => i + 1), run = (n: number) => `1a000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  for (const n of ns) {
+    writeFileSync(join(slug, `${run(n)}.jsonl`), said(`m${n}`, n));
+    writeFileSync(join(sessions, `${n}.json`), JSON.stringify({ sessionId: run(n), status: "busy" }));
+  }
+  writeFileSync(census, JSON.stringify({ census: "ok", sessions: ns.map((n) => ({ pid: String(n), name: `s${n}`, model: "opus", doc: "", status: "" })) }));
+  writeFileSync(script, `#!/bin/sh\ncat '${census}'\n`);
+  let open = 0, most = 0, reads = 0;
+  const tail: typeof realTail = async (path, from) => {
+    reads++;
+    most = Math.max(most, ++open);
+    try { return await realTail(path, from); } finally { open--; }
+  };
+  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+  const fleet = await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s, fsx: { ...realFs, tail } });
+  expect(fleet.sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
+  expect(fleet.sessions.every((s) => s.usage)).toBe(true);
+  expect(reads).toBe(ns.length);
+  expect(most).toBeLessThanOrEqual(2);
 });
 
 test("a session that ended is dropped after the next rebuild", async () => {
