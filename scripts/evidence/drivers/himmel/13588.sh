@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards.
+# evidence: with the long files of #8048 the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards; the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
-# mutate: scripts/ci/suite-durations.tsv::scripts/api-lane/test-claude-api.sh
-# not-shown: a finished GitHub run with the new plan, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/test-adopt-sequences-c.sh::"install-uninstall-project||P U"
+# not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
 # billed-exempt: holds a list of test file names for the shard plan and calls no model
 set -u
 
@@ -58,4 +58,17 @@ for i in $(seq 1 20); do
 done
 [ "$planned" -eq 8 ] || fail "the plan holds $planned of the 8 heavy files"
 [ -z "$bad" ] || fail "heavy files meet in shard$bad"
+
+echo "3. the install sequences, file by file"
+for f in scripts/test-adopt-sequences.sh scripts/test-adopt-sequences-[b-k].sh; do
+    [ -f "$f" ] || fail "$f is missing"
+    grep -oE '"[^"|]+\|[^"|]*\|' "$f" > "$T/here"
+    c=$(grep -c . "$T/here")
+    echo "   ${f##*/}: $c"
+    [ "$c" -le 4 ] || fail "${f##*/} holds $c sequences, more than 4"
+    cat "$T/here" >> "$T/sequences"
+done
+c=$(grep -c . "$T/sequences")
+[ "$c" -eq 16 ] || fail "$c sequences, there were 16"
+[ -z "$(sort "$T/sequences" | uniq -d)" ] || fail "a sequence stands twice"
 echo "EVIDENCE-CLAIM holds"
