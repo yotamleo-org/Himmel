@@ -53,7 +53,6 @@
 ^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
 ^scripts/test-uninstall\.sh$	an empty /tmp/\.git	diagnostic failure message naming a common stray-git location
 ^scripts/vm/lib/assert-provenance\.sh$	^INV="\$\{INV_BASE:-/tmp\}"$	runs inside the throwaway test VM guest, not on the host
-^scripts/vm/test-after-report\.sh$	/tmp/quiet-run-ar-acme-2623-	asserts the log path pattern produced inside the test VM guest
 ^scripts/vm/test-inventory\.sh$	"/tmp/inv-\$L[AB]/home\.sha"	compares inventory files collected inside the test VM guest
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
 ^scripts/ci/run-shell-tests\.sh$	^[ ]*(--tmpfs /tmp --tmpfs /run\)|_sbx=\("\$\{_sbx_head\[@\]\}" --bind "\$_tmp/\.vartmp" /var/tmp\))$	Decision 2104: private bwrap guest-namespace mount points only, never host /tmp

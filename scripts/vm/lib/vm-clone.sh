@@ -42,14 +42,43 @@ $code
 " "$REPO_ROOT" "$@"
 }
 
+vm_legacy_tmp() {
+    printf '/tmp\n'
+}
+
+vm_private_dir() {
+    [ ! -L "$1" ] || return 1
+    [ -d "$1" ] || { mkdir -p "${1%/*}" && mkdir -m 700 "$1"; } 2>/dev/null
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]
+}
+
+vm_ar_lock_file() {
+    local name="$1" old dir
+    if [ -n "${HIMMEL_VM_AR_LOCK_DIR:-}" ]; then
+        mkdir -p "$HIMMEL_VM_AR_LOCK_DIR" || { echo "ERROR: vm-clone: cannot create lock directory $HIMMEL_VM_AR_LOCK_DIR" >&2; return 1; }
+        printf '%s/%s\n' "$HIMMEL_VM_AR_LOCK_DIR" "$name"
+        return 0
+    fi
+    old="$(vm_legacy_tmp)/$name"
+    if [ -e "$old" ] || [ -L "$old" ] || [ -z "${HOME:-}" ]; then
+        dir="${old%/*}"
+    else
+        dir="$HOME/.himmel/state/vm-locks"
+        vm_private_dir "$dir" || { echo "ERROR: vm-clone: refusing lock directory $dir: a symbolic link, not owned by this user, or not creatable" >&2; return 1; }
+    fi
+    if [ -L "$dir/$name" ] || { [ -e "$dir/$name" ] && [ ! -O "$dir/$name" ]; }; then
+        echo "ERROR: vm-clone: refusing lock file $dir/$name: a symbolic link or not owned by this user" >&2
+        return 1
+    fi
+    printf '%s/%s\n' "$dir" "$name"
+}
+
 vm_slot_acquire() {
-    local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
+    local max="${HIMMEL_VM_AR_MAX:-2}" slot_wait deadline i fd lockfile
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
     command -v flock >/dev/null 2>&1 || _vm_fail "'flock' not found on PATH — required to claim a clone slot (scripts/vm/after-report.sh's platform guard assumes it; install util-linux or equivalent)"
-    lock_dir="${HIMMEL_VM_AR_LOCK_DIR:-/tmp}"
-    mkdir -p "$lock_dir" || _vm_fail "cannot create lock directory $lock_dir"
     slot_wait="${HIMMEL_VM_AR_SLOT_WAIT:-7200}"
     CLONE_IDX=""
     CLONE_FD=""
@@ -57,7 +86,7 @@ vm_slot_acquire() {
     while [ -z "$CLONE_IDX" ]; do
         i=1
         while [ "$i" -le "$max" ]; do
-            lockfile="$lock_dir/himmel-vm-ar-$i.lock"
+            lockfile=$(vm_ar_lock_file "himmel-vm-ar-$i.lock") || _vm_fail "cannot use the lock file of clone slot $i"
             fd=$(( 200 + i ))
             eval "exec $fd>$(printf '%q' "$lockfile")" 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
             # prim-ok: nonblocking multi-slot probe retains the winning fd in the caller; with_lock blocks inside a subshell.

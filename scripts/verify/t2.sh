@@ -67,12 +67,12 @@ t2_prepare_guest() {
 }
 
 lx_slot_lock_shared() {
-    local lockfile dir
-    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
+    local lockfile name
     case "$1" in
-        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
-        *) lockfile="$dir/himmel-vm-$1.lock" ;;
+        himmel-ar-[0-9]*) name="himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        *) name="himmel-vm-$1.lock" ;;
     esac
+    lockfile="$(slot_lock_file "$name")" || { say "cannot use the clone-slot lock file $name"; return 1; }
     exec {SLOT_FD}>>"$lockfile" || return 1
     # prim-ok: non-blocking shared or exclusive slot hold kept for the whole job; with_lock only blocks inside a subshell
     flock -n "$2" "$SLOT_FD" || { say "$1: the clone slot is held"; exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }

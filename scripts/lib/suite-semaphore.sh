@@ -12,8 +12,45 @@ _SUITE_SEM_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUITE_SEM_SLOT=''
 SUITE_SEM_OWNER_PID=''
 
+_suite_sem_legacy_dir() {
+    printf '/tmp/himmel-suite-semaphore-%s.d\n' "$(id -u)"
+}
+
+_suite_sem_state_dir() {
+    printf '%s/.himmel/state/suite-semaphore\n' "${HOME:-}"
+}
+
 suite_sem_dir() {
-    printf '%s\n' "${HIMMEL_SUITE_SEMAPHORE_DIR:-/tmp/himmel-suite-semaphore-$(id -u).d}"
+    local old
+    if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
+        printf '%s\n' "$HIMMEL_SUITE_SEMAPHORE_DIR"
+        return 0
+    fi
+    old=$(_suite_sem_legacy_dir)
+    if [ -e "$old" ] || [ -L "$old" ] || [ -z "${HOME:-}" ]; then
+        printf '%s\n' "$old"
+    else
+        _suite_sem_state_dir
+    fi
+}
+
+_suite_sem_ensure_dir() {
+    local dir="$1"
+    if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
+        mkdir -p "$dir" 2>/dev/null && return 0
+    elif [ -L "$dir" ]; then
+        printf 'ERR suite-semaphore: refusing %s: it is a symbolic link\n' "$dir" >&2
+        return 1
+    else
+        [ -d "$dir" ] || { mkdir -p "${dir%/*}" && mkdir -m 700 "$dir"; } 2>/dev/null
+        if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+            [ -O "$dir" ] && return 0
+            printf 'ERR suite-semaphore: refusing %s: it is not owned by this user\n' "$dir" >&2
+            return 1
+        fi
+    fi
+    printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
+    return 1
 }
 
 _suite_sem_uint() {
@@ -116,12 +153,25 @@ _suite_sem_reclaim() {
     return 0
 }
 
+_suite_sem_held_under() {
+    local held="$1" sub="$2" dir
+    if [ -n "${HIMMEL_SUITE_SEMAPHORE_DIR:-}" ]; then
+        set -- "$HIMMEL_SUITE_SEMAPHORE_DIR"
+    else
+        set -- "$(suite_sem_dir)" "$(_suite_sem_legacy_dir)" "$(_suite_sem_state_dir)"
+    fi
+    for dir in "$@"; do
+        case "$held" in "$dir$sub"/slot-*) ;; *) continue ;; esac
+        case "${held#"$dir$sub"/slot-}" in ''|*[!0-9]*) continue ;; esac
+        return 0
+    done
+    return 1
+}
+
 _suite_sem_held_ok() {
-    local held="${HIMMEL_SUITE_SLOT_HELD:-}" dir
+    local held="${HIMMEL_SUITE_SLOT_HELD:-}"
     [ -n "$held" ] || return 1
-    dir=$(suite_sem_dir)
-    case "$held" in "$dir"/slot-*) ;; *) return 1 ;; esac
-    case "${held#"$dir"/slot-}" in ''|*[!0-9]*) return 1 ;; esac
+    _suite_sem_held_under "$held" '' || return 1
     _suite_sem_read_owner "$held" || return 1
     case "$SO_PID" in ''|*[!0-9]*) return 1 ;; esac
     _suite_sem_is_ancestor "$SO_PID" || return 1
@@ -230,7 +280,7 @@ _suite_sem_heavy_slots() {
 _suite_sem_heavy_held_ok() {
     local held="${HIMMEL_HEAVY_LINT_HELD:-}"
     [ -n "$held" ] || return 1
-    case "$held" in "$(suite_sem_dir)"/heavy-lint/slot-*) ;; *) return 1 ;; esac
+    _suite_sem_held_under "$held" /heavy-lint || return 1
     _suite_sem_read_owner "$held" || return 1
     case "$SO_PID" in ''|*[!0-9]*) return 1 ;; esac
     _suite_sem_is_ancestor "$SO_PID" || return 1
@@ -243,7 +293,9 @@ suite_sem_heavy_acquire() {
     local label="${1:-heavy-lint}" hint="${2:-}" dir n poll wait deadline rc=0
     local sv_slot="$SUITE_SEM_SLOT" sv_owner="$SUITE_SEM_OWNER_PID" sv_held="${HIMMEL_SUITE_SLOT_HELD:-}" sv_set="${HIMMEL_SUITE_SLOT_HELD+x}"
     _suite_sem_heavy_held_ok && return 0
-    dir="$(suite_sem_dir)/heavy-lint"
+    dir=$(suite_sem_dir)
+    _suite_sem_ensure_dir "$dir" || return 2
+    dir="$dir/heavy-lint"
     n=$(_suite_sem_heavy_slots)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     wait=$(_suite_sem_uint "${HIMMEL_HEAVY_LINT_WAIT:-}" 1800)
@@ -293,10 +345,7 @@ _suite_sem_acquire_until() {
     dir=$(suite_sem_dir)
     n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
-    if ! mkdir -p "$dir" 2>/dev/null; then
-        printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
-        return 2
-    fi
+    _suite_sem_ensure_dir "$dir" || return 2
     while :; do
         if _suite_sem_try_all "$dir" "$n" "$label"; then return 0; else rc=$?; fi
         [ "$rc" -eq 2 ] && return 2
@@ -761,10 +810,7 @@ suite_sem_acquire_ranked() {
         return 0
     fi
     _SQ_DIR=$(suite_sem_dir)
-    if ! mkdir -p "$_SQ_DIR" 2>/dev/null; then
-        printf 'ERR suite-semaphore: cannot create %s\n' "$_SQ_DIR" >&2
-        return 2
-    fi
+    _suite_sem_ensure_dir "$_SQ_DIR" || return 2
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     if ! _suite_sem_enqueue; then
         _suite_sem_queue_fallback "$_SQ_WHY"
