@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 
 const root = process.argv[2], home = join(root, "home");
 const { startServer } = await import(pathToFileURL(resolve("scripts/config-ui/server.ts")).href);
-const env = { PATH: process.env.PATH, HOME: home, HIMMEL_REPO: join(root, "repo"), HIMMELCTL_CACHE_DIR: join(root, "cache"), HIMMEL_EVAL_RUNS_LEDGER: join(root, "eval-runs.jsonl"),
+const env = { PATH: process.env.PATH, NODE_ENV: "test", HOME: home, HIMMEL_REPO: join(root, "repo"), HIMMELCTL_CACHE_DIR: join(root, "cache"), HIMMEL_EVAL_RUNS_LEDGER: join(root, "eval-runs.jsonl"),
   CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), HIMMEL_TOOL_HEALTH_WAIT_MS: process.argv[3] };
 const s = startServer({ onIdle: () => {}, port: 0, token: "e".repeat(64), now: () => Date.parse("2026-12-23T12:00:00Z"), env });
 process.send!({ port: s.port });
