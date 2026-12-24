@@ -4,6 +4,7 @@
 # mutate: scripts/docs/test-docs-current-version.sh::setup/install.md
 # not-shown: the other pages' exception rows, which this change leaves as they are (https://github.com/yotamleo-org/Himmel)
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -34,7 +35,7 @@ put_back() {
     local suite="$1" row="$2" opens="$3" want
     shift 3
     cp "$suite" "$tmp/kept" || fail "the suite was not saved"
-    ROW="$row" OPENS="$opens" awk '{ print } index($0, ENVIRON["OPENS"]) == 1 { print ENVIRON["ROW"] }' "$tmp/kept" > "$suite"
+    ROW="$row" OPENS="$opens" awk '{ print } index($0, ENVIRON["OPENS"]) == 1 { print ENVIRON["ROW"] }' "$tmp/kept" > "$suite" || fail "the row was not put back"
     if bash "$suite" > "$tmp/out" 2>&1; then fail "$suite passes with the old row put back"; fi
     [ "$(grep -c '^not ok' "$tmp/out")" = 1 ] || { grep '^not ok' "$tmp/out"; fail "$suite has not exactly one failed check with the old row put back"; }
     for want in "$@"; do

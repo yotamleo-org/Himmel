@@ -214,7 +214,8 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? A number such as `#1` is enough as the ticket reference. To
+No issue tracker? While `JIRA_PROJECT_KEY` is not set, a number such as `#1` is
+enough as the ticket reference. To
 choose where cross-session notes live, run
 `claude plugin install handover@himmel --scope project` in the project's root,
 restart Claude Code, then run `/handover-setup`; until you do, there is no
