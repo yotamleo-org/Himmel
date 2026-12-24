@@ -1717,7 +1717,7 @@ if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed";
 assert_audit_has "11j: audit records the deferral" "prune=own-cwd-deferred"
 assert_err_has "11j2: hint says the worktree was kept" "KEPT worktree '$P_WT'"
 assert_err_has "11j2: hint says why (the merge ran from inside it)" "merge ran from inside it"
-assert_err_has "11j2: hint carries the prune command" "bash '$P_REPO/scripts/clean.sh'"
+assert_err_has "11j2: hint names the one worktree and who removes it" "Its maker removes this one worktree: '$P_WT'"
 if grep -qF 'worktree remove' <<< "$LAST_ERR"; then fail "11j2: hint still names a removal by hand (err: $LAST_ERR)"; else pass; fi
 if [ "$(grep -cF 'KEPT worktree' <<< "$LAST_ERR")" = "1" ]; then pass; else fail "11j2: expected exactly one keep hint (err: $LAST_ERR)"; fi
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"

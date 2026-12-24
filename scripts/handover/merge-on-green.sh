@@ -2120,19 +2120,19 @@ prune_merged_worktree() {
     [ -n "$here" ] && here=$(cd "$here" 2>/dev/null && pwd)
     if [ -n "$here" ] && [ "$here" = "$path_norm" ]; then
         PRUNE_RESULT="own-cwd-deferred"
-        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Prune it from the primary checkout with: bash '$primary/scripts/clean.sh'"
+        PRUNE_KEEP_HINT="merge-on-green: KEPT worktree '$path_norm' — this merge ran from inside it, so it was not removed out from under the caller. Its maker removes this one worktree: '$path_norm'"
         return 0
     fi
 
     if worktree_has_live_suite_run "$path_norm"; then
         PRUNE_RESULT="suite-running-kept"
-        echo "merge-on-green: merged worktree '$path_norm' is running a shell-test suite ($SUITE_RUN_CMD, pid $SUITE_RUN_PID — 'ps -p $SUITE_RUN_PID' for its full command) — NOT pruned; the merge itself is unaffected. Run scripts/clean.sh once that run has finished." >&2
+        echo "merge-on-green: merged worktree '$path_norm' is running a shell-test suite ($SUITE_RUN_CMD, pid $SUITE_RUN_PID — 'ps -p $SUITE_RUN_PID' for its full command) — NOT pruned; the merge itself is unaffected. Once that run has finished, its maker removes this one worktree: '$path_norm'" >&2
         return 0
     fi
 
     if worktree_in_use "$path_norm"; then
         PRUNE_RESULT="$WORKTREE_INUSE_RESULT"
-        echo "merge-on-green: merged worktree '$path_norm' could not be safely removed (likely in use by a live process) — skipped. $WORKTREE_INUSE_DETAIL Run scripts/clean.sh once nothing is running in it." >&2
+        echo "merge-on-green: merged worktree '$path_norm' could not be safely removed (likely in use by a live process) — skipped. $WORKTREE_INUSE_DETAIL Once nothing is running in it, its maker removes this one worktree: '$path_norm'" >&2
         return 0
     fi
 
@@ -2145,7 +2145,7 @@ prune_merged_worktree() {
     if ! git -C "$primary" -c status.showUntrackedFiles=all worktree remove "$path_norm" >/dev/null 2>&1; then
         if worktree_intact "$primary" "$path_norm"; then
             PRUNE_RESULT="dirty-kept"
-            echo "merge-on-green: merged worktree '$path_norm' was not removed (uncommitted work or untracked files) — git refused the removal; the worktree is still registered with its .git link present. Run scripts/clean.sh once it is clean." >&2
+            echo "merge-on-green: merged worktree '$path_norm' was not removed (uncommitted work or untracked files) — git refused the removal; the worktree is still registered with its .git link present. Once it is clean, its maker removes this one worktree: '$path_norm'" >&2
         else
             PRUNE_RESULT="gutted"
             echo "merge-on-green: removal of merged worktree '$path_norm' FAILED PARTWAY — the tree may be GUTTED (its .git link and/or its 'git worktree list' entry is gone). Do NOT trust anything measured inside it: git commands there report an empty repo. Recover from the primary checkout, in order: 1) git -C '$primary' worktree prune  2) make sure '$path_norm' is empty or removed -- 'git worktree add' refuses a non-empty destination, and remnants can survive exactly this partial-remove case  3) git -C '$primary' worktree add '$path_norm' '$branch'" >&2
