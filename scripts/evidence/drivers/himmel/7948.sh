@@ -13,7 +13,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 p="$d/primary"
 git init -q "$p" || fail "no scratch repository"
-pgit() { git -C "$p" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+pgit() { git -C "$p" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false "$@"; }
 mkdir -p "$p/scripts/telegram"
 echo old > "$p/scripts/telegram/poller.ts"
 { pgit add -A && pgit commit -qm old; } || fail "no scratch commit"
