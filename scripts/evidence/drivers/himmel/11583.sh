@@ -32,8 +32,8 @@ EOF
 out="$(python3 scripts/handover/chief-kit/gen-briefs.py "$d/workers.json" --base 0123456789abcdef --chief demo-chief --bucket "$d/bucket" \
     --date 2026-01-01 --repo "$d/repo" --handover-root "$d/handovers" --work-dir "$d/work" --deadline 1791475000 --no-worktree 2>&1)" \
     || { printf '%s\n' "$out" | tail -n 5; fail "gen-briefs did not write the wave"; }
-echo "top level of the made-up bucket after one wave:"
-find "$d/bucket" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | LC_ALL=C sort
+n="$(find "$d/bucket" -mindepth 1 -maxdepth 1 -name 'launch-*.sh' | wc -l)"
+echo "launchers at the top level of the made-up bucket after one wave: $((n))"
 [ ! -e "$d/bucket/launch-N901.sh" ] || fail "the launcher lies at the top level"
 [ -x "$d/bucket/launch/launch-N901.sh" ] || fail "no launcher in the launch folder"
 echo "EVIDENCE-CLAIM holds"
