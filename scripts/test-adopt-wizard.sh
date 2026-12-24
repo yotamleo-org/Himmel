@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
+# suite-sandbox: git-overlay
 # test-adopt-wizard.sh — the himmelctl wizard and machine-setup shim suites.
-# The adopt.sh smoke tests live in several suites so
-# each stays well under the runner's per-suite time cap. Same fixture
-# (scripts/lib/adopt-test-fixture.sh): stubs `claude` on PATH, throwaway temp
-# dirs, a fake HOME.
-#
-# Runs the himmelctl wizard and machine-setup shim suites under the real PATH,
-# split from scripts/test-adopt-features.sh.
 
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail

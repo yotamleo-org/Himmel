@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# suite-sandbox: git-overlay
 # test-graphify-ab.sh -- suite for the graphify A/B harness: truth rules, scorer, run matrix, report maths, preflight stop.
-# No model call: run.sh is driven by a stub claude and a stub bank-preflight.
 # Platform guard: Linux/macOS bash; operator-run, like scripts/eval/harness-run.py.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1
