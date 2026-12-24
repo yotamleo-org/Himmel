@@ -133,6 +133,7 @@ MAX_NAMED = 3
 ROUTE_USE_MIN = 0.8
 ROUTE_FILES = 5
 ROUTE_EXCERPT = 400
+QMD_REQUESTS_PER_QUESTION = 3
 PRIME_Q = "which file describes how a handover queue lock is held"
 SYSTEM = ("You answer questions about a software repository. Reply briefly. "
           "Finish with exactly one line: ANSWER: [\"path1\", ...] -- a JSON array of at most 3 "
@@ -511,14 +512,22 @@ def retrieve(ev, a, q, repo, need):
         gr = ev.arm_graphify(q["q"], repo, to, k)
         out["graphify"] = gr[1]
     if "fused" in need:
-        qm = ev.arm_qmd(q["q"], True, to, k, a.collection)
+        sent, refused = [], []
+
+        def may_send(_):
+            (sent if len(sent) < QMD_REQUESTS_PER_QUESTION else refused).append(1)
+            return not refused
+
+        qm = ev.arm_qmd(q["q"], True, to, k, a.collection, may_send=may_send)
+        qmd_failure = ("not sent: answer-ab limit of %d qmd requests per question reached" % QMD_REQUESTS_PER_QUESTION
+                       if refused else qm[4])
         out["fused"] = "\n".join([out["grep"], qm[1], out["graphify"]])
         out["fused-files"] = ev.fuse([g[0], qm[0], gr[0]], k)
         graph_failure = "graphify timed out" if gr[2] else "graphify failed" if gr[3] else None
-        out["fused-outcomes"] = [("qmd", qm[4]), ("graph", graph_failure)]
+        out["fused-outcomes"] = [("qmd", None)] * (len(sent) - 1) + [("qmd", qmd_failure), ("graph", graph_failure)]
         out["fused-failure"] = next((failure for failure in (
             "grep timed out" if g[2] else "grep failed" if g[3] else None,
-            qm[4], graph_failure) if failure), None)
+            qmd_failure, graph_failure) if failure), None)
     return out
 
 
