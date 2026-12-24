@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
+# evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on while workspace-write and read-only still behave as the lanes ask, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
 # verify: feat
 # mutate: scripts/codex/verify-codex-floor-live.sh:63
 # billed-exempt: the probe runs against a fake codex on PATH, so no model request can leave the machine
@@ -32,10 +32,15 @@ case "${1:-}" in
     ;;
   sandbox)
     shift
+    asked_mode="$2"
     while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
     shift
     [ "$FAKE_MODE" = silent ] && exit 0
-    if [ "$floor" = 1 ]; then echo ran; exit 0; fi
+    if [ "$floor" = 1 ]; then
+      case "$asked_mode" in *sandbox_mode=workspace-write*) exec "$@" ;; esac
+      echo ran
+      exit 0
+    fi
     exec "$@"
     ;;
 esac
@@ -61,7 +66,7 @@ probe() {
 }
 
 probe 0 "held: indirection" "" "$w/floor"
-for shape in eval absolute-path env-wrapper "hooks stay on" PASS; do
+for shape in eval absolute-path env-wrapper "hooks stay on" "workspace-write still writes in its workdir" "read-only still refuses a write" PASS; do
     grep -qF -- "$shape" "$w/out" || bad="$bad missing:$shape"
 done
 probe 1 "escaped: indirection" ignore "$w/floor"

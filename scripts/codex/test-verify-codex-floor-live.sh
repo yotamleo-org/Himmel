@@ -38,10 +38,18 @@ case "${1:-}" in
     ;;
   sandbox)
     shift
+    asked="$*"
     while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
     [ "${1:-}" = -- ] && shift
     [ "${FAKE_MODE:-}" = silent ] && exit 0
-    if [ "$floor" = 1 ]; then echo ran; exit 0; fi
+    if [ "$floor" = 1 ]; then
+      case "${asked%% -- *}" in
+        *sandbox_mode=workspace-write*) [ "${FAKE_MODE:-}" = overtight ] || exec "$@" ;;
+        *sandbox_mode=read-only*) [ "${FAKE_MODE:-}" = rowrite ] && exec "$@" ;;
+      esac
+      echo ran
+      exit 0
+    fi
     exec "$@"
     ;;
   *) echo "fake codex: unhandled: $*" >&2; exit 64 ;;
@@ -71,6 +79,11 @@ if grep -qF "held: hooks stay on" <<< "$out"; then ok "reports hooks held"; else
 expect "a floor that does not hold fails" 1 "escaped: indirection" probe "$T/floor" ignore
 expect "a probe that ran nothing proves nothing" 1 "did not run" probe "$T/floor" silent
 expect "a floor that lets hooks off fails" 1 "hooks turned off" probe "$T/floor" hookoff
+for row in "workspace-write still writes in its workdir" "read-only still refuses a write"; do
+  if grep -qF "held: $row" <<< "$out"; then ok "reports '$row'"; else bad "no 'held: $row' line: $out"; fi
+done
+expect "a floor that stops the lanes writing fails" 1 "workspace-write could not write" probe "$T/floor" overtight
+expect "a floor that lets read-only write fails" 1 "read-only wrote" probe "$T/floor" rowrite
 expect "an absent floor is not probed" 1 "is not installed" probe "$T/nofloor" ""
 mkdir -p "$T/drift"
 echo 'allowed_sandbox_modes = ["read-only"]' > "$T/drift/requirements.toml"

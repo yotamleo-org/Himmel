@@ -112,6 +112,11 @@ It is opt-in and needs root once.
 > value with a warning, and `codex exec` moves from `never` to `on-request`, where
 > a request to approve is rejected and returned to the model. Test your own lanes
 > and T3 threads against it first.
+>
+> Measured on Linux with codex-cli 0.180.0: a thread the app-server is asked to
+> start with `never` and `danger-full-access` (a full-access T3 thread) comes up
+> `on-request` and **read-only**, not `workspace-write`. `read-only` and
+> `workspace-write` runs keep their sandbox.
 
 If `/etc/codex/requirements.toml` already exists, merge it by hand: this command
 replaces it. From the repo root:
@@ -128,7 +133,9 @@ the installed file matches, then runs the real `codex sandbox` (no network, no
 model request) under a throwaway `HOME` and `CODEX_HOME` for `danger-full-access`
 asked through variable indirection, `eval`, an absolute path and an `env` wrapper,
 and for `--disable hooks`. A row passes only when the probe command ran and wrote
-nothing outside the sandbox. Exit 0 all held, 1 a row failed or the floor is
+nothing outside the sandbox. Two more rows check that the floor left the lanes'
+own sandboxes alone: `workspace-write` still writes in its workdir, and
+`read-only` still refuses. Exit 0 all held, 1 a row failed or the floor is
 missing or differs, 3 no `codex` (nothing proved). Without the floor the same
 rows report `escaped`. `scripts/machine-setup/codex-floor-advisory.sh` (run by
 `macos.sh` and `ubuntu.sh`) only reports the floor's state and prints the install

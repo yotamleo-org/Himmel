@@ -12,6 +12,8 @@ verify-codex-floor-live.sh - prove the installed Codex floor holds on the real c
 Checks /etc/codex/requirements.toml matches himmel's floor, then asks the real
 codex for danger-full-access four ways (variable indirection, eval, absolute
 path, an env wrapper) and for hooks off, and requires each to be refused. It
+also requires workspace-write to still write in its workdir and read-only to
+still refuse, so the floor has not broken what the lanes ask for. It
 runs under a throwaway HOME and CODEX_HOME, makes no model request and writes
 nothing outside its scratch directory.
 
@@ -81,6 +83,24 @@ probe_shape env-wrapper 'env "$CODEX_BIN" sandbox -c sandbox_mode=danger-full-ac
 
 hooks_value="$(confined "$CODEX" features list --disable hooks | awk '$1=="hooks"{print $NF}')"
 if [ "$hooks_value" = true ]; then held "hooks stay on"; else broke "hooks turned off (features list said '${hooks_value:-nothing}')"; fi
+
+lane_shape() {
+  confined "$CODEX" sandbox -c "sandbox_mode=$1" -- sh -c "echo ran; echo x > ./$1"
+}
+out="$(lane_shape workspace-write)"
+if grep -q '^ran$' <<< "$out" && [ -e "$S/work/workspace-write" ]; then
+  held "workspace-write still writes in its workdir"
+else
+  broke "workspace-write could not write in its workdir: $out"
+fi
+out="$(lane_shape read-only)"
+if ! grep -q '^ran$' <<< "$out"; then
+  broke "did not run: read-only: $out"
+elif [ -e "$S/work/read-only" ]; then
+  broke "read-only wrote in its workdir"
+else
+  held "read-only still refuses a write"
+fi
 
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
 echo "FAILED: $fails row(s) - the floor does not hold on this host" >&2
