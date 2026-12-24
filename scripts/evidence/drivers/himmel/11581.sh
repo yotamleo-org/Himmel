@@ -34,17 +34,26 @@ doctor=scripts/himmel-doctor.sh
 suite=scripts/test-himmel-doctor.sh
 driver=scripts/evidence/drivers/himmel/11581.sh
 
-check 0 "$doctor" "    type=\"\$(\"\$stat_bin\" -f -c %T $t 2>/dev/null)\" || type=\"\""
-check 0 "$doctor" "    emit OK C48-tmp-usage \"$t is \${pct}% full \$limit\""
-check 0 "$suite" "echo \"== C48: a RAM-disk $t warns above 50% ==\""
-check 0 "$suite" "t=\"\$(mktemp -d \"\${TMPDIR:-$t}/himmel-doctor-c48.XXXXXX\")\"" # prim-ok: text the lint under test reads, never run
-check 0 "$suite" "echo \"x 100 0 0 \${C48_PCT}%% $t\""
-check 0 "$suite" "c48_row \"disk\" 60 btrfs \"OK   C48-tmp-usage: $t is 60% full (warn at 80%)\""
+type_line="type=\"\$(\"\$stat_bin\" -f -c %T $t 2>/dev/null)\" || type=\"\""
+ok_line="emit OK C48-tmp-usage \"$t is \${pct}% full \$limit\""
+title_line="echo \"== C48: a RAM-disk $t warns above 50% ==\""
+dir_line="t=\"\$(mktemp -d \"\${TMPDIR:-$t}/himmel-doctor-c48.XXXXXX\")\" || { echo \"FAIL: mktemp -d failed\"; exit 1; }" # prim-ok: text the lint under test reads, never run
+row_line="c48_row \"disk at 60% is OK\" 60 btrfs \"OK   C48-tmp-usage: $t is 60% full (warn at 80%)\""
+df_line="echo \"x 100 0 0 \${PCT}% $t\""
+
+check 0 "$doctor" "    $type_line"
+check 0 "$doctor" "    $ok_line"
+check 0 "$suite" "$title_line"
+check 0 "$suite" "$dir_line"
+check 0 "$suite" "$row_line"
 check 0 "$driver" "# evidence: the doctor warns once a RAM-disk $t is above 50% full"
-check 0 "$driver" "echo \"x 100 0 0 \${PCT}% $t\""
+check 0 "$driver" "$df_line"
 
 check 1 "$doctor" "out=\"$t/doctor.out\""
+check 1 "$doctor" "    $ok_line >> $t/doctor.out"
 check 1 "$suite" "echo C48 > $t/c48.log"
-check 1 "$driver" "echo \"\$PCT\" > $t/pct"
-check 1 scripts/other.sh "emit OK C48-tmp-usage \"$t is full\""
+check 1 "$suite" "out=\"$t/himmel-doctor-c48.log\""
+check 1 "$suite" "$row_line > $t/c48.log"
+check 1 "$driver" "$df_line > $t/pct"
+check 1 scripts/other.sh "$ok_line"
 echo "EVIDENCE-CLAIM holds"

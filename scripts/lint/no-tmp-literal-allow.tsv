@@ -71,6 +71,6 @@
 ^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
 ^scripts/vm/microvm/image/guest-dispatch\.sh$	mktemp /tmp/run\.	runs inside the throwaway guest VM, not on the host
 ^scripts/vm/microvm/test-poc-station\.sh$	s\|/tmp/\|	rewrites the guest script paths into the suite sandbox
-^scripts/himmel-doctor\.sh$	-f -c %T /tmp |C48-tmp-usage "/tmp is 	check C48 measures how full /tmp is and names it
-^scripts/test-himmel-doctor\.sh$	^echo "== C48: |himmel-doctor-c48\.|C48_PCT\}%% |C48-tmp-usage: /tmp is 	the C48 rows check that message with a stubbed df and stat
-^scripts/evidence/drivers/himmel/11581\.sh$	^# evidence:|\$\{PCT\}% /tmp	the claim header and the stubbed df line name the path C48 measures
+^scripts/himmel-doctor\.sh$	^ *type="\$\("\$stat_bin" -f -c %T /tmp 2>/dev/null\)" \|\| type=""$|^ *emit (WARN|OK) C48-tmp-usage "/tmp is \$\{pct\}% full \$limit"( "run: bash \$REPO_ROOT/scripts/tmp-reap\.sh [^"$`/]*")?$	check C48 measures how full /tmp is and names it
+^scripts/test-himmel-doctor\.sh$	^echo "== C48: a RAM-disk /tmp [^"$`/]*"$|^t="\$\(mktemp -d "\$\{TMPDIR:-/tmp\}/himmel-doctor-c48\.XXXXXX"\)" \|\| \{ echo "FAIL: mktemp -d failed"; exit 1; \}$|^printf '#!/bin/sh\\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\\necho "x 100 0 0 \$\{C48_PCT\}%% /tmp"\\n' > "\$t/df"$|^ *c48_row "[^"`(/]*" [0-9]+ [^ /]+ "(WARN|OK  ) C48-tmp-usage: /tmp is [0-9]+% full [^"`/]*"( bsd-stat)?$	the C48 rows check that message with a stubbed df and stat
+^scripts/evidence/drivers/himmel/11581\.sh$	^# evidence:|^echo "x 100 0 0 \$\{PCT\}% /tmp"$	the claim header and the stubbed df line name the path C48 measures
