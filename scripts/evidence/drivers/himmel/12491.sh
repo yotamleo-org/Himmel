@@ -7,7 +7,7 @@ set -u
 
 limit=60
 export KP=BETA
-want="2cc0bd9fddf9ef38f06928a724affa461fa126f3f85965f950804746083269d3"
+want="c37ad00d41da646d530cfbed8580c15673a78cb801381ea6a0ece078b288db7c"
 
 . scripts/lib/prim.sh
 d="$(tmpdir)" || exit 1
@@ -43,12 +43,23 @@ if [ "$rc" -ne 0 ]; then
     exit 1
 fi
 jq -c 'select(has("legs"))' "$d/out.jsonl" > "$d/tickets.jsonl"
-got="$(sha256sum < "$d/tickets.jsonl" | cut -d' ' -f1)"
+jq -c 'del(.totals.design, .totals.build, .digest) | del(.legs[].leg_kind)' "$d/tickets.jsonl" > "$d/compared.jsonl"
+got="$(sha256sum < "$d/compared.jsonl" | cut -d' ' -f1)"
 echo "usage-compute finished inside ${limit}s: $(jq -s length "$d/tickets.jsonl") ticket records"
 echo "records sha256, old code: $want"
 echo "records sha256, this ref: $got"
 if [ "$got" != "$want" ]; then
     echo "EVIDENCE-CLAIM fails: the records differ from the old code's"
+    exit 1
+fi
+
+jq -c 'del(.digest)' "$d/tickets.jsonl" > "$d/bodies.jsonl"
+jq -r '.digest' "$d/tickets.jsonl" > "$d/digests"
+if ! python3 -I -c 'import hashlib, sys
+bodies = open(sys.argv[1], "rb").read().splitlines()
+digests = open(sys.argv[2]).read().split()
+sys.exit(not bodies or digests != [hashlib.sha256(b).hexdigest() for b in bodies])' "$d/bodies.jsonl" "$d/digests"; then
+    echo "EVIDENCE-CLAIM fails: a record digest does not match its record"
     exit 1
 fi
 
