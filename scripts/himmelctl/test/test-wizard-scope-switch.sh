@@ -161,7 +161,6 @@ cat > "$repoC/scripts/install/manifest.json" <<'JSON'
 JSON
 cp "$repo/scripts/lib/wire-statusline.sh" "$repoC/scripts/lib/"
 cp "$repo/scripts/lib/unwire-statusline.sh" "$repoC/scripts/lib/"
-cp "$repo/scripts/lib/settings-write.sh" "$repo/scripts/lib/prim.sh" "$repoC/scripts/lib/"
 
 targetC="$work/targetC"; mkdir -p "$targetC/.claude"
 cacheC="$work/cacheC"; mkdir -p "$cacheC"
