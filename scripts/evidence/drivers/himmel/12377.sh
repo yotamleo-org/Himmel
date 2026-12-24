@@ -26,8 +26,9 @@ printf '   %s\n' "$waiting" | masked
 echo "3. the chief keeps it as decision 12"
 bash "$sut" "done" "$waiting" --as 12 --bucket "$w/bucket" >"$w/out" 2>&1 || { masked <"$w/out"; fail "done did not work"; }
 sed '/^$/,$d' "$waiting.done" | masked | sed 's/^/   /'
-echo "   still waiting: $(bash "$sut" list --bucket "$w/bucket" | wc -l | tr -d ' ')"
+still="$(bash "$sut" list --bucket "$w/bucket")" || fail "list did not work after the words were kept"
+echo "   still waiting: $(printf '%s' "$still" | grep -c '')"
 [ "$(sed '/^$/,$d' "$waiting.done" | grep -cx 'kept as: 12')" = 1 ] || fail "the kept file does not say what the words are kept as"
-[ -z "$(bash "$sut" list --bucket "$w/bucket")" ] || fail "the kept words still wait"
+[ -z "$still" ] || fail "the kept words still wait"
 tail -c "$(wc -c <"$w/words" | tr -d ' ')" "$waiting.done" | cmp -s - "$w/words" || fail "the kept words are not the same bytes"
 echo "EVIDENCE-CLAIM holds"

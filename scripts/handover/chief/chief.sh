@@ -1725,10 +1725,16 @@ rulings_report_paragraph() {
     printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
 }
 
+closed_above_inbox() {
+    local dir
+    for dir in "$1/specs" "$1/specs/decisions"; do [ -d "$dir" ] && [ ! -x "$dir" ] && return 0; done
+    return 1
+}
+
 rulings_inbox_paragraph() {
     local dir real more seen="" files="" head="Handed in as the operator's words, not checked yet"
     for dir in "$@"; do
-        [ -d "$dir/specs/decisions/inbox" ] || continue
+        [ -d "$dir/specs/decisions/inbox" ] || closed_above_inbox "$dir" || continue
         real="$(cd -P "$dir/specs/decisions/inbox" && pwd -P)" || real="$dir"
         [ "$real" != "$seen" ] || continue
         seen="$real"
@@ -1738,12 +1744,14 @@ rulings_inbox_paragraph() {
     [ -n "$files" ] || return 0
     printf '%s: %s\n' "$head" "$(printf '%s' "$files" | wc -l | tr -d ' ')"
     printf '%s' "$files" | python3 -I -c '
-import sys
+import os, stat, sys
 def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
 for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
     out(path)
     try:
-        with open(path, "rb") as f: text = f.read().decode("utf-8", "replace")
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): raise OSError(0, "it is not a file")
+            text = f.read().decode("utf-8", "replace")
     except OSError as e:
         text = "could not be read: %s" % e.strerror
     for line in text.replace("\0", "").splitlines(): out("> " + line)
@@ -1751,17 +1759,17 @@ for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n
 }
 
 put_before_direction() {
-    cat > "$1.rep"
-    if [ -s "$1.rep" ]; then
-        if LC_ALL=C awk -v rf="$1.rep" '
-            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
-            { print }' "$1" > "$1.r"; then
-            mv "$1.r" "$1" || err "warning: could not write the $2 into $1"
-        else
-            err "warning: could not build the $2 for $1"
-        fi
+    local rep new
+    rep="$(cat)"
+    [ -n "$rep" ] || return 0
+    new="$(mktemp "$1.XXXXXX")" || { err "warning: could not write the $2 into $1"; return 0; }
+    if ! { cp -p "$1" "$new" && printf '%s\n' "$rep" | LC_ALL=C awk '
+            NR == FNR { rep = rep $0 "\n"; next }
+            /^## Current direction/ && !d { print rep; d = 1 }
+            { print }' - "$1" > "$new" && mv "$new" "$1"; }; then
+        rm -f "$new"
+        err "warning: could not write the $2 into $1"
     fi
-    rm -f "$1.rep" "$1.r"
 }
 
 compress_direction() {

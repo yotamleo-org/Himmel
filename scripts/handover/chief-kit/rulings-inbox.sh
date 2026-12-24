@@ -116,7 +116,7 @@ cmd_add() {
     local said name n=1
     [ -d "$bucket" ] || not_handed_in "the chief's folder $bucket is not there"
     { mkdir -p "$inbox" 2>/dev/null && [ -d "$inbox" ]; } || not_handed_in "$inbox cannot be made"
-    said="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    { said="$(date -u +%Y-%m-%dT%H:%M:%SZ)" && [ -n "$said" ]; } || not_handed_in "the time cannot be read"
     name="${said//[-:]/}"
     tmp="$(mktemp "$inbox/.$name.XXXXXX")" || { tmp=""; not_handed_in "$inbox cannot be written"; }
     {
@@ -127,8 +127,12 @@ cmd_add() {
     } > "$tmp" || not_handed_in "$inbox cannot be written"
     while :; do
         if ! taken "$inbox/$name-$n.txt"; then
-            ln "$tmp" "$inbox/$name-$n.txt" 2>/dev/null && break
-            taken "$inbox/$name-$n.txt" || not_handed_in "$inbox cannot be written"
+            if ln "$tmp" "$inbox/$name-$n.txt" 2>/dev/null; then
+                { [ -e "$inbox/$name-$n.txt.done" ] || [ -L "$inbox/$name-$n.txt.done" ]; } || break
+                rm -f "$inbox/$name-$n.txt" || not_handed_in "$inbox cannot be written"
+            else
+                taken "$inbox/$name-$n.txt" || not_handed_in "$inbox cannot be written"
+            fi
         fi
         n=$((n + 1))
     done
@@ -137,33 +141,51 @@ cmd_add() {
 
 taken() { [ -e "$1" ] || [ -L "$1" ] || [ -e "$1.done" ] || [ -L "$1.done" ]; }
 
+head_lines() {
+    local gap
+    gap="$(LC_ALL=C grep -a -n -m 1 '^$' "$1" | cut -d: -f1)" || return 1
+    [ "${gap:-0}" -ge 2 ] || return 1
+    printf '%s\n' "$((gap - 1))"
+}
+
+kept() {
+    local n
+    { [ -f "$1.done" ] && [ ! -L "$1.done" ] && n="$(head_lines "$1")"; } || return 1
+    case "$(LC_ALL=C sed -n "$((n + 1))p" "$1.done" | tr -d '\000')" in 'kept as: '*) ;; *) return 1 ;; esac
+    { head -n "$n" "$1.done" && tail -n "+$((n + 2))" "$1.done"; } | cmp -s - "$1"
+}
+
 cmd_list() {
     local f
     [ -d "$bucket" ] || printf 'rulings-inbox: there is no folder %s\n' "$bucket" >&2
+    for f in "$bucket" "$bucket/specs" "$bucket/specs/decisions"; do
+        [ ! -d "$f" ] || [ -x "$f" ] || die "$f cannot be read"
+    done
     [ -d "$inbox" ] || return 0
     { [ -r "$inbox" ] && [ -x "$inbox" ]; } || die "$inbox cannot be read"
     for f in "$inbox"/*.txt; do
-        if [ -f "$f" ] && [ ! -L "$f" ] && [ ! -e "$f.done" ]; then printf '%s\n' "${f##*/}"; fi
+        if [ -f "$f" ] && [ ! -L "$f" ] && ! kept "$f"; then printf '%s\n' "${f##*/}"; fi
     done | LC_ALL=C sort -t - -k1,1 -k2,2n | while IFS= read -r f; do printf '%s/%s\n' "$inbox" "$f"; done
 }
 
 cmd_done() {
-    local name="${file##*/}" real own gap
+    local name="${file##*/}" real own n
     case "$name" in .*) name="" ;; *.txt) ;; *) name="" ;; esac
     real="$(cd -P "$(dirname "$file")" && pwd -P)" || real=""
     own="$(cd -P "$inbox" && pwd -P)" || own=""
     { [ -n "$name" ] && [ -n "$own" ] && [ "$real" = "$own" ] && [ -f "$file" ] && [ ! -L "$file" ]; } || die "$file is not a waiting file directly in $inbox"
     file="$own/$name"
-    if [ ! -e "$file.done" ] && [ ! -L "$file.done" ]; then
-        gap="$(LC_ALL=C grep -a -n -m 1 '^$' "$file" | cut -d: -f1)" || gap=""
-        [ "${gap:-0}" -ge 2 ] || die "$file has no head lines, so it was not written by add"
+    n="$(head_lines "$file")" || die "$file has no head lines, so it was not written by add"
+    if ! kept "$file"; then
+        { [ ! -e "$file.done" ] && [ ! -L "$file.done" ]; } || die "$file.done is there already and does not hold these words; $name still waits"
         tmp="$(mktemp "$own/.$name.XXXXXX")" || { tmp=""; die "$own cannot be written; $name still waits"; }
         {
-            head -n "$((gap - 1))" "$file" &&
+            head -n "$n" "$file" &&
             printf 'kept as: %s\n' "$as" &&
-            tail -n "+$gap" "$file"
+            tail -n "+$((n + 1))" "$file"
         } > "$tmp" || die "$own cannot be written; $name still waits"
-        ln "$tmp" "$file.done" 2>/dev/null || [ -f "$file.done" ] || die "$own cannot be written; $name still waits"
+        ln "$tmp" "$file.done" 2>/dev/null
+        kept "$file" || die "$own cannot be written; $name still waits"
     fi
     rm -f "$file" || die "$file is kept, but cannot be removed; run done again"
     printf '%s\n' "$file.done"
