@@ -1368,6 +1368,12 @@ station's `signing.pub`. A v2 stamp verifies only against the local key.
 station. `bundle-verify <file>` checks one; `bundle-import <file>` checks it and
 then runs `ledger-append.sh station-import`, which stores the bundle under
 `cr-station/` in the git dir and appends the missing rows byte for byte.
+Judge GO, evidence and author (`lineage`) rows stay on their station, and a
+bundle that holds one is refused: an author row is signed with its own
+station's GO key and would hold the branch elsewhere. Record the author on each
+station that reviews the branch: whoever launched the builder runs
+`set-impl-family.sh --model <model> --source t3:<threadId> --actor launcher
+--worktree <path>` there.
 
 | Exit | Meaning |
 |---|---|

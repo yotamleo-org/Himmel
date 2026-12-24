@@ -179,6 +179,11 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
   `t3` READY is escalated by auto-go, never merged).
+- **When `t3_thread_send` fails, fall back through the policy.** When the MCP call was refused (401) or never
+  reached the server, run `bash scripts/t3/t3-send.sh --mcp-fallback none --caller chief --harness <your harness id>
+  <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7
+  means stop; do not repeat the send without the flag
+  ([rules](../../internals/t3-tool-call-rules.md#escalation-policy)).
 - **Ownership follows the live chief.** One chief binds path B at a time. The owner is
   the chief whose queue lock is held; when it is released or gone, the next chief to run
   a scan takes over by itself and prints `OWNER-TAKEN`. A manifest that descends from the
