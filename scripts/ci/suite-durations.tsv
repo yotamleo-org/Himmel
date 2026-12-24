@@ -78,7 +78,8 @@ scripts/security/test-security-audit-cadence.sh	8
 #   carry the median of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
 #   claude-api from four runs, evidence/test-gate and headed-arm-worker-c from three.
 #   headed-arm-worker.sh, headed-arm-worker-d and test-suite-concurrency, which met in one shard of #8048,
-#   carry the median of the green pull request runs of the same day (seven, five and seven runs).
+#   carry the median of the green runs of the same day (seven, five and seven runs, one of each on main);
+#   for headed-arm-worker.sh this replaces the historical weight of the Case 22w fixture.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
