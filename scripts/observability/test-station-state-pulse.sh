@@ -494,8 +494,13 @@ mkdir -p "$COPY"; : > "$COPY/.cursor.json"
 fresh; out="$(PULSE_REPO="$W/fr" PULSE_JIRA='' bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "36 a copy with no built Jira command is a quiet skip" "$rc" 0
 contains "36 and records why" "$(cat "$H/jira_copy.json" 2>/dev/null)" "skipped:no-jira-command"
+contains "36 and the skip is counted" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"consecutive_skips":1'
 contains "36 control: the chief and its doc are registered" "$calls" "board --doc $W/bucket/chief-a.md"
 lacks "36 a pulse run with a chief doc starts neither focus-refresh.sh nor status-sweep.sh" "$calls" "started "
+out="$(PULSE_REPO="$W/fr" PULSE_JIRA='' bash "$SCRIPT" run 2>&1)"; rc=$?
+check "36 a second run still exits 0" "$rc" 0
+contains "36 and counts two skips" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"consecutive_skips":2'
+contains "36 and the registry names the step" "$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")" "WARN jira_copy skipped_x2"
 rm -rf "$HOME/.himmel/state/jira-mirror"
 
 fresh; out="$(PULSE_OWED='' HANDOVER_DIR="$W/bucket" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"

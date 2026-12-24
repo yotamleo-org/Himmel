@@ -206,7 +206,10 @@ step_jira_copy() {
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
     dir="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_mirror_dir 2>/dev/null)"
     if [ ! -f "$dir/.cursor.json" ]; then step_skip jira_copy "no-copy"; return 0; fi
-    if [ -z "${PULSE_JIRA:-}" ] && [ ! -f "$repo/scripts/jira/dist/index.js" ]; then step_skip jira_copy "no-jira-command"; return 0; fi
+    if [ -z "${PULSE_JIRA:-}" ] && [ ! -f "$repo/scripts/jira/dist/index.js" ]; then
+        state_health_skip "$HEALTH_DIR" jira_copy "" "no-jira-command" || FAILED="${FAILED:+$FAILED; }jira_copy skip-unwritable"
+        return 0
+    fi
     out="$(JIRA_PROJECT_KEY="$key" "$TO" 180 "${jira[@]}" mirror --root "$dir" 2>&1 </dev/null)"; rc=$?
     if [ "$rc" -eq 0 ]; then
         if tmp="$(mktemp "$dir.versions.tsv.XXXXXX")"; then
