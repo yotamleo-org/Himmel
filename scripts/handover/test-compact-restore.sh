@@ -142,7 +142,7 @@ ROWS = {
     "relay-third": lambda: cs(P, txt("relay-sm.txt")),
     "relay-misnamed": lambda: cs(P, txt("relay-sm.txt"), name=O),
     "relay-own": lambda: asst(txt("relay-sm.txt")),
-    "relay-operator": lambda: user(txt("relay-sm.txt")),
+    "relay-operator": lambda: dict(user(txt("relay-sm.txt")), origin={"kind": "human"}),
     "relay-tool": lambda: tool_result(txt("relay-sm.txt")),
     "chief-ruling": lambda: cs(O, "RULING-C1 narrow to file x"),
     "succ-ruling": lambda: cs(N, "RULING-S1 from the successor"),

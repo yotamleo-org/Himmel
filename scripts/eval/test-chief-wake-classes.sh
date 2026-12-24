@@ -55,6 +55,8 @@ mv "$TMP/fx/console-a.noorigin" "$TMP/fx/console-a.jsonl"
 cw --date 2026-10-19 --exclude B >"$TMP/n.out" 2>"$TMP/n.err"
 check "the same text with no origin is an unreadable sender, a machine wake and no longer an operator wake" 'grep -qx "KIND unreadable-sender wakes=1 reqs=1 eq=250 escalate=0 relay_eq=250 mech_eq=0" "$TMP/n.out" && grep -q "^CLASS operator wakes=0 " "$TMP/n.out"'
 
+check "the output counts the unreadable-sender wakes on a line of its own" 'grep -qx "UNREADABLE-SENDER wakes=1" "$TMP/n.out"'
+
 echo
 echo "chief-wake-classes: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

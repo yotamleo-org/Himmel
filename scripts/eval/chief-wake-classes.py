@@ -17,6 +17,7 @@ counted with the machine wakes, also when the operator typed it in a record that
 
 Output: `consoles=<n> <letters>`, then one `CLASS <name> wakes= pct_wakes= reqs= eq= pct_eq=` row per class
 (operator, machine-relay-only, machine-escalate, esc-judgement-or-think, esc-mechanical, ALL), then one
+`UNREADABLE-SENDER wakes=` line (machine wakes above that may be the operator's), then one
 `KIND <kind> wakes= reqs= eq= escalate= relay_eq= mech_eq=` row per wake kind, largest eq first. eq is the raw
 input-equivalent token count (divide by 1e6 for the plan's tables).
 
@@ -187,6 +188,7 @@ def main(argv=None):
         t = tot[k]
         print("CLASS %s wakes=%d pct_wakes=%.1f reqs=%d eq=%d pct_eq=%.1f" % (
             k, t[0], 100 * t[0] / A[0] if A[0] else 0.0, t[1], round(t[2]), 100 * t[2] / A[2] if A[2] else 0.0))
+    print("UNREADABLE-SENDER wakes=%d" % kinds.get("unreadable-sender", [0])[0])
     for k, v in sorted(kinds.items(), key=lambda kv: (-kv[1][2], kv[0])):
         print("KIND %s wakes=%d reqs=%d eq=%d escalate=%d relay_eq=%d mech_eq=%d" % (
             k, v[0], v[1], round(v[2]), v[3], round(v[4]), round(mech[k])))
