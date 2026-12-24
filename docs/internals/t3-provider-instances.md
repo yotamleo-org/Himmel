@@ -323,7 +323,7 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 | `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
 | `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
 | `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
-| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: a folder under `$HOME/.himmel/codex-profiles`, or one named `userdata/providers/codex/codex_*` or below it (no home is then refreshed under it, and no child sees it) |
+| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: `$HOME/.himmel/codex-profiles` or a folder under it, or one named `userdata/providers/codex/codex_*` or below it (no home is then refreshed under it, and no child sees it) |
 
 `$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
 dropped before any child runs, and no child reads a global or system git config file.
