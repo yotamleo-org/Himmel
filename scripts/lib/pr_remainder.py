@@ -68,8 +68,7 @@ def slices(line):
 
 
 def _plain(text):
-    text = ' '.join(text.replace('\u2192', '->').replace('->', ' -> ').split()).strip(' .:;,-')
-    return text[:1].lower() + text[1:]
+    return ' '.join(text.split()).rstrip(' .:;,-')
 
 
 def pr_remainder(body, own_keys=()):

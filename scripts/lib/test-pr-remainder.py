@@ -299,7 +299,7 @@ class Remainders(unittest.TestCase):
 
     def test_a_list_that_says_none_or_only_repeats_adds_nothing(self):
         cover = '## Ticket coverage\n- the docs page: deferred -> ACME-9\n- S3 deferred -> ACME-8\n'
-        for listed in ('- none\n', '- the docs page: deferred -> ACME-9\n', '- The docs  page.\n- S3 deferred -> ACME-8.\n'):
+        for listed in ('- none\n', '- the docs page: deferred -> ACME-9\n', '- the docs  page.\n- S3 deferred -> ACME-8.\n'):
             with self.subTest(listed=listed):
                 self.assertEqual(pr_remainder_units('## Remaining\n' + listed + cover), pr_remainder_units(cover))
                 self.assertEqual(pr_remainder_units(cover)['kind'], 'handed-off')
@@ -312,15 +312,12 @@ class Remainders(unittest.TestCase):
         a = pr_remainder_units('## Remaining\n- the docs page\n- the parser\n## Ticket coverage\n- the docs page: deferred -> ACME-9\n')
         self.assertEqual((a['kind'], a['text']), ('remaining', 'the parser; the docs page: deferred -> ACME-9'))
 
-    def test_an_item_that_differs_in_case_is_other_work(self):
-        a = pr_remainder_units('## Remaining\n- PATH\n## Ticket coverage\n- path: deferred -> ACME-9\n')
-        self.assertEqual((a['kind'], a['text']), ('remaining', 'PATH; path: deferred -> ACME-9'))
-
-    def test_a_repeat_is_seen_whatever_the_arrow_and_its_spaces(self):
-        cover = '## Ticket coverage\n- S2 deferred -> ACME-9\n'
-        for item in ('S2 deferred \u2192 ACME-9', 'S2 deferred \u2192ACME-9', 'S2 deferred->ACME-9'):
+    def test_an_item_that_differs_from_the_deferred_ask_is_other_work(self):
+        for item, ask in (('PATH', 'path'), ('Makefile', 'makefile'), ('.env', 'env'), ('check for "x->y"', 'check for "x -> y"'),
+                          ('check for "x\u2192y"', 'check for "x->y"')):
             with self.subTest(item=item):
-                self.assertEqual(pr_remainder_units('## Remaining\n- ' + item + '\n' + cover)['kind'], 'handed-off')
+                a = pr_remainder_units('## Remaining\n- ' + item + '\n## Ticket coverage\n- ' + ask + ': deferred -> ACME-9\n')
+                self.assertEqual((a['kind'], a['text']), ('remaining', item + '; ' + ask + ': deferred -> ACME-9'))
 
     def test_a_remaining_list_is_no_write_only_when_every_item_is(self):
         self.assertFalse(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- fix the parser\n')['nowrite'])
