@@ -2619,7 +2619,7 @@ mkdir -p "$V51" "$P51" "$SB/home"
 mk_repo "$R51" "$V51"
 mk_tx "$P51" "$R51" fixture-normal.jsonl fresh-001
 event51='{"hook_event_name":"on_session_finalize","session_id":"old-001","profile":"agent"}'
-for form in "--source hermes" "--hermes-finalize --hermes-profile agent" "--hermes-dir" "--hermes-profile"; do
+for form in "--source hermes" "--hermes-finalize --hermes-profile agent"; do
     rc51=0
     # shellcheck disable=SC2086  # the form is a flag list
     out51="$(printf '%s\n' "$event51" | HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
@@ -2643,6 +2643,22 @@ for form in "--hermes-dir $SB/home/store" "--hermes-profile agent"; do
         fail "retired: ${form%% *} changes the result" "$out51"
     fi
 done
+run51() {
+    HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
+        --state-file "$SB/state.json" --vault-registry /dev/null "$@" 2>&1
+}
+for flag in --hermes-dir --hermes-profile; do
+    out51="$(run51 --dry-run "$flag")" || true
+    assert_contains "retired: $flag without a value changes nothing" "$plain51" "$out51"
+    out51="$(run51 --dry-run "$flag" "")" || true
+    assert_contains "retired: $flag with an empty value changes nothing" "$plain51" "$out51"
+done
+out51="$(run51 --hermes-dir --dry-run)" || true
+if [ "$out51" = "$plain51" ] && [ ! -e "$SB/state.json" ] && [ ! -d "$V51/sessions" ]; then
+    pass "retired: --hermes-dir keeps a following --dry-run, writes nothing"
+else
+    fail "retired: --hermes-dir swallows --dry-run" "$out51"
+fi
 out51="$(HOME="$SB/home" bash "$BACKFILL" --source claude,hermes --all --projects-dir "$P51" \
     --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
 assert_contains "retired: claude,hermes still captures Claude" "backfill[claude]: new=1 " "$out51"

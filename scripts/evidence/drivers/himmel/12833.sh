@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a backfill dry run with --project, and one in the default scope, count the transcript in a project folder that keeps its leading dash.
-# not-shown: a real Claude Code project store, which a synthetic one stands in for; macOS
-# mutate: scripts/luna/backfill-sessions.sh:313
+# not-shown: a real Claude Code project store (https://code.claude.com/docs/en/settings), which a synthetic one stands in for; macOS
+# verify: refactor
+# mutate: scripts/luna/backfill-sessions.sh::gsub(/[^a-zA-Z0-9]/, "-"); print}
 set -uo pipefail
 umask 077
 
