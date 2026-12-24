@@ -22,9 +22,10 @@ unset SUITE_SANDBOX GITHUB_ACTIONS HIMMEL_TEST_FIXTURE
 # shellcheck disable=SC1091
 . scripts/lib/suite-bwrap.sh || fail "the library does not load"
 
-echo "1. the sandbox arguments"
+echo "1. the sandbox arguments, with a /home of plain folders"
+mkdir -p "$scratch/home/user"
 # shellcheck disable=SC2329  # the library calls it
-args=$(_sb_bwrap_bin() { echo /usr/bin/bwrap; }; cd "$REPO_ROOT" && _suite_bwrap_build "$REPO_ROOT/test-plain.sh" >/dev/null 2>&1 && printf '%s ' "${SUITE_BWRAP_ARGV[@]}")
+args=$(_sb_bwrap_bin() { echo /usr/bin/bwrap; }; _sb_sysdir() { if [ "$1" = home ]; then echo "$scratch/home"; else echo "/$1"; fi; }; cd "$REPO_ROOT" && _suite_bwrap_build "$REPO_ROOT/test-plain.sh" >/dev/null 2>&1 && printf '%s ' "${SUITE_BWRAP_ARGV[@]}")
 [ -n "$args" ] || fail "the library built no arguments"
 case "$args" in *"--ro-bind / / "*) fail "the host's root is still bound as the sandbox root" ;; esac
 case "$args" in *"--ro-bind-try /usr /usr "*) echo "   /usr is bound read-only" ;; *) fail "/usr is not bound read-only" ;; esac
@@ -33,6 +34,8 @@ case "$args" in *"--remount-ro / bash -c "*) echo "   the new root becomes read-
 echo "2. inside a real sandbox"
 if ! _sb_probe || ! _sb_net_probe || _sb_marker_ok; then
   echo "   not run: bwrap cannot create a sandbox here"
+elif [ -L /home ] || [ -n "$(find /home -maxdepth 1 -type l)" ]; then
+  echo "   not run: /home holds a symlink, so the sandbox keeps the old layout"
 else
   check=$(sed -n '/^_console_dir_component_unsafe() {/,/^}/p; /^_console_ancestor_unsafe() {/,/^}/p' "$repo/scripts/handover/chief/chief.sh")
   [ -n "$check" ] || fail "chief.sh has no owner check to run"

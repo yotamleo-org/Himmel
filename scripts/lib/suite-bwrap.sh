@@ -252,15 +252,15 @@ _sb_user_owned_root_args() {
   local _e _h
   _h=$(_sb_sysdir home)
   _SB_ROOT_ARGS=(--ro-bind / /)
-  for _e in "$_h" "$_h"/* "$_h"/.[!.]*; do [ ! -L "$_e" ] || return 0; done
+  for _e in "$_h" "$_h"/* "$_h"/.[!.]* "$_h"/..?*; do [ ! -L "$_e" ] || return 0; done
   _SB_ROOT_ARGS=()
-  for _e in /* /.[!.]*; do
+  for _e in /* /.[!.]* /..?*; do
     if [ -L "$_e" ]; then _SB_ROOT_ARGS+=(--symlink "$(readlink "$_e")" "$_e"); continue; fi
     case "$_e" in "$_h"|/dev|/proc|/run|"$(_sb_sysdir tmp)") continue ;; esac
     [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
   done
   _SB_ROOT_ARGS+=(--dir "$_h")
-  for _e in "$_h"/* "$_h"/.[!.]*; do
+  for _e in "$_h"/* "$_h"/.[!.]* "$_h"/..?*; do
     [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
   done
 }
@@ -412,7 +412,7 @@ suite_bwrap_argv() {
 
 suite_bwrap_prepare_tmp() {
   local _t=$1 _nm _sub
-  (umask 022 && mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp") || return 1
+  mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp" && chmod go-w "$_t/.home" "$_t/.pwhome" "$_t/.vartmp" || return 1
   while IFS= read -r _nm; do
     [ -n "$_nm" ] || continue
     for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount
