@@ -1298,6 +1298,25 @@ env HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" T3_PI_RESOLVER="$NB/resolver.sh" T3_P
 only_f="$(launch_args "$NB_O" claudeAgent_onlybus | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')"
 expect_eq "nobus: an only-bus profile gets the strict empty list" "$(jq -c . "$only_f" 2>/dev/null)" '{"mcpServers":{}}'
 expect_eq "nobus: the empty list is named by its content" "$(basename "$(dirname "$only_f")")" "mcp-$(sha12 "$(cat "$only_f")")"
+nb_refused() {
+    local n="$1" out rc; shift
+    printf '{"providerInstances":{}}' > "$NB/refused.json"
+    out="$(env HIMMEL_PROFILE_SETTINGS_DIR="$NB/refused" T3_PI_RESOLVER="$NB/resolver.sh" T3_PI_PROFILES=onlybus "$@" bash "$GEN" --apply --settings-file "$NB/refused.json" 2>&1)"; rc=$?
+    expect_eq "nobus: $n is refused" "$rc" 2
+    expect_ok "nobus: $n is named" grep -q "cannot write its T3 server list" <<<"$out"
+    expect_eq "nobus: $n leaves the settings alone" "$(cat "$NB/refused.json")" '{"providerInstances":{}}'
+}
+mkdir -p "$NB/nohash"
+printf '#!/bin/sh\nexit 1\n' > "$NB/nohash/sha256sum"; chmod +x "$NB/nohash/sha256sum"
+nb_refused "a hash that cannot be made" PATH="$NB/nohash:$PATH"
+cat > "$NB/broken.sh" <<'RES'
+#!/usr/bin/env bash
+f="$("${BASH_SOURCE[0]%/*}/resolver.sh" "$@")" || exit 1
+[ "${2:-}" != --mcp-config ] || printf '{' > "$f"
+echo "$f"
+RES
+chmod +x "$NB/broken.sh"
+nb_refused "a list that cannot be read" T3_PI_RESOLVER="$NB/broken.sh"
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 f="$(mcp_of claudeAgent_worker-impl)"
 expect_eq "nobus: the list folder is 700" "$(mode_of "$(dirname "$f")")" 700
@@ -1316,6 +1335,10 @@ for p in $NB_WORKERS; do
 done
 out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
 expect_eq "nobus: the launch guard allows an only-bus entry" "$rc|$out" "0|"
+printf ' ' >> "$only_f"
+out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
+expect_eq "nobus: control: a changed only-bus list is refused" "$rc" 2
+expect_ok "nobus: the only-bus refusal names the hash" grep -q 'does not match its resolved hash' <<<"$out"
 
 mkdir -p "$NB_PROF/mcp-ffffffffffff"
 for d in "$NB_PROF"/*/; do touch -t 200001010000 "${d%/}"; done
@@ -1336,9 +1359,6 @@ for p in $NB_WORKERS; do
     expect_ok "nobus: the claudeAgent_$p refusal names the hash" grep -q 'does not match its resolved hash' <<<"$out"
     cp "$NB/list.bak" "$f"
 done
-printf ' ' >> "$only_f"
-out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
-expect_eq "nobus: control: a changed only-bus list is refused" "$rc" 2
 
 STATE_PY="$HERE/fixtures/t3-state.py"
 W="$T/w/userdata"; WS="$W/settings.json"; HOLD=""

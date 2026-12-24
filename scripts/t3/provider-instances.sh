@@ -291,14 +291,18 @@ fi
 DENY_ARGS="--settings $DENY_FILE"
 
 bus_free() {
-    local p="$1" src="$2" body hash dir out
-    if [ "$p" = t3-relay ] || [ ! -f "$src" ] || ! jq -e '.mcpServers | has("himmel-bus")' "$src" >/dev/null 2>&1; then
+    local p="$1" src="$2" has=false body hash dir out
+    if [ "$p" != t3-relay ] && [ -f "$src" ]; then
+        has="$(jq -e '(.mcpServers // {}) | has("himmel-bus") | tostring' "$src" 2>/dev/null)" || return 1
+    fi
+    if [ "$has" != '"true"' ]; then
         printf '%s' "$src"
         return 0
     fi
     body="$(jq -c 'del(.mcpServers["himmel-bus"])' "$src")" || return 1
     if command -v sha256sum >/dev/null 2>&1; then hash="$(printf '%s\n' "$body" | sha256sum | cut -c1-12)"
     else hash="$(printf '%s\n' "$body" | shasum -a 256 | cut -c1-12)"; fi
+    [ "${#hash}" = 12 ] || return 1
     dir="${src%/*/*}/mcp-$hash"
     out="$dir/$p.mcp.json"
     mkdir -p "$dir" && chmod 700 "$dir" || return 1
