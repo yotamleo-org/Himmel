@@ -29,7 +29,13 @@ B="$W/bucket"; I="$B/specs/decisions/inbox"
 mkdir -p "$B"
 run() { rc=0; out="$(PATH="$pin:$PATH" bash "$SUT" "$@" 2>"$W/err")" || rc=$?; err="$(cat "$W/err")"; }
 add() { run add --bucket "$B" --line 'an invented rule' "$@"; }
-bytes_kept() { local n; n="$(wc -c < "$2" | tr -d ' ')"; if tail -c "$n" "$1" 2>/dev/null | cmp -s - "$2" && [ "$(head -c "$(($(wc -c < "$1") - n))" "$1" | tail -n 1)" = "" ]; then echo same; else echo differ; fi; }
+bytes_kept() {
+  local n
+  case "$1" in "$W"/*) ;; *) echo outside; return ;; esac
+  case "$2" in "$W"/*) ;; *) echo outside; return ;; esac
+  n="$(wc -c < "$2" | tr -d ' ')"
+  if tail -c "$n" "$1" 2>/dev/null | cmp -s - "$2" && [ "$(head -c "$(($(wc -c < "$1") - n))" "$1" | tail -n 1)" = "" ]; then echo same; else echo differ; fi
+}
 hidden() { find "$1" -name '.*' -type f 2>/dev/null | wc -l | tr -d ' '; }
 
 run list --bucket "$B"
