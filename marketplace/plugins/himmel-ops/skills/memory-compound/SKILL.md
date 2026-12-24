@@ -87,7 +87,7 @@ The auto-memory lives at `~/.claude/projects/<project-slug>/memory/`, where
 `<project-slug>` is the primary checkout's path with every character outside
 `[A-Za-z0-9]` turned into `-`. The `MEMORY.md` already injected into this
 session is the authoritative target — do not guess a different store. Three
-documented knobs relocate it: `autoMemoryDirectory` (settings),
+knobs relocate it: `autoMemoryDirectory` (settings),
 `CLAUDE_CODE_PROJECT_DIR_NAME` and `CLAUDE_CONFIG_DIR`. The scripts below
 follow only the last one. Locate the directory:
 
@@ -116,8 +116,8 @@ for the procedure.
 ### 1. Inventory
 If the store's git log has a `pre-pass <key>` commit without its `memory-compound
 <key>` commit, a pass broke off: run step 6's `--lost-lines` against that
-snapshot with its explained file, then [close it](references/lost-line-gate.md). Fetch main (`git -C <himmel> fetch origin main`): the readers judge by
-it. Then run the audit and read its findings (one command per tool call):
+snapshot with its explained file, then [close it](references/lost-line-gate.md). Fetch main of the repository this store belongs to, `<repo>` in the brief
+(`git -C <repo> fetch origin main`): the readers judge by it. Then run the audit and read its findings (one command per tool call):
 
 ```bash
 bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
@@ -173,7 +173,8 @@ going into the explained file of step 5:
    reports that line when the ticket closes.
 
 A note with no line left goes at once, with its index line: nothing in it is left
-to find, so no qmd gate applies.
+to find, so no qmd gate applies. An index line that holds a rule or claim of its own
+without a row stays, as a bare line without the link.
 
 Then you append each durable learning to the matching reference
 note, **deduping against existing curated content** — extend or sharpen an
@@ -282,10 +283,6 @@ Then, in the index — matching the shipped post-migration format (`- [Title](to
   in one write, use the narrow waiver (growth cap relaxed only when *every* line
   passes the 200-char rule), never a blanket bypass.
 
-The goal is an index back under budget where every routing line is ≤200 chars
-and resolves to where the fact lives: a kept, trimmed topic file, or the himmel
-doc that now carries it.
-
 ### 6. Trim topic files; delete only when fully graduated (after the gate)
 
 **Graduate, do not delete a fact you can only recall by symptom.** The topic
@@ -343,7 +340,7 @@ can be removed.
 ### 7. Commit the pass
 When both gates are clean (or the pass stops early), commit the store on top of
 `pre-pass <key>`: [references/lost-line-gate.md](references/lost-line-gate.md).
-The last message names `<snap>-protected.txt` and lists every `open work` line's home, every `repo gap`, every doubt
+The last message names `<snap>-protected.txt` and lists every `wrong` line, old and new, every `open work` line's home, every `repo gap`, every doubt
 and, when `--structure` prints `skipped-sensitive` above 0, that number and the names
 of the deleted files: a link to one inside such a note is not checked.
 
