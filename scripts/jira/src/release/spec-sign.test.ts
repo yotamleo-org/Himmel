@@ -1425,6 +1425,7 @@ const quote = 'start this ticket over from scratch';
 writeFileSync(decision, 'ACME-10205 '+quote+'\\n');
 const seconds = Math.floor(Date.now()/1000)+2.140625;
 utimesSync(decision, seconds, seconds);
+writeFileSync(join(dirname(decision), 'rulings-in-force.jsonl'), JSON.stringify({ id: 990, reserved: true, taken: Math.floor(seconds*1000) })+'\\n');
 process.env.HIMMEL_CONSOLE='1';
 await roundReset(f.specsRoot, 'ACME-10205', { decision:'990', quote });
 for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-(spec|plan)-r[1-5]\\.md$/.test(n)).sort() : []) {
@@ -1500,7 +1501,7 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
   });
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
-    ['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'].map(fault => [api, fault] as const)))('capped carry decision selection/mtime/alias stale: %s %s', (api, fault) => {
+    ['bytes', 'removed', 'selection', 'mtime', 'file-alias', 'directory-alias'].map(fault => [api, fault] as const)))('capped carry decision content/selection/alias stale, file time alone not: %s %s', (api, fault) => {
     declared();
     const f = decisionFixture();
     const row = cappedSign(api, f);
@@ -1512,11 +1513,31 @@ for (const name of ${reseal} ? readdirSync(dirname(f.spec)).filter(n => /critic-
     expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
     const bytes = readFileSync(f.decision);
     if (fault === 'bytes') { chmodSync(f.decision, 0o644); writeFileSync(f.decision, `${bytes.toString()}changed\n`); keepMtime(f.decision, mtime); }
+    if (fault === 'removed') unlinkSync(f.decision);
     if (fault === 'selection') writeFileSync(join(dirname(f.decision), 'verbatim-decision-990-second.txt'), bytes);
     if (fault === 'mtime') { utimesSync(f.decision, mtime / 1000 + 10, mtime / 1000 + 10); expect(readFileSync(f.decision)).toEqual(bytes); }
     if (fault === 'file-alias') { const moved = join(dirname(f.specsRoot), 'same-decision'); renameSync(f.decision, moved); symlinkSync(moved, f.decision); }
     if (fault === 'directory-alias') { const moved = join(dirname(f.specsRoot), 'same-decisions'); renameSync(dirname(f.decision), moved); symlinkSync(moved, dirname(f.decision)); }
-    expect(cappedCheck(api).lines).toEqual([`SPEC-STALE ACME-10205 ${f.spec} ${row.id}`]);
+    expect(cappedCheck(api).lines).toEqual([`${fault === 'mtime' ? 'SPEC ok' : 'SPEC-STALE'} ACME-10205 ${f.spec} ${row.id}`]);
+  });
+
+  it.each(['spec', 'spec-review'] as const)('capped carry survives a branch switch that rewrites the decision file: %s', api => {
+    declared();
+    const f = decisionFixture();
+    const row = cappedSign(api, f);
+    const repo = dirname(f.specsRoot);
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-q', '-b', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'empty');
+    git('branch', 'other');
+    git('add', '-A', '-f', 'specs');
+    git('commit', '-q', '-m', 'state');
+    const before = statSync(f.decision).mtimeMs;
+    git('checkout', '-q', 'other');
+    expect(existsSync(f.decision)).toBe(false);
+    git('checkout', '-q', 'main');
+    expect(statSync(f.decision).mtimeMs).not.toBe(before);
+    expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]);
   });
 
   it.each(['spec', 'spec-review'] as const)('capped carry recording checkout removed: %s', api => {
@@ -1901,6 +1922,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       const refusal = api === 'spec' && ['spec', 'plan', 'return'].includes(role)
         ? /the spec, plan or a verdict file changed while it was checked/
         : /capped evidence (changed|selection changed)/;
+      if (role === 'mtime') { const row = cappedSign(api, f); expect(changedUnderLocks).toBe(1); expect(cappedCheck(api).lines).toEqual([`SPEC ok ACME-10205 ${f.spec} ${row.id}`]); return; }
       expect(() => cappedSign(api, f)).toThrow(refusal);
       expect(changedUnderLocks).toBe(1);
       noCappedRows();
@@ -2413,7 +2435,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(check(keys)).toEqual(ok);
     }, 60000);
 
-    it.each(['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'])('capped carry v2 group decision selection, mtime and alias fault is the only cause of the stale read: %s (E3)', fault => {
+    it.each(['bytes', 'selection', 'mtime', 'file-alias', 'directory-alias'])('capped carry v2 group decision content, selection and alias faults are stale, a file time alone is not: %s (E3)', fault => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!;
       const decisionTime = Math.floor(Date.now() / 1000) + 2.140625;
       utimesSync(f.decision!, decisionTime, decisionTime);
@@ -2430,7 +2452,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       if (fault === 'directory-alias') { const moved = join(dirname(f.specsRoot), 'same-decisions'); renameSync(dirname(f.decision!), moved); symlinkSync(moved, dirname(f.decision!)); }
       for (const pin of proof.pins) if ('path' in pin && pin.role !== 'decision') expect(sha(pin.path), `${pin.role} unchanged`).toBe(pin.sha256);
       expect(readFileSync(f.ledgerPath, 'utf8')).toBe(ledger);
-      expect(check(keys)).toEqual(staleLines(keys, f, row.id));
+      expect(check(keys)).toEqual(fault === 'mtime' ? okLines(keys, f, row.id) : staleLines(keys, f, row.id));
     });
 
     it('capped carry v2 re-signs a schema-2 group record only by superseding it and keeping every key (E4)', () => {

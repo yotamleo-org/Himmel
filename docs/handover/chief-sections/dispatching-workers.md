@@ -150,8 +150,8 @@ line and no per-ticket reason.
   a read-only diagnostic whose JSON grants no authority or coverage repair. The
   recording checkout needs current Bun (`.bun-version`), compatible Jira source
   and built dist, and verifier dependencies. Retain it while signatures depend on
-  it: file, ledger, manifest, decision-mtime or decision filename selection drift can
-  stale the record. The build brief carries residuals with full provenance; Ticket
+  it: file, ledger, manifest, decision content or decision filename selection drift can
+  stale the record; a changed file time alone does not. The build brief carries residuals with full provenance; Ticket
   coverage treats `spec:F1` and `plan:F1` separately. A signature of two or more keys, or of a one-key spec the
   shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md), and do not use
   it for a real signing yet.

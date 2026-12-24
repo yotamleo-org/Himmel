@@ -112,7 +112,8 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   `bun <himmel>/scripts/handover/chief-kit/ask-question.ts ask` and answered with `bun <himmel>/scripts/handover/chief-kit/ask-question.ts answer`.
   In such a file only the answer paragraph is the operator's words. **Never pick `<d>` by hand** (a chief and a T3 thread did, on one station, and gave two rulings one
   number): take it with `bash <himmel>/scripts/handover/chief-kit/rulings-in-force.sh next-id --bucket <bucket>`, which
-  reserves the next free number under a lock and prints it, then write the file with that number and `record` it;
+  reserves the next free number under a lock, notes the time and prints it, then write the file with that number and `record` it.
+  Take the number after the round it answers: `round-critical`, `round-reset`, `round-extension` and `round-override` refuse one taken before it, or not taken with `next-id`;
   `record` refuses a number whose file or ledger row sits at another path. A `round-critical ... --restores` record, for a reverses-ruling finding whose fix restores a
   ruling on record, needs neither the key in the decision file nor a fresh file: the finding must say it reverses
   that decision, the quote must be in the file byte for byte, and the finding's kind's next round, which opens by
@@ -155,7 +156,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   authority or coverage repair. Use current Bun (`.bun-version`) and compatible
   Jira source/built dist and verifier dependencies in the recording checkout;
   retain that checkout while signatures depend on it. File, ledger, manifest,
-  decision-mtime or decision filename selection drift can stale them. Build briefs
+  decision content or decision filename selection drift can stale them; a changed file time alone does not. Build briefs
   retain full provenance and require separate coverage for `spec:F1` and `plan:F1`.
   A signature of two or more keys, or of a one-key spec the shipped verifier refuses, is the separate v2 route: see
   "Ledger-bound capped carry (proof v2)" below, and do not use it for a real signing yet.
