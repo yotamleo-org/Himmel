@@ -1079,7 +1079,8 @@ export function registerRelease(program: Command): void {
     .option('--words <text>', 'With --signer operator: the operator\'s exact words, checked against the --decision verbatim file')
     .option('--verbatim-file <path>', 'With --signer chief: the operator\'s words, verbatim')
     .option('--supersedes <O-id>', 'The spec record this re-sign replaces')
-    .action((release: string, o: { keys: string; spec: string; plan?: string; sourceRoot?: string; verdict: string[]; decision?: string; signer: string; words?: string; verbatimFile?: string; supersedes?: string }) => {
+    .option('--read-return <path=sha256>', 'Chief only: a later critic return on another paper of the ticket, read and named by this signature; repeatable', (v: string, all: string[]) => [...all, v], [] as string[])
+    .action((release: string, o: { readReturn: string[]; keys: string; spec: string; plan?: string; sourceRoot?: string; verdict: string[]; decision?: string; signer: string; words?: string; verbatimFile?: string; supersedes?: string }) => {
       if (o.signer !== 'chief' && o.signer !== 'operator') throw new Error(`release operator spec: --signer is chief or operator, not '${o.signer}'`);
       if (o.decision === undefined) throw new Error('release operator spec: a signature needs --decision');
       if (o.signer === 'operator' && (o.verbatimFile !== undefined || o.words === undefined)) {
@@ -1090,13 +1091,14 @@ export function registerRelease(program: Command): void {
       }
       runReadbackGate();
       const r = signSpec(ctxFor(release), {
-        keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes,
+        keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes, readReturns: o.readReturn,
         policy: specSignerPolicy(),
         ...(o.signer === 'operator'
           ? { signer: 'operator' as const, words: o.words, alert: (a: SignerAlert) => sendSignerAlert(a) }
           : { signer: 'chief' as const, verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} spec ${r.spec_path} signed for ${(r.keys ?? []).join(', ')}${r.signer === 'operator' ? ` (the operator signs ${(r.operator_keys ?? []).join(', ') || 'none'})` : ''}`);
+      for (const named of o.readReturn) console.log(`RETURN-READ ${r.id} ${named}: ${readFileSync(named.slice(0, -65), 'utf8').trimEnd().split('\n').at(-1)}`);
       if (r.signer === 'chief') {
         const copy = { oid: r.id, keys: (r.keys ?? []).join(', '), spec: r.spec_path ?? '', sha: r.spec_sha256 ?? '', page: sealedPage(r) ?? '-' };
         const rc = runSpecCopy(copy);

@@ -205,6 +205,15 @@ each flag once. Both together, an empty, repeated or trailing-comma key, or a mi
 `--verbatim-file` for a spec the operator marked as his, and `--source-root <path>` names where the spec's citations
 are read: the primary or a registered live linked worktree of this repository (default: the primary).
 
+A later critic return that read another paper of the ticket refuses the signature (`ambiguous or unaccounted latest
+return`). The chief can read it and name it: `--read-return <absolute path>=<sha256>`, once per return, on
+`release operator spec` with a chief signature and `HIMMEL_CONSOLE=1`; the `--verbatim-file` must hold each sha256. The
+verifier takes the same flag with `--keys`. The
+signed proof pins each named return, the command prints it with its last line, and the signature goes stale when
+a named return changes or another one arrives. A return is refused when it read the paper being signed, does not say which
+paper it read, belongs to another ticket or has another hash. `release sign-check` and `sign-launch.sh` have no such flag, so no
+signer is started for such a paper.
+
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal
 residual-disposition check has refused. One key runs the shipped `--key` verifier first; only when that verifier exits
 non-zero does the engine try `--keys <K>` (v2). Two or more keys go to v2 only. A timeout, a spawn error (no `bun`, output
