@@ -10,7 +10,7 @@ t="$(mktemp -d -t ev-12153.XXXXXX)" || { echo "setup: no scratch directory"; exi
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/home" "$t/claude"
 setup() { echo "setup: no scratch repo"; exit 2; }
-g() { git -C "$t/repo" -c user.email=t@t -c user.name=t "$@"; }
+g() { git -C "$t/repo" -c user.email=fixture -c user.name=fixture "$@"; }
 git init -q "$t/repo" || setup
 g commit -q --allow-empty -m init || setup
 g update-ref refs/remotes/origin/main HEAD || setup

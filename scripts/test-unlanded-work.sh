@@ -794,7 +794,7 @@ EOF
 done
 
 echo "== time budget: oldest first, PARTIAL when it ends; --health starts no classification =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/ul-budget.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+t="$(mktemp -d -t ul-budget.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/a-newer main; commit_dated "$t/repo" 30 newer.md x
 git -C "$t/repo" checkout -q -b feat/b-older main; commit_dated "$t/repo" 90 older.md y
