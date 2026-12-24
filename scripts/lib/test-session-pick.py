@@ -721,6 +721,15 @@ class Command(Case):
                 self.assertEqual(stands, rc == 0, 'a list stands exactly when the command ends with 0')
                 self.assertEqual(sorted(os.listdir(self.w.home)), before)
 
+    def test_file_list_when_the_clean_up_fails(self):
+        for full, link in ((True, os.link), (False, mock.Mock(side_effect=OSError(28, 'made up')))):
+            with self.subTest(full=full):
+                out = os.path.join(self.w.home, f'{full}.txt')
+                with mock.patch.object(pick.os, 'unlink', side_effect=OSError(5, 'made up')), mock.patch.object(pick.os, 'link', link):
+                    rc, _, err = self.command('--use', 'numbers', *self.span, '--files', out)
+                self.assertEqual((rc, os.path.lexists(out)), (0, True) if full else (2, False))
+                self.assertEqual('the list could not be written in full' in err, not full)
+
     def test_file_list_on_a_drive_without_second_names(self):
         out, before = os.path.join(self.w.home, 'list.txt'), sorted(os.listdir(self.w.home))
         with mock.patch.object(pick.os, 'link', side_effect=PermissionError(1, 'made up')):
