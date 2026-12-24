@@ -61,6 +61,7 @@ for Jira: name the ticket key in the thread title and brief, and use the Jira pl
 - **A `delegate_task` child that has not reported yet:** a message joins the running task. The task ends with the
   child's last answer, so its first report never reaches you, and the send returns no `taskId`. Wait for the
   report before you send more work. If the message can't wait, ask in it for one final answer that covers both.
+  Seen with Claude and Codex children; other providers were not tried.
 - **A child that has reported:** the send returns a `taskId`, and its answer comes as a notice of its own.
 - **When the message is read:** without a `mode`, a working thread reads it within the turn (`delivery: steered`).
   If another message has been waiting there for more than five minutes, or one of yours still waits, it is

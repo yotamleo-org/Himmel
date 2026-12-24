@@ -333,3 +333,26 @@ how it ended, also when it failed; it carries no result. T3 sends it once. Seen 
   tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.
 - A message to a delegated child before its first report replaces that report:
   [`t3-tool-call-rules.md`](../../internals/t3-tool-call-rules.md#messages-to-a-working-thread).
+
+Not shown: a launcher or a launched thread on a provider other than Claude.
+
+#### A fresh start in the same thread
+
+`t3_thread_send` to the own thread with `freshContext: true` ends the session's memory and keeps the thread. T3 waits
+for the running turn to end, then a new session reads the message. Seen live on the same T3 version, 2026-12-24, with a
+Claude chief that had one running child, in a thread of 11 items and in one of 221:
+
+| Question | Seen |
+|---|---|
+| Does the new session know the old conversation? | no, only the message |
+| Does a message sent behind it arrive? | yes, in the new session |
+| Where does the running child's report go? | to the same thread, into the new session |
+| Is the thread still the registered chief? | yes. The guard accepts the new session and refuses the old one |
+| How long does the change take? | about half a second after the turn's end |
+
+After a handover into a **new** thread the same child's report goes to the old thread, and the new one gets nothing.
+
+- The register entry needs no new registration, and a second one for the same thread is refused. Its generation number
+  and its handover file stay those of the first registration.
+- This describes what T3 does. How a chief hands over is unchanged: [`handing-over.md`](handing-over.md).
+- Not shown: other providers, several children at once, a T3 restart during the change.
