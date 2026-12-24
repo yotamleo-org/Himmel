@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: fleet_runtime.py key-held exits 0 and names the holder when a worker doc of the key has a live owner record, and exits 1 once that owner is dead or when no worker doc holds the key.
-# mutate: scripts/lib/fleet_runtime.py:1074
+# evidence: fleet_runtime.py key-held exits 0 and names the holder when a worker doc of the key has a live owner record, also when --bucket is a relative or a symlinked path, and exits 1 once that owner is dead or when no worker doc holds the key.
+# mutate: scripts/lib/fleet_runtime.py::root = root.resolve()
 set -u
 # not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process read through procfs (https://en.wikipedia.org/wiki/Procfs).
 
@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11678.XXXXXX")" || fail "no scratch directory" # 
 export HOME="$w"
 sleep 120 &
 child=$!
-trap 'kill "$child" 2>/dev/null; rm -rf "$w"' EXIT
+trap 'kill "$child" 2>/dev/null; rm -rf "$w" "$w.link"' EXIT
 
 key=TEST-7
 doc="$w/$key-N1-worker.md"
@@ -37,6 +37,15 @@ rc=$?
 [ "$rc" = 0 ] || fail "a live owner did not hold the key (rc=$rc)"
 case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid" ;; esac
 echo "live owner: held"
+
+ln -s "$w" "$w.link" || fail "could not link the bucket"
+for bucket in "$w.link" "${w##*/}"; do
+    out="$(cd "${w%/*}" && python3 -I "$ROOT/scripts/lib/fleet_runtime.py" key-held "$key" --bucket "$bucket")"
+    rc=$?
+    [ "$rc" = 0 ] || fail "a live owner did not hold the key through --bucket $bucket (rc=$rc)"
+    case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid through --bucket $bucket" ;; esac
+done
+echo "linked and relative bucket: held"
 
 held TEST-8 >/dev/null 2>&1
 [ $? = 1 ] || fail "a key no worker doc names was reported held"
