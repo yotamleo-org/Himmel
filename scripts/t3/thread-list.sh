@@ -13,7 +13,7 @@
 #   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the rows, fields and order of `thread list`, which answers instead (one stderr line) when server-runtime.json names no live pid, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA.
+# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the rows, fields and order of `thread list`, which answers instead (one stderr line) when server-runtime.json names no live pid, or names an owner while no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA.
 # rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
 # rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
@@ -490,7 +490,7 @@ from urllib.parse import quote
 try:
     con = sqlite3.connect("file:%s?mode=ro" % quote(sys.argv[1]), uri=True, timeout=0)
     con.execute("SELECT 1 FROM sqlite_master").fetchall()
-except sqlite3.OperationalError as e:
+except sqlite3.Error as e:
     sys.exit(0 if "database is locked" in str(e) else 1)
 sys.exit(1)
 PY
