@@ -145,7 +145,9 @@ def private_check(main):
     """(the function that says why a folder is private, or None; the pattern of listed_paths())
 
     It needs both checks of the repository and every list they read. salus_marked() says yes to every folder when it cannot read one of its
-    lists, so asking about the main checkout shows that too. A main checkout that only holds a listed folder doesn't stop the run.
+    lists, so asking about the main checkout shows that too. A listed folder inside the main checkout leaves out only the main checkout when
+    it stands in a list of ~/.config/himmel/phi. In a list that salus_marked() reads (claude-codex, claude-glm) it still stops the run,
+    because salus_marked() then says yes to every worktree too.
     """
     try:
         salus = load('handover/chief-kit/salus_marked.py')
