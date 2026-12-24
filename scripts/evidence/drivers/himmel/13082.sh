@@ -16,8 +16,9 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 pre="${TMPDIR:?}/fence-allow.ts" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 cat > "$pre" <<'EOF'
-import { mock } from 'bun:test';
+import { mock, vi } from 'bun:test';
 import { resolve } from 'node:path';
+if (!('hoisted' in vi)) Object.assign(vi, { hoisted: <T>(f: () => T) => f(), mock: () => undefined, unstubAllEnvs: () => undefined });
 const target = resolve('scripts/jira/src/release/fence-ancestry.ts');
 const real = await import(target);
 mock.module(target, () => ({ ...real, walk: () => ({ stop: 'allow' }) }));
