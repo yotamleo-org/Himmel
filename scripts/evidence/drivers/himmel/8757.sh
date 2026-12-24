@@ -13,13 +13,12 @@ command -v python3 >/dev/null 2>&1 || { echo "setup: python3 is absent"; exit 2;
 
 w="$(mktemp -d "${TMPDIR:?}/ev-8757.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" TMPDIR="$w/tmp" GRAPHIFY_LEDGER="$w/egress.jsonl" CADENCE_ALERT_SEND_CMD=true \
-  CADENCE_ALERT_FILE="$w/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$w/dedupe" CADENCE_ALERT_SEND_FAILED_MARK="$w/alert-failed"
-export HIMMEL_CONFIG_DIR="$w/conf"
-unset HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH GRAPHIFY_OUT GRAPHIFY_PROMOTE_MIN_RETAIN_PCT
-unset OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL
-unset "${!ANTHROPIC_@}" "${!CLAUDE_CODE_USE_@}" "${!LQ_API_@}"
-mkdir -p "$HOME" "$HIMMEL_CONFIG_DIR" "$TMPDIR" "$w/bin" "$w/maps" "$w/c/notes" "$w/c/graphify-out"
+run() {
+  env -i PATH="$w/bin:$PATH" HOME="$w/home" TMPDIR="$w/tmp" HIMMEL_CONFIG_DIR="$w/conf" GRAPHIFY_LEDGER="$w/egress.jsonl" \
+    GRAPHIFY_MAP_BIN="$w/bin/graphify" CADENCE_ALERT_SEND_CMD=true CADENCE_ALERT_FILE="$w/alerts.log" \
+    CADENCE_ALERT_DEDUPE_DIR="$w/dedupe" CADENCE_ALERT_SEND_FAILED_MARK="$w/alert-failed" bash "$@"
+}
+mkdir -p "$w/home" "$w/conf" "$w/tmp" "$w/bin" "$w/maps" "$w/c/notes" "$w/c/graphify-out"
 printf '{ "graphify": { "semantic_api_ok": true } }\n' > "$w/conf/config.json"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$w/bin/claude"
 cat > "$w/bin/graphify" <<'STUB'
@@ -33,7 +32,6 @@ printf '# Graph Report - X\n\n' > "$report"
 printf '## Summary\n- 1 nodes\n' >> "$report"
 STUB
 chmod +x "$w/bin/claude" "$w/bin/graphify"
-export PATH="$w/bin:$PATH"
 
 write_graph() {
   python3 -c 'import json,sys
@@ -47,7 +45,7 @@ write_graph "$o/graph.json" 30
 printf '0.0.1\n' > "$o/.graphify_promoted_version"
 
 echo "== promote of a 1 node graph over 30 nodes, graphify 0.0.1 -> 0.9.0 =="
-GRAPHIFY_MAP_BIN="$w/bin/graphify" bash "$REFRESH" --name ev --corpus-root "$c" --backend ollama \
+run "$REFRESH" --name ev --corpus-root "$c" --backend ollama \
   --maps-dir "$w/maps" --title "ev Map" --slug ev-map --corpus-tag ev > "$w/promote.log" 2>&1
 rc=$?
 echo "exit=$rc live nodes=$(count "$o/graph.json")"
@@ -58,15 +56,15 @@ echo "== check: accept 100 nodes, cut to 7, accept again =="
 printf '{"notes/a.md": {"mtime": 0}}\n' > "$o/manifest.json"
 printf '%s\n' "$c" > "$o/.graphify_root"
 write_graph "$o/graph.json" 100
-bash "$CHECK" --out "$o" --accept-size > "$w/accept.log" 2>&1 || bad="$bad no-accept-command"
+run "$CHECK" --out "$o" --accept-size > "$w/accept.log" 2>&1 || bad="$bad no-accept-command"
 write_graph "$o/graph.json" 7
-bash "$CHECK" --out "$o" > "$w/cut.log" 2>&1
+run "$CHECK" --out "$o" > "$w/cut.log" 2>&1
 rc=$?
 echo "cut: exit=$rc"
 sed "s|$w|<scratch>|g" "$w/cut.log" | grep -E 'SHRUNK|accept-size|OK' | sed "s|$PWD|<repo>|g"
 [ "$rc" -eq 1 ] && grep -q 'SHRUNK .* 7 nodes.* 100' "$w/cut.log" || bad="$bad cut-not-reported"
-bash "$CHECK" --out "$o" --accept-size >/dev/null 2>&1
-bash "$CHECK" --out "$o" > "$w/after.log" 2>&1
+run "$CHECK" --out "$o" --accept-size >/dev/null 2>&1
+run "$CHECK" --out "$o" > "$w/after.log" 2>&1
 rc=$?
 echo "after accept: exit=$rc"
 [ "$rc" -eq 0 ] && ! grep -q SHRUNK "$w/after.log" || bad="$bad still-reported-after-accept"
