@@ -37,10 +37,10 @@ NS_M_SAVE="$M"; NS_PRS_SAVE="$(cat "$PRS_TSV")"; : > "$PRS_TSV"
 
 ns_mirror twenty
 mk ACME-2001 "To Do" Medium '[]' '["v1.0.1"]' '[]' "hook one" "Edit scripts/hooks/ns-hook.sh only."
-for n in 2002 2003; do mk "HIMMEL-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "ns $n" "Edit scripts/lib/ns$n.sh only."; done
+for n in 2002 2003; do mk "ACME-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "ns $n" "Edit scripts/lib/ns$n.sh only."; done
 mk ACME-2004 "To Do" Medium '[]' '["v1.0.1"]' '["blocked by ACME-2030"]' "blocked live" "Edit scripts/lib/ns2004.sh only."
 mk ACME-2005 "To Do" Medium '[]' '["v1.0.1"]' '["blocked by ACME-2006"]' "blocked by a row" "Edit scripts/lib/ns2005.sh only."
-n=2006; while [ "$n" -le 2020 ]; do mk "HIMMEL-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "ns $n" "Edit scripts/lib/ns$n.sh only."; n=$((n + 1)); done
+n=2006; while [ "$n" -le 2020 ]; do mk "ACME-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "ns $n" "Edit scripts/lib/ns$n.sh only."; n=$((n + 1)); done
 mk ACME-2030 "Done" Medium '[]' '[]' '[]' "blocker" "Edit scripts/lib/ns2030.sh only."
 printf 'ACME-2002 Done\nACME-2003 !\nACME-2030 In Progress\n' > "$NS_STATUS"
 NS_M="$M"
@@ -98,7 +98,7 @@ const a = process.argv.slice(2);
 if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('CORE ' + k + ' label core');
 else { for (const k of a.slice(a.indexOf('--mirror') + 2)) console.log('NO-SPEC ' + k); process.exit(1); }
 EOF
-for n in 2201 2202; do mk "HIMMEL-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "core $n" "Edit scripts/lib/ns$n.sh only."; done
+for n in 2201 2202; do mk "ACME-$n" "To Do" Medium '[]' '["v1.0.1"]' '[]' "core $n" "Edit scripts/lib/ns$n.sh only."; done
 printf 'ACME-2201 Done\n' > "$NS_STATUS"
 nsd="$(NEXT_DISPATCH_JIRA_CLI="$NS/core.js" ns_run "$M" 0 --top 1)"
 has "11797: a live Done core ticket gives its slot to the next DESIGN row" "$nsd" "DESIGN	ACME-2202	"
