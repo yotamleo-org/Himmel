@@ -1334,5 +1334,83 @@ other_commit clip.md "$(ago 0)"
 seed_seen "$(ago 60)" notes.md
 assert_has "T83 backdated commits do not hide an older commit that held the note" "vault-stall: ok (1 staged, newest commit 0m old, 0 stuck)" "$(run_sut)"
 
+checked_vault
+printf '%s\tshellcheck\t%s\n' "$(ago 600)" "$V" >"$S/remediated.tsv"
+chmod 000 "$S/remediated.tsv"
+if [ -r "$S/remediated.tsv" ]; then echo "SKIP T89 an unreadable repair record (this user reads every file)"; else
+    assert_unchecked "T89 a repair record that cannot be read" "$(run_sut)"
+fi
+chmod 600 "$S/remediated.tsv"
+
+standing_alert() {
+    HOME="$TMP/home" CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/dedupe" CADENCE_ALERT_SEND_CMD="$TMP/sender.sh" \
+        bash "$ROOT/scripts/luna/cadence-alert.sh" fail vault-stall "an earlier stall" >/dev/null 2>&1
+    mark="$(find "$TMP/dedupe" -type f)"
+}
+stage_scratch="handovers/u/himmel/.focus-stage.bBmrmZ/s.json"
+reads_vault() {
+    checked_vault
+    [ "$1" = alone ] || { mkdir -p "$V/${stage_scratch%/*}"; echo '{}' >"$V/$stage_scratch"; }
+    standing_alert
+}
+stage_again() {
+    git -C "$V" reset -q; git -C "$V" add notes.md
+    [ ! -e "$V/$stage_scratch" ] || git -C "$V" add -f "$stage_scratch"
+    seed_seen "$(ago 180)" notes.md
+}
+READ_TOOLS="git awk tr tail cksum cut mktemp date"
+mkdir -p "$TMP/readbin"
+for t in $READ_TOOLS; do
+    cat >"$TMP/readbin/$t" <<SHIM
+#!/usr/bin/env bash
+i=1 n=$t
+case "\$n \$*" in "git "*"diff --cached"*) n=index ;; esac
+while ! { set -C; true >"\$READ_LOG/\$n.\$i"; } 2>/dev/null; do i=\$((i + 1)); done
+if [ "\$FAIL_READ" = "\$n.\$i" ]; then exit 128; fi
+exec "$(command -v "$t")" "\$@"
+SHIM
+    chmod +x "$TMP/readbin/$t"
+done
+run_failing() {
+    rm -rf "$TMP/reads"; mkdir -p "$TMP/reads"
+    READ_LOG="$TMP/reads" FAIL_READ="$1" PATH="$TMP/readbin:$PATH" run_sut
+}
+fail_each() {
+    local r
+    wrong="" tried=0
+    for r in "$@"; do
+        stage_again
+        out="$(run_failing "$r")"
+        tried=$((tried + 1))
+        case "$out" in *"vault-stall: ok"*) wrong="$wrong$r says ok; " ;; esac
+        [ -f "$mark" ] || { wrong="$wrong$r clears the alert; "; standing_alert; }
+    done
+}
+
+reads_vault alone; stage_again
+out="$(run_failing none)"
+assert_has "T90 control: with every read working the note is a STALL" "1 staged, newest commit 0m old, 1 stuck, oldest 180m)" "$out"
+reads="$(find "$TMP/reads" -type f -name 'index.*' -exec basename {} \; | sort)"
+# shellcheck disable=SC2086  # one word per read
+fail_each $reads
+assert_eq "T90 a failed read of the index never makes a stuck note ok or clears its alert" "" "$wrong"
+assert_eq "T90 setup: the index was read" "yes" "$([ "$tried" -gt 0 ] && echo yes || echo no)"
+
+reads_vault beside; stage_again
+out="$(run_failing none)"
+assert_has "T91 control: the focus-stage path is unstaged" "unstaged 1 focus-stage path" "$out"
+assert_has "T91 control: and the note left is alerted" "stall-but-pre-commit-passes (1 staged, 180m)" "$out"
+reads="$(find "$TMP/reads" -type f -exec basename {} \; | sort)"
+# shellcheck disable=SC2086  # one word per tool
+assert_eq "T91 setup: the pass reads through each of the tools" "$(printf '%s\n' index $READ_TOOLS | sort | tr '\n' ' ')" \
+    "$(printf '%s\n' "$reads" | sed 's/\.[0-9]*$//' | sort -u | tr '\n' ' ')"
+# shellcheck disable=SC2046  # one word per read
+fail_each $(printf '%s\n' "$reads" | grep '^index')
+assert_eq "T91 nor does one while focus-stage paths are unstaged" "" "$wrong"
+# shellcheck disable=SC2046  # one word per read
+fail_each $(printf '%s\n' "$reads" | grep -v '^index')
+assert_eq "T92 nor does any other read of the pass, each failed alone" "" "$wrong"
+echo "T92 tried $tried reads"
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi
