@@ -1050,6 +1050,9 @@ gone "20g a backup folder in the temp folder holds no .env" "$H" "$bid"
 H="$V/h-nodb"; vhome "$H"
 bid=$(vpre "$H" unreadable)
 kept "20h an unreadable account database keeps the full backup" "$H" "$bid"
+H="$V/h-nodb-temp"; vhome "$H"
+bid=$(VTMP="$V" vpre "$H" unreadable)
+gone "20h unless the backup folder is in the temp folder" "$H" "$bid"
 H="$V/h-named"; vhome "$H"
 bid=$(v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script test 2>/dev/null)
 kept "20i a named .env is backed up in a scratch home" "$H" "$bid"

@@ -17,12 +17,12 @@ function leftOut(envFile, backupDir, env = process.env) {
   if (!envFile || !fs.existsSync(envFile)) return false;
   const named = env.HIMMEL_CONFIG_AUDIT_ENV_FILE;
   if (named && real(named) === real(envFile)) return false;
-  let account;
-  try { account = os.userInfo().homedir; } catch { return false; }
-  if (!account) return false;
-  const home = real(env.HOME || account);
-  if (home === real(account) && !under(real(backupDir), real(os.tmpdir()))) return false;
-  return !under(real(envFile), home);
+  let account = '';
+  try { account = os.userInfo().homedir; } catch {}
+  const home = env.HOME || account;
+  const inTemp = under(real(backupDir), real(os.tmpdir()));
+  if (!inTemp && (!account || real(home) === real(account))) return false;
+  return !home || !under(real(envFile), real(home));
 }
 
 function note(envFile) {
