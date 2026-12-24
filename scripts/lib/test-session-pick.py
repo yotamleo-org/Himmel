@@ -671,32 +671,76 @@ class Command(Case):
         self.assertIn('sessions taken: 2\n', text)
         self.assertIn('  marked or changed during the run: 1\n', text)
 
-    def test_file_list_replaced_before_the_write_fails(self):
-        out, real = os.path.join(self.w.home, 'list.txt'), os.fdopen
+    def test_file_list_replaced_when_the_write_fails(self):
+        home, fdopen, unlink = self.w.home, os.fdopen, os.unlink
+        for moment in ('write', 'unlink'):
+            with self.subTest(moment=moment):
+                out = os.path.join(home, f'{moment}.txt')
 
-        class Full:
-            def __init__(self, *args):
-                self.file = real(*args)
+                def swap(now, out=out, moment=moment):
+                    if now == moment:
+                        os.replace(write(os.path.join(home, 'other'), 'of another process'), out)
 
-            def __enter__(self):
-                return self
+                class Full:
+                    def __init__(self, *args):
+                        self.file = fdopen(*args)
 
-            def __exit__(self, *_):
-                self.file.close()
+                    def __enter__(self):
+                        return self
 
-            def fileno(self):
-                return self.file.fileno()
+                    def __exit__(self, *_):
+                        self.file.close()
 
-            def write(self, _):
-                os.replace(write(out + '.other', 'of another process'), out)
-                raise OSError(28, 'made up')
+                    def fileno(self):
+                        return self.file.fileno()
 
-        with mock.patch.object(pick.os, 'fdopen', Full):
+                    def write(self, _, swap=swap):
+                        swap('write')
+                        raise OSError(28, 'made up')
+
+                def late(path, swap=swap):
+                    swap('unlink')
+                    unlink(path)
+
+                with mock.patch.object(pick.os, 'fdopen', Full), mock.patch.object(pick.os, 'unlink', late):
+                    rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+                self.assertEqual((rc, text), (2, ''))
+                self.assertTrue(os.path.exists(out), 'the file of another process was deleted')
+                with open(out) as f:
+                    self.assertEqual(f.read(), 'of another process')
+
+    def test_file_list_when_a_call_of_the_system_fails(self):
+        out, before = os.path.join(self.w.home, 'list.txt'), sorted(os.listdir(self.w.home))
+        for call in ('fstat', 'fdopen'):
+            with self.subTest(call=call):
+                with mock.patch.object(pick.os, call, side_effect=OSError(5, 'made up')):
+                    rc = self.command('--use', 'numbers', *self.span, '--files', out)[0]
+                stands = os.path.lexists(out)
+                if stands:
+                    os.unlink(out)
+                self.assertEqual(stands, rc == 0, 'a list stands exactly when the command ends with 0')
+                self.assertEqual(sorted(os.listdir(self.w.home)), before)
+
+    def test_file_list_on_a_drive_without_second_names(self):
+        out, before = os.path.join(self.w.home, 'list.txt'), sorted(os.listdir(self.w.home))
+        with mock.patch.object(pick.os, 'link', side_effect=PermissionError(1, 'made up')):
             rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
         self.assertEqual((rc, text), (2, ''))
-        self.assertTrue(os.path.exists(out), 'the file of another process was deleted')
+        self.assertEqual(sorted(os.listdir(self.w.home)), before)
+
+    def test_file_list_whose_name_is_taken_during_the_choice(self):
+        out, real = os.path.join(self.w.home, 'list.txt'), pick.select
+
+        def select(*args, **options):
+            write(out, 'of another process')
+            return real(*args, **options)
+
+        with mock.patch.object(pick, 'select', select):
+            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+        self.assertEqual((rc, text), (2, ''))
         with open(out) as f:
             self.assertEqual(f.read(), 'of another process')
+        self.assertEqual([name for name in os.listdir(self.w.home) if name.startswith('list.txt')], ['list.txt'])
 
     def test_file_list_that_cannot_be_written_in_full(self):
         out = os.path.join(self.w.home, 'list.txt')
