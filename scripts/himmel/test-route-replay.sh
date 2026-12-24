@@ -24,6 +24,9 @@ go vet "$pkg/..." || exit 1
 CGO_ENABLED=1 go test -race -count=1 "$pkg/..." || exit 1
 
 fx="$pkg/testdata"
+for pinned in usage-preflight.sh usage-lift.sh usage-cache-identity.sh; do
+    grep -qF "\"scripts/lib/$pinned\"" "$fx/pins.json" || { echo "FAIL: testdata/pins.json does not pin scripts/lib/$pinned"; exit 1; }
+done
 run() { go run "$pkg/cmd/route-replay" -fixtures "$fx" -corpus "$fx/samples" -repo "$repo"; }
 a="$(run)" || { printf '%s\n' "$a"; echo "FAIL: the replay of the committed fixtures is red"; exit 1; }
 b="$(run)" || exit 1

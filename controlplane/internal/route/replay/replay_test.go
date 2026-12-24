@@ -188,6 +188,33 @@ func TestRedCases(t *testing.T) {
 		{"a changed recorded route rule", "route line", func(t *testing.T, _, c string) {
 			edit(t, c, "route-ledger.jsonl", `"rule":"H1"`, `"rule":"F-J1"`)
 		}},
+		{"a changed route model", "route line", func(t *testing.T, _, c string) {
+			edit(t, c, "route-ledger.jsonl", `"rule":"H1","table_version":"2026-11-28.1","model":"claude-haiku-5-5"`, `"rule":"H1","table_version":"2026-11-28.1","model":"some-other-model"`)
+		}},
+		{"a route row without its class", "route rule H1: demonstrated coverage lost", func(t *testing.T, _, c string) {
+			edit(t, c, "route-ledger.jsonl", `,"class":"leaf"`, "")
+		}},
+		{"a disposition naming no rule case", "covered by a rule case", func(t *testing.T, fx, _ string) {
+			edit(t, fx, "dispositions.json", "route-rule-fixture-E1", "route-rule-fixture-E9")
+		}},
+		{"a rule case its table does not give", "route rule case route-rule-fixture-E1", func(t *testing.T, fx, _ string) {
+			edit(t, fx, "route/rule-cases.jsonl", `"class":"leaf-high"`, `"class":"leaf"`)
+		}},
+		{"no eligible history without rule cases", "route rule F-J1: no eligible row", func(t *testing.T, fx, c string) {
+			edit(t, fx, "dispositions.json", `"route_no_eligible_history": false`, `"route_no_eligible_history": true`)
+			edit(t, fx, "route/coverage.json", `"F-J1", "H1", "X1"`, "")
+			p := filepath.Join(c, "route-ledger.jsonl")
+			b, _ := os.ReadFile(p)
+			s := strings.NewReplacer(`"2026-11-28.1"`, `"2099-01-01.1"`, `"2026-12-01.1"`, `"2099-01-01.1"`).Replace(string(b))
+			os.WriteFile(p, []byte(s), 0o644)
+		}},
+		{"a listed station that explains every row", "nothing was replayed", func(t *testing.T, fx, c string) {
+			edit(t, fx, "dispositions.json", `"bbbbbbbbbbbbbbbb"`, `"bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa"`)
+			p := filepath.Join(c, "cadence-ledger.jsonl")
+			b, _ := os.ReadFile(p)
+			s := strings.NewReplacer(`"verdict":"PROCEED"`, `"verdict":"BANK-STALE"`, `"verdict":"BANK-STALE"`, `"verdict":"PROCEED"`).Replace(string(b))
+			os.WriteFile(p, []byte(s), 0o644)
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

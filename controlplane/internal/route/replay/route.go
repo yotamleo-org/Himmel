@@ -14,7 +14,19 @@ type RouteFixtures struct {
 	Candidates map[string][]string // table_version -> blob sha256 list
 	Tables     map[string]tableDoc // blob sha256 -> table
 	LiveRules  map[string]bool
-	Baseline   []string // rules whose coverage was demonstrated and must not be lost
+	Baseline   []string                     // rules whose coverage was demonstrated and must not be lost
+	Models     map[string]map[string]string // table_version -> class -> model
+	RuleCases  []RuleCase
+}
+
+// RuleCase is a frozen table-only decision for a rule the corpus cannot replay.
+type RuleCase struct {
+	Name  string `json:"name"`
+	Table string `json:"table"`
+	Kind  string `json:"kind"`
+	Rule  string `json:"rule"`
+	Class string `json:"class"`
+	Model string `json:"model"`
 }
 
 type tableDoc struct {
@@ -49,6 +61,13 @@ func loadRoute(dir string) (*RouteFixtures, error) {
 		return nil, err
 	}
 	rf.Baseline = base.Rules
+	if err := readJSON(dir, "route/models.json", &rf.Models); err != nil {
+		return nil, err
+	}
+	var err error
+	if rf.RuleCases, err = jsonl[RuleCase](dir, "route/rule-cases.jsonl"); err != nil {
+		return nil, err
+	}
 	for _, v := range sortedKeys(rf.Candidates) {
 		for _, sum := range rf.Candidates[v] {
 			b, err := readIn(dir, "route/tables/"+sum+".json")
@@ -72,14 +91,45 @@ func loadRoute(dir string) (*RouteFixtures, error) {
 	return rf, nil
 }
 
-type tableOut struct{ Rule, Class string }
+// checkRuleCases lists every rule case whose frozen table does not give the decision it names.
+func (rf *RouteFixtures) checkRuleCases() []string {
+	var bad []string
+	for _, c := range rf.RuleCases {
+		t, ok := rf.Tables[c.Table]
+		if !ok {
+			bad = append(bad, fmt.Sprintf("route rule case %s: no frozen table %s", c.Name, c.Table))
+			continue
+		}
+		got, _ := tableOnly(t, c.Kind, rf.Models[t.Version])
+		if want := (tableOut{c.Rule, c.Class, c.Model}); got != want || c.Model == "" {
+			bad = append(bad, fmt.Sprintf("route rule case %s: table-only gives %+v, the case expects %+v", c.Name, got, want))
+		}
+	}
+	return bad
+}
+
+// ruleCovered reports whether names lists at least one case and every one exists for rule.
+func (rf *RouteFixtures) ruleCovered(rule string, names []string) bool {
+	have := map[string]bool{}
+	for _, c := range rf.RuleCases {
+		have[c.Name] = have[c.Name] || c.Rule == rule
+	}
+	for _, n := range names {
+		if !have[n] {
+			return false
+		}
+	}
+	return len(names) > 0
+}
+
+type tableOut struct{ Rule, Class, Model string }
 
 // tableOnly is the table-only decision: the first row that takes the asked kind.
-func tableOnly(t tableDoc, kind string) (tableOut, bool) {
+func tableOnly(t tableDoc, kind string, models map[string]string) (tableOut, bool) {
 	for _, r := range t.Rows {
 		for _, k := range r.Kinds {
 			if k == kind {
-				return tableOut{r.ID, r.Today.Class}, true
+				return tableOut{r.ID, r.Today.Class, models[r.Today.Class]}, true
 			}
 		}
 	}
@@ -91,6 +141,7 @@ type RouteReport struct {
 	Rows, Ask, Eligible, Incomplete, Ambiguous, Unmatched int
 	IncompleteBy                                          map[string]int
 	EligibleByVersion, EligibleByRule                     map[string]int
+	Excused                                               map[string][]string // rule -> the rule cases that stand in for it
 	Status                                                string
 	Failures                                              []string
 }
@@ -101,7 +152,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 	if err != nil {
 		return nil, fmt.Errorf("route ledger: %w", err)
 	}
-	rep := &RouteReport{IncompleteBy: map[string]int{}, EligibleByVersion: map[string]int{}, EligibleByRule: map[string]int{}}
+	rep := &RouteReport{IncompleteBy: map[string]int{}, EligibleByVersion: map[string]int{}, EligibleByRule: map[string]int{}, Excused: map[string][]string{}}
 	seenRule := map[string]bool{}
 	for i, m := range rows {
 		rep.Rows++
@@ -111,9 +162,9 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		rep.Ask++
 		rule, ver, rid := str(m, "rule"), str(m, "table_version"), str(m, "route_id")
 		asked, _ := m["asked"].(map[string]any)
-		kind := str(asked, "kind")
+		kind, class, model := str(asked, "kind"), str(m, "class"), str(m, "model")
 		inc := func(why string) { rep.Incomplete++; rep.IncompleteBy[why]++ }
-		if rule == "" || ver == "" || rid == "" || kind == "" || str(m, "model") == "" {
+		if rule == "" || ver == "" || rid == "" || kind == "" || class == "" || model == "" {
 			inc("missing_field")
 			continue
 		}
@@ -130,7 +181,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		var outs []tableOut
 		okAll := true
 		for _, sum := range cands {
-			o, ok := tableOnly(fx.Route.Tables[sum], kind)
+			o, ok := tableOnly(fx.Route.Tables[sum], kind, fx.Route.Models[ver])
 			okAll = okAll && ok
 			outs = append(outs, o)
 		}
@@ -142,13 +193,16 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 			rep.Ambiguous++
 			continue
 		}
+		if outs[0].Model == "" {
+			inc("no_model_for_class")
+			continue
+		}
 		rep.Eligible++
 		rep.EligibleByVersion[ver]++
 		rep.EligibleByRule[rule]++
-		recClass := str(m, "class")
-		if outs[0].Rule != rule || (recClass != "" && outs[0].Class != recClass) {
+		if rec := (tableOut{rule, class, model}); outs[0] != rec {
 			rep.Unmatched++
-			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: recorded rule %s class %q, table-only %s %q", lines[i], rule, recClass, outs[0].Rule, outs[0].Class))
+			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: recorded %+v, table-only %+v", lines[i], rec, outs[0]))
 		}
 	}
 	switch {
@@ -159,12 +213,18 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		rep.Failures = append(rep.Failures, "route: zero eligible rows and no no_eligible_history disposition")
 	default:
 		rep.Status = "pass"
-		for _, rule := range sortedKeys(seenRule) {
-			if rep.EligibleByRule[rule] == 0 && len(fx.Disp.RouteMissing[rule]) == 0 && !fx.Route.LiveRules[rule] {
-				rep.Failures = append(rep.Failures, "route rule "+rule+": no eligible row and no missing_corpus disposition")
-			}
+	}
+	for _, rule := range sortedKeys(seenRule) {
+		if rep.EligibleByRule[rule] > 0 || fx.Route.LiveRules[rule] {
+			continue
+		}
+		if names := fx.Disp.RouteMissing[rule]; fx.Route.ruleCovered(rule, names) {
+			rep.Excused[rule] = names
+		} else {
+			rep.Failures = append(rep.Failures, "route rule "+rule+": no eligible row and no missing_corpus disposition covered by a rule case")
 		}
 	}
+	rep.Failures = append(rep.Failures, fx.Route.checkRuleCases()...)
 	for _, rule := range fx.Route.Baseline {
 		if rep.EligibleByRule[rule] == 0 {
 			rep.Failures = append(rep.Failures, "route rule "+rule+": demonstrated coverage lost")
@@ -177,7 +237,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 }
 
 func (r *RouteReport) write(sb *strings.Builder) {
-	fmt.Fprintf(sb, "route: rows=%d ask=%d eligible=%d incomplete=%d ambiguous_table=%d unmatched=%d status=%s\n",
+	fmt.Fprintf(sb, "route: rows=%d ask=%d eligible=%d incomplete=%d ambiguous_table=%d unmatched=%d compared=rule,class,model status=%s\n",
 		r.Rows, r.Ask, r.Eligible, r.Incomplete, r.Ambiguous, r.Unmatched, r.Status)
 	for _, k := range sortedKeys(r.IncompleteBy) {
 		fmt.Fprintf(sb, "  incomplete.%s=%d\n", k, r.IncompleteBy[k])
@@ -187,5 +247,8 @@ func (r *RouteReport) write(sb *strings.Builder) {
 	}
 	for _, k := range sortedKeys(r.EligibleByRule) {
 		fmt.Fprintf(sb, "  eligible.rule.%s=%d\n", k, r.EligibleByRule[k])
+	}
+	for _, k := range sortedKeys(r.Excused) {
+		fmt.Fprintf(sb, "  missing_corpus.rule.%s=%s\n", k, strings.Join(r.Excused[k], ","))
 	}
 }

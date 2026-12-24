@@ -293,8 +293,11 @@ func ReplayCadence(b []byte, fx *Fixtures, adm Admitter) (*CadenceReport, error)
 	for _, c := range CadenceClasses {
 		cr := rep.Class[c]
 		switch {
-		case cr.Eligible > 0:
+		case cr.Matched > 0:
 			cr.Status = "replayed"
+		case cr.Eligible > 0:
+			cr.Status = "FAIL"
+			rep.Failures = append(rep.Failures, "cadence class "+c+": no eligible row matches the projection, so nothing was replayed")
 		case len(fx.Disp.CadenceMissing[c]) > 0 && fx.parityCovers(fx.Disp.CadenceMissing[c]):
 			cr.Status = "missing_corpus"
 			missing++

@@ -1,7 +1,7 @@
 package replay
 
-// Admitter is the decision engine seam. The S3 engine is linked behind it
-// when it lands; until then ReferenceAdmitter is the offline reference.
+// Admitter is the decision engine seam. The Go route engine is not linked
+// behind it; ReferenceAdmitter is the offline reference.
 type Admitter interface {
 	// Admit returns the full admission token for an input whose legacy
 	// projection is legacy, and a reason code when it differs.

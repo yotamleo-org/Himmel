@@ -296,10 +296,25 @@ func (fx *Fixtures) parityCovers(names []string) bool {
 	return true
 }
 
+// knobExplains reports whether another CADENCE_USAGE_MAX_PCT or _MAX_AGE can turn got into recorded.
+func knobExplains(in Input, recorded, got string) bool {
+	if recorded == BankUnk || got == BankUnk {
+		return false
+	}
+	if recorded == BankStale || got == BankStale {
+		return in.Age > 0
+	}
+	top := max(in.FiveHour.V, in.SevenDay.V)
+	if got == SkippedBnk {
+		return top >= maxPct
+	}
+	return top > 0
+}
+
 // explain names the closed-list reason a legacy mismatch is allowed to carry.
 func (fx *Fixtures) explain(r cadenceRow, got string) string {
 	for _, a := range fx.Disp.EnvStations {
-		if a == r.account {
+		if a == r.account && knobExplains(r.in, r.recorded, got) {
 			return "env_unrecorded"
 		}
 	}

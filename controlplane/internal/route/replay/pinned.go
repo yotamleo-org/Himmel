@@ -204,6 +204,8 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 		lane = "openrouter"
 	case strings.Contains(e, "claudex lane"):
 		lane = "claudex"
+	case s.Lane != "native":
+		return "", "", fmt.Errorf("pinned program named no known lane for a %s case: %s", s.Lane, e)
 	}
 	return tok, lane, nil
 }

@@ -1,9 +1,9 @@
 {"event":"ask","route_id":"r00000000001","rule":"F-J1","table_version":"2026-11-28.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z","class":"judge"}
 {"event":"ask","route_id":"r00000000002","rule":"F-J1","table_version":"2026-11-28.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z","class":"judge"}
 {"event":"ask","route_id":"r00000000003","rule":"H1","table_version":"2026-11-28.1","model":"claude-haiku-5-5","effort":"high","asked":{"kind":"extract"},"time":"2026-11-04T10:00:00.500Z","class":"leaf"}
-{"event":"ask","route_id":"r00000000004","rule":"E1","table_version":"2026-11-28.1","model":"claude-haiku-5-5","effort":"high","asked":{"kind":"edit-list"},"time":"2026-11-04T10:00:00.500Z"}
-{"event":"ask","route_id":"r00000000005","rule":"L1","table_version":"2026-11-28.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"dispatch"},"time":"2026-11-04T10:00:00.500Z"}
-{"event":"ask","route_id":"r00000000006","rule":"F-J1","table_version":"2099-01-01.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z"}
-{"event":"ask","route_id":"r00000000007","rule":"F-J1","table_version":"2026-11-28.1","model":"","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z"}
+{"event":"ask","route_id":"r00000000004","rule":"E1","table_version":"2026-11-28.1","model":"claude-haiku-5-5","effort":"high","asked":{"kind":"edit-list"},"time":"2026-11-04T10:00:00.500Z","class":"leaf-high"}
+{"event":"ask","route_id":"r00000000005","rule":"L1","table_version":"2026-11-28.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"dispatch"},"time":"2026-11-04T10:00:00.500Z","class":"standard"}
+{"event":"ask","route_id":"r00000000006","rule":"F-J1","table_version":"2099-01-01.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z","class":"judge"}
+{"event":"ask","route_id":"r00000000007","rule":"F-J1","table_version":"2026-11-28.1","model":"","effort":"high","asked":{"kind":"judge"},"time":"2026-11-04T10:00:00.500Z","class":"judge"}
 {"event":"refusal","refusal":"mismatch","route_id":"r00000000008","rule":"F-J1","table_version":"2026-11-28.1","asked":{"kind":"judge"}}
 {"event":"ask","route_id":"r00000000009","rule":"X1","table_version":"2026-12-01.1","model":"claude-opus-5-5","effort":"high","asked":{"kind":"review"},"time":"2026-11-04T10:00:00.500Z","class":"review"}

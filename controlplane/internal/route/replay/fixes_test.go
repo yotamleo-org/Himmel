@@ -81,6 +81,45 @@ func TestLiftExplainsNoBurstGap(t *testing.T) {
 	}
 }
 
+func TestKnobExplainsOnlyWhatItCanCause(t *testing.T) {
+	num := func(v float64) Reading { return Reading{State: 1, V: v} }
+	for _, tc := range []struct {
+		name, recorded, got string
+		in                  Input
+		want                bool
+	}{
+		{"a lower percent limit", SkippedBnk, Proceed, Input{FiveHour: num(80), SevenDay: num(80), Age: 30}, true},
+		{"a higher percent limit", Proceed, SkippedBnk, Input{FiveHour: num(100), Age: 30}, true},
+		{"a skip that no percent limit caused", Proceed, SkippedBnk, Input{SevenDay: num(50), Age: 30}, false},
+		{"a lower age limit", BankStale, Proceed, Input{FiveHour: num(20), Age: 30}, true},
+		{"a reading of this second", BankStale, Proceed, Input{FiveHour: num(20)}, false},
+		{"an unknown bank", BankUnk, Proceed, Input{FiveHour: num(20), Age: 30}, false},
+	} {
+		if got := knobExplains(tc.in, tc.recorded, tc.got); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestUnknownLaneWordingIsRefused(t *testing.T) {
+	repo := t.TempDir()
+	for _, d := range []string{"scripts/lib", "scripts/lanes"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "scripts/lib/usage-preflight.sh"), []byte("echo reworded >&2\necho PROCEED\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sp := &ScriptPinned{repo: repo, scratch: t.TempDir()}
+	if _, _, err := sp.Run(Snapshot{Lane: "claudex", Platform: "linux", Claudex: "funded"}); err == nil || !strings.Contains(err.Error(), "no known lane") {
+		t.Fatalf("a claudex case with unknown wording was read as native: %v", err)
+	}
+	if _, lane, err := sp.Run(Snapshot{Lane: "native", Platform: "linux"}); err != nil || lane != "native" {
+		t.Fatalf("native case: %q %v", lane, err)
+	}
+}
+
 func TestLostCoverageIsRedWithoutEligibleRows(t *testing.T) {
 	fx := &Fixtures{Route: &RouteFixtures{Baseline: []string{"X1"}}, Disp: Dispositions{RouteNoEligible: true}}
 	rep, err := ReplayRoute(nil, fx)

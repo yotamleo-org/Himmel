@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// GoDecider is the Go-only decision seam. The S3 engine is linked behind it
-// when it lands; ReferenceGo is the offline reference until then.
+// GoDecider is the Go-only decision seam. The Go route engine is not linked
+// behind it; ReferenceGo is the offline reference.
 type GoDecider interface {
 	Decide(input json.RawMessage) (string, error)
 }
