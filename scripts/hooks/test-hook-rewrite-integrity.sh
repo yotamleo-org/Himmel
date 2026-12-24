@@ -3155,6 +3155,15 @@ else
   bad "R10047-1: allowed=$PAR_ALLOWED pins=$(pins_current) denied:$PAR_DENIED $(cat "$FX"/par.*.err | head -3)"
 fi
 
+twenty r47p
+git -C "$FX_PROJ" pack-refs --all
+par_hooks "$SLOW_BIN" s47 "${HOOKS47[@]}"
+if [ ! -e "$FX_GIT/$FX_REF" ] && [ "$PAR_ALLOWED" -eq 20 ] && [ "$(pins_current)" -eq 20 ]; then
+  ok "R10047-10: the same 20 at once are allowed when git has packed its refs"
+else
+  bad "R10047-10: allowed=$PAR_ALLOWED pins=$(pins_current) denied:$PAR_DENIED $(cat "$FX"/par.*.err | head -3)"
+fi
+
 twenty r47t
 printf '# tampered\n' >> "$FX_PROJ/scripts/hooks/h7.sh"
 OLD7="$(record_pin "$R47" scripts/hooks/h7.sh)"
@@ -3217,6 +3226,21 @@ EOF
 launch_moving
 expect_deny "R10047-4: a record that never stops moving is denied after bounded retries" 'before the record changed again (4 tries)'
 expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-4: nothing was written for the denied hook"
+
+moving r47r
+sed 's/merge-base --is-ancestor/--find-object=/' "$FX/bin/git" > "$FX/bin/git.next"
+cat "$FX/bin/git.next" > "$FX/bin/git"
+D47="$(git -C "$FX_PROJ" commit-tree "$A47^{tree}" -m rewritten)"
+cat > "$FX/move.sh" <<EOF
+[ -e "$FX/moved" ] && exit 0
+: > "$FX/moved"
+"$REAL_GIT" -C "$FX_PROJ" update-ref "$FX_REF" "$D47"
+EOF
+launch_moving
+if [ -e "$FX/moved" ]; then ok "R10047-9: the ref was replaced after the last read"; else bad "R10047-9: the ref was never replaced"; fi
+expect_deny "R10047-9: a hook whose commit left the ref before the write is denied" 'disk bytes are not on the first-parent anchor line'
+expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-9: the pin stays"
+if [ "$(record_anchor "$R47")" = "$A47" ]; then ok "R10047-9: the anchor stays"; else bad "R10047-9: anchor=$(record_anchor "$R47") want=$A47"; fi
 
 fixture r47s
 A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"

@@ -464,6 +464,24 @@ function repinBasis(current, relPath) {
   return JSON.stringify([current.anchor, current.anchor_ref, current.git_dir, (recordPins(current) || {})[relPath]]);
 }
 
+function anchorTipNow(gitDir, ref) {
+  const inPacked = (text) => {
+    const end = text.indexOf(` ${ref}\n`);
+    return end < 0 ? '' : text.slice(text.lastIndexOf('\n', end) + 1, end);
+  };
+  for (const [file, pick] of [[ref, (text) => text.trim()], ['packed-refs', inPacked]]) {
+    let sha = '';
+    try {
+      sha = pick(fs.readFileSync(path.join(gitDir, file), 'utf8'));
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+    }
+    if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha)) return sha;
+    break;
+  }
+  return gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', ref]));
+}
+
 function underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, write) {
   const lockDir = acquireRecordLock(recordPath);
   try {
@@ -523,6 +541,7 @@ function resolveMismatchInner(context) {
 
     const basis = repinBasis(current, relPath);
     const outcome = underRecordLock({ recordPath, sessionId, record, relPath, actual, basis }, (held) => {
+      if (anchorTipNow(gitDir, current.anchor_ref) !== tip) return RECORD_MOVED;
       const next = { ...held, pins: { ...recordPins(held), [relPath]: actual }, anchor: tip };
       try {
         persistIntegrityRecord(recordPath, next);
