@@ -49,13 +49,14 @@ EOF
 BAD="$B/TEST-8-N8-no-prior-art.md"
 printf '# a brief with no prior art line\n' > "$BAD"
 
+unset SUPPORTED_MODELS_FILE
 MODELS="$HERE/../../lib/supported-models.sh"
-current() { bash "$MODELS" list --current --family "$1" | sed -n 1p; }
-OPUS=$(current opus)
-SONNET=$(current sonnet)
+current() { bash "$MODELS" list --current --family "$@" | sed -n 1p; }
+OPUS=$(current opus --lane none)
+SONNET=$(current sonnet --lane none)
 FABLE=$(current fable)
 GPT=$(current gpt)
-RETIRED=$(bash "$MODELS" list --family sonnet | grep -vxF -- "$SONNET" | sed -n 1p)
+RETIRED=$(bash "$MODELS" list --family sonnet | grep -vxF -f <(bash "$MODELS" list --current --family sonnet) | sed -n 1p)
 for id in "$OPUS" "$SONNET" "$FABLE" "$GPT" "$RETIRED"; do
     [ -n "$id" ] || { echo "FAIL the registry gives no model for a fixture"; exit 1; }
 done
@@ -186,6 +187,9 @@ cat > "$TMP/lanes.json" <<'EOF'
  "models":[{"id":"claude-opus-9","family":"opus","line":"claude:opus","version":"9","status":"current"},
   {"id":"claude-opus-9-1","family":"opus","line":"claude:opus-lane","version":"9.1","status":"current","lanes":["openrouter"]}]}
 EOF
+SUPPORTED_MODELS_FILE="$TMP/lanes.json" run --brief "$GOOD" --chief chief-A --model claude-opus-9 --decision 921 --line "$LINE"
+check "a model bound to no lane, of the same registry: exit 0" "0" "$RC"
+rm -f "$REQ"
 SUPPORTED_MODELS_FILE="$TMP/lanes.json" refused "a model bound to a lane" claude-opus-9-1
 
 check "the fixture queue holds no request after the refusals" "0" "$(reqs)"

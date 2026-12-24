@@ -19,7 +19,7 @@ mkdir -p "$tmp/home" "$tmp/bucket/bypass-queue" || fail "no scratch directory"
 export HOME="$tmp/home"
 unset SUPPORTED_MODELS_FILE
 
-opus=$(bash scripts/lib/supported-models.sh list --current --family opus | sed -n 1p)
+opus=$(bash scripts/lib/supported-models.sh list --current --lane none --family opus | sed -n 1p)
 [ -n "$opus" ] || fail "the registry names no current opus"
 brief="$tmp/bucket/TEST-7-N7-x.md"
 printf '# fixture resume brief\n' > "$brief"
