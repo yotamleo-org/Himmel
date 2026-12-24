@@ -167,7 +167,7 @@ remove_target() {
             printf 'ABSENT      : %s\n' "$target"
             return 0
         fi
-        seen="$(cat "$target")" || return 1
+        seen="$(cat "$target")" || return 1 # read-sink-ok: the hooks file this installer manages, symlinks refused above; only its own key is removed
         if ! jq -e 'type == "object"' <<<"$seen" >/dev/null 2>&1; then
             printf 'install-antigravity-backstop: malformed JSON object in %s\n' "$target" >&2
             return 1
@@ -181,7 +181,7 @@ remove_target() {
             return 0
         fi
         rest="$(jq --arg k "$BACKSTOP_KEY" 'del(.[$k])' <<<"$seen")" || return 1
-        [ "$(cat "$target" 2>/dev/null)" = "$seen" ] || continue
+        [ "$(cat "$target" 2>/dev/null)" = "$seen" ] || continue # read-sink-ok: the same file, compared only
         if [ "$rest" = "{}" ]; then
             rm -f "$target" || return 1
         else
