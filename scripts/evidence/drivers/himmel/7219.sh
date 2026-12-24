@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: A Jira write through the CLI's client changes the written ticket's file in the local copy in the same call, and a station pulse with no chief document renews the copy and its version list; the spool step passes with the real owed-events, and station.heal off skips the heal (https://bun.sh/docs/runtime/typescript).
-# not-shown: the real Jira (a stand-in fetch for https://developer.atlassian.com/cloud/jira/platform/ answers), the command layer above the client, and a pulse started by the station's own timer
+# evidence: A Jira write through the CLI's client changes the written ticket's file in the local copy in the same call, and a station pulse with no chief document renews the copy and its version list; the spool step passes with the real owed-events (https://bun.sh/docs/runtime/typescript).
+# not-shown: the real Jira (a stand-in fetch for https://developer.atlassian.com/cloud/jira/platform/ answers), the command layer above the client, a pulse started by the station's own timer, and that station.heal off skips the heal (covered by scripts/observability/test-station-state-pulse.sh)
 # verify: fix
 # tools: bun
 # mutate: scripts/observability/station-state-pulse.sh::step_jira_copy "$repo"
@@ -14,15 +14,18 @@ repo="$PWD"
 command -v bun >/dev/null || { echo "setup: no bun"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-7219.XXXXXX")" || fail "no scratch" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" JIRA_PROJECT_KEY=ACME
-copy="$HOME/.himmel/state/jira-mirror/ACME"
+export HOME="$w/home" JIRA_PROJECT_KEY="ACME"
+. scripts/lib/ticket-status.sh
+unset TICKET_STATUS_STATE_DIR
+copy=$(ts_state_dir)/jira-mirror/$JIRA_PROJECT_KEY
 mkdir -p "$copy" "$w/pulse" || fail "no scratch directories"
 printf '{"lastSync":"2026-12-01T00:00:00.000Z","total":1,"project":"ACME"}\n' > "$copy/.cursor.json"
 echo stale > "$copy/ACME-1.md"
 
 echo "1. a comment through the Jira client, against a stand-in Jira"
-JIRA_BASE_URL=https://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=someone@example.invalid JIRA_API_TOKEN=placeholder NO_COLOR=1 \
-    bun --no-install - >"$w/cli.log" 2>&1 <<'JS' || fail "the comment write failed: $(tail -n 3 "$w/cli.log")"
+NO_COLOR=1 bun --no-install - >"$w/cli.log" 2>&1 <<'JS' || fail "the comment write failed: $(tail -n 3 "$w/cli.log")"
+const host = "127.0.0.1:9";
+Object.assign(process.env, { JIRA_BASE_URL: `https://${host}`, JIRA_ALLOW_HOST: host, JIRA_EMAIL: "u", JIRA_API_TOKEN: "t" });
 globalThis.fetch = async (input) => {
   const path = new URL(String(input)).pathname;
   const body = path.endsWith("/myself") ? { accountId: "me" }
@@ -65,19 +68,4 @@ HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w
     bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with a chief document failed: $(tail -n 3 "$w/pulse.log")"
 grep -q '"last_rc":0,.*"consecutive_skips":0' "$w/pulse/health/owe_spool.json" 2>/dev/null || fail "the spool step did not run"
 echo "   the spool step ends good"
-
-echo "4. a station that is behind, with healing switched off"
-mkdir -p "$HOME/.himmel"
-printf '{"version":1,"station":{"heal":"off"}}\n' > "$HOME/.himmel/config.json"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\ncase "$*" in *--heal*) : > "%s/heal-started" ;; esac\n' "$w" > "$w/sync"
-chmod +x "$w/sync"
-echo "BEHIND:plugins" > "$w/pulse/station-sync.state"
-HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/ok" PULSE_GIT="$w/git-stub" \
-    PULSE_SYNC="$w/sync" PULSE_OWED="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \
-    bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with healing off failed: $(tail -n 3 "$w/pulse.log")"
-[ ! -e "$w/heal-started" ] || fail "a heal was started although healing is off"
-grep -q 'skipped:station.heal is off' "$w/pulse/health/station_heal.json" 2>/dev/null || fail "the skipped heal is not recorded with its reason"
-grep -q 'station_heal skipped: station.heal is off' "$w/pulse/state-pulse.log" || fail "the pulse log does not say the heal was skipped"
-echo "   the heal is recorded as skipped, with its reason"
 echo "EVIDENCE-CLAIM holds"
