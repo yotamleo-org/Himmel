@@ -286,6 +286,31 @@ describe("routing follows the live chief", () => {
     }
   });
 
+  test("two copies reach the successor in the order the lines were written", async () => {
+    for (let i = 0; i < 40; i++) {
+      const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+      await refreshLiveChief(r, cli);
+      threads[0].pinned = true; threads[0].said = ["RETIRED: handed over", "a late child report"]; threads.push(thread(NEW));
+      let release!: () => void;
+      const gate = new Promise<void>((done) => { release = done; });
+      const slow: T3Cli = async (args) => { await gate; return cli(args); };
+      const { sent, send } = sender();
+      for (const text of ["one", "two"]) await routeToConsole(r, { from: 7, chat_id: 7 }, plain(text), async () => {}, send, { t3: slow });
+      release();
+      await chiefDeliveriesIdle();
+      expect(sent.filter((s) => s.thread === NEW).map((s) => s.text.split("] ")[1])).toEqual(["one", "two"]);
+    }
+  });
+
+  test("a reply to a retired chief that is no longer the pointer is copied to the live one", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-12-09T00:00:00Z" })]);
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+    threads[0].said = ["RETIRED: handed over", "a late child report"];
+    const { sent, send } = sender();
+    await route(r, cli, send, plain("yes", OLD, true));
+    expect(sent.map((s) => s.thread)).toEqual([OLD, NEW]);
+  });
+
   test("under lockdown a line is not sent and the operator is told", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
     await refreshLiveChief(r, cli);
@@ -411,7 +436,7 @@ describe("ack", () => {
     await route(r, cli, sender({ [OLD]: { ok: false, detail: "boom" } }).send, plain("three"), { message_id: 42 });
     await ackLastLine(r, OLD);
     expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👍","message_id":40}\n{"reaction":"👍","message_id":41}\n');
-    await expect(ackLastLine(r, OLD)).rejects.toThrow("since the last mark");
+    await expect(ackLastLine(r, OLD)).rejects.toThrow("there is nothing to mark");
   });
 
   test("the line carries its message id, ack <id> marks that one, and a bare ack never guesses between two", async () => {
@@ -419,11 +444,29 @@ describe("ack", () => {
     await route(r, cli, send, plain("one"), { message_id: 40 });
     await route(r, cli, send, plain("stop"), { message_id: 41 });
     expect(sent.map((s) => s.text)).toEqual(["[telegram from=7 chat=7 msg=40] one", "[telegram from=7 chat=7 msg=41] stop"]);
-    await expect(ackLastLine(r, OLD)).rejects.toThrow("2 Telegram lines reached this thread since the last mark");
+    await expect(ackLastLine(r, OLD)).rejects.toThrow("2 Telegram lines in this thread have no mark");
     await expect(ackLastLine(r, OLD, 39)).rejects.toThrow("message 39 did not go to this thread");
     expect(existsSync(outbox(r))).toBe(false);
     await ackLastLine(r, OLD, 40);
     expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👍","message_id":40}\n');
+  });
+
+  test("after ack <id>, a bare ack still refuses while two lines have no mark", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    await route(r, cli, send, plain("two"), { message_id: 41 });
+    await ackLastLine(r, OLD, 40);
+    await route(r, cli, send, plain("stop"), { message_id: 42 });
+    await expect(ackLastLine(r, OLD)).rejects.toThrow("2 Telegram lines in this thread have no mark");
+    await ackLastLine(r, OLD, 42);
+    expect((await ackLastLine(r, OLD)).message_id).toBe(41);
+  });
+
+  test("a line file with one count for all lines is still read", async () => {
+    const r = root();
+    mkdirSync(join(r, "consoles", "t3-last"), { recursive: true });
+    writeFileSync(join(r, "consoles", "t3-last", `${OLD}.json`), JSON.stringify({ lines: [{ chat: 7, message_id: 40 }, { chat: 7, message_id: 41 }], fresh: 1 }));
+    expect((await ackLastLine(r, OLD)).message_id).toBe(41);
   });
 
   test("fails plainly for a thread with no line, a line with no message id and a bad id", async () => {
@@ -598,6 +641,29 @@ describe("a delivery that waits outlives the process", () => {
     expect(sent).toEqual([]);
     expect(said(r)).toEqual([{ text: "⚠️ stale, resend — nothing was queued.", reply_to_message_id: 41 }]);
     expect(leftovers(r)).toEqual([]);
+  });
+
+  test("a stale line that was already being sent says it may have arrived", async () => {
+    for (const copy of [false, true]) {
+      const r = root();
+      const body = copy
+        ? `const t3b = async (args) => JSON.stringify(args[1] === "list" ? ${JSON.stringify([thread(OLD, { pinned: true }), thread(NEW)])} : { messages: [] });
+           await routeToConsole(root, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: "", text: "go ahead" }, async () => {}, async (to) => { if (to === "${NEW}") process.exit(143); return { ok: true, detail: "", retired: true }; }, { t3: t3b });
+           await chiefDeliveriesIdle();`
+        : `await line("go ahead", 41, async () => process.exit(143)); await chiefDeliveriesIdle();`;
+      expect(await child(r, body)).toBe(143);
+      expect(leftovers(r).length).toBe(1);
+      const file = join(held(r), leftovers(r)[0]);
+      const waiting = JSON.parse(readFileSync(file, "utf8"));
+      expect(waiting.copy === true).toBe(copy);
+      waiting.msg.ts -= 3600;
+      writeFileSync(file, JSON.stringify(waiting));
+      const { sent, send } = sender();
+      await restart(r, send);
+      expect(sent).toEqual([]);
+      expect(said(r).map((l) => l.text).filter((t) => t.startsWith("⚠️"))).toEqual(["⚠️ stale — it may have arrived, check the thread before you send it again."]);
+      expect(leftovers(r)).toEqual([]);
+    }
   });
 
   test("with an empty or unreadable access list the held lines stay where they are", async () => {

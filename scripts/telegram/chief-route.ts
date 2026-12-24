@@ -354,14 +354,17 @@ export const spawnT3Send = async (threadId: string, text: string, key?: string, 
 
 const lastLinePath = (root: string, thread: string) => join(root, "consoles", "t3-last", `${thread}.json`);
 
-type ThreadLine = { chat: number; message_id?: number };
-type ThreadLines = { lines: ThreadLine[]; fresh: number };
+type ThreadLine = { chat: number; message_id?: number; marked?: boolean };
+type ThreadLines = { lines: ThreadLine[] };
 const LINES_KEPT = 100;
 
 function readLines(root: string, thread: string): ThreadLines | null {
   try {
     const v = JSON.parse(readFileSync(lastLinePath(root, thread), "utf8"));
-    return Array.isArray(v?.lines) && Number.isSafeInteger(v.fresh) ? v : null;
+    if (!Array.isArray(v?.lines)) return null;
+    if (!Number.isSafeInteger(v.fresh)) return { lines: v.lines };
+    const read = v.lines.length - v.fresh;
+    return { lines: v.lines.map((l: ThreadLine, i: number) => (i < read ? { ...l, marked: true } : l)) };
   } catch { return null; }
 }
 
@@ -377,16 +380,14 @@ function noteLastLine(root: string, thread: string, chat: number, message?: numb
   const id = Number.isSafeInteger(message) && message! > 0 ? message : undefined;
   const same = (l: ThreadLine) => l.chat === chat && l.message_id === id;
   try {
-    const was = readLines(root, thread) ?? { lines: [], fresh: 0 };
+    const was = readLines(root, thread) ?? { lines: [] };
     if (id !== undefined && was.lines.some(same)) return () => {};
-    writeLines(root, thread, { lines: [...was.lines, { chat, message_id: id }].slice(-LINES_KEPT), fresh: was.fresh + 1 });
+    writeLines(root, thread, { lines: [...was.lines, { chat, message_id: id }].slice(-LINES_KEPT) });
     return () => {
       try {
         const now = readLines(root, thread);
         const i = now ? now.lines.findLastIndex(same) : -1;
-        if (i < 0) return;
-        const fresh = i >= now!.lines.length - now!.fresh ? now!.fresh - 1 : now!.fresh;
-        writeLines(root, thread, { lines: now!.lines.toSpliced(i, 1), fresh });
+        if (i >= 0) writeLines(root, thread, { lines: now!.lines.toSpliced(i, 1) });
       } catch (e) { console.error(`[chief-route] last line not removed: ${e}`); }
     };
   } catch (e) { console.error(`[chief-route] last line not recorded: ${e instanceof Error ? e.message : e}`); }
@@ -398,9 +399,10 @@ export async function ackLastLine(root: string, thread: string, message?: number
   if (!was?.lines.length) throw new Error("no Telegram line reached this thread, so there is nothing to mark");
   let last: ThreadLine;
   if (message === undefined) {
-    if (was.fresh > 1) throw new Error(`${was.fresh} Telegram lines reached this thread since the last mark; name one: ack <message_id>`);
-    if (was.fresh < 1) throw new Error("no Telegram line reached this thread since the last mark, so there is nothing to mark");
-    last = was.lines.at(-1)!;
+    const open = was.lines.filter(l => !l.marked);
+    if (open.length > 1) throw new Error(`${open.length} Telegram lines in this thread have no mark; name one: ack <message_id>`);
+    if (!open.length) throw new Error("every Telegram line that reached this thread is marked, so there is nothing to mark");
+    last = open[0];
   } else {
     const hits = was.lines.filter(l => l.message_id === message && (chat === undefined || l.chat === chat));
     if (!hits.length) throw new Error(`message ${message} did not go to this thread`);
@@ -411,7 +413,7 @@ export async function ackLastLine(root: string, thread: string, message?: number
   if (!Number.isSafeInteger(last.chat) || !Number.isSafeInteger(last.message_id)) throw new Error("the last Telegram line to this thread has no message id, so it cannot be marked");
   await appendOutboxLine(root, last.chat as number, { reaction: "👍", message_id: last.message_id });
   const now = readLines(root, thread) ?? was;
-  writeLines(root, thread, { lines: now.lines, fresh: Math.max(0, now.fresh - was.fresh) });
+  writeLines(root, thread, { lines: now.lines.map(l => (l.chat === last.chat && l.message_id === last.message_id ? { ...l, marked: true } : l)) });
   return { chat: last.chat as number, message_id: last.message_id as number };
 }
 
@@ -452,7 +454,7 @@ export async function chiefDeliveriesIdle(): Promise<void> {
 }
 
 type Msg = { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string };
-type Held = { msg: Msg; key: string; body: string; want?: string; ended?: string; was?: string; thread?: string; label?: string; alias?: string; copy?: boolean };
+type Held = { msg: Msg; key: string; body: string; want?: string; ended?: string; was?: string; tried?: boolean; thread?: string; label?: string; alias?: string; copy?: boolean };
 type Courier = { root: string; cli: T3Cli | null; send: T3Send; reply: ConsoleReplyFn };
 
 const heldDir = (root: string) => join(root, "consoles", "held");
@@ -478,17 +480,18 @@ async function finish(file: string | null, told = true): Promise<void> {
 
 async function hold(c: Courier, held: Held, queued: boolean): Promise<void> {
   const file = join(heldDir(c.root), heldName());
-  const kept = await writeHeld(file, held);
-  if (queued && !kept) return deliver(c, held, null, true);
-  const run = later(c.root, () => deliver(c, held, kept ? file : null, true));
-  if (!kept) await run;
+  const kept = writeHeld(file, held);
+  if (queued && !(await kept)) return deliver(c, held, null, true);
+  const run = later(c.root, async () => deliver(c, held, (await kept) ? file : null, true));
+  if (!(await kept)) await run;
 }
 
-async function sendTo(c: Courier, held: Held, thread: string) {
+async function sendTo(c: Courier, held: Held, thread: string, file: string | null, label?: string) {
   const { msg, body } = held;
   const quoteText = await bridgeQuote(c.root, msg);
   const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
   const bound = await bindAsk(c.root, msg, held.alias ? [thread, held.alias] : [thread]);
+  if (file) await writeHeld(file, { ...held, thread, label, tried: true });
   if (lockdownEnabled(c.root)) return null;
   const unnote = noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
   const id = msg.message_id == null ? "" : ` msg=${msg.message_id}`;
@@ -511,7 +514,7 @@ async function copyIfRetired(c: Courier, copy: Held): Promise<void> {
 async function deliver(c: Courier, held: Held, file: string | null, queued: boolean): Promise<void> {
   const chat = held.msg.chat_id;
   let { thread, label } = held;
-  let pointed = false;
+  let pointed = thread !== undefined;
   if (!thread) {
     let chief: LiveChief | null;
     pointed = !held.ended && !needsRefresh(await readLiveChief(c.root));
@@ -523,9 +526,8 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
     if (!chief) return finish(file, await tell(c, chat, held.copy ? `⚠️ ${held.was} has retired and there is no successor yet — only the retired chief has the line.` : `⚠️ no live chief${held.want ? ` for "chief:${held.want}"` : ""} — nothing was sent.`));
     thread = chief.thread;
     label = chief.name;
-  } else pointed = (await readLiveChief(c.root))?.chief.thread === thread;
-  if (file) await writeHeld(file, { ...held, thread, label });
-  const attempt = await sendTo(c, held, thread);
+  }
+  const attempt = await sendTo(c, held, thread, file, label);
   if (!attempt) {
     await tell(c, chat, held.copy ? "⚠️ lockdown is on — only the retired chief has the line." : "⚠️ lockdown is on — nothing was sent.");
     return finish(file);
@@ -588,7 +590,9 @@ async function replayOne(root: string, file: string, deps: ReplayDeps): Promise<
     return;
   }
   if (staleConsoleCommand(held.msg.ts)) {
-    return finish(file, await tell(courier(held.msg.message_id), held.msg.chat_id, held.copy ? "⚠️ stale, resend — only the retired chief has the line." : "⚠️ stale, resend — nothing was queued."));
+    const text = held.tried ? "⚠️ stale — it may have arrived, check the thread before you send it again."
+      : held.copy ? "⚠️ stale, resend — only the retired chief has the line." : "⚠️ stale, resend — nothing was queued.";
+    return finish(file, await tell(courier(held.msg.message_id), held.msg.chat_id, text));
   }
   await deliver(courier(held.msg.message_id), held, file, true);
 }

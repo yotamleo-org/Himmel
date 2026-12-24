@@ -143,8 +143,9 @@ longer knows, is never redirected: you are told nothing was sent.
 
 A line that reached a chief which has replied `RETIRED` is also copied to the
 successor; when there is no successor yet, you are told only the retired chief
-has it. The bridge checks this again behind every line it sent to the chief it
-already knew; the next line does not wait for that check.
+has it. The bridge checks this again behind every reply to a thread and every
+line it sent to the chief it already knew; the next line does not wait for that
+check.
 
 The thread gets the `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
 with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
@@ -162,16 +163,16 @@ with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-sen
 - **Restart:** a line still waiting for T3 is kept in `<bridge root>/consoles/held/`
   and sent first, in order, when the poller starts again. A file that cannot be
   read is renamed to `*.unreadable` and you are told. With an empty or unreadable
-  access list the files are left where they are. A line that reached T3 but
-  was not yet removed can arrive twice if the restart comes more than 10 minutes
-  later.
+  access list the files are left where they are. A line that is stale at the
+  restart and was already being sent is not sent again: you are told it may have
+  arrived, so check the thread.
 - **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
   that thread, so your reply to it comes back there.
 - **Read, nothing to add:** inside the thread,
   `bun scripts/telegram/chief-route.ts ack <message_id>` marks that message of
   yours with 👍 and sends no text (if Telegram refuses the reaction, the bridge
-  sends `👍 read`). `ack` with no id works only when exactly one line reached the
-  thread since the last mark. It prints `acked <chat_id> <message_id>`; when it
+  sends `👍 read`). `ack` with no id works only when exactly one line in the
+  thread has no mark. It prints `acked <chat_id> <message_id>`; when it
   cannot mark it prints the reason to stderr and exits non-zero.
 - **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed
   name, gets the line through the inbox, not T3. A reply to a chief whose Konsole
