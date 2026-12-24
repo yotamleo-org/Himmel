@@ -62,7 +62,7 @@ EOF
 echo "1. the real release code on a generated ledger"
 out="$(EV_ROOT="$root" NODE_NO_WARNINGS=1 node --import "$base/register.mjs" "$base/run.mjs" 2>&1)"
 rc=$?
-printf '%s\n' "$out" | cut -c1-240
+grep -E '^(void|owed|ticket|[A-Za-z]*Error:)' <<<"$out" | cut -c1-240
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the release code did not run to the end"
 
