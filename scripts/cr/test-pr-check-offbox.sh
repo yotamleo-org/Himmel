@@ -293,6 +293,17 @@ case_diff_fails() {
     check "diff-fails: no pack" nothing_packed
     check "diff-fails: no CLI call" no_calls
 }
+sourced_files() {
+    local s="$1" p d
+    awk '!/^[[:space:]]*#/ && /(^|[^[:alnum:]_.\/])(\.|source) "\$/ {
+        l = $0
+        while (match(l, /\/[A-Za-z0-9_.\/-]+\.sh/)) { print substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
+    }' "$REPO/$s" | sed -E 's,^/(\.\./)*,,' | sort -u | while IFS= read -r p; do
+        for d in "${s%/*}/" scripts/ scripts/lib/ ""; do
+            if [ -f "$REPO/$d$p" ]; then printf '%s\n' "$d$p"; break; fi
+        done
+    done
+}
 case_rows_are_sound() {
     local kind s files f bad="" n=0 table
     table="$(cat "$REPO/scripts/ci/suite-reasons.tsv")"
@@ -302,10 +313,16 @@ case_rows_are_sound() {
         n=$((n + 1))
         [ "${files%% *}" = "$s" ] || bad="$bad $s:first"
         for f in $files; do [ -f "$REPO/$f" ] || bad="$bad $f:missing"; done
+        for f in $(sourced_files "$s"); do
+            case " $files " in *" $f "*) ;; *) bad="$bad $s:does-not-name:$f" ;; esac
+        done
         ! grep -q "^skip	$s	" <<<"$table" || bad="$bad $s:skip"
         ! _sb_direct_reason "$s" >/dev/null || bad="$bad $s:direct"
     done <<<"$table"
     check "rows-are-sound: $n rows, bad:${bad:- none}" test "$n" -gt 0 -a -z "$bad"
+    s="$(sourced_files scripts/handover/chief-kit/test-go-gates.sh)"
+    check "rows-are-sound: a library sourced through bash -c is seen" grep -Fxq scripts/lib/go-gate.sh <<<"$s"
+    check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
 }
 case_shipped_rows_are_sent() {
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
