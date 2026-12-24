@@ -237,7 +237,7 @@ report say that a day with Claude work in T3 Code can be too high; later days ar
 **Correcting stored copies.** A store that was filled by a collector without that rule holds
 such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:
 
-```
+```bash
 node scripts/usage/correct-copies.mjs --store DIR --projects DIR            # print the change per day, write nothing
 node scripts/usage/correct-copies.mjs --store DIR --projects DIR --apply    # make the change
 node scripts/usage/correct-copies.mjs --store DIR --projects DIR --until 2026-12-23 --apply    # leave later days as they are
