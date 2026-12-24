@@ -122,7 +122,7 @@ const o = {
   systemctl: (args: string[]) => {
     const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
     for (const p of props) { const [k, v] = p.split("="); if (files[k]) put(unit, ...files[k](v)); }
-    log.push(`${unit.replace(/^t3code-claude-|\.(scope|slice)$/g, "")}:${props.map((p) => p.split("=")[0]).join("+")}`);
+    log.push(`${unit.replace(/^t3code-claude-|\.(scope|slice)$/g, "")}: ${props.map((p) => p.split("=")[0]).join(" ")}`);
     return true;
   },
 };
@@ -134,7 +134,7 @@ for (let i = 1; i < 12; i++) await pass();
 console.log(`calls for the view in twelve settled passes: ${asked}`);
 if (asked !== 1) problems.push(`twelve settled passes asked ${asked} times`);
 await pass();
-const limit = "builder:MemoryHigh+MemoryMax+MemorySwapMax+CPUWeight";
+const limit = "builder: MemoryHigh MemoryMax MemorySwapMax CPUWeight";
 put("t3code-claude-builder.scope", "memory.max", "max");
 const again = await pass();
 console.log(`a lost limit of a worker: ${again}`);
@@ -143,7 +143,7 @@ put("t3code-claude-builder.scope", "memory.max", "max");
 role = "chief";
 const promoted = await pass();
 console.log(`the same, but the worker is a chief by now: ${promoted}`);
-if (!promoted.startsWith("ask ") || !promoted.includes("builder:MemoryLow") || promoted.includes("MemoryMax")) problems.push("the watchdog acted on the old role");
+if (!promoted.startsWith("ask ") || !promoted.includes("builder: MemoryLow") || promoted.includes("MemoryMax")) problems.push("the watchdog acted on the old role");
 if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
 process.exit(0);
 TS
