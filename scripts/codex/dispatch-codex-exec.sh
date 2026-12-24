@@ -894,7 +894,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
     fi
     chmod 700 "$REVIEW_HOME"
     REVIEW_DENY=()
-    for _deny in /etc/himmel /etc/himmel-voice /etc/trusted-key.key; do
+    for _deny in /etc/himmel /etc/himmel-voice /etc/trusted-key.key "${CR_FLOOR_KEY_DIR:-$HOME/.himmel/cr-floor-key}"; do
         [ ! -e "$_deny" ] || REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"
     done
     {

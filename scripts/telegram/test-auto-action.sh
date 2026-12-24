@@ -298,6 +298,25 @@ cat > "$TMP/repo/.git/cr-critic-scores.jsonl" <<EOF
 EOF
 out=$(grant_delta); rc=$?
 assert_rc "grant refuses a short-prefix ledger head as the spent delta review" 4 "$rc"
+rm -f "$TMP/repo/.git/cr-review-rounds/feat/example.delta"
+cat > "$TMP/repo/.git/cr-critic-scores.jsonl" <<EOF
+{"kind":"avail","branch":"feat/example","head":"$REVIEWED","model":"codex","status":"ok"}
+{"kind":"finding","branch":"feat/example","head":"$REVIEWED","model":"codex","finding_id":"local-1","verdict":"fixed"}
+EOF
+git -C "$TMP/repo" branch feat/same "$REVIEWED" || { echo "FAIL 13148 fixture: feat/same"; FAILED=$((FAILED + 1)); }
+git -C "$TMP/repo" branch feat/side "$(git -C "$TMP/repo" commit-tree -m side "$REVIEWED^{tree}")" || { echo "FAIL 13148 fixture: feat/side"; FAILED=$((FAILED + 1)); }
+out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/same grant_delta); rc=$?
+assert_rc "13148 grant refuses a reviewed PR head with no local work on top" 15 "$rc"
+out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/side grant_delta); rc=$?
+assert_rc "13148 grant refuses a reviewed PR head the local tip does not descend from" 15 "$rc"
+out=$(PR_HEAD="$REVIEWED" PR_BRANCH=feat/nolocal grant_delta); rc=$?
+assert_rc "13148 grant refuses a reviewed PR head with no local branch" 15 "$rc"
+out=$(PR_HEAD="$REVIEWED" CLAUDECODE=1 run cr-grant-delta 123 "$REVIEWED"); rc=$?
+assert_rc "13148 grant at a local-descendant tip still refuses agent authority" 19 "$rc"
+printf '%s\n' "$PR_HEAD" > "$TMP/repo/.git/cr-review-rounds/feat/example.head"
+out=$(PR_HEAD="$REVIEWED" grant_delta); rc=$?
+assert_rc "13148 grant accepts the reviewed PR head when the unpushed local tip descends from it" 0 "$rc"
+assert_contains "13148 grant sets the reviewed PR head as .head" "$REVIEWED" "$(cat "$TMP/repo/.git/cr-review-rounds/feat/example.head")"
 rm "$TMP/repo/.git/cr-review-rounds/feat/example.head"
 ln -s "$OUTSIDE" "$TMP/repo/.git/cr-review-rounds/feat/example.head"
 out=$(grant_delta); rc=$?

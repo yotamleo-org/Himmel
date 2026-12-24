@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# chief-target.sh - the one writer of ~/.himmel/state/cp/chief-target.json, the registry of how each
-# active chief is reached by the station PR poller (t3 thread send, or an event dir a waiter reads).
+# chief-target.sh - the one writer of ~/.himmel/state/cp/chief-target.json, the registry of each
+# active chief (a T3 thread id, or a native waiter's inbox) that the chief role proof reads.
 #
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

@@ -24,10 +24,11 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   No sanctioned CN enrichment lane remains; `enrich-chat-notes.py` ships
   `--provider claude`.
 - `salus × * × *` stays **deny, hard**. Ahead of it sit only the conditional
-  rows and plain `allow` inference carve-outs listed under *Invariants*. The
+  rows, the plain `allow` inference carve-outs and the one `allow+log` read cell
+  listed under *Invariants*. The
   Grok harness id is `grok-harness`, not `grok`, because hermes resolves
-  `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These
-  rows open the egress fence only.
+  `--provider grok` to its xai provider; `xai-grokbot` is hard-denied except
+  for `luna-mcp-read` (decision 2209). These rows open the egress fence only.
 - `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the claude-only adopter
   story).
 - **Provider policy — dedicated API and Colab routes (decision 1865,
@@ -388,6 +389,7 @@ or `false` denies all 15 cells):
 | the peer bridge's pairing card gate (`checkCardOutbound`) | the `peer-pairing` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is our own two-line pairing card, which the poller builds from `self.stationName` and the current public station key. The gate rebuilds those exact bytes, checks the station name for a host and runs `redact_check` with no waiver, at queue time and again just before the send. No free text can pass it, the fingerprint is never in it, every other provider and purpose is denied for `peer-pairing` by its own row, and `test-egress-matrix.mjs` pins both rows |
 | the peer bridge's envelope policy (`checkEnvelopeOutbound`, slice B) | the `peer-jobs` × `peer-telegram` × `peer-message` row (allow), evaluated in-process like the desk's. The corpus is the typed envelopes `jobs.ts`, the poller and `runner.ts` build from resolved values; every field is a closed enum, a bounded integer, a resolved SHA, a hex value the receiver compares or a suite path on a public repo, so no free text can leave through it. The policy re-validates the envelope with the receiver's schema and canonical encoder, runs the slice A content rules on line 3 alone, and passes line 4 only when it verifies as our own station key's signature over lines 2 and 3. No other corpus reaches `peer-telegram` through this row and no other purpose is allowed for `peer-jobs` to it; `test-egress-matrix.mjs` pins the cell |
 | Atlassian MCP catalog capture (a one-off station script, not a shipped consumer) | the `mcp-tool-catalog` × `atlassian-mcp` × `catalog-fetch` row (allow, operator ruling 2026-10-08): an auth-only `initialize` + `tools/list` call to `https://mcp.atlassian.com/v1/mcp`, no ticket, vault or corpus content. Every `tools/call`, other purpose and other corpus stays default-deny; `test-egress-matrix.mjs` 6 pins the scope |
+| `scripts/cr/pr-check-offbox.sh` (the prepublish check, only when the operator sets `PREPUBLISH_OFFBOX`) | no row: it does not read the matrix. It sends Boat one git pack with the changes of a commit against its public base, before a push, plus the names of the suites to run. The commit it makes carries no message, author or earlier commit of the branch. A diff with a path that `secret_path` in `scripts/vm/boat/lib/boat-fence.sh` fences, or an origin that is not a plain `github.com` URL, stops it before a pack exists or anything is sent |
 
 ## Reviewed outside the matrix: the research path's Reddit lane
 
@@ -415,7 +417,9 @@ review, not a code edit.
   Google trusted route, distinct from the hard-denied API-key `google-gemini`),
   Decisions 1246 & 1259; and, from decision 1375 R2,
   `salus × anthropic|cursor|grok-harness|copilot-cli × inference`, where
-  `grok-harness` is not `grok`, which hermes resolves to xai), the configurable
+  `grok-harness` is not `grok`, which hermes resolves to xai), the single
+  `allow+log` cell `salus × xai-grokbot × luna-mcp-read` (decision 2209, directly
+  above the wildcard), the configurable
   non-hard `openrouter` row (default `deny`), `salus × local-ollama × *`, `salus × ollama-cloud × extraction`
   (conditional on `graphify.salus_ollama_cloud_ok`), and the three decision 1866
   conditional rows (`salus × google-gemini-api|google-gemini-batch|google-colab × inference`,
@@ -480,8 +484,9 @@ review, not a code edit.
   purpose `luna-mcp-read`, and for nothing else. Each of the seven non-salus qmd
   corpora (`luna-clippings`, `luna-personal`, `himmel-code`, `operator-repos`,
   `jira-mirror`, `roadmap-plan`, `skill-index`) has its own literal `allow+log`
-  row per provider, 14 in all (the `gmail` corpus below adds a fifteenth, for Grokbot
-  only), so the service must append a ledger line per call.
+  row per provider, 14 in all (the `gmail` corpus below adds a fifteenth and
+  `salus` a sixteenth, both for Grokbot only), so the service must append a
+  ledger line per call.
   The purpose is read only: no write purpose is declared, and a write row waits
   for the stage that exercises it. `himmel-code × <provider> × *` is an explicit
   deny placed right after that provider's `luna-mcp-read` allow and ahead of the
@@ -490,7 +495,7 @@ review, not a code edit.
   A later `himmel-code × <provider> × pa-*` allow row goes ahead of these two
   provider-wide denies or it is shadowed. Every other corpus stays default-deny
   for both providers, and `salus` and `voice-audio` resolve through their hard
-  wildcards. `openai-chatgpt` is a different provider from `openai-codex`: no
+  wildcards, except the one salus read cell below. `openai-chatgpt` is a different provider from `openai-codex`: no
   codex cell carries over, and the test pins that. Nested `handovers/`,
   `sessions/`, `chats/` and `repo: salus` notes inside the vault classify as
   `luna-personal`, so the matrix cannot tell them apart; they are governed by
@@ -515,6 +520,15 @@ review, not a code edit.
   read service never includes `gmail` in a default search and refuses a search that
   mixes it with another collection; `scripts/qmd/qmd-collection-corpus.json` maps
   the collection `gmail` to the corpus `gmail`.
+- **`salus × xai-grokbot × luna-mcp-read`** is `allow+log` (decision 2209, operator
+  ruling 2026-12-22, replacing the 2026-11-27 ruling that Grokbot does not get
+  salus): Grokbot may search and read the whole salus vault, read only, and the
+  full result text leaves the machine with one ledger line per call. The row sits
+  directly above the hard salus wildcard, so every other `xai-grokbot` purpose and
+  every `openai-chatgpt` purpose on salus stays a hard deny. The matrix cannot see
+  which index a collection comes from, so the read service enforces that part: it
+  serves salus from its own named index only, never from the shared index, in a
+  default search or in a search mixed with another collection. No `openrouter` row changes.
 - **qmd enforcement.** qmd's model config is per index, not per
   collection, so salus lives in its own index (`qmd --index salus`, own
   `salus.yml`/db/daemon port, local models). `scripts/qmd/qmd-jina-gate.mjs`

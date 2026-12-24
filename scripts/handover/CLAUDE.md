@@ -4,7 +4,7 @@ Loads only when working in this subtree. Holds dev conventions for the
 handover scripts; the full system design lives in the reference doc below.
 
 ## Hard rule (drift-prone)
-Scripts MUST source `scripts/lib/handover-path.sh` and call `handover_root`
+Scripts must source `scripts/lib/handover-path.sh` and call `handover_root`
 to resolve the handover directory. **Never hardcode `./handovers/`** — the
 single-root resolver + `HANDOVER_DIR` bridge depend on it.
 

@@ -93,7 +93,7 @@ key is documented here so a future ledger result can turn it on for one agent
 in one line.
 Multipliers (API pricing page, <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pricing>):
 5-minute write 1.25×, 1-hour write 2×; the read price depends on the model:
-0.05× of base input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
+0.05× of base input on Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
 Haiku 5.5. Within included plan usage, a Claude subscription gives the main
 session an hour and most helpers five minutes (some server-controlled helper
 requests also get an hour); once usage credits begin, the main session drops to
@@ -108,7 +108,7 @@ the context size when an idle gap `g` lands:
 - 1h premium = (2 − 1.25) × `W` = 0.75 `W`, paid on every write.
 - A gap `5 min < g < 60 min` on 5m re-writes `P` instead of reading it:
   (1.25 − `r`) `P` lost, with `r` the model's read multiplier above (1.2 `P`
-  on Opus 5.5 and Sonnet 5.5, 1.225 `P` on Fable, 1.15 `P` on Haiku 5.5); on
+  on Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5, 1.225 `P` on Fable, 1.15 `P` on Haiku 5.5); on
   1h it costs nothing.
 - A gap over 60 min expires both tiers: 1h only adds the premium.
 - Break-even: 1h wins once the 5m-expiring gaps sum to (1.25 − `r`) Σ`P`ᵢ > 0.75 `W`.
@@ -205,7 +205,7 @@ claude-api shim) read 3 % over 442 runs on one organization (19.5 M tokens writt
   `cache_control` `{type: ephemeral, ttl: 1h}`
   and each chunk goes alone as the user message. A batch runs long, and the 1 h
   write (2× input) pays back once the items share it (read 0.1×, or 0.05× on
-  Sonnet 5.5 and Opus 5.5). The `custom_id`
+  Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6). The `custom_id`
   and the hash check still cover the whole recorded text; prefix plus chunk
   rebuilds it byte for byte. It fails closed to the unsplit prompt for a lone
   prompt, no instruction boundary in the shared head, a prefix under 4000

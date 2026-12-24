@@ -80,7 +80,7 @@ SB="$(mktemp -d "${TMPDIR:-/tmp}/doccmd.XXXXXX")" || { echo "FAIL fixture: mktem
 trap 'rm -rf "$SB"' EXIT
 SB="$(cd "$SB" && pwd -P)"
 
-g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
+g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false -c gc.auto=0 -c maintenance.auto=false "$@"; }
 ORIGIN="$SB/fx/origin"
 ANCHOR="$SB/fx/himmel"
 WT="$SB/fx/wt"

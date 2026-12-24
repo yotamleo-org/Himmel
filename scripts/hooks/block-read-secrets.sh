@@ -297,7 +297,7 @@ _fp_plain_file() {
 }
 
 is_secret_path() {
-    _fp_plain_file "$1" && return 1
+    [ -z "${CR_FLOOR_KEY_DIR:-}" ] && _fp_plain_file "$1" && return 1
     is_secret_basename "$@" && return 0
     g4_secret_path "$1"
 }
@@ -327,6 +327,31 @@ cloud_cred_path() {
     return 1
 }
 
+floor_key_dir_path() {
+    local k="${CR_FLOOR_KEY_DIR:-}" kc kk
+    [ -n "$k" ] || return 1
+    case "$k" in \~/*) k="$HOME/${k#\~/}" ;; esac
+    while :; do
+        case "$k" in */?*/) k="${k%/}" ;; *) break ;; esac
+    done
+    if [ ! -e "$k" ] && [ ! -L "$k" ]; then
+        _tolower_ascii "$k"; kk="$_TOLOWER_OUT"
+        case "$1" in "$kk"|"$kk"/*) return 0 ;; esac
+        return 1
+    fi
+    if [ "${_FKD_KEY-}" != "$k" ]; then
+        _FKD_CANON=$(guard_canon_path "$k") || return 0
+        _FKD_KEY="$k"
+    fi
+    kc="$_FKD_CANON"
+    for kk in "$k" "$kc"; do
+        [ -n "$kk" ] || continue
+        _tolower_ascii "$kk"; kk="$_TOLOWER_OUT"
+        case "$1" in "$kk"|"$kk"/*) return 0 ;; esac
+    done
+    return 1
+}
+
 g4_secret_path() {
     local p="${1//[\'\"]/}" b
     case "$p" in /*) ;; *) p="/$p" ;; esac
@@ -351,8 +376,10 @@ g4_secret_path() {
         */config-audit|*/config-audit/backups|*/config-audit/backups/*) return 0 ;;
         */.himmel/secrets|*/.himmel/secrets/*)                          return 0 ;;
         */.himmel/peer-bridge|*/.himmel/peer-bridge/*)                  return 0 ;;
+        */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*)                return 0 ;;
         */.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*)    return 0 ;;
     esac
+    floor_key_dir_path "$p" && return 0
     local raw="${1//[\'\"]/}" c d
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
     if [ -e "$raw" ] || [ -L "$raw" ]; then
@@ -370,6 +397,8 @@ g4_secret_path() {
         fi
         case "$c" in */config-audit|*/config-audit/backups|*/config-audit/backups/*|*/.himmel/secrets|*/.himmel/secrets/*) return 0 ;; esac
         case "$c" in */.himmel/peer-bridge|*/.himmel/peer-bridge/*|*/.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*) return 0 ;; esac
+        case "$c" in */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*) return 0 ;; esac
+        _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
     fi

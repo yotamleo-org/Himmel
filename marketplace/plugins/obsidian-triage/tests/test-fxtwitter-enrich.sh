@@ -1030,8 +1030,15 @@ cat >"$t24_fx/140.json" <<'EOF'
 EOF
 FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24g_vault" --apply >"$tmpdir/t24g.out" 2>&1
 t24g=no; f="$t24g_vault/Clippings/flagged.md"
-grep -q "example.com/code" "$f" && grep -q "needs_thread: true" "$f" && grep -q "enrichment_status: partial" "$f" && t24g=yes
-assert "Test24e: a stranger's link reply is kept but does not clear needs_thread / partial" "yes" "$t24g"
+grep -q "example.com/code" "$f" && ! grep -q "needs_thread:" "$f" && grep -q "enrichment_status: ok" "$f" && t24g=yes
+assert "Test24e: a stranger's link reply is kept, and a checked post with no author continuation clears needs_thread" "yes" "$t24g"
+t24n_vault="$tmpdir/vault-t24n"; mkdir -p "$t24n_vault/Clippings"
+printf -- '---\nsource: https://x.com/alice/status/142\nneeds_thread: true\n---\n## The Idea\nmain post\n' >"$t24n_vault/Clippings/flagged.md"
+t24n_sum="$(vault_sum "$t24n_vault")"
+printf '{ "code": 500 }\n' >"$t24_fx/142.json"
+FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24n_vault" --apply >"$tmpdir/t24n.out" 2>&1
+assert "Test24e: the failed thread check still exits 0" "0" "$?"
+assert "Test24e: a failed thread check keeps needs_thread for a retry" "$t24n_sum" "$(vault_sum "$t24n_vault")"
 
 t24h_vault="$tmpdir/vault-t24h"; mk_x_clip "$t24h_vault" a.md alice 150
 cat >"$t24_fx/150.json" <<'EOF'
@@ -1252,6 +1259,79 @@ assert "Test26: apply replaces the file by rename (new inode) and keeps its mode
 assert "Test26: apply edits only the frontmatter of a CRLF clip and keeps its CRLF endings" "$t26_crlf2_tail yes" \
     "$(tail -c 60 "$t26d/crlf2.md" | sha256sum | cut -d' ' -f1) $(grep -c $'\r' "$t26d/crlf2.md" | awk '{print ($1 > 5) ? "yes" : "no"}')"
 assert "Test26: apply leaves no temp file behind" "0" "$(find "$t26d" -name '*.reread-plan.tmp' | wc -l | tr -d ' ')"
+
+echo "Test 27: X Article atomic embeds, wrapped entityMap links, article recovery backfill"
+t27="$tmpdir/t27"
+fx="$SCRIPT_DIR/fixtures/x-article/article.json"
+mkdir -p "$t27/Clippings"
+cat >"$t27/md.mjs" <<EOF
+import { readFileSync } from "node:fs";
+import { draftJsToMarkdown } from "$script_url";
+const a = JSON.parse(readFileSync(process.argv[2], "utf-8")).tweet.article;
+process.stdout.write(draftJsToMarkdown(a.content, a.media_entities));
+EOF
+node "$t27/md.mjs" "$fx" >"$t27/md.out" 2>&1
+has() { grep -qF -- "$1" "$2" && echo yes || echo no; }
+assert "Test27: list-form entityMap link is keyed by key, not position" yes "$(has '[Graph from here.](https://example.com/graph)' "$t27/md.out")"
+assert "Test27: atomic image embed" yes "$(has '![Image](https://pbs.twimg.com/media/CHART101.jpg)' "$t27/md.out")"
+assert "Test27: atomic video embed picks the best mp4" yes "$(has '[Video](https://video.twimg.com/amplify_video/102/vid/high.mp4)' "$t27/md.out")"
+assert "Test27: atomic GIF embed" yes "$(has '[GIF](https://video.twimg.com/tweet_video/G103.mp4)' "$t27/md.out")"
+assert "Test27: atomic tweet embed" yes "$(has '[Embedded post](https://x.com/i/status/2074134246784921977)' "$t27/md.out")"
+assert "Test27: atomic markdown embed is fenced" yes "$(has 'step one' "$t27/md.out")"
+assert "Test27: a non-http link keeps its text only" "yes no" "$(has 'bad link' "$t27/md.out") $(has 'javascript:' "$t27/md.out")"
+
+legacy_clip() {
+  local f="$1"
+  mkdir -p "$(dirname "$f")"
+  {
+    printf -- '---\nsource: "https://x.com/synth/status/%s"\nprocessed: true\nenriched_at: 2026-09-01\nenrichment_source: fxtwitter\ntweet_is_article: true\nmedia_probe_result: no-video\n---\n# t\n\n' "$2"
+    printf '## Crawled content\n<!-- enriched 2026-09-01 via fxtwitter (article) -->\n\n### Synthetic article\n\n'
+    printf '## First heading\n\nGraph from here.\n\n \n\n \n\n \n\n \n\n \n\n \n\nbad link\n\n## Source\n\n[link](https://x.com/synth/status/%s)\n' "$2"
+  } >"$f"
+}
+legacy_clip "$t27/Clippings/a.md" 1
+legacy_clip "$t27/Clippings/_evidence/b.md" 2
+legacy_clip "$t27/Clippings/_done/2026-05/c.md" 3
+legacy_clip "$t27/Clippings/edited.md" 4
+sed 's/^bad link$/bad link, hand edited/' "$t27/Clippings/edited.md" >"$t27/edited.tmp" && cat "$t27/edited.tmp" >"$t27/Clippings/edited.md"
+sums() { find "$t27/Clippings" -type f -exec sha256sum {} + | sort | sha256sum | cut -d' ' -f1; }
+before="$(sums)"
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles >"$t27/dry.out" 2>&1
+assert "Test27: recovery is a dry run by default" "0 yes" "$? $([ "$(sums)" = "$before" ] && echo yes || echo no)"
+assert "Test27: dry run counts all four candidates" yes "$(has 'recover-articles: 4 candidate(s)' "$t27/dry.out")"
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply >"$t27/apply.out" 2>&1
+for f in a.md _evidence/b.md _done/2026-05/c.md; do
+  c="$t27/Clippings/$f"
+  assert "Test27: $f gains the link and the chart" "yes yes" "$(has '[Graph from here.](https://example.com/graph)' "$c") $(has 'pbs.twimg.com/media/CHART101.jpg' "$c")"
+  assert "Test27: $f gains the cover" yes "$(has '![Cover](https://pbs.twimg.com/media/COVER100.jpg)' "$c")"
+  assert "Test27: $f keeps one crawled section, one Source section, processed and tail" "1 1 1 yes" \
+    "$(grep -c '^## Crawled content$' "$c") $(grep -c '^## Source$' "$c") $(grep -c '^processed: true$' "$c") $(has '[link](https://x.com/synth/status/' "$c")"
+  assert "Test27: $f article headings stay below the section level" "yes no" "$(grep -q '^##### First heading$' "$c" && echo yes || echo no) $(grep -q '^## First heading$' "$c" && echo yes || echo no)"
+done
+assert "Test27: a hand-edited section is reported and left alone" "yes yes" \
+  "$(has 'bad link, hand edited' "$t27/Clippings/edited.md") $(has 'edited.md -- skipped (recover: section differs' "$t27/apply.out")"
+after="$(sums)"
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply >"$t27/apply2.out" 2>&1
+assert "Test27: a second apply changes nothing" yes "$([ "$(sums)" = "$after" ] && echo yes || echo no)"
+assert "Test27: the hand-edited clip is stamped and is never fetched again" "yes yes" \
+  "$(has 'article_recovery: section-differs' "$t27/Clippings/edited.md") $(has 'recover-articles: 0 candidate(s)' "$t27/apply2.out")"
+legacy_clip "$t27/Clippings/y.md" 6
+sed 's/^bad link$/bad link, hand edited/' "$t27/Clippings/y.md" >"$t27/edited.tmp" && cat "$t27/edited.tmp" >"$t27/Clippings/y.md"
+legacy_clip "$t27/Clippings/z.md" 5
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply --limit 1 >"$t27/limit.out" 2>&1
+assert "Test27: a clip that is left alone does not use up --limit" yes "$(has '[Graph from here.](https://example.com/graph)' "$t27/Clippings/z.md")"
+legacy_clip "$t27/Clippings/gone.md" 7
+printf '{"code":404}' >"$t27/gone.json"
+FXT_FIXTURE="$t27/gone.json" node "$SCRIPT" --vault "$t27" --recover-articles --apply >"$t27/gone.out" 2>&1
+assert "Test27: a deleted post is stamped gone" yes "$(has 'article_recovery: gone' "$t27/Clippings/gone.md")"
+legacy_clip "$t27/Clippings/dry.md" 8
+before="$(sums)"
+FXT_FIXTURE="$fx" node "$SCRIPT" --vault "$t27" --recover-articles --apply --dry-run >"$t27/both.out" 2>&1
+assert "Test27: --dry-run wins over --apply" yes "$([ "$(sums)" = "$before" ] && echo yes || echo no)"
+
+t28=no; node "$TOOLS_DIR/test-x-thread-backfill.mjs" >"$tmpdir/t28.out" 2>&1 && t28=yes
+[ "$t28" = yes ] || cat "$tmpdir/t28.out"
+assert "Test28: the thread backfill terminal-state tests pass" "yes" "$t28"
 
 total=$((pass + fail))
 echo ""

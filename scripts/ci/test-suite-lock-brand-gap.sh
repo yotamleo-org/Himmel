@@ -21,7 +21,7 @@
 # Usage: bash scripts/ci/test-suite-lock-brand-gap.sh
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
-unset SUITE_LOCK_WAIT
+unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNER="$CI_DIR/run-shell-tests.sh"

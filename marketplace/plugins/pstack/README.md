@@ -63,7 +63,7 @@ first violation, upstream caps reruns at 100,000 states; read "Rules not checked
 before claiming all rules were checked. Above 500 states, the chart may contain
 only counterexample paths, or be absent for a passing model.
 
-Use the docs site's existing Pele 1.10.0 for rendering. Do not install the
+Use the docs site's existing Pele 1.13.0 for rendering. Do not install the
 upstream render reference's separate Pele version.
 
 ## Where it is on

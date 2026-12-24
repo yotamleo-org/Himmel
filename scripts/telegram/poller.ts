@@ -5,15 +5,14 @@ import { pathToFileURL } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
-import { classify, brakeClaim, isTicketKey, type BrakeClaim, type Route } from "./router";
-import { brakeTelegramLocked, defaultSpawn, routeBrake, type BrakeMsg } from "./brake-route";
+import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
 import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
+import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
@@ -25,19 +24,19 @@ import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runCo
 import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type AlertedState, type AlertFn } from "./chief-heartbeat-watch";
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
 
-export const lockedNow = (root: string): boolean => lockdownEnabled(root) || brakeTelegramLocked();
+export const lockedNow = (root: string): boolean => lockdownEnabled(root);
 
 const redactGroupIds = (s: string): string => s.replace(/group_(-?\d+)/g, (_m, id) => `group_${redactChatId(Number(id))}`);
 const logRedacted = (msg: string): void => console.error(redactGroupIds(msg));
 
 const RETRY_MS = Number(process.env.TELEGRAM_RETRY_MS ?? 15 * 60 * 1000);
 
-export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string };
+export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; voice?: true };
 export type AllowFn = (fromId: number, chatId: number) => boolean;
 export type FetchImageFn = (file_id: string, update_id: number) => Promise<string | null>;
 export type FetchDocFn = (file_id: string, update_id: number, file_name: string) => Promise<string | null>;
 export type NotifyDocFailFn = (chatId: number, name: string) => Promise<void>;
-export type FetchVoiceFn = (file_id: string, update_id: number, chat_id: number) => Promise<string | null>;
+export type FetchVoiceFn = (file_id: string, update_id: number, chat_id: number) => Promise<string | { transcript: string; path: string } | null>;
 
 export function makeFetchVoice(deps: {
   getFile: (file_id: string) => Promise<string | null>;
@@ -59,10 +58,11 @@ export function makeFetchVoice(deps: {
       const dest = join(deps.attachmentsDir, `${update_id}${safeExt(fp, ".oga")}`);
       if (!(await deps.download(fp, dest))) return fail();
       const transcript = (await deps.transcribe(dest))?.trim() || null;
+      if (transcript) return { transcript, path: dest };
       await unlink(dest).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== "ENOENT") console.error(`[poller] oga cleanup failed for ${dest}: ${e.code ?? e}`);
       });
-      return transcript ?? fail();
+      return fail();
     } catch (e) {
       console.error(`[poller] voice pipeline threw for update ${update_id}: ${e}`);
       return fail();
@@ -122,15 +122,22 @@ function acceptMessage(u: any, allow: AllowFn): MsgCtx | null {
   return { u, m, chatId, fromId, senderChat, photo, voice, doc, caption, forwarded };
 }
 
-function baseRecord(c: MsgCtx, text: string, caption: boolean, extra: object = {}, tail: object = {}): Inbound {
-  return { from: c.fromId, chat_id: c.chatId, text, ts: c.m.date ?? 0, update_id: c.u.update_id, ...extra, forwarded: c.forwarded, caption, ...(c.senderChat != null ? { sender_chat: c.senderChat } : {}), ...tail };
+function baseRecord(c: MsgCtx, text: string, caption: boolean, extra: object = {}): Inbound {
+  const { m } = c, replyText = replyToBotText(m);
+  return { from: c.fromId, chat_id: c.chatId, text, ts: m.date ?? 0, update_id: c.u.update_id, ...extra, forwarded: c.forwarded, caption, ...(c.senderChat != null ? { sender_chat: c.senderChat } : {}),
+    ...(Number.isSafeInteger(m.message_id) && m.message_id > 0 ? { message_id: m.message_id } : {}),
+    ...(Number.isSafeInteger(m.reply_to_message?.message_id) && m.reply_to_message.message_id > 0 ? { reply_to_message_id: m.reply_to_message.message_id } : {}),
+    ...(m.reply_to_message?.from?.is_bot === true ? { reply_to_bot: true } : {}),
+    ...(replyText ? { reply_to_text: replyText } : {}),
+  };
 }
 
 async function voiceRecord(c: MsgCtx, fetchVoice?: FetchVoiceFn): Promise<Inbound | null> {
   if (!fetchVoice) return null;
-  let transcript: string | null = null;
-  try { transcript = await fetchVoice(c.voice.file_id, c.u.update_id, c.chatId); }
+  let heard: Awaited<ReturnType<FetchVoiceFn>> = null;
+  try { heard = await fetchVoice(c.voice.file_id, c.u.update_id, c.chatId); }
   catch (e) { console.error(`[poller] voice transcription failed for update ${c.u.update_id}: ${e}`); }
+  const transcript = typeof heard === "string" ? heard : heard?.transcript;
   let text: string;
   if (!transcript) {
     if (!c.caption) return null;
@@ -138,7 +145,7 @@ async function voiceRecord(c: MsgCtx, fetchVoice?: FetchVoiceFn): Promise<Inboun
   } else {
     text = (c.caption ? c.caption + "\n" : "") + "[voice transcript] " + transcript;
   }
-  return baseRecord(c, text, true);
+  return baseRecord(c, text, true, { voice: true, ...(typeof heard === "object" && heard ? { voice_path: heard.path } : {}) });
 }
 
 function documentMedia(c: MsgCtx, fetchDoc: FetchDocFn, notifyDocFail?: NotifyDocFailFn): PendingMedia {
@@ -166,13 +173,7 @@ function plainRecord(c: MsgCtx): Inbound {
   const text = photo ? (c.caption || "[photo]")
              : doc ? (c.caption || `[document: ${typeof doc.file_name === "string" ? doc.file_name : "file"}]`)
              : m.text;
-  const replyText = replyToBotText(m);
-  return baseRecord(c, text, !!(photo || doc), {}, {
-    ...(Number.isSafeInteger(m.message_id) && m.message_id > 0 ? { message_id: m.message_id } : {}),
-    ...(Number.isSafeInteger(m.reply_to_message?.message_id) && m.reply_to_message.message_id > 0 ? { reply_to_message_id: m.reply_to_message.message_id } : {}),
-    ...(m.reply_to_message?.from?.is_bot === true ? { reply_to_bot: true } : {}),
-    ...(replyText ? { reply_to_text: replyText } : {}),
-  });
+  return baseRecord(c, text, !!(photo || doc));
 }
 
 const REPLY_TEXT_MAX = 200;
@@ -196,14 +197,46 @@ async function flushPendingMedia(root: string, pendingMedia: PendingMedia[]): Pr
   }
 }
 
-export async function ingestUpdates(root: string, updates: any[], allow: AllowFn = () => true, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn): Promise<void> {
+export type IngestMark = (m: any) => void;
+export const SEEN_REACTION = "👀";
+export const SEEN_NOTE = "👀 received";
+const READ_REACTION = "👍";
+const ACK_NOTE = "👍 read";
+export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
+
+const SERVICE_FIELDS = [
+  "new_chat_members", "left_chat_member", "new_chat_title", "new_chat_photo", "delete_chat_photo", "group_chat_created", "supergroup_chat_created", "channel_chat_created",
+  "message_auto_delete_timer_changed", "migrate_to_chat_id", "migrate_from_chat_id", "pinned_message", "successful_payment", "refunded_payment", "users_shared", "chat_shared",
+  "connected_website", "write_access_allowed", "passport_data", "proximity_alert_triggered", "boost_added", "chat_background_set", "forum_topic_created", "forum_topic_edited",
+  "forum_topic_closed", "forum_topic_reopened", "general_forum_topic_hidden", "general_forum_topic_unhidden", "giveaway_created", "giveaway_completed", "video_chat_scheduled",
+  "video_chat_started", "video_chat_ended", "video_chat_participants_invited", "web_app_data", "checklist_tasks_done", "checklist_tasks_added", "gift", "unique_gift", "direct_message_price_changed",
+  "paid_message_price_changed", "suggested_post_approved", "suggested_post_approval_failed", "suggested_post_declined", "suggested_post_paid", "suggested_post_refunded",
+];
+
+export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
+  const seen = async (chat: number, id: number) => {
+    if (!await d.react(chat, id, SEEN_REACTION)) await d.say(chat, SEEN_NOTE, id);
+  };
+  return (m) => {
+    const chat = m?.chat?.id, id = m?.message_id, from = m?.from?.id;
+    if (!Number.isSafeInteger(chat) || !Number.isSafeInteger(id) || id <= 0) return;
+    if (from !== d.operator() || m.sender_chat !== undefined || m.is_automatic_forward === true || !d.allow(from, chat) || !d.chiefChat(chat)) return;
+    const carried = (typeof m.text === "string" && m.text.trim() !== "") || m.photo || m.voice || m.audio || m.document;
+    if (!carried && SERVICE_FIELDS.some((k) => m[k] !== undefined)) return;
+    const sent = carried ? seen(chat, id) : d.say(chat, UNSUPPORTED_NOTE, id);
+    void sent.catch((e) => logRedacted(`[poller] mark not sent for chat ${redactChatId(chat)}: ${e}`));
+  };
+}
+
+export async function ingestUpdates(root: string, updates: any[], allow: AllowFn = () => true, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, mark?: IngestMark): Promise<void> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const offset = await loadOffset(root);
   let maxId = offset - 1;
   const ready: Inbound[] = [];
   const pendingMedia: PendingMedia[] = [];
-  for (const u of updates) {
-    if (typeof u.update_id !== "number" || u.update_id < offset) continue;
+  const fresh = updates.filter((u) => typeof u.update_id === "number" && u.update_id >= offset);
+  if (mark) for (const u of fresh) mark(u.message ?? u.channel_post);
+  for (const u of fresh) {
     maxId = Math.max(maxId, u.update_id);
     const c = acceptMessage(u, allow);
     if (!c) continue;
@@ -221,13 +254,13 @@ export async function ingestUpdates(root: string, updates: any[], allow: AllowFn
   if (maxId >= offset) await saveOffset(root, maxId + 1);
 }
 
-export async function repairThenIngest(root: string, updates: any[], allow: AllowFn, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, onCursorReset?: OnCursorReset): Promise<void> {
+export async function repairThenIngest(root: string, updates: any[], allow: AllowFn, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, onCursorReset?: OnCursorReset, mark?: IngestMark): Promise<void> {
   await repairCursorBeyondEof(join(root, "inbound.jsonl"), join(root, "inbound.jsonl.cursor"), onCursorReset);
   await rotateConsumedLedger(join(root, "inbound.jsonl"), join(root, "inbound.jsonl.cursor"));
-  await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail);
+  await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
 }
 
-export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; update_id?: number };
+export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; voice?: true; update_id?: number };
 
 async function inboxHasUpdate(inboxFile: string, updateId: number | undefined, tailBytes?: number): Promise<boolean> {
   if (typeof updateId !== "number") return false;
@@ -272,8 +305,11 @@ export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number)
 
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
 export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean; peerReply?: (msg: DeliveredMsg) => Promise<boolean> };
-const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean =>
-  !lockedNow(root) && (auto?.afkSudo?.(msg) === true || auto?.configRestore?.(msg) === true);
+const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean => {
+  if (lockedNow(root)) return false;
+  const gated = msg.caption === true ? { ...msg, reply_to_message_id: undefined, reply_to_bot: undefined, reply_to_text: undefined } : msg;
+  return auto?.afkSudo?.(gated) === true || auto?.configRestore?.(gated) === true;
+};
 const takenBeforeRouting = async (root: string, auto: AutoGate | undefined, msg: DeliveredMsg, consoleRoute?: ConsoleRouteGate): Promise<boolean> => {
   if (mfaRouteConsumed(root, auto, msg)) { await noteHeldChiefReply(root, msg, consoleRoute); return true; }
   return (await auto?.peerReply?.(msg)) === true;
@@ -312,18 +348,7 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
 
 export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
-export function makeSerialBrakeRoute(run: (msg: BrakeMsg, claim: BrakeClaim, arrivedMs: number) => Promise<void>, now: () => number, log: (line: string) => void): BrakeHook["route"] {
-  let tail: Promise<void> = Promise.resolve();
-  return (msg, claim) => {
-    const arrivedMs = now();
-    tail = tail.then(() => run(msg, claim, arrivedMs)).catch((e) => log(`[poller] brake route failed: ${e}`));
-    return Promise.resolve();
-  };
-}
-export type BrakeHook = { botUsername: () => string | null; route: (msg: BrakeMsg, claim: BrakeClaim) => Promise<void> };
-export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>, brake?: BrakeHook): Promise<void> {
-  const claim = brake ? brakeClaim(msg.text, brake.botUsername()) : null;
-  if (claim) { await brake!.route(msg, claim); return; }
+export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
   if (await chatRoutes.reply(msg)) return;
   if (await chatRoutes.noModel?.(msg)) return;
   await inbound(msg);
@@ -355,7 +380,7 @@ export function mentionsBot(text: string, botUsername: string): boolean {
   return bare.test(text) || cmd.test(text);
 }
 
-export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, update_id: i.update_id });
+export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, voice_path: i.voice_path, voice: i.voice, update_id: i.update_id });
 
 export const afkTapUnlessLocked = <T>(root: string, tap: (t: T) => boolean) => (t: T): boolean => !lockedNow(root) && tap(t);
 
@@ -712,8 +737,16 @@ const untaggedPageRefusal = (path: string): string | null => PAGE_TYPE.test(path
 
 type OwedOut = { console: string; request_id: string; text: string; request_hash: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown };
 const OWED_DM_FALLBACK_AFTER = 3;
+function fallbackDm(out: { fallback_chat?: unknown }, react?: ReactDeps): number | null {
+  const dm = out.fallback_chat;
+  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return null;
+  if (react?.allowed(dm)) return dm;
+  logRedacted("[poller] a group fallback was skipped: its chat is not one the bridge allows");
+  return null;
+}
+
 async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath: string,
-  receipt: (id: string, hash: string) => Promise<number | null>, receivedThisPass: Set<string>, send: SendFn): Promise<boolean> {
+  receipt: (id: string, hash: string) => Promise<number | null>, receivedThisPass: Set<string>, send: SendFn, react?: ReactDeps): Promise<boolean> {
   try {
     let received = await receipt(out.request_id, out.request_hash);
     if (received === null) {
@@ -734,8 +767,8 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
             received = id;
           }
         } catch (e) { logRedacted("[poller] owed send pending " + out.request_id + ": " + e); }
-        const dm = out.fallback_chat;
-        if (received === null && attempts >= OWED_DM_FALLBACK_AFTER && typeof dm === "number" && Number.isSafeInteger(dm) && dm > 0 && chat < 0) {
+        const dm = received === null && attempts >= OWED_DM_FALLBACK_AFTER && chat < 0 ? fallbackDm(out, react) : null;
+        if (dm !== null) {
           const group = typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
           const text = `(the ${group} group did not take this) ${out.text}`;
           try {
@@ -762,18 +795,19 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
 const groupNameOf = (out: { fallback_group?: unknown }): string =>
   typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
 
-async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown): Promise<void> {
-  const dm = out.fallback_chat;
-  if (typeof messageId === "number" || typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return;
+async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown, react?: ReactDeps): Promise<void> {
+  if (typeof messageId === "number") return;
+  const dm = fallbackDm(out, react);
+  if (dm === null) return;
   const text = `(the ${groupNameOf(out)} group did not take this) ${out.text ?? ""}`;
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
 }
 
 const GROUP_SEND_TRIES = 3;
 type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
-async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>): Promise<void | number> {
-  const dm = out.fallback_chat;
-  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>, react?: ReactDeps): Promise<void | number> {
+  if ("reaction" in out) return sendReaction(out, chat, send, react);
+  if (fallbackDm(out, react) === null) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
   let cause = "";
   for (let attempt = 1; attempt <= GROUP_SEND_TRIES; attempt++) {
     try {
@@ -792,7 +826,30 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
   return undefined;
 }
 
-export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms)): Promise<void> {
+function parseOutboxRow(ln: string, pos: number, file: string): any {
+  let v: any = null;
+  try { v = JSON.parse(ln); } catch { return null; }
+  if (typeof v === "object" && v !== null && "reaction" in v) return { reaction: v.reaction, message_id: v.message_id, ...("chat" in v ? { chat: v.chat } : {}) };
+  const sendable = typeof v === "object" && v !== null && !Array.isArray(v)
+    && (v.request_id !== undefined || v.request_hash !== undefined || v.text == null || typeof v.text === "string");
+  if (sendable) return v;
+  logRedacted("[poller] outbox row skipped: not a row the bridge can send, at byte " + pos + " of " + file);
+  return null;
+}
+
+export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
+async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, chat: number, send: SendFn, react?: ReactDeps): Promise<void> {
+  const { reaction: emoji, message_id: id } = row;
+  if ("chat" in row || emoji !== READ_REACTION || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
+    logRedacted("[poller] a reaction row was dropped: malformed, or it names a chat, or its own chat is not one the bridge allows");
+    return;
+  }
+  try {
+    if (!await react.send(chat, id, READ_REACTION)) await send(chat, ACK_NOTE, id);
+  } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
+}
+
+export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
   for (const s of names) {
@@ -823,8 +880,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
         const bytes = Buffer.byteLength(ln + "\n", "utf8");
         const rowStart = pos;
         if (ln.trim()) {
-          let out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
-          try { out = JSON.parse(ln); } catch {}
+          const out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = parseOutboxRow(ln, pos, file);
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
                 && typeof out.request_hash === "string" && /^[a-f0-9]{64}$/.test(out.request_hash) && typeof out.text === "string")) {
@@ -834,7 +890,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
               continue;
             }
             const retryPath = file + ".retry-" + out.request_id;
-            if (!await sendOwedPart(root, meta.chat_id, out as OwedOut, retryPath, receipt, receivedThisPass, send)) blocked = true;
+            if (!await sendOwedPart(root, meta.chat_id, out as OwedOut, retryPath, receipt, receivedThisPass, send, react)) blocked = true;
             pos += bytes;
             if (!blocked) await atomicWrite(curFile, String(pos));
             continue;
@@ -860,9 +916,9 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
             }
           } else if (out) {
-            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
+            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep, react);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
-            await queueGroupFallback(root, out, messageId);
+            await queueGroupFallback(root, out, messageId, react);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
           }
@@ -897,7 +953,7 @@ export async function handleBatch(
 ): Promise<void> {
   for (const [idx, rec] of fresh.entries()) {
     try {
-      await handle(rec);
+      if (typeof rec === "object" && rec !== null) await handle(rec);
     } catch (e) {
       logRedacted(`[poller] handleInbound failed for update ${rec.update_id} chat ${redactChatId(rec.chat_id)} — record dropped, batch continues: ${e}`);
       if (onDrop) {
@@ -930,6 +986,21 @@ export function guarded(task: () => Promise<void>): () => void {
     if (inFlight) return;
     inFlight = true;
     task().catch((e) => { console.error("[poller] guarded task failed: " + e); }).finally(() => { inFlight = false; });
+  };
+}
+
+export function makeDrain(task: () => Promise<void>): { kick: () => Promise<void>; busy: () => boolean } {
+  let busy = false, again = false, current = Promise.resolve();
+  const run = async () => {
+    do {
+      again = false;
+      try { await task(); } catch (e) { logRedacted("[poller] inbound drain failed: " + e); }
+    } while (again);
+    busy = false;
+  };
+  return {
+    kick: () => { if (busy) again = true; else { busy = true; current = run(); } return current; },
+    busy: () => busy,
   };
 }
 
@@ -1627,7 +1698,7 @@ export async function flushMonitor(root: string, send: MonitorSendFn | null, now
   const dir = join(root, "monitor");
   const file = join(dir, "outbox.jsonl"), curFile = file + ".cursor", stateFile = join(dir, "state");
   const peeked = await peekNewLines<{ text?: unknown; at?: unknown }>(file, curFile);
-  const lines = peeked.records.map((r, i) => ({ text: typeof r.text === "string" ? r.text : "", at: Number.isFinite(Date.parse(String(r.at))) ? Date.parse(String(r.at)) : 0, end: peeked.ends[i] })).filter((l) => l.text);
+  const lines = peeked.records.map((r, i) => ({ text: typeof r?.text === "string" ? r.text : "", at: Number.isFinite(Date.parse(String(r?.at))) ? Date.parse(String(r?.at)) : 0, end: peeked.ends[i] })).filter((l) => l.text);
   await mkdir(dir, { recursive: true });
   if (lines.length === 0) { await atomicWrite(stateFile, "ok\n"); return; }
   let oldest = lines[0].at;
@@ -1667,8 +1738,8 @@ export function startMonitoringCheck(d: { check: () => ReturnType<typeof checkMo
   run();
 }
 
-export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number }): () => void {
-  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc));
+export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number; react?: ReactDeps }): () => void {
+  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc, undefined, d.react));
   const flushTimer = setInterval(outboxTick, d.flushMs); // t13b-ok: the outbox flush timer in the existing poller process, no new service
   const monitorTimer = setInterval(guarded(async () => { const m = d.monitor(); if (m) await flushMonitor(d.root, m.send, (d.now ?? Date.now)(), m); }), d.monitorMs); // t13b-ok: the monitoring flush's own timer in the existing poller process, no new service
   for (const t of [flushTimer, monitorTimer]) if (typeof t.unref === "function") t.unref();
@@ -1722,7 +1793,6 @@ export async function main(): Promise<void> {
   await writeHostNs().catch((e) => console.error(`[poller] could not write the operator fence's host-ns: ${e}; operator verbs refuse until it exists`));
   const root = bridgeRoot();
   await writePollerEpoch(root).catch((e) => console.error(`[poller] could not write or clear poller-epoch: ${e}; fix the bridge root and restart`));
-  if (!(await writeBrakeAwareMarker(root))) console.error("[poller] could not write brake-aware.json; the brake Telegram lock is reported as not enforced");
   const repoCwd = process.env.HIMMEL_REPO ?? process.cwd();
   const bridgeEnv = await loadBridgeEnv();
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
@@ -1840,10 +1910,6 @@ export async function main(): Promise<void> {
   const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
   const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
-  const brakeHook: BrakeHook = {
-    botUsername: () => botUsername ?? null,
-    route: makeSerialBrakeRoute((m, c, arrivedMs) => routeBrake(root, m, c, { access: () => access, botUsername: () => botUsername ?? null, spawn: defaultSpawn, nowMs: () => arrivedMs, reply: async (chat, text) => { await sendMessage(token, chat, text); }, audit: appendAuditLine(root), repoRoot: REPO_ROOT }), Date.now, logRedacted),
-  };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {
       const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
@@ -1876,7 +1942,11 @@ export async function main(): Promise<void> {
   const FLUSH_MS = intervalEnvMs(process.env.TELEGRAM_FLUSH_MS, 1000);
   const MONITOR_FLUSH_MS = 3000;
   let monitorCfg: MonitorCfg | null = null;
-  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
+  const react = (chat: number, messageId: number, emoji: string) => setMessageReaction(token, chat, messageId, emoji);
+  const allowedChat = (chat: number) => chat > 0 ? isAllowed(access, chat) : Object.prototype.hasOwnProperty.call(access.groups ?? {}, String(chat));
+  const mark = makeMark({ allow, operator: () => operatorChatId(access), react, say: (chat, text, replyTo) => send(chat, text, replyTo),
+    chiefChat: (chat) => chat > 0 || replyGroupOf(chat, access, readRoutes()) !== null || ["chief-inbox", "clip"].includes(profileOf(chat)?.handler ?? "") });
+  startFlushTimers({ root, react: { allowed: allowedChat, send: react }, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
   startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   const HEARTBEAT_STALE_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_STALE_MS, DEFAULT_STALE_MS);
   const HEARTBEAT_CHECK_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_CHECK_MS, 60_000);
@@ -1886,6 +1956,24 @@ export async function main(): Promise<void> {
   if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
   const configWatchTimer = setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
   if (typeof configWatchTimer.unref === "function") configWatchTimer.unref();
+  const drain = makeDrain(async () => {
+    const notifiedChats = new Set<number>();
+    await ingestBatch(
+      root,
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => {
+        if (notifiedChats.has(i.chat_id)) {
+          logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
+          return;
+        }
+        notifiedChats.add(i.chat_id);
+        void sendMessage(token, i.chat_id, `⚠️ Your last message could not be queued (update ${i.update_id}) and was NOT answered — please resend. Details in supervisor.log.`)
+          .then((ok) => { if (!ok) logRedacted(`[poller] drop notice UNDELIVERED for update ${i.update_id} chat ${redactChatId(i.chat_id)} — this log is now the only record of the drop`); })
+          .catch((e) => { console.error(`[poller] drop notice threw for update ${i.update_id}: ${e}`); });
+      },
+      onCursorReset,
+    );
+  });
   let pollFails = 0;
   let outageStartedAt: number | null = null;
   let lastOutageAlertAt: number | null = null;
@@ -1914,23 +2002,9 @@ export async function main(): Promise<void> {
       continue;
     }
     dispatchAfkCallbacks(updates, afkTapUnlessLocked(root, (t) => afkTap(t) || chiefTap(t)));
-    await repairThenIngest(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, onCursorReset);
-    const notifiedChats = new Set<number>();
-    await ingestBatch(
-      root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate), brakeHook),
-      (i) => {
-        if (notifiedChats.has(i.chat_id)) {
-          logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
-          return;
-        }
-        notifiedChats.add(i.chat_id);
-        void sendMessage(token, i.chat_id, `⚠️ Your last message could not be queued (update ${i.update_id}) and was NOT answered — please resend. Details in supervisor.log.`)
-          .then((ok) => { if (!ok) logRedacted(`[poller] drop notice UNDELIVERED for update ${i.update_id} chat ${redactChatId(i.chat_id)} — this log is now the only record of the drop`); })
-          .catch((e) => { console.error(`[poller] drop notice threw for update ${i.update_id}: ${e}`); });
-      },
-      onCursorReset,
-    );
+    if (drain.busy()) await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
+    else await repairThenIngest(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, onCursorReset, mark);
+    void drain.kick();
     await deliverAllPending(root, dispatch, new Date(), () => sessionsList(root), coalesce.isHolding);
     await sweepStuckRunning(root, dispatch.isInFlight, () => sessionsList(root));
   }
@@ -1942,27 +2016,6 @@ export async function writeHostNs(path?: string, procRoot = "/proc"): Promise<bo
   await mkdir(dirname(target), { recursive: true });
   await atomicWrite(target, `${currentNs(procRoot)}\n`);
   return true;
-}
-
-export async function writeBrakeAwareMarker(root: string, procRoot = "/proc"): Promise<boolean> {
-  try {
-    const boot = readFileSync(join(procRoot, "sys", "kernel", "random", "boot_id"), "utf8").trim();
-    const statLine = readFileSync(join(procRoot, "self", "stat"), "utf8");
-    const startTicks = statLine.slice(statLine.lastIndexOf(")") + 2).split(" ")[19];
-    if (!boot || !/^[0-9]+$/.test(startTicks ?? "")) return false;
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const dest = join(root, "brake-aware.json");
-    const tmp = `${dest}.${randomBytes(6).toString("hex")}.tmp`;
-    const fh = await open(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try {
-      await fh.writeFile(JSON.stringify({ v: 1, pid: process.pid, start: `${boot}:${startTicks}`, boot_id: boot }) + "\n", "utf8");
-      await fh.sync();
-    } finally { await fh.close(); }
-    try { await rename(tmp, dest); } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
-    const dir = await open(root, "r");
-    try { await dir.sync(); } finally { await dir.close(); }
-    return true;
-  } catch { return false; }
 }
 
 export async function writePollerEpoch(root: string, epochFile = join(REPO_ROOT, "scripts", "telegram", "bridge-envelope-epoch.txt")): Promise<boolean> {

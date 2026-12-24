@@ -17,7 +17,12 @@ cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
-  "thread show") [ ! -f "$STUB_DIR/hang-$3" ] || exec sleep 30
+  "thread show") [ -z "${STUB_SHOWLOG:-}" ] || echo "$3" >> "$STUB_SHOWLOG"
+                 [ ! -f "$STUB_DIR/hang-$3" ] || exec sleep 30
+                 if [ -n "${STUB_BUSY:-}" ]; then
+                     : > "$STUB_BUSY/$3"; set -- "$1" "$2" "$3" "$STUB_BUSY"/*
+                     echo $(($# - 3)) >> "$STUB_BUSY.peak"; sleep 0.3; rm -f "$STUB_BUSY/$3"
+                 fi
                  cat "$STUB_DIR/show-$3.json" ;;
 esac
 STUB
@@ -127,6 +132,11 @@ else
     ok "H1 skipped: no GNU timeout on this host"
 fi
 rm -f "$T/hang-t-hang"
+
+mkdir -p "$T/busy"
+STUB_BUSY="$T/busy" THREAD_LIST_SHOW_JOBS=2 expect_rc "J1 capped thread shows still list" 0 bash "$LIST"
+got="$(sort -n "$T/busy.peak" | tail -n 1)"
+if [ "$got" = 2 ]; then ok "J1 at most THREAD_LIST_SHOW_JOBS shows run at once"; else bad "J1 peak concurrent shows: $got"; fi
 
 mkproc 220 claude 100 /elsewhere
 mkproc 221 "bash -c (x)" 220 /elsewhere
@@ -293,6 +303,19 @@ CU="$T/nodb" expect_rc "D5 a missing database is refused" 4 db_census
 if [ ! -e "$T/nodb/statev2.sqlite" ]; then ok "D5 a missing database is not created"; else bad "D5 database was created"; fi
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DROP TABLE orchestration_v2_projection_runs"); c.commit()' "$T/db/statev2.sqlite"
 expect_rc "D6 an incompatible schema is refused" 4 db_census
+
+python3 -I -c 'import sqlite3, sys, json
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT)")
+for tid, wt in (("t-run", "/wt/run"), ("t-wait", None), ("t-reply", "/wt/reply")):
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (tid, json.dumps({"worktreePath": wt})))
+c.commit()' "$T/userdata/statev2.sqlite"
+rm -f "$T/showlog"
+STUB_SHOWLOG="$T/showlog" expect_rc "W1 a state database answers the worktree paths" 0 bash "$LIST"
+expect_jq "W1 the database path reaches the thread" '[.threads[0].worktreePath, .threads[2].worktreePath]' '["/wt/run","/wt/reply"]'
+expect_jq "W1 a database null stays null" '.threads[1].worktreePath' 'null'
+got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
+if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
+rm -f "$T/userdata/statev2.sqlite"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

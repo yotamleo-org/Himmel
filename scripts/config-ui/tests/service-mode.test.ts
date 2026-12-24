@@ -19,10 +19,11 @@ function tmp() {
   return dir;
 }
 
-const spawnService = (home: string, extra: Record<string, string> = {}) =>
-  Bun.spawn(["bun", SERVER, "--service", "--port", "0"], {
+const spawnServer = (home: string, flags: string[], extra: Record<string, string> = {}) =>
+  Bun.spawn(["bun", SERVER, ...flags, "--port", "0"], {
     env: { ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: STUB, ...extra }, stdout: "pipe", stderr: "pipe",
   });
+const spawnService = (home: string, extra: Record<string, string> = {}) => spawnServer(home, ["--service"], extra);
 
 async function readUrlLine(stream: ReadableStream<Uint8Array>, deadlineMs = 10_000) {
   const reader = stream.getReader();
@@ -46,10 +47,10 @@ async function readUrlLine(stream: ReadableStream<Uint8Array>, deadlineMs = 10_0
 async function launch(home: string, extra: Record<string, string> = {}) {
   const p = spawnService(home, extra);
   cleanups.push(() => p.kill());
-  const url = await readUrlLine(p.stdout);
-  const m = /^(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?#t=([0-9a-f]{64})$/.exec(url);
-  expect(m).not.toBeNull();
-  return { p, base: m![1], token: m![2] };
+  const line = await readUrlLine(p.stdout);
+  const m = /^(http:\/\/127\.0\.0\.1:\d+)\//.exec(line);
+  expect(m !== null).toBe(true);
+  return { p, base: m![1], token: readFileSync(join(home, ".himmel", "state", "ui-token"), "utf8").trim() };
 }
 
 test("readUrlLine: a URL line split across stdout chunks is read whole", async () => {
@@ -173,13 +174,39 @@ test("first_use_marker_present_skips_build: dist/.agui-sources means built, so b
 test("service: two starts on one token file serve the same token, and the file is mode 600", async () => {
   const home = tmp();
   const a = await launch(home);
+  expect((await fetch(`${a.base}/api/feed`, { headers: { "X-Himmel-Token": a.token } })).status).toBe(200);
   a.p.kill(); await a.p.exited;
   const b = await launch(home);
-  expect(b.token).toBe(a.token);
+  expect(b.token === a.token).toBe(true);
   const file = join(home, ".himmel", "state", "ui-token");
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect((await fetch(`${b.base}/api/feed`, { headers: { "X-Himmel-Token": a.token } })).status).toBe(200);
   expect((await fetch(`${b.base}/api/feed`)).status).toBe(401);
+});
+
+test("service: a start writes neither the token nor any 64-character hex value to stdout or stderr", async () => {
+  const home = tmp();
+  const p = spawnService(home);
+  cleanups.push(() => p.kill());
+  const [first, whole] = p.stdout.tee();
+  const out = new Response(whole).text();
+  const err = new Response(p.stderr).text();
+  const base = /^http:\/\/127\.0\.0\.1:\d+/.exec(await readUrlLine(first))?.[0] ?? "";
+  expect(base !== "").toBe(true);
+  const token = readFileSync(join(home, ".himmel", "state", "ui-token"), "utf8").trim();
+  expect((await fetch(`${base}/api/feed`, { headers: { "X-Himmel-Token": token } })).status).toBe(200);
+  p.kill(); await p.exited;
+  const seen = [await out, await err].map((text) => ({
+    token: text.split(token).length - 1,
+    hex: text.match(/[0-9a-f]{64}/gi)?.length ?? 0,
+  }));
+  expect(seen).toEqual([{ token: 0, hex: 0 }, { token: 0, hex: 0 }]);
+});
+
+test("without --service a start still prints a link holding a 64-character token", async () => {
+  const p = spawnServer(tmp(), []);
+  cleanups.push(() => p.kill());
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/(?:agui\/)?#t=[0-9a-f]{64}$/.test(await readUrlLine(p.stdout))).toBe(true);
 });
 
 test("service: a token file that is group-readable or a symlink is refused, and the server does not start", async () => {

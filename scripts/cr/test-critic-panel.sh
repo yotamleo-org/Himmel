@@ -2410,6 +2410,20 @@ check "P4c: exit 9" "$fm_rc" "9"
 check "P4c: one alert" "$(fm_lines "$fm/alerts-p4c")" "1"
 check_contains "P4c: it is the floor's alert" "$(cat "$fm/alerts-p4c")" "critic codex-exhausted|critic-no-review|"
 
+fm_repo; fm_stamp claude-opus-5-5
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01","CR_SINGLE_FAMILY":"gemini"}}\n' > "$fm/home/.himmel/config.json"
+fm_run p4d CRITICS_JSON="$fm/reg-shipped.json" "FM_BEHAV=codex=quota claude=fail"
+check "P4d: gemini declared, floor fails: exit 9" "$fm_rc" "9"
+check "P4d: gemini declared: the floor was not skipped" "$(fm_count "$fm/cap-p4d" claude)" "1"
+check "P4d: gemini declared: the no-review alert still fires" "$(fm_lines "$fm/alerts-p4d")" "1"
+check_contains "P4d: it is the no-review alert" "$(cat "$fm/alerts-p4d")" "critic-no-review|"
+
+fm_repo; fm_stamp claude-opus-5-5
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01","CR_SINGLE_FAMILY":"claude"}}\n' > "$fm/home/.himmel/config.json"
+fm_run p4e CRITICS_JSON="$fm/reg-shipped.json" "FM_BEHAV=codex=quota claude=fail"
+check "P4e: claude declared: the unsigned floor is skipped" "$(fm_count "$fm/cap-p4e" claude)" "0"
+fm_policy 2020-01-01
+
 fm_repo; fm_stamp claude-opus-5-5 headed-arm; fm_stamp gpt-6.2-sol t3:fixture
 fm_run p5 CRITICS_JSON="$fm/reg-shipped.json"
 check "P5: exit 9" "$fm_rc" "9"

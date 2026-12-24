@@ -125,7 +125,8 @@ rules() {
     fx $L key-tg-bare provider-key "12345678:$(rep t 17)" "$(rep t 18)" "12345678: $(rep t 35)" # gitleaks:allow
     fx $L key-tg-bot provider-key "api.telegram.org/bot12345678:$(rep t 17)" "$(rep t 18)" "api.telegram.org/bot12345678: $(rep t 35)" # gitleaks:allow
     fx $L private-key private-key '-----BEGIN RSA ' 'PRIVATE KEY-----' '-----BEGIN RSA PRIV ATE KEY-----' # gitleaks:allow
-    fx $L jwt jwt "eyJ$(rep a 10).$(rep a 5)" "$(rep a 5).$(rep a 10)" "eyJ$(rep a 10) . $(rep a 10) . $(rep a 10)" # gitleaks:allow
+    a10="$(rep a 10)"
+    fx $L jwt jwt "eyJ$(rep a 10).$(rep a 5)" "$(rep a 5).$(rep a 10)" "eyJ$a10 . $a10 . $a10" # gitleaks:allow
     fx $L auth-bearer auth-header 'Authorization: Bear' 'er x' 'Authorization: Bea rer x'
     fx $L auth-apikey auth-header 'x-api-' 'key: x' 'x-api -key: x'
     fx $L url-https url-credential 'https://' 'u:p@' 'https://u : p@'
@@ -290,7 +291,7 @@ H12="${SHA:0:12}"
 url_case() {
     local slug="$1" host="$2" tag="ev-test-1-$H12" a f="$F/url.$3" u
     : > "$f"
-    for a in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt driver.sh manifest.json; do
+    for a in before-screenshot.png before-recording.mp4 before-transcript.txt after-screenshot.png after-recording.mp4 after-transcript.txt before-after.mp4 driver.sh manifest.json; do
         u="https://github.com/$host/releases/download/$tag/$a"
         printf '%s\n[%s](%s)\n![Before: claim](%s)\n' "$u" "$a" "$u" "$u" >> "$f"
     done
@@ -303,6 +304,14 @@ url_case() {
 url_case yotamleo-org/Himmel yotamleo-org/himmel-evidence real
 url_case fixture-org/fixture-repo fixture-org/fixture-evidence fixture
 RND="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
+UA="https://github.com/user-attachments/assets/$(node -e 'const h = require("node:crypto").randomBytes(16).toString("hex"); process.stdout.write([h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-"))')"
+printf '%s\n[video](%s)\n' "$UA" "$UA" > "$F/ua.txt"
+if node "$SCAN" --slug fixture-org/fixture-repo --host fixture-org/fixture-evidence "$F/ua.txt" >/dev/null 2>&1; then pass "(i) a user-attachments asset URL passes bare and as a link"; else bad "(i) user-attachments URL: $(node "$SCAN" --slug fixture-org/fixture-repo --host fixture-org/fixture-evidence "$F/ua.txt" 2>&1 | head -3)"; fi
+printf '%s?x=abcdefghijklmnopqrstuvwxyz0123\n' "$UA" > "$F/ua2.txt"
+printf 'https://github.com/user-attachments/files/%s\n' "$RND" > "$F/ua3.txt"
+for n in 2 3; do
+    if has high-entropy --slug fixture-org/fixture-repo --host fixture-org/fixture-evidence "$F/ua$n.txt"; then pass "(i) a user-attachments URL with a query or another path is still high-entropy ($n)"; else bad "(i) user-attachments variant $n"; fi
+done
 printf '[leak](https://github.com/fixture-org/fixture-repo/blob/x?t=%s)\n' "$RND" > "$F/leak1.txt"
 printf '![img](https://github.com/other/repo/commit/%s)\n' "$SHA" > "$F/leak2.txt"
 printf 'https://github.com/other/repo/commit/%s?x=%s\n' "$SHA" "$RND" > "$F/leak3.txt"
@@ -365,6 +374,18 @@ for pat in 'ls .himmel' 'cat .env' 'cat x/.env.local' 'secret-tool lookup x' 'ke
     out="$(node "$SCAN" --driver "$F/drv$n.sh" 2>&1)"; rc=$?
     if [ "$rc" -eq 1 ] && grep -q "^driver-secret-path $F/drv$n.sh:6\$" <<< "$out"; then pass "(p) driver pattern $n gives driver-secret-path at its line"; else bad "(p) driver pattern $n: rc=$rc"; fi
 done
+{ cat "$DRV"; printf '%s\n' 'export HIMMEL_SECRETS_KEYRING=off' 'unset LANGUAGE'; } > "$F/keyoff.sh"
+out="$(node "$SCAN" --driver "$F/keyoff.sh" 2>&1)" && pass "(p) the line that turns the key store off is accepted" || bad "(p) key store off: $out"
+n=0
+for line in 'export HIMMEL_SECRETS_KEYRING=on' 'export HIMMEL_SECRETS_KEYRING=' 'HIMMEL_SECRETS_KEYRING=off' ' export HIMMEL_SECRETS_KEYRING=off' \
+    'export HIMMEL_SECRETS_KEYRING=off; keyring get x' 'export HIMMEL_SECRETS_KEYRING=off # x' 'unset HIMMEL_SECRETS_KEYRING' 'secret-tool lookup x'; do
+    n=$((n + 1))
+    { cat "$DRV"; echo 'export HIMMEL_SECRETS_KEYRING=off'; printf '%s\n' "$line"; } > "$F/keystore$n.sh"
+    out="$(node "$SCAN" --driver "$F/keystore$n.sh" 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && [ "$out" = "driver-secret-path $F/keystore$n.sh:7" ]; then pass "(p) still refused: $line"; else bad "(p) '$line': rc=$rc $out"; fi
+done
+{ cat "$DRV"; printf '%s\n' 'k=sk-an' 'export HIMMEL_SECRETS_KEYRING=off' "t-$A20"; } > "$F/splitoff.sh"
+has provider-key --driver "$F/splitoff.sh" && pass "(p) a key split around the accepted line is found" || bad "(p) a key split around the accepted line"
 printf '# not-shown: a\necho x\n' > "$F/h1.sh"
 printf '# evidence: a\n# evidence: b\n# not-shown: a\n' > "$F/h2.sh"
 printf '# evidence: a\n' > "$F/h3.sh"

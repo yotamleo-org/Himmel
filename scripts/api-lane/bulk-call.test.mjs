@@ -3,7 +3,9 @@
 // Read/Glob/Grep (or one that can spawn), a non-Haiku model or an over-ceiling budget, a site outside the asked
 // files kept, a tool denial hidden behind rc=0, a reply that is not the JSON object kept, a cancel that leaves
 // the call running, a refused launch that skips the alert or the subscription fallback.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, linkSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
@@ -128,7 +130,7 @@ test('argument policy: model tier, budget ceiling, paths and class file are refu
   const f = fixture();
   const swap = (flag, val) => f.args.map((a, i) => (f.args[i - 1] === flag ? val : a));
   const cases = [
-    swap('--model', 'claude-opus-5-5'), swap('--model', 'claude-sonnet-5-5'),
+    swap('--model', 'claude-opus-5-6'), swap('--model', 'claude-sonnet-5-5'),
     swap('--max-budget-usd', '0.06'), swap('--max-budget-usd', '0'), swap('--max-budget-usd', '-1'),
     swap('--task-id', '../x'), [...f.args, '--timeout', '0'],
     [...f.args, '--bogus', 'x'],

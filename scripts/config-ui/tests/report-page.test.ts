@@ -2,11 +2,11 @@
 // read routes, the markdown parser and the page renderer. Every test points HOME, the config path and the handover
 // root at a temp dir.
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
-import { parseReport } from "../reports";
+import { parseReport, readReport, soFar } from "../reports";
 import { renderReport, reportBar } from "../public/report.js";
 import { renderReports } from "../public/render.js";
 // @ts-expect-error CommonJS module without types
@@ -255,4 +255,73 @@ test("an old report with a Backlog heading draws no Backlog tile, and the failur
   expect(html).not.toMatch(/<span class="tname">[^<]*Backlog/);
   expect((html.match(/<div class="tile /g) || []).length).toBe(5);
   expect(html).toMatch(/<section id="s-\d+" class="p g-carry fr"[^>]*>[\s\S]*?Failure review/);
+});
+
+const tile = (html: string, name: string) => { const m = new RegExp(`<span class="tname">${name}</span><span class="num">([^<]*)</span><span class="tval">([^<]*)</span>`).exec(html); return m ? [m[1], m[2]] : null; };
+const TODAY = "2026-10-28";
+const SHIFT = { id: "a", name: "night", opened: "2026-10-27T20:00+01:00", closed: "2026-10-28T08:00+01:00", why: "cut", chiefs: 2, prs: 40, shipped: 45 };
+const live = (shifts: unknown[], gen = GEN, extra = {}) => renderReport({ ...LIST, soFar: { day: TODAY, shifts } }, { ...parseReport(gen, TODAY), writtenAt: "2026-10-28T07:10:00+01:00", ageMin: 965, ...extra }, ui);
+
+test("today's report shows the PRs of the shifts closed so far, live, not the number it was written with", () => {
+  expect(tile(live([SHIFT, { ...SHIFT, id: "b", shipped: 27 }]), "What shipped")).toEqual(["72", "PRs in 2 shifts closed today, live · the report said 3"]);
+  expect(tile(live([]), "What shipped")).toEqual(["3", "PRs merged to main · written 07:10, 16 hours ago"]);
+  expect(tile(live([{ ...SHIFT, shipped: 1 }]), "What shipped")![0]).toBe("3");
+  const past = renderReport({ ...LIST, soFar: { day: TODAY, shifts: [SHIFT] } }, parseReport(GEN, "2026-10-27"), ui);
+  expect(tile(past, "What shipped")).toEqual(["3", "PRs merged to main"]);
+});
+
+test("the tiles say when the report was written and how long ago", () => {
+  expect(live([])).toContain('<p class="sub" id="written">Report written 07:10, 16 hours ago</p><div class="tiles t5">');
+  expect(live([], GEN, { ageMin: 60 })).toContain("written 07:10, 1 hour ago");
+  expect(live([], GEN, { ageMin: 5 })).toContain("written 07:10, 5 min ago");
+  expect(live([], GEN, { ageMin: 30 * 60 })).toContain("written Wed 28 Oct 07:10, 30 hours ago");
+  expect(live([], GEN, { ageMin: 72 * 60 })).toContain("written Wed 28 Oct 07:10, 3 days ago");
+});
+
+test("the written time is the report's own line, else the file's time", () => {
+  const file = join(handover, "morning-report-2026-10-28.md");
+  writeFileSync(file, "# Morning Report\n\n> Written: 2026-10-28T07:10:00+01:00\n\n## x\n");
+  const now = Date.parse("2026-10-28T22:15:00Z");
+  expect(readReport(handover, TODAY, now)).toMatchObject({ writtenAt: "2026-10-28T07:10:00+01:00", ageMin: 965 });
+  writeFileSync(file, "# Morning Report\n\n## x\n");
+  utimesSync(file, now / 1000 - 7200, now / 1000 - 7200);
+  const v = readReport(handover, TODAY, now);
+  if (v.state !== "ok") throw new Error("not ok");
+  expect(v.ageMin).toBe(120);
+});
+
+test("so far counts every PR a shift shipped, credited to a chief or not", () => {
+  const file = join(dir, "shifts.jsonl");
+  const row = { id: "a", name: "night", opened: "2026-10-27T20:00+01:00", closed: "2026-10-28T08:00+01:00", why: "cut", chiefs: [{ name: "IH", prs: [1, 2] }, { name: "IJ", prs: [2] }] };
+  writeFileSync(file, `${JSON.stringify({ ...row, shipped: 9 })}\n${JSON.stringify({ ...row, id: "b" })}\n`);
+  expect(soFar(file, TODAY).shifts.map((s) => [s.prs, s.shipped])).toEqual([[2, 9], [2, 2]]);
+});
+
+test("the spend tile is the Cost figure and its day, with the usage points as the fallback", () => {
+  const cost = (line: string) => GEN.replace("## ▶️ What runs next", `- Cost at list prices (the Cost page figure, as stored when this was written): ${line}\n\n## ▶️ What runs next`);
+  expect(tile(live([], cost("**$3632.10** on 2026-10-27 · **$12.50** on 2026-10-28")), "What it spent")).toEqual(["$3,632", "at list prices, Tue 27 Oct"]);
+  expect(tile(live([], cost("at least **$12.50** on 2026-10-28")), "What it spent")).toEqual(["$13+", "at list prices, Wed 28 Oct"]);
+  expect(tile(live([], GEN.replace("## ▶️ What runs next", "- Cost at list prices: not available (x)\n\n## ▶️ What runs next")), "What it spent")).toEqual(["4.5", "weekly usage points"]);
+});
+
+test("Waits on you counts the owed items when no worker doc was read, and only an unread list is a question mark", () => {
+  const waits = (...lines: string[]) => GEN.replace("- **1** worker(s) awaiting your GO\n- **0** worker question(s)", lines.join("\n"));
+  expect(tile(live([], waits("- **4** item(s) need you")), "Waits on you")).toEqual(["4+", "4 need you"]);
+  expect(tile(live([], waits("- **0** item(s) need you")), "Waits on you")).toEqual(["?", "0 need you"]);
+  expect(tile(live([], waits("- at least **4** item(s) need you (not read: x)")), "Waits on you")![0]).toBe("4+");
+  expect(tile(live([], waits("- Items that need you: not available (x)")), "Waits on you")![0]).toBe("?");
+  const none = ["- **0** worker(s) awaiting your GO", "- **0** worker question(s)"];
+  expect(tile(live([], waits("- Items that need you: not available (x)", ...none)), "Waits on you")![0]).toBe("?");
+  expect(tile(live([], waits("- **2** item(s) need you", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)")), "Waits on you")![0]).toBe("2+");
+  expect(tile(live([], waits("- **0** item(s) need you", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)")), "Waits on you")).toEqual(["1", "0 need you · 1 GO · 0 question"]);
+});
+
+test("a chief of a closed shift ends at the shift's close, and the backlog pointer leads to Status, in old reports too", () => {
+  const old = GEN.replace("## 💸 Spend per shift", "## 👥 Chiefs\n\n| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n| HK | 21:00 to open | 3 | night x |\n| HZ | 21:00 to open | 3 | gone y |\n\n## 💸 Spend per shift")
+    .replace("| night | 20:00 to 08:00 |", "| night x | 10-26 20:00 to 10-27 08:00 |") + "\n## TL;DR\n\n**2** in-flight · Backlog: on the Board\n";
+  const html = live([], old);
+  expect(html).toContain("<td>21:00 to 08:00</td><td>660 min</td>");
+  expect(html).toContain("<td>21:00 to open</td><td>open</td>");
+  expect(html).toContain('Backlog: on <a href="#/status">Status</a>');
+  expect(html).not.toContain("on the Board");
 });

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "targets": {
+    "sandbox": { "rank": 0 },
+    "container": { "rank": 1, "backend": "vbox", "capability": "vbox-vm", "profile": "worker-vm", "gate": "observe", "loop": true, "billed": false },
+    "full_vm": { "rank": 2, "backend": "vbox", "capability": "vbox-vm", "profile": "worker-vm", "gate": "observe", "loop": true, "billed": false },
+    "tart": { "rank": 2, "backend": "tart", "capability": "macos-tart", "profile": null, "gate": "observe", "loop": false, "billed": false },
+    "microvm": { "rank": 3, "backend": "gcp", "capability": "gcp", "profile": "worker-gcp", "gate": "observe", "loop": false, "billed": true },
+    "boat": { "rank": 2, "backend": "boat", "capability": "boat", "profile": "worker-vm", "gate": "observe", "loop": false, "billed": false }
+  },
+  "floor": [
+    { "prefix": "scripts/vm/microvm/destination-policy.txt", "target": "microvm", "always": true },
+    { "prefix": "scripts/vm/microvm/egress-hosts.txt", "target": "microvm", "always": true },
+    { "prefix": "scripts/vm/microvm/host-exec-paths.txt", "target": "microvm", "always": true },
+    { "prefix": "scripts/vm/microvm/", "target": "microvm" },
+    { "prefix": "scripts/station-ops/gcp-worker.sh", "target": "microvm" },
+    { "prefix": "scripts/vm/boat/poc-suites.txt", "target": "boat", "always": true },
+    { "prefix": "scripts/vm/boat/", "target": "boat" },
+    { "prefix": "@darwin", "target": "tart" },
+    { "prefix": "scripts/vm/", "target": "full_vm" },
+    { "prefix": "scripts/lib/vmsdk.py", "target": "full_vm" },
+    { "prefix": "scripts/lib/vbox.py", "target": "full_vm" },
+    { "prefix": "scripts/lib/vms.json", "target": "full_vm" },
+    { "prefix": "scripts/lib/vm-guest-excludes.sh", "target": "full_vm" }
+  ]
+}

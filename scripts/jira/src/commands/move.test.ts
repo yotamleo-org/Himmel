@@ -245,6 +245,7 @@ describe('jira move into a version, for operator work', () => {
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('CLAUDECODE', '');
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
@@ -370,6 +371,7 @@ describe('K9: jira move and the keep record on its source', () => {
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('CLAUDECODE', '');
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');

@@ -43,12 +43,13 @@ cmd_match() {
 
 queue_locked() {
     mkdir -p "$VERIFY_HOME" || return 1
-    exec {QFD}>>"$QUEUE.lock" || return 1
+    QFD=8
+    exec 8>>"$QUEUE.lock" || return 1
     # prim-ok: a bounded wait on an fd released by queue_unlock; with_lock has no deadline
     himmel_flock -w 30 "$QFD"
 }
 
-queue_unlock() { exec {QFD}>&-; }
+queue_unlock() { exec 8>&-; }
 
 cmd_enqueue() {
     local pr="" head="" ticket="" platform=linux-arch repo="$REPO_ROOT" force=0 full mb base r
@@ -136,7 +137,8 @@ cmd_flush() {
     case "$max$age_h" in *[!0-9]* | '') say "flush: --max and --max-age-hours want whole numbers"; return 2 ;; esac
     if [ "$dry" -eq 0 ]; then
         mkdir -p "$VERIFY_HOME" || return 4
-        exec {FFD}>>"$QUEUE.flush-$platform.lock" || return 4
+        FFD=7
+        exec 7>>"$QUEUE.flush-$platform.lock" || return 4
         # prim-ok: non-blocking, held for the whole flush so two flushes never take the same rows
         himmel_flock -n "$FFD" ||{ say "another $platform flush is running"; return 3; }
     fi

@@ -1,0 +1,6 @@
+# scripts/docs/positioning-allowlist.txt — lines test-positioning-words.sh lets through.
+#
+# One row per allowed line: path<TAB>fixed text on that line<TAB>reason.
+# A row matches a hit when the path is equal and the line contains the text.
+# A row with no reason is refused, and so is a row that matches no hit.
+# Empty today: every adopter-facing line is clean.

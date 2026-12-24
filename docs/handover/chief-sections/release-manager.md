@@ -44,6 +44,14 @@ release is declared (`jira release state <R>` prints a status other than
   needs none), or hands the exact `--decision --words` line back to you, because
   the subagent fence refuses a command that carries both options. A worker's request that the
   RM refuses comes back to you as a refusal.
+- **A bridge filing gets the operator's words from you.** `release state` counts
+  them as `words_pending`. Run `jira release operator bridge-words <R>` (`--max`,
+  default 3; `--dry-run`) within 2 hours of the filing, with the RM lease free. It
+  checks each named update against the poller's log, records the words (no
+  placement) and comments them on the ticket. A `BRIDGE-WORDS-REFUSED` line (exit
+  3) leaves that filing as it was; record it by hand if the words are real. The
+  verb refuses every filing until the bridge's live proof has passed and
+  `scripts/telegram/bridge-envelope-epoch.txt` is 1.
 - **A ruled-away ask wakes you once.** A refused ask is a key whose latest
   receipted ruling, on a request from the backlog into a version, left it outside
   that version (`BACKLOG`, or `KEEP` on such a REVERSION); a demotion is never one.
@@ -120,10 +128,10 @@ release is declared (`jira release state <R>` prints a status other than
   `jira release request <R> --verb REVERSION --key <KEY> --from <later v> --to <current v> --why "<line>" --chief-reason "<reason>"`.
   A priority lowering is not a placement; only an operator record moves a key out.
 - **Unplaced tickets show in the tick.** `unplaced=<new>[,pending=<n>][,legacy=<n>][,stale-label=<n>]`
-  counts the open tickets with no version and no backlog label (`intake-backfill.sh --unplaced --list --since-door --state <state.json>`,
+  counts the open tickets with no version and not in Backlog (`intake-backfill.sh --unplaced --list --since-door --state <state.json>`,
   with the output of `jira release state <R> --json` as the state file, shows each key and bucket as the tick sees it). `new` is a ticket filed since the door shipped: it needs your look,
   because the door should have placed it. `pending` has an open request, `legacy` predates the door,
-  `stale-label` holds a version and the backlog label. The field is absent at zero and never wakes you.
+  `stale-label` holds a version and either the status Backlog or the legacy label. The field is absent at zero and never wakes you.
 - **A worker's FINDING that asks "file it where?"** is a request. So is a
   follow-up you file yourself: file it to backlog, then request its INTAKE.
 - **A launch on a ticket outside the current version is refused** (`brief-lint.sh`

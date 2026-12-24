@@ -402,7 +402,7 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
 
 test("Tool health navigation carries tokens only in fragments", () => {
   const token = "a".repeat(64);
-  const link = navLinks({ here: "agui", token, current: "fleet" }).find((r: any) => r.id === "toolhealth");
+  const link = navLinks({ here: "agui", token, current: "fleet", layers: { toolhealth: true } }).find((r: any) => r.id === "toolhealth");
   expect(link?.href).toBe(`/#t=${token}&page=toolhealth`);
   expect(parseLanding(`#t=${token}&page=toolhealth`)?.page).toBe("toolhealth");
 });

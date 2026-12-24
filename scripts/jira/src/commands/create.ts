@@ -10,7 +10,7 @@ import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from './attach-helper.js';
 import { readBodyFile } from './body-file.js';
 import { parseLabels } from './labels.js';
-import { titleSector, PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
+import { titleSector, renderTicketSkeleton } from '../plain-block.js';
 import { CreatePartial, CreateRefused, runCreate, type CreateOptions } from '../operations/create.js';
 import { resolveSector, sectorField, sectorOf } from './sector.js';
 import { adfToPlainText, type ADFDocument } from '../adf-render.js';
@@ -24,10 +24,12 @@ import { ctxFor, refuseRequest, refuseTestJiraPost } from './release.js';
 import { decisionWords, operatorDecision, operatorFence, releaseForProject, request as releaseRequest, requestWithWords } from '../release/engine.js';
 import type { TicketFacts } from '../release/operator-work.js';
 import { loadOrThrow } from '../release/engine-core.js';
-import { currentFrozen, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
+import { agentSession, currentFrozen, operatorDirectedRefusal, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
 import { releaseRoot } from '../release/paths.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { isTestProject } from '../live-test-guard.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS } from '../proof-meta.js';
+import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 function collect(value: string, prev: string[]): string[] {
   return [...prev, value];
@@ -154,8 +156,6 @@ export function nextResidualDepth(parentLabels: string[]): number {
   return Math.max(0, ...depths) + 1;
 }
 
-export const BACKLOG_LABEL = 'backlog';
-
 export function holdsRemainderAndResidual(labels: readonly string[]): boolean {
   return labels.includes('remainder') && labels.some((l) => /(^|-)residual(-|$)/.test(l));
 }
@@ -242,7 +242,7 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
 
   if (area && classLabel) {
     const jql =
-      `project = ${project} AND labels = residual AND labels = ${jqlQuote(classLabel)} AND labels = ${jqlQuote(area)}` +
+      `project = ${jqlQuote(project)} AND labels = residual AND labels = ${jqlQuote(classLabel)} AND labels = ${jqlQuote(area)}` +
       ` AND key != ${jqlQuote(o.residualOf)} AND statusCategory != Done`;
     const [dup] = await searchAllIssues(jql, '1', request);
     if (dup) return { labels, duplicateOf: dup.key, frozen: [] };
@@ -333,6 +333,7 @@ interface PlacementOptions {
   why?: string;
   labels?: string;
   decision?: string;
+  words?: string;
   operatorUpdate?: number;
 }
 
@@ -353,6 +354,8 @@ function assertBacklogDecision(o: PlacementOptions): void {
 
 /** Checks the gate, backlog and chief-override flags before anything is filed; returns the override reason. */
 export function checkPlacementFlags(o: PlacementOptions): string | undefined {
+  const selfTag = operatorDirectedRefusal(o.labels, (o.decision !== undefined && o.words !== undefined) || o.operatorUpdate !== undefined, 'create', agentSession());
+  if (selfTag !== undefined) throw new CreateRefused(`jira create: ${selfTag}`);
   if (o.gate !== undefined) assertIntakeGate(o.gate);
   if (o.backlog && (o.gate !== undefined || o.fixVersion !== undefined)) {
     throw new Error('--backlog cannot be combined with --gate or --fix-version');
@@ -398,7 +401,7 @@ export function assertProposalNotInherited(o: { proposedVersion?: string }, inhe
 
 /**
  * A Bug, Task or Story with no explicit placement is placed by the rules (placeByRules, called from runCreate).
- * This places only --backlog (the label backlog, no INTAKE) and --gate must|receipt, which keep the version-writing
+ * This places only --backlog (status Backlog, no INTAKE) and --gate must|receipt, which keep the version-writing
  * path (bugDefault). --fix-version, a residual's own version and a blocker's inherited version place the ticket before
  * the rules run.
  */
@@ -410,7 +413,7 @@ export function placeAtFiling(
 ): { labels: string[] | undefined; bugDefault: boolean } {
   const type = o.type.toLowerCase();
   if ((type !== 'bug' && type !== 'task' && type !== 'story') || residual || testProject || o.fixVersion !== undefined) return { labels, bugDefault: false };
-  if (o.backlog) return { labels: [...new Set([...(labels ?? []), BACKLOG_LABEL])], bugDefault: false };
+  if (o.backlog) return { labels, bugDefault: false };
   return { labels, bugDefault: o.gate === 'receipt' || o.gate?.startsWith('must:') === true };
 }
 
@@ -674,12 +677,16 @@ export function titleSimilarity(a: string, b: string): number {
 
 interface OpenHit { key: string; fields?: { summary?: string } }
 
+const searchFailed = (e: unknown): CreateRefused =>
+  new CreateRefused(
+    `jira create refused, nothing was filed: the duplicate search failed (${(e as Error).message}), so a duplicate cannot be ruled out; retry, or pass --new-reason <why> to file without the search`,
+  );
+
 async function openMatches(jql: string): Promise<OpenHit[]> {
   try {
     return (await searchAllIssues(jql, '200', request)) as OpenHit[];
   } catch (e) {
-    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
-    return [];
+    throw searchFailed(e);
   }
 }
 
@@ -690,7 +697,7 @@ const TOPIC_STOP = new Set([
   'could', 'about', 'after', 'before', 'every', 'each', 'other', 'more', 'most', 'only', 'same', 'such', 'some', 'any', 'plain', 'words', 'also', 'both',
   'being', 'been', 'were', 'have', 'does', 'done', 'make', 'made', 'still', 'what', 'which', 'while', 'where', 'there', 'their', 'these', 'those',
 ]);
-const GENERIC_LABEL = /^(standalone|core|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
+const GENERIC_LABEL = /^(standalone|core|spec-required|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
 const TOPIC_JQL_TERMS = 8;
 const TOPIC_MIN_SHARED = 5;
 const TOPIC_MANY_SHARED = 8;
@@ -793,8 +800,7 @@ async function topicCandidates(jql: string): Promise<TopicHit[]> {
     });
     return await Promise.race([walk(), slow]);
   } catch (e) {
-    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
-    return [];
+    throw searchFailed(e);
   } finally {
     abandoned = true;
     clearTimeout(timer);
@@ -817,7 +823,7 @@ async function openTopicMatches(
     .sort((a, b) => b.length - a.length)
     .slice(0, TOPIC_JQL_TERMS);
   if (mine.size < TOPIC_MIN_SHARED || words.length === 0) return [];
-  const jql = `project = ${project} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
+  const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
   const sectorId = sectorField();
   const linked = new Set([o.followUpOf, o.residualOf, o.parent]);
   const scored: Array<TopicMatch & { shared: number; share: number }> = [];
@@ -834,7 +840,7 @@ async function openTopicMatches(
 /**
  * Refuses a new ticket that repeats an open one: an open follow-up already linked to the same parent (a residual
  * with both --class and --area is matched on those by planResidual instead), or an open ticket whose title is close.
- * --new-reason names why a new ticket is needed and skips the search. A failed search files unchecked.
+ * --new-reason names why a new ticket is needed and skips the search. A failed search refuses the create.
  */
 export async function refuseOpenDuplicate(
   project: string,
@@ -856,14 +862,14 @@ export async function refuseOpenDuplicate(
   };
   const parent = o.followUpOf ?? (o.residualOf !== undefined && !(o.class && o.area) ? o.residualOf : undefined);
   if (parent !== undefined) {
-    const jql = `project = ${project} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
+    const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
     const sibling = (await openMatches(jql)).find((h) => !(keyNumber(h.key) < keyNumber(parent)));
     if (sibling) refuse(sibling, `already follows up ${parent}`);
   }
   const all = titleWords(title);
   const words = all.filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 3);
   if (all.length >= MIN_TITLE_WORDS && words.length > 0) {
-    const jql = `project = ${project} AND statusCategory != Done AND summary ~ ${jqlQuote(words.join(' '))}`;
+    const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND summary ~ ${jqlQuote(words.join(' '))}`;
     const close = (await openMatches(jql)).find((h) => titleSimilarity(title, h.fields?.summary ?? '') >= SIMILAR_TITLE);
     if (close) refuse(close, 'its title is close to this one');
   }
@@ -947,6 +953,7 @@ function groundOf(p: Placement): string {
     case 'H': return `rules:serious:${p.arg}`;
     case 'L': return p.residual ? `rules:residual-label:${p.arg}` : `rules:label:${p.arg}`;
     case 'P': return `rules:follow-up-of:${p.arg}`;
+    case 'V': return `rules:proposed:${p.arg}`;
     case 'M': return 'rules:mild';
     default: return `rules:${p.rule}`;
   }
@@ -990,10 +997,10 @@ export async function rulesPlacement(o: RulesInput, declared: Declared | null): 
   if (declared === null && placement.propose !== undefined) {
     throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>`);
   }
-  if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A') {
+  if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A' && placement.rule !== 'V') {
     console.error(`jira: --proposed-version ${o.proposedVersion} places nothing: only an operator ask names a version`);
   }
-  const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : placement.target === null ? [BACKLOG_LABEL] : [];
+  const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : [];
   return { placement, ground, target: placement.target ?? undefined, labels, release: declared?.release };
 }
 
@@ -1046,7 +1053,7 @@ export function registerCreate(program: Command): void {
       "Set the fixVersion (validated against the project's versions; an explicit value wins over the Bug default of the earliest unreleased version)",
     )
     .option('--priority <name>', 'Priority name (e.g. Highest); a Highest Bug is placed in the active version')
-    .option('--backlog', 'File to the backlog: label backlog, no version, no INTAKE; needs --proposed-version backlog and --why (and --decision --words for an operator ask)')
+    .option('--backlog', 'File to the backlog: status Backlog, no version, no INTAKE; needs --proposed-version backlog and --why (and --decision --words for an operator ask)')
     .option(
       '--proposed-version <v>',
       'The version an operator ask names (operator-directed, or verified --decision --words); on any other ticket it places nothing, the rules do. `backlog` needs --backlog and --why',
@@ -1090,8 +1097,11 @@ export function registerCreate(program: Command): void {
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
+    .option('--needs-model-call <yes|no>', 'Whether proving the ticket needs a model call; written to the description as a needs_model_call line (with proof_target)', needsModelCallArg)
+    .option('--proof-target <target>', `Where the proof runs: ${PROOF_TARGETS.join('|')} (default ${DEFAULT_PROOF_TARGET}); written to the description as a proof_target line`, proofTargetArg)
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
+    .option('--size <range>', 'XS, S, M, L or XL, or a range low..high: a top at L or above adds the spec-required label (the core gate then asks for a signed spec), a top of M prints MINERVA-SUGGEST, smaller adds nothing; an inverted or unknown size is refused')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])
     .option('--check', 'Run every check create runs before its first write, then exit 0 (would file) or 1 (would be refused); sends no write request and writes no ledger row')
     .option(
@@ -1101,7 +1111,7 @@ export function registerCreate(program: Command): void {
     .action(
       async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean; check?: boolean }) => {
         if (options.skeleton) {
-          console.log(PLAIN_BLOCK_TEMPLATE);
+          console.log(renderTicketSkeleton(options.type));
           return;
         }
         try {

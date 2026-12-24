@@ -55,12 +55,14 @@ SUITE_LOCK_SANDBOX=$(tmpdir) || {
   exit 1
 }
 export SUITE_LOCK_DIR="$SUITE_LOCK_SANDBOX/suite.lock"
+export SUITE_HOST_LOCK="$SUITE_LOCK_SANDBOX/host"
 export SUITE_ROTATE_STATE="$SUITE_LOCK_SANDBOX/rotate.cursor"
 export HIMMEL_CGROUP_EVENTS_LEDGER="$SUITE_LOCK_SANDBOX/cgroup-events.jsonl"
 export HIMMEL_BATCH_SCOPE=1
 trap 'rm -rf "$SUITE_LOCK_SANDBOX"' EXIT
 
 unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_STOP_ON_FAIL
+unset FAIL_LOG_DIR
 
 # shellcheck disable=SC2034  # read by red-control.sh, which the repo's lint
 RED_CONTROL_TMPDIR="$SUITE_LOCK_SANDBOX"
