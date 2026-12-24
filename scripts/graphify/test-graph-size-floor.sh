@@ -9,7 +9,7 @@ FAILS=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
-WS="$(mktemp -d "${TMPDIR:-/tmp}/test-graph-size-floor.XXXXXX")" || exit 1; trap 'rm -rf "$WS"' EXIT
+WS="$(mktemp -d "${TMPDIR:?}/test-graph-size-floor.XXXXXX")" || exit 1; trap 'rm -rf "$WS"' EXIT
 export TMPDIR="$WS/tmp"; mkdir -p "$TMPDIR"
 export HOME="$WS/home"; mkdir -p "$HOME/.himmel" "$HOME/.claude"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$HOME/.himmel/config.json"
