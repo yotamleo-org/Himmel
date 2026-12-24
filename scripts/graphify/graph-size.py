@@ -4,7 +4,8 @@
 check <out>                 print one line when graph.json is below the floor or the size record cannot be read, else nothing
 last <out>                  print the last good node count, or nothing when there is no record; exit 2 when it cannot be read
 record <out> [--keep-floor] make the present count the last good one; --keep-floor never lowers it below the floor
-                            and leaves an unreadable record as it is
+                            and leaves an unreadable record as it is; exit 3 when graph.json
+                            has no node count
 """
 import json
 import os
@@ -89,7 +90,7 @@ def main(argv):
         return 0
     if count is None:
         print("graph-size: %s/graph.json is missing or has no node list; nothing recorded" % out, file=sys.stderr)
-        return 2
+        return 3
     if "--keep-floor" in argv[2:]:
         line = shrunk(out, count)
         if line:

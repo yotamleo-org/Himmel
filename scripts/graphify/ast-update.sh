@@ -266,7 +266,7 @@ _size_skip=""
 if [ -f "$_pre_ast" ] && [ ! -e "$_size_record" ] && [ ! -L "$_size_record" ]; then
   _size_rc=0
   python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" >&2 || _size_rc=$?
-  if [ "$_size_rc" -eq 2 ]; then
+  if [ "$_size_rc" -eq 3 ]; then
     _size_skip=1
     echo "ast-update: WARN $OUT_DIR/graph.json has no readable node count; this run records no size" >&2
   elif [ "$_size_rc" -ne 0 ]; then

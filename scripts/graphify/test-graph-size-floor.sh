@@ -171,6 +171,15 @@ out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC4" 2>&1); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(count "$AC4/graphify-out/graph.json")" = 10 ] && [ "$(last_good "$AC4/graphify-out")" = none ]; } \
   && pass "A7 after a graph whose nodes are not a list, the run records no size" \
   || fail "A7 rc=$rc nodes=$(count "$AC4/graphify-out/graph.json") last good=$(last_good "$AC4/graphify-out"): $out"
+AC5="$WS/ast5"; mkdir -p "$AC5/graphify-out" "$WS/nohelper"; printf 'x = 1\n' > "$AC5/code.py"
+write_graph "$AC5/graphify-out/graph.json" 40
+printf '#!/usr/bin/env bash\ncase "$*" in *"graph-size.py record"*) shift; exec "%s" "%s" "$@" ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v python3)" "$WS/absent/graph-size.py" "$(command -v python3)" > "$WS/nohelper/python3"
+chmod +x "$WS/nohelper/python3"
+out=$(PATH="$WS/nohelper:$PATH" STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC5" 2>&1); rc=$?
+{ [ "$rc" -eq 5 ] && [ "$(count "$AC5/graphify-out/graph.json")" = 40 ]; } \
+  && pass "A8 with graph-size.py missing, a first rebuild is not started" \
+  || fail "A8 rc=$rc nodes=$(count "$AC5/graphify-out/graph.json"): $out"
 
 echo "== the record file =="
 R="$WS/rec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'keep\n' > "$WS/victim"
