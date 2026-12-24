@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -15,7 +15,7 @@ const T3_CLI_KILL_MS = 90_000;
 export type LiveChief = { project: string; thread: string; name: string; since: string };
 export type T3Cli = (args: string[]) => Promise<string>;
 
-const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
+export const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
 const projectName = (): string => basename(projectPath()).toLowerCase();
 export const liveChiefPath = (root: string): string => join(root, "consoles", "live-chief.json");
 
@@ -55,14 +55,16 @@ function forgetEnded(root: string, list: any[]): void {
   if (keep.length !== ids.size) writeRetired(root, keep);
 }
 
+const allows = (file: string, mode: number): boolean => { try { accessSync(file, mode); return true; } catch { return false; } };
+
 function t3Command(): { cmd: string[]; env: Record<string, string | undefined> } {
   const { T3_SEND_BIN, T3_ACP_MCP_NODE, T3_ACP_MCP_ENTRYPOINT } = process.env;
   if (T3_SEND_BIN) return { cmd: [T3_SEND_BIN], env: process.env };
-  if (T3_ACP_MCP_NODE && T3_ACP_MCP_ENTRYPOINT) return { cmd: [T3_ACP_MCP_NODE, T3_ACP_MCP_ENTRYPOINT], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } };
+  if (T3_ACP_MCP_NODE && T3_ACP_MCP_ENTRYPOINT && allows(T3_ACP_MCP_NODE, constants.X_OK) && allows(T3_ACP_MCP_ENTRYPOINT, constants.R_OK)) return { cmd: [T3_ACP_MCP_NODE, T3_ACP_MCP_ENTRYPOINT], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } };
   return { cmd: [join(homedir(), ".t3", "bin", "t3")], env: process.env };
 }
 
-export const hasT3Program = (): boolean => existsSync(t3Command().cmd[0]);
+export const hasT3Program = (): boolean => Bun.which(t3Command().cmd[0], { PATH: process.env.PATH ?? "" }) !== null;
 
 export const spawnT3Cli: T3Cli = async (args) => {
   const { cmd, env } = t3Command();
@@ -99,8 +101,12 @@ export const repliesUnread = (thread: string): boolean => unread.has(thread);
 
 async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<LiveChief, "since"> | null> {
   const project = projectPath();
-  const list = await ask(cli, ["thread", "list", "--json", "--project", project]);
-  if (!Array.isArray(list)) throw new Error("t3 thread list did not print a JSON array");
+  const readList = async (): Promise<any[]> => {
+    const rows = await ask(cli, ["thread", "list", "--json", "--project", project]);
+    if (!Array.isArray(rows)) throw new Error("t3 thread list did not print a JSON array");
+    return rows;
+  };
+  const list = await readList();
   forgetEnded(root, list);
   const chiefs = list
     .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? "") && t.threadId !== skip)
@@ -115,7 +121,8 @@ async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<Liv
     } catch (e) {
       unread.add(t.threadId);
       if (found) continue;
-      throw e;
+      if ((await readList()).some((x) => x?.threadId === t.threadId && x.settled !== true)) throw e;
+      continue;
     }
     found ??= { project: projectName(), thread: t.threadId, name: String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8) };
   }
@@ -140,6 +147,11 @@ export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli, skip?: s
   })().finally(() => inflight.delete(key));
   inflight.set(key, run);
   return run;
+}
+
+export async function askLiveChief(root: string, cli: T3Cli, skip?: string): Promise<LiveChief | null> {
+  await inflight.get(`${root}\0${skip ?? ""}`)?.catch(() => null);
+  return refreshLiveChief(root, cli, skip);
 }
 
 if (import.meta.main) {

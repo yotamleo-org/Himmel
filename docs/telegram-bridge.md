@@ -145,28 +145,41 @@ A line that reached a chief which has replied `RETIRED` is also copied to the
 successor; when there is no successor yet, you are told only the retired chief
 has it. The bridge checks this again behind every reply to a thread and every
 line it sent to the chief it already knew; the next line does not wait for that
-check. When T3 does not answer it, you are told that the chief could not be
-checked.
+check. A check that a restart cuts off is made at the next start. When T3 does
+not answer it, you are told that the chief could not be checked.
 
 The thread gets the `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
 with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
+A line that arrives more than a minute after you wrote it also carries
+` written=<UTC time>`.
 
 - **Same gates:** operator-only typed messages, the stale check, and the code
   screen run before delivery, exactly as for a Konsole chief. A line that waits
-  is checked again: `/lockdown` stops it just before the send, and one left over
-  a restart that is now stale is refused.
+  is checked again just before the send. `/lockdown` drops every waiting line
+  within about a second, so none is sent later, not even once the lockdown is
+  lifted; you get one line for each.
+- **T3 is down:** a line that T3 did not take waits and is tried again about
+  every 15 seconds, for up to 60 minutes from the time you wrote it. You hear
+  nothing in between. If T3 is back in time you get the usual confirmation;
+  otherwise you get one notice and the line is not sent. The lines of one thread
+  arrive in the order you wrote them. While T3 cannot say who the live chief is,
+  later lines wait behind a line that needs that answer. A send that hangs holds
+  back only the lines of its own thread. A line is not sent if the bridge works
+  for another project by then.
 - **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
-  queued if the chief is busy). With no live chief, or a T3 that does not answer,
-  you get one line saying nothing was sent, and an open ask stays open. A send
-  that times out says it may have arrived; `/chiefs` and the buttons say that T3
-  did not answer. A station with no `t3` program behaves as if there were no T3
-  chief.
+  queued if the chief is busy). With no live chief you get one line saying
+  nothing was sent, and an open ask stays open. A send that times out says it may
+  have arrived; the bridge does not send that line again. `/chiefs` and the
+  buttons say that T3 did not answer. A station with no `t3` program behaves as
+  if there were no T3 chief.
 - **Restart:** a line still waiting for T3 is kept in `<bridge root>/consoles/held/`
-  and sent first, in order, when the poller starts again. A file that cannot be
-  read is renamed to `*.unreadable` and you are told. With an empty or unreadable
-  access list the files are left where they are. A line that is stale at the
-  restart and was already being sent is not sent again: you are told it may have
-  arrived, so check the thread.
+  and sent first, in order, when the poller starts again. A line that T3 had not
+  taken keeps its 60 minutes; any other is refused once it is stale. A file that
+  cannot be read is renamed to `*.unreadable` and you are told. An entry that
+  cannot be read or removed at all stays there, one notice names it, and the other
+  lines go on. With an empty or unreadable access list the files are left where
+  they are. A line that is stale at the restart and was already being sent is not
+  sent again: you are told it may have arrived.
 - **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
   that thread, so your reply to it comes back there.
 - **Read, nothing to add:** inside the thread,

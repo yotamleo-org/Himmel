@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
-import { registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
+import { chiefDeliveriesIdle, registerT3Chief, rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
 import { dispatchChiefInbox, dispatchClip, dispatchReplyChat, replyGroupOf, type ClipRun } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
@@ -46,6 +46,7 @@ async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) 
     },
   };
   await routeInbound(m, chatRoutes, (x) => handleInbound(r, x, async (s) => { ran.push(s); }, { authorize: gate.authorize, enabledOps: new Set(["arm-resume"]), fire: () => {} }, async () => "spawn-high", (from) => from === OP, undefined, undefined, undefined, gate));
+  await chiefDeliveriesIdle();
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
   return { replies, ran };
 }
@@ -115,6 +116,7 @@ async function viaChiefInbox(r: string, m: ReturnType<typeof msg>) {
   const replies: string[] = [];
   const gate: ConsoleRouteGate = { authorize: (from, chat) => from === OP && [OP, NEEDS, GO].includes(chat), reply: (chat, text, name, replyTo) => replyViaOutbox(r, chat, text, name, replyTo) };
   await dispatchChiefInbox({ root: r, access: () => ACCESS, routes: () => ROUTES(), gate, locked: () => false, log: () => {} }, m);
+  await chiefDeliveriesIdle();
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
   return { replies };
 }
@@ -346,14 +348,14 @@ test("the guards still hold on the T3 path: a non-operator, a stale line and a c
   expect(masked.replies.join("\n")).toContain("held");
 });
 
-test("an unreachable T3 server gives the operator a clean notice and sends nothing", async () => {
+test("an unreachable T3 server keeps the line and says nothing yet", async () => {
   const r = bridge();
   await registerT3Chief(r, T3_NAME, T3_ID);
   await rememberSent(r, NEEDS, 500, { console: T3_NAME, text: "held" });
   const { replies } = await withT3(r, true, () => deliver(r, msg("take B", { reply_to_message_id: 500, reply_to_bot: true })));
   expect(t3Sent(r)).toBe("");
-  expect(replies.join("\n")).toContain(`T3 chief "${T3_NAME}" did not take the message`);
-  expect(replies.join("\n")).not.toContain("→ T3 chief");
+  expect(replies).toEqual([]);
+  expect(readdirSync(join(r, "consoles", "held")).length).toBe(1);
 });
 
 test("a T3 send that fails with a long diagnostic still tells the operator the write state is unknown", async () => {
