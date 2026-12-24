@@ -679,10 +679,12 @@ _held_verdict() {
     raw=$(_probe_rows) || return 2
     printf '%s\n' "$raw" | awk -F'\t' '$1 == "fail" { f = 1 } END { exit !f }' || return 2
     printf '%s\n' "$raw" | ngc_drop_rows | awk -F'\t' -v x="$EXCEPT_CTX" '
-        !NF || (x != "" && $2 == x) || $1 == "pass" || $1 == "skipping" || $1 == "cancel" { next }
+        !NF || (x != "" && $2 == x) { next }
+        { seen = 1 }
+        $1 == "pass" || $1 == "skipping" || $1 == "cancel" { next }
         $1 == "fail" { red = 1; next }
         tolower($2) != "coderabbit" { open = 1 }
-        END { exit red ? 3 : open ? 1 : 0 }'
+        END { exit red ? 3 : (open || !seen) ? 1 : 0 }'
 }
 
 _not_gating_report() {

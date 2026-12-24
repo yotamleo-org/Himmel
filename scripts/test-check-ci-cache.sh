@@ -516,13 +516,13 @@ nocache() {
     local label="$1" how="$2" want="$3" flag=1 rc
     shift 3
     new_case
-    : > "$CASE_DIR/watch_real"; echo unit-tests > "$CASE_DIR/required"
+    : > "$CASE_DIR/watch_real"; [ -n "${NOCACHE_NOREQ:-}" ] || echo unit-tests > "$CASE_DIR/required"
     printf '%b\n' "$@" > "$CASE_DIR/rows"
     [ -z "${NOCACHE_MODE:-}" ] || echo "$NOCACHE_MODE" > "$CASE_DIR/mode"
     [ -z "${TSV_ROWS:-}" ] || printf '%b\n' "$TSV_ROWS" > "$CASE_DIR/rows.tsv"
     [ -z "${TSV_ERR:-}" ] || : > "$CASE_DIR/tsv_err"
     if [ "$how" = off ]; then flag=0; else : > "$CASE_DIR/notadir"; export CHECK_CI_CACHE_DIR="$CASE_DIR/notadir"; fi
-    CHECK_CI_CACHE="$flag" run_ci "$CASE_DIR/r" 42 --max-wait 900
+    CHECK_CI_CACHE="$flag" run_ci "$CASE_DIR/r" 42 --max-wait 900 ${NOCACHE_EXCEPT:+--except-context "$NOCACHE_EXCEPT"}
     rc=$(cat "$CASE_DIR/r.rc")
     if [ "$rc" -eq "$want" ]; then pass "$label -> rc $want"; else fail "$label" "rc=$rc want=$want err=$(cat "$CASE_DIR/r.err")"; fi
 }
@@ -541,7 +541,10 @@ if grep -- '--watch' "$CASE_DIR/calls.log" | grep -qv -- '--fail-fast'; then pas
 nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
 TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
 TSV_ERR=1 nocache "19m cache off, the filter read unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
-NOCACHE_MODE=err nocache "19k cache off, rows unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
+NOCACHE_MODE=err nocache "19k cache off, unreadable rows stop the required-check gate before any watch" off 2 'pass\tunit-tests' "$MAC"
+NOCACHE_NOREQ=1 nocache "19n cache off, no required check, red macos-cadence is the only row" off 2 "$MAC"
+NOCACHE_NOREQ=1 NOCACHE_EXCEPT=codeowner-review-gate nocache "19o cache off, no required check, the excepted context is the only row" off 2 'fail\tcodeowner-review-gate'
+nocache "19p cache off, green required check beside a pending macos-cadence" off 0 'pass\tunit-tests' 'pending\tmacos-cadence / summary'
 
 new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"
