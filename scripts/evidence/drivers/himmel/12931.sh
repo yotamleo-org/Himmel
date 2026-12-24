@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: coderabbit-local's judge disposition accepts a signed branch-scoped API judge GO for a head with no PR, and refuses it on another branch or with an edited question
-# not-shown: a live judge call and a live coderabbit review (the judge records are written by hand and signed with a fixture key); the other refusals are in scripts/lib/test-verify-judge-route.sh
-# billed-exempt: the driver signs hand-written judge records locally and makes no API call
+# verify: fix
 # mutate: scripts/cr/coderabbit-local.mjs::branch-disposition "$rel"
+# not-shown: a live judge call and a live review by the CodeRabbit CLI (https://docs.coderabbit.ai/cli); the judge records are written by hand and signed with a fixture key, and the other refusals are in scripts/lib/test-verify-judge-route.sh
+# billed-exempt: the driver signs hand-written judge records locally and makes no API call
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
