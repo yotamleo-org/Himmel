@@ -481,12 +481,27 @@ if __name__ == "__main__":
         sys.exit(1)
 PY
 }
+owner_lock_held() {
+    python3 -I - "$USERDATA/server-owner.sqlite" <<'PY'
+import sqlite3
+import sys
+from urllib.parse import quote
+
+try:
+    con = sqlite3.connect("file:%s?mode=ro" % quote(sys.argv[1]), uri=True, timeout=0)
+    con.execute("SELECT 1 FROM sqlite_master").fetchall()
+except sqlite3.OperationalError as e:
+    sys.exit(0 if "database is locked" in str(e) else 1)
+sys.exit(1)
+PY
+}
 server_alive() {
-    local pid
+    local pid owner
     pid="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || pid=""
+    owner="$(jq -r '.ownerId // empty' "$USERDATA/server-runtime.json" 2>/dev/null)" || owner=""
     case "$pid" in
         ''|*[!0-9]*|0*) ;;
-        *) kill -0 "$pid" 2>/dev/null && return 0 ;;
+        *) if kill -0 "$pid" 2>/dev/null && { [ -z "$owner" ] || owner_lock_held; }; then return 0; fi ;;
     esac
     echo "thread-list list database: server-runtime.json names no live T3 server"
     return 1

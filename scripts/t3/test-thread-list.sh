@@ -617,6 +617,17 @@ dbcopy halfruntime; printf '{"version":1,"pid":%s' "$$" > "$T/halfruntime/server
 fallback "SR4 with a half-written runtime file" "$T/halfruntime"
 dbcopy textpid; printf '{"version":1,"pid":"%s"}\n' "$$" > "$T/textpid/server-runtime.json"
 fallback "SR5 with a pid that is no number" "$T/textpid"
+dbcopy owned; printf '{"version":1,"pid":%s,"ownerId":"o-1"}\n' "$$" > "$T/owned/server-runtime.json"
+fallback "SR6 with a live pid and no ownership file" "$T/owned"
+python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit()' "$T/owned/server-owner.sqlite"
+fallback "SR7 with a live pid and a free ownership lock" "$T/owned"
+T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/owned" expect_rc "SR8 a reused pid with the CLI down is an error, not an old list" 2 bash "$LIST" --no-procs
+python3 -I -c 'import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(60)' "$T/owned/server-owner.sqlite" "$T/owned.ready" &
+holder=$!
+for _ in $(seq 1 100); do [ -e "$T/owned.ready" ] && break; sleep 0.1; done
+from_db "SR9 a held ownership lock lists from the database" "$T/proj" owned
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
 git init -q "$T/repo"
 git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
