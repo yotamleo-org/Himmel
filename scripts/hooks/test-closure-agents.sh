@@ -96,6 +96,11 @@ expect "recipe seals in one call" says "$skill" 'Seal every return in one call'
 expect "recipe runs after-check once, not per kind" says "$skill" '`closure-pack <KEY> <kind> --after-check` once'
 expect "recipe says where the line budget is" says "$skill" 'CLOSURE_LINE_BUDGET'
 expect "no closure round is dispatched as general-purpose" [ "${skill/Dispatch it like a writer round/}" = "$skill" ]
+recipe="${skill#*\*\*Closure round recipe.\*\*}"; recipe="${recipe%%\*\*Critic-only fold route.\*\**}"
+expect "the recipe section was found" [ "$recipe" != "$skill" ]
+for step in ListAgents sha256 '`diff' 'cp ' queue-lock 'grep '; do
+    expect "recipe has no by-hand step: $step" [ "${recipe/"$step"/}" = "$recipe" ]
+done
 expect "at the cap: an edit outside a writer round has a route" says "$skill" 'for an edit made outside one, copy the sealed snapshot'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
