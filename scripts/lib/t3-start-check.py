@@ -179,7 +179,8 @@ def latest(workers):
 def has_uncommitted(worktree):
     env = {k: v for k, v in os.environ.items() if k not in holds.GIT_SCRUB}
     left = max(1, ANSWER_WITHIN - (time.monotonic() - STARTED))
-    res = holds.run_bounded(['git', '--no-optional-locks', '-C', worktree, 'status', '--porcelain', '--untracked-files=normal'], left, env=env)
+    res = holds.run_bounded(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', worktree,
+                             'status', '--porcelain', '--untracked-files=normal'], left, env=env)
     if res is None or res[0] != 0:
         raise Fault('git status gives no answer in %s' % worktree)
     return bool(res[1].strip())

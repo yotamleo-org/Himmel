@@ -730,6 +730,12 @@ goes_on "B2 a new worktree" "$(start "$W_A" | jq -c --arg wt "$WT" '.tool_input.
 expect "B2 the check says nothing" [ ! -s "$OUT" ]
 threads "$(worker completed "$W_A" '{"prs":[{"host":"h","repository":"r","number":1,"snapshot":{"state":"open"},"watch":{"checksPending":true}}]}')"
 goes_on "B4 an idle worker with a clean worktree has finished" "$(start "$W_A")"
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$TMP/watcher-ran" >"$TMP/watcher"
+chmod +x "$TMP/watcher"
+git_clean -C "$HOME/main" config core.fsmonitor "$TMP/watcher"
+goes_on "B16 a watcher program in the git config of an idle worker's worktree" "$(start "$W_A")"
+expect "B16 the check does not start it" [ ! -e "$TMP/watcher-ran" ]
+git_clean -C "$HOME/main" config --unset core.fsmonitor
 threads "$(both "$(worker running "$W_A")" "$(worker running go "$HELPER")")"
 goes_on "B6 a start by the worker who has the worktree" "$(start "$W_A" t-worker)"
 goes_on "B6 a start by a helper of that worker" "$(start "$W_A" t-helper)"
