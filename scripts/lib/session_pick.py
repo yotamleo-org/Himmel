@@ -11,20 +11,25 @@ The checks, in this order:
   4. The marks that the hook phi-read-mark.sh sets, one file per session id. A helper counts with its session.
   5. The dates of all its files: made on FIRST_DAY or later, and changed in the days that are counted. On FIRST_DAY every new session surely
      ran with that hook, so no caller can go below it.
+  6. Only for the use text, and only for a session that passed all of the above: a look into every line of its files. The whole session is
+     out when a tool call names something private or ran in a folder with such a name, or when a line cannot be read.
 A folder that is left out by 1 or 2 is counted, and nobody looks into it.
 
 The caller names the use. There is no default:
   numbers   the run puts out numbers only. A worktree needs no ticket number. The main checkout is in only on request.
+  text      the run puts out words from the sessions. A worktree needs a clear ticket number, and the main checkout is always out.
 
 Python:   taken, left = select('numbers', ['2026-12-20', '2026-12-22']); print(report(taken, left))
           Each entry of taken is [session id, [its files, the main record first], bytes]. The days count from the first to the last one.
-          Call still_ok(session id, files) directly before you open a session: it reads the marks again.
-Command:  python3 -I scripts/lib/session_pick.py --use numbers --from DAY --to DAY [--main-checkout] [--files OUT]
+          Call still_ok(session id, files) directly before you open a session: it reads the marks again. For the use text also give it
+          size=bytes: a session that has grown since holds lines that nobody checked.
+Command:  python3 -I scripts/lib/session_pick.py --use numbers|text --from DAY --to DAY [--main-checkout] [--files OUT]
           Prints the report, which holds numbers only. --files writes the paths of the files that may be opened, one per line, into a new
           file that only you can read. Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
 """
 import argparse
 import importlib.util
+import json
 import os
 import re
 import stat
@@ -57,7 +62,11 @@ SESSIONS = {'no-id': 'unclear file name or a link',
             'marked': 'marked as private',
             'date': 'unclear date',
             'before': f'begun before {FIRST_DAY}',
-            'other-days': 'nothing from the counted days'}
+            'other-days': 'nothing from the counted days',
+            'late': 'marked or changed during the run',
+            'unreadable': 'a line cannot be read',
+            'names-private': 'a tool call names something private'}
+INSIDE = ('late', 'unreadable', 'names-private')
 
 
 class Stop(Exception):
@@ -285,6 +294,48 @@ def session_reason(sid, files, marked, known, start, end):
     return None
 
 
+def pieces(value):
+    """Every piece of a parsed record at any depth: lists, objects with their keys, texts and numbers."""
+    rest = [value]
+    while rest:
+        piece = rest.pop()
+        yield piece
+        if isinstance(piece, dict):
+            rest += [*piece, *piece.values()]
+        elif isinstance(piece, list):
+            rest += piece
+
+
+def names_private(record):
+    """Does a tool call in this record name something private, or did it run in a folder with such a name?
+
+    A record can hold records of a helper, so a tool call counts at any depth. Its id is random and says nothing.
+    """
+    texts = [record.get('cwd')]
+    for piece in pieces(record):
+        if isinstance(piece, dict) and str(piece.get('type')).endswith('tool_use'):
+            texts += pieces({key: value for key, value in piece.items() if key != 'id'})
+    return any(isinstance(text, str) and SALUS.search(text) for text in texts)
+
+
+def look(files):
+    """(why the whole session is left out, or None, and the bytes that were read)"""
+    size = 0
+    try:
+        for path in files:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as f:
+                for line in f:
+                    size += len(line)
+                    record = json.loads(line.decode('utf-8'))
+                    if not isinstance(record, dict):
+                        return 'unreadable', size
+                    if names_private(record):
+                        return 'names-private', size
+    except (OSError, ValueError, RecursionError):
+        return 'unreadable', size
+    return None, size
+
+
 def home(*parts):
     return os.path.join(os.path.expanduser('~'), *parts)
 
@@ -297,8 +348,8 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     """([[session id, [files], bytes]], what was left out, for report()). Raises Stop when no session may be opened at all."""
     if use not in USES:
         raise Stop('the use must be named: numbers or text')
-    if use == 'text':
-        raise Stop('the use text is not built yet')
+    if use == 'text' and main_checkout:
+        raise Stop('the main checkout is never in for the use text')
     start, end = span(days)
     records = records or home('.claude', 'projects')
     main = os.path.abspath(main or home('Documents', 'github', CHECKOUT))
@@ -342,37 +393,44 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     taken = []
     for sid, files in found.items():
         reason = session_reason(sid, files, marked, known, start, end)
+        if not reason:
+            paths = [path for _, _, path in sorted(files, key=lambda f: not f[1])]
+            size = sum(known[path][2] for path in paths)
+            if use == 'text':
+                reason, size = look(paths) if still_ok(sid, paths, marks_folder) else ('late', 0)
         if reason:
             left['sessions'][reason] += 1
         else:
-            paths = [path for _, _, path in sorted(files, key=lambda f: not f[1])]
-            taken.append([sid, paths, sum(known[path][2] for path in paths)])
+            taken.append([sid, paths, size])
     return taken, left
 
 
-def still_ok(session_id, files, marks_folder=None):
+def still_ok(session_id, files, marks_folder=None, size=None):
     """The second look, directly before a session is opened: is it still without a mark, and are its files still files of its own?
 
-    Raises Stop when the marks cannot be read any more.
+    With size, the bytes that select() gave, a session whose length has changed since is out too. Raises Stop when the marks cannot be
+    read any more.
     """
     if not UUID.fullmatch(session_id) or not files or session_id in marks(marks_place(marks_folder)):
         return False
+    now = 0
     for path in files:
         folder, found, _ = path.partition(f'/{session_id}')
         try:
-            regular = stat.S_ISREG(os.lstat(path).st_mode)
+            status = os.lstat(path)
         except OSError:
             return False
-        if not found or not regular or os.path.realpath(path) != os.path.realpath(folder) + path[len(folder):]:
+        now += status.st_size
+        if not found or not stat.S_ISREG(status.st_mode) or os.path.realpath(path) != os.path.realpath(folder) + path[len(folder):]:
             return False
-    return True
+    return size is None or size == now
 
 
 def report(taken, left):
     """Numbers only: no name, no path, no id and no text."""
     lines = [f"use: {left['use']}", f"main checkout: {'in, as asked' if left['main_checkout'] else 'out'}",
              f'sessions taken: {len(taken)}', f"sessions left out: {sum(left['sessions'].values())}"]
-    lines += [f"  {text}: {left['sessions'][key]}" for key, text in SESSIONS.items()]
+    lines += [f"  {text}: {left['sessions'][key]}" for key, text in SESSIONS.items() if left['use'] == 'text' or key not in INSIDE]
     lines += [f"folders left out, nobody looked into them: {sum(left['folders'].values())}"]
     lines += [f"  {text}: {left['folders'][key]}" for key, text in FOLDERS.items()]
     lines += [f"folders of worktrees that don't exist here: {left['absent']}"]
