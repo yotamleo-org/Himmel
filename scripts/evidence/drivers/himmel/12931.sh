@@ -51,14 +51,14 @@ git add a.txt || fail "setup: add"
 git commit -q -m change || fail "setup: commit"
 head="$(git rev-parse HEAD)"
 bash "$anchor/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author-1 --actor launcher --worktree "$w/repo" >/dev/null || fail "setup: author family"
-route="$(node "$anchor/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id)" || fail "setup: route"
+judge_route="$(node"$anchor/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id)" || fail "setup: route"
 # shellcheck disable=SC1091
 . "$anchor/scripts/lib/go-gate.sh" || fail "setup: go-gate.sh"
 origin="$(go_origin_slug "$w/repo" --qualified | tr '[:upper:]' '[:lower:]')" || fail "setup: origin"
 
 printf 'ruling\n' > "$jev/q1.md"
 env CLAUDE_CODE_SESSION_ID="$judge_session" bash "$anchor/scripts/handover/chief-kit/write-verdict.sh" q1 GO "$head" \
-    --branch feat/cross --base main --evidence-file "$jev/q1.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$route" >"$w/wv.out" 2>&1 ||
+    --branch feat/cross --base main --evidence-file "$jev/q1.md" --model gemini-4-carbon --effort high --provider gemini --route-id "$judge_route" >"$w/wv.out" 2>&1 ||
     fail "setup: write-verdict"
 record="$(sed -n '$p' "$w/wv.out")"
 [ -f "$record" ] || fail "setup: verdict record"
@@ -67,7 +67,7 @@ qsha="$(_go_sha256 < "$logs/judge-question-q1.txt")"
 jq -nc --arg head "$head" --arg path "$record" --arg q "$qsha" --arg origin "$origin" \
     '{qid:"q1",pr:null,base:"main",branch:"feat/cross",head:$head,verdict_head:$head,status:"RECORDED",model:"gemini-4-carbon",verdict:"GO",verdict_path:$path,question_sha256:$q,origin:$origin}' \
     > "$logs/judge-call-q1.json"
-line="lane=api-gemini role=judge session_id=$judge_session route_id=$route model=gemini-4-carbon asked_effort=high provider=gemini repo=${origin#*/} scope=branch pr=- head=$head branch=feat/cross base=main qid=q1 verdict=GO verdict_sha256=$(_go_sha256 < "$record") artifact_sha256=$(_go_sha256 < "$logs/judge-call-q1.json") question_sha256=$qsha lane_verdict=none lane_sha256=none"
+line="lane=api-gemini role=judge session_id=$judge_session route_id=$judge_route model=gemini-4-carbon asked_effort=high provider=gemini repo=${origin#*/} scope=branch pr=- head=$head branch=feat/cross base=main qid=q1 verdict=GO verdict_sha256=$(_go_sha256 < "$record") artifact_sha256=$(_go_sha256 < "$logs/judge-call-q1.json") question_sha256=$qsha lane_verdict=none lane_sha256=none"
 printf '%s mac=%s\n' "$line" "$(go_msg_mac himmel-api-judge-v2 "$line")" > "$logs/api-judge-q1.log"
 
 ask() {
