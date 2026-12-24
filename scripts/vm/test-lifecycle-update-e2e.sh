@@ -340,8 +340,8 @@ run_lc() {
 ssh_order() {
     grep '^SSH ' "$1" | while IFS= read -r l; do
         case "$l" in
-            *'tar -C /tmp/rt-work -xf -'*) echo helpers ;;
-            *'tar -C /tmp/rt-stage -xf -'*) echo stage ;;
+            *'tar -C '*'/rt-work -xf -'*) echo helpers ;;
+            *'tar -C '*'/rt-stage -xf -'*) echo stage ;;
             *'lifecycle-guest.sh stage-origin'*) echo stage-origin ;;
             *seed-provenance.sh*) echo seed ;;
             *rtk-ai/rtk*) echo rtk ;;
@@ -399,7 +399,7 @@ has "L1b: the flag beats the env" 'budget=300s budget-source=flag'
 run_lc HEAD --purge-state
 has "L1b: --purge-state shows in the run line" 'purge-state=1$'
 HIMMEL_LC_UPDATE_HARD_S=77 run_lc HEAD
-if grep -q 'lifecycle-guest.sh update 1 /tmp/rt-src /tmp/rt-work 77' "$LOG"; then pass "L1b: HIMMEL_LC_UPDATE_HARD_S reaches the update verb"; else fail_case "L1b: HIMMEL_LC_UPDATE_HARD_S reaches the update verb"; dump; fi
+if grep -qE 'lifecycle-guest\.sh update 1 [^ ]+/rt-src [^ ]+/rt-work 77' "$LOG"; then pass "L1b: HIMMEL_LC_UPDATE_HARD_S reaches the update verb"; else fail_case "L1b: HIMMEL_LC_UPDATE_HARD_S reaches the update verb"; dump; fi
 
 printf '{"vm":{"mode":"none"}}' >"$LCW/mode-none.json"
 MODECFG_USE="$LCW/mode-none.json" run_lc HEAD
