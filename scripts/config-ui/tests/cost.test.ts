@@ -424,6 +424,26 @@ test("cost: a partial T3 turn counts its tokens and dollars, and says it is part
   expect(codex.note).toContain("1 of 3 turns carry no usage");
 });
 
+test("cost: a partial T3 turn that carries only cache or helper tokens still counts", () => {
+  const cut = { usageScope: "main_agent", usageStatus: "partial", hasSubagents: false };
+  const { env } = makeT3Home([
+    { thread: "read", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cachedInputTokens: 5_000 } },
+    { thread: "write", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, cacheCreationTokens: 3_000 } },
+    { thread: "helper", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY, usage: { ...cut, hasSubagents: true, otherUsage: { inputTokens: 2_000, outputTokens: 100 } } },
+  ], { read: "Read", write: "Write", helper: "Helper" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ turns: 3, in: 2_000, out: 100, cache_read: 5_000, cache_write: 3_000 });
+  expect(codex.note).toContain("3 of 3 turns have partial usage");
+});
+
+test("cost: splitting helper input never adds a token that the turn did not record", () => {
+  const { env } = makeT3Home([
+    { thread: "odd", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 50_000, 50_000, 0), hasSubagents: true, otherUsage: { inputTokens: 1_001, outputTokens: 0 } } },
+  ], { odd: "Odd" });
+  expect(readCost(env, T3_DAY).t3!.providers[0]).toMatchObject({ in: 0, cache_read: 50_501, cache_write: 50_500 });
+});
+
 test("cost: a T3 turn falls on the viewer's local day, not the UTC day", () => {
   const { env } = makeT3Home([
     { thread: "late", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T23:30:00.000Z`, usage: use(100_000, 0, 0, 10_000) },
@@ -826,7 +846,8 @@ test("cost route: the Haiku miss rate counts a leaf ask that was stepped up, fro
   route(...ask, "--tool-use-id", "a1");
   route(...ask, "--tool-use-id", "a2", "--step", "+1", "--authority", "check:out.txt");
 
-  const rows = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const written = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const rows = written.map((r) => ({ ...r, time: written[0].time }));
   const asks = rows.filter((r) => r.event === "ask" && r.class === "leaf");
   const stepped = rows.find((r) => r.event === "ask" && r.class === "standard")!;
   expect(asks).toHaveLength(3);
@@ -857,10 +878,19 @@ test("cost route: a step asked by hand and the launch that follows it use up one
   route("ask", "--kind", "extract", "--no-lanes", "--session", "s1", "--step", "+1", "--authority", "check:out.txt");
   verify("ROUTE: extract +1 check:out.txt", "sonnet", "up", "--reason", "the Haiku extract came back incomplete");
 
-  const rows = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const written = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const rows = written.map((r) => ({ ...r, time: written[0].time }));
   expect(rows.filter((r) => r.event === "ask" && r.class === "standard" && !r.tool_use_id)).toHaveLength(1);
   const day = rows[0].time!.slice(0, 10);
   expect(buildRouteSection([], rows, day).haikuMiss).toMatchObject({ asks: 2, stepped: 1, rate: 0.5 });
+});
+
+test("cost route: a step asked by hand counts on its own when a new Haiku ask stands before the next launch", () => {
+  const leaf = () => lrow({ class: "leaf", rule: "H1", session: "s1" });
+  const byHand = lrow({ class: "standard", rule: "H1", session: "s1" });
+  const launch = lrow({ event: "step", class: "standard", rule: "H1", session: "s1", tool_use_id: "up" });
+  expect(buildRouteSection([], [leaf(), byHand, leaf(), launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 2 });
+  expect(buildRouteSection([], [leaf(), leaf(), byHand, launch], DAY).haikuMiss).toMatchObject({ asks: 2, stepped: 1 });
 });
 
 test("cost route: an ask of another day is in neither Haiku count, even when it is stepped up on the picked day", () => {

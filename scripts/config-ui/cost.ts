@@ -188,7 +188,12 @@ function localDay(zone: string | undefined): (at: string) => string | null {
   let format: Intl.DateTimeFormat;
   try { format = new Intl.DateTimeFormat("en-CA", { ...opts, timeZone: zone || undefined }); }
   catch { format = new Intl.DateTimeFormat("en-CA", opts); }
-  return (at) => { const t = Date.parse(at); return Number.isNaN(t) ? null : format.format(t); };
+  return (at) => {
+    const t = Date.parse(at);
+    if (Number.isNaN(t)) return null;
+    const part = Object.fromEntries(format.formatToParts(t).map((p) => [p.type, p.value]));
+    return `${part.year}-${part.month}-${part.day}`;
+  };
 }
 
 export function readT3Turns(env: Env): T3Turn[] | null {
@@ -224,15 +229,16 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
       const partial = u?.usageStatus === "partial";
       let avail = u?.usageStatus === "complete";
-      if (partial && (count(u!.inputTokens) > 0 || count(u!.outputTokens) > 0)) avail = true;
+      const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
+      if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
-      const other = (avail ? u!.otherUsage : null) as { inputTokens?: unknown; outputTokens?: unknown } | null | undefined;
+      const other = avail ? helper : null;
       const otherIn = count(other?.inputTokens), otherOut = count(other?.outputTokens);
       const own = fresh + cached + written;
       if (otherIn) {
-        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.round((otherIn * written) / own) : 0;
-        read += moreRead; wrote += moreWrote; fresh += Math.max(0, otherIn - moreRead - moreWrote);
+        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
+        read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
       }
       out += otherOut;
       turns.push({
@@ -327,9 +333,15 @@ function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picke
   let asks = 0, stepped = 0, noSession = 0;
   const keyOf = (l: LedgerRow) => JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
   const stronger = (l: LedgerRow) => ((l.event === "ask" || l.event === "step") && !!l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up");
-  const lastLaunch = new Map<string, number>();
-  ledger.forEach((l, i) => { if (stronger(l) && l.tool_use_id) lastLaunch.set(keyOf(l), i); });
-  for (const [i, l] of ledger.entries()) {
+  const launched = new Set<string>();
+  const repeated = new Set<LedgerRow>();
+  for (const l of [...ledger].reverse()) {
+    const key = keyOf(l);
+    if (l.event === "ask" && l.class === "leaf") launched.delete(key);
+    else if (stronger(l) && l.tool_use_id) launched.add(key);
+    else if (stronger(l) && l.event === "ask" && launched.has(key)) repeated.add(l);
+  }
+  for (const l of ledger) {
     if (!l.rule || !leafRules.has(l.rule)) continue;
     const key = keyOf(l);
     if (l.event === "ask" && l.class === "leaf") {
@@ -341,7 +353,7 @@ function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picke
       const list = open.get(key);
       if (list) list.push(l); else open.set(key, [l]);
     } else if (stronger(l)) {
-      if (l.event === "ask" && !l.tool_use_id && (lastLaunch.get(key) ?? -1) > i) continue;
+      if (repeated.has(l)) continue;
       const from = open.get(key)?.pop();
       if (from && dayOf(from) === picked) stepped++;
     }
