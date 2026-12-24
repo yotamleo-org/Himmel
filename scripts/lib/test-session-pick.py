@@ -12,6 +12,8 @@ import io
 import json
 import os
 import re
+import resource
+import shutil
 import stat
 import subprocess
 import sys
@@ -221,7 +223,8 @@ class Case(unittest.TestCase):
         for sid, files, size in taken:
             self.assertEqual(sorted(files), sorted(self.w.taken[sid]))
             self.assertEqual(os.path.basename(files[0]), f'{sid}.jsonl')
-            self.assertEqual(size, sum(os.lstat(path).st_size for path in files))
+            if use == 'numbers':
+                self.assertEqual(size, sum(os.lstat(path).st_size for path in files))
         return taken, left
 
     def stops(self, *args, **options):
@@ -315,6 +318,17 @@ class Folders(Case):
         w.session(link, 'worktree folder is a link', listed=False)
         self.check({'gone': 3, 'foreign': 2})
 
+    def test_copy_of_a_worktree_folder(self):
+        w = self.w
+        copy = os.path.join(w.t3, f'{K}-100-copy')
+        shutil.copytree(w.place, copy)
+        w.session(copy, 'copy of a worktree folder', listed=False)
+        relative = w.worktree(f'{K}-100-relative')
+        admin = os.path.join(w.main, '.git', 'worktrees', f'{K}-100-relative')
+        write(os.path.join(admin, 'gitdir'), os.path.relpath(os.path.join(relative, '.git'), admin) + '\n')
+        w.session(relative, 'worktree that git names with a relative path', taken=True)
+        self.check({'foreign': 1})
+
     def test_marked_or_listed(self):
         w = self.w
         write(os.path.join(w.left_out('has-the-marker'), '.salus'))
@@ -358,6 +372,16 @@ class Folders(Case):
         w.session(w.main, 'main checkout', taken=True)
         _, left = self.check(main_checkout=True)
         self.assertIn('main checkout: in, as asked', pick.report([], left))
+
+    def test_listed_folder_inside_the_main_checkout(self):
+        w = self.w
+        w.list_root(('himmel', 'phi'), 'phi-roots', os.path.join(w.main, 'own-notes'))
+        w.session(w.main, 'main checkout', listed=False)
+        w.session(w.worktree(f'{K}-100-inner', w.inner), 'worktree in the main checkout', taken=True)
+        self.check({'main': 1})
+        self.check({'holds': 1}, main_checkout=True)
+        self.lock(write(os.path.join(w.home, '.config', 'claude-codex', 'phi-roots')))
+        self.stops()
 
 
 class Sessions(Case):
@@ -424,6 +448,7 @@ class Sessions(Case):
         dated('last changed before the first day', first - 3600, first - 1)
         dated('last changed on the first day', first - 3600, first, taken=True)
         dated('begun at the end of the last day', after - 1, after + 60, taken=True)
+        dated('begun before the first day and changed after the last one', first - 3600, after + 60, taken=True)
         self.check(sessions={'other-days': 2})
 
 
@@ -540,12 +565,30 @@ class Text(Case):
                  'deep in the input': {'text': call('x', input={'edits': [{'path': 'a'}, {'path': 'notes/Salus.md'}]})},
                  'tool call of the server': {'text': call('x', type='server_tool_use', input={'query': 'salus'})},
                  'record inside a record': {'text': line(type='progress', data={'message': json.loads(private)})},
-                 'ran in a private folder': {'text': line(type='assistant', cwd='/x/salus', message={})}}
+                 'ran in a private folder': {'text': line(type='assistant', cwd='/x/salus', message={})},
+                 'inner record ran in a private folder': {'text': line(type='progress', data={'message': {'cwd': '/x/salus'}})}}
         for label, more in cases.items():
             self.left_out_after_a_look(label, **more)
         self.w.session(self.w.place, 'plain tool calls', taken=True, text=call('ls graphics') + call('x', id='toolu_1phi2'), helper=call('ls philosophy'))
         self.w.session(self.w.place, 'a word outside a tool call', taken=True, text=line(type='user', message={'content': 'salus'}))
+        self.w.session(self.w.place, 'inner record ran in a plain folder', taken=True, text=line(type='progress', data={'message': {'cwd': '/x/y'}}))
         self.check(sessions={'names-private': len(cases)})
+
+    def test_path_of_a_listed_folder(self):
+        w, plain = self.w, []
+        for number, (config, name) in enumerate(((('himmel', 'phi'), 'phi-roots'), (('claude-codex',), 'egress-denylist'), (('claude-glm',), 'phi-roots'))):
+            notes, link = os.path.join(w.elsewhere, f'notes-{number}'), os.path.join(w.home, f'link-{number}')
+            os.makedirs(notes)
+            os.symlink(notes, link)
+            w.list_root(config, name, f'~/link-{number}/')
+            for command in (f'ls {notes}', f'cat {link}/a', f'cat ~/link-{number}/a', f'cat "$HOME/elsewhere/notes-{number}/a"', f'ls ${{HOME}}/link-{number}'):
+                self.left_out_after_a_look(command, text=call(command))
+            plain += [f'ls {notes}0', f'ls {link}-b', f'ls ~/link-{number}_c']
+        self.left_out_after_a_look('typed', helper=line(type='user', message={'content': '<bash-input>ls ~/link-0</bash-input>'}))
+        self.left_out_after_a_look('ran there', text=line(type='user', cwd=os.path.join(w.elsewhere, 'notes-0', 'deep'), message={}))
+        w.session(w.place, 'longer names', taken=True, text=''.join(map(call, plain)))
+        w.session(w.place, 'a path outside a tool call', taken=True, text=line(type='user', message={'content': 'see ~/link-0'}))
+        self.check(sessions={'names-private': 17})
 
     def test_typed_command_names_something_private(self):
         def said(content):
@@ -604,6 +647,22 @@ class Text(Case):
         self.w.times = times
         self.check(sessions={'late': 1})
 
+    def test_changed_during_the_look(self):
+        _, files = self.left_out_after_a_look('rewritten during the look')
+        os.utime(files[0], (1, 1))
+        real, changed = json.loads, []
+
+        def loads(text):
+            if WATCH['seen'][-1] == ('open', files[0]) and not changed:
+                changed.append(files[0])
+                with open(files[0], 'r+b') as f:
+                    f.write(PLAIN.replace('made-up', 'changed').encode())
+            return real(text)
+
+        with mock.patch.object(pick.json, 'loads', loads):
+            self.check(sessions={'late': 1})
+        self.assertEqual(changed, files[:1])
+
     def test_report(self):
         self.left_out_after_a_look('names something private', text=call('cat ../salus/notes'))
         taken, left = self.check(sessions={'names-private': 1})
@@ -619,11 +678,22 @@ class SecondLook(Case):
             return pick.still_ok(*args, **options)
 
     def test_session_has_grown_in_between(self):
-        (sid, files, size), = self.check(use='text')[0]
-        self.assertIs(self.still(sid, files, size=size), True)
+        (sid, files, state), = self.check(use='text')[0]
+        self.assertIs(self.still(sid, files, None, state), True)
         with open(files[1], 'a') as f:
             f.write(PLAIN)
-        self.assertIs(self.still(sid, files, size=size), False)
+        self.assertIs(self.still(sid, files, None, state), False)
+        self.assertIs(self.still(sid, files), True)
+
+    def test_session_has_other_words_of_the_same_length(self):
+        (sid, files, state), = self.check(use='text')[0]
+        self.assertIs(self.still(sid, files, None, state), True)
+        before = os.stat(files[1])
+        time.sleep(0.05)
+        with open(files[1], 'r+b') as f:
+            f.write(PLAIN.replace('made-up', 'changed').encode())
+        os.utime(files[1], ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertIs(self.still(sid, files, None, state), False)
         self.assertIs(self.still(sid, files), True)
 
     def test_nothing_changed(self):
@@ -657,6 +727,17 @@ class SecondLook(Case):
         moved = os.path.join(self.w.elsewhere, 'moved')
         os.rename(helpers, moved)
         os.symlink(moved, helpers)
+        self.assertIs(self.still(sid, files), False)
+
+    def test_record_folder_became_a_link(self):
+        sid, files = self.w.neighbour
+        os.rename(self.w.records, self.w.records + '-moved')
+        os.symlink(self.w.records + '-moved', self.w.records)
+        self.assertIs(self.still(sid, files), True)
+        top = os.path.dirname(files[0])
+        moved = os.path.join(self.w.elsewhere, 'moved')
+        os.rename(top, moved)
+        os.symlink(moved, top)
         self.assertIs(self.still(sid, files), False)
 
 
@@ -729,6 +810,42 @@ class Command(Case):
         self.assertEqual(self.command('--use', 'numbers', *self.span, '--files', link)[0], 2)
         self.assertFalse(os.path.exists(link))
 
+    def test_file_list_after_a_late_mark_or_change(self):
+        w, real = self.w, pick.select
+        for use, change in (('numbers', 'mark'), ('text', 'mark'), ('text', 'words')):
+            with self.subTest(use=use, change=change):
+                sid, files = w.session(w.place, 'changed after the choice', opened=True)
+                out = os.path.join(w.home, f'{sid}.txt')
+
+                def select(*args, sid=sid, files=files, change=change, **options):
+                    answer = real(*args, **options)
+                    if change == 'mark':
+                        w.mark(sid)
+                    else:
+                        with open(files[0], 'a') as f:
+                            f.write(PLAIN)
+                    return answer
+
+                with mock.patch.object(pick, 'select', select):
+                    rc, text, _ = self.command('--use', use, *self.span, '--files', out)
+                self.assertEqual(rc, 0)
+                with open(out) as f:
+                    self.assertEqual(f.read(), ''.join(path + '\n' for path in w.neighbour[1]))
+                self.assertIn('sessions taken: 1\n', text)
+                self.assertIn('  marked or changed during the run: 1\n', text)
+
+    def test_file_list_that_cannot_be_written_in_full(self):
+        out = os.path.join(self.w.home, 'list.txt')
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (20, hard))
+        try:
+            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        self.assertEqual((rc, text), (2, ''))
+        self.assertFalse(os.path.lexists(out))
+        self.assertEqual(self.command('--use', 'numbers', *self.span, '--files', out)[0], 0)
+
     def test_file_name_with_a_line_break(self):
         self.w.session(self.w.place, 'line break in a file name', taken=True, helpers=('agent\n1.jsonl',))
         out = os.path.join(self.w.home, 'list.txt')
@@ -771,6 +888,17 @@ class Command(Case):
         os.rename(w.marks, w.marks + '-moved')
         run = subprocess.run(args, env=env, capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stdout), (2, ''))
+
+    def test_evidence_driver_inside_a_git_call(self):
+        other = repository(os.path.join(self.w.home, 'other'))
+        head = ['git', '-C', other, 'rev-parse', 'HEAD']
+        before = subprocess.check_output(head, env=GIT_ENV)
+        env = {'PATH': os.environ['PATH'], 'HOME': self.w.home, 'GIT_DIR': os.path.join(other, '.git'), 'GIT_WORK_TREE': other}
+        run = subprocess.run(['bash', 'scripts/evidence/drivers/himmel/13646.sh'], cwd=os.path.dirname(os.path.dirname(HERE)), env=env,
+                             capture_output=True, text=True)
+        self.assertEqual(subprocess.check_output(head, env=GIT_ENV), before)
+        self.assertFalse(os.path.exists(os.path.join(other, '.git', 'worktrees')))
+        self.assertIn('folders left out, nobody looked into them: 3\n', run.stdout)
 
     def caches(self):
         scripts = os.path.dirname(HERE)
