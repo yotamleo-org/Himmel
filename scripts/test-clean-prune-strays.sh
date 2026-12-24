@@ -28,6 +28,23 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 TMP_ROOT=$(mktemp -d)
 TMP_ROOT_UNIX="$TMP_ROOT"
 
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
+export HOME="$TMP_ROOT/home" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+for own in "$HOME" "${T3_USERDATA:-${T3CODE_HOME:-$HOME/.t3}/userdata}" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HIMMEL_WORKTREE_LOG_DIR"; do
+    case "$own" in
+        "$TMP_ROOT"/*) ;;
+        *) fail "0: the test would reach outside its own folder: $own"; exit 1 ;;
+    esac
+done
+pass "0: home, T3 folder, plugin list and prune log are the test's own"
+mkdir -p "$HOME/.t3/userdata"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.commit()
+PY
+
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
     git init -q "$REPO"
