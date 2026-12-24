@@ -99,12 +99,12 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Tests
 
-A new unit suite is one of four kept kinds: a failing-first regression for a bug fix, a guard or
-security table row, a static or registry scan, or a table test on a pure decision or parse function.
-Any other promise goes to the layer `worker-sections/shell-and-tests.md` names for it.
+New unit suites, four kinds only: bug-fix regression, guard row, static scan, pure-function table test;
+else the layer `worker-sections/shell-and-tests.md` names.
 Failing-first, pasted, only for a bug fix, a guard row or a scan. Run local
 `bash scripts/cr/impacted-suites.sh` suites, each as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`.
-The rest go to CI. Restore, sandbox, VM: there.
+The rest go to CI. Destructive or load commands: test VM only.
+Restore, sandbox and replay rules: same page.
 
 ## Shipping
 
