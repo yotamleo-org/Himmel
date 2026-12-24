@@ -70,7 +70,9 @@ CREATE TABLE orchestration_v2_effect_outbox (effect_id TEXT PRIMARY KEY, status 
 """)
     db.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (sys.argv[3],))
     for tid in ("cut-off", "endless", "finished", "lost", "question", "t3-wakes"):
-        db.execute(f"INSERT INTO {N}threads VALUES (?, 'p', NULL, NULL, 'claudeAgent_worker', ?)", (tid, json.dumps({"activeProviderThreadId": "l-" + tid})))
+        db.execute(f"INSERT INTO {N}threads VALUES (?, 'p', NULL, NULL, 'claudeAgent_worker', ?)", (tid, json.dumps({
+            "activeProviderThreadId": "l-" + tid, "lineage": {"parentThreadId": None, "relationshipToParent": None},
+            "settledOverride": None, "settledAt": None, "snoozedUntil": None, "pullRequests": []})))
         turn(tid, "completed")
         roster(tid, "ready", *([] if tid in ("finished", "cut-off") else [JOB]))
 else:

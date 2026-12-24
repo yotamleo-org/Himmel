@@ -36,6 +36,8 @@ verdict:
   already-woken: this script told the thread about it before
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
+  waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
+             wake until a newer turn starts, whoever starts it, or the thread is settled
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
   t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
   session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
@@ -45,7 +47,8 @@ So a wake by hand takes two or three runs. Prints and sends ids and times only.
 """
 EXITS = """\
 Exit: 0 done; 1 a message could not be sent, or its fate is not known; 2 usage, or python3 is missing;
-3 T3's state or this script's record cannot be read, or another look is running: nobody was woken after that.
+3 T3's state or this script's record cannot be read, T3 stores a thread, a turn or a run in a form this script does
+not know, or another look is running: nobody was woken after that.
 Record: ${XDG_STATE_HOME:-~/.local/state}/himmel/t3-lost-runs/seen.json and ledger.jsonl.
 Environment: T3_SEND_DB, T3CODE_HOME and T3_SEND_PROJECT, as for t3-send.sh.
 """
@@ -60,6 +63,11 @@ STOP_REQUEST = "run_interrupt_request"
 ASKS = ("secret_request", "link_request", "handoff_request", "feedback_request", "user_input_request", "approval_request")
 NOT_ASKED_OF_A_PERSON = ("dynamic_tool_call", "auth_refresh")
 CLOSED_STREAM = "The provider event stream closed unexpectedly"
+NEEDED = ("activeProviderThreadId", "lineage", "snoozedUntil", "pullRequests")
+TASK = {"taskId", "kind", "runId", "awaited", "needsUserAction", "needsUserActionAt", "command", "description", "itemId", "nativeItemId",
+        "sourceThreadId", "parentTaskId", "providerInstanceId", "childThreadId"}
+LOSS = {"kind", "label", "id", "awaited", "runId"}
+LINK = {"host", "repository", "number", "url", "source", "linkedAt", "snapshot", "stack", "watch", "endedWatch"}
 FIELD = re.compile(r"[A-Za-z0-9:%_.+-]{1,512}")
 THREAD = re.compile(r"[A-Za-z0-9:%_.][A-Za-z0-9:%_.-]{0,511}")
 
@@ -73,7 +81,7 @@ SQL = {
             f"AND ({OVERRIDE} IS NOT NULL OR {SETTLED_AT} IS NULL)",
     "thread": f"SELECT payload_json FROM {P}threads WHERE thread_id = ? AND deleted_at IS NULL AND archived_at IS NULL",
     "runs": "SELECT run_id, ordinal, status, requested_at, completed_at, json_extract(payload_json, '$.startedAt'), "
-            "json_extract(payload_json, '$.restartCancelledBackgroundWork') "
+            "json_extract(payload_json, '$.restartCancelledBackgroundWork'), json_type(payload_json, '$.startedAt') "
             f"FROM {P}runs INDEXED BY {P}runs_thread_ordinal_idx WHERE thread_id = ?",
     "lists": "SELECT provider_thread_id, provider_session_id, json_extract(payload_json, '$.pendingBackgroundTasks') "
              f"FROM {P}provider_threads INDEXED BY {P}provider_threads_thread_idx WHERE thread_id = ?",
@@ -109,7 +117,14 @@ def seconds_of(text):
     return datetime.fromisoformat(re.sub(r"(\.\d+)?Z$", "+00:00", text)).timestamp()
 
 
+def shaped(thing, needed, known=None):
+    if set(needed) - set(thing) or (known is not None and set(thing) - known):
+        raise Unreadable("T3 stores a thread, a turn or a run in a form this script does not know")
+    return thing
+
+
 def is_closed(body):
+    shaped(body, ("settledOverride", "settledAt"))
     override = body.get("settledOverride")
     return override == "settled" or (override is None and bool(body.get("settledAt")))
 
@@ -162,12 +177,20 @@ class T3:
         body = self.body(thread_id)
         if body is None or is_closed(body):
             return None
-        runs = [dict(zip(("id", "ordinal", "status", "asked", "ended", "started", "note"), row)) for row in self.rows("runs", thread_id)]
+        shaped(shaped(body, NEEDED)["lineage"], ("parentThreadId", "relationshipToParent"))
+        for link in body["pullRequests"]:
+            shaped(link, (), LINK)
+        runs = [dict(zip(("id", "ordinal", "status", "asked", "ended", "started", "note", "startedAt"), row)) for row in self.rows("runs", thread_id)]
+        for run in runs:
+            shaped([name for name, kind in run.items() if kind], ("startedAt",))
+            for work in json.loads(run["note"] or "[]"):
+                shaped(work, (), LOSS)
         begun = [r for r in runs if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
         tasks, active_list = {}, body.get("activeProviderThreadId")
         for list_id, session_id, pending in self.rows("lists", thread_id):
             if active_list in (None, list_id):
                 for task in json.loads(pending or "[]"):
+                    shaped(task, ("taskId", "kind"), TASK)
                     tasks.setdefault(task["taskId"], {
                         "kind": task.get("kind"), "awaited": task.get("awaited") is True, "person": task.get("needsUserAction") is True,
                         "run": task.get("runId") or "-", "session": session_id})
@@ -213,8 +236,10 @@ def remember(t3, thread, old, now):
     cut = None
     if not thread["active"] and t3.was_cut_off(thread):
         cut = old["cut"] if same_turn and old.get("cut") else now
+    person = any(task["person"] for task in tasks.values()) or (old.get("run") == run and old.get("person", False))
     noted = (same_turn and old.get("noted")) or now
-    return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "noted": noted if loss_note(thread) else None}
+    return {"run": run, "idle": not thread["active"], "tasks": tasks, "lost": lost, "cut": cut, "person": person,
+            "noted": noted if loss_note(thread) else None}
 
 
 def findings(t3, thread, memory, limit, now):
@@ -229,14 +254,12 @@ def findings(t3, thread, memory, limit, now):
     note, lost = loss_note(thread), memory["lost"]
     if note:
         found.append({"kind": "lost-run", "seen": memory["noted"], "since": ended, "noted": True,
-                      "tasks": {work.get("id") or "-": {"run": work.get("runId") or "-", "awaited": work.get("awaited") is True,
-                                                        "person": work.get("needsUserAction") is True} for work in note}})
+                      "tasks": {work.get("id") or "-": {"run": work.get("runId") or "-", "awaited": work.get("awaited") is True} for work in note}})
     else:
         sure = {i: task for i, task in lost.items() if not task["ended"] and t3.session(task["session"]) in DEAD_SESSION}
         for tasks in ({i: task for i, task in lost.items() if i not in sure}, sure):
             if tasks:
-                found.append({"kind": "lost-run", "tasks": tasks, "unclear": tasks is not sure,
-                              "person": any(task["person"] for task in lost.values()), "seen": max(task["gone"] for task in tasks.values()),
+                found.append({"kind": "lost-run", "tasks": tasks, "unclear": tasks is not sure, "seen": max(task["gone"] for task in tasks.values()),
                               "since": stamp(min(task["gone"] for task in tasks.values()))})
     live = {i: task for i, task in memory["tasks"].items() if t3.session(task["session"]) in LIVE_SESSION}
     stale = {i: task for i, task in memory["tasks"].items() if i not in live}
@@ -283,14 +306,14 @@ def asks_a_person(t3, thread):
     return verdict
 
 
-def why_not(t3, thread, finding, leads):
+def why_not(t3, thread, finding, person, leads):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
     if body.get("snoozedUntil") and seconds_of(body["snoozedUntil"]) > time.time():
         return "snoozed"
     asked = asks_a_person(t3, thread)
     if asked:
         return asked
-    if any(task.get("person") for task in [finding, *tasks, *thread["tasks"].values()]):
+    if person:
         return "waits-for-person"
     if thread["queued"]:
         return "queued-message"
@@ -349,7 +372,8 @@ def judge(t3, thread, memory, options, now):
         keys = {f"{finding['kind']}|{thread['id']}|{task['run']}|{i}": i for i, task in finding["tasks"].items()}
         told = {key: options.ledger.verdict(key) for key in keys}
         due = sorted(key for key in keys if told[key] is None)
-        verdict = why_not(t3, thread, {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}}, options.leads)
+        verdict = why_not(t3, thread, {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}},
+                          memory["person"], options.leads)
         if verdict is None and not due:
             verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
         if verdict is None:

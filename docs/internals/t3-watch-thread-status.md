@@ -103,6 +103,13 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
 - A thread with an open question is never woken, because T3 takes a message to it as the answer. The script reads each
   thread again right before it calls `t3-send.sh`. That call takes a moment of its own, and a question asked in that
   moment is not seen.
-- Exit 3 means that T3's state could not be read, for example after an update renamed an index, that the script's own
-  record could not be read, or that another look is running. Nobody is woken after that point. When a list is printed
+- A thread whose last turn had a run that waited for a person, such as a sign-in, is never woken for any reason once a
+  look has seen that run, even after the run is gone. The script cannot tell a finished sign-in from one that was given
+  up. A newer turn ends this, whoever started it, and so does settling the thread. A sign-in that began and ended
+  between two looks is not seen. Nothing tells a chief about such a thread yet.
+- Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
+  running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
+  or added a field to a run, a loss note or a linked pull request. If T3 renames the whole list of runs
+  (`pendingBackgroundTasks`) or the whole loss note (`restartCancelledBackgroundWork`), the script cannot tell that
+  from a thread without one. Nobody is woken after that point. When a list is printed
   all the same, the threads marked `woken` in it did get their message.

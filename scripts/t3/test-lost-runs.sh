@@ -101,6 +101,7 @@ class World:
         self.db.execute(f"INSERT OR REPLACE INTO {table} ({','.join(row)}) VALUES ({marks})", tuple(row.values()))
 
     def thread(self, tid, parent=None, relation="subagent", archived=None, project="p", **body):
+        body = {"settledOverride": None, "settledAt": None, "snoozedUntil": None, "pullRequests": [], **body}
         body["lineage"] = {"parentThreadId": parent, "relationshipToParent": relation if parent else None}
         body["activeProviderThreadId"] = f"list-{tid}"
         self.put(P + "threads", thread_id=tid, project_id=project, title="SECRET-TITLE", updated_at=ago(1), archived_at=archived,
@@ -460,6 +461,86 @@ def _(w):
     w.look()
     w.later(100)
     check("the other run's loss wakes nobody", ("lost-run:waits-for-person lost-run:waits-for-person", []), (w.look("--wake"), w.calls()))
+
+
+LOGIN, JOB = {"taskId": "login", "awaited": True, "needsUserAction": True}, {"taskId": "job", "awaited": True}
+
+
+@case("a login gone, the other run past the limit")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    w.list("t", LOGIN, JOB)
+    w.look()
+    w.list("t", JOB)
+    w.look()
+    w.later(131 * 60)
+    check("no wake while the thread waited for a person", ("lost-run:waits-for-person past-limit:waits-for-person", []), (w.look("--wake"), w.calls()))
+    w.list("t", JOB, session="stopped")
+    check("nor when the session ends with the run still listed", (True, []), (w.look("--wake") and all(row[1] == "waits-for-person" for row in w.rows), w.calls()))
+    w.turn("t", 2, "completed", start=0, end=0)
+    w.list("t", {"taskId": "next", "awaited": True})
+    w.look()
+    w.later(131 * 60)
+    check("a newer turn lifts it", ("past-limit:woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("a login gone, the turn cut off")
+def _(w):
+    w.thread("t")
+    w.turn("t", status="running")
+    w.list("t", LOGIN)
+    w.look()
+    w.turn("t", status="failed", error=CLOSED)
+    w.list("t", session="stopped")
+    w.look()
+    w.later(100)
+    check("a turn that died with its login is only listed", ("cut-off:waits-for-person", []), (w.look("--wake"), w.calls()))
+
+
+@case("a login gone inside the turn")
+def _(w):
+    w.thread("t")
+    w.turn("t", status="running")
+    w.list("t", LOGIN)
+    w.look()
+    w.list("t")
+    w.look()
+    w.turn("t", status="failed", error=CLOSED)
+    w.look()
+    w.later(100)
+    check("nobody knows how it ended, so the thread is only listed", ("cut-off:waits-for-person", []), (w.look("--wake"), w.calls()))
+
+
+@case("a renamed field")
+def _(w):
+    def unreadable(name):
+        w.look("--wake")
+        check(f"{name}: exit 3, no list, a reason, no message", (3, "", 1, []), (w.rc, w.out, w.err.count("lost-runs: "), w.calls()))
+    w.lost()
+    good = w.db.execute(f"SELECT payload_json FROM {P}threads").fetchone()[0]
+    for name in ("activeProviderThreadId", "lineage", "parentThreadId", "relationshipToParent", "settledOverride", "settledAt", "snoozedUntil", "pullRequests"):
+        w.db.execute(f"UPDATE {P}threads SET payload_json = ?", (good.replace(f'"{name}"', '"renamed"'),))
+        unreadable("thread, " + name)
+    w.db.execute(f"UPDATE {P}threads SET payload_json = ?", (good,))
+    good = w.db.execute(f"SELECT payload_json FROM {P}runs").fetchone()[0]
+    w.db.execute(f"UPDATE {P}runs SET payload_json = ?", (good.replace("startedAt", "renamed"),))
+    unreadable("turn, startedAt")
+    w.db.execute(f"UPDATE {P}runs SET payload_json = ?", (good,))
+    for name in ("taskId", "kind", "runId", "awaited", "needsUserAction"):
+        full = {"kind": "command", "runId": "run-t-1", **LOGIN}
+        full["renamed"] = full.pop(name)
+        w.db.execute(f"UPDATE {P}provider_threads SET payload_json = ?", (json.dumps({"pendingBackgroundTasks": [full]}),))
+        unreadable("background run, " + name)
+    w.list("t", session="stopped")
+    w.turn("t", note=[{"kind": "shell", "id": "job", "renamed": True}])
+    unreadable("loss note, awaited")
+    w.change("t", pullRequests=[{"number": 1, "renamed": {"until": "merged"}}])
+    w.turn("t")
+    unreadable("pull request, watch")
+    w.change("t", pullRequests=[])
+    w.turn("t")
+    check("the same state whole again: the thread is woken", "lost-run:woken", w.look("--wake"))
 
 
 @case("a record of another form")
