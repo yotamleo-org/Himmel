@@ -373,11 +373,11 @@ case "$CMD" in
             exit 0
         fi
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
-        ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
         if [ "$MERGED" -eq 1 ] && ! on_origin_main "$KEY"; then
-            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin refs/heads/main:refs/remotes/origin/main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
+            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin and pass the sha the merge put on main (a squash merge has its own sha)" >&2
             exit 2
         fi
+        ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
         case "$KEY" in rewake:*) echo "owe: a 'rewake:' key is written only by owe.sh rewake" >&2; exit 2 ;; esac
         prow=""; is_proof=0
         if [ -s "$F" ]; then
