@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Promise: ask rows suppress lifecycle events and consume READY before becoming workers.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/pending-events-test.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+fails=0
+check() {
+    if [ "$2" = "$3" ]; then
+        echo "ok - $1"
+    else
+        echo "FAIL - $1: expected [$2], got [$3]"
+        fails=$((fails + 1))
+    fi
+}
+events() {
+    python3 -I "$HERE/pending-events.py" "$tmp/fleet.json" "$tmp/$1" '' > "$tmp/out" || echo "pending-events.py failed"
+    cut -d ' ' -f1-3 "$tmp/out"
+}
+fleet() {
+    printf '{"workers":[{"label":"N1","doc":"%s"%s}]}\n' "$tmp/doc.md" "${1:-}" > "$tmp/fleet.json"
+}
+
+for marker in MERGED WRAPPED; do
+    printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
+    fleet ',"t3_kind":"ask"'
+    out="$(events "$marker")"
+    check "ask ending in $marker has no event" '' "$out"
+    check "ask ending in $marker advances READY cursor" $'N1\t1' "$(cat "$tmp/$marker.wait.ready")"
+    fleet
+    check "worker ending in $marker has a cleanup event" "N1 $marker 2" "$(events "worker-$marker")"
+done
+
+printf '%s\n' '- READY #1 h1' '- READY #2 h2' > "$tmp/doc.md"
+fleet ',"t3_kind":"ask"'
+out="$(events transition)"
+check 'ask consumes both READY lines' '' "$out"
+fleet ',"t3_kind":"task"'
+out="$(events transition)"
+check 'former ask does not report its old READY lines' '' "$out"
+printf '%s\n' '- READY #3 h3' >> "$tmp/doc.md"
+check 'former ask reports a new READY' 'N1 READY 3' "$(events transition)"
+
+[ "$fails" -eq 0 ]
