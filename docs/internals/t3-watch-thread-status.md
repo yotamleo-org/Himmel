@@ -96,11 +96,13 @@ run. T3 declares a plain `sleep` and a Monitor by itself. In four cases it wakes
 - `bash scripts/t3/lost-runs.sh` only lists. `--wake` also sends one message to each thread whose row says `wake`, at most
   10 per run and once per loss. `--help` names every verdict.
 - A wake comes 90 seconds after the first sight at the earliest, because T3 may still act by itself. By hand that takes
-  two or three runs. The very first run finds no `lost-run`, because it has nothing to compare with.
+  two or three runs. The very first run finds a `lost-run` only when T3 noted
+  the loss, because it has nothing to compare with.
 - A run that the agent did not declare with `t3_background_wait` can be a dev server that it left running on purpose. Such
   a thread is woken only when somebody leads it: an open parent thread, or a row in a manifest of the folder given with
   `--bucket`. All others are only listed.
 - A thread with an open question is never woken, because T3 takes a message to it as the answer. The script reads each
   thread again right before it calls `t3-send.sh`. That call takes a moment of its own, and a question asked in that
   moment is not seen.
-- Exit 3 means that T3's state could not be read, for example after an update renamed an index. Then nobody is woken.
+- Exit 3 means that T3's state could not be read, for example after an update renamed an index. Nobody is
+  woken after that point. When a list is printed all the same, the threads marked `woken` in it did get their message.

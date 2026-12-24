@@ -21,7 +21,7 @@ N = "orchestration_v2_projection_"
 db, step = sqlite3.connect(sys.argv[1]), sys.argv[2]
 if step == "later":
     seen = json.load(open(sys.argv[3]))
-    for thread in seen["threads"].values():
+    for thread in [t for part in seen["projects"].values() for t in part["threads"].values()]:
         thread["cut"] = thread["cut"] and thread["cut"] - 7860
         for task in [*thread["tasks"].values(), *thread["lost"].values()]:
             task.update({name: task[name] - 7860 for name in ("first", "gone") if name in task})
@@ -100,7 +100,7 @@ record="$base/record/himmel/t3-lost-runs/seen.json"
 python3 -I "$base/build.py" "$state" build "$(pwd -P)" || setup_error database
 
 look() {
-    env XDG_STATE_HOME="$base/record" T3CODE_HOME="$base/t3home" T3_SEND_BIN="$base/t3" bash scripts/t3/lost-runs.sh "$@" > "$base/out" 2>"$base/err" \
+    env -u T3_SEND_DB XDG_STATE_HOME="$base/record" T3CODE_HOME="$base/t3home" T3_SEND_BIN="$base/t3" bash scripts/t3/lost-runs.sh "$@" > "$base/out" 2>"$base/err" \
         || { cat "$base/err"; fail "lost-runs.sh $* ended with an error"; }
     awk -F'\t' 'NF > 1 {print $1, $2, $3}' "$base/out" | LC_ALL=C sort
 }

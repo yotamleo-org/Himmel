@@ -138,8 +138,8 @@ class World:
     def question(self, tid, status="pending", kind="user_input", minutes=15):
         self.put(P + "runtime_requests", runtime_request_id=f"q-{tid}", thread_id=tid, kind=kind, status=status, created_at=ago(minutes))
 
-    def look(self, *options):
-        env = {"PATH": os.environ["PATH"], "HOME": str(TOP / "home"), "XDG_STATE_HOME": str(self.home), "T3_SEND_DB": str(self.path)}
+    def look(self, *options, project=None):
+        env = {**({"T3_SEND_PROJECT": str(project)} if project else {}), "PATH": os.environ["PATH"], "HOME": str(TOP / "home"), "XDG_STATE_HOME": str(self.home), "T3_SEND_DB": str(self.path)}
         done = subprocess.run(["bash", str(TOP / "repo/scripts/t3/lost-runs.sh"), *options], env=env, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL)
         self.rc, self.out, self.err = done.returncode, done.stdout, done.stderr
@@ -154,7 +154,7 @@ class World:
     def later(self, seconds):
         path = self.record() / "seen.json"
         data = json.loads(path.read_text())
-        for thread in data["threads"].values():
+        for thread in [t for part in data["projects"].values() for t in part["threads"].values()]:
             for name in ("cut", "noted"):
                 if thread.get(name):
                     thread[name] -= seconds
@@ -194,9 +194,14 @@ class World:
         return {row[2]: f"{row[0]}:{row[1]}" for row in self.rows}
 
 
+ran = 0
+
+
 def case(name):
     def keep(body):
+        global ran
         if ONLY in name:
+            ran += 1
             body(World())
     return keep
 
@@ -381,6 +386,7 @@ def _(w):
     check("with a lead it waits first", ("lost-run:wait", []), (w.look("--wake", "--bucket", str(bucket)), w.calls()))
     w.later(100)
     check("then the thread is woken", ("lost-run:woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
+    check("the message gives the end of the turn, not a time of the loss", (True, False), ("T3 noted the loss" in w.messages()[0], "missing since" in w.messages()[0]))
     check("and only once", ("lost-run:already-woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
     w.turn("t", note=[{"id": "job"}, {"id": "declared", "awaited": True}])
     check("one declared run in the note is enough for T3", "lost-run:t3-has-it", w.look("--wake", "--bucket", str(bucket)))
@@ -406,6 +412,103 @@ def _(w):
     check("a retired row is no lead", "lost-run:no-lead", w.look("--wake", "--bucket", str(bucket)))
     (bucket / "chief.fleet.json").write_text(json.dumps({**fleet, "t3_tombstones": []}))
     check("a row in a chief's manifest is a lead", ("lost-run:woken", 1), (w.look("--wake", "--bucket", str(bucket)), len(w.calls())))
+
+
+@case("a second project between two looks")
+def _(w):
+    other = TOP / "other"
+    other.mkdir(exist_ok=True)
+    w.db.execute("INSERT INTO projection_projects VALUES ('q', 'SECRET', ?, NULL)", (str(other),))
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "job", "awaited": True})
+    w.look()
+    check("the other project has no row", ("", 0), (w.look(project=other), w.rc))
+    w.list("t", session="stopped")
+    w.look()
+    w.look(project=other)
+    w.later(100)
+    check("the loss is still found and woken", ("lost-run:woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("a run that ended in a live session")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "ended", "awaited": True}, {"taskId": "job", "awaited": True})
+    w.look()
+    w.list("t", {"taskId": "job", "awaited": True})
+    check("it left the list of a live session: only listed", "lost-run:session-unclear", w.look("--wake"))
+    w.list("t", session="stopped")
+    w.look()
+    w.later(100)
+    check("the session's later end makes no loss of it; the run that was still there is woken", (["session-unclear ended", "woken job"], 1),
+          (w.look("--wake") and sorted(f"{row[1]} {row[4]}" for row in w.rows), len(w.calls())))
+
+
+@case("a declared run told, an undeclared one due")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    declared, undeclared = {"taskId": "declared", "awaited": True}, {"taskId": "undeclared"}
+    w.list("t", declared)
+    w.look()
+    w.later(60 * 60)
+    w.list("t", declared, undeclared)
+    w.look()
+    w.later(75 * 60)
+    check("the declared run is told", ("past-limit:woken", 1), (w.look("--wake"), len(w.calls())))
+    w.later(60 * 60)
+    check("it is no lead for the undeclared one", ("past-limit:no-lead", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("retired during the sends")
+def _(w):
+    w.lost(awaited=False, a={}, b={})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    fleet = {"workers": [{"t3_thread": "a"}, {"t3_thread": "b"}]}
+    (bucket / "chief.fleet.json").write_text(json.dumps(fleet))
+    (w.home / "after.json").write_text(json.dumps({**fleet, "t3_tombstones": [{"thread": "b"}]}))
+    (box / "act").write_text(f"cp '{w.home}/after.json' '{bucket}/chief.fleet.json'\n")
+    w.look("--wake", "--bucket", str(bucket))
+    check("the manifest is read again before each message", ({"a": "woken", "b": "no-lead"}, 1), ({row[2]: row[1] for row in w.rows}, len(w.calls())))
+
+
+@case("two findings on one thread")
+def _(w):
+    w.thread("t")
+    w.turn("t", note=[{"id": "old"}])
+    w.list("t", {"taskId": "endless", "awaited": True})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "t"}]}))
+    w.look()
+    w.later(131 * 60)
+    w.look("--wake", "--bucket", str(bucket))
+    check("one message in one run, for the older one", (["lost-run:next-time", "past-limit:woken"], 1), (sorted(f"{row[0]}:{row[1]}" for row in w.rows), len(w.calls())))
+
+
+@case("the shortest limit")
+def _(w):
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "job", "awaited": True})
+    w.look()
+    w.later(61)
+    check("90 seconds pass before any message", ("past-limit:wait", []), (w.look("--wake", "--limit-minutes", "1"), w.calls()))
+    w.later(30)
+    check("then it is sent", ("past-limit:woken", 1), (w.look("--wake", "--limit-minutes", "1"), len(w.calls())))
+
+
+@case("state that breaks during the sends")
+def _(w):
+    w.cut("a", "b")
+    (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
+sqlite3.connect(sys.argv[1]).execute("DROP TABLE {P}subagents")' '{w.path}'
+""")
+    w.look("--wake")
+    check("exit 3, and the list still says who got a message", (3, {"a": "woken", "b": "wake"}, 1), (w.rc, {row[2]: row[1] for row in w.rows}, len(w.calls())))
 
 
 @case("a parent as lead")
@@ -523,6 +626,6 @@ def _(w):
         check(f"wrong arguments {wrong}: exit 2", 2, w.rc)
 
 
-print(f"test-lost-runs: {fails} failed" if fails else "test-lost-runs: all passed")
-sys.exit(1 if fails else 0)
+print(f"test-lost-runs: {fails} failed" if fails else "test-lost-runs: no case has this name" if not ran else "test-lost-runs: all passed")
+sys.exit(1 if fails or not ran else 0)
 PY

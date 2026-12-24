@@ -31,13 +31,15 @@ kind:
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
-  after --wake: woken, could-not-wake, unknown-if-woken (never sent again), next-time (over 10 in this run)
+  after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
+             next-time (over 10 threads in this run, or a second message for the same thread)
   already-woken: this script told the thread about it before
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
   t3-has-it: T3 wakes the thread itself. It does so only when a declared run is among the lost ones
-  session-unclear: the run left the list, but T3 does not say that its session ended
+  session-unclear: the run left the list while its session was still live, so it most likely ended by itself;
+             or it is still listed although its session ended
 A lost run is found by comparing two looks, and a wake comes 90 seconds after the first sight at the earliest.
 So a wake by hand takes two or three runs. Prints and sends ids and times only.
 """
@@ -135,7 +137,7 @@ class T3:
     def rows(self, name, *values):
         return self.db.execute(SQL[name], values).fetchall()
 
-    def open_threads(self):
+    def project_id(self):
         want, best = os.path.realpath(self.project), None
         for project_id, root in self.db.execute("SELECT project_id, workspace_root FROM projection_projects WHERE deleted_at IS NULL"):
             real = os.path.realpath(os.path.expanduser(root))
@@ -143,7 +145,10 @@ class T3:
                 best = (len(real), project_id)
         if best is None:
             raise Unreadable("T3 knows no project for this checkout")
-        return [row[0] for row in self.rows("open", best[1])]
+        return best[1]
+
+    def open_threads(self, project_id):
+        return [row[0] for row in self.rows("open", project_id)]
 
     def body(self, thread_id):
         row = self.rows("thread", thread_id)
@@ -204,7 +209,7 @@ def remember(t3, thread, old, now):
     lost = {}
     if same_turn and old.get("idle"):
         lost = {i: task for i, task in old["lost"].items() if i not in tasks}
-        lost.update({i: {**task, "gone": now} for i, task in seen.items() if i not in tasks})
+        lost.update({i: {**task, "gone": now, "ended": t3.session(task["session"]) not in DEAD_SESSION} for i, task in seen.items() if i not in tasks})
     cut = None
     if not thread["active"] and t3.was_cut_off(thread):
         cut = old["cut"] if same_turn and old.get("cut") else now
@@ -223,13 +228,15 @@ def findings(t3, thread, memory, limit, now):
     found = []
     note, lost = loss_note(thread), memory["lost"]
     if note:
-        found.append({"kind": "lost-run", "seen": memory["noted"], "since": ended,
+        found.append({"kind": "lost-run", "seen": memory["noted"], "since": ended, "noted": True,
                       "tasks": {work.get("id") or "-": {"run": work.get("runId") or "-", "awaited": work.get("awaited") is True,
                                                         "person": work.get("needsUserAction") is True} for work in note}})
-    elif lost:
-        dead = all(t3.session(task["session"]) in DEAD_SESSION for task in lost.values())
-        found.append({"kind": "lost-run", "tasks": lost, "unclear": not dead, "seen": max(task["gone"] for task in lost.values()),
-                      "since": stamp(min(task["gone"] for task in lost.values()))})
+    else:
+        sure = {i: task for i, task in lost.items() if not task["ended"] and t3.session(task["session"]) in DEAD_SESSION}
+        for tasks in ({i: task for i, task in lost.items() if i not in sure}, sure):
+            if tasks:
+                found.append({"kind": "lost-run", "tasks": tasks, "unclear": tasks is not sure, "seen": max(task["gone"] for task in tasks.values()),
+                              "since": stamp(min(task["gone"] for task in tasks.values()))})
     live = {i: task for i, task in memory["tasks"].items() if t3.session(task["session"]) in LIVE_SESSION}
     stale = {i: task for i, task in memory["tasks"].items() if i not in live}
     if stale:
@@ -237,7 +244,8 @@ def findings(t3, thread, memory, limit, now):
                       "since": stamp(min(task["first"] for task in stale.values()))})
     endless = {i: task for i, task in live.items() if task["kind"] != "monitor" and not task["person"] and now - task["first"] >= limit}
     if endless:
-        found.append({"kind": "past-limit", "tasks": endless, "seen": 0, "since": stamp(min(task["first"] for task in endless.values()))})
+        found.append({"kind": "past-limit", "tasks": endless, "seen": max(task["first"] for task in endless.values()),
+                      "since": stamp(min(task["first"] for task in endless.values()))})
     return found
 
 
@@ -340,13 +348,14 @@ def judge(t3, thread, memory, options, now):
         keys = {f"{finding['kind']}|{thread['id']}|{task['run']}|{i}": i for i, task in finding["tasks"].items()}
         told = {key: options.ledger.verdict(key) for key in keys}
         due = sorted(key for key in keys if told[key] is None)
-        verdict = why_not(t3, thread, finding, options.leads)
+        verdict = why_not(t3, thread, {**finding, "tasks": {keys[key]: finding["tasks"][keys[key]] for key in due or keys}}, options.leads)
         if verdict is None and not due:
             verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
         if verdict is None:
             verdict = "wait" if now - finding["seen"] < HOLD_SECONDS else "wake"
         shown = due if verdict in ("wait", "wake") else sorted(keys)
         rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "since": finding["since"], "keys": due,
+                     "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
     return rows
@@ -357,10 +366,11 @@ def text_for(row):
     if row["kind"] == "cut-off":
         return (f"Automatic note: your turn {ids} was cut off at {row['since']}, because its session was closed or its process was ended. "
                 "Go on where you stopped. Look first at what you had begun and check what is really there. "
-                "Background runs of that turn are gone.")
+                "Its background runs may be gone.")
     if row["kind"] == "past-limit":
         return f"Automatic note: background run {ids} is still running since {row['since']} or longer. Look at it or stop it."
-    return (f"Automatic note: background run {ids} is gone, missing since {row['since']}: its session was closed and it will not report back. "
+    gone = f"your turn ended at {row['since']} and T3 noted the loss" if row["noted"] else f"missing since {row['since']}"
+    return (f"Automatic note: background run {ids} is gone, {gone}: its session was closed and it will not report back. "
             "Read what it left. If you still need it, start it again and declare the wait with t3_background_wait. "
             "If nothing is open, end your turn with your last result unchanged.")
 
@@ -384,7 +394,7 @@ def send(row):
 
 
 def wake(t3, row, memory, options):
-    fresh = []
+    fresh, options.leads = [], Leads(options.bucket)
     with t3:
         now, thread = time.time(), t3.thread(row["thread"])
         if thread is not None:
@@ -411,10 +421,12 @@ def save(path, data):
 def look(options, home, t3):
     options.ledger, options.leads = Ledger(home / "ledger.jsonl"), Leads(options.bucket)
     seen = home / "seen.json"
-    before = json.loads(seen.read_text(encoding="utf-8")) if seen.exists() else {"at": None, "threads": {}}
+    projects = json.loads(seen.read_text(encoding="utf-8"))["projects"] if seen.exists() else {}
     now, rows, memory, newest, failure = time.time(), [], {}, "-", None
     with t3:
-        for thread_id in t3.open_threads():
+        project = t3.project_id()
+        before = projects.get(project, {"at": None, "threads": {}})
+        for thread_id in t3.open_threads(project):
             thread = t3.thread(thread_id)
             if thread["latest"]:
                 newest = max(newest, thread["latest"]["asked"])
@@ -422,12 +434,16 @@ def look(options, home, t3):
             rows += judge(t3, thread, memory[thread_id], options, now)
     if not all(THREAD.fullmatch(row["thread"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
-    save(seen, {"at": now, "threads": memory})
+    save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
-    due = [row for row in rows if row["verdict"] == "wake"] if options.wake else []
-    for row in due[MAX_WAKES:]:
-        row["verdict"] = "next-time"
-    for row in due[:MAX_WAKES]:
+    due = {}
+    for row in rows if options.wake else ():
+        if row["verdict"] == "wake":
+            if row["thread"] in due or len(due) == MAX_WAKES:
+                row["verdict"] = "next-time"
+            else:
+                due[row["thread"]] = row
+    for row in due.values():
         try:
             row["verdict"] = wake(t3, row, memory[row["thread"]], options)
         except BROKEN as err:
