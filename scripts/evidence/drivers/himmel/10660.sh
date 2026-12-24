@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The notes of a T3 thread that only answers a question can end in MERGED or WRAPPED without a clean-up wake, a worker's notes still give one, and such a row is written with its kind in the first write.
 # verify: fix
-# mutate: scripts/handover/chief-kit/pending-events.py::if worker.get('t3_kind') != 'ask' and cleanup and matches[-1][0] == floor:
+# mutate: scripts/handover/chief-kit/fleet-manifest.sh::+ (if $k != "" then {t3_kind: $k} else {} end)
 # not-shown: a live relay that binds a real T3 thread; the relay's own suite runs it against stand-ins (https://github.com/pingdotgg/t3code)
 set -u
 
