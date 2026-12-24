@@ -10,6 +10,8 @@ trap 'rm -rf "$T"' EXIT
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
+unset HANDOVER_DIR HIMMEL_CONFIG_DIR HIMMEL_PROFILE
+export HIMMELCTL_CACHE_DIR="$T/cache"; mkdir -p "$HIMMELCTL_CACHE_DIR"; : > "$HIMMELCTL_CACHE_DIR/.env"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -1249,6 +1251,115 @@ expect_fail "12911: no listed folder is under the system temp dir" grep -q "^$SR
 expect_fail "12911: no mktemp call names the system temp dir" grep -q "$SR/ram" "$SR/mktemp.log"
 expect_eq "12911: the scratch folder is removed when the run ends" "$(ls -A "$SR/root")" ""
 expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" ""
+
+STATE_PY="$HERE/fixtures/t3-state.py"
+W="$T/w/userdata"; WS="$W/settings.json"; HOLD=""
+t3_stop() { [ -z "$HOLD" ] || { kill -9 "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=""; }
+t3_start() {
+    local i=0
+    rm -f "$T/w/ready"
+    python3 -I "$STATE_PY" hold "$W" "$T/w/ready" & HOLD=$!
+    while [ ! -s "$T/w/ready" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+    [ -s "$T/w/ready" ]
+}
+trap 't3_stop; rm -rf "$T"' EXIT
+w_fresh() {
+    t3_stop
+    rm -rf "$T/w" "$T/wdisk"; mkdir -p "$W"
+    printf '%s\n' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json"}}}}' > "$WS"
+    cp "$WS" "$T/w/orig"
+    python3 -I "$STATE_PY" make "$W" "$1" || bad "W fixture state $1"
+}
+w_reset() { cp "$T/w/orig" "$WS"; rm -rf "$W"/settings.json.* "$T/wdisk"; python3 -I "$STATE_PY" make "$W" "$1" || bad "W fixture state $1"; }
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --purposes ] || echo "{}"\n' > "$T/no-profiles.sh"
+w_run() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" "$@" 2>&1; }
+w_baks() { find "$W" -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
+w_waits() {
+    expect_eq "$1: rc 5" "$rc" 5
+    expect_ok "$1: the settings file is byte for byte the same" cmp -s "$WS" "$T/w/orig"
+    expect_eq "$1: no backup" "$(w_baks)" 0
+    expect_fail "$1: no temp folder for a profile" compgen -G "$T/wdisk/session.t3-*"
+    expect_ok "$1: the changes are printed" grep -q '^+.*claudeAgent_beta' <<<"$out"
+    expect_ok "$1: says [$2]" grep -qF -- "$2" <<<"$out"
+}
+w_applied() {
+    expect_eq "$1: rc 0" "$rc" 0
+    expect_eq "$1: the profile is added" "$(jq -r '.providerInstances | has("claudeAgent_beta")' "$WS")" true
+    expect_eq "$1: one backup" "$(w_baks)" 1
+}
+
+w_fresh working; t3_start || bad "Wa owner lock"
+out="$(w_run --apply)"; rc=$?
+w_waits "Wa a working session" "3 profiles would change. This waits, because 1 T3 session is working and a change would close it. To apply it now: bash "
+expect_ok "Wa the command names the option and the settings file" grep -qF -- "/provider-instances.sh --apply --close-working-sessions --settings-file $(printf '%q' "$(cd "$W" && pwd)/settings.json")" <<<"$out"
+out="$(w_run)"; rc=$?
+expect_eq "Wa a dry run does not wait" "$rc" 0
+w_reset two
+out="$(w_run --apply)"; rc=$?
+w_waits "Wa a running and a queued session of two projects" "because 2 T3 sessions are working and a change would close them"
+for c in background:Wb child:Wb2 settled-run:Wb3; do
+    w_reset "${c%%:*}"
+    out="$(w_run --apply)"; rc=$?
+    w_waits "${c#*:} state ${c%%:*}" "because 1 T3 session is working"
+done
+w_reset broken
+out="$(w_run --apply)"; rc=$?
+w_waits "Wd T3 runs and its state is unreadable" "it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
+w_reset working
+out="$(w_run --apply --close-working-sessions)"; rc=$?
+w_applied "We the explicit option with a working session"
+cp "$WS" "$T/w/after"
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wi nothing to change and a working session: rc 0" "$rc" 0
+expect_ok "Wi says no change" grep -q '(no change)' <<<"$out"
+expect_ok "Wi the file is untouched" cmp -s "$WS" "$T/w/after"
+for c in idle watch; do
+    w_reset "$c"
+    out="$(w_run --apply)"; rc=$?
+    w_applied "Wc T3 runs, state $c"
+done
+w_reset working; t3_stop
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf a killed T3 whose old row says running"
+w_reset working
+printf '{"pid":%s,"startedAt":"2001-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf2 a runtime record whose pid now belongs to a younger process"
+w_reset working
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_waits "Wf3 an older T3 without the owner lock, alive by its runtime record" "because 1 T3 session is working"
+
+G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/cache"
+git init -q "$G/repo"
+touch "$G/off/.context-defaults-off"
+: > "$G/cache/.env"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$G/registry.json"
+g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" HIMMELCTL_CACHE_DIR="$G/cache" PLUGIN_PROFILES_REGISTRY="$G/registry.json" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha "$@" bash "$GEN" --apply --settings-file "$G/s.json" 2>&1 ); }
+g_turns() {
+    local sums="" _i
+    g_run HANDOVER_DIR="$G/off" >/dev/null
+    cp "$G/s.json" "$G/first"
+    for _i in 1 2 3; do
+        g_run >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
+        g_run HANDOVER_DIR="$G/off" >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
+    done
+    expect_eq "$1: three turns without and with HANDOVER_DIR never change the file" "$sums" "same same same same same same "
+    expect_eq "$1: and the limit is absent" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+}
+printf '{"providerInstances":{}}' > "$G/s.json"
+g_turns "Wg the folder is recorded nowhere"
+out="$(g_run)"
+expect_ok "Wg an unknown folder is said" grep -q 'the handover folder is not known, so the compaction limit stays' <<<"$out"
+g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
+expect_eq "Wg2 a known folder without the switch adds the limit" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+g_run >/dev/null; g_run HANDOVER_DIR="$G/gone" >/dev/null
+expect_eq "Wg2 an unknown or missing folder does not take it away" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.himmel/himmel.conf"
+g_run >/dev/null
+expect_eq "Wg3 a run from cron finds the configured folder and its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+g_turns "Wg3 the folder is configured"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

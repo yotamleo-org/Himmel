@@ -2,7 +2,7 @@
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
 #
-# Usage: provider-instances.sh [--dry-run | --apply] [--maintainer-hooks] --settings-file <path>
+# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
 #              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
 #              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
@@ -14,8 +14,8 @@
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
 #   --apply    refresh stale installed Codex homes, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
-#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2).
-# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
+#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A change waits (rc 5) while a T3 session works; --close-working-sessions applies it all the same.
+# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 --apply would change the settings, but a T3 session works or that cannot be told (settings, backup and temp dirs not written);
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
 # seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
@@ -59,6 +59,7 @@ MODE=dry-run
 FILE=""
 ONLY=""
 MAINT=0
+CLOSE=0
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
@@ -66,12 +67,13 @@ while [ $# -gt 0 ]; do
         --dry-run) MODE=dry-run; shift ;;
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
+        --close-working-sessions) CLOSE=1; shift ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
@@ -465,9 +467,29 @@ fi
 AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
     || die 2 "the Claude autocompact ceiling did not resolve (nothing written): $AC_BLOCK"
 AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
-AC_ON=0
-# shellcheck source=scripts/lib/context-defaults.sh
-if . "$HERE/../lib/context-defaults.sh" && context_defaults_enabled; then AC_ON=1; fi
+ac_switch() (
+    if [ -z "${HANDOVER_DIR:-}" ]; then
+        unset HANDOVER_DIR
+        cd "$HERE/../.." || return 2
+        # shellcheck source=scripts/lib/load-dotenv.sh
+        . "$HERE/../lib/load-dotenv.sh" || return 2
+        load_dotenv HANDOVER_DIR 2>/dev/null || return 2
+    fi
+    if [ -z "${HANDOVER_DIR:-}" ]; then
+        [ "${HANDOVER_DIR+set}" = set ] \
+            || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
+            || return 2
+        ! jq -e '(.env.HANDOVER_DIR // "") != ""' "$HOME/.claude/settings.json" >/dev/null 2>&1 || return 2
+        [ -d handovers ] || return 2
+    fi
+    [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || return 2
+    # shellcheck source=scripts/lib/context-defaults.sh
+    . "$HERE/../lib/context-defaults.sh" || return 2
+    context_defaults_enabled
+)
+AC_ON=keep
+ac_switch
+case "$?" in 0) AC_ON=1 ;; 1) AC_ON=0 ;; esac
 # shellcheck disable=SC2016
 AC_JQ='
   def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
@@ -487,8 +509,12 @@ AC_JQ='
         elif has("environment") and .environment != null then
           .environment = [$env[] | select((type == "object" and .name == $name and .value == ($ac.window | tostring)) | not)]
         else . end))'
-NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
-    || die 2 "autocompact ceiling merge failed"
+if [ "$AC_ON" = keep ]; then
+    echo "provider-instances: the handover folder is not known, so the compaction limit stays in every profile as it is" >&2
+else
+    NEW="$(printf '%s' "$NEW" | jq --argjson ac "$AC_BLOCK" --argjson on "$AC_ON" --argjson maint "$MAINT" --arg name "$AC_NAME" "$AC_JQ")" \
+        || die 2 "autocompact ceiling merge failed"
+fi
 
 if [ -n "$ONLY" ]; then
     ONLY_JSON="$(printf '%s' "$ONLY" | jq -R -c 'split(" ") | map(select(. != ""))')" || die 2 "jq failed"
@@ -568,6 +594,33 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
+CHANGED=0
+if ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; then CHANGED=1; fi
+wait_for_sessions() {
+    local dir n why cmd oid busy
+    dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    [ -e "$dir/statev2.sqlite" ] || [ -L "$dir/statev2.sqlite" ] || return 0
+    if ! busy="$(bash "$HERE/thread-list.sh" --working "$dir" 2>&1)"; then
+        why="it cannot be told whether a T3 session is working ($(printf '%s' "$busy" | tr '\n' ' '))"
+    else
+        case "$busy" in
+            0) return 0 ;;
+            1) why="1 T3 session is working and a change would close it" ;;
+            ''|*[!0-9]*) why="it cannot be told whether a T3 session is working ($(printf '%s' "$busy" | tr '\n' ' '))" ;;
+            *) why="$busy T3 sessions are working and a change would close them" ;;
+        esac
+    fi
+    n="$(jq -rn --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '($a[0].providerInstances // {}) as $x
+        | ($b[0].providerInstances // {}) as $y | [($x + $y) | keys[] | select($x[.] != $y[.])] | length
+        | if . == 1 then "1 profile" elif . == 0 then "The order of the profiles" else "\(.) profiles" end')" || die 2 "jq failed"
+    cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
+    [ "$MAINT" = 0 ] || cmd="$cmd --maintainer-hooks"
+    for oid in $ONLY; do cmd="$cmd --only $oid"; done
+    echo "provider-instances: $n would change. This waits, because $why. To apply it now: $cmd --settings-file $(printf '%q' "$dir/$(basename "$FILE")")" >&2
+    exit 5
+}
+if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then wait_for_sessions; fi
+
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     while IFS= read -r tdir; do
         [ -n "$tdir" ] || continue
@@ -578,7 +631,7 @@ $TDIRS
 EOF
 fi
 
-if [ "$MODE" = apply ] && { ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; }; then
+if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ]; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"

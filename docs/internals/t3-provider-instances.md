@@ -288,6 +288,49 @@ bash scripts/himmel-update.sh --only t3_providers
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
 idempotent, and also runs at the end of every full `himmel-update.sh`.
 
+## A change waits while a T3 session works
+
+When the environment or the start arguments of a profile change, T3 closes the old profile with every
+session on it. So `--apply` looks for working sessions right before it writes. If there is one, it prints the
+changes, writes no settings, no backup and no temp directory, says how many profiles would change and how many
+sessions work, prints the command that applies the change now, and exits 5.
+
+- **Working** means, in any project: a run that is queued, starting, running or waiting, or a thread with a
+  background run or a child that has not ended. A thread that only watches a pull request does not count, because
+  T3's server keeps that watch. A settled or archived thread counts while a run of it is open.
+- **Where this comes from.** `scripts/t3/thread-list.sh --working <userdata folder>` reads `statev2.sqlite`
+  beside the settings file, opened read-only, with the same code as `--census`.
+- **Is T3 running?** A T3 server holds an exclusive lock on `server-owner.sqlite` in that folder, and the
+  operating system drops the lock when the process ends, even after a crash. A T3 from before that lock is found
+  by `server-runtime.json`: its process is alive and did not start after the record was written. If T3 does not run, old
+  rows that still say "running" are ignored and the change is applied.
+- T3 runs and the state cannot be read: nothing is written, and the line gives the reason. No `statev2.sqlite`
+  beside the settings file: the change is applied.
+- When nothing would change, the script does not look and says "no change".
+- Every kind of change waits, also a new name that T3 would take over without closing anything.
+- A session that starts between the check and the write is not seen. Only the profiles' temp directories and the
+  backup are made in between.
+- A run from inside a T3 session always sees at least that session.
+
+**On purpose.** `--apply --close-working-sessions` applies the change although sessions work, and T3 closes the
+sessions of the changed profiles. No environment variable does this, and `himmel-update.sh` never uses the option.
+
+**In the update.** The `t3_providers` row of the status table reads `waiting`, with the reason and the command.
+It is not a failure: the update's exit code is the one of a skipped step, and the next update tries again.
+
+## Where the compaction limit's switch is read
+
+The 400K compaction limit (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) is off while `.context-defaults-off` lies in the
+handover folder. A run from cron does not have `HANDOVER_DIR` in its environment, so the script loads it from the
+himmel configuration or `.env` first, from its own checkout, whatever the current folder is.
+
+- The folder is known when `HANDOVER_DIR` names an existing folder.
+- With no `HANDOVER_DIR`, the repo's own `handovers/` counts only when somebody recorded that choice: an empty
+  `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
+  answers. The folder must exist, and Claude's `settings.json` must not name another `HANDOVER_DIR`.
+- In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
+  neither added nor removed.
+
 ## Test
 
 `bash scripts/t3/test-provider-instances.sh` (fixture copies only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`).

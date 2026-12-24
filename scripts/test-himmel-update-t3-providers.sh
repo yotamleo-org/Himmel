@@ -14,7 +14,7 @@ export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HERMES_HOME="$TMP/no-hermes"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
-unset HIMMEL_UPDATE_CHANNEL T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
+unset HIMMEL_UPDATE_CHANNEL HANDOVER_DIR HIMMEL_PROFILE T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
 
 pass=0
 fail=0
@@ -36,6 +36,10 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/update-channel.sh"    "$CLONE/scripts/lib/update-channel.sh" \
     && cp "$src_scripts/lib/plugin-cache-drift.sh"    "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && cp "$src_scripts/t3/provider-instances.sh" "$CLONE/scripts/t3/provider-instances.sh" \
+    && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
+    && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
+    && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
+    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
@@ -287,6 +291,53 @@ cxrun --only t3_providers
 unset CX_STUCK
 check_eq  "a home that stays stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
+
+echo "a working T3 session makes the step wait"
+STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
+UD="$HOME/.t3/userdata"
+rm -rf "$HOME/.t3"
+seed "$T3S"
+python3 -I "$STATE_PY" make "$UD" working
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$UD/server-runtime.json"
+before="$(cksum < "$T3S")"
+run --only t3_providers
+check_eq  "exit 0, as for a skipped step" 0 "$RC"
+check_eq  "settings file untouched" "$before" "$(cksum < "$T3S")"
+check_eq  "no backup" 0 "$(baks "$T3S")"
+check_has "status row reads waiting, with the reason" "t3_providers  *waiting  *[0-9]* profiles would change. This waits, because 1 T3 session is working" "$OUT"
+check_has "status row names the command" "t3_providers  *waiting .*provider-instances.sh --apply --close-working-sessions --settings-file" "$OUT"
+awkp="$TMP/digest.awk"
+sed -n "/^read -r -d '' UPD_AWK_PROG/,/^AWK\$/p" "$SCRIPT" | sed '1d;$d' > "$awkp"
+row='    t3_providers   waiting        3 profiles would change. This waits, because 1 T3 session is working'
+digest="$(printf '==> update chain status\n%s\n' "$row" | awk -v mode=out -v color=1 -v full=0 -v logfile= -v sent=x -v ack=/dev/null -f "$awkp")"
+check_eq  "the short output shows the waiting row in yellow" "$(printf '\033[33m%s\033[0m' "$row")" "$(tail -n 1 <<< "$digest")"
+python3 -I "$STATE_PY" make "$UD" idle
+run --only t3_providers
+check_has "no session works any more: updated" "t3_providers *updated" "$OUT"
+check_eq  "with a backup" 1 "$(baks "$T3S")"
+
+echo "handovers in the repo's own folder keep the compaction limit"
+win() { jq -r '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
+rm -rf "$HOME/.t3"; seed "$T3S"
+mkdir -p "$CLONE/handovers"
+run --only t3_providers
+check_eq  "a folder nobody recorded: no limit added" "" "$(win)"
+printf 'HANDOVER_DIR=\n' > "$CLONE/.env"
+run --only t3_providers
+check_eq  "recorded by the empty HANDOVER_DIR= line: added" 400000 "$(win)"
+touch "$CLONE/handovers/.context-defaults-off"
+run --only t3_providers
+check_eq  "and the switch in that folder removes it" "" "$(win)"
+rm -f "$CLONE/.env" "$CLONE/handovers/.context-defaults-off"
+printf '{"handover":{"mode":"inline"}}\n' > "$HIMMELCTL_CACHE_DIR/install-profile.json"
+run --only t3_providers
+check_eq  "recorded by the installer's answer: added" 400000 "$(win)"
+mkdir -p "$HOME/.claude"
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
+touch "$CLONE/handovers/.context-defaults-off"
+run --only t3_providers
+check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
+rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help
