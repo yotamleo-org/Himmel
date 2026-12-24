@@ -15,7 +15,7 @@ mkdir -p "$w/home" "$w/conf"
 conf="$w/conf/himmel.conf"
 
 cfg() {
-    out="$(HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$repo" \
+    out="$(env -i PATH="$PATH" TMPDIR="$w" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf" HIMMELCTL_CACHE_DIR="$w/cache" HIMMELCTL_REPO_ROOT="$repo" \
         node "$repo/scripts/himmelctl/bin.js" config "$@" 2>&1)"
     rc=$?
     out="${out//"$w"/<scratch>}"
