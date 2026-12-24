@@ -1355,10 +1355,10 @@ test("ingest with no fetchDoc wired: document forwarded text-only (no crash)", a
 
 test("handleInbound forwards document_path + document_name into the session inbox line", async () => {
   const r = root();
-  await handleInbound(r, { from: 1, chat_id: -50, text: "file this", ts: 5, document_path: "/tmp/att/42.pdf", document_name: "results.pdf" }, async () => {}, undefined);
+  await handleInbound(r, { from: 1, chat_id: -50, text: "file this", ts: 5, document_path: "/srv/att/42.pdf", document_name: "results.pdf" }, async () => {}, undefined);
   const lines = await readNewLines(join(sessionDir(r, "group_-50"), "inbox.jsonl"), join(sessionDir(r, "group_-50"), "inbox.jsonl.cursor.test"));
   expect(lines.length).toBe(1);
-  expect(lines[0].document_path).toBe("/tmp/att/42.pdf");
+  expect(lines[0].document_path).toBe("/srv/att/42.pdf");
   expect(lines[0].document_name).toBe("results.pdf");
   expect(lines[0].text).toBe("file this");
 });

@@ -507,9 +507,10 @@ Be precise about what the flag does and does not change:
 - It does **not** widen who can reach the bridge. Allow-listing the group already
   lets every member submit work to it (see the trust warning below). What the
   flag changes is that an opted-in group's anonymous posts count as the
-  operator's: the spawned run treats only inbox lines carrying the per-message
-  `"operator":true` field as the operator's requests (`run-prompt.md`), and the
-  poller stamps that field per sender, not per session.
+  operator's: any admin gets `work on`, `stop`, the `model:` tag and, where the
+  chat has a vault, attachment filing into it (the poller stamps
+  `"operator":true` per sender, not per session). A `group_<chat_id>` run stays
+  untrusted for everything else.
 - It is **not** wired into the `/arm` auto-command surface. An anonymous `/arm`
   is refused by `autoGate.authorize` and falls through to ordinary chat, because
   an anonymous post cannot distinguish you from a co-admin.
@@ -533,10 +534,12 @@ to make it, the alternative is to turn "Remain anonymous" off for that group.
 
 **Deploying it:** `access.json` is read at poller startup, so the flag takes
 effect only after a bridge restart,
-`bash scripts/telegram/restart-bridge.sh start`. Verify with a real post from
-that group: its line in the session inbox should carry `"operator":true`. If it
-does not, check that the chat_id key matches exactly (including the leading `-`)
-and that the restart actually reloaded.
+`bash scripts/telegram/restart-bridge.sh start`. Verify by posting `stop ABC-1`
+(a key with no session) in that group: `nothing running for ABC-1` means the
+flag works, `stop is operator-only` means it does not. If it does not, check that
+the chat_id key matches exactly (including the leading `-`) and that the restart
+actually reloaded. A `requireMention` group cannot use this check: the command
+cannot carry the mention.
 
 **Trust warning:** allowing a group trusts EVERY member of it, any member
 can drive the bridge: chat text spawns bounded claude runs (prompt-injection
@@ -766,9 +769,10 @@ still get through.
 
 ## Group messages
 
-Plain group/channel chat from an allowed chat is enqueued and runs like a DM, at
-the default model unless the operator tags another (`model:<name>`). To keep
-unaddressed chatter out of a group, set `requireMention` for it.
+Every plain message in an allowed group/channel is enqueued and starts a run at
+the default model unless the operator tags another (`model:<name>`); a group run
+is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings are ignored,
+and `requireMention` is how to keep a group quiet.
 
 **Consolidation pattern:** Telegram channels don't contain groups. To funnel
 many sources through one allowlisted chat, forward/post their content INTO a
