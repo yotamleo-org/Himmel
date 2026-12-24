@@ -94,8 +94,8 @@ if grep -q '^vm_legacy_tmp()' "$LIB"; then
     else fail_case "D1 $out"; fi
 
     mkdir -p "$DH/shared/home" "$DH/shared/tmp"
-    # read-sink-ok: $1 is this suite's own $LIB
     ( exec env HIMMEL_VM_AR_LOCK_DIR="$DH/shared/tmp" HIMMEL_VM_AR_MAX=2 bash -c '
+        # read-sink-ok: the library of this suite, passed below
         . "$1"; vm_slot_acquire && echo "$CLONE_IDX" > "$2"; exec sleep 120' _ "$LIB" "$DH/shared/h" ) &
     HOLD_PIDS+=($!)
     await "$DH/shared/h"
