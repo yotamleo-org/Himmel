@@ -310,6 +310,26 @@ EOF
     fi
 }
 
+_c7_batch_lookup() {
+    # shellcheck disable=SC2016
+    local root="$1" q='query($owner:String!,$name:String!' body="" i=0 b tcmd out
+    local -a args=()
+    shift
+    for b in "$@"; do
+        q="$q,\$b$i:String!"
+        body="$body b$i:pullRequests(headRefName:\$b$i,states:MERGED,first:1){totalCount}"
+        args+=(-f "b$i=$b")
+        i=$((i + 1))
+    done
+    q="$q){repository(owner:\$owner,name:\$name){$body}}"
+    tcmd="$(_bs_timeout_cmd)"
+    out="$(cd "$root" 2>/dev/null && ${tcmd:+"$tcmd" "${BRANCH_SHIPPED_TIMEOUT:-10}"} "${GH_CMD:-gh}" api graphql \
+        -f "query=$q" -F 'owner={owner}' -F 'name={repo}' "${args[@]}" 2>/dev/null)"
+    printf '%s' "$out" | jq -rRs --argjson n "$i" '(try fromjson catch {}) as $r | range($n)
+        | . as $i | ($r | .data?.repository?["b\($i)"]?.totalCount?) as $c
+        | if ($c | type) != "number" then "unknown" elif $c > 0 then "merged" else "none" end' 2>/dev/null
+}
+
 check_c7() {
     local wt_root="${DOCTOR_WORKTREE_ROOT:-$REPO_ROOT}"
     # shellcheck source=scripts/lib/branch-shipped.sh
@@ -318,6 +338,9 @@ check_c7() {
 
     local warned=0 info_emitted=0
     local wt_path="" wt_branch="" is_locked=0 is_detached=0
+    local n=0 probe_until="" probe_secs="${DOCTOR_C7_PROBE_SECS:-15}"
+    local -a paths=() branches=()
+    case "$probe_secs" in ''|*[!0-9]*) probe_secs=15 ;; esac
 
     _c7_eval_record() {
         [ -n "$wt_path" ] || return 0
@@ -333,27 +356,41 @@ check_c7() {
         if [ "$is_detached" = 1 ] || [ -z "$wt_branch" ]; then
             return 0
         fi
-        branch_has_merged_pr "$wt_branch" "$wt_root"
-        local brc=$?
-        if [ "$brc" -eq 0 ]; then
-            local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
-            if [ -n "$(git -C "$wt_path" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
-                c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
-            elif [ -n "$(git -C "$wt_path" ls-files --others --exclude-standard 2>/dev/null)" ]; then
-                c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
-            fi
-            emit WARN C7-shipped \
-                "worktree $wt_path (branch $wt_branch) maps to a MERGED PR — shipped work lingering" \
-                "$c7_remedy"
-            warned=$((warned+1))
-        elif [ "$brc" -eq 2 ]; then
-            if [ "$info_emitted" -eq 0 ]; then
-                emit INFO C7-shipped \
-                    "merged-PR worktree scan skipped (forge unreachable)" \
-                    "ensure gh is authenticated and retry; or manually prune stale worktrees"
-                info_emitted=1
-            fi
+        paths[n]="$wt_path"; branches[n]="$wt_branch"; n=$((n + 1))
+    }
+
+    _c7_git() {
+        local left=$((probe_until - SECONDS)) tcmd
+        [ "$left" -gt 0 ] || return 1
+        tcmd="$(_bs_timeout_cmd)"
+        ${tcmd:+"$tcmd" "$left"} git -C "$@" 2>/dev/null
+    }
+
+    _c7_warn_shipped() {
+        local path="$1" branch="$2" dirty untracked
+        local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        [ -n "$probe_until" ] || probe_until=$((SECONDS + probe_secs))
+        if ! dirty="$(_c7_git "$path" status --porcelain --untracked-files=no)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$dirty" ]; then
+            c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
+        elif ! untracked="$(_c7_git "$path" ls-files --others --exclude-standard)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$untracked" ]; then
+            c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
         fi
+        emit WARN C7-shipped \
+            "worktree $path (branch $branch) maps to a MERGED PR — shipped work lingering" \
+            "$c7_remedy"
+        warned=$((warned+1))
+    }
+
+    _c7_skipped() {
+        [ "$info_emitted" -eq 0 ] || return 0
+        emit INFO C7-shipped \
+            "merged-PR worktree scan skipped (forge unreachable)" \
+            "ensure gh is authenticated and retry; or manually prune stale worktrees"
+        info_emitted=1
     }
 
     while IFS= read -r line; do
@@ -377,6 +414,47 @@ check_c7() {
 $(git -C "$wt_root" worktree list --porcelain 2>/dev/null)
 EOF
     _c7_eval_record
+
+    local i=0 j forge asked=0 looked=0 answered verdict
+    forge="$(cd "$wt_root" 2>/dev/null && forge_detect 2>/dev/null)" || forge=""
+    if [ "$forge" = github ] && command -v jq >/dev/null 2>&1; then
+        local -a ask=() ask_at=()
+        for ((j = 0; j < n; j++)); do
+            case "${branches[j]}" in main|master|HEAD) continue ;; esac
+            ask[asked]="${branches[j]}"; ask_at[asked]=$j; asked=$((asked + 1))
+        done
+        while [ "$i" -lt "$asked" ]; do
+            answered=0; j=$i
+            while IFS= read -r verdict; do
+                case "$verdict" in
+                    merged) _c7_warn_shipped "${paths[ask_at[j]]}" "${ask[j]}"; answered=$((answered + 1)) ;;
+                    none) answered=$((answered + 1)) ;;
+                esac
+                j=$((j + 1))
+            done <<< "$(_c7_batch_lookup "$wt_root" "${ask[@]:i:100}")"
+            looked=$((looked + answered))
+            [ "$answered" -gt 0 ] || break
+            i=$((i + 100))
+        done
+        if [ "$looked" -lt "$asked" ]; then
+            if [ "$looked" -eq 0 ]; then
+                _c7_skipped
+            else
+                HEAVY_INCOMPLETE=1
+                emit WARN C7-shipped "merged-PR worktree scan is not judged healthy: looked at $looked of $asked branches" \
+                    "retry: bash scripts/himmel-doctor.sh --only C7"
+                warned=$((warned + 1))
+            fi
+        fi
+    else
+        for ((j = 0; j < n; j++)); do
+            branch_has_merged_pr "${branches[j]}" "$wt_root"
+            case $? in
+                0) _c7_warn_shipped "${paths[j]}" "${branches[j]}" ;;
+                2) _c7_skipped ;;
+            esac
+        done
+    fi
 
     if [ "$warned" -eq 0 ] && [ "$info_emitted" -eq 0 ]; then
         emit OK C7-shipped "no lingering merged-PR worktrees"
@@ -5077,6 +5155,7 @@ check_c101_guard_refusals() {
     if [ ! -f "$file" ] || ! rows="$(jq -rR '
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
+        | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
         | [(.guard | token), (.rule | token), (.instance // "" | token)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
@@ -5930,6 +6009,7 @@ heavy_join() {
         while IFS= read -r row; do
             [ -n "$row" ] || continue
             n=$((n+1))
+            case "$row" in *"not judged healthy: looked at "*) HEAVY_INCOMPLETE=1 ;; esac
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then

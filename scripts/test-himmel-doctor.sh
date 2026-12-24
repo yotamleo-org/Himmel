@@ -526,8 +526,21 @@ make_gh_stub() {
     else
         cat > "$d/gh" <<EOF
 #!/bin/sh
-# Stub for: gh pr list --head BRANCH --state merged --json number --jq length
-if [ "\$4" = "$merged_branch" ]; then echo 1; else echo 0; fi
+# Stub for: gh api graphql ... -f bN=BRANCH (C7's batched lookup). C7_STUB_DROP
+# names a branch GitHub leaves unanswered.
+[ "\$1" = api ] || exit 9
+echo call >> "$d/calls"
+printf '{"data":{"repository":{'
+sep=
+for a in "\$@"; do
+    case "\$a" in b[0-9]*=*) ;; *) continue ;; esac
+    v=\${a#*=}
+    [ "\$v" != "\${C7_STUB_DROP:-}" ] || continue
+    c=0; [ "\$v" != "$merged_branch" ] || c=1
+    printf '%s"%s":{"totalCount":%s}' "\$sep" "\${a%%=*}" "\$c"
+    sep=,
+done
+echo '}}}'
 EOF
     fi
     chmod +x "$d/gh"
@@ -656,6 +669,28 @@ if grepq "$(printf '%s' "$out" | grep 'WARN')" 'C7-shipped'; then
 else
     pass "C7 -> locked worktree not flagged"
 fi
+rm -rf "$t"
+
+echo "== C7: one lookup per 100 branches, a partial answer, the probe deadline =="
+t="$(mktemp -d)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+make_wt_repo "$t/repo"
+for i in $(seq 1 101); do
+    git -C "$t/repo" worktree add -q --no-checkout -b "feat/b$i" "$t/wt$i"
+done
+make_gh_stub "$t/stub" "feat/b99"
+write_settings "$t/claude" "$WRAPPER"
+c7_run() {
+    env DOCTOR_WORKTREE_ROOT="$t/repo" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
+        FORGE=github GH_CMD="$t/stub/gh" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+        "$@" bash "$DOC" --only C7 --no-color 2>&1
+}
+out="$(c7_run)"
+calls="$(wc -l < "$t/stub/calls" | tr -d ' ')"
+if [ "$calls" = 2 ] && grepq "$out" -F '(branch feat/b99) maps to a MERGED PR'; then pass "C7 101 branches -> 2 lookups, the second page is read"; else fail "C7 pages: calls=$calls; $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run C7_STUB_DROP=feat/b5)"
+if grepq "$out" -F 'WARN C7-shipped: merged-PR worktree scan is not judged healthy: looked at 100 of 101 branches' && ! grepq "$out" 'OK   C7'; then pass "C7 an unanswered name -> WARN, never OK"; else fail "C7 partial: $(printf '%s' "$out" | grep C7)"; fi
+out="$(c7_run DOCTOR_C7_PROBE_SECS=0)"
+if grepq "$out" -F '(branch feat/b99) maps to a MERGED PR' && grepq "$out" -F 'state not read'; then pass "C7 past the probe deadline -> still warned, state not read"; else fail "C7 deadline: $(printf '%s' "$out" | grep -A1 C7)"; fi
 rm -rf "$t"
 
 echo "== C7 STATIC: check_c7 body must not contain destructive git verbs =="
@@ -2507,6 +2542,17 @@ if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! gr
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
+rm -f "$t/rows.jsonl"; c101_row 'maintainer-inherit (env)' ''
+c101_ticket 5 "To Do" 'guard-t3-thread-tools rule off-narrow only'
+out="$(c101_run)"
+if grepq "$out" -F 'rule=maintainer-inherit instance=- count=1'; then pass "C101 (env) with no ticket for its rule -> WARN under the rule name (another rule's ticket does not own it)"; else fail "C101 (env) unowned -> $out"; fi
+c101_ticket 6 "To Do" 'guard-t3-thread-tools refuses under rule maintainer-inherit.'
+c101_row 'maintainer-inherit (session-db)' ''
+out="$(c101_run)"
+if grepq "$out" 'OK   C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 an open ticket naming the rule owns (env) and (session-db) rows"; else fail "C101 (env) owned -> $out"; fi
+c101_row 'maintainer-inherit (other)' ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-token instance=- count=1'; then pass "C101 another ending is not cut and stays unowned"; else fail "C101 other ending -> $out"; fi
 mv "$t/mirror" "$t/mirror.gone"
 out="$(c101_run)"
 if grepq "$out" 'INFO C101-guard-refusals' && ! grepq "$out" 'WARN C101'; then pass "C101 no ticket mirror -> INFO, ownership not judged"; else fail "C101 no mirror -> $out"; fi
