@@ -41,7 +41,7 @@ const fakeJira = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
       if (refresh === 'hang') {
         return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
       }
-      return answer({ key: got, fields: { summary: `fresh ${got}`, comment: { comments: [], total: 0 } } });
+      return answer({ key: got, fields: { summary: `fresh ${got}`, updated: '2026-12-02T00:00:00.000+0000', comment: { comments: [], total: 0 } } });
     }
     if (url.searchParams.get('fields') === 'summary,issuetype,description') {
       return answer({ key: got, fields: { summary: 's', issuetype: { name: 'Task' }, description: null } });
@@ -148,6 +148,13 @@ describe('a write refreshes the mirror file', () => {
     await expect(request('PUT', '/issue/ACME-1', { fields: {} })).resolves.toEqual({});
     expect(deadline).toHaveBeenCalledWith(10_000);
     expect(warn.mock.calls.join('')).toContain('ACME-1 not refreshed');
+  });
+
+  it('an answer older than the file does not replace it', async () => {
+    const newer = '---\nupdated: "2026-12-03T00:00:00.000+0000"\n---\n';
+    writeFileSync(join(root, 'ACME-1.md'), newer);
+    await request('PUT', '/issue/ACME-1', { fields: {} });
+    expect(file('ACME-1')).toBe(newer);
   });
 
   it('without a mirror nothing extra is read and nothing is created', async () => {

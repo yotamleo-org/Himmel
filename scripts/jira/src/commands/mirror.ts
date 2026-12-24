@@ -219,6 +219,8 @@ async function writeIssueFile(root: string, issue: MirrorIssue, ctx: RunContext,
     (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
   const path = join(root, `${issue.key}.md`);
   const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  const held = /^updated: "(.+)"$/m.exec(old ?? '')?.[1];
+  if (ctx.lastSync && held && Date.parse(held) > Date.parse(issue.fields.updated ?? '')) return false;
   const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), ctx);
   if (old === md) return false;
   writeFileAtomic(path, md);

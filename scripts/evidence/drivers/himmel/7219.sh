@@ -5,7 +5,7 @@
 # tools: bun
 # mutate: scripts/observability/station-state-pulse.sh::step_jira_copy "$repo"
 set -u
-unset PULSE_REPO HIMMEL_JIRA_MIRROR
+unset "${!PULSE_@}" HIMMEL_JIRA_MIRROR
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -63,6 +63,7 @@ printf '{"chiefs":{"chief-a":{"state":"active","doc":"%s"}},"epochs":{},"v":1}\n
 HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/ok" PULSE_GIT="$w/git-stub" \
     PULSE_SYNC="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \
     bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with a chief document failed: $(tail -n 3 "$w/pulse.log")"
+grep -q '"last_rc":0,.*"consecutive_skips":0' "$w/pulse/health/owe_spool.json" 2>/dev/null || fail "the spool step did not run"
 echo "   the spool step ends good"
 
 echo "4. a station that is behind, with healing switched off"
