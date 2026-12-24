@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_COUNTS = Object.freeze({
-  PreToolUse: 25,
+  PreToolUse: 23,
   SessionStart: 7,
   SessionEnd: 4,
   Notification: 1,
@@ -18,6 +18,29 @@ const EXPECTED_COUNTS = Object.freeze({
 });
 export const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'inject-minerva-critic.sh', source: 'plugin' , himmelScope: true },
+  {
+    event: 'PreToolUse',
+    entryTimeoutS: 400,
+    each: [
+      { script: 'guard-readiness-tools.sh', failClosedWhen: 'HIMMEL_READINESS=1', himmelScope: true },
+      { script: 'block-docker-privesc.sh', himmelScope: true },
+      { script: 'block-infra-destroy.sh', himmelScope: true },
+      { script: 'block-merged-pr-commit.sh', himmelScope: true, windowS: 60 },
+      { script: 'block-unresolved-cr-merge.sh', himmelScope: true, windowS: 60 },
+      { script: 'block-worker-write-fence.sh', failClosedWhen: 'HIMMEL_WORKER=1', himmelScope: true },
+      { script: 'block-graphify-egress.sh', himmelScope: true },
+      { script: 'block-rogue-codex-exec.sh', himmelScope: true },
+      { script: 'block-lesson-enforcement-writes.sh', failClosedWhen: 'HIMMEL_LESSON_LOOP=1', himmelScope: true },
+      { script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1', himmelScope: true },
+      { script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1', himmelScope: true },
+      { script: 'block-agent-native-egress.sh', source: 'plugin', himmelScope: false },
+      { script: 'guard-judge-writes.sh', source: 'plugin', himmelScope: false },
+      { script: 'guard-rm-writes.sh', source: 'plugin', himmelScope: false },
+      { script: 'block-busy-loop.sh', source: 'plugin', himmelScope: true },
+      { script: 'block-vault-sweep.sh', source: 'plugin', himmelScope: true },
+      { script: 'peer-taint-gate.sh', source: 'plugin', himmelScope: false, windowS: 10 },
+    ],
+  },
   { event: 'PreToolUse', script: 'block-docker-privesc.sh' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-infra-destroy.sh' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-merged-pr-commit.sh' , himmelScope: true },
@@ -30,12 +53,9 @@ export const EXPECTED_HOOKS = Object.freeze([
   { event: 'PreToolUse', script: 'guard-chief-dispatch.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
   { event: 'PreToolUse', script: 'guard-subagent-model.sh' , himmelScope: true },
   { event: 'PreToolUse', script: 'guard-retask-channel.sh' , himmelScope: true },
-  { event: 'PreToolUse', script: 'guard-chief-foreground.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
-  { event: 'PreToolUse', script: 'guard-chief-kill.sh', failClosedWhen: 'HIMMEL_CONSOLE=1' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-agent-native-egress.sh', source: 'plugin' , himmelScope: false },
   { event: 'PreToolUse', script: 'guard-judge-writes.sh', source: 'plugin' , himmelScope: false },
   { event: 'PreToolUse', script: 'guard-rm-writes.sh', source: 'plugin' , himmelScope: false },
-  { event: 'PreToolUse', script: 'block-busy-loop.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'block-vault-sweep.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'redirect-webfetch-walled-hosts.sh', source: 'plugin' , himmelScope: true },
   { event: 'PreToolUse', script: 'steer-t3-tool-calls.sh', source: 'plugin' , himmelScope: true },
@@ -81,9 +101,9 @@ const OPS_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-
 function opsMatcher(ops, script) {
   const found = (ops.hooks?.PreToolUse ?? []).filter((group) =>
     group.hooks?.some((hook) => String(hook.command).includes(`/${script}"`)));
-  const matcher = found.length === 1 ? found[0].matcher : undefined;
-  if (typeof matcher !== 'string' || matcher === '') {
-    fail(`himmel-ops hooks.json gives no single matcher for ${script}`);
+  const matcher = found.map((group) => group.matcher).join('|');
+  if (matcher === '' || found.some((group) => !/^[A-Za-z]+(\|[A-Za-z]+)*$/.test(group.matcher ?? ''))) {
+    fail(`himmel-ops hooks.json gives no plain matcher for ${script}`);
   }
   return matcher;
 }
@@ -158,8 +178,17 @@ function hookEntries(pluginHooks) {
   return entries;
 }
 
+export function assertWindowsFit(label, windows, timeoutS) {
+  const sum = windows.reduce((a, b) => a + b, 0);
+  const margin = Math.max(30, Math.ceil(timeoutS / 12) + 10);
+  if (sum + margin > timeoutS) fail(`${label}: windows of ${sum} s need an entry timeout of ${margin} s more, found ${timeoutS}`);
+}
+
 export function assertInventoryStructure(rows) {
-  for (const row of rows) {
+  for (const row of rows.filter((r) => r.each)) {
+    assertWindowsFit(`the ${row.event} chain`, row.each.map((m) => m.windowS ?? 15), row.entryTimeoutS);
+  }
+  for (const row of rows.flatMap((r) => r.each ?? [r])) {
     if (row.source !== 'plugin' && row.himmelScope !== true) {
       fail(`inventory row ${row.event} ${row.script} is project-relative and must set himmelScope: true`);
     }
@@ -187,17 +216,29 @@ function unwiredCommand(expected) {
 const LAUNCHER = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js"';
 const SCOPE_LIB = '"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh"';
 
-function ungatedWiredCommand(expected) {
+function launchWords(expected) {
   if (expected.source === 'plugin') {
-    return `${LAUNCHER} "\${CLAUDE_PLUGIN_ROOT}/hooks/${expected.script}"`;
+    return `"\${CLAUDE_PLUGIN_ROOT}/hooks/${expected.script}"`;
   }
   const failClosed = expected.failClosedWhen
     ? ` --fail-closed-when "${expected.failClosedWhen}"`
     : '';
-  return `${LAUNCHER} --optional${failClosed} "$CLAUDE_PROJECT_DIR/scripts/hooks/${expected.script}"${argTail(expected)}`;
+  return `--optional${failClosed} "$CLAUDE_PROJECT_DIR/scripts/hooks/${expected.script}"${argTail(expected)}`;
+}
+
+function ungatedWiredCommand(expected) {
+  return `${LAUNCHER} ${launchWords(expected)}`;
+}
+
+function eachMemberWords(member) {
+  const window = member.windowS ? `--window-s=${member.windowS} ` : '';
+  return `${window}${member.himmelScope ? '--himmel-scope ' : ''}${launchWords(member)}`;
 }
 
 export function wiredCommand(expected) {
+  if (expected.each) {
+    return `${LAUNCHER} --chain --entry-timeout-s=${expected.entryTimeoutS} --each ${expected.each.map(eachMemberWords).join(' ')}`;
+  }
   if (!expected.himmelScope) return ungatedWiredCommand(expected);
   const skipArg = expected.failClosedWhen ? ` ${expected.failClosedWhen}` : '';
   const gate = `if command -p sh ${SCOPE_LIB} skip${skipArg}; then exit 0; fi; `;
@@ -254,7 +295,11 @@ export function rewritePluginHooksText(text) {
     if (entry.event !== expected.event) {
       fail(`${entry.path} event inventory mismatch: expected ${expected.event}, found ${entry.event}`);
     }
-    if (entry.hook.command === wiredCommand(expected)) return { expected, wired: true };
+    if (entry.hook.command === wiredCommand(expected)) {
+      if (expected.each && entry.hook.timeout !== expected.entryTimeoutS) fail(`${entry.path} timeout must be ${expected.entryTimeoutS}`);
+      return { expected, wired: true };
+    }
+    if (expected.each) fail(`${entry.path} command inventory mismatch: expected the Bash chain, found ${entry.hook.command}`);
     if (entry.hook.command === ungatedWiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === unwiredCommand(expected)) return { expected, wired: false };
     if (entry.hook.command === legacyWiredCommand(expected)) return { expected, wired: false };

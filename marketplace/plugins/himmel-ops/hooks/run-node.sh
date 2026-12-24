@@ -78,6 +78,21 @@ if [ -n "$_node" ]; then
     set +f
     IFS="$_old_ifs"
     export PATH
+    if [ "${2-} ${4-}" = '--chain --each' ]; then
+        exec 3<&0
+        RUN_NODE_VERDICT=1 "$_node" "$@" <&3 3<&- &
+        _pid=$!
+        trap '_again=1; kill -TERM "$_pid" 2>/dev/null' TERM INT HUP
+        _again=1
+        while [ "$_again" = 1 ]; do
+            _again=0
+            _rc=0
+            wait "$_pid" || _rc=$?
+        done
+        case "$_rc" in 90) exit 0 ;; 92) exit 2 ;; esac
+        printf '%s\n' "run-node.sh: the guard chain ended without a verdict (exit $_rc); the call was not run, try again" >&2
+        exit 2
+    fi
     exec "$_node" "$@"
 fi
 
