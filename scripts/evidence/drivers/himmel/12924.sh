@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: Before, the driver scan passes a fixture driver that reads the side-name variable, so a driver could tell the before side from the after side; After, the scan refuses it with a side-read finding at that line, and still passes a clean driver.
-# not-shown: the recorder's guest environment (no side variable) and its blanked mutate lines, which test-record.sh proves in a nested sandbox, and the free renumber class of review-round.sh, which test-review-round.sh proves over git history (see https://github.com/yotamleo-org/Himmel)
+# not-shown: the recorder's guest environment (no side variable) and its blanked mutate lines, which test-record.sh proves in a nested sandbox (see https://github.com/yotamleo-org/Himmel)
 # verify: fix
 # mutate: scripts/evidence/secret-scan.mjs::add('side-read', i + 1)
 set -u

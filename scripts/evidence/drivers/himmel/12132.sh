@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: on a guard-change head with pair_scope set, the reviewer gate holds and the marker clear refuses with one reviewer family, and both pass with two non-author families; a 4th full review round past the cap is refused with exit 8 and the three design-rethink questions.
-# mutate: scripts/cr/review-round.sh::full_note="a 4th full round is refused"::+1
+# mutate: scripts/cr/review-round.sh:2093
 set -u
 # not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites, the second-delta and new-work-after-cap refusals that print the same block (driver contract: https://github.com/yotamleo-org/Himmel)
 

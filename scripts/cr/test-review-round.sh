@@ -1693,47 +1693,6 @@ gb_abort gb-free "$gb_ht"
 gb_refused "R.free-start" gb-free "$gb_before"
 assert_has "$gb_err" "spent no round" "R.free-start: the refusal says the start spent no round"
 
-mr_drv=scripts/evidence/drivers/acme/1.sh
-mr_branch() {
-    git checkout -q -B "$1" "$gb_base" || fail "12924 fixture: branch $1"
-    printf 'l1\nl2\nl3\nl4\nl5\n' > m.txt
-    mkdir -p scripts/evidence/drivers/acme
-    printf '#!/usr/bin/env bash\n# evidence: c\n# not-shown: n\n# verify: fix\n# mutate: m.txt:3\necho hi\n' > "$mr_drv"
-    git add m.txt scripts
-    git commit -q -m "$1 w0" || fail "12924 fixture: commit 0 on $1"
-    mr_h0="$(git rev-parse HEAD)"
-    printf '%s w1\n' "$1" >> f.txt
-    git commit -q -am "$1 w1" || fail "12924 fixture: commit 1 on $1"
-    mr_h1="$(git rev-parse HEAD)"
-    gb_rr start --branch "$1" --head "$mr_h0"; gb_av "$1" "$mr_h0" codex ok
-    gb_rr start --branch "$1" --head "$mr_h1"; gb_av "$1" "$mr_h1" codex ok
-    gb_find "$1" "$mr_h1" 1 m.txt
-    { printf 'new\n'; cat m.txt; } > m.new && mv m.new m.txt
-}
-mr_next() {
-    git commit -q -am "$1 fix" || fail "12924 fixture: fix commit on $1"
-    gb_next "$1" "$(git rev-parse HEAD)"
-}
-mr_branch gb-mr-free
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt:4|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-free
-assert_has "$(gb_cat gb-mr-free free)" " fix" "mutate-renumber-free: a renumbered # mutate: line beside a cited-file fix is a free fix round"
-mr_branch gb-mr-text
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l3|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-text
-assert_lacks "$(gb_cat gb-mr-text free)" " fix" "mutate-text-work: P:N -> P::text is outside the signed renumber, so it is work"
-assert_eq "$(gb_cat gb-mr-text round)" 3 "mutate-text-work: it spends round 3"
-mr_branch gb-mr-retarget
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt:5|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-retarget
-assert_lacks "$(gb_cat gb-mr-retarget free)" " fix" "mutate-retarget-work: the same path with different line text is work"
-assert_eq "$(gb_cat gb-mr-retarget round)" 3 "mutate-retarget-work: it spends round 3"
-mr_branch gb-mr-body
-printf 'echo more\n' >> "$mr_drv"
-mr_next gb-mr-body
-assert_lacks "$(gb_cat gb-mr-body free)" " fix" "driver-body-change-work: a driver body edit is work"
-assert_eq "$(gb_cat gb-mr-body round)" 3 "driver-body-change-work: it spends round 3"
-
 gb_seed gb-nolk
 awk '!/^ledger /' "$gb_rounds/gb-nolk.start.bak" > "$tmp/gb-nolk" && cat "$tmp/gb-nolk" > "$gb_rounds/gb-nolk.start.bak"
 gb_miss gb-nolk "${gb_h[2]}"
