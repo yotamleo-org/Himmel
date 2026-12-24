@@ -427,7 +427,7 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
       }
     };
     await address(page, "view=needs");
-    await expect(status(page)).toContainText("Nothing is ready for you yet.");
+    await expect(status(page)).toContainText("Nothing needs you.");
     await shot("needs-empty");
 
     writeFileSync(ledger, row("s1", "Send the reply to the reader") + row("s2", "Sign the new terms", { ...READY, next_action: "Sign them in your account" }) + unready);
@@ -456,7 +456,7 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
     writeFileSync(ledger, readFileSync(ledger, "utf8").slice(0, -20));
     await numbers("?", "?");
     await address(page, "view=needs");
-    await expect(status(page)).toContainText("This list could not be read: 1 line of the owed ledger cannot be read.");
+    await expect(status(page)).toContainText("This list could not be read. See Fleet health");
     await expect(status(page)).not.toContainText("Nothing needs you");
     await shot("needs-failed");
   }
