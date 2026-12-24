@@ -31,8 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 K = 'himmel'
 DAYS = ['2026-12-10', '2026-12-11']
 PLAIN = '{"type":"user","message":{"role":"user","content":"a made-up line"}}\n'
-GIT_ENV = {'PATH': os.environ['PATH'], 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 't',
-           'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+GIT_ENV = {'PATH': os.environ['PATH'], 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'fixture',
+           'GIT_AUTHOR_EMAIL': 'fixture', 'GIT_COMMITTER_NAME': 'fixture', 'GIT_COMMITTER_EMAIL': 'fixture'}
 WATCH = {'on': False, 'seen': [], 'refused': set()}
 BASE = None
 
@@ -285,13 +285,13 @@ class Folders(Case):
         w.ticket(105, b'\xff\xfe not a text')
         w.ticket(2001, 'about Salus')
         w.ticket(2002, 'a plain ticket')
-        names = [f'{K}-101-label', f'{K}-102-text', f'{K}-103-word', f'{K}-104-not-in-the-copy', f'{K}-105-unreadable', f'{K}-100-{K}-101-two',
-                 f'{K}-100-and-2001', '2001-begins', f'{K}101-glued', f'{K}-101b', '2026-12-15-date']
-        for name in names:
+        tickets = [f'{K}-101-label', f'{K}-102-text', f'{K}-103-word', f'{K}-104-not-in-the-copy', f'{K}-105-unreadable', f'{K}-100-{K}-101-two', '2001-begins']
+        numbers = [f'{K}-100-and-2001', f'{K}101-glued', f'{K}-101b', '2026-12-15-date']
+        for name in tickets + numbers:
             w.left_out(name)
         for name in (f'{K}-100-and-2002', '2002-begins'):
             w.session(w.worktree(name), name, taken=True)
-        self.check({'ticket': len(names)})
+        self.check({'ticket': len(tickets), 'number': len(numbers)})
 
     def test_unlisted(self):
         w = self.w
@@ -313,7 +313,7 @@ class Folders(Case):
         link = os.path.join(w.t3, 'a-link')
         os.symlink(w.worktree('target', w.elsewhere), link)
         w.session(link, 'worktree folder is a link', listed=False)
-        self.check({'gone': 5})
+        self.check({'gone': 3, 'foreign': 2})
 
     def test_marked_or_listed(self):
         w = self.w
@@ -337,7 +337,7 @@ class Folders(Case):
         link = os.path.join(w.t3, 'link-into-a-listed-folder')
         os.symlink(w.worktree('below', area), link)
         w.session(link, 'link into a listed folder', listed=False)
-        self.check({'rooted': 8})
+        self.check({'rooted': 7, 'holds': 1})
 
     def test_two_folders_with_the_same_coded_name(self):
         w = self.w
@@ -379,7 +379,7 @@ class Sessions(Case):
         os.symlink(target, os.path.join(top, sid, 'subagents', 'agent-2.jsonl'))
         sid, _ = w.session(w.place, 'a folder of helpers is a link')
         os.symlink(hidden, os.path.join(top, sid, 'subagents', 'more'))
-        self.check(sessions={'no-id': 7})
+        self.check(sessions={'no-id': 2, 'link': 5})
 
     def test_main_record_missing(self):
         w = self.w

@@ -16,6 +16,9 @@ The checks, in this order:
      out when a tool call names something private or ran in a folder with such a name, or when a line cannot be read.
 A folder that is left out by 1 or 2 is counted, and nobody looks into it.
 
+Two things cannot be seen from outside: a session that was copied from a marked one has no mark of its own, and a session begun in a/b has the
+same coded name as a worktree called a-b.
+
 The caller names the use. There is no default:
   numbers   the run puts out numbers only. A worktree needs no ticket number. The main checkout is in only on request.
   text      the run puts out words from the sessions. A worktree needs a clear ticket number, and the main checkout is always out.
@@ -47,6 +50,7 @@ UUID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 MARK = re.compile(r'[A-Za-z0-9-]{1,64}')
 SALUS = re.compile(r'salus|luna-medic|(?<![a-z])phi(?![a-z])', re.I)
 CUT = 200
+LINK = ''
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FOLDERS = {'salus-name': 'name says private',
@@ -55,10 +59,14 @@ FOLDERS = {'salus-name': 'name says private',
            'cut-name': 'name cut or a link, so unclear',
            'no-ticket': 'worktree without a clear ticket number',
            'ticket': 'ticket names something private or is not in the local copy',
-           'gone': 'no worktree that exists now, or a link',
+           'number': 'the same for another number that may be a ticket',
+           'gone': 'does not exist now, or a link',
+           'foreign': 'exists, but is no worktree of the main checkout',
            'rooted': 'marked or listed as private',
+           'holds': 'a listed private folder lies inside',
            'unlisted': 'cannot be listed'}
-SESSIONS = {'no-id': 'unclear file name or a link',
+SESSIONS = {'no-id': 'unclear file name',
+            'link': 'a link among its files',
             'no-main': 'main record not found',
             'marked': 'marked as private',
             'date': 'unclear date',
@@ -116,7 +124,7 @@ def load(path):
 
 
 def private_check(main):
-    """The function that says whether a folder is private. It needs both checks of the repository and every list they read.
+    """The function that says why a folder is private, or None. It needs both checks of the repository and every list they read.
 
     salus_marked() says yes to every folder when it cannot read one of its lists, so asking about the main checkout shows that too.
     """
@@ -133,8 +141,11 @@ def private_check(main):
 
     def private(folder):
         real = os.path.realpath(folder).rstrip('/') + '/'
-        holds = any((root.rstrip('/') + '/').startswith(real) for root in roots)
-        return bool(holds or SALUS.search(folder) or SALUS.search(real) or salus_rooted(folder, roots) or salus_marked(folder))
+        if SALUS.search(folder) or SALUS.search(real) or salus_rooted(folder, roots):
+            return 'rooted'
+        if any((root.rstrip('/') + '/').startswith(real) for root in roots):
+            return 'holds'
+        return 'rooted' if salus_marked(folder) else None
 
     if private(main):
         raise Stop('the main checkout counts as private, or a list of private folders cannot be read')
@@ -207,22 +218,24 @@ def name_reason(name, use, beginnings, strangers, tickets, known):
     if use == 'text' and not clear:
         return 'no-ticket'
     maybe = re.findall(rf'{CHECKOUT}-*([0-9]+)', rest) + re.findall(r'(?<![a-z0-9])([0-9]{4,5})(?![a-z0-9])', rest)
-    if not all(ticket_is_plain(n, tickets, known) for n in {*clear, *maybe}):
-        return 'ticket'
+    for numbers, reason in ((clear, 'ticket'), (maybe, 'number')):
+        if not all(ticket_is_plain(n, tickets, known) for n in numbers):
+            return reason
     return None
 
 
 def place_reason(here, main, private):
     """Why the folders behind a name leave it out, or None. All of them have to be fine, because the name doesn't say which one it was."""
-    if any(private(d) for d in here):
-        return 'rooted'
-    if not here or not all(is_worktree(d, main) for d in here):
+    why = {private(d) for d in here}
+    if why - {None}:
+        return 'rooted' if 'rooted' in why else 'holds'
+    if not here or any(os.path.islink(d) or not os.path.isdir(d) for d in here):
         return 'gone'
-    return None
+    return None if all(is_worktree(d, main) for d in here) else 'foreign'
 
 
 def listing(folder):
-    """[(session id or None, is it the main record, path or None)] of an allowed folder. A row without a path leaves its session out.
+    """[(session id or None, is it the main record, path)] of an allowed folder. LINK or None in place of a path leaves the session out.
 
     Looks only at the top level of the folder and into <id>/subagents.
     """
@@ -232,7 +245,7 @@ def listing(folder):
         with os.scandir(path) as it:
             for e in it:
                 if e.is_symlink():
-                    out.append((sid, False, None))
+                    out.append((sid, False, LINK))
                 elif e.is_dir():
                     helpers(sid, e.path)
                 elif e.name.endswith('.jsonl'):
@@ -242,11 +255,12 @@ def listing(folder):
         for e in it:
             if e.name.endswith('.jsonl'):
                 sid = e.name[:-len('.jsonl')]
-                out.append((sid if UUID.fullmatch(sid) else None, True, e.path if e.is_file(follow_symlinks=False) else None))
+                path = LINK if e.is_symlink() else e.path if e.is_file() else None
+                out.append((sid if UUID.fullmatch(sid) else None, True, path))
             elif UUID.fullmatch(e.name):
                 sub = os.path.join(e.path, 'subagents')
                 if e.is_symlink() or os.path.islink(sub):
-                    out.append((e.name, False, None))
+                    out.append((e.name, False, LINK))
                 elif os.path.lexists(sub):
                     helpers(e.name, sub)
     return out
@@ -278,6 +292,8 @@ def times(paths):
 
 def session_reason(sid, files, marked, known, start, end):
     """Why a session is left out, or None. One bad file leaves out the whole session. A file changed before it was made is a copy."""
+    if any(path == LINK for _, _, path in files):
+        return 'link'
     if any(path is None for _, _, path in files):
         return 'no-id'
     if {folder for folder, _, _ in files} != {folder for folder, is_main, _ in files if is_main}:

@@ -18,7 +18,7 @@ records="$base/records"
 marks="$base/marks"
 mkdir -p "$home" "$main" "$trees" "$records" "$marks" "$base/tickets" || setup_error folders
 
-in_main() { env HOME="$home" git -C "$main" -c user.name=t -c user.email=t@example.invalid "$@" >/dev/null 2>&1; }
+in_main() { env HOME="$home" git -C "$main" -c user.name=fixture -c user.email=fixture "$@" >/dev/null 2>&1; }
 in_main init -q || setup_error init
 in_main commit -q --allow-empty -m start || setup_error commit
 in_main worktree add -q --detach "$trees/plain" || setup_error worktree
