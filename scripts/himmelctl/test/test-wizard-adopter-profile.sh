@@ -885,6 +885,22 @@ for _mode in flag interactive; do
 done
 echo "ok: caseR occupied vault destination -> unstamped refused, stamped reused (applied AND both previews)"
 
+cwdHS="$work/hs-cwd"; mkdir -p "$cwdHS"
+set +e
+out=$(cd "$cwdHS" && PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$(winpath "$fR")" \
+      "$node_bin" "$wizard" install --from-profile "$(winpath "$profR")" \
+      </dev/null 2>&1); rc=$?
+set -e
+[ "$rc" -eq 0 ] || fail "caseHS: the install with a stub adopt.sh should succeed (got rc=$rc): $out"
+[ -f "$adopt_ran" ] || fail "caseHS: the stub adopt.sh should have run: $out"
+grepq "$out" 'session end hook NOT set up' \
+  || fail "caseHS: adopt.sh wired nothing, so the install summary must say the hook is NOT set up: $out"
+grepq "$out" 'session end hook wired' \
+  && fail "caseHS: adopt.sh wired nothing, so the install summary must not say wired: $out"
+rm -f "$adopt_ran" "$adopt_ran.argv"
+echo "ok: caseHS a real himmelctl install reads the hook from disk: a stub adopt.sh that wires nothing -> NOT set up"
+
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -1514,18 +1530,19 @@ const [libPath, writerPath, dir] = process.argv.slice(2);
 const fail = (m) => { console.error(m); process.exit(1); };
 const lib = require(libPath);
 (async () => {
+  process.umask(0o022);
   const writer = await import(require('url').pathToFileURL(writerPath).href);
   const file = path.join(dir, 'lanes.local.json');
   const victim = path.join(dir, 'victim');
   fs.writeFileSync(victim, 'keep');
   fs.writeFileSync(file, '{"lanes":[],"staged":true}\n');
-  fs.chmodSync(file, 0o640);
+  fs.chmodSync(file, 0o666);
   fs.symlinkSync(victim, `${file}.restore.${process.pid}`);
   lib.restoreProfileLaneAllowlist(file, Buffer.from('{"lanes":[],"prior":true}\n'), writer);
   if (fs.readFileSync(victim, 'utf8') !== 'keep') fail('restore wrote through a planted temp-name symlink');
   if (!fs.readFileSync(file, 'utf8').includes('prior')) fail('restore must still write the prior bytes');
   const mode = (fs.statSync(file).mode & 0o777).toString(8);
-  if (mode !== '640') fail('restore must keep the file mode, got ' + mode);
+  if (mode !== '666') fail('restore must keep the file mode, got ' + mode);
   process.exit(0);
 })().catch((e) => fail(String(e && e.stack || e)));
 JS
@@ -1891,7 +1908,16 @@ echo "ok: caseAV summary_names_session_end (applied + --dry-run, never on vault=
 
 hookdir="$(mktemp -d "$work/aw-hook.XXXXXX")" || fail "caseAW: no temp dir"
 printf '{"hooks":[]}\n' > "$hookdir/array.json"
-printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash \\"/c/scripts/hooks/end-session-wiki.sh\\""}]}]}}\n' > "$hookdir/wired.json"
+hookjs="$(winpath "$hookdir")"
+mkdir -p "$hookdir/clone \$x/scripts/hooks"; : > "$hookdir/clone \$x/scripts/hooks/end-session-wiki.sh"
+hookcfg() { local extra='{}'; if [ -n "${2:-}" ]; then extra="$2"; fi; jq -n --arg c "$1" --argjson extra "$extra" '{hooks: {SessionEnd: [{hooks: [{type: "command", command: $c}]}]}} + $extra'; }
+hookcmd="if [ -f \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\" ]; then bash \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\"; fi"
+hookcfg "$hookcmd" > "$hookdir/wired.json"
+hookcfg "$hookcmd" '{"disableAllHooks":true}' > "$hookdir/off.json"
+hookcfg "$hookcmd" '{"disableAllHooks":false}' > "$hookdir/on.json"
+hookcfg "bash \"$hookjs/gone/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/gone.json"
+# shellcheck disable=SC2016
+hookcfg 'bash "$CLAUDE_PROJECT_DIR/scripts/hooks/end-session-wiki.sh"' > "$hookdir/projdir.json"
 printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash other.sh"}]}]}}\n' > "$hookdir/other.json"
 printf 'not json {\n' > "$hookdir/broken.json"
 # shellcheck disable=SC2016
@@ -1911,6 +1937,28 @@ if (state("absent.json").wired !== false) fail("an absent file must read as not 
 if (state("broken.json").wired !== false) fail("an unparseable file must read as not wired");
 if (state("wired.json").wired !== true) fail("a wired file must read as wired, got " + JSON.stringify(state("wired.json")));
 if (state("array.json", "wired.json").wired !== true) fail("wired in either listed file is wired");
+if (state("gone.json", "wired.json").wired !== true) fail("a script that exists in either listed file is wired");
+const projdir = (d) => a.sessionEndHookState([dir + "/projdir.json"], { projectDir: d }).wired;
+if (projdir(dir + "/clone $x") !== true) fail("a hook below $CLAUDE_PROJECT_DIR whose script exists must read as wired");
+if (projdir(dir) !== false) fail("a hook below $CLAUDE_PROJECT_DIR whose script is gone must read as not wired");
+const inherit = (name) => a.sessionEndHookState([dir + "/" + name], { inherited: [dir + "/off.json"] });
+if (inherit("wired.json").wired !== false) fail("disableAllHooks in the user settings turns the hook off");
+if (inherit("on.json").wired !== true) fail("disableAllHooks false in the nearer file wins over the user settings");
+const stepOf = (scope, name) => {
+  const s = a.buildSummary(Object.assign(mk({ mode:"existing", path:"/v" }), { scope }), [], { derived:"x", dryRun:false, sessionEndHook: state(name) });
+  if (!/session end hook NOT set up/.test(vaultRows(s))) fail(name + ": the summary must say NOT set up, got: " + vaultRows(s));
+  const step = s.manual.find((m) => /session end hook/i.test(m.what));
+  if (!step) fail(name + ": no manual step, got: " + all(s));
+  return step;
+};
+const offStep = stepOf("project", "off.json");
+if (!offStep.what.includes(dir + "/off.json") || !/disableAllHooks/.test(offStep.what)) fail("off.json: the step must name the file and disableAllHooks, got: " + offStep.what);
+const goneStep = stepOf("project", "gone.json");
+if (!goneStep.what.includes(dir + "/gone/scripts/hooks/end-session-wiki.sh")) fail("gone.json: the step must name the missing script, got: " + goneStep.what);
+const absentStep = stepOf("project", "array.json");
+if (!/this repo.s settings lack it/.test(absentStep.what)) fail("project scope: the step must say that the settings of this repo lack the hook, got: " + absentStep.what);
+if (/not captured/.test(absentStep.what)) fail("project scope: the step must not claim that sessions are not captured, got: " + absentStep.what);
+if (/this repo/.test(stepOf("user", "array.json").what)) fail("user scope: the step must not speak of this repo");
 for (const vault of [{ mode:"existing", path:"/v" }, { mode:"default-template", path:"/v" }]) {
   const bad = a.buildSummary(mk(vault), [], { derived:"x", dryRun:false, sessionEndHook: state("array.json") });
   if (/session end hook wired/i.test(vaultRows(bad))) fail(vault.mode + ": hooks:[] must not claim the session end hook is wired, got: " + vaultRows(bad));
@@ -1928,4 +1976,4 @@ if (!/would wire the session end hook/.test(vaultRows(dry))) fail("a dry run sti
 rm -rf "$hookdir"
 echo "ok: caseAW the session end hook line follows the settings file, never a hardcoded claim ({\"hooks\":[]} reads as not wired)"
 
-echo "PASS: test-wizard-adopter-profile.sh (40 cases)"
+echo "PASS: test-wizard-adopter-profile.sh (41 cases)"
