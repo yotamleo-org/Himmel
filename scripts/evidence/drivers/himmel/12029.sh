@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: CLAUDE.md lets the two proof lines stand in any commit of a branch that is not a merge, the check that reads them accepts a later commit, and CLAUDE.md stays within its size limit.
+# evidence: CLAUDE.md lets the two proof lines stand in a commit of the branch, the check that reads them accepts a later commit and refuses a merge commit alone, and CLAUDE.md stays within its size limit.
 # mutate: limits/soft.tsv::rule texts the operator approved that day
 # not-shown: the push hooks around that check, and whether an agent follows the sentence (https://github.com/yotamleo-org/Himmel)
 # verify: fix
@@ -24,7 +24,7 @@ cd "$w/repo" || fail "no scratch folder"
 git config user.name driver || fail "no name"
 git config user.email driver@example.invalid || fail "no address"
 git config commit.gpgSign false || fail "signing is not off in the scratch repository"
-git config core.hooksPath "$w/no-hooks" || fail "no empty hooks folder"
+git config core.hooksPath "$w/no-hooks" || fail "hooks are not off in the scratch repository"
 git commit -q --allow-empty -m base || fail "no base commit"
 base="$(git rev-parse HEAD)" || fail "no base"
 echo 'echo one' > a.sh
@@ -34,9 +34,16 @@ bash "$src/scripts/lib/attest-trailers.sh" range "$base" HEAD > "$w/out"
 rc=$?
 sed 's/^/   /' "$w/out"
 [ "$rc" -eq 1 ] || fail "a branch without the lines is not refused"
+lines='Platforms tested: linux
+Security reviewed: manual - read the diff'
+tree="$(git rev-parse 'HEAD^{tree}')" || fail "no tree"
+merge="$(git commit-tree "$tree" -p HEAD -p "$base" -m merge -m "$lines")" || fail "no merge commit"
+bash "$src/scripts/lib/attest-trailers.sh" range "$base" "$merge" > "$w/out"
+rc=$?
+sed 's/^/   /' "$w/out"
+[ "$rc" -eq 1 ] || fail "the lines on a merge commit alone are not refused"
 echo 'echo two' > a.sh
-git commit -q -a -m second -m 'Platforms tested: linux
-Security reviewed: manual - read the diff' || fail "no second commit"
+git commit -q -a -m second -m "$lines" || fail "no second commit"
 bash "$src/scripts/lib/attest-trailers.sh" range "$base" HEAD > "$w/out"
 rc=$?
 sed 's/^/   /' "$w/out"
