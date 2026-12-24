@@ -197,6 +197,21 @@ fix --store "$B/store" --projects "$B/projects" --apply > /dev/null
 collect "$B/store" "$B/projects"
 check "a later run without --until corrects both" "$(rows "$B/new")/$(tickets "$B/new")" "$(rows "$B/store")/$(tickets "$B/store")"
 
+N="$ROOT/alone"; mkdir -p "$N/projects/slug/nc/subagents"
+{ title COR-1-N1-n; call 04T10:00:01 n1 "$TEXT"; } > "$N/projects/slug/na.jsonl"
+{ title COR-1-N2-n; call 04T10:00:01 n1 "$TEXT" "$MARK"; call 05T10:00:01 n2 "$TEXT" "$MARK"; } > "$N/projects/slug/nb.jsonl"
+{ title COR-1-N3-n; call 04T10:00:01 n1 "$TEXT" "$MARK"; call 05T10:00:02 n3 "$TEXT"; } > "$N/projects/slug/nc.jsonl"
+call 05T10:00:03 n4 "$TEXT" "$MARK" > "$N/projects/slug/nc/subagents/agent-nc.jsonl"
+{ title COR-1-N4-n; call 04T10:00:01 n1 "$TEXT" "$MARK"; call 05T10:00:04 n5 "$TEXT"; } > "$N/projects/slug/nd.jsonl"
+turns() { tickets "$1" | jq -r '.legs[] | "\(.name[6:8]):\(.turns)+\(.sub_turns)"' | LC_ALL=C sort | paste -sd ' ' -; }
+collect_without_the_rule "$N/store" "$N/projects"
+check "the ticket totals before the correction" "N1:1+0 N2:2+0 N3:2+1 N4:2+0" "$(turns "$N/store")"
+fix --store "$N/store" --projects "$N/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+collect "$N/store" "$N/projects"
+check "a later copied call that stands in no other file, in the session's own file or a helper's: its ticket total waits too" \
+  "1/4/1/1/N1:1+0 N2:2+0 N3:2+1 N4:1+0" \
+  "$(day "$N/store" 2026-11-04 | jq -s 'map(.calls) | add')/$(day "$N/store" 2026-11-05 | jq -s 'map(.calls) | add')/$(grep -c '^ticket totals: 2 sessions wait' "$ROOT/apply")/$(grep -c '^ticket totals: 1 sessions are read again' "$ROOT/apply")/$(turns "$N/store")"
+
 I="$ROOT/interim"; mkdir -p "$I/projects/slug"
 { title COR-1-N7-i; call 04T10:00:01 i1 "$TEXT" | sed 's/"output_tokens":100000/"output_tokens":1/'; } > "$I/projects/slug/ia.jsonl"
 { title COR-1-N8-i; call 04T10:00:01 i1 "$TEXT" "$MARK"; call 04T10:00:02 i2 "$TEXT"; } > "$I/projects/slug/ib.jsonl"
@@ -210,6 +225,16 @@ fix --store "$I/store" --projects "$I/projects" --apply > "$ROOT/again"
 check "and a second correction finds nothing" "1" "$(grep -c 'nothing to do' "$ROOT/again")"
 fix --store "$I/present" --projects "$I/read" --apply > /dev/null
 check "an original that is still there keeps what its own file says" "100001" "$(rows "$I/present" | jq -s 'map(.out) | add')"
+
+J="$ROOT/split"; mkdir -p "$J/projects/slug"
+written() { sed "s/\"cache_read_input_tokens\":5000000/&,\"cache_creation_input_tokens\":1000000$1/"; }
+call 04T10:00:01 j1 "$TEXT" | written '' > "$J/projects/slug/ja.jsonl"
+call 04T10:00:01 j1 "$TEXT" "$MARK" | written ',"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000000}' > "$J/projects/slug/jb.jsonl"
+collect_without_the_rule "$J/store" "$J/projects"
+rm "$J/projects/slug/ja.jsonl"
+fix --store "$J/store" --projects "$J/projects" --apply > /dev/null
+check "equal token sums, and only the copy has the final split of the cache writes: the kept call takes it" "1/0/1000000" \
+  "$(session_calls "$J/store" ja)/$(rows "$J/store" | jq -s 'map(.cc_5m) | add')/$(rows "$J/store" | jq -s 'map(.cc_1h) | add')"
 
 copy r; R="$ROOT/r/store"; before="$(bytes "$R")"
 check "a day in another form is refused" "1/$before" "$(fix --store "$R" --projects "$P" --until 4.11. --apply > /dev/null 2>&1; echo "$?/$(bytes "$R")")"

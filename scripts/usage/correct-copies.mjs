@@ -179,9 +179,10 @@ function ownCalls(projects, state, wanted) {
   for (const [line] of chunkLines(path, Math.min(sizeOf(path), state.off))) {
     if (!line.includes('"type":"assistant"')) continue;
     const r = parsed(line);
-    if (r?.type !== 'assistant' || isCopied(r) || !r.message?.usage) continue;
-    first = Math.min(first, Date.parse(r.timestamp) || Infinity);
+    if (r?.type !== 'assistant' || !r.message?.usage) continue;
     const key = r.message.id ? `m:${r.message.id}` : `r:${r.requestId}`;
+    if (isCopied(r)) { if (state.later?.has(key)) state.waits = true; continue; }
+    first = Math.min(first, Date.parse(r.timestamp) || Infinity);
     if (wanted.has(key)) held.add(key);
   }
   state.rank = callRank({ copy: false, sub: state.parent !== null, first, born: statSync(path).birthtimeMs, path });
@@ -199,7 +200,7 @@ function ownCallsOfMovingFile(projects, state, keys) {
   return [];
 }
 
-async function planLosses(projects, holders) {
+async function planLosses(projects, holders, states) {
   const wanted = new Map();
   const shared = [...holders].map(([key, list]) => [key, list.filter((s) => !s.closed && !s.leftOut)]).filter(([, list]) => list.length > 1);
   for (const [key, list] of shared) for (const s of list) if (s.rel ?? s.nowAt) wanted.set(s, (wanted.get(s) ?? new Set()).add(key));
@@ -222,6 +223,11 @@ async function planLosses(projects, holders) {
     if (!original.has(key)) heirs.set(key, owner);
     for (const s of losers) add(losses, s, key);
   }
+  const changed = new Set([...losses.keys()].map((s) => s.unit));
+  for (const s of states.filter((x) => x.later && changed.has(x.unit) && !wanted.has(x))) {
+    await letSignalsIn();
+    ownCallsOfMovingFile(projects, s, new Set());
+  }
   return { losses, heirs, calls };
 }
 
@@ -236,6 +242,7 @@ function rowsOf(sessions, stateLines, latest) {
 }
 
 const tokens = ({ usage }) => Object.values(usage).reduce((sum, n) => sum + n, 0);
+const isFuller = (a, b) => (tokens(a) - tokens(b) || a.nano - b.nano) > 0;
 async function fullestCopies(p, { losses, heirs }) {
   const fullest = new Map();
   for (const [state, keys] of losses) {
@@ -243,7 +250,7 @@ async function fullestCopies(p, { losses, heirs }) {
     if (!named.length) continue;
     await letSignalsIn();
     const { seen } = json(join(p.states, state.name));
-    for (const key of named) if (!fullest.has(key) || tokens(seen[key]) > tokens(fullest.get(key))) fullest.set(key, seen[key]);
+    for (const key of named) if (!fullest.has(key) || isFuller(seen[key], fullest.get(key))) fullest.set(key, seen[key]);
   }
   return fullest;
 }
@@ -263,7 +270,7 @@ async function correctStates(p, plan, bySession, latest, keep) {
     await letSignalsIn();
     const s = json(join(p.states, state.name));
     const lost = losses.get(state) ?? [];
-    const raised = (inherits.get(state) ?? []).filter((key) => tokens(fullest.get(key)) > tokens(s.seen[key]));
+    const raised = (inherits.get(state) ?? []).filter((key) => isFuller(fullest.get(key), s.seen[key]));
     if (!lost.length && !raised.length) continue;
     for (const key of lost) uncount(s, key);
     for (const key of raised) recount(s, key, fullest.get(key));
@@ -353,7 +360,7 @@ async function correct(p, projects, apply, until) {
   const { states, holders, oldFormat, namesTwice } = await readStates(p, transcripts(projects), until);
   const { latest, copiedRoutes } = await readRows(p);
   const bySession = markClosedStates(states, latest);
-  const plan = await planLosses(projects, holders);
+  const plan = await planLosses(projects, holders, states);
   const byName = plan.heirs.size;
   if (apply) for (const dir of ['states', 'emitted']) mkdirSync(join(p.staging, dir), { recursive: true });
   const keep = apply ? (name, text) => writeFileSync(join(p.staging, 'states', name), text) : () => {};

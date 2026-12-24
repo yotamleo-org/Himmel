@@ -251,15 +251,18 @@ Run `usage-compute.sh` directly before it: a copy may already be stored while th
 last lines are not yet read, and such a call is decided by name. When the collector reads that
 original later, the call counts twice until the correction runs again. So run both once more
 afterwards; the correction must then say "nothing to do". When it printed
-"calls decided by name: 0", no such call exists.
+"calls decided by name: 0", no call that stands in several files is of that kind. It can still miss
+one: a copy stored in one file only, whose original the collector hasn't read yet, is not
+compared with anything. It counts twice once the original is read, until the correction runs again.
 
 It works from the states, since they outlive their transcripts. A message or request id that
 counts in several states keeps one of them: the one whose transcript holds the record without
 `forkedFrom`; if several do, a session's own file before a helper's, then the transcript whose
 first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
 In the last case the sums are right and the session may be the wrong one; the output counts
-these as "decided by name". Such a call takes the largest usage of the states that lose it, because
-the original may have been collected before its last usage was written. When T3 moves a session file to another folder, the states of its
+these as "decided by name". Such a call takes the largest usage of the states that lose it (the
+dearer one when the sums are equal), because the original may have been collected before its last
+usage was written. When T3 moves a session file to another folder, the states of its
 older places are left out: only the one at the present place counts, or the longest if there is
 none yet, and the file is read where it lies now. A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.
@@ -271,8 +274,11 @@ The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, th
 row program) in one staged commit, so a stop leaves the old or the new store, and the next run
 of either program finishes a staged commit. Ticket totals follow with the next collector run,
 which reads the changed sessions again; a session with no transcript left is not read again. With
-`--until`, a session that also holds copied calls of later days keeps its ticket total until a
-correction without `--until`, or until the session itself grows.
+`--until`, a session that also holds copied calls of later days, in its own file or a helper's,
+keeps its ticket total until a correction with a later `--until` or without one covers those
+days, or until the session itself grows. A session that is read again follows the collector's
+rule: a copied call whose original no run has read is not in its ticket total, while the day rows
+keep the stored one.
 `route-call` rows that repeat a helper's tool id in another session are counted in the output and
 stay; a copied row whose original was never collected is not among them. `--apply`
 first copies the states, the checkpoint and the length of `records.jsonl` to
