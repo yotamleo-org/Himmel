@@ -7,7 +7,7 @@ set -u
 
 limit=60
 export KP=BETA
-want_at_42d75df23a_without_digest="c37ad00d41da646d530cfbed8580c15673a78cb801381ea6a0ece078b288db7c"
+want="c37ad00d41da646d530cfbed8580c15673a78cb801381ea6a0ece078b288db7c"
 
 . scripts/lib/prim.sh
 d="$(tmpdir)" || exit 1
@@ -50,9 +50,9 @@ fi
 jq -c 'del(.totals.design, .totals.build, .digest) | del(.legs[].leg_kind)' "$d/tickets.jsonl" > "$d/compared.jsonl"
 got="$(sha256sum < "$d/compared.jsonl" | cut -d' ' -f1)"
 echo "usage-compute finished inside ${limit}s: $(jq -s length "$d/tickets.jsonl") ticket records"
-echo "records sha256, old code: $want_at_42d75df23a_without_digest"
+echo "records sha256, code of 42d75df23a, without digest and the added fields: $want"
 echo "records sha256, this ref: $got"
-if [ "$got" != "$want_at_42d75df23a_without_digest" ]; then
+if [ "$got" != "$want" ]; then
     echo "EVIDENCE-CLAIM fails: the records differ from the old code's"
     exit 1
 fi
