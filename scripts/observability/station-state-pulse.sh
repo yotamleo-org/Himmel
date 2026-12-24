@@ -261,11 +261,19 @@ step_chief_load() {
 }
 
 step_board() {
-    local repo="$1" doc="$2" board
+    local repo="$1" doc="$2" board out rc why="board too slow, not refreshed"
     board=(node "$repo/scripts/handover/chief-kit/board.mjs")
     [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
     if [ -z "$doc" ]; then step_no_doc board_json; return 0; fi
-    step_run board_json 120 "${board[@]}" --doc "$doc"
+    out="$(TICK_DOCTOR_TTL_MIN=0 "$TO" 120 "${board[@]}" --doc "$doc" 2>&1 </dev/null)"; rc=$?
+    { printf '== %s board_json rc=%s\n' "$(date -u +%FT%TZ)" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    case "$rc" in
+        3|124)
+            printf '== %s board_json skipped: %s\n' "$(date -u +%FT%TZ)" "$why" >> "$LOG" 2>/dev/null
+            state_health_skip "$HEALTH_DIR" board_json "" "$why" || FAILED="${FAILED:+$FAILED; }board_json skip-unwritable"
+            ;;
+        *) step_done board_json "$rc" "$(printf '%s' "$out" | tail -n 5)" ;;
+    esac
 }
 
 cmd_run() {

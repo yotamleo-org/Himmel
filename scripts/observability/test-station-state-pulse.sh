@@ -14,7 +14,7 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 export HIMMEL_STATE_HEALTH_ALLOW_DIR="$W" HIMMEL_TEST_FIXTURE=1
 export JIRA_PROJECT_KEY=ACME
-unset HIMMEL_JIRA_MIRROR
+unset HIMMEL_JIRA_MIRROR TICK_DOCTOR_TTL_MIN
 COPY="$HOME/.himmel/state/jira-mirror/ACME"
 # shellcheck source=../lib/state-health.sh
 . "$REPO_ROOT/scripts/lib/state-health.sh"
@@ -405,7 +405,7 @@ out="$(PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
 check "28 status prints its last-write time where date has no -d" "$(printf '%s' "$out" | grep -cE 'last write: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)')" 1
 rm -f "$SC_ENABLED" "$PULSE_STATE_DIR/state-pulse.log"
 
-fresh; ALERT_RC=3 BOARD_RC=3 run_pulse
+fresh; ALERT_RC=3 BOARD_RC=1 run_pulse
 check "29 a failing alert call leaves the failed run at exit 1" "$rc" 1
 contains "29 and says on stderr that the alert was not delivered" "$out" "the alert call failed rc=3"
 fresh; ALERT_RC=3 run_pulse
@@ -533,5 +533,25 @@ echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; echo bbb > "$W/head"; pr
 fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; run_pulse
 contains "41 the sync after a merge is not touched by the setting" "$calls" "sync --files"
 rm -f "$CFG" "$SINCE"
+
+for p in board usage; do
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\necho "%s ttl=${TICK_DOCTOR_TTL_MIN-unset}" >> "$PULSE_CALLS"\nexit "${PROBE_%s_RC:-0}"\n' "$p" "$p" > "$W/probe-$p"
+    chmod +x "$W/probe-$p"
+done
+probe_run() { fresh; rm -rf "$PULSE_STATE_DIR/usage"; rm -f "$PULSE_STATE_DIR/state-pulse.log"; out="$(PROBE_board_RC="$1" PULSE_BOARD="$W/probe-board" PULSE_USAGE="$W/probe-usage" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
+for n in 3 124; do
+    probe_run "$n"
+    check "42 a board exit $n does not fail the pulse" "$rc" 0
+    lacks "42 board exit $n sends no alert" "$calls" "alert fail"
+    contains "42 board exit $n is a skip with its reason" "$(cat "$H/board_json.json" 2>/dev/null)" '"note":"skipped:board too slow, not refreshed"'
+    contains "42 board exit $n is never good" "$(cat "$H/board_json.json" 2>/dev/null)" '"last_ok_ts":0'
+    contains "42 board exit $n is in the pulse log" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "board_json skipped: board too slow"
+done
+probe_run 1
+check "43 control: a board exit 1 still fails the pulse" "$rc" 1
+contains "43 and alerts" "$calls" "alert fail station-pulse board_json rc=1"
+contains "44 the board is started with no doctor in its tick" "$calls" "board ttl=0"
+contains "44 and no other step is" "$calls" "usage ttl=unset"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
