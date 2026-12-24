@@ -425,6 +425,22 @@ existing target, or `~/.agents/skills` is absent with no link), and `WARN` when 
 skills link, holds a dangling own or `KEPT` foreign link, misses an explicit registry target, holds a
 `NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check` exits with any status other than 0 or 1).
 
+The same row also checks the optional working-principles block (`adopt.sh --with-user-rules`) in
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Its lines start with `rules:`.
+It asks the installer's own functions in dry-run mode, writes nothing and prints no line of a rules file.
+
+| State | Row |
+|---|---|
+| no set-up home lacks the block | `OK` |
+| the block was chosen and a set-up home lacks it | `WARN` naming the file, with a command that adds only the block |
+| a set-up home lacks it and no install record says it was chosen | `INFO` |
+| the installer leaves the file alone: principles written by hand, a changed block, a link, a read-only or unreadable file | `INFO` saying what is there |
+
+The block counts as chosen when the install record (`~/.himmel/provenance.jsonl`) holds an `insert` row for it
+after the last uninstall. A block without such a row does not count, and neither does a row for one of the two
+former texts: the installer once added the block without asking. The named command adds only the block.
+`adopt.sh --scope user --with-user-rules` adds it too, but also wires the user-scope hooks and plugins.
+
 ## Smoke
 
 `bash scripts/t3/antigravity-profiles.sh --smoke [--profile design]`, run after setup, prints one line per
