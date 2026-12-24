@@ -229,6 +229,9 @@ rows, in the ticket totals (main and helper files) and in the `route-call` rows 
 or Task call is no new helper call). A copied tool block still moves the last-tool cursor, so
 the first new call of the continued file has the right phase. `copies` in the state is the
 number of copied records left out; a state without the field has left out none.
+Two limits: a call counts nowhere when its original was deleted, or lies outside `--projects`,
+before any run read it; and `reread-report.sh` also takes a record with another `sessionId` for a
+copy, which the collector and the correction don't.
 
 The first run with that rule writes its day to `<store>/copies-counted-until` (a new store
 gets `0000-00-00`) and no later run changes it. Up to that day the Cost page and the Morning
@@ -259,6 +262,9 @@ these as "decided by name". When T3 moves a session file to another folder, the 
 older places are left out: only the one at the present place counts, or the longest if there is
 none yet, and the file is read where it lies now. A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.
+A helper file name that stands under two parents is left out of the correction, and the output
+counts those names. When a thread's main file is deleted while one of its helper files stays, the
+copies no longer hold its calls.
 
 The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own
 row program) in one staged commit, so a stop leaves the old or the new store, and the next run
