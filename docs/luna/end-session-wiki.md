@@ -150,7 +150,7 @@ Pick whichever control matches your scope.
 CLAUDE_END_SESSION_WIKI=0 claude
 ```
 
-Accepted off-values (case-insensitive): `0`, `false`. `opt-in` (case-insensitive) is the third mode, described next. Anything else (including unset) leaves the hook enabled.
+Accepted off-values (case-insensitive): `0`, `false`. `opt-in` (case-insensitive, also written `optin`, `opt_in` or `opt in`) is the third mode, described next. Anything else (including unset) leaves the hook enabled.
 
 **Capture only chosen projects:**
 
@@ -160,7 +160,7 @@ Set `CLAUDE_END_SESSION_WIKI=opt-in` once, in the `env` block of your user-scope
 { "enabled": true }
 ```
 
-A missing file, an absent `enabled` key, `false`, a string `"true"` or a file that is not valid JSON means no capture, and the log says `skipped: opt-in mode, repo not opted in`. The vault targeting (`vault_path`, `vault`, the `~/.claude/luna-vaults.json` registry, `LUNA_VAULT_PATH`) is unchanged, so an opted-in repo is captured into its configured vault. `/end-session-wiki-setup` offers this mode and writes `"enabled": true` for you.
+A missing file, an absent `enabled` key, a string `"true"` or a file that is not valid JSON means no capture, and the log says `skipped: opt-in mode, repo not opted in`. `false` means no capture too, logged as `skipped: config disabled`. The vault targeting (`vault_path`, `vault`, the `~/.claude/luna-vaults.json` registry, `LUNA_VAULT_PATH`) is unchanged, so an opted-in repo is captured into its configured vault. `/end-session-wiki-setup` offers this mode and writes `"enabled": true` for you.
 
 **Repo config (persistent, per-repo):**
 

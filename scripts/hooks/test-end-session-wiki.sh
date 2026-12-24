@@ -1383,6 +1383,10 @@ check_mode "mode opt-in, enabled as the string \"true\": not captured" opt-in '{
 check_mode "mode opt-in, invalid config JSON: not captured" opt-in '{not json' 0 "skipped: opt-in mode, repo not opted in"
 check_mode "mode opt-in, enabled:true: captured" opt-in '{"enabled":true}' 1
 check_mode "mode OPT-IN (any case), enabled:true: captured" OPT-IN '{"enabled":true}' 1
+for spelling in optin opt_in "Opt In"; do
+    check_mode "mode $spelling means opt-in: no config, not captured" "$spelling" - 0 "skipped: opt-in mode, repo not opted in"
+done
+OPT_IN_MODE=1 check_mode "a stray OPT_IN_MODE in the environment changes nothing: captured" - - 1
 
 SB="$(make_sandbox)"
 mkdir -p "$SB/other"

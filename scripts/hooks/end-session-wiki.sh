@@ -198,6 +198,7 @@ for dep in jq curl git; do
     fi
 done
 
+OPT_IN_MODE=0
 if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
     env_lower="$(printf '%s' "$CLAUDE_END_SESSION_WIKI" | tr '[:upper:]' '[:lower:]')"
     if [ "$env_lower" = "0" ] || [ "$env_lower" = "false" ]; then
@@ -205,10 +206,9 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
         HOOK_OK=1
         exit 0
     fi
-    [ "$env_lower" = "opt-in" ] && OPT_IN_MODE=1
+    case "$env_lower" in opt-in|opt_in|optin|"opt in") OPT_IN_MODE=1 ;; esac
 fi
 
-OPT_IN_MODE="${OPT_IN_MODE:-0}"
 CFG_OPTED_IN="false"
 CFG_ENABLED="true"
 CFG_DRY_RUN="false"

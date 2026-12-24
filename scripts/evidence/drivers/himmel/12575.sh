@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With CLAUDE_END_SESSION_WIKI=opt-in a session is captured only from a repo whose config sets "enabled": true, into that repo's configured vault; a repo with no config is not captured, unset still captures everywhere and 0 still captures nothing.
 # not-shown: a live Claude Code session end, which the sandbox has no model to run, and the interactive setup command
-# mutate: scripts/hooks/end-session-wiki.sh:256
+# mutate: scripts/hooks/end-session-wiki.sh::if [ "$OPT_IN_MODE" = "1" ] && [ "$CFG_OPTED_IN" != "true" ]; then::+3
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 for dep in jq curl git; do command -v "$dep" >/dev/null 2>&1 || fail "$dep is not on PATH"; done
 hook="$PWD/scripts/hooks/end-session-wiki.sh"
 
-w="$(mktemp -d "${TMPDIR:?}/ev-12575.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+w="$(mktemp -d "${TMPDIR:-/tmp}/ev-12575.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"line one\nline two"}]}}' >"$w/transcript.jsonl"
