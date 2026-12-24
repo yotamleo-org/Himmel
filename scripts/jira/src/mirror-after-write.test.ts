@@ -17,7 +17,7 @@ vi.mock('./operations/create.js', async (original) => ({
 }));
 
 if (!basename(homedir()).startsWith('jira-test-home-')) {
-  throw new Error('this test deletes the mirror under HOME: run it with vitest in scripts/jira, or with bun test from the repository root');
+  throw new Error('this test deletes the mirror under HOME: run it with vitest in scripts/jira');
 }
 
 const root = join(homedir(), '.himmel', 'state', 'jira-mirror', 'ACME');
