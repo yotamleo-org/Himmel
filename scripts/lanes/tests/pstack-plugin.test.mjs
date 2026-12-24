@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync, lstatSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { resolveProfile } from '../plugin-profiles.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -111,9 +111,14 @@ test('every vendored file matches the byte-verified pinned inventory', () => {
   const manifest = JSON.parse(readFileSync(join(PLUGIN, 'vendor-hashes.json'), 'utf8'));
   assert.equal(manifest.pin, PIN);
   const files = ['LICENSE'];
+  const installed = join('skills', 'statechart', 'scripts', 'node_modules');
+  const tracked = spawnSync('git', ['ls-files', '--', installed], { cwd: PLUGIN, encoding: 'utf8' });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  assert.equal(tracked.stdout, '', `${installed}: installed packages must not be tracked`);
   for (const folder of ['skills', 'docs']) {
     for (const name of readdirSync(join(PLUGIN, folder), { recursive: true })) {
       const path = join(folder, name);
+      if (path === installed || path.startsWith(installed + sep)) continue;
       const stat = lstatSync(join(PLUGIN, path));
       assert.ok(!stat.isSymbolicLink(), `${path}: symlink not in pinned inventory`);
       if (stat.isFile()) files.push(path);
