@@ -242,9 +242,125 @@ t3m_require_telegram() {
     case "$v" in set) return 0 ;; open) return 1 ;; *) return 2 ;; esac
 }
 
+_t3m_chief_py='
+import json, os, re, sqlite3, subprocess, sys
+from urllib.parse import quote
+mode = sys.argv[1]
+KEY = r"[A-Z][A-Z0-9]+-[0-9]+"
+def repo(checkout, home):
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": home}
+    url = subprocess.run(["git", "-C", checkout, "config", "--get", "remote.origin.url"], env=env, capture_output=True, text=True, timeout=5).stdout.strip()
+    m = re.search(r"[:/]([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$", url)
+    return (m.group(1) + "/" + m.group(2)).lower()
+def chief(home, checkout, session):
+    con = sqlite3.connect("file:" + quote(home + "/.t3/userdata/statev2.sqlite") + "?mode=ro", uri=True, timeout=2.0)
+    threads = set(con.execute(
+        "SELECT t.thread_id, t.provider_instance_id FROM orchestration_v2_projection_provider_threads p "
+        "JOIN orchestration_v2_projection_threads t ON t.active_provider_thread_id = p.provider_thread_id "
+        "WHERE json_extract(p.payload_json, ?) = ?", ("$.nativeThreadRef.nativeId", session)))
+    with open(home + "/.himmel/state/cp/chief-target.json") as fh:
+        doc = json.load(fh)
+    if doc["v"] is True or doc["v"] != 1 or not isinstance(doc["chiefs"], dict) or len(threads) != 1:
+        return False
+    thread, instance = threads.pop()
+    here = repo(checkout, home)
+    print(instance or "")
+    return any(
+        e.get("mode") == "t3"
+        and e.get("state") == "active"
+        and e.get("threadId") == thread
+        and str(e.get("nwo")).lower() == here
+        for e in doc["chiefs"].values())
+def text(*values):
+    return all(isinstance(v, str) and v.strip() for v in values)
+def sha(v):
+    return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+def filled(v, ok):
+    return isinstance(v, list) and len(v) > 0 and all(ok(x) for x in v)
+def is_key(v):
+    return isinstance(v, str) and re.fullmatch(KEY, v) is not None
+def release_row(r):
+    return (text(r["id"], r["kind"], r["ts"], r["mac"]) and isinstance(r["prev"], str)
+            and (r["decision"] is None or text(r["decision"])) and ("keys" not in r or filled(r["keys"], text)))
+def ruling_row(r):
+    return (type(r["id"]) is int and r["id"] >= 0 and text(r["date"], r["line"], r["path"], r["status"])
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["date"]) and "\n" not in r["line"]
+            and re.fullmatch(r"in-force|done|superseded-by [0-9]+", r["status"])
+            and (r.get("topic") is None or re.fullmatch(r"[A-Za-z0-9._-]+", r["topic"]))
+            and ("kind" not in r or r["kind"] in ("rule", "disposition"))
+            and ("tickets" not in r or filled(r["tickets"], is_key))
+            and (r.get("kind") != "disposition" or "tickets" in r)
+            and ("replaces" not in r or filled(r["replaces"], lambda x: type(x) is int and 0 <= x < r["id"]))
+            and ("reserved" not in r or r["reserved"] is True))
+def rows(path, whole):
+    with open(path, encoding="utf-8") as fh:
+        out = [json.loads(line) for line in fh if line.strip()]
+    if not all(whole(r) for r in out):
+        raise ValueError(path)
+    return out
+def ruled(bucket, number, key):
+    last = {r["id"]: r for r in rows(bucket + "/specs/decisions/rulings-in-force.jsonl", ruling_row)}
+    live = {i: r for i, r in last.items() if r["status"] == "in-force" and "reserved" not in r}
+    try:
+        with open(bucket + "/specs/decisions/closed-keys.txt", encoding="utf-8") as fh:
+            closed = {line.split("#")[0].strip() for line in fh}
+    except FileNotFoundError:
+        closed = set()
+    tickets = live[number].get("tickets", [])
+    if any(number in r.get("replaces", []) for r in live.values()):
+        return False
+    if live[number].get("kind") == "disposition" and set(tickets) <= closed:
+        return False
+    return key in tickets
+def operator_only(ticket, at, marks):
+    own = [m for m in marks if ticket in m.get("keys", [])]
+    station = [m for m in marks if "keys" not in m and m["ts"] <= at]
+    return any(m.get("signer") != "chief" for m in own[-1:] + station[-1:])
+def signed(bucket, work, key):
+    root = bucket + "/release/"
+    declared = {d: rows(root + d + "/operator.jsonl", release_row) for d in sorted(os.listdir(root)) if os.path.exists(root + d + "/release.json")}
+    named = [r for r in declared[work[2:work.rindex("-")]] if r["id"] == work]
+    every = [r for d in declared.values() for r in d]
+    if len(named) != 1 or any(r.get("supersedes") == work for r in every):
+        return False
+    r = named[0]
+    if r["kind"] not in ("spec", "spec-review") or (r["decision"] is None) != (r["kind"] == "spec-review"):
+        return False
+    if key not in r.get("keys", []) or not text(r.get("spec_path")) or not sha(r.get("spec_sha256")):
+        return False
+    if r.get("plan_path") is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
+        return False
+    marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=lambda m: m["ts"])
+    by_operator = r.get("operator_keys", []) if r.get("signer") == "operator" else []
+    return not any(operator_only(k, r["ts"], marks) for k in r["keys"] if k not in by_operator)
+def work(bucket, name, key):
+    return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else signed(bucket, name, key)
+sys.exit(0 if (chief if mode == "chief" else work)(*sys.argv[2:5]) else 3)
+'
+
+_t3m_account_home() {
+    local py
+    py=$(_t3m_bin python3) || return 1
+    "$py" -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)'
+}
+
+_t3m_ask() {
+    local py
+    py=$(_t3m_bin python3) || return 1
+    "$py" -I -c "$_t3m_chief_py" "$@" 2>/dev/null
+}
+
 t3m_caller_is_chief() {
+    local home inst
     declare -F chief_worker >/dev/null 2>&1 || return 1
     if chief_worker; then return 1; fi
-    if [ "${1:-}" = chief ] && [ "${2:-}" = 1 ]; then return 0; fi
-    return 1
+    [ "${1:-}" = 1 ] || return 1
+    t3m_id_wellformed "${2:-}" || return 1
+    home=$(_t3m_account_home) && [ -n "$home" ] || return 1
+    inst=$(_t3m_ask chief "$home" "$3" "$2") || return 1
+    [ -n "$inst" ] || return 1
+    t3m_instance_is_maintainer "$inst" "$home/.t3/userdata/settings.json"
+    [ "$?" = 1 ]
 }
+
+t3m_signed_work() { _t3m_ask work "$1" "$2" "$3"; }

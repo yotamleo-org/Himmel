@@ -3544,18 +3544,50 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
 
-**Chief control (Decisions 2005, 2006).** The guard has one allow, rule
+**Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
 onto `claudeAgent_maintainer-hooks`, and `t3_thread_send` to a thread on it. A
 launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
 `isolation` `worktree`), no remote environment, and carry the
-`> **Maintainer:** hook-edit — <reason>` line and the RETASK (maintainer) marker
-line in its prompt; the instance must be present, enabled and hash-verified. The
-chief is a caller whose `agy_lane_role` is `chief`, whose hook chain holds exactly
-one process classed `agy` or `claude` (the chief's own, so an unmarked `claude`
-or `agy` started below it is refused), who is not a chief worker or judge, and
-who is not a maintainer session. No env var, file, title or instance name makes a
-chief; the registered-chief proof of Decision 2006 arrives in a later slice.
+`> **Maintainer:** hook-edit — <reason>` line, the RETASK (maintainer) marker
+line and exactly one signed-work line in its prompt; the instance must be present,
+enabled and hash-verified. The signed-work line names the work and its ticket:
+
+- `> **Signed work:** O-v<version>-<number> <KEY>`: the one row with that id in the
+  ledger of that release, complete, of kind `spec` with a decision or `spec-review`
+  with `decision` null, whose `keys` hold the ticket and which no row of any declared
+  release of the bucket supersedes. A release is declared by its `release.json`; other
+  release folders are ignored. A paper signed by the chief does not count while a
+  `spec-signer` mark says that only the operator signs one of its tickets, or when a
+  station-wide mark was in force at its signature; or
+- `> **Signed work:** decision <number> <KEY>`: the last row of the number in
+  `rulings-in-force.jsonl` is `in-force`, not `reserved`, and its `tickets` hold the
+  ticket; no decision in force names it under `replaces`, and it is not a disposition
+  whose tickets are all in `closed-keys.txt`.
+
+Anything else is denied under `maintainer-chief-unsigned`, also when any row of the
+record is broken: no JSON, or without the fields every row of that record has. The
+records are those of the one user and bucket the GO check takes for this checkout. The
+guard does not check that the message asks for that
+work or that the paper's file still has the signed content. A send needs no such line.
+
+On every harness the caller is the chief when all of this holds:
+
+- the hook input has no field `agent_id` (the field, `null` included, means a subagent);
+- exactly one agent process (`claude`, `codex` or `agy`) stands above the hook, up to
+  process 1, so a second agent started below the chief is refused;
+- T3's database gives exactly one thread for the input's `session_id`, on a known
+  instance that is no maintainer instance;
+- `chief-target.json` is of version 1 (the number) and has an entry with that thread, `mode` `t3`,
+  `state` `active` and the repository of the guard's own checkout (its git `origin`).
+
+A maintainer session and a session marked as worker, judge or signer are refused before
+that; an Antigravity chief needs its profile and mark as well as the registration. The
+database, T3's settings and `chief-target.json` are the ones under the account's home directory in the
+system's user list: `HOME`, `T3CODE_HOME`, `T3M_DB` and `CP_STATE_DIR` do not move them.
+What cannot be read is a no. Linux only: without `/proc` the answer is no. This guards
+against mistakes, not against forging: every agent runs as the same user and can write
+the files it reads.
 The operator sets `HIMMEL_HOOK_INTEGRITY_BYPASS_OK` (and may set
 `HIMMEL_MAINTAINER_ACTION`) in that instance's environment so a launched worker's
 hooks inherit the bypass. For the chief's allowed launch those two names, spelled
