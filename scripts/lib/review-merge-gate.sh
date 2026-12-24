@@ -223,7 +223,8 @@ const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
-const carry = rowCarry ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
+const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
+const carry = rowCarry && recs.some(realGo) ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
@@ -268,7 +269,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
-    if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
+    if (realGo(o))
         out.push(["@judge-go", str(o.branch), str(o.source)].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
     if (o.kind === "dependabot-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
         out.push(["@dependabot-go", str(o.branch), str(o.source), Number.isInteger(o.pr) ? String(o.pr) : ""].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
@@ -278,7 +279,7 @@ process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 }
 
 _crg_carry_head() {
-    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior
+    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior merged
     common=$(git rev-parse --git-common-dir 2>/dev/null) || return 0
     [ -d "$common/cr-review-rounds" ] || return 0
     meta=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName,baseRefOid 2>/dev/null </dev/null) || return 0
@@ -290,7 +291,8 @@ _crg_carry_head() {
     prior=$(sed -n '1p' "$file" 2>/dev/null) || return 0
     grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' <<<"$prior" || return 0
     [ "$prior" != "$head" ] || return 0
-    bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$base" "$prior" "$head" >/dev/null 2>&1 </dev/null || return 0
+    merged=$(bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$prior" "$head" 2>/dev/null </dev/null) || return 0
+    git merge-base --is-ancestor "$merged" "$base" 2>/dev/null || return 0
     printf '%s' "$prior"
 }
 
