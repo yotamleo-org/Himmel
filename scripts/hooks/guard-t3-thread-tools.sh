@@ -244,7 +244,7 @@ chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
 
 chief_nearest_ok() {
-    local pid="${BASHPID:-$$}" n=0 count=0 st ppid kind exe comm
+    local pid="${BASHPID:-$$}" n=0 count=0 below="" st ppid kind exe comm
     [ -d /proc/self ] || { printf 0; return 0; }
     while :; do
         n=$((n + 1))
@@ -257,6 +257,8 @@ chief_nearest_ok() {
         case "$ppid" in '' | *[!0-9]*) printf 0; return 0 ;; esac
         # shellcheck disable=SC2218  # defined by the go-gate.sh load_go_gate sourced
         kind=$(_go_agy_kind /proc "$pid")
+        if [ "$below" = claude ] && [ "$kind" != t3code ]; then printf 0; return 0; fi
+        below="$kind"
         case "$kind" in
             agy | claude) count=$((count + 1)) ;;
             other)
@@ -267,7 +269,7 @@ chief_nearest_ok() {
         if [ "$pid" = 1 ] || [ "$ppid" = 0 ]; then break; fi
         pid="$ppid"
     done
-    if [ "$count" = 1 ]; then printf 1; else printf 0; fi
+    if [ "$count" = 1 ] && [ "$below" != claude ]; then printf 1; else printf 0; fi
 }
 
 caller_session() {
@@ -378,7 +380,7 @@ if [ "$needs_lib" = 1 ]; then
             fi
             work=$(jq -r --arg t "$t3_tool" '
                 (if $t == "t3_thread_launch" then .tool_input.message else .tool_input.task end)
-                | [split("\n")[] | select(contains("**Signed work:**"))]
+                | [split("\n")[] | select(startswith("> **Signed work:**"))]
                 | if length == 1 then .[0] else "" end
                 | capture("^> \\*\\*Signed work:\\*\\* (?<w>O-v[0-9][0-9.]*-[0-9]+|decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
                 | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
@@ -386,8 +388,10 @@ if [ "$needs_lib" = 1 ]; then
             # shellcheck disable=SC1091
             work_root=$(. "$here/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$here/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
             work_scope=$(go_verdict_scope "$here/../.." 2>/dev/null) || work_scope=""  # swallow-ok: an empty scope refuses below
+            held=""
             if [ -z "$work" ] || [ -z "$work_root" ] || [ -z "$work_scope" ] \
-                || ! t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"; then
+                || ! held=$(t3m_signed_work "$work_root/$work_scope" "${work%%$'\t'*}" "${work#*$'\t'}"); then
+                [ -z "$held" ] || refuse "$tool by the chief (rule maintainer-chief-unsigned)" "the chief signed this paper, and only the operator signs for $held. The operator can start this thread themselves in T3." maintainer-chief-unsigned
                 refuse "$tool by the chief (rule maintainer-chief-unsigned)" "a chief launch on claudeAgent_maintainer-hooks names its work and ticket in exactly one line, \"> **Signed work:** O-v<version>-<number> <KEY>\" or \"> **Signed work:** decision <number> <KEY>\". The paper must be signed for that ticket and not superseded in the release ledger, or the decision in force for it in rulings-in-force.jsonl." maintainer-chief-unsigned
             fi
             chief_maint_ok=1

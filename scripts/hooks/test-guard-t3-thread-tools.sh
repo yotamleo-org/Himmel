@@ -735,7 +735,7 @@ AGY_LIVE=0
 run_as() {
     local kind="$1" name="$2" want="$3" grep_for="$4" payload="$5" hook="${6:-$HOOK}" rc out n=0 order agent step i=0
     case "$kind" in
-        chief | lone-worker | claude* | codex) if [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi ;;
+        chief | lone-worker | claude* | detached-claude | codex) if [ "$AGY_LIVE" != 1 ]; then echo "skip $name: needs Linux /proc and setsid"; return; fi ;;
         bare) [ "$AGY_LIVE" = 1 ] || kind=none ;;
     esac
     if [ "$kind" = chief ]; then
@@ -755,6 +755,9 @@ run_as() {
         lone-worker)
             setsid -f "$AGYT/bin/t3code" -c '"$1" -c "$2" agy --gemini-dir "$3"; :' \
                 t3code "$AGYT/bin/agy" "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" "$AGYT/home/$AGY_WORKER_HEX" </dev/null >/dev/null 2>&1
+            while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
+        detached-claude)
+            setsid -f "$AGYT/bin/claude" -c "bash '$hook' < '$AGYT/payload' 2> '$AGYT/err' >/dev/null; echo \$? > '$AGYT/rc'" </dev/null >/dev/null 2>&1
             while [ ! -s "$AGYT/rc" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done ;;
         claude* | codex | bare)
             step="$AGYT/leaf.sh"
@@ -1162,6 +1165,7 @@ for p in LC DC SC; do
     for pair in claude+codex claude+claude; do
         run_as "$pair" "A3: the chief's session below $pair is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$REG_HOOK"
     done
+    run_as detached-claude "A4: the chief's session on a claude that T3 Code did not start is refused ($p)" 2 "$say" "$(as S-chief "${!p}")" "$REG_HOOK"
     run_as claude "N1: a sub-chief is refused ($p)" 2 "$say" "$(as S-sub "${!p}")" "$REG_HOOK"
     run_as claude "N2: a lead is refused ($p)" 2 "$say" "$(as S-lead "${!p}")" "$REG_HOOK"
     run_as claude "N3: a worker's own session is refused ($p)" 2 "$say" "$(as S-worker "${!p}")" "$REG_HOOK"
@@ -1226,6 +1230,7 @@ for p in LC DC; do
     run_as chief "W1: a signed paper with its ticket is allowed ($p)" 0 - "${!p}"
     run_as chief "W1: a paper signed after a review with its ticket is allowed ($p)" 0 - "$(work "${!p}" "$SW O-v1-0010 WIDGET-1")"
     run_as chief "W1: a decision in force with its ticket is allowed ($p)" 0 - "$(work "${!p}" "$SW decision 77 WIDGET-1")"
+    run_as chief "W1: a good line and a sentence that names the marker is allowed ($p)" 0 - "$(work "${!p}" "$WORK_LINE"$'\n'"The line **Signed work:** above names the paper.")"
     while IFS='|' read -r why line; do
         run_as chief "W2: $why is refused ($p)" 2 "$UNSIGNED_SAYS" "$(work "${!p}" "$line")"
     done <<EOF
@@ -1265,6 +1270,26 @@ EOF
     run_as chief "W2 control: the same after the mark is lifted is allowed ($p)" 0 - "${!p}"
     { jq -c 'if .id == "O-v1-0002" then . + {signer: "operator", operator_keys: ["WIDGET-1"]} else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}'; } > "$LEDGER"
     run_as chief "W2 control: a marked ticket the operator signed is allowed ($p)" 0 - "${!p}"
+    for keys in '"WIDGET-10"' '{"WIDGET-1":1}'; do
+        { jq -c --argjson k "$keys" 'if .id == "O-v1-0002" then . + {signer: "operator", operator_keys: $k} else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-1"]}'; } > "$LEDGER"
+        run_as chief "W2: a marked ticket with operator_keys $keys is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    done
+    for later in '["O-v1-0002"]' '{"id":"O-v1-0002"}' '""' false; do
+        { cat "$LEDGER.keep"; paper O-v1-0030 spec "{\"supersedes\":$later}"; } > "$LEDGER"
+        run_as chief "W2: a paper beside a row with supersedes $later is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    done
+    { cat "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-9"]}'; } > "$LEDGER"
+    run_as chief "W2: a mark on the parent ticket is refused and named ($p)" 2 "only the operator signs for WIDGET-9" "${!p}"
+    run_as chief "W2: that refusal says who can start the thread ($p)" 2 "The operator can start this thread themselves in T3" "${!p}"
+    signer O-v1-0021 03 chief '{"keys":["WIDGET-9"]}' >> "$LEDGER"
+    run_as chief "W2 control: the same after that mark is lifted is allowed ($p)" 0 - "${!p}"
+    printf 'Tickets: WIDGET-1, WIDGET-8\n' > "$TMP/header.md"
+    { jq -c --arg s "$TMP/header.md" 'if .id == "O-v1-0002" then .spec_path = $s else . end' "$LEDGER.keep"; signer O-v1-0020 02 operator '{"keys":["WIDGET-8"]}'; } > "$LEDGER"
+    run_as chief "W2: a mark on a ticket only in the paper's header is refused and named ($p)" 2 "only the operator signs for WIDGET-8" "${!p}"
+    { cat "$LEDGER.keep"; signer O-v1-0020 00 operator '{"ts":"yesterday"}'; } > "$LEDGER"
+    run_as chief "W2: a station-wide mark whose time is no time is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
+    jq -c 'if .id == "O-v1-0002" then del(.plan_path) else . end' "$LEDGER.keep" > "$LEDGER"
+    run_as chief "W2: a paper that does not say whether it has a plan is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
     { cat "$LEDGER.keep"; signer O-v1-0020 00 operator; } > "$LEDGER"
     run_as chief "W2: a paper signed under a station-wide mark is refused ($p)" 2 "$UNSIGNED_SAYS" "${!p}"
     { cat "$LEDGER.keep"; signer O-v1-0020 02 operator; } > "$LEDGER"

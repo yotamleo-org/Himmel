@@ -3553,20 +3553,24 @@ launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
 line and exactly one signed-work line in its prompt; the instance must be present,
 enabled and hash-verified. The signed-work line names the work and its ticket:
 
+A sentence that only mentions the marker is no such line.
+
 - `> **Signed work:** O-v<version>-<number> <KEY>`: the one row with that id in the
   ledger of that release, complete, of kind `spec` with a decision or `spec-review`
   with `decision` null, whose `keys` hold the ticket and which no row of any declared
   release of the bucket supersedes. A release is declared by its `release.json`; other
   release folders are ignored. A paper signed by the chief does not count while a
-  `spec-signer` mark says that only the operator signs one of its tickets, or when a
-  station-wide mark was in force at its signature; or
+  `spec-signer` mark in force says that only the operator signs some ticket, whether
+  or not the paper names it, or when a station-wide mark was in force at its
+  signature; or
 - `> **Signed work:** decision <number> <KEY>`: the last row of the number in
   `rulings-in-force.jsonl` is `in-force`, not `reserved`, and its `tickets` hold the
   ticket; no decision in force names it under `replaces`, and it is not a disposition
   whose tickets are all in `closed-keys.txt`.
 
 Anything else is denied under `maintainer-chief-unsigned`, also when any row of the
-record is broken: no JSON, or without the fields every row of that record has. The
+record is broken: no JSON, without the fields every row of that record has, or with a
+field the check reads in another form than its owner writes. The
 records are those of the one user and bucket the GO check takes for this checkout. The
 guard does not check that the message asks for that
 work or that the paper's file still has the signed content. A send needs no such line.

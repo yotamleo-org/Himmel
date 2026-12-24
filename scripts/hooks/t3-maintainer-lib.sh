@@ -281,7 +281,10 @@ def is_key(v):
     return isinstance(v, str) and re.fullmatch(KEY, v) is not None
 def release_row(r):
     return (text(r["id"], r["kind"], r["ts"], r["mac"]) and isinstance(r["prev"], str)
-            and (r["decision"] is None or text(r["decision"])) and ("keys" not in r or filled(r["keys"], text)))
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{3})?Z", r["ts"])
+            and (r["decision"] is None or text(r["decision"])) and ("keys" not in r or filled(r["keys"], text))
+            and (r.get("supersedes") is None or text(r["supersedes"]))
+            and ("operator_keys" not in r or r["operator_keys"] == [] or filled(r["operator_keys"], text)))
 def ruling_row(r):
     return (type(r["id"]) is int and r["id"] >= 0 and text(r["date"], r["line"], r["path"], r["status"])
             and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["date"]) and "\n" not in r["line"]
@@ -328,11 +331,16 @@ def signed(bucket, work, key):
         return False
     if key not in r.get("keys", []) or not text(r.get("spec_path")) or not sha(r.get("spec_sha256")):
         return False
-    if r.get("plan_path") is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
+    if r["plan_path"] is not None and not (text(r["plan_path"]) and sha(r.get("plan_sha256"))):
         return False
     marks = sorted((m for m in every if m["kind"] == "spec-signer"), key=lambda m: m["ts"])
     by_operator = r.get("operator_keys", []) if r.get("signer") == "operator" else []
-    return not any(operator_only(k, r["ts"], marks) for k in r["keys"] if k not in by_operator)
+    tickets = set(r["keys"]) - set(by_operator)
+    if r.get("signer") != "operator":
+        tickets |= {k for m in marks for k in m.get("keys", [])}
+    held = sorted(k for k in tickets if operator_only(k, r["ts"], marks))
+    print("".join(held[:1]))
+    return not held
 def work(bucket, name, key):
     return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else signed(bucket, name, key)
 sys.exit(0 if (chief if mode == "chief" else work)(*sys.argv[2:5]) else 3)
