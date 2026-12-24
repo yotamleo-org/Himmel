@@ -31,12 +31,12 @@ export STUB_DIR="$w" OWE_JIRA_CLI="$w/jira.sh"
 bash "$owe" add --bucket "$w" --chief demo --kind proof --key ACME-1 --text "prove the route" --metadata '{}' >/dev/null ||
     fail "cannot file the proof row"
 
-bash "$owe" close --bucket "$w" --chief demo --id o1 --proof-result OVERTAKEN >/dev/null 2>&1
+said="$(bash "$owe" close --bucket "$w" --chief demo --key ACME-1 --id o1 --proof-result OVERTAKEN 2>&1)"
 bare=$?
 closes="$(jq -rs '[.[] | select(.op == "close")] | length' "$w/owed.jsonl")" || fail "cannot read the ledger"
-echo "close without a ruling: exit $bare, closed rows: $closes"
+echo "close without a ruling: exit $bare, closed rows: $closes, said: $said"
 
-bash "$owe" close --bucket "$w" --chief demo --id o1 --proof-result OVERTAKEN --ruling "the route was removed" >/dev/null 2>&1
+bash "$owe" close --bucket "$w" --chief demo --key ACME-1 --id o1 --proof-result OVERTAKEN --ruling "the route was removed" >/dev/null
 rc=$?
 ledger="$(jq -rs '[.[] | select(.op == "close") | "\(.ref) \(.proof_result) ruled-by=\(.ruled_by): \(.ruling)"] | join(", ")' "$w/owed.jsonl")" ||
     fail "cannot read the ledger"
@@ -45,8 +45,11 @@ echo "close with a ruling: exit $rc"
 echo "ledger: ${ledger:-none}"
 echo "comment: ${comment:-none}"
 
-[ "$bare" -ne 0 ] && [ "$closes" = 0 ] || fail "a close without a ruling was not refused"
 [ "$rc" -eq 0 ] || fail "the close with a ruling was refused"
+case "$bare|$closes|$said" in
+    "2|0|"*"needs --ruling"*) ;;
+    *) fail "a close without a ruling was not refused for lacking the ruling" ;;
+esac
 [ "$ledger" = "o1 OVERTAKEN ruled-by=demo: the route was removed" ] || fail "the ledger line lacks the ruling or who ruled"
 case "$comment" in
     "PROOF o1 OVERTAKEN "????-??-??" ruled-by=demo: the route was removed") ;;
