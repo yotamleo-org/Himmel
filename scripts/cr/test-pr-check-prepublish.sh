@@ -329,7 +329,8 @@ OXLIST
         git clone -q --bare "$ox/tree" "$ox/public.git" && git clone -q "$ox/public.git" "$ox/template" &&
         git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
 
-    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib,jira/dist} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+        cp "$root/scripts/tests/core-spec-cli-stub.js" "$oxa/scripts/jira/dist/index.js" &&
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
@@ -1447,6 +1448,10 @@ cp "$helper" "$tmp/helper"
 printf 'core_spec_lines() { echo "FAIL one-reader-mark"; }\n' >> "$helper"
 refused
 has 'FAIL core: one-reader-mark'
+cp "$tmp/helper" "$helper"
+printf 'core_spec_lines() { echo "PASS NOT-CORE"; return 3; }\n' >> "$helper"
+refused
+has 'FAIL core: unread (the core gate helper exited 3)'
 cp "$tmp/helper" "$helper"
 for f in scripts/cr/pr-check-prepublish.sh scripts/lanes/worker-pr-open.sh scripts/handover/chief-kit/ready-check.sh; do
     if grep -q '^core_key()' "$root/$f"; then fail "$f defines its own core_key"; fi

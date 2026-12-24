@@ -138,8 +138,10 @@ core_spec_gate_range() (
     [ -f "$cli" ] || { echo "FAIL unread (no jira CLI at $cli)"; exit 1; }
     jira_run() { node "$cli" "$@" 2>&1; }
     core_lib=$_CORE_SPEC_LIB
-    out=$(core_spec_lines "$keys" "${paths%$'\n'}")
+    rc=0
+    out=$(core_spec_lines "$keys" "${paths%$'\n'}") || rc=$?
     [ -z "$out" ] || printf '%s\n' "$out"
+    [ "$rc" -eq 0 ] || { echo "FAIL unread (the core gate helper exited $rc)"; exit 1; }
     [ -n "$out" ] && ! grep -q -v '^PASS ' <<< "$out"
 )
 
