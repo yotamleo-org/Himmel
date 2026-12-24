@@ -48,7 +48,7 @@ function renderT3(t3) {
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;
   const more = t3.moreThreads ? `<p class="foot">${esc(tok(t3.moreThreads))} smaller threads are not listed.</p>` : "";
   return `<section class="card t3">${head}<span class="big">${usd(t3.usd)} ${mark(t3.mark)}</span></div>` +
-    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub basis">${esc(t3.basis)}</p>` +
+    `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub">Full T3 total, with the Claude dollars the phase table already counts: ${usd(t3.full)}</p><p class="sub basis">${esc(t3.basis)}</p>` +
     t3Table("By provider", "Provider", t3.providers) + t3Table("By vendor", "Vendor", t3.vendors || []) + t3Table("By model and plan", "Model · plan", t3.models) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
 }
 

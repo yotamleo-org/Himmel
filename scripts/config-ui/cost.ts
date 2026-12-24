@@ -171,10 +171,10 @@ const T3_THREAD_CAP = 30;
 export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
-  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
+  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; turns: number;
   providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string; reason?: string;
 };
-const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+const T3_EMPTY = { usd: null, full: null,mark: "nocount" as Mark, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
 const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
@@ -241,7 +241,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
   } catch { return null; } finally { db?.close(); }
 }
 
-type Priced = T3Turn & { usd: number | null; unpriced: boolean; inphase: boolean };
+type Priced = T3Turn & { usd: number | null; full: number | null;unpriced: boolean; inphase: boolean };
 const T3_RANK: Record<Mark, number> = { counted: 0, derived: 0, inphase: 1, unpriced: 1, nocount: 2 };
 
 function t3Line(id: string, name: string, ts: Priced[], total: number | null, extra: string[]): T3Line {
@@ -266,10 +266,11 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
-    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
-    const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
-    return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
+    const row = t.avail ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
+    const full = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
+    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && !row, inphase };
   });
+  const full = mine.some((t) => t.full != null) ? round(mine.reduce((a, t) => a + (t.full ?? 0), 0), 4) : null;
   const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
   const group = (key: (t: Priced) => string) => {
     const m = new Map<string, Priced[]>();
@@ -285,7 +286,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   const threads = [...group((t) => t.thread)].map(([id, ts]) =>
     t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map(t3ModelPlan))].sort())).sort(byBiggest);
   return {
-    state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
+    state: "ok", day: picked, days, usd: total, full, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
     turns: mine.length, providers, vendors, models, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
   };
 }

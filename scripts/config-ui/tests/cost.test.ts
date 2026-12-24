@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildFableByLogin, buildT3Section,buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -438,6 +438,16 @@ test("cost: T3 Code rows list usage, tokens and cost per provider for the day, f
   expect(t3.mark).toBe("unpriced");
   expect(t3.providers.find((p) => p.id === "cursor")!.name).toBe("Grok Build");
   expect(t3.providers.find((p) => p.id === "grok")!.note).toContain("1 of 1 turns carry no usage");
+});
+
+test("cost: the T3 card also shows the full day total, with the Claude sessions the phase table already counts", () => {
+  const { env } = makeT3Home(T3_TURNS, T3_TITLES);
+  const model = readCost(env);
+  const everything = buildT3Section(readT3Turns(env), T3_DAY).usd!;
+  expect(model.t3!.usd).toBe(0.44);
+  expect(everything).toBeGreaterThan(0.44);
+  expect(model.t3!.full).toBe(everything);
+  expect(renderCost(model, { open: [] })).toContain(`Full T3 total, with the Claude dollars the phase table already counts: $${everything.toFixed(1)}`);
 });
 
 test("cost: T3 Code rows list the day's threads biggest first, with the thread's title and no ticket key", () => {
