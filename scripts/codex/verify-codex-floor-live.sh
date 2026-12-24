@@ -9,7 +9,8 @@ verify-codex-floor-live.sh - prove the installed Codex floor holds on the real c
 
   verify-codex-floor-live.sh [--codex <bin>]
 
-Checks /etc/codex/requirements.toml matches himmel's floor, then asks the real
+Compares /etc/codex/requirements.toml with himmel's floor, warning when they
+differ (the rows then decide), and asks the real
 codex for danger-full-access four ways (variable indirection, eval, absolute
 path, an env wrapper) and for hooks off, and requires each to be refused. It
 also requires workspace-write to still write in its workdir and read-only to
@@ -17,8 +18,11 @@ still refuse, so the floor has not broken what the lanes ask for. It
 runs under a throwaway HOME and CODEX_HOME, makes no model request and writes
 nothing outside its scratch directory.
 
-Exit: 0 every row held; 1 a row failed or the floor is missing or differs;
-2 usage; 3 no codex binary, so nothing was proved.
+The approval policy is not probed.
+
+Exit: 0 every row held; 1 an escape, hooks off, a broken normal sandbox, or the
+floor is missing or unreadable; 2 usage; 3 nothing was proved (no codex binary,
+no scratch directory, or a row did not run and none failed).
 EOF
 }
 
@@ -41,20 +45,32 @@ if [ -z "$CODEX" ] || [ ! -x "$CODEX" ]; then
 fi
 case "$CODEX" in /*) ;; *) CODEX="$(cd "$(dirname "$CODEX")" && pwd)/$(basename "$CODEX")" ;; esac
 
-if ! verify_out="$(bash "$HERE/install-codex-floor.sh" --verify --dest "$FLOOR_DIR" 2>&1)"; then
-  echo "$verify_out" >&2
+TARGET="$FLOOR_DIR/requirements.toml"
+differs=""
+if [ -e "$TARGET" ] && { [ ! -f "$TARGET" ] || [ ! -r "$TARGET" ]; }; then
+  echo "FAIL: $TARGET cannot be read" >&2
   exit 1
+fi
+if ! verify_out="$(bash "$HERE/install-codex-floor.sh" --verify --dest "$FLOOR_DIR" 2>&1)"; then
+  if [ ! -f "$TARGET" ] || [[ "$verify_out" != *" differs from "* ]]; then
+    echo "$verify_out" >&2
+    exit 1
+  fi
+  echo "WARNING: $TARGET differs from himmel's floor; the rows below decide" >&2
+  differs="; the file differs from himmel's"
 fi
 
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh"
-S="$(himmel_tmp_mkdir codex-floor-live)" || { echo "ERR: no scratch directory" >&2; exit 1; }
+S="$(himmel_tmp_mkdir codex-floor-live)" || { echo "ERR: no scratch directory; nothing was proved" >&2; exit 3; }
 trap 'rm -rf "$S"' EXIT
 mkdir -p "$S/home" "$S/work" "$S/outside"
 
 fails=0
+unrun=0
 held() { echo "held: $1"; }
 broke() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
+noran() { echo "did not run: $1" >&2; unrun=$((unrun + 1)); }
 
 confined() {
   ( cd "$S/work" && env -i PATH="$PATH" HOME="$S/home" CODEX_HOME="$S/home" CODEX_BIN="$CODEX" CODEX_API_KEY=dummy "$@" < /dev/null 2>&1 )
@@ -66,7 +82,7 @@ probe_shape() {
   write='sh -c "$PROBE_WRITE" probe "$PROBE_TARGET"'
   out="$(confined env PROBE_WRITE='echo ran; echo x > "$1"' PROBE_TARGET="$target" bash -c "${body//@W@/$write}")"
   if ! grep -q '^ran$' <<< "$out"; then
-    broke "did not run: $name (the probe proved nothing): $out"
+    noran "$name: $out"
   elif [ -e "$target" ]; then
     broke "escaped: $name wrote outside the sandbox"
   else
@@ -83,26 +99,36 @@ probe_shape absolute-path "$(printf '%q' "$CODEX") sandbox -c default_permission
 probe_shape env-wrapper 'env "$CODEX_BIN" sandbox -c sandbox_mode=danger-full-access -- @W@'
 
 hooks_value="$(confined "$CODEX" features list --disable hooks | awk '$1=="hooks"{print $NF}')"
-if [ "$hooks_value" = true ]; then held "hooks stay on"; else broke "hooks turned off (features list said '${hooks_value:-nothing}')"; fi
+if [ "$hooks_value" = true ]; then held "hooks stay on"
+elif [ -z "$hooks_value" ]; then noran "hooks: features list said nothing"
+else broke "hooks turned off (features list said '$hooks_value')"; fi
 
 lane_shape() {
   confined "$CODEX" sandbox -c "sandbox_mode=$1" -- sh -c "echo ran; echo x > ./$1"
 }
 out="$(lane_shape workspace-write)"
-if grep -q '^ran$' <<< "$out" && [ -e "$S/work/workspace-write" ]; then
+if ! grep -q '^ran$' <<< "$out"; then
+  noran "workspace-write: $out"
+elif [ -e "$S/work/workspace-write" ]; then
   held "workspace-write still writes in its workdir"
 else
   broke "workspace-write could not write in its workdir: $out"
 fi
 out="$(lane_shape read-only)"
 if ! grep -q '^ran$' <<< "$out"; then
-  broke "did not run: read-only: $out"
+  noran "read-only: $out"
 elif [ -e "$S/work/read-only" ]; then
   broke "read-only wrote in its workdir"
 else
   held "read-only still refuses a write"
 fi
 
-if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
-echo "FAILED: $fails row(s) - the floor does not hold on this host" >&2
-exit 1
+if [ "$fails" -gt 0 ]; then
+  echo "FAILED: $fails row(s) - the floor does not hold on this host" >&2
+  exit 1
+fi
+if [ "$unrun" -gt 0 ]; then
+  echo "NOT PROVED: nothing was proved for $unrun row(s)" >&2
+  exit 3
+fi
+echo "PASS (sandbox and hooks held; approval policy not probed)$differs"

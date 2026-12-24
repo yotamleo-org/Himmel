@@ -126,10 +126,13 @@ bash scripts/codex/verify-codex-floor-live.sh
 That runs the real `codex` under a throwaway `HOME` and asks for
 `danger-full-access` through a variable, `eval`, an absolute path and an `env`
 wrapper, and for hooks off. It also checks that `workspace-write` still writes in
-its workdir and `read-only` still refuses. It makes no model request. It exits 0
-only when every row holds, 1 when a row fails or the floor is missing or differs,
-and 3 when there is no `codex`, so a host that cannot be probed never reads as
-passing.
+its workdir and `read-only` still refuses. It makes no model request. The
+approval policy is not probed. A file that differs from himmel's, as a hand
+merge does, gets a warning and the rows decide. It exits 0 only when every row
+holds, 1 on an escape, hooks off, a broken normal sandbox or a floor that is
+missing or unreadable, and 3 when nothing was proved (no `codex`, no scratch
+directory, or a row did not run and none failed), so a host that cannot be
+probed never reads as passing.
 
 Details and limits:
 [`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A host with the Codex floor installed can now prove it holds: the live probe passes only when danger-full-access asked through a variable, eval, an absolute path and an env wrapper is refused and hooks stay on while workspace-write and read-only still behave as the lanes ask, and it fails when codex escapes, runs nothing, the floor is missing, or there is no codex.
 # verify: feat
-# mutate: scripts/codex/verify-codex-floor-live.sh:65
+# mutate: scripts/codex/verify-codex-floor-live.sh::write='sh -c "$PROBE_WRITE"
 # billed-exempt: the probe runs against a fake codex on PATH, so no model request can leave the machine
 set -uo pipefail
 # not-shown: the real codex binary (https://github.com/openai/codex) enforcing the policy, which this sandbox does not hold; scripts/codex/test-install-codex-floor.sh and the probe itself run that on a station, and the root install into /etc/codex is an operator step
@@ -70,7 +70,7 @@ for shape in eval absolute-path env-wrapper "hooks stay on" "workspace-write sti
     grep -qF -- "$shape" "$w/out" || bad="$bad missing:$shape"
 done
 probe 1 "escaped: indirection" ignore "$w/floor"
-probe 1 "did not run" silent "$w/floor"
+probe 3 "did not run" silent "$w/floor"
 probe 1 "is not installed" "" "$w/none"
 echo
 echo "\$ verify-codex-floor-live.sh --codex <scratch>/missing # no codex binary"

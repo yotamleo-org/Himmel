@@ -45,6 +45,7 @@ if grep -qF "sudo install -d -m 0755 /etc/codex && sudo install -m 0644" <<< "$o
 if grep -qF "verify-codex-floor-live.sh" <<< "$out"; then ok "missing floor points at the live probe"; else bad "no live probe pointer: $out"; fi
 expect "floor installed: says so, exit 0" 0 "INSTALLED" adv "$T/floor"
 expect "floor drifted: says so, exit 0" 0 "DIFFERS" adv "$T/drift"
+expect "floor drifted: names the live probe" 0 "verify-codex-floor-live.sh" adv "$T/drift"
 expect "--strict fails a missing floor" 1 "NOT INSTALLED" adv "$T/none" --strict
 expect "--strict fails a drifted floor" 1 "DIFFERS" adv "$T/drift" --strict
 expect "--strict passes an installed floor" 0 "INSTALLED" adv "$T/floor" --strict

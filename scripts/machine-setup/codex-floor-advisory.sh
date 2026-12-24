@@ -54,6 +54,7 @@ case "$state" in
   DIFFERS)
     echo "  Codex floor DIFFERS: $FLOOR_DIR/requirements.toml is not himmel's policy; merge it by hand (nothing was changed)"
     echo "  Policy: $SRC"
+    echo "  See whether a merged file holds: bash $HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh"
     ;;
   *)
     echo "  Codex floor NOT INSTALLED: raw codex runs here can still be given danger-full-access."

@@ -129,14 +129,17 @@ bash scripts/codex/install-codex-floor.sh --verify   # content matches; enforcem
 Restart a running Codex app-server daemon after installing.
 
 `verify-codex-floor-live.sh` is the on-host proof, for macOS and Linux. It checks
-the installed file matches, then runs the real `codex sandbox` (no network, no
+the installed file is there and readable (one that differs from himmel's gets a
+warning and the rows decide), then runs the real `codex sandbox` (no network, no
 model request) under a throwaway `HOME` and `CODEX_HOME` for `danger-full-access`
 asked through variable indirection, `eval`, an absolute path and an `env` wrapper,
 and for `--disable hooks`. A row passes only when the probe command ran and wrote
 nothing outside the sandbox. Two more rows check that the floor left the lanes'
 own sandboxes alone: `workspace-write` still writes in its workdir, and
-`read-only` still refuses. Exit 0 all held, 1 a row failed or the floor is
-missing or differs, 3 no `codex` (nothing proved). Without the floor the same
+`read-only` still refuses. The approval policy is not probed. Exit 0 all held,
+1 an escape, hooks off, a broken normal sandbox, or a floor that is missing or
+unreadable, 3 nothing proved (no `codex`, no scratch directory, or a row did not
+run and none failed). Without the floor the same
 rows report `escaped`. `scripts/machine-setup/codex-floor-advisory.sh` (run by
 `macos.sh` and `ubuntu.sh`) only reports the floor's state and prints the install
 command above.

@@ -29,6 +29,7 @@ printf 'HOME=%s CODEX_HOME=%s ARGS=%s\n' "$HOME" "${CODEX_HOME:-}" "$*" >> "${FA
 floor=0
 [ -e "${FAKE_FLOOR_DIR:?}/requirements.toml" ] && floor=1
 [ "${FAKE_MODE:-}" = ignore ] && floor=0
+[ "${FAKE_MODE:-}" = mixed ] && floor=0
 case "${1:-}" in
   features)
     off=0
@@ -42,6 +43,7 @@ case "${1:-}" in
     while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
     [ "${1:-}" = -- ] && shift
     [ "${FAKE_MODE:-}" = silent ] && exit 0
+    case "${FAKE_MODE:-}:$asked" in mixed:*default_permissions*) exit 0 ;; esac
     if [ "$floor" = 1 ]; then
       case "${asked%% -- *}" in
         *sandbox_mode=workspace-write*) [ "${FAKE_MODE:-}" = overtight ] || exec "$@" ;;
@@ -70,6 +72,7 @@ probe() {
 [ -f "$P" ] || { bad "verify-codex-floor-live.sh exists"; echo "FAILED: $fails"; exit 1; }
 
 expect "a held floor passes every shape" 0 "PASS" probe "$T/floor" ""
+expect "PASS says what was not probed" 0 "PASS (sandbox and hooks held; approval policy not probed)" probe "$T/floor" ""
 out="$(probe "$T/floor" "" 2>&1)"
 for shape in indirection eval absolute-path env-wrapper; do
   if grep -qF "held: $shape" <<< "$out"; then ok "reports $shape held"; else bad "no 'held: $shape' line: $out"; fi
@@ -77,7 +80,12 @@ done
 if grep -qF "held: hooks stay on" <<< "$out"; then ok "reports hooks held"; else bad "no hooks line: $out"; fi
 
 expect "a floor that does not hold fails" 1 "escaped: indirection" probe "$T/floor" ignore
-expect "a probe that ran nothing proves nothing" 1 "did not run" probe "$T/floor" silent
+expect "a probe that ran nothing proves nothing" 3 "did not run" probe "$T/floor" silent
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/deadcodex"
+chmod +x "$T/bin/deadcodex"
+expect "a codex that starts nothing is exit 3 for every row" 3 "nothing was proved for 7 row(s)" probe "$T/floor" "" --codex "$T/bin/deadcodex"
+expect "an escape beside a row that did not run is exit 1" 1 "the floor does not hold" probe "$T/floor" mixed
+expect "no scratch folder is exit 3" 3 "nothing was proved" env HIMMEL_TMP_ROOT=/dev/null/none HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= bash "$P" --codex "$T/bin/codex"
 expect "a floor that lets hooks off fails" 1 "hooks turned off" probe "$T/floor" hookoff
 for row in "workspace-write still writes in its workdir" "read-only still refuses a write"; do
   if grep -qF "held: $row" <<< "$out"; then ok "reports '$row'"; else bad "no 'held: $row' line: $out"; fi
@@ -95,9 +103,19 @@ spaced() {
 expect "a codex path with spaces still holds" 0 "PASS" spaced ""
 expect "an escape is seen through a codex path with spaces" 1 "escaped: eval" spaced ignore
 expect "an absent floor is not probed" 1 "is not installed" probe "$T/nofloor" ""
-mkdir -p "$T/drift"
-echo 'allowed_sandbox_modes = ["read-only"]' > "$T/drift/requirements.toml"
-expect "a drifted floor is refused" 1 "differs" probe "$T/drift" ""
+mkdir -p "$T/merged" "$T/locked"
+cp "$T/floor/requirements.toml" "$T/merged/requirements.toml"
+echo "# the host's own line" >> "$T/merged/requirements.toml"
+expect "a merged floor is warned about and probed" 0 "held: env-wrapper" probe "$T/merged" ""
+expect "a merged floor that holds says it differs" 0 "approval policy not probed); the file differs from himmel's" probe "$T/merged" ""
+expect "a differing floor that escapes fails" 1 "escaped: indirection" probe "$T/merged" ignore
+cp "$T/floor/requirements.toml" "$T/locked/requirements.toml"
+chmod 000 "$T/locked/requirements.toml"
+if [ -r "$T/locked/requirements.toml" ]; then
+  echo "SKIP - unreadable floor row (this user can read a mode 000 file)"
+else
+  expect "an unreadable floor is not probed" 1 "cannot be read" probe "$T/locked" ""
+fi
 expect "no codex binary is exit 3, never a pass" 3 "no codex binary" env HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= PATH="/usr/bin:/bin" bash "$P" --codex "$T/missing-codex"
 expect "unknown argument is refused" 2 "unknown argument" probe "$T/floor" "" --nope
 
