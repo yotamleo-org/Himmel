@@ -4098,7 +4098,8 @@ rm -rf "$tmp"
 family_repo 2020-01-01 1 || exit 1
 write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
 family_stamp t3:codex gpt-6.2-sol
-if grepq "$(cat "$tmp/.git/cr-critic-scores.jsonl")" -F claude; then fail "D3 fixture must hold no claude row"; else pass; fi
+d3_rows="$(grep -cF claude "$tmp/.git/cr-critic-scores.jsonl")"; d3_rc=$?
+if [ -s "$tmp/.git/cr-critic-scores.jsonl" ] && [ "$d3_rc" -eq 1 ] && [ "$d3_rows" = 0 ]; then pass; else fail "D3 fixture must be readable and hold no claude row"; fi
 family_clears "$tmp" "D3 codex-authored branch clears via a gemini critic with claude absent" "responder=google"
 rm -rf "$tmp"
 

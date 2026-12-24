@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: with the shipped critics.json, a guard-change head is held by the reviewer gate and refused by the marker clear with one reviewer family, and both pass with two non-author families; a google-authored (Antigravity) branch is refused a gemini critic, a Codex-authored branch clears via a gemini critic with no claude row, and a 4th full review round past the cap is refused with exit 8 and the three design-rethink questions.
-# mutate: scripts/cr/critics.json:3
+# mutate: scripts/cr/critics.json::"pair_scope": "blast"
 set -u
 # not-shown: the critic panel that writes the ledger rows (the driver records the rows through ledger-append.sh), a live pull request (gh is a stand-in, the sandbox has no network), the policy loader (a stand-in in the fixture sets the review-family cutover date), CodeRabbit, the degraded and refused scopes, and the two full gate suites, the second-delta and new-work-after-cap refusals that print the same block (driver contract: https://github.com/yotamleo-org/Himmel)
 
@@ -17,6 +17,7 @@ unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CA
 unset CR_LEDGER CR_MERGE_GATE_OK CR_PROFILE CR_IMPL_FAMILY_SINCE CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK ARMAUTOMERGE
 export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 GH_READ_ENV_ROOT="$w/home" GH_READ_QUIET=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
+export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 mkdir -p "$HOME/.config/himmel" "$w/bin"
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 
@@ -31,7 +32,10 @@ EOF
 chmod +x "$w/bin/gh"
 export PATH="$w/bin:$PATH"
 
-nwo="$(jq -r '.standby[] | select(.slug == "gemini-api") | .origin_nwo' "$root/scripts/cr/critics.json")"
+reg() { jq -er --arg s "$1" --arg f "$2" '[(.standby + .panel)[] | select(.slug == $s) | .[$f] // empty | select(. != "")] | if length == 1 then .[0] else error("not exactly one") end' "$root/scripts/cr/critics.json" 2>/dev/null; }
+nwo="$(reg gemini-api origin_nwo)" || { echo "setup: no single gemini-api repository in the registry"; exit 2; }
+codex_model="$(reg codex model)" || { echo "setup: no single codex model in the registry"; exit 2; }
+gemini_model="$(reg gemini-api model)" || { echo "setup: no single gemini-api model in the registry"; exit 2; }
 origin_url="https://github.com/$nwo.git"
 r="$w/repo"
 mkdir -p "$r/scripts/hooks" "$r/scripts/ci"
@@ -79,14 +83,14 @@ reviews() {
     (. scripts/lib/critics-config.sh && critics_config_resolve scripts/cr) > "$w/slot.json" 2>/dev/null || { echo "setup: no critic slot"; exit 2; }
     node scripts/cr/critic-pair.cjs context --root "$r" --branch feat/x --head "$head" --slot-json "$w/slot.json" \
         --families anthropic --origin "$origin_url" --anchor "$r" > "$w/ctx.json" || { echo "setup: no pair context"; exit 2; }
-    accepted codex gpt-6.2-sol
+    accepted codex "$codex_model"
     [ "$1" = pair ] || return 0
-    accepted gemini-api gemini-4-neon
+    accepted gemini-api "$gemini_model"
     append pair --head "$head" --run "$run" --scope blast --result met --base "$base" --hit scripts/hooks/guard.sh \
         --diff-sha256 "$zero" --context-sha256 "$zero" --slot-sha256 "$(jq -r .slot_sha256 "$w/ctx.json")" \
         --authors anthropic --candidates '[]' --verify '{}' --paid-calls '{}' \
-        --first '{"slug":"codex","responding_model":"gpt-6.2-sol","family":"openai"}' \
-        --second '{"slug":"gemini-api","responding_model":"gemini-4-neon","family":"google"}'
+        --first '{"slug":"codex","responding_model":"'"$codex_model"'","family":"openai"}' \
+        --second '{"slug":"gemini-api","responding_model":"'"$gemini_model"'","family":"google"}'
 }
 gate() {
     # shellcheck source=/dev/null
@@ -95,12 +99,13 @@ gate() {
     printf '%s\n' "$out" | sed -E 's/[0-9a-f]{32,}/<sha>/g; s/^/   /'
     echo "   gate exit: $rc"
 }
+masked() { sed -E 's/[0-9a-f]{32,}/<sha>/g; s/\([0-9a-f]{8}\)/(<sha8>)/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z/<time>/g; s/^/   /'; }
 clear_marker() {
     mkdir -p .git/cr-pending/feat
     printf '2026-01-01T00:00:00+00:00 | %s | full | origin | refs/heads/feat/x | .git/test-origin.git | %s\n' "$head" "$base" > .git/cr-pending/feat/x
     out="$(bash "$r/scripts/cr/clear-review-marker.sh" 2>&1)"
     rc=$?
-    printf '%s\n' "$out" | grep -E 'pair|CLEARED|marker cleared|refusing' | sed -E 's/[0-9a-f]{32,}/<sha>/g; s/\([0-9a-f]{8}\)/(<sha8>)/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z/<time>/g; s/^/   /'
+    printf '%s\n' "$out" | grep -E 'pair|CLEARED|marker cleared|refusing' | masked
     echo "   clear exit: $rc"
 }
 has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
@@ -146,12 +151,12 @@ author_case() {
     h="$(git rev-parse HEAD)"
     : > "$ledger"
     bash "$r/scripts/cr/ledger-append.sh" lineage --branch "$br" --kind-of model --family "$fam" --model "$author" --source "t3:$2" --actor launcher >/dev/null || { echo "setup: no lineage"; exit 2; }
-    bash "$r/scripts/cr/ledger-append.sh" avail --branch "$br" --head "$h" --model gemini-api --status ok --responding-model gemini-4-carbon >/dev/null || { echo "setup: no avail"; exit 2; }
+    bash "$r/scripts/cr/ledger-append.sh" avail --branch "$br" --head "$h" --model gemini-api --status ok --responding-model "$gemini_model" >/dev/null || { echo "setup: no avail"; exit 2; }
     mkdir -p .git/cr-pending/feat
     printf '2026-01-01T00:00:00+00:00 | %s | full | origin | refs/heads/%s | .git/test-origin.git | %s\n' "$h" "$br" "$base" > ".git/cr-pending/$br"
     out="$(bash "$r/scripts/cr/clear-review-marker.sh" 2>&1)"
     rc=$?
-    printf '%s\n' "$out" | grep -E 'REFUSED|CLEARED|marker cleared|refusing' | sed 's/^/   /'
+    printf '%s\n' "$out" | grep -E 'REFUSED|CLEARED|marker cleared|refusing' | masked
     echo "   clear exit: $rc"
 }
 echo "== 4. an Antigravity branch authored on a google model, reviewed by a gemini critic"

@@ -179,8 +179,9 @@ high-risk) can need two reviewers from two different model families.
 - **A degraded result.** When no second family can review, the gate records
   `degraded` and its reason. A degrade lets the change continue with one
   review. It gives no extra authority to the Claude floor or to the merge.
-  Outside the himmel repo a guard change written by Claude always ends this
-  way, until you add a reviewer from another family.
+  Outside the himmel repo a guard change written by Claude ends this way once
+  Codex has reviewed it, until you add a reviewer from another family. If Codex
+  has not reviewed it either, the change waits.
 - **A short Claude budget.** When himmel's own budget check holds back
   `claude-pair`, the guard change waits. That is not a degraded result.
 - **A spent Gemini budget.** When only the reserved Gemini budget is left, a
