@@ -34,7 +34,7 @@ kept() {
 kept "$w/dangling/proj" "project below a dangling symlink"
 kept "$w/dangling" "project path that is a dangling symlink"
 kept "$w/dangling/" "project path that is a dangling symlink, with a trailing slash"
-kept "$w/filelink/proj""project below a symlink to a file"
+kept "$w/filelink/proj" "project below a symlink to a file"
 
 for path in "$w/never-made/proj" "$w/open/proj"; do
     n="$(records "$path" "a gone project")" || fail "gone project: no result"
