@@ -1,29 +1,37 @@
 // The bell, View settings and Needs you, for every page. It imports nothing, so /agui/ bundles this file alone.
-const RESOLVED = "himmel-status-notes";
+const SEEN = "himmel-status-seen";
 const VIEW = "himmel-status-view";
 /** Fired on the window after a setting changes, so an open Status page draws itself again. */
 export const VIEW_EVENT = "himmel-status-view";
+const DAY = 86_400_000;
+const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
+const NO_LEDGER = "There is no owed ledger on this machine.";
+const failedWords = (owed) => `This list could not be read${owed.reason ? `: ${owed.reason.replace(/[.\s]+$/, "")}` : ""}.`;
 
-function resolved(storage) {
-  try { return JSON.parse(storage.getItem(RESOLVED)) ?? {}; } catch (_) { return {}; }
+function seen(storage) {
+  try { return JSON.parse(storage.getItem(SEEN)) ?? {}; } catch (_) { return {}; }
 }
 function save(storage, key, value) {
   try { storage.setItem(key, JSON.stringify(value)); } catch (_) { return false; }
   return true;
 }
 
-export function openNotes(notes, storage) {
-  const past = resolved(storage);
-  return notes.filter((n) => !Object.hasOwn(past, n.id) || past[n.id]?.text !== n.text);
+const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - Date.parse(ask.due) >= DAY]);
+
+export function newAsks(asks, storage, now = Date.now()) {
+  const past = seen(storage);
+  return asks.filter((a) => past[a.id] !== markOf(a, now));
 }
+
+const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
 export async function loadNeeds(token) {
   try {
     const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) return null;
-    const { notes, asks } = await r.json();
-    return Array.isArray(notes) && Array.isArray(asks) ? { notes, asks } : null;
-  } catch (_) { return null; }
+    if (!r.ok) return unreadNeeds();
+    const { asks, notReady, notes, owed } = await r.json();
+    return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
+  } catch (_) { return unreadNeeds(); }
 }
 
 const make = (tag, cls, text) => {
@@ -57,48 +65,31 @@ const panel = (label, ...kids) => {
   return el;
 };
 
-let tab = "open";
-const day = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const behind = (refs) => refs.slice(0, 5).join(", ") + (refs.length > 5 ? ` and ${refs.length - 5} more` : "");
-
-export function bellPanel(notes, storage, onChange) {
+/** null needs = the browser has no answer yet. */
+export function bellPanel(needs, storage, onChange, now = Date.now()) {
   const body = panel("Notifications");
-  const change = (edit) => {
-    const past = { ...resolved(storage) };
-    edit(past);
-    save(storage, RESOLVED, past);
-    draw();
-    onChange?.();
-  };
-  const line = (tone, text, small, act, fn) => {
-    const li = make("li", "w21-note"), words = make("div");
-    li.dataset.tone = tone;
-    words.append(make("span", "", text));
-    if (small) words.append(make("small", "", small));
-    li.append(words, btn("w21-btn", act, fn));
-    return li;
-  };
   function draw() {
-    const open = openNotes(notes, storage), past = Object.entries(resolved(storage)).filter(([, r]) => typeof r?.text === "string").sort((a, b) => (b[1].ts ?? 0) - (a[1].ts ?? 0));
-    const rows = make("ul");
-    if (tab === "open") {
-      for (const n of open) {
-        const row = line(n.tone, n.text, behind(n.refs), "Resolve", () => change((all) => { all[n.id] = { text: n.text, ts: Date.now() }; }));
-        row.dataset.note = n.id;
-        rows.append(row);
-      }
-    } else {
-      for (const [id, r] of past) {
-        const now = notes.find((n) => n.id === id);
-        const small = `Resolved ${day(r.ts ?? 0)}${!now ? " · no longer true" : now.text !== r.text ? " · changed since, so it is open again" : ""}`;
-        rows.append(line("info", r.text, small, "Bring back", () => change((all) => { delete all[id]; })));
-      }
+    const rows = make("ul"), fresh = needs ? newAsks(needs.asks, storage, now) : [], state = needs?.owed.state, say = [];
+    for (const a of fresh) {
+      const li = make("li", "w21-note"), words = make("div");
+      li.dataset.tone = "warn";
+      li.dataset.ask = a.id;
+      words.append(make("span", "", a.text), make("small", "", [dueWords(a.due, now), a.key].filter(Boolean).join(" · ")));
+      li.append(words, btn("w21-btn", "Mark as seen", () => {
+        save(storage, SEEN, { ...seen(storage), [a.id]: markOf(a, now) });
+        draw();
+        onChange?.();
+      }));
+      rows.append(li);
     }
-    const foot = tab === "open" ? (open.length ? "The same on every page." : "Nothing needs a look.") : past.length ? "A resolved one comes back by itself when it changes." : "Nothing resolved yet.";
+    if (!needs) say.push("Reading…");
+    else if (state === "failed") say.push(failedWords(needs.owed), ...(fresh.length ? ["These are from the last good read."] : []));
+    else if (state === "absent") say.push(NO_LEDGER);
+    else say.push(...(fresh.length ? [] : ["Nothing new for you."]), ...(needs.owed.outsideMissing ? [INCOMPLETE] : []));
+    const words = say.map((t) => make("p", "", t));
     body.replaceChildren(
-      make("h2", "", "Notifications"),
-      seg("Notifications", [["open", `Open · ${open.length}`], ["done", `Resolved · ${past.length}`]], tab, (v) => { tab = v; draw(); }),
-      rows, make("p", "", foot),
+      make("h2", "", "New for you"), ...(state === "failed" ? [...words, rows] : [rows, ...words]),
+      make("p", "", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."),
     );
   }
   draw();
@@ -154,36 +145,107 @@ export function settingsPanel(storage, onChange) {
 
 /** "Due 14 Dec, 8 days late" */
 function dueWords(due, now) {
-  const at = Date.parse(due), late = Math.floor((now - at) / 86_400_000);
+  const at = Date.parse(due), late = Math.floor((now - at) / DAY);
   if (!Number.isFinite(at)) return "";
   const date = new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   return `Due ${date}${late > 0 ? `, ${late} ${late === 1 ? "day" : "days"} late` : late === 0 ? ", today" : ""}`;
 }
 
-/** Only the console mounts this one, so its addresses are the console's. */
-export function needsPage(asks, now = Date.now()) {
-  const el = make("div"), rows = make("ul");
-  for (const ask of asks) {
-    const li = make("li", "w21-note"), words = make("div");
-    li.dataset.tone = "warn";
-    li.dataset.ask = ask.id;
-    words.append(make("span", "", ask.title ?? ask.text));
-    if (ask.title) words.append(make("small", "", ask.text));
-    if (ask.due) words.append(make("small", "", dueWords(ask.due, now)));
-    li.append(words);
-    if (ask.key) {
-      const a = make("a", "", ask.key);
-      a.href = `#/status?t=${encodeURIComponent(ask.key)}`;
-      li.append(a);
-    }
-    rows.append(li);
+const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const ticketLink = (key) => {
+  const a = make("a", "", key);
+  a.href = `#/status?t=${encodeURIComponent(key)}`;
+  return a;
+};
+
+export function needsLine(needs) {
+  if (needs?.owed.state !== "ok" || !needs.asks.length) return "";
+  const n = needs.asks.length;
+  return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
+}
+
+/** Only the console mounts this one and fleetHealth, so their addresses are the console's. */
+export function needsPage(needs, now = Date.now()) {
+  const el = make("div");
+  const say = (text) => {
+    const p = make("p", "", text);
+    el.append(p);
+    return p;
+  };
+  if (!needs) {
+    say("Reading…");
+    return el;
   }
-  if (asks.length) el.append(rows);
-  else {
-    const none = make("p", "", "Nothing waits for you. "), board = make("a", "", "The Board");
-    board.href = "#/board";
-    none.append(board, " knows more places to look.");
-    el.append(none);
+  const { asks, notReady, owed } = needs, old = owed.state === "failed";
+  if (old) {
+    say(failedWords(owed));
+    if (asks.length) say("The cards below are from the last good read.");
+  } else if (owed.state === "absent") say(NO_LEDGER);
+  else if (!asks.length && notReady.length) {
+    const p = say(`Nothing is ready for you yet. The chief is still preparing ${counted(notReady.length, "item", "items")} marked for you. `), a = make("a", "", "See them under Fleet health");
+    a.href = "#/status?health=1";
+    p.append(a);
+    if (owed.outsideMissing) say(INCOMPLETE);
+  } else if (!asks.length) say(owed.outsideMissing ? `Nothing is ready for you. ${INCOMPLETE}` : "Nothing needs you.");
+  for (const ask of asks) {
+    const card = make("article"), todo = make("div"), foot = make("p");
+    card.dataset.ask = ask.id;
+    if (old) card.dataset.old = "1";
+    todo.dataset.todo = "1";
+    todo.append(make("small", "", "What to do"), make("p", "", ask.todo));
+    foot.append(make("span", "", `Why you: ${ask.why}`), make("span", "", dueWords(ask.due, now)));
+    if (ask.key) foot.append(ticketLink(ask.key));
+    card.append(make("h2", "", ask.text), todo, foot);
+    if (ask.also.length) card.append(make("p", "", `Also open on this ticket: ${ask.also.join(" · ")}`));
+    el.append(card);
   }
   return el;
+}
+
+const NOT_WRITTEN = "The chief has not written what you should do.";
+const WHY_NOT = {
+  "a step row": NOT_WRITTEN, "action next-step": NOT_WRITTEN, next_action: NOT_WRITTEN,
+  "a reason": "The chief has not said why it has to be you.", "a due date": "The chief has not set a date.", "its question is closed": "Its question is already closed.",
+};
+const SHOWN = 4;
+const linkOf = (ref) => {
+  if (/^[A-Z][A-Z0-9]*-\d+$/.test(ref)) return ticketLink(ref);
+  const pr = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
+  if (!pr) return make("span", "", ref);
+  const a = make("a", "", ref);
+  a.href = `https://github.com/${pr[1]}/pull/${pr[2]}`;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+};
+const refList = (refs) => [...refs.slice(0, SHOWN).flatMap((ref, i) => (i ? [", ", linkOf(ref)] : [linkOf(ref)])), ...(refs.length > SHOWN ? [` and ${refs.length - SHOWN} more`] : [])];
+
+export function fleetHealth(needs) {
+  const box = make("details"), summary = make("summary"), rows = make("ul");
+  box.dataset.health = "1";
+  const { notes, notReady, owed } = needs;
+  const line = (id, tone, text, small) => {
+    const li = make("li", "w21-note"), words = make("div"), under = make("small");
+    li.dataset.tone = tone;
+    li.dataset.note = id;
+    under.append(...small);
+    words.append(make("span", "", text), under);
+    li.append(words, make("span", "", "Chief acts"));
+    rows.append(li);
+  };
+  for (const n of notes) line(n.id, n.tone, n.text, refList(n.refs));
+  if (notReady.length) {
+    const why = new Map();
+    for (const item of notReady) {
+      const words = Object.hasOwn(WHY_NOT, item.reason) ? WHY_NOT[item.reason] : item.reason;
+      why.set(words, [...(why.get(words) ?? []), item.key ?? item.text]);
+    }
+    line("not-ready", "info", notReady.length === 1 ? "1 item is marked for you, but is not ready" : `${notReady.length} items are marked for you, but are not ready`,
+      [...why].flatMap(([words, refs], i) => [...(i ? [" "] : []), ...refList(refs), `. ${words}`]));
+  }
+  const n = notes.length + (notReady.length ? 1 : 0);
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
+  box.append(summary, rows);
+  return box;
 }
