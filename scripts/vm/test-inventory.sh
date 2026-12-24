@@ -17,7 +17,7 @@ INV="$REPO_ROOT/scripts/vm/lib/inventory.sh"
 DIFF="$REPO_ROOT/scripts/vm/lib/invdiff.py"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-inventory.XXXXXX") || exit 1
 LA="t$$-a"; LB="t$$-b"; LC="t$$-c"; LD="t$$-d"; LE="t$$-e"
-trap 'rm -rf "$WORK" "/tmp/inv-$LA" "/tmp/inv-$LB" "/tmp/inv-$LC" "/tmp/inv-$LD" "/tmp/inv-$LE" "${CAN:-}"' EXIT
+trap 'rm -rf "$WORK" "/tmp/inv-$LA" "/tmp/inv-$LB" "/tmp/inv-$LC" "/tmp/inv-$LD" "/tmp/inv-$LE" "/tmp/inv-t$$-p-"* "${CAN:-}"' EXIT
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -101,7 +101,7 @@ else fail_case "T6c empty label rc=$rc: $out"; fi
 mkdir -p "$WORK/bin-badsha" "$WORK/bin-badsudo" "$WORK/bin-badprobe"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin-badsha/sha256sum"; chmod +x "$WORK/bin-badsha/sha256sum"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin-badsudo/sudo";     chmod +x "$WORK/bin-badsudo/sudo"
-for t in dpkg-query du df ps; do printf '#!/bin/sh\nexit 1\n' > "$WORK/bin-badprobe/$t"; chmod +x "$WORK/bin-badprobe/$t"; done
+for t in du df ps; do printf '#!/bin/sh\nexit 1\n' > "$WORK/bin-badprobe/$t"; chmod +x "$WORK/bin-badprobe/$t"; done
 out=$(HOME="$FIXHOME" PATH="$WORK/bin-badsha:$WORK/bin:$PATH" bash "$INV" "$LC" 2>&1 >/dev/null); rc=$?
 if [ "$rc" -ne 0 ] && grep -q 'required collection failed: home.sha' <<< "$out"; then
     pass "T7a a failing sha256sum fails the inventory and names home.sha"
@@ -114,8 +114,65 @@ out=$(HOME="$FIXHOME" PATH="$WORK/bin-badprobe:$WORK/bin:$PATH" bash "$INV" "$LE
 if [ "$HAVE_FIND_PRINTF" = 0 ]; then
     echo "SKIP T7c: find lacks -printf on this platform (inventory.sh runs on a GNU guest)"
 elif [ "$rc" -eq 0 ] && ! grep -q 'required collection failed' <<< "$out"; then
-    pass "T7c failing optional probes (dpkg-query, du, df, ps) stay fail-open: rc 0"
+    pass "T7c failing optional probes (du, df, ps) stay fail-open: rc 0"
 else fail_case "T7c rc=$rc: $out"; fi
+
+mkdir -p "$WORK/tools" "$WORK/pm/none"
+for t in bash rm mkdir find sort xargs sha256sum ls cat id du df ps grep wc sed; do
+    p=$(type -P "$t") && ln -s "$p" "$WORK/tools/$t"
+done
+stub() {
+    local dir="$WORK/pm/$1" tool="$2"
+    shift 2
+    mkdir -p "$dir"
+    { echo '#!/bin/sh'; [ "$#" -eq 0 ] || printf "echo '%s'\n" "$@"; } >"$dir/$tool"
+    chmod +x "$dir/$tool"
+}
+pm_inv() { HOME="$FIXHOME" PATH="$WORK/pm/$1:$WORK/bin:$WORK/tools" bash "$INV" "$2" >"$WORK/inv-$2.out" 2>&1; }
+pm_diff() { INVDIFF_BASE=/tmp python3 "$DIFF" "$1" "$2" 2>&1; }
+
+for pm in dpkg-query pacman; do
+    p=""
+    [ "$pm" != dpkg-query ] || p="installed "
+    same=("${p}bash 5.2-1" "${p}libc6 2.39" "${p}lib 1.0" "${p}libc6 2.39")
+    [ "$pm" != dpkg-query ] || same+=("config-files gone 0.9")
+    stub "$pm-base" "$pm" "${p}bash 5.2-1" "${p}libc6 2.39" "${p}lib 1.0"
+    stub "$pm-same" "$pm" "${same[@]}"
+    stub "$pm-extra" "$pm" "${p}bash 5.2-1" "${p}libc6 2.39" "${p}lib 1.0" "${p}extra 2.0"
+    stub "$pm-newer" "$pm" "${p}bash 5.2-1" "${p}libc6 2.39" "${p}lib 1.1"
+    stub "$pm-empty" "$pm"
+    mkdir -p "$WORK/pm/$pm-fail"
+    printf '#!/bin/sh\nexit 1\n' >"$WORK/pm/$pm-fail/$pm"; chmod +x "$WORK/pm/$pm-fail/$pm"
+    for v in base same extra newer; do pm_inv "$pm-$v" "t$$-p-$pm-$v"; done
+
+    out=$(pm_diff "t$$-p-$pm-base" "t$$-p-$pm-extra"); rc=$?
+    if [ "$rc" -eq 0 ] && grep -qF "== packages: added=['extra 2.0'] removed=[] changed=[]" <<< "$out"; then
+        pass "T10 $pm: a package present only in the second inventory is named as added"
+    else fail_case "T10 $pm rc=$rc: $out"; fi
+    out=$(pm_diff "t$$-p-$pm-base" "t$$-p-$pm-same"); rc=$?
+    if [ "$rc" -eq 0 ] && ! grep -qE 'bash 5|libc6|lib 1|gone' <<< "$out"; then
+        pass "T11 $pm: an unchanged package list names no package (control)"
+    else fail_case "T11 $pm rc=$rc: $out"; fi
+    out=$(pm_diff "t$$-p-$pm-base" "t$$-p-$pm-newer"); rc=$?
+    if [ "$rc" -eq 0 ] && grep -qF "== packages: added=[] removed=[] changed=['lib 1.0 => 1.1']" <<< "$out"; then
+        pass "T12 $pm: a changed version is named as changed"
+    else fail_case "T12 $pm rc=$rc: $out"; fi
+    pm_inv "$pm-empty" "t$$-p-$pm-empty"; rc=$?
+    out=$(cat "$WORK/inv-t$$-p-$pm-empty.out")
+    if [ "$rc" -ne 0 ] && grep -q 'required collection failed: packages' <<< "$out"; then
+        pass "T13 $pm: an empty package list fails the inventory"
+    else fail_case "T13 $pm rc=$rc: $out"; fi
+    pm_inv "$pm-fail" "t$$-p-$pm-fail"; rc=$?
+    out=$(cat "$WORK/inv-t$$-p-$pm-fail.out")
+    if [ "$rc" -ne 0 ] && grep -q 'required collection failed: packages' <<< "$out"; then
+        pass "T7d $pm: a failing package list fails the inventory"
+    else fail_case "T7d $pm rc=$rc: $out"; fi
+done
+pm_inv none "t$$-p-none"
+out=$(cat "$WORK/inv-t$$-p-none.out")
+if ! grep -q 'required collection failed: packages' <<< "$out"; then
+    pass "T14 with neither dpkg-query nor pacman the package list stays optional (control)"
+else fail_case "T14: $out"; fi
 
 mkfix() {
     mkdir -p "$WORK/invs/inv-$1"; : > "$WORK/invs/inv-$1/etc.sha"; : > "$WORK/invs/inv-$1/sys.meta"
@@ -148,6 +205,16 @@ if [ "$rc" -eq 0 ] && grep -q 'content-changed=4' <<< "$out" \
    && grep -qFx '   /h/nl' <<< "$out" && grep -qFx 'name' <<< "$out"; then
     pass "T9 invdiff decodes escaped sha256sum records (backslash, newline, leading backslash)"
 else fail_case "T9 rc=$rc: $out"; fi
+
+mkfix vanilla; mkfix uninstalled
+: > "$WORK/invs/inv-vanilla/home.meta"; : > "$WORK/invs/inv-uninstalled/home.meta"
+printf '%s\n' '## dpkg' 'bash 5.2-1' > "$WORK/invs/inv-vanilla/pkgs.txt"
+printf '%s\n' '## dpkg' 'bash 5.2-1' > "$WORK/invs/inv-uninstalled/pkgs.txt"
+out=$(INVDIFF_BASE="$WORK/invs" python3 "$DIFF" vanilla uninstalled 2>&1); rc=$?
+err=$(python3 -I "$REPO_ROOT/scripts/verify/t3-inv-offenders.py" "$WORK/invs" "" "" <<< "$out" 2>&1 >/dev/null); orc=$?
+if [ "$rc" -eq 0 ] && [ "$orc" -eq 4 ] && grep -q 'no package section in vanilla, uninstalled' <<< "$err"; then
+    pass "T15 an inventory without a package section ends the verdict with exit 4 and says so"
+else fail_case "T15 invdiff rc=$rc offenders rc=$orc: $err"; fi
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "RESULT: all passed"; exit 0; fi
