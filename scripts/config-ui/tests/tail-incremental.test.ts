@@ -260,6 +260,21 @@ test("a log that is replaced between two pieces is read again from its start", a
   expect((await fold(f, seam)).tally?.calls).toBe(1);
 });
 
+test("a piece that cannot be read ends this read, and the next refresh goes on from there", async () => {
+  const f = join(tmp("pieces-"), "s.jsonl");
+  writeFileSync(f, "");
+  const log = Buffer.from(turn("a1", "2026-01-01T00:00:01Z") + turn("a2", "2026-01-01T00:00:02Z")), half = log.length / 2;
+  let broken = true, failed = 0;
+  const seam: typeof realTail = async (_p, from) => {
+    if (from && broken) { if (++failed > 5) throw new Error("the same piece is asked for again and again"); return null; }
+    return { ino: 1, size: log.length, chunk: log.subarray(from, from ? undefined : half) };
+  };
+  expect((await fold(f, seam)).tally?.calls).toBe(1);
+  expect(failed).toBe(1);
+  broken = false;
+  expect((await fold(f, seam)).tally?.calls).toBe(2);
+});
+
 test("a fold keeps what the Fleet shows of a call and not the texts around it", async () => {
   const f = join(tmp("kept-"), "s.jsonl"), long = "z".repeat(50_000);
   const row = (o: object, s: number) => JSON.stringify({ timestamp: `2026-01-01T00:00:0${s}Z`, ...o }) + "\n";
