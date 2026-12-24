@@ -218,12 +218,10 @@ worktree_intact() {
 
 ignorable_artifact() {
     case "$1" in
-        .codex/*|*/.codex/*)                   return 0 ;;
         .tokensave/*|*/.tokensave/*)           return 0 ;;
         __pycache__/*|*/__pycache__/*)         return 0 ;;
         .vitest/*|*/.vitest/*)                 return 0 ;;
         node_modules/*|*/node_modules/*)       return 3 ;;
-        AGENTS.md|*/AGENTS.md)                 return 5 ;;
         package-lock.json|*/package-lock.json) return 5 ;;
         *.pyc)                                 return 5 ;;
         .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
@@ -314,19 +312,27 @@ _worktree_load_owners() {
     if _worktree_path_absent "$userdata" && _worktree_path_absent "$home"; then WORKTREE_OWNERS_STATE=absent; return 0; fi
     WORKTREE_OWNERS_STATE=unreadable
     WORKTREE_OWNERS=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
-import os, sqlite3, sys, urllib.parse
+import json, os, sqlite3, sys, urllib.parse
+
+def texts(value):
+    if isinstance(value, str):
+        yield value
+    for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+        yield from texts(item)
 
 con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
 rows = con.execute(
-    "SELECT thread_id, json_extract(payload_json, '$.worktreePath'), archived_at, "
-    "json_extract(payload_json, '$.settledOverride'), json_type(payload_json, '$.worktreePath') "
-    "FROM orchestration_v2_projection_threads "
-    "WHERE deleted_at IS NULL").fetchall()
-if rows and all(row[4] is None for row in rows):
-    sys.exit(1)
-for tid, path, archived, settled, _ in rows:
-    if path and archived is None and settled != "settled":
-        print("%s\t%s" % (tid, os.path.realpath(path)))
+    "SELECT thread_id, payload_json FROM orchestration_v2_projection_threads "
+    "WHERE deleted_at IS NULL AND archived_at IS NULL "
+    "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END "
+    "IS NOT 'settled'").fetchall()
+for tid, payload in rows:
+    record = json.loads(payload)
+    if not isinstance(record, dict) or "worktreePath" not in record:
+        sys.exit(1)
+    for text in texts(record):
+        if text.startswith("/") and "\n" not in text:
+            print("%s\t%s" % (tid, os.path.realpath(text)))
 PY
     ) && WORKTREE_OWNERS_STATE="read"
     return 0

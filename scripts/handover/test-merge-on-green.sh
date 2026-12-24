@@ -1701,6 +1701,14 @@ assert_err_has "13521: the missing table is said" "the T3 threads cannot be read
 rm -rf "$MOG_T3"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+printf '.codex/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/.codex"; printf 'mine\n' > "$P_WT/.codex/config.toml"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .codex/config.toml → kept, exit 0"
+if [ -f "$P_WT/.codex/config.toml" ]; then pass; else fail "13521: an ignored .codex/config.toml was removed"; fi
+assert_err_has "13521: the .codex folder is named" "first: .codex/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged from inside the worktree → deferred, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed"; fi

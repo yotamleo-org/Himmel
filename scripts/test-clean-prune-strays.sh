@@ -85,7 +85,8 @@ WT_SCRWIP=$(mk_wt wt-scrwip feat/scrwip)
 WT_SCRPFX=$(mk_wt wt-scrpfx feat/scrpfx)
 
 printf 'lock\n' > "$WT_LOCK/package-lock.json"
-mkdir -p "$WT_CODEX/.codex"; printf 'x\n' > "$WT_CODEX/.codex/config.toml"; printf 'x\n' > "$WT_CODEX/AGENTS.md"
+WT_AGENTS=$(mk_wt wt-agents feat/agents)
+mkdir -p "$WT_CODEX/.codex"; printf 'x\n' > "$WT_CODEX/.codex/config.toml"; printf 'x\n' > "$WT_AGENTS/AGENTS.md"
 printf 'x\n' > "$WT_NOTES/notes.txt"
 printf 'changed\n' >> "$WT_WIP/README"; printf 'lock\n' > "$WT_WIP/package-lock.json"
 mkdir -p "$WT_NESTED/pkg/sub"; printf 'lock\n' > "$WT_NESTED/pkg/sub/package-lock.json"
@@ -198,7 +199,10 @@ else
     fail "1: expected strays NOTE naming package-lock.json for feat/lock" "$out"
 fi
 
-if [ ! -d "$WT_CODEX" ]; then pass "2: codex-stray worktree pruned"; else fail "2: codex-stray worktree NOT pruned" "$out"; fi
+if [ -f "$WT_CODEX/.codex/config.toml" ]; then pass "2: worktree with an untracked .codex/ kept"; else fail "2: worktree with an untracked .codex/ was pruned" "$out"; fi
+if grepq "$(printf '%s\n' "$out" | grep -F "feat/codex")" "not known strays.*\.codex/"; then pass "2: WARN names .codex/"; else fail "2: expected 'not known strays' WARN naming .codex/ for feat/codex" "$out"; fi
+if [ -f "$WT_AGENTS/AGENTS.md" ]; then pass "2: worktree with an untracked AGENTS.md kept"; else fail "2: worktree with an untracked AGENTS.md was pruned" "$out"; fi
+if grepq "$(printf '%s\n' "$out" | grep -F "feat/agents")" "not known strays.*AGENTS\.md"; then pass "2: WARN names AGENTS.md"; else fail "2: expected 'not known strays' WARN naming AGENTS.md for feat/agents" "$out"; fi
 
 if [ -d "$WT_NOTES" ]; then pass "3: non-stray worktree kept"; else fail "3: non-stray worktree was pruned" "$out"; fi
 case "$out" in *"not known strays"*"notes.txt"*) pass "3: WARN names notes.txt" ;; *) fail "3: expected 'not known strays' WARN naming notes.txt" "$out" ;; esac

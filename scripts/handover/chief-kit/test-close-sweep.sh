@@ -955,7 +955,7 @@ python3 -I - "$W/t3empty/statev2.sqlite" <<'PY'
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
-for tid, body in (("t-null", {"worktreePath": None}), ("t-blank", {"worktreePath": ""}), ("t-nokey", {})):
+for tid, body in (("t-null", {"worktreePath": None}), ("t-blank", {"worktreePath": ""})):
     con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", (tid, json.dumps(body)))
 con.commit()
 PY
@@ -964,6 +964,44 @@ absent "13521: threads whose folder field is empty hold nothing" "$C/emptyfield"
 merged_rec 4 "$C/not3"
 T3CODE_HOME="$W/no-such-t3" run_sweep "$S"
 absent "13521: a machine without T3 removes as before" "$C/not3"
+t3_records() {
+    python3 -I - "$@" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, body in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t-r%d" % n, json.dumps(json.loads(body))))
+con.commit()
+PY
+}
+merged_rec 6 "$C/onenokey"
+mkdir -p "$W/t3onenokey"
+t3_records "$W/t3onenokey/statev2.sqlite" '{"worktreePath": null}' '{}' || bad "13521: setup: the table with one record without the key"
+T3_USERDATA="$W/t3onenokey" run_sweep "$S"
+exists "13521: one open record without the folder key keeps" "$C/onenokey"
+check "13521: and it is said for that record" "$(rec_field "$S" N6 prune)" "kept:the T3 threads cannot be read"
+merged_rec 7 "$C/otherfield"
+mkdir -p "$W/t3other"
+t3_records "$W/t3other/statev2.sqlite" "{\"worktreePath\": null, \"checkout\": {\"paths\": [\"$C/otherfield\"]}}" || bad "13521: setup: the table naming the folder elsewhere"
+T3_USERDATA="$W/t3other" run_sweep "$S"
+exists "13521: a folder named in another field keeps" "$C/otherfield"
+check "13521: and that owner is named" "$(rec_field "$S" N7 prune)" "kept:owned by T3 thread t-r0"
+merged_rec 8 "$C/unheld"
+mkdir -p "$W/t3unheld"
+t3_records "$W/t3unheld/statev2.sqlite" '{"settledOverride": "settled"}' "{\"worktreePath\": \"$R\"}" || bad "13521: setup: the table that holds nothing"
+T3_USERDATA="$W/t3unheld" run_sweep "$S"
+absent "13521: a settled record without the key and a thread in the main checkout hold nothing" "$C/unheld"
+merged_rec 9 "$C/snoozed"
+mkdir -p "$W/t3snoozed"
+t3_records "$W/t3snoozed/statev2.sqlite" "{\"worktreePath\": \"$C/snoozed\", \"snoozedUntil\": \"2999-01-01T00:00:00Z\"}" || bad "13521: setup: the table with a snoozed thread"
+T3_USERDATA="$W/t3snoozed" run_sweep "$S"
+exists "13521: a snoozed open thread keeps its tree" "$C/snoozed"
+check "13521: and the snoozed thread is named" "$(rec_field "$S" N9 prune)" "kept:owned by T3 thread t-r0"
+merged_rec 10 "$C/twin"
+mkdir -p "$W/t3twin" "$C/twin-2"
+t3_records "$W/t3twin/statev2.sqlite" "{\"worktreePath\": \"$C/twin-2\"}" || bad "13521: setup: the table with a thread on the neighbour"
+T3_USERDATA="$W/t3twin" run_sweep "$S"
+absent "13521: a thread on <path>-2 does not keep <path>" "$C/twin"
 reset_logs
 
 echo

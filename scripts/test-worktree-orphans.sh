@@ -727,6 +727,19 @@ expect "11: the stray husk was left in place" "$out" is_dir "$HUSK"
 expect "11: the husk's prior stuck row survives" "$out" grepq "$(cat "$REPO2/.git/sweep-health/stuck.tsv" 2>/dev/null)" -F "$HUSK"
 out=$(RUN_REPO="$REPO2" run_wt prune)
 expect "11: without a budget the same husk is swept" "$out" is_gone "$HUSK"
+HUSK_CODEX="$REPO2/.claude/worktrees/husk-codex"
+HUSK_NM="$REPO2/.claude/worktrees/husk-nm"
+mkdir -p "$HUSK_CODEX/.codex" "$HUSK_NM/node_modules/p"
+printf 'x\n' > "$HUSK_CODEX/.codex/config.toml"
+printf 'x\n' > "$HUSK_NM/node_modules/p/f"
+find "$HUSK_CODEX" "$HUSK_NM" -exec touch -d '3 days ago' {} +
+out=$(RUN_REPO="$REPO2" run_wt prune)
+touch -d '2 days ago' "$REPO2/.git/stray-quarantine/"husk-codex.*.himmel-quarantined-at "$REPO2/.git/stray-quarantine/"husk-nm.*.himmel-quarantined-at
+out=$(RUN_REPO="$REPO2" run_wt prune)
+q_codex=$(find "$REPO2/.git/stray-quarantine" -path '*husk-codex.*/.codex/config.toml')
+q_nm=$(find "$REPO2/.git/stray-quarantine" -path '*husk-nm.*/node_modules/p/f')
+expect "11: a quarantined husk holding .codex/config.toml is not deleted" "$out" test -n "$q_codex"
+expect "11: a quarantined husk holding node_modules only is deleted beside it" "$out" test -z "$q_nm"
 printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
 out=$(RUN_REPO="$REPO2" run_wt prune --pr-cache "$TMP_ROOT/branch-scoped.snap")
 expect "11: a branch-scoped PR list is refused on a plain prune" "$out" grepq "$out" -F "worktree: --pr-cache: needs --only"
@@ -838,6 +851,113 @@ for shape in detached parked superseded; do
     expect "15: $shape: a file written during the last owner read stays" "$out" is_file "$WT_W/.env"
     expect "15: $shape: and the change is said" "$out" grepq "$out" -F "changed during prune"
 done
+t3_table "$TMP_ROOT/t3codex" || exit 1
+RX=$(mk_fix_repo repoX) || exit 1
+printf '.codex/\n' >> "$RX/.git/info/exclude"
+WT_XM=$(mkw "$RX" xm feat/xm 1) || exit 1
+WT_XD=$(mkw_detached "$RX" xd) || exit 1
+WT_XF=$(mkw "$RX" xf feat/xf 1) || exit 1
+mkdir -p "$WT_XM/.codex" "$WT_XD/.codex"
+WT_XT=$(mkw "$RX" xt feat/xt 0) || exit 1
+mkdir -p "$WT_XT/.codex"; echo ours > "$WT_XT/.codex/config.toml"
+{ git -C "$WT_XT" add -f .codex/config.toml && git -C "$WT_XT" commit -q -m xt; } || exit 1
+echo mine > "$WT_XM/.codex/config.toml"
+echo mine > "$WT_XD/.codex/config.toml"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RX" run_wt prune)
+expect "15: an ignored .codex/config.toml keeps a merged tree" "$out" is_file "$WT_XM/.codex/config.toml"
+expect "15: and the merged tree's folder is named" "$out" grepq "$out" -E "feat/xm.*ignored files that may be user data, first: \.codex/"
+expect "15: an ignored .codex/config.toml keeps a detached tree" "$out" is_file "$WT_XD/.codex/config.toml"
+expect "15: a tree without one is removed beside them" "$out" is_gone "$WT_XF"
+expect "15: a tree whose .codex holds only tracked files is removed" "$out" is_gone "$WT_XT"
+RY=$(mk_fix_repo repoY) || exit 1
+printf '*\n' >> "$RY/.git/info/exclude"
+WT_YM=$(mkw "$RY" ym feat/ym 0) || exit 1
+mkdir -p "$WT_YM/.codex"; echo mine > "$WT_YM/.codex/notes"
+printf 'ym\n' > "$WT_YM/ym.txt"
+{ git -C "$WT_YM" add -f ym.txt && git -C "$WT_YM" commit -q -m ym; } || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RY" run_wt prune)
+expect "15: a .codex folder ignored as a whole keeps a merged tree" "$out" is_file "$WT_YM/.codex/notes"
+expect "15: and it is named as the folder" "$out" grepq "$out" -E "feat/ym.*first: \.codex/$"
+RU=$(mk_fix_repo repoU) || exit 1
+WT_UM=$(mkw "$RU" um feat/um 1) || exit 1
+WT_UD=$(mkw_detached "$RU" ud) || exit 1
+WT_UA=$(mkw "$RU" ua feat/ua 1) || exit 1
+WT_UN=$(mkw "$RU" un feat/un 0) || exit 1
+mkdir -p "$WT_UM/.codex" "$WT_UD/.codex" "$WT_UN/pkg"
+echo mine > "$WT_UM/.codex/config.toml"
+echo mine > "$WT_UD/.codex/config.toml"
+echo mine > "$WT_UA/AGENTS.md"
+echo ours > "$WT_UN/pkg/kept.txt"
+{ git -C "$WT_UN" add pkg/kept.txt && git -C "$WT_UN" commit -q -m un; } || exit 1
+echo mine > "$WT_UN/pkg/AGENTS.md"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RU" run_wt prune)
+expect "15: an untracked .codex/config.toml keeps a merged tree" "$out" is_file "$WT_UM/.codex/config.toml"
+expect "15: an untracked .codex/config.toml keeps a detached tree" "$out" is_file "$WT_UD/.codex/config.toml"
+expect "15: an untracked AGENTS.md keeps a merged tree" "$out" is_file "$WT_UA/AGENTS.md"
+expect "15: and AGENTS.md is named" "$out" grepq "$out" -E "feat/ua .*not known strays.*AGENTS\.md"
+expect "15: a nested AGENTS.md keeps a merged tree" "$out" is_file "$WT_UN/pkg/AGENTS.md"
+expect "15: and the nested AGENTS.md is named" "$out" grepq "$out" -E "feat/un .*not known strays.*pkg/AGENTS\.md"
+RV=$(mk_fix_repo repoV) || exit 1
+printf 'AGENTS.md\n' >> "$RV/.git/info/exclude"
+WT_VA=$(mkw "$RV" va feat/va 1) || exit 1
+echo mine > "$WT_VA/AGENTS.md"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RV" run_wt prune)
+expect "15: an ignored AGENTS.md keeps a merged tree" "$out" is_file "$WT_VA/AGENTS.md"
+expect "15: and it is named as ignored" "$out" grepq "$out" -E "feat/va.*ignored files that may be user data, first: AGENTS\.md"
+RS=$(mk_fix_repo repoS) || exit 1
+s_tree() {
+    local path="$1" kind="$2" n="$1-$2"
+    case "$path" in
+        merged) mkw "$RS" "$n" "feat/$n" 1 ;;
+        landed)
+            mkw "$RS" "$n" "land/$n" 1 >/dev/null || return 1
+            printf '%s\n' "$n" > "$RS/$n.txt"
+            { git -C "$RS" add "$n.txt" && git -C "$RS" commit -q -m "landed $n"; } || return 1
+            printf '%s\n' "$RS/.claude/worktrees/$n" ;;
+        detached) mkw_detached "$RS" "$n" ;;
+        parked)
+            mkw "$RS" "$n" "park/$n" 1 >/dev/null || return 1
+            push_to "$RS" "park/$n"
+            printf '%s\n' "$RS/.claude/worktrees/$n" ;;
+        superseded) mkw "$RS" "$n" "fix/$n" 0 ;;
+    esac
+}
+S_TREES=()
+for path in landed merged detached parked superseded; do
+    for kind in changed notes unreadable clean; do
+        wt=$(s_tree "$path" "$kind") || exit 1
+        case "$kind" in
+            changed) echo changed >> "$wt/README" ;;
+            notes) echo mine > "$wt/notes.txt" ;;
+            unreadable) rm -f "$wt/.git" ;;
+        esac
+        S_TREES+=("$wt")
+    done
+done
+push_to "$RS" main
+S_DET=$(mkw_detached "$RS" lone-detached) || exit 1
+echo lone > "$S_DET/lone.txt"
+{ git -C "$S_DET" add lone.txt && git -C "$S_DET" commit -q -m lone; } || exit 1
+S_BR=$(mkw "$RS" lone-branch keep/lone 1) || exit 1
+mkdir -p "$TMP_ROOT/t3settled"
+python3 -I - "$TMP_ROOT/t3settled/statev2.sqlite" "${S_TREES[@]}" "$S_DET" "$S_BR" <<'PY' || exit 1
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, path in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t-s%d" % n, json.dumps({"worktreePath": path, "settledOverride": "settled"})))
+con.commit()
+PY
+out=$(T3_USERDATA="$TMP_ROOT/t3settled" CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RUN_REPO="$RS" run_wt prune --include-landed)
+W_S="$RS/.claude/worktrees"
+for path in merged landed detached parked superseded; do
+    expect "15: settled $path: a changed tracked file stays" "$out" grepq "$(cat "$W_S/$path-changed/README" 2>/dev/null)" -F changed
+    expect "15: settled $path: untracked notes stay" "$out" is_file "$W_S/$path-notes/notes.txt"
+    expect "15: settled $path: a tree git cannot read stays" "$out" is_file "$W_S/$path-unreadable/README"
+    expect "15: settled $path: a clean tree goes" "$out" is_gone "$W_S/$path-clean"
+done
+expect "15: settled: a detached commit on no remote stays" "$out" is_file "$S_DET/lone.txt"
+expect "15: settled: a branch commit on no remote stays" "$out" is_dir "$S_BR"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
