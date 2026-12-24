@@ -6,7 +6,7 @@ argument-hint: (none — interactive)
 
 Point the `end-session-wiki` SessionEnd hook (`scripts/hooks/end-session-wiki.{sh,ps1}`) at the right Obsidian vault. The hook resolves its target vault by precedence (**first match wins**):
 
-1. per-repo `.claude/end-session-wiki.json` **`vault_path`** (absolute)
+1. per-repo `.claude/end-session-wiki.json` **`vault_path`** (absolute), only for a vault the user has declared: an entry in `~/.claude/luna-vaults.json`, `LUNA_VAULT_PATH`, or a folder with `.obsidian/` below `~/Documents`
 2. per-repo `.claude/end-session-wiki.json` **`vault`** NAME → operator registry `~/.claude/luna-vaults.json` → else convention `~/Documents/<name>` (must contain an `.obsidian/` marker)
 3. global **`LUNA_VAULT_PATH`** env — read from the **live process environment**, so it must come from `~/.claude/settings.json`'s `env` block or your shell profile. The repo-root `.env` is **not** bridged for this hook; a value written there is never seen.
 4. default — the `luna` entry in `~/.claude/luna-vaults.json` if present, else **`~/Documents/luna`**
@@ -31,6 +31,9 @@ Run this from the **code repo** whose sessions you want captured. Be idempotent 
    - Merge `"vault": "<name>"` into this repo's `.claude/end-session-wiki.json`, preserving existing keys: `jq '. + {vault: $n}' --arg n "<name>"`. Create as `{ "vault": "<name>" }` if absent.
 
 2b. **By path (this repo only).** Ask for the absolute path (default `~/Documents/luna`); expand a leading `~/`; validate the dir exists and contains `.obsidian/` — if not, report and stop. Merge `"vault_path": "<path>"` into `.claude/end-session-wiki.json`, preserving existing keys: `jq '. + {vault_path: $p}' --arg p "<path>"`. Create as `{ "vault_path": "<path>" }` if absent.
+
+   Then declare the vault, because an undeclared `vault_path` skips the capture. Unless a value in `~/.claude/luna-vaults.json` already is this path, write the mapping there, preserving existing entries, the same way as in 2a:
+   `jq '.vaults = ((.vaults // {}) + {($n): $p})' --arg n "<name>" --arg p "<path>"` (create the file as `{ "vaults": { "<name>": "<path>" } }` if absent). Take the vault folder's name as `<name>`, made valid by the rule in 2a. If that name already maps to another path, ask for a different one; never overwrite an entry. Do not use the name `luna` unless the user wants this vault as the default for every repo.
 
 2c. **Global.** Ask for the absolute path (default `~/Documents/luna`); expand + validate as in 2b. Persist the **expanded** path as `env.LUNA_VAULT_PATH` in the user settings file `~/.claude/settings.json` — that is the process-env mechanism the resolver reads (step 3 above). Do **not** write it to the repo-root `.env`: that file is not bridged for this hook, so the hook would never see it (`.env.example` says so, and it's the wrong scope anyway — `.env` is per-repo, this tier is every repo).
 
