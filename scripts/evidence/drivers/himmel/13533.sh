@@ -8,9 +8,10 @@ trap 'exit 2' ERR
 repo="${EVIDENCE_REPO:-$PWD}"
 cd "$repo" || exit 2
 for mask in 022 002; do
-    if (umask "$mask"; node --test --test-reporter=tap scripts/api-lane/station-fallback.test.mjs >/dev/null 2>&1); then
+    if out="$(umask "$mask"; node --test --test-reporter=tap scripts/api-lane/station-fallback.test.mjs 2>&1)"; then
         echo "umask $mask: the station grant tests pass"
     else
+        printf '%s\n' "$out"
         echo "EVIDENCE-CLAIM fails: the station grant tests fail under umask $mask"
         exit 1
     fi
