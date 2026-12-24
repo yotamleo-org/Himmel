@@ -405,6 +405,9 @@ for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdi
 done
 printf '#!/usr/bin/env bash\necho "[]"\n' > "$binJ/claude"; chmod +x "$binJ/claude"
 cloneJ="$work/caseJ-clone"; git init -q "$cloneJ"
+mkdir -p "$cloneJ/scripts" "$cloneJ/docs/setup"
+cp -R "$repo_root/scripts/lib" "$repo_root/scripts/machine-setup" "$cloneJ/scripts/"
+cp "$repo_root/docs/setup/user-scope-claude-md-template.md" "$cloneJ/docs/setup/"
 hJ="$work/hJ"; oldJ="$hJ/.hermes/hermes-agent/.hermes/bin"
 cacheJ="$work/caseJ-cache"
 mkdir -p "$oldJ" "$hJ/.claude" "$cacheJ"
@@ -417,6 +420,9 @@ printf '%s\n' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode
 printf '%s\n' '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"hermes-checkout":{"enabled":true,"overrides":{}},"hermes-lanes":{"enabled":true,"overrides":{}}}}}}' > "$cacheJ/state.json"
 snapJ() { (cd "$hJ/.hermes" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort && find . -type f -exec cksum {} + | sort); }
 beforeJ=$(snapJ)
+namesOld() { grepq "${1//hermes-artifact-design/}" -i 'hermes'; }
+namesOld 'install: hermes-artifact-design@himmel; hermes not installed' || fail "caseJ: a bare mention beside the plugin name must still be refused"
+namesOld 'install: hermes-artifact-design@himmel' && fail "caseJ: the plugin name alone must pass"
 for _mode in --dry-run --yes; do
   set +e
   outJ=$(PATH="$binJ" HOME="$hJ" USERPROFILE="$hJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
@@ -424,7 +430,7 @@ for _mode in --dry-run --yes; do
          "$node_bin" "$wizard" uninstall "$_mode" </dev/null 2>&1); rcJ=$?
   set -e
   [ "$rcJ" -eq 0 ] || fail "caseJ $_mode: uninstall should exit 0 (got rc=$rcJ): $outJ"
-  grepq "${outJ//hermes-artifact-design/}" -i 'hermes' && fail "caseJ $_mode: the retired tool must not be named: $(grep -i hermes <<< "$outJ")"
+  namesOld "$outJ" && fail "caseJ $_mode: the retired tool must not be named: $(grep -i hermes <<< "$outJ")"
   [ "$(snapJ)" = "$beforeJ" ] || fail "caseJ $_mode: ~/.hermes changed"
   [ ! -e "$work/caseJ-ran" ] || fail "caseJ $_mode: the old launcher ran"
 done
