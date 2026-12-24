@@ -51,7 +51,7 @@ cat >"$d/registry.json" <<JSON
 JSON
 advice() {
     echo "$1" >"$d/there.json"
-    printf 'up 1 day, load average: %s, 0.00, 0.00\n4\n' "${2:-0.50}" >"$d/load"
+    printf '%s %s\nup 1 day, load average: %s, 0.00, 0.00\n4\n' "${4:-$there}" "$(date +%s)" "${2:-0.50}" >"$d/load"
     echo '[{"environmentId":"'"$there"'","status":"'"${3:-reachable}"'"}]' >"$d/t3.json"
     HOME="$d/home" T3CODE_HOME="$d/t3" HIMMEL_MACHINES_CONFIG="$d/registry.json" PATH="$d/bin:$PATH" node scripts/lanes/machine-advice.mjs advise 2>/dev/null | jq -r '.move.id'
 }
@@ -62,4 +62,5 @@ now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 [ "$(advice 'silent')" = null ] || fail silent-machine-named
 [ "$(advice '{"threads":[]}' 4.00)" = null ] || fail busy-machine-named
 [ "$(advice '{"threads":[]}' 0.50 unreachable)" = null ] || fail unreachable-machine-named
+[ "$(advice '{"threads":[]}' 0.50 reachable "$here")" = null ] || fail other-machine-behind-the-ssh-name
 echo "EVIDENCE-CLAIM holds"

@@ -1,8 +1,8 @@
-// Promise: a launch is sent to a machine that is full, stuck, busy, switched off, unreadable or not reachable for T3, or away from a machine that has room.
+// Promise: the advice keeps a launch away from a machine that is full, stuck, busy, switched off, unreadable or not reachable for T3, and leaves it here when this machine has room.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ test('a busy machine hands the launch to a free one, a calm machine keeps it', a
 
 test('when every other machine is full, stuck, off or unreadable the launch stays', async () => {
   assert.equal(await move([row('running'), row('preparing')]), null);
+  assert.equal(await move([row('running'), row('queued')]), null);
   assert.equal(await move([row('preparing', { updatedAt: '2026-12-23T11:45:00Z' })]), null);
   assert.equal(await move([], {}, { enabled: false }), null);
   assert.equal(await move([], { read: async () => ({ error: 'no answer' }) }), null);
@@ -83,7 +84,7 @@ test('a row whose own command still runs takes one place, whatever its status', 
   assert.equal(active(row('waiting', { pendingBackgroundTasks: [{ kind: 'subagent' }, { kind: 'monitor', awaited: true }] })), 0);
 });
 
-function world(threads, { busyAt = 0, registry = true, exit = 0, up = ' 6:24  up  7:07, 2 users, load averages: 1.50 2.00 2.00', t3 = `echo '${JSON.stringify(LINKED)}'`, tail = '', files = {}, vars = {} } = {}) {
+function world(threads, { busyAt = 0, registry = true, exit = 0, up = ' 6:24  up  7:07, 2 users, load averages: 1.50 2.00 2.00', t3 = `echo '${JSON.stringify(LINKED)}'`, tail = '', files = {}, vars = {}, id = THERE, clock = '$(date +%s)' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ma-'));
   dirs.push(dir);
   mkdirSync(join(dir, '.t3', 'userdata'), { recursive: true });
@@ -93,7 +94,7 @@ function world(threads, { busyAt = 0, registry = true, exit = 0, up = ' 6:24  up
   writeFileSync(join(dir, '.t3', 'userdata', 'environment-id'), `${HERE}\n`);
   if (registry) writeFileSync(join(dir, '.himmel', 'machines.json'), JSON.stringify([m('here', HERE, { busyAt }), m('there', THERE)]));
   writeFileSync(join(dir, 'list.json'), JSON.stringify({ threads }));
-  writeFileSync(join(dir, 'bin', 'ssh'), `#!/bin/sh\necho "$@" >"${dir}/asked"\necho '${up}'\necho 12\ncat "${dir}/list.json"\n${tail}\nexit ${exit}\n`);
+  writeFileSync(join(dir, 'bin', 'ssh'), `#!/bin/sh\necho "$@" >"${dir}/asked"\necho "${id} ${clock}"\necho '${up}'\necho 12\ncat "${dir}/list.json"\n${tail}\nexit ${exit}\n`);
   writeFileSync(join(dir, 'bin', 't3'), `#!/bin/sh\necho "$@" >"${dir}/asked-t3"\n${t3}\n`);
   chmodSync(join(dir, 'bin', 't3'), 0o755);
   chmodSync(join(dir, 'bin', 'ssh'), 0o755);
@@ -104,7 +105,7 @@ function world(threads, { busyAt = 0, registry = true, exit = 0, up = ' 6:24  up
   delete env.HIMMEL_MACHINES_CONFIG;
   const began = Date.now();
   const r = spawnSync('node', [CLI, 'advise'], { encoding: 'utf8', env });
-  return { ...r, ms: Date.now() - began, asked: existsSync(join(dir, 'asked')) || existsSync(join(dir, 'asked-t3')), answer: r.status === 0 ? JSON.parse(r.stdout) : null };
+  return { ...r, ms: Date.now() - began, ssh: existsSync(join(dir, 'asked')) ? readFileSync(join(dir, 'asked'), 'utf8') : '', asked: existsSync(join(dir, 'asked')) || existsSync(join(dir, 'asked-t3')), answer: r.status === 0 ? JSON.parse(r.stdout) : null };
 }
 
 test('the command reads the other machine over ssh and names it', () => {
@@ -112,10 +113,29 @@ test('the command reads the other machine over ssh and names it', () => {
   assert.equal(r.answer.move.id, 'there');
   assert.equal(r.answer.move.environmentId, THERE);
   assert.equal(r.answer.move.projectId, 'p-there');
+  assert.match(r.ssh, /thread-list\.sh --census$/m);
+});
+
+test('an ssh name that leads to another T3 environment gives no advice', () => {
+  for (const id of [HERE, '']) {
+    const r = world([], { id });
+    assert.equal(r.answer.move, null);
+    assert.equal(r.answer.rows[1].why, 'its ssh name does not lead to this T3 environment');
+  }
+});
+
+test('the age of a start is measured on the clock of the machine it runs on', () => {
+  const start = [row('preparing')];
+  const at = Date.parse(start[0].updatedAt) / 1000;
+  assert.equal(world(start, { clock: at + 60 }).answer.rows[1].state, 'free');
+  assert.equal(world(start, { clock: at + 3600 }).answer.rows[1].state, 'stuck');
 });
 
 test('no registry, a calm machine or a failing listing: no advice, and a calm machine asks nobody', () => {
-  assert.equal(world([], { registry: false }).answer.move, null);
+  const none = world([], { registry: false }).answer;
+  assert.equal(none.move, null);
+  assert.equal(none.why, 'there is no machine registry');
+  assert.equal(advise([]).why, 'this computer is not in the machine registry');
   const calm = world([], { busyAt: 1e9 });
   assert.equal(calm.answer.move, null);
   assert.equal(calm.asked, false);

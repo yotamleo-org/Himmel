@@ -114,7 +114,7 @@ export function occupancyFromThreads(machines, doc, { strict = false } = {}) {
     const tasks = t.pendingBackgroundTasks ?? [];
     if (!Array.isArray(tasks)) return errors.push(`${at}: pendingBackgroundTasks must be an array`);
     const id = byEnv.get(env);
-    const working = ACTIVE_STATUSES.includes(t.status) || tasks.some((b) => WORKING_TASKS.includes(b?.kind));
+    const working = ACTIVE_STATUSES.includes(t.status) || (strict && t.status === 'queued') || tasks.some((b) => WORKING_TASKS.includes(b?.kind));
     if (id && working && t.settled !== true) occupancy[id].activeSlots += 1;
   });
   if (Array.isArray(envs)) envs.forEach((e, i) => {

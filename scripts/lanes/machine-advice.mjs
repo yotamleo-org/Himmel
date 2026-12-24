@@ -51,13 +51,15 @@ export async function readLinks(timeoutMs = LIST_TIMEOUT_MS) {
 
 export async function readRemote(m, timeoutMs = READ_TIMEOUT_MS) {
   if (!m.sshAlias || !m.repoPath) return { error: 'sshAlias or repoPath is missing' };
-  const { out, error } = await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=2', m.sshAlias, `env LC_ALL=C uptime; getconf _NPROCESSORS_ONLN; bash ${m.repoPath}/scripts/t3/thread-list.sh --census`], timeoutMs);
+  const { out, error } = await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=2', m.sshAlias, `echo "$(cat ~/.t3/userdata/environment-id) $(date +%s)"; env LC_ALL=C uptime; getconf _NPROCESSORS_ONLN; bash ${m.repoPath}/scripts/t3/thread-list.sh --census`], timeoutMs);
   if (error) return { error };
-  const [up, cpuLine, ...rest] = out.split('\n');
+  const [head, up, cpuLine, ...rest] = out.split('\n');
+  const [, id, clock] = /^(\S+) (\d+)$/.exec(head) ?? [];
+  if (id !== m.environmentId) return { error: 'its ssh name does not lead to this T3 environment' };
   const load = Number(/load averages?: *([0-9.]+)/.exec(up)?.[1]);
   const cpuCount = Number(cpuLine);
   if (!Number.isFinite(load) || !(cpuCount > 0)) return { error: 'its load cannot be read' };
-  try { return { load, cpuCount, threads: JSON.parse(rest.join('\n')).threads }; } catch { return { error: 'the listing is not JSON' }; }
+  try { return { load, cpuCount, now: Number(clock) * 1000, threads: JSON.parse(rest.join('\n')).threads }; } catch { return { error: 'the listing is not JSON' }; }
 }
 
 function linkFault(m, { list, error }) {
@@ -67,7 +69,7 @@ function linkFault(m, { list, error }) {
   return link.status === 'reachable' ? null : `T3 says ${link.status}`;
 }
 
-export function judge(m, reading, now = Date.now()) {
+export function judge(m, reading, now = reading.now ?? Date.now()) {
   if (reading.error) return { state: 'unknown', why: reading.error };
   const doc = { environmentId: m.environmentId, threads: reading.threads, environments: [{ environmentId: m.environmentId, connected: true, complete: true }] };
   const { occupancy, errors } = occupancyFromThreads([m], doc, { strict: true });
@@ -83,7 +85,7 @@ export function judge(m, reading, now = Date.now()) {
   return { ...seen, state: 'free' };
 }
 
-export async function survey(machines, self, { read = readRemote, links = readLinks, now = Date.now(), load = loadavg()[0], cpuCount = cpus().length } = {}) {
+export async function survey(machines, self, { read = readRemote, links = readLinks, now, load = loadavg()[0], cpuCount = cpus().length } = {}) {
   const linked = machines.some((m) => m.enabled && m.environmentId !== self) ? links() : null;
   return Promise.all(machines.map(async (m) => {
     const row = { id: m.id, os: m.os, arch: m.arch, environmentId: m.environmentId, projectId: m.projectId, maxSlots: m.maxSlots, capabilities: m.capabilities };
@@ -99,14 +101,14 @@ export function advise(rows) {
   const here = rows.find((r) => r.here);
   const free = rows.filter((r) => r.state === 'free' && NEEDS.every((c) => r.capabilities.includes(c)));
   free.sort((a, b) => a.active / a.maxSlots - b.active / b.maxSlots || (a.id < b.id ? -1 : 1));
-  return { move: here?.state === 'busy' && free.length ? free[0] : null, here: here ?? null, rows };
+  return { move: here?.state === 'busy' && free.length ? free[0] : null, here: here ?? null, rows, ...(here ? {} : { why: 'this computer is not in the machine registry' }) };
 }
 
 export async function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`)) {
   const cmd = argv[0];
   if (argv.length !== 1 || !['advise', 'list'].includes(cmd)) { err('usage: machine-advice.mjs advise|list'); return 2; }
   const path = defaultConfigPath();
-  if (!existsSync(path)) { out(JSON.stringify({ move: null, here: null, rows: [] })); return 0; }
+  if (!existsSync(path)) { out(JSON.stringify({ move: null, here: null, rows: [], why: 'there is no machine registry' })); return 0; }
   const { machines, errors } = loadMachines(path);
   if (errors.length) { err(`invalid machine registry: ${errors[0]}`); return 2; }
   let self;
