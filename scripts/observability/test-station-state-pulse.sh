@@ -497,4 +497,9 @@ contains "36 control: the chief and its doc are registered" "$calls" "board --do
 lacks "36 a pulse run with a chief doc starts neither focus-refresh.sh nor status-sweep.sh" "$calls" "started "
 rm -rf "$HOME/.himmel/state/jira-mirror"
 
+fresh; out="$(PULSE_OWED='' HANDOVER_DIR="$W/bucket" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
+check "37 the real owed-events call passes with a chief doc" "$rc" 0
+contains "37 and the spool step ends good" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":0'
+contains "37 and goes on to the close sweep" "$calls" "sweep "
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

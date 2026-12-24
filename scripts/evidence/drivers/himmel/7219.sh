@@ -55,4 +55,13 @@ HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULS
 [ -f "$copy/ACME-2.md" ] || fail "the pulse did not renew the copy"
 [ "$(cat "$copy.versions.tsv")" = v-new ] || fail "the pulse did not renew the version list"
 echo "   the copy and the version list are renewed"
+
+echo "3. a pulse with a chief document, through the real owed-events call"
+mkdir -p "$w/bucket" "$w/pulse/cp" || fail "no scratch directories"
+: > "$w/bucket/chief-a.md"
+printf '{"chiefs":{"chief-a":{"state":"active","doc":"%s"}},"epochs":{},"v":1}\n' "$w/bucket/chief-a.md" > "$w/pulse/cp/chief-target.json"
+HANDOVER_DIR="$w/bucket" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/ok" PULSE_GIT="$w/git-stub" \
+    PULSE_SYNC="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \
+    bash scripts/observability/station-state-pulse.sh run >"$w/pulse.log" 2>&1 || fail "the pulse with a chief document failed: $(tail -n 3 "$w/pulse.log")"
+echo "   the spool step ends good"
 echo "EVIDENCE-CLAIM holds"
