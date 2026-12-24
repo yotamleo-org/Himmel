@@ -37,8 +37,19 @@ cheap-lane IFF it carries a POSITIVE marker, classified by
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
   (`branch=<name> repo=<bucket>`, written by `headed-arm-worker.sh`) with
-  `lane=codex` → `cheap-codex`;
+  `lane=codex` or `lane=codex-t3*` → `cheap-codex`;
+- such a line with `lane=antigravity-t3*` and no Codex marker beside it → `antigravity`: named, no lane verdict owed;
 - everything else → `claude`.
+
+No launcher writes a `codex-t3*` or `antigravity-t3*` lane with `repo=` today; the
+classifier knows them so that such a line would be read rightly.
+
+Item 22 also reads the signed author lineage of the branch
+(`scripts/cr/set-impl-family.sh`). Family `openai` there owes the lane verdict like
+the first two markers; any other family is named in the line, also when the verdict
+is owed. For a T3 thread the lineage is the marker that counts: `launch-record.sh`
+writes no `repo=`, so its lines count only in a checkout that has no bucket. When
+neither names a builder, the PASS line says so.
 
 Absence is NEVER cheap-lane: an unmarked PR is indistinguishable from
 ordinary Claude work, so it takes the Claude chain (an "unmarked ⇒ cheap" rule

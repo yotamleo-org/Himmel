@@ -127,7 +127,7 @@ NOTE 26. not re-run (status read)
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
 [WARN] 21. ticket comments of $KP-100 not checked: no worker handover doc named $KP-100-N*.md under $tmp/no-handovers
-[PASS] 22. lane gate: not owed — no worker launch record names branch feat/${kpl}-100-thing, so it reads as Claude-built
+[PASS] 22. lane gate: not owed — no launch record of this repo and no signed lineage names who built branch feat/${kpl}-100-thing
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)

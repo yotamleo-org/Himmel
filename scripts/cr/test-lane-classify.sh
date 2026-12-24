@@ -20,4 +20,9 @@ check "$(lane_classify_record feat/x codex)"          cheap-codex
 check "$(lane_classify_record codex/x)"               cheap-codex
 check "$(lane_classify_record feat/x deepseek)"       claude
 check "$(lane_classify_record feat/x)"                claude
+check "$(lane_classify_record feat/x native codex-t3)"        cheap-codex
+check "$(lane_classify_record feat/x codex-t3-design)"        cheap-codex
+check "$(lane_classify_record feat/x native antigravity-t3)"  antigravity
+check "$(lane_classify_record feat/x antigravity-t3-design)"  antigravity
+check "$(lane_classify_record feat/x antigravity-t3 codex)"   cheap-codex
 [ "$fail" -eq 0 ] && echo "PASS test-lane-classify" || exit 1
