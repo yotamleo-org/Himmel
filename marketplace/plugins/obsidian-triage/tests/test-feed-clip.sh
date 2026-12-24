@@ -15,6 +15,12 @@ cleanup() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$tmpdir"; 
 trap cleanup EXIT
 export LUNA_STATE_DIR="$tmpdir/luna-state"
 
+# shellcheck source=../../../../scripts/lib/suite-refuse.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../../../../scripts/lib/suite-refuse.sh"
+no_yaml=0
+if suite_lacks "row 'every written clip is valid YAML (4 clips)': needs the js-yaml package, which tools/ensure-deps.sh installs from the network" test -f "$TOOLS_DIR/node_modules/js-yaml/package.json"; then no_yaml=1; fi
+
 pass=0
 fail=0
 assert() {
@@ -171,7 +177,7 @@ for (const f of readdirSync(process.env.CLIPS_DIR).filter((f) => f.startsWith('f
 }
 console.log(bad === 0 && n === 4 ? 'valid' : 'BAD ' + bad + '/' + n);
 ") >"$tmpdir/_yaml" 2>&1
-assert "every written clip is valid YAML (4 clips)" valid "$(cat "$tmpdir/_yaml")"
+[ "$no_yaml" -eq 1 ] || assert "every written clip is valid YAML (4 clips)" valid "$(cat "$tmpdir/_yaml")"
 
 unharv=0
 for f in "$V"/Clippings/*.md "$V"/Clippings/*/*.md; do
