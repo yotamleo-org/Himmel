@@ -89,7 +89,9 @@ expect "critic: at a closure round it reads the pack, the sealed spec and the pl
 expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 4'
 expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied: stop and reply `NEEDS-DESIGN` with that finding'
 expect "recipe: NEEDS-DESIGN goes to the restore before any pack" says "$skill" 'When it replies `NEEDS-DESIGN`, build no page and no pack: go to the restore in step 5'
-expect "recipe: a refused seal has a way back" says "$skill" 'When a seal is refused, that critic corrects its return and you seal again'
+expect "recipe: a refused seal has a way back" says "$skill" 'When a seal is refused over the return itself, that critic corrects it and you seal again'
+expect "recipe: giving up takes the round before for every file" says "$skill" 'for every file of the key the one round r-1 sealed'
+expect "recipe: a restore rebuilds the pages" says "$skill" 'run step 4 again for each page already built'
 
 echo "== recipe text =="
 expect "recipe refuses next=signed" says "$skill" 'next=signed'

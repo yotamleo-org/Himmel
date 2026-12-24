@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 show() { printf '%s\n' "${1//"$w"/scratch}" | sed -E 's|[^ ]*/[^ ]*|(path)|g'; }
 
 [ -r /proc/self/stat ] || fail "needs procfs to read a live owner identity"
+unset CDPATH
 ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout to read"
 w="$(mktemp -d "${TMPDIR:?}/ev-11678.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 w="$(cd "$w" && pwd)" || fail "no scratch directory"

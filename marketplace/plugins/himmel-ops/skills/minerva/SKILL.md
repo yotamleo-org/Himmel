@@ -359,7 +359,8 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
      other file of the key changed) or a `NEEDS-DESIGN` return from the writer runs
      `closure-pack <KEY> <kind> --restore`, which puts the sealed bytes back, then the
-     critic-only fold route below.
+     critic-only fold route below. After any restore, here or in steps 7 and 8, run step 4
+     again for each page already built, so that no page shows the withdrawn edit.
   6. Dispatch both `closure-critic` helpers in one message (`subagent_type:
      closure-critic`, `model: sonnet`, high effort, the same as its frontmatter), each
      with its pack, the charter's Closure mode (`panel-charter.md` in this skill's
@@ -369,9 +370,12 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      per key, so it checks both kinds and then removes the record. On a refusal,
      `--restore` and stop.
   8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
-     joined with `&&`, as Stage 2 does. When a seal is refused, that critic corrects its
-     return and you seal again. The scope record is gone by now, so to give the round up,
-     copy the sealed snapshots back by hand (the paragraph on sealed bytes below).
+     joined with `&&`, as Stage 2 does. When a seal is refused over the return itself, that
+     critic corrects it and you seal again; when the critic read other bytes than the file
+     now has, dispatch it afresh or give the round up. The scope record is gone by now, so
+     to give the round up, copy the snapshots back by hand (the paragraph on sealed bytes
+     below): for every file of the key the one round r-1 sealed, also for a file whose new
+     seal went through, so that spec and plan stay at the same round.
   9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
      chief runs `sign-check` (Stage 2's Sign check) and signs.
 
