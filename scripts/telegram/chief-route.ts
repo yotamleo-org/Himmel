@@ -1928,8 +1928,9 @@ async function cappedNamedReturns(named: readonly string[], anchor: string, spec
     if ([basename(spec), basename(plan)].includes(file[1])) throw own();
     const got = await reader.read(path, "history"); const text = got.bytes.toString("utf8");
     if (got.sha256 !== sha) throw new Error(`capped-fold: the named return ${path} has another hash: ${got.sha256}`);
+    const plain = text.replace(/[*_`]/g, "").toLowerCase();
     const papers = directories.map(d => pinnedRead(join(d, file[1]))).flatMap(p => "bytes" in p ? [p.sha256] : []);
-    if (signed.some(h => papers.includes(h) || text.toLowerCase().includes(h))) throw own();
+    if (signed.some(h => papers.includes(h) || plain.includes(h))) throw own();
     const lines = text.match(/^[^a-z\n]*Reviewed[^a-z\n]*:[^\n]*/gim) ?? [];
     const kind = file[2] ?? file[5];
     if (!new RegExp(`^${kind?.toUpperCase() ?? "(?:SPEC|PLAN)"} (?:CLEAN|FINDINGS [0-9]+)$`).test(lastLine(text))) throw new Error(`capped-fold: ${path} has no verdict of its kind in its last line, so --read-return cannot name it`);

@@ -216,7 +216,8 @@ of them before you write the decision's text. `release sign-check` and `sign-lau
 signer is started for such a paper.
 
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal
-residual-disposition check has refused. One key runs the shipped `--key` verifier first; only when that verifier exits
+residual-disposition check has refused. One key runs the shipped `--key` verifier first (with `--read-return` it
+goes straight to v2); only when that verifier exits
 non-zero does the engine try `--keys <K>` (v2). Two or more keys go to v2 only. A timeout, a spawn error (no `bun`, output
 over the bound), a child killed by a signal, output that is not JSON, and a proof that fails validation, the binding to
 the signing inputs or the pin check are final and never retried on v2. When v2 was tried, a refusal reads

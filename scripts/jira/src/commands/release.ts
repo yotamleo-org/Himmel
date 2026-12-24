@@ -1,6 +1,7 @@
 import { ISSUE_KEY } from '../release/operator-acts.js';
 import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1091,7 +1092,11 @@ export function registerRelease(program: Command): void {
       }
       runReadbackGate();
       const named = o.readReturn.map(entry => {
-        try { return `${entry}: ${readFileSync(entry.slice(0, -65), 'utf8').trim().split('\n').at(-1)}`; } catch { return `${entry}: its last line could not be read`; }
+        const unread = `${entry}: its last line could not be read`;
+        try {
+          const bytes = readFileSync(entry.slice(0, -65));
+          return createHash('sha256').update(bytes).digest('hex') === entry.slice(-64) ? `${entry}: ${bytes.toString('utf8').trim().split('\n').at(-1)}` : unread;
+        } catch { return unread; }
       });
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes, readReturns: o.readReturn,

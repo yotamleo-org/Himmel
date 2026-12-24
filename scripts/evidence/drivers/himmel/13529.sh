@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a paper with a later critic return on another paper of the ticket still refuses the signing proof, and gets it once that return is named with path and sha256; a return that read the signed paper cannot be named
 # verify: fix
-# mutate: scripts/telegram/chief-route.ts::if (signed.some(h => papers.includes(h) || text.toLowerCase().includes(h))) throw own();
+# mutate: scripts/telegram/chief-route.ts::if (signed.some(h => papers.includes(h) || plain.includes(h))) throw own();
 set -u
 # not-shown: a real signature in the release ledger, its chief marker and its printed lines (https://bun.sh/docs/cli/run runs the signing verifier itself on a scratch paper)
 
@@ -35,16 +35,17 @@ const paper = join(dirname(f.spec), `${f.anchor}-later.md`);
 const back = `${paper}.critic-spec-r6.md`;
 writeFileSync(paper, "a later version\n");
 let good = true;
-const row = (what: string, passes: boolean, ...named: string[]) => {
+const row = (what: string, wanted: string, ...named: string[]) => {
   const got = fold(...named);
-  console.log(`${what}: ${got.status === 0 ? "proof given" : /read the paper being signed/.test(got.stderr) ? "refused, it read the signed paper" : /unaccounted latest return/.test(got.stderr) ? "refused, unaccounted" : "refused"}`);
-  if ((got.status === 0) !== passes) good = false;
+  const answer = got.status === 0 ? "proof given" : /read the paper being signed/.test(got.stderr) ? "refused, it read the signed paper" : /unaccounted latest return/.test(got.stderr) ? "refused, unaccounted" : "refused";
+  console.log(`${what}: ${answer}`);
+  if (answer !== wanted) good = false;
 };
 writeFileSync(back, `Reviewed: spec ${sha(paper)}\n\nSPEC FINDINGS 1\n`);
-row("a later return on another paper, not named", false);
-row("the same return, named", true, back);
+row("a later return on another paper, not named", "refused, unaccounted");
+row("the same return, named", "proof given", back);
 writeFileSync(back, `Reviewed: spec ${sha(f.spec)}\n\nSPEC FINDINGS 1\n`);
-row("a later return that read the signed paper, named", false, back);
+row("a later return that read the signed paper, named", "refused, it read the signed paper", back);
 process.exit(good ? 0 : 1);
 TS
 

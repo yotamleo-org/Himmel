@@ -2713,6 +2713,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         ['a return to the signed plan', l => only(l, l.put(l.f.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\n`)), latest],
         ['a signed return itself', l => [entry(l.f.verdicts[0])], own],
         ['a return that read the signed spec under another name', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).toUpperCase()}\n\nSPEC FINDINGS 1\n`)), own],
+        ['a return that read the signed spec, with marks inside its hash', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 32)}**${sha(l.f.spec).slice(32)}**\n\nSPEC FINDINGS 1\n`)), own],
         ['a return that read the signed plan under another name', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan)}\n\nPLAN FINDINGS 1\n`)), own],
         ['a byte copy of the signed paper', l => { cpSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
         ['a link to the signed paper', l => { unlinkSync(l.paper); symlinkSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
