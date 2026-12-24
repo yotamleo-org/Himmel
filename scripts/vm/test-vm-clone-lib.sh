@@ -8,7 +8,7 @@
 # Platform guard (linux-only): flock + a bash harness.
 #
 # Usage: bash scripts/vm/test-vm-clone-lib.sh
-# shellcheck disable=SC2016,SC2317,SC2329  # bash -c bodies are single-quoted on purpose; trap/exported-function bodies run indirectly
+# shellcheck disable=SC2012,SC2016,SC2317,SC2329  # bash -c bodies are single-quoted on purpose; trap/exported-function bodies run indirectly
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -78,6 +78,50 @@ out=$(HIMMEL_VM_AR_LOCK_DIR="$LD" HIMMEL_VM_AR_MAX=0 bash -c '. "$1"; vm_slot_ac
 if [ "$rc" -eq 1 ] && grep -q 'must be a positive integer' <<< "$out"; then
     pass "T1d a non-positive HIMMEL_VM_AR_MAX is refused"
 else fail_case "T1d MAX=0 rc=$rc: $out"; fi
+
+DH="$WORK/dflt"
+slot_env() {
+    local tag="$1"; shift
+    env -u HIMMEL_VM_AR_LOCK_DIR HOME="$DH/$tag/home" HIMMEL_VM_AR_MAX=2 HIMMEL_VM_AR_SLOT_WAIT=0 LIBF="$LIB" OLD="$DH/$tag/tmp" \
+        bash -c '. "$LIBF"; vm_legacy_tmp() { printf "%s\n" "$OLD"; }; eval "$1"' _ "$1" 2>&1
+}
+if grep -q '^vm_legacy_tmp()' "$LIB"; then
+    mkdir -p "$DH/fresh/home" "$DH/fresh/tmp"
+    out=$(slot_env fresh 'vm_slot_acquire; echo "got $CLONE_IDX"')
+    if grep -q '^got 1$' <<< "$out" && [ -f "$DH/fresh/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] \
+       && [ ! -e "$DH/fresh/tmp/himmel-vm-ar-1.lock" ] && [ "$(ls -ld "$DH/fresh/home/.himmel/state/vm-locks" | cut -c1-10)" = "drwx------" ]; then
+        pass "D1 with no switch and no old lock file the slot lock lies below the state folder, owner only"
+    else fail_case "D1 $out"; fi
+
+    mkdir -p "$DH/shared/home" "$DH/shared/tmp"
+    ( exec env HIMMEL_VM_AR_LOCK_DIR="$DH/shared/tmp" HIMMEL_VM_AR_MAX=2 bash -c '
+        . "$1"; vm_slot_acquire && echo "$CLONE_IDX" > "$2"; exec sleep 120' _ "$LIB" "$DH/shared/h" ) &
+    HOLD_PIDS+=($!)
+    await "$DH/shared/h"
+    out=$(slot_env shared 'vm_slot_acquire; echo "got $CLONE_IDX"')
+    if grep -q '^got 2$' <<< "$out" && [ ! -e "$DH/shared/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock" ] \
+       && [ -f "$DH/shared/home/.himmel/state/vm-locks/himmel-vm-ar-2.lock" ]; then
+        pass "D2 the old lock file is judged per slot: an old copy's slot 1 is not taken again, slot 2 has no old file"
+    else fail_case "D2 $out"; fi
+    kill "${HOLD_PIDS[@]}" 2>/dev/null; wait "${HOLD_PIDS[@]}" 2>/dev/null; HOLD_PIDS=()
+
+    mkdir -p "$DH/link/home" "$DH/link/tmp"
+    echo keep > "$DH/link/victim"
+    ln -s "$DH/link/victim" "$DH/link/tmp/himmel-vm-ar-1.lock"
+    out=$(slot_env link 'vm_slot_acquire; echo "got $CLONE_IDX"'); rc=$?
+    if [ "$rc" -ne 0 ] && grep -q 'symbolic link' <<< "$out" && [ "$(cat "$DH/link/victim")" = keep ]; then
+        pass "D3 an old lock file that is a symbolic link is refused"
+    else fail_case "D3 rc=$rc $out"; fi
+
+    mkdir -p "$DH/dlink/home/.himmel/state" "$DH/dlink/tmp" "$DH/dlink/target"
+    ln -s "$DH/dlink/target" "$DH/dlink/home/.himmel/state/vm-locks"
+    out=$(slot_env dlink 'vm_slot_acquire; echo "got $CLONE_IDX"'); rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "$(ls -A "$DH/dlink/target")" ]; then
+        pass "D4 a lock folder that is a symbolic link is refused"
+    else fail_case "D4 rc=$rc $out"; fi
+else
+    fail_case "D1 the slot lock default does not move below the state folder (no vm_legacy_tmp in the lib)"
+fi
 
 calls="$WORK/vbox-calls"; : > "$calls"
 out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE PATH="$BIN:$PATH" FAKE_VBOX_CALLS="$calls" HIMMEL_VM_AR_VBOXMANAGE_DEFAULT="$BIN/VBoxManage" \

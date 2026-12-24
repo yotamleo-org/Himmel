@@ -22,7 +22,7 @@ LIFE="$HERE/t3-lifecycle-vm.sh"
 inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
 
 check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
-check "the clone-slot lock dir is read from vm-clone.sh" test -n "$(HIMMEL_VM_AR_LOCK_DIR="" inlib slot_lock_dir)"
+check "the clone-slot lock dir is read from vm-clone.sh" test -n "$(HIMMEL_VM_AR_LOCK_DIR="" inlib 'slot_lock_file himmel-vm-ar-1.lock')"
 
 for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
     scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do

@@ -12,6 +12,8 @@ PORT_ALLOC="$REPO_ROOT/scripts/vm/port-alloc.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-after-report.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export PR_POLL_STATE_DIR="$WORK/pr-poll"
+export HOME="$WORK/home"
+mkdir -p "$HOME"
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -465,10 +467,10 @@ if [ -n "$PYTHON_BIN" ]; then
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
 
-    log_path=$(printf '%s\n' "$t3_out" | grep -oE '/tmp/quiet-run-ar-acme-2623-[0-9]{8}-[0-9]{6}\.log' | head -n1)
+    log_path=$(printf '%s\n' "$t3_out" | grep -oE "$HOME/\.himmel/state/vm-logs/quiet-run-ar-acme-2623-[0-9]{8}-[0-9]{6}\.log" | head -n1)
     if [ "$t3_rc" -eq 0 ] && [ -n "$log_path" ] && [ -f "$log_path" ] \
        && grep -q '^== Summary ==' "$log_path" && grep -q '^GAVE UP' "$log_path"; then
-        pass "T3 log lands at /tmp/quiet-run-ar-acme-2623-<ts>.log with both markers intact"
+        pass "T3 log lands below the state folder, not under /tmp, with both markers intact"
         rm -f "$log_path"
     else
         fail_case "T3 happy path — rc=$t3_rc log_path='$log_path' out:"

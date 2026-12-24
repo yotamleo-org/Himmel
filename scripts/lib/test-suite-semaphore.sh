@@ -2,7 +2,7 @@
 # Tests for scripts/lib/suite-semaphore.sh, the machine-wide suite concurrency
 # budget, through its two chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh.
-# shellcheck disable=SC2329  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
+# shellcheck disable=SC2329,SC2016,SC2012  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -1947,6 +1947,85 @@ if [ "$HWAIT" = 0 ] && [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
     pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
 else
     fail "heavy-lint cap: holders timed out=$HWAIT (want 0), third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
+fi
+
+SEM_LIB_DEF="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+DH="$SCRATCH/dflt"
+mkdir -p "$DH"
+
+def_env() {
+    local tag="$1"; shift
+    env -u HIMMEL_SUITE_SEMAPHORE_DIR -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT HOME="$DH/$tag/home" HIMMEL_SUITE_SLOTS=1 \
+        LIB="$SEM_LIB_DEF" LEGACY="$DH/$tag/old" bash -c '. "$LIB"; _suite_sem_legacy_dir() { printf "%s\n" "$LEGACY"; }; eval "$1"' _ "$1"
+}
+mode_of() { ls -ld "$1" 2>/dev/null | cut -c1-10; }
+
+got=$(HIMMEL_SUITE_SEMAPHORE_DIR="$DH/switch" bash -c '. "$1"; suite_sem_dir' _ "$SEM_LIB_DEF")
+if [ "$got" = "$DH/switch" ]; then pass "the switch folder is used when set"; else fail "switch: got $got"; fi
+
+if grep -q '^_suite_sem_legacy_dir()' "$SEM_LIB_DEF"; then
+mkdir -p "$DH/fresh/home"
+got=$(def_env fresh 'suite_sem_dir')
+if [ "$got" = "$DH/fresh/home/.himmel/state/suite-semaphore" ]; then
+    pass "no switch and no old folder: the slots live below the state folder"
+    FRC=0; def_env fresh 'suite_sem_acquire suite hint && suite_sem_release' >/dev/null 2>&1 || FRC=$?
+    if [ "$FRC" = 0 ] && [ "$(mode_of "$got")" = "drwx------" ] && [ ! -e "$DH/fresh/old" ]; then
+        pass "the state folder is created for the owner only and the old folder is not created"
+    else
+        fail "new folder: rc=$FRC mode=$(mode_of "$got") old=$(ls -d "$DH/fresh/old" 2>/dev/null)"
+    fi
+else
+    fail "no switch and no old folder: expected the state folder, got $got"
+fi
+
+mkdir -p "$DH/shared/home" "$DH/shared/old"
+if [ "$(def_env shared 'suite_sem_dir')" = "$DH/shared/old" ]; then
+    pass "an existing old folder stays in use"
+    start_holder "$DH/shared/old" oldcopy HIMMEL_SUITE_SLOTS=1
+    ORC=0; def_env shared 'suite_sem_acquire suite hint' >/dev/null 2>&1 || ORC=$?
+    two=$(def_env shared 'HIMMEL_SUITE_SLOTS=2; suite_sem_acquire suite hint >/dev/null 2>&1 && printf "%s" "$SUITE_SEM_SLOT"; suite_sem_release')
+    if [ "$ORC" = 75 ] && [ "$two" = "$DH/shared/old/slot-2" ]; then
+        pass "an old copy's holder counts for the new copy, which never takes the same slot"
+    else
+        fail "old and new copy: rc=$ORC (want 75) second slot=$two"
+    fi
+    stop_holder
+else
+    fail "an existing old folder stays in use: got $(def_env shared 'suite_sem_dir')"
+fi
+
+mkdir -p "$DH/nested/home"
+got=$(def_env nested 'suite_sem_acquire suite hint || exit 9; mkdir -p "$LEGACY"; _suite_sem_held_ok && echo held')
+if [ "$got" = held ]; then
+    pass "a slot taken below the state folder stays held when the old folder appears"
+else
+    fail "held slot after the old folder appeared: $got"
+fi
+
+mkdir -p "$DH/link/home" "$DH/link/target"
+ln -s "$DH/link/target" "$DH/link/old"
+mkdir -p "$DH/slink/home/.himmel/state" "$DH/slink/target"
+ln -s "$DH/slink/target" "$DH/slink/home/.himmel/state/suite-semaphore"
+for tag in link slink; do
+    ERR=$(def_env "$tag" 'suite_sem_acquire suite hint' 2>&1 >/dev/null); RC=$?
+    if [ "$RC" = 2 ] && grep -q 'symbolic link' <<<"$ERR" && [ -z "$(ls -A "$DH/$tag/target")" ]; then
+        pass "a default folder that is a symbolic link is refused ($tag)"
+    else
+        fail "symlink $tag: rc=$RC err=$ERR"
+    fi
+done
+mkdir -p "$DH/foreign/home"
+ERR=$(env -u HIMMEL_SUITE_SEMAPHORE_DIR -u HIMMEL_SUITE_SLOT_HELD HOME="$DH/foreign/home" LIB="$SEM_LIB_DEF" \
+    bash -c '. "$LIB"; _suite_sem_legacy_dir() { echo /usr; }; suite_sem_acquire suite hint' 2>&1); RC=$?
+if [ -O /usr ]; then
+    echo "SKIP: running as the owner of /usr, the foreign-owner row cannot run"
+elif [ "$RC" = 2 ] && grep -q 'not owned' <<<"$ERR"; then
+    pass "a default folder owned by somebody else is refused"
+else
+    fail "foreign owner: rc=$RC err=$ERR"
+fi
+else
+    fail "no switch and no old folder: the default does not move below the state folder (no _suite_sem_legacy_dir in the lib)"
 fi
 
 if [ "$FAILED" -eq 0 ]; then
