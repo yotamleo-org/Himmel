@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Promise: words a session hands in for the operator stay the same bytes and stay on the list until `done` keeps them; losing either loses a rule.
+# Every rule in this file is invented.
+# Platform guard: bash 3.2+ on Linux and macOS.
+# shellcheck disable=SC2015
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SUT="$HERE/rulings-inbox.sh"
+RIF="$HERE/rulings-in-force.sh"
+# shellcheck source=../../lib/permission-test.sh
+. "$HERE/../../lib/permission-test.sh"
+# shellcheck source=../../lib/timeout-bin.sh
+. "$HERE/../../lib/timeout-bin.sh"
+W="$(mktemp -d "${TMPDIR:-/tmp}/rulings-inbox-test.XXXXXX")" || exit 1
+trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
+export HOME="$W/home"; mkdir -p "$HOME"
+unset HIMMEL_BUCKET_DIR CHIEF_BUCKET CLAUDE_CODE_SESSION_ID T3_THREAD_ID
+fails=0
+same() { if [ "$2" = "$3" ]; then printf 'ok - %s\n' "$1"; else printf "FAIL - %s (got '%s', want '%s')\n" "$1" "$2" "$3"; fails=$((fails + 1)); fi; }
+
+pin="$W/pin"; mkdir -p "$pin"
+printf '#!/bin/sh\necho 2026-11-04T10:00:00Z\n' > "$pin/date"; chmod +x "$pin/date"
+stamp=20261104T100000Z
+
+B="$W/bucket"; I="$B/specs/decisions/inbox"
+mkdir -p "$B"
+run() { rc=0; out="$(PATH="$pin:$PATH" bash "$SUT" "$@" 2>"$W/err")" || rc=$?; err="$(cat "$W/err")"; }
+add() { run add --bucket "$B" --line 'an invented rule' "$@"; }
+bytes_kept() { local n; n="$(wc -c < "$2" | tr -d ' ')"; if tail -c "$n" "$1" 2>/dev/null | cmp -s - "$2" && [ "$(head -c "$(($(wc -c < "$1") - n))" "$1" | tail -n 1)" = "" ]; then echo same; else echo differ; fi; }
+hidden() { find "$1" -name '.*' -type f 2>/dev/null | wc -l | tr -d ' '; }
+
+run list --bucket "$B"
+same "A1 list with no folder yet prints nothing and exits 0" "$rc/$out" "0/"
+
+w="$W/words.txt"
+# shellcheck disable=SC2016
+printf '%s\r\n\n%s\n%s\n' 'An invented rule: "quotes" and '"'"'more'"'" '$(touch pwned) `touch pwned` \n %s' 'שלום, כלל מומצא' > "$w"
+printf 'no line end' >> "$w"
+CLAUDE_CODE_SESSION_ID=session-one add --words-file "$w" --for repo:/some/repo --note note-7
+first="$I/$stamp-1.txt"
+same "A1 add exits 0 and prints the file" "$rc/$out" "0/$first"
+same "A1 the words are the same bytes" "$(bytes_kept "$first" "$w")" "same"
+same "A1 the head lines" "$(sed '/^$/,$d' "$first" 2>/dev/null)" "session: session-one
+said: 2026-11-04T10:00:00Z
+for: repo:/some/repo
+line: an invented rule
+note: note-7"
+printf 'second invented rule\n' > "$W/words2.txt"
+T3_THREAD_ID=thread-two add --words-file "$W/words2.txt"
+second="$I/$stamp-2.txt"
+same "A1 a second call in the same second gives a second file" "$rc/$out/$(bytes_kept "$first" "$w")" "0/$second/same"
+same "A1 the T3 thread is the session, and without --for the line reads ?" "$(sed '/^$/,$d' "$second" 2>/dev/null)" "session: thread-two
+said: 2026-11-04T10:00:00Z
+for: ?
+line: an invented rule"
+add --words-file "$W/words2.txt" --for users
+same "A1 with neither id the session is unknown" "$(sed -n 1p "$I/$stamp-3.txt" 2>/dev/null)" "session: unknown"
+run list --bucket "$B"
+same "A1 list prints the waiting files, oldest first" "$rc/$out" "0/$first
+$second
+$I/$stamp-3.txt"
+for _n in 4 5 6 7 8 9 10; do cp "$second" "$I/$stamp-$_n.txt" 2>/dev/null; done
+run list --bucket "$B"
+same "A1 the tenth file of a second is listed after the ninth" "$(printf '%s\n' "$out" | tail -n 2)" "$I/$stamp-9.txt
+$I/$stamp-10.txt"
+for _n in 3 4 5 6 7 8 9 10; do rm -f "$I/$stamp-$_n.txt"; done
+
+E="$W/refused"; mkdir -p "$E"
+: > "$W/empty.txt"
+refused() { local name="$1"; shift; run add --bucket "$E" "$@"; same "A1 $name: exit 1, nothing left behind" "$rc/$(find "$E" -mindepth 1 | wc -l | tr -d ' ')" "1/0"; }
+refused "an empty words file" --words-file "$W/empty.txt" --line 'an invented rule'
+refused "a missing words file" --words-file "$W/none.txt" --line 'an invented rule'
+refused "a folder as words file" --words-file "$W" --line 'an invented rule'
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - A1 a words file without read right: this runs as root"
+else
+    cp "$w" "$W/locked.txt"; chmod 000 "$W/locked.txt"
+    refused "a words file without read right" --words-file "$W/locked.txt" --line 'an invented rule'
+fi
+refused "a --line with a line break" --words-file "$w" --line 'one
+two'
+refused "an empty --line" --words-file "$w" --line ''
+refused "an unknown --for" --words-file "$w" --line 'an invented rule' --for someday
+refused "a --for repo: with no path" --words-file "$w" --line 'an invented rule' --for repo:
+refused "a --note with a space" --words-file "$w" --line 'an invented rule' --note 'two words'
+
+mkdir -p "$W/badln"; printf '#!/bin/sh\nexit 1\n' > "$W/badln/ln"; chmod +x "$W/badln/ln"
+rc=0; err="$(PATH="$W/badln:$PATH" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} bash "$SUT" add --bucket "$E" --line 'an invented rule' --words-file "$w" 2>&1)" || rc=$?
+same "A1 an ln that always fails ends the call, with the way out and no temporary file" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$(find "$E" -type f | wc -l | tr -d ' ')" "1/1/0"
+
+run add --bucket "$W/no-such-bucket" --line 'an invented rule' --words-file "$w"
+same "A2 a folder that is not there: exit 1, Operator rule:, and no folder is made" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')/$([ -e "$W/no-such-bucket" ] && echo made || echo none)" "1/1/none"
+
+run "done" "$first" --as 12 --bucket "$B"
+same "A2 done exits 0, the waiting file is gone" "$rc/$([ -e "$first" ] && echo there || echo gone)" "0/gone"
+same "A2 done keeps the words as the same bytes" "$(bytes_kept "$first.done" "$w")" "same"
+same "A2 the finished head says what it is kept as" "$(sed '/^$/,$d' "$first.done" 2>/dev/null | tail -n 2)" "note: note-7
+kept as: 12"
+printf 'a leftover\n' > "$I/.$stamp.abcdef" 2>/dev/null
+run list --bucket "$B"
+same "A2 the finished file and a leftover temporary file are off the list" "$rc/$out" "0/$second"
+rm -f "$I/.$stamp.abcdef"
+
+cp "$second" "$W/second.keep" 2>/dev/null
+run "done" "$second" --as 'asked again, not a rule' --bucket "$B"
+cp "$W/second.keep" "$second" 2>/dev/null; cp "$second.done" "$W/second.done" 2>/dev/null
+run list --bucket "$B"
+same "A2 after a stop between the two steps the file is off the list" "$rc/$out" "0/"
+run "done" "$second" --as other --bucket "$B"
+same "A2 done again only removes the waiting file" "$rc/$([ -e "$second" ] && echo there || echo gone)/$(cmp -s "$second.done" "$W/second.done" && echo same || echo differ)" "0/gone/same"
+add --words-file "$W/words2.txt"
+third="$I/$stamp-3.txt"
+same "A2 the name of a finished file is not used again" "$rc/$out" "0/$third"
+
+printf 'session: x\n\nan invented rule\n' > "$B/specs/decisions/outside.txt" 2>/dev/null
+ln -s "$B/specs/decisions/outside.txt" "$I/link.txt" 2>/dev/null
+mkdir -p "$W/elsewhere"; cp "$W/second.keep" "$W/elsewhere/$stamp-3.txt" 2>/dev/null
+left() { find "$B" "$W/elsewhere" | LC_ALL=C sort; }
+before="$(left)"
+for _f in "$B/specs/decisions/outside.txt" "$I/../outside.txt" "$I/link.txt" "$W/elsewhere/$stamp-3.txt" "$I/none.txt" "$I/$stamp-1.txt.done"; do
+    run "done" "$_f" --as 13 --bucket "$B"
+    same "A2 done refuses ${_f#"$W"/}" "$rc" "1"
+done
+run "done" "$third" --as '' --bucket "$B"; same "A2 done refuses an empty --as" "$rc" "1"
+run "done" "$third" --as '  ' --bucket "$B"; same "A2 done refuses a blank --as" "$rc" "1"
+same "A2 a refused done changes nothing" "$(left)" "$before"
+run list --bucket "$B"
+same "A2 a link in the folder is not listed" "$out" "$third"
+rm -f "$I/link.txt"
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP - A2 a folder without write right: this runs as root"
+else
+    R="$W/readonly"; mkdir -p "$R/specs/decisions/inbox"; chmod 555 "$R/specs/decisions/inbox"
+    if test_dir_unwritable "$R/specs/decisions/inbox" "A2 a folder without write right"; then
+        run add --bucket "$R" --line 'an invented rule' --words-file "$w"
+        same "A2 a folder without write right: exit 1 and Operator rule:" "$rc/$(printf '%s\n' "$err" | grep -c 'Operator rule:')" "1/1"
+    fi
+    chmod 755 "$R/specs/decisions/inbox"
+fi
+
+Q="$W/report"; mkdir -p "$Q/specs/decisions"
+printf 'OPERATOR words of 950, invented, filed and never recorded.\n' > "$Q/specs/decisions/verbatim-decision-950-x.txt"
+rep_before="$(bash "$RIF" report --bucket "$Q" 2>&1)"
+run add --bucket "$Q" --line 'an invented rule' --words-file "$w"
+same "A3 a file waits beside the numbered list" "$rc" "0"
+same "A3 the report on the decisions prints the same with a waiting file" "$(bash "$RIF" report --bucket "$Q" 2>&1)" "$rep_before"
+same "A3 the report it compares is not empty" "$(printf '%s\n' "$rep_before" | grep -c '^UNRECORDED 950 ')" "1"
+
+same "no temporary file is left in any folder" "$(hidden "$B")$(hidden "$E")$(hidden "$Q")" "000"
+same "nothing in the words was run" "$([ -e pwned ] && echo ran || echo no)" "no"
+
+[ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

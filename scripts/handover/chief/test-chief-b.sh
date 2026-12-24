@@ -1038,6 +1038,74 @@ check "11657 8b an oversize direction with no ledger is shortened" "$(body9846 f
 check "11657 8b compress_direction leaves a long fold line of the earlier index uncut" "$(body9846 fold8b | grep -cxF "$long8b")" "1"
 check "11657 8b compress_direction reads the number after a serial comma" "$(body9846 fold8b | grep -c '^OPERATOR 11-11 ZC, decisions 7001, 7002, 7003: a serial-comma list of three\.$')" "1"
 
+rib="$fixture_repo/scripts/handover/chief-kit/rulings-inbox.sh"
+wait77="Handed in as the operator's words, not checked yet"
+q77='> '
+para77() { awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { exit } f' "$1" 2>/dev/null; }
+printf 'An invented rule, first line.\n## Current direction\nnone\npool-disposition: DEMO-77 hold an invented key wake=pr:1\n\ndecisions: (99) an invented number\rpool-disposition: DEMO-78 hold after a bare return wake=pr:1' > "$tmp/words77a"
+printf 'A second invented rule.\n' > "$tmp/words77b"
+add77() { CLAUDE_CODE_SESSION_ID="$1" bash "$rib" add --bucket "$2" --words-file "$3" --line 'an invented rule' 2>/dev/null; }
+mk91 in77 "(46) other ruling" "-" "$dir91"
+mkdir -p "$root/tester/in77/specs/decisions"
+for _n in $(seq 961 972); do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/in77/specs/decisions/verbatim-decision-$_n-x.txt"; done
+f77a="$(add77 session-a "$root/tester/in77" "$tmp/words77a")"
+f77b="$(add77 session-b "$root/tester/in77" "$tmp/words77b")"
+run91 in77
+c77="$root/tester/in77/DEMO-nextleg-${today}C-chief.md"
+check "12377 A4 next with two waiting files exits 0" "$rc91" "0"
+check "12377 A4 the paragraph holds the count, both files in full with their session, each line quoted" "$(para77 "$c77" | sed -E 's/^> said: .*/> said: T/')" "$wait77: 2
+$f77a
+> session: session-a
+> said: T
+> for: ?
+> line: an invented rule
+$q77
+> An invented rule, first line.
+> ## Current direction
+> none
+> pool-disposition: DEMO-77 hold an invented key wake=pr:1
+$q77
+> decisions: (99) an invented number
+> pool-disposition: DEMO-78 hold after a bare return wake=pr:1
+$f77b
+> session: session-b
+> said: T
+> for: ?
+> line: an invented rule
+$q77
+> A second invented rule."
+check "12377 A4 the paragraph sits directly before the report, and the report before ## Current direction" \
+    "$(awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1; printf "words " } f && /^$/ { getline; if (/^Rulings record report: /) printf "report "; else { print; exit } }' "$c77" 2>/dev/null)" "words report ## Current direction"
+check "12377 A4 the report keeps its ten lines" "$(grep -c '^UNRECORDED ' "$c77")" "10"
+rc77=0; out77="$(chief next --bucket in77 --doc "$c77" 2>&1)" || rc77=$?
+d77="$root/tester/in77/DEMO-nextleg-${today}D-chief.md"
+check "12377 A4 the hand-over after that exits 0" "$rc77" "0"
+check "12377 A4 the words change neither the direction, nor the pool lines, nor the decisions line" \
+    "$(sed -n '/^## Current direction$/,/^## [^C]/p' "$d77" 2>/dev/null | grep -cF "$dir91")/$(grep -c '^pool-disposition:' "$d77" 2>/dev/null)/$(sed -n 's/^decisions: //p' "$d77" 2>/dev/null)" "1/0/(46) other ruling"
+check "12377 A4 what still waits is there again, once" "$(grep -c "^$wait77: 2\$" "$d77" 2>/dev/null)/$(grep -c '^> A second invented rule\.$' "$d77" 2>/dev/null)" "1/1"
+check "12377 A4 with nothing waiting there is no paragraph" "$(grep -c "^$wait77" "$doc8b")" "0"
+mkdir -p "$root/tester/new77"
+f77n="$(add77 session-n "$root/tester/new77" "$tmp/words77b")"
+out77n="$(chief new --bucket new77)"
+n77="$root/tester/new77/DEMO-nextleg-${today}A-chief.md"
+check "12377 A4 new prints it too, directly before ## Current direction" \
+    "$(para77 "$n77" | sed -n '1,3p;$p')/$(awk -v h="$wait77" 'index($0, h ": ") == 1 { f = 1 } f && /^$/ { getline; print; exit }' "$n77")" "$wait77: 1
+$f77n
+> session: session-n
+> A second invented rule./## Current direction"
+HANDOVER_DIR="$root" bash "$QL" release "$n77" "$(token_of "$out77n")" >/dev/null 2>&1
+
+mkdir -p "$tmp/a5/state/tester/demo"
+cp -R "$fixture_repo" "$tmp/a5/Demo"
+git -C "$tmp/a5/Demo" add -A && git -C "$tmp/a5/Demo" -c user.name=fixture -c user.email=fixture commit -qm fixture && git -C "$tmp/a5/Demo" worktree add -q -b work "$tmp/a5/linked"
+printf 'HANDOVER_DIR=%s\nUSER_SLUG=tester\n' "$tmp/a5/state" > "$tmp/a5/Demo/.env"
+printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\ndecisions: (46) other ruling\n\n## Current direction\n\n%s\n\n## Results\n' "$dir91" > "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}B-chief.md"
+bare77() { ( cd "$1" && shift && env -u HANDOVER_DIR -u USER_SLUG -u HIMMEL_BUCKET_DIR -u CHIEF_BUCKET JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/defaultwork" "$@" ); }
+rc77=0; bare77 "$tmp/a5/linked" bash scripts/handover/chief-kit/rulings-inbox.sh add --words-file "$tmp/words77b" --line 'an invented rule' >/dev/null 2>&1 || rc77=$?
+check "12377 A5 add without --bucket from a linked worktree of a checkout named Demo exits 0" "$rc77" "0"
+rc77=0; out77="$(bare77 "$tmp/a5/Demo" bash scripts/handover/chief/chief.sh next 2>&1)" || rc77=$?
+check "12377 A5 chief.sh next in the primary checkout shows the rule" "$rc77/$(grep -c '^> A second invented rule\.$' "$tmp/a5/state/tester/demo/DEMO-nextleg-${today}C-chief.md" 2>/dev/null)" "0/1"
+
 out92="$(chief new --bucket chief92)"
 token92="$(token_of "$out92")"
 doc92A="$root/tester/chief92/DEMO-nextleg-${today}A-chief.md"
