@@ -2716,6 +2716,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         ['a 12-character prefix', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
         ['no Reviewed line', l => only(l, l.put(l.paper, 'spec', 'SPEC FINDINGS 1\n')), unclear],
         ['two Reviewed lines', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\nReviewed: spec ${OTHER}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold as a list item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n- **Reviewed**: spec ${OTHER.slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
         ['a plan return that names no plan', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
         ['a return whose paper is gone', l => { const named = only(l, l.spec); unlinkSync(l.paper); return named; }, unclear],
         ['a return for another ticket', l => { const path = join(dirname(l.f.spec), 'ACME-99999-x.md'); writeFileSync(path, 'x\n'); return [entry(l.put(path, 'spec', `Reviewed: spec ${sha(path)}\n\nSPEC CLEAN\n`))]; }, foreign],
