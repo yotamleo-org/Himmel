@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/ci/suite-durations.tsv::scripts/api-lane/test-claude-api.sh
 # not-shown: a finished GitHub run with the new plan, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
+# billed-exempt: holds a list of test file names for the shard plan and calls no model
 set -u
 
 . scripts/lib/prim.sh || exit 1
