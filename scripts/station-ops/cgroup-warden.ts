@@ -259,7 +259,7 @@ function cappedByUs(env: Env): Set<string> {
 
 function recordOoms(o: Options, state: State, infos: Infos, now: number) {
   const seen = (state.seen ??= new Set());
-  const ooms = (o.journal ?? readJournal)(state.since ?? now - INTERVAL_MS * 2);
+  const ooms = (o.journal ?? readJournal)(state.since!);
   if (ooms === null) return;
   state.since = now - INTERVAL_MS * 2;
   for (const e of ooms) {
@@ -296,9 +296,10 @@ function* changes(o: Options, { homes, scopes, batch }: Tree, infos: Infos): Cha
 
 export async function tick(o: Options): Promise<void> {
   const state = (o.state ??= {});
+  state.since ??= Date.now() - INTERVAL_MS * 2;
   const root = o.cgroupRoot ?? userRoot(o.env);
   const now = o.now ? o.now() : performance.now();
-  const recent = (ts: number) => now - ts < KEEP_MS;
+  const recent = (ts: number) => now >= ts && now - ts < KEEP_MS;
   let tree = scan(root);
   const appeared = new Map(tree.scopes.map((s) => [s.dir, state.groups?.get(s.dir) ?? now]));
   state.groups = appeared;
