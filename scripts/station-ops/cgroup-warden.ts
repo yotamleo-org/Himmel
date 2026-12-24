@@ -259,7 +259,7 @@ function cappedByUs(env: Env): Set<string> {
 
 function recordOoms(o: Options, state: State, infos: Infos, now: number) {
   const seen = (state.seen ??= new Set());
-  const ooms = (o.journal ?? readJournal)(state.since ?? now - INTERVAL_MS * 2);
+  const ooms = (o.journal ?? readJournal)(state.since!);
   if (ooms === null) return;
   state.since = now - INTERVAL_MS * 2;
   for (const e of ooms) {
@@ -296,9 +296,10 @@ function* changes(o: Options, { homes, scopes, batch }: Tree, infos: Infos): Cha
 
 export async function tick(o: Options): Promise<void> {
   const state = (o.state ??= {});
+  state.since ??= Date.now() - INTERVAL_MS * 2;
   const root = o.cgroupRoot ?? userRoot(o.env);
-  const now = (o.now ?? Date.now)();
-  const recent = (ts: number) => Math.abs(now - ts) < KEEP_MS;
+  const now = o.now ? o.now() : performance.now();
+  const recent = (ts: number) => now >= ts && now - ts < KEEP_MS;
   let tree = scan(root);
   const appeared = new Map(tree.scopes.map((s) => [s.dir, state.groups?.get(s.dir) ?? now]));
   state.groups = appeared;
@@ -307,9 +308,8 @@ export async function tick(o: Options): Promise<void> {
   const kept = state.kept;
   let infos = kept && recent(kept.at) && kept.groups === groups ? classifyAll(tree.scopes, kept.fleet, readChiefs(o.env)) : null;
   if (infos && tree.scopes.some((s) => infos!.get(s.unit)!.cls === "unknown" && recent(appeared.get(s.dir)!))) infos = null;
-  const dueOnKept = infos ? [...changes(o, tree, infos)] : [];
-  if (dueOnKept.length) infos = null;
-  let due: Iterable<() => void> = dueOnKept;
+  if (infos && !changes(o, tree, infos).next().done) infos = null;
+  let due: Iterable<() => void> = [];
   if (!infos) {
     state.kept = undefined;
     const fleet = await o.fleet();
@@ -326,7 +326,7 @@ export async function tick(o: Options): Promise<void> {
   const labels: Infos = infos ?? new Map(tree.scopes.map((s) => [s.unit, { cls: known[s.unit] ?? "unknown" }]));
   const last = (state.last ??= new Map());
   for (const [unit, info] of labels) if (info.threadId || info.shared) last.set(unit, info);
-  recordOoms(o, state, labels, now);
+  recordOoms(o, state, labels, Date.now());
   protectChrome(o);
   if (!infos) return;
 

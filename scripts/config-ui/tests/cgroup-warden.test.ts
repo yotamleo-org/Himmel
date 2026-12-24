@@ -280,6 +280,43 @@ describe("cgroup warden", () => {
     expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
   });
 
+  for (const [name, answer] of [["slow", async () => FLEET], ["failed", async () => null]] as const) {
+    test(`a kill shortly before the start is recorded once, also after a ${name} Fleet answer and a journal that failed first`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z"), journalUp = false;
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      const o: Options = {
+        ...b.o, state: {},
+        fleet: async () => { wall += 4_000; return answer(); },
+        journal: (since) => (journalUp ? [kill].filter((e) => e.ts >= since) : null),
+      };
+      try {
+        Date.now = () => wall;
+        await tick(o);
+        journalUp = true;
+        for (let i = 0; i < 3; i++) { wall += 5_000; await tick(o); }
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+
+    test(`a kill shortly before the start is recorded in the first pass, also after a ${name} Fleet answer`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z");
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      try {
+        Date.now = () => wall;
+        await tick({ ...b.o, state: {}, fleet: async () => { wall += 4_000; return answer(); }, journal: (since) => [kill].filter((e) => e.ts >= since) });
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+  }
+
   test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
     const b = box();
     await tick(b.o);
@@ -471,10 +508,40 @@ describe("cgroup warden asks for the Fleet view only when it needs it", () => {
     expect(r.b.calls).toEqual([]);
   });
 
-  test("a clock that was set back does not stretch the life of a kept answer", async () => {
+  test("a system clock that was set back does not stretch the life of a kept answer", async () => {
+    const r = run();
+    delete r.b.o.now;
+    const realNow = Date.now, realElapsed = performance.now;
+    let wall = realNow(), elapsed = 1_000;
+    try {
+      Date.now = () => wall;
+      performance.now = () => elapsed;
+      const asked = [await r.pass()];
+      wall -= 30_000;
+      for (let i = 0; i < 12; i++) {
+        wall += 5_000;
+        elapsed += 5_000;
+        asked.push(await r.pass());
+      }
+      expect(asked).toEqual([1, ...times(11, 0), 1]);
+    } finally {
+      Date.now = realNow;
+      performance.now = realElapsed;
+    }
+  });
+
+  test("an answer that seems to come from later than now is not used again", async () => {
     const r = run();
     expect(await r.passes(2)).toEqual([1, 0]);
     expect(await r.pass(-3_600_000)).toBe(1);
+  });
+
+  test("a worker that is registered as a chief loses its limit in the next pass", async () => {
+    const r = run();
+    expect(await r.passes(2)).toEqual([1, 0]);
+    writeFileSync(join(r.b.dir, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "fx-builder" } } }));
+    expect(await r.pass()).toBe(1);
+    expect(propsOf(r.b, WORKER_UNIT)).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100", MemoryLow: `${3 * G}` });
   });
 
   test("a new worker group is asked about and limited in the pass that first sees it", async () => {
