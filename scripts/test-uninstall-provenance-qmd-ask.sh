@@ -78,7 +78,7 @@ printf '#!/usr/bin/env bash\nexec bash %q "$@" --skip-tasks --skip-plugins --ski
   "$repo_root/scripts/uninstall.sh" > "$CTL_REPO/scripts/uninstall.sh"
 Q39='Remove the qmd search tool himmel installed at'
 ADVICE39='To remove the search tool yourself, delete this folder; your search index is not in it.'
-HINT39='To be asked whether to remove the search tool, run'
+HINT39='A run with --purge-state may ask whether to remove the search tool'
 _type39() {
   local i=0
   until grep -q -F -- "$2" "$1" 2>/dev/null || [ "$i" -ge 60 ]; do sleep 1; i=$((i + 1)); done
@@ -256,7 +256,7 @@ _kept40() {
   check "RED40 $1: exit status" "$4" "0"
   check "RED40 $1: the checkout stays" "$(_red38_there)" "yes"
   check "RED40 $1: the index is byte-identical" "$(cmp -s "$f" "$SUITE_TMP/index40-$1" && echo same || echo differs)" "same"
-  check "RED40 $1: the reason is printed" "$(_has39 "$o" "kept: $CASE_QMD_FORK_DIR (a search index lies inside it)")" "1"
+  check "RED40 $1: the reason is printed" "$(_has39 "$o" "kept: $CASE_QMD_FORK_DIR (${5:-a search index lies inside it})")" "1"
   check "RED40 $1: nothing is asked" "$(_red38_asked "$o")" "0"
   check "RED40 $1: no advice to delete it" "$(_has39 "$o" 'delete this folder')" "0"
 }
@@ -284,7 +284,7 @@ _index40 "$CASE_QMD_FORK_DIR/dist/locked/data" unreadable
 chmod 000 "$CASE_QMD_FORK_DIR/dist/locked"
 out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
 chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
-_kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40"
+_kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40" "could not be searched for an index"
 
 _red38_seed red40-dry
 _index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" dry

@@ -566,6 +566,38 @@ suspicious_rm_path() {
   return 1
 }
 
+index_path_inside() {
+  local dir="$1" idx="${INDEX_PATH:-}" hops=0 d to
+  [ -n "$idx" ] || return 1
+  case "$idx" in /*) ;; *) idx="$PWD/$idx" ;; esac
+  while :; do
+    d=$(dirname -- "$idx")
+    while [ ! -d "$d" ]; do d=$(dirname -- "$d"); done
+    d=$(CDPATH='' cd -- "$d" 2>/dev/null && pwd -P) || return 2
+    while [ "$d" != / ]; do
+      [ ! "$d" -ef "$dir" ] || return 0
+      d=$(dirname -- "$d")
+    done
+    [ -L "$idx" ] || return 1
+    [ "$hops" -lt 40 ] || return 2
+    hops=$((hops + 1))
+    to=$(readlink -- "$idx") || return 2
+    case "$to" in /*) idx="$to" ;; *) idx="$(dirname -- "$idx")/$to" ;; esac
+  done
+}
+
+_INDEX_KEPT=""
+keep_for_index() {
+  local rc=0
+  index_path_inside "$1" || rc=$?
+  case "$rc" in
+    0) echo "  kept: $1 (INDEX_PATH leads into it, and your search index is never deleted)" ;;
+    1) return 1 ;;
+    *) echo "  kept: $1 (could not be searched for an index: INDEX_PATH cannot be followed)" ;;
+  esac
+  _INDEX_KEPT="$_INDEX_KEPT$1"$'\n'
+}
+
 tool_candidates() {
   local name="$1"
   command -v "$name" 2>/dev/null || true
@@ -602,6 +634,7 @@ rerun_command() {
   cmd="HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --yes"
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
+  [ "$ASK_SEARCH_TOOL" -eq 1 ] && cmd="$cmd --ask-search-tool"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"
@@ -734,7 +767,7 @@ remove_native_gate_hooks() {
         if [ -L "$payload_dir" ]; then
           echo "  ERROR: himmel-payload is a symlink, refusing to remove: $payload_dir" >&2
           rc=1
-        elif [ -d "$payload_dir" ]; then
+        elif [ -d "$payload_dir" ] && ! keep_for_index "$payload_dir"; then
           if [ "$DRY_RUN" -eq 1 ]; then
             echo "  DRY: would remove native payload: $payload_dir"
           elif guarded rm -rf -- "$payload_dir"; then
@@ -1274,6 +1307,11 @@ for _mi in "${!M_ID[@]}"; do
       elif class_removes "$_mi"; then
         _disp="REMOVE"
         [ "${M_ID[$_mi]}" = "git-hook-backups" ] && _disp="RESTORE"
+        if [ "${M_ID[$_mi]}" = "qmd-fork" ]; then
+          _disp="MAY ASK"
+          if [ "$DRY_RUN" -eq 1 ] || [ ! -t 0 ] || [ ! -t 1 ] \
+              || { [ "$YES" -eq 1 ] && [ "$ASK_SEARCH_TOOL" -eq 0 ]; }; then _disp="KEEP  "; fi
+        fi
         case "${M_ID[$_mi]}" in user-claude-md|user-agents-md|user-gemini-md) _disp="STRIP " ;; esac
       else _disp="KEEP  "; fi ;;
   esac
@@ -1283,7 +1321,7 @@ for _mi in "${!M_ID[@]}"; do
   echo "  $_disp  $_mp — $(m_what "$_mi")"
 done
 if ! state_removed; then
-  echo "  (operator state is KEPT by default; --purge-state also removes the KEEP rows tagged state)"
+  echo "  (operator state is KEPT by default; --purge-state also removes the KEEP rows tagged state, and may ask about the qmd search tool)"
 fi
 echo ""
 
@@ -1726,6 +1764,8 @@ else
         echo "  WARN: failed to remove $_dir — residue remains; remove it manually." >&2
         fail_step "[2/8] telegram pairing + bridge state: $_dir could not be removed"
       fi
+    elif [ -d "$_dir" ] && keep_for_index "$_dir"; then
+      :
     elif [ -d "$_dir" ]; then
       if guarded run rm -rf -- "$_dir"; then
         if [ "$DRY_RUN" -eq 0 ]; then
@@ -1923,6 +1963,8 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
       echo "  WARN: failed to remove $_cad_dir — residue remains; remove it manually." >&2
       fail_step "[3/8] scheduled jobs: $_cad_dir could not be removed"
     fi
+  elif [ -d "$_cad_dir" ] && keep_for_index "$_cad_dir"; then
+    :
   elif [ -d "$_cad_dir" ]; then
     if guarded run rm -rf -- "$_cad_dir"; then
       [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_cad_dir"
@@ -2753,6 +2795,8 @@ elif [ -L "$HIMMEL_CACHE_DIR" ]; then
     echo "  ERROR: failed to remove $HIMMEL_CACHE_DIR — residue remains; remove it manually." >&2
     fail_step "[8/8] himmelctl cache: $HIMMEL_CACHE_DIR could not be removed"
   fi
+elif keep_for_index "$HIMMEL_CACHE_DIR"; then
+  :
 else
   for _cache_file in install-profile.json state.json \
     himmel-update-check-last himmel-update-check-first himmel-latest-release himmel-latest-release.fail; do
@@ -2805,6 +2849,7 @@ shim_is_ours() {
       return 1 ;;
   esac
 }
+_qmd_cmd_note=""
 remove_command_shim() {
   local _row="$1" _name="$2" _kind="$3" _f="$HOME/.local/bin/$2"
   if [ "$HALTED" -eq 1 ]; then
@@ -2820,7 +2865,10 @@ remove_command_shim() {
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
   elif guarded run rm -f -- "$_f"; then
-    [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_f"
+    if [ "$DRY_RUN" -eq 0 ]; then
+      echo "  removed: $_f"
+      [ "$_kind" != qmd ] || _qmd_cmd_note=" This run removed its command, $_f."
+    fi
   else
     echo "  ERROR: failed to remove $_f — residue remains; remove it manually." >&2
     fail_step "[8/8] command shim $_name: $_f could not be removed"
@@ -2909,6 +2957,8 @@ elif suspicious_rm_path "$_cab"; then
   fail_step "[8/8] config audit backups: refused a suspicious path ('$_cab')"
 elif [ ! -e "$_cab" ] && [ ! -L "$_cab" ]; then
   echo "  absent, skipping: $_cab"
+elif keep_for_index "$_cab"; then
+  :
 elif guarded run rm -rf -- "$_cab"; then
   [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_cab"
 else
@@ -2942,25 +2992,11 @@ qmd_fork_removal_confirmed() {
 }
 
 qmd_fork_holds_index() {
-  local dir="$1" found idx="${INDEX_PATH:-}" hops=0
-  found=$(find "$dir" -name '*.sqlite' 2>/dev/null) || return 0
+  local found rc=0
+  found=$(find "$1" -name '*.sqlite' 2>/dev/null) || rc=2
   [ -z "$found" ] || return 0
-  [ -n "$idx" ] || return 1
-  case "$idx" in /*) ;; *) idx="$PWD/$idx" ;; esac
-  while [ -L "$idx" ]; do
-    [ "$hops" -lt 40 ] || return 0
-    hops=$((hops + 1))
-    found=$(readlink -- "$idx") || return 0
-    case "$found" in /*) idx="$found" ;; *) idx="$(dirname -- "$idx")/$found" ;; esac
-  done
-  idx=$(dirname -- "$idx")
-  while [ ! -d "$idx" ]; do idx=$(dirname -- "$idx"); done
-  idx=$(_qmd_canonical_dir "$idx") || return 0
-  while [ "$idx" != / ]; do
-    [ ! "$idx" -ef "$dir" ] || return 0
-    idx=$(dirname -- "$idx")
-  done
-  return 1
+  [ "$rc" -eq 0 ] || return "$rc"
+  index_path_inside "$1"
 }
 
 qmd_fork_plain_checkout() {
@@ -2973,13 +3009,35 @@ qmd_fork_plain_checkout() {
   top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ] && [ "$top" -ef "$d" ]
 }
 
+qmd_fork_pin_moved() {
+  local d="$1" stamp="$1/.himmel-build-ok" head
+  [ -f "$stamp" ] && [ ! -L "$stamp" ] && qmd_fork_plain_checkout "$d" || return 1
+  head=$(git -C "$d" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 1
+  printf '%s\n' "$head" | cmp -s - "$stamp" || return 1
+  [ "$head" != "$(_qmd_fork_ref)" ] || return 0
+  [ -n "$(git -C "$d" for-each-ref --count=1 --contains "$head" --format=x refs/remotes 2>/dev/null)" ]
+}
+
+qmd_fork_verdict() {
+  local v
+  v=$(prov_read_verdict "$1") || return 1
+  if [ "$v" = "keep user-modified" ] \
+      && qmd_fork_pin_moved "$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"; then
+    v="remove ours"
+  fi
+  printf '%s\n' "$v"
+}
+
 qmd_fork_mark_kept() {
   local fork recorded
   [ "$DRY_RUN" -eq 0 ] && [ "$HALTED" -eq 0 ] || return 0
   fork="$(_qmd_fork_dir)"
   recorded="$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"
   [ "$recorded" -ef "$fork" ] && qmd_fork_plain_checkout "$fork" && ! suspicious_rm_path "$fork" || return 0
-  git --git-dir="$fork/.git" config --local himmel.created true >/dev/null 2>&1 || true
+  [ -f "$fork/.himmel-build-ok" ] && [ ! -L "$fork/.himmel-build-ok" ] || return 0
+  case "$(qmd_fork_verdict "$1")" in 'remove '*) ;; *) return 0 ;; esac
+  git --git-dir="$fork/.git" config --local himmel.created true >/dev/null 2>&1 \
+    || echo "  note: could not mark $fork as installed by himmel; once the install record is gone, uninstall will not ask about it"
 }
 
 qmd_fork_recorded() {
@@ -3035,16 +3093,16 @@ qmd_marked_checkout() {
 }
 
 qmd_unwire_fork_checkout() {
-  local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop
+  local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop _refs _index_rc=0
   if [ "${2:-}" = marked ]; then
     verdict="remove ours"
   else
-    verdict=$(prov_read_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
+    verdict=$(qmd_fork_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
   fi
   action="${verdict%% *}"; reason="${verdict#* }"
   path=$(printf '%s' "$u" | jq -r '.path // empty')
   if [ "$action" != "remove" ] || [ -z "$path" ]; then
-    echo "  kept: ${path:-the qmd fork checkout} ($reason)"
+    echo "  kept: ${path:-the qmd fork checkout} ($reason)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "$reason"
     return 0
   fi
@@ -3064,18 +3122,18 @@ qmd_unwire_fork_checkout() {
     return 0
   fi
   if ! _porcelain=$(git -C "$resolved" status --porcelain --untracked-files=normal 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)"
+    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   _porcelain="$(printf '%s\n' "$_porcelain" | grep -v -x '?? \.himmel-build-ok')"
   if [ -n "$_porcelain" ]; then
-    echo "  kept: $resolved (user-modified: uncommitted changes)"
+    echo "  kept: $resolved (user-modified: uncommitted changes)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _ignored=$(git -C "$resolved" ls-files --others --ignored --exclude-standard --directory 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)"
+    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
@@ -3086,7 +3144,7 @@ qmd_unwire_fork_checkout() {
       case " $_QMD_FORK_BUILD_ALLOWLIST " in
         *" $_itop "*) continue ;;
       esac
-      echo "  kept: $resolved (user-modified: ignored files outside the build output)"
+      echo "  kept: $resolved (user-modified: ignored files outside the build output)$_qmd_cmd_note"
       prov_read_outcome kept "$u" "user-modified"
       return 0
     done <<EOF
@@ -3094,18 +3152,34 @@ $_ignored
 EOF
   fi
   if ! _unpushed=$(git -C "$resolved" log HEAD --branches --not --remotes -1 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git log)"
+    echo "  kept: $resolved (user-modified: could not read git log)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if [ -n "$_unpushed" ]; then
-    echo "  kept: $resolved (user-modified: unpushed local commits)"
+    echo "  kept: $resolved (user-modified: unpushed local commits)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
-  if qmd_fork_holds_index "$resolved"; then
-    echo "  kept: $resolved (a search index lies inside it)"
+  if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
+    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
+    prov_read_outcome kept "$u" "user-modified"
+    return 0
+  fi
+  if ! _refs=$(git -C "$resolved" log --tags --not --remotes -1 --format=%H 2>&1) || [ -n "$_refs" ]; then
+    _refs=$(git -C "$resolved" for-each-ref --count=1 --contains "$_refs" --format='%(refname:short)' refs/tags 2>/dev/null)
+    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)$_qmd_cmd_note"
+    prov_read_outcome kept "$u" "user-modified"
+    return 0
+  fi
+  qmd_fork_holds_index "$resolved" || _index_rc=$?
+  if [ "$_index_rc" -eq 0 ]; then
+    echo "  kept: $resolved (a search index lies inside it)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "index-inside"
+    return 0
+  elif [ "$_index_rc" -ne 1 ]; then
+    echo "  kept: $resolved (could not be searched for an index)$_qmd_cmd_note"
+    prov_read_outcome kept "$u" "index-unknown"
     return 0
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -3114,7 +3188,7 @@ EOF
     return 0
   fi
   qmd_fork_removal_confirmed "$resolved" || {
-    echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it."
+    echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
     prov_read_outcome kept "$u" "not-confirmed"
     return 0
   }
@@ -3132,7 +3206,7 @@ qmd_fork_kept_hint() {
   local fork_dir
   fork_dir="$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"
   [ -d "$fork_dir" ] || return 0
-  echo "  kept: $fork_dir. To be asked whether to remove the search tool, run (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state"
+  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state"
 }
 
 qmd_fork_server_pids() {
@@ -3456,6 +3530,8 @@ EOF
           else
             if [ -L "$_prov_backups_dir" ]; then
               guarded run rm -f -- "$_prov_backups_dir"
+            elif keep_for_index "$_prov_backups_dir"; then
+              :
             else
               guarded run rm -rf -- "$_prov_backups_dir"
             fi
@@ -3511,6 +3587,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     class_removes "$_mi" || continue
     step_skipped "${M_STEP[$_mi]}" && continue
     _mp="$(strip_trailing_slash "$(m_path "$_mi")")"
+    case $'\n'"$_INDEX_KEPT" in *$'\n'"$_mp"$'\n'*) continue ;; esac
     if [ -e "$_mp" ] || [ -L "$_mp" ]; then
       echo "  ERROR: $_mp is still present after uninstall" >&2
       STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_mp still present")
@@ -3536,7 +3613,9 @@ for _mi in "${!M_ID[@]}"; do
       [ "$_mp" = "-" ] && _mp="(${M_ID[$_mi]})"
       [ "${M_ID[$_mi]}" = "himmel-clone" ] && [ ! -e "$_mp" ] && _mp="$_mp (not present)"
       echo "  - $_mp — $(m_what "$_mi")" ;;
-    state) state_removed || echo "  - $(m_path "$_mi") — $(m_what "$_mi") (operator state; --purge-state removes it)" ;;
+    state)
+      _purge_does="removes it"; [ "${M_ID[$_mi]}" != "qmd-fork" ] || _purge_does="may ask about it"
+      state_removed || echo "  - $(m_path "$_mi") — $(m_what "$_mi") (operator state; --purge-state $_purge_does)" ;;
   esac
 done
 if [ -n "$_kept_tools" ]; then printf '%s' "$_kept_tools"; fi
@@ -3545,6 +3624,7 @@ if [ "$PURGE_STATE" -eq 1 ] && [ "$HALTED" -eq 0 ] && command -v jq >/dev/null 2
   _bundle_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/uninstall"
   if [ -d "$_bundle_dir" ] && [ ! -L "$_bundle_dir" ] && [ -f "$_bundle_dir/bundle.json" ] \
       && jq -e --arg m "$BUNDLE_MARKER" '.marker == $m' "$_bundle_dir/bundle.json" >/dev/null 2>&1; then
+    if keep_for_index "$_bundle_dir"; then exit 0; fi
     echo "  removing the standalone uninstaller bundle: $_bundle_dir"
     { guarded run rm -rf -- "$_bundle_dir"; exit $?; }
   elif [ -e "$_bundle_dir" ]; then

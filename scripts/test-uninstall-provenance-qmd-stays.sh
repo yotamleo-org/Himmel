@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034 # the CASE_* values and lib are read by run_uninstall in the sourced fixture
+# test-uninstall-provenance-qmd-stays.sh -- the RED42 cases (what an old install record, a moved pin, a tag, a stash and INDEX_PATH do to a removal).
+# Promise: uninstall never offers to delete a user's own qmd clone or their commits, asks about himmel's clone after a pin update, and keeps every folder INDEX_PATH leads into.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+repo_root="$(cd "$here/.." && pwd)"
+lib="$repo_root/scripts/lib"
+
+# shellcheck source=lib/tests/testlib-uninstall-provenance.sh
+# shellcheck disable=SC1091
+. "$here/lib/tests/testlib-uninstall-provenance.sh"
+
+echo "==== RED42: the clone qmd_install makes, and what keeps it ===="
+_args42=(--purge-state --skip-tasks --skip-plugins --skip-hooks)
+_has42() { printf '%s\n' "$1" | grep -c -F -- "$2"; }
+_mark42() { git -C "$CASE_QMD_FORK_DIR" config --local --get himmel.created 2>/dev/null || echo none; }
+_commit42() {
+  printf '%s\n' "$1" > "$CASE_DIR/src/tracked.txt"
+  git -C "$CASE_DIR/src" add -A
+  git -C "$CASE_DIR/src" commit -q -m "$1"
+  git -C "$CASE_DIR/src" push -q "$CASE_DIR/origin.git" HEAD:refs/heads/main
+  PIN42="$(git -C "$CASE_DIR/src" rev-parse HEAD)"
+}
+_install42() (
+  export QMD_FORK_DIR="$CASE_QMD_FORK_DIR" BUN_INSTALL="$CASE_BUN_INSTALL"
+  export QMD_FORK_REPO="file://$CASE_DIR/origin.git" QMD_FORK_REF="$PIN42"
+  # shellcheck disable=SC1091
+  . "$lib/qmd-bin.sh"
+  # shellcheck disable=SC2329 # qmd_install calls it
+  bun() { :; }
+  # shellcheck disable=SC2329 # qmd_install calls it
+  _qmd_sqlite_binding_ok() { return 0; }
+  # shellcheck disable=SC2329 # qmd_install calls it
+  qmd_cmd() { echo "qmd 2.6.3"; }
+  prov_begin --writer install.sh -- "seed-42" >/dev/null
+  qmd_install >/dev/null 2>&1; rc=$?
+  prov_end ok >/dev/null
+  exit "$rc"
+)
+_seed42() {
+  new_case "$1"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  git init -q "$CASE_DIR/src"
+  git -C "$CASE_DIR/src" config user.email test@example.invalid
+  git -C "$CASE_DIR/src" config user.name "Test"
+  git init -q --bare "$CASE_DIR/origin.git"
+  _commit42 one
+  git -C "$CASE_DIR/src" tag off-branch "$(git -C "$CASE_DIR/src" commit-tree 'HEAD^{tree}' -p HEAD -m side)"
+  git -C "$CASE_DIR/src" push -q "$CASE_DIR/origin.git" refs/tags/off-branch
+  _install42; check "RED42 $1: seeded by qmd_install" "$?" "0"
+  git -C "$CASE_QMD_FORK_DIR" config user.email test@example.invalid
+  git -C "$CASE_QMD_FORK_DIR" config user.name "Test"
+}
+_stays42() {
+  check "RED42 $1: exit status" "$rc42" "0"
+  check "RED42 $1: never asked" "$(_red38_asked "$out42")" "0"
+  check "RED42 $1: stays" "$(_red38_there)" "yes"
+}
+
+_seed42 own
+mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/deleted-by-hand"
+git clone -q --no-tags -b main "file://$CASE_DIR/origin.git" "$CASE_QMD_FORK_DIR"
+out42=$(run_uninstall --yes "${_args42[@]}"); rc42=$?
+_stays42 "old record, the user's own clone"
+check "RED42 old record, the user's own clone: gets no mark" "$(_mark42)" "none"
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+_stays42 "the user's own clone, next purge"
+
+_seed42 tag
+git -C "$CASE_QMD_FORK_DIR" tag mine "$(git -C "$CASE_QMD_FORK_DIR" commit-tree 'HEAD^{tree}' -p HEAD -m mine)"
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+_stays42 "a commit only on a tag"
+check "RED42 a commit only on a tag: the tag is named" \
+  "$(_has42 "$out42" "kept: $CASE_QMD_FORK_DIR (user-modified: tag mine has a commit that is on no remote branch)")" "1"
+
+_seed42 stash
+printf 'stashed work\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
+git -C "$CASE_QMD_FORK_DIR" stash push -q -m mine
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+_stays42 "a stash"
+check "RED42 a stash: named with its reason" "$(_has42 "$out42" "kept: $CASE_QMD_FORK_DIR (user-modified: a git stash)")" "1"
+
+_seed42 normal
+check "RED42 normal clone: carries no tag of the project" "$(git -C "$CASE_QMD_FORK_DIR" tag)" ""
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+check "RED42 normal clone: exit status" "$rc42" "0"
+check "RED42 normal clone: the footprint says it may ask" "$(_has42 "$out42" "MAY ASK  $CASE_QMD_FORK_DIR — ")" "1"
+check "RED42 normal clone: asked once" "$(_red38_asked "$out42")" "1"
+check "RED42 normal clone: a y removes it" "$(_red38_there)" "no"
+
+echo "==== RED42: INDEX_PATH leads into a folder that uninstall removes ===="
+_index42() { mkdir -p "$(dirname "$1")"; printf 'the user index\n' > "$1"; }
+_same42() { [ "$(cat "$1" 2>/dev/null)" = "the user index" ] && echo same || echo differs; }
+
+new_case cache
+_index42 "$HOME/.claude/himmel/index.sqlite"
+out42=$(INDEX_PATH="$HOME/.claude/himmel/index.sqlite" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 index in the cache folder: exit status" "$rc42" "0"
+check "RED42 index in the cache folder: the index is untouched" "$(_same42 "$HOME/.claude/himmel/index.sqlite")" "same"
+check "RED42 index in the cache folder: the folder is named with its reason" \
+  "$(_has42 "$out42" "kept: $HOME/.claude/himmel (INDEX_PATH leads into it")" "1"
+check "RED42 index in the cache folder: the run goes on to its end" "$(_has42 "$out42" "Uninstall complete.")" "1"
+
+new_case channel
+_index42 "$HOME/.claude/channels/telegram/data/my.db"
+ln -s "$HOME/.claude/channels/telegram/data/my.db" "$CASE_DIR/by-another-name"
+mkdir -p "$HOME/.claude/handover/bridge" "$HOME/.claude/himmel"
+out42=$(INDEX_PATH="$CASE_DIR/by-another-name" run_uninstall --yes "${_args42[@]}"); rc42=$?
+check "RED42 index in the telegram folder: exit status" "$rc42" "0"
+check "RED42 index in the telegram folder: the index is untouched" "$(_same42 "$HOME/.claude/channels/telegram/data/my.db")" "same"
+check "RED42 index in the telegram folder: the folder is named with its reason" \
+  "$(_has42 "$out42" "kept: $HOME/.claude/channels/telegram (INDEX_PATH leads into it")" "1"
+check "RED42 index in the telegram folder: the other folders still go" \
+  "$([ -e "$HOME/.claude/handover/bridge" ] || [ -e "$HOME/.claude/himmel" ] && echo left || echo gone)" "gone"
+
+new_case loop
+mkdir -p "$HOME/.claude/himmel"
+ln -s "$CASE_DIR/loop-b" "$CASE_DIR/loop-a"
+ln -s "$CASE_DIR/loop-a" "$CASE_DIR/loop-b"
+out42=$(INDEX_PATH="$CASE_DIR/loop-a" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 INDEX_PATH is a link loop: exit status" "$rc42" "0"
+check "RED42 INDEX_PATH is a link loop: the folder stays" "$([ -d "$HOME/.claude/himmel" ] && echo yes || echo no)" "yes"
+check "RED42 INDEX_PATH is a link loop: the reason is the true one" \
+  "$(_has42 "$out42" "kept: $HOME/.claude/himmel (could not be searched for an index")" "1"
+
+echo "==== RED42: a moved pin is himmel's, a stamp the user changed is not ===="
+_seed42 pin
+_commit42 two
+_install42; check "RED42 moved pin: the update succeeds" "$?" "0"
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+check "RED42 moved pin: exit status" "$rc42" "0"
+check "RED42 moved pin: asked once" "$(_red38_asked "$out42")" "1"
+check "RED42 moved pin: a y removes the checkout" "$(_red38_there)" "no"
+
+for _c in text commit; do
+  _seed42 "stamp-$_c"
+  if [ "$_c" = text ]; then
+    printf 'mine\n' > "$CASE_QMD_FORK_DIR/.himmel-build-ok"
+  else
+    git -C "$CASE_QMD_FORK_DIR" commit -q --allow-empty -m "local commit"
+    git -C "$CASE_QMD_FORK_DIR" rev-parse HEAD > "$CASE_QMD_FORK_DIR/.himmel-build-ok"
+  fi
+  out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+  _stays42 "stamp changed by the user ($_c)"
+  check "RED42 stamp changed by the user ($_c): named with its reason" \
+    "$(_has42 "$out42" "kept: $CASE_QMD_FORK_DIR/.himmel-build-ok (user-modified)")" "1"
+  check "RED42 stamp changed by the user ($_c): gets no mark" "$(_mark42)" "none"
+done
+
+echo "==== RED42: what the run says ===="
+_seed42 said
+NOTE42="This run removed its command, $HOME/.local/bin/qmd."
+out42=$(run_uninstall --yes "${_args42[@]}"); rc42=$?
+_stays42 "--yes"
+check "RED42 --yes: the footprint says KEEP" "$(_has42 "$out42" "KEEP    $CASE_QMD_FORK_DIR — ")" "1"
+check "RED42 --yes: the kept line says the qmd command is gone" \
+  "$(printf '%s\n' "$out42" | grep -F "kept: $CASE_QMD_FORK_DIR (not confirmed)" | grep -c -F "$NOTE42")" "1"
+out42=$(run_uninstall --yes "${_args42[@]}"); rc42=$?
+_stays42 "--yes again"
+check "RED42 --yes again: a run that removed no command does not say so" "$(_has42 "$out42" "This run removed its command")" "0"
+
+_seed42 halted
+seed_modified_unit "$CASE_DIR/cwd/scripts/red42.sh"
+out42=$(run_uninstall --yes --ask-search-tool "${_args42[@]}"); rc42=$?
+check "RED42 halted: exit status" "$rc42" "2"
+check "RED42 halted: the printed command asks again" "$(_has42 "$out42" "--yes --purge-state --ask-search-tool")" "1"
+unset out42 rc42 _c _args42 NOTE42 PIN42
+
+uninstall_prov_finish

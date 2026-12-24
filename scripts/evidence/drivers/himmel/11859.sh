@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a purge uninstall keeps the qmd checkout under --yes, asks under himmelctl at a terminal and keeps it on n, removes it after a y to its own question, never takes a collection out of the index, and still refuses a checkout beside the default path.
+# evidence: a purge uninstall keeps the qmd checkout under --yes, asks under himmelctl at a terminal and keeps it on n, removes it after a y to its own question, never takes a collection out of the index, still refuses a checkout beside the default path, and keeps the himmelctl cache folder when INDEX_PATH leads into it.
 # verify: fix
 # mutate: scripts/uninstall.sh::case "$_ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
 set -u
@@ -119,6 +119,13 @@ printf '%s\n' "$out" | grep -q -F "Remove the qmd search tool himmel installed a
 echo "4. a checkout beside the default path"
 run_case beside yes
 { [ "$rc" -eq 2 ] && [ "$state" = present ] && printf '%s\n' "$out" | grep -q 'refusing suspicious path'; } || bad="$bad beside-path"
+
+echo "5. INDEX_PATH leads into ~/.claude/himmel, a folder every uninstall removes"
+mkdir -p "$w/index/.claude/himmel"
+export INDEX_PATH="$w/index/.claude/himmel/index.sqlite"
+printf 'the user index\n' >"$INDEX_PATH"
+run_case index yes
+{ [ "$rc" -eq 0 ] && [ "$(cat "$INDEX_PATH" 2>/dev/null)" = "the user index" ]; } || bad="$bad index-in-a-removed-folder"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

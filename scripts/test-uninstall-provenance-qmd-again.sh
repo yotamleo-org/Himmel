@@ -99,6 +99,7 @@ out41=$(run_uninstall --yes "${_args41[@]}"); rc41=$?
 check "RED41 mark cannot be written: exit status" "$rc41" "0"
 check "RED41 mark cannot be written: stays and is named" "$(_red38_there)$(_has41 "$out41" "kept: $CASE_QMD_FORK_DIR (not confirmed)")" "yes1"
 check "RED41 mark cannot be written: no mark" "$(_mark41)" "none"
+check "RED41 mark cannot be written: the run says so" "$(_has41 "$out41" "note: could not mark $CASE_QMD_FORK_DIR as installed by himmel")" "1"
 
 _red38_seed red41-dry
 out41=$(run_uninstall --dry-run "${_args41[@]}"); rc41=$?

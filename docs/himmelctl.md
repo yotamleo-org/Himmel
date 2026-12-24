@@ -74,6 +74,8 @@ Symmetric offboarding across both scopes. `--dry-run` lists every path, plugin,
 hook and settings key it would remove and touches nothing. The default removes
 himmel's **code** only; operator state (Telegram pairing, bridge state) is kept
 unless you pass `--purge-state`. `--yes` is required when non-interactive.
+Your search index always stays; the qmd search tool stays unless `--purge-state`
+asks about it and you say yes.
 
 | Exit | Meaning |
 |---|---|
