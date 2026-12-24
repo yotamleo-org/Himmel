@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: provider-instances.sh refuses a settings folder that the caller's environment names, so it writes only what the primary checkout's profiles define.
 # verify: fix
-# not-shown: the other refused variables, the worktree and git cases, the real profile resolver, and whether T3 Code accepts the written settings (https://github.com/pingdotgg/t3code/blob/c621d5fe/packages/contracts/src/settings.ts)
+# not-shown: the other refused variables, the worktree and git cases, the real profile resolver, and whether T3 Code accepts the written settings (https://github.com/pingdotgg/t3code)
 # mutate: scripts/t3/provider-instances.sh::pin HIMMEL_PROFILE_SETTINGS_DIR
 # shellcheck disable=SC2016
 set -u
