@@ -43,8 +43,8 @@ if [ "$rc" -ne 0 ]; then
     exit 1
 fi
 jq -c 'select(has("legs"))' "$d/out.jsonl" > "$d/tickets.jsonl"
-if ! jq -e -s 'all(.[]; .totals | has("design") and has("build")) and ([.[].legs[]] | length > 0 and all(.[]; has("leg_kind")))' "$d/tickets.jsonl" >/dev/null; then
-    echo "EVIDENCE-CLAIM fails: a record lacks totals.design, totals.build or a leg_kind"
+if ! jq -e -s 'all(.[]; .totals | (.design | type) == "object" and (.build | type) == "object") and ([.[].legs[]] | length > 0 and all(.[]; has("leg_kind") and (.leg_kind | IN(null, "design", "build"))))' "$d/tickets.jsonl" >/dev/null; then
+    echo "EVIDENCE-CLAIM fails: a record lacks totals.design, totals.build or a valid leg_kind"
     exit 1
 fi
 jq -c 'del(.totals.design, .totals.build, .digest) | del(.legs[].leg_kind)' "$d/tickets.jsonl" > "$d/compared.jsonl"
@@ -61,7 +61,7 @@ jq -c 'del(.digest)' "$d/tickets.jsonl" > "$d/bodies.jsonl"
 jq -r '.digest' "$d/tickets.jsonl" > "$d/digests"
 if ! python3 -I -c 'import hashlib, sys
 bodies = open(sys.argv[1], "rb").read().splitlines()
-digests = open(sys.argv[2]).read().splitlines()
+digests = open(sys.argv[2], newline="").read().split("\n")[:-1]
 sys.exit(not bodies or digests != [hashlib.sha256(b).hexdigest() for b in bodies])' "$d/bodies.jsonl" "$d/digests"; then
     echo "EVIDENCE-CLAIM fails: a record digest does not match its record"
     exit 1

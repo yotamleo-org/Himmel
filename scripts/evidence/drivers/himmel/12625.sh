@@ -87,9 +87,9 @@ bash "$repo/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:auth
     || { echo "EVIDENCE-CLAIM fails: no author family fixture"; exit 1; }
 
 bad=""
-model_for() { node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$1" --no-lanes | jq -er .model; }
-judge_model="$(model_for "$sha_codex")" || { echo "EVIDENCE-CLAIM fails: the route names no model"; exit 1; }
-other_model="$(model_for "$sha_other")" || { echo "EVIDENCE-CLAIM fails: the route names no model for the other head"; exit 1; }
+model_for() { node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$1" --no-lanes | jq -er 'select(.provider == "anthropic") | .model'; }
+judge_model="$(model_for "$sha_codex")" || { echo "EVIDENCE-CLAIM fails: the route names no Claude model"; exit 1; }
+other_model="$(model_for "$sha_other")" || { echo "EVIDENCE-CLAIM fails: the route names no Claude model for the other head"; exit 1; }
 r_codex="$(mk_route "$sha_codex")" || { echo "EVIDENCE-CLAIM fails: no route for the author head"; exit 1; }
 r_other="$(mk_route "$sha_other")" || { echo "EVIDENCE-CLAIM fails: no route for the other head"; exit 1; }
 
