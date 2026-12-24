@@ -71,6 +71,22 @@ echo "== allow path =="
 f="$TMP/t2.jsonl"; : >"$f"; denied_n "$f" 1 "$C"
 run "$f" "$C"; expect_allow "one earlier denial then the same command is allowed"
 
+f="$TMP/t2b.jsonl"; : >"$f"; denied_n "$f" 1 "$C"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"; cat "$TMP/copies" >>"$f"
+run "$f" "$C"; expect_allow "one denial that the transcript holds twice counts once"
+denied_n "$f" 1 "$C"
+run "$f" "$C"; expect_deny "a second denial beside such copies is DENIED"
+
+f="$TMP/t2c.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"
+run "$TMP/copies" "$C"; expect_deny "two denials of which only the copies are left are DENIED"
+
+f="$TMP/t2d.jsonl"; : >"$f"; n=$((n + 1)); tu "t$n" "$C" >>"$f"; res "t$n" false "ran" >>"$f"
+jq -c '.type = "api-request-blob"' "$f" >"$TMP/copies"; denied_n "$f" 2 "$C"; cat "$TMP/copies" >>"$f"
+run "$f" "$C"; expect_deny "a late copy of an earlier run does not reset the count"
+tail -n +3 "$f" >"$TMP/cut.jsonl"
+run "$TMP/cut.jsonl" "$C"; expect_deny "nor does it when only that copy of the run is left"
+
 f="$TMP/t3.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 run "$f" "echo different"; expect_allow "two denials then a different command is allowed"
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: pr-check-prepublish.sh check, with the operator's setting on and every suite slot of the station held, takes a clean sandbox pass as its receipt, asks the station for no suite and writes a certificate that verify accepts; pr-check-offbox.sh sends one exact git tree to a sandbox and gives a passing suite a pass verdict, and it accepts nothing (exit 75) from a run whose suite leaves a file in the checkout; boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
+# evidence: with the shipped scripts/ci/suite-reasons.tsv, pr-check-offbox.sh picks all of its offbox suites, scripts/usage/test-usage.sh among them, for a sandbox, keeps a suite on the station when the head changes a file of its row, every file a row names exists, and a row names each library its suite sources; pr-check-prepublish.sh check, with the operator's setting on and every suite slot of the station held, takes a clean sandbox pass as its receipt, asks the station for no suite and writes a certificate that verify accepts; pr-check-offbox.sh sends one exact git tree to a sandbox and gives a passing suite a pass verdict, and it accepts nothing (exit 75) from a run whose suite leaves a file in the checkout; boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
 # verify: feature
-# mutate: scripts/cr/pr-check-prepublish.sh::"$tip" "$suite" "$code" >> "$log"
+# mutate: scripts/ci/suite-reasons.tsv::scripts/usage/test-usage.sh
+# not-shown: a run of the listed suites on a real sandbox, and that none of them checks less there; the pull request names how that was read and run (https://github.com/yotamleo-org/Himmel)
 # not-shown: a sandbox red, a skip, a partial or failed sandbox run and the setting being off, which test-pr-check-prepublish.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the client's other refusals and its verdict rule, which test-pr-check-offbox.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
@@ -122,6 +123,16 @@ echo "the prepublish suite, a check with every station slot held: exit $rc"
 grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
 [ "$rc" = 0 ] || fail "prepublish-case-exit-$rc"
 grep -Fxq 'PASS offbox-pass-takes-no-slot' <<<"$suite" || fail prepublish-pass-not-shown
+
+suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh rows-are-sound shipped-rows-are-sent 2>&1)"
+rc=$?
+echo "the client's own suite, the shipped table: exit $rc"
+grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+[ "$rc" = 0 ] || fail "shipped-rows-exit-$rc"
+sent="$(sed -n 's/^PASS shipped-rows-are-sent: all \([0-9]*\) listed suites are picked$/\1/p' <<<"$suite" | head -n 1)"
+echo "picked: ${sent:-0}"
+[ "${sent:-0}" -ge 1 ] || fail shipped-rows-not-picked
+grep -q $'^offbox\tscripts/usage/test-usage.sh\t' scripts/ci/suite-reasons.tsv || fail test-usage-has-no-row
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
 export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1

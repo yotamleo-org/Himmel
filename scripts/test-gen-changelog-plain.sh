@@ -127,13 +127,14 @@ run_test "an unscoped feat or fix with jargon folds into Under the hood, a clean
   grep -qxF -- "- Everything else: 1 change across 1 area" CHANGELOG.md
 '
 
-run_test "an unscoped subject keeps the legacy Added/Changed/Other shape" '
+run_test "an unscoped feat, fix or untyped subject keeps its heading, an unscoped chore goes under the hood" '
   new_repo && cd "$R" || exit 1
   commit "feat: shiny thing"
+  commit "fix: shiny repair"
   commit "chore: scaffold"
   commit "random no-type subject"
   bash "$GEN" || exit 1
-  printf "%s\n" "### Added" "- shiny thing" "" "### Changed" "- chore: scaffold" "" "### Other" "- random no-type subject" > want.txt
+  printf "%s\n" "### Added" "- shiny thing" "" "### Fixed" "- shiny repair" "" "### Other" "- random no-type subject" "" "### Under the hood" "" "Internal work and changes too technical to describe here; the git log has the per-commit record." "" "- Everything else: 1 change across 1 area" > want.txt
   sed -n "/^### Added/,\$p" CHANGELOG.md | diff want.txt -
 '
 
@@ -210,7 +211,7 @@ Adds a thing for $TK-9 users (#4)." || exit 1
   ! grep -qE "$TK|#4" CHANGELOG.md && grep -qF "**Add a thing**" CHANGELOG.md
 '
 
-run_test "every bullet of a real-shape range has no jargon (unscoped chore: lines are exempt until slice 2)" '
+run_test "every bullet of a real-shape range has no jargon" '
   new_repo && cd "$R" || exit 1
   commit "feat(config-ui): the run page shows a live board"
   commit "feat(graphify): ask why and how questions and get rationale first"
@@ -225,9 +226,9 @@ run_test "every bullet of a real-shape range has no jargon (unscoped chore: line
   commit "chore: scaffold"
   commit "Revert the pre-push change for tick.sh"
   bash "$GEN" || exit 1
-  sed -n "/^### Added/,/^### Under the hood/p" CHANGELOG.md | grep "^- " | grep -v "^- chore: " > bullets.txt
+  sed -n "/^### Added/,/^### Under the hood/p" CHANGELOG.md | grep "^- " > bullets.txt
   [ -s bullets.txt ] &&
-  ! grep -qiE "scripts/|docs/|\.sh|\.mjs|(^|[ (])--[a-z]|guard-|block-|hooks?([^a-z]|$)|[A-Za-z]+-[0-9]+|#[0-9]+|slice|[A-Z]+_[A-Z]+|pre-push|bump|\(b[0-9]\)|^- (\*\*)?(feat|fix|docs|refactor|test|ci)" bullets.txt
+  ! grep -qiE "scripts/|docs/|\.sh|\.mjs|(^|[ (])--[a-z]|guard-|block-|hooks?([^a-z]|$)|[A-Za-z]+-[0-9]+|#[0-9]+|slice|[A-Z]+_[A-Z]+|pre-push|bump|\(b[0-9]\)|^- (\*\*)?(feat|fix|chore|docs|refactor|test|ci)" bullets.txt
 '
 
 if [ "$_failures" -ne 0 ]; then
