@@ -8,9 +8,7 @@
 #     no write). Always returns 0; emptiness is the skip signal.
 #
 # Resolution order (first match wins):
-#   1. config.vault_path, only when it is a vault the user declared: a registry
-#      entry, LUNA_VAULT_PATH, or a folder with .obsidian/ below ~/Documents.
-#      Anything else => empty (skip) and one line on stderr.
+#   1. config.vault_path, only a vault the user declared; else empty (skip)
 #   2. config.vault NAME (validated) -> registry[name] -> else ~/Documents/<name>
 #      (the convention path is used only if it exists with an .obsidian/ marker,
 #       or in dry-run); an invalid name or no real vault => empty (skip).
