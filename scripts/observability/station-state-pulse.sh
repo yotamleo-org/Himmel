@@ -91,7 +91,7 @@ step_run() {
 
 step_skip() { step_done "$1" 0 "skipped:$2"; }
 
-step_no_doc() { state_health_skip "$HEALTH_DIR" "$1" || FAILED="${FAILED:+$FAILED; }$1 skip-unwritable"; }
+step_no_doc() { state_health_skip "$HEALTH_DIR" "$1" "" "no-chief-doc" || FAILED="${FAILED:+$FAILED; }$1 skip-unwritable"; }
 
 step_node() {
     local repo="$1" pkg="$1/package.json" why="" out rc
@@ -120,7 +120,7 @@ healable_count() {
 
 heal_setting() {
     local cfg="${HOME:-}/.himmel/config.json" v
-    [ -e "$cfg" ] || { echo on; return 0; }
+    [ -e "$cfg" ] || [ -L "$cfg" ] || { echo on; return 0; }
     v="$(jq -r 'if type != "object" then "bad" elif has("station") | not then "on" elif (.station | type) != "object" then "bad" elif .station | has("heal") | not then "on" elif .station.heal == "on" or .station.heal == "off" then .station.heal else "bad" end' "$cfg" 2>/dev/null)" || v=""
     case "$v" in
         on) echo on ;;
@@ -203,8 +203,10 @@ step_jira_copy() {
     local repo="$1" key dir jira out rc tmp
     jira=(node "$repo/scripts/jira/dist/index.js")
     [ -z "${PULSE_JIRA:-}" ] || jira=("$PULSE_JIRA")
-    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
-    dir="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_mirror_dir 2>/dev/null)"
+    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
+    if [ -z "$key" ]; then step_done jira_copy 1 "cannot look up the project key with scripts/lib/jira-project.sh"; return 0; fi
+    dir="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_mirror_dir 2>/dev/null)" || dir=""
+    if [ -z "$dir" ]; then step_done jira_copy 1 "cannot look up the copy folder with scripts/lib/jira-project.sh"; return 0; fi
     if [ ! -f "$dir/.cursor.json" ]; then step_skip jira_copy "no-copy"; return 0; fi
     if [ -z "${PULSE_JIRA:-}" ] && [ ! -f "$repo/scripts/jira/dist/index.js" ]; then
         state_health_skip "$HEALTH_DIR" jira_copy "" "no-jira-command" || FAILED="${FAILED:+$FAILED; }jira_copy skip-unwritable"

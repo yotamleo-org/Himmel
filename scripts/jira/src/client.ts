@@ -336,7 +336,7 @@ export async function requestAt<T>(
   return out;
 }
 
-const ISSUE_PATH_KEY =/^\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?=[/?]|$)/;
+const ISSUE_PATH_KEY = /^\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?=[/?]|$)/;
 
 function writtenKeys(method: string, path: string, body: unknown, out: unknown): string[] {
   if (method === 'POST' && path === '/issue') {
@@ -353,8 +353,12 @@ function writtenKeys(method: string, path: string, body: unknown, out: unknown):
 
 async function refreshMirror(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
-  const { refreshMirrorKeys } = await import('./commands/mirror.js');
-  await refreshMirrorKeys(keys, request);
+  try {
+    const { refreshMirrorKeys } = await import('./commands/mirror.js');
+    await refreshMirrorKeys(keys, request);
+  } catch (err) {
+    process.stderr.write(`jira mirror: ${keys.join(', ')} not refreshed (${err instanceof Error ? err.message : String(err)}); the write itself succeeded\n`);
+  }
 }
 
 async function send<T>(

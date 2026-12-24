@@ -765,7 +765,7 @@ grepq "$CFG_OUT" -F 'must be one of [on, off]' || fail "caseT: the refusal shoul
 grep -q '"heal": "off"' "$jsonT" || fail "caseT: a refused value must not be written"
 run_cfg "$fxA" reset station.heal
 [ "$CFG_RC" -eq 0 ] || fail "caseT: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
-grep -q '"heal"' "$jsonT" && fail "caseT: reset should remove the leaf (got: $(cat "$jsonT"))"
+jq -e '(.station // {}) | has("heal") | not' "$jsonT" >/dev/null || fail "caseT: after reset config.json should be readable with no heal leaf (got: $(cat "$jsonT" 2>&1))"
 echo "ok: caseT station.heal is set, read, refused and reset"
 
 echo "PASS"

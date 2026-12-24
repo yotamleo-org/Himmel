@@ -4713,9 +4713,9 @@ c130_station_heal() {
         ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
         *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
     esac
-    case "$(cat "$1" 2>/dev/null)" in
-        BEHIND:*)
-            rest="$(cat "$1")"; rest="${rest#BEHIND:}"
+    rest="$(cat "$1" 2>/dev/null)" || rest=""
+    case "$rest" in
+        BEHIND:*) rest="${rest#BEHIND:}"
             for t in ${rest//,/ }; do case "$t" in *_stale) ;; *) behind="${behind:+$behind, }$t" ;; esac; done
             ;;
     esac

@@ -107,6 +107,7 @@ lacks "3 and sends no failure alert" "$calls" "alert fail"
 health="$(state_health_eval "$REPO_ROOT/scripts/lib/state-health-registry.tsv" "$H")"
 for id in owe_spool chief_load board_json; do
     contains "3 two passes with no chief doc give a warning for $id" "$health" "WARN $id skipped_x2"
+    contains "3 and the record of $id says why" "$(cat "$H/$id.json" 2>/dev/null)" "skipped:no-chief-doc"
 done
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 
@@ -534,6 +535,10 @@ contains "40 and is named" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:
 echo 'not json' > "$CFG"; heal_run
 lacks "40 an unreadable file starts no heal" "$calls" "--heal"
 contains "40 and is named too" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:config.json cannot be read"
+rm -f "$CFG"; ln -s "$W/no-such-config.json" "$CFG"; heal_run
+lacks "40 a link with no target starts no heal" "$calls" "--heal"
+contains "40 and reads as an unreadable file" "$(cat "$H/station_heal.json" 2>/dev/null)" "skipped:config.json cannot be read"
+rm -f "$CFG"
 echo '{"version":1,"station":{"heal":"off"}}' > "$CFG"; echo bbb > "$W/head"; printf 'scripts/jira/x.ts\n' > "$W/difflist"
 fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; run_pulse
 contains "41 the sync after a merge is not touched by the setting" "$calls" "sync --files"
@@ -558,5 +563,12 @@ check "43 control: a board exit 1 still fails the pulse" "$rc" 1
 contains "43 and alerts" "$calls" "alert fail station-pulse board_json rc=1"
 contains "44 the board is started with no doctor in its tick" "$calls" "board ttl=0"
 contains "44 and no other step is" "$calls" "usage ttl=unset"
+
+mkdir -p "$W/nj/scripts/hooks"
+cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$W/nj/scripts/hooks/"
+fresh; out="$(PULSE_REPO="$W/nj" bash "$SCRIPT" run 2>&1)"
+contains "45 a project library that cannot be loaded fails the copy step" "$(cat "$H/jira_copy.json" 2>/dev/null)" '"last_rc":1'
+contains "45 and the run names it" "$out" "jira_copy rc=1"
+lacks "45 and it is not read as no copy" "$(cat "$H/jira_copy.json" 2>/dev/null)" "skipped:no-copy"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
