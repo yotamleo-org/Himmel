@@ -254,6 +254,9 @@ sleep 5
 expect "U4: the worker is killed with the update" "$(cat "$U4/home/worker" 2>/dev/null)" up
 printf '#!/usr/bin/env bash\nexit 137\n' >"$U4/src/scripts/himmel-update.sh"; upd
 has "U4: an early exit 137 is not a hard timeout" '^LC-RC 137$'
+printf '#!/usr/bin/env bash\nsleep 2.2\nexit 137\n' >"$U4/src/scripts/himmel-update.sh"
+OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 3 2>&1)
+has "U4: an exit 137 in the last second before the deadline is not a hard timeout" '^LC-RC 137$'
 printf '#!/usr/bin/env bash\necho rewritten >>tracked\n' >"$U4/src/scripts/himmel-update.sh"
 git -C "$U4/src" checkout -q -- tracked; upd
 has "U4: a tracked file rewritten by the update: clean before" '^LC-DIRTY 0$'
@@ -262,7 +265,8 @@ printf '#!/usr/bin/env bash\necho broken >.git/index\n' >"$U4/src/scripts/himmel
 git -C "$U4/src" checkout -q -- tracked; upd
 has "U4: an index the update broke is not a clean tree" '^LC-DIRTY-AFTER unreadable$'
 upd
-expect "U4: git status that fails before the run is rc 2" "$RC" 2
+expect "U4: a tree that is unreadable before the run does not stop the harness" "$RC" 0
+has "U4: a tree that is unreadable before the run is reported" '^LC-DIRTY unreadable$'
 OUT=$(HOME="$U4/home" bash "$GUEST" update 1 "$U4/nope" "$U4/wk" 1 2>&1); RC=$?
 expect "U4: a missing update script is rc 2" "$RC" 2
 
@@ -481,6 +485,8 @@ upd_fx u-console 100 0 0 fresh up-to-date aaaa 'LC-CONSOLE-ERROR ✗ himmel-upda
 upd_fx u-failed 100 0 0 fresh up-to-date aaaa 'LC-FAILED-ROW jira_cli'; FAKE_UPDATE_1="$FX/u-failed" run_lc HEAD; l5_case "a failed row with rc 0 still fails" 'update-1:status-failed'
 has "L5 update: the failed row prints its LC-CAUSE" '^LC-CAUSE update-1 row:jira_cli$'
 upd_fx u-dirty 100 0 2; FAKE_UPDATE_1="$FX/u-dirty" run_lc HEAD; l5_case "a dirty tree" 'update-1:dirty-tree'
+UPD_AFTER=unreadable upd_fx u-broke 100; upd_fx u-broken 100 0 unreadable
+FAKE_UPDATE_1="$FX/u-broke" FAKE_UPDATE_2="$FX/u-broken" run_lc HEAD; l5_case "an index broken by run 1 still runs to the end" 'update-1:broken-tree,update-2:dirty-tree,update-2:broken-tree'
 upd_fx u-skipped 100 0 0 fresh skipped; FAKE_UPDATE_1="$FX/u-skipped" run_lc HEAD; l5_case "pull skipped is not up-to-date" 'update-1:pull'
 FAKE_UPDATE_2="$FX/u-skipped" run_lc HEAD; l5_case "pull skipped in run 2" 'update-2:pull'
 upd_fx u-rc1b 100 1 0 fresh up-to-date aaaa 'LC-FAILED-ROW marketplace'; FAKE_UPDATE_1="$FX/u-rc1b" run_lc HEAD

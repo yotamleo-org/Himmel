@@ -238,7 +238,8 @@ run_update() {
 }
 update_verdicts() {
     local stage="$1" r
-    [ "${U_DIRTY:-0}" -eq 0 ] || lc_fail "$stage" dirty-tree "${U_DIRTY} modified tracked file(s) before the run"
+    [ "${U_DIRTY:-0}" = 0 ] || lc_fail "$stage" dirty-tree "modified tracked files before the run: $U_DIRTY"
+    [ "$U_DIRTY_A" != unreadable ] || lc_fail "$stage" broken-tree "git status fails after the run"
     if [ "$U_RC" -eq 124 ]; then lc_fail "$stage" hard-timeout "killed after ${HARD_S}s"
     elif [ "$U_RC" -ne 0 ]; then lc_fail "$stage" exit "himmel-update.sh exited $U_RC"; fi
     [ "$U_LOG" = fresh ] || lc_fail "$stage" no-log "the update log is $U_LOG"
