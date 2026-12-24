@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: tmp-reap.sh --apply --max-reap 5 over 300 idle session dirs reaps exactly 5 and stops scanning there, spending fewer than 60 find/rm/rmdir processes instead of one scan per entry.
 # not-shown: the live station's 96,600-entry temp tree; this driver uses 300 empty session dirs in a scratch root
-# mutate: scripts/tmp-reap.sh:552
+# mutate: scripts/tmp-reap.sh::disk_sweep() {::+3
 set -uo pipefail
 umask 077
 
