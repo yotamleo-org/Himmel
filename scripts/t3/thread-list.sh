@@ -597,9 +597,10 @@ EOF
 
     tag_of() {
         local cur="$1" n=0 rest
+        FOUND=""
         while [ -n "$cur" ] && [ "$n" -lt 64 ]; do
-            case "$TAGS" in *" $cur="*) rest="${TAGS#* "$cur"=}"; printf '%s' "${rest%% *}"; return ;; esac
-            cur="$(ppid_of "$cur")"; n=$((n+1))
+            case "$TAGS" in *" $cur="*) rest="${TAGS#* "$cur"=}"; FOUND="${rest%% *}"; return ;; esac
+            cur="${PARENT[$cur]:-}"; n=$((n+1))
         done
     }
 
@@ -639,25 +640,40 @@ EOF
         done < <(grep -l -F -e "\"sessionId\":\"$sid\"" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
     }
 
+    names_session() {
+        local a
+        while IFS= read -r -d '' a || [ -n "$a" ]; do
+            case "$a" in *--session-id*|*--resume*) return 0 ;; esac
+        done < "$PROC/$1/cmdline"
+        return 1
+    }
+
+    SESSION_OF=()
     session_thread() {
-        local cur="$1" n=0 sid tid
-        while [ -n "$cur" ] && [ "$cur" != 0 ] && [ "$n" -lt 64 ]; do
-            case "$AGY" in *" $cur "*) agy_thread "$cur"; return ;; esac
-            sid="$(flag_value "$cur" --session-id --resume)"
+        local cur="$1" n=0 sid tid walked=""
+        FOUND=""
+        while [ -n "$cur" ] && [ "$cur" != 0 ]; do
+            [ "$n" -lt 64 ] || return 0
+            if [ -n "${SESSION_OF[$cur]+set}" ]; then FOUND="${SESSION_OF[$cur]}"; break; fi
+            walked="$walked $cur"
+            case "$AGY" in *" $cur "*) FOUND="$(agy_thread "$cur")"; break ;; esac
+            sid=""
+            { names_session "$cur" && sid="$(flag_value "$cur" --session-id --resume)"; } 2>/dev/null
             case "$sid" in -*|*[!0-9A-Za-z-]*) sid="" ;; esac
             if [ -n "$sid" ]; then
                 tid="$(awk -F '\t' -v s="$sid" '$1 == s { print $2 }' "$SHOWDIR/native")"
                 if [ -n "$tid" ]; then
-                    case "$tid" in *$'\n'*) return 0 ;; esac
-                    grep -q -x -F -e "$tid" "$SHOWDIR/listed" && printf '%s' "$tid"
-                    return 0
+                    case "$tid" in *$'\n'*) break ;; esac
+                    grep -q -x -F -e "$tid" "$SHOWDIR/listed" && FOUND="$tid"
+                    break
                 fi
-                tid="$(log_thread "$sid")"
-                if [ -n "$tid" ]; then printf '%s' "$tid"; return 0; fi
-                case "$sid" in ????????-????-????-????-????????????) return 0 ;; esac
+                FOUND="$(log_thread "$sid")"
+                [ -z "$FOUND" ] || break
+                case "$sid" in ????????-????-????-????-????????????) break ;; esac
             fi
-            cur="$(ppid_of "$cur")"; n=$((n+1))
+            cur="${PARENT[$cur]:-}"; n=$((n+1))
         done
+        for cur in $walked; do SESSION_OF[cur]="$FOUND"; done
     }
 
     : > "$SHOWDIR/native"
@@ -717,8 +733,8 @@ EOF
     OWNT=""
     while IFS="$(printf '\t')" read -r pid tid; do
         [ -n "$pid" ] || continue
-        [ -n "$tid" ] || tid="$(tag_of "$pid")"
-        [ -n "$tid" ] || tid="$(session_thread "$pid")"
+        [ -n "$tid" ] || { tag_of "$pid"; tid="$FOUND"; }
+        [ -n "$tid" ] || { session_thread "$pid"; tid="$FOUND"; }
         OWNT="$OWNT$pid	$tid
 "
     done < <(printf '%s' "$CWDS" | awk '
