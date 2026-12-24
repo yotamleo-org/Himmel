@@ -386,6 +386,29 @@ not_contains "settle-live: no settle line" "$out" "settled attempt"
 check "settle-live: the attempt is untouched" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
 rm -rf "$W/proc/210"; pgrep_x_stub 201
 
+T3R="$W/t3row"; mkdir -p "$T3R" "$W/sessions" "$W/proc/990301"
+T3DOC="$T3R/ACME-9-N7-t3-wrapped-2026-01-01.md"
+T3FLEET="$T3R/chief.fleet.json"
+T3SID="3f0b6c1e-9a2d-4c7e-8b15-2d4e6f8a0c13"
+printf '# t3 worker\n\n## Results\n\n- 09:00 LIVE - starting\n- 10:00 WRAPPED - done\n' > "$T3DOC"
+fleet_env bash "$HERE/fleet-manifest.sh" add "$T3FLEET" --lane t3 --lockless "$T3DOC" >/dev/null
+fleet_env bash "$HERE/fleet-manifest.sh" t3 set "$T3FLEET" "$T3DOC" --thread thr-9001 >/dev/null
+mkcmdline 990301 claude --output-format stream-json --verbose --input-format stream-json --model claude-sonnet-5-6 --resume "$T3SID"
+printf '990301 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0\n' > "$W/proc/990301/stat"
+printf '{"pid":990301,"sessionId":"%s","procStart":"98765"}\n' "$T3SID" > "$W/sessions/990301.json"
+pgrep_x_stub 990301
+printf '#!/usr/bin/env bash\nexec timeout -k 5 60 bash %q "$@"\n' "$SCRIPT" > "$T3R/bounded"
+check "t3 row: the fleet row is lane t3" "$(jq -r '.workers[] | "\(.lane) \(.t3_thread)"' "$T3FLEET")" "t3 thr-9001"
+contains "t3 row: the process table holds the T3 claude" "$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '. "$1"; claude_sessions' _ "$HERE/../../lanes/lib/claude-sessions.sh")" "990301"
+reset_calls
+rc=0; out=$(CWL_SCRIPT="$T3R/bounded" fleet_env run --fleet "$T3FLEET" "$T3DOC" </dev/null 2>&1) || rc=$?
+check "t3 row: rc 0 (124 = the call hung)" "$rc" "0"
+contains "t3 row: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+check "t3 row: no process is signalled" "$(cat "$CALLS")" ""
+check "t3 row: no close record is queued" "$(rec_where)" "none"
+check "t3 row: the fleet row is retired" "$(jq -r '.workers | length' "$T3FLEET")" "0"
+rm -rf "$W/proc/990301" "$W/sessions/990301.json"; pgrep_x_stub 201
+
 mk_launched_attempt
 jq '.attempts = {}' "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
 reset_calls
