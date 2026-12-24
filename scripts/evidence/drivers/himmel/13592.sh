@@ -88,6 +88,7 @@ woken="$(look --wake)" || { echo "$woken"; exit 1; }
 again="$(look --wake)" || { echo "$again"; exit 1; }
 printf 'after two runs with --wake:\n%s\nmessages:\n%s\n' "$again" "$(cat "$base/sent")"
 [ "$(grep -c . "$base/sent")" = 1 ] || fail "there is not exactly one message"
+[ "$again" = "approval already-woken child parent request-child" ] || fail "the second run does not know that the parent was told"
 case "$(cat "$base/sent")" in
     "parent: "*"thread child (task task-child)"*"(command) since <time>"*"task_cancel"*) ;;
     *) fail "the message does not tell the parent which child waits, for what, since when and how to end it" ;;

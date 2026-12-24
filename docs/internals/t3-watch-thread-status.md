@@ -84,7 +84,8 @@ sending a marker: the verifier fails so the contract and this page are re-read b
 
 When the agent's process dies between two turns, or T3 itself crashes, T3 wakes a thread that declared its background
 run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them. It also finds a child thread that waits for
-an approval, because T3 does not wake the parent for that:
+an approval, because T3 does not wake the parent for that. For a child's question T3 tells the parent itself, so a
+question gives no row:
 
 | Row | What happened | What the database shows |
 | --- | --- | --- |
@@ -96,10 +97,14 @@ an approval, because T3 does not wake the parent for that:
 
 - `bash scripts/t3/lost-runs.sh` only lists. `--wake` also sends one message for each row that says `wake`, at most 10 per
   run, and once per loss or request. `--help` names every verdict.
-- For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task, the kind of
-  approval and since when it waits, and says that `task_cancel` ends the child. One run is enough. If the parent is settled,
-  archived, snoozed or was stopped, has an open question itself, or had a run that waited for a person, the row is only
-  listed. A thread that a person started, a fork, and a child that works without an open request get no row.
+- For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
+  is open, the kind of approval and since when it waits, and says that `task_cancel` ends the child. One run is enough.
+  If the parent is settled, archived, snoozed or was stopped, has an open question itself, or had a run that waited for
+  a person, the row is only listed. Because the message starts a new turn, it also names a lost run or a cut-off turn of
+  the parent. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
+  `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
+  project cannot be told: the row ends as `could-not-wake`. A thread that a person started, a fork, and a child that
+  works without an open request get no row.
 - For the other rows a wake comes 90 seconds after the first sight at the earliest, because T3 may still act by itself. By
   hand that takes two or three runs. The very first run has nothing to compare with. It finds a `lost-run` only when T3
   noted the loss, or when the run is still listed although its session has ended; the second kind is only listed. Its
@@ -114,11 +119,11 @@ an approval, because T3 does not wake the parent for that:
   look has seen that run, even after the run is gone. The script cannot tell a finished sign-in from one that was given
   up. A newer turn ends this, whoever started it, and so does settling the thread. A sign-in that began and ended
   between two looks is not seen. Nothing tells a chief about such a thread yet.
-- Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
-  running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
-  or added a field to a run, a loss note or a linked pull request. A Claude thread whose last turn completed has a
-  list of runs (`pendingBackgroundTasks`), so a missing one counts as renamed there. A thread whose turns all failed, and
-  a thread of another agent, may have none. If T3 renames the whole loss note (`restartCancelledBackgroundWork`), the
-  script cannot tell that from a turn without a loss. One single thread in such a form
-  stops the look for all threads. Nobody is woken after that point. When a list is printed all the
+- Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look
+  is running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script
+  needs, added a field to a run, a loss note or a linked pull request, or uses a new kind of request in a child thread.
+  A Claude thread whose last turn completed has a list of runs (`pendingBackgroundTasks`), so a missing one counts as
+  renamed there. A thread whose turns all failed, and a thread of another agent, may have none. If T3 renames the whole
+  loss note (`restartCancelledBackgroundWork`), the script cannot tell that from a turn without a loss. One single
+  thread in such a form stops the look for all threads. Nobody is woken after that point. When a list is printed all the
   same, the threads marked `woken` in it did get their message.

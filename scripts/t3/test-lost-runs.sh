@@ -893,6 +893,63 @@ def _(w):
     w.turn("lead", status="running")
     w.approval("kid")
     check("it is told as well", ("approval:woken", 1), (w.look("--wake"), len(w.calls())))
+    w.turn("lead", 2, status="queued", start=1)
+    check("while the message waits for the end of that turn, the row says so", ("approval:told-queued", 0, 1), (w.look("--wake"), w.rc, len(w.calls())))
+    w.turn("lead", end=0)
+    w.turn("lead", 2, status="running", start=0)
+    check("once the parent reads it, it counts as told", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: beside a lost run of the parent")
+def _(w):
+    w.lost(lead={})
+    w.family("kid")
+    w.approval("kid", minutes=30)
+    check("the message starts a new turn, so it names the lost run as well", (["approval:woken", "lost-run:open-child"], 1, True),
+          (sorted(w.look("--wake").split()), len(w.calls()), "your own background run job has ended or was lost" in "".join(w.messages())))
+
+
+@case("approval: beside a cut-off turn of the parent")
+def _(w):
+    w.family("kid")
+    w.turn("lead", status="failed", error=CLOSED)
+    w.approval("kid", minutes=30)
+    w.look("--wake")
+    check("the message names it", (1, True), (len(w.calls()), "your turn run-lead-1 was cut off" in "".join(w.messages())))
+
+
+@case("approval: nothing else is open")
+def _(w):
+    w.family("kid", "kid2")
+    w.approval("kid")
+    w.lost(other={})
+    w.look("--wake")
+    check("another thread's lost run is not named", (True, False), ("task_cancel" in "".join(w.messages()), "Also" in "".join(w.messages())))
+
+
+@case("approval: a parent that was told and then left")
+def _(w):
+    w.family("kid")
+    w.approval("kid")
+    w.look("--wake")
+    w.change("lead", settledOverride="settled")
+    check("the row still says that it was told", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: a form this script does not know")
+def _(w):
+    for kind, asked in (("renamed_kind", None), ("command", "2026-12-24T10:00:00"), ("command", "soon")):
+        w.family("kid")
+        w.approval("kid", kind=kind)
+        if asked:
+            w.db.execute(f"UPDATE {P}runtime_requests SET created_at = ?", (asked,))
+        check(f"{kind} asked at {asked or 'a good time'}: exit 3 and no message", ("", 3, []), (w.look("--wake"), w.rc, w.calls()))
+    for kind in ("command", "file-read", "file-change", "mcp-elicitation", "permission"):
+        w.approval("kid", kind=kind)
+        check(f"{kind} is an approval", "approval:wake", w.look())
+    for kind in ("user_input", "dynamic_tool_call", "auth_refresh"):
+        w.approval("kid", kind=kind)
+        check(f"{kind} is none", ("", 0), (w.look(), w.rc))
 
 
 @case("approval: two children of one parent")

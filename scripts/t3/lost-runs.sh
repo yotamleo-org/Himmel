@@ -35,12 +35,14 @@ verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
   after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
-             next-time (over 10 messages in this run, or a second lost run of the same thread)
+             next-time (over 10 messages in this run, or a second row of the same thread that is not an approval)
   already-woken: this script told the thread, or for an approval the parent, about it before
+  told-queued: the parent of an approval was told, but the message waits until the parent's running turn ends. If that
+             turn waits for the child, both stand still
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   only for approval, the parent is not told: parent-settled, parent-archived (or deleted), parent-snoozed,
-             parent-stopped (a person stopped its last turn), parent-asks (it has an open question or approval
+             parent-stopped (its last turn was stopped), parent-asks (it has an open question or approval
              itself, or is a thread that waits-for-person)
   waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
              wake until a newer turn starts, whoever starts it, or the thread is settled
@@ -71,6 +73,9 @@ STOP_REQUEST = "run_interrupt_request"
 ASKS = ("secret_request", "link_request", "handoff_request", "feedback_request", "user_input_request", "approval_request")
 NOT_ASKED_OF_A_PERSON = ("dynamic_tool_call", "auth_refresh")
 NO_APPROVAL = ("user_input", *NOT_ASKED_OF_A_PERSON)
+APPROVALS = ("command", "file-read", "file-change", "mcp-elicitation", "permission")
+ALSO = {"lost-run": " Also, your own background run {} has ended or was lost. Look at what it left.",
+        "cut-off": " Also, your turn {} was cut off. Check what you had begun."}
 CLOSED_STREAM = "The provider event stream closed unexpectedly"
 NEEDED = ("activeProviderThreadId", "lineage", "snoozedUntil", "pullRequests")
 TASK = {"taskId", "kind", "runId", "awaited", "needsUserAction", "needsUserActionAt", "command", "description", "itemId", "nativeItemId",
@@ -127,7 +132,10 @@ def stamp(seconds):
 
 
 def seconds_of(text):
-    return datetime.fromisoformat(re.sub(r"(\.\d+)?Z$", "+00:00", text)).timestamp()
+    moment = datetime.fromisoformat(re.sub(r"(\.\d+)?Z$", "+00:00", text))
+    if moment.tzinfo is None:
+        raise Unreadable("T3 stores a time without its zone")
+    return moment.timestamp()
 
 
 def shaped(thing, needed, known=None):
@@ -434,15 +442,23 @@ def why_parent_is_not_told(t3, parent_id, waited):
     return "parent-stopped" if was_stopped(t3, parent) else None
 
 
+def is_unread(parent):
+    return parent is not None and parent["active"] and parent["queued"]
+
+
 def open_approvals(t3, thread, options, now):
     rows, parent = [], parent_of(thread["body"])
     for request, kind, created in t3.rows("requests", thread["id"]) if parent else ():
+        if kind not in (*APPROVALS, *NO_APPROVAL):
+            raise Unreadable("T3 stores a request of a kind this script does not know")
         since = seconds_of(created)
         if kind in NO_APPROVAL or now - since < APPROVAL_SECONDS:
             continue
         key = f"approval|{thread['id']}|-|{request}"
         told = options.ledger.verdict(key)
-        rows.append({"kind": "approval", "verdict": why_parent_is_not_told(t3, parent, options.waited) or told or "wake", "thread": thread["id"],
+        if told == "already-woken" and is_unread(t3.thread(parent)):
+            told = "told-queued"
+        rows.append({"kind": "approval", "verdict": told or why_parent_is_not_told(t3, parent, options.waited) or "wake", "thread": thread["id"],
                      "to": parent, "parent": parent, "since": stamp(since), "keys": [] if told else [key], "ids": [named(request)], "asks": named(kind),
                      "task": "".join(f" (task {named(row[0])})" for row in t3.rows("task", thread["id"], parent))})
     return rows
@@ -452,7 +468,7 @@ def text_for(row):
     ids = ", ".join(row["ids"])
     if row["kind"] == "approval":
         return (f"Automatic note: your child thread {row['thread']}{row['task']} has been waiting for an approval ({row['asks']}) since {row['since']}. "
-                "Look at it first. If it still waits and nobody will answer, task_cancel ends it, and you can give the work out again.")
+                "Look at it first. If it still waits and nobody will answer, task_cancel ends it, and you can give the work out again." + row["also"])
     if row["kind"] == "cut-off":
         return (f"Automatic note: your turn {ids} was cut off at {row['since']}, because its session was closed or its process was ended. "
                 "Go on where you stopped. Look first at what you had begun and check what is really there. "
@@ -524,6 +540,9 @@ def look(options, home, t3):
         options.waited = {thread_id for thread_id in memory if memory[thread_id]["person"]}
         for thread_id, thread in threads.items():
             rows += judge(t3, thread, memory[thread_id], options, now)
+    for row in rows:
+        row["also"] = "".join(ALSO[own["kind"]].format(", ".join(own["ids"])) for own in rows
+                              if row["kind"] == "approval" and own["thread"] == row["to"] and own["kind"] in ALSO and own["verdict"] != "already-woken")
     if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
