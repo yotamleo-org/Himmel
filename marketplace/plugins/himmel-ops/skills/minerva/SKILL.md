@@ -359,7 +359,7 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
      other file of the key changed) or a `NEEDS-DESIGN` return from the writer runs
      `closure-pack <KEY> <kind> --restore`, which puts the sealed bytes back, then the
-     critic-only fold route below. After any restore, here or in steps 7 and 8, run step 4
+     critic-only fold route below. After any restore, here or in step 7, run step 4
      again for each page already built, so that no page shows the withdrawn edit.
   6. Dispatch both `closure-critic` helpers in one message (`subagent_type:
      closure-critic`, `model: sonnet`, high effort, the same as its frontmatter), each
@@ -371,19 +371,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      `--restore` and stop. From here to the last seal nobody edits a file of the key.
   8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
      joined with `&&`, as Stage 2 does. When a seal is refused over the return itself, that
-     critic corrects it and you seal again. When the critic read other bytes than the file
-     now has, the old pack and the scope check do not cover the later edit, so do not
-     dispatch that critic on the old pack:
-     - No seal of this round went through: give the round up. The scope record is gone by
-       now, so copy the snapshots back by hand (the paragraph on sealed bytes below), for
-       every file of the key the one round r-1 sealed.
-     - A seal of this round went through: the ledger holds the round for that kind, so
-       finish it for the other one. Build that kind's pack again with `closure-pack <KEY>
-       <kind>`: it shows every change since round r-1. Without a scope record it checks no
-       budget, so when the diff holds more than the writer's edit, stop and ask the chief.
-       Else dispatch the critic afresh with the new pack and seal its return. When the
-       round is sealed for that same kind already (a critic that read two files), stop and
-       ask the chief.
+     critic corrects it and you seal again. On any other
+     refusal stop and ask the chief: seal nothing more, send no critic out again and put no
+     file back.
   9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
      chief runs `sign-check` (Stage 2's Sign check) and signs.
 
