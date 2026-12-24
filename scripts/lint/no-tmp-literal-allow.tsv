@@ -71,5 +71,3 @@
 ^scripts/vm/microvm/image/guest-agent\.sh$	^mount -t tmpfs |^mkdir -p /dev/pts /dev/shm	guest VM init mounts its own RAM filesystems
 ^scripts/vm/microvm/image/guest-dispatch\.sh$	mktemp /tmp/run\.	runs inside the throwaway guest VM, not on the host
 ^scripts/vm/microvm/test-poc-station\.sh$	s\|/tmp/\|	rewrites the guest script paths into the suite sandbox
-^scripts/vm/test-lifecycle-update-e2e\.sh$	/tmp/inv-S /tmp/inv-U2	asserts paths inside the throwaway test VM guest, not on the host
-^scripts/vm/test-lifecycle-update-e2e\.sh$	RT_SYS_CHURN_FILE=/tmp/rt-work/	asserts paths inside the throwaway test VM guest, not on the host

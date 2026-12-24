@@ -413,7 +413,7 @@ check_case "L3: GREEN exits 0" rc_is 0
 got=$(ssh_order "$LOG")
 if [ "$got" = "$ORDER_FULL" ]; then pass "L3: guest step order"; else fail_case "L3: guest step order: got '$got'"; dump; fi
 if grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -qE 'RT_QMD=1 .*RT_UPDATE=1|RT_UPDATE=1 .*RT_QMD=1' && grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -q 'RT_SYS=1' && grep '^SSH ' "$LOG" | grep assert-provenance.sh | grep -q 'RT_PURGE=0'; then pass "L3: the assert env has RT_QMD=1, RT_UPDATE=1, RT_SYS=1 and RT_PURGE=0"; else fail_case "L3: the assert env"; dump; fi
-if grep -c 'lifecycle-guest.sh idem /tmp/inv-S /tmp/inv-U2' "$LOG" | grep -q '^1$'; then pass "L3: invS is taken and idem reads it"; else fail_case "L3: idem call"; fi
+if grep -cE 'lifecycle-guest\.sh idem [^ ]*/inv-S [^ ]*/inv-U2' "$LOG" | grep -q '^1$'; then pass "L3: invS is taken and idem reads it"; else fail_case "L3: idem call"; fi
 has "L3: GREEN result line" '^RESULT: GREEN stages-run=5/5 update-1=100s update-2=100s/180s sanity=6/6 checks=3$'
 hasnt "L3: no LC-CAUSE line on a green run" '^LC-CAUSE '
 hasnt "L3: no LC-FAIL line on a green run" '^LC-FAIL '
@@ -475,7 +475,7 @@ if [ "$RC" -eq 2 ]; then pass "L7 residue: zero CHECK lines exits 2"; else fail_
 run_lc HEAD --purge-state
 un=$(grep '^SSH ' "$LOG" | grep 'bin.js uninstall')
 as=$(grep '^SSH ' "$LOG" | grep assert-provenance.sh)
-if [[ "$un" == *'bin.js uninstall --yes --purge-state'* ]] && [[ "$as" == *'RT_PURGE=1'* ]] && [[ "$as" == *'RT_SYS_CHURN_FILE=/tmp/rt-work/lifecycle-sys-churn.txt'* ]] && [[ "$as" == *'RT_SYS_UPDATER_PKGS=rtk'* ]]; then
+if [[ "$un" == *'bin.js uninstall --yes --purge-state'* ]] && [[ "$as" == *'RT_PURGE=1'* ]] && [[ "$as" =~ RT_SYS_CHURN_FILE=[^\ ]*/rt-work/lifecycle-sys-churn\.txt ]] && [[ "$as" == *'RT_SYS_UPDATER_PKGS=rtk'* ]]; then
     pass "L7 residue: --purge-state reaches the uninstall argv and the assert env"
 else fail_case "L7 residue: --purge-state argv/env: un='$un' as='$as'"; fi
 run_lc HEAD
@@ -526,7 +526,7 @@ printf 'LC-IDEM .himmel/state/other\n' >"$FX/idem-path"
 FAKE_IDEM="$FX/idem-path" run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'update-2:not-idempotent' ] && grep -qx 'LC-CAUSE update-2 path:.himmel/state/other' <<<"$OUT"; then pass "L11 idempotency: an idem path records path:<rel>"; else fail_case "L11 idempotency: idem path (rc=$RC)"; dump; fi
 idem_lines=$(grep '^SSH ' "$LOG" | grep 'lifecycle-guest.sh idem')
-if [[ "$idem_lines" == *'/tmp/inv-S /tmp/inv-U2'* ]] && [[ "$idem_lines" != *inv-U1* ]]; then pass "L11 idempotency: the idem call reads inv-S and inv-U2, never inv-U1"; else fail_case "L11 idempotency: idem inventories: $idem_lines"; fi
+if [[ "$idem_lines" =~ /inv-S\ [^\ ]*/inv-U2 ]] && [[ "$idem_lines" != *inv-U1* ]]; then pass "L11 idempotency: the idem call reads inv-S and inv-U2, never inv-U1"; else fail_case "L11 idempotency: idem inventories: $idem_lines"; fi
 
 upd_fx u-both 100 0 0 fresh up-to-date aaaa 'LC-UPDATED-ROW marketplace' 'LC-UPDATED-ROW jira_cli'
 printf 'CHECK residue too-little FAIL left:~/fed — 1 path(s) left behind\nCHECK identity identity PASS seeded:~/.claude.json — ok\n' >"$FX/assert-one"
