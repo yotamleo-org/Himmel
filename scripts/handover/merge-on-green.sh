@@ -845,6 +845,7 @@ _merge_owe_exit() {
 }
 _merge_owe_reconcile() {
     local rnwo row other="" key rest contract owed_n remainder owed_ids body brc=0 rrc=0 mrc=0 refused="" bad=0 seen=0 owed_all="" owed_rc=1 who due ask text recorded=0 missing="" spool
+    local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "merge-on-green: [dry-run] PR #$pr_num is merged; a re-run without --dry-run would check that its owed lines are in the owe spool. Writing nothing."
         return 0
@@ -908,7 +909,7 @@ _merge_owe_reconcile() {
     fi
     if [ "$owed_n" = unread ] && [ "$recorded" -eq 0 ]; then
         recorded=1
-        owed_ids=$(python3 -I "$himmel_repo/scripts/handover/chief-kit/owed-events.py" spool --identities --unread --key "$key" --pr "$pr_num" </dev/null) || owed_ids=""
+        owed_ids=$(python3 -I "$tool" spool --identities --unread --key "$key" --pr "$pr_num" </dev/null) || owed_ids=""
     fi
     if [ "$recorded" -eq 1 ] && [ "$owed_n" != unread ] && [ "$owed_rc" -ne 0 ] \
         && missing=$(_merge_owe_missing "$owed_ids" "$owed_n" "$rnwo") && [ "$missing" = 0 ]; then
@@ -2078,6 +2079,7 @@ _partial_owed_identities() {
     printf '%s' "${out//$'\n'/,}"
 }
 _partial_remainder_gate() {
+    local tool="$himmel_repo/scripts/handover/chief-kit/owed-events.py"
     partial_key=""
     MERGE_ROW_REMAINDER=""; MERGE_ROW_OWED=""; MERGE_ROW_OWED_DUE=""; PARTIAL_OWED_LINES=""; PARTIAL_OWED_READ=""; PARTIAL_OWED_N=""; PARTIAL_OWED_IDS=""
     if declare -F ticket_key_from_title >/dev/null; then partial_key=$(ticket_key_from_title "$fresh_title") || partial_key=""; fi
@@ -2154,7 +2156,7 @@ _partial_remainder_gate() {
                 declare -F ts_state_dir >/dev/null && partial_spool_dir=$(ts_state_dir)
                 partial_file="${partial_spool_dir:-<no state directory>}/owe-spool.jsonl"
                 if [ -n "$partial_spool_dir" ] \
-                    && ! python3 -I "$himmel_repo/scripts/handover/chief-kit/owed-events.py" spool --probe --spool "$partial_file" --status-log "$partial_spool_dir/status-events.jsonl" >/dev/null 2>&1; then
+                    && ! python3 -I "$tool" spool --probe --spool "$partial_file" --status-log "$partial_spool_dir/status-events.jsonl" >/dev/null 2>&1; then
                     partial_spool_dir=""
                 fi
                 if [ -z "$partial_spool_dir" ]; then
