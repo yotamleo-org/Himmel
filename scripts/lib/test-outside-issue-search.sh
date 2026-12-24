@@ -214,6 +214,13 @@ check "need-witness: trailing junk, exit 8" "$(nw):$(said 'malformed reproductio
 printf 'not json\n' >"$WIT"
 check "need-witness: not JSON, exit 8" "$(nw):$(said 'malformed reproduction witness' "$tmp/chk.err")" "8:1"
 rm -f "$WIT"
+mk TICKET_A "alpha browse crash" new
+printf 'junk\n' >>"$REC"
+check "record with trailing junk refused" "$(chk --need-action new):$(said 'unreadable record' "$tmp/chk.err")" "1:1"
+wit
+rc=$?
+check "witness: record with trailing junk refused" "$rc:$(said 'run the search first' "$tmp/wit.out")" "1:1"
+rm -rf "$tmp/state"
 mk TICKET_C "alpha browse crash" new
 bash "$SUT" --witness --repo o/r --ticket TICKET_C --sha "$GH_STUB_HEAD" --command 'node repro.js' --failure 'crash' >/dev/null 2>&1
 check "need-witness: any matching record with a witness, exit 0" "$(nw):$(said 'TICKET_C/o__r.json' "$tmp/chk.out")" "0:1"
