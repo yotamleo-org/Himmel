@@ -393,11 +393,11 @@ tries to close.
 | `security-reviewed` attestation (`Security reviewed: <token>` on non-docs diffs) | pre-push | auth-gated | same shapes: trailer / `[skip security-review]` / `SKIP_SECURITY_REVIEW=1`; docs-only diffs exempt |
 | `pr-mergeable-gate` | pre-push | HARD for a locally-proven merge conflict; warn-only otherwise | refuses only a locally-proven merge conflict; `SKIP_PR_MERGEABLE=1` |
 
-> Note on "first commit": CLAUDE.md's convention says attestation trailers
-> belong in the FIRST commit after genuinely testing/reviewing. The gates
+> Note on "best the first": CLAUDE.md puts attestation trailers in a commit of
+> the branch, best the first, after genuinely testing/reviewing. The gates
 > (`scripts/lib/attest-trailers.sh`) accept the trailer in **any non-merge
 > commit of the branch**; a merge-commit or PR-body trailer counts nowhere.
-> The first-commit rule is discipline (attest when you actually did the work),
+> "Best the first" is discipline (attest when you actually did the work),
 > not positional enforcement.
 
 ### 3.2 Session gates (Claude Code hooks)

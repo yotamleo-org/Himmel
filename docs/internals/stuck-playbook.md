@@ -220,7 +220,8 @@ attempt cannot be read). Retry shortly; never edit the gate to skip it.
    contains spaces cannot be declared by `suite=`: declare `run=<red run id>`
    instead**. It is
    verified against the run, never trusted: a wrong run id or an unrelated name
-   is audited as an advisory instead of `via=<declaration>`. Trailers belong in the FIRST commit; a
+   is audited as an advisory instead of `via=<declaration>`. Trailers go in a commit of
+   the branch, best the first; a
    late declaration costs a new commit, never `--amend`.
    **Or the chief writes a fix-GO**, when a commit line is not
    an option: `bash scripts/handover/chief-kit/go.sh --fix-main-red
