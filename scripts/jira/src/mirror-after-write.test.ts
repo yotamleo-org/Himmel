@@ -1,3 +1,4 @@
+// Promise: after you change a ticket, the local copy of that ticket shows the change.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
