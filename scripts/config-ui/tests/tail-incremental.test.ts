@@ -279,9 +279,10 @@ test("a session whose raw lines go while it is read again keeps its calls", asyn
   const d = tmp("pieces-"), f = join(d, "s.jsonl"), other = join(d, "other.jsonl");
   writeFileSync(f, "");
   writeFileSync(other, said("o", 1));
-  let data = Buffer.from(turn("a1", "2026-01-02T00:00:00Z")), ino = 1, shed = 0;
+  let data = Buffer.from(turn("a1", "2026-01-02T00:00:00Z")), ino = 1, begun = false, shed = 0;
   const seam: typeof realTail = async (_p, from) => {
-    if (ino === 2 && from && !shed++) await fold(other, realTail, 0);
+    if (begun && from && !shed++) await fold(other, realTail, 0);
+    begun = ino === 2 && !from;
     return { ino, size: data.length, chunk: data.subarray(from, ino === 2 && !from ? data.length / 2 : undefined) };
   };
   expect((await fold(f, seam)).tally?.calls).toBe(1);
