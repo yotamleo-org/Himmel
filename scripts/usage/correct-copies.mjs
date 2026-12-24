@@ -118,8 +118,12 @@ async function readStates(p, { files, present }, until) {
     }
   }
   markMovedFiles(states, present);
+  const parents = new Map();
+  for (const s of states) if (s.parent !== null) parents.set(s.session, (parents.get(s.session) ?? new Set()).add(s.parent));
+  const twice = new Set([...parents].filter(([, of]) => of.size > 1).map(([session]) => session));
+  for (const s of states) s.leftOut = s.parent !== null && twice.has(s.session);
   if (states.length && !states.some((s) => s.rel)) throw new Error('no state belongs to a transcript under --projects; is it the right folder?');
-  return { states, holders, oldFormat };
+  return { states, holders, oldFormat, namesTwice: twice.size };
 }
 
 const rowKey = (r) => `${r.day}|${r.session}|${r.phase}${(r.account ?? 'unknown') === 'unknown' ? '' : `|${r.account}`}`;
@@ -195,7 +199,7 @@ function ownCallsOfMovingFile(projects, state, keys) {
 
 async function planLosses(projects, holders) {
   const wanted = new Map();
-  const shared = [...holders].map(([key, list]) => [key, list.filter((s) => !s.closed)]).filter(([, list]) => list.length > 1);
+  const shared = [...holders].map(([key, list]) => [key, list.filter((s) => !s.closed && !s.leftOut)]).filter(([, list]) => list.length > 1);
   for (const [key, list] of shared) for (const s of list) if (s.rel ?? s.nowAt) wanted.set(s, (wanted.get(s) ?? new Set()).add(key));
   const original = new Map();
   for (const [state, keys] of wanted) {
@@ -206,7 +210,7 @@ async function planLosses(projects, holders) {
   const byName = new Set();
   let calls = 0;
   for (const [key, list] of shared) {
-    const owner = original.get(key) ?? list.find((s) => !s.rel) ?? list[0];
+    const owner = original.get(key) ?? list.find((s) => !s.rel && !s.nowAt) ?? list[0];
     const losers = list.filter((s) => s !== owner && !s.later?.has(key));
     if (!losers.length) continue;
     calls += 1;
@@ -271,7 +275,7 @@ function report(latest, rows, namedPerDay) {
 
 function staleTickets(p, losses, states) {
   const checkpoint = json(p.checkpoint);
-  const readable = new Set(states.filter((s) => s.rel).map((s) => s.unit));
+  const readable = new Set(states.filter((s) => s.rel ?? s.nowAt).map((s) => s.unit));
   const stale = [...new Set([...losses.keys()].map((s) => s.unit))].filter((unit) => readable.has(unit) && checkpoint.units?.[unit]);
   for (const unit of stale) checkpoint.units[unit].fp = '';
   return { checkpoint, again: stale.length };
@@ -311,7 +315,7 @@ function keepOldStore(p) {
 async function correct(p, projects, apply, until) {
   if (!statSync(projects, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`--projects is not a directory: ${projects}`);
   if (apply) { takeLock(p); settleStoppedRun(p); } else if (existsSync(p.lock) || existsSync(p.commit)) throw new Error('a run is active or was stopped in this store; try again after the next usage-compute.sh run');
-  const { states, holders, oldFormat } = await readStates(p, transcripts(projects), until);
+  const { states, holders, oldFormat, namesTwice } = await readStates(p, transcripts(projects), until);
   const { latest, copiedRoutes } = await readRows(p);
   const bySession = markClosedStates(states, latest);
   const plan = await planLosses(projects, holders);
@@ -319,6 +323,7 @@ async function correct(p, projects, apply, until) {
   if (until) console.log(`days after ${until} are left as they are`);
   console.log(`route-call rows of copied helper calls, left as they are: ${copiedRoutes}`);
   if (oldFormat) console.log(`states in the old format, left as they are: ${oldFormat}`);
+  if (namesTwice) console.log(`helper names under two parents, left as they are: ${namesTwice}`);
   console.log(`calls whose original file is gone: ${byName}${byName ? '; the sums are right, the session may be the wrong one' : ''}`);
   if (plan.losses.size === 0) { console.log('no call is counted in more than one session file: nothing to do'); return; }
   if (apply) for (const dir of ['states', 'emitted']) mkdirSync(join(p.staging, dir), { recursive: true });
