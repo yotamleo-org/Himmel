@@ -242,9 +242,11 @@ verification, every stored schema-1 record and the normal signing path behave as
 **6. The live issuance gate: met.** Real schema-2 signing waited for one of two gates. Gate (A), normal adoption of this
 change on the primary (merge and station update, which removes the pre-capped readers), is met: the route merged to
 `main` as `cf4b5d2d7` (#5599), the operator confirmed signing on that merged build after the station update (decision
-1119, 2026-11-21), and the first live schema-2 records were written that day. Gate (B) was not used. It needed an adopted
-candidate build, a ceilings entry (`scripts/ledger/ceiling-add.sh`) and a full pause of normal automatic fleet dispatch
-and of new normal headed launches; that pause is not a per-family filter. Its stop list held eight consumers,
+1119, 2026-11-21), and the first live schema-2 records were written that day. Gate (B) was not used. It needed a
+separately reviewed exact candidate build, adopted with the operator's explicit approval, a ceilings entry
+(`scripts/ledger/ceiling-add.sh`) and a full pause of normal automatic fleet dispatch and of new normal headed launches;
+that pause is not a per-family filter. Before any consumer resumed, every record issued by the candidate had to read
+`SPEC ok` under the merged engine or be normally superseded. Its stop list held eight consumers,
 and none is accepted as display-only. Six of them (`next-dispatchable.sh`, `gen-briefs.py`, `brief-lint.sh`, `roadmap.ts` and the
 manual `jira release spec-check` and `jira roadmap get`) check a record's `capped_carry` through the primary dist.
 `board.ts` (`specItems`) reads `release/<version>/operator.jsonl` directly and counts any `kind: spec` row as signed
