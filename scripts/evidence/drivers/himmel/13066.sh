@@ -36,8 +36,8 @@ git init -q --bare "$w/origin"
 git -C "$w/origin" symbolic-ref HEAD refs/heads/main
 git init -q "$w/work"
 cd "$w/work" || exit 2
-git config user.name t
-git config user.email t@t.t
+git config user.name fixture
+git config user.email fixture
 git checkout -q -b main 2>/dev/null || true
 git remote add origin "$w/origin"
 mkdir -p scripts/ci core

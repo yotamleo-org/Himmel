@@ -20,7 +20,7 @@
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, when opening, on a core change with no signed spec (scripts/lib/core-spec-gate.sh), on a body whose first heading is not a passing `## User summary`
+# body file, when opening, on a core change with neither a signed spec nor a bypass (scripts/lib/core-spec-gate.sh), on a body whose first heading is not a passing `## User summary`
 # (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
 # scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
