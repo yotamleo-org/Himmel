@@ -9,7 +9,7 @@ worker="$1" log="$2"
 shift 2
 wait_secs="${CADENCE_PREFLIGHT_RETRY_SECS:-300}"
 case "$wait_secs" in ''|*[!0-9]*) wait_secs=300 ;; esac
-err="$(mktemp "${TMPDIR:-/tmp}/cadence-preflight.XXXXXX" 2>/dev/null)" || err=/dev/null
+err="$(mktemp -t cadence-preflight.XXXXXX 2>/dev/null)" || err=/dev/null
 [ "$err" = /dev/null ] || trap 'rm -f "$err"' EXIT
 
 for attempt in 1 2; do
