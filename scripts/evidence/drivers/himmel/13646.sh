@@ -3,6 +3,7 @@
 # verify: feature
 # mutate: scripts/lib/session_pick.py::left['folders'][reason] += 1
 set -uo pipefail
+for variable in "${!GIT_@}"; do unset "$variable"; done
 # not-shown: The real records and lists of a station; the made-up files hold no conversation (https://docs.claude.com/en/docs/claude-code is not run).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

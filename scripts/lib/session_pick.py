@@ -10,11 +10,13 @@ The checks, in this order:
      (salus_marked.py and worker_ledger.py, both, because each knows a list or a marker that the other one doesn't).
   3. The file names. <id>.jsonl is a session, <id>/subagents/**.jsonl are its helpers. A link or an unclear name leaves the session out.
   4. The marks that the hook phi-read-mark.sh sets, one file per session id. A helper counts with its session.
-  5. The dates of all its files: made on FIRST_DAY or later, and changed in the days that are counted. On FIRST_DAY every new session surely
-     ran with that hook, so no caller can go below it.
+  5. The dates of all its files: made on FIRST_DAY or later, made before the counted days end, and last changed after they begin. So a
+     session that began before these days and was last changed after them is in, also when no line comes from them: count by the dates of
+     the lines. On FIRST_DAY every new session surely ran with that hook, so no caller can go below it.
   6. Only for the use text, and only for a session that passed all of the above: a look into every line of its files. The whole session is
-     out when a tool call or a command typed into the prompt names something private, when a record comes from a folder with such a name, or
-     when a line cannot be read. Other words of the conversation don't leave it out.
+     out when a tool call or a command typed into the prompt names something private or the path of a listed folder, when a record at any
+     depth comes from such a folder, when a line cannot be read, or when a file changes during the look. Other words of the conversation
+     don't leave it out.
 A folder that is left out by 1 or 2 is counted, and nobody looks into it.
 
 Two things cannot be seen from outside: a session that was copied from a marked one has no mark of its own, and a session begun in a/b has the
@@ -25,9 +27,10 @@ The caller names the use. There is no default:
   text      the run puts out words from the sessions. A worktree needs a clear ticket number, and the main checkout is always out.
 
 Python:   taken, left = select('numbers', ['2026-12-20', '2026-12-22']); print(report(taken, left))
-          Each entry of taken is [session id, [its files, the main record first], bytes]. The days count from the first to the last one.
+          Each entry of taken is [session id, [its files, the main record first], bytes]. For the use text the state of each file stands in
+          place of the bytes. The days count from the first to the last one.
           Call still_ok(session id, files) directly before you open a session: it reads the marks again. For the use text also give it
-          size=bytes: a session that has grown since holds lines that nobody checked.
+          state=that state: a session that was changed since holds lines that nobody checked.
 Command:  python3 -I scripts/lib/session_pick.py --use numbers|text --from DAY --to DAY [--main-checkout] [--files OUT]
           Prints the report, which holds numbers only. --files writes the paths of the files that may be opened, one per line, into a new
           file that only you can read. Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
@@ -77,7 +80,7 @@ SESSIONS = {'no-id': 'unclear file name',
             'late': 'marked or changed during the run',
             'unreadable': 'a line cannot be read',
             'names-private': 'a tool call or a typed command names something private'}
-INSIDE = ('late', 'unreadable', 'names-private')
+INSIDE = ('unreadable', 'names-private')
 
 
 class Stop(Exception):
@@ -125,19 +128,36 @@ def load(path):
     return module
 
 
-def private_check(main):
-    """The function that says why a folder is private, or None. It needs both checks of the repository and every list they read.
+def listed_paths(files):
+    """The pattern that finds the path of a listed folder in a text: as listed, without links, and with ~ or $HOME for the home folder."""
+    found = set()
+    for file in files:
+        with open(file, encoding='utf-8') as f:
+            rows = [os.path.expanduser(row.strip()) for row in f if row.strip() and not row.lstrip().startswith('#')]
+        found.update(path.rstrip('/') for row in rows if os.path.isabs(row) for path in (row, os.path.realpath(row)))
+    for start in {home(), os.path.realpath(home())}:
+        start = start.rstrip('/')
+        found.update(short + path[len(start):] for path in list(found) if path.startswith(start + '/') for short in ('~', '$HOME', '${HOME}'))
+    return re.compile(f"(?:{'|'.join(map(re.escape, sorted(found - {''})))})(?![\\w-])" if found - {''} else r'(?!)', re.I)
 
-    salus_marked() says yes to every folder when it cannot read one of its lists, so asking about the main checkout shows that too.
+
+def private_check(main):
+    """(the function that says why a folder is private, or None; the pattern of listed_paths())
+
+    It needs both checks of the repository and every list they read. salus_marked() says yes to every folder when it cannot read one of its
+    lists, so asking about the main checkout shows that too. A main checkout that only holds a listed folder doesn't stop the run.
     """
     try:
-        salus_marked = load('handover/chief-kit/salus_marked.py').salus_marked
+        salus = load('handover/chief-kit/salus_marked.py')
         ledger = load('eval/worker-digest/worker_ledger.py')
-        read_roots, salus_rooted = ledger._roots, ledger.salus_rooted
+        phi_list_paths = load('guardrails/phi_list_paths.py').phi_list_paths
+        salus_marked, read_roots, salus_rooted = salus.salus_marked, ledger._roots, ledger.salus_rooted
     except Exception:
         raise Stop('a check for private folders cannot be loaded') from None
     try:
         roots = read_roots('phi-roots') + read_roots('egress-denylist')
+        files = {os.path.join(*place) for place in salus._lists() if os.path.lexists(os.path.join(*place))}
+        listed = listed_paths(files.union(*(phi_list_paths(name)[1] for name in ('phi-roots', 'egress-denylist'))))
     except Exception:
         raise Stop('a list of private folders cannot be read') from None
 
@@ -149,9 +169,9 @@ def private_check(main):
             return 'holds'
         return 'rooted' if salus_marked(folder) else None
 
-    if private(main):
+    if private(main) == 'rooted' or salus_marked(main):
         raise Stop('the main checkout counts as private, or a list of private folders cannot be read')
-    return private
+    return private, listed
 
 
 def existing(worktrees):
@@ -178,18 +198,20 @@ def existing(worktrees):
 
 
 def is_worktree(folder, main):
-    """Is it a real folder that git keeps as a worktree of the main checkout?"""
+    """Is it a real folder that git keeps as a worktree of the main checkout? A copy is none: git's entry names the original."""
     if os.path.islink(folder):
         return False
     try:
         with open(os.path.join(folder, '.git'), encoding='utf-8') as f:
             pointer = re.fullmatch(r'gitdir: (.+)\n?', f.read(5000))
+        if not pointer:
+            return False
+        admin = os.path.realpath(os.path.join(folder, pointer[1]))
+        with open(os.path.join(admin, 'gitdir'), encoding='utf-8') as f:
+            back = os.path.realpath(os.path.join(admin, os.path.dirname(f.read(5000))))
     except (OSError, UnicodeDecodeError):
         return False
-    if not pointer:
-        return False
-    admin = os.path.realpath(os.path.join(folder, pointer[1]))
-    return os.path.isdir(admin) and os.path.dirname(admin) == os.path.realpath(os.path.join(main, '.git', 'worktrees'))
+    return back == os.path.realpath(folder) and os.path.dirname(admin) == os.path.realpath(os.path.join(main, '.git', 'worktrees'))
 
 
 def ticket_is_plain(number, tickets, known):
@@ -345,35 +367,44 @@ def typed(piece):
     return [part for part in parts if isinstance(part, str) and (every or part.lstrip().startswith(('/', '!')))]
 
 
-def names_private(record):
+def names_private(record, listed):
     """Does a tool call or a typed command in this record name something private, or does it come from a folder with such a name?
 
-    A record can hold records of a helper, so both count at any depth. The id of a tool call is random and says nothing.
+    A record can hold records of a helper, so all of this counts at any depth. The id of a tool call is random and says nothing.
     """
-    texts = [record.get('cwd')]
+    texts = []
     for piece in pieces(record):
-        if isinstance(piece, dict) and str(piece.get('type')).endswith('tool_use'):
-            texts += pieces({key: value for key, value in piece.items() if key != 'id'})
+        if isinstance(piece, dict):
+            texts.append(piece.get('cwd'))
+            if str(piece.get('type')).endswith('tool_use'):
+                texts += pieces({key: value for key, value in piece.items() if key != 'id'})
         texts += typed(piece)
-    return any(isinstance(text, str) and SALUS.search(text) for text in texts)
+    return any(isinstance(text, str) and (SALUS.search(text) or listed.search(text)) for text in texts)
 
 
-def look(files):
-    """(why the whole session is left out, or None, and the bytes that were read)"""
-    size = 0
+def file_state(status):
+    """What changes with every change of a file, also with one that keeps its length."""
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
+
+
+def look(files, listed):
+    """(why the whole session is left out, or None, and the state of each file that was read)"""
+    states = []
     try:
         for path in files:
             with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as f:
+                states.append(file_state(os.fstat(f.fileno())))
                 for line in f:
-                    size += len(line)
                     record = json.loads(line.decode('utf-8'))
                     if not isinstance(record, dict):
-                        return 'unreadable', size
-                    if names_private(record):
-                        return 'names-private', size
+                        return 'unreadable', states
+                    if names_private(record, listed):
+                        return 'names-private', states
+                if file_state(os.fstat(f.fileno())) != states[-1]:
+                    return 'late', states
     except (OSError, ValueError, RecursionError):
-        return 'unreadable', size
-    return None, size
+        return 'unreadable', states
+    return None, states
 
 
 def home(*parts):
@@ -385,7 +416,7 @@ def marks_place(folder):
 
 
 def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=None, tickets=None, main_checkout=False):
-    """([[session id, [files], bytes]], what was left out, for report()). Raises Stop when no session may be opened at all."""
+    """([[session id, [files], bytes or states]], what was left out, for report()). Raises Stop when no session may be opened at all."""
     if use not in USES:
         raise Stop('the use must be named: numbers or text')
     if use == 'text' and main_checkout:
@@ -397,7 +428,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     worktrees = [os.path.abspath(root) for root in ([worktrees] if isinstance(worktrees, str) else worktrees)]
     tickets = tickets or home('.himmel', 'state', 'jira-mirror', CHECKOUT.upper())
     marked = marks(marks_place(marks_folder))
-    private = private_check(main)
+    private, listed = private_check(main)
     folders, strangers, absent = existing(worktrees)
     beginnings = [coded(root + '/') for root in worktrees]
     left = {'use': use, 'main_checkout': main_checkout, 'absent': absent, 'folders': Counter(), 'sessions': Counter()}
@@ -409,7 +440,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
         raise Stop('the folder of records is missing or cannot be read') from None
     for e in entries:
         if e.name == coded(main):
-            reason = 'main' if not main_checkout else 'gone' if os.path.islink(main) or not os.path.isdir(main) else None
+            reason = 'main' if not main_checkout else 'gone' if os.path.islink(main) or not os.path.isdir(main) else private(main)
         else:
             reason = name_reason(e.name, use, beginnings, strangers, tickets, plain)
         if not reason and e.is_symlink():
@@ -435,35 +466,36 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
         reason = session_reason(sid, files, marked, known, start, end)
         if not reason:
             paths = [path for _, _, path in sorted(files, key=lambda f: not f[1])]
-            size = sum(known[path][2] for path in paths)
+            state = sum(known[path][2] for path in paths)
             if use == 'text':
-                reason, size = look(paths) if still_ok(sid, paths, marks_folder) else ('late', 0)
+                reason, state = look(paths, listed) if still_ok(sid, paths, marks_folder) else ('late', None)
         if reason:
             left['sessions'][reason] += 1
         else:
-            taken.append([sid, paths, size])
+            taken.append([sid, paths, state])
     return taken, left
 
 
-def still_ok(session_id, files, marks_folder=None, size=None):
+def still_ok(session_id, files, marks_folder=None, state=None):
     """The second look, directly before a session is opened: is it still without a mark, and are its files still files of its own?
 
-    With size, the bytes that select() gave, a session whose length has changed since is out too. Raises Stop when the marks cannot be
+    With state, which select() gave for the use text, a session that was changed since is out too. Raises Stop when the marks cannot be
     read any more.
     """
     if not UUID.fullmatch(session_id) or not files or session_id in marks(marks_place(marks_folder)):
         return False
-    now = 0
+    now = []
     for path in files:
         folder, found, _ = path.partition(f'/{session_id}')
         try:
             status = os.lstat(path)
         except OSError:
             return False
-        now += status.st_size
-        if not found or not stat.S_ISREG(status.st_mode) or os.path.realpath(path) != os.path.realpath(folder) + path[len(folder):]:
+        now.append(file_state(status))
+        if not found or not stat.S_ISREG(status.st_mode) or os.path.islink(folder) \
+                or os.path.realpath(path) != os.path.realpath(folder) + path[len(folder):]:
             return False
-    return size is None or size == now
+    return state is None or state == now
 
 
 def report(taken, left):
@@ -482,10 +514,15 @@ def write_new(out, taken):
     if any('\n' in path for path in paths):
         raise Stop('a path holds a line break, so the list would be unclear')
     try:
-        with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
-            f.write(b''.join(os.fsencode(path) + b'\n' for path in paths))
+        f = os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb')
     except OSError:
         raise Stop('the file for the list exists already or cannot be written') from None
+    try:
+        with f:
+            f.write(b''.join(os.fsencode(path) + b'\n' for path in paths))
+    except OSError:
+        os.unlink(out)
+        raise Stop('the list could not be written in full') from None
 
 
 class Parser(argparse.ArgumentParser):
@@ -518,6 +555,9 @@ def main(argv=None):
         taken, left = select(a.use, days, records=a.records, main=a.main, worktrees=a.worktrees, marks_folder=a.marks,
                              tickets=a.tickets, main_checkout=a.main_checkout)
         if a.files:
+            chosen = len(taken)
+            taken = [entry for entry in taken if still_ok(*entry[:2], a.marks, entry[2] if a.use == 'text' else None)]
+            left['sessions']['late'] += chosen - len(taken)
             write_new(a.files, taken)
     except Stop as e:
         print(f'session_pick: no session: {e}', file=sys.stderr)
