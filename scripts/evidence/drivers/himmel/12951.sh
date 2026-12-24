@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/verify/t3-wake-contract.sh:47
-# evidence: the T3 wake-contract verifier passes only when all five wake rows (green checks, red checks, payload safety, delegate completion, top-level control) hold and the recorded wake payload is well formed (known fields only, no T3 boundary marker); a missing row or an unexpected payload field fails it, and --live refuses the production repo by name (https://github.com/yotamleo-org/Himmel).
-# not-shown: a live T3 session producing the wake observations, which need the operator's T3 install (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/verify/t3-wake-contract.sh::split("", have)
+# evidence: The T3 wake check accepts a recorded wake that lists two failed checks, each with its URL; it still refuses a check without its URL and a second pull request number (https://github.com/yotamleo-org/Himmel).
+# not-shown: a live T3 session that sends such a wake, which needs a T3 install and a pull request with two failed checks (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -10,44 +10,38 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 verifier_dir=scripts/verify
 sut="$verifier_dir/t3-wake-contract.sh"
-[ -f "$sut" ] || fail "no wake-contract verifier at this ref"
-
-echo "1. bash $sut --dry-run"
-out="$(bash "$sut" --dry-run 2>&1)"
-rc=$?
-printf '%s\n' "$out" | grep -E '^(green_checks|red_checks|payload_safety|delegate_completion|toplevel_control|t3-wake-contract)'
-echo "   exit $rc"
-[ "$rc" -eq 0 ] || fail "the built-in contract did not pass"
-[ "$(printf '%s\n' "$out" | grep -c ' PASS ')" -eq 5 ] || fail "not all five wake rows report PASS"
-
-prod=example-org/Himmel
-echo "2. bash $sut --live --repo $prod"
-out="$(bash "$sut" --live --repo "$prod" --fixture-dir . 2>&1)"
-rc=$?
-printf '%s\n' "$out"
-echo "   exit $rc"
-[ "$rc" -ne 0 ] || fail "--live accepted the production repo"
-printf '%s\n' "$out" | grep -q 'refuses the production repo' || fail "--live did not refuse the production repo by name"
-
+[ -f "$sut" ] || fail "no wake check at this ref"
 . scripts/lib/prim.sh || fail "no prim.sh"
 fx="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$fx"' EXIT
-tab="$(printf '\t')"
-printf 'green_checks%spass%sn\nred_checks%spass%sn\npayload_safety%spass%sn\ndelegate_completion%spass%sn\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/rows.tsv"
-printf 'pr_number%s1\npr_url%su\ncomment_author%sa\ncomment_snippet%sx\nt3_boundary_marker%snone\n' "$tab" "$tab" "$tab" "$tab" "$tab" > "$fx/payload.tsv"
-echo "3. bash $sut --dry-run --fixture-dir <fixture missing toplevel_control>"
-out="$(bash "$sut" --dry-run --fixture-dir "$fx" 2>&1)"
-rc=$?
-echo "   exit $rc"
-[ "$rc" -eq 1 ] || fail "a missing wake row was not rejected by the verifier"
-printf "%s\n" "$out" | grep -q "contract row toplevel_control is missing" || fail "a missing wake row was not rejected by the verifier"
-printf 'toplevel_control%spass%sn\n' "$tab" "$tab" >> "$fx/rows.tsv"
-printf 'comment_body%sfull untrusted text\n' "$tab" >> "$fx/payload.tsv"
-echo "4. bash $sut --dry-run --fixture-dir <fixture with an unexpected payload field>"
-out="$(bash "$sut" --dry-run --fixture-dir "$fx" 2>&1)"
-rc=$?
-echo "   exit $rc"
-[ "$rc" -eq 1 ] || fail "a payload with an unexpected field was not rejected by the verifier"
-printf "%s\n" "$out" | grep -q "unknown field comment_body" || fail "a payload with an unexpected field was not rejected by the verifier"
+
+bash "$sut" --dry-run | awk '$2 == "PASS" { printf "%s\tpass\tnote\n", $1 }' > "$fx/rows.tsv"
+[ -s "$fx/rows.tsv" ] || fail "the wake check lists no rows"
+
+wake() {
+    { printf 'pr_number\t12\npr_url\thttps://example.invalid/pull/12\nt3_boundary_marker\tnone\n'; printf '%b' "$1"; } > "$fx/payload.tsv"
+    out="$(bash "$sut" --dry-run --fixture-dir "$fx" 2>&1)"
+    rc=$?
+}
+unit='check_name\tunit\ncheck_url\thttps://example.invalid/job/1\n'
+lint='check_name\tlint\ncheck_url\thttps://example.invalid/job/2\n'
+
+wake "$unit"
+echo "one: a wake with one failed check, exit $rc"
+[ "$rc" -eq 0 ] || fail "a wake with one failed check is refused"
+
+wake "$unit$lint"
+echo "two: a wake with two failed checks, exit $rc"
+[ "$rc" -eq 0 ] || fail "a wake with two failed checks is refused"
+
+wake "$unit"'check_name\tlint\n'
+echo "half: the second check has no URL, exit $rc"
+[ "$rc" -eq 1 ] || fail "a check without its URL is accepted"
+printf '%s\n' "$out" | grep -q 'a check without its check_url' || fail "a check without its URL is refused for another reason"
+
+wake "$unit$lint"'pr_number\t13\n'
+echo "again: two checks and a second pull request number, exit $rc"
+[ "$rc" -eq 1 ] || fail "a second pull request number is accepted"
+printf '%s\n' "$out" | grep -q 'duplicate field in payload.tsv' || fail "a second pull request number is refused for another reason"
 
 echo "EVIDENCE-CLAIM holds"
