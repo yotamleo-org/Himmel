@@ -550,6 +550,10 @@ def _(w):
         w.db.execute(renamed, ("{}", driver, session))
         w.look()
         check(text, 0, w.rc)
+    w.turn("u", status="failed", error=CLOSED)
+    w.db.execute(renamed, ("{}", "claudeAgent", "session-u"))
+    check("T3 writes the list when a turn completes, so a thread cut off in its first turn has none", ("lost-run:wake cut-off:wait", 0),
+          (" ".join(sorted(w.look().split(), reverse=True)), w.rc))
     w.db.execute(f"DELETE FROM {P}threads WHERE thread_id = 'u'")
     w.turn("t")
     check("the same state whole again: the thread is woken", "lost-run:woken", w.look("--wake"))

@@ -187,10 +187,10 @@ class T3:
                 shaped(work, (), LOSS)
         begun = [r for r in runs if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
         tasks, active_list = {}, body.get("activeProviderThreadId")
-        active = any(r["status"] in ACTIVE for r in runs)
+        latest = max(begun, key=lambda r: (r["ended"] or r["started"] or r["asked"], r["ordinal"]), default=None)
         for list_id, session_id, pending, driver in self.rows("lists", thread_id):
             if active_list in (None, list_id):
-                if pending is None and driver == "claudeAgent" and not active and self.session(session_id):
+                if pending is None and driver == "claudeAgent" and latest and latest["status"] == "completed" and self.session(session_id):
                     shaped((), ("pendingBackgroundTasks",))
                 for task in json.loads(pending or "[]"):
                     shaped(task, ("taskId", "kind"), TASK)
@@ -199,8 +199,7 @@ class T3:
                         "run": task.get("runId") or "-", "session": session_id})
         return {
             "id": thread_id, "body": body, "tasks": tasks,
-            "active": active, "queued": any(r["status"] == "queued" for r in runs),
-            "latest": max(begun, key=lambda r: (r["ended"] or r["started"] or r["asked"], r["ordinal"]), default=None),
+            "active": any(r["status"] in ACTIVE for r in runs), "queued": any(r["status"] == "queued" for r in runs), "latest": latest,
         }
 
     def was_cut_off(self, thread):
