@@ -398,9 +398,25 @@ require_tools() {
 
 COPY_REFUSED=()
 COPY_SRC=""
+copy_dir_inside_target() {
+  local d="$1" root got
+  [ -d "$TARGET" ] || return 0
+  root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || return 1
+  while [ ! -e "$d" ] && [ ! -L "$d" ]; do d="$(dirname "$d")"; done
+  [ -d "$d" ] || [ -L "$d" ] || return 0
+  got="$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P)" || return 1
+  case "$got/" in "${root%/}/"*) return 0 ;; esac
+  return 1
+}
+
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not replaced $f (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   run mkdir -p "$(dirname "$dest")" || return 1
   if [ -L "$dest" ]; then
     echo "  not replaced $f (the destination is a symlink; left untouched, nothing written through it)" >&2
@@ -468,7 +484,7 @@ copy_recorded() {
 
 copy_refused_exit() {
   [ "${#COPY_REFUSED[@]}" -eq 0 ] && return 0
-  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be replaced safely (no backup possible, or the destination is a symlink) and were left untouched:" >&2
+  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be replaced safely (no backup possible, or the destination or its folder is a symlink) and were left untouched:" >&2
   printf '  %s\n' "${COPY_REFUSED[@]}" >&2
   exit 1
 }
