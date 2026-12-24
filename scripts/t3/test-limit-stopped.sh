@@ -80,6 +80,7 @@ for tid, first, last, hours in (("left-running", "running", "failed", 6.4), ("le
     run(db, tid, 2, last, ago=hours)
 thread(db, "asked-early", ["failed"], ago=2)
 run(db, "asked-early", 2, "running", ago=1, asked=3)
+thread(db, "waited-long", ["failed"], ago=1.9, asked=40, ended=False)
 thread(db, "chief", ["completed", "failed"], ago=5)
 thread(db, "sub", ["failed"], parent="chief", ago=4)
 thread(db, "helper", ["failed"], parent="sub", ago=3)
@@ -133,7 +134,7 @@ before="$(data "$T/state.sqlite")"
 T3_CTX_DB="$T/state.sqlite" bash "$LIST" >"$T/out" 2>"$T/err"; rc=$?
 check "the list exits 0" 0 "$rc"
 check "direct: stopped threads without a parent that can act, also old ones, one with a held message and one with a steered message" \
-    "old-chief old-lead held-chief steered left-running left-waiting left-completed chief released orphan own-name no-instance only-run-provider " "$(of direct "$T/out")"
+    "old-chief old-lead held-chief steered left-running left-waiting left-completed chief waited-long released orphan own-name no-instance only-run-provider " "$(of direct "$T/out")"
 check "parent: a helper of a running parent, also of one with a steered message" "live-helper steered-helper " "$(of parent "$T/out")"
 check "later: every helper below a stopped parent" "sub helper held-helper young-helper " "$(of later "$T/out")"
 check "closed: a closed helper is never one to send to, whoever closed it" \
@@ -144,10 +145,11 @@ check "pending: only a queued run that T3 starts by itself" "queued " "$(of pend
 check "the latest run is the one that ended last, not the one with the highest number" "r2" "$(awk -F'\t' '$2 == "released" {print $4}' "$T/out")"
 check "an older run without an end time hides no later stop and shows no thread that went on" "left-running r2|left-waiting r2|left-completed r2|" \
     "$(awk -F'\t' '$2 ~ /left|asked-early/ {printf "%s %s|", $2, $4}' "$T/out")"
+check "a run without an end time counts from its start, not from when it was asked for" 1 "$(grep -c "$(printf 'direct\twaited-long\t')" "$T/out")"
 check "a row names the parent and the failed run" "direct chief - r2|" "$(grep "$(printf 'direct\tchief\t')" "$T/out" | cut -f1-4 | tr '\t\n' ' |')"
-check "the last line counts them" "stopped=24 check=11 pending=1" "$(tail -n 1 "$T/out" | cut -d' ' -f1-3)"
+check "the last line counts them" "stopped=25 check=11 pending=1" "$(tail -n 1 "$T/out" | cut -d' ' -f1-3)"
 check "the last line names the newest run" 1 "$(tail -n 1 "$T/out" | grep -cE ' newest_run=20[0-9-]+T[0-9:.]+Z$')"
-check "every row has five plain fields" 36 "$(awk -F'\t' 'NF == 5 && $4 ~ /^r[0-9]+$/ && $5 ~ /^20[0-9-]+T[0-9:.]+Z$/' "$T/out" | wc -l | tr -d ' ')"
+check "every row has five plain fields" 37 "$(awk -F'\t' 'NF == 5 && $4 ~ /^r[0-9]+$/ && $5 ~ /^20[0-9-]+T[0-9:.]+Z$/' "$T/out" | wc -l | tr -d ' ')"
 check "no title, text or instance label on either stream" 0 "$(cat "$T/out" "$T/err" | grep -c SECRET)"
 check "a wider window shows the older stop" 1 "$(T3_CTX_DB="$T/state.sqlite" bash "$LIST" --hours 48 | grep -c "$(printf 'direct\told\t')")"
 check "the data is unchanged" "$before" "$(data "$T/state.sqlite")"

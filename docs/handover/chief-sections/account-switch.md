@@ -10,8 +10,8 @@ not any routing. Do it in this order.
 
 **1. Before the switch: nothing.** Nobody winds down, parks or hands over. A running
 Claude thread is expected to use the new account from one of its next turns. A terminal
-session did so in a test; for T3 threads it is not measured yet, and the check in step 5
-shows it. What a switch costs in prompt cache is not measured either
+session did so in a test; for T3 threads it is not measured yet. The check in step 5 shows
+that work goes on, not which account pays. What a switch costs in prompt cache is not measured either
 ([`../internals/prompt-cache.md`](../../internals/prompt-cache.md), row 11).
 
 A thread that **reached the limit** does not come back by itself. Step 5 finds it.
@@ -103,17 +103,21 @@ line of `git worktree list`; a worktree made earlier may not have the script:
 bash scripts/t3/limit-stopped.sh
 ```
 
+The list looks back 24 hours. If the limit was reached earlier, add `--hours <n>`, here and in the
+message below.
+
 `newest_run` in the last line must be a few minutes old at most, since your own run is in it. If it
-is not, the script reads another T3 home than yours: do not trust the list, and say so.
+is not, or if `T3_CTX_DB` or `T3CODE_HOME` is set and names another T3 home than yours, the list is
+not yours: do not trust it, and say so.
 
 The first field says what to do. Send with `t3_thread_send`:
 
 | Row | What to do |
 |---|---|
 | `direct` | Send the message below to this thread. |
-| `parent` | Send the message below to its parent, the third field, once for all its helpers. |
-| `later` | Nothing. Its parent is stopped too, is in the list and handles it. |
-| `closed` | Do not write to it. T3 closes a stopped helper within seconds, and a person can close one too; the list cannot tell which. Tell its parent, if that is open and has not had the message yet; without one, read the thread and decide. |
+| `parent` | Send the message below to its parent, the third field, once for all its helpers. If that is your own thread, write to those helpers yourself. |
+| `later` | Nothing now. Its parent is stopped too, is in the list and handles it. Only a `pending` parent gets no message: run the list again at the check below, and if this row is a `parent` row by then, do what that row says. |
+| `closed` | Do not write to it. T3 closes a stopped helper within seconds, and a person can close one too; the list cannot tell which. Tell its parent, if that is open, has not had the message yet and is not a `later` row (then its own parent writes to it); without a parent, read the thread and decide. |
 | `check` | Read the thread. Do not send because of this row alone. A helper is `check` too when its parent is: decide about both together. |
 | `pending` | Nothing now. T3 starts the message that is queued there. If it is still `pending` at the check below, read the thread and decide. |
 

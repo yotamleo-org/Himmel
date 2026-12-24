@@ -4,6 +4,7 @@ usage() {
     cat <<'EOF'
 Usage: limit-stopped.sh [--hours <n>]
 Lists the Claude threads of T3 Code whose latest run failed in the last <n> hours (default 24), and what to do with each.
+The failed parent of such a thread is listed too, as a check row when it is not a Claude thread.
 One tab row per thread, then a line of counts:
   <what> <threadId> <parentThreadId|-> r<failed run> <stoppedAt>
   stopped=<direct, parent, later and closed> check=<n> pending=<n> newest_run=<time|->
@@ -19,7 +20,7 @@ A run that was cancelled before it started does not count as the latest run. The
 is the one that ended last, because T3 can start held messages out of order.
 A stopped parent is listed even when its own stop is older than <n> hours.
 Prints ids and times only. Changes no data in the T3 database, sends nothing, starts nothing. Reads one T3 home.
-Exit: 0 list printed, also when empty; 2 usage; 3 the database is missing, incomplete or cannot be read.
+Exit: 0 list printed, also when empty; 2 usage, or python3 is missing; 3 the database is missing, incomplete or cannot be read.
 Environment: T3_CTX_DB (database file), T3CODE_HOME.
 EOF
 }
@@ -90,7 +91,8 @@ class Threads:
         if row is None:
             return None
         run = self.db.execute(
-            f"SELECT r.run_id, r.ordinal, r.status, r.requested_at, COALESCE(r.completed_at, r.requested_at), "
+            "SELECT r.run_id, r.ordinal, r.status, r.requested_at, "
+            "COALESCE(r.completed_at, json_extract(r.payload_json, '$.startedAt'), r.requested_at), "
             f"COALESCE(p.driver, p.provider, r.provider) FROM {RUNS} r "
             f"LEFT JOIN {PROVIDERS} p ON p.provider_thread_id = r.provider_thread_id "
             "WHERE r.thread_id = ? AND r.status <> 'queued' "

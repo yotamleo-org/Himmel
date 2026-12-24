@@ -47,11 +47,12 @@ PY
 python3 -I "$base/build.py" "$base/state.sqlite" build || setup_error database
 
 list() { env T3_CTX_DB="$base/state.sqlite" bash scripts/t3/limit-stopped.sh 2>/dev/null | cut -f1-2 | tr '\t' ' ' | sed 's/ newest_run=.*//'; }
-first="$(list)"
+first="$(list)"; first_rc=$?
 printf 'after the stop:\n%s\n' "$first"
 [ "$first" = "$(printf 'direct chief-a\ndirect held\ndirect steered\nparent helper-b\nlater helper-a\nclosed closed-b\npending queued\nstopped=6 check=0 pending=1')" ] || fail "the stopped threads are not all named with whom to write to"
 python3 -I "$base/build.py" "$base/state.sqlite" wake || setup_error wake
-second="$(list)"
+second="$(list)"; second_rc=$?
 printf 'after the chief runs again:\n%s\n' "$second"
 [ "$second" = "$(printf 'direct held\ndirect steered\nparent helper-a\nparent helper-b\nclosed closed-b\npending queued\nstopped=5 check=0 pending=1')" ] || fail "the list does not follow the chief that runs again"
+[ "$first_rc$second_rc" = 00 ] || fail "the list ended with an error"
 echo "EVIDENCE-CLAIM holds"
