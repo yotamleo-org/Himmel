@@ -262,9 +262,18 @@ if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 
   exit 5
 fi
 _size_record="$OUT_DIR/.graphify_size.json"
+_size_skip=""
 if [ -f "$_pre_ast" ] && [ ! -e "$_size_record" ] && [ ! -L "$_size_record" ]; then
-  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" >&2 \
-    || echo "ast-update: WARN could not record the graph size in $OUT_DIR" >&2
+  _size_rc=0
+  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" >&2 || _size_rc=$?
+  if [ "$_size_rc" -eq 2 ]; then
+    _size_skip=1
+    echo "ast-update: WARN $OUT_DIR/graph.json has no readable node count; this run records no size" >&2
+  elif [ "$_size_rc" -ne 0 ]; then
+    rm -f "$_pre_ast"
+    echo "ast-update: FAILED -- could not record the graph size in $OUT_DIR before the rebuild; nothing run. Exiting 5" >&2
+    exit 5
+  fi
 fi
 if [ -f "$_pre_ast" ] \
    && ! python3 "$(dirname "${BASH_SOURCE[0]}")/semantic-merge.py" unrestore --out "$OUT_DIR"; then
@@ -350,7 +359,8 @@ fi
 if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
   python3 "$(dirname "${BASH_SOURCE[0]}")/harden-graph.py" --out "$OUT_DIR" --root "$CORPUS_ROOT" >&2 \
     || echo "ast-update: WARN harden-graph.py failed; the rebuilt graph stands, the next refresh re-hardens it" >&2
-  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 \
+  [ -n "$_size_skip" ] \
+    || python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 \
     || echo "ast-update: WARN could not record the graph size in $OUT_DIR" >&2
 fi
 if [ "$_graphify_rc" -eq 0 ]; then

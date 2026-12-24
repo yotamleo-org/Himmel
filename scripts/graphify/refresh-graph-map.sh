@@ -1982,7 +1982,7 @@ PYEOF
     _scope_entries_file=""
     if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
     if ! _last_nodes="$(python3 "$HERE/graph-size.py" last "$OUT_DIR")"; then
-      echo "refresh-graph-map: REFUSING to promote -- the size record in $OUT_DIR cannot be read; to replace it, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun" >&2
+      echo "refresh-graph-map: REFUSING to promote -- the size record in $OUT_DIR cannot be read; to replace it, run: bash $(printf '%q' "$HERE")/check-graph-freshness.sh --out $(printf '%q' "$OUT_DIR") --accept-size  and then rerun; with no readable graph to accept, remove $OUT_DIR/.graphify_size.json" >&2
       exit 2
     fi
     _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources" "$_last_nodes")" || _rc=$?

@@ -33,13 +33,17 @@ def last_good(out):
     try:
         with open(path, encoding="utf-8") as fh:
             state = json.load(fh)
-        return int(state["nodes"]), str(state.get("at", "?"))
+        nodes = state["nodes"]
+        if type(nodes) is not int or nodes < 0:
+            raise ValueError("nodes is not a count")
+        return nodes, str(state.get("at", "?"))
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
         if isinstance(exc, FileNotFoundError) and not os.path.lexists(path):
             return None
         raise Unreadable(
             "the size record %s cannot be read, so the graph size cannot be compared; "
-            "to replace it: check-graph-freshness.sh --accept-size" % path)
+            "to replace it: check-graph-freshness.sh --accept-size "
+            "(with no readable graph to accept, remove that file instead)" % path)
 
 
 def retain_pct():
@@ -56,7 +60,7 @@ def shrunk(out, count):
     if last is None:
         return ""
     pct = retain_pct()
-    floor = max(1, last[0] * pct // 100)
+    floor = max(min(last[0], 1), last[0] * pct // 100)
     if count >= floor:
         return ""
     return "%s has %d nodes, the last good size was %d (recorded %s; floor %d%% = %d)" % (
@@ -96,9 +100,10 @@ def main(argv):
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"nodes": count, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, fh)
             fh.write("\n")
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)
+            if hasattr(os, "fchmod"):
+                umask = os.umask(0)
+                os.umask(umask)
+                os.fchmod(fh.fileno(), 0o666 & ~umask)
         os.replace(tmp, os.path.join(out, STATE))
     except BaseException:
         os.unlink(tmp)

@@ -125,6 +125,12 @@ printf 'not json\n' > "$S/.graphify_size.json"
 out=$(refresh bad "$WS/bad"); rc=$?
 { [ "$rc" -ne 0 ] && grep -q 'REFUSING to promote.*size record' <<< "$out" && [ "$(cat "$S/.graphify_size.json")" = 'not json' ]; } \
   && pass "L7 an unreadable size record refuses the promote" || fail "L7 rc=$rc: $out"
+corpus_from_older_graphify "$WS/badgone" 1
+S="$WS/badgone/graphify-out"
+rm -f "$S/graph.json"; printf 'not json\n' > "$S/.graphify_size.json"
+out=$(refresh badgone "$WS/badgone"); rc=$?
+{ [ "$rc" -ne 0 ] && grep -q 'REFUSING to promote.*remove .*/badgone/graphify-out/\.graphify_size\.json' <<< "$out"; } \
+  && pass "L8 with no graph to accept, the refusal says to remove the record" || fail "L8 rc=$rc: $out"
 
 echo "== ast-update =="
 AC="$WS/ast"; mkdir -p "$AC"; printf 'x = 1\n' > "$AC/code.py"
@@ -149,6 +155,22 @@ printf 'not json\n' > "$AC2/graphify-out/.graphify_size.json"
 out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC2" 2>&1); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(cat "$AC2/graphify-out/.graphify_size.json")" = 'not json' ] && grep -q 'size record.*cannot be read' <<< "$out"; } \
   && pass "A5 a run leaves an unreadable size record as it is and says so" || fail "A5 rc=$rc: $out"
+
+AC3="$WS/ast3"; mkdir -p "$AC3/graphify-out" "$WS/nowrite"; printf 'x = 1\n' > "$AC3/code.py"
+write_graph "$AC3/graphify-out/graph.json" 40
+printf '#!/usr/bin/env bash\ncase "$*" in *"graph-size.py record"*) exit 1 ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v python3)" > "$WS/nowrite/python3"
+chmod +x "$WS/nowrite/python3"
+out=$(PATH="$WS/nowrite:$PATH" STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC3" 2>&1); rc=$?
+{ [ "$rc" -eq 5 ] && [ "$(count "$AC3/graphify-out/graph.json")" = 40 ]; } \
+  && pass "A6 when the first record cannot be written, nothing is rebuilt" \
+  || fail "A6 rc=$rc nodes=$(count "$AC3/graphify-out/graph.json"): $out"
+AC4="$WS/ast4"; mkdir -p "$AC4/graphify-out"; printf 'x = 1\n' > "$AC4/code.py"
+printf '{"nodes": {}, "links": []}\n' > "$AC4/graphify-out/graph.json"
+out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC4" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(count "$AC4/graphify-out/graph.json")" = 10 ] && [ "$(last_good "$AC4/graphify-out")" = none ]; } \
+  && pass "A7 after a graph whose nodes are not a list, the run records no size" \
+  || fail "A7 rc=$rc nodes=$(count "$AC4/graphify-out/graph.json") last good=$(last_good "$AC4/graphify-out"): $out"
 
 echo "== the record file =="
 R="$WS/rec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'keep\n' > "$WS/victim"
@@ -178,6 +200,37 @@ out=$(python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
   && pass "R6 check names an unreadable size record and the way out" || fail "R6 rc=$rc: $out"
 out=$(bash "$CHECK" --out "$R" --accept-size 2>&1); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 5 ]; } && pass "R7 --accept-size replaces an unreadable record" || fail "R7 rc=$rc: $out"
+record_with() {
+  python3 -c 'import os,runpy,sys
+def no(*a): raise OSError("chmod by path")
+if sys.argv[1] == "no-path-chmod": os.chmod = no
+elif hasattr(os, "fchmod"): del os.fchmod
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")' "$1" "$HERE/graph-size.py" record "$2" 2>&1
+}
+R="$WS/fd"; mkdir -p "$R"; write_graph "$R/graph.json" 5
+out=$(record_with no-path-chmod "$R"); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 5 ]; } \
+  && pass "R8 the mode is set on the open file, never through the temp path" || fail "R8 rc=$rc: $out"
+R="$WS/nofd"; mkdir -p "$R"; write_graph "$R/graph.json" 5
+out=$(record_with no-fchmod "$R"); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 5 ]; } \
+  && pass "R9 a Python without fchmod still writes the record" || fail "R9 rc=$rc: $out"
+R="$WS/empty"; mkdir -p "$R"; write_graph "$R/graph.json" 0
+python3 "$HERE/graph-size.py" record "$R" >/dev/null 2>&1
+out=$(python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(last_good "$R")" = 0 ] && [ -z "$out" ]; } \
+  && pass "R10 an accepted graph of 0 nodes is not reported as shrunk" || fail "R10 rc=$rc: $out"
+R="$WS/badnograph"; mkdir -p "$R"; printf 'not json\n' > "$R/.graphify_size.json"
+out=$(python3 "$HERE/graph-size.py" check "$R" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && grep -q 'no readable graph.*remove ' <<< "$out"; } \
+  && pass "R11 with no graph to accept, check says to remove the record" || fail "R11 rc=$rc: $out"
+R="$WS/notint"; mkdir -p "$R"; taken=""
+for n in true 1.5 -1 '"5"'; do
+  printf '{"nodes": %s}\n' "$n" > "$R/.graphify_size.json"
+  python3 "$HERE/graph-size.py" last "$R" >/dev/null 2>&1; [ "$?" -eq 2 ] || taken="$taken $n"
+done
+[ -z "$taken" ] && pass "R12 only a count of 0 or more is a size record" || fail "R12 taken:$taken"
 
 echo "== freshness check =="
 C="$WS/chk"; O="$C/graphify-out"; mkdir -p "$O" "$C/notes"; printf '# a\n' > "$C/notes/a.md"
