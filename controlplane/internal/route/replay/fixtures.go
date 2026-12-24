@@ -163,6 +163,9 @@ func readJSON(dir, rel string, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("%s: more than one value", rel)
+	}
 	return nil
 }
 

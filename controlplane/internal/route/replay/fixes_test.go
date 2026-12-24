@@ -104,3 +104,14 @@ func TestClassLabelNeedsItsContent(t *testing.T) {
 		redWith(t, cfg, tc.want+" does not carry")
 	}
 }
+
+func TestSecondValueInAConfigFileIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}\n{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := readJSON(dir, "a.json", &v); err == nil || !strings.Contains(err.Error(), "more than one value") {
+		t.Fatalf("content after the first value was accepted: %v", err)
+	}
+}
