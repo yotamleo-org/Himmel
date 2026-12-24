@@ -75,6 +75,8 @@ beforeEach(() => {
   writeFileSync(join(root, 'ACME-1.md'), 'stale\n');
   writeFileSync(join(root, 'ACME-2.md'), 'stale\n');
   vi.stubEnv('JIRA_BASE_URL', 'https://127.0.0.1:9');
+  vi.stubEnv('JIRA_EMAIL', 'test-user@example.invalid');
+  vi.stubEnv('JIRA_API_TOKEN', 'test-token-not-real');
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   vi.stubGlobal('fetch', fakeJira);
   vi.spyOn(console, 'log').mockImplementation(() => {});
