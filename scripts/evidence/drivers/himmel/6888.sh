@@ -67,7 +67,7 @@ async function pageSide() {
     renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderAgentSetup: () => "",
     apiRolesDraft: () => null, render: () => "", renderShift: () => "", renderReport: () => "", reportBar: () => "",
     renderSoaks: () => "", landingPage: (id: string) => id, applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",
-    statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
+    statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
     sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
     document: {
