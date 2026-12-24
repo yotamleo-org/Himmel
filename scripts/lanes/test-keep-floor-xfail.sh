@@ -131,12 +131,13 @@ matrix_rc() (
     selected) printf 'suite %s\n' "${KF_G2_SUITES[@]}" >> "$T/manifest" ;;
     partial) printf 'suite %s\n' "${KF_G2_SUITES[@]:1}" >> "$T/manifest" ;;
     skipped) printf '[RUN ] %s\n' "${KF_G2_SUITES[@]:1}" > "$KF_REPO/plan" ;;
-    trust | trust-local)
-      printf 'tier pr\nsuite %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
+    trust | trust-local | env-pr)
+      [ "$2" = env-pr ] || printf 'tier pr\nsuite %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
+      [ "$2" != env-pr ] || export SUITE_TIER_MODE=pr
       [ "$2" = trust ] || printf 'if printenv SUITE_TIER_MODE | grep -qx pr; then sed 2d plan; else cat plan; fi\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh" ;;
   esac
   printf 'shard 8/20\nran 0 %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
-  if out="$(kf_matrix_uncovered_group2 "$T/manifest")"; then printf '%s' "$out" | grep -c .; else echo unusable; fi
+  if out="$(kf_matrix_uncovered_group2 "$T/manifest")"; then printf '%s\n' "$out" > "$T/uncovered"; printf '%s' "$out" | grep -c .; else echo unusable; fi
 )
 t_eq "full matrix covers the floor" 0 "$(matrix_rc full all)"
 t_eq "matrix selection covers the floor even when this shard runs only one member" 0 "$(matrix_rc impacted selected)"
@@ -144,6 +145,8 @@ t_eq "one unselected suite is the one left to run" 1 "$(matrix_rc impacted parti
 t_eq "one filtered suite is the one left to run" 1 "$(matrix_rc full skipped)"
 t_eq "a trust-path change: the matrix runs every pull request suite, so none is left" 0 "$(matrix_rc impacted trust)"
 t_eq "a trust-path change: a suite the pull request tier leaves out is the one left to run" 1 "$(matrix_rc impacted trust-local)"
+t_eq "a trust-path change: the one left to run is the suite left out" "${KF_G2_SUITES[1]}" "$(cat "$T/uncovered")"
+t_eq "a full manifest under CI's pull request tier: the suite that tier leaves out is the one left to run" 1 "$(matrix_rc full env-pr)"
 t_eq "invalid selection cannot stand in for the floor" unusable "$(matrix_rc unknown all)"
 
 G2="$T/g2"
