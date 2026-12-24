@@ -26,6 +26,7 @@ CHAT_READERS = {
     "scripts/observability/provisioning/alerting/contact-points.yaml",
 }
 CHAT_READER_DIRS = ("scripts/setup/",)
+DECLARED = {"scripts/lib/config-audit.sh": re.compile(r'(?<![A-Za-z0-9_])RETIRED = "TELEGRAM_GROUP_CHAT_ID"')}
 CHAT = re.compile(r"(?<![A-Za-z0-9_])TELEGRAM_(?:GROUP_)?CHAT_ID(?![A-Za-z0-9_])")
 SEND = re.compile(r"""chief-route\.ts["']?\s+(?:reply|receipt)\b|(?<![A-Za-z0-9_])_mba_send\s|(?<![A-Za-z0-9_])critic_loud_alert\s|session-status\.ts""")
 MSG = r"_?(?:[A-Za-z0-9]+_)*(?:msg|message|text|notify|body|summary|title)"
@@ -68,7 +69,7 @@ for rel in sorted(rels):
     code = [(i + 1, l) for i, l in enumerate(text.replace("\\\n", " ").split("\n")) if not l.lstrip().startswith(("#", "//"))]
     if only in ("", "chat-ids") and rel not in CHAT_READERS and not rel.startswith(CHAT_READER_DIRS):
         for n, l in code:
-            if CHAT.search(l):
+            if CHAT.search(DECLARED[rel].sub("", l) if rel in DECLARED else l):
                 errs.append("LINT chat-ids: %s:%d reads a chat id to send: %s" % (rel, n, l.strip()[:120]))
     shell = rel.endswith((".sh", ".bash")) or ("." not in base and text.startswith("#!") and "sh" in text.split("\n", 1)[0])
     if only in ("", "cutters") and shell and any(SEND.search(l) for _, l in code):
@@ -105,6 +106,14 @@ case "$k" in TELEGRAM_CHAT_ID) return 0 ;; esac'
 clean "an allow-listed config reader passes" "$T/ov" chat-ids
 overlay scripts/x/sender.test.ts 'const chat = process.env.TELEGRAM_CHAT_ID;'
 clean "a test file is not a sender" "$T/ov" chat-ids
+overlay scripts/lib/config-audit.sh 'const RETIRED = "TELEGRAM_GROUP_CHAT_ID";'
+clean "the watcher may declare the retired key name" "$T/ov" chat-ids
+for line in 'chat="${TELEGRAM_CHAT_ID}"' 'const c = E.TELEGRAM_GROUP_CHAT_ID;' 'const RETIRED = "TELEGRAM_GROUP_CHAT_ID", c = E.TELEGRAM_GROUP_CHAT_ID;' 'const RETIRED = "TELEGRAM_GROUP_CHAT_ID"; chat="$TELEGRAM_CHAT_ID"' 'const NOT_RETIRED = "TELEGRAM_GROUP_CHAT_ID";'; do
+    overlay scripts/lib/config-audit.sh "$line"
+    dirty "the watcher with: $line fails the lint" "LINT chat-ids: scripts/lib/config-audit.sh:1" "$T/ov" chat-ids
+done
+overlay scripts/x/sender.ts 'const RETIRED = "TELEGRAM_GROUP_CHAT_ID";'
+dirty "the same declaration in another file fails the lint" "LINT chat-ids: scripts/x/sender.ts:1" "$T/ov" chat-ids
 
 for line in 'msg="${msg:0:400}"' 'text="$(printf %s "$raw" | cut -c1-200)"' 'printf %s "$msg" | head -c 300' '_fca_msg="${_fca_msg:0:$max}"' 'msg+="…"'; do
     overlay scripts/x/sender.sh "#!/usr/bin/env bash
