@@ -844,6 +844,8 @@ expect_ok "unsafe input file is byte-identical" cmp -s "$AS" "$T/as.orig"
 
 CHIEF_ENV_SET="ARMAUTOMERGE=1,HIMMEL_CONSOLE=1"
 LEG_ENV_SET="HIMMEL_CONSOLE_LEG=1"
+T3_MARK="HIMMEL_CONSOLE_LEG=t3"
+marks_of() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name == "HIMMEL_CONSOLE_LEG" or .name == "HIMMEL_WORKER") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
 env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name != "TMPDIR") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
 no_tmp() { jq -S -c --arg id "$2" '.providerInstances[$id] | if has("environment") then .environment |= map(select(.name != "TMPDIR")) | if .environment == [] then del(.environment) else . end else . end' "$1"; }
 # shellcheck disable=SC2086  # the word split is the point
@@ -864,8 +866,8 @@ expect_eq "agy-leg-written: rc 0" "$rc" 0
 for id in antigravity antigravity_design antigravity_worker; do
     expect_eq "agy-leg-written: $id ends with exactly the LEG pair" "$(env_set "$AS" "$id")" "$LEG_ENV_SET"
 done
-expect_eq "agy-leg-written: a Claude worker instance gets no LEG pair" "$(jq -r '[.providerInstances["claudeAgent_worker-impl"].environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
-expect_eq "agy-leg-written: a codex instance gets no LEG pair" "$(jq -r '[.providerInstances.mine.environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+expect_eq "agy-leg-written: a Claude worker instance gets the T3 mark" "$(marks_of "$AS" claudeAgent_worker-impl)" "$T3_MARK"
+expect_eq "agy-leg-written: a codex instance that is no himmel profile gets none" "$(marks_of "$AS" mine)" ""
 jq -S '.providerInstances | del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent) | with_entries(.value |= del(.environment))' "$AS" > "$T/leg.after"
 jq -S 'del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent)' "$T/leg.before" > "$T/leg.before2"
 expect_ok "agy-leg-written: nothing else of those entries changed" cmp -s "$T/leg.before2" "$T/leg.after"
@@ -918,6 +920,64 @@ agy_refused "a duplicate name" '{"providerInstances":{"antigravity_design":{"dri
 agy_refused "config.environment on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","config":{"environment":['"$LEG_PAIR"']}}}}'
 agy_refused "a TMPDIR off the instance's own dir" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp"}]}}}'
 agy_refused "a TMPDIR off the temp root with the right suffix" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp/session.t3-antigravity_design"}]}}}'
+for bad in 'claudeAgent_worker-impl|claudeAgent|0' 'claudeAgent_chief|claudeAgent|t3' 'claudeAgent_auditor|claudeAgent|t3' 'claudeAgent|claudeAgent|t3' 'codex|codex|t3' 'codex_auditor|codex|t3' 'antigravity_worker|antigravity|t3'; do
+    IFS='|' read -r b_id b_drv b_val <<<"$bad"
+    agy_refused "HIMMEL_CONSOLE_LEG=$b_val on $b_id" "$(jq -n -c --arg i "$b_id" --arg d "$b_drv" --arg v "$b_val" '{providerInstances: {($i): {driver: $d, environment: [{name: "HIMMEL_CONSOLE_LEG", value: $v}]}}}')"
+done
+for bad in '["HIMMEL_CONSOLE_LEG=0"]' '["HIMMEL_CONSOLE_LEG=t3"]' '[{"key":"HIMMEL_CONSOLE_LEG","value":"0"}]' '[{"name":"HIMMEL_CONSOLE_LEG","value":"t3"},{"name":"HIMMEL_CONSOLE_LEG","value":"t3"}]' '[{"name":"HIMMEL_CONSOLE_LEG","value":"t3","extra":true}]' '[{"name":"HIMMEL_CONSOLE_LEG","value":"t3","sensitive":"no"}]' '[{"name":"HIMMEL_CONSOLE_LEG","value":"t3"},"HIMMEL_CONSOLE_LEG=0"]'; do
+    agy_refused "a worker whose environment is $bad" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":'"$bad"'}}}'
+done
+for bad in '"env":{"HIMMEL_CONSOLE_LEG":"t3"}' '"config":{"env":{"HIMMEL_CONSOLE_LEG":"0"}}' '"config":{"environment":["HIMMEL_CONSOLE_LEG=t3"]}'; do
+    agy_refused "a marked worker that names the variable a second time in $bad" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"t3"}],'"$bad"'}}}'
+done
+agy_refused "the T3 mark in config.environment of a worker" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","config":{"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"t3"}]}}}}'
+
+EXEMPT="auditor chief chief-relay console-judge operator readiness release-manager signer t3-relay telegram user maintainer-hooks maintainer-billed"
+expect_eq "marks: the exempt profiles are exactly these thirteen" "$(sed -n "s/^MARK_EXEMPT='\(.*\)'$/\1/p" "$GEN" | jq -r 'join(" ")')" "$EXEMPT"
+fresh_as "$(jq -n -c --arg ex "$EXEMPT" '
+  def inst($d; $a): {driver: $d, enabled: true} + (if $a == "" then {} else {config: {launchArgs: "--settings /stable/h1/\($a).json"}} end);
+  {providerInstances: (([$ex | split(" ")[] | {key: "claudeAgent_\(.)", value: inst("claudeAgent"; .)}] | from_entries) + {
+    claudeAgent: inst("claudeAgent"; ""), codex: inst("codex"; ""), codex_auditor: inst("codex"; ""), mine: inst("claudeAgent"; ""), other: inst("cursor"; ""),
+    claudeAgent_claude_chief: inst("claudeAgent"; "chief"), codex_Auditor: inst("codex"; ""), "claudeAgent_": inst("claudeAgent"; ""),
+    chief_top: (inst("claudeAgent"; "") + {launchArgs: "--settings /stable/h1/chief.json"}), chief_eq: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings=/stable/h1/chief.json"}},
+    chief_quoted: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings  \"/stable/h1/chief.json\""}},
+    codex_my_auditor: {driver: "codex", enabled: true, config: {homePath: "/h/.himmel/codex-profiles/auditor"}},
+    worker_eq: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings=/stable/h1/worker-impl.json"}},
+    worker_top: (inst("claudeAgent"; "") + {launchArgs: "--settings /stable/h1/worker-impl.json"}),
+    my_codex: {driver: "codex", enabled: true, config: {homePath: "/h/.himmel/codex-profiles/worker-impl"}},
+    "claudeAgent_worker-research": {enabled: true}, "codex_maintainer-other": inst("codex"; ""),
+    "claudeAgent_worker-docs": inst("claudeAgent"; "worker-docs"), "claudeAgent_brand-new": inst("claudeAgent"; ""), my_builder: inst("claudeAgent"; "worker-impl"),
+    codex_design: inst("codex"; ""), "codex_worker-impl": inst("codex"; ""), "claudeAgent_worker-docs_relay": inst("claudeAgent"; "worker-docs"),
+    "claudeAgent_worker-eval": (inst("claudeAgent"; "worker-eval") + {environment: [{name: "KEEP", value: "1"}]}),
+    antigravity_worker: (inst("antigravity"; "") + {environment: [{name: "HIMMEL_CONSOLE_LEG", value: "1"}]})})}')"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "marks: rc 0" "$rc" 0
+unmarked=""
+for id in claudeAgent_${EXEMPT// / claudeAgent_} claudeAgent codex codex_auditor mine other claudeAgent_claude_chief antigravity_chief codex_Auditor claudeAgent_ chief_top chief_eq chief_quoted codex_my_auditor; do
+    [ -z "$(marks_of "$AS" "$id")" ] || unmarked="$unmarked $id"
+done
+expect_eq "marks: no exempt, built-in, foreign or chief instance carries one" "$unmarked" ""
+for id in claudeAgent_worker-docs claudeAgent_worker-docs_relay claudeAgent_brand-new my_builder codex_design codex_worker-impl claudeAgent_worker-eval worker_eq worker_top my_codex claudeAgent_worker-research codex_maintainer-other; do
+    expect_eq "marks: $id carries the mark and nothing else" "$(marks_of "$AS" "$id")" "$T3_MARK"
+done
+expect_eq "marks: an Antigravity worker keeps the value 1" "$(marks_of "$AS" antigravity_worker)" "$LEG_ENV_SET"
+expect_eq "marks: another entry of a worker is kept" "$(env_of "$AS" claudeAgent_worker-eval KEEP)" 1
+for id in claudeAgent_auditor codex_auditor; do
+    expect_eq "marks: a thread on $id behaves as before: its environment names nothing new" "$(jq -r --arg i "$id" '[(.providerInstances[$i].environment // [])[].name | select(IN("TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | not)] | join(",")' "$AS")" ""
+done
+cp "$AS" "$T/marks.after1"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "marks: a second run exits 0" "$rc" 0
+expect_ok "marks: a second run changes nothing" cmp -s "$AS" "$T/marks.after1"
+fresh_as '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"config":{"env":{"KEEP":"1"}}}}}'
+for run in first second; do
+    agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null; rc=$?
+    expect_eq "marks: a worker with another variable in config.env: the $run run exits 0" "$rc" 0
+done
+expect_eq "marks: that worker carries the mark" "$(env_of "$AS" claudeAgent_worker-impl HIMMEL_CONSOLE_LEG)" t3
+fresh_as '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true,"environment":false}}}'
+expect_ok "marks: a worker whose environment is not a list is named" grep -q "claudeAgent_worker-impl carries no worker mark" <<<"$(agy_run)"
+
 fresh_as '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true}}}'
 agy_run >/dev/null; rc1=$?
 agy_run >/dev/null; rc2=$?

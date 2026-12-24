@@ -85,6 +85,29 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
 - `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
 
+## Worker mark
+
+Every himmel profile instance is a worker unless its profile is exempt. A worker instance gets one `environment` entry,
+`HIMMEL_CONSOLE_LEG`: `t3` on `claudeAgent` and `codex`, `1` on `antigravity`.
+
+- **What it does.** The GO writer, `merge-on-green.sh`, the merge hook and the grant scripts treat a thread with any
+  `HIMMEL_CONSOLE_LEG` value as a worker. The worker write fence, the station load guard,
+  `jira release operator` and `stop-worker-processes.sh` also read `t3`.
+  The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
+- **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
+  in the vault would lose every shell call.
+- **Which instances.** The profile is the settings file named in `launchArgs`, the folder under `codex-profiles` in
+  `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
+  ids that run no himmel profile get no mark.
+- **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
+  `signer`, `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
+  script and a test pins it. Only the operator adds a name: an exempt thread can sign a GO and merge without one.
+  `auditor` is on it because judges run there and the verdict writer refuses a worker.
+- **Codex.** On a marked Codex thread `go.sh`, `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96, also
+  with a valid GO. This is intended. A chief on Codex uses the built-in `codex` instance, which has no mark.
+- A running thread keeps its old environment until its provider session restarts.
+- An `environment` that is not a list gets no mark, and a warning names the instance.
+
 ## Antigravity profile instances
 
 One `providerInstances.antigravity_<profile>` entry per profile that
@@ -112,14 +135,14 @@ the Claude entries go ahead.
   profile change waits until the operator fixes the Antigravity cause the report names.
 - **Environments.** `antigravity_chief` is written with
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
-  Antigravity instance, an existing one included, gets `[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]` when it
-  has no environment; that is the only edit an existing entry receives. An existing `antigravity_chief`
+  Antigravity instance, an existing one included, gets the entry of "Worker mark" when it is missing; that and
+  its `TMPDIR` are the only edits an existing entry receives. An existing `antigravity_chief`
   whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
   `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
   compares the set of `{name, value}` pairs in any order and ignores a boolean `sensitive`. Any other key, a
-  duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
-  other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
+  duplicate name, a `HIMMEL_CONSOLE_LEG` on an instance that is no worker, a value other than `1` on an Antigravity
+  worker or other than `t3` on a Claude or Codex one, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
   `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written. A `TMPDIR`
   is accepted only when it is that instance's own directory (for a relay id, its base's is accepted too).
 - **Himmel-only instances.** `antigravity_chief` (`HIMMEL_CONSOLE=1`) and `antigravity_worker` run the himmel

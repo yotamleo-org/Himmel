@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A provider-instances.sh dry run on a synthetic scratch root lists every folder it would make under that root, none under the system temp folder, and removes its own scratch folder when the run ends.
 # verify: feat
-# mutate: scripts/t3/provider-instances.sh:539
+# mutate: scripts/t3/provider-instances.sh::echo "provider-instances: dry run scratch folder $WORK (removed on exit)" >&2
 set -uo pipefail
 # not-shown: A real T3 trial and the CLAUDE_CODE_TMPDIR setting of Claude instances, which stays in place (https://github.com/pingdotgg/t3code is not run).
 
