@@ -203,6 +203,24 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
   `run_in_background: false`; diagnostics on stderr). A branch with no PR yet (past the review-round cap) takes
   `branch` + `head` in the spec instead of `pr`: the judge's write line is a branch GO (`--branch`, no `--pr`).
+  Once the PR is open from that branch at that head, `write-verdict.sh <qid> GO <head> --bind --pr <n>` ties that
+  GO to it, for an API judge and for a T3 judge; a launch without `pr=` counts only there. It needs exactly one
+  judge under the route number. A second judge asked for in the same way at the same head gets the same number, and
+  then neither GO counts. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
+  launch it with `--pr` once the PR is open. A T3 judge launched without `pr=` counts only when it was asked with
+  `--phase first` and `--delta-class trust` or `non-trust`, both written out: a judge that reads the whole branch at a
+  new head is a first ask. The chief who launches a T3 judge asks the router by hand, so that chief writes both:
+  `node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class trust --head <sha> --record` (`non-trust`
+  when the diff touches no trust path and no hook). When a word was missing, ask again with both words and every other
+  option of the first ask, such as `--exclude-family`, and write the launch of the same judge thread under the new
+  route number; if that judge has read the whole branch, it signs again under a new qid, and `--bind` names that qid.
+  The writer refuses the old qid, because its GO holds the old route number. A T3 judge always signs with
+  `--thread-id`, `--provider` and `--route-id`.
+  A judge that read only a part says so on a line of its evidence that starts with `delta-scope:`,
+  `delta-from:`, `delta-judged:`, `bound-from:` or `reviewed-head:`. Capitals, spaces or tabs around the name and
+  carriage returns change nothing, and no GO with such a line binds. A T3 branch GO signs the repository it is
+  for as `origin:`. One without that line, signed before the line existed, does not bind for a judge instance of the
+  routing table: the same judge signs it again.
   Pass that object unchanged as the Agent
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
