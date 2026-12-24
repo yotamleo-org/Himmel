@@ -1120,7 +1120,7 @@ watch_round() {
                         3) red_exit "$rc" $((SECONDS - watch_start)) ;;
                     esac
                 fi
-                echo "check-ci: watch exited rc=1 but no check is in the fail bucket — cannot evaluate the gate; re-run" >&2
+                echo "check-ci: watch exited rc=1 but no gating check reads as failed (one may still be open or could not be read) — cannot evaluate the gate; re-run" >&2
                 exit 2
             fi
             red_exit "$rc" $((SECONDS - watch_start))
