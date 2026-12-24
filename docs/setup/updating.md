@@ -853,8 +853,9 @@ unconditional rather than drift-driven:
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
-advisory step of a full update, and skips with one line when T3 is not installed. While a T3 session works it changes
-nothing and its row reads `waiting`, with the command that applies the change now.
+advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
+working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
+with the command that applies the rest now.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.

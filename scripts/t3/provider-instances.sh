@@ -14,8 +14,8 @@
 #              the list only when its entry has enabled:false or config.enabled:false
 #              (resolveProviderInstanceEnabled there). No codex entry is ever written for this.
 #   --apply    refresh stale installed Codex homes, back <path> up to <path>.bak.<UTC stamp>, then replace it atomically; only the newest
-#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A change waits (rc 5) while a T3 session works; --close-working-sessions applies it all the same.
-# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 --apply would change the settings, but a T3 session works or that cannot be told (settings, backup and temp dirs not written);
+#              T3_PI_MAX_BACKUPS (default 5) backups are kept. A symlinked <path> is refused (rc 2). A changed profile with a working T3 session keeps its old entry and waits, the others are written (a dry run says which); --close-working-sessions writes all of them.
+# rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure; rc 5 at least one changed profile waits because a T3 session on it works, also when others were written; when T3's state cannot be read, every change waits and nothing is written;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
 # seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
@@ -555,19 +555,75 @@ else
     [ "$REORDER" = 0 ] || echo "provider-instances: moves claudeAgent_maintainer-hooks to the last key of providerInstances"
 fi
 
+CHANGED=0
+if ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; then CHANGED=1; fi
+WRITE="$CHANGED"
+HELD=""
+UNREAD=""
+BUSY='{}'
+hold_back() {
+    local dir
+    dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    [ -e "$dir/statev2.sqlite" ] || [ -L "$dir/statev2.sqlite" ] || return 0
+    if ! BUSY="$(bash "$HERE/thread-list.sh" --working "$dir" 2>&1)" \
+        || ! printf '%s' "$BUSY" | jq -e '(.unnamed | type == "number") and (.instances | type == "object")' >/dev/null 2>&1; then
+        UNREAD="$(printf '%s' "${BUSY:-no answer}" | tr '\n' ' ')"
+        BUSY='{}'
+    fi
+    HELD="$(jq -cn --arg unread "$UNREAD" --argjson busy "$BUSY" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
+      ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
+      | [($x + $y) | keys[] | select($x[.] != $y[.])]
+      | if $unread != "" then (if length == 0 then ["claudeAgent_maintainer-hooks"] else . end)
+        else map(select((. as $id | ($x | has($id)) or $y[$id].driver? == $id) and ($busy.unnamed > 0 or ($busy.instances[.] // 0) > 0))) end
+      | if length == 0 then empty else . end')" || die 2 "jq failed"
+    [ -n "$HELD" ] || return 0
+    if [ -n "$UNREAD" ]; then WRITE=0; return 0; fi
+    NEW="$(printf '%s' "$NEW" | jq --argjson held "$HELD" --slurpfile a "$FILE" '($a[0].providerInstances // {}) as $x
+      | reduce $held[] as $id (.; if ($x | has($id)) then .providerInstances[$id] = $x[$id] else del(.providerInstances[$id]) end)')" || die 2 "jq failed"
+    printf '%s' "$NEW" | jq -S '.' > "$WORK/written.json"
+    if cmp -s "$WORK/before.json" "$WORK/written.json" && [ "$REORDER" = 0 ]; then WRITE=0; fi
+}
+say_waiting() {
+    local cmd dir
+    dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
+    jq -rn --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
+        --arg file "$(printf '%q' "$dir/$(basename "$FILE")")" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
+      ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
+      | ([($x + $y) | keys[] | select($x[.] != $y[.])] - $held) as $written
+      | ($mode == "apply") as $now | ($held | length) as $n | ($busy.unnamed // 0) as $u
+      | "provider-instances: "
+        + (if $unread != "" then (if $now then "Nothing is written. " else "Nothing would be written. " end)
+           elif ($written | length) == 0 then (if $now then "No profile is written. " else "No profile would be written. " end)
+           else "\($written | length) \(if ($written | length) == 1 then "profile" else "profiles" end) \(if $now then (if ($written | length) == 1 then "is" else "are" end) else "would be" end) written: \($written | join(", ")). " end)
+        + "\($n) \(if $unread == "" then "" elif $n == 1 then "profile " else "profiles " end)\(if $now then (if $n == 1 then "waits" else "wait" end) else "would wait" end), because "
+        + (if $unread != "" then "it cannot be told whether a T3 session is working (\($unread))"
+           elif $u == 1 then "1 working session does not say which profile it uses"
+           elif $u > 1 then "\($u) working sessions do not say which profile they use"
+           elif $n == 1 then "its sessions work" else "their sessions work" end)
+        + ": " + ([$held[] | . + (if ($busy.instances[.] // 0) > 0 then " (\($busy.instances[.]))" else "" end)] | join(", "))
+        + ". The next update tries again. To apply \(if $n == 1 then "it" else "them" end) now and close those sessions: \($cmd)"
+        + (if ($held | index("claudeAgent_maintainer-hooks")) then " --maintainer-hooks" else "" end)
+        + ([$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("")) + " --settings-file " + $file' >&2 || die 2 "jq failed"
+}
+if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
+
 TDIRS=""
-if [ -n "$TMP_BASE" ]; then
-    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" '(.providerInstances // {}) | to_entries[]
+session_dirs() {
+    [ -n "$TMP_BASE" ] || return 0
+    TDIRS="$(printf '%s' "$NEW" | jq -r --arg p "$TMP_BASE/session.t3-" --argjson held "${HELD:-[]}" '(.providerInstances // {}) | to_entries[]
         | select(.key | test("^[A-Za-z0-9._-]+$") and (contains("\n") | not)) | .key as $id | .value | objects | .environment | arrays | .[] | objects
-        | select(.name == "TMPDIR" and .value == ($p + $id)) | .value')" || die 2 "jq failed"
-fi
+        | select(.name == "TMPDIR" and .value == ($p + $id) and ($held | index($id) | not)) | .value')" || die 2 "jq failed"
+}
 if [ "$MODE" != apply ]; then
+    session_dirs
     echo "provider-instances: dry run scratch folder $WORK (removed on exit)" >&2
     while IFS= read -r tdir; do
         [ -z "$tdir" ] || echo "provider-instances: dry run would make $tdir" >&2
     done <<EOF
 $TDIRS
 EOF
+    [ -z "$HELD" ] || say_waiting
 fi
 
 echo ""
@@ -594,32 +650,9 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
-CHANGED=0
-if ! cmp -s "$WORK/before.json" "$WORK/after.json" || [ "$REORDER" = 1 ]; then CHANGED=1; fi
-wait_for_sessions() {
-    local dir n why cmd oid busy
-    dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
-    [ -e "$dir/statev2.sqlite" ] || [ -L "$dir/statev2.sqlite" ] || return 0
-    if ! busy="$(bash "$HERE/thread-list.sh" --working "$dir" 2>&1)"; then
-        why="it cannot be told whether a T3 session is working ($(printf '%s' "$busy" | tr '\n' ' '))"
-    else
-        case "$busy" in
-            0) return 0 ;;
-            1) why="1 T3 session is working and a change would close it" ;;
-            ''|*[!0-9]*) why="it cannot be told whether a T3 session is working ($(printf '%s' "$busy" | tr '\n' ' '))" ;;
-            *) why="$busy T3 sessions are working and a change would close them" ;;
-        esac
-    fi
-    n="$(jq -rn --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '($a[0].providerInstances // {}) as $x
-        | ($b[0].providerInstances // {}) as $y | [($x + $y) | keys[] | select($x[.] != $y[.])] | length
-        | if . == 1 then "1 profile" elif . == 0 then "The order of the profiles" else "\(.) profiles" end')" || die 2 "jq failed"
-    cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
-    [ "$MAINT" = 0 ] || cmd="$cmd --maintainer-hooks"
-    for oid in $ONLY; do cmd="$cmd --only $oid"; done
-    echo "provider-instances: $n would change. This waits, because $why. To apply it now: $cmd --settings-file $(printf '%q' "$dir/$(basename "$FILE")")" >&2
-    exit 5
-}
-if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then wait_for_sessions; fi
+if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
+if [ "$MODE" = apply ] && [ -n "$HELD" ] && [ "$WRITE" = 0 ]; then say_waiting; exit 5; fi
+[ "$MODE" != apply ] || session_dirs
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
     while IFS= read -r tdir; do
@@ -631,7 +664,7 @@ $TDIRS
 EOF
 fi
 
-if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ]; then
+if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"
     STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
     BAK="$FILE.bak.$STAMP"
@@ -658,4 +691,5 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ] && ! printf '%s' "$TMP_PAST" | jq -
     { [ ! -L "$FILE.tmproot" ] && printf '%s\n' "$TMP_BASE" >> "$FILE.tmproot"; } \
         || echo "provider-instances: warning: cannot write $FILE.tmproot; a moved temp root will not carry the TMPDIR entries" >&2
 fi
+if [ "$MODE" = apply ] && [ -n "$HELD" ]; then say_waiting; exit 5; fi
 exit 0

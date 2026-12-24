@@ -1275,40 +1275,139 @@ w_reset() { cp "$T/w/orig" "$WS"; rm -rf "$W"/settings.json.* "$T/wdisk"; python
 printf '#!/bin/sh\n[ "$1" != --purposes ] || echo "{}"\n' > "$T/no-profiles.sh"
 w_run() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" "$@" 2>&1; }
 w_baks() { find "$W" -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
+w_is() { jq -c --arg id "$1" '.providerInstances[$id] // "none"' "$2"; }
+w_says() { expect_ok "$1: says [$2]" grep -qF -- "$2" <<<"$out"; }
+w_kept() { local id n="$1"; shift; for id in "$@"; do expect_eq "$n: $id keeps its old entry" "$(w_is "$id" "$WS")" "$(w_is "$id" "$T/w/orig")"; done; }
+w_new() { local id n="$1"; shift; for id in "$@"; do expect_ok "$n: $id is written" test "$(w_is "$id" "$WS")" != "$(w_is "$id" "$T/w/orig")"; done; }
+w_dirs() { find "$T/wdisk" -maxdepth 1 -name 'session.t3-*' 2>/dev/null | sed 's/.*session\.t3-//' | sort | tr '\n' ' '; }
 w_waits() {
     expect_eq "$1: rc 5" "$rc" 5
     expect_ok "$1: the settings file is byte for byte the same" cmp -s "$WS" "$T/w/orig"
     expect_eq "$1: no backup" "$(w_baks)" 0
     expect_fail "$1: no temp folder for a profile" compgen -G "$T/wdisk/session.t3-*"
-    expect_ok "$1: the changes are printed" grep -q '^+.*claudeAgent_beta' <<<"$out"
-    expect_ok "$1: says [$2]" grep -qF -- "$2" <<<"$out"
+    w_says "$1" "$2"
 }
 w_applied() {
     expect_eq "$1: rc 0" "$rc" 0
     expect_eq "$1: the profile is added" "$(jq -r '.providerInstances | has("claudeAgent_beta")' "$WS")" true
     expect_eq "$1: one backup" "$(w_baks)" 1
 }
+w_part() {
+    local n="$1" want="$2"; shift 2
+    expect_eq "$n: rc 5" "$rc" 5
+    expect_eq "$n: one backup" "$(w_baks)" 1
+    w_says "$n" "$want"
+    w_kept "$n" "$@"
+}
+w_three() {
+    jq -cn '{providerInstances: ([("", "_alpha", "_beta") | {("claudeAgent" + .): {driver: "claudeAgent", enabled: true, config: {launchArgs: (if . == "" then "" else "--settings /old/\(.[1:]).json" end)}}}] | add)}' > "$T/w/orig"
+}
 
 w_fresh working; t3_start || bad "Wa owner lock"
 out="$(w_run --apply)"; rc=$?
-w_waits "Wa a working session" "3 profiles would change. This waits, because 1 T3 session is working and a change would close it. To apply it now: bash "
-expect_ok "Wa the command names the option and the settings file" grep -qF -- "/provider-instances.sh --apply --close-working-sessions --settings-file $(printf '%q' "$(cd "$W" && pwd)/settings.json")" <<<"$out"
+w_part "Wa a working session, one old profile and two new" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1). The next update tries again. To apply it now and close those sessions: bash " claudeAgent_alpha
+expect_ok "Wa the command names the option, the profile and the settings file" grep -qF -- "/provider-instances.sh --apply --close-working-sessions --only claudeAgent_alpha --settings-file $(printf '%q' "$(cd "$W" && pwd)/settings.json")" <<<"$out"
+expect_ok "Wa the changes are printed" grep -q '^+.*claudeAgent_beta' <<<"$out"
+w_reset working
 out="$(w_run)"; rc=$?
-expect_eq "Wa a dry run does not wait" "$rc" 0
+expect_eq "Wa a dry run exits 0" "$rc" 0
+w_says "Wa a dry run" "2 profiles would be written: claudeAgent, claudeAgent_beta. 1 would wait, because its sessions work: claudeAgent_alpha (1)."
+expect_fail "Wa a dry run lists no temp folder for the profile that waits" grep -q 'would make .*session.t3-claudeAgent_alpha$' <<<"$out"
+expect_ok "Wa a dry run writes nothing" cmp -s "$WS" "$T/w/orig"
 w_reset two
 out="$(w_run --apply)"; rc=$?
-w_waits "Wa a running and a queued session of two projects" "because 2 T3 sessions are working and a change would close them"
-for c in background:Wb child:Wb2 settled-run:Wb3; do
-    w_reset "${c%%:*}"
+w_part "Wa a running and a queued session of two projects" "because its sessions work: claudeAgent_alpha (2)." claudeAgent_alpha
+w_reset settled-run
+out="$(w_run --apply)"; rc=$?
+w_part "Wb3 a settled thread with an open run" "because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_reset working@claudeAgent
+out="$(w_run --apply)"; rc=$?
+w_part "Wk the built-in profile has no entry yet and works" "2 profiles are written: claudeAgent_alpha, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent (1)." claudeAgent
+
+w_three
+w_reset working
+out="$(w_run --apply)"; rc=$?
+w_part "Wm-a three change, one works" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_new "Wm-a" claudeAgent claudeAgent_beta
+expect_eq "Wm-a temp folders only for the profiles that are written" "$(w_dirs)" "claudeAgent claudeAgent_beta "
+cp "$WS" "$T/w/part"
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wm-h only the one that waits is left: rc 5" "$rc" 5
+expect_ok "Wm-h no write" cmp -s "$WS" "$T/w/part"
+expect_eq "Wm-h no second backup" "$(w_baks)" 1
+w_says "Wm-h" "No profile is written. 1 waits, because its sessions work: claudeAgent_alpha (1)."
+python3 -I "$STATE_PY" make "$W" idle
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wm-g the session has ended: rc 0" "$rc" 0
+w_new "Wm-g" claudeAgent_alpha
+expect_eq "Wm-g the others stay as the first run wrote them" "$(jq -cS 'del(.providerInstances.claudeAgent_alpha)' "$WS")" "$(jq -cS 'del(.providerInstances.claudeAgent_alpha)' "$T/w/part")"
+cp "$WS" "$T/w/full"
+
+w_reset background
+out="$(w_run --apply)"; rc=$?
+w_part "Wm-b a session waits for a background run" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_new "Wm-b" claudeAgent claudeAgent_beta
+for c in "child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "child-beta:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent" \
+    "native-child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "remote-child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "switched:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent" \
+    "switched-background:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent"; do
+    st="${c%%:*}"; rest="${c#*:}"; ids="${rest##*:}"; rest="${rest%:*}"; held="${rest##*:}"
+    w_reset "$st"
     out="$(w_run --apply)"; rc=$?
-    w_waits "${c#*:} state ${c%%:*}" "because 1 T3 session is working"
+    # shellcheck disable=SC2086
+    w_part "Wm state $st" "${rest%:*}" $held
+    # shellcheck disable=SC2086
+    w_new "Wm state $st" $ids
 done
+for c in nameless nameless-run nameless-background; do
+    w_reset "$c"
+    out="$(w_run --apply)"; rc=$?
+    w_waits "Wm-f state $c" "No profile is written. 3 wait, because 1 working session does not say which profile it uses: claudeAgent, claudeAgent_alpha"
+done
+w_reset nameless
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta,gamma bash "$GEN" --settings-file "$WS" --apply 2>&1)"; rc=$?
+w_part "Wm-c a new profile, the others may all work" "1 profile is written: claudeAgent_gamma. 3 wait, because" claudeAgent claudeAgent_alpha claudeAgent_beta
+w_new "Wm-c" claudeAgent_gamma
+
+w_reset working
+out="$(w_run --apply)"; rc=$?
+cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
+cp "$WS" "$T/w/part"
+env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash -c "$cmd" >/dev/null 2>&1; rc=$?
+expect_eq "Wm-i the printed command ends with 0" "$rc" 0
+expect_eq "Wm-i it applies exactly the profile that waited" "$(jq -cS . "$WS")" "$(jq -cS --slurpfile f "$T/w/full" '.providerInstances.claudeAgent_alpha = $f[0].providerInstances.claudeAgent_alpha' "$T/w/part")"
+
+cp "$T/w/full" "$WS"; rm -f "$W"/settings.json.bak.*
+w_order() { env -u CLAUDECODE HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" --apply --maintainer-hooks 2>&1; }
+out="$(w_order)"; rc=$?
+expect_eq "Wm-o a new maintainer profile while another works: rc 0" "$rc" 0
+cp "$WS" "$T/w/ordered"
+jq '.providerInstances |= ({"claudeAgent_maintainer-hooks"} + .)' "$T/w/ordered" > "$WS"
+out="$(w_order)"; rc=$?
+expect_eq "Wm-o only the order differs and a session works: rc 0" "$rc" 0
+expect_eq "Wm-o the order is written" "$(jq -c '.providerInstances | keys_unsorted' "$WS")" "$(jq -c '.providerInstances | keys_unsorted' "$T/w/ordered")"
+
+mkdir -p "$T/tree/scripts/t3"
+for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$T/tree/scripts/"; done
+for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$T/tree/scripts/t3/"; done
+awk '/^jq -S .\.. "\$FILE" > "\$WORK\/before\.json"$/ { print "NEW=\"$(printf %s \"$NEW\" | jq \"del(.providerInstances.gone, .providerInstances.gone2)\")\"" } { print }' "$GEN" > "$T/tree/scripts/t3/provider-instances.sh"
+expect_eq "Wm-d the copy that removes two profiles differs in one line" "$(diff "$GEN" "$T/tree/scripts/t3/provider-instances.sh" | grep -c '^[<>]')" 1
+jq -c '.providerInstances += {gone: {driver: "codex", enabled: true}, gone2: {driver: "codex", enabled: true}}' "$T/w/orig" > "$T/w/orig2" && mv "$T/w/orig2" "$T/w/orig"
+w_reset working@gone
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$T/tree/scripts/t3/provider-instances.sh" --settings-file "$WS" --apply 2>&1)"; rc=$?
+w_part "Wm-d a profile would be removed and works" "1 waits, because its sessions work: gone (1)." gone
+expect_eq "Wm-d the idle one is removed" "$(w_is gone2 "$WS")" '"none"'
+
+w_three
 w_reset broken
 out="$(w_run --apply)"; rc=$?
-w_waits "Wd T3 runs and its state is unreadable" "it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
+w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
 w_reset working
 out="$(w_run --apply --close-working-sessions)"; rc=$?
 w_applied "We the explicit option with a working session"
+w_new "We" claudeAgent claudeAgent_alpha claudeAgent_beta
 cp "$WS" "$T/w/after"
 out="$(w_run --apply)"; rc=$?
 expect_eq "Wi nothing to change and a working session: rc 0" "$rc" 0
@@ -1329,7 +1428,7 @@ w_applied "Wf2 a runtime record whose pid now belongs to a younger process"
 w_reset working
 printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
 out="$(w_run --apply)"; rc=$?
-w_waits "Wf3 an older T3 without the owner lock, alive by its runtime record" "because 1 T3 session is working"
+w_part "Wf3 an older T3 without the owner lock, alive by its runtime record" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 
 G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/cache"
 git init -q "$G/repo"

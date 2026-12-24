@@ -23,10 +23,33 @@ CASES = {
     "settled-run": IDLE + [{"id": "set", "settled": True, "runs": ["running"]}],
     "watch": IDLE + [{"id": "pr", "runs": ["completed"], "prs": [
         {"host": "h", "repository": "r", "number": 1, "watch": {"until": "merged"}, "snapshot": {"state": "open"}}]}],
+    "child-beta": IDLE + [
+        {"id": "par", "runs": ["completed"], "items": [
+            {"type": "subagent", "status": "running", "childThreadId": "kid", "origin": "app_owned", "subagentId": "s",
+             "providerInstanceId": "claudeAgent_beta"}]},
+        {"id": "kid", "on": "claudeAgent_beta", "runs": ["running"]}],
+    "native-child": IDLE + [{"id": "par", "runs": ["running"], "items": [
+        {"type": "subagent", "status": "running", "childThreadId": None, "origin": "provider_native", "subagentId": "s",
+         "providerInstanceId": "claudeAgent_alpha"}]}],
+    "remote-child": IDLE + [{"id": "par", "runs": ["completed"], "items": [
+        {"type": "subagent", "status": "running", "childThreadId": None, "origin": "app_owned", "subagentId": "s",
+         "providerInstanceId": "claudeAgent_beta", "remoteChild": {"environmentId": "e"}}]}],
+    "switched": IDLE + [{"id": "sw", "on": "claudeAgent_beta", "uses": "claudeAgent_alpha", "runs": ["running"]}],
+    "switched-background": IDLE + [{"id": "sw", "on": "claudeAgent_beta", "uses": "claudeAgent_alpha", "runs": ["completed"],
+                                    "tasks": [{"taskId": "b", "kind": "command"}]}],
+    "nameless": IDLE + [{"id": "run", "on": None, "runs": ["running"]}],
+    "nameless-run": IDLE + [{"id": "run", "uses": None, "runs": ["running"]}],
+    "nameless-background": IDLE + [{"id": "bg", "uses": None, "runs": ["completed"], "tasks": [{"taskId": "b", "kind": "command"}]}],
 }
 
 
+def named(instance):
+    return {"providerInstanceId": instance, "modelSelection": {"instanceId": instance, "model": "m"}} if instance else {}
+
+
 def make(folder, case):
+    case, _, default = case.partition("@")
+    default = default or "claudeAgent_alpha"
     db = os.path.join(folder, "statev2.sqlite")
     if os.path.exists(db):
         os.remove(db)
@@ -39,19 +62,21 @@ def make(folder, case):
     con.executemany("INSERT INTO projection_projects VALUES (?, ?, NULL)", [("p", "/p"), ("other", "/other")])
     for t in CASES[case]:
         tid = t["id"]
+        on = t.get("on", default)
+        uses = t.get("uses", on)
         payload = {"settledOverride": "settled" if t.get("settled") else None,
-                   "pullRequests": t.get("prs", []), "activeProviderThreadId": None}
+                   "pullRequests": t.get("prs", []), "activeProviderThreadId": None, **named(on)}
         con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL,?)",
                     (tid, t.get("project", "p"), tid, WHEN, WHEN, json.dumps(payload)))
         for n, status in enumerate(t.get("runs", [])):
             con.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)",
-                        ("r-%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": WHEN})))
+                        ("r-%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": WHEN, **named(uses)})))
         for n, item in enumerate(t.get("items", [])):
             con.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
                         ("i-%s-%d" % (tid, n), tid, "r-%s-0" % tid, item["type"], item["status"], json.dumps(item)))
         if t.get("tasks"):
             con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
-                        ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": t["tasks"]})))
+                        ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": t["tasks"], **named(uses)})))
     con.commit()
     con.close()
 

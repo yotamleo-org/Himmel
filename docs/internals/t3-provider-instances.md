@@ -288,35 +288,56 @@ bash scripts/himmel-update.sh --only t3_providers
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
 idempotent, and also runs at the end of every full `himmel-update.sh`.
 
-## A change waits while a T3 session works
+## A profile waits while a T3 session on it works
 
-When the environment or the start arguments of a profile change, T3 closes the old profile with every
-session on it. So `--apply` looks for working sessions right before it writes. If there is one, it prints the
-changes, writes no settings, no backup and no temp directory, says how many profiles would change and how many
-sessions work, prints the command that applies the change now, and exits 5.
+When the environment or the start arguments of a profile change, T3 closes that profile with every session on
+it. The other profiles and their sessions stay as they are. So `--apply` looks for working sessions right before
+it writes, and decides for each profile by itself:
+
+- A profile that would change or be removed and has a working session **waits**: its old entry stays as it is.
+- Every other change is written, with one backup. Temp directories are not made for the profiles that wait.
+- A profile that is new in the file has no session yet, so it is written. The exception is a built-in profile such as
+  `claudeAgent`: T3 runs it without an entry, so its first entry waits like any other change.
+- A `_relay` copy is a profile of its own.
+
+One line names the profiles that were written and those that wait, each with the number of its working sessions.
+It ends with the command that applies the rest now. That command names only the waiting profiles (`--only`).
+
+**Exit code.** 5 when at least one profile waits, also when others were written. 0 when none waits. A dry run says the
+same with "would" and exits 0.
 
 - **Working** means, in any project: a run that is queued, starting, running or waiting, or a thread with a
   background run or a child that has not ended. A thread that only watches a pull request does not count, because
   T3's server keeps that watch. A settled or archived thread counts while a run of it is open.
+- **Which profile a session belongs to.** The one chosen in the thread, and the one its open run, its current
+  provider thread or its background run uses. They differ after somebody changed the model during a turn; then the
+  session counts for both. A child counts for its own profile, and its parent for the parent's. A child on another
+  computer counts for no profile here.
+- **A working session that does not say which profile it uses** could belong to any, so every changed profile waits.
+  New profiles are still written.
 - **Where this comes from.** `scripts/t3/thread-list.sh --working <userdata folder>` reads `statev2.sqlite`
-  beside the settings file, opened read-only, with the same code as `--census`.
+  beside the settings file, opened read-only, with the same code as `--census`. It prints the number of working
+  sessions, how many of them name no profile, and the number for each profile.
 - **Is T3 running?** A T3 server holds an exclusive lock on `server-owner.sqlite` in that folder, and the
   operating system drops the lock when the process ends, even after a crash. A T3 from before that lock is found
   by `server-runtime.json`: its process is alive and did not start after the record was written. If T3 does not run, old
-  rows that still say "running" are ignored and the change is applied.
-- T3 runs and the state cannot be read: nothing is written, and the line gives the reason. No `statev2.sqlite`
-  beside the settings file: the change is applied.
+  rows that still say "running" are ignored and every change is applied.
+- T3 runs and the state cannot be read: nothing is written, also no new profile, and the line gives the reason. No
+  `statev2.sqlite` beside the settings file: every change is applied.
 - When nothing would change, the script does not look and says "no change".
-- Every kind of change waits, also a new name that T3 would take over without closing anything.
+- Every kind of change waits, also a new name that T3 would take over without closing anything. A pure change of
+  order does not wait.
 - A session that starts between the check and the write is not seen. Only the profiles' temp directories and the
   backup are made in between.
-- A run from inside a T3 session always sees at least that session.
+- A run from inside a T3 session always sees at least that session, so that session's own profile waits.
 
-**On purpose.** `--apply --close-working-sessions` applies the change although sessions work, and T3 closes the
-sessions of the changed profiles. No environment variable does this, and `himmel-update.sh` never uses the option.
+**On purpose.** `--apply --close-working-sessions` applies everything it is asked for although sessions work, and T3
+closes the sessions of the changed profiles. No environment variable does this, and `himmel-update.sh` never uses the
+option.
 
-**In the update.** The `t3_providers` row of the status table reads `waiting`, with the reason and the command.
-It is not a failure: the update's exit code is the one of a skipped step, and the next update tries again.
+**In the update.** The `t3_providers` row of the status table reads `waiting` when at least one profile waits, and
+names what was written, what waits and the command. It is not a failure: the update's exit code is the one of a skipped
+step, and the next update tries again.
 
 ## Where the compaction limit's switch is read
 

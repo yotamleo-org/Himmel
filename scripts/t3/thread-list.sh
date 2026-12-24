@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>] (--working prints how many sessions of any project a change of T3's settings would cut off, 0 when T3 does not run; rc 4: that cannot be told)
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told)
 #   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
 #   --project   print the project path the list would use and exit 0, with no T3 call
 # Prints {"threads":[...],"owned":[...]} (jq -c, one line):
@@ -183,6 +183,32 @@ def background_tasks(thread, latest, runs, providers, items):
     return out
 
 
+def used_instances(tid, thread, runs, providers, items):
+    selection = thread.get("modelSelection") or {}
+    used = {(name, tid) for name in (thread.get("providerInstanceId"), selection.get("instanceId") or selection.get("provider")) if name}
+    by_id = dict(providers)
+    unnamed = False
+    native = [by_id.get(thread.get("activeProviderThreadId"))]
+    native += [p for p in by_id.values() if p.get("pendingBackgroundTasks")]
+    for r in runs:
+        if r["status"] not in ACTIVE + ("waiting", "queued") or (r["status"] == "queued" and r["held"]):
+            continue
+        names = {n for n in (r["instance"], r["chosen"]) if n}
+        unnamed = unnamed or not names
+        used |= {(n, tid) for n in names}
+        native.append(by_id.get(r["provider_thread"]))
+    for p in native:
+        if p is not None:
+            unnamed = unnamed or not p.get("providerInstanceId")
+            used.add((p.get("providerInstanceId"), tid))
+    for it in items:
+        p = it["payload"]
+        if it["type"] == "subagent" and not p.get("remoteChild"):
+            used.add((p.get("providerInstanceId"), p.get("childThreadId") or tid))
+    used = sorted(u for u in used if u[0])
+    return used, unnamed or not used
+
+
 def project_threads(con, project, also):
     return con.execute(
         THREADS + "WHERE deleted_at IS NULL AND archived_at IS NULL "
@@ -202,11 +228,14 @@ def census(con, rows):
     ids = json.dumps([r[0] for r in rows])
 
     runs, providers, items = {}, {}, {}
-    for tid, run_id, ordinal, status, held, started in con.execute(
+    for tid, run_id, ordinal, status, held, started, instance, chosen, provider_thread in con.execute(
             "SELECT thread_id, run_id, ordinal, status, json_extract(payload_json, '$.queueHeld'), "
-            "json_extract(payload_json, '$.startedAt') FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,)):
+            "json_extract(payload_json, '$.startedAt'), json_extract(payload_json, '$.providerInstanceId'), "
+            "json_extract(payload_json, '$.modelSelection.instanceId'), json_extract(payload_json, '$.providerThreadId') "
+            "FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,)):
         runs.setdefault(tid, []).append(
-            {"run_id": run_id, "ordinal": ordinal, "status": status, "held": held, "started": started})
+            {"run_id": run_id, "ordinal": ordinal, "status": status, "held": held, "started": started,
+             "instance": instance, "chosen": chosen, "provider_thread": provider_thread})
     for tid, provider_id, payload in con.execute(
             "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
             "WHERE " + IN_IDS, (ids,)):
@@ -237,7 +266,9 @@ def census(con, rows):
             status = "waiting"
         lineage = thread.get("lineage") or {}
         selection = thread.get("modelSelection") or {}
+        used, unnamed = used_instances(tid, thread, mine, providers.get(tid, []), items.get(tid, []))
         out.append({
+            "usedInstances": used, "unnamedInstance": unnamed,
             "threadId": tid, "title": title, "status": status, "openRun": activity is not None,
             "settled": thread.get("settledOverride") == "settled",
             "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
@@ -259,6 +290,16 @@ def census(con, rows):
 def is_working(thread):
     return thread["openRun"] or thread["status"] == "queued" or any(
         not t["taskId"].startswith(PR_WATCH) for t in thread["pendingBackgroundTasks"])
+
+
+def working_sessions(threads):
+    working = [t for t in threads if is_working(t)]
+    sessions = {}
+    for t in working:
+        for name, session in t["usedInstances"]:
+            sessions.setdefault(name, set()).add(session)
+    return {"working": len(working), "unnamed": sum(1 for t in working if t["unnamedInstance"]),
+            "instances": {name: len(who) for name, who in sorted(sessions.items())}}
 
 
 def holds_owner_lock(userdata):
@@ -307,7 +348,7 @@ def server_runs(userdata):
 def main(argv):
     everywhere = argv[1] == "--working"
     if everywhere and not server_runs(argv[2]):
-        print(0)
+        json.dump(working_sessions([]), sys.stdout)
         return
     db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere else (argv[1], argv[2])
     also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
@@ -318,7 +359,7 @@ def main(argv):
         con.execute("PRAGMA query_only=ON")
         con.execute("BEGIN")
         if everywhere:
-            print(sum(1 for t in census(con, every_thread(con)) if is_working(t)))
+            json.dump(working_sessions(census(con, every_thread(con))), sys.stdout)
         else:
             json.dump(census(con, project_threads(con, project, also)), sys.stdout)
     finally:
