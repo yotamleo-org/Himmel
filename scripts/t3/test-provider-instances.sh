@@ -1404,6 +1404,7 @@ w_three
 w_reset broken
 out="$(w_run --apply)"; rc=$?
 w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
+expect_eq "Wd no id is offered for the narrow list when nothing is written" "$(narrow_part "$out")" ""
 w_reset working
 out="$(w_run --apply --close-working-sessions)"; rc=$?
 w_applied "We the explicit option with a working session"
@@ -1425,6 +1426,26 @@ w_reset working
 printf '{"pid":%s,"startedAt":"2001-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
 out="$(w_run --apply)"; rc=$?
 w_applied "Wf2 a runtime record whose pid now belongs to a younger process"
+w_reset working
+python3 -I -c 'import sys; open(sys.argv[1], "w").write("not a database\n" * 300)' "$W/server-owner.sqlite"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf4 an unreadable owner lock, and the runtime record says T3 ended"
+w_reset working; rm -f "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_waits "Wf5 an unreadable owner lock and no runtime record" "server-owner.sqlite cannot be read, so it is not known whether T3 runs"
+rm -f "$W/server-owner.sqlite"
+python3 -I -c 'import os, sys, time
+pid = os.fork()
+if pid == 0:
+    os._exit(0)
+print(pid, flush=True)
+time.sleep(600)' > "$T/w/ended" & ZPARENT=$!
+i=0; while ! ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null | grep -q '^Z' && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+w_reset working
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$(cat "$T/w/ended")" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf6 a runtime record whose process has ended and was not collected"
+{ kill -9 "$ZPARENT"; wait "$ZPARENT"; } 2>/dev/null
 w_reset working
 printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
 out="$(w_run --apply)"; rc=$?
@@ -1466,6 +1487,23 @@ printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/cache/.env"
 g_run >/dev/null
 expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
 g_turns "Wg4 the folder is named only in .env"
+mkdir -p "$G/tree/scripts/t3" "$G/tree/handovers" "$G/home/.claude" "$G/profile"
+for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
+for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
+cp "$GEN" "$G/tree/scripts/t3/provider-instances.sh"
+git init -q "$G/tree"
+: > "$G/cache/.env"
+printf '{"handover":{"mode":"inline"}}' > "$G/cache/install-profile.json"
+g_inline() {
+    printf '{"providerInstances":{}}' > "$G/s.json"
+    ( GEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null )
+    env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
+}
+expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/profile/settings.json"
+expect_eq "Wg5 not when the active Claude settings name another folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
+printf '{"env":' > "$G/home/.claude/settings.json"
+expect_eq "Wg5 nor when Claude's settings cannot be read" "$(g_inline CLAUDE_CONFIG_DIR="$G/home/.claude")" none
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

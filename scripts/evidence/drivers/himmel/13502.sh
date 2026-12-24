@@ -120,9 +120,10 @@ echo "   exit $rc, written $got"
 
 echo "3. runs with and without HANDOVER_DIR in turns, the configured folder holds the switch"
 flips=0
-lim() { ( cd "$w/repo" && env "$@" bash "$tree/scripts/t3/provider-instances.sh" --apply --settings-file "$w/lim.json" >/dev/null 2>&1 ); cksum < "$w/lim.json"; }
+lim() { ( cd "$w/repo" && env "$@" bash "$tree/scripts/t3/provider-instances.sh" --apply --settings-file "$w/lim.json" >/dev/null 2>&1 ) || { echo "exit $?"; return; }; cksum < "$w/lim.json"; }
 printf '{"providerInstances":{}}\n' > "$w/lim.json"
 first="$(lim)"
+case "$first" in exit*) fail "a run with HANDOVER_DIR ends with $first" ;; esac
 for _ in 1 2; do
     [ "$(lim -u HANDOVER_DIR)" = "$first" ] || flips=$((flips + 1))
     [ "$(lim)" = "$first" ] || flips=$((flips + 1))

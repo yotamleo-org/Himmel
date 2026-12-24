@@ -311,7 +311,7 @@ def holds_owner_lock(userdata):
         con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(lock), uri=True, timeout=1)
         con.execute("SELECT 1 FROM sqlite_master").fetchall()
     except sqlite3.Error as e:
-        return "locked" in str(e)
+        return True if "locked" in str(e) else None
     finally:
         if con is not None:
             con.close()
@@ -319,12 +319,15 @@ def holds_owner_lock(userdata):
 
 
 def server_runs(userdata):
-    if holds_owner_lock(userdata):
+    held = holds_owner_lock(userdata)
+    if held:
         return True
     try:
         with open(os.path.join(userdata, "server-runtime.json"), encoding="utf-8") as f:
             record = json.load(f)
     except FileNotFoundError:
+        if held is None:
+            raise OSError("server-owner.sqlite cannot be read, so it is not known whether T3 runs") from None
         return False
     pid = int(record["pid"])
     if pid <= 0:
@@ -336,9 +339,12 @@ def server_runs(userdata):
     except PermissionError:
         pass
     try:
-        shown = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True, timeout=5,
+        shown = subprocess.run(["ps", "-p", str(pid), "-o", "stat=", "-o", "lstart="], capture_output=True, text=True, timeout=5,
                                env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C", "TZ": "UTC"}).stdout
-        born = datetime.strptime(shown.strip(), "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+        state, _, since = shown.strip().partition(" ")
+        if state.startswith("Z"):
+            return False
+        born = datetime.strptime(since.strip(), "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
         recorded = datetime.fromisoformat(record["startedAt"].replace("Z", "+00:00"))
     except (OSError, subprocess.SubprocessError, KeyError, ValueError):
         return True

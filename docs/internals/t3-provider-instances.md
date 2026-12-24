@@ -322,7 +322,8 @@ same with "would" and exits 0.
   operating system drops the lock when the process ends, even after a crash. A T3 from before that lock is found
   by `server-runtime.json`: its process is alive and did not start after the record was written. If T3 does not run, old
   rows that still say "running" are ignored and every change is applied.
-- T3 runs and the state cannot be read: nothing is written, also no new profile, and the line gives the reason. No
+- T3 runs and the state cannot be read, or neither the lock nor the record tells whether T3 runs: nothing is written,
+  also no new profile, and the line gives the reason. No
   `statev2.sqlite` beside the settings file: every change is applied.
 - When nothing would change, the script does not look and says "no change".
 - Every kind of change waits, also a new name that T3 would take over without closing anything. A pure change of
@@ -348,7 +349,8 @@ himmel configuration or `.env` first, from its own checkout, whatever the curren
 - The folder is known when `HANDOVER_DIR` names an existing folder.
 - With no `HANDOVER_DIR`, the repo's own `handovers/` counts only when somebody recorded that choice: an empty
   `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
-  answers. The folder must exist, and Claude's `settings.json` must not name another `HANDOVER_DIR`.
+  answers. The folder must exist, and no `settings.json` of Claude may name another `HANDOVER_DIR` or be
+  unreadable: neither the one in `~/.claude` nor the one in `CLAUDE_CONFIG_DIR`.
 - In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
   neither added nor removed.
 

@@ -479,7 +479,9 @@ ac_switch() (
         [ "${HANDOVER_DIR+set}" = set ] \
             || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
             || return 2
-        ! jq -e '(.env.HANDOVER_DIR // "") != ""' "$HOME/.claude/settings.json" >/dev/null 2>&1 || return 2
+        for settings in "$HOME/.claude/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; do
+            [ ! -e "$settings" ] || jq -e '(.env.HANDOVER_DIR // "") == ""' "$settings" >/dev/null 2>&1 || return 2
+        done
         [ -d handovers ] || return 2
     fi
     [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || return 2
@@ -580,7 +582,7 @@ hold_back() {
     if [ -n "$UNREAD" ]; then WRITE=0; return 0; fi
     NEW="$(printf '%s' "$NEW" | jq --argjson held "$HELD" --slurpfile a "$FILE" '($a[0].providerInstances // {}) as $x
       | reduce $held[] as $id (.; if ($x | has($id)) then .providerInstances[$id] = $x[$id] else del(.providerInstances[$id]) end)')" || die 2 "jq failed"
-    printf '%s' "$NEW" | jq -S '.' > "$WORK/written.json"
+    printf '%s' "$NEW" | jq -S '.' > "$WORK/written.json" || die 2 "jq failed"
     if cmp -s "$WORK/before.json" "$WORK/written.json" && [ "$REORDER" = 0 ]; then WRITE=0; fi
 }
 say_waiting() {
@@ -625,6 +627,8 @@ $TDIRS
 EOF
     [ -z "$HELD" ] || say_waiting
 fi
+if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
+if [ "$MODE" = apply ] && [ -n "$HELD" ] && [ "$WRITE" = 0 ]; then say_waiting; exit 5; fi
 
 echo ""
 echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
@@ -650,8 +654,6 @@ printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" --arg denied "$DENIED_ID" 
   | select(. != "antigravity_worker" or ($agy | has("antigravity_worker")))
   | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
-if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
-if [ "$MODE" = apply ] && [ -n "$HELD" ] && [ "$WRITE" = 0 ]; then say_waiting; exit 5; fi
 [ "$MODE" != apply ] || session_dirs
 
 if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
