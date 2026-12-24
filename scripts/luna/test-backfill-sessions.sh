@@ -2619,11 +2619,11 @@ mkdir -p "$V51" "$P51" "$SB/home"
 mk_repo "$R51" "$V51"
 mk_tx "$P51" "$R51" fixture-normal.jsonl fresh-001
 event51='{"hook_event_name":"on_session_finalize","session_id":"old-001","profile":"agent"}'
-for form in "--source hermes" "--hermes-finalize --hermes-profile agent"; do
+for form in "--source hermes" "--hermes-finalize --hermes-profile agent" "--hermes-dir" "--hermes-profile"; do
     rc51=0
     # shellcheck disable=SC2086  # the form is a flag list
-    out51="$(printf '%s\n' "$event51" | HOME="$SB/home" bash "$BACKFILL" $form --all --projects-dir "$P51" \
-        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)" || rc51=$?
+    out51="$(printf '%s\n' "$event51" | HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
+        --state-file "$SB/state.json" --vault-registry /dev/null $form 2>&1)" || rc51=$?
     if [ "$rc51" = 0 ] && [ -z "$out51" ] && [ ! -e "$SB/state.json" ] && [ ! -d "$V51/sessions" ]; then
         pass "retired: ${form%% *} exits 0, silent, writes nothing"
     else

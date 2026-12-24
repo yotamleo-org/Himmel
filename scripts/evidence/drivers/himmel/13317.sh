@@ -63,6 +63,8 @@ quiet "old hook command" --hermes-finalize --hermes-profile agent "${common[@]}"
 quiet "old hook with a store root" --hermes-finalize --hermes-dir "$fx/home/.hermes" --hermes-profile agent "${common[@]}"
 quiet "bare finalize" --hermes-finalize
 quiet "source hermes" --source hermes --all --hermes-profile agent "${common[@]}"
+quiet "dir without a value" --all "${common[@]}" --hermes-dir
+quiet "profile without a value" --all "${common[@]}" --hermes-profile
 plain="$(bash "$backfill" --dry-run --all "${common[@]}" 2>&1)" || fail "plain dry run failed: $plain"
 grep -q '^backfill\[claude\]: new=1 ' <<< "$plain" || fail "the plain run does not see the Claude session"
 for option in "--hermes-dir $fx/home/.hermes" "--hermes-profile agent"; do
