@@ -2,6 +2,7 @@
 # evidence: The updater's version-report test passes when the package registry cannot be reached (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/test-himmel-update-versions.sh::STUB_CLAUDE_LATEST:-0.0.1
+# tools: bun
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 
