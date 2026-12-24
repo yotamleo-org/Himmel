@@ -1510,6 +1510,7 @@ ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
 expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
 ln -s "$G/not-mounted" "$G/away"
 expect_eq "Wg5 nor when their folder is a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/away")" none
+expect_eq "Wg5 a folder that never existed counts as no settings" "$(g_inline CLAUDE_CONFIG_DIR="$G/never/made")" 400000
 printf 'null\n' > "$G/profile/settings.json"
 expect_eq "Wg5 nor when they hold no object" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
 printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
