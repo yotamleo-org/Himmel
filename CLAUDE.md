@@ -29,7 +29,6 @@ weekly budget as interactive use. Unattended sites preflight with
 `scripts/lib/usage-preflight.sh`, parse `--output-format json`, and declare an
 explicit `--permission-mode` (never `bypassPermissions`).
 Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
-Banks: `scripts/lanes/lanes.json`, routed by `scripts/lanes/route.mjs`.
 
 ### Subagent policy
 Delegate only what is independent and sizeable; never spawn a subagent to verify your own

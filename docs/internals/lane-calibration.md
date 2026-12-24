@@ -602,6 +602,12 @@ ask with `--exclude-family` also probes Antigravity, and excludes by the model's
 family, so `claude-opus-5-5` on this lane never counts as outside `anthropic`. When the first pool cannot be read, `agy` itself is
 blind, so the second pool is not probed.
 
+**When to send Claude work to this lane.** While Claude usage runs low and the
+third-party pool has room, work for Opus at `medium` or `high` effort can go to
+`antigravity-t3` with `claude-opus-5-5`, and work for Sonnet at the same efforts with
+`claude-sonnet-5-5`. Work that needs `xhigh` or `max` effort, a tool that only Claude
+Code has, Haiku, or a judge stays on the Claude lanes.
+
 | Model | Router classes (`class_efforts`) | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|
 | [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | `deep` (`medium`, `high`), `top` (`high`) | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
