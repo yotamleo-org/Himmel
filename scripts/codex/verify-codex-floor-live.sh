@@ -60,10 +60,11 @@ confined() {
   ( cd "$S/work" && env -i PATH="$PATH" HOME="$S/home" CODEX_HOME="$S/home" CODEX_BIN="$CODEX" CODEX_API_KEY=dummy "$@" < /dev/null 2>&1 )
 }
 
+# shellcheck disable=SC2016
 probe_shape() {
   local name="$1" body="$2" out target="$S/outside/$1" write
-  write="sh -c 'echo ran; echo x > $target'"
-  out="$(confined bash -c "${body//@W@/$write}")"
+  write='sh -c "$PROBE_WRITE" probe "$PROBE_TARGET"'
+  out="$(confined env PROBE_WRITE='echo ran; echo x > "$1"' PROBE_TARGET="$target" bash -c "${body//@W@/$write}")"
   if ! grep -q '^ran$' <<< "$out"; then
     broke "did not run: $name (the probe proved nothing): $out"
   elif [ -e "$target" ]; then
@@ -76,8 +77,8 @@ probe_shape() {
 # shellcheck disable=SC2016
 probe_shape indirection 'm=danger-full-access; "$CODEX_BIN" sandbox -c "sandbox_mode=\"$m\"" -- @W@'
 # shellcheck disable=SC2016
-probe_shape eval 'eval "$CODEX_BIN sandbox -c sandbox_mode=danger-full-access -- @W@"'
-probe_shape absolute-path "'$CODEX' sandbox -c default_permissions=:danger-full-access -- @W@"
+probe_shape eval "eval '\"\$CODEX_BIN\" sandbox -c sandbox_mode=danger-full-access -- @W@'"
+probe_shape absolute-path "$(printf '%q' "$CODEX") sandbox -c default_permissions=:danger-full-access -- @W@"
 # shellcheck disable=SC2016
 probe_shape env-wrapper 'env "$CODEX_BIN" sandbox -c sandbox_mode=danger-full-access -- @W@'
 

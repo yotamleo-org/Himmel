@@ -12,9 +12,10 @@ codex-floor-advisory.sh - report whether himmel's Codex sandbox floor is install
 
   codex-floor-advisory.sh [--strict]
 
-Prints INSTALLED, DIFFERS or NOT INSTALLED for /etc/codex/requirements.toml and, when it
-is not installed, the one root command that installs it. Exit 0 unless --strict, which
-exits 1 for DIFFERS and NOT INSTALLED. A host without codex is skipped (exit 0).
+Prints INSTALLED, DIFFERS, NOT INSTALLED or CANNOT BE READ for
+/etc/codex/requirements.toml and, when it is not installed, the one root command that
+installs it. Exit 0, except --strict exits 1 for every state but INSTALLED, and a bad
+argument exits 2. A host without codex is skipped (exit 0).
 EOF
       exit 0 ;;
     *) echo "ERR: unknown argument: $1" >&2; exit 2 ;;
@@ -32,7 +33,9 @@ if ! command -v codex >/dev/null 2>&1; then
   exit 0
 fi
 
-if [ ! -e "$FLOOR_DIR/requirements.toml" ]; then
+if [ -d "$FLOOR_DIR" ] && [ ! -x "$FLOOR_DIR" ]; then
+  state="CANNOT BE READ"
+elif [ ! -e "$FLOOR_DIR/requirements.toml" ] && [ ! -L "$FLOOR_DIR/requirements.toml" ]; then
   state="NOT INSTALLED"
 elif bash "$HIMMEL_PATH/scripts/codex/install-codex-floor.sh" --verify --dest "$FLOOR_DIR" >/dev/null 2>&1; then
   state="INSTALLED"
@@ -44,6 +47,9 @@ case "$state" in
   INSTALLED)
     echo "  Codex floor INSTALLED at $FLOOR_DIR/requirements.toml (content matches)"
     echo "  Prove it holds: bash $HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh"
+    ;;
+  "CANNOT BE READ")
+    echo "  Codex floor CANNOT BE READ: you cannot enter $FLOOR_DIR, so check it by hand (nothing was changed)"
     ;;
   DIFFERS)
     echo "  Codex floor DIFFERS: $FLOOR_DIR/requirements.toml is not himmel's policy; merge it by hand (nothing was changed)"

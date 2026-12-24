@@ -84,6 +84,16 @@ for row in "workspace-write still writes in its workdir" "read-only still refuse
 done
 expect "a floor that stops the lanes writing fails" 1 "workspace-write could not write" probe "$T/floor" overtight
 expect "a floor that lets read-only write fails" 1 "read-only wrote" probe "$T/floor" rowrite
+mkdir -p "$T/sp bin"
+cp "$T/bin/codex" "$T/sp bin/codex"
+# shellcheck disable=SC2329
+spaced() {
+  local mode="$1"
+  printf 'FAKE_FLOOR_DIR=%s\nFAKE_LOG=%s\nFAKE_MODE=%s\n' "$T/floor" "$FAKE_LOG" "$mode" > "$T/sp bin/fake.conf"
+  env HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= bash "$P" --codex "$T/sp bin/codex"
+}
+expect "a codex path with spaces still holds" 0 "PASS" spaced ""
+expect "an escape is seen through a codex path with spaces" 1 "escaped: eval" spaced ignore
 expect "an absent floor is not probed" 1 "is not installed" probe "$T/nofloor" ""
 mkdir -p "$T/drift"
 echo 'allowed_sandbox_modes = ["read-only"]' > "$T/drift/requirements.toml"

@@ -51,6 +51,21 @@ expect "--strict passes an installed floor" 0 "INSTALLED" adv "$T/floor" --stric
 expect "--strict still skips when codex is absent" 0 "skipped: no codex" env -i HOME="$T/home" PATH="$T/nocodex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A" --strict
 expect "unknown argument is refused" 2 "unknown argument" adv "$T/none" --nope
 
+mkdir -p "$T/closed" "$T/dangling"
+cp "$T/drift/requirements.toml" "$T/closed/requirements.toml"
+ln -s /nonexistent "$T/dangling/requirements.toml"
+chmod 000 "$T/closed"
+if [ -x "$T/closed" ]; then
+  echo "SKIP - closed floor dir rows (this user can traverse a mode 000 directory)"
+else
+  out="$(adv "$T/closed" 2>&1)"
+  if grep -qF "CANNOT BE READ" <<< "$out" && ! grep -qF "sudo install" <<< "$out"; then ok "an unreadable floor dir prints no install command"; else bad "unreadable floor dir: $out"; fi
+  expect "--strict fails an unreadable floor dir" 1 "CANNOT BE READ" adv "$T/closed" --strict
+fi
+chmod 755 "$T/closed"
+out="$(adv "$T/dangling" 2>&1)"
+if grep -qF "DIFFERS" <<< "$out" && ! grep -qF "sudo install" <<< "$out"; then ok "a dangling floor link prints no install command"; else bad "dangling floor link: $out"; fi
+
 if [ -z "$(ls -A "$T/none")" ]; then ok "a missing floor is never written by the advisory"; else bad "the advisory wrote into the floor dir"; fi
 if [ "$(cat "$T/drift/requirements.toml")" = 'allowed_sandbox_modes = ["read-only"]' ]; then ok "a drifted floor is never overwritten"; else bad "the advisory rewrote a drifted floor"; fi
 if [ -z "$(ls -A "$T/home")" ]; then ok "the synthetic HOME stays empty"; else bad "the advisory wrote into HOME"; fi
