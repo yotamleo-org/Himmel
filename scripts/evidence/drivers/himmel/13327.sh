@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again; the memory watchdog asks for that view once in twelve settled passes five seconds apart, and sets a limit that comes due only after a fresh answer, by the role in that answer
 # verify: fix
-# mutate: scripts/station-ops/cgroup-warden.ts::if (dueOnKept.length) infos = null;
+# mutate: scripts/station-ops/cgroup-warden.ts::if (infos && !changes(o, tree, infos).next().done) infos = null;
 # not-shown: the live station's rebuild cost and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, macOS (https://bun.sh), and real systemd scopes under the watchdog
 # tools: bun
 set -u

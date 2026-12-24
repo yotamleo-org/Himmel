@@ -471,10 +471,34 @@ describe("cgroup warden asks for the Fleet view only when it needs it", () => {
     expect(r.b.calls).toEqual([]);
   });
 
-  test("a clock that was set back does not stretch the life of a kept answer", async () => {
+  test("a system clock that was set back does not stretch the life of a kept answer", async () => {
+    const r = run();
+    delete r.b.o.now;
+    const realNow = Date.now, realElapsed = performance.now;
+    let wall = realNow(), elapsed = 1_000;
+    try {
+      Date.now = () => wall;
+      performance.now = () => elapsed;
+      const asked = [await r.pass()];
+      wall -= 30_000;
+      for (let i = 0; i < 12; i++) {
+        wall += 5_000;
+        elapsed += 5_000;
+        asked.push(await r.pass());
+      }
+      expect(asked).toEqual([1, ...times(11, 0), 1]);
+    } finally {
+      Date.now = realNow;
+      performance.now = realElapsed;
+    }
+  });
+
+  test("a worker that is registered as a chief loses its limit in the next pass", async () => {
     const r = run();
     expect(await r.passes(2)).toEqual([1, 0]);
-    expect(await r.pass(-3_600_000)).toBe(1);
+    writeFileSync(join(r.b.dir, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "fx-builder" } } }));
+    expect(await r.pass()).toBe(1);
+    expect(propsOf(r.b, WORKER_UNIT)).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100", MemoryLow: `${3 * G}` });
   });
 
   test("a new worker group is asked about and limited in the pass that first sees it", async () => {
