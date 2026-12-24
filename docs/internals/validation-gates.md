@@ -528,8 +528,8 @@ verdict, so a red macOS run never holds a merge branch protection allows. They p
 `macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
 required Linux check still fails the gate. The path without the cache (`CHECK_CI_CACHE=0`,
 or a cache that cannot start) applies the same filter to what `gh pr checks` reports; a red
-non-gating run there drops `--fail-fast` from the watch, so the gate still waits for every
-other check. Other non-gating contexts stay the exact names in
+non-gating run there, with a gating check still unsettled, restarts the watch without
+`--fail-fast`, so the gate still waits for every other check. Other non-gating contexts stay the exact names in
 `scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
 
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`

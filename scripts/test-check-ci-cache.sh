@@ -130,6 +130,10 @@ case " $* " in
         fi
         echo "All checks were successful"; exit 0 ;;
     *" --json bucket,name "*)
+        case " $* " in *@tsv*)
+            [ -f "$D/tsv_err" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+            [ -f "$D/rows.tsv" ] && { cat "$D/rows.tsv"; exit 0; } ;;
+        esac
         n=$(grep -c -- '--json bucket,name' "$D/calls.log")
         [ "$mode" = slow ] && sleep 0.4
         if [ "$mode" = rl-once ] && [ ! -f "$D/rlfired" ]; then
@@ -142,7 +146,6 @@ case " $* " in
         [ "$mode" = headflip ] && echo sha2 > "$D/head"
         exit 0 ;;
     *" --json bucket "*)
-        if [ "$mode" = err ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
         awk -F'\t' '$1=="fail"{c++} END{print c+0}' "$D/rows" 2>/dev/null; exit 0 ;;
     *)  exit 8 ;;
 esac
@@ -516,6 +519,8 @@ nocache() {
     : > "$CASE_DIR/watch_real"; echo unit-tests > "$CASE_DIR/required"
     printf '%b\n' "$@" > "$CASE_DIR/rows"
     [ -z "${NOCACHE_MODE:-}" ] || echo "$NOCACHE_MODE" > "$CASE_DIR/mode"
+    [ -z "${TSV_ROWS:-}" ] || printf '%b\n' "$TSV_ROWS" > "$CASE_DIR/rows.tsv"
+    [ -z "${TSV_ERR:-}" ] || : > "$CASE_DIR/tsv_err"
     if [ "$how" = off ]; then flag=0; else : > "$CASE_DIR/notadir"; export CHECK_CI_CACHE_DIR="$CASE_DIR/notadir"; fi
     CHECK_CI_CACHE="$flag" run_ci "$CASE_DIR/r" 42 --max-wait 900
     rc=$(cat "$CASE_DIR/r.rc")
@@ -532,7 +537,10 @@ if listed; then pass "19f cache unable to start: gh's own watch, run listed"; el
 nocache "19g cache unable to start, red required Linux check beside it" broken 1 'fail\tunit-tests' "$MAC"
 nocache "19h cache off, all green" off 0 'pass\tunit-tests'
 nocache "19i cache off, red macos-cadence with a pending required check" off 2 'pending\tunit-tests' "$MAC"
+if grep -- '--watch' "$CASE_DIR/calls.log" | grep -qv -- '--fail-fast'; then pass "19i2 the second watch drops --fail-fast"; else fail "19i2 retry watch" "$(grep -- '--watch' "$CASE_DIR/calls.log")"; fi
 nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
+TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
+TSV_ERR=1 nocache "19m cache off, the filter read unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
 NOCACHE_MODE=err nocache "19k cache off, rows unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
 
 new_case

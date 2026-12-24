@@ -670,14 +670,19 @@ _probe_rows() {
 _filtered_read() {
     local raw
     if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then return 0; fi
-    raw=$(_probe_rows) || return 1
+    raw=$(_probe_rows) || return 2
     [ -n "$raw" ] && [ "$(printf '%s\n' "$raw" | ngc_drop_rows)" != "$raw" ]
 }
 
-_held_red() {
+_held_verdict() {
     local raw
-    raw=$(_probe_rows) || return 1
-    printf '%s\n' "$raw" | awk -F'\t' '$1 == "fail" { f = 1 } END { exit !f }'
+    raw=$(_probe_rows) || return 2
+    printf '%s\n' "$raw" | awk -F'\t' '$1 == "fail" { f = 1 } END { exit !f }' || return 2
+    printf '%s\n' "$raw" | ngc_drop_rows | awk -F'\t' -v x="$EXCEPT_CTX" '
+        !NF || (x != "" && $2 == x) || $1 == "pass" || $1 == "skipping" || $1 == "cancel" { next }
+        $1 == "fail" { red = 1; next }
+        tolower($2) != "coderabbit" { open = 1 }
+        END { exit red ? 3 : open ? 1 : 0 }'
 }
 
 _not_gating_report() {
@@ -698,10 +703,13 @@ pr_rows() {
 
 _fail_count() {
     local rows
-    if ! _filtered_read; then
-        pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
-        return
-    fi
+    _filtered_read
+    case $? in
+        0) ;;
+        1) pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
+           return ;;
+        *) return 0 ;;
+    esac
     rows=$(pr_rows "$DECIDE_TTL") || return 0
     printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }'
 }
@@ -1102,9 +1110,13 @@ watch_round() {
             esac
             if [ "$failed" -eq 0 ]; then
                 if [ -n "$EXCEPT_CTX" ] && _except_ctx_stands_alone; then return 0; fi
-                if [ "$CACHE_ON" -eq 0 ] && _held_red; then
-                    if watch_decidable; then return 0; fi
-                    if [ -n "$watch_ff" ]; then HELD_RED=1; watch_round "$extend_ok"; return $?; fi
+                if [ "$CACHE_ON" -eq 0 ]; then
+                    _held_verdict
+                    case $? in
+                        0) return 0 ;;
+                        1) if [ -n "$watch_ff" ]; then HELD_RED=1; watch_round "$extend_ok"; return $?; fi ;;
+                        3) red_exit "$rc" $((SECONDS - watch_start)) ;;
+                    esac
                 fi
                 echo "check-ci: watch exited rc=1 but no check is in the fail bucket — cannot evaluate the gate; re-run" >&2
                 exit 2
