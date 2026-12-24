@@ -308,6 +308,50 @@ out=$(cd "$TMP/w/home/scratch" && env HOME="$TMP/w/home" PATH="$HBIN" HIMMEL_UNI
     guarded rm -rf -- "$2"' _ "$CLI" "$TMP/w/home/scratch/junk" </dev/null 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$TMP/w/home/scratch/junk" ]; then pass "(w5) real_home_check-armed wrapper removes a scratch path"; else fail "(w5) rc=$rc — $out"; fi
 
+_nl=$'\n'
+UNDER_ROWS=(
+    0 "exactly the home" /h/x /h/x
+    0 "directly below the home" /h/x/f /h/x
+    1 "beside the home, same beginning" /h/xy /h/x
+    1 "above the home" /h /h/x
+    0 "two slashes before the path" //h/x/f /h/x
+    0 "five slashes before the path" /////h/x/f /h/x
+    0 "three slashes before the home" /h/x/f ///h/x
+    1 "two slashes in the middle stay" /h//x/f /h/x
+    0 "the home is /" /h/x /
+    0 "the home is only slashes" /h/x ////
+    1 "the path is only slashes" //// /h/x
+    0 "both are only slashes" // ///
+    1 "empty path" "" /h/x
+    0 "empty home, absolute path" /h/x ""
+    0 "both empty" "" ""
+    1 "empty home, relative path" h/x ""
+    0 "spaces, below the home" "/h/x y/a b" "/h/x y"
+    1 "spaces, only the same beginning" "/h/x yz" "/h/x y"
+    1 "a star in the home is no pattern" /h/abc "/h/a*"
+    1 "the home with a slash at its end" /h/x /h/x/
+    0 "a line break at the end of the path" "/h/x$_nl" /h/x
+    0 "two line breaks at the end of the home" /h/x/f "/h/x$_nl$_nl"
+    0 "slashes and a line break as the home" /h/x "//$_nl"
+    1 "a line break in the middle stays" "/h/x${_nl}y" /h/x
+)
+UNDER_GOT="$TMP/under.got"
+env HOME="$TMP/w/home" PATH="$HBIN" bash -c '. "$1" --source-only || exit 9
+    shift
+    while [ "$#" -ge 4 ]; do
+        real_home_under "$3" "$4"; echo "$?"
+        shift 4
+    done' _ "$CLI" "${UNDER_ROWS[@]}" > "$UNDER_GOT" 2>&1 </dev/null
+_i=0
+while IFS= read -r _got || [ -n "$_got" ]; do
+    [ "$_i" -lt "${#UNDER_ROWS[@]}" ] || break
+    if [ "$_got" = "${UNDER_ROWS[$_i]}" ]; then pass "(u) real_home_under, ${UNDER_ROWS[$((_i + 1))]}: $_got"
+    else fail "(u) real_home_under, ${UNDER_ROWS[$((_i + 1))]}: expected ${UNDER_ROWS[$_i]}, got $_got"; fi
+    _i=$((_i + 4))
+done < "$UNDER_GOT"
+if [ "$_i" -eq "${#UNDER_ROWS[@]}" ]; then pass "(u) all $((_i / 4)) path rows answered"
+else fail "(u) $((_i / 4)) of $((${#UNDER_ROWS[@]} / 4)) path rows answered"; fi
+
 _allowed=$(cat <<'EOF'
 trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
 rm -f "$_cron_err"
