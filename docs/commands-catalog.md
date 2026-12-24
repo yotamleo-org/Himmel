@@ -123,14 +123,14 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 |---|---|---|
 | /worktree | Create a .claude/worktrees/ worktree. Use when starting work that must not touch main. |  |
 | /clean | Prune merged-PR worktrees only. |  |
-| /clean_garden | Prune merged worktrees, optionally make one. Use when worktrees pile up or a new one is needed. |  |
+| /clean_garden | Prune merged worktrees, optionally make one. Use when worktrees pile up; --no-prune only adds. |  |
 
 ## PR / code review
 
 | Command | Description | Notes |
 |---|---|---|
 | /pr-check | Local code review of a himmel branch (not CI). Use before opening or updating a PR. | Run the multi-agent CR review on the current branch and clear the pre-push marker on clean output. Its fenced awk/shell use `$(N)`/`${N}`, never a bare `$<digit>` — the Skill tool substitutes `$1`/`$2`/…/`$ARGUMENTS` throughout a command's whole body, args or not, and clobbers a bare positional/field ref; `command-positional-args` (pre-commit + CI) refuses a regression. |
-| /check-ci | Watch PR CI until mergeable, or a workflow run. Use when waiting for a PR's checks to finish. | Token-free PR merge-gate watcher — one process loops inside gh pr checks --watch --fail-fast, then verifies zero unresolved review threads and no changes-requested review, and returns a single exit code (0=green+resolved, 1=red, 2=cannot evaluate/no PR, 3=unresolved threads or changes requested, 5=a required check never reported or the required set is unreadable, 6=GitHub's merge state refuses (BLOCKED, BEHIND, DIRTY or DRAFT), 7=checks still pending at the deadline (only with `CHECK_CI_DISTINCT_DEADLINE=1`), 64=usage error — no gate ran), so merge-on-green costs ~zero tokens. |
+| /check-ci | Watch PR CI until mergeable, or a workflow run. Use when waiting on PR checks or a --run. | Token-free PR merge-gate watcher — one process loops inside gh pr checks --watch --fail-fast, then verifies zero unresolved review threads and no changes-requested review, and returns a single exit code (0=green+resolved, 1=red, 2=cannot evaluate/no PR, 3=unresolved threads or changes requested, 5=a required check never reported or the required set is unreadable, 6=GitHub's merge state refuses (BLOCKED, BEHIND, DIRTY or DRAFT), 7=checks still pending at the deadline (only with `CHECK_CI_DISTINCT_DEADLINE=1`), 64=usage error — no gate ran), so merge-on-green costs ~zero tokens. |
 | /cr-scores | Per-critic CR scorecard. Use when asked how the review critics are scoring. |  |
 | /cr-tune | Draft CR critic tuning proposals. | Mine the CR ledger for disproved classes per critic and draft citation-backed tuning proposals (.coderabbit.yaml / critics.json) — proposals only, never auto-applied |
 | /cr-learnings-refresh | Refresh CR findings from CodeRabbit learnings. |  |
@@ -243,7 +243,7 @@ slash alias exists).
 | bus (himmel-bus) | Protocol card for himmel-bus messages: `send(to, b, re=n)` / `read(n)`, the `bus #n from <name>:` vs `bus #n data from <name>:` trust split, the 1500-byte ruling cap, and `bus wait` for holding. Bus wiring grants the MCP server and its tool permissions only; the skill itself loads when the himmel-bus@himmel plugin is enabled separately. |
 | vault-lint (obsidian-triage) | Filesystem-only, report-only vault health lint — a single deterministic Python pass that converges on large PARA vaults (orphans, broken wikilinks, audit). Vault-agnostic. |
 | luna-vitals-extract (obsidian-triage) | Backfill salus health series for one vault time-bucket — extracts (date, metric, value) tuples via the luna-vitals CLI + an LLM prose pass, writing one per-bucket review artifact. Single-writer; never writes 50-Vitals/ directly. |
-| /grow-feed-log (obsidian-triage) | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. Use when a message reports a feed or watering. |
+| /grow-feed-log (obsidian-triage) | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. Use when a message reports a feed, a watering or a nutrient label. |
 
 The long skills above (`vm`, `memory-compound`, `luna-ingest`) keep a short core `SKILL.md` and load their detail on demand from a `references/` directory next to it (`obsidian-triage/references/luna-ingest/` for `luna-ingest`). The `memory-compound` references cover the inventory, propagation review, qmd gate, lost-line gate (restore conflicts and the explained-drops file), prompt-cache cost, monthly nudge, lesson provenance and the `known-wrong` correction-ledger format.
 

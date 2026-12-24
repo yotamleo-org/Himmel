@@ -1,5 +1,5 @@
 ---
-description: Watch PR CI until mergeable, or a workflow run. Use when waiting for a PR's checks to finish.
+description: Watch PR CI until mergeable, or a workflow run. Use when waiting on PR checks or a --run.
 argument-hint: "[pr-number|branch|url] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only] | --run <run-id> [--job <name>] [--max-wait <sec>]"
 ---
 
