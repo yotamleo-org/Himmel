@@ -255,6 +255,10 @@ It is a view and no permission. No gate, hook or script may read it to decide so
 With `--tsv` the board prints tab-separated lines with full heads. A source that could not be read is named in a
 `# MISSING` line, and the exit code is 3. The board cannot know who builds a head or since when.
 
+A head with a verified GO file needs no judge's answer. A NO-GO names its cause when another judge may lift it.
+With `--ready-check`, a signed head on a trust path whose GO names no judge is `WAIT`. A head that `go.sh` signed with
+`--pred-override` also shows `WAIT` for as long as the predecessor is open; the reason says so.
+
 A plain run leaves no file behind. With `--ready-check` it also runs, one PR after the other, what `go.sh` runs before it
 signs: the ready check, the findings check and the predecessor check. The ready check fetches origin into the primary
 checkout.

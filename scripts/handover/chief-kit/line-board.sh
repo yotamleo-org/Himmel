@@ -148,6 +148,22 @@ read_branch_answers() {
         else NOGO=$R_QID; fi
     done 4<<< "$(awk -F'\t' -v b="$branch" '$1 == b' <<< "$BRANCH_FILES")"
 }
+nogo_why() {
+    local f n cause="" c rc
+    for f in "$V/$1"/*.md; do
+        n=${f##*/}
+        [ -f "$f" ] && load_record "$f" && [ "$R_WORD" = NO-GO ] || continue
+        rc=0; [ "$R_HEAD" = "$2" ] || git merge-base --is-ancestor "$2" "$R_HEAD" 2>/dev/null || rc=$?
+        [ "$rc" -eq 0 ] || continue
+        c=$(go_nogo_cause "$SCOPE" "$1" "${n%.md}" < "$f")
+        [ "$c" = defect ] && { cause=defect; break; }
+        cause=$c
+    done
+    case "$cause" in
+        "" | defect) printf 'NO-GO at or after this head, the owner owes a new one' ;;
+        *) printf 'NO-GO at or after this head, cause %s: another judge may lift it, no new head is owed' "$cause" ;;
+    esac
+}
 note_nogo() {
     case "$1" in
         0) return 0 ;;
@@ -206,8 +222,9 @@ open_hold() {
     printf '%s' "$why"
 }
 act_from_go_sh_checks() {
-    local pr="$1" head="$2" contract="$3" out rc=0 scratch trust=no
-    local args=(--observe)
+    local pr="$1" head="$2" contract="$3" signed="$4" judged="$5" out rc=0 scratch trust=no
+    local args=(--observe) override=""
+    [ "$signed" != signed ] || override="go.sh signed this head, perhaps with --pred-override; "
     [ -z "$contract" ] || args=(--require-contract --contract "$contract")
     scratch=$(tmpdir) || { printf 'UNKNOWN\tno scratch folder for ready-check'; return; }
     out=$(GH_PR_SNAPSHOT_CACHE_DIR="$scratch/snapshot" READY_CHECK_FAIL_LEDGER="$scratch/ci-failures.jsonl" \
@@ -216,11 +233,12 @@ act_from_go_sh_checks() {
     if [ "$rc" -eq 1 ]; then printf 'WAIT\tready-check: %s' "$(grep -m1 '^\[FAIL\]' <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ] || ! grep -qx 'READY-CHECK PASS' <<< "$out"; then printf 'UNKNOWN\tready-check gave no verdict: %s' "$(tail -n 1 <<< "$out")"; return; fi
     ! grep -qx 'TRUST-PATH: yes' <<< "$out" || trust=yes
+    if [ "$trust" = yes ] && [ "$signed" = signed ] && [ "$judged" != yes ]; then printf 'WAIT\ttrust path, the GO names no judge'; return; fi
     out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 120} bash "$HERE/cr-disposition.sh" check "$pr" "$head" --trust-path "$trust" 2>&1 </dev/null) || rc=$?
     if [ "$rc" -eq 1 ]; then printf 'WAIT\topen finding: %s' "$(tail -n 1 <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ]; then printf 'UNKNOWN\tthe findings could not be read: %s' "$(tail -n 1 <<< "$out")"; return; fi
     out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 120} bash "$HERE/chain-plan-core.sh" --pred-check "$pr" 2>&1 </dev/null) || rc=$?
-    if [ "$rc" -eq 1 ] && grep -qE '^REFUSE-PAIR .* open$' <<< "$out"; then printf 'WAIT\tpredecessor ticket: %s' "$(grep -m1 -E '^REFUSE-PAIR .* open$' <<< "$out")"; return; fi
+    if [ "$rc" -eq 1 ] && grep -qE '^REFUSE-PAIR .* open$' <<< "$out"; then printf 'WAIT\t%spredecessor ticket: %s' "$override" "$(grep -m1 -E '^REFUSE-PAIR .* open$' <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ]; then printf 'UNKNOWN\tthe predecessor ticket could not be read: %s' "$(tail -n 1 <<< "$out")"; return; fi
     if [ -n "$contract" ]; then printf 'MERGE\tgo.sh signed this head; ready-check, findings and predecessor pass now'
     else printf 'MERGE?\tready-check, findings and predecessor pass; not checked: contract, strength of the judge, check 26'; fi
@@ -262,11 +280,12 @@ while IFS=$'\t' read -r _ pr branch ticket head <&3; do
     forget_answers
     if [ -n "$V_WHY" ]; then BAD=$V_WHY; else read_pr_answers "$pr" "$head" "$branch"; fi
     if [ -n "$BAD" ]; then judge="?"; elif [ -n "$NOGO" ]; then judge="NO-GO $NOGO"; elif [ -n "$JUDGE_GO" ]; then judge="GO $JUDGE_GO"; elif [ -n "$BRANCH_GO" ]; then judge="branch GO $BRANCH_GO"; elif [ -n "$OLD" ]; then judge=$OLD; fi
-    go="-" contract=""
+    go="-" contract="" judged=""
     if [ -n "$ROOT" ] && { [ -e "$ROOT/.locks/go/$pr.$head" ] || [ -L "$ROOT/.locks/go/$pr.$head" ]; }; then
         if [ -n "${nwo:-}" ] && go_gate "$pr" "$head" "$ROOT" "$nwo" >/dev/null; then
             go=signed contract=$(go_gate_contract "$pr" "$head" "$ROOT" "$nwo")
             case "$contract" in yes | no) ;; *) contract="" ;; esac
+            ! go_trust_gate "$pr" "$head" "$ROOT" "$nwo" >/dev/null || judged=yes
         else go="?"; fi
     fi
     asked="" asked_rc=0
@@ -280,14 +299,14 @@ while IFS=$'\t' read -r _ pr branch ticket head <&3; do
     elif [ "$draft" != false ]; then act=WAIT why="draft"
     elif [ -n "$hold" ]; then act=WAIT why=$hold
     elif [ -n "$BAD" ]; then act=UNKNOWN why=$BAD
-    elif [ -n "$NOGO" ]; then act=WAIT why="NO-GO at or after this head, the owner owes a new one"
+    elif [ -n "$NOGO" ]; then act=WAIT why=$(nogo_why "$NOGO" "$head")
     elif [ "$ci" = conflict ]; then act=WAIT why="conflicts with main, the owner owes a new head"
     elif [ "${ci%% *}" = red ]; then act=WAIT why="CI $ci"
     elif [ "$asked_rc" -ne 0 ]; then act=UNKNOWN why=$asked
     elif [ -n "$asked" ]; then act=WAIT why=$asked
-    elif [ -z "$JUDGE_GO" ] && [ -n "$BRANCH_GO" ]; then act=JUDGE why="the GO of $BRANCH_GO names the branch, not the PR"
-    elif [ -z "$JUDGE_GO" ] && [ -n "$OLD" ]; then act=NEW-HEAD why="the last answer is for an older head"
-    elif [ -z "$JUDGE_GO" ]; then act=JUDGE why="no answer for this PR yet"
+    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ] && [ -n "$BRANCH_GO" ]; then act=JUDGE why="the GO of $BRANCH_GO names the branch, not the PR"
+    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ] && [ -n "$OLD" ]; then act=NEW-HEAD why="the last answer is for an older head"
+    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ]; then act=JUDGE why="no answer for this PR yet"
     elif [ "$ci" = none ] || [ "$ci" = running ] || [ "$ci" = behind ]; then act=WAIT why="CI $ci"
     elif [ "$ci" = blocked ]; then act=WAIT why="GitHub blocks the merge although the checks are green: open thread, approval or a required check that has not started"
     elif [ "$ci" != green ]; then act=UNKNOWN why="GitHub gives no merge state yet"
@@ -296,7 +315,7 @@ while IFS=$'\t' read -r _ pr branch ticket head <&3; do
     elif [ "$READY" -eq 0 ]; then
         act="MERGE?" why="not checked: ready-check, findings, predecessor, contract, strength of the judge, check 26"
         [ -z "$contract" ] || why="go.sh signed this head; not read again: ready-check, findings, predecessor"
-    else IFS=$'\t' read -r act why <<< "$(act_from_go_sh_checks "$pr" "$head" "$contract")"; fi
+    else IFS=$'\t' read -r act why <<< "$(act_from_go_sh_checks "$pr" "$head" "$contract" "$go" "$judged")"; fi
     row "$act" "$ticket" "$pr" "$head" "$judge" "${ci:-?}" "${hold:+yes}" "$go" "$why"
 done 3<<< "$OPEN"
 while IFS=$'\t' read -r pr head _ _ ci branch _ <&3; do
@@ -322,7 +341,7 @@ while IFS= read -r branch <&3; do
     if [ -n "$DB_WHY" ]; then act=UNKNOWN why=$DB_WHY
     elif [ -n "$hold" ]; then act=WAIT why=$hold
     elif [ -n "$BAD" ]; then act=UNKNOWN why=$BAD
-    elif [ -n "$NOGO" ]; then act=WAIT why="NO-GO at or after this head, the owner owes a new one"
+    elif [ -n "$NOGO" ]; then act=WAIT why=$(nogo_why "$NOGO" "$head")
     elif [ -n "$LAUNCH_WHY" ]; then act=UNKNOWN why=$LAUNCH_WHY
     elif asked=$(running_judge "$head") && [ -n "$asked" ]; then act=WAIT why=$asked
     elif [ -n "$BRANCH_GO" ]; then act=WAIT why="no PR yet"
