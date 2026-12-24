@@ -43,6 +43,12 @@ case "\${1:-}" in
 esac
 exec "$NODE" "\$@"
 EOF
+REAL_GIT="$(command -v git)"
+cat > "$W/bin/git" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *--git-common-dir*) echo "$ROOT/.git"; exit 0 ;; esac
+exec "$REAL_GIT" "\$@"
+EOF
 cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -51,7 +57,7 @@ cat > "$W/core.js" <<'EOF'
 const a = process.argv.slice(2);
 for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
 EOF
-chmod +x "$W/bin/node" "$W/bin/gh"
+chmod +x "$W/bin/node" "$W/bin/git" "$W/bin/gh"
 
 out="$(env -u WORKERS_FROM -u NEXT_DISPATCH_CLASSIFY_CMD -u NEXT_DISPATCH_JIRA_CMD \
     PATH="$W/bin:$PATH" HOME="$W/home" HANDOVER_DIR="$W/h" USER_SLUG=tester HIMMEL_CONFIG_DIR="$W/no-conf" \
@@ -74,7 +80,7 @@ check "the next ticket takes the dropped slot" '^LOCAL	ACME-2004	'
 if [ "$bad" = 0 ]; then
     echo "EVIDENCE-CLAIM holds"
 else
-    printf '%s\n' "$out" | grep -E '^(LOCAL|CLOUD|SERIES|# drop )'
+    printf '%s\n' "$out" | grep -E '^(LOCAL|CLOUD|SERIES|# drop )' | cut -f1-3
     echo "EVIDENCE-CLAIM fails: a plain run still sorts, or does not judge a row by its live status and files"
     exit 1
 fi
