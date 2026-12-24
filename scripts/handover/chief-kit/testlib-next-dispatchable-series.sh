@@ -378,6 +378,17 @@ lacks "(8529) the stackable candidate has no dispatch row" "$s85a" "LOCAL${TAB}H
 lacks "(8529) the stackable candidate is not an ordinary collision" "$s85a" "# drop HIMMEL-851 collision"
 has "(8529) a file only the series ledger holds is stackable on its writer" "$s85a" "STACKABLE HIMMEL-854 $SW"
 has "(8529) a free ticket still lists beside the series worker" "$s85a" "LOCAL${TAB}HIMMEL-853${TAB}"
+cat > "$WORK/jira85" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in *-854) st=Done ;; *) st='To Do' ;; esac
+printf '%s\tTask\t%s\tlive\n' "$2" "$st"
+EOF
+chmod +x "$WORK/jira85"
+s85live="$(HIMMEL_FLAG_STACKED_SERIES=1 NEXT_DISPATCH_MIRROR="$S85" NEXT_DISPATCH_GH_CMD="$WORK/gh-l" NEXT_DISPATCH_JIRA_CMD="$WORK/jira85" bash "$SUT" --workers-from "$B/fleet.json" --why)"
+s85rows="$(grep '^STACKABLE ' <<< "$s85live")"
+has "11797: a plain run prints STACKABLE for a ticket that is live To Do" "$s85rows" "-851 $SW"
+lacks "11797: and none for one that is live Done" "$s85rows" "-854 "
+has "11797: which is dropped with its live status" "$s85live" "-854 live status Done"
 s85off="$(runl 0 "$S85" "$B/fleet.json" --why)"
 lacks "(8529) flag off prints no STACKABLE for a new-format series worker" "$s85off" "STACKABLE"
 led add-item --ledger "$SL" --key HIMMEL-9203 --writes scripts/lib/c85.sh --state planned

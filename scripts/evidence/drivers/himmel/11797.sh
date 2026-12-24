@@ -33,12 +33,19 @@ cat > "$W/bin/node" <<EOF
 case "\${1:-}" in
     */scripts/lanes/cloud-route.mjs) echo sorted >> "$W/sorted"; exit 0 ;;
     */scripts/jira/dist/index.js)
-        case "\$3" in
-            ACME-2002) st=Done ;;
-            ACME-2003) exit 1 ;;
-            *) st='To Do' ;;
-        esac
-        printf '%s\tTask\t%s\tfixture\n' "\$3" "\$st"
+        shift 2
+        many=\$#
+        [ "\$many" = 1 ] || printf '\036batch\n'
+        for key; do
+            case "\$key" in
+                ACME-2002) st=Done ;;
+                ACME-2003) exit 1 ;;
+                *) st='To Do' ;;
+            esac
+            line="\$(printf '%s\tTask\t%s\tfixture' "\$key" "\$st")"
+            [ "\$many" = 1 ] || printf '\036%s %d\n' "\$key" "\$((\${#line} + 1))"
+            printf '%s\n' "\$line"
+        done
         exit 0 ;;
 esac
 exec "$NODE" "\$@"

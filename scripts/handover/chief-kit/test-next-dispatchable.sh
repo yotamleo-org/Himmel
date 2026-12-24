@@ -1335,13 +1335,24 @@ NS_REAL_NODE="$(command -v node)"
 cat > "$NS/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
-    */scripts/lanes/cloud-route.mjs) echo "$*" >> "$NS_SORT_LOG"; exit 0 ;;
+    */scripts/lanes/cloud-route.mjs)
+        echo "$*" >> "$NS_SORT_LOG"
+        for key; do case "$key" in ACME-2001) printf '%s\tHOOK-BYPASS\tstub\n' "$key" ;; ACME-*) printf '%s\tLOCAL-NATIVE\tstub\n' "$key" ;; esac; done
+        exit 0 ;;
     */scripts/jira/dist/index.js)
         [ "${2:-}" = get ] || exit 2
-        echo "$3" >> "$NS_JIRA_LOG"
-        st="$(awk -v k="$3" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$NS_STATUS")"
-        [ "$st" != '!' ] || exit 1
-        printf '%s\tTask\t%s\tlive\n' "$3" "${st:-To Do}"
+        shift 2
+        echo "$*" >> "$NS_JIRA_LOG.calls"
+        many=$#
+        [ "$many" = 1 ] || printf '\036batch\n'
+        for key; do
+            echo "$key" >> "$NS_JIRA_LOG"
+            st="$(awk -v k="$key" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$NS_STATUS")"
+            [ "$st" != '!' ] || exit 1
+            line="$(printf '%s\tTask\t%s\tlive' "$key" "${st:-To Do}")"
+            [ "$many" = 1 ] || printf '\036%s %d\n' "$key" "$((${#line} + 1))"
+            printf '%s\n' "$line"
+        done
         exit 0 ;;
 esac
 exec "$NS_REAL_NODE" "$@"
@@ -1351,7 +1362,7 @@ export NS_REAL_NODE NS_SORT_LOG="$NS/sort.log" NS_JIRA_LOG="$NS/jira.log" NS_STA
 
 ns_run() {
     local mir="$1" flag="$2"; shift 2
-    : > "$NS_SORT_LOG"; : > "$NS_JIRA_LOG"
+    : > "$NS_SORT_LOG"; : > "$NS_JIRA_LOG"; : > "$NS_JIRA_LOG.calls"
     PATH="$NS/bin:$PATH" HIMMEL_FLAG_STACKED_SERIES="$flag" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
         NEXT_DISPATCH_PR_SNAPSHOT=off bash "$SUT" "$@" 2>/dev/null
 }
@@ -1376,6 +1387,10 @@ check "11797: a plain run over 20 candidates starts the sorting 0 times" 0 "$(gr
 check "11797: it reads live only the blockers and the tickets printed or dropped at print, once each" \
     "ACME-2001,ACME-2002,ACME-2003,ACME-2006,ACME-2007,ACME-2008,ACME-2009,ACME-2010,ACME-2011,ACME-2030" "$(ns_reads)"
 check "11797: 8 rows are printed" 8 "$(printf '%s\n' "$ns" | grep -cE '^(LOCAL|LOCAL\?|CLOUD)	')"
+check "11797: the tickets of one step are read together, and those behind an unreadable one in the next call" \
+    "ACME-2001 ACME-2002 ACME-2003 ACME-2007 ACME-2008 ACME-2009 ACME-2010|ACME-2006 ACME-2030|ACME-2007 ACME-2008 ACME-2009 ACME-2010|ACME-2011|" \
+    "$(LC_ALL=C sort "$NS_JIRA_LOG.calls" | tr '\n' '|')"
+has "11797: the list says how many tickets it read for its rows" "$ns" "# source row_reads=8"
 has "11797: a ticket that is live To Do prints LOCAL" "$ns" "LOCAL	ACME-2006	"
 check "11797: a ticket on scripts/hooks/ has hook" hook "$(ns_row "$ns" ACME-2001 | awk -F'\t' '{print $NF}')"
 lacks "11797: a ticket off scripts/hooks/ has no hook" "$(ns_row "$ns" ACME-2006)" "	hook"
@@ -1396,8 +1411,14 @@ nsn="$(ns_run "$NS_M" 0 --top 8 --no-classify)"
 check "11797: control: --no-classify reads nothing live" "" "$(ns_reads)"
 has "11797: control: --no-classify prints LOCAL? from the mirror alone" "$nsn" "LOCAL?	ACME-2002	"
 
-ns_run "$NS_M" 0 --top 8 --classify > /dev/null
+nsc="$(ns_run "$NS_M" 0 --top 8 --classify)"
 [ -s "$NS_SORT_LOG" ] && pass "11797: --classify starts the sorting" || fail "11797: --classify started no sorting"
+check "11797: control: the sorting gives the same ticket hook" hook "$(ns_row "$nsc" ACME-2001 | awk -F'\t' '{print $NF}')"
+for ns_args in "--resume-only --classify" "--classify --resume-only"; do
+    read -r ns_a ns_b <<< "$ns_args"
+    ns_run "$NS_M" 0 --top 8 "$ns_a" "$ns_b" > /dev/null
+    check "11797: $ns_args neither sorts nor reads live" "|" "$(cat "$NS_SORT_LOG")|$(ns_reads)"
+done
 
 ns_mirror series
 mk ACME-2101 "To Do" Medium '[]' '["v1.0.1"]' '[]' "head" "Edit scripts/lib/ns-x.sh only."
@@ -1410,6 +1431,11 @@ has "11797: a ticket that joins a series sets its hook; a live Done one does not
     "SERIES	LOCAL	ACME-2101,ACME-2103	Medium	v1.0.1	files=scripts/lib/ns-x.sh,scripts/hooks/ns-join.sh	hook"
 has "11797: the live Done joiner is dropped with its live status" "$nss" "# drop ACME-2102 live status Done"
 check "11797: a ticket that cannot join a full list is not read" "ACME-2101,ACME-2102,ACME-2103" "$(ns_reads)"
+
+printf 'ACME-2101 !\n' > "$NS_STATUS"
+nsq="$(ns_run "$M" 1 --top 1 --dispositions)"
+has "11797: a series with one unreadable ticket prints LOCAL?" "$nsq" "SERIES	LOCAL?	ACME-2101,ACME-2102,ACME-2103	"
+has "11797: and its dispositions say so" "$nsq" "# disposition ACME-2103 listed SERIES ACME-2101?"
 
 ns_mirror hookhead
 mk ACME-2111 "To Do" Medium '[]' '["v1.0.1"]' '[]' "hook head" "Edit scripts/hooks/ns-head.sh only."

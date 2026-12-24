@@ -196,7 +196,7 @@
 # BLOCKED is never lifted: the drop carries its reason.
 #
 # Classification: none in a plain run; a ticket about to print as a fresh row is read live once: not To Do it drops as
-# `live status <status>` (the next candidate takes the slot), To Do prints LOCAL, unreadable LOCAL?. Files under scripts/hooks/
+# `live status <status>` (the next candidate takes the slot), To Do prints LOCAL, unreadable LOCAL? (read it in Jira before you launch it); `# source row_reads=<n>` counts these reads. Files under scripts/hooks/
 # give the row or its series `hook` (the worker needs the hook-integrity bypass launch). --classify runs scripts/lanes/cloud-route.mjs
 # --classify-only instead (the gates of /cloud-route): CLOUD-OK prints CLOUD, LOCAL-NATIVE LOCAL, HOOK-BYPASS LOCAL with `hook`,
 # BLOCKED drops. --no-classify reads nothing live and prints LOCAL?. A row that writes nothing ends in `proof` and never carries `hook`.
@@ -279,7 +279,7 @@ while [ "$#" -gt 0 ]; do
         --why-ticket) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; why_ticket="$2"; shift 2 ;;
         --body-file) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; body_file="$2"; shift 2 ;;
         --workers-dir) workers="${2:-}"; shift 2 || exit 2 ;;
-        --resume-only) resume_only=1; classify=0; live=0; shift ;;
+        --resume-only) resume_only=1; shift ;;
         --owners) owners="${2:-}"; owners_set=1; shift 2 || exit 2 ;;
         --top) top="${2:-}"; top_set=1; shift 2 || exit 2 ;;
         --mirror) mirror="${2:-}"; shift 2 || exit 2 ;;
@@ -297,6 +297,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 [ "$queue" = 0 ] || [ "$resume_only" = 0 ] || nd_usage
+[ "$resume_only" = 0 ] || { classify=0; live=0; }
 if [ -n "$why_ticket" ]; then
     [[ "$why_ticket" =~ ^[A-Z]+-[0-9]+$ ]] || nd_usage
     [ "$nd_list_flags" = 0 ] || nd_usage
@@ -1417,29 +1418,62 @@ live_on = not gh_stale and (bool(jira_cmd) or (os.environ.get('ND_LIVE') == '1' 
 if why_key and os.environ.get('ND_LIVE') != '1':
     live_on = False
 live_cache = {}
+LIVE_BATCH, LIVE_BATCH_S = 8, 40
 
-def jira_argv(key):
+def jira_argv(*keys):
     if jira_cmd:
-        return [jira_cmd, 'get', key]
+        return [jira_cmd, 'get', *keys]
     common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=repo, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
-    return ['node', os.path.join(os.path.dirname(common), 'scripts/jira/dist/index.js'), 'get', key]
+    return ['node', os.path.join(os.path.dirname(common), 'scripts/jira/dist/index.js'), 'get', *keys]
+
+def jira_env(key):
+    return dict(os.environ, JIRA_PROJECT_KEY=os.environ.get('JIRA_PROJECT_KEY', key.split('-')[0]))
+
+def status_of(key, head):
+    cols = head.split('\t')
+    return cols[2].strip() if len(cols) >= 3 and cols[0] == key else None
 
 def live_read(key):
     try:
-        r = subprocess.run(jira_argv(key), capture_output=True, text=True, timeout=20, check=True, env=dict(os.environ, JIRA_PROJECT_KEY=os.environ.get('JIRA_PROJECT_KEY', key.split('-')[0])))
-        cols = (r.stdout.splitlines() or [''])[0].split('\t')
-        return cols[2].strip() if len(cols) >= 3 and cols[0] == key else None
+        r = subprocess.run(jira_argv(key), capture_output=True, text=True, timeout=20, check=True, env=jira_env(key))
+        return status_of(key, (r.stdout.splitlines() or [''])[0])
     except (OSError, subprocess.SubprocessError):
         return None
+
+def live_read_batch(keys):
+    """{key: status, or None when unreadable}. One process reads several keys and stops at the first it cannot read,
+    so the keys behind that one go into the next process; the whole batch has LIVE_BATCH_S seconds. A Jira CLI built
+    before the batch form is asked key by key."""
+    got, left, end = dict.fromkeys(keys), list(keys), time.monotonic() + LIVE_BATCH_S
+    while len(left) > 1:
+        try:
+            out = subprocess.run(jira_argv(*left), capture_output=True, timeout=max(end - time.monotonic(), 0.1), env=jira_env(left[0])).stdout
+        except (OSError, subprocess.SubprocessError):
+            return got
+        if not out.startswith(b'\x1ebatch\n'):
+            break
+        at = len(b'\x1ebatch\n')
+        while left:
+            head = re.compile(rb'\x1e(\S+) (\d+)\n').match(out, at)
+            if not head or head.group(1) != left[0].encode() or head.end() + int(head.group(2)) > len(out):
+                break
+            at = head.end() + int(head.group(2))
+            key = left.pop(0)
+            got[key] = status_of(key, out[head.end():at].decode('utf-8', 'replace').split('\n')[0])
+        left = left[1:]
+    got.update((k, live_read(k)) for k in left)
+    return got
 
 def live_fetch(keys):
     fresh = sorted({k for k in keys if k not in live_cache})
     if not (live_on and fresh):
         return
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(8, len(fresh))) as pool:
-        for k, st in zip(fresh, pool.map(live_read, fresh)):
-            live_cache[k] = st
+    size = 1 if jira_cmd else LIVE_BATCH
+    chunks = [fresh[at:at + size] for at in range(0, len(fresh), size)]
+    with ThreadPoolExecutor(max_workers=min(8, len(chunks))) as pool:
+        for part in pool.map(live_read_batch, chunks):
+            live_cache.update(part)
 
 UNREADABLE = '\0unreadable'
 
@@ -1479,7 +1513,8 @@ else:
                + [b for i in issues.values() if i['status'] in ('To Do', 'In Progress', 'In Review', 'IN CI') and i['type'] not in ('Epic', 'Sub-task')
                   for b in i['blocked_by']]
                + [b for i in issues.values() if family_candidate(i) for b in i['blocked_by']])  # a SERIES FAMILY member's blockers
-print('# source live_reads=%d' % len(live_cache))
+blocker_reads = len(live_cache)
+print('# source live_reads=%d' % blocker_reads)
 skipped_platform = []
 withheld_unreadable = []
 def role_of(i):
@@ -3224,12 +3259,12 @@ def join_series(i, lane, c):
     s['keys'].append(i['key'])
     s['files'] += [f for f in i['files'] if f not in s['files']]
     s['hook'] = s['hook'] or hook_mark(i, c)
-    s['lane'] = 'LOCAL?' if lane == 'LOCAL?' else 'LOCAL'  # a series is native-only: a CLOUD member makes it LOCAL
+    s['lane'] = 'LOCAL?' if 'LOCAL?' in (lane, s['lane']) else 'LOCAL'  # a series is native-only: a CLOUD member makes it LOCAL
     picked.extend((f, i['key']) for f in i['files'])
     emitted.append(i)
     series_of[i['key']] = h
     for k in s['keys']:
-        lane_of[k] = 'SERIES ' + h
+        lane_of[k] = 'SERIES ' + h + ('?' if s['lane'] == 'LOCAL?' else '')
     return True
 
 def intake_keys():
@@ -3349,6 +3384,10 @@ held_back = []
 def stale_field():
     return ['stale-gh'] if gh_stale else []
 
+def row_reads_line():
+    if live_rows:
+        print('# source row_reads=%d' % (len(live_cache) - blocker_reads))
+
 def stale_tail():
     if gh_stale:
         print('# stale-gh rows=%d skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=%s' % (len(emitted), snap_note))
@@ -3457,6 +3496,8 @@ def emit_stackable():
     ok = [t for t in stackable_rows if not proof_refuse(t[0])]
     if classified:
         classify_new([t[0] for t in ok])
+    elif live_rows:
+        live_fetch([t[0]['key'] for t in ok])
     for i, row, reason in ok:
         if row_class(i) is None:
             continue
@@ -3582,6 +3623,7 @@ if pool_only:
     warn_missing()
     if not resume_only:
         drop_summary()
+    row_reads_line()
     stale_tail()
     fill_order_header()
     print_queue()
@@ -3606,6 +3648,7 @@ warn_missing()
 drop_summary()
 if os.environ.get('ND_DISPO') == '1':
     print_intake(intake_keys())
+row_reads_line()
 stale_tail()
 fill_order_header()
 print_queue()
