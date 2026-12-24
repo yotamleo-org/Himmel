@@ -1575,7 +1575,7 @@ tree_claim() {
     fi
     if [ ! -d "$wt" ] || ! grep -qxF "worktree $wt" <<<"$list"; then
         if [ -n "$ONLY_TARGET" ]; then
-            echo "ERR clean-garden: --only $ONLY_TARGET is not a registered worktree (another prune removed it)" >&2
+            echo "ERR clean-garden: --only $ONLY_TARGET is not a registered worktree (it was removed while this prune was working)" >&2
         else
             log "  gone before its removal: $wt"
         fi
@@ -1583,7 +1583,7 @@ tree_claim() {
     fi
     if [ ! -e "$wt/.git" ]; then
         note_stuck "$wt" "removal failed partway — the tree may be gutted"
-        echo "ERR clean-garden: an earlier removal of $label FAILED PARTWAY — the tree at $wt may be GUTTED (still registered, its .git link is gone). Recover from the primary checkout: 1) git -C '$PRIMARY_WORKTREE' worktree prune  2) make sure '$wt' is empty or removed  3) git -C '$PRIMARY_WORKTREE' worktree add it again" >&2
+        echo "ERR clean-garden: $label is still registered but its .git link is gone: a removal FAILED PARTWAY and the tree at $wt may be GUTTED. Recover from the primary checkout: 1) git -C '$PRIMARY_WORKTREE' worktree prune  2) make sure '$wt' is empty or removed  3) add the worktree again with git -C '$PRIMARY_WORKTREE' worktree add" >&2
         FAILED=$((FAILED+1)); return 1
     fi
     return 0
