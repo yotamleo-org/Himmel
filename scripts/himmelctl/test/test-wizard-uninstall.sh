@@ -415,7 +415,7 @@ printf '{"providers":{}}\n' > "$hJ/.hermes/auth.json"
 printf '{}\n' > "$hJ/.claude/settings.json"
 printf '%s\n' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":["hermes"],"lanesMeaningful":true,"alwaysOn":false}' > "$cacheJ/install-profile.json"
 printf '%s\n' '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"hermes-checkout":{"enabled":true,"overrides":{}},"hermes-lanes":{"enabled":true,"overrides":{}}}}}}' > "$cacheJ/state.json"
-snapJ() { (cd "$hJ/.hermes" && find . -printf '%p %y %m\n' | sort && find . -type f -exec sha256sum {} + | sort); }
+snapJ() { (cd "$hJ/.hermes" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort && find . -type f -exec cksum {} + | sort); }
 beforeJ=$(snapJ)
 for _mode in --dry-run --yes; do
   set +e
