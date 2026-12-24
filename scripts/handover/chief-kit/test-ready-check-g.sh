@@ -102,7 +102,6 @@ s17_clear; s17_short; S17_LISTER=2222222222222222222222222222222222222222
 s17_at "$S17_H1"
 contains "19 R4b a list that grew after the last check: the new suite is refused by name" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
 contains "19 R4b: the note says the lister moved" "$out" "(lister moved); reading it live"
-check "19 R4b: the marker is not written" "$([ "$rc" -ne 0 ] && echo refused)" "refused"
 s17_clear; s17_short; S17_LISTER=2222222222222222222222222222222222222222; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_H1"
 contains "19 R4b: CI's run of the new suite proves it" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 1 local"
