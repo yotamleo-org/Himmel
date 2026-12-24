@@ -180,7 +180,7 @@ has '^| yotamleo/current@dev | fork-behind | behind=2 ahead=0 | owner/current@tr
 has '^| yotamleo-org/effective-html@main | fork-behind | behind=2 ahead=0 | plannotator/effective-html@main | none: another branch of yotamleo-org/effective-html is HELD, so no sync and no use-upstream until the hold lifts |' "$b" "fork-behind: a held branch keeps its fork, never use-upstream or a sync"
 rm -f "$two"
 
-words="$(mktemp "${TMPDIR:-/tmp}/fork-drift-words.XXXXXX")" || exit 1
+words="$(mktemp "${two%/*}/fork-drift-words.XXXXXX")" || exit 1
 cat > "$words" <<'RPT'
 == model wording (registry ids and prompting guides) ==
   claude-opus-9-9: DRIFT    (new model id in scripts/lanes/lanes.json; family opus; 2 wording sites to re-check)

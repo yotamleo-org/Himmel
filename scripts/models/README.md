@@ -76,7 +76,8 @@ sentence states no behaviour, add a `not_claims[]` row instead, with `file`,
 `anchor` and `why`. A `not_claims[]` row whose line is gone fails too.
 
 The check reads one line at a time and looks for set phrases. It does not see a
-claim that names no version, or one that wraps over two lines.
+claim that names no version, or one that wraps over two lines. It reads tracked
+files only, so `git add` a new page before a local run.
 
 ## Drift
 
