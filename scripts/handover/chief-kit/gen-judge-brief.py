@@ -643,6 +643,12 @@ done
 '''
 
 
+SUPERSEDABLE_CAUSES = (
+    'ci', 'outside-code', 'authority',
+    'thin-question',
+)
+
+
 def resolve_supersedes(s):
     """The records the re-judge supersedes: [(qid, path, name, sha256)], refusing unless each named qid holds a
     NO-GO for the PR at the head and every one of them carries a ci, outside-code, authority or thin-question cause; an
@@ -666,7 +672,7 @@ def resolve_supersedes(s):
             die('supersedes: %s holds no NO-GO for head %s on PR %s, so there is nothing to supersede'
                 % (q, s['head'], s['pr']))
         for _, path, name, sha, cause in mine:
-            if cause not in ('ci', 'outside-code', 'authority', 'thin-question'):
+            if cause not in SUPERSEDABLE_CAUSES:
                 die('supersedes: the NO-GO of %s in %s has cause %s: only a ci, outside-code, authority or thin-question '
                     'NO-GO can be superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
             auth = auth or cause == 'authority'

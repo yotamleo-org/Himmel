@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: gen-judge-brief.py writes a second judge's brief for a signed thin-question NO-GO at the head and pins that record, the merge gate accepts a newer signed GO carrying the pin, and a defect or a missing cause is still refused.
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-judge-brief.py::if cause not in ('ci', 'outside-code', 'authority', 'thin-question'):
+# mutate: scripts/handover/chief-kit/gen-judge-brief.py::    'thin-question',
 # not-shown: a live judge subagent (https://docs.claude.com/en/docs/claude-code/sub-agents) or write-verdict.sh writing the second verdict; the GO record is built here and signed with a scratch key
 set -uo pipefail
 umask 077
@@ -9,12 +9,14 @@ umask 077
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
-tree="$(pwd -P)"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY
 w=$(mktemp -d "${TMPDIR:?}/judge13482.XXXXXX") || exit 2 # prim-ok: scratch home, verdicts and signing key for one run
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/handovers" || exit 2
+mkdir -p "$w/home" "$w/handovers" "$w/repo/scripts" "$w/repo/docs" || exit 2
+cp -R scripts/lib scripts/handover scripts/lanes scripts/qa "$w/repo/scripts/" && cp -R docs/handover "$w/repo/docs/" || exit 2
+tree="$w/repo"
 export HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=u
+git init -q -b main "$tree" && cd "$tree" || exit 2
 # shellcheck source=scripts/lib/go-gate.sh
 . scripts/lib/go-gate.sh || exit 2
 # shellcheck source=scripts/lib/handover-path.sh
