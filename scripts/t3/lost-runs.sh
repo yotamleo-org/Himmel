@@ -364,9 +364,11 @@ def send(row):
         done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["thread"], "-"],
                               input=text_for(row), capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
+        print(f"lost-runs: the message to {row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
         return "unknown"
     if done.returncode == 0:
         return "sent"
+    print(f"lost-runs: no message to {row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
     if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
