@@ -7,7 +7,7 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$HERE/../.." && pwd)"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_BUCKET_DIR GH_CMD GIT_DIR GIT_WORK_TREE HIMMELCTL_CACHE_DIR 2>/dev/null || true
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_BUCKET_DIR GH_CMD GIT_DIR GIT_WORK_TREE HIMMELCTL_CACHE_DIR HIMMEL_STATE_NOW 2>/dev/null || true
 
 T="$(mktemp -d -t line-board-test.XXXXXX)" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -182,6 +182,7 @@ two_commits fix/proj-36-pr-gone; verdict j36 GO "$HEAD_" - fix/proj-36-pr-gone; 
 two_commits fix/proj-37-deleted; verdict j37 GO "$HEAD_" - fix/proj-37-deleted; g update-ref -d refs/heads/fix/proj-37-deleted
 g update-ref refs/heads/fix/proj-38-in-main "$BASE"; verdict j38 GO "$BASE" - fix/proj-38-in-main
 two_commits fix/proj-39-long-ago; verdict j39 GO "$HEAD_" - fix/proj-39-long-ago 7200
+two_commits fix/proj-49-just-outside; verdict j49 GO "$HEAD_" - fix/proj-49-just-outside 4321
 printf '%s\n' "$GH" > "$STUB_GH_JSON"
 
 cat > "$T/seed.mjs" <<'SEED'
@@ -278,7 +279,7 @@ same "GO at an older head" "$(branch_row fix/proj-33-older | cut -f1)" NEW-HEAD
 same "held ticket" "$(branch_row fix/proj-4-held-branch | cut -c1-18)" "WAIT"$'\t'"operator hold"
 same "unsigned GO" "$(branch_row fix/proj-35-unsigned | cut -f1)" UNKNOWN
 same "a judge reads the tip" "$(branch_row fix/proj-40-asked)" "WAIT"$'\t'"judge j40b started 15 min ago (fix/proj-40-asked)"
-for gone in 36-pr-gone 37-deleted 38-in-main 39-long-ago; do same "no row for $gone" "$(grep -c "proj-$gone" <<< "$OUT")" 0; done
+for gone in 36-pr-gone 37-deleted 38-in-main 39-long-ago 49-just-outside; do same "no row for $gone" "$(grep -c "proj-$gone" <<< "$OUT")" 0; done
 
 echo "== ready-check"
 export STUB_READY_RC=0 STUB_READY_TEXT='READY-CHECK PASS'
@@ -325,6 +326,7 @@ none_moves "no database"
 case "$OUT" in *"no database at"*) ok "it names the missing database" ;; *) bad "the missing database is not named: $OUT" ;; esac
 STUB_GH_FAIL=1 board
 row 101 UNKNOWN "GitHub was not readable"
+same "no GitHub: a branch may have a PR by now" "$(branch_row fix/proj-31-tip)" "UNKNOWN"$'\t'"GitHub was not readable (fix/proj-31-tip)"
 mkdir -p "$T.root/u/himmel"; : > "$T.root/u/himmel/verdicts"
 HANDOVER_DIR="$T.root" board
 rm -rf "$T.root"
