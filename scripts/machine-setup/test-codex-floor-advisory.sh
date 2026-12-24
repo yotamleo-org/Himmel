@@ -39,6 +39,7 @@ adv() {
 }
 
 expect "no codex: skipped, exit 0" 0 "skipped: no codex" env -i HOME="$T/home" PATH="$T/nocodex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A"
+expect "a codex named by CODEX_BIN counts though none is on PATH" 0 "NOT INSTALLED" env -i HOME="$T/home" PATH="$T/nocodex" CODEX_BIN="$T/bin/codex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A"
 expect "floor missing: names it and the sudo command, exit 0" 0 "NOT INSTALLED" adv "$T/none"
 out="$(adv "$T/none" 2>&1)"
 if grep -qF "sudo install -d -m 0755 /etc/codex && sudo install -m 0644" <<< "$out" && grep -qF "codex-requirements.toml" <<< "$out"; then ok "missing floor prints the one-line root install"; else bad "no install command: $out"; fi
@@ -51,6 +52,19 @@ expect "--strict fails a drifted floor" 1 "DIFFERS" adv "$T/drift" --strict
 expect "--strict passes an installed floor" 0 "INSTALLED" adv "$T/floor" --strict
 expect "--strict still skips when codex is absent" 0 "skipped: no codex" env -i HOME="$T/home" PATH="$T/nocodex" HIMMEL_PATH="$REPO" HIMMEL_CODEX_FLOOR_DIR="$T/none" "$(command -v bash)" "$A" --strict
 expect "unknown argument is refused" 2 "unknown argument" adv "$T/none" --nope
+
+mkdir -p "$T/sp repo/scripts"
+ln -s "$REPO/scripts/codex" "$T/sp repo/scripts/codex"
+expect "a checkout path with a space is quoted for the shell" 0 'sp\ repo/scripts/codex/verify-codex-floor-live.sh' env -i HOME="$T/home" PATH="$T/bin:$T/nocodex" HIMMEL_PATH="$T/sp repo" HIMMEL_CODEX_FLOOR_DIR="$T/drift" "$(command -v bash)" "$A"
+
+mkdir -p "$T/rootonly"
+cp "$T/floor/requirements.toml" "$T/rootonly/requirements.toml"
+chmod 000 "$T/rootonly/requirements.toml"
+if [ -r "$T/rootonly/requirements.toml" ]; then
+  echo "SKIP - unreadable floor file row (this user can read a mode 000 file)"
+else
+  expect "an unreadable floor file is not called different" 0 "CANNOT BE READ" adv "$T/rootonly"
+fi
 
 mkdir -p "$T/closed" "$T/dangling"
 cp "$T/drift/requirements.toml" "$T/closed/requirements.toml"

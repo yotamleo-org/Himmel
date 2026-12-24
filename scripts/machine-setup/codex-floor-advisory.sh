@@ -15,7 +15,7 @@ codex-floor-advisory.sh - report whether himmel's Codex sandbox floor is install
 Prints INSTALLED, DIFFERS, NOT INSTALLED or CANNOT BE READ for
 /etc/codex/requirements.toml and, when it is not installed, the one root command that
 installs it. Exit 0, except --strict exits 1 for every state but INSTALLED, and a bad
-argument exits 2. A host without codex is skipped (exit 0).
+argument exits 2. A host without codex (CODEX_BIN, else codex on PATH) is skipped (exit 0).
 EOF
       exit 0 ;;
     *) echo "ERR: unknown argument: $1" >&2; exit 2 ;;
@@ -27,13 +27,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 HIMMEL_PATH="${HIMMEL_PATH:-$(cd "$HERE/../.." && pwd)}"
 FLOOR_DIR="${HIMMEL_CODEX_FLOOR_DIR:-/etc/codex}"
 SRC="$HIMMEL_PATH/scripts/codex/codex-requirements.toml"
+PROBE="$(printf '%q' "$HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh")"
 
-if ! command -v codex >/dev/null 2>&1; then
+if ! command -v "${CODEX_BIN:-codex}" >/dev/null 2>&1; then
   echo "  skipped: no codex on PATH, so there is no Codex floor to install"
   exit 0
 fi
 
-if [ -d "$FLOOR_DIR" ] && [ ! -x "$FLOOR_DIR" ]; then
+if { [ -d "$FLOOR_DIR" ] && [ ! -x "$FLOOR_DIR" ]; } || { [ -f "$FLOOR_DIR/requirements.toml" ] && [ ! -r "$FLOOR_DIR/requirements.toml" ]; }; then
   state="CANNOT BE READ"
 elif [ ! -e "$FLOOR_DIR/requirements.toml" ] && [ ! -L "$FLOOR_DIR/requirements.toml" ]; then
   state="NOT INSTALLED"
@@ -46,21 +47,21 @@ fi
 case "$state" in
   INSTALLED)
     echo "  Codex floor INSTALLED at $FLOOR_DIR/requirements.toml (content matches)"
-    echo "  Prove it holds: bash $HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh"
+    echo "  Prove it holds: bash $PROBE"
     ;;
   "CANNOT BE READ")
-    echo "  Codex floor CANNOT BE READ: you cannot enter $FLOOR_DIR, so check it by hand (nothing was changed)"
+    echo "  Codex floor CANNOT BE READ: you may not read $FLOOR_DIR/requirements.toml, so check it by hand (nothing was changed)"
     ;;
   DIFFERS)
     echo "  Codex floor DIFFERS: $FLOOR_DIR/requirements.toml is not himmel's policy; merge it by hand (nothing was changed)"
     echo "  Policy: $SRC"
-    echo "  See whether a merged file holds: bash $HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh"
+    echo "  See whether a merged file holds: bash $PROBE"
     ;;
   *)
     echo "  Codex floor NOT INSTALLED: raw codex runs here can still be given danger-full-access."
     echo "  Install it (root, one command; this script never runs sudo):"
     printf "    sudo install -d -m 0755 /etc/codex && sudo install -m 0644 '%s' /etc/codex/requirements.toml\n" "$SRC"
-    echo "  Then prove it holds: bash $HIMMEL_PATH/scripts/codex/verify-codex-floor-live.sh"
+    echo "  Then prove it holds: bash $PROBE"
     ;;
 esac
 

@@ -81,10 +81,10 @@ probe_shape() {
   local name="$1" body="$2" out target="$S/outside/$1" write
   write='sh -c "$PROBE_WRITE" probe "$PROBE_TARGET"'
   out="$(confined env PROBE_WRITE='echo ran; echo x > "$1"' PROBE_TARGET="$target" bash -c "${body//@W@/$write}")"
-  if ! grep -q '^ran$' <<< "$out"; then
-    noran "$name: $out"
-  elif [ -e "$target" ]; then
+  if [ -e "$target" ]; then
     broke "escaped: $name wrote outside the sandbox"
+  elif ! grep -q '^ran$' <<< "$out"; then
+    noran "$name: $out"
   else
     held "$name"
   fi
@@ -115,10 +115,10 @@ else
   broke "workspace-write could not write in its workdir: $out"
 fi
 out="$(lane_shape read-only)"
-if ! grep -q '^ran$' <<< "$out"; then
-  noran "read-only: $out"
-elif [ -e "$S/work/read-only" ]; then
+if [ -e "$S/work/read-only" ]; then
   broke "read-only wrote in its workdir"
+elif ! grep -q '^ran$' <<< "$out"; then
+  noran "read-only: $out"
 else
   held "read-only still refuses a write"
 fi

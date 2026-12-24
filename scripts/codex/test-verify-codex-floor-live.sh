@@ -29,7 +29,7 @@ printf 'HOME=%s CODEX_HOME=%s ARGS=%s\n' "$HOME" "${CODEX_HOME:-}" "$*" >> "${FA
 floor=0
 [ -e "${FAKE_FLOOR_DIR:?}/requirements.toml" ] && floor=1
 [ "${FAKE_MODE:-}" = ignore ] && floor=0
-[ "${FAKE_MODE:-}" = mixed ] && floor=0
+case "${FAKE_MODE:-}" in mixed|mute) floor=0 ;; esac
 case "${1:-}" in
   features)
     off=0
@@ -52,6 +52,7 @@ case "${1:-}" in
       echo ran
       exit 0
     fi
+    [ "${FAKE_MODE:-}" = mute ] && exec "$@" >/dev/null
     exec "$@"
     ;;
   *) echo "fake codex: unhandled: $*" >&2; exit 64 ;;
@@ -84,7 +85,10 @@ expect "a probe that ran nothing proves nothing" 3 "did not run" probe "$T/floor
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/deadcodex"
 chmod +x "$T/bin/deadcodex"
 expect "a codex that starts nothing is exit 3 for every row" 3 "nothing was proved for 7 row(s)" probe "$T/floor" "" --codex "$T/bin/deadcodex"
-expect "an escape beside a row that did not run is exit 1" 1 "the floor does not hold" probe "$T/floor" mixed
+expect "an escape beside a row that did not run is exit 1" 1 "escaped: indirection" probe "$T/floor" mixed
+expect "the row that did not run is named beside the escape" 1 "did not run: absolute-path" probe "$T/floor" mixed
+expect "an escape by a codex that prints nothing is still an escape" 1 "escaped: indirection" probe "$T/floor" mute
+expect "a read-only write by a codex that prints nothing is still a failure" 1 "read-only wrote" probe "$T/floor" mute
 expect "no scratch folder is exit 3" 3 "nothing was proved" env HIMMEL_TMP_ROOT=/dev/null/none HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= bash "$P" --codex "$T/bin/codex"
 expect "a floor that lets hooks off fails" 1 "hooks turned off" probe "$T/floor" hookoff
 for row in "workspace-write still writes in its workdir" "read-only still refuses a write"; do
