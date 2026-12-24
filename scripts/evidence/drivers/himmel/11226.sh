@@ -29,7 +29,7 @@ const stub = (pools) => (cmd, args, opts = {}) => {
 const ids = ['gemini-4-neon', 'claude-opus-5-5', 'claude-sonnet-5-5'];
 const read = (pools) => {
   const s = runBankStatus('/x', {}, reg, stub(pools), { probeGemini: true });
-  return ids.map((id) => id + '=' + s.get(id)?.guardState).join(' ');
+  return ids.map((id) => id + ' ' + s.get(id)?.guardState).join(', ');
 };
 console.log('claude pool empty: ' + read({ [G]: 'ADMIT', [C]: 'EMPTY' }));
 console.log('gemini pool empty: ' + read({ [G]: 'EMPTY', [C]: 'ADMIT' }));
@@ -39,7 +39,7 @@ JS
 echo "1. bank status per pool"
 out="$(node "$w/check.mjs" "$tree" 2>&1)" || { echo "$out"; fail "the bank status probe did not run"; }
 echo "$out"
-echo "$out" | grep -qx 'claude pool empty: gemini-4-neon=funded claude-opus-5-5=spent claude-sonnet-5-5=spent' || fail "an empty Claude pool did not refuse only the Claude models"
-echo "$out" | grep -qx 'gemini pool empty: gemini-4-neon=spent claude-opus-5-5=funded claude-sonnet-5-5=funded' || fail "an empty Gemini pool did not refuse only the Gemini models"
-echo "$out" | grep -qx 'both full:         gemini-4-neon=funded claude-opus-5-5=funded claude-sonnet-5-5=funded' || fail "full pools did not admit"
+echo "$out" | grep -qx 'claude pool empty: gemini-4-neon funded, claude-opus-5-5 spent, claude-sonnet-5-5 spent' || fail "an empty Claude pool did not refuse only the Claude models"
+echo "$out" | grep -qx 'gemini pool empty: gemini-4-neon spent, claude-opus-5-5 funded, claude-sonnet-5-5 funded' || fail "an empty Gemini pool did not refuse only the Gemini models"
+echo "$out" | grep -qx 'both full:         gemini-4-neon funded, claude-opus-5-5 funded, claude-sonnet-5-5 funded' || fail "full pools did not admit"
 echo "EVIDENCE-CLAIM holds"
