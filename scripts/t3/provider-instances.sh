@@ -482,8 +482,9 @@ ac_switch() (
             || jq -e '.handover.mode == "inline"' "${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/install-profile.json" >/dev/null 2>&1 \
             || return 2
         for settings in "$HOME/.claude/settings.json" "$claude/settings.json"; do
+            [ -d "${settings%/*}" ] || return 2
             { [ ! -e "$settings" ] && [ ! -L "$settings" ]; } \
-                || jq -se 'length == 1 and (.[0].env.HANDOVER_DIR // "") == ""' "$settings" >/dev/null 2>&1 || return 2
+                || jq -se 'length == 1 and (.[0] | type == "object" and (.env.HANDOVER_DIR // "") == "")' "$settings" >/dev/null 2>&1 || return 2
         done
         [ -d handovers ] || return 2
     fi

@@ -1508,6 +1508,10 @@ printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/repo/relative/settings.json
 expect_eq "Wg5 nor when they are in a folder given relative to the caller" "$(g_inline CLAUDE_CONFIG_DIR=relative)" none
 ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
 expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
+ln -s "$G/not-mounted" "$G/away"
+expect_eq "Wg5 nor when their folder is a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/away")" none
+printf 'null\n' > "$G/profile/settings.json"
+expect_eq "Wg5 nor when they hold no object" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
 printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
 expect_eq "Wg5 nor when a second object hides the folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
 printf '{"env":' > "$G/home/.claude/settings.json"
