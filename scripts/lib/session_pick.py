@@ -13,7 +13,8 @@ The checks, in this order:
   5. The dates of all its files: made on FIRST_DAY or later, and changed in the days that are counted. On FIRST_DAY every new session surely
      ran with that hook, so no caller can go below it.
   6. Only for the use text, and only for a session that passed all of the above: a look into every line of its files. The whole session is
-     out when a tool call names something private or ran in a folder with such a name, or when a line cannot be read.
+     out when a tool call or a command typed into the prompt names something private, when a record comes from a folder with such a name, or
+     when a line cannot be read. Other words of the conversation don't leave it out.
 A folder that is left out by 1 or 2 is counted, and nobody looks into it.
 
 Two things cannot be seen from outside: a session that was copied from a marked one has no mark of its own, and a session begun in a/b has the
@@ -51,6 +52,7 @@ MARK = re.compile(r'[A-Za-z0-9-]{1,64}')
 SALUS = re.compile(r'salus|luna-medic|(?<![a-z])phi(?![a-z])', re.I)
 CUT = 200
 LINK = ''
+TYPED = re.compile(r'<(?:bash-input|command-[a-z]+)>.*', re.S)
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FOLDERS = {'salus-name': 'name says private',
@@ -74,7 +76,7 @@ SESSIONS = {'no-id': 'unclear file name',
             'other-days': 'nothing from the counted days',
             'late': 'marked or changed during the run',
             'unreadable': 'a line cannot be read',
-            'names-private': 'a tool call names something private'}
+            'names-private': 'a tool call or a typed command names something private'}
 INSIDE = ('late', 'unreadable', 'names-private')
 
 
@@ -323,15 +325,36 @@ def pieces(value):
             rest += piece
 
 
-def names_private(record):
-    """Does a tool call in this record name something private, or did it run in a folder with such a name?
+def typed(piece):
+    """The commands in one piece of a record that somebody typed into the prompt.
 
-    A record can hold records of a helper, so a tool call counts at any depth. Its id is random and says nothing.
+    Claude Code writes them between marks like <bash-input>, and everything behind such a mark counts, because a command can hold the
+    closing mark itself. A command that waited in the queue can stand without marks: it begins with / or !, or its mode says so.
+    """
+    if isinstance(piece, str):
+        return TYPED.findall(piece)
+    if not isinstance(piece, dict):
+        return []
+    if piece.get('role') == 'user' or piece.get('type') in ('user', 'queue-operation'):
+        parts, every = piece.get('content'), False
+    elif 'commandMode' in piece:
+        parts, every = piece.get('prompt'), piece['commandMode'] not in ('prompt', 'task-notification')
+    else:
+        return []
+    parts = [part.get('text') if isinstance(part, dict) else part for part in (parts if isinstance(parts, list) else [parts])]
+    return [part for part in parts if isinstance(part, str) and (every or part.lstrip().startswith(('/', '!')))]
+
+
+def names_private(record):
+    """Does a tool call or a typed command in this record name something private, or does it come from a folder with such a name?
+
+    A record can hold records of a helper, so both count at any depth. The id of a tool call is random and says nothing.
     """
     texts = [record.get('cwd')]
     for piece in pieces(record):
         if isinstance(piece, dict) and str(piece.get('type')).endswith('tool_use'):
             texts += pieces({key: value for key, value in piece.items() if key != 'id'})
+        texts += typed(piece)
     return any(isinstance(text, str) and SALUS.search(text) for text in texts)
 
 

@@ -547,6 +547,35 @@ class Text(Case):
         self.w.session(self.w.place, 'a word outside a tool call', taken=True, text=line(type='user', message={'content': 'salus'}))
         self.check(sessions={'names-private': len(cases)})
 
+    def test_typed_command_names_something_private(self):
+        def said(content):
+            return line(type='user', message={'role': 'user', 'content': content})
+
+        def waited(mode, prompt):
+            return line(type='attachment', attachment={'type': 'queued_command', 'commandMode': mode, 'prompt': prompt})
+
+        shell = said('<bash-input>cat ../salus/notes</bash-input>')
+        cases = {'shell command': {'text': PLAIN + shell + PLAIN},
+                 'only in a helper': {'helper': shell},
+                 'closing mark missing': {'text': said('<bash-input>cat ../salus/notes')},
+                 'closing mark inside the command': {'text': said('<bash-input>echo "</bash-input>" ../salus</bash-input>')},
+                 'on a second line': {'text': said('<bash-input>cd ..\ncat salus/notes</bash-input>')},
+                 'one of several texts': {'text': said([{'type': 'text', 'text': 'made up'}, {'type': 'text', 'text': '<bash-input>ls salus</bash-input>'}])},
+                 'name of a slash command': {'text': said('<command-name>/salus</command-name><command-args></command-args>')},
+                 'words behind a slash command': {'text': said('<command-name>/read</command-name>\n<command-args>../salus/notes</command-args>')},
+                 'slash command without marks': {'text': said('/read ../salus/notes')},
+                 'record inside a record': {'text': line(type='progress', data={'message': json.loads(shell)})},
+                 'shell command from the queue': {'text': waited('bash', 'cat ../salus/notes')},
+                 'slash command from the queue': {'text': waited('prompt', [{'type': 'text', 'text': ' /read ../salus/notes'}])},
+                 'put into the queue': {'text': line(type='queue-operation', operation='enqueue', content='!cat ../salus/notes')}}
+        for label, more in cases.items():
+            self.left_out_after_a_look(label, **more)
+        plain = said('<bash-input>ls graphics</bash-input>') + said('/read notes') + waited('bash', 'ls') + said([{'type': 'image'}]) + said(None)
+        words = said('a word about salus') + waited('prompt', 'salus') + waited('task-notification', 'salus')
+        self.w.session(self.w.place, 'plain typed commands', taken=True, text=plain)
+        self.w.session(self.w.place, 'words that are no command', taken=True, text=words)
+        self.check(sessions={'names-private': len(cases)})
+
     def test_line_that_cannot_be_read(self):
         cases = {'in the main record': {'text': PLAIN + '{"broken\n' + PLAIN},
                  'only in a helper': {'helper': PLAIN + '{"broken\n'},
@@ -580,7 +609,7 @@ class Text(Case):
         taken, left = self.check(sessions={'names-private': 1})
         text = pick.report(taken, left)
         self.assertIn('use: text\nmain checkout: out\nsessions taken: 1\nsessions left out: 1\n', text)
-        self.assertIn('  a tool call names something private: 1\n', text)
+        self.assertIn('  a tool call or a typed command names something private: 1\n', text)
         self.assertNotIn('a tool call', pick.report(taken, {**left, 'use': 'numbers'}))
 
 
