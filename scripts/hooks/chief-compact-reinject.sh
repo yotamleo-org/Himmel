@@ -189,10 +189,96 @@ extract_section() {
     fi
 }
 
+read -r -d '' T3_LOOKUP <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+import os, re, sqlite3, stat, sys, unicodedata
+
+CHIEF_PROFILES = ("claudeAgent_claude_chief", "claudeAgent_chief")
+
+
+def lookup(sid):
+    home = os.path.expanduser("~")
+    db = os.environ.get("CHIEF_REINJECT_T3_DB") or os.path.join(
+        os.environ.get("T3CODE_HOME") or os.path.join(home, ".t3"), "userdata", "statev2.sqlite")
+    con = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=2.0)
+    try:
+        rows = con.execute(
+            "SELECT p.thread_id, p.provider_thread_id = t.active_provider_thread_id AND t.archived_at IS NULL "
+            "AND t.deleted_at IS NULL, json_extract(t.payload_json, '$.modelSelection.instanceId') "
+            "FROM orchestration_v2_projection_provider_threads p "
+            "LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id "
+            "WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?", (sid,)).fetchall()
+    finally:
+        con.close()
+    if len({r[0] for r in rows}) != 1 or not any(r[1] for r in rows):
+        return "unknown", ""
+    thread, profile = rows[0][0], rows[0][2]
+    if not re.fullmatch(r"[A-Za-z0-9:_%-][A-Za-z0-9:._%-]{0,199}", thread or ""):
+        return "unknown", ""
+    records = os.path.join(home, ".himmel", "state", "thread-docs")
+    entry = os.path.join(records, thread)
+    if not os.path.isdir(records) or thread not in os.listdir(records):
+        return ("no-record" if profile in CHIEF_PROFILES else "silent"), thread
+    if not stat.S_ISREG(os.lstat(entry).st_mode):
+        return "unknown", ""
+    with open(entry, "rb") as fh:
+        path = fh.read(8193).decode("utf-8")
+    path = path[:-1] if path.endswith("\n") else path
+    if len(path) > 4096 or not path.startswith("/") or any(unicodedata.category(c) == "Cc" for c in path):
+        return "unknown", ""
+    return ("doc" if os.path.isfile(path) and os.access(path, os.R_OK) else "gone"), path
+
+
+try:
+    print(" ".join(lookup(sys.argv[1])))
+except (sqlite3.Error, OSError, ValueError):
+    print("unknown ")
+PYEOF
+
+T3_LINE=""
+t3_state_file() {
+    local sid input same found="unknown " kind value first count
+    # shellcheck source=scripts/lib/session-name.sh
+    . "$REPO/scripts/lib/session-name.sh" || return 0
+    sid="$(current_t3_session_id)" || return 0
+    input="$(cat)"
+    same="$(jq -r --arg s "$sid" 'if .session_id != $s then "no" elif .agent_id == null then "yes" else "helper" end' <<<"$input" 2>/dev/null)" || return 0  # swallow-ok: unreadable hook input does not prove whose session this is, so the hook goes on as before
+    case "$same" in yes|helper) ;; *) return 0 ;; esac
+    if [ "$same" = yes ] && command -v python3 >/dev/null 2>&1; then
+        found="$(python3 -I -c "$T3_LOOKUP" "$sid")" || found="unknown "
+    fi
+    kind="${found%% *}" value="${found#* }"
+    case "$kind" in
+        doc)
+            DOC="$value"
+            DOC_TEXT="$(cat "$value")"
+            first="$(section_start "## Live state")"
+            if [ -n "$first" ]; then
+                count="$(extract_section "## Live state" | wc -l | tr -d ' ')"
+                printf 'You have just compacted. Your state file is %s. Read it whole before any other action; its Live state starts at line %d and has %d lines.\n' "$value" "$first" "$count"
+            else
+                printf 'You have just compacted. Your state file is %s. Read it whole before any other action.\n' "$value"
+            fi
+            exit 0 ;;
+        gone)
+            printf 'You have just compacted. Your state file on record is %s, but it is gone or cannot be read. Find it before any other action, then set the record again.\n' "$value"
+            exit 0 ;;
+        no-record)
+            T3_LINE="You have just compacted. This thread has no state file on record. Read your relaunch note or your chief's last order before any other action, then set the record: bash scripts/handover/chief-kit/thread-doc.sh set --thread $value --doc <absolute path>" ;;
+        silent) ;;
+        *)
+            T3_LINE="You have just compacted. No state file can be named for this thread. Read your relaunch note or your chief's last order before any other action." ;;
+    esac
+}
+t3_state_file
+
 resolve_chief_doc
 _rc=$?
 if [ "$_rc" -ne 0 ]; then
-    [ -n "$_REINJECT_WARN" ] && printf '%s\n' "$_REINJECT_WARN"
+    if [ -n "$_REINJECT_WARN" ]; then
+        printf '%s\n' "$_REINJECT_WARN"
+    elif [ -n "$T3_LINE" ]; then
+        printf '%s\n' "$T3_LINE"
+    fi
     exit 0
 fi
 DOC="$_RESOLVED_DOC"
