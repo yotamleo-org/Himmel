@@ -167,6 +167,7 @@ for b in "$D1" "$D2"; do
     has "$(basename "$b") names the graph-qmd: Results bullet" "$BD" "graph-qmd: <what each returned and whether used>"
     lacks "$(basename "$b") leaves no <topic> placeholder" "$BD" "<topic>"
     lacks "$(basename "$b") leaves no <symbol> placeholder" "$BD" "<symbol>"
+    has "12452: $(basename "$b") carries the report-fault command" "$BD" "scripts/handover/chief-kit/report-fault.sh --kind <kind> --surface <name> --summary \"<one line>\" --ticket $KP-900"
 done
 has "brief 1 defaults the notes query to the title" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'query -c luna "a plain fix"'
 has "brief 1 defaults the graph symbol to the first Writes path" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'worker-graph.sh explain "scripts/x/"'
