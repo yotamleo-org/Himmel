@@ -3278,6 +3278,24 @@ out="$(c131_run)"
 if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
+echo "== C23: a partial scan is WARN, and only a parallel run sets the budget =="
+t="$(mktemp -d -t c23p.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
+ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
+# shellcheck disable=SC2016
+printf '%s\n' 'echo "${UNLANDED_BUDGET_SECS:-unset}" >> "$BUDGET_SEEN"' 'printf "PARTIAL 3 9\n"' > "$t/root/scripts/unlanded-work.sh"
+c23_partial() { env -u UNLANDED_BUDGET_SECS CLAUDE_DIR="$t/claude" HOME="$t/home" BUDGET_SEEN="$t/seen" DOCTOR_UNLANDED_DIR="$t/root" "$@" 2>&1 < /dev/null; }
+out="$(c23_partial bash "$DOC" --root "$t/root" --only C23 --no-color)"
+if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time, not judged healthy: looked at 3 of 9' && ! grepq "$out" 'OK   C23' && [ "$(cat "$t/seen")" = unset ]; then pass "C23 alone: no budget set, a PARTIAL answer -> WARN"; else fail "C23 partial -> seen=$(cat "$t/seen" 2>/dev/null); $(printf '%s' "$out" | grep C23)"; fi
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    : > "$t/seen"
+    out="$(c23_partial HIMMEL_DOCTOR_HEAVY_TIMEOUT=30 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color)"
+    if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time' && grep -qx 20 "$t/seen"; then pass "C23 in a full run gets two thirds of the bound"; else fail "C23 budget -> seen=$(cat "$t/seen"); $(printf '%s' "$out" | grep C23)"; fi
+else
+    echo "  SKIP: heavy budget — no timeout binary"
+fi
+rm -rf "$t"
+
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="
 c13_src="$(sed -n '/^check_c13()/,/^}/p' "$DOC")"
 if grepq "$c13_src" 'emit INFO C13-plugin-hooks "served'; then fail "C13 still emits INFO for a stale pin"; else pass "C13 stale pin is not an INFO"; fi
