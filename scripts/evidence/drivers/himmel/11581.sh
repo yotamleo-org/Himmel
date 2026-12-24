@@ -2,6 +2,7 @@
 # evidence: the doctor warns once a RAM-disk /tmp is above 50% full and says those files use memory, and keeps the 80% limit for a disk or a type it cannot read
 # verify: fix
 # mutate: scripts/himmel-doctor.sh::tmpfs|ramfs) over=51
+# not-shown: a real RAM disk (https://docs.kernel.org/filesystems/tmpfs.html) and macOS; stand-ins answer df and stat
 set -uo pipefail
 
 [ -f scripts/himmel-doctor.sh ] || { echo "setup: no doctor"; exit 2; }
