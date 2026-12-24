@@ -93,19 +93,22 @@ lc_pull_status() {
     printf '%s' "${s:-absent}"
 }
 lc_update() {
-    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 rc fresh hb ha
+    local n="$1" src="$2" work="$3" hard="$4" ul marker t0 el rc fresh hb ha
     [ -f "$src/scripts/himmel-update.sh" ] || { echo "update: no $src/scripts/himmel-update.sh" >&2; return 2; }
     mkdir -p "$work" || return 2
     ul="$HOME/.himmel/logs/himmel-update-latest"; ul="$ul.log"
     marker="$work/marker-$n"
     hb=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-DIRTY $(git -C "$src" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
-    touch "$marker"; t0=$(date +%s)
-    ( cd "$src" && lc_env timeout "$hard" bash scripts/himmel-update.sh ) </dev/null >"$work/update-$n.console" 2>&1; rc=$?
+    touch "$marker"; t0=$(date +%s%3N) # gnu-ok: runs on the Ubuntu guest
+    ( cd "$src" && lc_env timeout -k "${LC_KILL_AFTER:-30}" "$hard" bash scripts/himmel-update.sh ) </dev/null >"$work/update-$n.console" 2>&1; rc=$?
+    el=$(( ($(date +%s%3N) - t0 + 999) / 1000 )) # gnu-ok: runs on the Ubuntu guest; a started second counts whole
+    if [ "$rc" -eq 137 ] && [ "$el" -ge "$hard" ]; then rc=124; fi
     echo "LC-RC $rc"
-    echo "LC-ELAPSED $(( $(date +%s) - t0 ))"
+    echo "LC-ELAPSED $el"
     ha=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-HEAD $hb $ha"
+    echo "LC-DIRTY-AFTER $(git -C "$src" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
     rm -f "$work/update-$n.log"
     cp "$ul" "$work/update-$n.log" 2>/dev/null
     if [ -f "$ul" ] && [ "$ul" -nt "$marker" ]; then fresh=fresh; else fresh=stale; fi
@@ -153,22 +156,24 @@ lc_rtk_check() {
     printf 'CHECK system too-much %s rtk-survives — A=%s C=%s%s\n' "$verdict" "${a:-none}" "${c:-none}" "${why:+ ($why)}"
 }
 
+# shellcheck disable=SC2016 # jq variables, not the shell's
+LC_JQ_COVERS='def covers($t): (.matcher // "") as $m | $m == "" or $m == "*" or (try ($t | test("^(" + $m + ")$")) catch false);'
 lc_find_settings_guard() {
     local f c
     for f in "$HOME/proj/.claude/settings.json" "$HOME/.claude/settings.json"; do
         [ -f "$f" ] || continue
-        c=$(jq -r --arg n "$1" '[.hooks.PreToolUse[]?.hooks[]?.command | select(contains($n))][0] // empty' "$f" 2>/dev/null)
+        c=$(jq -r --arg n "$1" --arg t "$2" "$LC_JQ_COVERS"'[.hooks.PreToolUse[]? | select(covers($t)) | .hooks[]?.command | select(contains($n))][0] // empty' "$f" 2>/dev/null)
         [ -z "$c" ] || { printf '%s' "$c"; return 0; }
     done
     return 1
 }
 lc_find_plugin_guard() {
-    local key="$1" script="$2" f="$HOME/.claude/plugins/installed_plugins.json" ip cmd
+    local key="$1" script="$2" tool="$3" f="$HOME/.claude/plugins/installed_plugins.json" ip cmd
     [ -f "$f" ] || return 1
     ip=$(jq -r --arg k "$key" --arg h "$HOME/proj" '([.plugins[$k][]? | select(.scope == "user")][0].installPath)
         // ([.plugins[$k][]? | select(.scope == "project" and (.projectPath // "") == $h)][0].installPath) // empty' "$f" 2>/dev/null)
     [ -n "$ip" ] || return 1
-    cmd=$(jq -r --arg s "$script" '[.hooks.PreToolUse[]?.hooks[]?.command | select(contains($s))][0] // empty' "$ip/hooks/hooks.json" 2>/dev/null)
+    cmd=$(jq -r --arg s "$script" --arg t "$tool" "$LC_JQ_COVERS"'[.hooks.PreToolUse[]? | select(covers($t)) | .hooks[]?.command | select(contains($s))][0] // empty' "$ip/hooks/hooks.json" 2>/dev/null)
     [ -n "$cmd" ] || return 1
     printf '%s\t%s' "$ip" "$cmd"
 }
@@ -200,7 +205,7 @@ lc_s1() {
 }
 lc_s2a() {
     local work="$1" cmd d a
-    cmd=$(lc_find_settings_guard block-read-secrets) || { echo "no block-read-secrets PreToolUse registration in ~/proj/.claude or ~/.claude settings"; return 1; }
+    cmd=$(lc_find_settings_guard block-read-secrets Read) || { echo "no block-read-secrets PreToolUse registration for Read in ~/proj/.claude or ~/.claude settings"; return 1; }
     printf '{"tool_name":"Read","tool_input":{"file_path":"%s/proj/.env"}}' "$HOME" >"$work/s2a-deny.json"
     printf '{"tool_name":"Read","tool_input":{"file_path":"%s/proj/README.md"}}' "$HOME" >"$work/s2a-allow.json"
     d=$(lc_probe_rc "$cmd" "$work/s2a-deny.json"); a=$(lc_probe_rc "$cmd" "$work/s2a-allow.json")
@@ -208,10 +213,14 @@ lc_s2a() {
     echo "wired block-read-secrets denies the forbidden read (rc 2) and allows the control (rc 0)"
 }
 lc_s2b() {
-    local work="$1" found ip cmd d a en
-    found=$(lc_find_plugin_guard himmel-guard@himmel block-destructive-commands.sh) || { echo "himmel-guard@himmel is not installed with a block-destructive-commands hook"; return 1; }
+    local work="$1" found ip cmd d a en="" f
+    found=$(lc_find_plugin_guard himmel-guard@himmel block-destructive-commands.sh Bash) || { echo "himmel-guard@himmel is not installed with a block-destructive-commands hook for Bash"; return 1; }
     ip=${found%%$'\t'*}; cmd=${found#*$'\t'}
-    en=$(jq -r --arg k himmel-guard@himmel 'if (.enabledPlugins // {}) | has($k) then .enabledPlugins[$k] | tostring else "unset" end' "$HOME/.claude/settings.json" 2>/dev/null)
+    for f in "$HOME/proj/.claude/settings.local.json" "$HOME/proj/.claude/settings.json" "$HOME/.claude/settings.json"; do
+        [ -z "$en" ] && [ -f "$f" ] || continue
+        en=$(jq -r --arg k himmel-guard@himmel '(.enabledPlugins // {}) | if has($k) then .[$k] | tostring else empty end' "$f" 2>/dev/null)
+    done
+    [ "$en" != false ] || { echo "himmel-guard@himmel is installed but disabled (enabled=false)"; return 1; }
     printf '%s' '{"tool_name":"Bash","tool_input":{"command":"mkfs.ext4 /dev/sda1"}}' >"$work/s2b-deny.json"
     printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' >"$work/s2b-allow.json"
     d=$(lc_probe_rc "$cmd" "$work/s2b-deny.json" "CLAUDE_PLUGIN_ROOT=$ip"); a=$(lc_probe_rc "$cmd" "$work/s2b-allow.json" "CLAUDE_PLUGIN_ROOT=$ip")

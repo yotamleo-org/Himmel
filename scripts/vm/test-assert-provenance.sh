@@ -585,6 +585,8 @@ sys_run
 has "sys: a new PATH lookup fails" 'CHECK system too-little FAIL sys:claude -> /usr/bin/claude '
 sys_world; rm -f "$INV/inv-C/etc.sha"; sys_run
 if [ "$RC" -eq 2 ]; then pass "sys: a missing etc.sha is rc 2"; else fail_case "sys: a missing etc.sha is rc 2 (rc=$RC)"; fi
+sys_world; : >"$INV/inv-C/sys.meta"; : >"$INV/inv-C/etc.sha"; : >"$INV/inv-C/pkgs.txt"; sys_run
+if [ "$RC" -eq 2 ]; then pass "sys: an empty system inventory is rc 2"; else fail_case "sys: an empty system inventory is rc 2 (rc=$RC)"; fi
 fresh; run_assert core 0
 hasnt "sys: no system group without RT_SYS" 'CHECK system '
 

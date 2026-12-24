@@ -21,6 +21,7 @@ has() { if grep -qE "$2" <<<"$OUT"; then pass "$1"; else fail_case "$1 (no line 
 hasnt() { if grep -qE "$2" <<<"$OUT"; then fail_case "$1 (unexpected line matching: $2)"; grep -E "$2" <<<"$OUT" | head -n 3 | sed 's/^/    /'; else pass "$1"; fi; }
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset HIMMEL_LC_UPDATE_BUDGET_S HIMMEL_LC_UPDATE_HARD_S
 
 if [ ! -f "$GUEST" ]; then
     fail_case "G1/G2/U1-U5: $GUEST is absent"
@@ -122,6 +123,13 @@ g2_world; echo '{}' >"$H/proj/.claude/settings.json"; sanity
 has "G2: no registration fails S2a" '^SANITY S2a FAIL — no block-read-secrets'
 g2_world; jq -n '{hooks: {PreToolUse: [{matcher: "Read", hooks: [{type: "command", command: "bash -c \"exit 2\" # block-read-secrets"}]}]}}' >"$H/proj/.claude/settings.json"; sanity
 has "G2: a wired hook that denies the control fails S2a" '^SANITY S2a FAIL — .*control rc=2'
+g2_world; jq '.hooks.PreToolUse |= map(.matcher = "Bash")' "$H/proj/.claude/settings.json" >"$G2/s.json"; mv "$G2/s.json" "$H/proj/.claude/settings.json"; sanity
+has "G2: a registration that does not cover Read fails S2a" '^SANITY S2a FAIL — no block-read-secrets'
+g2_world; echo '{"enabledPlugins":{"himmel-guard@himmel":false}}' >"$H/.claude/settings.json"; sanity
+has "G2: a disabled plugin fails S2b" '^SANITY S2b FAIL — .*disabled'
+g2_world; echo '{"enabledPlugins":{"himmel-guard@himmel":false}}' >"$H/.claude/settings.json"
+echo '{"enabledPlugins":{"himmel-guard@himmel":true}}' >"$H/proj/.claude/settings.local.json"; sanity
+has "G2: the project's own setting beats the user's" '^SANITY S2b PASS — .*enabled=true'
 g2_world; rm -f "$H/.claude/plugins/installed_plugins.json"; sanity
 has "G2: no plugin entry fails S2b" '^SANITY S2b FAIL'
 g2_world; printf '#!/usr/bin/env bash\nexit 2\n' >"$G2/plugin/hooks/block-destructive-commands.sh"; sanity
@@ -213,7 +221,7 @@ has "U4: an updated row is reported" '^LC-UPDATED-ROW marketplace$'
 has "U4: a failed row is reported" '^LC-FAILED-ROW jira_cli$'
 has "U4: the console error is reported" '^LC-CONSOLE-ERROR ERROR: boom$'
 has "U4: the exit code is reported" '^LC-RC 0$'
-has "U4: the elapsed seconds are reported" '^LC-ELAPSED [0-9]+$'
+has "U4: the elapsed seconds are reported, a started second counts whole" '^LC-ELAPSED [1-9][0-9]*$'
 has "U4: a clean tree reports LC-DIRTY 0" '^LC-DIRTY 0$'
 has "U4: HEAD before and after are the same" "^LC-HEAD ([0-9a-f]{40}) \\1\$"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$U4/src/scripts/himmel-update.sh"
@@ -233,6 +241,14 @@ a=$(sed -n 's/^LC-HEAD \([0-9a-f]*\) .*/\1/p' <<<"$OUT"); b=$(sed -n 's/^LC-HEAD
 printf '#!/usr/bin/env bash\nsleep 30\n' >"$U4/src/scripts/himmel-update.sh"
 OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 1 2>&1)
 has "U4: the hard timeout reports rc 124" '^LC-RC 124$'
+printf '#!/usr/bin/env bash\ntrap "" TERM\nsleep 30\n' >"$U4/src/scripts/himmel-update.sh"
+OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" LC_KILL_AFTER=1 bash "$GUEST" update 1 "$U4/src" "$U4/wk" 1 2>&1)
+has "U4: an update that ignores TERM is killed and reports rc 124" '^LC-RC 124$'
+hasnt "U4: the kill comes long before the update's own 30 s" '^LC-ELAPSED ([3-9][0-9]|2[0-9])$'
+printf '#!/usr/bin/env bash\necho rewritten >>tracked\n' >"$U4/src/scripts/himmel-update.sh"
+git -C "$U4/src" checkout -q -- tracked; upd
+has "U4: a tracked file rewritten by the update: clean before" '^LC-DIRTY 0$'
+has "U4: a tracked file rewritten by the update: counted after" '^LC-DIRTY-AFTER 1$'
 OUT=$(HOME="$U4/home" bash "$GUEST" update 1 "$U4/nope" "$U4/wk" 1 2>&1); RC=$?
 expect "U4: a missing update script is rc 2" "$RC" 2
 
@@ -311,7 +327,7 @@ MODECFG="$LCW/mode.json"; printf '{"vm":{"mode":"local"}}' >"$MODECFG"
 upd_fx() {
     local f="$FX/$1" el="${2:-100}" rc="${3:-0}" dirty="${4:-0}" log="${5:-fresh}" pull="${6:-up-to-date}" ha="${7:-aaaa}"
     if [ $# -ge 7 ]; then shift 7; else shift $#; fi
-    printf 'LC-DIRTY %s\nLC-RC %s\nLC-ELAPSED %s\nLC-HEAD aaaa %s\nLC-LOG %s\nLC-PULL %s\n' "$dirty" "$rc" "$el" "$ha" "$log" "$pull" >"$f"
+    printf 'LC-DIRTY %s\nLC-RC %s\nLC-ELAPSED %s\nLC-HEAD aaaa %s\nLC-DIRTY-AFTER %s\nLC-LOG %s\nLC-PULL %s\n' "$dirty" "$rc" "$el" "$ha" "${UPD_AFTER:-$dirty}" "$log" "$pull" >"$f"
     [ $# -eq 0 ] || printf '%s\n' "$@" >>"$f"
 }
 upd_fx u-ok 100
@@ -523,6 +539,9 @@ if grep -qF 'STATION-ONLY: never run from CI' "$HARNESS" 2>/dev/null; then pass 
 upd_fx u-moved 100 0 0 fresh up-to-date bbbb
 FAKE_UPDATE_2="$FX/u-moved" run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'update-2:not-idempotent' ] && grep -qx 'LC-CAUSE update-2 head-moved' <<<"$OUT"; then pass "L11 idempotency: HEAD moved records not-idempotent with head-moved"; else fail_case "L11 idempotency: HEAD moved (rc=$RC)"; dump; fi
+UPD_AFTER=1 upd_fx u-rewrote 100
+FAKE_UPDATE_2="$FX/u-rewrote" run_lc HEAD
+if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'update-2:not-idempotent' ] && grep -qx 'LC-CAUSE update-2 tracked-files-changed' <<<"$OUT"; then pass "L11 idempotency: a tracked file rewritten by run 2 records tracked-files-changed"; else fail_case "L11 idempotency: a rewritten tracked file (rc=$RC)"; dump; fi
 upd_fx u-updrow 100 0 0 fresh up-to-date aaaa 'LC-UPDATED-ROW marketplace'
 FAKE_UPDATE_2="$FX/u-updrow" run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'update-2:not-idempotent' ] && grep -qx 'LC-CAUSE update-2 row:marketplace' <<<"$OUT"; then pass "L11 idempotency: an updated row in run 2 records row:<name>"; else fail_case "L11 idempotency: updated row (rc=$RC)"; dump; fi

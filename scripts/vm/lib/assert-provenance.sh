@@ -326,6 +326,7 @@ if [ "$SYS" = 1 ]; then
     }
     sys_keys A >"$D/sys-A.tsv"
     sys_keys C >"$D/sys-C.tsv"
+    [ -s "$D/sys-A.tsv" ] && [ -s "$D/sys-C.tsv" ] || { echo "assert-provenance.sh: the system inventory at A or C is empty" >&2; exit 2; }
     sys_any=0
     while IFS=$'\t' read -r k dir; do
         churned "$k" && continue

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lifecycle-update-e2e.sh — the VM lifecycle acceptance harness: install, update twice, sanity probes, uninstall and residue checks on a restored clone.
 # STATION-ONLY: never run from CI. Usage: lifecycle-update-e2e.sh <branch|sha> [--update-budget <secs>] [--purge-state] (flag > HIMMEL_LC_UPDATE_BUDGET_S > default).
-# Exit: 0 green; 1 a stage verdict failed; 2 usage, refused precondition or failed harness step; 3 SKIP (vm.mode none or remote).
+# Exit: 0 green; 1 a stage verdict failed; 2 usage, refused precondition or failed harness step; 3 SKIP (vm.mode none or remote); 130 or 143 stopped by INT or TERM, after the cleanup.
 set -uo pipefail
 # shellcheck disable=SC2029 # deliberate: guest commands are built client-side.
 
@@ -215,16 +215,17 @@ while IFS= read -r l; do
 done <<<"$(printf '%s\n' "$G_OUT" | grep '^BASELINE ')"
 stage_end install
 
-U_RC="" U_EL="" U_DIRTY="" U_LOG="" U_PULL="" U_HEAD_B="" U_HEAD_A="" U_FAILED=() U_UPDATED=() U_CONSOLE=()
+U_RC="" U_EL="" U_DIRTY="" U_DIRTY_A="" U_LOG="" U_PULL="" U_HEAD_B="" U_HEAD_A="" U_FAILED=() U_UPDATED=() U_CONSOLE=()
 run_update() {
     local n="$1" l
-    U_RC="" U_EL="" U_DIRTY="" U_LOG="" U_PULL="" U_HEAD_B="" U_HEAD_A="" U_FAILED=() U_UPDATED=() U_CONSOLE=()
+    U_RC="" U_EL="" U_DIRTY="" U_DIRTY_A="" U_LOG="" U_PULL="" U_HEAD_B="" U_HEAD_A="" U_FAILED=() U_UPDATED=() U_CONSOLE=()
     gcap_ok "update-$n" "bash $GUEST_HELPER update $n $SRC $WORKDIR $HARD_S"
     while IFS= read -r l; do
         case "$l" in
             'LC-RC '*) U_RC=${l#LC-RC } ;;
             'LC-ELAPSED '*) U_EL=${l#LC-ELAPSED } ;;
             'LC-DIRTY '*) U_DIRTY=${l#LC-DIRTY } ;;
+            'LC-DIRTY-AFTER '*) U_DIRTY_A=${l#LC-DIRTY-AFTER } ;;
             'LC-LOG '*) U_LOG=${l#LC-LOG } ;;
             'LC-PULL '*) U_PULL=${l#LC-PULL } ;;
             'LC-HEAD '*) read -r U_HEAD_B U_HEAD_A <<<"${l#LC-HEAD }" ;;
@@ -277,6 +278,7 @@ update_verdicts update-2
 gstep invU2 "bash $WORKDIR/inventory.sh U2"
 IDEM_CAUSES=()
 [ "$U_HEAD_B" = "$U_HEAD_A" ] || IDEM_CAUSES+=("head-moved")
+[ "$U_DIRTY_A" = "${U_DIRTY:-0}" ] || IDEM_CAUSES+=("tracked-files-changed")
 for r in "${U_UPDATED[@]+"${U_UPDATED[@]}"}"; do IDEM_CAUSES+=("row:$r"); done
 gcap_ok idem "bash $GUEST_HELPER idem $GUEST_TMP/inv-S $GUEST_TMP/inv-U2"
 while IFS= read -r l; do
