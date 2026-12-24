@@ -1838,11 +1838,12 @@ MERGEPLANEOF
     if [ -f "$OUT_DIR/.graphify_promoted_version" ]; then
       _prior_version="$(cat "$OUT_DIR/.graphify_promoted_version" 2>/dev/null)" || _prior_version=""
     fi
+    _version_note=""
     if [ -n "$_prior_version" ] && [ -n "$_graphify_version" ] && [ "$_prior_version" != "$_graphify_version" ]; then
-      echo "refresh-graph-map: shrink guard SKIPPED -- graphify version changed ($_prior_version -> $_graphify_version); a node/link drop from upstream extraction changes is expected here, not a collapse" >&2
-    else
-      _rc=0
-      IFS= read -r -d '' _guard_py <<'PYEOF' || true
+      _version_note=" -- the graphify version changed ($_prior_version -> $_graphify_version), which does not lift the floor: if this drop is expected, rerun once with a lower GRAPHIFY_PROMOTE_MIN_RETAIN_PCT"
+    fi
+    _rc=0
+    IFS= read -r -d '' _guard_py <<'PYEOF' || true
 import json, sys
 staged_path, prior_path, pct_s = sys.argv[1], sys.argv[2], sys.argv[3]
 pct = int(pct_s)
@@ -1962,56 +1963,55 @@ if len(lost) > 200:
     print("FILE_MORE %d" % (len(lost) - 200))
 sys.exit(2 if shrunk else 0)
 PYEOF
-      _scope_entries_file=""
-      if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
-      _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources")" || _rc=$?
-      _unexplained="" _unexplained_n=0
-      while IFS= read -r _guard_line; do
-        case "$_guard_line" in
-          SCOPE\ *)
-            read -r _guard_tag _scope_n _scope_l <<< "$_guard_line"
-            echo "refresh-graph-map: ignore rules changed since the last promote -- retain check over in-scope sources only (prior in scope: nodes $_scope_n, links $_scope_l)" >&2
-            ;;
-          AREA\ *)
-            _guard_line="${_guard_line#AREA }"
-            _guard_rest="${_guard_line% *}"
-            echo "refresh-graph-map: area ${_guard_rest% *}: nodes ${_guard_rest##* } -> ${_guard_line##* }" >&2
-            ;;
-          FILE\ *)
-            read -r _guard_tag _file_prior _file_staged _file_kind _file_path <<< "$_guard_line"
-            if [ "$_file_kind" = "E" ]; then
-              echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (explained: the corpus no longer tracks it, or it left the scope)" >&2
-            else
-              echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (UNEXPLAINED)" >&2
-              _unexplained_n=$((_unexplained_n + 1))
-              if [ "$_unexplained_n" -le 10 ]; then _unexplained="$_unexplained $_file_path ($_file_prior -> $_file_staged);"; fi
-            fi
-            ;;
-        esac
-      done <<< "$_guard_out"
-      case "$_guard_out" in
-        STAGED_UNPARSEABLE*)
-          echo "refresh-graph-map: REFUSING to promote -- staged graph $PROMOTE_STAGE/graph.json is missing or unparseable JSON; refusing to promote something we cannot verify" >&2
-          exit 2
+    _scope_entries_file=""
+    if [ "$_scope_changed" -eq 1 ]; then _scope_entries_file="$PROMOTE_STAGE/.graphify_scope_entries"; fi
+    _guard_out="$(python3 -c "$_guard_py" "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json" "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" "$_scope_entries_file" "$_gone_sources")" || _rc=$?
+    _unexplained="" _unexplained_n=0
+    while IFS= read -r _guard_line; do
+      case "$_guard_line" in
+        SCOPE\ *)
+          read -r _guard_tag _scope_n _scope_l <<< "$_guard_line"
+          echo "refresh-graph-map: ignore rules changed since the last promote -- retain check over in-scope sources only (prior in scope: nodes $_scope_n, links $_scope_l)" >&2
           ;;
-        PRIOR_UNPARSEABLE*)
-          echo "refresh-graph-map: WARN existing graph $OUT_DIR/graph.json is unreadable or has no node array -- shrink guard skipped for this promote (proceeding)" >&2
+        AREA\ *)
+          _guard_line="${_guard_line#AREA }"
+          _guard_rest="${_guard_line% *}"
+          echo "refresh-graph-map: area ${_guard_rest% *}: nodes ${_guard_rest##* } -> ${_guard_line##* }" >&2
           ;;
-        SHRINK*)
-          read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
-          echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}" >&2
-          exit 2
-          ;;
-        NO_PRIOR*|OK*)
-          read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
-          echo "refresh-graph-map: promote graph nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l (hyperedges $_prior_h -> $_staged_h, informational only)" >&2
-          ;;
-        *)
-          echo "refresh-graph-map: REFUSING to promote -- shrink guard produced unexpected output (rc=$_rc): $_guard_out" >&2
-          exit 2
+        FILE\ *)
+          read -r _guard_tag _file_prior _file_staged _file_kind _file_path <<< "$_guard_line"
+          if [ "$_file_kind" = "E" ]; then
+            echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (explained: the corpus no longer tracks it, or it left the scope)" >&2
+          else
+            echo "refresh-graph-map: file $_file_path: nodes $_file_prior -> $_file_staged (UNEXPLAINED)" >&2
+            _unexplained_n=$((_unexplained_n + 1))
+            if [ "$_unexplained_n" -le 10 ]; then _unexplained="$_unexplained $_file_path ($_file_prior -> $_file_staged);"; fi
+          fi
           ;;
       esac
-    fi
+    done <<< "$_guard_out"
+    case "$_guard_out" in
+      STAGED_UNPARSEABLE*)
+        echo "refresh-graph-map: REFUSING to promote -- staged graph $PROMOTE_STAGE/graph.json is missing or unparseable JSON; refusing to promote something we cannot verify" >&2
+        exit 2
+        ;;
+      PRIOR_UNPARSEABLE*)
+        echo "refresh-graph-map: WARN existing graph $OUT_DIR/graph.json is unreadable or has no node array -- shrink guard skipped for this promote (proceeding)" >&2
+        ;;
+      SHRINK*)
+        read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
+        echo "refresh-graph-map: REFUSING to promote -- staged graph is below ${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT}% of the existing graph (nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l; override via GRAPHIFY_PROMOTE_MIN_RETAIN_PCT) -- the existing graph at $OUT_DIR/graph.json was left in place; unexplained loss in ${_unexplained_n} file(s):${_unexplained:- none listed}${_version_note}" >&2
+        exit 2
+        ;;
+      NO_PRIOR*|OK*)
+        read -r _guard_tag _prior_n _prior_l _prior_h _staged_n _staged_l _staged_h <<< "$_guard_out"
+        echo "refresh-graph-map: promote graph nodes $_prior_n -> $_staged_n, links $_prior_l -> $_staged_l (hyperedges $_prior_h -> $_staged_h, informational only)" >&2
+        ;;
+      *)
+        echo "refresh-graph-map: REFUSING to promote -- shrink guard produced unexpected output (rc=$_rc): $_guard_out" >&2
+        exit 2
+        ;;
+    esac
   fi
   rm -f "$OUT_DIR/manifest.json" "$OUT_DIR/.graphify_root"
   mv "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json"
@@ -2065,6 +2065,8 @@ PYEOF
   if [ -f "$PROMOTE_STAGE/.graphify_scope_hash" ]; then
     mv "$PROMOTE_STAGE/.graphify_scope_hash" "$OUT_DIR/.graphify_scope_hash"
   fi
+  python3 "$HERE/graph-size.py" record "$OUT_DIR" >&2 \
+    || echo "refresh-graph-map: WARN could not record the graph size in $OUT_DIR; the promoted graph stands" >&2
   rm -rf "$PROMOTE_STAGE"
   PROMOTE_STAGE=""
   if [ "$DO_EXTRACT" -eq 1 ]; then rm -rf "$SCRATCH"; fi
