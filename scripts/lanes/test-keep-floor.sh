@@ -424,13 +424,14 @@ KF_G2_SUITES=(
 )
 
 kf_matrix_uncovered_group2() {
-  local matrix_manifest="$1" suite mode plan
+  local matrix_manifest="$1" suite mode plan tier=""
   IFS= read -r mode < "$matrix_manifest" || return 1
   case "$mode" in 'mode full' | 'mode impacted') ;; *) return 1 ;; esac
-  plan=$(cd "$KF_REPO" && bash scripts/ci/run-shell-tests.sh --list .) || return 1
+  if grep -Fxq "tier pr" "$matrix_manifest"; then tier="pr"; fi
+  plan=$(cd "$KF_REPO" && SUITE_TIER_MODE="$tier" bash scripts/ci/run-shell-tests.sh --list .) || return 1
   for suite in "${KF_G2_SUITES[@]}"; do
     if grep -Fxq "[RUN ] $suite" <<< "$plan" &&
-      { [ "$mode" != 'mode impacted' ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
+      { [ "$mode" != 'mode impacted' ] || [ "$tier" = pr ] || grep -Fxq "suite $suite" "$matrix_manifest"; }; then
       continue
     fi
     printf '%s\n' "$suite"

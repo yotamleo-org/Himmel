@@ -131,6 +131,9 @@ matrix_rc() (
     selected) printf 'suite %s\n' "${KF_G2_SUITES[@]}" >> "$T/manifest" ;;
     partial) printf 'suite %s\n' "${KF_G2_SUITES[@]:1}" >> "$T/manifest" ;;
     skipped) printf '[RUN ] %s\n' "${KF_G2_SUITES[@]:1}" > "$KF_REPO/plan" ;;
+    trust | trust-local)
+      printf 'tier pr\nsuite %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
+      [ "$2" = trust ] || printf 'if printenv SUITE_TIER_MODE | grep -qx pr; then sed 2d plan; else cat plan; fi\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh" ;;
   esac
   printf 'shard 8/20\nran 0 %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
   if out="$(kf_matrix_uncovered_group2 "$T/manifest")"; then printf '%s' "$out" | grep -c .; else echo unusable; fi
@@ -139,6 +142,8 @@ t_eq "full matrix covers the floor" 0 "$(matrix_rc full all)"
 t_eq "matrix selection covers the floor even when this shard runs only one member" 0 "$(matrix_rc impacted selected)"
 t_eq "one unselected suite is the one left to run" 1 "$(matrix_rc impacted partial)"
 t_eq "one filtered suite is the one left to run" 1 "$(matrix_rc full skipped)"
+t_eq "a trust-path change: the matrix runs every pull request suite, so none is left" 0 "$(matrix_rc impacted trust)"
+t_eq "a trust-path change: a suite the pull request tier leaves out is the one left to run" 1 "$(matrix_rc impacted trust-local)"
 t_eq "invalid selection cannot stand in for the floor" unusable "$(matrix_rc unknown all)"
 
 G2="$T/g2"
@@ -170,6 +175,9 @@ for s in "${KF_G2_SUITES[@]}"; do [ "$s" = "$LAST" ] || all_but_last+=("$s"); do
 g2_setup "${all_but_last[@]}"
 t_eq "17 of 18 in the manifest: exactly one suite runs" "ran=1 failed=0" "$(g2_run)"
 t_eq "17 of 18: the one that runs is the missing one" "$LAST" "$(cat "$G2/ran")"
+g2_setup "${KF_G2_SUITES[@]:2}"
+t_eq "16 of 18 in the manifest: both missing suites run" "ran=2 failed=0" "$(g2_run)"
+t_eq "16 of 18: the two that run are the missing ones" "$(printf '%s\n' "${KF_G2_SUITES[@]:0:2}" | sort)" "$(sort "$G2/ran")"
 g2_setup "${KF_G2_SUITES[@]}"
 t_eq "18 of 18 in the manifest: none runs" "ran=0 failed=0" "$(g2_run)"
 grep -v -F "[RUN ] $LAST" "$G2/plan" > "$G2/plan.cut" && mv "$G2/plan.cut" "$G2/plan"
