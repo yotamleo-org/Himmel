@@ -4,6 +4,7 @@
 # mutate: scripts/lib/session_pick.py::left['folders'][reason] += 1
 set -uo pipefail
 for variable in "${!GIT_@}"; do unset "$variable"; done
+export GIT_CONFIG_NOSYSTEM=1
 # not-shown: The real records and lists of a station; the made-up files hold no conversation (https://docs.claude.com/en/docs/claude-code is not run).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

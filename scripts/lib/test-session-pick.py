@@ -3,13 +3,11 @@
 """Rows for session_pick.py, all with made-up sessions in a made-up home.
 
 Every row stands beside a neighbour that is taken. The files that must stay closed have mode 000, and an audit hook records every open and
-every folder listing, so a look inside a session that is left out fails its row. Only the use text opens files, and only those of sessions
-that passed every other check.
+every folder listing, so a look inside any session fails its row.
 """
 import contextlib
 import glob
 import io
-import json
 import os
 import re
 import resource
@@ -86,16 +84,6 @@ def repository(path):
     return path
 
 
-def line(**record):
-    return json.dumps(record) + '\n'
-
-
-def call(command, **more):
-    """A record with one tool call."""
-    tool = {'type': 'tool_use', 'id': 'toolu_01', 'name': 'Bash', 'input': {'command': command}, **more}
-    return line(type='assistant', message={'role': 'assistant', 'content': [{'type': 'text', 'text': 'made up'}, tool]})
-
-
 class World:
     """A made-up home with the project, its two folders of worktrees, a ticket copy, one foreign mark and one session that is taken."""
 
@@ -110,7 +98,7 @@ class World:
         self.elsewhere = os.path.join(self.home, 'elsewhere')
         for folder in (self.t3, self.inner, self.records, self.marks, self.tickets, self.elsewhere):
             os.makedirs(folder)
-        self.count, self.labels, self.taken, self.tops, self.dates, self.readable = 0, {}, {}, set(), {}, set()
+        self.count, self.labels, self.taken, self.tops, self.dates = 0, {}, {}, set(), {}
         self.mark(self.new_id())
         self.ticket(100, 'a plain ticket')
         self.place = self.worktree(f'{K}-100-good')
@@ -137,20 +125,15 @@ class World:
         git(main or self.main, 'worktree', 'add', '-q', '--detach', path)
         return path
 
-    def session(self, place, label, taken=False, listed=True, opened=False, sid=None, main=True, helpers=('agent-1.jsonl',), text=PLAIN, helper=PLAIN):
-        """Records of a session begun in place. Returns (id, files).
-
-        listed: its record folder may be listed. opened: it is left out only after a look inside. text and helper: what the files hold.
-        """
+    def session(self, place, label, taken=False, listed=True, sid=None, main=True, helpers=('agent-1.jsonl',)):
+        """Records of a session begun in place. Returns (id, files). listed: its record folder may be listed."""
         top = os.path.join(self.records, code(place))
         sid = sid or self.new_id()
         files = [os.path.join(top, f'{sid}.jsonl')] if main else []
         files += [os.path.join(top, sid, 'subagents', name) for name in helpers]
         for path in files:
-            write(path, text if path.endswith(f'{sid}.jsonl') else helper)
-            os.chmod(path, 0o600 if taken or opened else 0)
-        if taken or opened:
-            self.readable.update(files)
+            write(path, PLAIN)
+            os.chmod(path, 0o600 if taken else 0)
         self.labels[sid] = label
         if taken:
             self.taken.setdefault(sid, []).extend(files)
@@ -199,14 +182,12 @@ class Case(unittest.TestCase):
         os.chmod(path, 0)
         WATCH['refused'].add(os.path.normpath(path))
 
-    def closed(self, use):
-        """Nobody looked into something that is left out, and the use numbers opened no record at all."""
-        readable = self.w.readable if use == 'text' else set()
+    def closed(self):
+        """No record was opened at all, and no folder was listed that is left out."""
         inside = self.w.records + os.sep
         for event, path in WATCH['seen']:
-            if event == 'open' and (path + os.sep).startswith((inside, self.w.elsewhere + os.sep)):
-                self.assertIn(path, readable, 'a file was opened that is left out')
-            elif path.startswith(inside):
+            self.assertFalse(event == 'open' and (path + os.sep).startswith((inside, self.w.elsewhere + os.sep)), 'a record was opened')
+            if path.startswith(inside):
                 top = inside + path[len(inside):].split(os.sep)[0]
                 self.assertIn(top, self.w.tops, 'a folder was listed that is left out')
 
@@ -214,17 +195,16 @@ class Case(unittest.TestCase):
         with self.watched():
             return pick.select(use, days, **options)
 
-    def check(self, folders=None, sessions=None, use='numbers', **options):
-        taken, left = self.pick(use, **options)
-        self.closed(use)
+    def check(self, folders=None, sessions=None, **options):
+        taken, left = self.pick(**options)
+        self.closed()
         self.assertEqual(sorted(self.w.labels[sid] for sid, _, _ in taken), sorted(self.w.labels[sid] for sid in self.w.taken))
         self.assertEqual({k: n for k, n in left['folders'].items() if n}, folders or {})
         self.assertEqual({k: n for k, n in left['sessions'].items() if n}, sessions or {})
         for sid, files, size in taken:
             self.assertEqual(sorted(files), sorted(self.w.taken[sid]))
             self.assertEqual(os.path.basename(files[0]), f'{sid}.jsonl')
-            if use == 'numbers':
-                self.assertEqual(size, sum(os.lstat(path).st_size for path in files))
+            self.assertEqual(size, sum(os.lstat(path).st_size for path in files))
         return taken, left
 
     def stops(self, *args, **options):
@@ -508,10 +488,9 @@ class Stops(Case):
         self.check(days=['2026-12-10'])
 
     def test_use(self):
-        for use in (None, '', 'all', 'Numbers'):
+        for use in (None, '', 'all', 'Numbers', 'text'):
             with self.subTest(use=use):
                 self.stops(use)
-        self.stops('text', main_checkout=True)
 
     def test_folders_that_cannot_be_read(self):
         self.stops(records=os.path.join(self.w.home, 'missing'))
@@ -519,185 +498,17 @@ class Stops(Case):
         self.stops()
 
 
-class Text(Case):
-    """The use text: the same checks, a ticket number, and then a look into every line."""
-
-    def check(self, folders=None, sessions=None, use='text', **options):
-        return super().check(folders, sessions, use, **options)
-
-    def left_out_after_a_look(self, label, **more):
-        return self.w.session(self.w.place, label, opened=True, **more)
-
-    def test_ticket_number(self):
-        w = self.w
-        w.ticket(2001, 'about Salus')
-        w.ticket(2002, 'a plain ticket')
-        for name in ('without-a-number', '2026-12-15-date', 'later-2002'):
-            w.left_out(name)
-        w.left_out('2001-begins')
-        w.session(w.worktree('2002-begins'), 'number at the beginning', taken=True)
-        self.check({'no-ticket': 3, 'ticket': 1})
-
-    def test_main_checkout(self):
-        self.w.session(self.w.main, 'main checkout', listed=False)
-        self.check({'main': 1})
-
-    def test_the_other_checks_come_first(self):
-        w = self.w
-        w.left_out(f'{K}-100-salus')
-        write(os.path.join(w.left_out(f'{K}-100-marker'), '.salus'))
-        w.session(os.path.join(w.t3, f'{K}-100-gone'), 'worktree gone', listed=False)
-        w.mark(w.session(w.place, 'marked')[0])
-        w.session(w.place, 'only a helper', main=False)
-        w.dates[w.session(w.place, 'no date')[1][0]] = None
-        w.dates[w.session(w.place, 'one old helper')[1][1]] = (at('2026-11-29T12:00'), at('2026-12-10T12:00'))
-        self.check({'salus-name': 1, 'rooted': 1, 'gone': 1}, {'marked': 1, 'no-main': 1, 'date': 1, 'before': 1})
-
-    def test_tool_call_names_something_private(self):
-        private = call('cat ../salus/notes')
-        cases = {'in the main record': {'text': PLAIN + private + PLAIN},
-                 'only in a helper': {'helper': PLAIN + private},
-                 'only in a deep helper': {'helper': private, 'helpers': ('more/deeper/agent-1.jsonl',)},
-                 'after a line break': {'text': call('cd notes\nphi --all')},
-                 'written as an escape': {'text': call('cat ../XX/notes').replace('XX', '\\u0073alus')},
-                 'name of the tool': {'text': call('x', name='mcp__luna-medic__read')},
-                 'name of an input': {'text': call('x', input={'phi': {'deep': [1]}})},
-                 'deep in the input': {'text': call('x', input={'edits': [{'path': 'a'}, {'path': 'notes/Salus.md'}]})},
-                 'tool call of the server': {'text': call('x', type='server_tool_use', input={'query': 'salus'})},
-                 'record inside a record': {'text': line(type='progress', data={'message': json.loads(private)})},
-                 'ran in a private folder': {'text': line(type='assistant', cwd='/x/salus', message={})},
-                 'inner record ran in a private folder': {'text': line(type='progress', data={'message': {'cwd': '/x/salus'}})}}
-        for label, more in cases.items():
-            self.left_out_after_a_look(label, **more)
-        self.w.session(self.w.place, 'plain tool calls', taken=True, text=call('ls graphics') + call('x', id='toolu_1phi2'), helper=call('ls philosophy'))
-        self.w.session(self.w.place, 'a word outside a tool call', taken=True, text=line(type='user', message={'content': 'salus'}))
-        self.w.session(self.w.place, 'inner record ran in a plain folder', taken=True, text=line(type='progress', data={'message': {'cwd': '/x/y'}}))
-        self.check(sessions={'names-private': len(cases)})
-
-    def test_path_of_a_listed_folder(self):
-        w, plain = self.w, []
-        for number, (config, name) in enumerate(((('himmel', 'phi'), 'phi-roots'), (('claude-codex',), 'egress-denylist'), (('claude-glm',), 'phi-roots'))):
-            notes, link = os.path.join(w.elsewhere, f'notes-{number}'), os.path.join(w.home, f'link-{number}')
-            os.makedirs(notes)
-            os.symlink(notes, link)
-            w.list_root(config, name, f'~/link-{number}/')
-            for command in (f'ls {notes}', f'cat {link}/a', f'cat ~/link-{number}/a', f'cat "$HOME/elsewhere/notes-{number}/a"', f'ls ${{HOME}}/link-{number}'):
-                self.left_out_after_a_look(command, text=call(command))
-            plain += [f'ls {notes}0', f'ls {link}-b', f'ls ~/link-{number}_c']
-        self.left_out_after_a_look('typed', helper=line(type='user', message={'content': '<bash-input>ls ~/link-0</bash-input>'}))
-        self.left_out_after_a_look('ran there', text=line(type='user', cwd=os.path.join(w.elsewhere, 'notes-0', 'deep'), message={}))
-        w.session(w.place, 'longer names', taken=True, text=''.join(map(call, plain)))
-        w.session(w.place, 'a path outside a tool call', taken=True, text=line(type='user', message={'content': 'see ~/link-0'}))
-        self.check(sessions={'names-private': 17})
-
-    def test_typed_command_names_something_private(self):
-        def said(content):
-            return line(type='user', message={'role': 'user', 'content': content})
-
-        def waited(mode, prompt):
-            return line(type='attachment', attachment={'type': 'queued_command', 'commandMode': mode, 'prompt': prompt})
-
-        shell = said('<bash-input>cat ../salus/notes</bash-input>')
-        cases = {'shell command': {'text': PLAIN + shell + PLAIN},
-                 'only in a helper': {'helper': shell},
-                 'closing mark missing': {'text': said('<bash-input>cat ../salus/notes')},
-                 'closing mark inside the command': {'text': said('<bash-input>echo "</bash-input>" ../salus</bash-input>')},
-                 'on a second line': {'text': said('<bash-input>cd ..\ncat salus/notes</bash-input>')},
-                 'one of several texts': {'text': said([{'type': 'text', 'text': 'made up'}, {'type': 'text', 'text': '<bash-input>ls salus</bash-input>'}])},
-                 'name of a slash command': {'text': said('<command-name>/salus</command-name><command-args></command-args>')},
-                 'words behind a slash command': {'text': said('<command-name>/read</command-name>\n<command-args>../salus/notes</command-args>')},
-                 'slash command without marks': {'text': said('/read ../salus/notes')},
-                 'record inside a record': {'text': line(type='progress', data={'message': json.loads(shell)})},
-                 'shell command from the queue': {'text': waited('bash', 'cat ../salus/notes')},
-                 'slash command from the queue': {'text': waited('prompt', [{'type': 'text', 'text': ' /read ../salus/notes'}])},
-                 'put into the queue': {'text': line(type='queue-operation', operation='enqueue', content='!cat ../salus/notes')}}
-        for label, more in cases.items():
-            self.left_out_after_a_look(label, **more)
-        plain = said('<bash-input>ls graphics</bash-input>') + said('/read notes') + waited('bash', 'ls') + said([{'type': 'image'}]) + said(None)
-        words = said('a word about salus') + waited('prompt', 'salus') + waited('task-notification', 'salus')
-        self.w.session(self.w.place, 'plain typed commands', taken=True, text=plain)
-        self.w.session(self.w.place, 'words that are no command', taken=True, text=words)
-        self.check(sessions={'names-private': len(cases)})
-
-    def test_line_that_cannot_be_read(self):
-        cases = {'in the main record': {'text': PLAIN + '{"broken\n' + PLAIN},
-                 'only in a helper': {'helper': PLAIN + '{"broken\n'},
-                 'last line cut off': {'text': PLAIN + PLAIN[:20]},
-                 'empty line': {'text': PLAIN + '\n' + PLAIN},
-                 'no record': {'text': PLAIN + '[1]\n'},
-                 'not a text': {'text': PLAIN.encode() + b'{"a":"\xff"}\n'},
-                 'too deep': {'text': '[' * 200000 + '\n'}}
-        for label, more in cases.items():
-            self.left_out_after_a_look(label, **more)
-        self.w.session(self.w.place, 'no line break at the end', taken=True, text=PLAIN + PLAIN.rstrip('\n'))
-        self.check(sessions={'unreadable': len(cases)})
-
-    def test_file_that_cannot_be_opened(self):
-        self.lock(self.left_out_after_a_look('cannot be opened')[1][1])
-        self.check(sessions={'unreadable': 1})
-
-    def test_mark_set_during_the_run(self):
-        sid, _ = self.w.session(self.w.place, 'marked during the run')
-        real = self.w.times
-
-        def times(paths):
-            self.w.mark(sid)
-            return real(paths)
-
-        self.w.times = times
-        self.check(sessions={'late': 1})
-
-    def test_changed_during_the_look(self):
-        _, files = self.left_out_after_a_look('rewritten during the look')
-        os.utime(files[0], (1, 1))
-        real, changed = json.loads, []
-
-        def loads(text):
-            if WATCH['seen'][-1] == ('open', files[0]) and not changed:
-                changed.append(files[0])
-                with open(files[0], 'r+b') as f:
-                    f.write(PLAIN.replace('made-up', 'changed').encode())
-            return real(text)
-
-        with mock.patch.object(pick.json, 'loads', loads):
-            self.check(sessions={'late': 1})
-        self.assertEqual(changed, files[:1])
-
-    def test_report(self):
-        self.left_out_after_a_look('names something private', text=call('cat ../salus/notes'))
-        taken, left = self.check(sessions={'names-private': 1})
-        text = pick.report(taken, left)
-        self.assertIn('use: text\nmain checkout: out\nsessions taken: 1\nsessions left out: 1\n', text)
-        self.assertIn('  a tool call or a typed command names something private: 1\n', text)
-        self.assertNotIn('a tool call', pick.report(taken, {**left, 'use': 'numbers'}))
-
-
 class SecondLook(Case):
     def still(self, *args, **options):
         with self.watched():
             return pick.still_ok(*args, **options)
 
-    def test_session_has_grown_in_between(self):
-        (sid, files, state), = self.check(use='text')[0]
-        self.assertIs(self.still(sid, files, None, state), True)
+    def test_nothing_changed_or_only_grown(self):
+        sid, files = self.w.neighbour
+        self.assertIs(self.still(sid, files), True)
         with open(files[1], 'a') as f:
             f.write(PLAIN)
-        self.assertIs(self.still(sid, files, None, state), False)
         self.assertIs(self.still(sid, files), True)
-
-    def test_session_has_other_words_of_the_same_length(self):
-        (sid, files, state), = self.check(use='text')[0]
-        self.assertIs(self.still(sid, files, None, state), True)
-        before = os.stat(files[1])
-        time.sleep(0.05)
-        with open(files[1], 'r+b') as f:
-            f.write(PLAIN.replace('made-up', 'changed').encode())
-        os.utime(files[1], ns=(before.st_atime_ns, before.st_mtime_ns))
-        self.assertIs(self.still(sid, files, None, state), False)
-        self.assertIs(self.still(sid, files), True)
-
-    def test_nothing_changed(self):
-        self.assertIs(self.still(*self.w.neighbour), True)
 
     def test_mark_set_in_between(self):
         (sid, files, _), = self.check()[0]
@@ -812,9 +623,9 @@ class Command(Case):
 
     def test_file_list_after_a_late_mark_or_change(self):
         w, real = self.w, pick.select
-        for use, change in (('numbers', 'mark'), ('text', 'mark'), ('text', 'words')):
-            with self.subTest(use=use, change=change):
-                sid, files = w.session(w.place, 'changed after the choice', opened=True)
+        for change in ('mark', 'link'):
+            with self.subTest(change=change):
+                sid, files = w.session(w.place, 'changed after the choice')
                 out = os.path.join(w.home, f'{sid}.txt')
 
                 def select(*args, sid=sid, files=files, change=change, **options):
@@ -822,12 +633,12 @@ class Command(Case):
                     if change == 'mark':
                         w.mark(sid)
                     else:
-                        with open(files[0], 'a') as f:
-                            f.write(PLAIN)
+                        os.rename(files[1], os.path.join(w.elsewhere, 'moved.jsonl'))
+                        os.symlink(os.path.join(w.elsewhere, 'moved.jsonl'), files[1])
                     return answer
 
                 with mock.patch.object(pick, 'select', select):
-                    rc, text, _ = self.command('--use', use, *self.span, '--files', out)
+                    rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
                 self.assertEqual(rc, 0)
                 with open(out) as f:
                     self.assertEqual(f.read(), ''.join(path + '\n' for path in w.neighbour[1]))
@@ -909,7 +720,7 @@ class Command(Case):
     def test_errors_give_exit_2_and_no_list(self):
         w = self.w
         out = os.path.join(w.home, 'list.txt')
-        wrong = {'no use': self.span, 'unknown use': ('--use', 'secret-value', *self.span), 'main checkout for text': ('--use', 'text', '--main-checkout', *self.span),
+        wrong = {'no use': self.span, 'unknown use': ('--use', 'secret-value', *self.span), 'use text': ('--use', 'text', *self.span),
                  'no days': ('--use', 'numbers'), 'days turned round': ('--use', 'numbers', '--from', DAYS[1], '--to', DAYS[0]),
                  'too early': ('--use', 'numbers', '--from', '2026-11-29', '--to', DAYS[1]),
                  'unknown option': ('--use', 'numbers', *self.span, '--secret-value'),
