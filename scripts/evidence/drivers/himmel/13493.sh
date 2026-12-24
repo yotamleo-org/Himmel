@@ -2,6 +2,7 @@
 # evidence: With a step picked in the Status page's Breakdown view, the board keeps its rows and the list below is split by the same field, in the same order, each group with its name and count, the counts add up to the list's, the cell of the step's column says how many of its tickets are in the step, and what all of a group's tickets share stands once in the list's head.
 # verify: fix
 # mutate: scripts/config-ui/public/status-breakdown.js::g.append(head);
+# not-shown: the look in a real browser, the keyboard, the phone width and what a screen reader says out loud; the config-ui tests read the page's text and names (https://bun.sh)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

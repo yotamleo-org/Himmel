@@ -388,6 +388,17 @@ test("13493: a promise shows its short part with the sentence in a tip, and noth
   expect(shown({ ...model, promises: parts })).toEqual(Array(5).fill(undefined));
 });
 
+test("13493: a screen reader gets the whole list's promise sentence as text, once, and nothing when the name is the sentence", () => {
+  const [first] = model.promises, place = model.tickets.find((t) => t.key === "PROJ-2");
+  const tickets = Array.from({ length: 12 }, (_, i) => ({ ...place, key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low" }));
+  const heard = (promises: object[]) => {
+    const head = draw({ by: "prio", step: TODO }, { ...model, promises, tickets }).el.find((e) => e.className === "w21-list")[0].find((e) => e.className === "w21-cap")[0];
+    return [head.find((e) => e.className === "w21-sr").map((e) => e.textContent), head.find((e) => !!e.attrs["aria-description"]).length];
+  };
+  expect(heard(model.promises)).toEqual([[first.text], 0]);
+  expect(heard(model.promises.map((p) => ({ ...p, part: "Also in this version" })))).toEqual([[], 0]);
+});
+
 test("13493: a flat list repeats everything in every row, as before (control)", () => {
   for (const ui of [{ by: "prio", prio: "Low", promise: "1", step: "todo/design" }, { by: "prio", prio: "Low", promise: "1" }]) {
     const { el } = draw(ui, like(12));

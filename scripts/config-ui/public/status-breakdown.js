@@ -352,8 +352,8 @@ function groups(model, ui, go, board, tickets, opts) {
   const wholeLong = whole.where ? placeSentence(model, tickets[0], whole.where.text) : "";
   const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step, wholeLong), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
   const longest = Math.min(30, Math.max(...all.map((x) => x.under.length))), digits = fmt(tickets.length).length;
-  if (lead) describe(lead, wholeLong);
-  return { gone, lead, list: all.map(({ v, under, said }) => {
+  const top = lead ? [lead, ...(wholeLong ? [make("span", "w21-sr", wholeLong)] : [])] : [];
+  return { gone, top, list: all.map(({ v, under, said }) => {
     const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
     const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
     const fold = btn("w21-fold", "", () => keep({ shut: !state.shut }));
@@ -391,8 +391,8 @@ export function ticketList(model, ui, go, label, tickets, board) {
   }
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
   if (board) {
-    const { gone, lead, list: parts } = groups(model, ui, go, board, rows, opts);
-    f.append(cap(label, tickets.length, ...(lead ? [lead] : []), right));
+    const { gone, top, list: parts } = groups(model, ui, go, board, rows, opts);
+    f.append(cap(label, tickets.length, ...top, right));
     if (gone.length) f.style.setProperty("--tk", widths(gone));
     f.append(listHead(gone), ...parts);
     return f;
