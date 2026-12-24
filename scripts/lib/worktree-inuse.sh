@@ -319,11 +319,12 @@ import os, sqlite3, sys, urllib.parse
 con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
 rows = con.execute(
     "SELECT thread_id, json_extract(payload_json, '$.worktreePath'), archived_at, "
-    "json_extract(payload_json, '$.settledOverride') FROM orchestration_v2_projection_threads "
+    "json_extract(payload_json, '$.settledOverride'), json_type(payload_json, '$.worktreePath') "
+    "FROM orchestration_v2_projection_threads "
     "WHERE deleted_at IS NULL").fetchall()
-if rows and not any(row[1] for row in rows):
+if rows and all(row[4] is None for row in rows):
     sys.exit(1)
-for tid, path, archived, settled in rows:
+for tid, path, archived, settled, _ in rows:
     if path and archived is None and settled != "settled":
         print("%s\t%s" % (tid, os.path.realpath(path)))
 PY

@@ -766,6 +766,47 @@ K_UNR=$(mk_wt k15unr feat/k15unr 1) || exit 1
 out=$(T3_USERDATA="$TMP_ROOT/t3bad" run_wt prune)
 expect "15: T3 not readable keeps" "$out" is_dir "$K_UNR"
 expect "15: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
+TAKE_DIR="$TMP_ROOT/take-bin"
+mkdir -p "$TAKE_DIR"
+cat > "$TAKE_DIR/git" <<'SHIM'
+#!/usr/bin/env bash
+case " $* " in
+    *"$TAKE_ON"*)
+        if [ ! -e "$TAKE_DONE" ]; then
+            : > "$TAKE_DONE"
+            python3 -I - "$TAKE_DB" "$TAKE_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-late',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+        fi ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$TAKE_DIR/git"
+if [ "$(uname -s)" != Darwin ]; then
+    RD=$(mk_fix_repo repoD) || exit 1
+    WT_P2M=$(mkw "$RD" p2m feat/p2m 1) || exit 1
+    ( exit 0 ) & P2_DEAD=$!
+    wait "$P2_DEAD"
+    git -C "$RD" worktree lock --reason "claude agent x (pid $P2_DEAD)" "$WT_P2M" || exit 1
+    P2_GD=$(git -C "$WT_P2M" rev-parse --absolute-git-dir)
+    t3_table "$TMP_ROOT/t3take-m" || exit 1
+    out=$(T3_USERDATA="$TMP_ROOT/t3take-m" TAKE_ON=" -C $WT_P2M ls-files --others --ignored " TAKE_DB="$TMP_ROOT/t3take-m/statev2.sqlite" TAKE_WT="$WT_P2M" TAKE_DONE="$TMP_ROOT/take-m" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RD" run_wt prune)
+    expect "15: P2 merged: the thread arrived during the prune" "$out" test -e "$TMP_ROOT/take-m"
+    expect "15: P2 merged: a thread that takes the tree before the removal keeps it" "$out" is_dir "$WT_P2M"
+    expect "15: P2 merged: and is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t-late"
+    expect "15: P2 merged: the lock is held again" "$out" test -e "$P2_GD/locked"
+    expect "15: P2 merged: no claimed lock file is left" "$out" test -z "$(find "$P2_GD" -maxdepth 1 -name 'locked.prune-*' 2>/dev/null)"
+fi
+RE=$(mk_fix_repo repoE) || exit 1
+WT_P2D=$(mkw_detached "$RE" p2d) || exit 1
+t3_table "$TMP_ROOT/t3take-d" || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3take-d" TAKE_ON=" for-each-ref --contains $(git -C "$WT_P2D" rev-parse HEAD) " TAKE_DB="$TMP_ROOT/t3take-d/statev2.sqlite" TAKE_WT="$WT_P2D" TAKE_DONE="$TMP_ROOT/take-d" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RE" run_wt prune)
+expect "15: P2 detached: the thread arrived during the prune" "$out" test -e "$TMP_ROOT/take-d"
+expect "15: P2 detached: a thread that takes the tree before the removal keeps it" "$out" is_dir "$WT_P2D"
+expect "15: P2 detached: and is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t-late"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

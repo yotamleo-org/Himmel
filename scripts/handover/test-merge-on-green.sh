@@ -1688,6 +1688,16 @@ T3_USERDATA="$MOG_T3" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat
     run_mog 0 "13521: merged + a thread's worktree → kept, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "13521: a thread's worktree was removed"; fi
 assert_err_has "13521: the thread is named" "owned by T3 thread t-mog"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3WT="$(dirname "$P_WT")/.t3/worktrees/proj"
+mkdir -p "$MOG_T3WT"
+git -C "$P_REPO" worktree move "$P_WT" "$MOG_T3WT/wt" || fail "13521: setup: worktree move"
+P_WT="$MOG_T3WT/wt"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a tree in T3's folder with no table → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a tree in T3's folder was removed without a table"; fi
+assert_err_has "13521: the missing table is said" "the T3 threads cannot be read"
 rm -rf "$MOG_T3"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"

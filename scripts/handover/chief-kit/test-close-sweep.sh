@@ -900,7 +900,7 @@ import json, sqlite3, sys
 db, idle, idle2, settled, archived = sys.argv[1:]
 con = sqlite3.connect(db)
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
-for tid, arch, path, extra in (("t-idle", None, idle, {}), ("t-idle2", None, idle2, {}),
+for tid, arch, path, extra in (("t-idle", None, idle, {"settledOverride": "active"}), ("t-idle2", None, idle2, {}),
                                ("t-settled", None, settled, {"settledOverride": "settled"}), ("t-archived", "x", archived, {})):
     con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,?)", (tid, arch, json.dumps(dict(extra, worktreePath=path))))
 con.commit()
@@ -949,6 +949,18 @@ mkdir -p "$W/t3notable"
 T3CODE_HOME="$W/t3notable" run_sweep "$S"
 exists "13521: a T3 home without a table keeps" "$C/notable"
 check "13521: and that is said" "$(rec_field "$S" N3 prune)" "kept:the T3 threads cannot be read"
+merged_rec 5 "$C/emptyfield"
+mkdir -p "$W/t3empty"
+python3 -I - "$W/t3empty/statev2.sqlite" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for tid, path in (("t-null", None), ("t-blank", "")):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", (tid, json.dumps({"worktreePath": path})))
+con.commit()
+PY
+T3_USERDATA="$W/t3empty" run_sweep "$S"
+absent "13521: threads whose folder field is empty hold nothing" "$C/emptyfield"
 merged_rec 4 "$C/not3"
 T3CODE_HOME="$W/no-such-t3" run_sweep "$S"
 absent "13521: a machine without T3 removes as before" "$C/not3"
