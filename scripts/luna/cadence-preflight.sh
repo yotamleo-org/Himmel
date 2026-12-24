@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cadence-preflight.sh — ask the bank preflight for a cadence without losing a silent answer.
 # Usage: cadence-preflight.sh <alert-worker> <log-path> <command>...
-# Prints the command's last stdout line. On an empty one: logs the exit code and last error line to stderr, waits CADENCE_PREFLIGHT_RETRY_SECS (300), asks once more, then raises `cadence-alert.sh fail` and prints nothing. Always exits 0.
+# Prints the command's last stdout line; a verdict other than PROCEED also passes the command's stderr on. On an empty one: logs the exit code and last error line to stderr, waits CADENCE_PREFLIGHT_RETRY_SECS (300), asks once more, then raises `cadence-alert.sh fail` and prints NO-ANSWER, so a caller that reads nothing knows this script itself did not run. Always exits 0.
 set -u
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,7 +15,11 @@ err="$(mktemp "${TMPDIR:-/tmp}/cadence-preflight.XXXXXX" 2>/dev/null)" || err=/d
 for attempt in 1 2; do
     out="$("$@" 2>"$err")"; rc=$?
     verdict="$(printf '%s\n' "$out" | tail -n 1)"
-    [ -z "$verdict" ] || { printf '%s\n' "$verdict"; exit 0; }
+    if [ -n "$verdict" ]; then
+        [ "$verdict" = PROCEED ] || grep -v '^[[:space:]]*$' "$err" >&2
+        printf '%s\n' "$verdict"
+        exit 0
+    fi
     last="$(grep -v '^[[:space:]]*$' "$err" 2>/dev/null | tail -n 1 | LC_ALL=C tr -c '[:print:]\n' '?' | tr -d '\n' | cut -c1-200)"
     why="exit $rc, ${last:-no error text}"
     echo "cadence-preflight: empty answer (attempt $attempt of 2): $why" >&2
@@ -23,4 +27,5 @@ for attempt in 1 2; do
 done
 bash "$_here/cadence-alert.sh" fail "$worker" "bank preflight gave no answer twice ($why)" "$log" \
     "$why" "run scripts/lib/usage-preflight.sh by hand and read the cadence log" >&2
+echo NO-ANSWER
 exit 0

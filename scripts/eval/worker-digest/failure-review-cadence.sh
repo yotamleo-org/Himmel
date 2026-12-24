@@ -58,7 +58,7 @@ cmd_run() {
         PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-skip ;;
         *)
             echo "failure-review-cadence: ${verdict:-<none>}, no run tonight"
-            [ -z "$verdict" ] || bash "$ROOT/scripts/luna/cadence-alert.sh" skip failure-review-skip "$verdict" "$RUNNER_DIR/failure-review-cadence.log"
+            [ "$verdict" = NO-ANSWER ] || bash "$ROOT/scripts/luna/cadence-alert.sh" skip failure-review-skip "${verdict:-<none>}" "$RUNNER_DIR/failure-review-cadence.log"
             return 0 ;;
     esac
     digest_sessions

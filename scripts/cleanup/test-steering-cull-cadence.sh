@@ -134,6 +134,14 @@ check "a silent check alerts the first time" "1:1" "$(grep -c 'steering-cull-ski
 silent_run 2
 [ -e "$W/argv" ] && pass "one silent answer then PROCEED runs claude" || fail "one silent answer lost the run"
 check "one silent answer then PROCEED writes no alert row" 0 "$(skip_rows)"
+printf '#!/bin/sh\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' > "$W/pf-silent.sh"
+silent_run 0
+has "a BANK-STALE answer passes its reason on to the log" "WARN usage-cache-producer: not advanced" "$W/skip-run.out"
+[ -e "$W/argv" ] && pass "a BANK-STALE answer with a reason runs claude" || fail "a BANK-STALE answer with a reason lost the run"
+mv "$P/scripts/luna/cadence-preflight.sh" "$W/helper.keep"
+skip_reset; skip_run PROCEED; src=$?
+check "a missing check helper skips with rc 0 and one alert row" "0:1" "$src:$(skip_rows)"
+mv "$W/helper.keep" "$P/scripts/luna/cadence-preflight.sh"
 for v in SKIPPED-BANK SKIPPED-FLEET; do
     skip_reset; skip_run "$v"; src=$?
     check "verdict '${v:-<empty>}' skips with rc 0" 0 "$src"

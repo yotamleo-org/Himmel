@@ -175,6 +175,9 @@ check "a silent check logs its exit code and error line" 'grep -q "exit 96, usag
 check "a silent check alerts the first time" 'grep -q "clip-relevance-skip bank preflight gave no answer twice (exit 96, usage-preflight.sh: seam refused)" "$TMP/alerts.log" && [ "$(skip_sends)" = 1 ]'
 silent_fire 2
 check "one silent answer then PROCEED runs claude and writes no alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+printf '#!/usr/bin/env bash\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' >"$STUB/preflight"
+silent_fire 0
+check "a BANK-STALE answer passes its reason on to the log" 'grep -q "WARN usage-cache-producer: not advanced" "$TMP/runner/clip-relevance-cadence.log"'
 cp "$TMP/preflight.keep" "$STUB/preflight"; rm -f "$TMP/alerts.log" "$TMP/send.log"; rm -rf "$TMP/alert-sent"
 for v in SKIPPED-BANK SKIPPED-FLEET; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?

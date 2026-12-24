@@ -74,7 +74,7 @@ cmd_run() {
             case "$pf" in
                 PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
                 *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
-                   [ -z "$pf" ] || bash "$ALERT" skip steering-cull-skip "$pf" "$STATE_DIR/last-run.json"
+                   [ "$pf" = NO-ANSWER ] || bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
                    return 0 ;;
             esac
             claude="${STEERING_CULL_CLAUDE:-$(command -v claude 2>/dev/null)}"

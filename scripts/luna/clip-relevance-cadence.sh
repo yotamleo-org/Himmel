@@ -217,7 +217,7 @@ write_runner() {
         printf '[ "$verdict" != BANK-STALE ] || bash %q write clip-relevance 0 BANK-STALE admitted\n' "$root/scripts/lib/job-status.sh"
         printf 'case "$verdict" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *)\n'
         printf '    echo "clip-relevance-cadence: skipped, no run this week"\n'
-        printf '    [ -z "$verdict" ] || bash %q skip clip-relevance-skip "$verdict" "$log"\n' "$root/scripts/luna/cadence-alert.sh"
+        printf '    [ "$verdict" = NO-ANSWER ] || bash %q skip clip-relevance-skip "${verdict:-<none>}" "$log"\n' "$root/scripts/luna/cadence-alert.sh"
         printf '    bash %q write clip-relevance 0 "${verdict:-none}" skipped\n    exit 0 ;;\nesac\n' "$root/scripts/lib/job-status.sh"
         printf 'bash %q clear clip-relevance-skip\n' "$root/scripts/luna/cadence-alert.sh"
         printf 'root=%q\ncd "$root" || exit 1\n' "$root"

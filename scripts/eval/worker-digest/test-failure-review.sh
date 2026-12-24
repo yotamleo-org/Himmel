@@ -444,6 +444,9 @@ check "a silent check logs its exit code and error line" 'grep -q "exit 96, usag
 check "a silent check alerts the first time" 'grep -q "failure-review-skip bank preflight gave no answer twice (exit 96, usage-preflight.sh: seam refused)" "$TMP/cadence-alerts.log" && [ "$(sends)" = 1 ]'
 fr_silent 2
 check "one silent answer then PROCEED runs the review and writes no alert row" 'ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ]'
+printf '#!/usr/bin/env bash\necho "WARN usage-cache-producer: not advanced" >&2\necho BANK-STALE\n' >"$STUB/preflight-silent"
+fr_silent 0
+check "a BANK-STALE answer passes its reason on to the log" 'grep -q "WARN usage-cache-producer: not advanced" "$C8s/run.out"'
 for v in SKIPPED-BANK SKIPPED-FLEET; do
   fr_reset; fr_run "$v"; rc=$?
   check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
