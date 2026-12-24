@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fake-boat-cli.sh — an offline stand-in for the boat CLI (https://docs.boat.dev/cli-reference.md): a sandbox is a local folder.
-# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git, list-garbage and list-bare switches, on-new and on-exec hooks).
+# Usage: copy to <case>/bin/boat; state lives in <case>/fake (limits.json, calls.log, pushed.log, sandboxes/, fail-<verb>, fail-git, list-garbage and list-bare and always-json switches, on-new, on-exec and rewrite-exec hooks, and json, which says object or lines).
 set -uo pipefail
 F="$(cd "$(dirname "$0")/.." && pwd)/fake"
 mkdir -p "$F/sandboxes"
@@ -13,6 +13,23 @@ verb="${1:-}"
 refused() { [ ! -e "$F/fail-$verb" ] || { cat "$F/fail-$verb" >&2; exit 1; }; }
 box() { [ -f "$F/sandboxes/$1/running" ] || { echo "sandbox $1 is not running" >&2; exit 1; }; }
 local_path() { case "$2" in /*) printf '%s/sandboxes/%s/root%s' "$F" "$1" "$2" ;; *) printf '%s' "$2" ;; esac; }
+guest_output() {
+    local rc
+    "$@" >"$F/exec.out" 2>"$F/exec.err"
+    rc=$?
+    if [ -x "$F/rewrite-exec" ]; then
+        "$F/rewrite-exec" "$rc" <"$F/exec.out" >"$F/exec.new"
+        rc=$?
+        mv "$F/exec.new" "$F/exec.out"
+    fi
+    if [ "$(cat "$F/json" 2>/dev/null)" = lines ]; then
+        jq -Rsc '{type: "stdout", data: (scan("(?s).{1,1000}"))}' "$F/exec.out"
+        jq -Rsc '{type: "stderr", data: .}' "$F/exec.err"
+    else
+        jq -cn --rawfile out "$F/exec.out" --rawfile err "$F/exec.err" --argjson rc "$rc" '{stdout: $out, stderr: $err, exitCode: $rc, stdoutTruncated: false}'
+    fi
+    exit "$rc"
+}
 
 case "$verb" in
     limits)
@@ -38,13 +55,14 @@ case "$verb" in
         printf '{"event":"creating","id":"%s"}\n{"event":"ready","id":"%s","ip":"203.0.113.7","state":"idle"}\n' "$id" "$id" ;;
     exec)
         refused
-        id="$1" cwd=""
+        id="$1" cwd="" envelope=""
         shift
         box "$id"
         while [ "$#" -gt 0 ]; do
             case "$1" in
                 --cwd) cwd="$(local_path "$id" "$2")"; shift 2 ;;
                 --timeout) shift 2 ;;
+                --json) envelope=1; shift ;;
                 --) shift; break ;;
                 *) break ;;
             esac
@@ -55,7 +73,9 @@ case "$verb" in
         args=()
         for a in "$@"; do args+=("$(local_path "$id" "$a")"); done
         if [ -n "$cwd" ]; then cd "$cwd" 2>/dev/null || { echo "no such directory" >&2; exit 1; }; fi
-        if [ "${#args[@]}" -eq 1 ]; then exec sh -c "${args[0]}"; fi
+        [ "${#args[@]}" -gt 1 ] || args=(sh -c "${args[0]}")
+        case "$*" in *guest.sh*) [ ! -e "$F/json" ] || guest_output "${args[@]}" ;; esac
+        [ -z "$envelope" ] && [ ! -e "$F/always-json" ] || guest_output "${args[@]}"
         exec "${args[@]}" ;;
     push)
         refused

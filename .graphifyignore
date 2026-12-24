@@ -5,3 +5,5 @@ archive/windows/
 archive/voice/
 # Hidden acceptance tests of lane-quality real tasks: answers stay out of every index.
 scripts/eval/lane-quality/tasks/*/hidden/
+# graphify drops this page by its name as a possible credential store, so it can never be extracted.
+docs/internals/secrets.md

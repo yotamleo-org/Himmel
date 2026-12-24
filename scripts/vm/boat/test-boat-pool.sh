@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-boat-pool.sh — offline self-test for boat-pool.sh against a fake boat CLI.
 # Promise: a warm sandbox is reused without a start, no secret path is pushed, an idle sandbox is deleted, and a refused start or a malformed state stops the pool.
-# shellcheck disable=SC2015,SC2016
+# shellcheck disable=SC2012,SC2015,SC2016
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
@@ -11,7 +11,7 @@ POOL_SH="$HERE/boat-pool.sh"
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
-trap 'rm -rf "$WORK"' EXIT
+trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tmp"
 
 FAILED=0
@@ -27,6 +27,7 @@ check() {
 }
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$CASE/err"; }
+not_said() { ! grep -qF -- "$1" "$CASE/err"; }
 printed() { grep -qF -- "$1" "$CASE/out"; }
 calls() { grep -c -- "^$1" "$F/calls.log" 2>/dev/null; }
 calls_are() { [ "$(calls "$1")" = "$2" ]; }
@@ -35,6 +36,7 @@ state() { jq -r "$1" "$CASE/pool/default/pool.json"; }
 state_is() { [ "$(state "$1")" = "$2" ]; }
 pushed() { grep -qE -- " $1\$" "$F/pushed.log"; }
 not_pushed() { ! grep -qE -- "$1" "$F/pushed.log"; }
+sent() { sed -n 's/^bx_fake[0-9]* //p' "$F/pushed.log" | grep -vx keep | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
 clock() { echo "$1" >"$CASE/clock"; }
 fake() { jq -c "$1" "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"; }
 
@@ -83,10 +85,27 @@ new_case() {
 pool() {
     env -i PATH="$PATH" HOME="$CASE/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" \
         HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" HIMMEL_BOAT_POOL_STATE="$CASE/pool" \
-        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/out" 2>"$CASE/err"
+        HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
 run() { pool run --billed --worktree "$WT" "$@"; }
+payload() { pool run --billed --payload "$CASE/payload" "$@"; }
+payload_case() {
+    new_case "$1"
+    mkdir "$CASE/payload"
+    echo one >"$CASE/payload/one.txt"
+}
+hold_payload() {
+    (LOG=held- payload -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
+    HOLD=$!
+    for _ in $(seq 600); do [ ! -e "$CASE/ready" ] || break; sleep 0.05; done
+    HOLDER="$(state '.sandboxes[0].busy.pid')"
+}
+held_ends() {
+    wait "$HOLD" 2>/dev/null
+    HOLD_RC=$?
+}
+gone() { [ ! -d "$F/sandboxes/$1" ] && grep -qx "delete $1" "$F/ended.log"; }
 
 echo "== refusals before any CLI call =="
 new_case refuse
@@ -146,7 +165,7 @@ core() {
     check "second run: the new content" printed gamma
     check "second run: reused" said "reused bx_fake1 (0 starts)"
     check "second run: still one start" calls_are new 1
-    check "second run: only the changed file is pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 a.txt"
+    check "second run: only the changed file is pushed" test "$(sent)" = "a.txt"
     run -- sh -c 'exit 7'
     check "the remote exit code is returned" rc_is 7
     check "three runs, one start" calls_are new 1
@@ -154,12 +173,12 @@ core() {
     run -- sh -c 'echo tampered >a.txt'
     run -- sh -c 'cat a.txt'
     check "a file the last run changed remotely is synced back" printed gamma
-    check "a remote change forces a whole sync" said "changed since its last sync"
+    check "a remote change is repaired by sending that file only" said "synced 1 changed"
     run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote && test -z "$(git status --porcelain)"'
     check "the remote commit leaves a clean checkout" rc_is 0
     run -- sh -c 'cat a.txt'
     check "a change the last run committed remotely is synced back" printed gamma
-    check "a remote commit forces a whole sync" said "changed since its last sync"
+    check "a remote commit is repaired by sending that file only" said "synced 1 changed"
     chmod +x "$WT/a.txt"
     run -- sh -c 'test -x a.txt'
     check "an executable bit set without a content change reaches the sandbox" rc_is 0
@@ -441,9 +460,335 @@ check "a checkout that cannot be recorded: exit 125" rc_is 125
 check "a checkout that cannot be recorded: named" said "cannot record the synced checkout"
 check "a checkout that cannot be recorded: both sandboxes deleted" test "$(grep -c '^delete ' "$F/ended.log")" = 2
 
+tree_of() (
+    cd "$F/sandboxes/$1/root/home/user/himmel-wt" && find . -path ./.git -prune -o -print | sort | while IFS= read -r p; do
+        if [ -L "$p" ]; then printf 'l %s %s\n' "$p" "$(readlink "$p")"
+        elif [ -d "$p" ]; then printf 'd %s %s\n' "$p" "$(ls -ld "$p" | cut -c1-10)"
+        else printf 'f %s %s %s\n' "$p" "$(ls -ld "$p" | cut -c1-10)" "$(cksum <"$p")"; fi
+    done
+)
+same_as_full() {
+    local got
+    got="$(tree_of bx_fake1)"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    LOG=full- other -- true
+    [ "$rc" = 0 ] && grep -qF 'synced 11 changed' "$CASE/full-err" && [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
+}
+two_trees() {
+    new_case "$1"
+    ln -s a.txt "$WT/link"
+    mkdir -p "$WT/sub dir"
+    echo spaced >"$WT/sub dir/a file"
+    echo dashed >"$WT/-dash"
+    echo umlaut >"$WT/ümlaut.txt"
+    WT2="$CASE/wt2"
+    cp -R "$WT" "$WT2"
+}
+other() { pool run --billed --worktree "$WT2" "$@"; }
+box_dir() { printf '%s/sandboxes/bx_fake1/root/home/user/himmel-wt' "$F"; }
+wrap_boat() {
+    mv "$CASE/bin/boat" "$CASE/bin/boat.real"
+    cat >"$CASE/bin/boat"
+    chmod +x "$CASE/bin/boat"
+}
+
+differences() {
+    echo "== another worktree on a warm sandbox ($SHELL_UNDER_TEST) =="
+    two_trees "diff-$1"
+    echo changed >"$WT2/a.txt"
+    chmod +x "$WT2/b.txt"
+    rm "$WT2/link" && ln -s b.txt "$WT2/link"
+    echo more >"$WT2/-new file"
+    rm "$WT2/sub dir/a file"
+    run -- true
+    : >"$F/pushed.log"
+    other -- sh -c 'cat a.txt && test -x b.txt && test "$(readlink link)" = b.txt && test ! -e "sub dir" && cat ./-dash ümlaut.txt'
+    check "other-worktree: exit 0" rc_is 0
+    check "a changed file: the new content" printed changed
+    check "only the files that differ are sent" test "$(sent)" = "-new file a.txt"
+    check "the log line shows the difference" said "synced 3 changed"
+    check "no full copy" not_said "copying the whole checkout"
+    check "the checkout equals a full copy" same_as_full
+
+    two_trees "left-$1"
+    run -- sh -c 'echo x >planted.log && echo x >untracked && mkdir -p empty/deeper locked && echo x >locked/f && chmod 000 locked &&
+        chmod +x a.txt && chmod 600 b.txt && ln -sf b.txt link && rm ./-dash && mkdir ./-dash && ln -s /etc stray &&
+        mkdir -p .git/hooks && echo "exit 1" >.git/hooks/pre-commit && chmod +x .git/hooks/pre-commit && git config core.planted yes &&
+        git update-index --assume-unchanged "sub dir/a file" && echo tampered >"sub dir/a file" && echo x >../outside &&
+        mkdir -p ../himmel-wt-ctl-left/locked && echo x >../himmel-wt-ctl-left/keep && chmod 000 ../himmel-wt-ctl-left/locked'
+    check "planted: the first run made its leftovers" rc_is 0
+    : >"$F/pushed.log"
+    other -- sh -c 'test ! -e planted.log || exit 11; test ! -e untracked || exit 12; test ! -e empty || exit 13; test ! -e locked || exit 14
+        test ! -x a.txt || exit 15; test "$(readlink link)" = a.txt || exit 16; test -f ./-dash || exit 17; test ! -L stray || exit 18
+        test ! -e .git/hooks/pre-commit || exit 19; test -z "$(git config --get core.planted)" || exit 20
+        grep -qx spaced "sub dir/a file" || exit 21; ! git ls-files -v | grep -q "^h" || exit 22; test -z "$(git status --porcelain)"'
+    check "a planted ignored file, untracked file, empty folder, mode, link, hook, config line and hidden file are all gone" rc_is 0
+    check "planted: only the repaired files are sent" test "$(sent)" = "-dash sub dir/a file"
+    check "planted: no full copy" not_said "copying the whole checkout"
+    check "a control folder an earlier run left is gone after a warm copy" test ! -e "$(box_dir)-ctl-left"
+    check "a file outside the checkout stays, as after a full copy" test -f "$(box_dir)/../outside"
+    check "planted: the checkout equals a full copy" same_as_full
+    check "a full copy keeps the file outside the checkout too" test -f "$(box_dir)/../outside"
+
+    two_trees "writer-$1"
+    run -- sh -c 'exec 9>>b.txt; p=$(cd .. && pwd); (n=0; while [ ! -e "$p/go" ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; echo late >&9 && : >"$p/wrote") >/dev/null 2>&1 &'
+    other -- sh -c ': >../go; n=0; while [ ! -e ../wrote ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; test -e ../wrote && cat b.txt'
+    check "a writer the last run left open: it wrote" rc_is 0
+    check "a writer the last run left open: it cannot change this checkout" test "$(cat "$CASE/out")" = beta
+
+    two_trees "outward-$1"
+    run -- sh -c 'mv "sub dir" ../moved && ln -s ../moved "sub dir" && chmod 755 "../moved/a file" && chmod 755 b.txt && ln b.txt ../held &&
+        mkdir ../himmel-wt.old && echo x >../himmel-wt.old/mine && echo x >z.log && chmod 000 z.log'
+    check "links that lead outside: planted" rc_is 0
+    other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
+    check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
+    check "a file nobody can read: no full copy" not_said "copying the whole checkout"
+
+    two_trees "halfway-$1"
+    run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    other -- sh -c 'test ! -e ../.pool-old-half'
+    check "a full copy removes the old checkout a failed rebuild left" rc_is 0
+
+    two_trees "envelope-$1"
+    run -- true
+    : >"$F/always-json"
+    echo changed >"$WT2/a.txt"
+    other -- sh -c "ls -d '$CASE'/pool/default/scratch.*/sync.*.stage && cat a.txt"
+    check "the staged files are still there while the command runs, and the answer is read" rc_is 0
+    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/default/scratch.* 2>/dev/null' "$CASE"
+    check "an answer in the envelope of the real CLI: exit 0" rc_is 0
+    check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
+
+    two_trees "linked-root-$1"
+    run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
+    other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
+    check "a checkout folder turned into a link: a full copy" said "copying the whole checkout"
+    check "a checkout folder turned into a link: the run passes" rc_is 0
+}
+swapped_folders() {
+    local nth
+    echo "== a folder swapped for a link during the cleanup ($SHELL_UNDER_TEST) =="
+    for nth in 1 2; do
+        new_case "swapped-$nth-$1"
+        mkdir -p "$CASE/box/tree/victim" "$CASE/box/ctl" "$CASE/outside"
+        echo mine >"$CASE/outside/mine"
+        chmod 755 "$CASE/outside"
+        : >"$CASE/box/ctl/keep"
+        sed -n "/^IFS= read -r -d '' TREE_PY <<'PY'/,/^PY$/p" "$POOL_SH" | sed '1d;$d' >"$CASE/tree.py"
+        cat >"$CASE/swap.py" <<'PY'
+import glob, os, shutil, sys, tempfile
+
+source, root, outside, nth = sys.argv[1:]
+seen = [0]
+
+def hooked(real):
+    def call(path, *args, **kwargs):
+        out = real(path, *args, **kwargs)
+        if os.path.basename(os.fsencode(path) if not isinstance(path, int) else b"") == b"victim":
+            seen[0] += 1
+            if seen[0] == int(nth):
+                for found in glob.glob(os.path.dirname(root) + "/.pool-old-*/tree/victim"):
+                    os.rename(found, root + ".moved")
+                    os.symlink(outside, found)
+                    open(root + ".swapped", "w").close()
+        return out
+    return call
+
+os.stat, os.lstat = hooked(os.stat), hooked(os.lstat)
+sys.argv = ["-c", "prune", root, os.path.dirname(root) + "/ctl"]
+exec(compile(open(source).read(), source, "exec"), {})
+PY
+        python3 -I "$CASE/swap.py" "$CASE/tree.py" "$CASE/box/tree" "$CASE/outside" "$nth" >/dev/null 2>&1
+        check "swap at look $nth: it was made" test -e "$CASE/box/tree.swapped"
+        check "swap at look $nth: nothing outside is deleted" test -f "$CASE/outside/mine"
+        check "swap at look $nth: no mode outside is changed" test "$(ls -ld "$CASE/outside" | cut -c1-10)" = drwxr-xr-x
+    done
+
+    two_trees "unrun-$1"
+    run -- true
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != prune ] || exit 1; done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    other -- sh -c 'for p in ../himmel-wt-ctl-*; do test ! -e "$p" || exit 41; done'
+    check "a remote step that never runs: the full copy runs" said "copying the whole checkout"
+    check "a remote step that never runs: its control folder is gone" rc_is 0
+}
+compare_faults() {
+    local step fault
+    echo "== a compare that fails means a full copy ($SHELL_UNDER_TEST) =="
+    for step in prune walk; do
+        for fault in fail timeout empty nonsense cut truncated; do
+            two_trees "fault-$step-$fault-$1"
+            run -- sh -c 'echo x >planted.log'
+            wrap_boat <<SH
+#!/usr/bin/env bash
+hit=0
+for a in "\$@"; do [ "\$a" != $step ] || hit=1; done
+[ "\$1" = exec ] && [ "\$hit" = 1 ] || exec "$CASE/bin/boat.real" "\$@"
+: >"$F/faulted"
+out="\$("$CASE/bin/boat.real" "\$@")"
+case $fault in
+    fail) printf '%s\n' "\$out"; exit 1 ;;
+    timeout) exit 124 ;;
+    empty) exit 0 ;;
+    nonsense) echo 'service moved' ;;
+    cut) printf '%s' "\${out%?}" ;;
+    truncated) jq -c '.stdoutTruncated = true' <<<"\$out" ;;
+esac
+SH
+            other -- sh -c 'test ! -e planted.log && cat a.txt'
+            check "compare $step $fault: it was injected" test -e "$F/faulted"
+            check "compare $step $fault: the full copy runs" said "copying the whole checkout"
+            check "compare $step $fault: the run passes on the full copy" rc_is 0
+        done
+    done
+
+    two_trees "unlike-$1"
+    run -- true
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != walk ] || echo x >"$(box_dir)/late.log"; done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    other -- sh -c 'test ! -e late.log'
+    check "a difference the compare finds: named" said "differs from a full copy"
+    check "a difference the compare finds: the full copy runs" rc_is 0
+}
+differences default
+compare_faults default
+swapped_folders default
+
+payloads() {
+    local code
+    echo "== payload runs ($SHELL_UNDER_TEST) =="
+    payload_case "payload-$1"
+    payload -- sh -c 'cat one.txt'
+    check "payload-runs: exit 0" rc_is 0
+    check "payload-runs: the command sees the file" printed one
+    rm "$CASE/payload/one.txt"
+    echo two >"$CASE/payload/two.txt"
+    payload -- sh -c 'cat two.txt; ls -A'
+    check "payload-runs: a second payload reuses the sandbox" said "reused bx_fake1 (0 starts)"
+    check "payload-runs: it finds only its own files" test "$(cat "$CASE/out")" = "$(printf 'two\ntwo.txt')"
+
+    run -- true
+    check "payload-own-sandbox: a worktree run after a payload run starts its own" said "started bx_fake2"
+    payload_case "payload-second-$1"
+    run -- true
+    payload -- true
+    check "payload-own-sandbox: a payload run after a worktree run: exit 0" rc_is 0
+    check "payload-own-sandbox: a payload run after a worktree run starts its own" said "started bx_fake2"
+
+    payload_case "payload-snapshot-name-$1"
+    run --from payload -- true
+    check "payload-own-sandbox: a worktree run from a snapshot named payload: exit 0" rc_is 0
+    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    run --from payload -- true
+    check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
+
+    payload_case "payload-moved-$1"
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
+    rc=$?
+    check "payload-runs: a relative folder with CDPATH set: exit 0" rc_is 0
+    check "payload-runs: a relative folder with CDPATH set: its file is sent" printed one
+    mkdir "$CASE/elsewhere"
+    echo private >"$CASE/elsewhere/one.txt"
+    printf '#!/usr/bin/env bash\nmv %s %s && ln -s elsewhere %s\nexec %s "$@"\n' "$CASE/payload" "$CASE/payload.old" "$CASE/payload" "$(command -v cp)" >"$CASE/bin/cp"
+    chmod +x "$CASE/bin/cp"
+    PATH="$CASE/bin:$PATH" payload -- cat one.txt
+    rm "$CASE/bin/cp"
+    check "payload-fence: a folder swapped for a link during the copy: it was swapped" test -L "$CASE/payload"
+    check "payload-fence: a folder swapped for a link during the copy: the checked file is sent" printed one
+
+    payload_case "payload-refused-$1"
+    echo private >"$CASE/payload/server.pem"
+    payload -- true
+    check "payload-fence: exit 2" rc_is 2
+    check "payload-fence: named" said "fenced name server.pem"
+    rm "$CASE/payload/server.pem"
+    ln -s one.txt "$CASE/payload/link"
+    payload -- true
+    check "payload-fence: a symlink: exit 2" rc_is 2
+    check "payload-fence: a symlink: named" said "link is not a plain file"
+    rm "$CASE/payload/link" "$CASE/payload/one.txt"
+    payload -- true
+    check "payload-fence: an empty payload: exit 2" rc_is 2
+    check "payload-fence: an empty payload: named" said "it holds no file"
+    echo one >"$CASE/payload/one.txt"
+    for code in swap die; do
+        case "$code" in
+            swap) printf '#!/usr/bin/env bash\nln -sf two.txt "$2"\nexec %s "$@"\n' "$(command -v cp)" ;;
+            die) printf '#!/usr/bin/env bash\nkill -KILL "$PPID"\n' ;;
+        esac >"$CASE/bin/cp"
+        chmod +x "$CASE/bin/cp"
+        PATH="$CASE/bin:$PATH" payload -- true
+        check "payload-fence: a copy that is swapped for a link or cut short ($code): exit 2" rc_is 2
+        rm -f "$CASE/bin/cp" "$CASE/payload/one.txt"
+        echo one >"$CASE/payload/one.txt"
+    done
+    run --payload "$CASE/payload" -- true
+    check "payload-and-worktree: exit 2" rc_is 2
+    check "payload-and-worktree: named" said "--worktree and --payload exclude each other"
+    check "no refused payload reached the CLI" no_calls
+    printf '#!/usr/bin/env bash\necho private >%s\n' "$CASE/payload/late.pem" >"$F/on-exec"
+    chmod +x "$F/on-exec"
+    payload -- cat one.txt
+    check "payload-fence: a fenced file added after the check: the run goes on" printed one
+    check "payload-fence: a fenced file added after the check: it was there" test -e "$CASE/payload/late.pem"
+    check "payload-fence: a fenced file added after the check is not pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 one.txt"
+
+    for code in 7 124; do
+        payload_case "payload-exit-$code-$1"
+        payload -- sh -c "exit $code"
+        check "payload-exit-$code: the code is returned" rc_is "$code"
+        check "payload-exit-$code: the sandbox is deleted" gone bx_fake1
+        check "payload-exit-$code: it is forgotten" state_is '.sandboxes | length' 0
+    done
+
+    payload_case "payload-term-$1"
+    hold_payload
+    check "interrupted-run-is-dropped: the command runs" test -e "$CASE/ready"
+    kill -TERM "$HOLDER"
+    : >"$CASE/go"
+    held_ends
+    check "interrupted-run-is-dropped: exit 143" test "$HOLD_RC" = 143
+    check "interrupted-run-is-dropped: the sandbox is deleted" gone bx_fake1
+
+    payload_case "payload-kill-$1"
+    hold_payload
+    check "killed-run-is-reaped: the command runs" test -e "$CASE/ready"
+    kill -9 "$HOLDER"
+    held_ends
+    payload -- true
+    : >"$CASE/go"
+    check "killed-run-is-reaped: the next run: exit 0" rc_is 0
+    check "killed-run-is-reaped: its sandbox is deleted" gone bx_fake1
+    check "killed-run-is-reaped: the next run gets another sandbox" said "started bx_fake2"
+
+    payload_case "payload-expired-$1"
+    hold_payload
+    check "expired-lease-is-reaped: the command runs" test -e "$CASE/ready"
+    jq --argjson t "$T0" '.sandboxes[0].busy.until = $t - 1' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    check "expired-lease-is-reaped: the sandbox was just used" state_is '.sandboxes[0].last_used' "$T0"
+    check "expired-lease-is-reaped: the holder is alive" kill -0 "$HOLDER"
+    payload -- true
+    check "expired-lease-is-reaped: the next run: exit 0" rc_is 0
+    check "expired-lease-is-reaped: its sandbox is deleted" gone bx_fake1
+    check "expired-lease-is-reaped: the next run gets another sandbox" said "started bx_fake2"
+    : >"$CASE/go"
+    held_ends
+    check "expired-lease-is-reaped: the late holder leaves the new sandbox alone" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake2","warm"]'
+}
+payloads default
+
 if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash
     core bash3
+    differences bash3
+    payloads bash3
 fi
 
 echo "boat-pool: $((CASES - FAILED)) passed, $FAILED failed"

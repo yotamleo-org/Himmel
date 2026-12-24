@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: Saving one Setup secret keeps what was typed into the other secret fields, and a save whose audit line could not be written says so on the row and in the server's answer instead of reading plain saved.
-# mutate: scripts/config-ui/public/app.js:603
+# mutate: scripts/config-ui/public/app.js::async function loadSetup() {::+2
 # tools: bun
 # not-shown: A real browser painting the Setup page (the Playwright journey, https://playwright.dev), and the Telegram group and login writes on the same page, which keep their own messages.
 set -uo pipefail
@@ -66,11 +66,14 @@ async function pageSide() {
     boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
     renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderAgentSetup: () => "",
     apiRolesDraft: () => null, render: () => "", renderShift: () => "", renderReport: () => "", reportBar: () => "",
+    renderSoaks: () => "", landingPage: (id: string) => id, applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",
+    statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
+    sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
     document: {
       querySelector: (q: string) => { const m = /^input\[data-secret="([^"]+)"\]$/.exec(q); return m ? live.find((f) => f.dataset.secret === m[1]) ?? null : q === "#main" ? main : el(); },
       querySelectorAll: (q: string) => (q.startsWith("input[data-secret]") ? live : []),
-      getElementById: el, activeElement: null, addEventListener() {},
+      getElementById: el, activeElement: null, documentElement: { dataset: {} }, addEventListener() {},
     },
     location: { hash: "#/config?tile=secrets", pathname: "/", search: "", host: "x" }, history: { replaceState() {} },
     fetch: (url: string) => (url === "/api/setup/secret" ? Promise.resolve({ ok: true, status: 200, json: async () => reply }) : new Promise(() => {})),
