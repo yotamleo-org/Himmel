@@ -34,6 +34,7 @@ STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 [ -n "${STUB_LOG:-}" ] && echo "$*" >> "$STUB_LOG"
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 scope=""; prev=""

@@ -1623,7 +1623,7 @@ function finishEach(st, sessionId) {
   }
   if (held.length) emitters.push({ source: 'failed members', output: { systemMessage: held.join('').trimEnd() } });
   if (emitters.length === 0) {
-    process.stderr.write(asides.join(''));
+    if (asides.some(Boolean)) process.stderr.write(asides.join(''));
     return 0;
   }
   const merged = mergeHookOutputs(emitters, (key, source) => {
@@ -1631,7 +1631,7 @@ function finishEach(st, sessionId) {
   });
   if (merged.hookSpecificOutput) merged.hookSpecificOutput.hookEventName = 'PreToolUse';
   process.stdout.write(`${JSON.stringify(merged, (_key, value) => (typeof value === 'string' ? wellFormed(value) : value))}\n`);
-  process.stderr.write(asides.join(''));
+  if (asides.some(Boolean)) process.stderr.write(asides.join(''));
   return 0;
 }
 
@@ -1875,17 +1875,18 @@ function main() {
     delete process.env.RUN_NODE_VERDICT;
     const end = (why) => {
       eachEnded = true;
-      let code = 2;
-      try {
-        fs.writeSync(2, `run-hook-with-bash: the runner failed: ${why}; failing closed\n`);
-        code = verdict[2];
-        if (running) stopMember(running);
-      } finally {
-        process.exit(code);
+      const print = () => fs.writeSync(2, `run-hook-with-bash: the runner failed: ${why}; failing closed\n`);
+      for (const step of [() => running && stopMember(running), print]) {
+        try {
+          step();
+        } catch (_e) {
+          continue;
+        }
       }
+      process.exit(verdict[2]);
     };
     process.on('uncaughtException', (error) => end(error && error.message));
-    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => end(`it got ${signal}`));
+    for (const signal of ['TERM', 'INT', 'HUP', 'QUIT', 'ABRT', 'ALRM', 'USR1', 'USR2', 'XCPU', 'VTALRM'].map((s) => `SIG${s}`)) process.on(signal, () => end(`it got ${signal}`));
     process.on('exit', () => {
       if (!eachEnded) end('it ended without a verdict');
     });

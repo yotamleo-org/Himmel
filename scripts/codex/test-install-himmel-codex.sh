@@ -28,6 +28,7 @@ cat > "$STUB" <<'STUB_EOF'
 set -euo pipefail
 S="${CODEX_STUB_STATE:?CODEX_STUB_STATE unset}"
 log() { echo "$*" >> "$S/calls.log"; }
+if [ "${1:-}" = "--version" ]; then echo "codex-cli ${CODEX_STUB_VERSION-0.173.0}"; exit 0; fi
 if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "list" ]; then
   echo "MARKETPLACE                  ROOT"
   if [ -f "$S/marketplaces.txt" ]; then
@@ -53,6 +54,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "add" ]; then
     n="${3%@*}"
     v="$(jq -r .version "$CODEX_STUB_REPO/marketplace/plugins/$n/.claude-plugin/plugin.json")"
     if [ -f "$S/stale-add" ]; then v=1.0.0; fi
+    rm -rf "$CODEX_HOME/plugins/cache/himmel/$n"
     mkdir -p "$CODEX_HOME/plugins/cache/himmel/$n/$v"
     printf '%s\tinstalled, enabled\n' "${3:-}" >> "$S/plugins.txt"
   fi
@@ -102,6 +104,11 @@ fi
 exit 0
 STUB_EOF
 chmod +x "$STUB"
+mkdir -p "$TMP/bin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nexit "${PGREP_RC:-1}"\n' > "$TMP/bin/pgrep"
+chmod +x "$TMP/bin/pgrep"
+PATH="$TMP/bin:$PATH"
 
 mk_state() {
   local s="$1"; rm -rf "$s"; mkdir -p "$s"
@@ -304,7 +311,9 @@ assert_log_lacks "$S/calls.log" "marketplace remove" "N4 leaves a near-miss mark
 
 echo "== scenario O: a plugin.json version bump refreshes the stale Codex plugin cache =="
 FIX="$TMP/fixrepo"
-mkdir -p "$FIX/scripts/codex" "$FIX/marketplace/.claude-plugin"
+mkdir -p "$FIX/scripts/codex" "$FIX/scripts/lib" "$FIX/marketplace/.claude-plugin"
+cp "$SCRIPT_DIR/../lib/claude-version.sh" "$FIX/scripts/lib/claude-version.sh"
+cp "$SCRIPT_DIR/../lib/prim.sh" "$FIX/scripts/lib/prim.sh"
 cp "${INSTALLER_UNDER_TEST:-$INSTALLER}" "$FIX/scripts/codex/install-himmel-codex.sh"
 cp "$SCRIPT_DIR/himmel-plugin-set.conf" "$FIX/scripts/codex/himmel-plugin-set.conf"
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plugins/himmel-ops"},{"name":"handover","source":"./plugins/handover"},{"name":"obsidian-triage","source":"./plugins/obsidian-triage"},{"name":"lean-skills","source":"./plugins/lean-skills"},{"name":"remote-one","source":{"source":"url","url":"https://example.invalid/r.git"}}]}' > "$FIX/marketplace/.claude-plugin/marketplace.json"
@@ -327,8 +336,8 @@ fix_state() {
 S="$TMP/O1"; fix_state "$S" 1.0.0
 out="$(frun "$S")"
 for p in $DEFAULT_SET; do
-  assert_log_has "$S/calls.log" "plugin remove $p@himmel" "O1 removes the stale $p cache"
-  assert_log_has "$S/calls.log" "plugin add $p@himmel"    "O1 re-adds $p"
+  assert_log_lacks "$S/calls.log" "plugin remove $p@himmel" "O1 never takes $p out, so a new session always finds one"
+  assert_log_has "$S/calls.log" "plugin add $p@himmel"    "O1 adds the new $p"
   if [ -d "$TMP/fix-codex-home/plugins/cache/himmel/$p/2.0.0" ] && [ ! -d "$TMP/fix-codex-home/plugins/cache/himmel/$p/1.0.0" ]; then pass "O1 $p cache now holds only the repo version"; else fail "O1 $p cache does not match the repo version"; fi
 done
 if grepq "$out" -F 'refreshed himmel-ops@himmel (cached 1.0.0 -> repo 2.0.0)'; then pass "O1 reports the refresh"; else fail "O1 did not report the refresh: $out"; fi
@@ -338,14 +347,36 @@ out="$(frun "$S")"
 assert_log_lacks "$S/calls.log" "plugin" "O1 second run is a no-op once the cache matches"
 if grepq "$out" 'OK: himmel already provisioned'; then pass "O1 second run reports nothing to do"; else fail "O1 second run not clean: $out"; fi
 
+ops_cache="$TMP/fix-codex-home/plugins/cache/himmel/himmel-ops"
+S="$TMP/O5"; fix_state "$S" 1.0.0; echo old > "$ops_cache/1.0.0/used-by-a-thread"
+PGREP_RC=0 frun "$S" >/dev/null
+if [ "$(cat "$ops_cache/1.0.0/used-by-a-thread" 2>&1)" = old ] && [ -d "$ops_cache/2.0.0" ]; then pass "O5 a running Codex keeps its old version beside the new one"; else fail "O5 the old version is gone: $(ls "$ops_cache")"; fi
+if compgen -G "$TMP/fix-codex-home/plugins/himmel-kept.*" >/dev/null; then fail "O5 leaves its copy behind"; else pass "O5 leaves no copy behind"; fi
+PGREP_RC=2 frun "$S" >/dev/null
+if [ -d "$ops_cache/1.0.0" ]; then pass "O5 an unreadable process list keeps the old version"; else fail "O5 dropped the old version without knowing"; fi
+frun "$S" >/dev/null
+if [ ! -d "$ops_cache/1.0.0" ] && [ -d "$ops_cache/2.0.0" ]; then pass "O5 the old version goes when no Codex runs"; else fail "O5 cache after the last run: $(ls "$ops_cache")"; fi
+
+for v in 0.172.9 ""; do
+  S="$TMP/O6"; fix_state "$S" 1.0.0; rc=0
+  out="$(CODEX_STUB_VERSION="$v" frun "$S" 2>&1)" || rc=$?
+  assert_log_lacks "$S/calls.log" "himmel-ops@himmel" "O6 Codex '$v' leaves the installed himmel-ops alone"
+  assert_log_has "$S/calls.log" "plugin add handover@himmel" "O6 Codex '$v' still refreshes the other plugins"
+  if [ "$rc" -eq 0 ] && [ -d "$ops_cache/1.0.0" ] && [ ! -d "$ops_cache/2.0.0" ] && grepq "$out" -F '0.173.0'; then pass "O6 Codex '$v' keeps 1.0.0 and names the version needed"; else fail "O6 Codex '$v' rc=$rc: $out"; fi
+done
+S="$TMP/O7"; mk_state "$S"; printf 'himmel\n' > "$S/marketplaces.txt"; rc=0
+out="$(CODEX_STUB_VERSION=0.172.9 run "$S" 2>&1)" || rc=$?
+assert_log_lacks "$S/calls.log" "plugin add himmel-ops@himmel" "O7 a first installation on an old Codex leaves himmel-ops out"
+if [ "$rc" -ne 0 ] && grepq "$out" -F 'was not installed'; then pass "O7 says so and fails"; else fail "O7 rc=$rc: $out"; fi
+
 S="$TMP/O2"; fix_state "$S" 2.0.0
 frun "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "plugin remove" "O2 an up-to-date cache is left alone"
 S="$TMP/O3"; fix_state "$S" 1.0.0
 rm -rf "$TMP/fix-codex-home/plugins/cache/himmel/handover"; mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/handover/local"
 frun "$S" >/dev/null
-assert_log_lacks "$S/calls.log" "plugin remove handover@himmel" "O3 a cache dir with no numeric version is not treated as stale"
-assert_log_has  "$S/calls.log" "plugin remove himmel-ops@himmel" "O3 other stale plugins still refresh"
+assert_log_lacks "$S/calls.log" "plugin add handover@himmel" "O3 a cache dir with no numeric version is not treated as stale"
+assert_log_has  "$S/calls.log" "plugin add himmel-ops@himmel" "O3 other stale plugins still refresh"
 S="$TMP/O4"; fix_state "$S" 1.0.0
 out="$(frun "$S" --dry-run)"
 assert_log_lacks "$S/calls.log" "plugin" "O4 --dry-run refreshes nothing"

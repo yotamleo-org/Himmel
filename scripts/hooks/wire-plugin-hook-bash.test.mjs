@@ -445,6 +445,8 @@ for (const [label, change] of [
   ['a member loses its scope flag', (h) => { h.command = h.command.replace(' --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"', ' "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"'); }],
   ['a member gets a shorter window', (h) => { h.command = h.command.replace('--window-s=60', '--window-s=15'); }],
   ['the entry timeout is shorter', (h) => { h.timeout = 60; }],
+  ['a failed entry is not refused', (h) => { delete h.onFailure; }],
+  ['a failed entry lets the call run', (h) => { h.onFailure = 'continue'; }],
 ]) {
   test(`the Bash chain fails --check when ${label}`, () => {
     withFixture((fixture) => {
@@ -456,7 +458,7 @@ for (const [label, change] of [
       writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
       const result = invoke('--check', fixture);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /command inventory mismatch|timeout must be 400/);
+      assert.match(result.stderr, /command inventory mismatch|timeout must be 400|onFailure must be block/);
     }, { wired: true });
   });
 }

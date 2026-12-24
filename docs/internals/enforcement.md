@@ -757,7 +757,7 @@ timeout 400 s. The form is `--chain --entry-timeout-s=N --each [member options]
 what they mean on an entry of its own. The hooks after the command and the project's
 own hooks keep their entries.
 
-- **Windows.** Each member has its own full window and shares no budget. `N` is
+- **Time limits.** Each member has its own full window and shares no budget. `N` is
   at least the sum of the windows plus the larger of 30 s and `N`/12 + 10 s. That
   margin pays for the runner's own work, and the wirer checks it. A member that
   outlives its window is stopped and skipped, as Claude Code did with its own
@@ -791,13 +791,27 @@ own hooks keep their entries.
   finished pass with 90 and a finished refusal with 92, and `run-node.sh` makes 0 and
   2 of them. Any other end, a plain 0 or 2 included, becomes exit 2 with a text. The
   runner removes the variable before it starts a guard; without it, it ends with 0 and
-  2. `run-node.sh` passes a TERM, INT or HUP on, and the runner then ends its running
-  guard. A SIGKILL on node leaves that guard running, as with an entry of its own. No
-  node found is still exit 0, outside readiness mode.
+  2. `run-node.sh` passes every stop it can catch on, such as a TERM, and the runner then ends
+  its running guard. A SIGKILL on node leaves that guard running, as with an entry of its own. When no
+  node is found, the chain refuses too and says so.
+- **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
+  entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
+  trap stands and the entry timeout refuse the call. It did not run. Send it
+  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
+  configured to block continuation on failure.`; himmel cannot set these texts.
+- **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
+  (`scripts/lib/claude-version.sh`). An older one ignores it. So below it, or when the
+  version cannot be read, `himmel-update.sh` pulls nothing, the installers leave himmel-ops out, and the doctor
+  reports an error. `himmel-update.sh --only clis` updates both.
+- **Updates.** Claude Code runs the plugin from the checkout, so its running sessions keep their paths.
+  Codex runs a copy and deletes the old one; `install-himmel-codex.sh` puts it back while a Codex process runs,
+  so that the turn in progress goes on. From its next message on, a running thread refuses every shell command,
+  and so does a new one, until a person approves the new version with `/hooks`. The running thread then goes on without a restart.
 - **A member that failed allows nothing.** With an exit code that is no refusal the
   next guard runs, and the failure is shown as a system message. An `allow` with such a code is
   dropped; an `ask` and a context stay.
-- **Other tools.** Each guard keeps its old entry for them, with `Bash` taken out
+- **Other tools.** A guard that also watches them keeps its old entry for them, with `Bash` taken out
   of the matcher. A guard that watched `*` has the matcher
   `^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$`: every name but `Bash`,
   without a lookahead, because Codex reads the same file with a regex engine that

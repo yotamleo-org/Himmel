@@ -18,7 +18,7 @@ const TMP = realpathSync(mkdtempSync(join(tmpdir(), 'bash-guard-chain.')));
 after(() => rmSync(TMP, { recursive: true, force: true }));
 
 const entriesOf = (root, file, event) => (JSON.parse(readFileSync(join(root, file), 'utf8')).hooks[event] ?? [])
-  .flatMap((g) => g.hooks.map((h) => ({ matcher: g.matcher ?? '*', command: h.command, timeout: h.timeout })));
+  .flatMap((g) => g.hooks.map((h) => ({ matcher: g.matcher ?? '*', command: h.command, timeout: h.timeout, onFailure: h.onFailure })));
 const matches = (matcher, tool) => (matcher === '' || matcher === '*' ? true
   : /^[A-Za-z0-9_\-, |]+$/.test(matcher) ? matcher.split(/[|,]/).map((s) => s.trim()).includes(tool) : new RegExp(matcher).test(tool));
 const LAUNCHERS = new Set(['run-node.sh', 'himmel-scope.sh']);
@@ -320,13 +320,14 @@ test('before: the must-run guard refuses when it hangs, dies or answers nonsense
     assert.equal(r.status, 2, `${body}: ${JSON.stringify(r)}`);
   }
 });
-test('before: without a node the readiness mode refuses and every other call runs, as today', async () => {
+test('before: without a node the chain refuses, in readiness mode and outside it', async () => {
   const dir = freshDir();
   const t = stubTree(dir, PRE, say);
   put(join(t.plugin, 'hooks/resolve-node.sh'), 'resolve_node() { return 1; }\n');
   const payload = { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project };
   assert.equal((await run(PRE.command(), payload, { dir, ...t, env: { ...t.env, HIMMEL_READINESS: '1' } })).status, 2);
-  assert.equal((await run(PRE.command(), payload, { dir, ...t })).status, 0);
+  const r = await run(PRE.command(), payload, { dir, ...t });
+  assert.deepEqual([r.status, r.stdout, /node was not found.*by hand in a terminal.*resolve-node\.sh/.test(r.stderr)], [2, '', true], r.stderr);
 });
 test('before: a refusal after an allow wins, and an allow alone is relayed unchanged', async () => {
   const allow = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a"}}';
@@ -783,7 +784,7 @@ test('fault: a guard is not skipped as foreign when that question failed', async
   assert.equal(r.status, 2, JSON.stringify(r));
   assert.match(r.stderr, /DENY reports\.sh \(the question whether this is a himmel project failed\)/);
 });
-const NO_VERDICT = (code) => `run-node.sh: the guard chain ended without a verdict (exit ${code}); the call was not run, try again\n`;
+const NO_VERDICT = (code) => `run-node.sh: the guard chain ended without a verdict (exit ${code}); the call was not run. Try it once more, then tell the chief\n`;
 const SHELLS = ['sh', 'dash', 'bash'].filter((sh) => spawnSync(sh, ['-c', 'exit 0']).status === 0);
 const launched = (sh, plugin, words) => `${sh} "${plugin}/hooks/run-node.sh" "${plugin}/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=120 --each ${words}`;
 test('no verdict: a runner killed by SIGKILL refuses the call, through the real entry', async () => {
@@ -835,23 +836,174 @@ test('before: a session without a verified record says so once, on both streams,
   assert.deepEqual(lone[1], { status: 0, stdout: '', stderr: '' });
   assert.deepEqual(chained, lone);
 });
+const STOPS = ['TERM', 'INT', 'HUP', 'QUIT', 'ABRT', 'ALRM', 'USR1', 'USR2', 'XCPU', 'VTALRM'];
 test('no verdict: a stop of the shell in front refuses and leaves no child', async () => {
-  for (const sh of SHELLS) {
-    for (const signal of ['TERM', 'INT', 'HUP']) {
-      const dir = freshDir();
-      const guard = script(dir, 'hangs', `cat >/dev/null\n${HELD}\nkill -${signal} "$(cat "$TMPDIR/shell.pid")"\nwait`);
-      const r = await run(`echo $$ > "$TMPDIR/shell.pid"; exec ${launched(sh, join(ROOT, PLUGIN), quoted(guard))}`, payloadOf('PreToolUse', dir, 'ls'), { dir });
-      assert.deepEqual([r.status, r.stderr], [2, 'run-hook-with-bash: the runner failed: it got SIGTERM; failing closed\n'], `${sh} ${signal}`);
-      assert.ok(await gone(dir), `${sh} ${signal}: its child is left`);
-    }
+  await Promise.all(SHELLS.flatMap((sh) => STOPS.map(async (signal) => {
+    const dir = freshDir();
+    const guard = script(dir, 'hangs', `cat >/dev/null\n${HELD}\nkill -${signal} "$(cat "$TMPDIR/shell.pid")"\nwait`);
+    const r = await run(`echo $$ > "$TMPDIR/shell.pid"; exec ${launched(sh, join(ROOT, PLUGIN), quoted(guard))}`, payloadOf('PreToolUse', dir, 'ls'), { dir });
+    assert.deepEqual([r.status, r.stderr], [2, 'run-hook-with-bash: the runner failed: it got SIGTERM; failing closed\n'], `${sh} ${signal}`);
+    assert.ok(await gone(dir), `${sh} ${signal}: its child is left`);
+  })));
+});
+test('no verdict: a stop before the shell in front knows its runner refuses and leaves no guard', async () => {
+  const line = '        _pid=$!\n';
+  const launcher = readFileSync(join(ROOT, PLUGIN, 'hooks/run-node.sh'), 'utf8');
+  assert.equal(launcher.split(line).length, 2);
+  await Promise.all(SHELLS.map(async (sh) => {
+    const dir = freshDir();
+    const hooks = join(dir, 'plugin/hooks');
+    cpSync(join(ROOT, PLUGIN, 'hooks'), hooks, { recursive: true });
+    put(join(hooks, 'run-node.sh'), launcher.replace(line, () => `        until [ -e "$TMPDIR/left.pid" ]; do sleep 0.1; done; kill -TERM $$\n${line}`));
+    const guard = script(dir, 'hangs', 'cat >/dev/null\nsleep 100 & echo $! > "$TMPDIR/new.pid"; mv "$TMPDIR/new.pid" "$TMPDIR/left.pid"\nwait');
+    const r = await run(`exec ${launched(sh, join(dir, 'plugin'), quoted(guard))}`, payloadOf('PreToolUse', dir, 'ls'), { dir });
+    assert.equal(r.status, 2, `${sh}: ${JSON.stringify(r)}`);
+    assert.ok(await gone(dir), `${sh}: its child is left`);
+  }));
+});
+const OUTPUT_ENDS = [['closed, no stop', true, null], ['closed, then TERM', true, 'SIGTERM'], ['closed, then INT', true, 'SIGINT'], ['closed, then HUP', true, 'SIGHUP'], ['closed, then QUIT', true, 'SIGQUIT'], ['open, then TERM', false, 'SIGTERM'], ['open, then QUIT', false, 'SIGQUIT'], ['open, then USR1', false, 'SIGUSR1'], ['open, then ALRM', false, 'SIGALRM'], ['open, no stop', false, null]];
+const alive = (path) => {
+  try { return process.kill(Number(readFileSync(path, 'utf8')), 0); } catch { return false; }
+};
+const soon = async (is) => {
+  for (let i = 0; i < 200; i += 1) {
+    if (is()) return true;
+    await new Promise((r) => setTimeout(r, 50));
   }
+  return is();
+};
+async function cutOff(command, payload, { dir, env, close, signal, ready, alone }) {
+  const child = spawn('/bin/sh', ['-c', command], {
+    cwd: payload.cwd, detached: true,
+    env: { PATH: process.env.PATH, HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp'), LC_ALL: 'C', HIMMEL_REPO: ROOT, HIMMEL_HOOK_INTEGRITY_DIR: join(dir, 'integrity'), GIT_CONFIG_NOSYSTEM: '1', ...env },
+  });
+  const ended = new Promise((done) => child.on('exit', (status, by) => done(by ?? status)));
+  for (const stream of [child.stdout, child.stderr]) stream.resume();
+  child.stdin.on('error', () => {});
+  child.stdin.end(JSON.stringify(payload));
+  assert.ok(await soon(ready), 'the guard started');
+  if (close) {
+    await Promise.all([child.stdout, child.stderr].map((stream) => new Promise((done) => {
+      stream.once('close', done);
+      stream.destroy();
+    })));
+  }
+  writeFileSync(join(dir, 'tmp/closed'), '');
+  if (signal) process.kill(alone ? child.pid : -child.pid, signal);
+  const end = await ended;
+  if (alone) try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+  return end;
+}
+for (const place of ['running', 'waiting']) {
+  test(`no verdict: a refusal still ends with 2 when nobody reads the output any more, and a stop leaves no guard: ${place}`, async () => {
+    const passed = await Promise.all(SHELLS.flatMap((sh) => OUTPUT_ENDS.map(async ([how, close, signal]) => {
+      const dir = freshDir();
+      const pid = join(dir, 'tmp/guard.pid');
+      const body = (end) => `cat >/dev/null\necho $$ > "$TMPDIR/new.pid"; mv "$TMPDIR/new.pid" "$TMPDIR/guard.pid"\n${signal ? 'sleep 60' : 'until [ -e "$TMPDIR/closed" ]; do sleep 0.1; done'}\n${end}`;
+      const no = 'echo no >&2\nexit 2';
+      const guards = place === 'running' ? [script(dir, 'refuses', body(no))] : [script(dir, 'passes', body('exit 0')), script(dir, 'refuses', `cat >/dev/null\n: > "$TMPDIR/second"\n${no}`)];
+      const end = await cutOff(`exec ${launched(sh, join(ROOT, PLUGIN), quoted(...guards))}`, payloadOf('PreToolUse', dir, 'ls'), { dir, close, signal, ready: () => existsSync(pid) });
+      const faults = [end === 2 ? '' : `it ended with ${end}`, signal && !await soon(() => !alive(pid)) ? 'its guard is left' : '', signal && existsSync(join(dir, 'tmp/second')) ? 'the next guard ran' : ''].filter(Boolean);
+      return faults.length ? `${sh}, ${how}: ${faults.join(', ')}` : null;
+    })));
+    assert.deepEqual(passed.filter(Boolean), []);
+  });
+}
+test('no verdict: a stop while node is still looked up ends with 2', async () => {
+  const passed = await Promise.all(SHELLS.flatMap((sh) => OUTPUT_ENDS.filter(([, , signal]) => signal).map(async ([how, close, signal]) => {
+    const dir = freshDir();
+    const hooks = join(dir, 'plugin/hooks');
+    put(join(hooks, 'run-node.sh'), readFileSync(join(ROOT, PLUGIN, 'hooks/run-node.sh'), 'utf8'));
+    put(join(hooks, 'resolve-node.sh'), 'resolve_node() { : > "$TMPDIR/looking"; sleep 60; }\n');
+    const end = await cutOff(`exec ${launched(sh, join(dir, 'plugin'), quoted(REFUSES))}`, payloadOf('PreToolUse', dir, 'ls'), { dir, close, signal, ready: () => existsSync(join(dir, 'tmp/looking')) });
+    return end === 2 ? null : `${sh}, ${how}: it ended with ${end}`;
+  })));
+  assert.deepEqual(passed.filter(Boolean), []);
+});
+test('no verdict: a shell in front that is killed, crashes or is stopped at once never ends as a pass, and the entry has the harness refuse such an end', async () => {
+  assert.equal(PRE.entry.onFailure, 'block');
+  const cases = SHELLS.flatMap((sh) => ['SIGKILL', 'SIGSEGV', 'SIGTERM'].flatMap((signal) => ['at once', 'while a guard runs'].flatMap((when) => [false, true].map((alone) => [sh, signal, when, alone]))));
+  const passed = await Promise.all(cases.map(async ([sh, signal, when, alone]) => {
+    const dir = freshDir();
+    const pid = join(dir, 'tmp/guard.pid');
+    const guard = script(dir, 'slow', 'cat >/dev/null\necho $$ > "$TMPDIR/guard.pid"\nsleep 60');
+    const end = await cutOff(`exec ${launched(sh, join(ROOT, PLUGIN), quoted(guard))}`, payloadOf('PreToolUse', dir, 'ls'), { dir, close: false, signal, alone, ready: () => when === 'at once' || existsSync(pid) });
+    return end === 0 ? `${sh}, ${signal} ${when}, ${alone ? 'the shell alone' : 'the whole group'}: it ended with 0` : null;
+  }));
+  assert.deepEqual(passed.filter(Boolean), []);
+});
+test('no verdict: a missing launcher never ends as a pass', () => {
+  for (const sh of SHELLS) assert.notEqual(spawnSync('/bin/sh', ['-c', `exec ${launched(sh, join(TMP, 'gone'), quoted(PASSES[0]))}`], { input: '{}' }).status, 0, sh);
+});
+test('no verdict: a pass ends with 0 and with no output or one valid object, so no harness takes it for a failure', async () => {
+  const says = (name, body) => script(TABLE_DIR, `pass-${name}`, `cat >/dev/null\n${body}`);
+  const notice = says('notice', `printf '%s\\n' '{"systemMessage":"a"}'`);
+  const allow = says('allow', `printf '%s\\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a"}}'`);
+  const fails = says('fails', 'echo broke >&2\nexit 7');
+  const text = says('text', 'echo plain words');
+  for (const guards of [[PASSES[0]], [notice], [allow], [fails], [text], [notice, notice], [fails, notice, allow, text, PASSES[0]]]) {
+    const r = await eachOf(guards.map((g) => quoted(g)));
+    assert.equal(r.status, 0, r.stderr);
+    if (r.stdout.trim()) assert.equal(typeof JSON.parse(r.stdout), 'object');
+  }
+});
+test('update: the single entries of a session from before the chain still refuse and pass on the new files', { skip: !OLD_ROOT }, async () => {
+  const wrong = await Promise.all(PRE.members.flatMap(({ name }) => ['no', 'yes'].map(async (which) => {
+    const dir = freshDir();
+    const { no, yes = 'ls', env } = PRE_CASES[name](dir);
+    const old = entriesOf(OLD_ROOT, OPS, 'PreToolUse').find((e) => matches(e.matcher, 'Bash') && scriptsIn(e.command).includes(`${name}.sh`));
+    const r = seen(await run(old.command, payloadOf('PreToolUse', dir, which === 'no' ? no : yes), { dir, env: which === 'no' || name !== 'guard-readiness-tools' ? env : {} }), dir);
+    return refused(r) === (which === 'no') ? null : `${name}, ${which}: ${JSON.stringify(r)}`;
+  })));
+  assert.deepEqual(wrong.filter(Boolean), []);
+});
+test('no verdict: a runner that is killed still ends with 2 when nobody reads the output any more', async () => {
+  const ends = await Promise.all(SHELLS.map(async (sh) => {
+    const dir = freshDir();
+    const pid = join(dir, 'tmp/guard.pid');
+    const kills = script(dir, 'kills', 'cat >/dev/null\necho $$ > "$TMPDIR/guard.pid"\nuntil [ -e "$TMPDIR/closed" ]; do sleep 0.1; done\nkill -9 $PPID');
+    return cutOff(`exec ${launched(sh, join(ROOT, PLUGIN), quoted(kills))}`, payloadOf('PreToolUse', dir, 'ls'), { dir, close: true, signal: null, ready: () => existsSync(pid) });
+  }));
+  assert.deepEqual(ends, SHELLS.map(() => 2));
+});
+test('no verdict: a call that every guard passes in silence ends with 0 when nobody reads the output any more', async () => {
+  const ends = await Promise.all(SHELLS.map(async (sh) => {
+    const dir = freshDir();
+    const pid = join(dir, 'tmp/guard.pid');
+    const slow = script(dir, 'slow', 'cat >/dev/null\necho $$ > "$TMPDIR/guard.pid"\nuntil [ -e "$TMPDIR/closed" ]; do sleep 0.1; done');
+    const command = `exec ${launched(sh, join(ROOT, PLUGIN), quoted(slow, PASSES[0]))}`;
+    return cutOff(command, payloadOf('PreToolUse', dir, 'ls'), { dir, close: true, signal: null, ready: () => existsSync(pid) });
+  }));
+  assert.deepEqual(ends, SHELLS.map(() => 0));
+});
+test('no verdict: a stop ends the guard at once, and a guard that hangs unread still ends at its limit', async () => {
+  const passed = await Promise.all([['TERM', 'SIGTERM'], ['limit', null]].map(async ([how, signal]) => {
+    const dir = freshDir();
+    const pid = join(dir, 'tmp/left.pid');
+    const guard = script(dir, 'hangs', `cat >/dev/null\nsleep 100 & echo $! > "$TMPDIR/new.pid"; mv "$TMPDIR/new.pid" "$TMPDIR/left.pid"\nwait`);
+    const command = `exec ${launched('sh', join(ROOT, PLUGIN), `--window-s=8 ${quoted(guard)}`)}`;
+    const end = await cutOff(command, payloadOf('PreToolUse', dir, 'ls'), { dir, close: true, signal, ready: () => existsSync(pid) });
+    const left = !await gone(dir);
+    return !left && end === 2 ? null : `${how}: ended with ${end}${left ? ', its child is left' : ''}`;
+  }));
+  assert.deepEqual(passed.filter(Boolean), []);
+});
+test('no verdict: a refusal nobody reads ends with 2 in its chain as in its own entry on main', { skip: !OLD_ROOT }, async () => {
+  const ends = await Promise.all([[OLD_ROOT, ''], [ROOT, '--chain --entry-timeout-s=120 --each ']].map(async ([root, words]) => {
+    const dir = freshDir();
+    const pid = join(dir, 'tmp/guard.pid');
+    const guard = script(dir, 'refuses', 'cat >/dev/null\necho $$ > "$TMPDIR/guard.pid"\nuntil [ -e "$TMPDIR/closed" ]; do sleep 0.1; done\necho no >&2\nexit 2');
+    const command = `exec sh "${root}/${PLUGIN}/hooks/run-node.sh" "${root}/${PLUGIN}/hooks/run-hook-with-bash.js" ${words}${quoted(guard)}`;
+    return cutOff(command, payloadOf('PreToolUse', dir, 'ls'), { dir, close: true, signal: null, ready: () => existsSync(pid) });
+  }));
+  assert.deepEqual(ends, [2, 2]);
 });
 test('no verdict: a guard that fails without a refusal is a notice, and the runner still ends with 0', async () => {
   const r = await eachOf([quoted(script(TABLE_DIR, 'fails', 'cat >/dev/null\necho broke >&2\nexit 7')), quoted(PASSES[0])]);
   assert.deepEqual([r.status, jsonOf(r.stdout), r.stderr], [0, { systemMessage: 'broke' }, '']);
 });
 test('fault: a runner that is asked to end refuses', async () => {
-  for (const signal of ['TERM', 'HUP', 'INT']) {
+  for (const signal of STOPS) {
     const r = await eachOf([quoted(script(TABLE_DIR, `ends-${signal}`, `cat >/dev/null\nkill -${signal} $PPID\nsleep 5`)), quoted(PASSES[0])]);
     assert.deepEqual([r.status, r.stderr], [2, `run-hook-with-bash: the runner failed: it got SIG${signal}; failing closed\n`]);
   }

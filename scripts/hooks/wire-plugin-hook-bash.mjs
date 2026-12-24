@@ -297,6 +297,7 @@ export function rewritePluginHooksText(text) {
     }
     if (entry.hook.command === wiredCommand(expected)) {
       if (expected.each && entry.hook.timeout !== expected.entryTimeoutS) fail(`${entry.path} timeout must be ${expected.entryTimeoutS}`);
+      if (expected.each && entry.hook.onFailure !== 'block') fail(`${entry.path} onFailure must be block`);
       return { expected, wired: true };
     }
     if (expected.each) fail(`${entry.path} command inventory mismatch: expected the Bash chain, found ${entry.hook.command}`);
