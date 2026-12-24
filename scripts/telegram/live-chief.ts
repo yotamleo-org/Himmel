@@ -102,7 +102,6 @@ async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<Liv
   const list = await ask(cli, ["thread", "list", "--json", "--project", project]);
   if (!Array.isArray(list)) throw new Error("t3 thread list did not print a JSON array");
   forgetEnded(root, list);
-  for (const t of list) unread.delete(t?.threadId);
   const chiefs = list
     .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? "") && t.threadId !== skip)
     .sort((a: any, b: any) => Number(b.pinned === true) - Number(a.pinned === true) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -110,7 +109,9 @@ async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<Liv
   for (const t of chiefs) {
     if (readRetired(root).has(t.threadId)) continue;
     try {
-      if (await retired(cli, t.threadId)) { markRetired(root, t.threadId); continue; }
+      const gone = await retired(cli, t.threadId);
+      unread.delete(t.threadId);
+      if (gone) { markRetired(root, t.threadId); continue; }
     } catch (e) {
       unread.add(t.threadId);
       if (found) continue;

@@ -400,9 +400,10 @@ export async function ackLastLine(root: string, thread: string, message?: number
   let last: ThreadLine;
   if (message === undefined) {
     const open = was.lines.filter(l => !l.marked);
-    if (open.length > 1) throw new Error(`${open.length} Telegram lines in this thread have no mark; name one: ack <message_id>`);
+    const markable = open.filter(l => l.message_id !== undefined);
+    if (markable.length > 1) throw new Error(`${markable.length} Telegram lines in this thread have no mark; name one: ack <message_id>`);
     if (!open.length) throw new Error("every Telegram line that reached this thread is marked, so there is nothing to mark");
-    last = open[0];
+    last = markable[0] ?? open[0];
   } else {
     const hits = was.lines.filter(l => l.message_id === message && (chat === undefined || l.chat === chat));
     if (!hits.length) throw new Error(`message ${message} did not go to this thread`);
@@ -506,11 +507,11 @@ async function chiefFor(c: Courier, held: Held): Promise<LiveChief | null> {
   return !chief || chief.thread === held.ended || (held.want && chief.project !== held.want) ? null : chief;
 }
 
-async function copyIfRetired(c: Courier, copy: Held): Promise<void> {
+async function copyIfRetired(c: Courier, copy: Held, gone: boolean): Promise<void> {
   let unchecked = false;
   try { await refreshLiveChief(c.root, c.cli!); unchecked = repliesUnread(copy.ended!); }
   catch (e) { unchecked = true; console.error(`[chief-route] live chief not refreshed: ${e instanceof Error ? e.message : e}`); }
-  if (readRetired(c.root).has(copy.ended!)) await hold(c, copy, false);
+  if (gone || readRetired(c.root).has(copy.ended!)) await hold(c, copy, false);
   else if (unchecked) await tell(c, copy.msg.chat_id, `⚠️ your line went to T3 chief "${copy.was}", but T3 did not say whether it is still working. If no answer comes, send the line again.`);
 }
 
@@ -532,7 +533,9 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
   }
   const attempt = await sendTo(c, held, thread, file, label);
   if (!attempt) {
-    await tell(c, chat, held.copy ? "⚠️ lockdown is on — only the retired chief has the line." : "⚠️ lockdown is on — nothing was sent.");
+    const locked = held.tried ? "⚠️ lockdown is on — not sent again, but it may have arrived, check the thread."
+      : held.copy ? "⚠️ lockdown is on — only the retired chief has the line." : "⚠️ lockdown is on — nothing was sent.";
+    await tell(c, chat, locked);
     return finish(file);
   }
   const { sent, bound } = attempt;
@@ -540,8 +543,9 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
     if (sent.retired) markRetired(c.root, thread);
     if (c.cli && !held.copy) {
       const copy: Held = { msg: held.msg, key: held.key, body: held.body, ended: thread, was: label, copy: true };
-      if (sent.retired || readRetired(c.root).has(thread)) await hold(c, copy, queued);
-      else if (pointed) beside(() => copyIfRetired(c, copy));
+      const gone = sent.retired === true || readRetired(c.root).has(thread);
+      if (gone && !checks.size) await hold(c, copy, queued);
+      else if (gone || pointed) beside(() => copyIfRetired(c, copy, gone));
     }
     await noteScopeAsk(c.root, chat, thread, held.body);
     try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
@@ -550,9 +554,11 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
   }
   if (sent.settled && c.cli && !held.ended) {
     const next: Held = { msg: held.msg, key: held.key, body: held.body, want: held.want, ended: thread, was: label };
-    return queued ? deliver(c, next, file, true) : hold(c, next, false);
+    if (!queued) return hold(c, next, false);
+    if (file) await writeHeld(file, next);
+    return deliver(c, next, file, true);
   }
-  const unsure = /WRITE_STATE: unknown/.test(sent.detail);
+  const unsure = held.tried || /WRITE_STATE: unknown/.test(sent.detail);
   return finish(file, await tell(c, chat, `⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${unsure ? " — it may have arrived, check the thread" : held.copy ? " — only the retired chief has it" : " — nothing was sent"}.`));
 }
 
