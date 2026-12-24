@@ -666,21 +666,81 @@ function applyBehaviourConfig(values, opts = {}) {
 
 const SESSION_END_HOOK_SCRIPT = /scripts\/hooks\/end-session-wiki\.sh/;
 
-function sessionEndHookState(files) {
-  for (const file of files) {
-    let settings;
+function sessionEndScriptPath(command, projectDir) {
+  const vars = { CLAUDE_PROJECT_DIR: projectDir, HOME: process.env.HOME || os.homedir() };
+  const double = command.match(/"((?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh)"/);
+  const single = command.match(/'([^']*scripts\/hooks\/end-session-wiki\.sh)'/);
+  const bare = command.match(/[^\s"';]*scripts\/hooks\/end-session-wiki\.sh/);
+  let known = true;
+  const expand = (text) => text.replace(/\\([\\"$`])|\$(?:\{(\w+)\}|(\w+))/g, (_all, escaped, braced, plain) => {
+    if (escaped) return escaped;
+    const value = vars[braced || plain];
+    if (!value) known = false;
+    return value || '';
+  });
+  let script = '';
+  if (double) script = expand(double[1]);
+  else if (single) script = single[1];
+  else if (bare) script = expand(bare[0].replace(/^~(?=\/)/, '$HOME'));
+  if (!known || !script) return '';
+  if (process.platform === 'win32') script = script.replace(/^\/([A-Za-z])\//, '$1:/');
+  if (path.isAbsolute(script)) return script;
+  return projectDir ? path.join(projectDir, script) : '';
+}
+
+function sessionEndHookState(files, opts) {
+  const { inherited = [], projectDir = '' } = opts || {};
+  const read = (file) => {
     try {
-      settings = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     } catch {
-      continue;
+      return null;
     }
+  };
+  const own = files.map((file) => ({ file, settings: read(file) }));
+  const all = own.concat(inherited.map((file) => ({ file, settings: read(file) })));
+  const decides = all.find(({ settings }) => settings && typeof settings.disableAllHooks === 'boolean');
+  if (decides && decides.settings.disableAllHooks) {
+    return { wired: false, file: decides.file, reason: 'disabled' };
+  }
+  let missing = null;
+  for (const { file, settings } of own) {
     const groups = settings && settings.hooks && !Array.isArray(settings.hooks) ? settings.hooks.SessionEnd : null;
     if (!Array.isArray(groups)) continue;
-    const found = groups.some((g) => g && Array.isArray(g.hooks)
-      && g.hooks.some((h) => h && typeof h.command === 'string' && SESSION_END_HOOK_SCRIPT.test(h.command)));
-    if (found) return { wired: true, file };
+    const commands = groups.flatMap((g) => (g && Array.isArray(g.hooks) ? g.hooks : []))
+      .map((h) => (h && typeof h.command === 'string' ? h.command : ''))
+      .filter((command) => SESSION_END_HOOK_SCRIPT.test(command));
+    for (const command of commands) {
+      const script = sessionEndScriptPath(command, projectDir);
+      if (!script || fs.existsSync(script)) return { wired: true, file };
+      missing = missing || { wired: false, file, reason: 'script-missing', script };
+    }
   }
-  return { wired: false, file: files[0] || '' };
+  return missing || { wired: false, file: files[0] || '', reason: 'absent' };
+}
+
+function sessionEndManualStep(state, scope) {
+  if (state.reason === 'disabled') {
+    return {
+      what: `session end hook — NOT set up: ${state.file} sets disableAllHooks, so Claude Code runs no hook`,
+      how: `remove disableAllHooks from ${state.file}, or set it to false`,
+      note: 'derived from the settings files on disk after the install',
+    };
+  }
+  if (state.reason === 'script-missing') {
+    return {
+      what: `session end hook — NOT set up: ${state.file} names a script that does not exist (${state.script})`,
+      how: 're-run `himmelctl install` from the himmel checkout you keep; it points the hook at that checkout',
+      note: 'derived from the settings file on disk after the install',
+    };
+  }
+  return {
+    what: scope === 'project'
+      ? `session end hook — NOT wired: this repo's settings lack it (${state.file})`
+      : `session end hook — NOT wired into ${state.file}`,
+    how: 'run `bash scripts/lib/wire-pretooluse-hooks.sh --sessionend <that settings file> <your himmel checkout>`, or re-run `himmelctl install`',
+    note: 'derived from the settings file on disk after the install, not from adopt.sh\'s own output; a settings file whose hooks key is not an object cannot carry the hook',
+  };
 }
 
 function buildSummary(answers, laneRows, opts) {
@@ -765,11 +825,7 @@ function buildSummary(answers, laneRows, opts) {
     skipped.push('luna vault — you answered vault=none');
   }
   if (hookUnwired && (vaultMode === 'default-template' || vaultMode === 'existing')) {
-    manual.push({
-      what: `session end hook — NOT wired into ${o.sessionEndHook.file}; sessions in this repo are not captured to the vault`,
-      how: 'run `bash scripts/lib/wire-pretooluse-hooks.sh --sessionend <that settings file> <your himmel checkout>`, or re-run `himmelctl install`',
-      note: 'derived from the settings file on disk after the install, not from adopt.sh\'s own output; a settings file whose hooks key is not an object cannot carry the hook',
-    });
+    manual.push(sessionEndManualStep(o.sessionEndHook, answers.scope));
   }
 
   if (answers.handover && answers.handover.mode === 'external') {

@@ -3138,9 +3138,13 @@ function commitOnMainState(answers, dryRun) {
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };
 }
 
-function sessionEndSettingsFiles(scope) {
+function sessionEndHookOnDisk(scope) {
   const shared = settingsPathForScope(scope);
-  return scope === 'user' ? [shared] : [path.join(path.dirname(shared), 'settings.local.json'), shared];
+  if (scope === 'user') return adopterProfileLib.sessionEndHookState([shared]);
+  return adopterProfileLib.sessionEndHookState(
+    [path.join(path.dirname(shared), 'settings.local.json'), shared],
+    { inherited: [settingsPathForScope('user')], projectDir: process.cwd() },
+  );
 }
 
 function gitGateHooksState() {
@@ -3265,7 +3269,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     gitHooks: dryRun ? null : gitGateHooksState(),
     userSlug: (dryRun || !answers.devOverlay) ? null : userSlugState(),
     workspaceTrust: dryRun ? null : applyWorkspaceTrust(),
-    sessionEndHook: dryRun ? null : adopterProfileLib.sessionEndHookState(sessionEndSettingsFiles(answers.scope)),
+    sessionEndHook: dryRun ? null : sessionEndHookOnDisk(answers.scope),
     commitOnMain: commitOnMainState(answers, dryRun),
   });
   for (const line of adopterProfileLib.summaryLines(summary)) console.log(line);
