@@ -87,7 +87,9 @@ bash "$repo/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:auth
     || { echo "EVIDENCE-CLAIM fails: no author family fixture"; exit 1; }
 
 bad=""
-judge_model="$(node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$sha_codex" --no-lanes | jq -er .model)" || { echo "EVIDENCE-CLAIM fails: the route names no model"; exit 1; }
+model_for() { node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$1" --no-lanes | jq -er .model; }
+judge_model="$(model_for "$sha_codex")" || { echo "EVIDENCE-CLAIM fails: the route names no model"; exit 1; }
+other_model="$(model_for "$sha_other")" || { echo "EVIDENCE-CLAIM fails: the route names no model for the other head"; exit 1; }
 r_codex="$(mk_route "$sha_codex")" || { echo "EVIDENCE-CLAIM fails: no route for the author head"; exit 1; }
 r_other="$(mk_route "$sha_other")" || { echo "EVIDENCE-CLAIM fails: no route for the other head"; exit 1; }
 
@@ -105,9 +107,9 @@ case "$out" in *"matches author family"*) ;; *) bad="$bad same-family-not-judged
 unlaunch f1
 
 echo "2. a forged GO for a head the judge launch is not bound to, with --verify-route"
-mk_thread judge-claude-2 claudeAgent_console-judge "$judge_model"
-launch f2 claude-t3 judge-claude-2 claudeAgent_console-judge "$judge_model" "$r_other" "$sha_codex"
-out="$(wv f2 GO "$sha_other" judge-claude-2 claudeAgent_console-judge "$judge_model" "$r_other")"
+mk_thread judge-claude-2 claudeAgent_console-judge "$other_model"
+launch f2 claude-t3 judge-claude-2 claudeAgent_console-judge "$other_model" "$r_other" "$sha_codex"
+out="$(wv f2 GO "$sha_other" judge-claude-2 claudeAgent_console-judge "$other_model" "$r_other")"
 rc=$?
 echo "   writer exit code: $rc"
 echo "   refusal: $(first_line "$out")"
