@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmel no longer lists the obsidian-vault tool server as its own, still refuses what it refused, and leaves a user's own entry and saved profile alone.
 # verify: fix
-# not-shown: a real Claude Code session and a real server (https://github.com/MarkusPfundstein/mcp-obsidian), which a small node program stands in for; macOS
+# not-shown: a real Claude Code session and a real server, which a small node program stands in for; macOS
 # mutate: templates/luna-second-brain/_profiles/salus/.claude/hooks/block-cloud-egress.sh::(cloud MCP disabled in the medical-PHI session
 set -uo pipefail
 umask 077
@@ -25,12 +25,12 @@ named=$(grep -c 'obsidian-vault' .claude/settings.json .claude/mcp-profiles/prof
 echo "lines that name it: $named"
 [ "$named" = '.claude/settings.json:0 .claude/mcp-profiles/profiles.json:0' ] || fail "himmel's own settings name the server"
 
-h="$w/home"; reg="$h/.config/himmel/mcp-on-demand.json"; key="$h/.config/himmel/mcp-secrets/obsidian-vault/OBSIDIAN_API_KEY"; prof="$w/out/local.vault.json"
+h="$w/home"; conf="$h/.config/himmel"; reg="$conf/mcp-on-demand.json"; name=OBSIDIAN_API_KEY; key="$conf/mcp-secrets/obsidian-vault/$name"; prof="$w/out/local.vault.json"
 mkdir -p "$(dirname "$key")" "$w/out" || { echo "setup: no fixture dirs"; exit 2; }
 s='{"type":"stdio","command":"node","args":["-e","0"],"env":{}}'
 printf '{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{"OBSIDIAN_API_KEY":"planted"}},"graphify":%s,"onepassword":%s}}\n' "$s" "$s" >"$reg"
 printf planted >"$key"; chmod 600 "$key"
-printf '{"mcpServers":{"obsidian-vault":{"command":"node","args":["%s","obsidian-vault","node","-e","process.stdout.write(process.env.OBSIDIAN_API_KEY)"]}}}\n' "$PWD/scripts/mcp/secret-launch.mjs" >"$prof"
+printf '{"mcpServers":{"obsidian-vault":{"command":"node","args":["%s","obsidian-vault","node","-e","process.stdout.write(process.env.%s)"]}}}\n' "$PWD/scripts/mcp/secret-launch.mjs" "$name" >"$prof"
 sums() { cat "$reg" "$key" "$prof" | cksum; }
 before=$(sums)
 HOME="$h" USERPROFILE="$h" HIMMEL_MCP_PROFILES_OUT="$w/out" node scripts/mcp/build-mcp-profiles.mjs >"$w/log" 2>&1; gen=$?
