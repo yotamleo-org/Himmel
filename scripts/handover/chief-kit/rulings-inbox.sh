@@ -151,19 +151,24 @@ head_lines() {
 
 kept() {
     [ -e "$2" ] || return 1
-    python3 -I -c '
-import os, stat, sys
+    case "$(python3 -I -c '
+import errno, os, stat, sys
+def answer(kept):
+    print("kept" if kept else "other")
+    sys.exit()
 def read(path):
-    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): sys.exit(1)
-        return f.read()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(fd).st_mode): answer(False)
+    with open(fd, "rb") as f: return f.read()
 try: words, done = read(sys.argv[1]), read(sys.argv[2])
-except OSError: sys.exit(1)
+except OSError as e:
+    if e.errno == errno.ELOOP: answer(False)
+    sys.exit("cannot compare")
 head, gap, text = words.partition(b"\n\n")
 mark = head + b"\nkept as: "
 said, end, rest = done[len(mark):].partition(b"\n")
-sys.exit(not (gap and done.startswith(mark) and said.strip() and end and rest == b"\n" + text))
-' "$1" "$2"
+answer(gap and done.startswith(mark) and said.strip() and end and rest == b"\n" + text)
+' "$1" "$2" 2>/dev/null)" in kept) return 0 ;; other) return 1 ;; *) return 2 ;; esac  # swallow-ok: no answer is 2, cannot tell
 }
 
 cmd_list() {
@@ -180,14 +185,15 @@ cmd_list() {
 }
 
 cmd_done() {
-    local name="${file##*/}" real own n
+    local name="${file##*/}" real own n state
     case "$name" in .*) name="" ;; *.txt) ;; *) name="" ;; esac
     real="$(cd -P "$(dirname "$file")" && pwd -P)" || real=""
     own="$(cd -P "$inbox" && pwd -P)" || own=""
     { [ -n "$name" ] && [ -n "$own" ] && [ "$real" = "$own" ] && [ -f "$file" ] && [ ! -L "$file" ]; } || die "$file is not a waiting file directly in $inbox"
     file="$own/$name"
     n="$(head_lines "$file")" || die "$file has no head lines, so it was not written by add"
-    if ! kept "$file" "$file.done"; then
+    kept "$file" "$file.done"; state=$?
+    if [ "$state" -eq 1 ]; then
         { [ ! -e "$file.done" ] && [ ! -L "$file.done" ]; } || die "$file.done is there already and does not hold these words; $name still waits"
         tmp="$(mktemp "$own/.$name.XXXXXX")" || { tmp=""; die "$own cannot be written; $name still waits"; }
         {
@@ -195,9 +201,14 @@ cmd_done() {
             printf 'kept as: %s\n' "$as" &&
             tail -n "+$((n + 1))" "$file"
         } > "$tmp" || die "$own cannot be written; $name still waits"
-        ln "$tmp" "$file.done" 2>/dev/null
-        kept "$file" "$file.done" || die "$own cannot be written; $name still waits"
+        kept "$file" "$tmp"; state=$?
+        if [ "$state" -eq 0 ]; then
+            ln "$tmp" "$file.done" 2>/dev/null
+            kept "$file" "$file.done"; state=$?
+        fi
+        [ "$state" -ne 1 ] || die "$own cannot be written; $name still waits"
     fi
+    [ "$state" -eq 0 ] || die "$file.done cannot be compared with the words: python3 does not work here, or a file cannot be read; $name still waits"
     rm -f "$file" || die "$file is kept, but cannot be removed; run done again"
     printf '%s\n' "$file.done"
 }

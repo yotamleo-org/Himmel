@@ -1732,42 +1732,37 @@ closed_above_inbox() {
 }
 
 rulings_inbox_paragraph() {
-    local dir real more file seen="" files="" head="Handed in as the operator's words, not checked yet"
+    local dir real seen="" words="" n=0 head="Handed in as the operator's words, not checked yet"
     for dir in "$@"; do
         [ -d "$dir/specs/decisions/inbox" ] || closed_above_inbox "$dir" || continue
         real="$(cd -P "$dir/specs/decisions/inbox" && pwd -P)" || real="$dir"
         [ "$real" != "$seen" ] || continue
         seen="$real"
-        more="$(bash "$kit/rulings-inbox.sh" list --bucket "$dir")" || { err "warning: could not list the words handed in to $dir"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$dir"; continue; }
-        [ -z "$more" ] || files="$files$(printf '%s\n' "$more" | while IFS= read -r file; do printf '%s\t%s\n' "$real" "$file"; done)"$'\n'
+        add_inbox_words_from_fd8 "$dir" 8< "$dir/specs/decisions/inbox" || add_inbox_words_from_fd8 "$dir" 8<&-
     done
-    [ -n "$files" ] || return 0
-    printf '%s: %s\n' "$head" "$(printf '%s' "$files" | wc -l | tr -d ' ')"
-    printf '%s' "$files" | python3 -I -c '
+    [ "$n" -gt 0 ] || return 0
+    printf '%s: %s\n%s' "$head" "$n" "$words"
+}
+
+add_inbox_words_from_fd8() {
+    local more
+    more="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
+    [ -n "$more" ] || return 0
+    n=$((n + $(printf '%s\n' "$more" | wc -l)))
+    words="$words$(printf '%s\n' "$more" | python3 -I -c '
 import os, stat, sys
 def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
-def folder(real):
-    top, *below = real.rsplit("/", 3)
-    at = os.open(top or "/", os.O_RDONLY | os.O_DIRECTORY)
-    for name in below:
-        try: deeper = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
-        finally: os.close(at)
-        at = deeper
-    return at
-for line in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
-    real, path = line.split("\t", 1)
+for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
     out(path)
     try:
-        at = folder(real)
-        try: file = os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=at)
-        finally: os.close(at)
-        with open(file, "rb") as f:
+        with open(os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=8), "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): raise OSError(0, "it is not a file")
             text = f.read().decode("utf-8", "replace")
     except OSError as e:
         text = "could not be read: %s" % e.strerror
     for line in text.replace("\0", "").splitlines(): out("> " + line)
-' || err "warning: could not print the words handed in to $*; read them with rulings-inbox.sh list"
+')"$'\n' || err "warning: could not print the words handed in to $1; read them with rulings-inbox.sh list"
+    return 0
 }
 
 put_before_direction() {

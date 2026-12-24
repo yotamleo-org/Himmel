@@ -265,8 +265,7 @@ P="$W/no-python"; mkdir -p "$P" "$W/badpython"
 printf '#!/bin/sh\nexit 1\n' > "$W/badpython/python3"; chmod +x "$W/badpython/python3"
 run add --bucket "$P" --line 'an invented rule' --words-file "$w"
 waits="$out"
-blind() { rc=0; # shellcheck disable=SC2030,SC2031
- out="$(PATH="$W/badpython:$PATH" bash "$SUT" "$@" --bucket "$P" 2>"$W/err")" || rc=$?; err="$(cat "$W/err")"; }
+blind() { rc=0; out="$(PATH="$W/badpython:$PATH" bash "$SUT" "$@" --bucket "$P" 2>"$W/err")" || rc=$?; err="$(cat "$W/err")"; }
 told() { printf '%s\n' "$err" | grep -c 'cannot be compared.*python3.*still waits'; }
 blind "done" "$waits" --as 12
 same "A2 done without a working python3: exit 1, it says so, and only the waiting file is there" "$rc/$(told)/$(find "$P" -type f)" "1/1/$waits"
