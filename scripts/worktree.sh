@@ -7,6 +7,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/prim.sh
 . "$SCRIPT_DIR/lib/prim.sh" || exit 2
+# shellcheck source=lib/flock.sh
+. "$SCRIPT_DIR/lib/flock.sh" || exit 2
 # shellcheck source=lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/forge.sh"
@@ -85,6 +87,8 @@ Flags:
                         once the work is confirmed gone for good.
   --max <n>             (prune) Remove at most <n> worktrees this run; the rest
                         wait for the next run (removed trees leave the list).
+  --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
+                        instead of skipping at once. Not with --only.
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
                         alarm. Takes no other flag; never prunes.
@@ -112,6 +116,12 @@ clean tracked files, no live process, no FRESH lock) and is never reclaimed
 without it; only --include-landed also takes a landed T3 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
 every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
 KEEP rows with the count the ceiling sees.
+
+One prune at a time: a fleet prune, and the prune phase of new, holds a lock on
+the repository. A second one says so and removes nothing (prune exits 0; new
+goes on and creates its tree). --dry-run takes no lock. Each removal also locks
+its own tree: a fleet prune keeps a tree another prune holds, --only waits up to
+30 s for it. A host with neither lock tool nor perl takes no lock.
 
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
@@ -151,6 +161,7 @@ APPLY=0
 REPORT=0
 INCLUDE_LANDED=0
 MAX_REMOVALS=""
+LOCK_WAIT=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -190,6 +201,11 @@ while [ $# -gt 0 ]; do
             MAX_REMOVALS="$((10#$2))"
             [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
             shift 2 ;;
+        --lock-wait)
+            case "${2:-}" in
+                ''|*[!0-9]*) echo "ERR worktree: --lock-wait: needs whole seconds" >&2; exit 2 ;;
+            esac
+            LOCK_WAIT="$((10#$2))"; shift 2 ;;
         --health)            HEALTH=1; shift ;;
         --orphans)           ORPHANS=1; shift ;;
         --verbose|-v)        VERBOSE=1; shift ;;
@@ -256,6 +272,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
     echo "ERR worktree: --health and --orphans are read-only monitors and take no prune flag" >&2
     exit 1
 fi
+if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
+    echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
 if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
     echo "ERR worktree: --max cannot be combined with --only" >&2
     exit 2
@@ -301,6 +321,21 @@ COMMON_DIR=$(git rev-parse --git-common-dir 2>/dev/null) || {
     echo "ERR clean-garden: not in a git repo" >&2; exit 1
 }
 PRIMARY_WORKTREE=$(cd "$(dirname "$COMMON_DIR")" && pwd)
+COMMON_DIR_ABS=$(cd "$COMMON_DIR" && pwd)
+
+if [ "$NO_PRUNE" -eq 0 ] && [ -z "$ONLY_TARGET" ] && [ "$HEALTH" -eq 0 ] && [ "$ORPHANS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] \
+    && [ "$SUBCMD" != "pr-cache" ] && command -v himmel_flock >/dev/null 2>&1; then
+    exec 8>"$COMMON_DIR_ABS/himmel-worktree-prune.lock"
+    fleet_wait=(-n)
+    [ -z "$LOCK_WAIT" ] || fleet_wait=(-w "$LOCK_WAIT")
+    # prim-ok: the lock spans the rest of the prune; with_lock scopes to one command
+    if ! himmel_flock "${fleet_wait[@]}" 8; then
+        echo "clean-garden: another prune holds the lock — skipped"
+        exec 8>&-
+        if [ "$PRUNE_ONLY" -eq 1 ] || [ -z "$BRANCH" ]; then exit 0; fi
+        NO_PRUNE=1
+    fi
+fi
 
 log() {
     if [ "$VERBOSE" -eq 1 ]; then
@@ -1509,6 +1544,51 @@ worktree_held() {
     return 1
 }
 
+TREE_LOCK_OPEN=0
+tree_release() {
+    [ "$TREE_LOCK_OPEN" -eq 1 ] || return 0
+    exec 6>&-
+    TREE_LOCK_OPEN=0
+}
+tree_claim() {
+    local wt="$1" label="$2" dir="$COMMON_DIR_ABS/himmel-worktree-prune.d" slug list wait_args
+    tree_release
+    command -v himmel_flock >/dev/null 2>&1 || return 0
+    slug=$(printf '%s' "$(basename "$wt")" | sed -E 's/[^A-Za-z0-9._-]/-/g')
+    if ! mkdir -p "$dir" 2>/dev/null || ! exec 6>"$dir/$slug.lock"; then
+        echo "WARN clean-garden: $label: its removal lock could not be opened — kept ($wt)" >&2
+        note_stuck "$wt" "its removal lock could not be opened"
+        SKIPPED=$((SKIPPED+1)); return 1
+    fi
+    TREE_LOCK_OPEN=1
+    wait_args=(-n)
+    [ -z "$ONLY_TARGET" ] || wait_args=(-w 30)
+    # prim-ok: the lock spans the re-check and the removal; with_lock scopes to one command
+    if ! himmel_flock "${wait_args[@]}" 6; then
+        keep_class "$wt" live
+        echo "WARN clean-garden: $label is in use: another prune is removing this tree — kept ($wt)" >&2
+        SKIPPED=$((SKIPPED+1)); return 1
+    fi
+    if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null); then
+        echo "WARN clean-garden: $label: the worktree list could not be read — kept ($wt)" >&2
+        SKIPPED=$((SKIPPED+1)); return 1
+    fi
+    if [ ! -d "$wt" ] || ! grep -qxF "worktree $wt" <<<"$list"; then
+        if [ -n "$ONLY_TARGET" ]; then
+            echo "ERR clean-garden: --only $ONLY_TARGET is not a registered worktree (another prune removed it)" >&2
+        else
+            log "  gone before its removal: $wt"
+        fi
+        SKIPPED=$((SKIPPED+1)); return 1
+    fi
+    if [ ! -e "$wt/.git" ]; then
+        note_stuck "$wt" "removal failed partway — the tree may be gutted"
+        echo "ERR clean-garden: an earlier removal of $label FAILED PARTWAY — the tree at $wt may be GUTTED (still registered, its .git link is gone). Recover from the primary checkout: 1) git -C '$PRIMARY_WORKTREE' worktree prune  2) make sure '$wt' is empty or removed  3) git -C '$PRIMARY_WORKTREE' worktree add it again" >&2
+        FAILED=$((FAILED+1)); return 1
+    fi
+    return 0
+}
+
 reclaim_detached() {
     local wt="$1" head="$2" locked="$3" check_idle=1 verdict ig strays="" pin="" have
     local label="detached ${head:0:12}" remove_args=()
@@ -1556,6 +1636,7 @@ reclaim_detached() {
         echo "DRY clean-garden: would reclaim $label ($wt)${pin:+, pinning its tip to ${pin#refs/heads/}}${strays:+, discarding untracked strays: $strays}"
         PRUNED=$((PRUNED+1)); return 0
     fi
+    tree_claim "$wt" "$label" || return 0
     if [ -n "$pin" ] && ! git -C "$PRIMARY_WORKTREE" update-ref "$pin" "$head" "" 2>/dev/null; then
         have=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "$pin" 2>/dev/null || true)
         if [ "$have" != "$head" ]; then
@@ -1672,6 +1753,7 @@ reclaim_parked() {
         echo "DRY clean-garden: would reclaim parked $br ($wt); branch kept, $unpushed unpushed commit(s)"
         PRUNED=$((PRUNED+1)); return 0
     fi
+    tree_claim "$wt" "parked $br" || return 0
     if [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ] \
         || [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
         || [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ] \
@@ -1778,6 +1860,7 @@ reclaim_superseded() {
         echo "DRY clean-garden: would prune $br ($wt), superseded: tip already on main"
         PRUNED=$((PRUNED+1)); return 0
     fi
+    tree_claim "$wt" "superseded $br" || return 0
     if ! superseded_still_unchanged "$wt" "$br" "$br_tip"; then
         echo "WARN clean-garden: superseded $br changed during prune — kept ($wt)" >&2
         note_stuck "$wt" "superseded, and the worktree changed during the prune"
@@ -1892,6 +1975,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
         MERGED_SCRATCH_OK=0
+        tree_release
 
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
             break
@@ -2062,6 +2146,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             continue
         fi
 
+        tree_claim "$wt" "$br" || continue
+
         remove_args=()
         if [ -n "$strays" ]; then
             verdict2=$(classify_worktree "$wt") || verdict2="scanfail"
@@ -2096,15 +2182,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
-        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] || [ "${#remove_args[@]}" -gt 0 ]; then
             FRESH_LOCK_DOCS_LOADED=0
             FRESH_LOCK_DOCS_FAILED=0
             if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
                 keep_class "$wt" live
                 echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
-                note_stuck "$wt" "unmerged, and a hold appeared during the prune"
+                note_stuck "$wt" "a hold appeared during the prune"
                 SKIPPED=$((SKIPPED+1)); continue
             fi
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
             if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
                 echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
                 note_stuck "$wt" "unmerged, and its branch moved during the prune"
@@ -2148,6 +2237,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             FAILED=$((FAILED+1))
         fi
     done
+    tree_release
     WORKER_SESSION_SCRATCH_OK=1
     MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
@@ -2514,6 +2604,8 @@ fi
 if [ "$PRUNE_ONLY" -eq 1 ] || [ -z "$BRANCH" ]; then
     exit 0
 fi
+
+exec 8>&-
 
 NW_ARGS=("$BRANCH")
 [ "$SUBCMD" = "resume" ] && NW_ARGS+=("--resume")

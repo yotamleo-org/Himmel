@@ -869,6 +869,55 @@ check "11433b3: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
 exists "11433b3: the T3 tree is still there" "$T3WT"
 reset_logs
 
+echo "ROW: 11433q2 a tree another prune holds past the wait is kept, never failed"
+reset_logs
+R="$W/repo-busy"; S="$W/state-busy"; DD="$W/docs-busy"; mk_repo "$R" owner/repo
+wt=$(mk_wt "$R" wbusy fix/busy); tip=$(wt_commit "$wt" busy.txt "closed PR work"); push_ref "$R" fix/busy "$tip"
+list_row owner/repo owner/repo fix/busy closed "$tip"
+mk_doc "$DD/ACME-9-N1-busy-2026-11-10.md" "$wt"; mk_rec "$S" 1 "$DD/ACME-9-N1-busy-2026-11-10.md" "$wt" "$R"
+mkdir -p "$R/.git/himmel-worktree-prune.d"
+himmel_flock "$R/.git/himmel-worktree-prune.d/wbusy.lock" sleep 90 & HOLDER=$!; PIDS="$PIDS $HOLDER"
+sleep 1
+rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 run_sweep "$S" || rc=$?
+check "11433q2: the drain returns 0" "$rc" "0"
+check "11433q2: prune=kept" "$(rec_field "$S" N1 prune)" "kept"
+exists "11433q2: the tree is still there" "$wt"
+pkill -P "$HOLDER" 2>/dev/null; kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
+reset_logs
+
+echo "ROW: 11433q4 a tree another prune removed during the wait ends gone"
+reset_logs
+R="$W/repo-gone"; S="$W/state-gone"; DD="$W/docs-gone"; mk_repo "$R" owner/repo
+wt=$(mk_wt "$R" wgone fix/gone); tip=$(wt_commit "$wt" gone.txt "closed PR work"); push_ref "$R" fix/gone "$tip"
+list_row owner/repo owner/repo fix/gone closed "$tip"
+mk_doc "$DD/ACME-9-N1-gone-2026-11-10.md" "$wt"; mk_rec "$S" 1 "$DD/ACME-9-N1-gone-2026-11-10.md" "$wt" "$R"
+mkdir -p "$R/.git/himmel-worktree-prune.d" "$W/fl-bin"
+REAL_FLOCK=$(type -P flock || printf '%s' "$ROOT/scripts/lib/flock-fallback/flock")
+cat > "$W/fl-bin/flock" <<STUB
+#!/usr/bin/env bash
+[ "\$*" != "-w 30 6" ] || : > "$W/waiting"
+exec "$REAL_FLOCK" "\$@"
+STUB
+chmod +x "$W/fl-bin/flock"
+rm -f "$W/waiting" "$W/held"
+cat > "$W/fl-bin/holder.sh" <<STUB
+: > "$W/held"
+i=0
+while [ ! -e "$W/waiting" ] && [ "\$i" -lt 600 ]; do sleep 0.1; i=\$((i + 1)); done
+"$REAL_GIT" -C "$R" worktree remove "$wt"
+STUB
+himmel_flock "$R/.git/himmel-worktree-prune.d/wgone.lock" bash "$W/fl-bin/holder.sh" & HOLDER=$!; PIDS="$PIDS $HOLDER"
+i=0; while [ ! -e "$W/held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+rc=0; CLOSE_SWEEP_PRUNE_RETRIES=0 PATH="$W/fl-bin:$PATH" run_sweep "$S" || rc=$?
+wait "$HOLDER" 2>/dev/null
+exists "11433q4: the drain's prune waited on the tree lock" "$W/waiting"
+check "11433q4: the drain returns 0" "$rc" "0"
+check "11433q4: prune=gone" "$(rec_field "$S" N1 prune)" "gone"
+absent "11433q4: the tree is gone" "$wt"
+check "11433q4: the branch is kept" "$(g "$R" rev-parse --verify -q refs/heads/fix/gone)" "$tip"
+lacks "11433q4: no partway failure is printed" "$(sweep_out)" "FAILED PARTWAY"
+reset_logs
+
 echo
 echo "test-close-sweep: $pass passed, $fails failed"
 [ "$fails" -eq 0 ]

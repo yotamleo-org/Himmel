@@ -724,6 +724,206 @@ expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
 out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
 expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
 
+echo "CASE 15: two prunes never run or remove at once"
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/flock.sh" || exit 1
+REAL_FLOCK=$(type -P flock || printf '%s' "$SCRIPT_DIR/lib/flock-fallback/flock")
+export REAL_FLOCK
+hold_lock() {
+    mkdir -p "$(dirname "$1")"
+    rm -f "$TMP_ROOT/held" "$TMP_ROOT/release"
+    (
+        exec 5>"$1"
+        himmel_flock -n 5 || exit 1
+        : >"$TMP_ROOT/held"
+        i=0
+        while [ ! -e "$TMP_ROOT/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    ) &
+    HOLDER=$!
+    local n=0
+    while [ ! -e "$TMP_ROOT/held" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ -e "$TMP_ROOT/held" ] || { echo "setup: lock holder never held $1" >&2; exit 1; }
+}
+drop_lock() { : >"$TMP_ROOT/release"; wait "$HOLDER" 2>/dev/null; }
+
+SHIM3="$TMP_ROOT/race3-bin"
+mkdir -p "$SHIM3"
+cat > "$SHIM3/git" <<'SHIM'
+#!/usr/bin/env bash
+for last in "$@"; do :; done
+case "${S3_MODE:-}:$*" in
+    second:*" worktree remove "*)
+        if [ ! -e "$S3_DONE" ]; then
+            : > "$S3_DONE"
+            (cd "$S3_REPO" && bash "$S3_SH" prune) > "$S3_OUT" 2>&1
+            echo "rc=$?" >> "$S3_OUT"
+        fi ;;
+    probe:*" worktree remove "*)
+        lock="$S3_REPO/.git/himmel-worktree-prune.d/$(basename "$last").lock"
+        state=free
+        if [ -e "$lock" ] && ! "$REAL_FLOCK" -n "$lock" true; then state=held; fi
+        echo "$(basename "$last")=$state" >> "$S3_OUT" ;;
+    released:*" worktree add "*)
+        state=free
+        "$REAL_FLOCK" -n "$S3_REPO/.git/himmel-worktree-prune.lock" true || state=held
+        echo "$state" > "$S3_OUT" ;;
+    tip:*" update-ref $S3_REF "*)
+        if [ ! -e "$S3_DONE" ]; then
+            : > "$S3_DONE"
+            "$REAL_GIT" "$@"; rc=$?
+            "$REAL_GIT" -C "$S3_WT" commit -q --allow-empty -m race >/dev/null 2>&1
+            exit "$rc"
+        fi ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+cat > "$SHIM3/flock" <<'SHIM'
+#!/usr/bin/env bash
+if [ -n "${FL_ON:-}" ] && [ "$*" = "$FL_ON" ] && [ ! -e "$FL_DONE" ]; then
+    if [ -n "${FL_HOLD_WT:-}" ]; then
+        (cd "$FL_HOLD_WT" && exec sleep 30) >/dev/null 2>&1 5>&- 6>&- 8>&- &
+        echo "$!" > "$FL_DONE"
+        sleep 1
+    else
+        echo 0 > "$FL_DONE"
+    fi
+fi
+exec "$REAL_FLOCK" "$@"
+SHIM
+chmod +x "$SHIM3/git" "$SHIM3/flock"
+s3() {
+    S3_REPO="$RK" S3_SH="$WORKTREE_SH" S3_OUT="$TMP_ROOT/s3.out" S3_DONE="$TMP_ROOT/s3.done" \
+        REAL_GIT="$(command -v git)" RACE_PATH="$SHIM3" RUN_REPO="$RK" run_wt "$@"
+}
+s3_reset() { rm -f "$TMP_ROOT/s3.out" "$TMP_ROOT/s3.done" "$TMP_ROOT/fl.done"; }
+
+RK=$(mk_fix_repo repoK) || exit 1
+ln -s "$SCRIPT_DIR" "$RK/scripts"
+echo "scripts" >> "$RK/.git/info/exclude"
+FLEET_LOCK="$RK/.git/himmel-worktree-prune.lock"
+WT_Q=$(mkw "$RK" q1 feat/q1 1) || exit 1
+
+s3_reset
+hold_lock "$FLEET_LOCK"
+out=$(RUN_REPO="$RK" run_wt prune)
+expect "11433q R16: a prune beside a held lock says it is skipped" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+expect "11433q R16: it exits 0" "$out" rc_is "$out" 0
+expect "11433q R16: it removes nothing" "$out" is_dir "$WT_Q"
+expect_not "11433q R16: it prints no summary" "$out" grepq "$out" -F "prune summary"
+out=$(RUN_REPO="$RK" run_wt prune --dry-run)
+expect "11433q control: a dry run takes no lock and still plans" "$out" grepq "$out" -F "would prune feat/q1"
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait 1)
+expect "11433q: --lock-wait gives up after its wait" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+out=$(RUN_REPO="$RK" run_wt new fix/q3)
+expect "11433q3 R16c: new skips the prune beside a held lock" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+expect "11433q3 R16c: new still creates the tree" "$out" is_dir "$RK/.claude/worktrees/fix+q3"
+expect "11433q3 R16c: new exits 0" "$out" rc_is "$out" 0
+expect "11433q3 R16c: new removed nothing" "$out" is_dir "$WT_Q"
+(sleep 2; : >"$TMP_ROOT/release") &
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait 60)
+wait
+expect "11433q: --lock-wait runs once the lock frees" "$out" is_gone "$WT_Q"
+drop_lock
+
+s3_reset
+out=$(s3 new fix/q4)
+expect "11433q3: a prune that held the lock lets the tree be created" "$out" is_dir "$RK/.claude/worktrees/fix+q4"
+s3_reset
+out=$(S3_MODE=released s3 new fix/q5)
+expect "11433q3: new releases the lock before it creates" "$out" test "$(cat "$TMP_ROOT/s3.out" 2>/dev/null)" = free
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q3" >/dev/null 2>&1
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q4" >/dev/null 2>&1
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q5" >/dev/null 2>&1
+
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait abc)
+expect "11433q: a non-numeric --lock-wait is refused" "$out" rc_is "$out" 2
+expect "11433q: the refusal names --lock-wait" "$out" grepq "$out" -F -- "--lock-wait: needs whole seconds"
+out=$(RUN_REPO="$RK" run_wt prune --only fix/nothing --lock-wait 1)
+expect "11433q: --lock-wait with --only is refused" "$out" grepq "$out" -F -- "--lock-wait belongs to a fleet prune"
+expect "11433q: that refusal exits 2" "$out" rc_is "$out" 2
+
+s3_reset
+WT_Q2=$(mkw "$RK" q2 feat/q2 1) || exit 1
+out=$(S3_MODE=second s3 prune)
+second=$(cat "$TMP_ROOT/s3.out" 2>/dev/null)
+expect "11433q R16: a second prune started mid-sweep is skipped" "$second" grepq "$second" -F "another prune holds the lock — skipped"
+expect "11433q R16: the second prune exits 0" "$second" grepq "$second" -x "rc=0"
+expect_not "11433q R16: the second prune sweeps nothing" "$second" grepq "$second" -F "prune summary"
+expect "11433q R16: the first prune finishes its removal" "$out" is_gone "$WT_Q2"
+expect "11433q R16: nothing is FAILED" "$out" grepq "$out" -F "1 pruned, 0 partial, 0 skipped, 0 failed"
+
+s3_reset
+hold_lock "$FLEET_LOCK"
+kill -9 "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
+sleep 0.5
+WT_Q6=$(mkw "$RK" q6 feat/q6 1) || exit 1
+out=$(RUN_REPO="$RK" run_wt prune)
+expect "11433q control: a lock whose owner was killed does not block" "$out" is_gone "$WT_Q6"
+
+s3_reset
+mkw "$RK" am feat/am 1 >/dev/null || exit 1
+mkw "$RK" as fix/as 0 >/dev/null || exit 1
+mkw "$RK" ap fix/ap 1 >/dev/null || exit 1
+push_to "$RK" fix/ap
+mkw_detached "$RK" ad >/dev/null || exit 1
+out=$(S3_MODE=probe CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+probes=$(sort "$TMP_ROOT/s3.out" 2>/dev/null | tr '\n' ' ')
+expect "11433s: all four arms hold the tree lock across their removal" "$probes $out" test "$probes" = "ad=held am=held ap=held as=held "
+
+s3_reset
+for t in bm bs bp bd; do
+    case "$t" in
+        bm) mkw "$RK" bm feat/bm 1 >/dev/null || exit 1 ;;
+        bs) mkw "$RK" bs fix/bs 0 >/dev/null || exit 1 ;;
+        bp) mkw "$RK" bp fix/bp 1 >/dev/null || exit 1; push_to "$RK" fix/bp ;;
+        bd) mkw_detached "$RK" bd >/dev/null || exit 1 ;;
+    esac
+    hold_lock "$RK/.git/himmel-worktree-prune.d/$t.lock"
+    out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+    expect "11433s2 $t: a busy tree lock keeps the tree" "$out" is_dir "$RK/.claude/worktrees/$t"
+    expect "11433s2 $t: it says another prune is removing it" "$out" grepq "$out" -F "in use: another prune is removing this tree — kept ($RK/.claude/worktrees/$t)"
+    expect "11433s2 $t: it is class=live" "$out" grepq "$out" -E "class=live path=$RK/.claude/worktrees/$t"
+    expect "11433s2 $t: nothing is FAILED" "$out" grepq "$out" -F " 0 failed"
+    drop_lock
+    out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+    expect "11433s2 $t control: with the lock free the same tree goes" "$out" is_gone "$RK/.claude/worktrees/$t"
+done
+
+s3_reset
+WT_K1=$(mkw "$RK" k1 feat/k1 1) || exit 1
+hold_lock "$RK/.git/himmel-worktree-prune.d/k1.lock"
+(
+    n=0
+    while [ ! -e "$TMP_ROOT/fl.done" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+    rm -f "$WT_K1/.git"
+    : >"$TMP_ROOT/release"
+) &
+out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_K1")
+wait
+expect "11433s3: a registered tree that lost its .git link is reported GUTTED" "$out" grepq "$out" -F "GUTTED"
+expect_not "11433s3: it is not reported as unregistered" "$out" grepq "$out" -F "is not a registered worktree"
+expect "11433s3: it is counted failed" "$out" grepq "$out" -F "0 pruned, 0 partial, 0 skipped, 1 failed"
+git -C "$RK" worktree remove --force "$WT_K1" >/dev/null 2>&1 || { rm -rf "$WT_K1"; git -C "$RK" worktree prune; }
+
+s3_reset
+WT_FH=$(mkw "$RK" fh feat/fh 1) || exit 1
+echo '{}' > "$WT_FH/package-lock.json"
+out=$(FL_ON="-n 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_FH" s3 prune)
+expect "11433s4: a process that enters before the forced remove keeps the tree" "$out" is_dir "$WT_FH"
+expect "11433s4: the late hold is reported" "$out" grepq "$out" -F "feat/fh gained a hold during prune"
+kill "$(cat "$TMP_ROOT/fl.done" 2>/dev/null || echo 999999)" 2>/dev/null
+git -C "$RK" worktree remove --force "$WT_FH" >/dev/null 2>&1
+
+s3_reset
+WT_TM=$(mkw "$RK" tm fix/tm 1) || exit 1
+push_to "$RK" fix/tm
+out=$(S3_MODE=tip S3_REF=refs/checkpoints/tm-reclaim S3_WT="$WT_TM" s3 prune --only "$WT_TM" --only-allow-unmerged)
+expect "11433t: the race fired" "$out" test -e "$TMP_ROOT/s3.done"
+expect "11433t: a branch that moves after its checkpoint keeps the tree" "$out" is_dir "$WT_TM"
+expect "11433t: the branch keeps the new commit" "$out" test "$(git -C "$RK" log -1 --format=%s fix/tm 2>/dev/null)" = race
+expect "11433t: the move is reported" "$out" grepq "$out" -F "fix/tm moved during prune"
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
