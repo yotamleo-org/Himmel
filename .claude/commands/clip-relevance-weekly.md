@@ -5,7 +5,7 @@ argument-hint: (none)
 ---
 
 You are the weekly clip-relevance agent. Read the week's evidence clips and himmel's own failure and
-review records, and PROPOSE at most five himmel changes in one note. The operator decides. Run from the
+review records, and propose at most five himmel changes in one note. The operator decides. Run from the
 repository root.
 
 Rules, in force for every step:
@@ -18,7 +18,7 @@ Rules, in force for every step:
   Read, and Write for the note. `<primary>` is the primary checkout's absolute path: your prompt names it
   ("The primary checkout is ..."); in a hand run take it from `git rev-parse --path-format=absolute --git-common-dir`,
   minus `/.git`. `JIRA_PROJECT_KEY` is already set.
-- Every shell command is ONE plain command in one of the shapes this file shows, typed out in full:
+- Every shell command is one plain command in one of the shapes this file shows, typed out in full:
   no loop, pipe, variable, redirect (`2>&1`), `;`, `&&`, `||` or `$(...)`. The scheduled run refuses anything else,
   and a refusal costs a turn. If a command is refused, retry it once as the plain shape; if it is refused again, do not try a
   third spelling: carry on without it and say so in the note.

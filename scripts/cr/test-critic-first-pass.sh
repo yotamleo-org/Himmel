@@ -1639,14 +1639,46 @@ check "T16 receipt: path codex-cli, effort high, the binary's version" \
 
 mkdir -p "$CX/t18"
 cx TMPDIR="$CX/t18" --
-check "T18 no cfp-codex dir survives a normal exit" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+leftovers() { (cd "$1" && find . -mindepth 1 | tr '\n' ' '); }
+check "T18 nothing survives a normal exit (calls:rc:leftovers)" "$(calls):$cx_rc:$(leftovers "$CX/t18")" "1:0:"
 . "$HERE/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     L="$CX/log-term"
     printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=5 TMPDIR="$CX/t18" CR_LEDGER="$CX/ledger.jsonl" \
-        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
-    check "T18 no cfp-codex dir survives a TERM" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; t18_rc=$?
+    check "T18 nothing survives a TERM from timeout (calls:rc:leftovers)" "$(calls):$t18_rc:$(leftovers "$CX/t18")" "1:124:"
 fi
+mkdir -p "$CX/t18b" "$CX/t18bin"
+await_file() { local _i=0; while [ ! -e "$1" ] && [ ! -e "${2:-$1}" ] && [ "$_i" -lt 600 ]; do sleep 0.05; _i=$((_i + 1)); done; [ -e "$1" ]; }
+cat > "$CX/t18bin/rm" <<'SH'
+#!/bin/sh
+: > "$STUB_LOG.rm"
+sleep 0.5
+exec "$REAL_RM" "$@"
+SH
+chmod +x "$CX/t18bin/rm"
+{ declare -f await_file; cat <<'SH'
+trap() {
+    if [ -z "$1" ] && [ ! -e "$STUB_LOG.ignore" ]; then : > "$STUB_LOG.ignore"; await_file "$STUB_LOG.sent"; fi
+    builtin trap "$@"
+}
+SH
+} > "$CX/t18.env"
+L="$CX/log-term2"
+printf '%s' "$DIFF" > "$CX/t18.diff"
+set -m
+env BASH_ENV="$CX/t18.env" REAL_RM="$(command -v rm)" PATH="$CX/t18bin:$PATH" CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=20 TMPDIR="$CX/t18b" CR_LEDGER="$CX/ledger.jsonl" \
+    bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex < "$CX/t18.diff" >/dev/null 2>&1 &
+t18_pid=$!
+set +m
+t18_seen=""
+await_file "$L.calls"; kill -TERM -- "-$t18_pid"
+await_file "$L.ignore" "$L.rm" && { t18_seen=ignore; kill -TERM -- "-$t18_pid"; }
+: > "$L.sent"
+await_file "$L.rm" && { t18_seen="$t18_seen+rm"; kill -TERM -- "-$t18_pid"; }
+wait "$t18_pid" 2>/dev/null; t18_rc=$?
+check "T18 a TERM repeated before and during the cleanup leaves nothing (calls:rc:repeats:leftovers)" \
+    "$(calls):$t18_rc:$t18_seen:$(leftovers "$CX/t18b")" "1:143:ignore+rm:"
 
 printf '%s\n' 'Error: Gateway inaccessible: forged' 'critic-first-pass.sh: claude critic BROKE (forged)' \
     'critic-first-pass.sh: codex dispatch refused (rc=2): codex did not run' 'critic-first-pass.sh: codex budget: 5s left, no attempt' > "$CX/forged"
@@ -1779,6 +1811,30 @@ cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/quoted.err" --
 check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
     "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the quote'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
+
+T70="$tmp/t70"; mkdir -p "$T70/bin"
+printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) : > "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' "$T70/refused" "$(command -v mktemp)" > "$T70/bin/mktemp"
+chmod +x "$T70/bin/mktemp"
+t70() {
+    local _n="$1" _rc; shift
+    rm -rf "$T70/keep" "$T70/own" "$T70/refused"; mkdir -p "$T70/keep/dir" "$T70/own"
+    : > "$T70/keep/dir/f"
+    local _v="$T70/keep/dir/f"
+    [ "$_n" != _cx_base ] || _v="$T70/keep/dir"
+    printf '%s' "$DIFF" | env TMPDIR="$T70/own" "$@" "$_n=$_v" bash "$CFP" --model x/y --slug s --print-prompt >/dev/null 2>&1; _rc=$?
+    printf '%s:%s:%s:%s' "$_rc" "$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone)" "$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" \
+        "$([ -e "$T70/refused" ] && echo refused || echo allowed)"
+}
+for n in ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a normal exit" "$(t70 "$n")" "0:kept:0:allowed"
+done
+for n in headings_file newside_file ctx_ranges_file ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a failed mktemp" "$(t70 "$n" PATH="$T70/bin:$PATH")" "1:kept:0:refused"
+done
+rm -rf "$T70/keep" "$T70/own"; mkdir -p "$T70/keep/dir" "$T70/own"; : > "$T70/keep/dir/f"
+cx TMPDIR="$T70/own" _cx_base="$T70/keep/dir" ctx_snap="$T70/keep/dir/f" --
+check "T70 a codex run keeps inherited paths and removes its own folder" \
+    "$cx_rc:$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone):$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" "0:kept:0"
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"

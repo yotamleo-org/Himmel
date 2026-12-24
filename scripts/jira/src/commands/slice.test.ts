@@ -1,4 +1,4 @@
-// Promise: a regression where slice create files anything but a labelled Subtask under its parent with the parent's fix version, accepts a repeated slice id, or where slice list stops reading the child Sub-tasks.
+// Promise: a regression where slice create files anything but a labelled child of the project's own sub-task type (Sub-task or Subtask) under its parent with the parent's fix version, writes when that type cannot be read, accepts a repeated slice id, or where slice list stops reading the child Sub-tasks.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Command } from 'commander';
 import {
@@ -29,6 +29,9 @@ function mockJira(answers: Array<[string, string, unknown]>) {
 
 const parentIssue = (extra: Record<string, unknown> = {}) => ({
   fields: { project: { key: 'HIMMEL' }, issuetype: { name: 'Task', subtask: false }, fixVersions: [{ name: 'v1.1.3' }], ...extra },
+});
+const project = (...subtaskNames: string[]) => ({
+  issueTypes: [{ name: 'Task', subtask: false }, ...subtaskNames.map((name) => ({ name, subtask: true })), { name: 'Epic', subtask: false }],
 });
 const child = (key: string, slice: string | null, status = 'To Do', summary = 'x') => ({
   key,
@@ -94,6 +97,7 @@ describe('createSlice', () => {
     const { req, calls } = mockJira([
       ['GET', '/issue/H-1', parentIssue()],
       ['GET', '/search/jql', { issues: [child('H-2', 'S1')] }],
+      ['GET', '/project/HIMMEL', project('Sub-task')],
       ['POST', '/issue', { key: 'H-9', id: '9' }],
     ]);
     const key = await createSlice({ parent: 'H-1', slice: 'S2', title: ' second slice ' }, req);
@@ -116,6 +120,7 @@ describe('createSlice', () => {
     const { req, calls } = mockJira([
       ['GET', '/issue/H-1', parentIssue({ customfield_10500: { value: 'Planning & tracking' } })],
       ['GET', '/search/jql', { issues: [] }],
+      ['GET', '/project/HIMMEL', project('Sub-task')],
       ['POST', '/issue', { key: 'H-9', id: '9' }],
     ]);
     await createSlice({ parent: 'H-1', slice: 'T1', title: 't' }, req);
@@ -127,6 +132,7 @@ describe('createSlice', () => {
     const { req, calls } = mockJira([
       ['GET', '/issue/H-1', { fields: { project: { key: 'HIMMEL' }, issuetype: { name: 'Task' } } }],
       ['GET', '/search/jql', { issues: [] }],
+      ['GET', '/project/HIMMEL', project('Sub-task')],
       ['POST', '/issue', { key: 'H-9', id: '9' }],
     ]);
     await createSlice({ parent: 'H-1', slice: 'T1', title: 't' }, req);
@@ -138,6 +144,7 @@ describe('createSlice', () => {
     const { req, calls } = mockJira([
       ['GET', '/issue/H-1', parentIssue()],
       ['GET', '/search/jql', { issues: [] }],
+      ['GET', '/project/HIMMEL', project('Sub-task')],
       ['POST', '/issue', { key: 'H-9', id: '9' }],
     ]);
     await createSlice({ parent: 'H-1', slice: 'T1', title: 't', body: 'hello' }, req);
@@ -162,6 +169,52 @@ describe('createSlice', () => {
     await expect(createSlice({ parent: 'H-1', slice: 'nope', title: 't' }, req)).rejects.toThrow(/not a slice id/);
     await expect(createSlice({ parent: 'H-1', slice: 'S1', title: '  ' }, req)).rejects.toThrow(/title/);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('sub-task issue type lookup', () => {
+  const answers = (meta: unknown, key = 'HIMMEL'): Array<[string, string, unknown]> => [
+    ['GET', '/issue/H-1', parentIssue({ project: { key } })],
+    ['GET', '/search/jql', { issues: [] }],
+    ['GET', `/project/${key}`, meta],
+    ['POST', '/issue', { key: 'H-9', id: '9' }],
+  ];
+  const create = (req: never) => createSlice({ parent: 'H-1', slice: 'S1', title: 't' }, req);
+  const postedType = (calls: Call[]) =>
+    (calls.find((c) => c.method === 'POST')!.body as { fields: { issuetype: unknown } }).fields.issuetype;
+
+  it.each(['Sub-task', 'Subtask'])("files the slice as %s when that is the project's sub-task type", async (name) => {
+    const { req, calls } = mockJira(answers(project(name)));
+    expect(await create(req)).toBe('H-9');
+    expect(postedType(calls)).toEqual({ name });
+  });
+  it("reads the metadata of the parent's own project", async () => {
+    const { req, calls } = mockJira(answers(project('Subtask'), 'ACME'));
+    await create(req);
+    expect(calls.map((c) => c.path).filter((p) => p.startsWith('/project/'))).toEqual(['/project/ACME']);
+  });
+  it('picks the standard type when the project has other sub-task types too', async () => {
+    const { req, calls } = mockJira(answers(project('Technical task', 'Subtask')));
+    await create(req);
+    expect(postedType(calls)).toEqual({ name: 'Subtask' });
+  });
+  it.each<[string, unknown, RegExp]>([
+    ['no sub-task type at all', project(), /HIMMEL has no Sub-task or Subtask issue type \(its sub-task types: none\).*add one/],
+    ['only other sub-task types', project('Technical task'), /\(its sub-task types: Technical task\)/],
+    ['a Subtask that is not a sub-task type', { issueTypes: [{ name: 'Subtask', subtask: false }] }, /\(its sub-task types: none\)/],
+    ['metadata without issueTypes', {}, /cannot read the issue types of project HIMMEL: .*no issueTypes/],
+    ['an empty answer', undefined, /cannot read the issue types of project HIMMEL: .*no issueTypes/],
+  ])('refuses and writes nothing on %s', async (_name, meta, message) => {
+    const { req, calls } = mockJira(answers(meta));
+    await expect(create(req)).rejects.toThrow(message);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+  it('names the project, the cause and the permission when the metadata read fails, and writes nothing', async () => {
+    const { req, calls } = mockJira(answers(null).filter(([, p]) => !p.startsWith('/project/')));
+    await expect(create(req)).rejects.toThrow(
+      /cannot read the issue types of project HIMMEL: unmocked GET \/project\/HIMMEL.*Browse projects/,
+    );
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 });
 

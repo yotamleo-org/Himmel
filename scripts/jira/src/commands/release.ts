@@ -16,6 +16,7 @@ import { boundWriter, newestFixVersionEntry, type Getter } from '../release/vers
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
 import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
+import { bridgeWords } from '../release/bridge-words.js';
 import { verifyUpdate } from '../release/operator-words-spawn.js';
 import { readBodyFile } from './body-file.js';
 import { defaultRoot } from './mirror.js';
@@ -1035,6 +1036,23 @@ export function registerRelease(program: Command): void {
       } catch (e) {
         console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
         process.exitCode = 2;
+      }
+    });
+  operator.command('bridge-words <release>')
+    .description('Record the operator\'s Telegram line on each ticket the bridge filed (exit 3 on any refusal)')
+    .option('--max <n>', 'Candidates per run', '3')
+    .option('--dry-run', 'Run every check and write nothing')
+    .action(async (release: string, o: { max: string; dryRun?: boolean }) => {
+      try {
+        if (!/^[1-9]\d*$/.test(o.max)) throw new Error('--max is a positive number');
+        const out = await bridgeWords(ctxFor(release), { max: Number(o.max), dryRun: o.dryRun }, {
+          verify: (id) => verifyUpdate(id), gitleaks: (file) => bucketGitleaks(file, process.env),
+        });
+        for (const l of out.lines) console.log(l);
+        if (out.refused) process.exitCode = 3;
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 3;
       }
     });
   operator.command('standing <release>')

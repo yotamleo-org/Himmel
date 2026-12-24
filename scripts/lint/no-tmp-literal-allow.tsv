@@ -21,6 +21,7 @@
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
 ^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
+^scripts/qa/qa-replay-side\.mjs$	^export const SCRATCH = '/tmp';$	where a boxed replay finds its own scratch folder, a private disk folder; never the host /tmp
 ^scripts/ci/suite-reasons\.tsv$	/tmp suite locks	skip-list reason text quoting the chief-kit Linux-only guard, no path is created
 ^scripts/eval/fold-vs-keep/fixtures/tasks/judge\.json$		recorded judge-replay fixture prompts naming historical scratchpad paths
 ^scripts/eval/fold-vs-keep/fixtures/tasks/vm-scripts/vm-6958\.sh$	/tmp/acme-6958	VM guest proof script running inside a throwaway guest VM, not on the host

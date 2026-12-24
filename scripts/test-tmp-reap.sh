@@ -390,14 +390,14 @@ check "14. holder = ancestor session pid + start time" "$(cat "$JD/j9201/.holder
 d="$(jd 9201 b)"; check "14. suffix dir" "$d" "$JD/j9201b"
 mkdir -p "$JD/j9210"; : > "$JD/j9210/evidence.md"; echo "$$ $(pstart $$)" > "$JD/j9210/.holder"
 d="$(jd 9210 2>/dev/null)"; rc=$?
-check "14. same live holder, dir with contents: refused" "$rc" 1
+check "14. same live holder, dir with contents: refused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the contents are untouched" "$([ -f "$JD/j9210/evidence.md" ] && echo kept)" kept
 mkdir -p "$JD/j9211"; echo "$$ $(pstart $$)" > "$JD/j9211/.holder"
 d="$(jd 9211 2>/dev/null)"; rc=$?
 check "14. same live holder, empty dir (only .holder): reusable" "$rc" 0
 : > "$JD/j9201/.verdict-written"; d="$(jd 9201 2>/dev/null)"; rc=$?
-check "14. a released dir (verdict marker) is not reused" "$rc" 1
+check "14. a released dir (verdict marker) is not reused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the marker is left in place" "$([ -f "$JD/j9201/.verdict-written" ] && echo kept)" kept
 d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
@@ -407,7 +407,7 @@ d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
 rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 3600 & OTHER=$!; D_PIDS="$D_PIDS $OTHER"
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
-d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
+d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 4; check "14. ... and prints no dir" "$d" ""
 check "14. ... holder file untouched" "$(cat "$JD/j9301/.holder")" "$OTHER $(pstart "$OTHER")"
 kill "$OTHER" 2>/dev/null; wait "$OTHER" 2>/dev/null
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a dead other holder is taken over" "$rc" 0
@@ -437,13 +437,13 @@ conc() {
     : > "$ROOT/cc/rel"; wait $pids 2>/dev/null
 }
 conc "$JDS" 9601 "" ""
-check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
 for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
-check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean
 conc "$JDS" 9604 a b "$NOFLOCK"
 check "14. no flock, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
@@ -685,6 +685,19 @@ check "21. apply rc 0" "$rc" 0
 for n in chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003; do absent "21. old $n reaped" "$DK/$n"; done
 exists "21. a HIMMEL-* dir holding a registered worktree kept" "$DK/$HM-9001/wt"
 exists "21. a family himmel did not make kept" "$DK/other-keep"
+fresh_disk $HM-9007
+WL="$T/wtlink"; ln -sfn "$DK" "$WL"
+for n in 9005 9006; do
+    mkdir -p "$DK/$HM-$n"
+    git -C "$WR" worktree add -q --detach "$DK/$HM-$n/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
+done
+printf '%s/%s-9005/wt/.git\n' "$WL" "$HM" > "$(git -C "$DK/$HM-9005/wt" rev-parse --absolute-git-dir)/gitdir"
+contains "21. fixture: git lists the worktree through the link" "$(git -C "$WR" worktree list --porcelain)" "worktree $WL/$HM-9005/wt"
+find "$DK" -mindepth 1 -exec touch -t "$OLD" {} + 2>/dev/null
+out="$(HIMMEL_TMP_ROOT="$WL" TMP_REAP_REPO="$WR" dreap)"
+contains "21. linked root: a worktree registered through the link is kept" "$out" "KEEP temp-root $DK/$HM-9005 (registered git worktree"
+contains "21. linked root: a worktree registered by the real path is kept" "$out" "KEEP temp-root $DK/$HM-9006 (registered git worktree"
+contains "21. linked root control: a dir without a worktree is still listed" "$out" "REAP temp-root $DK/$HM-9007 ("
 fresh_disk $HM-9004 chief-route.g
 out="$(TMP_REAP_REPO="$T/no-such-repo" dreap --apply)"
 exists "21. an unreadable worktree list keeps the extended families" "$DK/$HM-9004"

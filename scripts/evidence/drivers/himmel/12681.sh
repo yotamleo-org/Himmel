@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the critic's diff prompt exempts a change that misses its claimed behaviour from "pick the LOWER" and no longer says Suggestions are auto-filed as deferred issues.
 # not-shown: a live critic model reading the prompt, the artifact-mode prompt (covered by test-critic-first-pass.sh AC6), and macOS.
-# mutate: scripts/cr/critic-first-pass.sh:644
+# mutate: scripts/cr/critic-first-pass.sh::Every bullet must cite something that is actually in the diff.::+2
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

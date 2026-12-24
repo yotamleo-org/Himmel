@@ -12,7 +12,7 @@ COMPUTE="$HERE/usage-compute.sh"
 READ="$HERE/usage-read.sh"
 BANK="$HERE/../lib/usage-attribution.sh"
 
-ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-usage.XXXXXX")"
+ROOT="$(mktemp -d "${TMPDIR:?}/test-usage.XXXXXX")" || exit 1
 T1=ACME-9001; T2=ACME-9002; T7=ACME-7777
 trap 'rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
@@ -928,10 +928,10 @@ check "windows: a half-removed applied commit is dropped, not replayed (rc 0, st
   "$rc/$(cksum < "$WU/records.jsonl")/$([ -e "$WU/.commit.done" ] && echo yes || echo no)"
 
 WK="$ROOT/win/store-lock"; mkdir -p "$WK"; WKP="$(cd "$WK" && pwd -P)"
-NS="$ROOT/win/nosleep"; mkdir -p "$NS"; printf '#!/bin/sh\nexit 0\n' > "$NS/sleep"; chmod +x "$NS/sleep"
 lockwait() {
   mkdir -p "$WK/$1/.lock"; [ -z "$2" ] || echo "$2" > "$WK/$1/.lock/pid"
-  HOME="$PCH" TZ=UTC PATH="$NS:$PATH" bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$WK/$1" >/dev/null 2>"$WK/$1.err" || true
+  ( sleep() { :; }; export -f sleep
+    HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$WK/$1" >/dev/null 2>"$WK/$1.err" ) || true
 }
 lockwait dead 999999 & lw1=$!; lockwait live $$ & lw2=$!; lockwait reader "" & lw3=$!
 wait "$lw1" "$lw2" "$lw3"
