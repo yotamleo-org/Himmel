@@ -270,13 +270,19 @@ toml_regex() {
 
 FOCUS_STAGE_RE='(^|/)\.focus-stage\.[^/]+/'
 unstage_focus_stage() {
-    local vault="$1" dry="$2" n
-    n="$(git -C "$vault" diff --cached --name-only -z | grep -zcE "$FOCUS_STAGE_RE")"
-    [ "${n:-0}" -gt 0 ] || return 0
-    if [ "$dry" -eq 1 ]; then echo "vault-stall: would unstage $n focus-stage path(s)"; return 0; fi
-    git -C "$vault" diff --cached --name-only -z | grep -zE "$FOCUS_STAGE_RE" \
-        | git -C "$vault" reset -q --pathspec-from-file=- --pathspec-file-nul \
-        && echo "vault-stall: unstaged $n focus-stage path(s)"
+    local vault="$1" dry="$2" work n
+    work="$(tmpdir)" || return 0
+    git -C "$vault" diff --cached --name-only -z | grep -zE "$FOCUS_STAGE_RE" >"$work/paths"
+    if [ -s "$work/paths" ]; then
+        n="$(tr -cd '\0' <"$work/paths" | wc -c | tr -d ' ')"
+        if [ "$dry" -eq 1 ]; then
+            echo "vault-stall: would unstage $n focus-stage path(s)"
+        else
+            git -C "$vault" reset -q --pathspec-from-file="$work/paths" --pathspec-file-nul \
+                && echo "vault-stall: unstaged $n focus-stage path(s)"
+        fi
+    fi
+    rm -rf "$work"
 }
 
 alert() {
