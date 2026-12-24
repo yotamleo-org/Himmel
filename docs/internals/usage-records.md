@@ -254,6 +254,7 @@ afterwards; the correction must then say "nothing to do". When it printed
 "calls decided by name: 0", no call that stands in several files is of that kind. It can still miss
 one: a copy stored in one file only, whose original the collector hasn't read yet, is not
 compared with anything. It counts twice once the original is read, until the correction runs again.
+The number speaks of that one run: with `--until` it says nothing about shared copies of later days.
 
 It works from the states, since they outlive their transcripts. A message or request id that
 counts in several states keeps one of them: the one whose transcript holds the record without
@@ -276,7 +277,8 @@ of either program finishes a staged commit. Ticket totals follow with the next c
 which reads the changed sessions again; a session with no transcript left is not read again. With
 `--until`, a session that also holds copied calls of later days, in its own file or a helper's,
 keeps its ticket total until a correction with a later `--until` or without one covers those
-days, or until the session itself grows. A session that is read again follows the collector's
+days, or until the session itself grows. The checkpoint marks it with `ticket_waits` until then, so
+that correction finds it even when it takes out no further call. A session that is read again follows the collector's
 rule: a copied call whose original no run has read is not in its ticket total, while the day rows
 keep the stored one.
 `route-call` rows that repeat a helper's tool id in another session are counted in the output and

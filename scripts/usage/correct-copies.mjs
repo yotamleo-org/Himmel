@@ -200,7 +200,7 @@ function ownCallsOfMovingFile(projects, state, keys) {
   return [];
 }
 
-async function planLosses(projects, holders, states) {
+async function planLosses(projects, holders, states, owed) {
   const wanted = new Map();
   const shared = [...holders].map(([key, list]) => [key, list.filter((s) => !s.closed && !s.leftOut)]).filter(([, list]) => list.length > 1);
   for (const [key, list] of shared) for (const s of list) if (s.rel ?? s.nowAt) wanted.set(s, (wanted.get(s) ?? new Set()).add(key));
@@ -223,12 +223,12 @@ async function planLosses(projects, holders, states) {
     if (!original.has(key)) heirs.set(key, owner);
     for (const s of losers) add(losses, s, key);
   }
-  const changed = new Set([...losses.keys()].map((s) => s.unit));
+  const changed = new Set([...owed, ...[...losses.keys()].map((s) => s.unit)]);
   for (const s of states.filter((x) => x.later && changed.has(x.unit) && !wanted.has(x))) {
     await letSignalsIn();
     ownCallsOfMovingFile(projects, s, new Set());
   }
-  return { losses, heirs, calls };
+  return { losses, heirs, calls, changed };
 }
 
 const forRows = ({ meta, agg, role, fp, tc_class, ac_class }) => JSON.stringify({ meta, agg, role, fp, tc_class, ac_class });
@@ -306,14 +306,18 @@ function report(latest, rows, namedPerDay) {
   }
 }
 
-function staleTickets(p, losses, states) {
-  const checkpoint = json(p.checkpoint);
+const owedTickets = ({ units = {} }) => Object.keys(units).filter((unit) => units[unit].ticket_waits);
+function markTickets({ units = {} }, changed, states) {
   const readable = new Set(states.filter((s) => s.rel ?? s.nowAt).map((s) => s.unit));
   const waiting = new Set(states.filter((s) => s.waits).map((s) => s.unit));
-  const changed = [...new Set([...losses.keys()].map((s) => s.unit))].filter((unit) => readable.has(unit) && checkpoint.units?.[unit]);
-  const stale = changed.filter((unit) => !waiting.has(unit));
-  for (const unit of stale) checkpoint.units[unit].fp = '';
-  return { checkpoint, again: stale.length, held: changed.length - stale.length };
+  const count = { again: 0, held: 0 };
+  for (const unit of changed) {
+    if (!readable.has(unit) || !units[unit]) continue;
+    const { ticket_waits: _, ...entry } = units[unit];
+    units[unit] = waiting.has(unit) ? { ...entry, ticket_waits: true } : { ...entry, fp: '' };
+    count[waiting.has(unit) ? 'held' : 'again'] += 1;
+  }
+  return count;
 }
 
 const isBusy = (p) => existsSync(p.lock) || existsSync(p.commit);
@@ -360,21 +364,22 @@ async function correct(p, projects, apply, until) {
   const { states, holders, oldFormat, namesTwice } = await readStates(p, transcripts(projects), until);
   const { latest, copiedRoutes } = await readRows(p);
   const bySession = markClosedStates(states, latest);
-  const plan = await planLosses(projects, holders, states);
+  const checkpoint = json(p.checkpoint);
+  const plan = await planLosses(projects, holders, states, owedTickets(checkpoint));
   const byName = plan.heirs.size;
   if (apply) for (const dir of ['states', 'emitted']) mkdirSync(join(p.staging, dir), { recursive: true });
   const keep = apply ? (name, text) => writeFileSync(join(p.staging, 'states', name), text) : () => {};
   const corrected = await correctStates(p, plan, bySession, latest, keep);
   const { namedPerDay } = corrected;
   const rows = corrected.rows.filter(([key]) => !until || key.split('|')[0] <= until);
-  const { checkpoint, again, held } = staleTickets(p, plan.losses, states);
+  const { again, held } = markTickets(checkpoint, plan.changed, states);
   if (!apply && (isBusy(p) || standOf(p) !== stand)) throw new Error('a usage-compute.sh run wrote to the store meanwhile; nothing is shown, try again when it has ended');
   if (until) console.log(`days after ${until} are left as they are`);
   console.log(`route-call rows that repeat a helper's tool id in another session, left as they are: ${copiedRoutes}`);
   if (oldFormat) console.log(`states in the old format, left as they are: ${oldFormat}`);
   if (namesTwice) console.log(`helper names under two parents, left as they are: ${namesTwice}`);
   console.log(`calls decided by name: ${byName}${byName ? '; the sums are right, the session may be the wrong one' : ''}`);
-  if (plan.losses.size === 0) { console.log('no call is counted in more than one session file: nothing to do'); return; }
+  if (plan.losses.size === 0 && !again) { console.log(`no call${until ? ` up to ${until}` : ''} is counted in more than one session file: nothing to do`); return; }
   report(latest, rows, namedPerDay);
   console.log(`calls counted in more than one session file: ${plan.calls}, taken out of ${plan.losses.size} files; ${rows.length} rows change (days without a change are not listed)`);
   console.log(`ticket totals: ${again} sessions are read again by the next usage-compute.sh run`);

@@ -52,6 +52,7 @@ collect_without_the_rule() {
   collect "$1" "$ROOT/unmarked"
 }
 fix() { node "$HERE/correct-copies.mjs" "$@"; }
+must() { fix "$@" || { echo "FAIL: the correction stopped: $*" >&2; FAIL=1; }; }
 rows() { bash "$HERE/usage-read.sh" --store "$1" --phase-cost | jq -cS 'select(.calls != 0)'; }
 total() { rows "$1" | jq -s 'map(.calls) | add'; }
 session_calls() { rows "$1" | jq -rs --arg s "$2" '[.[] | select(.session == $s) | .calls] | add // 0'; }
@@ -96,12 +97,12 @@ check "--undo refuses after a collector run and changes nothing" "1/$late/1" "$r
 
 copy g; G="$ROOT/g"
 rm "$G/projects/slug/b.jsonl"
-fix --store "$G/store" --projects "$G/projects" --apply > /dev/null
+must --store "$G/store" --projects "$G/projects" --apply > /dev/null
 check "a copy whose file is gone: 9 calls, the original keeps its 3" "9/3/1" "$(total "$G/store")/$(session_calls "$G/store" a)/$(session_calls "$G/store" b)"
 
 copy o; O="$ROOT/o"
 rm "$O/projects/slug/a.jsonl" "$O/projects/slug/b.jsonl"
-fix --store "$O/store" --projects "$O/projects" --apply > "$ROOT/apply"
+must --store "$O/store" --projects "$O/projects" --apply > "$ROOT/apply"
 first="$(jq -r 'input_filename as $f | select(.meta.session | IN("a", "b")) | "\($f) \(.meta.session)"' "$O/store/phase-cost-state"/*.json | LC_ALL=C sort | head -n 1 | sed 's/.* //')"
 check "the original's file is gone too: 9 calls, 3 of them decided by name" "9/1/1" \
   "$(total "$O/store")/$(grep -c '^2026-11-04 .* decided by name 3$' "$ROOT/apply")/$(grep -c '^calls decided by name: 3;' "$ROOT/apply")"
@@ -111,7 +112,7 @@ check "and the next collector run keeps the 9 calls" "9" "$(total "$O/store")"
 
 copy h; H="$ROOT/h"
 rm "$H/projects/slug/e/subagents/agent-e.jsonl"
-fix --store "$H/store" --projects "$H/projects" --apply > /dev/null
+must --store "$H/store" --projects "$H/projects" --apply > /dev/null
 check "a copied helper file is gone: 9 calls, its own call stays in the phase of a chief's helper" "9/chief-turns 1" \
   "$(total "$H/store")/$(rows "$H/store" | jq -r 'select(.session == "agent-e") | "\(.phase) \(.calls)"')"
 
@@ -121,7 +122,7 @@ call 04T10:00:04 ah "$TEXT" > "$Z/projects/slug/a/subagents/agent-a.jsonl"
 rm "$Z/projects/slug/a.jsonl"
 collect_without_the_rule "$Z/store" "$Z/projects"
 check "the collector closed the rows of a deleted file" "0/14" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
-fix --store "$Z/store" --projects "$Z/projects" --apply > /dev/null
+must --store "$Z/store" --projects "$Z/projects" --apply > /dev/null
 check "a state whose rows are closed is not taken as the original: 9 calls and the helper's" "0/10" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
 
 T="$ROOT/two"; mkdir -p "$T/projects/slug"
@@ -134,7 +135,7 @@ settle "$T/projects"; collect "$T/store" "$T/projects"
 for f in "$T/store/phase-cost-state"/*_te.jsonl.json "$T/store/phase-cost-state"/*.json; do
   [ "$(jq -r .meta.session "$f")" != te ] || { jq -c 'del(.schema)' "$f" > "$ROOT/f" && mv "$ROOT/f" "$f"; break; }
 done 2> /dev/null
-fix --store "$T/store" --projects "$T/projects" --apply > "$ROOT/apply"
+must --store "$T/store" --projects "$T/projects" --apply > "$ROOT/apply"
 check "two files without a mark: the one with the earlier first call keeps it, then the smaller path" "0/2/1/0" \
   "$(session_calls "$T/store" ta)/$(session_calls "$T/store" tb)/$(session_calls "$T/store" tc)/$(session_calls "$T/store" td)"
 check "a state in the old format is named and keeps its call" "1/1" "$(grep -c '^states in the old format, left as they are: 1$' "$ROOT/apply")/$(session_calls "$T/store" te)"
@@ -154,7 +155,7 @@ check "and the collector counts its calls once at the new place" "3" "$(total "$
 
 copy w; W="$ROOT/w"
 mkdir "$W/projects/other"; mv "$W/projects/slug/a.jsonl" "$W/projects/other/a.jsonl"
-fix --store "$W/store" --projects "$W/projects" --apply > "$ROOT/apply"
+must --store "$W/store" --projects "$W/projects" --apply > "$ROOT/apply"
 check "the original's file moved since the last collector run: it keeps its 3, none decided by name" "9/3/1" \
   "$(total "$W/store")/$(session_calls "$W/store" a)/$(grep -c '^calls decided by name: 0$' "$ROOT/apply")"
 collect "$W/store" "$W/projects"
@@ -163,12 +164,12 @@ check "and the collector then counts it once at its new place" "9/3" "$(total "$
 copy l; L="$ROOT/l"
 rm -r "$L/store"; mv "$L/projects/slug/a.jsonl" "$L/a.jsonl"
 collect_without_the_rule "$L/store" "$L/projects"
-fix --store "$L/store" --projects "$L/projects" --apply > "$ROOT/apply"
+must --store "$L/store" --projects "$L/projects" --apply > "$ROOT/apply"
 check "the original was never read: its 3 calls are decided by name" "9/0/1" "$(total "$L/store")/$(session_calls "$L/store" a)/$(grep -c '^calls decided by name: 3;' "$ROOT/apply")"
 mv "$L/a.jsonl" "$L/projects/slug/a.jsonl"
 collect "$L/store" "$L/projects"
 check "the original arrives after the correction and is counted too" "12/3" "$(total "$L/store")/$(session_calls "$L/store" a)"
-fix --store "$L/store" --projects "$L/projects" --apply > /dev/null
+must --store "$L/store" --projects "$L/projects" --apply > /dev/null
 check "a second correction then leaves its 3 calls only in the original" "9/3/$(rows "$ROOT/new")" "$(total "$L/store")/$(session_calls "$L/store" a)/$(rows "$L/store")"
 
 copy u; U="$ROOT/u"
@@ -176,12 +177,12 @@ day() { rows "$1" | jq -c --arg d "$2" 'select(.day == $d)'; }
 stored_day() { grep "\"day\":\"$2\"" "$1/records.jsonl" | cksum; }
 seen_day() { jq -cS --arg d "$2" '[.meta.session, (.seen | with_entries(select((.value.attr // "") | startswith($d)))), (.agg | with_entries(select(.key | startswith($d))))]' "$1/phase-cost-state"/*.json | cksum; }
 later="$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)"
-fix --store "$U/store" --projects "$U/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+must --store "$U/store" --projects "$U/projects" --until 2026-11-04 --apply > "$ROOT/apply"
 check "--until corrects the day it names" "$(day "$ROOT/new" 2026-11-04)" "$(day "$U/store" 2026-11-04)"
 check "and a later day stays byte for byte as it was" "$later/0" "$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)/$(grep -c '^2026-11-05' "$ROOT/apply")"
 collect "$U/store" "$U/projects"
 check "the collector then keeps both days" "$(day "$ROOT/new" 2026-11-04)/5" "$(day "$U/store" 2026-11-04)/$(day "$U/store" 2026-11-05 | jq -s 'map(.calls) | add')"
-fix --store "$U/store" --projects "$U/projects" --apply > /dev/null
+must --store "$U/store" --projects "$U/projects" --apply > /dev/null
 check "a later run without --until corrects the rest" "$(rows "$ROOT/new")" "$(rows "$U/store")"
 
 B="$ROOT/both"; mkdir -p "$B/projects/slug"
@@ -189,11 +190,11 @@ B="$ROOT/both"; mkdir -p "$B/projects/slug"
 { title COR-1-N6-s; call 04T10:00:01 s1 "$TEXT" "$MARK"; call 05T10:00:01 s2 "$TEXT" "$MARK"; call 05T10:00:02 s3 "$TEXT"; } > "$B/projects/slug/sb.jsonl"
 settle "$B/projects"; collect "$B/new" "$B/projects"
 collect_without_the_rule "$B/store" "$B/projects"; before="$(tickets "$B/store")"
-fix --store "$B/store" --projects "$B/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+must --store "$B/store" --projects "$B/projects" --until 2026-11-04 --apply > "$ROOT/apply"
 collect "$B/store" "$B/projects"
 check "copied calls on both sides of --until: the day rows keep the later ones and so does the ticket total" "1/3/1/$before" \
   "$(day "$B/store" 2026-11-04 | jq -s 'map(.calls) | add')/$(day "$B/store" 2026-11-05 | jq -s 'map(.calls) | add')/$(grep -c '^ticket totals: 1 sessions wait' "$ROOT/apply")/$(tickets "$B/store")"
-fix --store "$B/store" --projects "$B/projects" --apply > /dev/null
+must --store "$B/store" --projects "$B/projects" --apply > /dev/null
 collect "$B/store" "$B/projects"
 check "a later run without --until corrects both" "$(rows "$B/new")/$(tickets "$B/new")" "$(rows "$B/store")/$(tickets "$B/store")"
 
@@ -206,11 +207,24 @@ call 05T10:00:03 n4 "$TEXT" "$MARK" > "$N/projects/slug/nc/subagents/agent-nc.js
 turns() { tickets "$1" | jq -r '.legs[] | "\(.name[6:8]):\(.turns)+\(.sub_turns)"' | LC_ALL=C sort | paste -sd ' ' -; }
 collect_without_the_rule "$N/store" "$N/projects"
 check "the ticket totals before the correction" "N1:1+0 N2:2+0 N3:2+1 N4:2+0" "$(turns "$N/store")"
-fix --store "$N/store" --projects "$N/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+must --store "$N/store" --projects "$N/projects" --until 2026-11-04 --apply > "$ROOT/apply"
 collect "$N/store" "$N/projects"
 check "a later copied call that stands in no other file, in the session's own file or a helper's: its ticket total waits too" \
   "1/4/1/1/N1:1+0 N2:2+0 N3:2+1 N4:1+0" \
   "$(day "$N/store" 2026-11-04 | jq -s 'map(.calls) | add')/$(day "$N/store" 2026-11-05 | jq -s 'map(.calls) | add')/$(grep -c '^ticket totals: 2 sessions wait' "$ROOT/apply")/$(grep -c '^ticket totals: 1 sessions are read again' "$ROOT/apply")/$(turns "$N/store")"
+days="$(day "$N/store" 2026-11-04)/$(day "$N/store" 2026-11-05)"; before="$(bytes "$N/store")"
+must --store "$N/store" --projects "$N/projects" --until 2026-11-04 --apply > "$ROOT/again"
+check "the same --until again finds nothing, and the two sessions go on waiting" "1/$before" "$(grep -c 'nothing to do' "$ROOT/again")/$(bytes "$N/store")"
+cp -Rp "$N/store" "$N/wider"
+must --store "$N/wider" --projects "$N/projects" --until 2026-11-05 --apply > "$ROOT/wider"
+must --store "$N/store" --projects "$N/projects" --apply > "$ROOT/apply"
+collect "$N/wider" "$N/projects"
+collect "$N/store" "$N/projects"
+check "a later --until, or none, sends the waiting sessions back to the collector, though it takes out no call: their ticket totals fall, the day rows stay" \
+  "1/1/N1:1+0 N3:1+0 N4:1+0/N1:1+0 N3:1+0 N4:1+0/$days" \
+  "$(grep -c '^ticket totals: 2 sessions are read again' "$ROOT/wider")/$(grep -c '^ticket totals: 2 sessions are read again' "$ROOT/apply")/$(turns "$N/wider")/$(turns "$N/store")/$(day "$N/store" 2026-11-04)/$(day "$N/store" 2026-11-05)"
+must --store "$N/store" --projects "$N/projects" --apply > "$ROOT/again"
+check "and then nothing is left to do" "1" "$(grep -c 'nothing to do' "$ROOT/again")"
 
 I="$ROOT/interim"; mkdir -p "$I/projects/slug"
 { title COR-1-N7-i; call 04T10:00:01 i1 "$TEXT" | sed 's/"output_tokens":100000/"output_tokens":1/'; } > "$I/projects/slug/ia.jsonl"
@@ -218,12 +232,12 @@ I="$ROOT/interim"; mkdir -p "$I/projects/slug"
 collect_without_the_rule "$I/store" "$I/projects"
 cp -Rp "$I/store" "$I/present"; cp -Rp "$I/projects" "$I/read"
 rm "$I/projects/slug/ia.jsonl"
-fix --store "$I/store" --projects "$I/projects" --apply > /dev/null
+must --store "$I/store" --projects "$I/projects" --apply > /dev/null
 check "the original is gone and only its first usage was collected: it keeps the call with the copy's final usage" "1/1/200000/14" \
   "$(session_calls "$I/store" ia)/$(session_calls "$I/store" ib)/$(rows "$I/store" | jq -s 'map(.out) | add')/$(rows "$I/store" | jq -s 'map(.usd) | add')"
-fix --store "$I/store" --projects "$I/projects" --apply > "$ROOT/again"
+must --store "$I/store" --projects "$I/projects" --apply > "$ROOT/again"
 check "and a second correction finds nothing" "1" "$(grep -c 'nothing to do' "$ROOT/again")"
-fix --store "$I/present" --projects "$I/read" --apply > /dev/null
+must --store "$I/present" --projects "$I/read" --apply > /dev/null
 check "an original that is still there keeps what its own file says" "100001" "$(rows "$I/present" | jq -s 'map(.out) | add')"
 
 J="$ROOT/split"; mkdir -p "$J/projects/slug"
@@ -232,7 +246,7 @@ call 04T10:00:01 j1 "$TEXT" | written '' > "$J/projects/slug/ja.jsonl"
 call 04T10:00:01 j1 "$TEXT" "$MARK" | written ',"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000000}' > "$J/projects/slug/jb.jsonl"
 collect_without_the_rule "$J/store" "$J/projects"
 rm "$J/projects/slug/ja.jsonl"
-fix --store "$J/store" --projects "$J/projects" --apply > /dev/null
+must --store "$J/store" --projects "$J/projects" --apply > /dev/null
 check "equal token sums, and only the copy has the final split of the cache writes: the kept call takes it" "1/0/1000000" \
   "$(session_calls "$J/store" ja)/$(rows "$J/store" | jq -s 'map(.cc_5m) | add')/$(rows "$J/store" | jq -s 'map(.cc_1h) | add')"
 
@@ -289,7 +303,7 @@ check "a session file that moves during the run is read at its new place" "0/yes
 
 copy x; X="$ROOT/x"
 mkdir "$X/projects/other"; mv "$X/projects/slug/b.jsonl" "$X/projects/other/b.jsonl"
-fix --store "$X/store" --projects "$X/projects" --apply > /dev/null
+must --store "$X/store" --projects "$X/projects" --apply > /dev/null
 collect "$X/store" "$X/projects"
 check "a copy that moved before the correction: the ticket totals are those of the rule" "$(tickets "$ROOT/new")" "$(tickets "$X/store")"
 
@@ -326,7 +340,7 @@ correct_collect_correct() {
 }
 two_parents n; N="$ROOT/n"; before="$(bytes "$N/store")"
 cp -Rp "$N/store" "$N/undone"
-fix --store "$N/undone" --projects "$N/projects" --apply > /dev/null
+must --store "$N/undone" --projects "$N/projects" --apply > /dev/null
 fix --store "$N/undone" --undo "$(backup_of "$N/undone")" > /dev/null
 undone="$?/$([ "$before" = "$(bytes "$N/undone")" ] && echo same || echo changed)"
 kept="$(correct_collect_correct n)"
