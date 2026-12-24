@@ -2136,6 +2136,12 @@ prune_merged_worktree() {
         return 0
     fi
 
+    if worktree_keep_reason "$path_norm"; then
+        PRUNE_RESULT="keep-rule-kept"
+        echo "merge-on-green: merged worktree '$path_norm' was KEPT ($WORKTREE_KEEP_REASON) — NOT pruned; the merge itself is unaffected." >&2
+        return 0
+    fi
+
     if ! git -C "$primary" worktree remove "$path_norm" >/dev/null 2>&1; then
         if worktree_intact "$primary" "$path_norm"; then
             PRUNE_RESULT="dirty-kept"

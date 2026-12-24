@@ -1648,6 +1648,32 @@ if prune_branch_gone "$P_REPO"; then fail "11i: branch deleted despite a kept wo
 assert_audit_has "11i: audit records the refusal" "prune=dirty-kept"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf 'own-notes/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/own-notes"; printf 'n\n' > "$P_WT/own-notes/n"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + ignored user files → kept, exit 0"
+if [ -f "$P_WT/own-notes/n" ]; then pass; else fail "13521: ignored user files were removed"; fi
+if prune_branch_gone "$P_REPO"; then fail "13521: branch deleted despite a kept worktree"; else pass; fi
+assert_audit_has "13521: audit records the keep" "prune=keep-rule-kept"
+assert_err_has "13521: the file is named" "first: own-notes/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3="$(mktemp -d "${TMPDIR:-/tmp}/mog-t3.XXXXXX")" || exit 1
+python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-mog',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+T3_USERDATA="$MOG_T3" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a thread's worktree → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a thread's worktree was removed"; fi
+assert_err_has "13521: the thread is named" "owned by T3 thread t-mog"
+rm -rf "$MOG_T3"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged from inside the worktree → deferred, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed"; fi

@@ -707,36 +707,6 @@ restore_lock() {
     rm -f "$LOCK_CLAIM"
 }
 
-ignorable_artifact() {
-    case "$1" in
-        .codex/*|*/.codex/*)                   return 0 ;;
-        .tokensave/*|*/.tokensave/*)           return 0 ;;
-        __pycache__/*|*/__pycache__/*)         return 0 ;;
-        .vitest/*|*/.vitest/*)                 return 0 ;;
-        node_modules/*|*/node_modules/*)       return 3 ;;
-        AGENTS.md|*/AGENTS.md)                 return 5 ;;
-        package-lock.json|*/package-lock.json) return 5 ;;
-        *.pyc)                                 return 5 ;;
-        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
-        .red-base/*)                           return 4 ;;
-        .n[0-9]*-tmp/*)
-            local tmpd="${1%%/*}"
-            tmpd="${tmpd#.n}"
-            tmpd="${tmpd%-tmp}"
-            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
-            return 4 ;;
-        */*) return 1 ;;
-        .done|.new)                            return 4 ;;
-        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
-        .commit-msg-*.tmp)                     return 4 ;;
-        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
-        base-suites.sh|base-suites*.log|prepublish*.log) return 7 ;;
-        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
-    esac
-    return 1
-}
-
 is_ignorable_stray() {
     local rc=0
     ignorable_artifact "$1" || rc=$?
@@ -744,16 +714,6 @@ is_ignorable_stray() {
         0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
         7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
-        *) return 1 ;;
-    esac
-}
-
-is_ignorable_ignored_stray() {
-    local rc=0
-    ignorable_artifact "$1" || rc=$?
-    case "$rc" in
-        0|3|5|6) return 0 ;;
-        4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -792,26 +752,6 @@ cap_list() {
     else
         printf '%s' "$1"
     fi
-}
-
-ignored_entries() {
-    local wt="$1" out="$2" u e found
-    while IFS= read -r u; do
-        [ -n "$u" ] || continue
-        if [ "$u" = ".claude/" ]; then
-            found=0
-            for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
-                [ -e "$e" ] || [ -L "$e" ] || continue
-                found=1
-                printf '.claude/%s\n' "${e##*/}"
-            done
-            [ "$found" -eq 1 ] || printf '%s\n' "$u"
-        else
-            printf '%s\n' "$u"
-        fi
-    done <<EOF
-$out
-EOF
 }
 
 stray_ignored_verdict() {
@@ -1543,6 +1483,11 @@ reclaim_detached() {
             note_stuck "$wt" "detached, and the worktree holds ignored files that may be user data"
             SKIPPED=$((SKIPPED+1)); return 0 ;;
     esac
+    if worktree_owner_keeps "$wt"; then
+        keep_class "$wt" live
+        echo "KEEP clean-garden: $label ($wt): keep-rule: $WORKTREE_KEEP_REASON" >&2
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
     if ! tip_preserved - "$head"; then
         keep_class "$wt" unpushed
         log "  keep $label (commits on no remote and not on main): $wt"
@@ -1657,6 +1602,11 @@ reclaim_parked() {
     if ! superseded_ignored_ok "$wt"; then
         keep_class "$wt" dirty
         log "  keep parked $br (ignored files that may be user data): $wt"
+        return 0
+    fi
+    if worktree_owner_keeps "$wt"; then
+        keep_class "$wt" live
+        echo "KEEP clean-garden: parked $br ($wt): keep-rule: $WORKTREE_KEEP_REASON" >&2
         return 0
     fi
     if ! tip_preserved "$br" "$br_tip"; then
@@ -1774,6 +1724,11 @@ reclaim_superseded() {
     [ "$(classify_worktree "$wt")" = "clean" ] || return 1
     [ -z "$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null)" ] || return 1
     superseded_ignored_ok "$wt" || { log "  keep superseded $br (ignored files that may be user data): $wt"; return 1; }
+    if worktree_owner_keeps "$wt"; then
+        keep_class "$wt" live
+        echo "KEEP clean-garden: superseded $br ($wt): keep-rule: $WORKTREE_KEEP_REASON" >&2
+        return 1
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY clean-garden: would prune $br ($wt), superseded: tip already on main"
         PRUNED=$((PRUNED+1)); return 0
@@ -2018,9 +1973,12 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
-        if [ "$tier_b" -eq 0 ] && { t3_tree "$wt" || [ "$unlock_pending" -eq 1 ]; } && ! superseded_ignored_ok "$wt"; then
-            keep_class "$wt" dirty
-            echo "KEEP clean-garden: $br ($wt): worktree holding ignored files that may be user data" >&2
+        if worktree_keep_reason "$wt"; then
+            case "$WORKTREE_KEEP_REASON" in
+                "owned by "*|"the T3 threads "*) keep_class "$wt" live ;;
+                *) keep_class "$wt" dirty ;;
+            esac
+            echo "KEEP clean-garden: $br ($wt): keep-rule: $WORKTREE_KEEP_REASON" >&2
             SKIPPED=$((SKIPPED+1)); continue
         fi
         if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then

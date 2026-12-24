@@ -56,7 +56,7 @@ cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home"
 export FRG_CHECK_HOME=1
 mkdir -p "$HOME"
-unset T3CODE_HOME
+unset T3CODE_HOME T3_USERDATA
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
@@ -723,6 +723,34 @@ out=$(run_wt prune --time-budget abc)
 expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
 out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
 expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
+
+echo "CASE 13: 13521 keep rules on a plain prune: T3 owner and ignored user files"
+printf 'own-notes/\n' >> "$REPO/.git/info/exclude"
+K_IGN=$(mk_wt k13ign feat/k13ign 1) || exit 1
+mkdir -p "$K_IGN/own-notes"; echo n > "$K_IGN/own-notes/n"
+K_OWN=$(mk_wt k13own feat/k13own 1) || exit 1
+K_DET=$(mk_detached k13det) || exit 1
+K_FREE=$(mk_wt k13free feat/k13free 1) || exit 1
+mkdir -p "$TMP_ROOT/t3ud"
+python3 -I - "$TMP_ROOT/t3ud/statev2.sqlite" "$K_OWN" "$K_DET" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, path in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t13-%d" % n, json.dumps({"worktreePath": path})))
+con.commit()
+PY
+out=$(T3_USERDATA="$TMP_ROOT/t3ud" run_wt prune)
+expect "13: ignored user files keep a merged tree" "$out" is_file "$K_IGN/own-notes/n"
+expect "13: a thread's merged tree stays" "$out" is_dir "$K_OWN"
+expect "13: a thread's detached tree stays" "$out" is_dir "$K_DET"
+expect "13: the thread is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t13-0"
+expect "13: a merged tree with no thread is removed" "$out" is_gone "$K_FREE"
+mkdir -p "$TMP_ROOT/t3bad"; echo "not a database" > "$TMP_ROOT/t3bad/statev2.sqlite"
+K_UNR=$(mk_wt k13unr feat/k13unr 1) || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3bad" run_wt prune)
+expect "13: T3 not readable keeps" "$out" is_dir "$K_UNR"
+expect "13: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

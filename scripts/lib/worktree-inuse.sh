@@ -213,3 +213,132 @@ worktree_intact() {
     done < <(git -C "$primary" worktree list --porcelain 2>/dev/null)
     return 1
 }
+
+ignorable_artifact() {
+    case "$1" in
+        .codex/*|*/.codex/*)                   return 0 ;;
+        .tokensave/*|*/.tokensave/*)           return 0 ;;
+        __pycache__/*|*/__pycache__/*)         return 0 ;;
+        .vitest/*|*/.vitest/*)                 return 0 ;;
+        node_modules/*|*/node_modules/*)       return 3 ;;
+        AGENTS.md|*/AGENTS.md)                 return 5 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
+        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
+        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
+        .red-base/*)                           return 4 ;;
+        .n[0-9]*-tmp/*)
+            local tmpd="${1%%/*}"
+            tmpd="${tmpd#.n}"
+            tmpd="${tmpd%-tmp}"
+            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
+            return 4 ;;
+        */*) return 1 ;;
+        .done|.new)                            return 4 ;;
+        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
+        .commit-msg-*.tmp)                     return 4 ;;
+        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
+        base-suites.sh|base-suites*.log|prepublish*.log) return 7 ;;
+        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
+    esac
+    return 1
+}
+
+is_ignorable_ignored_stray() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3|5|6) return 0 ;;
+        4) [ "${WORKER_SESSION_SCRATCH_OK:-1}" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+ignored_entries() {
+    local wt="$1" out="$2" u e found
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        if [ "$u" = ".claude/" ]; then
+            found=0
+            for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
+                [ -e "$e" ] || [ -L "$e" ] || continue
+                found=1
+                printf '.claude/%s\n' "${e##*/}"
+            done
+            [ "$found" -eq 1 ] || printf '%s\n' "$u"
+        else
+            printf '%s\n' "$u"
+        fi
+    done <<EOF
+$out
+EOF
+}
+
+WORKTREE_KEEP_REASON=""
+WORKTREE_OWNERS=""
+WORKTREE_OWNERS_STATE=""
+
+_worktree_path_absent() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ]; return; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
+_worktree_load_owners() {
+    local userdata="${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}"
+    [ -z "$WORKTREE_OWNERS_STATE" ] || return 0
+    if _worktree_path_absent "$userdata"; then WORKTREE_OWNERS_STATE="read"; return 0; fi
+    WORKTREE_OWNERS_STATE=unreadable
+    WORKTREE_OWNERS=$(python3 -I - "$userdata/statev2.sqlite" 2>/dev/null <<'PY'
+import os, sqlite3, sys, urllib.parse
+
+con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(sys.argv[1])), uri=True, timeout=5)
+for tid, path in con.execute(
+        "SELECT thread_id, json_extract(payload_json, '$.worktreePath') FROM orchestration_v2_projection_threads "
+        "WHERE deleted_at IS NULL AND archived_at IS NULL "
+        "AND json_extract(payload_json, '$.settledOverride') IS NOT 'settled'"):
+    if path:
+        print("%s\t%s" % (tid, os.path.realpath(path)))
+PY
+    ) && WORKTREE_OWNERS_STATE="read"
+    return 0
+}
+
+worktree_owner_keeps() {
+    local real tid path
+    WORKTREE_KEEP_REASON=""
+    _worktree_load_owners
+    if [ "$WORKTREE_OWNERS_STATE" != read ]; then
+        WORKTREE_KEEP_REASON="the T3 threads cannot be read"
+        return 0
+    fi
+    real=$(cd "$1" 2>/dev/null && pwd -P) || real="$1"
+    while IFS=$'\t' read -r tid path; do
+        [ -n "$path" ] || continue
+        case "$path/" in "$real"/*) WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0 ;; esac
+    done <<< "$WORKTREE_OWNERS"
+    return 1
+}
+
+worktree_keep_reason() {
+    local out u
+    ! worktree_owner_keeps "$1" || return 0
+    if ! out=$(git -C "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null); then
+        WORKTREE_KEEP_REASON="the ignored files cannot be read"
+        return 0
+    fi
+    [ -n "$out" ] || return 1
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        is_ignorable_ignored_stray "$u" && continue
+        WORKTREE_KEEP_REASON="ignored files that may be user data, first: $u"
+        return 0
+    done <<< "$(ignored_entries "$1" "$out")"
+    return 1
+}
