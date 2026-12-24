@@ -331,11 +331,11 @@ two_parents() {
 }
 correct_collect_correct() {
   local d="$ROOT/$1"
-  fix --store "$d/store" --projects "$d/projects" --apply > "$d/apply"
+  fix --store "$d/store" --projects "$d/projects" --apply > "$d/apply" || printf 'refused '
   printf '%s' "$(total "$d/store")"
   collect "$d/store" "$d/projects"
   printf '/%s' "$(total "$d/store")"
-  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null
+  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null || printf 'refused '
   printf '/%s' "$(total "$d/store")"
 }
 two_parents n; N="$ROOT/n"; before="$(bytes "$N/store")"
@@ -364,7 +364,7 @@ vanished() {
   call 04T10:00:12 m2 "$TEXT" >> "$d/projects/other/$3.jsonl"
   collect "$d/store" "$d/projects"
   printf '%s' "$(total "$d/store")"
-  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null
+  fix --store "$d/store" --projects "$d/projects" --apply > /dev/null || printf 'refused '
   printf '/%s' "$(total "$d/store")"
 }
 lower="$({ state_order oa; state_order ob; } | LC_ALL=C sort | head -n 1 | sed 's/.* //')"
