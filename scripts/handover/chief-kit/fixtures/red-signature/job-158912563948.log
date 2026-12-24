@@ -1,0 +1,7 @@
+2026-12-23T20:23:54.6472535Z [FAIL] scripts/ci/test-run-shell-tests.sh (rc=1, 425s)
+2026-12-23T20:23:54.6473149Z ----- last 100 lines -----
+2026-12-23T20:23:54.6494249Z       FAIL  40a(b): queued=1 rc=0/1 ev: 1798057309.739127369 alone marker=2:x:/ci-tmp/run.3Zf7z6/stmp.H0jqN4/prim.D2j8LN/home/himmel_tmp/locks/himmel-shell-suite-host;1798057309.740442571 alone start;1798057311.202488098 alone end;1798057311.243355188 normal marker=2:s:/ci-tmp/run.3Zf7z6/stmp.H0jqN4/prim.D2j8LN/home/himmel_tmp/locks/himmel-shell-suite-host;1798057311.246254714 normal start;1798057313.249416963 normal end; | ==> /ci-tmp/run.3Zf7z6/stmp.H0jqN4/prim.D2j8LN/a_scan.out <== == Summary ==  PASS: 1  SKIP: 0  FAIL: 0  skipped=0 (suites counted in PASS that printed a SKIP line) OK: all 1 run suites passed (0 skipped) skipped=0  ==> /ci-tmp/run.3Zf7z6/stmp.H0jqN4/prim.D2j8LN/canary.out <==  PASS: 1  SKIP: 0  FAIL: 0  skipped=0 (suites counted in PASS that printed a SKIP line) OK: all 1 run suites passed (0 skipped) skipped=0 home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened $HOME/.env  ==> /ci-tmp/run.3Zf7z6/stmp.H0jqN4/prim.D2j8LN/phase_scan-root.out <== == Summary ==  PASS: 1  SKIP: 0  FAIL: 0  skipped=0 (suites counted in PASS that printed a SKIP line) OK: all 1 run suites passed (0 skipped) skipped=0
+2026-12-23T20:23:54.6515892Z     FAIL: 1 case(s) failed
+2026-12-23T20:23:54.6516077Z --------------------------
+2026-12-23T20:23:54.6519255Z Failed suites:
+2026-12-23T20:23:54.6519449Z   scripts/ci/test-run-shell-tests.sh (rc=1)
