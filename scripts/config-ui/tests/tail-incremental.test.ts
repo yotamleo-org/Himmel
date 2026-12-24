@@ -248,6 +248,44 @@ test("a big log is read in pieces and gives the same fold as in one piece", asyn
   expect(got).toEqual(await fold(f, whole));
 });
 
+test("late records and equal times across a piece border give the same fold as in one piece, also after a rebuild", async () => {
+  const f = join(tmp("pieces-"), "s.jsonl"), sub = join(f.slice(0, -6), "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(f, "");
+  const row = (o: object, s: number) => JSON.stringify({ timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString(), ...o }) + "\n";
+  const use = (id: string, s: number) => row({ type: "assistant", message: { id: `m-${id}`, role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command: id } }], usage: { input_tokens: 1, output_tokens: 2 } } }, s);
+  const done = (id: string, s: number) => row({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } }, s);
+  const main = [use("a", 10), use("b", 20), done("a", 5), use("c", 20), use("d", 20), done("c", 12), use("e", 30)], side = join(sub, "agent-one.jsonl");
+  writeFileSync(side, use("s1", 20) + use("s2", 20));
+  const log = Buffer.from(main.join(""));
+  const of = (piece: number): typeof realTail => async (path, from) => (path === f
+    ? { ino: 1, size: log.length, chunk: log.subarray(from, from + piece) } : realTail(path, from));
+  const both = async (piece: number) => {
+    resetFolds();
+    writeFileSync(side, use("s1", 20) + use("s2", 20));
+    const first = JSON.stringify(await fold(f, of(piece)));
+    appendFileSync(side, use("s3", 21));
+    const rebuilds = foldStats.rebuilds, later = JSON.stringify(await fold(f, of(piece)));
+    expect(foldStats.rebuilds).toBe(rebuilds + 1);
+    return { first, later };
+  };
+  const whole = await both(log.length);
+  for (const cut of [main[0].length, main[0].length + main[1].length, 97]) expect(await both(cut)).toEqual(whole);
+});
+
+test("an answer that is still being put together keeps its view while the same log is read again", async () => {
+  const f = join(tmp("view-"), "s.jsonl");
+  const row = (o: object, s: number) => JSON.stringify({ timestamp: `2026-01-01T00:00:0${s}Z`, ...o }) + "\n";
+  const use = (id: string, s: number) => row({ type: "assistant", message: { id: `m-${id}`, role: "assistant", content: [{ type: "text", text: "x" }, { type: "tool_use", id, name: "Bash", input: { command: id } }] } }, s);
+  const done = (id: string, s: number, bad: boolean) => row({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: bad, content: "x" }] } }, s);
+  writeFileSync(f, use("a", 1) + use("b", 1));
+  const { view } = await fold(f), before = JSON.stringify(view);
+  appendFileSync(f, use("c", 2) + done("a", 3, true) + done("b", 4, false));
+  const next = (await fold(f)).view;
+  expect([next.tools.a.status, next.failures.length, Object.keys(next.tools).length]).toEqual(["error", 1, 3]);
+  expect(JSON.stringify(view)).toBe(before);
+});
+
 test("a log that is replaced between two pieces is read again from its start", async () => {
   const f = join(tmp("pieces-"), "s.jsonl");
   writeFileSync(f, "");
