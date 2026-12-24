@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/usage/reread-report.sh -- per-session, per-hour table of cache re-read tokens from the Claude Code transcripts.
-# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a call that stands in several files counts once, for the file that made it first (totals.copies_left_out); helpers under subagents/ have rows of their own, role helper; by_role hours are session-hours; a malformed turn/title line is skipped and counted in totals.skipped_malformed, and a call with an unreadable usage block or no usable timestamp only if no good line of it is found in any file (totals.skipped_by_reason). Exit: 0 printed, 2 a bad argument.
+# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a call that stands in several files counts once, for the file that made it first (totals.copies_left_out); helpers under subagents/ have rows of their own, role helper; by_role hours are session-hours, each helper on its own; a malformed turn/title line is skipped and counted in totals.skipped_malformed, and a call with an unreadable usage block or no usable timestamp only if no good line of it is found in any file (totals.skipped_by_reason). Exit: 0 printed, 2 a bad argument.
 # Platform guard: bash 3.2-safe wrapper + node.
 set -uo pipefail
 
@@ -128,7 +128,7 @@ for (const f of files) {
     first = Math.min(first, Date.parse(r.timestamp));
     const copy = Boolean(r.forkedFrom) || (typeof r.sessionId === "string" && r.sessionId !== f.session);
     const u = folded.next.usage;
-    seen.set(folded.key, { ...folded.next, hour, copy, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead });
+    seen.set(folded.key, { ...folded.next, hour, copy, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead, out: u.output });
   }
   } catch (e) {
     if (typeof e.code !== "string" || !/^E[A-Z]+$/.test(e.code)) throw e;
@@ -138,21 +138,23 @@ for (const f of files) {
   for (const [key, t] of seen) {
     let id = `${f.path}|${key}`;
     if (!key.startsWith("o:")) id = key;
-    const call = { session: f.session, sub: f.sub, hour: t.hour, cr: t.cr, ctx: t.ctx, rank: [t.copy, f.sub, first, f.born, f.path] };
+    const owner = { session: f.session, sub: f.sub, path: f.path, rank: [t.copy, f.sub, first, f.born, f.path] };
     const had = calls.get(id);
-    if (!had) calls.set(id, { call, files: 1 });
-    else { had.files += 1; if (earlier(call.rank, had.call.rank)) had.call = call; }
+    if (!had) { calls.set(id, { owner, use: t, files: 1 }); continue; }
+    had.files += 1;
+    if (earlier(owner.rank, had.owner.rank)) had.owner = owner;
+    if (t.out > had.use.out) had.use = t;
   }
 }
 
 let copies = 0;
-for (const [id, { call, files: n }] of calls) {
+for (const [id, { owner, use, files: n }] of calls) {
   found.add(id);
-  if (day && !call.hour.startsWith(day)) continue;
+  if (day && !use.hour.startsWith(day)) continue;
   copies += n - 1;
-  const k = `${call.session}|${call.hour}|${call.sub}`;
-  const c = cells.get(k) ?? { session: call.session, sub: call.sub, hour: call.hour, turns: 0, cache_read: 0, ctx: 0 };
-  c.turns += 1; c.cache_read += call.cr; c.ctx += call.ctx;
+  const k = `${owner.session}|${use.hour}|${owner.sub}`;
+  const c = cells.get(k) ?? { session: owner.session, sub: owner.sub, hour: use.hour, turns: 0, cache_read: 0, ctx: 0, active: new Set() };
+  c.turns += 1; c.cache_read += use.cr; c.ctx += use.ctx; c.active.add(owner.sub ? owner.path : owner.session);
   cells.set(k, c);
 }
 for (const [key, code] of lost) if (!found.has(key)) miss(code);
@@ -162,7 +164,7 @@ const roleOf = new Map();
 try {
   for (const [id, s] of sessions) {
     const lines = [s.tc, s.ac].filter((l) => l !== null);
-    if (lines.length === 0) { roleOf.set(id, "unknown"); continue; }
+    if (lines.length === 0) { roleOf.set(id, s.t3 ? "worker" : "unknown"); continue; }
     const chunk = join(scratch, "chunk"); const meta = join(scratch, "meta.json");
     const text = lines.join("\n") + "\n";
     writeFileSync(chunk, text); writeFileSync(meta, JSON.stringify({ session: id }));
@@ -177,7 +179,7 @@ const t3Role = (title) => {
   const cut = title.indexOf(":");
   const head = cut < 0 ? title : title.slice(0, cut);
   if (/^Linux Ship [A-Z]+-[0-9]+/i.test(head)) return "worker";
-  if (cut < 0 && !/^(E|Epoch |T)[0-9]+\b/i.test(head)) return "other";
+  if (!/^(E|Epoch |T)[0-9]+\b/i.test(head) && !(cut >= 0 && /^(sub-?chief|chief|judge|critic|worker|builder)\b/i.test(head))) return "other";
   if (/\bsub-?chief\b/i.test(head)) return "sub-chief";
   if (/\b(judge|critic)\b/i.test(head)) return "judge";
   if (/\b(worker|builder)\b/i.test(head) || /^T[0-9]+-[A-Z]\b/.test(head)) return "worker";
@@ -193,16 +195,16 @@ for (const [id, role] of roleOf) {
 
 const sorted = [...cells.values()].map((c) => ({
   session: c.session, name: sessions.get(c.session)?.name ?? null, hour: c.hour, role: c.sub ? "helper" : roleOf.get(c.session) ?? "unknown",
-  turns: c.turns, cache_read: c.cache_read, avg_context: Math.round(c.ctx / c.turns), ctx: c.ctx,
+  turns: c.turns, cache_read: c.cache_read, avg_context: Math.round(c.ctx / c.turns), ctx: c.ctx, active: c.active.size,
 })).sort((a, b) => b.cache_read - a.cache_read || a.session.localeCompare(b.session) || a.hour.localeCompare(b.hour) || a.role.localeCompare(b.role));
-const rows = sorted.map(({ ctx, ...r }) => r);
+const rows = sorted.map(({ ctx, active, ...r }) => r);
 
 const total = rows.reduce((n, r) => n + r.cache_read, 0);
 const turns = rows.reduce((n, r) => n + r.turns, 0);
 const share = (n) => (total === 0 ? 0 : Math.round((n * 1000) / total) / 10);
 const group = (keyOf) => {
   const m = new Map();
-  for (const r of sorted) { const k = keyOf(r); const g = m.get(k) ?? { cache_read: 0, turns: 0, ctx: 0, hours: 0 }; g.cache_read += r.cache_read; g.turns += r.turns; g.ctx += r.ctx; g.hours += 1; m.set(k, g); }
+  for (const r of sorted) { const k = keyOf(r); const g = m.get(k) ?? { cache_read: 0, turns: 0, ctx: 0, hours: 0 }; g.cache_read += r.cache_read; g.turns += r.turns; g.ctx += r.ctx; g.hours += r.active; m.set(k, g); }
   return m;
 };
 const byRole = [...group((r) => r.role)].map(([role, g]) => ({ role, turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read), hours: g.hours, cache_read_per_hour: Math.round(g.cache_read / g.hours), avg_context: Math.round(g.ctx / g.turns) })).sort((a, b) => b.cache_read - a.cache_read);

@@ -157,7 +157,7 @@ split 0002 2026-11-04T10:00:00.000Z g 500 5 > "$D/0002.jsonl"
 run "$ROOT/cut"
 check "an unfinished line with its finished line, here or in another file, is not skipped" "2 0" "$(q '"\(.totals.turns) \(.totals.skipped_malformed)"')"
 split 0001 2026-11-04T10:00:00.000Z lost 0 0 > "$D/0001.jsonl"
-cp "$D/0001.jsonl" "$D/0003.jsonl"
+cp "$D/0001.jsonl" "$D/0003.jsonl" || exit 1
 rm "$D/0002.jsonl"
 run "$ROOT/cut"
 check "an unfinished line alone is one lost call, named by its reason" "0 1 1" "$(q '"\(.totals.turns) \(.totals.skipped_malformed) \(.totals.skipped_by_reason["cache-split-mismatch"])"')"
@@ -180,6 +180,9 @@ worker|T12-F: a follow-up
 worker|T3 builder: a gate
 other|T3 Code (background compaction)
 other|Fix the judge gate
+other|Fix the judge gate: handle missing results
+judge|Judge 13300: second look
+sub-chief|Sub-Chief: a queue
 ROLES
 n=$((n + 1))
 { jq -nc --arg s "r$n" '{type:"ai-title",aiTitle:"E16 T7 worker: ai named",sessionId:$s}'; row "r$n" 2026-11-04T10:00:00.000Z "r$n" 10 1000 0; } > "$D/r$n.jsonl"
@@ -190,13 +193,29 @@ for w in $WANT; do
 done
 
 D="$ROOT/folder"; T="$D/-home-x--t3-worktrees-repo-t3-1"; mkdir -p "$T" "$D/-home-x-repo" || exit 1
+row w4 2026-11-04T10:00:00.000Z w4 10 1000 0 > "$T/w4.jsonl"
 for n in "$T/w1|Faster final check" "$T/w2|E16 Trust Judge: a head" "$D/-home-x-repo/w3|Faster final check"; do
   f="${n%%|*}"; s="${f##*/}"
   { title "$s" "${n#*|}"; row "$s" 2026-11-04T10:00:00.000Z "$s" 10 1000 0; } > "$f.jsonl"
 done
 run "$D"
-check "a title without a role is a worker in a T3 worktree only, and a named role stays" "w1=worker w2=judge w3=other" \
+check "a T3 worktree makes a worker of a title without a role and of no title, and a named role stays" "w1=worker w2=judge w3=other w4=worker" \
   "$(q '[.rows | sort_by(.session)[] | "\(.session)=\(.role)"] | join(" ")')"
+
+D="$ROOT/helpers/slug"; mkdir -p "$D/0001/subagents" || exit 1
+row 0001 2026-11-04T10:00:00.000Z m 10 1000 0 > "$D/0001.jsonl"
+for n in 1 2; do row 0001 2026-11-04T10:0$n:00.000Z "a$n" 10 1000 0 > "$D/0001/subagents/agent-$n.jsonl"; done
+row 0001 2026-11-04T10:09:00.000Z a3 10 1000 0 >> "$D/0001/subagents/agent-2.jsonl"
+run "$ROOT/helpers"
+check "two helpers of one parent in one hour are two session-hours" "2 3 1500" "$(q '.by_role[] | select(.role == "helper") | "\(.hours) \(.turns) \(.cache_read_per_hour)"')"
+
+D="$ROOT/midnight/slug"; mkdir -p "$D" || exit 1
+row 0001 2026-11-04T23:59:59.000Z z 10 1000 0 | jq -c '.message.usage.output_tokens = 1' > "$D/0001.jsonl"
+row 0002 2026-11-05T00:00:01.000Z z 10 1000 0 | jq -c '.message.usage.output_tokens = 9' > "$D/0002.jsonl"
+for want in "2026-11-04 " "2026-11-05 0001:1"; do
+  R="$(bash "$REPORT" --projects "$ROOT/midnight" --day "${want%% *}" --json)" || exit 1
+  check "a call finished after midnight in a copy counts on the day it ended, ${want%% *}" "${want#* }" "$(owners)"
+done
 
 chmod 700 "$PROJ/locked"
 BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
