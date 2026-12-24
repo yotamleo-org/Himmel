@@ -25,14 +25,15 @@ brief="$tmp/bucket/TEST-7-N7-x.md"
 printf '# fixture resume brief\n' > "$brief"
 printf 'exit 0\n' > "$tmp/lint.sh"
 
-echo "1. ask for a billed run on $opus"
+echo "1. ask for a billed run on the current opus of the registry"
 BILLED_BYPASS_BRIEF_LINT="$tmp/lint.sh" bash "$helper" --bucket "$tmp/bucket" --brief "$brief" \
-    --chief chief-A --model "$opus" --decision 921 --line 'HIMMEL_BILLED_OK=1 bash run.sh'
+    --chief chief-A --model "$opus" --decision 921 --line 'HIMMEL_BILLED_OK=1 bash run.sh' >"$tmp/filed"
 rc=$?
 [ "$rc" -eq 0 ] || fail "the helper exited $rc"
 queue="$tmp/bucket/bypass-queue"
 req="$queue/TEST-7-N7-x.req"
 grep -qxF "model=$opus" "$req" || fail "the request does not name $opus"
+echo "   filed, and it names that model"
 
 echo "2. the queue's own request check"
 answer=$(bash scripts/station-ops/bypass-launchd.sh --check --bucket "$tmp/bucket" --request "$req" 2>&1 | sed -n 1p)
