@@ -977,8 +977,11 @@ cat > "$J3" <<'STUB'
 echo "$1 $2" >> "$STUB_DIR/calls3.log"
 case "$1" in
     comment)
-        if [ "$3" = --adf-file ]; then jq -r '.content[].content[].text' "$4" >> "$STUB_DIR/c3.$2"
-        else printf '%s\n' "$3" >> "$STUB_DIR/c3.$2"; fi ;;
+        if [ "$3" = --adf-file ]; then jq -r '.content[].content[].text' "$4" | sed 's/[[:blank:]]*$//' >> "$STUB_DIR/c3.$2"
+        else
+            case "$3" in "PROOF "*" OVERTAKEN "*) exit 1 ;; esac
+            printf '%s\n' "$3" >> "$STUB_DIR/c3.$2"
+        fi ;;
     comments) cat "$STUB_DIR/c3.$2" 2>/dev/null; exit 0 ;;
 esac
 STUB
@@ -1042,12 +1045,19 @@ oadd >/dev/null
 oclose --chief Z --id o7 --proof-result FAIL --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "13361 (control) FAIL on a Done ticket still opens the proof-failed row" "$rc|$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0|1"
 quoting="$(oadd)"; quoted="$(oadd)"
-oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1
+oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1; rc=$?
+check "13361 the close that quotes a PASS line goes through" "$rc" "0"
 oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
 check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1"
 noart="$(oadd)"; before="$(cat "$OF")"
 oclose --chief Z --id "$noart" --proof-result OVERTAKEN --ruling ruled --proof-artifact '' >/dev/null 2>&1; rc=$?
 check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")" "2|$before"
+blank="$(oadd)"
+oclose --chief 'Z  ' --id "$blank" --proof-result OVERTAKEN --ruling 'the route is gone  ' >/dev/null 2>&1; rc=$?
+check "13361 blanks at the end of the ruling and the ruler are cut" "$rc|$(jq -rs '.[-1] | [.ruling, .ruled_by] | join("|")' "$OF")|$(tail -n 1 "$C3")" "0|the route is gone|Z|PROOF $blank OVERTAKEN 2027-01-15 ruled-by=Z: the route is gone"
+both="$(oadd)"; before="$(cat "$OF")"; said="$(cat "$C3")"
+oclose --chief Z --id "$both" --key validated:o1 --proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
+check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said"
 unset OWE_JIRA_CLI
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
