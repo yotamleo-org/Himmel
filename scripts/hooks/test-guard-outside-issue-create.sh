@@ -159,11 +159,13 @@ g "$CWD" "${C1FORMS[0]}"
 has "I6 the refusal prints the witness command" "$ERR" "bash $HELPER_PATH --witness --repo pingdotgg/t3code --ticket TICKET_A --sha <HEAD sha you tested> --command"
 rm -rf "$tmp/state"
 rec "$MQ" new
-wit pingdotgg/other
+rec "$MQ" new pingdotgg/other
+wit pingdotgg/other || { echo "FAIL - setup: witness for another repo not written"; exit 1; }
 expect "I6 a witness for another repo does not count" "${C1FORMS[0]}" 2 "$M5"
 rm -rf "$tmp/state"
 rec "$MQ" new
-wit pingdotgg/t3code TICKET_B
+rec "$MQ" link pingdotgg/t3code TICKET_B
+wit pingdotgg/t3code TICKET_B || { echo "FAIL - setup: witness under another ticket not written"; exit 1; }
 expect "I6 a witness under another ticket does not count" "${C1FORMS[0]}" 2 "$M5"
 
 setstate match

@@ -28,7 +28,7 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
-unset GH_STUB_FAIL GH_STUB_ISSUES GH_STUB_PRS
+unset GH_STUB_FAIL GH_STUB_ISSUES GH_STUB_PRS GH_STUB_DURING
 export PATH="$tmp/bin:$PATH" GH_STUB_LOG="$tmp/gh.log" HIMMEL_STATE_DIR="$tmp/state"
 REC="$tmp/state/outside-issue-search/TICKET_A/o__r.json"
 
@@ -151,6 +151,10 @@ wit() { bash "$SUT" --witness --repo o/r --ticket TICKET_A --sha "${1-$GH_STUB_H
 said() { grep -c -- "$1" "$2"; }
 
 rm -rf "$tmp/state"
+wit
+rc=$?
+check "witness: no search record refused" "$rc:$(said 'run the search first' "$tmp/wit.out"):$([ -e "$WIT" ] && echo yes || echo no)" "1:1:no"
+mk TICKET_A "alpha browse crash" new
 : >"$tmp/gh.log"
 wit
 check "witness: exit 0" "$?" 0
@@ -184,7 +188,11 @@ wit
 check "need-witness: fresh witness, exit 0" "$(nw)" 0
 bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha browse crash" --action new >/dev/null 2>&1
 check "need-witness: a new search drops the earlier witness, exit 8" "$(nw)" 8
+GH_STUB_DURING="bash '$SUT' --repo o/r --ticket TICKET_A --query 'alpha browse crash' --action new" wit
+check "witness during a rerun of the same search: recorded" "$?" 0
+check "need-witness: the same search rerun while the witness waits on GitHub, exit 8" "$(nw)" 8
 GH_STUB_DURING="bash '$SUT' --repo o/r --ticket TICKET_A --query 'alpha leak' --action new" wit
+check "witness during another search: recorded" "$?" 0
 check "need-witness: a search run while the witness waits on GitHub, exit 8" "$(chk --need-action new --title 'alpha leak' --need-witness)" 8
 mk TICKET_A "alpha browse crash" new
 wit
@@ -200,6 +208,9 @@ spoil '.ticket = "TICKET_B"' "other ticket" 'malformed reproduction witness'
 spoil '.sha = "abc"' "bad sha" 'malformed reproduction witness'
 spoil '.failure = "TODO"' "placeholder failure" 'malformed reproduction witness'
 spoil 'del(.created_epoch)' "no time" 'malformed reproduction witness'
+spoil '.search_id = "0"' "another search's id" 'is for another search'
+{ cat "$tmp/good.witness"; printf 'junk\n'; } >"$WIT"
+check "need-witness: trailing junk, exit 8" "$(nw):$(said 'malformed reproduction witness' "$tmp/chk.err")" "8:1"
 printf 'not json\n' >"$WIT"
 check "need-witness: not JSON, exit 8" "$(nw):$(said 'malformed reproduction witness' "$tmp/chk.err")" "8:1"
 rm -f "$WIT"

@@ -103,8 +103,8 @@ bash scripts/lib/outside-issue-search.sh --witness --repo <owner/repo> --ticket 
 ```
 
 It reads the upstream HEAD from GitHub and records it with the command, the failure and the time next
-to the search record, together with that search's query; the check refuses a witness whose query is not
-the record's. `--check --need-action <a> --need-witness` also needs a witness no older than
+to the search record. Each search record has its own random id and the witness stores it: `--witness`
+fails without a record, and the check refuses a witness made for an earlier search. `--check --need-action <a> --need-witness` also needs a witness no older than
 `--max-age` and exits 8 without one. A witness is the session's claim, not proof that the command ran.
 
 The guard `scripts/hooks/guard-outside-issue-create.sh` runs before every Bash call in a himmel
