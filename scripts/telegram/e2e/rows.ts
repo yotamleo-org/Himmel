@@ -272,7 +272,7 @@ export const ROWS: Row[] = [
   { id: "2.9", title: "a failure notice reaches the live chief, not the first registration", slice: ["F"], run: async (w) => {
     w.setup({ registry: { "chief-neon": OLD_THREAD, [CHIEF]: w.thread } });
     const calls = w.t3Calls().length;
-    await w.run(["bash", join(REPO, "scripts", "eval", "worker-digest", "failure-route-notify.sh"), "chief", "e2e-2.9 failure"], { FAILURE_ROUTE_T3_SEND: join(REPO, "scripts", "t3", "t3-send.sh") });
+    await w.run(["bash", join(REPO, "scripts", "eval", "worker-digest", "failure-route-notify.sh"), "chief", "e2e-2.9 failure"]);
     const sends = w.t3Calls().slice(calls).filter((c) => c.verb === "send" && c.rc === 0);
     const stale = sends.some((c) => c.id !== w.thread);
     return { target: !stale && landed(sends, w.thread, "e2e-2.9").length ? undefined : stale ? "sent to a stale registration" : "nothing sent" };

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { FakeTelegram } from "./fake-telegram";
 
 export const REPO = join(import.meta.dir, "..", "..", "..");
@@ -26,7 +26,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
   const t3Calls = (): Call[] => existsSync(callsFile) ? readFileSync(callsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 
   const threadRow = (threadId: string, chief: boolean) => ({
-    threadId, projectId: PROJECT, title: chief ? "e2e chief" : "e2e old chief", status: "idle", latestRunId: "run:1",
+    threadId, projectId: PROJECT, title: chief ? CHIEF : "e2e old chief", status: "idle", latestRunId: "run:1",
     providerInstanceId: "claudeAgent_claude_chief", settled: !chief, pinned: chief, parentThreadId: null, updatedAt: new Date().toISOString(),
   });
 
@@ -38,7 +38,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     } }));
     for (const [name, id] of Object.entries(o.registry ?? {})) writeFileSync(join(consoles, `${name}.t3.json`), JSON.stringify({ thread: id }));
     const pointer = o.pointer === undefined ? thread : o.pointer;
-    if (pointer) writeFileSync(join(consoles, "live-chief.json"), JSON.stringify({ project: REPO, thread: pointer, name: CHIEF, since: new Date().toISOString() }));
+    if (pointer) writeFileSync(join(consoles, "live-chief.json"), JSON.stringify({ project: basename(REPO).toLowerCase(), thread: pointer, name: CHIEF, since: new Date().toISOString() }));
     writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads: [threadRow(thread, true), { ...threadRow(OLD_THREAD, false), settled: !o.otherLive }], real, sendDelayMs: o.sendDelayMs ?? 0 }));
   }
 
