@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: check 26 re-runs a PR's driver through the anchor's record.sh and, in observe mode, logs a passing run, a would-fail control and an unreadable control as three separate ledger verdicts without failing the run.
-# not-shown: the real sandboxed record.sh run, the ready-check wiring (test-ready-check-live.sh), and the UI, waiver and T2 steps
+# mutate: scripts/verify/check26.sh::verdict=would-fail
+# not-shown: the real sandboxed record.sh run, the ready-check wiring (test-ready-check-live.sh), and the UI, waiver and T2 steps (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 ROOT="$PWD"

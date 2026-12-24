@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: codex-profiles.sh builds a per-profile Codex home with the Antigravity design skills, no auth.json and links to the base home, and provider-instances.sh adds codex_design on that home only once the home checks OK.
+# mutate: scripts/codex/codex-profiles.sh::chmod 700 "$home"
 # not-shown: a real codex process listing the skills (the smoke mode does that on the station), the Codex adapter denying a read of the shadow auth.json, and a running T3 Code
 set -u
 
