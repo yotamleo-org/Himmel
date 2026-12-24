@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: transcript-archive.sh copies a Codex store (a .jsonl.zst unchanged after zstd -t, a top-level file, one ledger entry for a session renamed to .zst, a corrupt .zst refused and named) and an Antigravity conversation store (a live database with a write-ahead file through a backup that opens with every row), and leaves both sources unchanged.
+# verify: feature
 # mutate: scripts/history/transcript-archive.sh::case "$rel" in *.zst) isz=1 ;; esac
-# not-shown: a real Codex or Antigravity store and their file names, the guide page, and macOS
+# not-shown: a real Codex or Antigravity store and their file names, the guide page, and macOS (https://www.sqlite.org/wal.html)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
