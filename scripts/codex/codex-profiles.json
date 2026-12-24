@@ -598,7 +598,7 @@
     },
     "lane-review": {
       "generated": true,
-      "purpose": "Code review & critic worker",
+      "purpose": "Code review & critic worker (read-only unproven; no shell network)",
       "fromProfiles": [
         "lane-review"
       ],
@@ -641,7 +641,7 @@
     },
     "auditor": {
       "generated": true,
-      "purpose": "Read-only codebase, security & graphify auditor",
+      "purpose": "Read-only codebase, security & graphify auditor (read-only unproven; no shell network)",
       "fromProfiles": [
         "auditor"
       ],

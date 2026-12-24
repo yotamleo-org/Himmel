@@ -66,6 +66,13 @@ or with `codex login` and `CODEX_HOME` set to the shadow path; `--smoke` prints 
 for it (it checks only that the file exists, never what is in it). There are no hooks of its own, and no copy of `config.toml`, so hook trust, the himmel-ops plugin and the
 Higgsfield app stay the base home's. Sessions and other state T3 or Codex creates sit in the profile home.
 
+## Read-only entries
+
+A generated entry for a role that may not write (`auditor`, `lane-review`) launches with
+`-c 'sandbox_mode="read-only"'`. That sandbox gives shell commands no network, so the Jira command line and
+`gh` fail there, or ask for approval to run outside it. The read-only limit itself is not yet proven under
+T3's runtime mode: a full-access thread runs without the sandbox. Sweep row R4 decides it.
+
 ## The skills
 
 A hand entry's skill set is the Antigravity profile's, resolved by
@@ -121,7 +128,7 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
 
 rc 0 ok; 1 `--check` or `--smoke` not satisfied; 2 usage, malformed registry, failed resolve, unfetched
 pin on `--apply`; 3 a skill directory under `~/.codex`, the T3 `providers/codex` state or the profile
-root, or a skill that holds a symlink (checked on the staged copy; nothing reaches the profile root); 96 seam guard refusal.
+root, or a skill that holds a symlink (checked on the staged copy; nothing reaches the profile root; `--check` of a profile with no home prints `NOT OK` and rc 1 instead); 96 seam guard refusal.
 
 Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_CP_AGY_PROFILES`,
 `HIMMEL_CODEX_PROFILE_ROOT`, `HIMMEL_AGY_SKILL_CACHE`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.
@@ -166,8 +173,7 @@ and the himmel-update step that reads it come in a follow-up, which gates this r
 
 ## Not covered
 
-The live Higgsfield free-generation check from a Codex surface is the operator's. The lane-parity row for
-a Codex role profile comes with the next edit of `scripts/lanes/lanes.json`, which another change owns.
+The live Higgsfield free-generation check from a Codex surface is the operator's.
 
 ## Test
 
