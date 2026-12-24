@@ -2,6 +2,7 @@
 # evidence: The clip pipeline's --help names the vault check as weekly.
 # verify: fix
 # mutate: scripts/luna/pipeline-cadence.sh::/archive-clips chained after) and weekly
+# not-shown: the changed pages, and a run that cron starts (https://man7.org/linux/man-pages/man5/crontab.5.html)
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
