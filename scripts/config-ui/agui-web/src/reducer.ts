@@ -37,6 +37,14 @@ export const initialView = (): View => ({
   agents: {}, agentOrder: [], failures: [], lanes: 0, laneEnds: {}, state: {},
 });
 
+let inPlace = false;
+const put = <T>(m: Record<string, T>, k: string, x: T): Record<string, T> => (inPlace ? ((m[k] = x), m) : { ...m, [k]: x });
+const add = <T>(xs: T[], x: T): T[] => (inPlace ? (xs.push(x), xs) : [...xs, x]);
+export function reduceInto(v: View, e: Ev): View {
+  inPlace = true;
+  try { return reduce(v, e); } finally { inPlace = false; }
+}
+
 const ROLES = new Set<Role>(["console", "worker", "judge", "critic", "subagent", "agent"]);
 const FAILURES = new Set<Failure>(["denied", "suite", "blocked", "error"]);
 
@@ -58,7 +66,7 @@ function withAgent(v: View, e: Ev): { v: View; id: string } {
 function addFailure(v: View, ref: Omit<FailureRef, "at">, agent: string): View {
   const a = v.agents[agent];
   const at = ref.kind === "tool" ? v.tools[ref.id].start : v.elapsed;
-  return { ...v, failures: [...v.failures, { ...ref, at }], agents: a ? { ...v.agents, [agent]: { ...a, failures: a.failures + 1 } } : v.agents };
+  return { ...v, failures: add(v.failures, { ...ref, at }), agents: a ? { ...v.agents, [agent]: { ...a, failures: a.failures + 1 } } : v.agents };
 }
 const failureOf = (e: Ev): Failure | undefined => (FAILURES.has(e.failure) ? e.failure
   : e.isError === true && e.outcome !== "no_verdict" && e.outcome !== "interrupted" ? "error" : undefined);
@@ -82,14 +90,15 @@ function finish(v: View, id: string, at: number, patch: Partial<Tool>): View {
   ends[t.lane] = at;
   const a = v.agents[t.agent];
   const out = {
-    ...v, laneEnds: { ...v.laneEnds, [t.agent]: ends }, tools: { ...v.tools, [id]: { ...t, ...patch, end: at } },
+    ...v, laneEnds: { ...v.laneEnds, [t.agent]: ends }, tools: put(v.tools, id, { ...t, ...patch, end: at }),
     agents: a ? { ...v.agents, [t.agent]: { ...a, last: Math.max(a.last ?? at, at) } } : v.agents,
   };
   return patch.failure && !t.failure ? addFailure(out, { kind: "tool", id }, t.agent) : out;
 }
 
 function closeTexts(v: View): View {
-  const texts = Object.fromEntries(Object.entries(v.texts).map(([id, m]) => [id, m.open ? { ...m, open: false } : m]));
+  let texts = v.texts;
+  for (const m of Object.values(texts)) if (m.open) texts = put(texts, m.id, { ...m, open: false });
   return { ...v, texts };
 }
 
@@ -118,7 +127,7 @@ function fold(prev: View, e: Ev): View {
     case "RUN_STARTED": {
       if (e.agent?.id && e.agent.id !== "main") return withAgent({ ...v, status: "running", runId: e.runId, sideRun: true }, e).v;
       const n = v.entries.filter((en) => en.kind === "turn").length + 1;
-      return { ...v, status: "running", runId: e.runId, sideRun: false, entries: [...v.entries, { kind: "turn", id: String(e.runId ?? n), n, at }] };
+      return { ...v, status: "running", runId: e.runId, sideRun: false, entries: add(v.entries, { kind: "turn", id: String(e.runId ?? n), n, at }) };
     }
     case "RUN_FINISHED": {
       if (v.sideRun) return { ...v, status: "finished", sideRun: false };
@@ -139,16 +148,16 @@ function fold(prev: View, e: Ev): View {
         id: e.messageId, text: "", open: true, agent,
         ...(e.role === "user" || e.role === "assistant" ? { role: e.role } : {}), ...(failure ? { failure } : {}),
       };
-      const out = { ...w, entries: [...w.entries, { kind: "text" as const, id: e.messageId }], texts: { ...w.texts, [e.messageId]: text } };
+      const out = { ...w, entries: add(w.entries, { kind: "text" as const, id: e.messageId }), texts: put(w.texts, e.messageId, text) };
       return failure ? addFailure(out, { kind: "text", id: e.messageId }, agent) : out;
     }
     case "TEXT_MESSAGE_CONTENT": {
       const m = v.texts[e.messageId];
-      return m ? { ...v, texts: { ...v.texts, [m.id]: { ...m, text: m.text + (e.delta ?? "") } } } : v;
+      return m ? { ...v, texts: put(v.texts, m.id, { ...m, text: m.text + (e.delta ?? "") }) } : v;
     }
     case "TEXT_MESSAGE_END": {
       const m = v.texts[e.messageId];
-      return m ? { ...v, texts: { ...v.texts, [m.id]: { ...m, open: false } } } : v;
+      return m ? { ...v, texts: put(v.texts, m.id, { ...m, open: false }) } : v;
     }
     case "TOOL_CALL_START": {
       if (v.tools[e.toolCallId]) return v;
@@ -162,18 +171,18 @@ function fold(prev: View, e: Ev): View {
       };
       const last = w.entries[w.entries.length - 1];
       const entries = last?.kind === "tools" && w.tools[last.ids[0]].agent === agent && last.ids.some((id) => w.tools[id].status === "running")
-        ? [...w.entries.slice(0, -1), { kind: "tools" as const, ids: [...last.ids, tool.id] }]
-        : [...w.entries, { kind: "tools" as const, ids: [tool.id] }];
+        ? inPlace ? (last.ids.push(tool.id), w.entries) : [...w.entries.slice(0, -1), { kind: "tools" as const, ids: [...last.ids, tool.id] }]
+        : add(w.entries, { kind: "tools" as const, ids: [tool.id] });
       const a = w.agents[agent];
       const grown = Math.max(a.lanes, lane + 1);
       return {
         ...w, entries, laneEnds: { ...w.laneEnds, [agent]: ends }, lanes: w.lanes + grown - a.lanes,
-        agents: { ...w.agents, [agent]: { ...a, calls: a.calls + 1, lanes: grown } }, tools: { ...w.tools, [tool.id]: tool },
+        agents: { ...w.agents, [agent]: { ...a, calls: a.calls + 1, lanes: grown } }, tools: put(w.tools, tool.id, tool),
       };
     }
     case "TOOL_CALL_ARGS": {
       const t = v.tools[e.toolCallId];
-      return t ? { ...v, tools: { ...v.tools, [t.id]: { ...t, args: t.args + (e.delta ?? "") } } } : v;
+      return t ? { ...v, tools: put(v.tools, t.id, { ...t, args: t.args + (e.delta ?? "") }) } : v;
     }
     case "TOOL_CALL_RESULT": {
       const t = v.tools[e.toolCallId];

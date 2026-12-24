@@ -27,11 +27,11 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { open, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
-import { agentState, initialView, reduce, type View } from "../agui-web/src/reducer.ts";
+import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { readActiveChief } from "../shift.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
-import { createJournalMapper } from "./journal-mapper.ts";
+import { createJournalMapper, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
 import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBank, W, type CodexBank, type CostRow, type EvalRow, type Lane, type LaneFrom } from "./lane.ts";
 import { busRootOf, registerConfigRoot, resolveJournal } from "./sse.ts";
@@ -130,7 +130,8 @@ function tallyOf(lines: string[]): Tally | null {
 }
 
 export type TailState = { ino: number; offset: number; partial: Buffer; queue?: Promise<unknown> };
-export type TailRead = { lines: string[]; reset: boolean; bytes: number };
+export type TailRead = { lines: string[]; reset: boolean; bytes: number; more: boolean };
+const PIECE_BYTES = 4 * 1024 * 1024;
 export type TailSeam = (path: string, from: number) => Promise<{ ino: number; size: number; chunk: Buffer } | null>;
 export const realTail: TailSeam = async (path, from) => {
   let fh;
@@ -138,7 +139,7 @@ export const realTail: TailSeam = async (path, from) => {
     fh = await open(path, "r");
     const s = await fh.stat();
     if (s.size <= from) return { ino: s.ino, size: s.size, chunk: Buffer.alloc(0) };
-    const chunk = Buffer.alloc(s.size - from);
+    const chunk = Buffer.alloc(Math.min(s.size - from, PIECE_BYTES));
     const { bytesRead } = await fh.read(chunk, 0, chunk.length, from);
     return { ino: s.ino, size: s.size, chunk: chunk.subarray(0, bytesRead) };
   } catch { return null; } finally { await fh?.close().catch(() => {}); }
@@ -164,7 +165,7 @@ async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promis
   const cut = buf.lastIndexOf(10);
   st.partial = Buffer.from(cut < 0 ? buf : buf.subarray(cut + 1));
   const lines = cut < 0 ? [] : buf.subarray(0, cut).toString("utf8").split("\n").filter((t) => t.trim());
-  return { lines, reset, bytes: r.chunk.length };
+  return { lines, reset, bytes: r.chunk.length, more: r.chunk.length > 0 && st.offset < r.size };
 }
 
 const num = (s: string | undefined) => (s && /^\d+$/.test(s) ? Number(s) : 0);
@@ -982,13 +983,22 @@ function stateOf(status: string, sessionStatus: unknown): FleetState {
   return sessionStatus === "busy" ? "running" : "idle";
 }
 
+function argsOf(args: string): Record<string, unknown> | null {
+  try { const v = JSON.parse(args); return v && typeof v === "object" ? v : null; } catch { return null; }
+}
+const summaryKey = (a: Record<string, unknown>) =>
+  ["description", "command", "file_path", "pattern", "url", "query"].find((k) => typeof a[k] === "string") ?? Object.keys(a).find((k) => typeof a[k] === "string");
 function summarize(args: string): string {
-  let a: Record<string, unknown> | null = null;
-  try { const v = JSON.parse(args); a = v && typeof v === "object" ? v : null; } catch { }
+  const a = argsOf(args);
   if (!a) return args;
-  for (const k of ["description", "command", "file_path", "pattern", "url", "query"]) if (typeof a[k] === "string") return a[k] as string;
-  const first = Object.values(a).find((x) => typeof x === "string");
-  return typeof first === "string" ? first : "";
+  const k = summaryKey(a);
+  return k === undefined ? "" : (a[k] as string);
+}
+function keptArgs(args: string): string {
+  const a = argsOf(args);
+  if (!a) return args;
+  const k = summaryKey(a), suite = typeof a.command === "string" ? SUITE.exec(a.command)?.[0] : undefined;
+  return JSON.stringify({ ...(k === undefined ? {} : { [k]: a[k] }), ...(suite && k !== "command" ? { command: suite } : {}) });
 }
 
 type Folded = { view: View; tally: Tally | null; rounds: number[] };
@@ -1000,9 +1010,12 @@ function feed(f: FoldState, text: string): void {
   for (const e of f.mapper.pushLine(text)) {
     const review = e.type === "STATE_SNAPSHOT" ? (e.snapshot as { review?: { findings?: unknown[] } } | undefined)?.review : undefined;
     if (review) f.rounds.push(review.findings?.length ?? 0);
-    f.view = reduce(f.view, e as never);
-    const { delta, content } = e as { delta?: { length: number }; content?: string };
-    f.held += EVENT_BYTES + CHAR_BYTES * ((delta?.length ?? 0) + (content?.length ?? 0));
+    let kept = e;
+    if (e.type === "TEXT_MESSAGE_CONTENT") kept = { ...e, delta: "" };
+    if (e.type === "TOOL_CALL_RESULT") kept = { ...e, content: "" };
+    if (e.type === "TOOL_CALL_ARGS") kept = { ...e, delta: keptArgs(e.delta) };
+    f.view = reduceInto(f.view, kept as never);
+    f.held += EVENT_BYTES + CHAR_BYTES * ((kept as { delta?: { length: number } }).delta?.length ?? 0);
   }
   tallyAdd(f.tally, f.seen, text);
 }
@@ -1050,27 +1063,49 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
     ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null, lean: false, held: 0 };
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
-  const fresh: Line[] = [];
+  const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit); };
+  type Head = { path: string; file: FoldFile; lines: Line[]; i: number; more: boolean };
+  const take = (h: Head, got: TailRead) => {
+    foldStats.bytes += got.bytes;
+    h.more = got.more; h.i = 0;
+    h.lines = stampLines(got.lines, h.file.last, () => f.order++);
+    if (!f.lean) h.file.lines.push(...h.lines);
+  };
+  const refill = async (h: Head): Promise<boolean> => {
+    while (h.more && h.i >= h.lines.length) {
+      const got = await tailRead(h.path, h.file.st, seam);
+      if (!got || got.reset) return false;
+      take(h, got);
+    }
+    return true;
+  };
+  const heads: Head[] = [];
   for (const p of paths) {
     let file = f.files.get(p);
     if (!file) f.files.set(p, file = { st: newTail(), lines: [], last: { ts: -Infinity } });
     const got = await tailRead(p, file.st, seam);
     if (!got) { if (file.lines.length || file.st.offset) { file.lines = []; file.st = newTail(); file.last = { ts: -Infinity }; regress = true; } continue; }
-    foldStats.bytes += got.bytes;
     if (got.reset) { foldStats.resets++; file.lines = []; file.last = { ts: -Infinity }; regress = true; }
-    if (!got.lines.length) continue;
-    const stamped = stampLines(got.lines, file.last, () => f.order++);
-    if (!f.lean) file.lines.push(...stamped);
-    fresh.push(...stamped);
+    const h: Head = { path: p, file, lines: [], i: 0, more: false };
+    take(h, got);
+    if (!(await refill(h))) return again();
+    if (h.lines.length) heads.push(h);
   }
-  if (!f.out || regress || fresh.length) {
-    if (regress || fresh.some((l) => l.ts < f.maxTs)) {
-      if (f.lean) { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit); }
+  if (!f.out || regress || heads.length) {
+    if (regress || heads.some((h) => h.lines[0].ts < f.maxTs)) {
+      if (f.lean) return again();
+      for (const h of heads) while (h.more) { h.i = h.lines.length; if (!(await refill(h))) return again(); }
       rebuild(f);
     }
     else {
-      fresh.sort(byTime);
-      for (const l of fresh) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
+      for (;;) {
+        let next: Head | undefined;
+        for (const h of heads) if (h.i < h.lines.length && (!next || h.lines[h.i].ts < next.lines[next.i].ts)) next = h;
+        if (!next) break;
+        const l = next.lines[next.i++];
+        feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts);
+        if (next.i >= next.lines.length && !(await refill(next))) return again();
+      }
     }
     f.out = { view: f.view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }

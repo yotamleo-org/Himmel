@@ -1,0 +1,522 @@
+{
+ "first": [
+  {
+   "run": "1b000000-0000-4000-8000-000000000001",
+   "pid": 1,
+   "name": "ACME-701-N7001-tests-worker-2026-01-05",
+   "role": "worker",
+   "model": "opus",
+   "ticket": "ACME-701",
+   "pr": 1901,
+   "state": "waiting for GO",
+   "activity": {
+    "tool": "Bash",
+    "summary": "echo the last call",
+    "at": 1767603621000
+   },
+   "lastEventAt": 1767603621000,
+   "subagents": {
+    "total": 0,
+    "running": 0
+   },
+   "failures": 3,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": "READY",
+   "lastSeenAt": "a time",
+   "prUrl": "https://github.com/acme/widgets/pull/1901",
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [],
+   "usage": {
+    "calls": 8,
+    "input": 56,
+    "output": 88,
+    "cacheRead": 40000,
+    "cacheCreate": 104,
+    "resident": 5020,
+    "costEq": 4626,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000001",
+    "worker": "ACME-701-N7001-tests-worker-2026-01-05",
+    "ticket": "ACME-701",
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 8,
+    "input": 56,
+    "output": 88,
+    "cache_read": 40000,
+    "cache_create": 104,
+    "cost_eq": 4626,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": {
+    "session": "1b000000-0000-4000-8000-000000000001",
+    "worker": "ACME-701-N7001-tests-worker-2026-01-05",
+    "ticket": "ACME-701",
+    "model": "opus",
+    "lane": "native",
+    "cr_rounds": 2,
+    "cr_findings_per_round": [
+     2,
+     0
+    ],
+    "rounds_to_clean": 2,
+    "judge_verdicts": 2,
+    "judge_no_go": 1,
+    "judge_no_go_rate": 0.5,
+    "red_before_green": true,
+    "live_to_ready_ms": 1800000,
+    "denials": 1,
+    "denials_recovered": 1
+   },
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  },
+  {
+   "run": "1b000000-0000-4000-8000-000000000002",
+   "pid": 2,
+   "name": "agents",
+   "role": "interactive",
+   "model": "opus",
+   "ticket": null,
+   "pr": null,
+   "state": "idle",
+   "activity": {
+    "tool": "Read",
+    "summary": "/r/b.ts",
+    "at": 1767603609000
+   },
+   "lastEventAt": 1767603610000,
+   "subagents": {
+    "total": 2,
+    "running": 1
+   },
+   "failures": 1,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": null,
+   "lastSeenAt": null,
+   "prUrl": null,
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [
+    {
+     "name": "first critic",
+     "role": "critic",
+     "state": "failed"
+    },
+    {
+     "name": "second helper",
+     "role": "subagent",
+     "state": "running"
+    }
+   ],
+   "usage": {
+    "calls": 5,
+    "input": 35,
+    "output": 55,
+    "cacheRead": 25000,
+    "cacheCreate": 65,
+    "resident": 5020,
+    "costEq": 2891,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000002",
+    "worker": "agents",
+    "ticket": null,
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 5,
+    "input": 35,
+    "output": 55,
+    "cache_read": 25000,
+    "cache_create": 65,
+    "cost_eq": 2891,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": null,
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  },
+  {
+   "run": "1b000000-0000-4000-8000-000000000003",
+   "pid": 3,
+   "name": "stopped",
+   "role": "interactive",
+   "model": "opus",
+   "ticket": null,
+   "pr": null,
+   "state": "running",
+   "activity": {
+    "tool": "Bash",
+    "summary": "sleep 9",
+    "at": 1767603601000
+   },
+   "lastEventAt": 1767603630000,
+   "subagents": {
+    "total": 0,
+    "running": 0
+   },
+   "failures": 1,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": null,
+   "lastSeenAt": null,
+   "prUrl": null,
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [],
+   "usage": {
+    "calls": 1,
+    "input": 7,
+    "output": 11,
+    "cacheRead": 5000,
+    "cacheCreate": 13,
+    "resident": 5020,
+    "costEq": 578,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000003",
+    "worker": "stopped",
+    "ticket": null,
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 1,
+    "input": 7,
+    "output": 11,
+    "cache_read": 5000,
+    "cache_create": 13,
+    "cost_eq": 578,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": null,
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  }
+ ],
+ "later": [
+  {
+   "run": "1b000000-0000-4000-8000-000000000001",
+   "pid": 1,
+   "name": "ACME-701-N7001-tests-worker-2026-01-05",
+   "role": "worker",
+   "model": "opus",
+   "ticket": "ACME-701",
+   "pr": 1901,
+   "state": "waiting for GO",
+   "activity": {
+    "tool": "mcp__x__y",
+    "summary": "the first text",
+    "at": 1767603641000
+   },
+   "lastEventAt": 1767603641000,
+   "subagents": {
+    "total": 0,
+    "running": 0
+   },
+   "failures": 3,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": "READY",
+   "lastSeenAt": "a time",
+   "prUrl": "https://github.com/acme/widgets/pull/1901",
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [],
+   "usage": {
+    "calls": 9,
+    "input": 63,
+    "output": 99,
+    "cacheRead": 45000,
+    "cacheCreate": 117,
+    "resident": 5020,
+    "costEq": 5204,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000001",
+    "worker": "ACME-701-N7001-tests-worker-2026-01-05",
+    "ticket": "ACME-701",
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 9,
+    "input": 63,
+    "output": 99,
+    "cache_read": 45000,
+    "cache_create": 117,
+    "cost_eq": 5204,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": {
+    "session": "1b000000-0000-4000-8000-000000000001",
+    "worker": "ACME-701-N7001-tests-worker-2026-01-05",
+    "ticket": "ACME-701",
+    "model": "opus",
+    "lane": "native",
+    "cr_rounds": 2,
+    "cr_findings_per_round": [
+     2,
+     0
+    ],
+    "rounds_to_clean": 2,
+    "judge_verdicts": 2,
+    "judge_no_go": 1,
+    "judge_no_go_rate": 0.5,
+    "red_before_green": true,
+    "live_to_ready_ms": 1800000,
+    "denials": 1,
+    "denials_recovered": 1
+   },
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  },
+  {
+   "run": "1b000000-0000-4000-8000-000000000002",
+   "pid": 2,
+   "name": "agents",
+   "role": "interactive",
+   "model": "opus",
+   "ticket": null,
+   "pr": null,
+   "state": "idle",
+   "activity": {
+    "tool": "TodoWrite",
+    "summary": "",
+    "at": 1767603613000
+   },
+   "lastEventAt": 1767603613000,
+   "subagents": {
+    "total": 2,
+    "running": 0
+   },
+   "failures": 1,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": null,
+   "lastSeenAt": null,
+   "prUrl": null,
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [
+    {
+     "name": "first critic",
+     "role": "critic",
+     "state": "failed"
+    },
+    {
+     "name": "second helper",
+     "role": "subagent",
+     "state": "done"
+    }
+   ],
+   "usage": {
+    "calls": 7,
+    "input": 49,
+    "output": 77,
+    "cacheRead": 35000,
+    "cacheCreate": 91,
+    "resident": 5020,
+    "costEq": 4048,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000002",
+    "worker": "agents",
+    "ticket": null,
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 7,
+    "input": 49,
+    "output": 77,
+    "cache_read": 35000,
+    "cache_create": 91,
+    "cost_eq": 4048,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": null,
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  },
+  {
+   "run": "1b000000-0000-4000-8000-000000000003",
+   "pid": 3,
+   "name": "stopped",
+   "role": "interactive",
+   "model": "opus",
+   "ticket": null,
+   "pr": null,
+   "state": "running",
+   "activity": {
+    "tool": "Bash",
+    "summary": "sleep 9",
+    "at": 1767603601000
+   },
+   "lastEventAt": 1767603630000,
+   "subagents": {
+    "total": 0,
+    "running": 0
+   },
+   "failures": 1,
+   "parent": null,
+   "predecessor": null,
+   "console": null,
+   "live": true,
+   "lock": "unknown",
+   "cadence": null,
+   "lane": "native",
+   "laneFrom": "default",
+   "backendModel": "opus",
+   "marker": null,
+   "lastSeenAt": null,
+   "prUrl": null,
+   "bus": {
+    "unacked": 0,
+    "undelivered": 0,
+    "unbound": false
+   },
+   "description": "",
+   "agents": [],
+   "usage": {
+    "calls": 1,
+    "input": 7,
+    "output": 11,
+    "cacheRead": 5000,
+    "cacheCreate": 13,
+    "resident": 5020,
+    "costEq": 578,
+    "ceiling": 1000000,
+    "ceilingFrom": "window",
+    "fill": 0.5
+   },
+   "cloud": null,
+   "cost": {
+    "session": "1b000000-0000-4000-8000-000000000003",
+    "worker": "stopped",
+    "ticket": null,
+    "model": "opus",
+    "lane": "native",
+    "bank": "claude",
+    "priced_by": "claude-weights",
+    "calls": 1,
+    "input": 7,
+    "output": 11,
+    "cache_read": 5000,
+    "cache_create": 13,
+    "cost_eq": 578,
+    "codex_used_pct_start": null,
+    "codex_used_pct_end": null,
+    "codex_used_pct_delta": null
+   },
+   "eval": null,
+   "runtime": {
+    "startedAt": 1767603600000,
+    "endedAt": null
+   }
+  }
+ ]
+}
