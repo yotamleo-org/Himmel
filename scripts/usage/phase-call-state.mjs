@@ -123,6 +123,13 @@ export function uncount(state, key) {
   state.seen[key] = { ...entry, attr: null, nano: 0, unpriced: 0 };
 }
 
+export function recount(state, key, { usage, nano, unpriced, model }) {
+  const { attr } = state.seen[key];
+  bump(state.agg, attr, contributionOf(state.seen[key]), -1);
+  Object.assign(state.seen[key], { usage, nano, unpriced, model });
+  bump(state.agg, attr, contributionOf(state.seen[key]), 1);
+}
+
 export function* chunkLines(path, length, base = 0) {
   const fd = openSync(path, 'r');
   try {

@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { collectionLock } from '../where-are-we/lib/runtime.mjs';
 import { callRank, isCopied, madeFirst } from './copied-calls.mjs';
-import { chunkLines, uncount } from './phase-call-state.mjs';
+import { chunkLines, recount, uncount } from './phase-call-state.mjs';
 import { posixCksum } from './window-pass.mjs';
 
 const EMIT_JQ = readFileSync(new URL('./phase-emit.jq', import.meta.url), 'utf8');
@@ -63,7 +63,9 @@ function put(from, to) {
 
 function applyCommit(p) {
   const append = join(p.commit, 'append.jsonl');
-  const written = sizeOf(p.file) - Number(readFileSync(join(p.commit, 'base'), 'utf8'));
+  const base = Number(readFileSync(join(p.commit, 'base'), 'utf8'));
+  if (existsSync(join(p.commit, 'undo')) && sizeOf(p.file) > base) truncateSync(p.file, base);
+  const written = sizeOf(p.file) - base;
   if (written < 0 || written > sizeOf(append)) throw new Error(`${p.file} does not fit the pending commit; refusing to apply ${p.commit}`);
   appendFileSync(p.file, readFileSync(append).subarray(written));
   for (const [dir, to] of [['states', p.states], ['emitted', p.emitted]]) {
@@ -207,17 +209,20 @@ async function planLosses(projects, holders) {
     for (const key of ownCallsOfMovingFile(projects, state, keys)) if (!original.has(key) || madeFirst(state.rank, original.get(key).rank)) original.set(key, state);
   }
   const losses = new Map();
-  const byName = new Set();
+  const heirs = new Map();
   let calls = 0;
   for (const [key, list] of shared) {
     const owner = original.get(key) ?? list.find((s) => !s.rel && !s.nowAt) ?? list.find((s) => s.rel) ?? list[0];
-    const losers = list.filter((s) => s !== owner && !s.later?.has(key));
+    const wait = (s) => s.later?.has(key) || (!original.has(key) && owner.later?.has(key));
+    const others = list.filter((s) => s !== owner);
+    for (const s of others.filter(wait)) s.waits = true;
+    const losers = others.filter((s) => !wait(s));
     if (!losers.length) continue;
     calls += 1;
-    if (!original.has(key)) byName.add(key);
+    if (!original.has(key)) heirs.set(key, owner);
     for (const s of losers) add(losses, s, key);
   }
-  return { losses, byName, calls };
+  return { losses, heirs, calls };
 }
 
 const forRows = ({ meta, agg, role, fp, tc_class, ac_class }) => JSON.stringify({ meta, agg, role, fp, tc_class, ac_class });
@@ -230,21 +235,42 @@ function rowsOf(sessions, stateLines, latest) {
   return r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter(inBatch);
 }
 
-async function correctStates(p, { losses, byName }, bySession, latest, keep) {
+const tokens = ({ usage }) => Object.values(usage).reduce((sum, n) => sum + n, 0);
+async function fullestCopies(p, { losses, heirs }) {
+  const fullest = new Map();
+  for (const [state, keys] of losses) {
+    const named = keys.filter((key) => heirs.has(key));
+    if (!named.length) continue;
+    await letSignalsIn();
+    const { seen } = json(join(p.states, state.name));
+    for (const key of named) if (!fullest.has(key) || tokens(seen[key]) > tokens(fullest.get(key))) fullest.set(key, seen[key]);
+  }
+  return fullest;
+}
+
+async function correctStates(p, plan, bySession, latest, keep) {
+  const { losses, heirs } = plan;
   const corrected = new Map();
   const namedPerDay = new Map();
-  for (const [state, keys] of losses) {
+  const fullest = await fullestCopies(p, plan);
+  const inherits = new Map();
+  for (const [key, copy] of fullest) {
+    add(inherits, heirs.get(key), key);
+    const day = copy.attr.split('|')[0];
+    namedPerDay.set(day, (namedPerDay.get(day) ?? 0) + 1);
+  }
+  for (const state of new Set([...losses.keys(), ...inherits.keys()])) {
     await letSignalsIn();
     const s = json(join(p.states, state.name));
-    for (const key of keys) {
-      const day = s.seen[key].attr.split('|')[0];
-      if (byName.delete(key)) namedPerDay.set(day, (namedPerDay.get(day) ?? 0) + 1);
-      uncount(s, key);
-    }
+    const lost = losses.get(state) ?? [];
+    const raised = (inherits.get(state) ?? []).filter((key) => tokens(fullest.get(key)) > tokens(s.seen[key]));
+    if (!lost.length && !raised.length) continue;
+    for (const key of lost) uncount(s, key);
+    for (const key of raised) recount(s, key, fullest.get(key));
     corrected.set(state, forRows(s));
     keep(state.name, `${JSON.stringify(s)}\n`);
   }
-  const sessions = [...new Set([...losses.keys()].map((s) => s.session))];
+  const sessions = [...new Set([...corrected.keys()].map((s) => s.session))];
   const rows = [];
   for (let i = 0; i < sessions.length; i += SESSIONS_PER_JQ) {
     await letSignalsIn();
@@ -276,9 +302,17 @@ function report(latest, rows, namedPerDay) {
 function staleTickets(p, losses, states) {
   const checkpoint = json(p.checkpoint);
   const readable = new Set(states.filter((s) => s.rel ?? s.nowAt).map((s) => s.unit));
-  const stale = [...new Set([...losses.keys()].map((s) => s.unit))].filter((unit) => readable.has(unit) && checkpoint.units?.[unit]);
+  const waiting = new Set(states.filter((s) => s.waits).map((s) => s.unit));
+  const changed = [...new Set([...losses.keys()].map((s) => s.unit))].filter((unit) => readable.has(unit) && checkpoint.units?.[unit]);
+  const stale = changed.filter((unit) => !waiting.has(unit));
   for (const unit of stale) checkpoint.units[unit].fp = '';
-  return { checkpoint, again: stale.length };
+  return { checkpoint, again: stale.length, held: changed.length - stale.length };
+}
+
+const isBusy = (p) => existsSync(p.lock) || existsSync(p.commit);
+function standOf(p) {
+  const { ino, mtimeMs } = statSync(p.checkpoint);
+  return `${ino} ${mtimeMs} ${sizeOf(p.file)}`;
 }
 
 function emittedName(p, unit) {
@@ -314,27 +348,30 @@ function keepOldStore(p) {
 
 async function correct(p, projects, apply, until) {
   if (!statSync(projects, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`--projects is not a directory: ${projects}`);
-  if (apply) { takeLock(p); settleStoppedRun(p); } else if (existsSync(p.lock) || existsSync(p.commit)) throw new Error('a run is active or was stopped in this store; try again after the next usage-compute.sh run');
+  const stand = standOf(p);
+  if (apply) { takeLock(p); settleStoppedRun(p); } else if (isBusy(p)) throw new Error('a run is active or was stopped in this store; try again after the next usage-compute.sh run');
   const { states, holders, oldFormat, namesTwice } = await readStates(p, transcripts(projects), until);
   const { latest, copiedRoutes } = await readRows(p);
   const bySession = markClosedStates(states, latest);
   const plan = await planLosses(projects, holders);
-  const byName = plan.byName.size;
-  if (until) console.log(`days after ${until} are left as they are`);
-  console.log(`route-call rows of copied helper calls, left as they are: ${copiedRoutes}`);
-  if (oldFormat) console.log(`states in the old format, left as they are: ${oldFormat}`);
-  if (namesTwice) console.log(`helper names under two parents, left as they are: ${namesTwice}`);
-  console.log(`calls whose original file is gone: ${byName}${byName ? '; the sums are right, the session may be the wrong one' : ''}`);
-  if (plan.losses.size === 0) { console.log('no call is counted in more than one session file: nothing to do'); return; }
+  const byName = plan.heirs.size;
   if (apply) for (const dir of ['states', 'emitted']) mkdirSync(join(p.staging, dir), { recursive: true });
   const keep = apply ? (name, text) => writeFileSync(join(p.staging, 'states', name), text) : () => {};
   const corrected = await correctStates(p, plan, bySession, latest, keep);
   const { namedPerDay } = corrected;
   const rows = corrected.rows.filter(([key]) => !until || key.split('|')[0] <= until);
-  const { checkpoint, again } = staleTickets(p, plan.losses, states);
+  const { checkpoint, again, held } = staleTickets(p, plan.losses, states);
+  if (!apply && (isBusy(p) || standOf(p) !== stand)) throw new Error('a usage-compute.sh run wrote to the store meanwhile; nothing is shown, try again when it has ended');
+  if (until) console.log(`days after ${until} are left as they are`);
+  console.log(`route-call rows that repeat a helper's tool id in another session, left as they are: ${copiedRoutes}`);
+  if (oldFormat) console.log(`states in the old format, left as they are: ${oldFormat}`);
+  if (namesTwice) console.log(`helper names under two parents, left as they are: ${namesTwice}`);
+  console.log(`calls decided by name: ${byName}${byName ? '; the sums are right, the session may be the wrong one' : ''}`);
+  if (plan.losses.size === 0) { console.log('no call is counted in more than one session file: nothing to do'); return; }
   report(latest, rows, namedPerDay);
   console.log(`calls counted in more than one session file: ${plan.calls}, taken out of ${plan.losses.size} files; ${rows.length} rows change (days without a change are not listed)`);
   console.log(`ticket totals: ${again} sessions are read again by the next usage-compute.sh run`);
+  if (held) console.log(`ticket totals: ${held} sessions wait, because they also hold copied calls after ${until}`);
   if (!apply) { console.log('nothing was written; --apply makes the change'); return; }
   stageRows(p, rows, checkpoint);
   const backup = keepOldStore(p);
@@ -351,11 +388,14 @@ function undo(p, backup) {
   if (![before.bytes, after.bytes].includes(sizeOf(p.file)) || ![before.checkpoint, after.checkpoint].includes(sha256(p.checkpoint))) {
     throw new Error('usage-compute.sh has written to the store since then; nothing was taken back');
   }
-  for (const dir of ['', 'emitted']) {
-    for (const name of names(join(backup, 'phase-cost-state', dir)).filter((n) => n.endsWith('.json'))) put(join(backup, 'phase-cost-state', dir, name), join(p.states, dir, name));
+  for (const [dir, from] of [['states', 'phase-cost-state'], ['emitted', 'phase-cost-state/emitted']]) {
+    mkdirSync(join(p.staging, dir), { recursive: true });
+    for (const name of names(join(backup, from)).filter((n) => n.endsWith('.json'))) copyFileSync(join(backup, from, name), join(p.staging, dir, name));
   }
-  truncateSync(p.file, before.bytes);
-  put(join(backup, 'build-checkpoint.json'), p.checkpoint);
+  copyFileSync(join(backup, 'build-checkpoint.json'), join(p.staging, 'checkpoint.json'));
+  for (const [name, text] of [['append.jsonl', ''], ['base', `${before.bytes}\n`], ['undo', '']]) writeFileSync(join(p.staging, name), text);
+  renameSync(p.staging, p.commit);
+  applyCommit(p);
   console.log(`the store is as it was before ${basename(backup)}`);
 }
 

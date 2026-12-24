@@ -251,14 +251,15 @@ Run `usage-compute.sh` directly before it: a copy may already be stored while th
 last lines are not yet read, and such a call is decided by name. When the collector reads that
 original later, the call counts twice until the correction runs again. So run both once more
 afterwards; the correction must then say "nothing to do". When it printed
-"calls whose original file is gone: 0", no such call exists.
+"calls decided by name: 0", no such call exists.
 
 It works from the states, since they outlive their transcripts. A message or request id that
 counts in several states keeps one of them: the one whose transcript holds the record without
 `forkedFrom`; if several do, a session's own file before a helper's, then the transcript whose
 first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
 In the last case the sums are right and the session may be the wrong one; the output counts
-these as "decided by name". When T3 moves a session file to another folder, the states of its
+these as "decided by name". Such a call takes the largest usage of the states that lose it, because
+the original may have been collected before its last usage was written. When T3 moves a session file to another folder, the states of its
 older places are left out: only the one at the present place counts, or the longest if there is
 none yet, and the file is read where it lies now. A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.
@@ -269,11 +270,16 @@ copies no longer hold its calls.
 The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own
 row program) in one staged commit, so a stop leaves the old or the new store, and the next run
 of either program finishes a staged commit. Ticket totals follow with the next collector run,
-which reads the changed sessions again; a session with no transcript left is not read again.
-`route-call` rows of copies are counted in the output and stay. `--apply`
+which reads the changed sessions again; a session with no transcript left is not read again. With
+`--until`, a session that also holds copied calls of later days keeps its ticket total until a
+correction without `--until`, or until the session itself grows.
+`route-call` rows that repeat a helper's tool id in another session are counted in the output and
+stay; a copied row whose original was never collected is not among them. `--apply`
 first copies the states, the checkpoint and the length of `records.jsonl` to
 `<store>/before-copies-<UTC time>/`; `--undo` puts them back as long as the collector has not
-written since. Nothing removes that folder; delete it when the figures are accepted.
+written since, also in one staged commit. If it stops before the rows are cut, `usage-compute.sh`
+refuses the pending commit until `--undo` runs again. Nothing removes that folder; delete it when
+the figures are accepted. Without `--apply` nothing is shown when a collector run wrote meanwhile.
 
 **Old (schema 1) states.** A state with no `schema` field keeps a boolean seen map, which
 cannot be reused as contributions; the adapter refuses it with exit 3
