@@ -15,7 +15,7 @@ export HOME="$work/home" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSY
 mkdir -p "$HOME"
 go_key_ensure || exit 2
 repo="$work/fx"; root="$work/root"; now=1800000060
-g() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+g() { git -C "$repo" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false "$@"; }
 git init -q "$repo" || exit 2
 c() { g commit -q --allow-empty -m "$1" && g rev-parse HEAD; }
 x=$(c x) && z=$(c z) && y=$(c y) || exit 2

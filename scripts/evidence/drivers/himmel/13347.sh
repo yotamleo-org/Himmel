@@ -18,7 +18,7 @@ export HIMMEL_REPO="$w/harness"
 mkdir -p "$HOME/.config/himmel" "$HIMMEL_REPO/scripts/lib" "$w/root/.locks/go"
 { for _ in {1..64}; do printf a; done; echo; } >"$HOME/.config/himmel/go-hmac.key"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG
-g() { git -C "$HIMMEL_REPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+g() { git -C "$HIMMEL_REPO" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false "$@"; }
 { g init -q && g remote add origin https://github.com/o/r.git; } || fail "no throwaway repository"
 { g commit -q --allow-empty -m x && x=$(g rev-parse HEAD) && g commit -q --allow-empty -m y && y=$(g rev-parse HEAD); } || fail "no commits"
 verdicts="$w/root/u/harness/verdicts"
@@ -31,7 +31,7 @@ record() {
     local qid=$1 word=$2 at=$3 head=$4 f="$verdicts/$1/judge-$1.md"
     mkdir -p "${f%/*}"
     printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 7\nmodel: claude-opus-5-5\neffort: high\n' "$qid" "$at" "$word" "$head" >"$f"
-    printf 'mac: %s\n' "$(in_lib go_verdict_mac u/harness "$qid" "judge-$qid" <"$f")" >>"$f"
+    { mac=$(in_lib go_verdict_mac u/harness "$qid" "judge-$qid" <"$f") && printf 'mac: %s\n' "$mac" >>"$f"; } || fail "the verdict was not signed"
 }
 
 gate() {
