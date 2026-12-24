@@ -9,6 +9,14 @@
  *
  * Usage:
  *   node x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]
+ *                              [--needs-thread] [--budget-s N]
+ *
+ * --needs-thread takes only the clips flagged needs_thread that are not
+ * terminal: never-checked first, then longest unchecked, oldest date_clipped
+ * first. With --apply it records each failed check; a post the endpoint reports
+ * deleted, or one it keeps answering without a readable thread (3 checks), goes
+ * enrichment_state: degraded_terminal. A network failure never counts.
+ * --budget-s starts no clip after N seconds; the summary counts the rest.
  *
  * Default is a dry run: it fetches and reports, and writes NOTHING. --apply
  * writes, and only inside Clippings/ of the given --vault.
@@ -40,7 +48,7 @@
  * Exit: 0 done, 1 bad usage, 3 a guarded write was reverted or a directory was
  * unreadable (its clips were not seen).
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { rethreadClip, followClip } from "./fxtwitter-enrich.mjs";
 
@@ -62,14 +70,14 @@ function findAllClips(dir, out = []) {
 
 function usage(code) {
   const out = code === 0 ? console.log : console.error;
-  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]");
+  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>] [--needs-thread] [--budget-s N]");
   out("Dry run unless --apply. By default capture the author's continuation under ## Thread (one request per clip at 1 s: about 25 minutes for 1383 clips).");
   out("--parents fills ## In reply to with up to three parents. --follow adds the author's linked posts too.");
   out("Both modes make up to six requests per clip. Resume with --resume-after <last printed path>.");
   process.exit(code);
 }
 
-const args = { vault: null, apply: false, limit: 0, resumeAfter: null, parents: false, follow: false };
+const args = { vault: null, apply: false, limit: 0, resumeAfter: null, needsThread: false, budgetS: 0, parents: false, follow: false };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -82,6 +90,12 @@ for (let i = 0; i < argv.length; i++) {
     const v = argv[++i] || "";
     if (!/^[1-9][0-9]*$/.test(v)) { console.error(`--limit needs a positive integer, got '${v}'`); usage(1); }
     args.limit = parseInt(v, 10);
+  }
+  else if (a === "--needs-thread") args.needsThread = true;
+  else if (a === "--budget-s") {
+    const v = argv[++i] || "";
+    if (!/^[1-9][0-9]*$/.test(v)) { console.error(`--budget-s needs a positive integer, got '${v}'`); usage(1); }
+    args.budgetS = parseInt(v, 10);
   }
   else if (a === "--resume-after") {
     const v = argv[++i];
@@ -103,14 +117,34 @@ let skippedNonX = 0;
 let done = 0;
 const relOf = (p) => relative(args.vault, p).split(sep).join("/");
 const clips = findAllClips(join(args.vault, "Clippings")).map((p) => ({ p, rel: relOf(p) })).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-for (const { p: clip, rel } of clips) {
+function threadQueue(all) {
+  const rows = [];
+  for (const c of all) {
+    let head;
+    try { head = readFileSync(c.p, "utf-8").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/); } catch { continue; }
+    if (!head) continue;
+    const field = (k) => (head[1].match(new RegExp(`^${k}:[ \\t]*"?([^"\\n]*?)"?[ \\t]*$`, "m")) || [])[1] || "";
+    if (field("needs_thread") !== "true" || field("enrichment_state") === "degraded_terminal") continue;
+    rows.push({ ...c, key: `${field("thread_checked_at")}\t${field("date_clipped") || "9999"}` });
+  }
+  return rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+const queue = args.needsThread ? threadQueue(clips) : clips;
+const started = Date.now();
+let terminal = 0;
+let notStarted = 0;
+for (const [index, { p: clip, rel }] of queue.entries()) {
   if (args.resumeAfter && rel <= args.resumeAfter) continue;
   if (args.limit > 0 && done >= args.limit) break;
+  if (args.budgetS > 0 && Date.now() - started >= args.budgetS * 1000) {
+    notStarted = Math.min(queue.length - index, args.limit > 0 ? args.limit - done : Infinity);
+    break;
+  }
   let res;
   try {
     res = args.parents || args.follow
       ? await followClip(clip, args.vault, args.apply, { links: args.follow })
-      : await rethreadClip(clip, args.vault, args.apply);
+      : await rethreadClip(clip, args.vault, args.apply, { track: args.needsThread });
   } catch (e) {
     res = { kind: args.apply ? "write-failed" : "fetch-failed", chars: 0, message: `${rel} -- ${e.message}` };
   }
@@ -120,6 +154,7 @@ for (const { p: clip, rel } of clips) {
   if (res.kind === "write-failed") { writeFailed++; console.error(`${rel}\twrite-failed\t0\t${res.message}`); continue; }
   counts[res.kind]++;
   if (res.cleared) flagsCleared++;
+  if (res.terminal) terminal++;
   console.log(`${rel}\t${res.kind}\t${res.chars}`);
 }
 console.log(`non-x skipped: ${skippedNonX}`);
@@ -127,5 +162,6 @@ if (writeFailed) console.log(`write-failed: ${writeFailed}`);
 if (flagsCleared) console.log(`thread flags ${args.apply ? "cleared" : "to clear"}: ${flagsCleared}`);
 for (const w of walkErrors) console.error(`unreadable directory (its clips were NOT seen): ${w}`);
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);
-console.log(`summary: seen=${counts.seen} adds-text=${counts["adds-text"]} no-new-text=${counts["no-new-text"]} fetch-failed=${counts["fetch-failed"]}`);
+const tail = args.needsThread ? ` terminal=${terminal} waiting=${queue.length} not-started=${notStarted}` : "";
+console.log(`summary: seen=${counts.seen} adds-text=${counts["adds-text"]} no-new-text=${counts["no-new-text"]} fetch-failed=${counts["fetch-failed"]}${tail}`);
 process.exit(writeFailed || walkErrors.length ? 3 : 0);

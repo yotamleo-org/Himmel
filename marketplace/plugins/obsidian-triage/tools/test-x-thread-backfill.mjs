@@ -91,6 +91,52 @@ try {
     const { text } = run("fuller", { answer: { code: 200, thread: [...alone.thread, post("82", "bob", `code: ${LINK}`)] }, held });
     assert.ok(!/^needs_thread:/m.test(text) && text.includes("the continuation") && !text.includes(LINK), text);
   });
+  const queueRun = (name, clips, { answer = alone, scrapling = { status: "error" }, extra = [] } = {}) => {
+    const vault = join(root, name);
+    mkdirSync(join(vault, "Clippings"), { recursive: true });
+    for (const [file, fm] of Object.entries(clips)) {
+      writeFileSync(join(vault, "Clippings", `${file}.md`), clipText(fm));
+    }
+    writeFileSync(join(vault, "thread.json"), JSON.stringify(answer));
+    writeFileSync(join(vault, "scrapling.json"), JSON.stringify(scrapling));
+    const env = { ...process.env, FXT_THREAD_FIXTURE: join(vault, "thread.json"), FXT_SCRAPLING_FIXTURE: join(vault, "scrapling.json"), LUNA_STATE_DIR: join(vault, "state") };
+    delete env.FXT_FIXTURE;
+    delete env.FXT_THREAD_FIXTURE_DIR;
+    const sweep = () => spawnSync(process.execPath, [TOOL, "--vault", vault, "--apply", "--needs-thread", ...extra], { env, encoding: "utf-8" });
+    const read = (file) => readFileSync(join(vault, "Clippings", `${file}.md`), "utf-8");
+    return { sweep, read };
+  };
+
+  test("--needs-thread takes only flagged clips, the oldest first, within the limit", () => {
+    const q = queueRun("order", { a: "date_clipped: 2026-11-01\n", b: "date_clipped: 2026-01-01\n" }, { extra: ["--limit", "1"] });
+    writeFileSync(join(root, "order", "Clippings", "c.md"), clipText("").replace("needs_thread: true\n", ""));
+    const r = q.sweep();
+    assert.match(r.stdout, /^Clippings\/b\.md\tno-new-text\t0$/m);
+    assert.match(r.stdout, /^summary: seen=1 .* waiting=2 not-started=0$/m);
+  });
+  test("a deleted post goes terminal with a reason and leaves the queue", () => {
+    const q = queueRun("deleted", { a: "" }, { answer: { code: 404 } });
+    assert.match(q.sweep().stdout, / terminal=1 /);
+    assert.match(q.read("a"), /^enrichment_state: degraded_terminal$/m);
+    assert.match(q.read("a"), /^terminal_reason: source_gone$/m);
+    assert.match(q.sweep().stdout, /^summary: seen=0 .* waiting=0 /m);
+  });
+  test("a network failure never counts as a try", () => {
+    const q = queueRun("network", { a: "" }, { answer: { code: 500 } });
+    for (let i = 0; i < 4; i++) q.sweep();
+    assert.ok(!/^thread_tries:|degraded_terminal/m.test(q.read("a")), q.read("a"));
+    assert.match(q.read("a"), /^needs_thread: true$/m);
+    assert.match(q.read("a"), /^thread_checked_at: /m);
+  });
+  test("a thread the endpoint keeps answering without goes terminal on the third try", () => {
+    const q = queueRun("unreadable", { a: "" }, { answer: { code: 401 } });
+    q.sweep();
+    q.sweep();
+    assert.ok(!/degraded_terminal/.test(q.read("a")), q.read("a"));
+    q.sweep();
+    assert.match(q.read("a"), /^thread_tries: 3$/m);
+    assert.match(q.read("a"), /^terminal_reason: thread_unreadable$/m);
+  });
   console.log(`test-x-thread-backfill: ${pass} pass`);
 } finally {
   rmSync(root, { recursive: true, force: true });

@@ -79,7 +79,31 @@ clip e 10 "evidence_pending: true"
 contains "4 an active note older than 6h lifts p95 to WARN" "$(doctor C136)" "WARN C136-luna-enrichment-sla"
 clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+contains "4 an old note waiting for a thread points at the thread queue" "$(doctor C136)" "x-thread-backfill.mjs"
+contains "4 the FAIL counts both queues" "$(doctor C136)" "thread queue 2, media queue 1"
 rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
+clip m 30 "x_media_pending: true"
+contains "4 an old note waiting for media points at the media queue" "$(doctor C136)" "the media queue is stuck"
+rm -f "$LUNA_VAULT_PATH/Clippings/m.md"
+
+night_vault="$W/night-vault"; mkdir -p "$night_vault/Clippings"
+night_sends="$W/night-sends"; : > "$night_sends"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$night_sends" > "$W/night-send"; chmod +x "$W/night-send"
+pending() { printf -- '---\nneeds_thread: true\n---\nbody\n' > "$night_vault/Clippings/$1.md"; }
+night() { ENRICH_QUEUE_TODAY="2026-01-$1" CADENCE_ALERT_SEND_CMD="$W/night-send" CADENCE_ALERT_DEDUPE_DIR="$W/night-dedupe" CADENCE_ALERT_FILE="$W/night-alerts.log" CADENCE_ALERT_SEND_FAILED_MARK="$W/night-failed" bash "$ROOT/scripts/luna/enrich-queue-alert.sh" "$night_vault" >/dev/null 2>&1; }
+sends() { grep -c . "$night_sends"; }
+pending one; pending two
+night 01; night 02; night 03; night 03
+contains "7 two nights without a fall send nothing" "$(sends)" "0"
+night 04
+contains "7 the third night without a fall sends one alert" "$(sends)" "1"
+contains "7 the alert names the count and the cause" "$(cat "$night_sends")" "2 clips still pending, none fewer for 3 nights: 2 wait for a thread, 0 for media"
+night 05
+contains "7 a fourth night does not send again" "$(sends)" "1"
+rm -f "$night_vault/Clippings/two.md"
+night 06
+pending two; night 07; night 08; night 09; night 10
+contains "7 a fall clears the alert, so a new standstill sends again" "$(sends)" "2"
 
 epoch_vault="$W/epoch-vault"; mkdir -p "$epoch_vault/Clippings"
 epoch_clip() { printf -- '---\ntelegram_ts: %s\nneeds_thread: true\n---\nbody\n' "$1" > "$epoch_vault/Clippings/epoch.md"; }

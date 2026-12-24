@@ -139,6 +139,8 @@ SYNTH_TIME="03:00"
 HEALTH_TIME="04:00"
 HEALTH_DAY="SUN"
 FEED_CAP="2"
+THREAD_LIMIT=40
+THREAD_BUDGET_S=300
 PROMOTE_LIMIT="5"
 ACTIONS_LIMIT="5"
 HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
@@ -158,7 +160,7 @@ DAILY_CHAIN="/harvest-clips + /triage-clips + /ig-media-enrich + /x-media-enrich
 WORKER_SESSION_DONE_MARKER="PIPELINE-WORKER-DONE"
 COMPLETION_INSTRUCTIONS="Run every command in the foreground. Never background a command or wait for a notification. Only if this cadence worker genuinely completed all of its work, print exactly PIPELINE-WORKER-DONE as the final line of your output, on its own line with no prefix, suffix, or punctuation. If it was blocked, parked, or bailed early, do not print the marker."
 HARVEST_PROMPT=""
-X_MEDIA_LIMIT=10
+X_MEDIA_LIMIT=30
 X_MEDIA_DONE_LINE="X-MEDIA-ENRICH done:"
 X_MEDIA_ALERT_KEY="pipeline-harvest-x-media"
 SYNTH_PROMPT="Run /synthesize-clips to completion, then run /archive-clips. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means both skills ran to completion and wrote their own output. When archive-clips reports clips as (stuck) in the inbox, those are structural backlog that triage owns and re-running cannot clear: report the stuck count and still print the marker. Withhold the marker when a step itself failed or aborted (a non-zero exit, a crash, a refused write) or the worker was blocked, parked, or bailed early; do not withhold it only because stuck clips remain. $COMPLETION_INSTRUCTIONS"
@@ -666,6 +668,10 @@ emit_runner() {
     fi
     if [ "$flow" = pipeline-harvest ]; then
         printf '    _nightly_step nightly-feeds %s --vault %s --cap %s\n' "$NIGHTLY_FEED_TOOL" "$q_vault" "$FEED_CAP"
+        if [ -n "$q_alert_lib" ]; then
+            printf '    bash %q %s || echo "[enrich-queue] check failed"\n' "$HIMMEL_ROOT/scripts/luna/enrich-queue-alert.sh" "$q_vault"
+        fi
+        printf '    _nightly_step nightly-threads %s --vault %s --needs-thread --apply --limit %s --budget-s %s\n' "$NIGHTLY_THREAD_TOOL" "$q_vault" "$THREAD_LIMIT" "$THREAD_BUDGET_S"
     fi
     if [ "$flow" = pipeline-synthesize ]; then
         emit_nightly_writers "$q_vault" "$NIGHTLY_PROMOTE_TOOL" "$NIGHTLY_ACTIONS_TOOL" "$q_alert_lib"
@@ -884,6 +890,7 @@ cmd_arm() {
     q_alert_lib=$(printf '%q' "$CADENCE_ALERT")
     q_timeline=$(printf '%q' "$HIMMEL_ROOT/marketplace/plugins/obsidian-triage/tools/daily-timeline.mjs")
     NIGHTLY_FEED_TOOL=$(printf '%q' "$TRIAGE_TOOLS/feed-clip.mjs")
+    NIGHTLY_THREAD_TOOL=$(printf '%q' "$TRIAGE_TOOLS/x-thread-backfill.mjs")
     NIGHTLY_PROMOTE_TOOL=$(printf '%q' "$TRIAGE_TOOLS/synthesize-stubs.mjs")
     NIGHTLY_ACTIONS_TOOL=$(printf '%q' "$TRIAGE_TOOLS/apply-clip-actions.mjs")
     q_runner_path=$(runner_path_snapshot "$PATH" "$node_dir")
@@ -986,6 +993,7 @@ cmd_arm() {
   $TASK_HEALTH   $HEALTH_CADENCE_LABEL   [model: $HEALTH_MODEL]   -> vault-lint (obsidian-triage:vault-lint)
   No-model steps inside them, one log line each:
     [nightly-feeds]    before the harvest: feed pull, at most $FEED_CAP new clips per feed
+    [nightly-threads]  before the harvest: missing X threads, at most $THREAD_LIMIT clips in $THREAD_BUDGET_S s
     [nightly-promote]  after the synthesis: subject promotion, at most $PROMOTE_LIMIT pages
     [nightly-actions]  after the promotion: daily-note actions, at most $ACTIONS_LIMIT
   Vault: $VAULT

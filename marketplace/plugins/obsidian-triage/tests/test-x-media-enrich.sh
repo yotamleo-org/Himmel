@@ -1146,6 +1146,46 @@ run_tool "$VH" --dry-run --limit 0 >"$tmp/miss.out" 2>"$tmp/miss.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/miss.out" | tr '\n' ' ')"
 assert "control: without helper misses the untried clip is first and the tried clips keep newest-first" "e-untried d-other a-timeout " "$plans"
 
+echo "Test 23c: a limited run takes the newest and the oldest untried clips"
+VOL="$tmp/vault-oldest"; mkdir -p "$VOL/Clippings"
+aged_clip() {
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\n---\n# %s\n%s\n' \
+    "$1" "$2" "$3" "$1" "$VIDEO_MEDIA" > "$VOL/Clippings/$1.md"
+}
+aged_clip a-oldest 801 2026-01-01
+aged_clip b-older 802 2026-02-01
+aged_clip c-mid 803 2026-06-01
+aged_clip d-new 804 2026-11-01
+aged_clip e-newest 805 2026-11-02
+run_tool "$VOL" --dry-run --limit 2 >"$tmp/oldest.out" 2>"$tmp/oldest.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest.out" | tr '\n' ' ')"
+assert "a 2-clip run takes the newest and the oldest" "e-newest a-oldest " "$plans"
+run_tool "$VOL" --dry-run --limit 4 >"$tmp/oldest4.out" 2>"$tmp/oldest4.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest4.out" | tr '\n' ' ')"
+assert "a 4-clip run alternates the two ends, half each" "e-newest a-oldest d-new b-older " "$plans"
+
+echo "Test 23d: a deleted post goes terminal and is not selected again"
+grep -q '^enrichment_state: degraded_terminal$' "$VR/Clippings/clip.md" && a=ok || a=no
+assert "removed post is degraded_terminal" ok "$a"
+grep -q '^terminal_reason: source_gone$' "$VR/Clippings/clip.md" && a=ok || a=no
+assert "removed post names the reason" ok "$a"
+VG="$tmp/vault-gone"; mkdir -p "$VG/Clippings"
+printf -- '---\ntitle: "gone"\nsource: "https://x.com/u/status/811"\ntype: tweet\nx_media_pending: true\n---\ntext only\n' > "$VG/Clippings/gone.md"
+echo '{"code": 404}' > "$tmp/fxt-gone.json"
+X_TEST_FXT_JSON="$tmp/fxt-gone.json" run_tool "$VG" >"$tmp/gone.out" 2>&1
+grep -q '^terminal_reason: source_gone$' "$VG/Clippings/gone.md" && a=ok || a=no
+assert "a probe that finds the post gone goes terminal" ok "$a"
+grep -q '^x_media_pending:' "$VG/Clippings/gone.md" && a=present || a=absent
+assert "and leaves the media queue" absent "$a"
+VN="$tmp/vault-neterr"; mkdir -p "$VN/Clippings"
+printf -- '---\ntitle: "net"\nsource: "https://x.com/u/status/812"\ntype: tweet\n---\n# net\n%s\n' "$VIDEO_MEDIA" > "$VN/Clippings/net.md"
+fail_gallery_dl "network is unreachable"
+run_tool "$VN" >"$tmp/neterr.out" 2>&1
+grep -q '^x_media_pending: true$' "$VN/Clippings/net.md" && a=ok || a=no
+assert "a network failure leaves the clip pending" ok "$a"
+grep -q '^enrichment_state: degraded_terminal' "$VN/Clippings/net.md" && a=present || a=absent
+assert "a network failure is never terminal" absent "$a"
+
 echo "Test 24: X_MEDIA_BUDGET_S - no clip starts once the budget is spent"
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash

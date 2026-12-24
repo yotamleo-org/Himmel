@@ -459,8 +459,10 @@ assert_contains "harvest runner chains /ig-media-enrich default limit" "/ig-medi
 assert_contains "harvest runner passes --include-evidence to /ig-media-enrich" "/ig-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner names --include-evidence on the step sentence too" "step uses --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens ig-media-enrich" "must not abort" "$harvest_sh_plain"
-assert_contains "harvest runner chains /x-media-enrich with its own clip limit" "/x-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens x-media-enrich" "it must not abort or fail the harvest+triage worker" "$harvest_sh_plain"
+assert_contains "harvest runner holds the nightly X media limit of 30" "/x-media-enrich --limit 30 --include-evidence" "$harvest_sh_plain"
+assert_contains "harvest runner holds one bounded thread step" "x-thread-backfill.mjs --vault $VAULT --needs-thread --apply --limit 40 --budget-s 300" "$harvest_sh_plain"
+assert_contains "harvest runner counts the enrichment queue" "enrich-queue-alert.sh" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich call passes the 600000 ms Bash tool timeout" "timeout parameter set to 600000" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich call takes no shell prefix" "with no timeout, env or other prefix" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich says the fetch ends inside the tool timeout" "stops starting clips once its 420 s run budget is spent" "$harvest_sh_plain"
@@ -1408,7 +1410,7 @@ NT_REC="$TMP_ROOT/nt-record"
 mkdir -p "$NT_VAULT" "$NT_TOOLS"
 git -C "$NT_VAULT" init -q
 seed_triaged_clip "$NT_VAULT"
-for _t in feed-clip synthesize-stubs apply-clip-actions; do : > "$NT_TOOLS/$_t.mjs"; done
+for _t in feed-clip x-thread-backfill synthesize-stubs apply-clip-actions; do : > "$NT_TOOLS/$_t.mjs"; done
 cat >"$TMP_ROOT/bin-rec/node" <<STUB
 #!/bin/sh
 NT_REC="$NT_REC"
@@ -1418,6 +1420,7 @@ cat >>"$TMP_ROOT/bin-rec/node" <<'STUB'
 case "$1" in
     *daily-timeline.mjs) echo "timeline-stub-ran"; exit "${NT_RC_TIMELINE:-0}" ;;
     *feed-clip.mjs) kind=feeds; rc=${NT_RC_FEEDS:-0} ;;
+    *x-thread-backfill.mjs) kind=threads; rc=${NT_RC_THREADS:-0} ;;
     *synthesize-stubs.mjs) kind=promote; rc=${NT_RC_PROMOTE:-0} ;;
     *apply-clip-actions.mjs) kind=actions; rc=${NT_RC_ACTIONS:-0} ;;
     *) exec "$REAL_NODE" "$@" ;;
@@ -1481,6 +1484,13 @@ NT_ESC=1 nt_fire harvest
 assert_contains "an escape sequence in the tool's line is stripped, its text kept" "[nightly-feeds] feeds-summary: [31mred[0m done" "$NT_LOG"
 assert_not_contains "no ESC byte reaches the log" "$(printf '\033')" "$NT_LOG"
 assert_not_contains "no CR byte reaches the log" "$(printf '\r')" "$NT_LOG"
+
+assert_contains "harvest: one bounded thread step over the flagged clips" "threads lock=free --vault $NT_VAULT --needs-thread --apply --limit 40 --budget-s 300" "$(nt_fire harvest; cat "$NT_REC")"
+NT_RC_THREADS=3 nt_fire harvest
+assert_rc "failing thread step: the harvest runner still exits 0" 0 "$rc"
+assert_contains "failing thread step: reported with its rc" "[nightly-threads] failed rc=3:" "$NT_LOG"
+assert_contains "failing thread step: the worker still ran" "claude-stub-ran" "$NT_LOG"
+assert_not_contains "failing thread step: not a WORKER-FAILED" "PIPELINE-WORKER-FAILED" "$NT_LOG"
 
 nt_arm --feed-cap 4 --promote-limit 7 --actions-limit 9
 nt_fire harvest

@@ -94,6 +94,7 @@ RATE_LIMIT_S = 0 if os.environ.get("X_MEDIA_NO_SLEEP") else 10
 PROBE_DELAY_S = (0 if os.environ.get("X_MEDIA_NO_SLEEP")
                  else float(os.environ.get("X_MEDIA_REPROBE_DELAY_S") or 1))
 DEFAULT_LIMIT = 10
+OLDEST_SHARE = 0.5
 RECOVERY_SPENT_S = 5
 SLIDE_CAP = 20
 ARTICLE_SLIDE_CAP = 60
@@ -262,6 +263,37 @@ HELPER_MISS_ERRORS = ("scrapling:download_error", "scrapling:no_media")
 
 def _helper_miss(fm: dict) -> bool:
     return str(fm.get("media_last_error", "")).strip().strip('"') in HELPER_MISS_ERRORS
+
+
+def _source_gone(fm: dict) -> bool:
+    return (str(fm.get("enrichment_state", "")).strip().strip('"') == "degraded_terminal"
+            and str(fm.get("terminal_reason", "")).strip().strip('"') == "source_gone")
+
+
+def mark_source_gone(fm_raw: str) -> str:
+    """The post is confirmed deleted: a terminal state, out of the pending queue."""
+    lines = [ln for ln in fm_raw.rstrip("\n").split("\n")
+             if not ln.startswith(("enrichment_state:", "terminal_reason:"))]
+    return "\n".join(lines + ["enrichment_state: degraded_terminal",
+                              "terminal_reason: source_gone"])
+
+
+def _reserve_oldest(cands: list, limit: int) -> list:
+    """Put the oldest untried clips into a limited run, alternating with the queue
+    head so a run cut by its budget has reached both ends. cands rows are
+    (path, x, probe, tried, date_clipped, helper_miss) in queue order."""
+    if limit <= 0 or len(cands) <= limit:
+        return cands
+    reserved = int(limit * OLDEST_SHARE)
+    oldest = sorted((c for c in cands if not c[3]),
+                    key=lambda c: c[4] or "9999")[:reserved]
+    taken = {c[0] for c in oldest}
+    rest = [c for c in cands if c[0] not in taken]
+    head = rest[:limit - len(oldest)]
+    out = []
+    for i in range(max(len(head), len(oldest))):
+        out += head[i:i + 1] + oldest[i:i + 1]
+    return out + rest[len(head):]
 
 
 def already_media_enriched(fm_raw: str) -> bool:
@@ -859,7 +891,7 @@ def write_markers(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
     markers.update(extra or {})
     new_fm_raw = upsert_media_markers(fm_raw, markers)
     if permanent:
-        new_fm_raw = drop_x_media_pending(new_fm_raw)
+        new_fm_raw = mark_source_gone(drop_x_media_pending(new_fm_raw))
     else:
         new_fm_raw = set_x_media_pending(new_fm_raw)
     new_text = f"---\n{new_fm_raw}\n---\n{body}"
@@ -1463,7 +1495,7 @@ def is_selected(fm: dict, fm_raw: str, body: str):
     predicate: it carries no media_enriched_at and its original twimg refs
     remain, so it is retried until it fully enriches or the media is gone."""
     x = is_x_source(fm.get("source", ""))
-    if not x:
+    if not x or _source_gone(fm):
         return None
     if already_media_enriched(fm_raw):
         return None
@@ -1477,7 +1509,8 @@ def is_probe_candidate(fm: dict, fm_raw: str, body: str):
     and no media_probe_at yet - one fxtwitter call decides whether it has a video.
     Once stamped (video or no-video) it is never probed again."""
     x = is_x_source(fm.get("source", ""))
-    if not x or already_media_enriched(fm_raw) or _has_twimg_media(body):
+    if (not x or _source_gone(fm) or already_media_enriched(fm_raw)
+            or _has_twimg_media(body)):
         return None
     if fm.get("media_probe_at"):
         return None
@@ -1489,6 +1522,8 @@ def write_probe(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
     """Frontmatter-only probe stamp, scoped-G-3: re-read and require the body
     byte-identical and every marker present; revert and return False otherwise."""
     new_fm_raw = upsert_media_markers(fm_raw, markers)
+    if markers.get("media_probe_result") == "gone":
+        new_fm_raw = mark_source_gone(drop_x_media_pending(new_fm_raw))
     write_clip(path, f"---\n{new_fm_raw}\n---\n{body}", has_crlf)
     disk_text, _ = read_clip(path)
     disk_fm, _, disk_body, disk_present = parse_frontmatter(disk_text)
@@ -2212,7 +2247,7 @@ def main():
                           _helper_miss(fm)))
     cands.sort(key=lambda c: c[4], reverse=True)
     cands.sort(key=lambda c: (c[3], c[5], c[2]))
-    cands = [c[:3] for c in cands]
+    cands = [c[:3] for c in _reserve_oldest(cands, args.limit)]
     matched_total = len(cands)
     cands = cands[: args.limit] if args.limit > 0 else cands
     remaining = matched_total - len(cands)

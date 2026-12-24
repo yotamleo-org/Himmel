@@ -265,7 +265,9 @@ clips that still need their one fxtwitter probe, then clips that already failed
 (`media_last_error` set), newest `date_clipped` first within each group. A clip
 its probe finds is enriched before the next probe runs. So a clip that fails
 every night (a multi-hour video that never downloads in time) cannot hold the
-queue, and a new clip is reached the night it arrives. A backfill is a series of
+queue. When the `--limit` cap leaves clips out, half of the run goes to the
+oldest never-failed clips, alternating with the head of that order. A post that
+is confirmed deleted gets `enrichment_state: degraded_terminal`. A backfill is a series of
 budgeted runs: repeat the Step 2 command, each run one foreground Bash call with
 the tool timeout at 600000, until it prints no `remaining` and no `not started`
 line.
