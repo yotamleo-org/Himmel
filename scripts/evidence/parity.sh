@@ -44,10 +44,17 @@ run_local_side() {
     rm -rf "$out/before" "$out/after" "$out/mutant" "$out/negative"
     mkdir -p "$out/negative" || exit 2
     rec() { (cd "$root" && bash scripts/evidence/record.sh --mode verify --ticket "$ticket" --driver-ref "$head" "$@"); }
-    rec --side before --ref "$base" --expect fails --out "$out/before" > "$out/before.log" 2>&1 || true
+    local num="${ticket#*-}" project drv="" before=fails control=holds
+    project="$(printf '%s' "${ticket%%-*}" | tr '[:upper:]' '[:lower:]')"
+    if git -C "$root" show "$head:scripts/evidence/drivers/$project/$num.sh" > "$out/driver.sh" 2>/dev/null; then
+        drv="$(cd "$root" && bash scripts/evidence/record.sh --print-header "$out/driver.sh" | awk -F'\t' '$1 == "verify" { print $2 }')"
+    fi
+    rm -f "$out/driver.sh"
+    [ "$drv" != refactor ] || { before=holds control=fails; }
+    rec --side before --ref "$base" --expect "$before" --out "$out/before" > "$out/before.log" 2>&1 || true
     rec --side after --ref "$head" --expect holds --out "$out/after" > "$out/after.log" 2>&1 || true
     rec --side mutant --ref "$head" --expect fails --base "$base" --mutate "$mutate" --out "$out/mutant" > "$out/mutant.log" 2>&1 || true
-    rec --side before --ref "$base" --expect holds --out "$out/negative/before-out" > "$out/negative/before-holds.txt" 2>&1 || true
+    rec --side before --ref "$base" --expect "$control" --out "$out/negative/before-out" > "$out/negative/before-holds.txt" 2>&1 || true
     src="$(git -C "$root" show "$head:$path")" || { echo "parity: cannot read $path at $head" >&2; exit 2; }
     blank="$(awk 'NF == 0 { print NR; exit }' <<< "$src")"
     [ -n "$blank" ] || { echo "parity: $path has no blank line for the mutate-invalid control" >&2; exit 2; }

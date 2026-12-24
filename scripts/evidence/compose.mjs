@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -238,6 +238,29 @@ function hostFor(slug) {
     return owner.startsWith('fixture-') ? `${owner}/fixture-evidence` : `${owner}/himmel-evidence`;
 }
 
+function driverClass(root, driver) {
+    const dir = mkdtempSync(join(tmpdir(), 'compose-header-'));
+    try {
+        const p = join(dir, 'driver.sh');
+        writeFileSync(p, driver);
+        const r = spawnSync('bash', [join(root, 'scripts', 'evidence', 'record.sh'), '--print-header', p], { encoding: 'utf8' });
+        if (r.status !== 0) {
+            const word = /^EVIDENCE-REFUSED (.+)$/m.exec(r.stderr ?? '');
+            refuse(word ? word[1] : 'header-invalid');
+        }
+        return (/^verify\t(.*)$/m.exec(r.stdout) ?? [])[1] ?? '';
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+function sidesOk(root, driver, before, after) {
+    const refactor = driverClass(root, driver) === 'refactor';
+    const beforeOk = refactor ? before.exit === 0 && before.claim === 'holds' : before.exit === 1 && before.claim.startsWith('fails: ');
+    if (!beforeOk || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
+    if (refactor && before.files['transcript.txt'] !== after.files['transcript.txt']) refuse('transcript-mismatch');
+}
+
 function evidenceBody(m, claim, size, digest) {
     const [cols, rows] = size.split('x');
     const cl = (s) => s.replaceAll('|', '\\|');
@@ -246,13 +269,16 @@ function evidenceBody(m, claim, size, digest) {
     const b12 = m.base.slice(0, 12);
     const h12 = m.head.slice(0, 12);
     const a = (n) => `{{asset:${n}}}`;
+    const same = before.claim === 'holds';
+    const outcome = same ? `The driver held on both commits with the same output (exit ${after.exit}).`
+        : `Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`;
     return [
         '## Evidence', '',
-        `${c}. One driver ran on both commits in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). Before ended \`EVIDENCE-CLAIM fails\` (exit ${before.exit}); After ended \`EVIDENCE-CLAIM holds\` (exit ${after.exit}).`, '',
+        `${c}. One driver ran on both commits in an offline Linux sandbox (${cols}x${rows} terminal, empty home, no credentials). ${outcome}`, '',
         'Before (left) and After (right), side by side:', '', a('before-after.mp4'), '',
         '| Before | After |', '| --- | --- |',
         `| [${b12}](https://github.com/${m.slug}/commit/${m.base}) | [${h12}](https://github.com/${m.slug}/commit/${m.head}) |`,
-        `| ![Before: ${c} does not hold](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
+        `| ![Before: ${c} ${same ? 'holds' : 'does not hold'}](${a('before-screenshot.png')}) | ![After: ${c} holds](${a('after-screenshot.png')}) |`,
         `| [Before recording (MP4)](${a('before-recording.mp4')}) · [Transcript](${a('before-transcript.txt')}) | [After recording (MP4)](${a('after-recording.mp4')}) · [Transcript](${a('after-transcript.txt')}) |`,
         `| exit ${before.exit}: ${cl(before.claim)} | exit ${after.exit}: ${cl(after.claim)} |`, '',
         `Driver: [driver.sh](${a('driver.sh')}) · [manifest.json](${a('manifest.json')}) sha256 \`${digest}\`. Each still is rendered from the final terminal frame; two renders 500 ms apart were byte-identical.`, '',
@@ -286,7 +312,6 @@ function build(argv) {
     const before = readSide(realBefore, 'before');
     const after = readSide(realAfter, 'after');
     if (before.not_shown.length === 0 || after.not_shown.length === 0 || !sameSet(before.not_shown, after.not_shown)) refuse('not-shown');
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     if (before.driver_path !== after.driver_path) refuse('driver-mismatch');
     if (before.driver_blob !== after.driver_blob) refuse('driver-mismatch');
     if (before.ref !== base || after.ref !== head) refuse('ref-mismatch');
@@ -308,6 +333,7 @@ function build(argv) {
     let driver;
     try { driver = execFileSync('git', ['-C', root, 'show', `${head}:${before.driver_path}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 }); } catch { refuse(`driver-missing ${before.driver_path}`); }
     if (blobId(driver) !== before.driver_blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, driver, before, after);
     const claimLine = driver.toString('utf8').split('\n').map((l) => /^# evidence:\s*(.*)$/.exec(l)).find(Boolean);
     if (!claimLine || !claimLine[1].trim()) refuse('driver-header');
 
@@ -386,7 +412,7 @@ function verify(argv) {
     const testMode = opt['--test-mode'] === true;
     const pinRef = opt['--pin-ref'] || '';
     if (pinRef && !testMode) usage('--pin-ref needs --test-mode');
-    pinCheck(testMode ? pinRef : '');
+    const { root } = pinCheck(testMode ? pinRef : '');
     let bundle;
     try { bundle = realpathSync(pos[0]); } catch { usage('bundle is not a directory'); }
     if (!lstatSync(bundle).isDirectory()) usage('bundle is not a directory');
@@ -403,7 +429,6 @@ function verify(argv) {
     if (!manifestShape(m)) refuse('manifest-shape');
 
     const { before, after } = m.sides;
-    if (before.exit !== 1 || !before.claim.startsWith('fails: ') || after.exit !== 0 || after.claim !== 'holds') refuse('claim-mismatch');
     for (const s of [before, after]) if (s.stable.byte_identical !== true || s.stable.captures !== 2 || s.stable.gap_ms !== 500) refuse('unstable-still');
     if (before.ref !== m.base || after.ref !== m.head) refuse('ref-mismatch');
     if (m.driver.blob !== before.driver_blob || m.driver.blob !== after.driver_blob) refuse('hash-mismatch manifest.json');
@@ -435,6 +460,7 @@ function verify(argv) {
     if ((ba === null ? null : sha256(ba)) !== (m.assets['before-after.mp4'] ?? null)) refuse('hash-mismatch before-after.mp4');
     const drv = fileSha('driver.sh');
     if (drv === null || sha256(drv) !== m.assets['driver.sh'] || blobId(drv) !== m.driver.blob) refuse('hash-mismatch driver.sh');
+    sidesOk(root, drv, before, after);
 
     const want = sha256(mraw);
     for (const name of ['EVIDENCE.md', 'EVIDENCE.final.md']) {

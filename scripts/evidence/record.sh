@@ -26,13 +26,16 @@ print_header() {
         !/^#/ { past = 1 }
         match($0, /^# (verify|mutate|tools|capture):/) {
             key = substr($0, 3, RLENGTH - 3)
-            if (past || key in seen) { bad = key; exit }
+            if (past || (key in seen && key != "mutate")) { bad = key; exit }
+            if (key in seen) again = 1
             seen[key] = 1
             val = substr($0, RLENGTH + 1)
             gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            if (key == "verify") cls = val
             out = out key "\t" val "\n"
         }
         END {
+            if (bad == "" && again && cls != "refactor") bad = "mutate"
             if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
             printf "%s", out
         }' "$1"
@@ -316,7 +319,7 @@ process.stdin.on('data', (d) => { s += d; }).on('end', () => {
     try {
         const j = JSON.parse(s);
         const f = (v) => (typeof v === 'string' ? v : '');
-        process.stdout.write(`${[f(j.state), j.isCrossRepository === true ? 'true' : 'false', f(j.baseRefOid), f(j.headRefOid), f(j.mergeCommit && j.mergeCommit.oid)].join('\n')}\n`);
+        process.stdout.write(`${[f(j.state), j.isCrossRepository === true ? 'true' : 'false', f(j.baseRefOid), f(j.headRefOid), f(j.mergeCommit && j.mergeCommit.oid), f(j.title).split('\n')[0]].join('\n')}\n`);
     } catch { process.exit(1); }
 });
 JS
@@ -363,10 +366,10 @@ if [ "$no_sandbox" -eq 0 ] && [ "$mode" != verify ]; then
             [ -x "$g" ] && { GH_BIN="$g"; break; }
         done
         [ -n "$GH_BIN" ] || refuse "tool-missing gh"
-        pr_json="$("$GH_BIN" pr view "$pr" --repo "$slug" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit 2>/dev/null)" || refuse "pr-metadata-unavailable"
+        pr_json="$("$GH_BIN" pr view "$pr" --repo "$slug" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title 2>/dev/null)" || refuse "pr-metadata-unavailable"
     fi
     pr_fields="$(printf '%s' "$pr_json" | node "$run/scratch/pr-fields.mjs" 2>/dev/null)" || refuse "pr-metadata-unavailable"
-    { IFS= read -r pr_state; IFS= read -r pr_cross; IFS= read -r pr_base; IFS= read -r pr_head; IFS= read -r pr_merge; } <<<"$pr_fields"
+    { IFS= read -r pr_state; IFS= read -r pr_cross; IFS= read -r pr_base; IFS= read -r pr_head; IFS= read -r pr_merge; IFS= read -r pr_title; } <<<"$pr_fields"
     [ "$pr_cross" != true ] || refuse "fork-pr"
     if [ "$mode" = pr ]; then
         want_ref="$pr_head"
@@ -391,6 +394,13 @@ case "$sc_rc" in
     *) refuse "scanner-error" ;;
 esac
 header="$(print_header "$run/ev/driver.sh" 2>&1)" || refuse "${header#EVIDENCE-REFUSED }"
+drv_class="$(printf '%s\n' "$header" | awk -F'\t' '$1 == "verify" { print $2 }')"
+if [ "$mode" = pr ] && [ "$drv_class" = refactor ]; then
+    title_type="${pr_title:-}"
+    title_type="${title_type#"${title_type%%[![:space:]]*}"}"
+    title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
+    case "$title_type" in fix|feat) refuse "title-mismatch" ;; esac
+fi
 read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
@@ -408,6 +418,15 @@ size="${size:-160x45}"
 cols="${size%x*}" rows="${size#*x}"
 
 git -C "$ROOT" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$run/work" 2>/dev/null || refuse "checkout-failed"
+if [ "$drv_class" = refactor ]; then
+    part="$run/work"
+    IFS=/ read -r -a parts <<<"$driver_path"
+    for p in "${parts[@]}"; do
+        part="$part/$p"
+        [ ! -L "$part" ] || refuse "checkout-failed"
+    done
+    mkdir -p "$run/work/${driver_path%/*}" && rm -f "$run/work/$driver_path" && cp "$run/ev/driver.sh" "$run/work/$driver_path" || refuse "checkout-failed"
+fi
 
 apply_mutant() {
     local path="${mutate%%:*}" line entry status body bun numstat has_runtime=""
@@ -463,7 +482,7 @@ apply_mutant() {
 }
 
 side_env="$side"
-[ "$side" != mutant ] || side_env=after
+{ [ "$side" != mutant ] && [ "$drv_class" != refactor ]; } || side_env=after
 guest_path=/usr/local/bin:/usr/bin:/bin
 if [ "$plat" = darwin ]; then
     guest_path=/opt/homebrew/bin:/usr/bin:/bin
@@ -509,9 +528,13 @@ else
     [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
     cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side_env" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none
+fi
+
+if [ "$drv_class" = refactor ]; then
+    TZ=UTC0 find "$run/work" -exec touch -h -t 200001010000 {} + || refuse "checkout-failed"
 fi
 
 if [ "$mode" = verify ] && [ "$plat" = linux ]; then
@@ -608,7 +631,7 @@ if [ "$mode" = verify ]; then
     [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
 else
     want_claim=holds
-    { [ "$mode" = pr ] && [ "$side" = before ]; } && want_claim=fails
+    { [ "$mode" = pr ] && [ "$side" = before ] && [ "$drv_class" != refactor ]; } && want_claim=fails
     [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
 fi
 

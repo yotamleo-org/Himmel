@@ -37,6 +37,9 @@ READY_SIDE_TIMEOUT = 60
 SCHEMA = 1
 DRIVER_CLASSES = ('fix', 'feature', 'refactor', 'data')
 MUTATE_TEXT_CUTOFF = ''
+CODE_FILE = re.compile(r'\.(sh|py|mjs|cjs|js|ts|tsx|jsx)$')
+DATA_FILE = re.compile(r'\.(json|jsonc|yml|yaml|toml|tsv|csv|ini|cfg|conf)$')
+BARE_WORDS = frozenset(['', 'fi', 'done', 'esac', 'then', 'else', 'else:', 'finally:', 'except:', 'do', '{', '}', '(', ')', ';;'])
 
 REFUSAL_FAIL = frozenset([
     'side-read', 'driver-header', 'driver-secret-path', 'nul-byte', 'text-shape',
@@ -228,6 +231,39 @@ def fits(cls, ttype):
     return cls in ('fix', 'refactor')
 
 
+def code_line(path, text):
+    body = re.sub(r'\s', '', text)
+    if path.endswith(('.sh', '.py')):
+        body = body.split('#', 1)[0]
+    elif body.startswith('//'):
+        body = ''
+    elif body.startswith(('/*', '*')):
+        body = body.rsplit('*/', 1)[1] if '*/' in body else ''
+    return body not in BARE_WORDS
+
+
+def new_code(base, head, old, path):
+    if old is None:
+        r = run(['git', 'cat-file', 'blob', '%s:%s' % (head, path)])
+        added = r.stdout.decode('utf-8', 'surrogateescape').split('\n')
+    else:
+        r = run(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '%s:%s' % (base, old), '%s:%s' % (head, path)])
+        body = r.stdout.decode('utf-8', 'surrogateescape').split('\n@@', 1)
+        added = [x[1:] for x in body[1].split('\n') if x.startswith('+')] if len(body) == 2 else []
+    if r.returncode != 0:
+        raise Unreadable('decision-unreadable')
+    return any(code_line(path, x) for x in added)
+
+
+def not_shown_paths(driver):
+    lines = driver.decode('utf-8', 'surrogateescape').split('\n')
+    may_hide_later_lines = any('<' in x for x in lines if x.startswith(('# evidence:', '# not-shown:')))
+    if may_hide_later_lines:
+        return set()
+    found = (re.fullmatch(r'# not-shown: ([!-~]+)(?: [ -~]*)?', x) for x in lines)
+    return {m.group(1) for m in found if m}
+
+
 def read_names(path):
     try:
         with open(path, 'rb') as f:
@@ -239,7 +275,7 @@ def read_names(path):
         parts.pop()
     elif raw:
         raise Unreadable('names-truncated')
-    sets = dict(present=[], deleted=[], added=[], modified=[], allpaths=[])
+    sets = dict(present=[], deleted=[], added=[], modified=[], allpaths=[], source={})
     i = 0
     while i < len(parts):
         st = parts[i].decode('utf-8', 'surrogateescape')
@@ -261,6 +297,7 @@ def read_names(path):
             sets['present'].append(a)
             sets['modified'].append(a)
             sets['allpaths'].append(a)
+            sets['source'][a] = a
         elif c == 'D':
             sets['deleted'].append(a)
             sets['allpaths'].append(a)
@@ -268,6 +305,7 @@ def read_names(path):
             sets['present'].append(b)
             sets['added'].append(b)
             sets['allpaths'].append(b)
+            sets['source'][b] = a
             if c == 'R':
                 if st != 'R100':
                     sets['modified'].append(a)
@@ -286,6 +324,10 @@ def detail_of(cls, mutant):
     if cls in ('fix', 'feature'):
         return 'before fails, after holds x2' + (', mutant fails' if mutant else '')
     return ''
+
+
+def side_label(name):
+    return 'after' if name.startswith('after') else ('mutant' if name.startswith('mutant') else name)
 
 
 class Side(object):
@@ -685,7 +727,7 @@ class Verifier(object):
         except (OSError, Unreadable):
             pass
 
-    def reach(self, cls, sides):
+    def reach(self, cls, sides, not_shown=frozenset()):
         p = self.paths
         before = sides.get('before')
         live = [sides[n] for n in ('after1', 'after2') if n in sides and sides[n].opened is not None]
@@ -712,9 +754,15 @@ class Verifier(object):
             for f in p['runtime_present']:
                 if not any(f in s.opened for s in live):
                     return 'data file %s was never opened by the After run' % f
+        if cls == 'refactor':
+            for label, paths, ran in (('Before', p['runtime_modified'] + p['runtime_deleted'], [before] if has_before else []),
+                                      ('After', p['runtime_present'], live)):
+                for f in paths if ran else []:
+                    if not any(f in s.opened for s in ran) and not (DATA_FILE.search(f) and f in not_shown):
+                        return 'changed file %s was not opened by the %s run' % (f, label)
         return None
 
-    def checks(self, cls, sides):
+    def checks(self, cls, sides, not_shown):
         head, base = self.a.head, self.a.base
         a1, a2, b = sides.get('after1'), sides.get('after2'), sides.get('before')
         if a1 and a2 and a1.tsha != a2.tsha:
@@ -722,9 +770,9 @@ class Verifier(object):
         if cls == 'refactor' and b and a1 and b.tsha != a1.tsha:
             return 'nondeterministic: Before and After transcripts differ'
         for s in sides.values():
-            if s.name != 'mutant' and any(h in s.transcript for h in (head, base, head[:12], base[:12])):
+            if not s.name.startswith('mutant') and any(h in s.transcript for h in (head, base, head[:12], base[:12])):
                 return 'observable names a commit'
-        return self.reach(cls, sides)
+        return self.reach(cls, sides, not_shown)
 
     def verify_key(self, key, ctx):
         res = dict(key=key, verdict='unread', reasons=[], receipt='-', category='tool', cls=None, decision=None,
@@ -787,7 +835,10 @@ class Verifier(object):
         hdr = {}
         for line in r.stdout.decode('utf-8', 'replace').splitlines():
             k, _, v = line.partition('\t')
-            hdr[k] = v
+            if k != 'mutate':
+                hdr[k] = v
+            elif v:
+                hdr.setdefault(k, []).append(v)
         return hdr, None
 
     def fresh_key(self, key, ctx, res, path, blob, rid, keyf, tool, ih, plat, sandbox):
@@ -817,7 +868,7 @@ class Verifier(object):
             res.update(verdict=v, reasons=[why], category='control')
             return res
         cls = hdr.get('verify') or ''
-        mut = hdr.get('mutate') or ''
+        muts = hdr.get('mutate') or []
         present = self.paths['runtime_present']
         all_deleted = not present
         touched = False
@@ -848,8 +899,9 @@ class Verifier(object):
                 res.update(verdict='fail', reasons=['data needs data files only'], category='claim')
                 return res
         res['cls'] = cls
-        need_mutant = bool(mut) and cls in ('fix', 'feature', 'refactor') and not all_deleted
-        if need_mutant:
+        need_mutant = bool(muts) and cls in ('fix', 'feature', 'refactor') and not all_deleted
+        targets = []
+        for mut in muts if need_mutant else []:
             parsed = parse_mutate(mut)
             if not parsed:
                 res.update(verdict='fail', reasons=['mutate-invalid'], category='control')
@@ -857,19 +909,31 @@ class Verifier(object):
             if parsed[1] not in present:
                 res.update(verdict='fail', reasons=['mutate-invalid (%s is not a changed runtime file)' % parsed[1]], category='control')
                 return res
+            targets.append(parsed[1])
             if parsed[0] == 'line' and touched:
                 hint = 'name the target by text: %s::<text>' % parsed[1]
                 if MUTATE_TEXT_CUTOFF and run(['git', 'merge-base', '--is-ancestor', MUTATE_TEXT_CUTOFF, base]).returncode == 0:
                     res.update(verdict='fail', reasons=['mutate-invalid (a touched driver names its target by text: %s::<text>)' % parsed[1]], category='control')
                     return res
                 sys.stderr.write('WARN mutate-line-form-deprecated %s (%s)\n' % (path, hint))
+        if cls == 'refactor':
+            for f in present:
+                if CODE_FILE.search(f) and not f.endswith('.d.ts') and f not in targets:
+                    try:
+                        wanted = new_code(base, head, self.paths['source'].get(f), f)
+                    except Unreadable as e:
+                        res.update(verdict='unread', reasons=[e.word])
+                        return res
+                    if wanted:
+                        res.update(verdict='fail', reasons=['changed code file %s has no # mutate: target' % f], category='control')
+                        return res
         timeout = self.side_timeout()
         if timeout < 20:
             res.update(verdict='unread', reasons=['budget'])
             return res
         names = ['after1', 'after2'] if cls == 'data' else ['before', 'after1', 'after2']
-        if need_mutant:
-            names.append('mutant')
+        mutants = dict(('mutant%d' % (i + 1) if i else 'mutant', m) for i, m in enumerate(muts if need_mutant else []))
+        names.extend(mutants)
         before_expect = 'holds' if cls == 'refactor' else 'fails'
         results = {}
         if 'before' in names and self.profile in ('collect', 'prepublish'):
@@ -882,8 +946,8 @@ class Verifier(object):
 
         def one(n):
             exp = 'holds' if n.startswith('after') else (before_expect if n == 'before' else 'fails')
-            return self.record_side(key, n, exp, base if n == 'before' else head, mut if n == 'mutant' else None,
-                                    os.path.join(dwork, n, 'out'), timeout, 'after' if n.startswith('after') else n)
+            return self.record_side(key, n, exp, base if n == 'before' else head, mutants.get(n),
+                                    os.path.join(dwork, n, 'out'), timeout, side_label(n))
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             futs = dict((n, pool.submit(one, n)) for n in todo)
             for n in todo:
@@ -899,13 +963,13 @@ class Verifier(object):
             self.cache_write(ctx['mbtree'], blob, results['before'])
         why = None
         if not fails and not unreads:
-            why = self.checks(cls, results)
+            why = self.checks(cls, results, not_shown_paths(r.stdout))
         if fails:
             cat = 'claim'
             if any(f in SECRET_WORDS for f in fails):
                 cat = 'secret-output'
-            elif (any(s.verdict == 'fail' for n, s in results.items() if n == 'mutant')
-                  and not any(s.verdict == 'fail' for n, s in results.items() if n != 'mutant')
+            elif (any(s.verdict == 'fail' for n, s in results.items() if n in mutants)
+                  and not any(s.verdict == 'fail' for n, s in results.items() if n not in mutants)
                   or any(f in ('mutate-invalid', 'header-invalid') for f in fails)):
                 cat = 'control'
             res.update(verdict='fail', reasons=dedupe(fails), category=cat)
@@ -942,6 +1006,8 @@ class Verifier(object):
         rs = rec.get('sides') or {}
         if cls == 'data':
             picks = ['after1']
+        elif cls == 'refactor':
+            picks = ['before', 'after1']
         else:
             others = [n for n in ('after1', 'after2', 'mutant') if n in rs]
             if 'before' not in rs or not others:
@@ -952,13 +1018,14 @@ class Verifier(object):
         head, base = self.a.head, self.a.base
         blob = rec['key']['driver_blob']
         self.driver_blob[key] = blob
-        mut = ''
-        if 'mutant' in rs:
+        driver = run(['git', 'cat-file', 'blob', blob]).stdout
+        mut = None
+        if 'mutant' in picks:
             dfile = os.path.join(self.scratch_dir(), key + '-driver.sh')
             with open(dfile, 'wb') as f:
-                f.write(run(['git', 'cat-file', 'blob', blob]).stdout)
+                f.write(driver)
             hdr, _ = self.read_header(dfile)
-            mut = (hdr or {}).get('mutate') or ''
+            mut = ((hdr or {}).get('mutate') or [None])[0]
             if not mut:
                 return 'receipt-incomplete'
         timeout = self.side_timeout()
@@ -971,7 +1038,7 @@ class Verifier(object):
         def one(n):
             os.makedirs(os.path.join(dwork, n), mode=0o700, exist_ok=True)
             return self.record_side(key, n, rs[n]['expect'], base if n == 'before' else head, mut if n == 'mutant' else None,
-                                    os.path.join(dwork, n, 'out'), timeout, 'after' if n.startswith('after') else n)
+                                    os.path.join(dwork, n, 'out'), timeout, side_label(n))
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             futs = dict((n, pool.submit(one, n)) for n in picks)
             for n in picks:
@@ -980,9 +1047,9 @@ class Verifier(object):
             s, want = ran[n], rs[n]
             if s.verdict != 'ok' or s.claim != want.get('claim') or s.exit != want.get('exit'):
                 return 'receipt-mismatch'
-            if n.startswith('after') and s.tsha != want.get('transcript_sha256'):
+            if (n.startswith('after') or (cls == 'refactor' and n == 'before')) and s.tsha != want.get('transcript_sha256'):
                 return 'receipt-mismatch'
-        if self.reach(cls, ran):
+        if self.reach(cls, ran, not_shown_paths(driver)):
             return 'receipt-mismatch'
         return None
 
@@ -1118,7 +1185,8 @@ def run_cmd(args):
             allp = sorted(set(sets['allpaths']))
             v.paths = dict(
                 runtime_present=v.runtime_of(sets['present']), runtime_added=v.runtime_of(sets['added']),
-                runtime_deleted=v.runtime_of(sets['deleted']), runtime_modified=v.runtime_of(sets['modified']))
+                runtime_deleted=v.runtime_of(sets['deleted']), runtime_modified=v.runtime_of(sets['modified']),
+                source=sets['source'])
             runtime_all = v.runtime_of(allp)
         except Unreadable as e:
             return finish(args, [dict(key=k, verdict='unread', reasons=[e.word], receipt='-', category='tool', sides={}) for k in keys])

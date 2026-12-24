@@ -493,7 +493,7 @@ WORDS="$(
         grep -o "c: '[a-z][a-z-]*'" "$ROOT/scripts/evidence/secret-scan.mjs" | sed "s/^c: '//; s/'\$//"
     } | sort -u
 )"
-NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant "
+NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant title-mismatch "
 MISSING=""
 for w in $WORDS; do
     case "$NOT_VERIFY" in *" $w "*) continue ;; esac
@@ -604,6 +604,160 @@ check "gate-mode-enforce-refused-stale-rubric-blob: a stale rubric blob runs obs
 has "gate-mode-enforce-refused-stale-rubric-blob: and says so" "$(cat "$SUITE/gm.err")" "stale rubric_blob"
 printf '{"acceptance":"fail","verify_blob":"%s","rubric_blob":"%s"}\n' "$VB" "$RB" > "$G/scripts/evidence/precritic-report.json"
 check "gate-mode-enforce-refused-failing-report: a failing report runs observe" "$(gm)" "observe"
+
+echo "--- refactoring rows"
+TITLE="refactor: [TEST-1] thing"
+git reset -q --hard; git checkout -q --detach "$C0"; git clean -fdq
+put scripts/x/two.sh "echo one
+echo two"
+put scripts/x/conf.json '{"a": 1}'
+git add -A; git commit -q -m "chore: seed"; VB=$(git rev-parse HEAD)
+rdrv() {
+    mkdir -p scripts/evidence/drivers/test
+    { printf '#!/usr/bin/env bash\n# evidence: %s\n# verify: refactor\n' "${CLAIM:-demo}"; printf '%s\n' "$@"; echo ': driver'; } > scripts/evidence/drivers/test/1.sh
+}
+M1='# mutate: scripts/x/run.sh::echo'
+M2='# mutate: scripts/x/two.sh::echo'
+opened_all() { local s; for s in before after1 after2; do side "$s" "{\"opened\": $1}"; done; }
+vcheck() {
+    local label="$1" want="$2" word="${3:-}"
+    local got
+    vrun --profile prepublish
+    got="$(printf '%s' "$OUT" | awk '{print $3}')"
+    if [ "$got" = "$want" ] && { [ -z "$word" ] || [[ $OUT == *"$word"* ]]; }; then pass "$label"; else bad "$label (got: $OUT)"; fi
+}
+del_pr() { pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "echo one"; rdrv "$@"; pr_end; clear_stub; opened_all '["scripts/x/run.sh"]'; }
+del_pr '# not-shown: nothing' "$M1"
+vcheck "V1 a second changed code file that no side opens fails and is named" fail "changed file scripts/x/two.sh was not opened by the Before run"
+del_pr '# not-shown: scripts/x/two.sh' "$M1"
+vcheck "V2 naming the code file on not-shown does not exempt it" fail "changed file scripts/x/two.sh was not opened"
+json_pr() { pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/conf.json '{"a": 2}'; rdrv "$1" "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh"]'; }
+json_pr '# not-shown: nothing'
+vcheck "V3 an unopened settings file that is not named fails" fail "changed file scripts/x/conf.json was not opened"
+json_pr '# not-shown: scripts/x/conf.json is only data'
+vcheck "V3 an unopened settings file named first on the line passes" pass
+json_pr '# not-shown: only data in scripts/x/conf.json'
+vcheck "V3 a name further on in the line does not exempt" fail "changed file scripts/x/conf.json was not opened"
+json_pr '# not-shown: nothing else <!-- scripts/x/conf.json -->'
+vcheck "V3 a name in an HTML comment does not exempt" fail "changed file scripts/x/conf.json was not opened"
+json_pr '# not-shown: scripts/x/conf.json <!-- it changes the limit -->'
+vcheck "V3 a line with an HTML comment does not exempt" fail "changed file scripts/x/conf.json was not opened"
+json_pr $'# not-shown: <!--\n# not-shown: scripts/x/conf.json is only data'
+vcheck "V3 a name on the line after an opened HTML comment does not exempt" fail "changed file scripts/x/conf.json was not opened"
+CLAIM='<!-- demo'
+json_pr '# not-shown: scripts/x/conf.json is only data'
+CLAIM=''
+vcheck "V3 a name below a claim that opens an HTML comment does not exempt" fail "changed file scripts/x/conf.json was not opened"
+json_pr $'# not-shown: nothing else\n# not-shown:\342\200\250scripts/x/conf.json'
+vcheck "V3 a name behind a Unicode line separator does not exempt" fail "changed file scripts/x/conf.json was not opened"
+json_pr '# not-shown: scripts/x/conf.json.bak'
+vcheck "V3 a longer name that contains it does not exempt" fail "changed file scripts/x/conf.json was not opened"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; git mv scripts/x/old.sh scripts/x/new.sh; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
+side before '{"opened": ["scripts/x/run.sh"], "transcript": "EVIDENCE-CLAIM holds"}'
+side after1 '{"opened": ["scripts/x/run.sh", "scripts/x/new.sh"]}'
+side after2 '{"opened": ["scripts/x/run.sh", "scripts/x/new.sh"]}'
+vcheck "V4 a moved file that Before does not open fails" fail "changed file scripts/x/old.sh was not opened by the Before run"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/added.sh "# added"; rdrv '# not-shown: scripts/x/added.sh' "$M1"; pr_end; clear_stub
+opened_all '["scripts/x/run.sh"]'
+vcheck "V5 an added code file on not-shown that is not opened fails" fail "scripts/x/added.sh"
+pr_begin "$VB"; git rm -q scripts/x/conf.json; rdrv '# not-shown: scripts/x/conf.json'; pr_end; clear_stub
+opened_all '[]'
+vcheck "V6 a deleted settings file that is named and not opened fails main's floor" fail "base never reached the deleted code"
+pr_begin "$VB"; put scripts/x/conf.json '{"a": 2}'; rdrv '# not-shown: scripts/x/conf.json' '# mutate: scripts/x/conf.json::"a"'; pr_end; clear_stub
+opened_all '[]'
+vcheck "V12 a changed settings file that is named and not opened fails main's floor" fail "the After run opened none of the changed runtime files"
+two_pr() { pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "echo one
+echo three"; rdrv '# not-shown: nothing' "$@"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/two.sh"]'; }
+two_pr "$M1"
+vcheck "V7 a second code file with new code and no mutant fails and is named" fail "changed code file scripts/x/two.sh has no # mutate: target"
+two_pr "$M1" '# mutate: scripts/x/two.sh::echo three'
+side mutant2 '{"refuse": "claim-mismatch side=mutant exit=0", "rc": 1}'
+vcheck "V7 the second mutant holds and the key fails" fail claim-mismatch
+check "V7 the second mutant ran" "$(side_called mutant2)" "1"
+two_pr "$M1" '# mutate: scripts/x/two.sh::echo three'
+vcheck "V7 both mutants fail and the key passes" pass
+check "V7 the receipt carries both mutants" "$(jq -r '[.sides.mutant.claim != null, .sides.mutant2.claim != null] | join(",")' "$(receipt_file)")" "true,true"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "echo one
+# only a comment
+
+echo two"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
+opened_all '["scripts/x/run.sh", "scripts/x/two.sh"]'
+vcheck "V8 a file whose new lines are only comments needs no mutant" pass
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/api.d.ts "export type A = string;"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
+opened_all '["scripts/x/run.sh", "scripts/x/api.d.ts"]'
+vcheck "V8 a declaration file needs no mutant" pass
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
+side before '{"transcript": "other\nEVIDENCE-CLAIM holds"}'
+vcheck "V9 both sides hold with different output" fail "Before and After transcripts differ"
+clear_stub
+vrun --profile prepublish
+side before '{"transcript": "other\nEVIDENCE-CLAIM holds"}'
+: > "$STUB_LOG"
+vrun --profile ready
+has "V10 the spot check sees that Before's output differs from the receipt" "$(jq -r '.reasons | join(",")' "$(receipt_file)")" "receipt-mismatch"
+TITLE="fix: [TEST-1] thing"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "echo one"; drv fix "scripts/x/run.sh::echo"; pr_end; clear_stub
+vcheck "V11 a fix that opens one of two files passes" pass
+
+echo "--- E1: the real chain"
+E="$SUITE/e1repo"
+if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && ffmpeg -hide_banner -encoders 2>/dev/null | grep libx264 >/dev/null \
+    && { /usr/bin/bwrap --ro-bind / / true && /usr/bin/systemd-run --user --scope --quiet true; } >/dev/null 2>&1; then
+    PATH="${PATH#"$SUITE/shim:"}"
+    git init -q -b main "$E"
+    cd "$E" || exit 1
+    for f in evidence/record.sh evidence/verify.py evidence/required.sh evidence/mutate-resolve.awk evidence/secret-scan.mjs evidence/render.mjs evidence/gate.sh evidence/compose.mjs evidence/opened-trace.py \
+        handover/chief-kit/redact.mjs handover/chief-kit/bucket-gitleaks.sh guardrails/leak-classes.sh lib/session-lane.sh lib/himmel-tmp.sh lib/go-gate.sh verify/paths.tsv; do
+        mkdir -p "scripts/$(dirname "$f")"; cp "$ROOT/scripts/$f" "scripts/$f"
+    done
+    cp "$ROOT/.gitleaks.toml" .gitleaks.toml
+    mkdir -p marketplace/plugins/himmel-ops/scripts
+    cp "$ROOT"/marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs marketplace/plugins/himmel-ops/scripts/
+    put scripts/x/run.sh 'echo hello'
+    git add -A; git commit -q -m "chore: base"; EB=$(git rev-parse HEAD)
+    git update-ref refs/remotes/origin/main "$EB"
+    : > "$SUITE/denylist"; printf 'canary-operator-name\ncanary-host\n' > "$SUITE/identity"
+    M="$SUITE/media"; mkdir -p "$M"
+    ( cd "$M" || exit 1
+        ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=1920x1080 -frames:v 1 -y shot.png \
+            && printf 'ffconcat version 1.0\nfile shot.png\nduration 0.125\nfile shot.png\nduration 0.125\nfile shot.png\n' > frames.ffconcat \
+            && ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i frames.ffconcat -c:v libx264 -pix_fmt yuv420p -r 8 -map_metadata -1 -metadata:s:v:0 encoder= -fflags +bitexact -flags:v +bitexact -bsf:v filter_units=remove_types=6 -movflags +faststart -y raw.mp4 \
+            && ffmpeg -y -v error -i raw.mp4 -c copy -map_metadata -1 -map_metadata:s:v -1 -metadata:s:v:0 encoder= -fflags +bitexact -movflags +faststart rec.mp4 ) || bad "E1 media fixtures"
+    printf '#!/usr/bin/env bash\nfor a; do last="$a"; done\ncp "%s/rec.mp4" "$last"\n' "$M" > "$M/ffmpeg"
+    printf '#!/usr/bin/env bash\nfor a; do case "$a" in --screenshot=*) shot="${a#--screenshot=}" ;; esac; done\ncp "%s/shot.png" "$shot"\n' "$M" > "$M/chromium"
+    chmod +x "$M/ffmpeg" "$M/chromium"
+    e1() {
+        local name="$1" line="$2" check="$3"
+        git reset -q --hard; git checkout -q --detach "$EB"; git clean -fdq
+        printf 'say() { echo %s; }\nsay\n' "$line" > scripts/x/run.sh
+        mkdir -p scripts/evidence/drivers/test
+        { printf '#!/usr/bin/env bash\n# evidence: the greeting is the same\n# not-shown: nothing else\n# size: 160x45\n# verify: refactor\n# mutate: scripts/x/run.sh::say() {\n'
+          printf 'out="$(bash scripts/x/run.sh 2>/dev/null)"\n%s\n' "$check"
+          printf 'echo "EVIDENCE-CLAIM holds"\n'; } > scripts/evidence/drivers/test/1.sh
+        git add -A; git commit -q -m "refactor: $name"
+        HEAD=$(git rev-parse HEAD); BASE="$EB"
+        git diff --name-status -M -z "$EB" "$HEAD" > "$NAMES"
+        printf 'refactor: [TEST-1] %s\n' "$name" > "$TITLEF"
+        E_GH="$SUITE/e1gh-$name"; mkdir -p "$E_GH"
+        printf '{"state":"OPEN","isCrossRepository":false,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"title":"refactor: [TEST-1] %s"}\n' "$EB" "$HEAD" "$name" > "$E_GH/pr.json"
+        rm -rf "$E/.git/evidence"
+        FINAL="$(python3 -I "$E/scripts/evidence/verify.py" --head "$HEAD" --base "$EB" --title-file "$TITLEF" --names "$NAMES" --anchor "$E" --proof-dir "$MIRROR" --profile rehearsal 2>"$SUITE/e1.err")"
+        REC=""
+        for s in before after; do
+            r="$HEAD"; [ "$s" = before ] && r="$EB"
+            o="$(HIMMEL_LEAK_DENYLIST="$SUITE/denylist" EVIDENCE_IDENTITY_EXTRA="$SUITE/identity" EVIDENCE_CHROMIUM="$M/chromium" EVIDENCE_FFMPEG="$M/ffmpeg" bash "$E/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side "$s" --ref "$r" --driver-ref "$HEAD" --pr 7 --slug fixture-org/fixture-repo --out "$SUITE/e1-$name/$s" --pin-ref HEAD --test-gh "$E_GH" 2>&1)"
+            REC="$REC$s=$?:$(printf '%s' "$o" | tail -n 1) "
+        done
+        BUILD="$(HIMMEL_LEAK_DENYLIST="$SUITE/denylist" EVIDENCE_IDENTITY_EXTRA="$SUITE/identity" EVIDENCE_STATE_DIR="$SUITE/e1state" node "$E/scripts/evidence/compose.mjs" build --ticket TEST-1 --pr 7 --slug fixture-org/fixture-repo --base "$EB" --head "$HEAD" --before "$SUITE/e1-$name/before" --after "$SUITE/e1-$name/after" --pin-ref HEAD 2>&1)"; BRC=$?
+    }
+    e1 good hello '[ "$out" = hello ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
+    if [[ $FINAL == "evidence TEST-1 pass "* && $REC == "before=0:"* && $REC == *" after=0:"* && $BRC -eq 0 ]]; then pass "E1 one refactor driver passes the final check, the recording and the build"; else bad "E1 good (final=$FINAL; rec=$REC; build=$BRC $(printf '%s' "$BUILD" | tail -n 3 | tr '\n' '|'); err=$(tail -n 3 "$SUITE/e1.err" | tr '\n' '|'))"; fi
+    e1 fake hallo '[ "$EVIDENCE_SIDE" = before ] || [ "$out" = hallo ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
+    if [[ $FINAL == "evidence TEST-1 fail "* && $REC == "before=1:EVIDENCE-REFUSED claim-mismatch"* ]]; then pass "E1 a behaviour change that skips its check on Before passes neither"; else bad "E1 fake (final=$FINAL; rec=$REC)"; fi
+    cd "$R" || exit 1
+else
+    echo "SKIP E1: sandbox, gitleaks or ffmpeg missing"
+fi
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ] && [ "$P" -gt 0 ]

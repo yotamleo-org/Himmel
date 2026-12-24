@@ -558,6 +558,55 @@ pair l2b "{$MJ}" "{$MJ}"
 OUT="$(node "$CMP" build --ticket TEST-1 --pr 12 --slug yotamleo-org/Himmel --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" --out "$OD" "${PIN[@]}" 2>&1)"; RC=$?
 OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
 if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$OUT2" = "EVIDENCE-GATE ok" ] && grep -q '"host": "yotamleo-org/himmel-evidence"' "$OD/manifest.json"; then pass "(l2) the gate passes the real-name bundle"; else bad "(l2) real-name bundle (rc=$RC/$RC2; got: $(printf '%s' "$OUT$OUT2" | head -3 | tr '\n' '|'))"; fi
+refdrv() {
+    local n="$1"; shift
+    { printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n'; printf '%s\n' "$@"; echo 'echo fixture'; } > "$FX/scripts/evidence/drivers/test/$n.sh"
+}
+refdrv 2 '# verify: refactor'
+refdrv 3 '# verify: refactor' '# verify: refactor'
+refdrv 4 ':' '# verify: refactor'
+refdrv 5 '# verify: fix'
+fg add -A && fg commit -q -m refactor-drivers
+HEAD40="$(fg rev-parse HEAD)"
+export FX_HEAD="$HEAD40"
+use_driver() {
+    export FX_DRIVER="scripts/evidence/drivers/test/$1.sh"
+    FX_BLOB="$(fg rev-parse "HEAD:$FX_DRIVER")"
+    export FX_BLOB
+}
+HOLD='"exit":0,"claim":"holds","transcript":"step one done\nEVIDENCE-CLAIM holds\n"'
+DIFF='"exit":0,"claim":"holds","transcript":"step two done\nEVIDENCE-CLAIM holds\n"'
+use_driver 2
+pair c1r "{$MJ,$HOLD}" "{$MJ,$HOLD}"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && grep -qF 'The driver held on both commits with the same output (exit 0)' "$OD/EVIDENCE.md" && grep -qF '![Before: the fixture claim holds]' "$OD/EVIDENCE.md" && ! grep -q 'does not hold\|EVIDENCE-CLAIM fails' "$OD/EVIDENCE.md"; then pass "C1 a refactor bundle whose sides both hold builds with the new words"; else bad "C1 build (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD" --test-mode --pin-ref HEAD
+vok "C1 the refactor bundle verifies"
+pair c2r "{$HOLD}" "{$DIFF}"
+cb "${PIN[@]}"
+refused "C2 build: both hold with different output is transcript-mismatch" 1 transcript-mismatch
+D="$SUITE/c2bundle"; rm -rf "$D"
+fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+vf "$D" --test-mode --pin-ref HEAD
+vrefused "C2 verify: both hold with different output is transcript-mismatch" 1 transcript-mismatch
+use_driver 5
+pair c3r "{$HOLD}" "{$HOLD}"
+cb "${PIN[@]}"
+refused "C3 build: a fix bundle whose Before holds is refused" 1 claim-mismatch
+D="$SUITE/c3bundle"; rm -rf "$D"
+fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+vf "$D" --test-mode --pin-ref HEAD
+vrefused "C3 verify: a fix bundle whose Before holds is refused" 1 claim-mismatch
+for row in "3|twice" "4|below the header"; do
+    use_driver "${row%%|*}"
+    pair c4r "{$HOLD}" "{$HOLD}"
+    cb "${PIN[@]}"
+    refused "C4 build: '# verify: refactor' ${row#*|} is header-invalid" 1 'header-invalid verify'
+    D="$SUITE/c4bundle"; rm -rf "$D"
+    fxj bundle "$D" "$BF" "$AF" "$SLUG" "$HOST" "$FX/$FX_DRIVER"
+    vf "$D" --test-mode --pin-ref HEAD
+    vrefused "C4 verify: '# verify: refactor' ${row#*|} is header-invalid" 1 'header-invalid verify'
+done
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
 else
