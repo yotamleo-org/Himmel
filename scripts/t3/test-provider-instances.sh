@@ -1450,6 +1450,22 @@ CODEX_HOME="$HOME/.t3/userdata/providers/codex/codex_design/shadow" T3_PI_PROFIL
 expect_eq "PIN15 a Codex thread's own CODEX_HOME is accepted and not handed to the Codex script" "$rc|$(sort -u "$T/codex-env")" "0|unset"
 cp "$T/codex.saved" "$REPO/scripts/codex/codex-profiles.sh"
 
+printf '#!/usr/bin/env bash\necho "${HIMMEL_PROFILE_GC_REF_FILES-unset}" >> %q\n[ "${2:-}" = --mcp-config ] || echo "/stable/h1/$1.json"\n' "$T/gc-env" > "$REPO/scripts/lanes/stub-5.sh"
+: > "$T/gc-env"
+pin_reset
+HIMMEL_PROFILE_GC_REF_FILES="" PI_STUB=5 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
+expect_eq "PIN16 an empty reference list is not handed to the collector's caller" "$rc|$(sort -u "$T/gc-env")" "0|unset"
+
+mkdir -p "$REPO/handovers" "$AC/away/handovers"; : > "$AC/away/handovers/.context-defaults-off"
+git init -q "$AC/away" || bad "cannot build the caller's checkout"
+AC7="$T/ac7.json"
+for d in "$REPO" "$AC/away" "$AC/handover-on"; do
+    printf '%s' "$AC_INST" > "$AC7"
+    ( cd "$d" && with_registry "$AC/registry.json" env -u HANDOVER_DIR T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
+    expect_eq "PIN17 from ${d##*/} the primary checkout's context switch counts" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
+done
+rmdir "$REPO/handovers"
+
 pin_reset
 T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 cp "$PF" "$T/c1.json"

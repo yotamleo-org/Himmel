@@ -278,7 +278,7 @@ link path named on stderr, nothing written): the script fails closed rather than
 replace the link, so point `--settings-file` at the real file. `himmel-update`'s
 `t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
 `T3_PI_EMPTY_OK` unset, so those three, exported in the caller's shell, never reach the live sync.
-Every other variable below reaches the script and is refused there. The live T3 settings file is fenced by `block-edit-live-settings`, so
+Every other variable in the table below is refused there when it holds any other value. The live T3 settings file is fenced by `block-edit-live-settings`, so
 an agent applies it only through the update step:
 
 ```bash
@@ -290,7 +290,8 @@ idempotent, and also runs at the end of every full `himmel-update.sh`.
 
 ## Inputs it takes only from the primary checkout
 
-The script writes what the primary checkout's files define, whatever the caller exports. It finds
+The script writes what the primary checkout's files define, whatever the caller exports in the
+variables of the table below; those under "Read as given" still count. It finds
 that checkout from its own tree: a tree with no `.git` (a release install) is its own; otherwise it
 is the parent of the git common directory, read with no caller environment. From a linked worktree
 it then runs the primary checkout's resolver, registry, Antigravity and Codex scripts, never the
@@ -322,21 +323,25 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 | `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
 | `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
 | `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
-| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home (no home is then refreshed under it, and no child sees it) |
+| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: a folder under `$HOME/.himmel/codex-profiles`, or one named `userdata/providers/codex/codex_*` (no home is then refreshed under it, and no child sees it) |
 
 `$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
 dropped before any child runs, and no child reads a global or system git config file.
 
 Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
 `T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
-(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch).
+(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; unset, it is the
+primary checkout's `handovers`, not the caller's folder).
+
+An account that moved its Codex home or its himmel config folder gets rc 2 from this script, so
+the `t3_providers` step cannot run there.
 
 Not covered: a caller that edits the code it runs, or sets a variable that makes bash, node or the
 loader run other code (`PATH`, `NODE_OPTIONS`, `BASH_ENV`).
 
 ## Test
 
-`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN15`, `C1` and `C2`).
+`bash scripts/t3/test-provider-instances.sh` (fixture checkouts only; the Codex rows are `CX1`-`CX8` and `CXR1`-`CXR9`, the primary-checkout rows are `PIN1`-`PIN17`, `C1` and `C2`).
 
 The chief-thread scripts (`t3-send.sh`, `chief-threads-check.sh`) are
 described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests

@@ -154,7 +154,7 @@ pin HIMMEL_PROFILE_GC_REF_FILES "" "the collector's own default"
     || refuse CODEX_HOME "its default, .codex under HOME, or a Codex thread's own home, which it never hands on"
 [ "$REFUSED" = 0 ] || exit 2
 
-unset CODEX_HOME
+unset CODEX_HOME HIMMEL_PROFILE_GC_REF_FILES
 for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 HIMMEL_REPO="$P"
 HERE="$P/scripts/t3"
@@ -541,7 +541,7 @@ AC_BLOCK="$(node "$HERE/../lanes/plugin-profiles.mjs" --t3-autocompact 2>&1)" \
 AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
 AC_ON=0
 # shellcheck source=scripts/lib/context-defaults.sh
-if . "$HERE/../lib/context-defaults.sh" && context_defaults_enabled; then AC_ON=1; fi
+if . "$HERE/../lib/context-defaults.sh" && (cd "$P" && context_defaults_enabled); then AC_ON=1; fi
 # shellcheck disable=SC2016
 AC_JQ='
   def listed($list): ltrimstr("claudeAgent_") | [., rtrimstr("_relay")] | any(. as $n | $list | index($n) != null);
