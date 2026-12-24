@@ -2,7 +2,7 @@
 # evidence: The test of a judge call that runs out of time passes when the call needs 5 seconds longer to reserve its money, and fails when the reservation is not settled afterwards.
 # not-shown: a real busy machine, and the other rows of the suite, which runs under https://nodejs.org/api/test.html
 # verify: fix
-# mutate: scripts/api-lane/judge-call.test.mjs::until [ -e "$STUB_LOG" ]; do
+# mutate: scripts/api-lane/judge-call.test.mjs::[ -e "$STUB_LOG" ] && break
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -455,8 +455,8 @@ function limitEndsOnceClaudeRuns(f, limit) {
   const sleep = spawnSync('bash', ['-c', 'type -P sleep'], { encoding: 'utf8' }).stdout.trim();
   mkdirSync(bin);
   writeFileSync(join(bin, 'sleep'), `#!/bin/bash
-[ "$1" = ${limit} ] || exec ${sleep} "$@"
-until [ -e "$STUB_LOG" ]; do ${sleep} 0.05; done
+[ "$1" = ${limit} ] || exec '${sleep}' "$@"
+for _ in {1..2400}; do [ -e "$STUB_LOG" ] && break; '${sleep}' 0.05; done
 `, { mode: 0o700 });
   return { PATH: `${bin}:${process.env.PATH}`, QMD_KILL_GRACE_SECS: '60' };
 }
