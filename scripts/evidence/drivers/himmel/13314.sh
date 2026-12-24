@@ -23,9 +23,9 @@ unset SUITE_SANDBOX GITHUB_ACTIONS HIMMEL_TEST_FIXTURE
 . scripts/lib/suite-bwrap.sh || fail "the library does not load"
 
 echo "1. the sandbox arguments, with a /home of plain folders"
-mkdir -p "$scratch/home/user"
+mkdir -p "$scratch/homes/user"
 # shellcheck disable=SC2329  # the library calls it
-args=$(_sb_bwrap_bin() { echo /usr/bin/bwrap; }; _sb_sysdir() { if [ "$1" = home ]; then echo "$scratch/home"; else echo "/$1"; fi; }; cd "$REPO_ROOT" && _suite_bwrap_build "$REPO_ROOT/test-plain.sh" >/dev/null 2>&1 && printf '%s ' "${SUITE_BWRAP_ARGV[@]}")
+args=$(_sb_bwrap_bin() { echo /usr/bin/bwrap; }; _sb_sysdir() { if [ "$1" = home ]; then echo "$scratch/homes"; else echo "/$1"; fi; }; cd "$REPO_ROOT" && _suite_bwrap_build "$REPO_ROOT/test-plain.sh" >/dev/null 2>&1 && printf '%s ' "${SUITE_BWRAP_ARGV[@]}")
 [ -n "$args" ] || fail "the library built no arguments"
 case "$args" in *"--ro-bind / / "*) fail "the host's root is still bound as the sandbox root" ;; esac
 case "$args" in *"--ro-bind-try /usr /usr "*) echo "   /usr is bound read-only" ;; *) fail "/usr is not bound read-only" ;; esac
