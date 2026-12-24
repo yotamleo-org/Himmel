@@ -415,6 +415,10 @@ python3 "$SUT" "$WORK/wtfail.json" --base 4ccb59d --chief BZ --bucket "$WORK/b2"
 mkdir -p "$WORK/b3"; : > "$WORK/b3/launch-N901.sh"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/coll.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'launch-N901.sh already exists' "$WORK/coll.err" && [ ! -s "$WORK/b3/launch-N901.sh" ] && ! ls "$WORK/b3"/*.md >/dev/null 2>&1 && pass "an existing launcher is refused before anything is written" || fail "launcher collision rc=$rc"
+grep -qF "$WORK/b3/launch-N901.sh already exists" "$WORK/coll.err" && pass "the refusal names the top-level launcher it found" || fail "top-level collision message: $(cat "$WORK/coll.err")"
+mkdir -p "$WORK/b3a/archive/2026-11"; : > "$WORK/b3a/archive/2026-11/launch-N901.sh"
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3a" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/arch.err"; rc=$?
+[ "$rc" = 1 ] && grep -qF "$WORK/b3a/archive/2026-11/launch-N901.sh already exists" "$WORK/arch.err" && pass "the refusal names the archived launcher it found" || fail "archived collision rc=$rc: $(cat "$WORK/arch.err")"
 
 if [ "$(id -u)" = 0 ]; then
     echo "SKIP unwritable launch folder row (root writes anywhere)"
