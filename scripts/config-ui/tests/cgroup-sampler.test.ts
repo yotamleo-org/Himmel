@@ -319,6 +319,10 @@ linux("pruning a 14 day history stays inside a small fixed memory budget", () =>
   console.log(`prune of 20165 rows (${text.length} bytes): VmHWM ${kb.before} kB before, ${kb.after} kB after`);
   expect(readFileSync(h.samples, "utf8").split("\n").length - 1).toBe(20_160);
   expect(kb.after - kb.before).toBeLessThan(8 * 1024);
+  if (process.env.GITHUB_ACTIONS !== "true" && kb.before > 40 * 1024) {
+    console.log(`cannot judge the 48 MiB limit here: bun alone already stands at ${kb.before} kB; GitHub checks it in full`);
+    return;
+  }
   expect(kb.after).toBeLessThan(48 * 1024);
 }, 60_000);
 
