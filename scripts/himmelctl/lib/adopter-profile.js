@@ -683,7 +683,6 @@ function sessionEndScriptPath(command, projectDir) {
   else if (single) script = single[1];
   else if (bare) script = expand(bare[0].replace(/^~(?=\/)/, '$HOME'));
   if (!known || !script) return '';
-  if (process.platform === 'win32') script = script.replace(/^\/([A-Za-z])\//, '$1:/');
   if (path.isAbsolute(script)) return script;
   return projectDir ? path.join(projectDir, script) : '';
 }
