@@ -17,7 +17,7 @@ while IFS= read -r v; do unset "$v"; done < <(env | sed -n 's/^\(GIT_[A-Z0-9_]*\
 unset INVOCATION_ID
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/gitconfig" HOME="$w/u"
 { git config --global user.name fixture && git config --global user.email fixture; } || fail "no fixture identity"
-export UNGUARDED_LAUNCH_OK=1 HIMMELCTL_CACHE_DIR="$w/cache" HANDOVER_REGISTRY="$w/no-registry.json" BRIDGE_ROOT="$w/bridge"
+export HIMMELCTL_CACHE_DIR="$w/cache" HANDOVER_REGISTRY="$w/no-registry.json" BRIDGE_ROOT="$w/bridge"
 export HIMMEL_TEST_FIXTURE=1 HIMMEL_RELEASE_STATE_DIR="$w/releases" HIMMEL_CONFIG_DIR="$w/config" TICKET_STATUS_STATE_DIR="$w/tickets"
 export HIMMEL_STATE_DIR="$w/state" HANDOVER_DIR="$w/handovers"
 printf '[]\n' > "$w/no-prs.json"
