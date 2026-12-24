@@ -1727,6 +1727,7 @@ rulings_report_paragraph() {
 
 rulings_inbox_paragraph() {
     local files head="Handed in as the operator's words, not checked yet"
+    [ -d "$1/specs/decisions/inbox" ] || return 0
     files="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown, rulings-inbox.sh list failed\n' "$head"; return 0; }
     [ -n "$files" ] || return 0
     printf '%s: %s\n' "$head" "$(printf '%s\n' "$files" | wc -l | tr -d ' ')"
