@@ -25,8 +25,9 @@ for chief in ownerchief newerchief; do
 done
 touch -t 202001010000 "$b/ownerchief.md"
 
-doc="$tmp/handovers/DEMO-11927-N1-t3-demo-2026-12-24.md"
-printf '# DEMO-11927 - a T3 thread bound to the chief - worker N1 (t3)\n\n> **Writes:** a.sh\n\n## Results (newest at the bottom)\n' >"$doc"
+key=DEMO-11927
+doc="$tmp/handovers/$key-N1-t3-d.md"
+printf '# %s - a T3 thread bound to the chief - worker N1 (t3)\n\n> **Writes:** a.sh\n\n## Results\n' "$key" >"$doc"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n' "$doc" >"$tmp/handovers/ownerchief.fleet.json"
 
 # shellcheck disable=SC2016
