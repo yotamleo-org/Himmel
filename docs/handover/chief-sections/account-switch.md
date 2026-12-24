@@ -6,19 +6,15 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 An account switch is a machine-level login: one active Claude account per
 machine, so it changes the subscription usage budget every worker and chief draws on,
-not any routing. Do it at a boundary, in this order.
+not any routing. Do it in this order.
 
-**1. Before the switch, bring the workers to a boundary.** Let each worker reach a
-milestone (`READY`, `FINDING`, `RESOLVED`) or `WRAPPED`; do not switch mid-turn on
-a deep-context worker. The cost is not yet measured: the prompt-cache audit
-([`../internals/prompt-cache.md`](../../internals/prompt-cache.md), row 11) marks
-"an account switch rewrites the full prefix of running sessions" **UNVERIFIED**.
-Its live run L5 was a weekly usage budget reset on the *same* account, not a switch: 2
-sessions kept their prefix, 0 invalidated, 0 compacted (a chief reading about
-318k tokens from cache stayed warm). So a real switch is still untested. If it
-does invalidate, expect each live session to re-pay its whole prefix, which is
-why a worker parked at a boundary is cheaper than one switched mid-turn. Record what
-you see (re-run `invalidation --event <switch ISO>` from that doc's "Re-run").
+**1. Before the switch: nothing.** Nobody winds down, parks or hands over. A running
+Claude thread is expected to use the new account from one of its next turns. A terminal
+session did so in a test; for T3 threads it is not measured yet. The check in step 5 shows
+that work goes on, not which account pays. What a switch costs in prompt cache is not measured either
+([`../internals/prompt-cache.md`](../../internals/prompt-cache.md), row 11).
+
+A thread that **reached the limit** does not come back by itself. Step 5 finds it.
 
 **2. Decide every scheduled resume.** List the jobs, find the `HIMMEL-Resume-*` ones
 (`at -c <job-id>` shows the marker), and keep or cancel each: one scheduled for the
@@ -31,8 +27,8 @@ atrm <job-id>
 
 `auto-arm-on-cap.sh` reschedules a resume on the next tool call once any window is at
 or above `AUTO_ARM_THRESHOLD` (default 90 %) and none exists, so an `atrm` made
-early can be undone before you finish. **Cancel last:** after the workers are
-parked and as the final action of the session, or from a plain terminal.
+early can be undone before you finish. **Cancel last:** right before the
+login, or from a plain terminal.
 
 **3. After the switch, refresh the usage cache.** The cache is stamped with the
 account that wrote it; `usage-preflight.sh` forces a re-derive when the stamp
@@ -92,5 +88,74 @@ An explicit ceiling still controls `five_hour`; either usage budget at 100 refus
 so no launch starts on extra usage. Plain `set` replaces it with a one-window weekly budget override;
 `clear` disables it. Agents must never run either form of `set`.
 
-The Done-when for this change needs the operator to walk this once at a real
-switch and record the result (and the cache-probe verdict from step 1) in the PR.
+**5. Continue what the limit stopped.** After the login the operator sends one
+message to the top chief's thread, for example "switched". If the answer is the limit message
+again, the thread still uses the old login: send it once more after three minutes, because T3
+ends an idle process after two. If that is refused too, use "When the chief cannot do it" below.
+
+The chief does step 3 first, because some launch checks still read the old account's numbers
+until then. Then it runs `atq` once more: a session can schedule a resume again between step 2
+and the refresh. Decide each new `HIMMEL-Resume-*` job as in step 2. Then list the stopped
+Claude threads and keep this first list for the check. Run it in the primary checkout, the first
+line of `git worktree list`; a worktree made earlier may not have the script:
+
+```bash
+bash scripts/t3/limit-stopped.sh
+```
+
+The list looks back 24 hours. If the limit was reached earlier, add `--hours <n>`, here and in the
+message below.
+
+`newest_run` in the last line must not be older than the message that started your present run, since
+that run is in the list's data. If it is older, or if `T3_CTX_DB` (without it, `T3CODE_HOME`) names
+another T3 home than yours, the list is not yours: do not trust it, and say so.
+
+The first field says what to do. Send with `t3_thread_send`:
+
+| Row | What to do |
+|---|---|
+| `direct` | Send the message below to this thread. |
+| `parent` | Send the message below to its parent, the third field, once for all its helpers. If that is your own thread, write to those helpers yourself. |
+| `later` | Nothing now. Its parent is stopped too, is in the list and handles it. Only a `pending` parent gets no message: run the list again at the check below, and if this row is a `parent` or `direct` row by then, do what that row says. |
+| `closed` | Do not write to it. T3 closes a stopped helper within seconds, and a person can close one too; the list cannot tell which. Tell its parent, if that is open, has not had the message yet and is not a `later` row (then its own parent writes to it) or a `pending` row (then T3 starts it; decide at the check below); without a parent, read the thread and decide. |
+| `check` | Read the thread. Do not send because of this row alone. A helper is `check` too when its parent is: decide about both together. |
+| `pending` | Nothing now. T3 starts the message that is queued there. If it is still `pending` at the check below, read the thread and decide. |
+
+> The account was switched. Continue where you stopped. Run
+> `bash <primary checkout>/scripts/t3/limit-stopped.sh`.
+> The rows whose third field is your thread id are your helpers, and only you write to them.
+> Continue a `parent` row that you still need. Continue a `closed` row only if you know that you
+> did not close or replace it. Send a helper that has helpers of its own this same message.
+
+Replace `<primary checkout>` with its absolute path before you send. The receiver may work in an
+older worktree or in another repository.
+
+After a limit T3 holds back the messages that were waiting in a thread. Such a thread is not
+`pending`; your message starts it. Held messages from agents follow after that run has completed.
+One that a person wrote stays held until a person sends a message from the T3 window or the app.
+
+**One sender, one message for each failed run.** The top chief writes to `direct` rows and to
+parents, a parent writes to its own helpers. Run the list again right before you send, and note the
+thread id and the failed run (`r<n>`, the fourth field). Send again only when another run
+of that thread (a different `r<n>`) failed after your message.
+
+A continued thread keeps its id, name, brief, settings and history. A message opens a closed
+helper again.
+
+**Check.** Note at the start which Claude threads are running. After ten minutes look up each id of
+the first list, and each of those running threads, in its own history (`t3_thread_read`). A row
+that is gone proves nothing: the thread may have been stopped, failed in another way or grown too
+old for the list. Write one of these for each id into your Results: completed or running since the
+login, refused again, ended in another way, or not resolved, with the reason. This shows that work
+goes on. It does not show which account paid for it. Only counts go on a ticket, never ids or labels.
+
+**When the chief cannot do it.** A chief that is refused twice cannot run anything, and a chief
+may not write to every maintainer thread: a hook refuses the send. Do not look for another way
+around that refusal; put the thread in your Results as blocked. The operator then runs the list in a
+terminal and types the message in the T3 window of each `direct` thread and of each parent. A thread
+with background work can keep its old process for up to four hours; if it is refused twice, note it
+as blocked and go on with the others.
+
+The list covers the Claude threads of one T3 home. A chief in a terminal is not in it: type
+`continue` in its window. Codex and Antigravity have their own accounts, and this switch does
+not touch them.
