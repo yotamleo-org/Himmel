@@ -43,7 +43,7 @@
 # operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
 #
 # Usage:
-#   bash scripts/uninstall.sh [--dry-run] [--yes]
+#   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
 #        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
 #        [--skip-hooks] [--skip-settings]
 #
@@ -57,7 +57,7 @@
 #
 # Flags:
 #   --dry-run              Print actions instead of running them.
-#   --yes                  Skip the confirmation prompt.
+#   --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
 #   --purge-state          ALSO remove operator state: the telegram channel dir
 #                          (bot token + access.json) and the bridge state.
 #                          Without it that state is kept (the conservative
@@ -121,6 +121,7 @@ IS_STANDALONE_BUNDLE=0
 
 DRY_RUN=0
 YES=0
+ASK_SEARCH_TOOL=0
 KEEP_TELEGRAM_STATE=0
 PURGE_STATE=0
 KEEP_BACKUPS=0
@@ -134,6 +135,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)             DRY_RUN=1 ;;
     --yes)                 YES=1 ;;
+    --ask-search-tool)     ASK_SEARCH_TOOL=1 ;;
     --keep-telegram-state) KEEP_TELEGRAM_STATE=1 ;;
     --purge-state)         PURGE_STATE=1 ;;
     --keep-backups)        KEEP_BACKUPS=1 ;;
@@ -2930,7 +2932,8 @@ _QMD_FORK_BUILD_ALLOWLIST="node_modules dist"
 
 qmd_fork_removal_confirmed() {
   local _ans=""
-  [ "$YES" -ne 1 ] && [ "$_TTY_FD8" -eq 1 ] || return 1
+  [ "$YES" -ne 1 ] || [ "$ASK_SEARCH_TOOL" -eq 1 ] || return 1
+  [ "$_TTY_FD8" -eq 1 ] || return 1
   printf '  Remove the qmd search tool himmel installed at %s? Your search index stays. [y/N] ' "$1"
   read -r _ans <&8 || { _ans=""; echo ""; }
   case "$_ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
@@ -3007,8 +3010,13 @@ EOF
     prov_read_outcome kept "$u" "not-confirmed"
     return 0
   fi
-  qmd_fork_removal_confirmed "$resolved" || { echo "  kept: $resolved (not confirmed)"; prov_read_outcome kept "$u" "not-confirmed"; return 0; }
+  qmd_fork_removal_confirmed "$resolved" || {
+    echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it."
+    prov_read_outcome kept "$u" "not-confirmed"
+    return 0
+  }
   if guarded run rm -rf -- "$resolved"; then
+    _QMD_FORK_REMOVED=1
     echo "  removed: $resolved (qmd fork checkout)"
     prov_read_outcome removed "$u" "$reason"
   else
@@ -3016,6 +3024,13 @@ EOF
     fail_step "qmd-fork ledger remove: $resolved"
     prov_read_outcome failed "$u" "step-failed"
   fi
+}
+
+qmd_fork_kept_hint() {
+  local fork_dir
+  fork_dir="$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"
+  [ -d "$fork_dir" ] || return 0
+  echo "  kept: $fork_dir. To be asked whether to remove the search tool, run (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state"
 }
 
 qmd_fork_server_pids() {
@@ -3101,6 +3116,21 @@ qmd_unwire_global_symlink() {
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
+  if [ "$_QMD_FORK_REMOVED" -ne 1 ]; then
+    local fork target
+    fork="$(_qmd_fork_dir)"
+    target="$(_qmd_canonical_dir "$cur_target" 2>/dev/null)" || target="$cur_target"
+    case "$target/" in
+      "$fork"/*|"$(_qmd_canonical_dir "$fork" 2>/dev/null || printf '%s' "$fork")"/*)
+        if [ "$DRY_RUN" -eq 1 ]; then
+          echo "DRY: would remove $path only if the qmd checkout is removed"
+        else
+          echo "  kept: $path (the qmd global symlink into the checkout, which was not removed)"
+        fi
+        prov_read_outcome kept "$u" "checkout-kept"
+        return 0 ;;
+    esac
+  fi
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
@@ -3126,6 +3156,7 @@ echo "[qmd] provenance-recorded qmd install:"
 # shellcheck source=lib/qmd-bin.sh
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 _qmd_stub_unit=""
+_QMD_FORK_REMOVED=0
 if [ "$LEDGER_OK" -eq 1 ]; then
   _qmd_units=$(prov_read_units --row qmd-fork)
   while IFS= read -r _u; do
@@ -3143,12 +3174,22 @@ EOF
       file)
         if printf '%s' "$_u" | jq -e '(.ops // []) | index("create")' >/dev/null 2>&1; then
           [ "$HALTED" -eq 0 ] && qmd_stop_server "$_u"
-          [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_fork_checkout "$_u"
+          if [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd"; then
+            qmd_unwire_fork_checkout "$_u"
+          else
+            qmd_fork_kept_hint "$_u"
+          fi
         else
           _qmd_stub_unit="$_u"
         fi ;;
-      symlink) [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_global_symlink "$_u" ;;
     esac
+  done <<EOF
+$_qmd_units
+EOF
+  while IFS= read -r _u; do
+    [ -n "$_u" ] || continue
+    [ "$(printf '%s' "$_u" | jq -r '.kind // ""')" = "symlink" ] || continue
+    [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd" && qmd_unwire_global_symlink "$_u"
   done <<EOF
 $_qmd_units
 EOF

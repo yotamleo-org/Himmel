@@ -87,7 +87,8 @@ check "RED20b: the kept checkout is named" \
   "$(printf '%s\n' "$out20b" | grep -c -F "kept: $CASE_QMD_FORK_DIR (not confirmed)")" "1"
 check "RED20b: the report counts it as skipped" \
   "$(printf '%s\n' "$out20b" | grep -c 'skipped .*not-confirmed 1')" "1"
-check "RED20b: --purge-state removes the global symlink" "$([ -L "$GLOBAL_DIR20B" ] && echo yes || echo no)" "no"
+check "RED20b: a kept checkout keeps its global symlink" "$(readlink "$GLOBAL_DIR20B" 2>/dev/null)" "$CASE_QMD_FORK_DIR"
+check "RED20b: the kept symlink is named" "$(printf '%s\n' "$out20b" | grep -c -F "kept: $GLOBAL_DIR20B (")" "1"
 check "RED20b: --purge-state never calls qmd collection remove" \
   "$(cat "$CASE_DIR/qmd.log" 2>/dev/null | grep -c 'collection remove')" "0"
 check "RED20b: the collection is named as kept" "$(printf '%s\n' "$out20b" | grep -c -F "$KEPT_INDEX")" "1"
@@ -861,6 +862,182 @@ for _c in "plain:--dry-run" "yes:--dry-run --yes"; do
     "$(printf '%s\n' "$out38" | grep -c -F "DRY: would ask before removing $CASE_QMD_FORK_DIR")" "1"
   check "RED38e $_l: dry run asks nothing" "$(_red38_asked "$out38")" "0"
 done
-unset out38 rc38 _c _l _red38_args
+unset out38 rc38 _c _l
+
+echo "==== RED39: himmelctl asks, every kept checkout is named, the global symlink follows the checkout ===="
+CTL_REPO="$SUITE_TMP/ctl-repo"; mkdir -p "$CTL_REPO/scripts"
+printf '#!/usr/bin/env bash\nexec bash %q "$@" --skip-tasks --skip-plugins --skip-hooks\n' \
+  "$repo_root/scripts/uninstall.sh" > "$CTL_REPO/scripts/uninstall.sh"
+Q39='Remove the qmd search tool himmel installed at'
+ADVICE39='To remove the search tool yourself, delete this folder; your search index is not in it.'
+HINT39='To be asked whether to remove the search tool, run'
+_type39() {
+  local i=0
+  until grep -q -F -- "$2" "$1" 2>/dev/null || [ "$i" -ge 60 ]; do sleep 1; i=$((i + 1)); done
+  sleep 1
+  printf '%s\n' "$3"
+}
+_tty39() {
+  local o="$CASE_DIR/tty39.out" rc
+  : > "$o"
+  { set -- "${ASK39[@]}"; while [ $# -ge 2 ]; do _type39 "$o" "$1" "$2"; shift 2; done; sleep 2; } | {
+    if script --version >/dev/null 2>&1; then
+      script -qefc "$(printf '%q ' "${CMD39[@]}")" /dev/null > "$o" 2>&1
+    else
+      script -q /dev/null "${CMD39[@]}" > "$o" 2>&1
+    fi
+  }
+  rc=$?
+  tr -d '\r\004\010' < "$o"
+  return "$rc"
+}
+run_ctl39() {
+  # shellcheck disable=SC2329 # run_uninstall calls it
+  ( _run_uninstall_inner() {
+      CMD39=(node "$repo_root/scripts/himmelctl/bin.js" uninstall "$@")
+      if [ "${#ASK39[@]}" -gt 0 ]; then _tty39; else "${CMD39[@]}" </dev/null 2>&1; fi
+    }
+    export HIMMELCTL_REPO_ROOT="$CTL_REPO" HIMMELCTL_BIN_DIR="$CASE_DIR/.local/bin"
+    run_uninstall "$@" )
+}
+_red39_link() {
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  LINK39="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+  mkdir -p "$(dirname "$LINK39")"
+  ln -s "$CASE_QMD_FORK_DIR" "$LINK39"
+  prov_record create symlink "$LINK39" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+}
+_red39_seed() {
+  new_case "$1"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  _red_seed_git_fork "$CASE_QMD_FORK_DIR"
+  ( prov_begin --writer install.sh -- "seed-$1" >/dev/null
+    [ "${2:-}" != link-first ] || _red39_link
+    prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    [ "${2:-}" = link-first ] || _red39_link
+    prov_record register collection - --unit qmd-vault --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  LINK39="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+}
+_has39() { printf '%s\n' "$1" | grep -c -F -- "$2"; }
+_link39() { [ -L "$LINK39" ] && echo yes || echo no; }
+_norem39() { check "RED39 $1: qmd collection remove is never called" "$(cat "$CASE_DIR/qmd.log" 2>/dev/null | grep -c 'collection remove')" "0"; }
+_named39() {
+  check "RED39 $1: the checkout stays" "$(_red38_there)" "yes"
+  check "RED39 $1: its symlink stays" "$(_link39)" "yes"
+  check "RED39 $1: the checkout is named with the way to remove it" \
+    "$(_has39 "$2" "kept: $CASE_QMD_FORK_DIR (not confirmed). $ADVICE39")" "1"
+  check "RED39 $1: the symlink is named" "$(_has39 "$2" "kept: $LINK39 (")" "1"
+}
+
+for _o in file-first link-first; do
+  _red39_seed "red39a-$_o" "$_o"
+  ASK39=('Proceed? [y/N]' y "$Q39" y)
+  out39=$(run_ctl39 --purge-state); rc39=$?
+  check "RED39a $_o: exit status" "$rc39" "0"
+  check "RED39a $_o: himmelctl asks" "$(_has39 "$out39" "$Q39 $CASE_QMD_FORK_DIR?")" "1"
+  check "RED39a $_o: y then y removes the checkout" "$(_red38_there)" "no"
+  check "RED39a $_o: and its symlink" "$(_link39)" "no"
+  _norem39 "a $_o"
+done
+
+for _c in "n:n" "empty:" "eof:"$'\004'; do
+  _l="${_c%%:*}"
+  _red39_seed "red39b-$_l" link-first
+  ASK39=('Proceed? [y/N]' y "$Q39" "${_c#*:}")
+  out39=$(run_ctl39 --purge-state); rc39=$?
+  check "RED39b $_l: exit status" "$rc39" "0"
+  check "RED39b $_l: asked once" "$(_has39 "$out39" "$Q39")" "1"
+  _named39 "b $_l" "$out39"
+  _norem39 "b $_l"
+done
+
+_red39_seed red39c-pipe
+ASK39=()
+out39=$(run_ctl39 --yes --purge-state); rc39=$?
+check "RED39c no terminal: exit status" "$rc39" "0"
+check "RED39c no terminal: no question" "$(_has39 "$out39" "$Q39")" "0"
+_named39 "c no terminal" "$out39"
+_norem39 "c no terminal"
+_red39_seed red39c-tty
+ASK39=('derived:' y)
+out39=$(run_ctl39 --yes --purge-state); rc39=$?
+check "RED39c --yes at a terminal: exit status" "$rc39" "0"
+check "RED39c --yes at a terminal: no question" "$(_has39 "$out39" "$Q39")" "0"
+_named39 "c --yes at a terminal" "$out39"
+_red39_seed red39c-refused
+ASK39=()
+out39=$(run_ctl39 --purge-state); rc39=$?
+check "RED39c no terminal, no --yes: refused" "$rc39" "2"
+check "RED39c no terminal, no --yes: nothing removed" "$(_red38_there)$(_link39)" "yesyes"
+
+_red39_seed red39d
+ASK39=('Proceed? [y/N]' y)
+out39=$(run_ctl39); rc39=$?
+check "RED39d without --purge-state: exit status" "$rc39" "0"
+check "RED39d without --purge-state: no question" "$(_has39 "$out39" "$Q39")" "0"
+check "RED39d without --purge-state: the checkout and symlink stay" "$(_red38_there)$(_link39)" "yesyes"
+check "RED39d without --purge-state: named" "$(_has39 "$out39" "kept: $CASE_QMD_FORK_DIR. $HINT39")" "1"
+_norem39 d
+cmd39="$(printf '%s\n' "$out39" | tr -d '\r' | sed -n 's/^.*(it also removes operator state): //p')"
+check "RED39d the printed command names this run's uninstall.sh" "$(_has39 "$cmd39" "bash $(printf '%q' "$repo_root/scripts/uninstall.sh") --purge-state")" "1"
+ASK39=('Proceed? [y/N]' y "$Q39" y)
+# shellcheck disable=SC2329 # run_uninstall calls it
+out39=$( _run_uninstall_inner() { CMD39=(env bash -c "$cmd39 --skip-tasks --skip-plugins --skip-hooks"); _tty39; }
+         run_uninstall ); rc39=$?
+check "RED39d printed command: exit status" "$rc39" "0"
+check "RED39d printed command: asks" "$(_has39 "$out39" "$Q39")" "1"
+check "RED39d printed command: y removes the checkout and symlink" "$(_red38_there)$(_link39)" "nono"
+
+_red39_seed red39e
+out39=$(run_uninstall --yes --ask-search-tool "${_red38_args[@]}"); rc39=$?
+check "RED39e --ask-search-tool without a terminal: exit status" "$rc39" "0"
+check "RED39e --ask-search-tool without a terminal: no question" "$(_has39 "$out39" "$Q39")" "0"
+_named39 "e --ask-search-tool without a terminal" "$out39"
+
+for _c in "purge:--purge-state" "plain:"; do
+  _l="${_c%%:*}"
+  new_case "red39f-$_l"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  _red_seed_git_fork "$CASE_QMD_FORK_DIR"
+  ( prov_begin --writer install.sh -- "seed-red39f-$_l" >/dev/null
+    prov_record noop file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+      --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --scope machine --class code \
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=true >/dev/null
+    prov_end ok >/dev/null )
+  ASK39=('Proceed? [y/N]' y)
+  # shellcheck disable=SC2086 # empty means no flag
+  out39=$(run_ctl39 ${_c#*:}); rc39=$?
+  check "RED39f $_l: not installed by himmel: exit status" "$rc39" "0"
+  check "RED39f $_l: no question" "$(_has39 "$out39" "$Q39")" "0"
+  check "RED39f $_l: stays" "$(_red38_there)" "yes"
+  check "RED39f $_l: no advice to remove it" "$(_has39 "$out39" 'delete this folder')$(_has39 "$out39" "$HINT39")" "00"
+done
+
+_red39_seed red39g
+DEST39="$CASE_DIR/cwd/scripts/red39g.sh"
+seed_modified_unit "$DEST39"
+ASK39=('Proceed? [y/N]' y "$Q39" n)
+out39=$(run_ctl39 --purge-state); rc39=$?
+check "RED39g a file changed since install: exit status" "$rc39" "2"
+check "RED39g the run says it refused to purge" "$(_has39 "$out39" "refusing --purge-state")" "1"
+check "RED39g no keep/restore question" "$(_has39 "$out39" '[k]eep')" "0"
+check "RED39g the search tool question still comes" "$(_has39 "$out39" "$Q39")" "1"
+check "RED39g the changed file is left alone" "$(cat "$DEST39")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
+
+_red39_seed red39h
+printf 'edited by the user\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
+ASK39=('Proceed? [y/N]' y)
+out39=$(run_ctl39 --purge-state); rc39=$?
+check "RED39h changed checkout: exit status" "$rc39" "0"
+check "RED39h changed checkout: never asked" "$(_has39 "$out39" "$Q39")" "0"
+check "RED39h changed checkout: stays with its symlink" "$(_red38_there)$(_link39)" "yesyes"
+check "RED39h changed checkout: keeps its reason line" "$(_has39 "$out39" "kept: $CASE_QMD_FORK_DIR (user-modified: uncommitted changes)")" "1"
+check "RED39h changed checkout: no advice to delete it" "$(_has39 "$out39" 'delete this folder')" "0"
+unset out39 rc39 cmd39 ASK39 CMD39 LINK39 DEST39 _c _l _o _red38_args
 
 uninstall_prov_finish

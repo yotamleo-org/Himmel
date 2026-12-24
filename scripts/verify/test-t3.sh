@@ -257,7 +257,11 @@ check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/
     for p in .config/systemd/user .local/bin .bun/install/global/node_modules/@tobilu .himmel/qmd-fork .himmel/qmd-fork/dist/cli; do printf 'd\t755\t0\t/home/h/%s\t\n' "$p"; done
 } >"$INV/inv-uninstalled/home.meta"
 printf 'd\t755\t0\t/tmp/bunx-1000-node-gyp@latest\t\nd\t755\t0\t/tmp/claude-1000\t\n' >"$INV/inv-uninstalled/tmp.meta"
-check "inventory verdict: the kept and non-himmel host files are allowed by default" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+printf '  kept: /home/h/.himmel/qmd-fork (not confirmed). To remove the search tool yourself, delete this folder.\n' >"$TMP/uninstall.log"
+check "inventory verdict: the kept and non-himmel host files are allowed by default" inlib 'o="$(inv_offenders "$1" "$2")" && [ -z "$o" ]' "$INV" "$TMP/uninstall.log"
+check "inventory verdict: a leftover qmd checkout the uninstall named passes" inlib '! grep -q -F qmd-fork <<<"$(inv_offenders "$1" "$2")"' "$INV" "$TMP/uninstall.log"
+printf '  kept: /home/h/.himmel/qmd-fork/.himmel-build-ok (already-absent)\n' >"$TMP/uninstall-silent.log"
+check "inventory verdict: a leftover qmd checkout the uninstall did not name fails" inlib 'grep -q -F -x /home/h/.himmel/qmd-fork <<<"$(inv_offenders "$1" "$2")"' "$INV" "$TMP/uninstall-silent.log"
 for bad in .local/bin/himmelctl .local/bin/himmel .local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork-other .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
     printf 'f\t644\t1\t/home/h/%s\t\n' "$bad" >>"$INV/inv-uninstalled/home.meta"
     check "inventory verdict: a leftover $bad still fails by default" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "/home/h/$bad"

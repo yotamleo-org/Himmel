@@ -22,7 +22,6 @@ UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
 DOCTOR_CMD="${HIMMEL_T3_DOCTOR_CMD:-NODE_MAJOR_DRIFT_OK=1 bash scripts/himmel-doctor.sh --no-color}"
 UNINSTALL_CMD="${HIMMEL_T3_UNINSTALL_CMD:-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state}"
 INV_ALLOW_HOME=(
-    'qmd checkout, kept and named: the run passes --yes, which never confirms its removal (manifest row qmd-fork)::\.himmel/qmd-fork(/|$)'
     'third-party caches other tools write while himmel runs (manifest row third-party-caches, class keep)::\.npm/_cacache(/|$)|\.cache/node-gyp(/|$)|\.cache/qmd/models(/|$)|\.bun/install/cache(/|$)|\.claude/plugins/cache(/|$)'
     'npm update-check stamp, npm writes it::\.npm/_update-notifier-last-checked$'
     'Claude Code config and lock, theirs::\.claude\.json[^/]*$'
@@ -487,9 +486,15 @@ inventory_run() {
 }
 
 inv_offenders() {
-    local out rows
+    local out rows log="${2:-}" p left=""
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
     rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
+    while IFS= read -r p; do
+        if [[ "$p" =~ ^(/(home/[^/]+|root)/\.himmel/qmd-fork)(/|$) ]] && [ -n "$log" ] \
+            && grep -q -F -- "kept: ${BASH_REMATCH[1]} (" "$log"; then continue; fi
+        left="$left$p"$'\n'
+    done <<<"$rows"
+    rows="$left"
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }
@@ -516,7 +521,7 @@ verdict() {
         offenders="$(mac_leftovers)" || return 4
     else
         inventory uninstalled "$inv" || { say "uninstalled inventory failed"; return 4; }
-        offenders="$(inv_offenders "$inv")" || return 4
+        offenders="$(inv_offenders "$inv" "${LOG_DIR:+$LOG_DIR/uninstall.log}")" || return 4
     fi
     if seed_settings_kept >&2; then
         offenders="$(grep -v -E '/\.claude/settings\.json$' <<<"$offenders" || true)"

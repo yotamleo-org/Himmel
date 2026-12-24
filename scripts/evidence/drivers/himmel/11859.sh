@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: a purge uninstall keeps the qmd checkout under --yes, removes it after a y to its own question, never takes a collection out of the index, and still refuses a checkout beside the default path.
+# evidence: a purge uninstall keeps the qmd checkout under --yes, asks under himmelctl at a terminal and keeps it on n, removes it after a y to its own question, never takes a collection out of the index, and still refuses a checkout beside the default path.
 # verify: fix
 # mutate: scripts/uninstall.sh::qmd_fork_removal_confirmed "$resolved" ||
 set -u
-# not-shown: a real install or a real qmd binary, index or server (https://github.com/yotamleo-org/qmd), the plugin, hook and task legs, and the refusals the qmd provenance suite covers (n, empty, end of input, kept user work, symlinked path)
+# not-shown: a real install or a real qmd binary, index or server (https://github.com/yotamleo-org/qmd), the plugin, hook and task legs (himmelctl runs uninstall.sh through a shim that skips them), and the refusals the qmd provenance suite covers (n, empty, end of input, kept user work, symlinked path)
 
 tree=$PWD
 w="$(mktemp -d "${TMPDIR:?}/ev-11859.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -20,10 +20,35 @@ unset QMD_FORK_DIR HIMMEL_PROVENANCE_DIR CLAUDE_CONFIG_DIR HIMMEL_USER_SETTINGS 
 mkdir -p "$w/bin"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$2" != show ] || printf "Collection: %%s\\n  Path:     %%s\\n  Pattern:  **/*.md\\n" "$3" /vault\n' "$w/qmd.log" >"$w/bin/qmd"
-chmod 755 "$w/bin/qmd"
+printf '#!/bin/sh\nexit 97\n' >"$w/bin/claude"
+chmod 755 "$w/bin/qmd" "$w/bin/claude"
 export PATH="$w/bin:$PATH" BUN_INSTALL="$w/no-bun"
 
 bad=""
+
+type_on() {
+    local i=0
+    until grep -q -F -- "$1" "$w/ctl.out" 2>/dev/null || [ "$i" -ge 30 ]; do sleep 1; i=$((i + 1)); done
+    sleep 1
+    printf '%s\n' "$2"
+}
+run_himmelctl() {
+    local c=(env "QMD_FORK_DIR=$fork" "HIMMELCTL_REPO_ROOT=$w/ctl-repo" "HIMMELCTL_BIN_DIR=$w/ctl-bin" node "$tree/scripts/himmelctl/bin.js" uninstall --purge-state)
+    local rc
+    : >"$w/ctl.out"
+    { type_on 'Proceed? [y/N]' y; type_on 'Remove the qmd search tool' n; sleep 2; } | {
+        if script --version >/dev/null 2>&1; then
+            script -qefc "$(printf '%q ' "${c[@]}")" /dev/null >"$w/ctl.out" 2>&1
+        else
+            script -q /dev/null "${c[@]}" >"$w/ctl.out" 2>&1
+        fi
+    }
+    rc=$?
+    cat "$w/ctl.out"
+    return "$rc"
+}
+mkdir -p "$w/ctl-repo/scripts" "$w/ctl-bin"
+printf '#!/usr/bin/env bash\nexec bash %q "$@" --skip-tasks --skip-plugins --skip-hooks\n' "$tree/scripts/uninstall.sh" >"$w/ctl-repo/scripts/uninstall.sh"
 
 run_case() {
     export HOME="$w/$1"
@@ -52,7 +77,9 @@ run_case() {
     )
     : >"$w/qmd.log"
     cmd=(env "QMD_FORK_DIR=$fork" bash "$tree/scripts/uninstall.sh" --purge-state --skip-tasks --skip-plugins --skip-hooks)
-    if [ "$2" = yes ]; then
+    if [ "$2" = himmelctl ]; then
+        out="$(cd "$w" && run_himmelctl)"
+    elif [ "$2" = yes ]; then
         out="$(cd "$w" && "${cmd[@]}" --yes </dev/null 2>&1)"
     elif script --version >/dev/null 2>&1; then
         out="$(cd "$w" && printf 'y\ny\n' | script -qec "$(printf '%q ' "${cmd[@]}")" /dev/null 2>&1)"
@@ -82,7 +109,14 @@ run_case answered tty
 printf '%s\n' "$out" | grep -q -F "Remove the qmd search tool himmel installed at $fork?" || bad="$bad not-asked"
 [ "$removes" -eq 0 ] || bad="$bad collection-removed-after-y"
 
-echo "3. a checkout beside the default path"
+echo "3. himmelctl uninstall --purge-state at a terminal, n to the checkout question"
+run_case usual himmelctl
+[ "$rc" -eq 0 ] || bad="$bad usual-exit-$rc"
+printf '%s\n' "$out" | grep -q -F "Remove the qmd search tool himmel installed at $fork?" || bad="$bad usual-not-asked"
+[ "$state" = present ] || bad="$bad usual-removed"
+[ "$removes" -eq 0 ] || bad="$bad usual-collection-removed"
+
+echo "4. a checkout beside the default path"
 run_case beside yes
 { [ "$rc" -eq 2 ] && [ "$state" = present ] && printf '%s\n' "$out" | grep -q 'refusing suspicious path'; } || bad="$bad beside-path"
 
