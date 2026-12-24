@@ -85,14 +85,21 @@ test("13230: the panel says in words what it could not read, and never that noth
   const unread = bell(null).textContent;
   expect(unread).toContain("Reading…");
   const failed = bell(needs({ asks: [ask("o1")], owed: { state: "failed", reason: "1 line of the owed ledger cannot be read" } }));
-  expect(failed.textContent).toContain("This list could not be read: 1 line of the owed ledger cannot be read.");
-  expect(failed.textContent).toContain("These are from the last good read.");
+  const partly = bell(needs({ owed: { state: "ok", outsideMissing: true } }));
+  expect(failed.all("p")[0].textContent).toBe("This list could not be read. See Fleet health");
+  expect(partly.all("p")[0].textContent).toBe("Some places could not be read, so this list may be incomplete. See Fleet health");
+  for (const el of [failed, partly]) expect(el.all("a").map((a) => a.href)).toEqual(["/#/status?health=1"]);
   expect(lines(failed)).toHaveLength(1);
-  const empty = bell(needs({ owed: { state: "failed" } })).textContent, absent = bell(needs({ owed: { state: "absent" } })).textContent;
-  expect(empty).toContain("This list could not be read.");
-  expect(absent).toContain("There is no owed ledger on this machine.");
-  for (const text of [unread, failed.textContent, empty, absent]) expect(text).not.toContain("Nothing new for you.");
-  expect(bell(needs({ owed: { state: "ok", outsideMissing: true } })).textContent).toContain("Some places could not be read, so this list may be incomplete.");
+  const empty = bell(needs({ owed: { state: "failed" } }));
+  for (const el of [bell(null), failed, partly, empty]) expect(el.textContent).not.toContain("Nothing new for you.");
+});
+
+test("13481: the panel holds no line about a missing ledger, items still being prepared or the last good read", () => {
+  const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }];
+  const absent = bell(needs({ notReady: left, owed: { state: "absent" } }));
+  expect(absent.all("p").map((p) => p.textContent)).toEqual(["Nothing new for you.", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."]);
+  const failed = bell(needs({ asks: [ask("o1")], notReady: left, owed: { state: "failed" } })).textContent;
+  expect(failed).not.toMatch(/ledger|preparing|last good read/);
 });
 
 test("13230: a failed read gives a failed state, never an empty answer that looks read", async () => {
@@ -166,7 +173,7 @@ test("13230: the bar counts from what it was given, and keeps the last good list
     expect(numbers(tools.innerHTML)).toEqual(["?", "?"]);
     press("w21-bell");
     expect(pop.children[0].all("li").map((li) => li.dataset.ask)).toEqual(["o1"]);
-    expect(pop.children[0].textContent).toContain("These are from the last good read.");
+    expect(pop.children[0].textContent).toContain("This list could not be read. See Fleet health");
     bar.set(needs({ owed: { state: "absent" } }));
     expect(numbers(tools.innerHTML)).toEqual([null, null]);
     bar.set(needs());
@@ -196,29 +203,45 @@ test("13230: a card gives the title, the step, why it is you, the date and the t
   expect(needsLine(needs())).toBe("");
 });
 
-test("13230: with no card, the page says only what is true", () => {
-  const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id: "b", key: "PROJ-2", text: "B", reason: "a step row" }, { id: "c", key: null, text: "C", reason: "a step row" }];
-  const partly = { state: "ok", outsideMissing: true };
-  expect(card(needs()).textContent).toBe("Nothing needs you.");
-  expect(card(needs({ owed: partly })).textContent).toBe("Nothing is ready for you. Some places could not be read, so this list may be incomplete.");
-  const waiting = card(needs({ notReady: left }));
-  expect(waiting.textContent).toStartWith("Nothing is ready for you yet. The chief is still preparing 3 items marked for you.");
-  expect(waiting.all("a").map((a) => a.href)).toEqual(["#/status?health=1"]);
-  const both = card(needs({ notReady: left, owed: partly })).textContent;
-  expect(both).toContain("The chief is still preparing 3 items marked for you.");
-  expect(both).toEndWith("Some places could not be read, so this list may be incomplete.");
-  expect(card(needs({ notReady: left.slice(0, 1) })).textContent).toContain("preparing 1 item marked for you.");
+const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id: "b", key: "PROJ-2", text: "B", reason: "a step row" }];
+
+test("13481: with everything read and no card, the page says that nothing needs you, and no more", () => {
+  for (const n of [needs(), needs({ notReady: left }), needs({ owed: { state: "absent" } }), needs({ notReady: left, owed: { state: "absent" } })]) {
+    expect(card(n).textContent).toBe("Nothing needs you.");
+    expect(card(n).all("a")).toEqual([]);
+  }
+  expect(card(null).textContent).toBe("Reading…");
 });
 
-test("13230: a list that was not read says so, and marks its cards as old", () => {
-  const old = card(needs({ asks: [ask("o1")], owed: { state: "failed", reason: "The server does not answer." } }));
-  expect(old.textContent).toContain("This list could not be read: The server does not answer.The cards below are from the last good read.");
-  expect(old.all("article").map((a) => a.dataset.old)).toEqual(["1"]);
-  for (const n of [needs({ owed: { state: "failed" } }), needs({ owed: { state: "absent" } }), null]) {
-    const text = card(n).textContent;
-    expect(text).not.toContain("Nothing needs you");
-    expect(text).toMatch(/could not be read|There is no owed ledger on this machine\.|Reading…/);
+test("13481: a list that was not read, or not completely, gives one sentence with a link, and keeps its cards", () => {
+  const rows: [object, string][] = [
+    [{ state: "failed", reason: "The server does not answer." }, "This list could not be read. See Fleet health"],
+    [{ state: "ok", outsideMissing: true }, "Some places could not be read, so this list may be incomplete. See Fleet health"],
+    [{ state: "absent", outsideMissing: true }, "Some places could not be read, so this list may be incomplete. See Fleet health"],
+  ];
+  for (const [owed, words] of rows) {
+    const empty = card(needs({ notReady: left, owed }));
+    expect(empty.textContent).toBe(words);
+    expect(empty.all("a").map((a) => a.href)).toEqual(["#/status?health=1"]);
+    const held = card(needs({ asks: [ask("o1")], owed }));
+    expect(held.all("p")[0].textContent).toBe(words);
+    expect(held.all("article")).toHaveLength(1);
   }
+});
+
+test("13481: only the cards of a failed read are marked as old, and a ready item is shown as before", () => {
+  const marks = (owed: object) => card(needs({ asks: [ask("o1")], owed })).all("article").map((a) => a.dataset.old);
+  expect(marks({ state: "failed" })).toEqual(["1"]);
+  expect(marks({ state: "ok", outsideMissing: true })).toEqual([undefined]);
+  expect(card(needs({ asks: [ask("o1")], notReady: left })).textContent).toBe("Check o1What to doSend the messageWhy you: Only your own account can do it.Due 20 JanPROJ-7");
+  expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "absent" } }))).toBe("1 thing only you can do. It is ready.");
+  expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "failed" } }))).toBe("");
+});
+
+test("13481: a missing ledger has its line in Fleet health", () => {
+  const box = health(needs({ owed: { state: "absent" } }));
+  expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
+  expect(lines(box)).toEqual(["There is no owed ledger on this machine.Chief acts"]);
 });
 
 const KINDS = ["failing-checks", "sources", "unowned-prs", "expired-holds", "chief-decision", "owed-proofs", "malformed"];

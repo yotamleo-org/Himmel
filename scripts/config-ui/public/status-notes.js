@@ -4,9 +4,11 @@ const VIEW = "himmel-status-view";
 /** Fired on the window after a setting changes, so an open Status page draws itself again. */
 export const VIEW_EVENT = "himmel-status-view";
 const DAY = 86_400_000;
+const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
-const failedWords = (owed) => `This list could not be read${owed.reason ? `: ${owed.reason.replace(/[.\s]+$/, "")}` : ""}.`;
+/** "" when the whole list was read. */
+const unreadWords = (owed) => (owed.state === "failed" ? UNREAD : owed.outsideMissing ? INCOMPLETE : "");
 
 function seen(storage) {
   try { return JSON.parse(storage.getItem(SEEN)) ?? {}; } catch (_) { return {}; }
@@ -57,6 +59,11 @@ const seg = (label, options, value, fn) => {
   }
   return g;
 };
+const healthLink = (href) => {
+  const a = make("a", "", "See Fleet health");
+  a.href = href;
+  return a;
+};
 const panel = (label, ...kids) => {
   const el = make("div", "w21-panel");
   el.setAttribute("role", "group");
@@ -82,11 +89,12 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
       }));
       rows.append(li);
     }
+    const unread = needs ? unreadWords(needs.owed) : "";
     if (!needs) say.push("Reading…");
-    else if (state === "failed") say.push(failedWords(needs.owed), ...(fresh.length ? ["These are from the last good read."] : []));
-    else if (state === "absent") say.push(NO_LEDGER);
-    else say.push(...(fresh.length ? [] : ["Nothing new for you."]), ...(needs.owed.outsideMissing ? [INCOMPLETE] : []));
+    else if (unread) say.push(`${unread} `);
+    else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
+    if (unread) words[0].append(healthLink("/#/status?health=1"));
     body.replaceChildren(
       make("h2", "", "New for you"), ...(state === "failed" ? [...words, rows] : [rows, ...words]),
       make("p", "", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."),
@@ -159,7 +167,7 @@ const ticketLink = (key) => {
 };
 
 export function needsLine(needs) {
-  if (needs?.owed.state !== "ok" || !needs.asks.length) return "";
+  if (!needs || needs.owed.state === "failed" || !needs.asks.length) return "";
   const n = needs.asks.length;
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
@@ -176,21 +184,13 @@ export function needsPage(needs, now = Date.now()) {
     say("Reading…");
     return el;
   }
-  const { asks, notReady, owed } = needs, old = owed.state === "failed";
-  if (old) {
-    say(failedWords(owed));
-    if (asks.length) say("The cards below are from the last good read.");
-  } else if (owed.state === "absent") say(NO_LEDGER);
-  else if (!asks.length && notReady.length) {
-    const p = say(`Nothing is ready for you yet. The chief is still preparing ${counted(notReady.length, "item", "items")} marked for you. `), a = make("a", "", "See them under Fleet health");
-    a.href = "#/status?health=1";
-    p.append(a);
-    if (owed.outsideMissing) say(INCOMPLETE);
-  } else if (!asks.length) say(owed.outsideMissing ? `Nothing is ready for you. ${INCOMPLETE}` : "Nothing needs you.");
+  const { asks, owed } = needs, unread = unreadWords(owed);
+  if (unread) say(`${unread} `).append(healthLink("#/status?health=1"));
+  else if (!asks.length) say("Nothing needs you.");
   for (const ask of asks) {
     const card = make("article"), todo = make("div"), foot = make("p");
     card.dataset.ask = ask.id;
-    if (old) card.dataset.old = "1";
+    if (owed.state === "failed") card.dataset.old = "1";
     todo.dataset.todo = "1";
     todo.append(make("small", "", "What to do"), make("p", "", ask.todo));
     foot.append(make("span", "", `Why you: ${ask.why}`), make("span", "", dueWords(ask.due, now)));
@@ -243,7 +243,8 @@ export function fleetHealth(needs) {
     line("not-ready", "info", notReady.length === 1 ? "1 item is marked for you, but is not ready" : `${notReady.length} items are marked for you, but are not ready`,
       [...why].flatMap(([words, refs], i) => [...(i ? [" "] : []), ...refList(refs), `. ${words}`]));
   }
-  const n = notes.length + (notReady.length ? 1 : 0);
+  if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
+  const n = rows.children.length;
   summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
   box.append(summary, rows);

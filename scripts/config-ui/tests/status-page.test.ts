@@ -123,8 +123,8 @@ test("the line under the heading gives the age of the Jira copy and names each s
   expect(said({}, {}, "The server does not answer.")).toContain("The server does not answer. This is the last good read.");
 });
 
-test("13230: the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
-  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
+/** Runs `body` with the globals the whole page needs. `reply` answers every read but the merged tickets. */
+async function onPage(hash: string, reply: () => Promise<Response>, body: (host: El, serve: (next: typeof reply) => void) => Promise<void>) {
   class Host extends El {
     addEventListener() {}
     removeEventListener() {}
@@ -135,14 +135,23 @@ test("13230: the Status page feeds the bar all four fields, and says so when a r
   const names = ["location", "history", "localStorage", "scrollX", "scrollY", "scrollTo", "addEventListener", "removeEventListener", "fetch"] as const;
   const world = globalThis as unknown as Record<string, unknown>, was = names.map((n) => [n, Object.getOwnPropertyDescriptor(world, n)] as const);
   const host = new Host("section");
-  let reply: () => Promise<Response> = async () => Response.json({ ...fixture.model, ...good });
   const put = (name: string, value: unknown) => Object.defineProperty(world, name, { value, configurable: true, writable: true });
-  put("location", { hash: "#/status?view=needs", pathname: "/", search: "" });
+  put("location", { hash, pathname: "/", search: "" });
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
   put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply()));
   page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
+  try {
+    await body(host, (next) => { reply = next; });
+  } finally {
+    for (const [name, d] of was) { if (d) Object.defineProperty(world, name, d); else delete world[name]; }
+  }
+}
+
+test("13230: the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
+  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, ...good }), async (host, serve) => {
   const fed: typeof good[] = [];
   const status = statusPage({ token: "t", onNeeds: (n: typeof good) => fed.push(n) });
   let unmount = () => {};
@@ -152,26 +161,44 @@ test("13230: the Status page feeds the bar all four fields, and says so when a r
     expect(fed.at(-1)).toEqual(good);
     expect(host.textContent).toContain("1 thing only you can do. It is ready.");
     for (const [bad, reason] of [[async () => new Response("no", { status: 500 }), "the server answered 500"], [() => Promise.reject(new TypeError("gone")), "The server does not answer"]] as const) {
-      reply = bad;
+      serve(bad);
       await status.load();
       expect(fed.at(-1)!.owed.state).toBe("failed");
       expect(fed.at(-1)!.asks).toEqual(good.asks);
-      expect(host.textContent).toContain("This list could not be read: ");
-      expect(host.textContent).toContain(reason);
-      expect(host.textContent).toContain("The cards below are from the last good read.");
+      expect(host.textContent).toContain("This list could not be read. See Fleet health");
+      expect(host.textContent).toContain("Check the report");
+      expect(host.textContent).not.toContain(reason);
       expect(host.textContent).not.toContain("only you can do");
     }
-    reply = async () => new Response("no", { status: 500 });
+    serve(async () => new Response("no", { status: 500 }));
     const cold: typeof good[] = [], fresh = statusPage({ token: "u", onNeeds: (n: typeof good) => cold.push(n) });
     unmount();
     unmount = fresh.mount();
     await fresh.load();
     expect(cold.at(-1)).toEqual({ asks: [], notReady: [], notes: [], owed: { state: "failed", reason: "The status could not be read: the server answered 500." } });
-    expect(host.textContent).toContain("This list could not be read: ");
+    expect(host.textContent).toContain("This list could not be read. See Fleet health");
     expect(host.textContent).not.toContain("Nothing needs you");
   } finally {
     unmount();
-    for (const [name, d] of was) { if (d) Object.defineProperty(world, name, d); else delete world[name]; }
+  }
+  });
+});
+
+test("13481: Needs you says nothing about an old Jira copy, a missing ledger or an item still being prepared, and the Status view does", async () => {
+  const at = new Date(Date.now() - 53 * 60_000).toISOString();
+  const quiet = { ...fixture.model, sources: { ...fixture.model.sources, jira: { state: "ok", stale: true, at } }, asks: [], notReady: [{ id: "b", key: "PROJ-8", text: "B", reason: "a step row" }], notes: [], owed: { state: "absent" } };
+  for (const view of ["needs", "breakdown"]) {
+    await onPage(`#/status?view=${view}`, async () => Response.json(quiet), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        const said = [/The Jira copy is 53 minutes old\./, /There is no owed ledger on this machine\./, /1 item is marked for you, but is not ready/];
+        for (const words of said) if (view === "needs") expect(host.textContent).not.toMatch(words); else expect(host.textContent).toMatch(words);
+        if (view === "needs") expect(host.textContent).toContain("Nothing needs you.");
+      } finally {
+        unmount();
+      }
+    });
   }
 });
 
