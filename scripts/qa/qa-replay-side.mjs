@@ -16,13 +16,17 @@ const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\
 export const isConfirmed = (step) => step.outcome === 'breach' && step.base?.outcome === 'pass';
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
 
-export function sandbox({ writable, readable }) {
+/** Where a boxed run finds its scratch folder: a disk folder of its own, never the machine's. */
+export const SCRATCH = '/tmp';
+
+export function sandbox({ writable, readable, own = null }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
-  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable]),
-    ...writable.flatMap((p) => ['--bind', p, p]), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(own ? ['--bind', own.HOME, home, '--bind', own.TMPDIR, SCRATCH] : ['--tmpfs', home]),
+    ...see([...tools, ...readable]),
+    ...writable.flatMap((p) => ['--bind', p, p]), ...(own ? ['--setenv', 'HOME', home, '--setenv', 'TMPDIR', SCRATCH] : []), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
 
@@ -33,20 +37,31 @@ export function classifyReplay({ exit, timedOut, error, logLimitHit, output }, b
   if (exit === 0) return { outcome: 'pass', lines: [] };
   if (exit === 75) return { outcome: 'error', infra: 'capacity', lines: ['no suite slot was free'] };
   if (exit === null || exit > 128) return { outcome: 'error', infra: 'replay-error', lines: [`ended by a signal (exit ${exit})`] };
-  const text = output.replace(ANSI, '').replaceAll(run ?? '\0', 'RUN');
+  const text = output.replace(ANSI, '').replaceAll(run ?? '\0', 'RUN').replaceAll(`${SCRATCH}/`, 'RUN/scratch/');
   const lines = [...new Set(text.split('\n').filter((l) => breach.test(l)).map((l) => l.trim().slice(0, 200)))].filter((l) => !HEADING.test(l));
   return lines.length > 0 ? { outcome: 'breach', lines, keys: lines.map(keyOf) } : { outcome: 'error', infra: 'replay-error', lines: [`exit ${exit} without a failed assertion`] };
 }
 
+function withoutLogin(url) {
+  if (!url.includes('://')) return url.replace(/^([^/@:]+):[^/]*@/, '$1@');
+  if (!URL.canParse(url)) return '';
+  return Object.assign(new URL(url), { username: '', password: '', search: '', hash: '' }).href;
+}
+
 export function checkoutSide(repo, commit, dir) {
   git(repo, ['clone', '--quiet', '--shared', '--no-checkout', repo, dir]);
+  const from = withoutLogin(git(repo, ['config', '--local', '--default', '', '--get', 'remote.origin.url']));
+  if (from) git(dir, ['remote', 'set-url', '--', 'origin', from]);
+  git(dir, ['remote', 'set-url', '--push', 'origin', 'no-push-from-a-replay']);
   git(dir, ['checkout', '--quiet', '--detach', commit]);
   return dir;
 }
 
 const isPlainDir = (top, rel) => realpathSync(join(top, rel)) === join(realpathSync(top), rel);
 
-export function replayer({ repo, base, head, work, settings, upstream }) {
+export function replayer({ repo, base, head, work, settings, upstream, until = Infinity }) {
+  const left = () => Math.min(settings.timeout_s, Math.floor((until - Date.now()) / 1000));
+  const noTime = { outcome: 'error', infra: 'replay-timeout', lines: ['the time budget ran out'], log: null };
   const breach = new RegExp(settings.breach);
   const installs = new Map();
   const cache = new Map();
@@ -85,12 +100,13 @@ export function replayer({ repo, base, head, work, settings, upstream }) {
     let r;
     try {
       const cmd = proxy === null ? npm : [...box, process.execPath, PROXY, 'forward', proxy.socket, ...npm];
-      r = await runBounded(cmd, { cwd: dir, env, timeoutS: settings.timeout_s, log });
+      r = await runBounded(cmd, { cwd: dir, env, timeoutS: Math.max(1, left()), log });
     } finally { proxy?.close(); }
-    return { ok: r.exit === 0, top, modules: join(dir, 'node_modules'), log, boxed: box !== null };
+    return { ok: r.exit === 0, timedOut: r.timedOut, top, modules: join(dir, 'node_modules'), log, boxed: box !== null };
   }
 
   async function once(side, commit, step) {
+    if (left() <= 0) return noTime;
     const run = join(work, `run-${++n}`);
     const log = join(work, `replay-${n}-${side}.log`);
     const env = freshEnv(run);
@@ -105,15 +121,16 @@ export function replayer({ repo, base, head, work, settings, upstream }) {
       if (!installs.has(key)) installs.set(key, await install(side, commit, step));
       const got = installs.get(key);
       boxed = got.boxed;
-      if (!got.ok) return { outcome: 'error', infra: 'replay-error', lines: ['npm ci failed'], log: got.log };
+      if (!got.ok) return { outcome: 'error', infra: got.timedOut ? 'replay-timeout' : 'replay-error', lines: [got.timedOut ? 'npm ci ran out of time' : 'npm ci failed'], log: got.log };
       const modules = lstatSync(got.modules, { throwIfNoEntry: false });
       if (modules && !(modules.isDirectory() && isPlainDir(got.top, join(step.cwd ?? '', 'node_modules')))) return { outcome: 'error', infra: 'replay-error', lines: ['node_modules is not a plain directory after the install'], log: got.log };
       rmSync(join(cwd, 'node_modules'), { recursive: true, force: true });
       if (existsSync(got.modules)) cpSync(got.modules, join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     }
-    const box = sandbox({ writable: [run], readable: [objects] });
+    if (left() <= 0) return noTime;
+    const box = sandbox({ writable: [run], readable: [objects], own: env });
     const cmd = ['bash', '-c', SLOT, 'qa-replay', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), ...step.cmd];
-    const r = await runBounded(cmd, { cwd, env, timeoutS: settings.timeout_s, log });
+    const r = await runBounded(cmd, { cwd, env, timeoutS: left(), log });
     return { ...classifyReplay(r, breach, run), exit: r.exit, wallS: r.wallS, log, boxed: boxed && box !== null };
   }
 
@@ -122,6 +139,7 @@ export function replayer({ repo, base, head, work, settings, upstream }) {
     const first = await once('head', head, s);
     if (first.outcome !== 'breach') return { cmd, outcome: first.outcome, infra: first.infra, lines: first.lines, runs: [first], base: null };
     const second = await once('head', head, s);
+    if (second.outcome === 'error') return { cmd, outcome: 'error', infra: second.infra, lines: [`broke once, then ${second.lines[0]}`], runs: [first, second], base: null };
     const keys = second.outcome === 'breach' ? shared(first, second) : [];
     if (keys.length === 0) return { cmd, outcome: 'flaky', lines: first.lines, runs: [first, second], base: null };
     const other = base === null ? null : await once('base', base, s);

@@ -17,13 +17,13 @@ echo "== 1. --names on this checkout (the names test-check-state-db-writes.sh LG
 real="$(bash "$lint" --root "$PWD" --names 2>&1)"
 real_rc=$?
 printf '%s\n' "$real" | sed 's/^/   /'
-want="$(printf '%s\n' scripts/himmel-doctor.sh scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+want="$(sed -n 's/^EXPECTED=.* \(scripts\/himmel-doctor\.sh .*\))"$/\1/p' scripts/lint/test-check-state-db-writes.sh | tr ' ' '\n')"
 echo "   exit code is 0: $([ "$real_rc" -eq 0 ] && echo yes || echo no)"
 echo "   lists no evidence driver: $(has "$real" scripts/evidence/drivers/ && echo no || echo yes)"
-echo "   lists exactly the three telemetry overlap files: $([ "$real" = "$want" ] && echo yes || echo no)"
+echo "   lists exactly the files LG5 pins: $([ "$real" = "$want" ] && echo yes || echo no)"
 [ "$real_rc" -eq 0 ] || bad="$bad names-exit-$real_rc"
 case "$real" in *scripts/evidence/drivers/*) bad="$bad evidence-driver-listed" ;; esac
-[ "$real" = "$want" ] || bad="$bad names-differ-from-LG5"
+[ -n "$want" ] && [ "$real" = "$want" ] || bad="$bad names-differ-from-LG5"
 
 echo
 echo "== 2. fixture tree: a sandboxed driver and an outside reader"
