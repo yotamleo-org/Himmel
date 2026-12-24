@@ -4,7 +4,8 @@
 Read-only, deterministic, no model call. Parses chief
 transcripts and attributes every API request to a trigger class (the last
 non-tool-result user turn: a worker message, a task notification, the operator)
-and an action class (what its tool calls did), then costs it.
+and an action class (what its tool calls did), then costs it. The operator class needs
+a row with origin.kind human; a text no rule places without it is `unreadable-sender`.
 
   chief-load-inventory.py [--projects DIR] [--suffix -roadmap-chief,-roadmap-console]
                             [--match REGEX] [--last N] [--json]

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: A Claude Code transcript user row is the operator's only when it carries origin.kind human: a delegated-task wake, a leading slash relay, a leading dollar-word relay and a plain SDK message with no origin are each an unreadable sender, neither eligible nor a delivery, while a human-origin message (even one that only contains those words) stays operator and a chief's cross-session row keeps its class.
-# not-shown: a live Claude Code or T3 session, the origin a real Claude Code build records for a human message queued behind a running turn, the hop-brief write and verify path (scripts/handover/test-hop-brief.sh covers it), and macOS
-# mutate: scripts/lib/transcript_deliveries.py:134
+# verify: fix
+# mutate: scripts/eval/chief-load-inventory.py::return isinstance(origin, dict) and origin.get("kind") == "human"
 set -u
+# not-shown: a live Claude Code or T3 session, so which origin a real build records for a message typed at the terminal, queued behind a running turn or typed in a T3 thread (https://docs.anthropic.com/en/docs/claude-code/overview); the hop-brief write and verify path, which scripts/handover/test-hop-brief.sh covers
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -11,7 +12,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 W="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$W"' EXIT
 
-echo "1. classify four Claude rows with no origin and two with origin.kind human, one transcript each"
+echo "1. Only a message marked as typed by a person counts as the operator's: four unmarked rows, two marked ones."
 out="$(python3 -I - "$PWD/scripts/lib" "$W" <<'PY'
 import json, os, sys
 lib, work = sys.argv[1], sys.argv[2]

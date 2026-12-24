@@ -12,6 +12,8 @@ A wake is `escalate` when any of its tools carries a judgement marker (an Agent 
 write-verdict.sh, headed-arm-leg.sh; a Jira create/comment/transition/edit/link; a SendMessage with a RETASK
 token or a ruling word; a Write/Edit to a brief, worker, RESUME, evidence or verdict path), else `relay-only`.
 Operator-facing wakes (operator text, session-load, local commands, WAKE telegram) are not machine wakes.
+Operator text is a user row with origin.kind human. Without it, a text no rule places is `unreadable-sender` and is
+counted with the machine wakes, also when the operator typed it in a record that holds no origin.
 
 Output: `consoles=<n> <letters>`, then one `CLASS <name> wakes= pct_wakes= reqs= eq= pct_eq=` row per class
 (operator, machine-relay-only, machine-escalate, esc-judgement-or-think, esc-mechanical, ALL), then one

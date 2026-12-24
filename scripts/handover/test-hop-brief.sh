@@ -588,7 +588,7 @@ for shape in delegated-wake leading-slash leading-dollar plain-sdk; do
     check "claude $shape: newer than the chief's message it stops the write with exit 3 naming its row, never the must-carry item" '[ "$cnrc" = 3 ] && grep -q "L3" "$T/cn-$shape.out" && [ ! -e "$T/out/cn-$shape.md" ]'
     printf 'source: session claude transcript %s head %s row 3 budget 16000\neligible: 2\nselected: 2\n' "$sf" "$SHA40" >"$T/out/cn-$shape-hand.md"
     hb verify --brief "$T/out/cn-$shape-hand.md" --transcript "$sf" >"$T/cn-$shape-v.out" 2>&1; cnvc=$?
-    check "claude $shape: a hand-made brief that treats it as the newest delivery is refused" '[ "$cnvc" = 1 ]'
+    check "claude $shape: a brief with no chief clause finds no delivery in it, verify exits 1 naming no-delivery" '[ "$cnvc" = 1 ] && grep -q "verify failed: no-delivery" "$T/cn-$shape-v.out"'
 done
 for shape in operator operator-contains; do
     sf="$CF/claude-$shape.jsonl"

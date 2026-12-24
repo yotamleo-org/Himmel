@@ -56,7 +56,6 @@ python3 "$CLI" --projects "$P" --match '^S-' --json >"$TMP/sender.json"
 bt() { python3 -c "import json,sys; d=json.load(open(sys.argv[1]))['by_trigger']; print(d.get(sys.argv[2],[0])[0])" "$TMP/sender.json" "$1"; }
 check "a human-origin row stays operator, one of them merely containing the words included (2 requests)" '[ "$(bt operator)" = 2 ]'
 check "a delegated-task wake, a leading slash relay and a leading dollar relay with no origin are unreadable-sender (3 requests)" '[ "$(bt unreadable-sender)" = 3 ]'
-check "none of those three is counted as operator" '[ "$(bt operator)" != 5 ]'
 check "classify_trigger with no row keeps the text-only default" 'python3 -c "
 import importlib.util,sys
 s=importlib.util.spec_from_file_location(\"m\",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
