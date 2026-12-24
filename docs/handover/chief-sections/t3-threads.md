@@ -326,8 +326,8 @@ how it ended, also when it failed; it carries no result. T3 sends it once. Seen 
 | `delegate_task` | a notice with the child's last answer |
 
 - **Set `notifyOnCompletion: true` on every top-level launch whose result you wait for.**
-- **The brief still ends with "report to the launching thread with `t3_thread_send`, never end silently".** The notice
-  holds no result, and a notice can be lost.
+- **The brief, and every later message with work for that thread, still ends with "report to the launching thread with
+  `t3_thread_send`, never end silently".** The notice comes once, holds no result, and can be lost.
 - **Wait for the notice or the report; do not read the thread to see whether it is done.** The coordinator's capped
   `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless
   tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.

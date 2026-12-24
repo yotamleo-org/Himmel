@@ -15,7 +15,8 @@ sut="$verifier_dir/t3-wake-contract.sh"
 fx="$(tmpdir)" || fail "no scratch directory"
 trap 'rm -rf "$fx"' EXIT
 
-bash "$sut" --dry-run | awk '$2 == "PASS" { printf "%s\tpass\tnote\n", $1 }' > "$fx/rows.tsv"
+bash "$sut" --dry-run > "$fx/table.txt" || fail "the built-in rows do not pass"
+awk '$2 == "PASS" { printf "%s\tpass\tnote\n", $1 }' "$fx/table.txt" > "$fx/rows.tsv"
 [ -s "$fx/rows.tsv" ] || fail "the wake check lists no rows"
 
 wake() {

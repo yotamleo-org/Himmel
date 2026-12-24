@@ -13,8 +13,8 @@ and from the deterministic tools, not from your own reasoning. So:
 
 - You start workers and helpers with `delegate_task` (`isolation: "worktree"` for workers; end your turn and
   wait for T3's completion wake — never poll). If you ever launch a top-level thread, set
-  `notifyOnCompletion: true` and end its brief with "report to the launching thread with `t3_thread_send`,
-  never end silently".
+  `notifyOnCompletion: true` and end its brief, and every later message with work for it, with "report to the
+  launching thread with `t3_thread_send`, never end silently".
 - You route results, run the tools (`{{HIMMEL_DIR}}/scripts/handover/chief-kit/gen-briefs.py`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`,

@@ -70,7 +70,7 @@ toplevel_control	pass	a top-level launch without notifyOnCompletion wakes no one
 toplevel_notify	pass	a top-level launch with notifyOnCompletion true wakes its launcher; the notice holds the link, no result
 child_send_early	pass	a message before the child's first report: one notice, last answer only, the send returns no taskId
 child_send_late	pass	a message after the child's report: the send returns a taskId and brings a notice of its own
-send_in_turn	pass	an ordinary send to a working thread is read within the turn
+send_in_turn	pass	an ordinary send to a working thread where no message waits is read within the turn
 send_behind_queue	pass	behind a message older than five minutes an ordinary send waits for the end of the turn
 send_steer	pass	a send with mode steer is read at once, before the messages that wait
 ROWS_EOF

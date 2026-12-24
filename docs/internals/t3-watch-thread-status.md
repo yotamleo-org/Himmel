@@ -33,7 +33,7 @@ so the follow-up above is met for check failures; the idle look in between is st
 | `toplevel_notify` | top-level launch with `notifyOnCompletion: true` | the launcher wakes; the notice holds the link, not the result | live |
 | `child_send_early` | message to a delegated child before its first report | one notice, with the last answer only; the send returns no `taskId` | live |
 | `child_send_late` | message to a delegated child after its report | the send returns a `taskId`; its answer comes as a notice of its own | live |
-| `send_in_turn` | ordinary send to a working thread | it is read within the turn | live |
+| `send_in_turn` | ordinary send to a working thread where no message waits | it is read within the turn | live |
 | `send_behind_queue` | the same, behind a message older than five minutes | it waits for the end of the turn | live |
 | `send_steer` | the same, with `mode: "steer"` | it is read at once, before the messages that wait | live |
 
