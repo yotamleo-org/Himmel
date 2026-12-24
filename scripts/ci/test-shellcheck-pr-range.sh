@@ -408,6 +408,60 @@ verdict merge_ref FILES scripts/zzpr.sh
 absent merge_ref scripts/zzmain.sh
 unset GITHUB_EVENT_NAME
 
+reset; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=1
+echo 1
+echo 2
+echo 3
+B=1
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=1
+'; commit_case mf_fork; MF_FORK=$(git rev-parse HEAD)
+w scripts/zzown.sh '#!/usr/bin/env bash
+echo own
+'; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=2
+echo 1
+echo 2
+echo 3
+B=1
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=2
+'; commit_case mf_branch; MF_BRANCH=$(git rev-parse HEAD)
+git checkout -q "$MF_FORK" || bad "mf: checkout of the fork point failed"
+w scripts/zzupstream.sh '#!/usr/bin/env bash
+echo upstream
+'; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=1
+echo 1
+echo 2
+echo 3
+B=2
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=3
+'; commit_case mf_main; MF_MAIN=$(git rev-parse HEAD)
+git checkout -q "$MF_BRANCH" || bad "mf: checkout of the branch failed"
+git merge -q --no-ff -m mf "$MF_MAIN" > /dev/null 2>&1 && bad "mf: the fixture merge must conflict"
+w scripts/zzclash.sh '#!/usr/bin/env bash
+C=4
+'; commit_case mf_resolved; MF_HEAD=$(git rev-parse HEAD)
+git checkout -q "$MF_MAIN" || bad "mf: checkout of main failed"
+w scripts/zzj-revc.sh '#!/usr/bin/env bash
+echo later
+'; commit_case mf_main_later; MF_TIP=$(git rev-parse HEAD)
+git checkout -q "$MF_HEAD" || bad "mf: checkout of the merged branch failed"
+BASE=$MF_TIP verdict_exact merged_forward_own_changes_only scripts/zzboth.sh scripts/zzclash.sh scripts/zzown.sh
+BASE=0123456789012345678901234567890123456789 verdict merged_forward_base_not_found ALL
+git checkout -q "$MF_TIP" && git merge -q --no-ff -m mergeref "$MF_HEAD" || bad "mf: merge ref fixture failed"
+export GITHUB_EVENT_NAME=pull_request
+BASE=$MF_FORK verdict_exact merged_forward_pr_merge_ref scripts/zzboth.sh scripts/zzclash.sh scripts/zzown.sh
+unset GITHUB_EVENT_NAME
+
+cfg=$ROOT/.pre-commit-config.yaml
+sc_hook=$(awk '/^  - repo:/ { on = /shellcheck-py/ } on' "$cfg")
+grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && ! grep -q 'stages:' <<< "$sc_hook" \
+  && ok "push_has_no_shellcheck_hook: the pre-commit shellcheck hook runs at commit only, never over a push range" || bad "push_has_no_shellcheck_hook: a push would lint every file in its range, main's merged files included"
+
 mkdir -p "$T/gshim"
 RGIT=$(command -v git)
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/git.log"\nexec %s "$@"\n' "$T" "$RGIT" > "$T/gshim/git"
