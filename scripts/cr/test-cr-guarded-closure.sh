@@ -120,7 +120,9 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
-scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x1
+scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
+scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
+scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
@@ -291,11 +293,19 @@ while read -r sites target; do
   # shellcheck disable=SC2016
   check "$(grep -cF '"$HIMMEL_REPO/'"$target"'"' "$offbox") $(grep -cF "$target" "$offbox")" "$sites $sites" "offbox names $target only through the anchor"
 done <<'EOF'
-1 scripts/vm/boat/boat-pool.sh
+3 scripts/vm/boat/boat-pool.sh
+2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
 2 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
 EOF
+for new in scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
+  for list in core trust; do
+    file="$ROOT/scripts/ci/core-paths.txt"
+    [ "$list" = core ] || file="$ROOT/scripts/ci/ci-trust-paths.txt"
+    check "$(printf '%s\n' "$new" | grep -cEf <(grep -E '^[^#]' "$file"))" 1 "$new counts as $list"
+  done
+done
 
 reached="$(closure)"
 echo "closure ($(printf '%s\n' "$reached" | grep -c .) files reached from the runbook and scripts/cr):"
