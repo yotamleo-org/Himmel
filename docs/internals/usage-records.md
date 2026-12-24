@@ -230,6 +230,10 @@ or Task call is no new helper call). A copied tool block still moves the last-to
 the first new call of the continued file has the right phase. `copies` in the state is the
 number of copied records left out; a state without the field has left out none.
 
+The first run with that rule writes its day to `<store>/copies-counted-until` (a new store
+gets `0000-00-00`) and no later run changes it. Up to that day the Cost page and the Morning
+report say that a day with Claude work in T3 Code can be too high; later days are counted right.
+
 **Correcting stored copies.** A store that was filled by a collector without that rule holds
 such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:
 

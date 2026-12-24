@@ -374,6 +374,9 @@ commit() {
 if [ "$PRINT" != 1 ]; then
   rm -rf "$CD/.commit.new" "$CD/.commit.done"
   if [ -d "$CD/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
+  if [ ! -f "$CK/copies-counted-until" ]; then
+    { if [ -s "$FILE" ]; then date +%F; else echo 0000-00-00; fi; } > "$WORK/until" && put "$WORK/until" "$CK/copies-counted-until"
+  fi
 fi
 
 if [ -f "$CHECKPOINT" ]; then cp "$CHECKPOINT" "$WORK/ck-in.json"; else echo '{"schema":1,"since":"","units":{}}' > "$WORK/ck-in.json"; fi

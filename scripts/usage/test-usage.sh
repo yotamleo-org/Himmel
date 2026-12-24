@@ -1468,6 +1468,12 @@ for order in "a b c" "c b a"; do
   for f in $order; do cpfile "$CPO/projects" "$f"; m1run "$CPO/store" "$CPO/projects"; done
   check "copied calls: files read in runs of their own in the order $order give the same 5 calls" "$CPWANT" "$(cpusd "$CPO/store")"
 done
+cpfirst="$(cat "$CP/one/copies-counted-until")"
+cp -R "$CP/one" "$CP/old"; rm -f "$CP/old/copies-counted-until"; m1run "$CP/old" "$CP/projects"
+cpday="$(cat "$CP/old/copies-counted-until")"
+echo 2026-11-04 > "$CP/old/copies-counted-until"; m1run "$CP/old" "$CP/projects"
+check "copied calls: a new store has no day with copies; a filled store names the first run's day and keeps it" "0000-00-00/yes/2026-11-04" \
+  "$cpfirst/$([ "$cpday" = "$(date +%F)" ] && echo yes || echo "$cpday")/$(cat "$CP/old/copies-counted-until")"
 check "copied calls: the first new call has the phase of the last copied tool call" "1/100000" "$(m1key "$CP/one" "2026-11-04|$CPB|agent")"
 check "copied calls: the ticket totals of the three files are 5 calls" "5/5000000" \
   "$(jq -r 'select((.ticket // "") | endswith("-9951")) | "\(.totals.leg.turns)/\(.totals.leg.input)"' "$CP/one/records.jsonl")"
