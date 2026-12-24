@@ -22,7 +22,7 @@
 ^scripts/ci/core-paths\.txt$
 # The bus and the handover libraries.
 ^marketplace/plugins/himmel-bus/
-^scripts/lib/(handover-path|flags|core-spec-gate)\.
+^scripts/lib/(handover-path|flags|core-spec-gate|core-spec-lines)\.
 # Hooks and settings.
 ^scripts/hooks/lib/
 ^\.claude/settings\.json$

@@ -1438,6 +1438,13 @@ has 'cannot load core-spec-gate.sh'
 refused
 has 'cannot load core-spec-gate.sh'
 mv "$tmp/helper" "$helper"
+mv "${helper%/*}/core-spec-lines.sh" "$tmp/core-spec-lines.sh"
+refused
+has 'FAIL unread (cannot load core-spec-lines.sh in '
+: > "${helper%/*}/core-spec-lines.sh"
+refused
+has 'FAIL unread (cannot load core-spec-lines.sh in '
+mv "$tmp/core-spec-lines.sh" "${helper%/*}/core-spec-lines.sh"
 mv "${helper%/*}/jira-project.sh" "$tmp/jira-project.sh"
 refused
 has 'cannot resolve the Jira mirror'

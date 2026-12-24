@@ -1785,9 +1785,9 @@ mkdir -p "$C23_T/scripts/handover" "$C23_T/scripts/ci"
 cp -R "$HERE" "$C23_T/scripts/handover/chief-kit"
 cp -R "$HERE/../../lib" "$C23_T/scripts/lib"
 cp "$HERE/../../ci/core-paths.txt" "$C23_T/scripts/ci/core-paths.txt"
-C23_H="$C23_T/scripts/lib/core-spec-gate.sh"
+C23_H="$C23_T/scripts/lib/core-spec-lines.sh"
 c23_copy() { RUN_SCRIPT="$C23_T/scripts/handover/chief-kit/ready-check.sh" c23; }
-c23_helper() { cp "$HERE/../../lib/core-spec-gate.sh" "$C23_H"; printf '%s\n' "$1" >> "$C23_H"; }
+c23_helper() { cp "$HERE/../../lib/core-spec-lines.sh" "$C23_H"; printf '%s\n' "$1" >> "$C23_H"; }
 
 reset_stubs; c23_helper 'core_spec_lines() { echo "PASS shared-gate-mark"; }'
 out="$(c23_copy)" || true
@@ -1799,11 +1799,11 @@ contains "23 an empty core gate fails as unread" "$out" "[FAIL] 23. core: unread
 
 reset_stubs; printf '%s\n' 'return 1' > "$C23_H"
 out="$(c23_copy)" || true
-contains "23 a broken core-spec-gate.sh fails as unread" "$out" "[FAIL] 23. core: unread (cannot run the core gate with "
+contains "23 a broken core-spec-lines.sh fails as unread" "$out" "[FAIL] 23. core: unread (cannot run the core gate with "
 
 reset_stubs; rm -f "$C23_H"
 out="$(c23_copy)" || true
-contains "23 no core-spec-gate.sh: fails as unread" "$out" "[FAIL] 23. core: unread (no core-spec-gate.sh at "
+contains "23 no core-spec-lines.sh: fails as unread" "$out" "[FAIL] 23. core: unread (no core-spec-lines.sh at "
 
 reset_stubs; c23_helper "core_key() { [ \"\$1\" = $K2 ] || echo 'PASS NOT-CORE'; }"
 STUB_PR_TITLE="feat(x): [$K1] [$K2] two tickets"
