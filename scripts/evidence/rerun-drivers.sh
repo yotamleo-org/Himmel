@@ -61,9 +61,10 @@ else
 fi
 
 target_ok() {
-    local path="${1%:*}" line="${1##*:}" body
-    [[ $1 =~ ^[A-Za-z0-9_./-]+:[1-9][0-9]*$ && $path != /* && /$path/ != */../* ]] || return 1
+    local path="${1%%:*}" line body
+    [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || return 1
     [ -f "$clone/$path" ] && [ ! -L "$clone/$path" ] || return 1
+    line="$(MUT_VALUE="$1" awk -f "$HERE/mutate-resolve.awk" "$clone/$path" 2>/dev/null)" || return 1
     body="$(sed -n "${line}p" "$clone/$path")"
     body="${body//[[:space:]]/}"
     case "$path" in *.sh|*.py) body="${body%%#*}" ;; esac
