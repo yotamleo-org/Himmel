@@ -2927,7 +2927,19 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$f" "$KP"
     mkdir -p "$rr/scripts/lib"; printf '#!/usr/bin/env bash\n[ "$1" != enabled ] || echo disabled\n' > "$rr/scripts/lib/worktree-ceiling.sh"
     t="$(roomgo "$f" 5)"; rc=$?
     [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ "$(calls)" = 0 ] && pass "$id R10h a disabled ceiling guard does not stop the wave" || fail "$id R10h rc=$rc: $t"
+    t="$(roomgo "$f" 0 ROOM_STATE="$WORK/room.bad")"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ "$(calls)" = 0 ] && pass "$id R10l guard file present and saying disabled: an unreadable room does not stop the wave, nothing is pruned" || fail "$id R10l rc=$rc calls=$(calls): $t"
     rm -rf "$rr/scripts/lib"
+    twothere() {
+        rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"; : > "$WORK/prune.log"
+        mkdir -p "$rr/.claude/worktrees/fix+room-1" "$rr/.claude/worktrees/fix+room-2"
+        printf 'ROOM live=%s ceiling=10\n' "$1" > "$WORK/room.state"
+        env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+    }
+    t="$(twothere 9)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10m two of three trees exist: the wave takes one place and is not pruned" || fail "$id R10m rc=$rc calls=$(calls): $t"
+    t="$(twothere 10)"; rc=$?
+    [ "$rc" = 1 ] && has "$id R10n two of three exist and the third does not fit" "$t" "wave needs 1 worktrees, 0 free under the ceiling 10 after a prune; nothing created" || fail "$id R10n rc=$rc: $t"
     python3 -I -c 'import json,sys
 w=json.load(open(sys.argv[1]))[:2]; w[1]["worktree_mode"]="resume"; json.dump(w,open(sys.argv[2],"w"))' "$f" "$WORK/room-resume.json"
     mkdir -p "$WORK/room-wt"
