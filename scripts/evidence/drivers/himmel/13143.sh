@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# evidence: boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
+# evidence: pr-check-prepublish.sh check, with the operator's setting on and every suite slot of the station held, takes a clean sandbox pass as its receipt, asks the station for no suite and writes a certificate that verify accepts; pr-check-offbox.sh sends one exact git tree to a sandbox and gives a passing suite a pass verdict, and it accepts nothing (exit 75) from a run whose suite leaves a file in the checkout; boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
 # verify: feature
-# mutate: scripts/vm/boat/boat-pool.sh::SPOILED=1
+# mutate: scripts/cr/pr-check-prepublish.sh::"$tip" "$suite" "$code" >> "$log"
+# not-shown: a sandbox red, a skip, a partial or failed sandbox run and the setting being off, which test-pr-check-prepublish.sh covers (https://github.com/yotamleo-org/Himmel)
+# not-shown: the client's other refusals and its verdict rule, which test-pr-check-offbox.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
 # not-shown: a payload run that is interrupted, killed or outlives its lease, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the prepublish reuse of passed suites and its evidence step ahead of the suites, which the prepublish suite covers (https://github.com/yotamleo-org/Himmel)
@@ -12,6 +14,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
+[ -x scripts/cr/pr-check-offbox.sh ] || fail no-offbox-client
+grep -q offbox_batch scripts/cr/pr-check-prepublish.sh || fail prepublish-has-no-offbox-step
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-13143.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
@@ -103,6 +107,21 @@ payload true
 echo "payload run 3 after exit 7: exit $rc, $(leased), $(tail -n 1 "$fake/ended.log")"
 [ "$rc" = 0 ] && [ "$(leased)" = 'started bx_fake4' ] || fail failed-payload-sandbox-reused
 grep -qx 'delete bx_fake3' "$fake/ended.log" || fail failed-payload-sandbox-not-deleted
+
+suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh cold-guest stray-file-voids 2>&1)"
+rc=$?
+echo "the client's own suite, two cases: exit $rc"
+grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+[ "$rc" = 0 ] || fail "offbox-cases-exit-$rc"
+grep -q '^PASS cold-guest: exit 0' <<<"$suite" || fail honest-offbox-run-not-shown
+grep -q '^PASS stray-file-voids: refused, with the path' <<<"$suite" || fail changed-checkout-refusal-not-shown
+
+suite="$(bash scripts/cr/test-pr-check-prepublish.sh offbox-pass-takes-no-slot 2>&1)"
+rc=$?
+echo "the prepublish suite, a check with every station slot held: exit $rc"
+grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+[ "$rc" = 0 ] || fail "prepublish-case-exit-$rc"
+grep -Fxq 'PASS offbox-pass-takes-no-slot' <<<"$suite" || fail prepublish-pass-not-shown
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
 export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1
