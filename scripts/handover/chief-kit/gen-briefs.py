@@ -2679,7 +2679,6 @@ template_version: 3
 {hookline} `cd` into the worktree, never EnterWorktree.
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
-> - **Log every fault:** when you decline a task, are stopped by a guard, or hit a broken tool or a missing credential, run this once before you go on or end your turn: `bash {faultsh} --kind <kind> --surface <name> --summary "<one line>" --ticket {faultkey}` (`<kind>`: `safety-refusal` you decline, `guard-fp` a guard stopped you, `tool-silent` a tool failed silently, `env` another broken tool or environment, `credential` a missing credential; `<name>` is a short plain name, never a path). Never put a secret or a private path into it.
 {abline}{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
 > **Why ({whyhead}: {gets}):** {why}
 
@@ -2713,7 +2712,6 @@ template_version: 3
            whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
            wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
            branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=doc_arg,
-           faultsh=shlex.quote(ctx['kit'] + '/scripts/handover/chief-kit/report-fault.sh'), faultkey=keys[0],
            hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
            extra=l.get('extra', ''), envline=(' ' + ENV_LINE) if l.get('env') else '', commit=l['commit'], judge=JUDGE_LINE if l['judge'] else TRUST_LINE,
            scope=l['scope'], scope_line=' '.join(filter(None, [write_paths(l.get('writes', ''), ctx['hroot'])] + l.get('design_writes', []))),
