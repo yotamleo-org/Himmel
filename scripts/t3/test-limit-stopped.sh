@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a thread that the usage limit stopped is listed with its restart, and a finished, settled or running thread is not.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
