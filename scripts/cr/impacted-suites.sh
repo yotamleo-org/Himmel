@@ -1073,8 +1073,8 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     return 1
 }
 function decide(    nm, i, j, k, u, names) {
-    if (cur == "" || !(cur in hit)) return
-    if (cur in real) { print name[cur]; return }
+    if (cur == "") return
+    if (!(cur in hit) || (cur in real)) { print name[cur]; return }
     k = split(P[cur], names, " ")
     for (j = 1; j <= k; j++) {
         nm = names[j]
@@ -1095,8 +1095,7 @@ FILENAME == ARGV[2] {
     if (match($0, /^[0-9]+:/)) {
         n = substr($0, 1, RLENGTH - 1) + 0; hit[n] = 1
         if (prose(substr($0, RLENGTH + 1))) P[n] = P[n] " " PN; else real[n] = 1
-    } else if ($0 ~ /^Binary file [0-9]+ matches$/) { split($0, w, " "); hit[w[3] + 0] = 1; real[w[3] + 0] = 1 }
-    else { bad = 1; exit 1 }
+    } else { bad = 1; exit 1 }
     next
 }
 FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
@@ -1140,11 +1139,10 @@ asg_keeps_edges() {
     read_blobs "$1" "$work/asg.d"
     [ "${#blob_args[@]}" -gt 0 ] || return 0
     ( cd "$work/asg.d" || exit 3
-      grep -H -E -f "$work/asgpats" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
+      LC_ALL=C grep -a -H -E -f "$work/asgpats" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
     [ "$grc" -le 1 ] || io_fail "reading the assignment lines"
-    [ -s "$work/asg.lines" ] || return 0
     ( cd "$work/asg.d" || exit 3
-      awk -v rev="$head_sha" -f "$work/asg.awk" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
+      LC_ALL=C awk -v rev="$head_sha" -f "$work/asg.awk" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
 }
 
 content_rules() {

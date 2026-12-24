@@ -4323,6 +4323,16 @@ bt_change
 bt_many="$(bt_shows)"
 if [ "$(bt_is | LC_ALL=C sort)" = "$(bt_want 12)" ]; then pass "batch: the same with 12 users of each kind"; else fail "batch: 12 users: $(bt_is)"; fi
 if [ "$bt_many" -eq "$bt_few" ]; then pass "batch: git show calls do not grow with the number of assignment files ($bt_few)"; else fail "batch: git show calls grew from $bt_few to $bt_many"; fi
+printf 'T="$d/lib/target-lib.sh" # caf\351\nsource "$T"\n' > "$BT/scripts/var/latin.sh"
+printf '# \0\nT="$d/lib/target-lib.sh"\nsource "$T"\n' > "$BT/scripts/var/nul.sh"
+for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_odd.sh\""$'\n'; done
+bt_git add -A
+bt_git commit -q -m odd
+bt_change
+bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
+for bt_odd in latin nul; do
+    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+done
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?
