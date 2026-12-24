@@ -23,7 +23,7 @@ def expired(*_):
 
 signal.signal(signal.SIGALRM, expired)
 signal.alarm(limit)
-while True:
+while True:  # t13b-ok: ends with the command's output, and the alarm above kills it after <seconds>
     try:
         data = os.read(fd, 65536)
     except OSError:
