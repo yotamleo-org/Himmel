@@ -3215,7 +3215,7 @@ cat > "$FX/move.sh" <<EOF
 if [ -e "$FX/odd" ]; then rm "$FX/odd"; rec_set "$A47"; else : > "$FX/odd"; rec_set "$B47"; fi
 EOF
 launch_moving
-expect_deny "R10047-4: a record that never stops moving is denied after bounded retries" 'kept changing while it was being verified'
+expect_deny "R10047-4: a record that never stops moving is denied after bounded retries" 'before the record changed again (4 tries)'
 expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-4: nothing was written for the denied hook"
 
 fixture r47s
@@ -3253,6 +3253,38 @@ if [ "$PAR_ALLOWED" -eq 5 ] && [ "$n47" -eq 5 ]; then
   ok "R10047-6: unpinned libs adopted at once are all allowed and all pinned"
 else
   bad "R10047-6: allowed=$PAR_ALLOWED pins=$n47 denied:$PAR_DENIED $(cat "$FX"/par.*.err)"
+fi
+
+fixture r47w
+A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"
+fx_commit B c2 >/dev/null; fx_publish HEAD; BLOB_B47="$(fx_blob)"
+R47="$FX_OUT/s47.json"
+write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A47"
+mkdir "$R47.lock"
+printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$R47.lock/owner"
+( sleep 0.5; rm -rf "$R47.lock" ) &
+FREE47=$!
+launch "$FX_PROJ" "$FX_OUT" s47 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+wait "$FREE47"
+if [ "$LAST_RC" -eq 0 ] && [ "$(record_pin "$R47" "$REL")" = "$BLOB_B47" ]; then
+  ok "R10047-7: a lock that its live owner frees after half a second is waited for: allowed and pinned"
+else
+  bad "R10047-7: rc=$LAST_RC pin=$(record_pin "$R47" "$REL") err=$(cat "$T/last.err")"
+fi
+
+mkdir "$R47.lock"
+printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$R47.lock/owner"
+# shellcheck disable=SC2016
+WAITS47="$(node -e '
+const { acquireRecordLock } = require(process.argv[1]);
+const waited = [1, 2].map(() => { const t = Date.now(); if (acquireRecordLock(process.argv[2])) process.exit(3); return Date.now() - t; });
+console.log(waited[0] >= 950 && waited[1] >= 190 && waited[1] < 800 ? "bounded" : waited.join(" "));
+' "$(dirname "$LAUNCHER")/hook-integrity.js" "$R47")"
+rm -rf "$R47.lock"
+if [ "$WAITS47" = bounded ]; then
+  ok "R10047-8: a process waits one second for a held lock once, and not again for the next file"
+else
+  bad "R10047-8: waited $WAITS47 ms"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

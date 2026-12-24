@@ -97,6 +97,7 @@ function gitStdout(result) {
 }
 
 const LOCK_MAX_WAIT_MS = 200;
+const LOCK_WAIT_BUDGET_MS = 1000;
 const LOCK_POLL_MS = 10;
 
 function lockNamespace() {
@@ -170,9 +171,16 @@ function reclaimIfDead(lockDir) {
   return true;
 }
 
+let lockWaitSpent = 0;
 function acquireRecordLock(recordPath) {
+  const start = Date.now();
+  const lockDir = takeRecordLock(recordPath, start + Math.max(LOCK_MAX_WAIT_MS, LOCK_WAIT_BUDGET_MS - lockWaitSpent));
+  lockWaitSpent += Date.now() - start;
+  return lockDir;
+}
+
+function takeRecordLock(recordPath, deadline) {
   const lockDir = `${recordPath}.lock`;
-  const deadline = Date.now() + LOCK_MAX_WAIT_MS;
   for (;;) {
     let created = false;
     try {
@@ -531,7 +539,7 @@ function resolveMismatchInner(context) {
     if (outcome === RECORD_UNLOCKED) return deny(`could not take the record lock at ${recordPath}.lock`);
     if (outcome !== RECORD_MOVED) return outcome;
   }
-  return deny(`the record at ${recordPath} kept changing while it was being verified`);
+  return deny(`could not take the record lock at ${recordPath}.lock before the record changed again (${REPIN_MAX_ATTEMPTS} tries)`);
 }
 
 const BYPASS_AUDIT_FILE = 'hook-integrity-bypass.jsonl';
@@ -1168,7 +1176,7 @@ function adoptUnpinnedLib(context) {
     if (outcome === RECORD_UNLOCKED) return deny(`could not take the record lock at ${recordPath}.lock`);
     if (outcome !== RECORD_MOVED) return outcome.ok ? { ok: true, walk: true } : outcome;
   }
-  return deny(`the record at ${recordPath} kept changing while it was being verified`);
+  return deny(`could not take the record lock at ${recordPath}.lock before the record changed again (${REPIN_MAX_ATTEMPTS} tries)`);
 }
 
 const REPAIR_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
