@@ -532,10 +532,10 @@ scripts/handover/chief-kit/test-ready-check-e.sh	481
 scripts/handover/chief-kit/test-ready-check-f.sh	253
 scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-h.sh	400
-scripts/handover/chief-kit/test-ready-check-i.sh	280
-scripts/handover/chief-kit/test-ready-check-j.sh	300
-scripts/handover/chief-kit/test-ready-check-k.sh	250
-scripts/handover/chief-kit/test-ready-check.sh	220
+scripts/handover/chief-kit/test-ready-check-i.sh	361
+scripts/handover/chief-kit/test-ready-check-j.sh	271
+scripts/handover/chief-kit/test-ready-check-k.sh	320
+scripts/handover/chief-kit/test-ready-check.sh	347
 scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-run-suite.sh	1
