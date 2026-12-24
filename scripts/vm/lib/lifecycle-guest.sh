@@ -274,7 +274,7 @@ lc_sanity() {
     for f in doctor-base.txt doctor-u1.txt status-base.txt status-u1.txt; do
         [ -f "$work/$f" ] || { echo "sanity: missing input $work/$f" >&2; return 2; }
     done
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     . "$src/scripts/vm/over-install-guest.sh" || return 2
     for id in S1 S2a S2b S3 S4 S5; do
         verdict=PASS
@@ -295,7 +295,7 @@ lc_baseline() {
     for f in doctor-base.txt status-base.txt status-base.rc; do
         [ -f "$work/$f" ] || { echo "baseline: missing input $work/$f" >&2; return 2; }
     done
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     . "$src/scripts/vm/over-install-guest.sh" || return 2
     verdict=PASS; out=$(lc_s1 "$src" "$work" base) || verdict=FAIL
     echo "BASELINE S1 $verdict — $out"
