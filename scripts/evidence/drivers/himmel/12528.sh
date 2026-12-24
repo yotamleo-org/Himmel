@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A T3 tool name whose tool part is 32 characters or longer stays readable after redaction, and a random or key-shaped part behind an mcp__ prefix is still masked.
+# evidence: A T3 tool name whose tool part is 32 characters or longer stays readable after redaction, and the random and key-shaped parts listed below stay masked behind an mcp__ prefix.
 # verify: fix
 # mutate: scripts/himmelctl/lib/redact.js::isPlainToolSegment(m[2])
 set -u
@@ -28,6 +28,7 @@ const misses = {
   'a random key cut into short chunks': Array(8).fill('a1B2c').join('_'),
 };
 for (const [what, tool] of Object.entries(misses)) check('masked: ' + what, redact('mcp__srv__' + tool) === REDACTED);
+check('masked: a random server part before plain words', redact('mcp__' + mixed.slice(0, 20) + '__list_environment_preference_vals') === REDACTED);
 process.exit(bad ? 1 : 0);
 EOF
 echo "EVIDENCE-CLAIM holds"
