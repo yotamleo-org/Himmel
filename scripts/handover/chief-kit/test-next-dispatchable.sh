@@ -1417,6 +1417,7 @@ check "11797: control: the sorting gives the same ticket hook" hook "$(ns_row "$
 for ns_args in "--resume-only --classify" "--classify --resume-only"; do
     read -r ns_a ns_b <<< "$ns_args"
     ns_run "$NS_M" 0 --top 8 "$ns_a" "$ns_b" > /dev/null
+    # read-sink-ok: the log this suite's own stand-in wrote
     check "11797: $ns_args neither sorts nor reads live" "|" "$(cat "$NS_SORT_LOG")|$(ns_reads)"
 done
 
