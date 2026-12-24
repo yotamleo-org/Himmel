@@ -26,7 +26,7 @@ for s in $others; do
     printf '%s\t%s\n' "$T/root/$f" "$s" >> "$T/seconds.tsv"
     n=$((n + 1))
 done
-echo "1. the list: the 8 heavy files, test-suite-concurrency.sh and $n other long files of #8048 by their seconds"
+echo "1. the list: 8 heavy files, the suite concurrency test and $n other long files of pull request 8048 by their seconds"
 
 mkdir "$T/shards" || fail "no scratch directory"
 export SUITE_DURATIONS="$T/seconds.tsv"
@@ -39,20 +39,22 @@ done
 
 planned=0
 bad=""
-echo "2. the runner's plan, --list --shard 1/20 to 20/20"
+echo "2. the plan of the runner for 20 shards"
 for i in $(seq 1 20); do
     here=""
     c=0
     for f in $heavy; do
         grep -qF -- "/$f" "$T/shards/$i" || continue
-        here="$here ${f##*/}"
+        name="${f##*/test-}"
+        name="${name%.sh}"
+        here="$here, ${name//-/ }"
         c=$((c + 1))
     done
     planned=$((planned + c))
     [ "$c" -gt 0 ] || continue
-    echo "   shard $i:$here"
-    [ "$c" -eq 1 ] || bad="$bad shard-$i-holds-$c"
+    echo "   shard $i: ${here#, }"
+    [ "$c" -eq 1 ] || bad="$bad $i"
 done
 [ "$planned" -eq 8 ] || fail "the plan holds $planned of the 8 heavy files"
-[ -z "$bad" ] || fail "heavy files share a shard:$bad"
+[ -z "$bad" ] || fail "heavy files meet in shard$bad"
 echo "EVIDENCE-CLAIM holds"
