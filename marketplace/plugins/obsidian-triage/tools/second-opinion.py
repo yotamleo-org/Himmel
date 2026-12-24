@@ -22,6 +22,7 @@ Seams (tests point them at stubs; the live values are the defaults):
   SECOND_OPINION_GUARD_ROOT   scanner copy (default: vendor/hermes-guard)
   SECOND_OPINION_TIMEOUT      seconds per reviewer (default 120)
 """
+import hashlib
 import json
 import os
 import re
@@ -55,7 +56,7 @@ PROMPT = (
 )
 
 GUARD_RUNNER = (
-    "import sys, json, types, datetime\n"
+    "import sys, json, types, datetime, hashlib\n"
     "sys.dont_write_bytecode = True\n"
     "if not hasattr(datetime, 'UTC'): datetime.UTC = datetime.timezone.utc\n"
     "for n in ('tools', 'approval'):\n"
@@ -65,6 +66,7 @@ GUARD_RUNNER = (
     "from pathlib import Path\n"
     "clip = Path(sys.argv[2])\n"
     "data = clip.read_bytes()\n"
+    "if sys.argv[3:] and hashlib.sha256(data).hexdigest() != sys.argv[3]: sys.exit(1)\n"
     "from tools import skills_guard, skills_guard_credentials\n"
     "class AnyName:\n"
     "    def __contains__(self, name): return True\n"
@@ -171,12 +173,12 @@ def run_codex(text, scratch):
     return v, [p for p in passages if p and p in " ".join(text.split())]
 
 
-def run_guard(clip_file):
+def run_guard(clip_file, sha256=None):
     """-> (verdict, finding_ids). verdict is a GUARD_VERDICTS token or 'error'."""
     py = os.environ.get(GUARD_PY, sys.executable)
     root = os.environ.get(GUARD_ROOT, DEFAULT_GUARD_ROOT)
     try:
-        rc, out = _run([py, "-I", "-c", GUARD_RUNNER, root, str(clip_file)], _timeout())
+        rc, out = _run([py, "-I", "-c", GUARD_RUNNER, root, str(clip_file)] + ([sha256] if sha256 else []), _timeout())
     except subprocess.TimeoutExpired:
         return "error", []
     except Exception:
@@ -205,9 +207,10 @@ def review(text):
         clip_dir = scratch / "clip"
         clip_dir.mkdir()
         clip_file = clip_dir / "clip.md"
-        clip_file.write_text(text[:MAX_CLIP_CHARS], encoding="utf-8")
+        written = text[:MAX_CLIP_CHARS].encode("utf-8")
+        clip_file.write_bytes(written)
         codex, passages = run_codex(text, codex_dir)
-        guard, ids = run_guard(clip_file)
+        guard, ids = run_guard(clip_file, hashlib.sha256(written).hexdigest())
     except Exception as e:
         codex, guard, passages, ids = "error", "error", [_one_line(type(e).__name__)], []
     finally:
