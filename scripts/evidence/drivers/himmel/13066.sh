@@ -10,7 +10,7 @@ repo=$PWD
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" JIRA_PROJECT_KEY=ACME TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM=1
+export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"
 mkdir -p "$HOME" "$anchor/scripts/jira/dist" "$anchor/scripts/cr" "$w/bin"
 # shellcheck disable=SC2016
