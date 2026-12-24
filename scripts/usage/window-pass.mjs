@@ -25,7 +25,7 @@ const CRC = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let k = 0; k < 8; k++) c = c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1;
   return c >>> 0;
 });
-function posixCksum(text) {
+export function posixCksum(text) {
   const bytes = Buffer.from(text, 'utf8');
   let c = 0;
   const step = (b) => { c = ((c << 8) ^ CRC[((c >>> 24) ^ b) & 0xff]) >>> 0; };

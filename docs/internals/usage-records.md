@@ -228,6 +228,32 @@ or Task call is no new helper call). A copied tool block still moves the last-to
 the first new call of the continued file has the right phase. `copies` in the state is the
 number of copied records left out; a state without the field has left out none.
 
+**Correcting stored copies.** A store that was filled by a collector without that rule holds
+such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:
+
+```
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR            # print the change per day, write nothing
+node scripts/usage/correct-copies.mjs --store DIR --projects DIR --apply    # make the change
+node scripts/usage/correct-copies.mjs --store DIR --undo DIR/before-copies-<UTC time>
+```
+
+It works from the states, since they outlive their transcripts. A message or request id that
+counts in several states keeps one of them: the one whose transcript holds the record without
+`forkedFrom`; if several do, the transcript whose first own call is the earliest, then the
+smaller path; if none does, the state with the smallest name, one without a transcript first.
+In the last case the sums are right and the session may be the wrong one; the output counts
+these as "decided by name". A state whose rows were closed because its transcript is gone is
+left out of all this. A call without any id cannot be matched and stays.
+
+The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own
+row program) in one staged commit, so a stop leaves the old or the new store, and the next run
+of either program finishes a staged commit. Ticket totals follow with the next collector run,
+which reads the changed sessions again; a session with no transcript left is not read again.
+`route-call` rows of copies are counted in the output and stay. `--apply`
+first copies the states, the checkpoint and the length of `records.jsonl` to
+`<store>/before-copies-<UTC time>/`; `--undo` puts them back as long as the collector has not
+written since. Nothing removes that folder; delete it when the figures are accepted.
+
 **Old (schema 1) states.** A state with no `schema` field keeps a boolean seen map, which
 cannot be reused as contributions; the adapter refuses it with exit 3
 (`legacy-state-replay-required`). When a window holds such a unit, `usage-compute.sh`

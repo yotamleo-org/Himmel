@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# scripts/usage/test-correct-copies.sh -- fixture test for correct-copies.mjs. Made-up session files only.
+# Promise: a correction that loses or doubles a call, or that a stop leaves half done in the usage store, turns this red.
+set -uo pipefail
+unset CADENCE_USAGE_LEDGER HIMMEL_LEDGER_REGISTRY HANDOVER_DIR
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+ROOT="$(himmel_tmp_mkdir test-correct-copies)" || exit 1
+ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
+trap 'rm -rf "$ROOT"' EXIT
+mkdir -p "$ROOT/home" "$ROOT/tmp" "$ROOT/bin"
+for t in renice ionice; do printf '#!/bin/sh\nexit 0\n' > "$ROOT/bin/$t"; chmod +x "$ROOT/bin/$t"; done
+export HOME="$ROOT/home" HIMMEL_TMP_ROOT="$ROOT" TMPDIR="$ROOT/tmp" TZ=UTC PATH="$ROOT/bin:$PATH"
+export HIMMELCTL_CACHE_DIR="$ROOT/cache" HIMMEL_ROUTE_LEDGER="$ROOT/none.jsonl" HIMMEL_AGENTS_DIR="$ROOT/agents"
+FAIL=0
+check() {
+  if [ "$2" != "$3" ]; then echo "FAIL: $1 -- expected [$2] got [$3]" >&2; FAIL=1; else echo "ok: $1"; fi
+}
+
+TEXT='{"type":"text","text":"x"}'
+MARK=',"forkedFrom":{"sessionId":"a","messageUuid":"x"}'
+title() { printf '{"type":"custom-title","customTitle":"%s"}\n' "$1"; }
+call() {
+  printf '{"type":"assistant","timestamp":"2026-11-%s.000Z","requestId":"req_%s","message":{"id":"%s","model":"claude-opus-5-5","content":[%s],"usage":{"input_tokens":1000000,"output_tokens":100000,"cache_read_input_tokens":5000000}}%s}\n' "$1" "$2" "$2" "$3" "${4:-}"
+}
+thread() {
+  call 04T10:00:01 a1 "$TEXT" "${1:-}"
+  call 04T10:00:02 a2 '{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"git commit -m x"}}' "${1:-}"
+  call 04T10:00:03 a3 '{"type":"tool_use","id":"toolu_a","name":"Agent","input":{}}' "${1:-}"
+}
+projects() {
+  local s="$1/slug"
+  mkdir -p "$s/d/subagents" "$s/e/subagents"
+  { title COR-1-N1-a; thread; } > "$s/a.jsonl"
+  { title COR-1-N2-b; thread "$MARK"; call 04T10:00:11 b1 "$TEXT"; } > "$s/b.jsonl"
+  { title COR-1-N3-c; thread "$MARK"; call 04T10:00:21 c1 "$TEXT"; } > "$s/0c.jsonl"
+  { title COR-nextleg-chief; call 05T10:00:01 d1 "$TEXT"; } > "$s/d.jsonl"
+  { title COR-next-chief; call 05T10:00:11 e1 "$TEXT"; } > "$s/e.jsonl"
+  call 05T10:00:02 h1 "$TEXT" > "$s/d/subagents/agent-d.jsonl"
+  { call 05T10:00:02 h1 "$TEXT" "$MARK"; call 05T10:00:12 h2 "$TEXT"; } > "$s/e/subagents/agent-e.jsonl"
+  settle "$1"
+}
+settle() { find "$1" -name '*.jsonl' -exec touch -t 202611051200 {} +; }
+collect() { bash "$HERE/usage-compute.sh" --projects "$2" --ledger "$ROOT/ledger.jsonl" --store "$1" --budget-seconds 0 > /dev/null 2> "$ROOT/collect.err" || { echo "FAIL: the collector stopped: $(tail -n 2 "$ROOT/collect.err")" >&2; FAIL=1; }; }
+collect_without_the_rule() {
+  local f
+  rm -rf "$ROOT/unmarked"; cp -R "$2" "$ROOT/unmarked"
+  find "$ROOT/unmarked" -name '*.jsonl' > "$ROOT/unmarked.txt"
+  while IFS= read -r f; do sed 's/"forkedFrom"/"forkedFrxm"/' "$f" > "$ROOT/f" && mv "$ROOT/f" "$f"; done < "$ROOT/unmarked.txt"
+  settle "$ROOT/unmarked"
+  collect "$1" "$ROOT/unmarked"
+}
+fix() { node "$HERE/correct-copies.mjs" "$@"; }
+rows() { bash "$HERE/usage-read.sh" --store "$1" --phase-cost | jq -cS 'select(.calls != 0)'; }
+total() { rows "$1" | jq -s 'map(.calls) | add'; }
+session_calls() { rows "$1" | jq -rs --arg s "$2" '[.[] | select(.session == $s) | .calls] | add // 0'; }
+tickets() { bash "$HERE/usage-read.sh" --store "$1" | jq -cS 'del(.digest)'; }
+phase_lines() { grep -c '"kind":"phase-cost"' "$1/records.jsonl"; }
+bytes() { (cd "$1" && find . -type f ! -path './before-copies-*' ! -name '*.collect.lock' ! -path './.lock/*' | LC_ALL=C sort | xargs cksum) | cksum; }
+backups() { find "$1" -maxdepth 1 -name 'before-copies-*' | wc -l | tr -d ' '; }
+backup_of() { find "$1" -maxdepth 1 -name 'before-copies-*'; }
+copy() { rm -rf "$ROOT/${1:?}"; mkdir "$ROOT/$1"; cp -Rp "$P" "$ROOT/$1/projects"; cp -Rp "$ROOT/old" "$ROOT/$1/store"; }
+
+: > "$ROOT/ledger.jsonl"
+P="$ROOT/projects"
+projects "$P"
+collect "$ROOT/new" "$P"
+collect_without_the_rule "$ROOT/old" "$P"
+check "the made-up store counts copies: 16 calls for 9" "16/9" "$(total "$ROOT/old")/$(total "$ROOT/new")"
+
+copy m; M="$ROOT/m/store"; before="$(bytes "$M")"
+fix --store "$M" --projects "$P" > "$ROOT/dry"; rc=$?
+check "without --apply nothing is written" "0/$before/0" "$rc/$(bytes "$M")/$(backups "$M")"
+check "without --apply the change is printed per day" \
+  "2026-11-04  calls 11 -> 5  cache-read 55000000 -> 25000000  usd 77.00 -> 35.00  decided by name 0
+2026-11-05  calls 5 -> 4  cache-read 25000000 -> 20000000  usd 35.00 -> 28.00  decided by name 0" "$(grep '^2026' "$ROOT/dry")"
+check "copied helper rows are counted" "route-call rows of copied helper calls, left as they are: 2" "$(grep '^route-call' "$ROOT/dry")"
+routes="$(grep -c '"kind":"route-call"' "$M/records.jsonl")"
+fix --store "$M" --projects "$P" --apply > "$ROOT/apply"; rc=$?
+check "--apply gives the rows of a store built with the rule" "0/$(rows "$ROOT/new")" "$rc/$(rows "$M")"
+check "copied helper rows stay" "$routes" "$(grep -c '"kind":"route-call"' "$M/records.jsonl")"
+check "--apply leaves no lock and no commit" "no" "$([ -e "$M/.lock" ] || [ -e "$M/.commit" ] || [ -e "$M/.commit.new" ] && echo yes || echo no)"
+once="$(bytes "$M")"
+fix --store "$M" --projects "$P" --apply > "$ROOT/again"; rc=$?
+check "a second --apply finds nothing and writes nothing" "0/$once/1/1" "$rc/$(bytes "$M")/$(backups "$M")/$(grep -c 'nothing to do' "$ROOT/again")"
+cp -Rp "$M" "$ROOT/m/undone"
+fix --store "$ROOT/m/undone" --undo "$(backup_of "$ROOT/m/undone")" > /dev/null; rc=$?
+check "--undo gives the same bytes back" "0/$before" "$rc/$(bytes "$ROOT/m/undone")"
+lines="$(phase_lines "$M")"
+collect "$M" "$P"
+check "the next collector run corrects the ticket totals and appends no phase-cost row" "$(tickets "$ROOT/new")/$(rows "$ROOT/new")/$lines" "$(tickets "$M")/$(rows "$M")/$(phase_lines "$M")"
+late="$(bytes "$M")"
+fix --store "$M" --undo "$(backup_of "$M")" > /dev/null 2> "$ROOT/err"; rc=$?
+check "--undo refuses after a collector run and changes nothing" "1/$late/1" "$rc/$(bytes "$M")/$(grep -c 'has written to the store since' "$ROOT/err")"
+
+copy g; G="$ROOT/g"
+rm "$G/projects/slug/b.jsonl"
+fix --store "$G/store" --projects "$G/projects" --apply > /dev/null
+check "a copy whose file is gone: 9 calls, the original keeps its 3" "9/3/1" "$(total "$G/store")/$(session_calls "$G/store" a)/$(session_calls "$G/store" b)"
+
+copy o; O="$ROOT/o"
+rm "$O/projects/slug/a.jsonl" "$O/projects/slug/b.jsonl"
+fix --store "$O/store" --projects "$O/projects" --apply > "$ROOT/apply"
+first="$(jq -r 'input_filename as $f | select(.meta.session | IN("a", "b")) | "\($f) \(.meta.session)"' "$O/store/phase-cost-state"/*.json | LC_ALL=C sort | head -n 1 | sed 's/.* //')"
+check "the original's file is gone too: 9 calls, 3 of them decided by name" "9/1/1" \
+  "$(total "$O/store")/$(grep -c '^2026-11-04 .* decided by name 3$' "$ROOT/apply")/$(grep -c '^calls whose original file is gone: 3;' "$ROOT/apply")"
+check "then the state with the smallest name among the gone ones has them" "yes" "$([ "$(session_calls "$O/store" "$first")" -ge 3 ] && echo yes || echo no)"
+collect "$O/store" "$O/projects"
+check "and the next collector run keeps the 9 calls" "9" "$(total "$O/store")"
+
+copy h; H="$ROOT/h"
+rm "$H/projects/slug/e/subagents/agent-e.jsonl"
+fix --store "$H/store" --projects "$H/projects" --apply > /dev/null
+check "a copied helper file is gone: 9 calls, its own call stays in the phase of a chief's helper" "9/chief-turns 1" \
+  "$(total "$H/store")/$(rows "$H/store" | jq -r 'select(.session == "agent-e") | "\(.phase) \(.calls)"')"
+
+copy z; Z="$ROOT/z"
+mkdir -p "$Z/projects/slug/a/subagents"
+call 04T10:00:04 ah "$TEXT" > "$Z/projects/slug/a/subagents/agent-a.jsonl"
+rm "$Z/projects/slug/a.jsonl"
+collect_without_the_rule "$Z/store" "$Z/projects"
+check "the collector closed the rows of a deleted file" "0/14" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
+fix --store "$Z/store" --projects "$Z/projects" --apply > /dev/null
+check "a state whose rows are closed is not taken as the original: 9 calls and the helper's" "0/10" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
+
+T="$ROOT/two"; mkdir -p "$T/projects/slug"
+call 04T10:00:05 x1 "$TEXT" > "$T/projects/slug/ta.jsonl"
+{ call 04T10:00:01 x0 "$TEXT"; call 04T10:00:05 x1 "$TEXT"; } > "$T/projects/slug/tb.jsonl"
+call 04T10:00:05 y1 "$TEXT" > "$T/projects/slug/tc.jsonl"
+call 04T10:00:05 y1 "$TEXT" > "$T/projects/slug/td.jsonl"
+call 04T10:00:05 w1 "$TEXT" > "$T/projects/slug/te.jsonl"
+settle "$T/projects"; collect "$T/store" "$T/projects"
+for f in "$T/store/phase-cost-state"/*_te.jsonl.json "$T/store/phase-cost-state"/*.json; do
+  [ "$(jq -r .meta.session "$f")" != te ] || { jq -c 'del(.schema)' "$f" > "$ROOT/f" && mv "$ROOT/f" "$f"; break; }
+done 2> /dev/null
+fix --store "$T/store" --projects "$T/projects" --apply > "$ROOT/apply"
+check "two files without a mark: the one with the earlier first call keeps it, then the smaller path" "0/2/1/0" \
+  "$(session_calls "$T/store" ta)/$(session_calls "$T/store" tb)/$(session_calls "$T/store" tc)/$(session_calls "$T/store" td)"
+check "a state in the old format is named and keeps its call" "1/1" "$(grep -c '^states in the old format, left as they are: 1$' "$ROOT/apply")/$(session_calls "$T/store" te)"
+
+copy r; R="$ROOT/r/store"; before="$(bytes "$R")"
+mkdir "$ROOT/empty"
+refused() { fix "$@" > /dev/null 2> "$ROOT/err"; echo "$?/$(bytes "$R")"; }
+check "a wrong --projects folder is refused" "1/$before" "$(refused --store "$R" --projects "$ROOT/empty" --apply)"
+mkdir "$R/.lock"
+check "a locked store is refused, with and without --apply" "1/$before 1/$before" "$(refused --store "$R" --projects "$P" --apply) $(refused --store "$R" --projects "$P")"
+check "and the lock of the other run stays" "yes" "$([ -d "$R/.lock" ] && echo yes || echo no)"
+
+cat > "$ROOT/stop.cjs" <<'JS'
+const fs = require('node:fs');
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (String(to).endsWith(process.env.STOP_AFTER)) process.kill(process.pid, process.env.STOP_SIGNAL);
+};
+require('node:module').syncBuiltinESMExports();
+JS
+stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
+unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }
+for at in Z:apply /.commit:apply /.commit:collector .json:apply build-checkpoint.json:collector .commit.done:apply; do
+  copy k; K="$ROOT/k/store"
+  stopped "$K" "${at%%:*}" SIGKILL 2> /dev/null; rc=$?
+  check "the run was killed after the rename to *${at%%:*} and its lock is left" "137/yes" "$rc/$([ -d "$K/.lock" ] && echo yes || echo no)"
+  unlock "$K"
+  [ "$at" != Z:apply ] || check "a stop before the staged commit leaves the old rows, states and checkpoint" \
+    "$(rows "$ROOT/old" | cksum)/$(cat "$ROOT/old/phase-cost-state"/*.json "$ROOT/old/build-checkpoint.json" | cksum)" "$(rows "$K" | cksum)/$(cat "$K/phase-cost-state"/*.json "$K/build-checkpoint.json" | cksum)"
+  [ "$at" != /.commit:apply ] || head -c 100 "$K/.commit/append.jsonl" >> "$K/records.jsonl"
+  [ "$at" != Z:apply ] || mkdir "$K/before-copies-1.part"
+  if [ "${at##*:}" = collector ]; then collect "$K" "$P"; else fix --store "$K" --projects "$P" --apply > /dev/null; fi
+  check "a stop after the rename to *${at%%:*}, finished by the next ${at##*:} run, is complete" "$(rows "$ROOT/new" | cksum)/0/no" \
+    "$(rows "$K" | cksum)/$(grep '"phase-cost"' "$K/records.jsonl" | sort | uniq -d | wc -l | tr -d ' ')/$([ -e "$K/.commit" ] || [ -e "$K/.commit.new" ] && echo yes || echo no)"
+  [ "$at" != Z:apply ] || check "a half backup of a stopped run is removed" "no" "$([ -e "$K/before-copies-1.part" ] && echo yes || echo no)"
+done
+copy k; K="$ROOT/k/store"; before="$(bytes "$K")"
+stopped "$K" /.commit SIGKILL 2> /dev/null; unlock "$K"
+fix --store "$K" --undo "$(backup_of "$K")" > /dev/null
+check "--undo after a stop gives the same bytes back" "$before" "$(bytes "$K")"
+copy k; stopped "$K" Z SIGTERM
+check "a stop by SIGTERM leaves no lock and a complete store" "no/$(rows "$ROOT/new" | cksum)" "$([ -e "$K/.lock" ] && echo yes || echo no)/$(rows "$K" | cksum)"
+
+if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

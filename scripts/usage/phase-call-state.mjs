@@ -116,6 +116,14 @@ function bump(agg, key, c, sign) {
   else Object.defineProperty(a.models, c.model, { value: n, enumerable: true, writable: true, configurable: true });
 }
 
+export function uncount(state, key) {
+  const entry = state.seen[key];
+  if (!(state.agg[entry.attr]?.calls > 0)) throw new Error(`the state of ${state.meta.session} has no sum for the call ${key}`);
+  bump(state.agg, entry.attr, contributionOf(entry), -1);
+  if (state.agg[entry.attr].calls === 0) delete state.agg[entry.attr];
+  state.seen[key] = { ...entry, attr: null, nano: 0, unpriced: 0 };
+}
+
 export function* chunkLines(path, length, base = 0) {
   const fd = openSync(path, 'r');
   try {
