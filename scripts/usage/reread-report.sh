@@ -143,7 +143,7 @@ for (const f of files) {
     if (!had) { calls.set(id, { owner, use: t, files: 1 }); continue; }
     had.files += 1;
     if (earlier(owner.rank, had.owner.rank)) had.owner = owner;
-    if (t.out > had.use.out) had.use = t;
+    if (t.out > had.use.out || (t.out === had.use.out && t.hour > had.use.hour)) had.use = t;
   }
 }
 
@@ -179,7 +179,7 @@ const t3Role = (title) => {
   const cut = title.indexOf(":");
   const head = cut < 0 ? title : title.slice(0, cut);
   if (/^Linux Ship [A-Z]+-[0-9]+/i.test(head)) return "worker";
-  if (!/^(E|Epoch |T)[0-9]+\b/i.test(head) && !(cut >= 0 && /^(sub-?chief|chief|judge|critic|worker|builder)\b/i.test(head))) return "other";
+  if (!/^(E|Epoch |T)[0-9]+\b/i.test(head) && !(cut >= 0 && /^(sub-?chief|chief|(trust )?judge|critic|worker|builder)\b/i.test(head))) return "other";
   if (/\bsub-?chief\b/i.test(head)) return "sub-chief";
   if (/\b(judge|critic)\b/i.test(head)) return "judge";
   if (/\b(worker|builder)\b/i.test(head) || /^T[0-9]+-[A-Z]\b/.test(head)) return "worker";

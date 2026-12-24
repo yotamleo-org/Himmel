@@ -182,6 +182,7 @@ other|T3 Code (background compaction)
 other|Fix the judge gate
 other|Fix the judge gate: handle missing results
 judge|Judge 13300: second look
+judge|Trust Judge: second look
 sub-chief|Sub-Chief: a queue
 ROLES
 n=$((n + 1))
@@ -209,12 +210,14 @@ row 0001 2026-11-04T10:09:00.000Z a3 10 1000 0 >> "$D/0001/subagents/agent-2.jso
 run "$ROOT/helpers"
 check "two helpers of one parent in one hour are two session-hours" "2 3 1500" "$(q '.by_role[] | select(.role == "helper") | "\(.hours) \(.turns) \(.cache_read_per_hour)"')"
 
-D="$ROOT/midnight/slug"; mkdir -p "$D" || exit 1
-row 0001 2026-11-04T23:59:59.000Z z 10 1000 0 | jq -c '.message.usage.output_tokens = 1' > "$D/0001.jsonl"
-row 0002 2026-11-05T00:00:01.000Z z 10 1000 0 | jq -c '.message.usage.output_tokens = 9' > "$D/0002.jsonl"
-for want in "2026-11-04 " "2026-11-05 0001:1"; do
-  R="$(bash "$REPORT" --projects "$ROOT/midnight" --day "${want%% *}" --json)" || exit 1
-  check "a call finished after midnight in a copy counts on the day it ended, ${want%% *}" "${want#* }" "$(owners)"
+for out in "1 9" "9 9"; do
+  D="$ROOT/midnight-${out% *}/slug"; mkdir -p "$D" || exit 1
+  row 0001 2026-11-04T23:59:59.000Z z 10 1000 0 | jq -c --argjson o "${out% *}" '.message.usage.output_tokens = $o' > "$D/0001.jsonl"
+  row 0002 2026-11-05T00:00:01.000Z z 10 1000 0 | jq -c --argjson o "${out#* }" '.message.usage.output_tokens = $o' > "$D/0002.jsonl"
+  for want in "2026-11-04 " "2026-11-05 0001:1"; do
+    R="$(bash "$REPORT" --projects "${D%/slug}" --day "${want%% *}" --json)" || exit 1
+    check "a call finished after midnight in a copy counts on the day it ended, output $out, ${want%% *}" "${want#* }" "$(owners)"
+  done
 done
 
 chmod 700 "$PROJ/locked"
