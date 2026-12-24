@@ -147,7 +147,7 @@ kf_setup() {
   KF_ENVARGS=(env)
   for v in "${KF_UNSET[@]}"; do KF_ENVARGS+=(-u "$v"); done
   KF_ENVARGS+=(
-    "HOME=$KF_T/home" "PATH=$KF_T/bin:$PATH" "LANES_REGISTRY=$KF_REPO/scripts/lanes/lanes.json"
+    "HOME=$KF_T/home" "HIMMEL_POLICY_FOLLOWS_HOME=1" "PATH=$KF_T/bin:$PATH" "LANES_REGISTRY=$KF_REPO/scripts/lanes/lanes.json"
     "HIMMELCTL_CACHE_DIR=$KF_T/cache" "CLAUDE_USAGE_CACHE=$KF_T/claude-cache.json" "CODEX_USAGE_CACHE=$KF_T/codex-cache.json"
     "HIMMEL_ROUTE_LEDGER=$KF_T/route-ledger.jsonl" "HIMMEL_PROVIDER_HEALTH=$KF_T/provider-health.json"
     "ROUTE_SPARE_READING_FILE=$KF_T/spare.txt" "T3CODE_HOME=$KF_T/t3home" "CLAUDE_ACCOUNT_CONFIG=$KF_T/home/.claude.json"

@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankCache } from './bank-status-core.mjs';
+import { claudeCacheReadings, defaultClaudeCachePath, formatMeasured, guardState, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
@@ -315,7 +315,7 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
     const bankOfModel = (id) => L?.models?.[id]?.bank ?? L?.bank ?? 'unknown';
     const fallbackBank = provider ? 'unknown' : 'spent';
     const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === fallbackBank) ?? models[0];
-    out.push({ entry, lane: entry, laneId: entry, alias: model, model, provider: ranked[0].lane.provider ?? null, up: Boolean(L?.up), bank: bankOfModel(model), egress: L?.egress ?? 'deny' });
+    out.push({ entry, lane: entry, laneId: entry, alias: model, model, provider: ranked[0].lane.provider ?? null, up: Boolean(L?.up), bank: bankOfModel(model), note: L?.note ?? '', egress: L?.egress ?? 'deny' });
   }
   return out;
 }
@@ -397,7 +397,7 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
     const downTier = nativeCallerTierDown(table, snapshot, named, ask.caller_model);
     if (downTier) return { refuse: `lane ${downTier} is down` };
     const mBank = bankOfModel(ask.caller_model);
-    if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}; refusing rather than downgrading` };
+    if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}${L.note ?? ''}; refusing rather than downgrading` };
     return { lane: named, laneId: named, alias: aliasOfModel(table, ask.caller_model) ?? ask.caller_model, model: ask.caller_model, bank: mBank };
   }
   const allRanked = rankedModels(registry, named, cls, chainName, { effort: ask._target_effort ?? null, kind: ask.kind ?? null });
@@ -405,7 +405,7 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const ranked = named === 'native' ? allRanked.filter((r) => snapshot.lanes[r.lane.id]?.up) : allRanked;
   if (!ranked.length) return { refuse: `lane ${allRanked[0].lane.id} is down` };
   const openOrUnknown = ranked.map((r) => r.model.id).filter((id) => bankOfModel(id) !== 'spent');
-  if (!openOrUnknown.length) return { bank_refuse: `bank spent on lane ${named}; refusing rather than downgrading` };
+  if (!openOrUnknown.length) return { bank_refuse: `bank spent on lane ${named}${L.note ?? allRanked.map((r) => snapshot.lanes[r.lane.id]?.note).find(Boolean) ?? ''}; refusing rather than downgrading` };
   const model = openOrUnknown.find((id) => bankOfModel(id) === 'open') ?? openOrUnknown[0];
   const pickedLaneId = NATIVE_ENTRIES.includes(named) ? ranked.find((r) => r.model.id === model).lane.id : named;
   return withBankNote({ lane: named === 'native' ? pickedLaneId : named, laneId: pickedLaneId, alias: aliasOfModel(table, model) ?? model, model, bank: bankOfModel(model) });
@@ -417,7 +417,7 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
   const upEgress = provCands.filter((c) => c.up && (NATIVE_ENTRIES.includes(c.entry) || c.egress === 'allow'));
   if (!upEgress.length) return { refuse: `no lane of provider ${ask.provider} on the ${chainName} chain may see this content and is up` };
   const nonSpent = upEgress.filter((c) => c.bank !== 'spent');
-  if (!nonSpent.length) return { bank_refuse: `bank spent on provider ${ask.provider}; refusing rather than downgrading` };
+  if (!nonSpent.length) return { bank_refuse: `bank spent on provider ${ask.provider}${upEgress.find((c) => c.note)?.note ?? ''}; refusing rather than downgrading` };
   return withBankNote(nonSpent.find((c) => c.bank === 'open') ?? nonSpent[0]);
 }
 
@@ -903,6 +903,13 @@ function readNativeBank(deps) {
 
 const hasLiveSpare = (table, kind) => table.rows.some((r) => r.kinds.includes(kind) && r.when_spare && !r.pending?.when_spare);
 
+function noteSpentLanes(registry, snapshot, statuses) {
+  for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
+    const status = statuses.get(lane);
+    if (status?.guardState === 'spent' && snapshot.lanes[lane]) snapshot.lanes[lane].note = spentNote(status.detail, fundedMaxPctForBank(bank, process.env), resolveActiveAccessPath(quota).path?.windows);
+  }
+}
+
 export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   const files = (ask.files ?? []).map((f) => posix.normalize(f));
   const trustRes = files.length ? (deps.trustRes ?? loadTrust()) : [];
@@ -950,6 +957,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
     }
     snapshot.lanes[rawLane.id] = entry;
   }
+  noteSpentLanes(registry, snapshot, statuses);
   if (OPENAI_API_KINDS.includes(ask.kind) && wantsCodex(ask)) {
     const verdict = evaluate(matrix, corpus, 'openai-api', 'inference').verdict;
     snapshot.openaiApi = verdict === 'allow' || verdict === 'allow+log'
@@ -1388,7 +1396,12 @@ function cachedBanks(registry, env = process.env) {
   } catch { result.claude = null; }
   const banks = new Map();
   for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
-    if (result[bank]) banks.set(lane, { guardState: guardState(result[bank], resolveActiveAccessPath(quota), fundedMaxPctForBank(bank, env)) });
+    if (!result[bank]) continue;
+    const maxPct = fundedMaxPctForBank(bank, env);
+    const active = resolveActiveAccessPath(quota);
+    const state = guardState(result[bank], active, maxPct);
+    const note = state === 'spent' ? spentNote(formatMeasured(result[bank].readings ?? []), maxPct, active.path?.windows) : '';
+    banks.set(lane, { guardState: state, note });
   }
   return banks;
 }
@@ -1426,7 +1439,7 @@ function checkGivenLane(table, flags, deps, model, laneId) {
     }
   }
   const bank = deps.statuses.get(model.id) ?? deps.statuses.get(baseChainEntryForLane(laneId));
-  if (bankOf(bank) === 'spent' || deps.cooling.has(provider)) return refused(table, 'bank-spent', `the ${provider} bank is spent`);
+  if (bankOf(bank) === 'spent' || deps.cooling.has(provider)) return refused(table, 'bank-spent', `the ${provider} bank is spent${bank?.note ?? ''}`);
   return null;
 }
 

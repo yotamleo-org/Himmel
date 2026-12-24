@@ -13,6 +13,7 @@ T="$(tmpdir)" || { echo "FAIL: tmpdir failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }

@@ -1220,7 +1220,7 @@ function repoCopy(fenceBody) {
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['supported-models.cjs', 'judge-calibration.mjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
+  for (const f of ['supported-models.cjs', 'judge-calibration.mjs', 'policy-home.cjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
