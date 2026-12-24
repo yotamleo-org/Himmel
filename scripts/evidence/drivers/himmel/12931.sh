@@ -5,6 +5,8 @@
 # not-shown: a live judge call and a live review by the CodeRabbit CLI (https://docs.coderabbit.ai/cli); the judge records are written by hand and signed with a fixture key, and the other refusals are in scripts/lib/test-verify-judge-route.sh
 # billed-exempt: the driver signs hand-written judge records locally and makes no API call
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -82,18 +84,19 @@ bad=""
 expect() {
     local label=$1 want=$2 out
     out="$(ask)"
+    # shellcheck disable=SC2254
     case "$out" in
-        "$want"*) echo "ok   $label" ;;
+        $want) echo "ok   $label" ;;
         *) echo "FAIL $label: ${out:0:200}"; bad="$bad $label" ;;
     esac
 }
 
-expect branch-go-accepted 'accepted judge:q1/'
+expect branch-go-accepted 'accepted judge:q1/*'
 git checkout -q -b feat/other || fail "setup: other branch"
-expect other-branch-refused 'refused q1/'
+expect other-branch-refused 'refused q1/*is not bound to branch feat/other*'
 git checkout -q feat/cross || fail "setup: back"
 echo edited >> "$logs/judge-question-q1.txt"
-expect edited-question-refused 'refused q1/'
+expect edited-question-refused 'refused q1/*question*'
 
 [ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"
