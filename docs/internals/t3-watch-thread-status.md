@@ -17,7 +17,26 @@ What this means for himmel sessions:
 T3-side follow-up (not changed here): show a distinct "checks pending" state on a watched thread between turn-end
 and checks-finished, and wake the thread, or surface a banner, when a watched check ends red.
 
-## The T3 v2 wake contract
+## Waiting on your own background run
+
+Started a background command or a Monitor, and about to end your turn to wait for it? Declare it first:
+`t3_background_wait` with `{"taskIds": ["<id>"]}`. `waiting: false` clears the wait, and `needsUserAction: true`
+says that only the user can end it. Do not declare a dev server or a subagent. Which ids are accepted:
+[t3-tool-call-rules.md](t3-tool-call-rules.md).
+
+A declared wait is not a guarantee. What T3 does with a Claude thread's run (read from T3's source, commit
+`8dac317c04`, `apps/server/src/orchestration-v2/`; not re-run here):
+
+| What happens to the run | Declared | Undeclared |
+| --- | --- | --- |
+| It ends normally | the thread gets its result | the thread gets its result |
+| Lost in a T3 restart or a provider process crash | T3 can continue the thread | the note of the loss waits for the next message |
+| T3 closes the session itself (instance reconfigured or logged out, folder changed, process ended cleanly) | no wake | no wake |
+
+"Can continue" needs the setting `continueThreadsAfterServerUpdate` on. It does not happen after a failed or
+interrupted turn, or for a thread that is settled, archived, snoozed or holds an open question, and T3 stops after
+three continuations in a row within a few minutes. So after any wake, check what is really there before you go on.
+
 
 T3 Code v2 wakes a thread on the events below. A red check does wake the thread (verified live on T3 v2, Epoch 13),
 so the follow-up above is met for check failures; the idle look in between is still not "green".
