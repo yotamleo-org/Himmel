@@ -1360,6 +1360,13 @@ printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.himmel/himmel.conf"
 g_run >/dev/null
 expect_eq "Wg3 a run from cron finds the configured folder and its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
 g_turns "Wg3 the folder is configured"
+rm -f "$G/home/.himmel/himmel.conf"
+g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
+expect_eq "Wg4 the limit is back before the .env run" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/cache/.env"
+g_run >/dev/null
+expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+g_turns "Wg4 the folder is named only in .env"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]
