@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$HERE/../.." && pwd)"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_BUCKET_DIR GH_CMD GIT_DIR GIT_WORK_TREE HIMMELCTL_CACHE_DIR 2>/dev/null || true
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/line-board-test.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+T="$(mktemp -d -t line-board-test.XXXXXX)" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 LOG="$T.calls"
