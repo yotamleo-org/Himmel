@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: when the preflight's own refresh fetches usage without a readable seven_day, the stale usage cache stays BANK-STALE and the preflight says on stderr that the stamp did not advance
+# evidence: when the preflight's own refresh fetches usage without a readable seven_day, the stale usage cache stays BANK-STALE and the preflight says on stderr that the stamp did not advance; a cadence whose check answers nothing twice alerts the first time with its exit code and error line
 # verify: fix
 # mutate: scripts/statusline/usage-cache-producer.sh::primaries_refreshed_at not advanced
 set -u
@@ -40,6 +40,14 @@ v="$(USAGE_OAUTH_CMD="$w/oauth-partial.sh" bash "$sut" </dev/null 2>"$w/err")"
 echo "   verdict $v"
 [ "$v" = BANK-STALE ] || bad="$bad [verdict:$v]"
 grep -q 'WARN usage-cache-producer: .*primaries_refreshed_at not advanced' "$w/err" || bad="$bad [no-reason-for-unstamped-fetch]"
+
+echo "a cadence whose check answers nothing twice: skipped, and alerted the first time with the exit code and error line"
+printf '#!/usr/bin/env bash\necho "usage-preflight.sh: seam refused" >&2\nexit 96\n' > "$w/pf-silent.sh"
+CADENCE_PREFLIGHT_RETRY_SECS=0 FAILURE_REVIEW_PREFLIGHT="$w/pf-silent.sh" FAILREV_RUNNER_DIR="$w/runner" \
+    CADENCE_ALERT_FILE="$w/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$w/alert-sent" CADENCE_ALERT_STREAK_DIR="$w/streak" \
+    CADENCE_ALERT_SEND_CMD="$w/quiet.sh" CADENCE_ALERT_SEND_FAILED_MARK="$w/send-failed" \
+    bash scripts/eval/worker-digest/failure-review-cadence.sh run </dev/null >"$w/silent.out" 2>&1
+grep -q 'failure-review-skip bank preflight gave no answer twice (exit 96, usage-preflight.sh: seam refused)' "$w/alerts.log" 2>/dev/null || bad="$bad [silent-check-not-alerted]"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
