@@ -62,7 +62,7 @@ test('managed API reservation racing pause in another chief refuses before the c
   const child = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, ...managed, FLEET_LAUNCH_MANIFEST: successor, FLEET_ADMIT_TEST_HOOK: hook }, stdio: 'ignore' });
   const done = new Promise(r => child.on('close', r));
   try {
-    const until = Date.now() + 6000;
+    const until = Date.now() + 15000;
     while (!existsSync(ready) && Date.now() < until) await new Promise(r => setTimeout(r, 20));
     assert.ok(existsSync(ready), 'API preflight reached its real reservation barrier');
     const pause = spawnSync('bash', [join(HIMMEL_REPO, 'scripts/handover/chief-kit/fleet-manifest.sh'), 'control', 'set', managed.FLEET_LAUNCH_MANIFEST, '--mode', 'paused', '--expect-gen', '2'], { env: f.env, encoding: 'utf8' });

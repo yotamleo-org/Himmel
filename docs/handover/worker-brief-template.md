@@ -198,7 +198,11 @@ template_version: 3
 >    `FINDING` to the chief, not a build.
 > 2. <the deliverables, one numbered item each, named by path>
 > 3. **Tests:** <the suite to write and the specific RED assertion to show
->    first; the impacted suites you already know about, by name.> Which
+>    first; the impacted suites you already know about, by name.> A new unit
+>    suite is one of four kept kinds: a failing-first regression for a bug fix,
+>    a guard or security table row, a static or registry scan, or a table test
+>    on a pure decision or parse function. Any other promise goes to the layer
+>    `worker-sections/shell-and-tests.md` names for it. Which
 >    impacted suites run locally and which go to CI as `SUITE <p> = CI`:
 >    `bash scripts/cr/impacted-suites.sh --plan <base>..<head>` prints the split (a worker
 >    runs locally the suite its PR changed with its failing-first proof, plus a suite CI
@@ -282,6 +286,9 @@ template_version: 3
 >    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
 >    `harm:` list while the conflicts ledger holds a row for that PR inside the
 >    `--days` window; every other class is only counted there.
+>    A bug caused by building on work that was not merged takes
+>    `trigger:missing-prerequisite`, which the weekly dependency line counts as
+>    found late.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body opens with a `## User summary`**: plain sentences on who notices the change and what is different
@@ -317,6 +324,9 @@ template_version: 3
 >    per short sentence, and every step says what to run and what to expect.
 >    Put the verification history in the PR body. Add a cleaned page to
 >    `scripts/docs/plain-language-pages.txt`.
+>    **When your ticket turns out to need unmerged work of another ticket**, run
+>    `jira link <K> --blocked-by <B>` (`<K>` your ticket, `<B>` the other), then
+>    `python3 -I scripts/eval/deps/deps.py event --kind found-late --key <K> --on <B> --why "<one line>"`.
 >    **When main has moved and your PR conflicts, merge forward** (run
 >    `bash scripts/handover/merge-forward.sh`; never rebase, never force-push). Resolve
 >    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed

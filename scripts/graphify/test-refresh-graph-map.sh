@@ -1338,6 +1338,21 @@ out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify" PATH="$HXBIN:$PATH" \
   && pass "T22e a handovers line in .graphify-corpus-ignore keeps handovers/ out of the scratch copy" \
   || fail "T22e scratch copy should hold notes/n.md and no handovers/ file: $(cat "$HXLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
 
+SKCORPUS="$WS/skcorpus"; SKMAPS="$WS/skmaps"; SKLOG="$WS/sk.log"
+mkdir -p "$SKCORPUS/.agents/skills/check-ci" "$SKCORPUS/.claude/commands" "$SKMAPS"
+printf '# pointer\n' > "$SKCORPUS/.agents/skills/check-ci/SKILL.md"
+printf '# command\n' > "$SKCORPUS/.claude/commands/check-ci.md"
+[ ! -f "$HERE/../../.graphify-corpus-ignore" ] || cp "$HERE/../../.graphify-corpus-ignore" "$SKCORPUS/.graphify-corpus-ignore"
+sed "s#$HXLOG#$SKLOG#g" "$HXBIN/graphify" > "$HXBIN/graphify-sk"; chmod +x "$HXBIN/graphify-sk"
+: > "$SKLOG"
+out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify-sk" PATH="$HXBIN:$PATH" \
+  bash "$SCRIPT" --name sktest --corpus-root "$SKCORPUS" --backend claude-cli \
+  --maps-dir "$SKMAPS" --title "Sk Map" --slug sk-map --corpus-tag sk 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] || fail "T22e2 exit 0 (got $rc): $out"
+{ grep -qx './.claude/commands/check-ci.md' "$SKLOG" && ! grep -q '\.agents/skills' "$SKLOG"; } \
+  && pass "T22e2 the repository's .graphify-corpus-ignore keeps .agents/skills/ out of the scratch copy and .claude/commands/ in" \
+  || fail "T22e2 scratch copy should hold .claude/commands/check-ci.md and no .agents/skills/ page: $(cat "$SKLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
+
 NCCORPUS="$WS/nccorpus"; NCMAPS="$WS/ncmaps"; NCLOG="$WS/nc.log"
 mkdir -p "$NCCORPUS/notes" "$NCCORPUS/plugins/p/templates" "$NCCORPUS/scripts/testdata" "$NCCORPUS/plugins/p/evals" "$NCCORPUS/ci/x-fixtures" "$NCCORPUS/vend/skills" "$NCMAPS"
 printf '# n\n' > "$NCCORPUS/notes/n.md"

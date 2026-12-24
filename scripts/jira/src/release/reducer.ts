@@ -88,8 +88,19 @@ export const unknownState = (release: string, why: string): ReleaseState => ({
   records: [], leaks: { unauthorized: [], ruled_in_non_member: [] }, integrity: [why], burndown: {}, trend: {}, version_lines: {},
 });
 
+export function grouped<T>(rows: Iterable<T>, by: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = out.get(by(row));
+    if (list) list.push(row);
+    else out.set(by(row), [row]);
+  }
+  return out;
+}
+
 interface Partition {
   effective: Map<string, RulingRow>;
+  effectiveOf: Map<string, RulingRow[]>;
   pendingIntents: RulingRow[];
   superseded: Map<string, Set<string>>;
   unknownKeys: Set<string>;
@@ -137,6 +148,7 @@ function partition(inp: ReduceInput, integrity: string[]): Partition {
   }
   return {
     effective,
+    effectiveOf: grouped(effective.values(), (r) => r.key),
     pendingIntents: [...intents.values()].filter((r) => !effective.has(r.id) && !voided.has(r.id)),
     superseded,
     unknownKeys,
@@ -155,6 +167,7 @@ function mirrorOf(inp: ReduceInput): { mirror: InputState; staleKeys: Set<string
 
 interface VersionCtx {
   inp: ReduceInput;
+  admissionsOf: Map<string, Admission[]>;
   p: Partition;
   v: string;
   baseKeys: Set<string>;
@@ -187,8 +200,8 @@ function placementOf(c: VersionCtx, key: string, live: Live[]): Placement {
 
 const COUNTED = new Set(['override', 'rm-admit', 'filed']);
 
-function admissionOf(rows: Admission[], key: string, v: string): string | null {
-  const last = rows.filter((r) => r.version === v && r.key === key).pop();
+function admissionOf(rows: Admission[], v: string): string | null {
+  const last = rows.filter((r) => r.version === v).pop();
   return admits(last, COUNTED) ? `admission:${last?.kind}` : null;
 }
 
@@ -201,7 +214,7 @@ function recordFor(c: VersionCtx, key: string): { rec: KeyRecord; isIn: boolean;
   const { inp, p, v } = c;
   const issue = inp.issues?.get(key);
   const gone = p.superseded.get(key) ?? new Set<string>();
-  const mine = [...p.effective.values()].filter((r) => r.key === key && effectOn(r.op, v)
+  const mine = (p.effectiveOf.get(key) ?? []).filter((r) => effectOn(r.op, v)
     && !(c.baseKeys.has(key) && Date.parse(r.ts) < c.bTs));
   const live: Live[] = mine
     .filter((r) => !gone.has(r.id))
@@ -222,7 +235,7 @@ function recordFor(c: VersionCtx, key: string): { rec: KeyRecord; isIn: boolean;
     op: known ? settled?.r?.op ?? null : null,
     expected_member: placement === 'in' ? true : placement === 'out' ? false : null,
     actual_member: !issue || c.staleKeys.has(key) ? 'unknown' : issue.fixVersions.includes(v),
-    bookkeeping: bookkeepingOf(inp.events.verified, key, v, terminal) ?? (operatorOut ? null : admissionOf(inp.admissions ?? [], key, v)),
+    bookkeeping: bookkeepingOf(inp.events.verified, key, v, terminal) ?? (operatorOut ? null : admissionOf(c.admissionsOf.get(key) ?? [], v)),
     emergency: settled?.r?.authority.ref === `O-${inp.decl.release}-emergency`,
     discharged: settled?.r?.op.kind === 'discharge',
     terminal,
@@ -270,9 +283,10 @@ export function reduce(raw: ReduceInput): ReleaseState {
   const records: KeyRecord[] = [];
   const leaks: Leaks = { unauthorized: [], ruled_in_non_member: [] };
   const burndown: Record<string, Burndown> = {};
+  const admissionsOf = grouped(inp.admissions ?? [], (a) => a.key);
   for (const v of decl.versions) {
     const base = inp.baselines.find((b) => b.version === v);
-    const c: VersionCtx = { inp, p, v, baseKeys: new Set(base?.keys ?? []), bId: base ? baselineId(base) : null, bTs: base ? Date.parse(base.ts) : 0, staleKeys, integrity };
+    const c: VersionCtx = { inp, admissionsOf, p, v, baseKeys: new Set(base?.keys ?? []), bId: base ? baselineId(base) : null, bTs: base ? Date.parse(base.ts) : 0, staleKeys, integrity };
     const bd: Burndown = { baseline: c.baseKeys.size, baseline_open: 0, admitted_open: 0, emergency_open: 0, deferred_out: 0 };
     for (const key of universeOf(c)) {
       const out = recordFor(c, key);
