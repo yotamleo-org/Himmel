@@ -6,8 +6,8 @@ before your first message.
 - Wait with **one `run_in_background` wait** (≤ 50 min, restarted each wake);
   WRAP if open-ended: `worker-sections/cache-keepalive.md`. [prose]
 - In a T3 thread (`t3_background_wait` listed), before ending a turn that waits on
-  a background command or Monitor, call it with that id: T3 does not wake a thread
-  for an undeclared one lost with its session. Never for a dev server or subagent.
+  a background command or Monitor, call it with that id: T3 does not reliably
+  wake a thread for an undeclared one lost with its session. Never for a dev server or subagent.
   Limits: `docs/internals/t3-watch-thread-status.md`. [prose]
 - **S1 relay** (`from` is your named chief, quoting your current token, by
   SendMessage, not inbox): accept, no `ListAgents`, no `succession.md` read, no
