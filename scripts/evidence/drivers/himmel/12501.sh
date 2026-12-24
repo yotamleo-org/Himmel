@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: when the preflight's own refresh fetches usage without a readable seven_day, the stale usage cache stays BANK-STALE and the preflight says on stderr that the stamp did not advance
 # verify: fix
-# mutate: scripts/statusline/usage-cache-producer.sh:421
+# mutate: scripts/statusline/usage-cache-producer.sh::primaries_refreshed_at not advanced
 set -u
 # not-shown: a real claude login and the cron environment that skipped the cadences on 2026-12-07..09, both stood in for by a stub fetch command (https://man7.org/linux/man-pages/man5/crontab.5.html)
 
