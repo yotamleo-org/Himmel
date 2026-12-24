@@ -78,9 +78,9 @@
 # Exit codes (a cadence keys its alert on these):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
-#   2  DRIFT — at least one plugin is behind/changed upstream.
+#   2  DRIFT — a plugin is behind/changed upstream, a model id is new, or a model guide page changed.
 #   3  INCOMPLETE — gh is present but one or more checks could not complete
-#      (network blip, rate-limit, python3 missing). We never report "all current"
+#      (network blip, rate-limit, python3 missing, a guide page not fetched). We never report "all current"
 #      when a check silently failed — that would be a dangerous false-negative.
 #
 # Lean-invoke: run `bash scripts/check-plugin-drift.sh` on demand, or arm it on a
