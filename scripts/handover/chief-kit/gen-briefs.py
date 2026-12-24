@@ -3053,6 +3053,13 @@ def main():
         archived = os.path.join(glob.escape(archive), '*', glob.escape('launch-%s.sh' % l['label']))
         if os.path.exists(launchers[l['label']]) or glob.glob(archived):
             die('launch-%s.sh already exists in the bucket; refusing to overwrite a launcher' % l['label'])
+        folder = os.path.dirname(launchers[l['label']])
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            die('launcher folder %s cannot be written (%s); no brief written' % (folder, e.strerror))
+        if not os.access(folder, os.W_OK | os.X_OK):
+            die('launcher folder %s cannot be written; no brief written' % folder)
         if a.no_worktree and not rm and not os.environ.get('GEN_BRIEFS_NO_WT_CHECK'):
             top = subprocess.run(['git', '-C', l['wt'], 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
             if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(l['wt']):
@@ -3114,7 +3121,6 @@ def main():
         if l.get('kind') != 'rm':
             lint_brief(doc, l, a.handover_root)
         launcher = launchers[l['label']]
-        os.makedirs(os.path.dirname(launcher), exist_ok=True)
         with open(launcher, 'w') as f:
             f.write(render_launcher(l, ctx, doc))
         os.chmod(launcher, 0o755)
