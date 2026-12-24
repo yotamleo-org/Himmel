@@ -4,4 +4,5 @@ jira_copy	active	900	3600	~/.himmel/state/jira-mirror/HIMMEL/.cursor.json	jira_c
 owe_spool	active	900	3600	-	owe_spool	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 chief_load	active	900	3600	-	chief_load	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 board_json	active	900	3600	-	board_json	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
+unsigned_designs	active	900	3600	-	unsigned_designs	bash scripts/observability/station-state-pulse.sh run	bash scripts/observability/station-state-pulse.sh run	station-pulse
 cache_health	scheduled	3600	5400	~/.himmel/state/cache-health/history.jsonl	cache_health	cache-health-cadence (cron :07)	-	cache-health-cadence

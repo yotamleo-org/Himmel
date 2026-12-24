@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list ticket_drift pr_owners"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list unsigned_designs ticket_drift pr_owners"
 DAILY_DIR="$STATE_DIR/daily"
 RUN_LIMIT="${PULSE_RUN_LIMIT:-2950}"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
@@ -464,6 +464,77 @@ step_pr_owners() {
         "$(printf '%s\n' "$out" | awk 'NR <= 5 { printf "%s#%s %s", (NR > 1 ? ", " : ""), $2, $1 } END { if (NR > 5) printf " and %d more", NR - 5 }')"
 }
 
+# shellcheck disable=SC2016
+UNSIGNED_PLAN='
+($rows | split("\n") | map(select(startswith("{")) | fromjson? | objects)) as $r
+| (["C119-unsigned-ready", "C120-build-unsigned"] | map(. as $c
+    | (if $fail != "" then [] else [$r[] | select(.id == $c)] end) as $mine
+    | [$mine[] | select(.sev == "WARN" or .sev == "FAIL") | .msg] as $warn
+    | [$mine[] | select(.sev == "INFO") | .msg] as $info
+    | any($warn[]; contains("(spec-check NO-SPEC)") | not) as $odd
+    | [$warn[] | select(contains("(spec-check NO-SPEC)")) | sub("^.*\\(spec-check NO-SPEC\\)[^:]*: "; "") | split("; ")[]] as $all
+    | ([$all[] | capture("^\\+(?<n>[0-9]+) more$").n | tonumber] | add // 0) as $more
+    | {c: $c, items: [$all[] | select(test("^\\+[0-9]+ more$") | not)], more: $more, rows: ($mine != []),
+       unread: (if $fail != "" then $fail elif $mine == [] then "no \($c) row" elif $odd then "a row in an unknown shape" else $info | join("; ") end),
+       keep: ($mine == [] or $odd or $more > 0 or any($info[]; contains("name no valid ticket key") | not))}
+  )) as $checks
+| ($old.threads[$tid] // {}) as $mine
+| [$checks[] | . as $k | ($mine[$k.c] // {}) as $o
+    | {c: .c, new: (.items - ($o.items // [])), over: ([.more - ($o.more // 0), 0] | max),
+       unread: (if .unread != "" and .unread != ($o.unread // "") then .unread else "" end)}] as $say
+| ([$say[] | (.new | length) + .over] | add) as $n
+| ([$say[] | .c as $c
+      | (.new[] | (capture("^(?<k>[^ ]+) \\((?<d>.*)\\)$") // {k: ., d: ""}) | if $c == "C120-build-unsigned" then "\(.k): in phase:build with no sign record" else "\(.k): \(.d)" end),
+        (if .over > 0 then "\(.over) more the doctor does not name (\($c))" else empty end)]) as $lines
+| [$say[] | select(.unread != "") | "Unsigned work could not be read (\(.c)): \(.unread)"] as $unread
+| def pruned: . as $t | reduce $checks[] as $k ({}; ($t[$k.c] // {}) as $o | .[$k.c] = {
+      items: (($o.items // []) as $i | if $k.keep then $i else $i - ($i - $k.items) end),
+      more: (if $k.rows then [$o.more // 0, $k.more] | min else $o.more // 0 end),
+      unread: (if $k.unread == "" then "" else $o.unread // "" end)});
+  (reduce ($live[]) as $t ({}; if $old.threads[$t] then .[$t] = ($old.threads[$t] | pruned) else . end)) as $kept
+| ($mine | pruned) as $base
+| {msg: (if ($lines + $unread) == [] then "" else
+      (if $n > 0 then ["Unsigned designs and builds you have not been told about: \($n)"] + $lines else [] end) + $unread
+      + ["List them again: bash \($repo)/scripts/himmel-doctor.sh --only C119,C120"] | join("\n") end),
+   unsent: {v: 1, threads: $kept},
+   sent: {v: 1, threads: ($kept + {($tid): (reduce $checks[] as $k ({}; .[$k.c] = {
+      items: ($base[$k.c].items + $k.items | unique),
+      more: (if $k.rows then $k.more else $base[$k.c].more end),
+      unread: $k.unread}))})}}'
+
+step_unsigned() {
+    local repo="$1" id=unsigned_designs told="$STATE_DIR/unsigned-told.json" doctor send rows rc fail="" tid="" live="[]" t doc m best=-1 old plan msg key out send_rc=0 state
+    doctor=(bash "$repo/scripts/himmel-doctor.sh")
+    [ -z "${PULSE_DOCTOR:-}" ] || doctor=("$PULSE_DOCTOR")
+    send=(bash "$repo/scripts/t3/t3-send.sh")
+    [ -z "${PULSE_SEND:-}" ] || send=("$PULSE_SEND")
+    while IFS=$'\t' read -r t doc; do
+        m=0
+        [ ! -f "$doc" ] || m="$(stat -c %Y "$doc" 2>/dev/null || stat -f %m "$doc" 2>/dev/null)" || m=0 # gnu-ok: the BSD stat -f is the fallback
+        if [ "$m" -gt "$best" ]; then tid="$t"; best="$m"; fi
+        live="$(jq -cn --argjson l "$live" --arg t "$t" '$l + [$t]')"
+    done < <(jq -r '(.chiefs // {})[] | select(.state == "active" and .mode == "t3" and (.threadId // "") != "") | "\(.threadId)\t\(.doc // "")"' "$CHIEF_TARGET" 2>/dev/null)
+    if [ -z "$tid" ]; then step_skip "$id" "no-t3-chief"; return 0; fi
+    rows="$("$TO" 60 "${doctor[@]}" --only C119,C120 --json --no-color 2>>"$LOG" </dev/null)"; rc=$?
+    case "$rc" in 0|1) rc=0 ;; *) fail="the doctor call failed rc=$rc" ;; esac
+    { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$rows" | tail -n 40; } >> "$LOG" 2>/dev/null
+    # swallow-ok: an absent or unreadable told file only tells the open ones once more
+    old="$(jq -c 'select(.v == 1)' "$told" 2>/dev/null)" && [ -n "$old" ] || old='{"v":1,"threads":{}}'
+    plan="$(jq -cn --arg rows "$rows" --arg fail "$fail" --arg tid "$tid" --arg repo "$repo" --argjson live "$live" --argjson old "$old" "$UNSIGNED_PLAN" 2>>"$LOG")" \
+        || { step_done "$id" 1 "cannot judge the doctor output"; return 0; }
+    msg="$(printf '%s' "$plan" | jq -r '.msg')"
+    state=unsent
+    if [ -n "$msg" ]; then
+        key="pulse-unsigned-$(printf '%s\n%s' "$tid" "$msg" | cksum | tr ' ' '-')"
+        out="$(printf '%s\n' "$msg" | "$TO" 30 "${send[@]}" --idempotency-key "$key" --refuse-settled "$tid" - 2>&1)"; send_rc=$?
+        printf '== %s %s send rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$id" "$send_rc" "$(printf '%s' "$out" | tail -n 5)" >> "$LOG" 2>/dev/null
+        [ "$send_rc" -ne 0 ] || state=sent
+    fi
+    printf '%s' "$plan" | jq -c --arg s "$state" '.[$s]' | atomic_write "$told" || { step_done "$id" 1 "cannot write $told"; return 0; }
+    if [ "$send_rc" -ne 0 ]; then step_done "$id" "$send_rc" "send failed: $(printf '%s' "$out" | tail -n 3)"; return 0; fi
+    step_done "$id" "$rc" "${fail:-$state}"
+}
+
 cmd_run() {
     local rc
     run_body "$@"; rc=$?
@@ -507,6 +578,7 @@ run_body() {
     step_chief_load "$repo" "$bucket"
     step_board "$repo" "$doc"
     step_branch_list "$repo"
+    step_unsigned "$repo"
     step_ticket_drift "$repo"
     step_pr_owners "$repo"
     if [ -n "$FAILED" ]; then
