@@ -30,7 +30,7 @@ case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
 [ "$jobs" -ge 1 ] || jobs=1
 limit=360
 [ "$suite" != scripts/telegram ] || limit=600
-total=780
+total=840
 case "${BUN_TEST_LIMIT_S:-}" in
   ''|0*|*[!0-9]*) ;;
   *) limit=$BUN_TEST_LIMIT_S

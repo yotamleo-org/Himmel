@@ -179,9 +179,9 @@ limits_of() {
   [ "$rc" -eq 0 ] && [ "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" = "$1" ] && [ "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)" = "$2" ] ||
     { printf 'FAIL: %s (rc=%s limit=%s total=%s)\n' "$3" "$rc" "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)"; exit 1; }
 }
-limits_of 600 780 'the longer telegram limit must not raise the total of both rounds'
+limits_of 600 840 'the longer telegram limit must not raise the total of both rounds'
 BUN_TEST_LIMIT_S=500 limits_of 500 1000 'a limit set by hand raises the total to two rounds of it'
-printf 'PASS: the total stays 780 s for every suite unless BUN_TEST_LIMIT_S raises it\n'
+printf 'PASS: the total stays 840 s for every suite unless BUN_TEST_LIMIT_S raises it\n'
 
 mkdir -p "$tmp/pre/fx" || exit 1
 printf '[test]\npreload = ["./own.ts"]\n' > "$tmp/pre/bunfig.toml"
