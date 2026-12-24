@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # mutate: .codex/codex-hook-adapter.sh::failed="${failed:+$failed, }${script##*/}
 # evidence: In Codex a check before a tool call that ends with an error, is killed or calls a missing program refuses the call, and the refusal names the check; an ordinary call runs, and a check that refuses keeps its own text (https://github.com/yotamleo-org/Himmel).
 # not-shown: a real Codex session; it runs by hand on a test machine (https://github.com/yotamleo-org/Himmel)
