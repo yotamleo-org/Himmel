@@ -1,13 +1,15 @@
-// Promise: every page counts the same open entries, and a read that fails never passes for an empty bell.
+// Promise: the bell counts only ready items not yet seen, Needs you and Fleet health say what was not read, and a failed read never passes for an empty list.
 import { test, expect, afterEach, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bellPanel, loadNeeds, needsPage, openNotes, settingsPanel, viewSettings } from "../public/status-notes.js";
+import { barControls, barTools, railMarkup } from "../public/nav.js";
+import { bellPanel, fleetHealth, loadNeeds, needsLine, needsPage, newAsks, settingsPanel, viewSettings } from "../public/status-notes.js";
 import fixture from "./fixtures/status-model.json";
 
-const { notes, asks } = fixture.model;
-const KEY = "himmel-status-notes";
-const store = (value: string | null) => ({ getItem: (k: string) => (k === KEY ? value : null) });
+const SEEN = "himmel-status-seen";
+const NOW = Date.parse("2026-01-15T12:00:00Z");
+const ask = (id: string, x = {}) => ({ id, key: "PROJ-7", text: `Check ${id}`, due: "2026-01-20", todo: "Send the message", why: "Only your own account can do it.", covers: [], also: [] as string[], ...x });
+const needs = (x: Partial<{ asks: ReturnType<typeof ask>[]; notReady: object[]; notes: object[]; owed: object }> = {}) => ({ asks: [], notReady: [], notes: [], owed: { state: "ok" }, ...x });
 const ids = (list: { id: string }[]) => list.map((n) => n.id);
 
 const realFetch = globalThis.fetch;
@@ -18,36 +20,8 @@ const answer = (reply: () => Promise<Response>) => {
   return asked;
 };
 
-test("a resolved entry returns when its text changes", () => {
-  const [first, ...rest] = notes;
-  const kept = store(JSON.stringify({ [first.id]: { text: first.text, ts: 1 } }));
-  expect(ids(openNotes(notes, kept))).toEqual(ids(rest));
-  const changed = [{ ...first, text: "2 open pull requests have failing checks", n: 2 }, ...rest];
-  expect(ids(openNotes(changed, kept))).toEqual(ids(notes));
-});
-
-test("without a readable record of resolved entries, every entry is open", () => {
-  const blocked = { getItem: () => { throw new Error("storage is blocked"); } };
-  for (const s of [store(null), store("not json"), store("null"), store('{"failing-checks":null}'), blocked, null]) expect(ids(openNotes(notes, s))).toEqual(ids(notes));
-});
-
-test("a failed read gives null", async () => {
-  answer(() => Promise.reject(new TypeError("server unreachable")));
-  expect(await loadNeeds("token")).toBeNull();
-  for (const bad of [new Response("unauthorized", { status: 401 }), new Response("not json"), Response.json({ needs: { count: 3 } }), Response.json(null)]) {
-    answer(async () => bad);
-    expect(await loadNeeds("token")).toBeNull();
-  }
-});
-
-test("a good read gives the entries, with the token in a header only", async () => {
-  const asked = answer(async () => Response.json({ notes, asks }));
-  expect(await loadNeeds("token")).toEqual({ notes, asks });
-  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
-});
-
 class El {
-  children: (El | string)[] = []; dataset: Record<string, string> = {}; className = ""; onclick?: () => void; onchange?: () => void; value = ""; href = "";
+  children: (El | string)[] = []; dataset: Record<string, string> = {}; className = ""; onclick?: () => void; onchange?: () => void; value = ""; href = ""; target = ""; rel = "";
   constructor(readonly tag: string) {}
   append(...kids: (El | string)[]) { this.children.push(...kids); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
@@ -63,43 +37,248 @@ class El {
 }
 const kept = () => {
   const map = new Map<string, string>();
-  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
 };
+const blocked = { getItem: () => { throw new Error("storage is blocked"); }, setItem: () => { throw new Error("storage is blocked"); } };
 const page = globalThis as unknown as { document: unknown };
 const realDocument = page.document;
 beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
 afterEach(() => { page.document = realDocument; });
 const lines = (el: El) => el.all("li").map((l) => l.textContent);
+const bell = (n: ReturnType<typeof needs> | null, storage: object | null = kept(), onChange = () => {}) => bellPanel(n, storage, onChange, NOW) as unknown as El;
 
-test("the panel lists open and resolved entries", () => {
-  const storage = kept();
+test("13230: a seen item leaves the bell, and comes back after a new title, step or date", () => {
+  const storage = kept(), one = ask("o1"), two = ask("o2");
   let changes = 0;
-  const p = bellPanel(notes, storage, () => { changes++; }) as unknown as El;
-  expect(lines(p)).toHaveLength(3);
-  expect(lines(p)[0]).toContain("1 open pull request has failing checks");
-  p.press("Resolve");
-  expect(changes).toBe(1);
-  expect(lines(p)).toHaveLength(2);
-  expect(ids(openNotes(notes, storage))).toEqual(ids(notes.slice(1)));
-  p.press("Resolved · 1");
-  expect(lines(p)).toHaveLength(1);
-  expect(lines(p)[0]).toContain("1 open pull request has failing checks");
-  p.press("Bring back");
-  expect(changes).toBe(2);
-  expect(ids(openNotes(notes, storage))).toEqual(ids(notes));
-  expect(p.textContent).toContain("Nothing resolved yet.");
-  p.press("Open · 3");
-  expect(lines(p)).toHaveLength(3);
+  const panel = bell(needs({ asks: [one, two] }), storage, () => { changes++; });
+  expect(panel.textContent).toContain("New for you");
+  expect(lines(panel)).toEqual(["Check o1Due 20 Jan · PROJ-7Mark as seen", "Check o2Due 20 Jan · PROJ-7Mark as seen"]);
+  panel.press("Mark as seen");
+  expect([changes, lines(panel)]).toEqual([1, ["Check o2Due 20 Jan · PROJ-7Mark as seen"]]);
+  expect(ids(newAsks([one, two], storage, NOW))).toEqual(["o2"]);
+  for (const changed of [{ text: "Another title" }, { todo: "Another step" }, { due: "2026-01-21" }]) expect(ids(newAsks([{ ...one, ...changed }], storage, NOW))).toEqual(["o1"]);
+  expect(newAsks([{ ...one, why: "It relaxes a guard.", also: ["x"] }], storage, NOW)).toEqual([]);
+  expect([...storage.map.keys()]).toEqual([SEEN]);
 });
 
-test("a resolved entry says when it is no longer true, or has changed since", () => {
-  const storage = kept();
-  storage.setItem(KEY, JSON.stringify({ gone: { text: "An old entry", ts: 1 }, [notes[0].id]: { text: "2 open pull requests have failing checks", ts: 2 } }));
-  const p = bellPanel(notes, storage, () => {}) as unknown as El;
-  p.press("Resolved · 2");
-  expect(lines(p)[0]).toContain("changed since, so it is open again");
-  expect(lines(p)[1]).toContain("no longer true");
-  p.press("Open · 3");
+test("13230: a seen item comes back once when it becomes late", () => {
+  const storage = kept(), one = ask("o1", { due: "2026-01-15" });
+  bell(needs({ asks: [one] }), storage).press("Mark as seen");
+  expect(newAsks([one], storage, NOW)).toEqual([]);
+  const later = NOW + 86_400_000;
+  expect(ids(newAsks([one], storage, later))).toEqual(["o1"]);
+  (bellPanel(needs({ asks: [one] }), storage, () => {}, later) as unknown as El).press("Mark as seen");
+  expect(newAsks([one], storage, later + 5 * 86_400_000)).toEqual([]);
+});
+
+test("13230: without a readable record of seen items, every item is new", () => {
+  const items = [ask("o1"), ask("o2")];
+  const broken = (value: string | null) => ({ getItem: () => value });
+  for (const s of [broken(null), broken("not json"), broken("null"), broken("7"), blocked, null]) expect(ids(newAsks(items, s, NOW))).toEqual(["o1", "o2"]);
+  const panel = bell(needs({ asks: items }), blocked);
+  panel.press("Mark as seen");
+  expect(lines(panel)).toHaveLength(2);
+});
+
+test("13230: the panel says in words what it could not read, and never that nothing is new", () => {
+  expect(bell(needs()).textContent).toContain("Nothing new for you.");
+  const unread = bell(null).textContent;
+  expect(unread).toContain("Reading…");
+  const failed = bell(needs({ asks: [ask("o1")], owed: { state: "failed", reason: "1 line of the owed ledger cannot be read" } }));
+  const partly = bell(needs({ owed: { state: "ok", outsideMissing: true } }));
+  expect(failed.all("p")[0].textContent).toBe("This list could not be read. See Fleet health");
+  expect(partly.all("p")[0].textContent).toBe("Some places could not be read, so this list may be incomplete. See Fleet health");
+  for (const el of [failed, partly]) expect(el.all("a").map((a) => a.href)).toEqual(["/#/status?health=1"]);
+  expect(lines(failed)).toHaveLength(1);
+  const empty = bell(needs({ owed: { state: "failed" } }));
+  for (const el of [bell(null), failed, partly, empty]) expect(el.textContent).not.toContain("Nothing new for you.");
+});
+
+test("13481: the panel holds no line about a missing ledger, items still being prepared or the last good read", () => {
+  const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }];
+  const absent = bell(needs({ notReady: left, owed: { state: "absent" } }));
+  expect(absent.all("p").map((p) => p.textContent)).toEqual(["Nothing new for you.", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."]);
+  const failed = bell(needs({ asks: [ask("o1")], notReady: left, owed: { state: "failed" } })).textContent;
+  expect(failed).not.toMatch(/ledger|preparing|last good read/);
+});
+
+test("13230: a failed read gives a failed state, never an empty answer that looks read", async () => {
+  const failed = { asks: [], notReady: [], notes: [], owed: { state: "failed" } };
+  answer(() => Promise.reject(new TypeError("server unreachable")));
+  expect(await loadNeeds("token")).toEqual(failed);
+  for (const bad of [new Response("unauthorized", { status: 401 }), new Response("not json"), Response.json({ notes: [], asks: [] }), Response.json(null)]) {
+    answer(async () => bad);
+    expect(await loadNeeds("token")).toEqual(failed);
+  }
+});
+
+test("13230: a good read gives all four fields, with the token in a header only", async () => {
+  const good = needs({ asks: [ask("o1")] }), asked = answer(async () => Response.json(good));
+  expect(await loadNeeds("token")).toEqual(good);
+  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
+});
+
+const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);
+
+test("13230: the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
+  expect(numbers(barTools({ open: "?", asks: "?" }))).toEqual(["?", "?"]);
+  expect(numbers(barTools({ open: null, asks: null }))).toEqual([null, null]);
+  expect(numbers(barTools({ open: 0, asks: 2 }))).toEqual([null, "2"]);
+});
+
+function mountBar(storage: ReturnType<typeof kept>) {
+  const listen = { addEventListener() {}, removeEventListener() {} };
+  let click = (_: object) => {};
+  const tools = { addEventListener: (_: string, fn: (e: object) => void) => { click = fn; }, removeEventListener() {}, innerHTML: "", contains: () => false }, pop = { children: [] as El[], replaceChildren(...kids: El[]) { this.children = kids; } };
+  page.document = { createElement: (tag: string) => new El(tag), activeElement: null, visibilityState: "hidden", getElementById: () => null, ...listen };
+  const real = { add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  Object.assign(globalThis, { addEventListener() {}, removeEventListener() {} });
+  const bar = barControls({ icons: { innerHTML: "" }, tools, pop, storage, token: () => "t", notes: { newAsks, loadNeeds, bellPanel, settingsPanel } });
+  const stop = () => {
+    bar.stop();
+    Object.assign(globalThis, { addEventListener: real.add, removeEventListener: real.remove });
+  };
+  return { bar, tools, pop, stop, press: (id: string) => click({ target: { closest: () => ({ id }) } }) };
+}
+
+test("13230: an open bell panel shows a seen item again when it becomes late, although the answer is the same", () => {
+  const realNow = Date.now, storage = kept(), given = needs({ asks: [ask("o1", { due: "2026-01-15" })] }), { bar, tools, pop, stop, press } = mountBar(storage);
+  const shown = () => pop.children[0].all("li").map((li) => li.dataset.ask);
+  try {
+    Date.now = () => Date.parse("2026-01-15T12:00:00Z");
+    bar.set(given);
+    press("w21-bell");
+    pop.children[0].press("Mark as seen");
+    bar.set(given);
+    expect([numbers(tools.innerHTML), shown()]).toEqual([[null, "1"], []]);
+    Date.now = () => Date.parse("2026-01-16T12:00:00Z");
+    bar.set(given);
+    expect([numbers(tools.innerHTML), shown()]).toEqual([["1", "1"], ["o1"]]);
+  } finally {
+    Date.now = realNow;
+    stop();
+  }
+});
+
+test("13230: the bar counts from what it was given, and keeps the last good list over a failed read", () => {
+  const storage = kept(), { bar, tools, pop, stop, press } = mountBar(storage);
+  try {
+    expect(numbers(tools.innerHTML)).toEqual([null, null]);
+    bar.set(needs({ asks: [ask("o1"), ask("o2")], notes: fixture.model.notes }));
+    expect(numbers(tools.innerHTML)).toEqual(["2", "2"]);
+    storage.setItem(SEEN, "{}");
+    bar.set(needs({ asks: [ask("o1")] }));
+    expect(numbers(tools.innerHTML)).toEqual(["1", "1"]);
+    bar.set(needs({ owed: { state: "failed" } }));
+    expect(numbers(tools.innerHTML)).toEqual(["?", "?"]);
+    press("w21-bell");
+    expect(pop.children[0].all("li").map((li) => li.dataset.ask)).toEqual(["o1"]);
+    expect(pop.children[0].textContent).toContain("This list could not be read. See Fleet health");
+    bar.set(needs({ owed: { state: "absent" } }));
+    expect(numbers(tools.innerHTML)).toEqual([null, null]);
+    bar.set(needs());
+    expect(numbers(tools.innerHTML)).toEqual([null, "0"]);
+  } finally {
+    stop();
+  }
+});
+
+test("13230: no number stands beside the Status tab or the Shift link", () => {
+  const html = railMarkup({ token: "ab", current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
+  expect(html).not.toContain("sh-badge");
+});
+
+const card = (n: ReturnType<typeof needs> | null, now = NOW) => needsPage(n, now) as unknown as El;
+
+test("13230: a card gives the title, the step, why it is you, the date and the ticket", () => {
+  const p = card(needs({ asks: [ask("o1", { due: "2026-01-12" })] }));
+  expect(p.all("article").map((a) => a.textContent)).toEqual(["Check o1What to doSend the messageWhy you: Only your own account can do it.Due 12 Jan, 3 days latePROJ-7"]);
+  expect(p.all("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-7"]);
+  expect(p.textContent).not.toContain("Also open on this ticket");
+  const also = card(needs({ asks: [ask("o1", { also: ["Sign the spec", "Rule on the finding"] })] }));
+  expect(also.textContent).toContain("Also open on this ticket: Sign the spec · Rule on the finding");
+  for (const [due, words] of [["2026-01-15", "Due 15 Jan, today"], ["2026-01-14", "Due 14 Jan, 1 day late"], ["2026-01-16", "Due 16 Jan"]]) expect(card(needs({ asks: [ask("o1", { due })] })).textContent).toContain(words);
+  expect(needsLine(needs({ asks: [ask("o1"), ask("o2")] }))).toBe("2 things only you can do. Each one is ready.");
+  expect(needsLine(needs({ asks: [ask("o1")] }))).toBe("1 thing only you can do. It is ready.");
+  expect(needsLine(needs())).toBe("");
+});
+
+const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id: "b", key: "PROJ-2", text: "B", reason: "a step row" }];
+
+test("13481: with everything read and no card, the page says that nothing needs you, and no more", () => {
+  for (const n of [needs(), needs({ notReady: left }), needs({ owed: { state: "absent" } }), needs({ notReady: left, owed: { state: "absent" } })]) {
+    expect(card(n).textContent).toBe("Nothing needs you.");
+    expect(card(n).all("a")).toEqual([]);
+  }
+  expect(card(null).textContent).toBe("Reading…");
+});
+
+test("13481: a list that was not read, or not completely, gives one sentence with a link, and keeps its cards", () => {
+  const rows: [object, string][] = [
+    [{ state: "failed", reason: "The server does not answer." }, "This list could not be read. See Fleet health"],
+    [{ state: "ok", outsideMissing: true }, "Some places could not be read, so this list may be incomplete. See Fleet health"],
+    [{ state: "absent", outsideMissing: true }, "Some places could not be read, so this list may be incomplete. See Fleet health"],
+  ];
+  for (const [owed, words] of rows) {
+    const empty = card(needs({ notReady: left, owed }));
+    expect(empty.textContent).toBe(words);
+    expect(empty.all("a").map((a) => a.href)).toEqual(["#/status?health=1"]);
+    const held = card(needs({ asks: [ask("o1")], owed }));
+    expect(held.all("p")[0].textContent).toBe(words);
+    expect(held.all("article")).toHaveLength(1);
+  }
+});
+
+test("13481: only the cards of a failed read are marked as old, and a ready item is shown as before", () => {
+  const marks = (owed: object) => card(needs({ asks: [ask("o1")], owed })).all("article").map((a) => a.dataset.old);
+  expect(marks({ state: "failed" })).toEqual(["1"]);
+  expect(marks({ state: "ok", outsideMissing: true })).toEqual([undefined]);
+  expect(card(needs({ asks: [ask("o1")], notReady: left })).textContent).toBe("Check o1What to doSend the messageWhy you: Only your own account can do it.Due 20 JanPROJ-7");
+  expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "absent" } }))).toBe("1 thing only you can do. It is ready.");
+  expect(needsLine(needs({ asks: [ask("o1")], owed: { state: "failed" } }))).toBe("");
+});
+
+test("13481: Fleet health says why the list was not read, so the link never opens on nothing", () => {
+  const rows: [object, string][] = [
+    [{ state: "failed", reason: "1 line of the owed ledger cannot be read." }, "This list could not be read: 1 line of the owed ledger cannot be read."],
+    [{ state: "failed" }, "This list could not be read."],
+    [{ state: "ok", outsideMissing: true }, "Some places could not be read, so this list may be incomplete."],
+  ];
+  for (const [owed, words] of rows) {
+    const box = health(needs({ owed }));
+    expect(lines(box)).toEqual([`${words}Chief acts`]);
+    expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here. The list may be incomplete.");
+  }
+});
+
+test("13481: a missing ledger has its line in Fleet health", () => {
+  const box = health(needs({ owed: { state: "absent" } }));
+  expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
+  expect(lines(box)).toEqual(["There is no owed ledger on this machine.Chief acts"]);
+});
+
+const KINDS = ["failing-checks", "sources", "unowned-prs", "expired-holds", "chief-decision", "owed-proofs", "malformed"];
+const seven = KINDS.map((id) => ({ id, kind: id, tone: "warn", text: `Line of ${id}`, n: 2, refs: ["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5", "PROJ-6"] }));
+const health = (n: ReturnType<typeof needs>) => fleetHealth(n) as unknown as El;
+
+test("13230: Fleet health is one closed line, and holds every bell line and the items that are not ready", () => {
+  const left = [{ id: "a", key: "PROJ-8", text: "A", reason: "a step row" }, { id: "b", key: null, text: "Send the form", reason: "its question is closed" }];
+  const box = health(needs({ notes: seven, notReady: left }));
+  expect([box.tag, (box as unknown as { open?: boolean }).open]).toEqual(["details", undefined]);
+  expect(box.all("summary")[0].textContent).toBe("Fleet health 8 things for the chief. You need to do nothing here.");
+  expect(lines(box)).toEqual([
+    ...KINDS.map((id) => `Line of ${id}PROJ-1, PROJ-2, PROJ-3, PROJ-4 and 2 moreChief acts`),
+    "2 items are marked for you, but are not readyPROJ-8. The chief has not written what you should do. Send the form. Its question is already closed.Chief acts",
+  ]);
+  expect(box.all("a").map((a) => a.href)).toContain("#/status?t=PROJ-8");
+  const prs = health(needs({ notes: [{ id: "failing-checks", kind: "failing-checks", tone: "bad", text: "1 open pull request has failing checks", n: 1, refs: ["example/repo#9"] }] }));
+  expect(prs.all("a").map((a) => a.href)).toEqual(["https://github.com/example/repo/pull/9"]);
+  expect(prs.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
+});
+
+test("13230: an empty Fleet health says so, and an incomplete one says that too", () => {
+  expect(health(needs()).textContent).toBe("Fleet health nothing to look at.");
+  for (const owed of [{ state: "ok", outsideMissing: true }, { state: "failed" }]) expect(health(needs({ owed })).textContent).toContain("The list may be incomplete.");
 });
 
 test("the four view settings are kept, and a broken record falls back to the defaults", () => {
@@ -117,19 +296,6 @@ test("the four view settings are kept, and a broken record falls back to the def
     storage.setItem("himmel-status-view", bad);
     expect(viewSettings(storage)).toEqual(plain);
   }
-});
-
-test("Needs you lists what waits for the operator, or says that nothing does", () => {
-  const p = needsPage(asks, Date.parse("2026-01-15T12:00:00Z")) as unknown as El;
-  expect(lines(p)).toHaveLength(1);
-  expect(p.textContent).toContain("Keep reports for a yearConfirm that a report from last January still opensDue 12 Jan, 3 days late");
-  for (const [due, words] of [["2026-01-15", "Due 15 Jan, today"], ["2026-01-14", "Due 14 Jan, 1 day late"], ["2026-01-16", "Due 16 Jan"], ["soon", ""]]) {
-    expect((needsPage([{ id: "a", key: null, text: "Look", due }], Date.parse("2026-01-15T12:00:00Z")) as unknown as El).textContent).toBe(`Look${words}`);
-  }
-  expect(p.all("a").map((a) => a.href)).toEqual(["#/status?t=PROJ-7"]);
-  const none = needsPage([]) as unknown as El;
-  expect(none.textContent).toContain("Nothing waits for you.");
-  expect(none.all("a").map((a) => a.href)).toEqual(["#/board"]);
 });
 
 test("the module stays alone, because /agui/ bundles it without the Status page and its stylesheet", () => {

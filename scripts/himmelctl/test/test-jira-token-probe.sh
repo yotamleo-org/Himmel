@@ -19,6 +19,16 @@ HOMEDIR="$TMP/home"; mkdir -p "$HOMEDIR"
 export HOME="$HOMEDIR"
 unset JIRA_API_TOKEN JIRA_EMAIL JIRA_BASE_URL
 
+if [ "$(uname -s)" = Darwin ]; then
+    . "$REPO/scripts/lib/fixtures/security-stub.sh"
+    mkdir -p "$HOME/Library/Keychains" && : >"$HOME/Library/Keychains/login.keychain-db"
+    export PATH="$SBIN:$PATH"
+    kreset() { sreset; }
+    hold() { printf 'himmel\t%s\t%s\n' "$1" "$2" >>"$SSTUB_STORE"; }
+else
+    hold() { printf 'service=himmel key=%s scope=user\t%s\n' "$1" "$2" >>"$KSTUB_STORE"; }
+fi
+
 cat >"$TMP/srv.js" <<'JS'
 const http = require('http');
 const fs = require('fs');
@@ -59,7 +69,7 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 " 2>&1 | tee -a "$TMP/out.log"
 }
 
-seed() { kreset; printf 'service=himmel key=JIRA_API_TOKEN scope=user\t%s\n' "$TOKEN" >>"$KSTUB_STORE"; }
+seed() { kreset; hold JIRA_API_TOKEN "$TOKEN"; }
 
 R_NOTOKEN=$(mkrepo notoken no)
 R_ENVTOKEN=$(mkrepo envtoken yes)
@@ -127,7 +137,7 @@ ok "an ambient JIRA_API_TOKEN is not what the verify call sends when the probe e
 confrepo="$TMP/confrepo"; mkdir -p "$confrepo"
 printf 'JIRA_BASE_URL=http://127.0.0.1:%s\nJIRA_PROJECT_KEY=HIMMEL\n' "$PORT" >"$confrepo/.env"
 mkdir -p "$HOME/.himmel"; printf 'JIRA_EMAIL=me@example.com\n' >"$HOME/.himmel/himmel.conf"
-seed; printf 'service=himmel key=JIRA_EMAIL scope=user\twrong@example.com\n' >>"$KSTUB_STORE"; echo 200 >"$TMP/mode"
+seed; hold JIRA_EMAIL wrong@example.com; echo 200 >"$TMP/mode"
 out=$(probe "$confrepo")
 rm -f "$HOME/.himmel/himmel.conf"
 echo "$out" | jq -e '.actual == "present"' >/dev/null || fail "himmel.conf email must beat the keyring email, as the plugin orders them (got: $out)"

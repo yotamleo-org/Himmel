@@ -5,7 +5,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
@@ -31,6 +31,7 @@ const JIRA: Spec[] = [
 ];
 const AWAY: Spec = { key: "PROJ-20", title: "Share a calendar", status: "To Do", version: "v1.9.2", blockedBy: ["PROJ-7"], step: "todo/waits" };
 const ASK = "Confirm that a report from last January still opens";
+const READY = { kind: "step", actor: "operator", action: "next-step", next_action: "Open the report", capability: "own-account", due: "2030-01-01" };
 
 function writeIssue(dir: string, s: Spec) {
   const day = "2026-01-05T09:00:00.000+0000";
@@ -45,7 +46,7 @@ function seedJira(dir: string): Record<string, string> {
   writeFileSync(join(dir, "mirror", ".cursor.json"), JSON.stringify({ lastSync: new Date().toISOString() }));
   const bucket = join(dir, "handover", "state", "himmel");
   mkdirSync(bucket, { recursive: true });
-  writeFileSync(join(bucket, "owed.jsonl"), [{ op: "add", id: "o-1", kind: "step", actor: "operator", key: "PROJ-7", text: ASK }, { op: "add", id: "o-2", kind: "step", actor: "chief", key: "PROJ-6", text: "Rule on the hold" }].map((r) => JSON.stringify(r) + "\n").join(""));
+  writeFileSync(join(bucket, "owed.jsonl"), [{ op: "add", id: "o-1", ...READY, key: "PROJ-7", text: ASK },{ op: "add", id: "o-2", kind: "step", actor: "chief", key: "PROJ-6", text: "Rule on the hold" }].map((r) => JSON.stringify(r) + "\n").join(""));
   return { JIRA_PROJECT_KEY: "PROJ", JIRA_BASE_URL: "https://jira.example.com" };
 }
 
@@ -68,7 +69,8 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
       sources: { jira: jira ? src() : src("absent", "no Jira copy on this machine"), db: mode === "absent" ? src("absent", "no state database exists on this machine yet") : src(), git: src(), t3: src("absent"), workers: src(), promises: src("absent"), owed: src(jira ? "ok" : "absent") },
       stages: stages.map((s: { steps: { id: string; live: boolean }[] }) => ({ ...s, steps: s.steps.map((x) => ({ ...x, count: x.live ? n(x.id) : null })) })),
       counts: { total: mine.length, done, dropped: 0, open: tickets.length, owed: 0, openPrs: tickets.flatMap((t) => t.prs).length, elsewhere: { prs: 0, sessions: 0 } },
-      promises: [], tickets, outside, loosePrs: [], notes, asks: jira ? [{ id: "o-1", key: "PROJ-7", text: ASK }] : [],
+      promises: [], tickets, outside, loosePrs: [], notes, notReady: [], owed: { state: jira ? "ok" : "absent" },
+      asks: jira ? [{ id: "o-1", key: "PROJ-7", text: ASK, due: "2030-01-01", todo: "Open the report", why: "Only your own account can do it.", covers: [], also: [] }] : [],
     },
     closed: { tag, tickets: closed },
   };
@@ -82,7 +84,7 @@ async function serve(page: Page, mode: Mode) {
     const q = new URL(route.request().url()).searchParams, { model, closed } = answerFor(served, mode, q.get("version") ?? "v1.9.1"), part = q.get("part");
     const known = served.find((s) => s.key === q.get("t"));
     const more = known && { key: known.key, title: known.title ?? known.key, type: "Task", jira: known.status ?? "", version: known.version ?? "v1.9.1", done: false, merged: [] };
-    const body = part === "closed" ? closed : part === "ticket" ? more : part === "chain" ? null : part === "needs" ? { notes: model.notes, asks: model.asks } : model;
+    const body = part === "closed" ? closed : part === "ticket" ? more : part === "chain" ? null : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model;
     const at = Object.fromEntries(Object.entries(model.sources).flatMap(([k, s]) => ("at" in s ? [[k, s.at]] : [])));
     const etag = `"${createHash("sha256").update(JSON.stringify({ ...model, generatedAt: "", sources: "" })).digest("hex")}"`;
     const headers = { "content-type": "application/json", etag, "x-himmel-sources-at": JSON.stringify(at) };
@@ -119,16 +121,10 @@ const status = (page: Page) => page.locator("#w21-status");
 const stage = (page: Page, id: string) => page.locator(`.w21-sh[data-stage="${id}"] b`);
 const listed = (page: Page, key: string) => page.locator(`.w21-cols[data-ticket="${key}"]`);
 const allTickets = (page: Page) => address(page, "promise=0&group=area:No area");
-const bell = (page: Page) => page.locator(OWN ? "[data-needs-badge]" : "#w21-bell");
-async function openBell(page: Page) {
-  if (!OWN) return page.locator("#w21-bell").click();
-  await page.evaluate(async () => {
-    const [{ bellPanel }, { notes }] = [await import("/status-notes.js" as string), await (await fetch("/api/status")).json()];
-    document.body.append(bellPanel(notes, localStorage, () => {}));
-  });
-}
-const closeBell = async (page: Page) => { if (!OWN) await page.locator("#w21-bell").click(); };
+const bell = (page: Page) => page.locator("#w21-bell");
 const notes = (page: Page) => page.locator(".w21-panel li.w21-note");
+const openHealth = (page: Page) => page.locator("details[data-health] > summary").click();
+const chiefLines = (page: Page) => page.locator("details[data-health] li.w21-note");
 
 test("Breakdown lists the seeded tickets in UI names, with stage counts that match the database", async ({ page }) => {
   await open(page, "populated");
@@ -189,9 +185,11 @@ test("Workflow toggles Whole chain, Main line and By short step, each with live 
 
 test("the bell and the rail badge count the unowned pull request, the overdue hold and the chief's decision", async ({ page }) => {
   await open(page, "populated");
-  await expect(bell(page)).toContainText("3");
-  await openBell(page);
-  await expect(notes(page)).toHaveCount(3);
+  await openHealth(page);
+  await expect(chiefLines(page)).toHaveCount(4);
+  await expect(page.locator('[data-note="no-ledger"]')).toContainText("There is no owed ledger on this machine.");
+  await expect(bell(page).locator("b")).toHaveCount(0);
+  await expect(page.locator(".sh-badge")).toHaveCount(0);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("o/n#14");
   await expect(page.locator('[data-note="expired-holds"]')).toContainText("PROJ-6");
   await expect(page.locator('[data-note="chief-decision"]')).toContainText("PROJ-4");
@@ -205,20 +203,19 @@ test("failing checks, conflicts and open needs are shown as they are, and a CI t
   const pr = (number: number, title: string, x = {}) => ({ number, title, headRefName: "", author: { login: "human", is_bot: false }, mergeable: "MERGEABLE", statusCheckRollup: [], ...x });
   const github = (prs: object[]) => writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
   github([pr(12, "feat: [PROJ-2] count", { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] }), pr(13, "feat: [PROJ-3] repeat", { mergeable: "CONFLICTING" }), pr(14, "docs: [PROJ-11] a line")]);
-  const ledger = [{ id: "o1", kind: "step", key: "PROJ-7", text: "PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" }, { id: "o2", kind: "ruling", action: "notify", source_id: "o1", text: "PROJ-7: PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" },
+  const ledger = [{ id: "o1", ...READY, next_action: "Send the printed page", due: "2026-01-02", key: "PROJ-7", text:"PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" }, { id: "o2", kind: "ruling", action: "notify", source_id: "o1", text: "PROJ-7: PROJ-7 PR #41: The calendar prints on one page: owed → operator by 2026-01-02" },
     { id: "o3", kind: "ruling", action: "notify", source_id: "o0", text: "PROJ-6: o0 waits on a mail need (operator)" }];
   writeFileSync(join(scratchDir, "bucket", "owed.jsonl"), ledger.map((r) => JSON.stringify({ op: "add", actor: "operator", ...r }) + "\n").join(""));
   const cell = (id: string) => page.locator(`.w21-ss[data-step="${id}"] b`), ready = async () => { await page.goto(`${h.url}&page=status`); await expect(status(page)).toHaveAttribute("data-ready", "true"); };
   await ready();
   for (const [id, n] of [["checks/failing", "1"], ["review/conflict", "1"], ["review/open", "1"], ["checks/running", "0"], ["checks/unknown", "0"]]) await expect(cell(id)).toHaveText(n);
-  await openBell(page);
+  await openHealth(page);
   await expect(page.locator('[data-note="failing-checks"]')).toContainText("1 open pull request has failing checks");
   await expect(page.locator('[data-note="unowned-prs"]')).toHaveCount(0);
-  await closeBell(page);
   await expect(page.locator("#w21-needs")).toHaveText("Needs you 1");
   await page.locator("#w21-needs").click();
-  await expect(page.locator("[data-ask]")).toHaveCount(1);
-  await expect(page.locator('[data-ask="o1"]')).toContainText(/^Print the calendarThe calendar prints on one pageDue 2 Jan, \d+ days latePROJ-7$/);
+  await expect(page.locator("#w21-status article[data-ask]")).toHaveCount(1);
+  await expect(page.locator('#w21-status article[data-ask="o1"]')).toContainText(/^The calendar prints on one pageWhat to doSend the printed pageWhy you: Only your own account can do it\.Due 2 Jan, \d+ days latePROJ-7/);
   expect(problems).toEqual([]);
 
   await h.stop();
@@ -244,10 +241,9 @@ test("with no state database the page says so, shows no ticket and raises no err
 
 test("two active queue documents: sibling wave sections, one bell count per pull request, clean tables and live refresh", async ({ page }) => {
   await open(page, "jira");
-  await openBell(page);
+  await openHealth(page);
   await expect(page.locator('[data-note="unowned-prs"]')).toHaveCount(1);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("1 open pull request");
-  await closeBell(page);
   await view(page, "waves");
   if (VIEWS_READY) {
     for (const n of ["0", "1"]) await expect(page.locator(`[data-wave="${n}"]`).first()).toBeVisible();
@@ -374,17 +370,20 @@ test("a refresh does not move the page", async ({ page }) => {
 });
 
 test("resolving in the bell lowers the count on another page", async ({ page }) => {
-  await open(page, "populated");
-  await expect(bell(page)).toContainText("3");
-  await openBell(page);
-  await page.locator('[data-note="expired-holds"]').getByRole("button", { name: "Resolve" }).click();
-  await expect(notes(page)).toHaveCount(2);
-  await expect(bell(page)).toContainText("2");
+  await open(page, "jira");
+  const count = bell(page).locator("b"), needed = page.locator("#w21-needs b");
+  await expect(count).toHaveText("1");
+  await bell(page).click();
+  await page.locator('.w21-panel li[data-ask="o-1"]').getByRole("button", { name: "Mark as seen" }).click();
+  await expect(notes(page)).toHaveCount(0);
+  await expect(count).toHaveCount(0);
+  await bell(page).click();
   await page.evaluate(() => { location.hash = "#/board"; });
   await expect(status(page)).toHaveCount(0);
-  await expect(bell(page)).toContainText("2");
+  await expect(count).toHaveCount(0);
   await page.reload();
-  await expect(bell(page)).toContainText("2");
+  await expect(needed).toHaveText("1");
+  await expect(count).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
@@ -392,10 +391,76 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
   await open(page, "jira");
   await address(page, "view=needs");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Needs you");
-  await expect(page.locator("#w21-status li")).toHaveCount(1);
-  await expect(page.locator("#w21-status li")).toContainText(ASK);
-  await page.locator("#w21-status li").getByRole("link", { name: "PROJ-7" }).click();
+  const card = page.locator("#w21-status article[data-ask]");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(ASK);
+  await card.getByRole("link", { name: "PROJ-7" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Keep reports for a year");
+  expect(problems).toEqual([]);
+});
+
+test("only ready items are counted, fleet problems wait under Fleet health, and a damaged ledger is never a zero", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  problems = [];
+  const other = await context.newPage(), shots = process.env.E2E_SHOTS;
+  for (const p of [page, other]) p.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  if (shots) mkdirSync(shots, { recursive: true });
+  for (const width of [1440, 390]) {
+    await h?.stop();
+    h = await boot({}, { jiraCopy: true, seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env; } });
+    const { origin, hash } = new URL(h.url), ledger = join(scratchDir, "bucket", "owed.jsonl");
+    const row = (id: string, text: string, x: object = READY) => JSON.stringify({ op: "add", id, actor: "operator", kind: "step", key: "PROJ-7", text, ...x }) + "\n";
+    const unready = row("u1", "Choose a name for the export", { key: "PROJ-6" });
+    writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify([{ number: 12, title: "feat: [PROJ-2] count", headRefName: "", author: { login: "human", is_bot: false }, mergeable: "MERGEABLE", statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] }]));
+    writeFileSync(ledger, unready);
+    const shot = async (name: string) => { if (shots) await page.screenshot({ path: join(shots, `${name}-${width}.png`), fullPage: true, animations: "disabled" }); };
+    const tabs = [[page, `${h.url}&page=status`], [other, `${origin}/agui/${hash}`]] as const;
+    for (const [p, url] of tabs) {
+      await p.setViewportSize({ width, height: 900 });
+      await p.goto("about:blank");
+      await p.goto(url);
+    }
+    const numbers = async (fresh: string, all: string) => {
+      for (const [p] of tabs) {
+        await p.reload();
+        await expect(p.locator("#w21-bell b"), `bell at ${width}`).toHaveText(fresh, { timeout: 30_000 });
+        await expect(p.locator("#w21-needs b"), `Needs you at ${width}`).toHaveText(all, { timeout: 30_000 });
+      }
+    };
+    await address(page, "view=needs");
+    await expect(status(page)).toContainText("Nothing needs you.");
+    await shot("needs-empty");
+
+    writeFileSync(ledger, row("s1", "Send the reply to the reader") + row("s2", "Sign the new terms", { ...READY, next_action: "Sign them in your account" }) + unready);
+    await numbers("2", "2");
+    await expect(page.locator("#w21-status article[data-ask]")).toHaveCount(2);
+    await shot("needs-cards");
+
+    await view(page, "breakdown");
+    await expect(page.locator("details[data-health] > summary")).toContainText("You need to do nothing here.");
+    await shot("health-closed");
+    await openHealth(page);
+    await expect(page.locator('[data-note="failing-checks"]')).toContainText("1 open pull request has failing checks");
+    await expect(page.locator('[data-note="not-ready"]')).toContainText("marked for you, but");
+    await shot("health-open");
+    await numbers("2", "2");
+
+    await page.locator("#w21-bell").click();
+    await expect(notes(page)).toHaveCount(2);
+    await shot("bell");
+    await page.locator('.w21-panel li[data-ask="s1"]').getByRole("button", { name: "Mark as seen" }).click();
+    await numbers("1", "2");
+
+    appendFileSync(ledger, row("s3", "Pay the yearly bill", { ...READY, capability: "paid" }));
+    await numbers("2", "3");
+
+    writeFileSync(ledger, readFileSync(ledger, "utf8").slice(0, -20));
+    await numbers("?", "?");
+    await address(page, "view=needs");
+    await expect(status(page)).toContainText("This list could not be read. See Fleet health");
+    await expect(status(page)).not.toContainText("Nothing needs you");
+    await shot("needs-failed");
+  }
   expect(problems).toEqual([]);
 });
 

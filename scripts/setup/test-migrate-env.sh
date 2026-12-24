@@ -76,7 +76,7 @@ has "a behaviour key goes to himmel.conf" "  HANDOVER_DIR  config  → ~/.himmel
 has "a policy key goes to config.json" "  CR_REQUIRE_CROSS_MODEL  config (policy)  → ~/.himmel/config.json .policy" "$out"
 if [ "$(uname -s)" = Darwin ]; then
     has "a secret stays in .env: the keyring is unsupported on Darwin" "  JIRA_API_TOKEN  secret  stays (no keyring; read by " "$out"
-    has "the report warns the keyring is unsupported" "migrate-env: WARN no keyring backend (keyring: unsupported)" "$out"
+    has "the report warns there is no keyring backend" "migrate-env: WARN no keyring backend (keyring: " "$out"
 else
     has "a secret goes to the keyring" "  JIRA_API_TOKEN  secret  → keyring" "$out"
 fi
@@ -102,7 +102,7 @@ if ! mkdir -p "$FX/scripts/himmelctl/lib" || ! cp "$REPO/scripts/himmelctl/lib/c
 fi
 mkdir -p "$FX/scripts/guardrails" || fail "fixture mkdir of scripts/guardrails failed"
 if ! { cp "$REPO/scripts/himmelctl/lib/"{luna-config.js,provenance.js,operator-gate.js,helpers.js,graph-choices.js} "$FX/scripts/himmelctl/lib/" \
-    && cp "$REPO/scripts/lib/"{config-audit.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
+    && cp "$REPO/scripts/lib/"{config-audit.cjs,env-copy-scope.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
     && cp "$REPO/scripts/guardrails/guards.json" "$FX/scripts/guardrails/" \
     && cp "$REPO/scripts/chokepoints.json" "$FX/scripts/"; }; then
     fail "fixture copy of the config writer failed"

@@ -1489,6 +1489,33 @@ m10k_run() {
     e=$(now_ms)
     echo "$rc $((e - s)) $(awk 'END { gsub(",", "."); printf "%d", ($1 + $2) * 1000 }' "$m10k_dir/cpu")"
 }
+m10k_build_counting_shim() {
+    mkdir -p "$m10k_dir/shim/hooks" "$m10k_dir/shim/guardrails" || exit 1
+    sed 's/^is_secret_path() {/_m10k_isp() {/' "$HOOK" > "$m10k_dir/shim/hooks/block-read-secrets.sh" || exit 1
+    ln -s "${HOOK%/*}/lib" "$m10k_dir/shim/hooks/lib" || exit 1
+    ln -s "${HOOK%/*}/../lib" "$m10k_dir/shim/lib" || exit 1
+    ln -s "${HOOK%/*}/../harnesses" "$m10k_dir/shim/harnesses" || exit 1
+    sed 's/^is_secret_basename() {/_m10k_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$m10k_dir/shim/guardrails/lib.sh" || exit 1
+    # shellcheck disable=SC2016 # the shim function bodies are literal text, expanded when the shim runs
+    printf '\nguard_canon_path() { echo c >> "%s/calls"; _guard_canon_path_impl "${1:-}" 1; }\nis_secret_basename() { echo b >> "%s/calls"; _m10k_isb "$@"; }\nis_secret_path() { echo p >> "%s/calls"; _m10k_isp "$@"; }\n' "$m10k_dir" "$m10k_dir" "$m10k_dir" >> "$m10k_dir/shim/guardrails/lib.sh" || exit 1
+}
+m10k_count() {
+    local rc=0
+    : > "$m10k_dir/calls" || exit 1
+    (unset CR_FLOOR_KEY_DIR; cd "$m10k_dir/HIMMEL" && printf '%s' "$(j_bash "$1")" | bash "$m10k_dir/shim/hooks/block-read-secrets.sh" >/dev/null 2>"$m10k_dir/shim.err") || rc=$?
+    echo "$rc $(awk '{ n[$1]++ } END { printf "%d %d %d", n["c"], n["b"], n["p"] }' "$m10k_dir/calls")"
+}
+m10k_build_counting_shim
+: > "$m10k_dir/target.md" || exit 1
+ln -s "$m10k_dir/target.md" "$m10k_dir/link.md" || exit 1
+read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "cat $m10k_dir/link.md")"
+assert_rc "8990 control: a read through a symlink allows through the counting shim" 0 "$m10k_rc"
+if [ "${m10k_canon:-0}" -gt 0 ]; then
+    echo "PASS 8990 control: the shim counts a canonicalisation ($m10k_canon)"
+else
+    echo "FAIL 8990 control: the shim counted no canonicalisation, so the 8990 bound cannot fail"; FAILED=$((FAILED + 1))
+fi
+m10k_path_per_name=(2 3 1)
 m10k_cmds=(
     "grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h sector"
     "date; grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h status"
@@ -1498,12 +1525,17 @@ m10k_n=0
 for m10k_cmd in "${m10k_cmds[@]}"; do
     m10k_n=$((m10k_n + 1))
     read -r m10k_rc m10k_ms m10k_cpu <<<"$(m10k_run "$m10k_cmd")"
-    echo "     8990 shape $m10k_n: rc=$m10k_rc elapsed=${m10k_ms}ms cpu=${m10k_cpu}ms (member budget 15000ms)"
-    assert_rc "8990 reader over a 10000-name mirror glob, shape $m10k_n, completes in the default chain window" 0 "$m10k_rc"
-    if [ "${m10k_cpu:-99999}" -le 15000 ]; then
-        echo "PASS 8990 shape $m10k_n chain CPU ${m10k_cpu}ms is inside the 15000ms member budget"
+    echo "     8990 shape $m10k_n: rc=$m10k_rc elapsed=${m10k_ms}ms cpu=${m10k_cpu}ms (information only)"
+    assert_rc "8990 reader over a 10000-name mirror glob, shape $m10k_n, allows through the real chain" 0 "$m10k_rc"
+    read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "$m10k_cmd")"
+    assert_rc "8990 shape $m10k_n allows through the counting shim" 0 "$m10k_rc"
+    m10k_floor=$(( ${m10k_path_per_name[m10k_n - 1]} * 10000 ))
+    echo "     8990 shape $m10k_n calls: canonicalise=$m10k_canon basename=$m10k_base path=$m10k_path"
+    if [ "${m10k_path:-0}" -ge "$m10k_floor" ] && [ "$m10k_path" -le $((m10k_floor + 100)) ] &&
+        [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
+        echo "PASS 8990 shape $m10k_n does no canonicalisation or basename check per matched name"
     else
-        echo "FAIL 8990 shape $m10k_n chain CPU ${m10k_cpu:-unread}ms is past the 15000ms member budget"; FAILED=$((FAILED + 1))
+        echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
     fi
 done
 : > "$m10k_dir/HIMMEL/credentials.json" || exit 1

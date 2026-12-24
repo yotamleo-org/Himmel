@@ -770,5 +770,206 @@ check "12495-rewake-other-key (control): the failed key has its guard row" "$(pf
 out="$(rewake --id o2 --wake now --reason r)"; rc=$?
 check "12495-rewake-other-key (control): a FAIL on one key does not block another key" "$rc" "0"
 
+CB="$WORK/cascade"; mkdir -p "$CB"
+cascade_add() { bash "$OWE" add --bucket "$CB" --chief Z "$@" >/dev/null || fail "13212 fixture add"; }
+notice() { cascade_add --kind ruling --text "$2" --metadata "{\"actor\":\"$3\",\"action\":\"notify\",\"event\":\"$4\",\"source_id\":\"$1\"}"; }
+open_ids() { bash "$OWE" list --bucket "$CB" --json | jq -r '[.[].id] | join(",")'; }
+cascade_add --kind step --key TEST-1 --text 'the source step'
+notice o1 'an ask' operator operator-digest
+notice o1 'a notice' chief proof-staged
+notice o10 'an ask of another row' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'a step of the same source' --metadata '{"actor":"chief","action":"next-step","source_id":"o1"}'
+bash "$OWE" close --bucket "$CB" --id o2 --key telegram-msg-1 >/dev/null 2>&1; rc=$?
+check "13212 closing a notice exits 0" "$rc" "0"
+check "13212 closing a notice leaves its source open" "$(open_ids)" "o1,o3,o4,o5"
+notice o1 'a second ask' operator operator-digest
+bash "$OWE" close --bucket "$CB" --id o1 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "13212 closing the source exits 0" "$rc" "0"
+check "13212 closing the source closes its open notices and nothing else" "$(open_ids)" "o4,o5"
+check "13212 the closed notices name the source" "$(jq -r 'select(.op == "close" and (.ref == "o3" or .ref == "o6")) | .key' "$CB/owed.jsonl" | sort -u)" "source-closed:o1"
+check "13212 the notice closed earlier keeps its one close row" "$(jq -r 'select(.op == "close" and .ref == "o2") | .key' "$CB/owed.jsonl")" "telegram-msg-1"
+notice o5 'an ask of the old step' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'the newer step' --metadata '{"actor":"chief","action":"next-step"}'
+bash "$OWE" close --bucket "$CB" --id o5 --superseded-by o8 >/dev/null 2>&1; rc=$?
+check "13212 superseding the source exits 0" "$rc" "0"
+check "13212 superseding the source closes its notice" "$(open_ids)" "o4,o8"
+notice o8 'an ask of the replaced step' operator operator-digest
+out="$(bash "$OWE" replace --bucket "$CB" --chief Z --id o8 --text 'the replaced step' 2>&1)"; rc=$?
+check "13212 replacing the source prints the new id" "$rc|$out" "0|o10"
+check "13212 replacing the source closes its notice" "$(open_ids)" "o4,o10"
+export OWE_NOW_EPOCH=$NOW
+XR="$WORK/13230-off"
+mkroute "$XR" false no
+X="$WORK/13230"; mkdir -p "$X"
+XF="$X/owed.jsonl"
+xadd() { bash "$OWE" add --bucket "$X" --chief Z "$@"; }
+xrep() { OWE_AFKSUDO_ROOT="$XR" bash "$OWE" replace --bucket "$X" --chief Y "$@"; }
+xrow() { jq -cs --arg id "$1" '[.[] | select(.op == "add" and .id == $id)] | .[0] // {}' "$XF"; }
+xopen() { bash "$OWE" list --bucket "$X" | cut -f1 | tr '\n' ' '; }
+xref() {
+    local name="$1" want="$2" msg="$3" before out rc; shift 3
+    before="$(cat "$XF")"
+    out="$(xrep "$@" 2>&1)"; rc=$?
+    check "13230-replace $name exits $want" "$rc" "$want"
+    contains "13230-replace $name says why" "$out" "$msg"
+    check "13230-replace $name leaves the ledger" "$(cat "$XF")" "$before"
+}
+XI=$(printf 13230 | sha256sum | cut -d' ' -f1)
+XMETA='{"actor":"operator","due":"2027-02-01","capability":"own-account","source_id":"o9","wake":"w"}'
+xadd --kind step --key PROJ-1 --text 'old step' --identity "$XI" --metadata "$XMETA" >/dev/null
+out="$(xrep --id o1 --text 'new step' --metadata '{"actor":"chief","due":"2027-03-01","wake":null,"action":"next-step","answers":"o9","next_action":"do it"}' 2>&1)"; rc=$?
+check "13230-replace exits 0" "$rc" "0"
+check "13230-replace prints the new id" "$out" "o2"
+check "13230-replace copies key and kind" "$(xrow o2 | jq -r '[.key, .kind] | join(" ")')" "PROJ-1 step"
+check "13230-replace takes text and chief from the command" "$(xrow o2 | jq -r '[.text, .chief] | join("|")')" "new step|Y"
+check "13230-replace lays --metadata over the old fields" "$(xrow o2 | jq -r '[.actor, .due, .capability, .source_id, .answers, .next_action] | join("|")')" "chief|2027-03-01|own-account|o9|o9|do it"
+check "13230-replace null drops a field" "$(xrow o2 | jq -r 'has("wake")')" "false"
+check "13230-replace gives a step row next-step" "$(xrow o2 | jq -r .action)" "next-step"
+check "13230-replace does not copy the identity" "$(xrow o2 | jq -r 'has("identity")')" "false"
+check "13230-replace writes the close that supersede writes" "$(tail -n 1 "$XF" | jq -r '[.op, .ref, .superseded_by, .key, .chief] | join(" ")')" "close o1 o2 PROJ-1 Y"
+check "13230-replace leaves one row open" "$(xopen)" "o2 "
+before="$(cat "$XF")"
+out="$(xadd --kind step --key PROJ-1 --text 'old step' --identity "$XI" --metadata "$XMETA" 2>&1)"
+check "13230-replace the old identity still answers a replay" "$out" "o1"
+check "13230-replace the replay appends nothing" "$(cat "$XF")" "$before"
+
+xref "unknown row" 1 "no open row" --id o99 --text t
+xref "replaced row" 1 "replaced by o2" --id o1 --text t
+xadd --kind ticket --text 'to close' >/dev/null
+bash "$OWE" close --bucket "$X" --id o3 --key PROJ-3 >/dev/null
+xref "closed row" 1 "no open row" --id o3 --text t
+xref "no chief" 2 "needs --chief" --id o2 --chief '' --text t
+xref "empty text" 2 "non-empty --text" --id o2 --text ''
+xref "two-line text" 2 "one line" --id o2 --text $'a\nb'
+xref "--key" 2 "replace takes no" --id o2 --text t --key PROJ-9
+xref "--kind" 2 "replace takes no" --id o2 --text t --kind ticket
+xref "--identity" 2 "replace takes no" --id o2 --text t --identity "$XI"
+for flag in --proof-result --proof-artifact --ticket --superseded-by; do
+    xref "$flag" 2 "replace takes no" --id o2 --text t "$flag" x
+done
+for meta in '{"unknown":1}' '{"op":"close"}' '{"kind":"ticket"}' '{"actor":"nobody"}' '{"due":"soon"}' '{"answers":1}' '[1]' '{}{}'; do
+    xref "metadata $meta" 2 "refused metadata field or value" --id o2 --text t --metadata "$meta"
+done
+xref "dropping next-step" 2 "action" --id o2 --text t --metadata '{"action":null}'
+xadd --kind ruling --text 'a ruling' --metadata '{"actor":"chief"}' >/dev/null
+xref "a ruling row given notify" 2 "action" --id o4 --text t --metadata '{"action":"notify"}'
+xadd --kind ruling --text 'a notice' --metadata '{"actor":"chief","action":"notify"}' >/dev/null
+xref "an old notify row" 2 "action" --id o5 --text t
+
+out="$(xrep --id o4 --text 'ruling again' 2>&1)"; rc=$?
+check "13230-replace with no --metadata copies the old fields" "$rc|$out|$(xrow o6 | jq -r '.actor + " " + .kind')" "0|o6|chief ruling"
+check "13230-replace a keyless row is closed under the new id" "$(tail -n 1 "$XF" | jq -r '.key')" "o6"
+out="$(printf '{"actor":"operator","next_action":"sign it"}' | xrep --id o6 --text 'from stdin' --metadata-stdin 2>&1)"; rc=$?
+check "13230-replace --metadata-stdin is accepted" "$rc|$out|$(xrow o7 | jq -r .next_action)" "0|o7|sign it"
+xref "--metadata beside --metadata-stdin" 2 "usage:" --id o7 --text t --metadata '{}' --metadata-stdin
+
+out="$(xadd --kind step --text 'with answers' --metadata '{"actor":"chief","answers":"o7"}' 2>&1)"; rc=$?
+check "13230-replace add accepts answers" "$rc|$out" "0|o8"
+
+before="$(cat "$XF")"
+for case_row in 'text|proof (op-request docker): owed|{"actor":"operator"}' \
+    'next_action|run it|{"actor":"operator","next_action":"op-request docker"}' \
+    'end of the text beside a next_action|owed: op-request docker|{"actor":"operator","next_action":"then tell the chief"}' \
+    'second line of next_action|run it|{"actor":"operator","next_action":"first line\nop-request docker"}' \
+    'text before &&|op-request docker && report back|{"actor":"operator"}' \
+    'next_action before a single &|run it|{"actor":"operator","next_action":"op-request docker & report back"}'; do
+    IFS='|' read -r where xtext xmeta <<< "$case_row"
+    out="$(OWE_AFKSUDO_ROOT="$XR" xadd --kind step --text "$xtext" --metadata "$xmeta" 2>&1)"; rc=$?
+    check "13230-replace add refuses an op in the $where" "$rc" "2"
+    contains "13230-replace add names the refused op in the $where" "$out" "was not filed"
+done
+check "13230-replace refused op rows append nothing" "$(cat "$XF")" "$before"
+xref "an op in the text, actor kept" 2 "was not filed" --id o7 --text 'proof (op-request docker): owed'
+xref "an op in next_action, actor kept" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker"}'
+xref "an op on the second line of next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"first line\nop-request docker"}'
+xref "an op before && in next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker && report back"}'
+xref "an op before a pipe in next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker | tee log"}'
+xref "an op at the end of the text beside a next_action" 2 "was not filed" --id o7 --text 'owed: op-request docker'
+
+XB="$WORK/13230-bad"; mkdir -p "$XB/junk" "$XB/dir/owed.jsonl" "$XB/ro" "$XB/none"
+printf 'not json\n' > "$XB/junk/owed.jsonl"
+bash "$OWE" add --bucket "$XB/ro" --chief Z --kind ticket --text x >/dev/null
+chmod 400 "$XB/ro/owed.jsonl"
+for case_row in 'junk|4|unreadable' 'dir|4|unreadable' 'ro|4|ermission denied' 'none|1|no open row'; do
+    IFS='|' read -r where want msg <<< "$case_row"
+    if [ "$where" = ro ] && [ "$(id -u)" = 0 ]; then echo "SKIP: 13230-replace ledger ro (root can write a read-only file)"; continue; fi
+    before="$(cat "$XB/$where/owed.jsonl" 2>/dev/null || echo -)"
+    out="$(bash "$OWE" replace --bucket "$XB/$where" --chief Y --id o1 --text t 2>&1)"; rc=$?
+    check "13230-replace ledger $where exits $want" "$rc" "$want"
+    contains "13230-replace ledger $where says why" "$out" "$msg"
+    check "13230-replace ledger $where is left alone" "$(cat "$XB/$where/owed.jsonl" 2>/dev/null || echo -)" "$before"
+done
+
+XN="$WORK/13230-count"; mkdir -p "$XN/bin" "$XN/b"
+cat > "$XN/bin/jq" <<EOF
+#!/bin/sh
+for a in "\$@"; do [ "\$a" != '[.[] | select(.op == "add")] | length' ] || exit 5; done
+exec "$(command -v jq)" "\$@"
+EOF
+chmod +x "$XN/bin/jq"
+bash "$OWE" add --bucket "$XN/b" --chief Z --kind step --key PROJ-6 --text 'counted' --metadata '{"actor":"chief"}' >/dev/null
+before="$(cat "$XN/b/owed.jsonl")"
+for args in 'replace --id o1' 'add --kind ticket'; do
+    # shellcheck disable=SC2086
+    out="$(PATH="$XN/bin:$PATH" bash "$OWE" $args --bucket "$XN/b" --chief Y --text again 2>&1)"; rc=$?
+    check "13230-count ${args%% *} exits 4 when the rows cannot be counted" "$rc" "4"
+    contains "13230-count ${args%% *} says why" "$out" "cannot count the rows"
+    check "13230-count ${args%% *} writes nothing" "$(cat "$XN/b/owed.jsonl")" "$before"
+done
+
+race13230() {
+    local label="$1" path="$2" dir="$WORK/13230-race-$3" n winner
+    mkdir -p "$dir/out"
+    bash "$OWE" add --bucket "$dir" --chief Z --kind step --key PROJ-2 --text 'raced' >/dev/null
+    for n in 1 2 3 4 5 6 7 8; do
+        (PATH="$path" "$(command -v bash)" "$OWE" replace --bucket "$dir" --chief "Y$n" --id o1 --text "by $n" > "$dir/out/$n.out" 2> "$dir/out/$n.err"; echo "$?" > "$dir/out/$n.rc") &
+    done
+    wait
+    winner="$(cat "$dir"/out/*.out)"
+    check "$label one of eight exits 0" "$(cat "$dir"/out/*.rc | grep -c '^0$')" "1"
+    check "$label seven of eight exit 1" "$(cat "$dir"/out/*.rc | grep -c '^1$')" "7"
+    check "$label one new row is open" "$(bash "$OWE" list --bucket "$dir" | cut -f1)" "o2"
+    check "$label every refusal names the winner" "$(cat "$dir"/out/*.err | grep -c "replaced by ${winner:-none}\$")" "7"
+}
+race13230 13230-replace-race "$PATH" flock
+
+XC="$WORK/13230-cut"; mkdir -p "$XC"
+bash "$OWE" add --bucket "$XC" --chief Z --kind step --key PROJ-4 --text 'cut me' >/dev/null
+bash "$OWE" replace --bucket "$XC" --chief Y --id o1 --text 'cut new' >/dev/null 2>&1
+check "13230-replace-cut two lines were appended" "$(wc -l < "$XC/owed.jsonl" | tr -d ' ')" "3"
+head -n 2 "$XC/owed.jsonl" > "$XC/cut" && mv "$XC/cut" "$XC/owed.jsonl"
+check "13230-replace-cut the old row is still open, beside the new one" "$(bash "$OWE" list --bucket "$XC" | cut -f1 | tr '\n' ' ')" "o1 o2 "
+
+XP="$X"; X="$WORK/13230-proof"; XF="$X/owed.jsonl"; mkdir -p "$X"
+xadd --kind proof --key PROJ-5 --text 'live proof' >/dev/null
+xadd --kind step --text 'proof actor' --metadata '{"actor":"proof"}' >/dev/null
+xadd --kind step --text 'a step' >/dev/null
+xadd --kind ruling --text 'a ruling' >/dev/null
+xadd --kind ticket --text 'a ticket' >/dev/null
+xref "-proof a kind proof row" 2 "proof row" --id o1 --text t --metadata '{"actor":"chief"}'
+xref "-proof a step with actor proof" 2 "proof row" --id o2 --text t --metadata '{"actor":"chief"}'
+for id in o3 o4 o5; do
+    xref "-proof $id would get actor proof" 2 "proof row" --id "$id" --text t --metadata '{"actor":"proof"}'
+done
+X="$XP"; XF="$X/owed.jsonl"
+
+NF2="$WORK/13230-noflock-bin"; mkdir -p "$NF2"
+for _t in jq date sh rm sleep mktemp dirname bash python3 sed; do ln -s "$(command -v "$_t")" "$NF2/$_t"; done
+out="$(PATH="$NF2" "$(command -v bash)" "$OWE" replace --bucket "$X" --chief Y --id o7 --text 'no flock' 2>&1)"; rc=$?
+check "13230-replace-nolock replaces" "$rc|$out" "0|o9"
+out="$(printf '{"wake":"later"}' | PATH="$NF2" "$(command -v bash)" "$OWE" replace --bucket "$X" --chief Y --id o9 --text 'no flock stdin' --metadata-stdin 2>&1)"; rc=$?
+check "13230-replace-nolock takes metadata from stdin" "$rc|$out|$(xrow o10 | jq -r .wake)" "0|o10|later"
+out="$(PATH="$NF2" "$(command -v bash)" "$OWE" replace --bucket "$X" --chief Y --id o9 --text t 2>&1)"; rc=$?
+check "13230-replace-nolock a replaced row exits 1" "$rc" "1"
+contains "13230-replace-nolock and names the successor" "$out" "replaced by o10"
+check "13230-replace-nolock removes its lock file" "$([ -e "$XF.lock" ] && echo present || echo absent)" "absent"
+mkdir "$XF.lock"
+before="$(cat "$XF")"
+out="$(PATH="$NF2" "$(command -v bash)" "$OWE" replace --bucket "$X" --chief Y --id o10 --text t 2>&1)"; rc=$?
+check "13230-replace-nolock a ledger that cannot be locked exits 4" "$rc" "4"
+check "13230-replace-nolock and writes nothing" "$(cat "$XF")" "$before"
+rmdir "$XF.lock"
+race13230 13230-replace-nolock-race "$NF2" noflock
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

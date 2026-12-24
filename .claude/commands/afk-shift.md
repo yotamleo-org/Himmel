@@ -60,7 +60,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
 4. **Fan out subagents (only when operator confirms).**
 
    **Stop-marker check, before this step starts at all (so `/stop`'s marker has a consumer):**
-   the dispatch loop below polls `/stop`'s marker before EVERY subagent
+   the dispatch loop below polls `/stop`'s marker before every subagent
    dispatch, but the first check happens here, before the loop even begins —
    a stop armed between confirmation and fanout must not start a single
    ticket:
@@ -72,7 +72,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    fi
    ```
 
-   When this branch fires, report EVERY non-epic ticket in the confirmed
+   When this branch fires, report every non-epic ticket in the confirmed
    plan as `blocked` (reason: `stop marker armed`) — name each ticket ID
    explicitly, the same reporting contract the mid-loop halt below requires.
    Never let "no tickets started" stand in for the list; the morning report
@@ -92,7 +92,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    `true` when the ticket's title/description matches an irreversible-
    operation pattern (delete, remove, drop, purge, wipe, truncate,
    force-push, uninstall, destroy) or the operator flagged it destructive
-   during the step-3 confirm; `false` otherwise. **Fail CLOSED on
+   during the step-3 confirm; `false` otherwise. **Fail closed on
    ambiguity** — when unsure, `destructive: true`, so `fanout-plan.mjs`'s
    judgement-tier requirement (Fable) engages instead of a possibly-
    irreversible ticket silently dispatching as ordinary `implementation`
@@ -108,7 +108,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    - Exit 0 → the plan (JSON), one resolved `model` per ticket — pass it to
      the Agent tool's `model` param verbatim (never blank, never "inherit").
    - Exit 1 → REFUSED (unknown type, a lane not in the live roster, a dormant
-     lane, OR a `destructive: true` item still typed `implementation` — that
+     lane, or a `destructive: true` item still typed `implementation` — that
      last one is the classifier working as intended). This should not happen
      for a plain, correctly-classified `implementation` item on a live
      machine; if it does, escalate to the operator (a destructive item may
@@ -129,7 +129,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    fi
    ```
 
-   then issue that one ticket's `Agent` call. **This gates STARTS, not
+   then issue that one ticket's `Agent` call. **This gates starts, not
    runtime overlap:** a subagent already dispatched keeps running in the
    background while the loop polls and dispatches the next one — the halt
    boundary is "no NEW ticket starts once the marker is set," not "every
@@ -181,7 +181,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
       (`STATUS` ∈ `done|blocked|partial`; `LOGFILE` = path to that
       subagent's captured output, empty for clean `done` rows.)
 
-   b. **Classify** — done rows pass through; a CLOSED allow-list of
+   b. **Classify** — done rows pass through; a closed allow-list of
       mechanical failures (lint / encoding / diff-range) is HELD with a
       fix-subagent dispatch spec; substantive/CR failures are TRIAGED
       (reported, never auto-fixed — fail-safe):
@@ -204,10 +204,10 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
       fi
       ```
 
-      then dispatch ONE new Task subagent (`isolation: worktree`) on that
+      then dispatch one new Task subagent (`isolation: worktree`) on that
       branch with the spec's `FIX_INSTRUCTION` (scoped: fix the mechanical
-      finding ONLY, keep the same attestation trailers, push). Single-writer
-      holds — each fix subagent writes ONLY its own branch; the parent never
+      finding only, keep the same attestation trailers, push). Single-writer
+      holds — each fix subagent writes only its own branch; the parent never
       edits a branch. Re-collect their results into a *fixed* TSV
       (`KEY \t BRANCH \t PR \t STATUS \t OUTCOME`); a row skipped by the
       marker stays in its pre-fix `blocked`/`partial` state rather than being
@@ -228,8 +228,8 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
 
    If the fanout produced no mechanical failures, the dispatch plan
    (`<state-dir>/overnight-fix-plan.tsv`) is empty and `classify`'s `--rows-out`
-   (`<state-dir>/overnight-rows.tsv`) is ALREADY the final TSV — skip c/d entirely
-   and feed THAT file to the report in step 6 (there is no
+   (`<state-dir>/overnight-rows.tsv`) is already the final TSV — skip c/d entirely
+   and feed that file to the report in step 6 (there is no
    `<state-dir>/overnight-final.tsv` in this case, because reconcile never ran).
 
    e. **Emit structured status back to the ledger.**
@@ -239,7 +239,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
       loop: L3 write → ledger → L2 read). For each final row that is `blocked`
       or carries a `DECISION`, emit through the single writer (judgement-driven —
       you decide what is blocked; skip cleanly when the ledger dir is absent /
-      where-are-we is OFF):
+      where-are-we is off):
 
       ```bash
       # blocked row → record the blocker(s):
@@ -291,7 +291,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    Then run `/handover-flush` to reconcile any handover
    state the subagents wrote, and surface the report path + its
    "Decisions needed" block in chat. Morning review = the operator reads
-   that ONE report, then drills into PRs (`/pr-check`) — no per-ticket
+   that one report, then drills into PRs (`/pr-check`) — no per-ticket
    discovery.
 
 7. **Drop a durable resume breadcrumb.**
@@ -309,7 +309,7 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
      --completed "fanout dispatched" --completed "self-heal + morning report written"
    ```
 
-   On the next session, resolve it BEFORE acting — a fresh breadcrumb gives
+   On the next session, resolve it before acting — a fresh breadcrumb gives
    a deterministic resume; a missing/stale one is flagged
    `DEGRADED — confirm before proceeding` (exit 3) with intent
    reconstructed from `git log` + Jira, never a silent degrade:
