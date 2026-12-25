@@ -86,7 +86,12 @@ mkdir -p "$w/anchor/scripts/handover/chief-kit" "$w/other" || setup "no merge fi
 : > "$w/anchor/scripts/handover/chief-kit/go.sh"
 git init -q "$w/anchor" || setup "no anchor repository"
 git -C "$w/anchor" remote add origin https://github.com/acme/harness.git || setup "no anchor origin"
-ask() { export pr_repo_root="$1" himmel_repo="$2" nwo="$3" HIMMEL_PUBLIC_ORIGIN_NWO=acme/public; himmel_target_why > /dev/null; [ "$?" != 1 ]; }
+export HIMMEL_PUBLIC_ORIGIN_NWO=acme/public
+ask() {
+    export pr_repo_root="$1" himmel_repo="$2" nwo="$3"
+    himmel_target_why > /dev/null
+    [ "$?" != 1 ]
+}
 ask "$w/other" "$w/other" Acme/Public || fail "the target under Himmel's own name was not taken for Himmel"
 ask "$w/anchor" "$w/other" acme/x || fail "a checkout with the GO writer was not taken for Himmel"
 ask "$w/other" "$w/anchor" acme/Harness || fail "the anchor's own repository was not taken for Himmel"
