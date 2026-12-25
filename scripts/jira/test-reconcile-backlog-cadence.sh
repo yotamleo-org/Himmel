@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Tests: scripts/jira/reconcile-backlog-cadence.sh
+# shellcheck disable=SC2016,SC2034
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CAD="$HERE/reconcile-backlog-cadence.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-backlog-cadence-test.XXXXXX")" || { echo "test-reconcile-backlog-cadence: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+
+command -v node >/dev/null 2>&1 || { echo "SKIP test-reconcile-backlog-cadence: node not on PATH"; exit 0; }
+[ -f "$CAD" ] || { fail "reconcile-backlog-cadence.sh is present"; echo "reconcile-backlog-cadence: $PASS passed, $FAIL failed"; exit 1; }
+
+STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home" "$TMP/out"
+export HOME="$TMP/home"
+cat >"$STUB/crontab" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then [ -s "$TMP/tab" ] && { cat "$TMP/tab"; exit 0; }; echo "no crontab for test" >&2; exit 1; fi
+cat >"$TMP/tab"
+EOF
+chmod +x "$STUB/crontab"
+
+cat >"$STUB/reconcile-stub.mjs" <<'EOF'
+import { writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (process.env.STUB_ARGS_LOG) writeFileSync(process.env.STUB_ARGS_LOG, args.join(' ') + '\n');
+if (args.includes('--apply')) {
+  process.stderr.write('refused: cadence must be read-only\n');
+  process.exit(9);
+}
+if (process.env.STUB_RC && process.env.STUB_RC !== '0') {
+  process.stderr.write('simulated reconcile error\n');
+  process.exit(Number(process.env.STUB_RC));
+}
+console.log(JSON.stringify({ key: 'PROJ-101', disposition: 'CLOSE', reason: 'merged commit' }));
+console.log(JSON.stringify({ key: 'PROJ-102', disposition: 'RESCOPE', reason: 'observable outcome (repo setting)' }));
+console.log(JSON.stringify({ summary: true, mode: 'dry-run', total: 2, counts: { CLOSE: 1, RESCOPE: 1, 'STALE-PREMISE': 0, LEAVE: 0 }, acted: 2, failed: 0, closed: 0, maxClose: null }));
+EOF
+
+export RECONCILE_CRONTAB="$STUB/crontab" RECONCILE_RUNNER_DIR="$TMP/runner" RECONCILE_OUT_DIR="$TMP/out" RECONCILE_MJS="$STUB/reconcile-stub.mjs"
+export STUB_ARGS_LOG="$TMP/reconcile.args"
+unset JIRA_PROJECT_KEY
+
+bash "$CAD" status >"$TMP/st0.out" 2>&1
+check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-BacklogReconcile" "$TMP/st0.out"'
+bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1
+check "arm --dry-run writes nothing" '[ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner" ] && grep -q "DRY reconcile-backlog-cadence" "$TMP/dry.out"'
+bash "$CAD" arm --project PROJ >"$TMP/arm0.out" 2>&1
+check "arm defaults to Monday 07:00" '[ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ] && grep -q "^00 07 \* \* 1 " "$TMP/tab"'
+check "arm writes an executable runner that runs read-only with --project PROJ" '[ -x "$TMP/runner/reconcile-backlog-cadence.sh" ] && grep -q " run --project PROJ " "$TMP/runner/reconcile-backlog-cadence.sh" && grep -q "\[exit rc=" "$TMP/runner/reconcile-backlog-cadence.sh"'
+bash "$CAD" status >"$TMP/st1.out" 2>&1
+check "status after arming reads ARMED with the cron fields" 'grep -q "^ARMED      HIMMEL-BacklogReconcile (00 07 \* \* 1)" "$TMP/st1.out"'
+bash "$CAD" arm >"$TMP/arm1.out" 2>&1; rc=$?
+check "a second arm exits 3 and leaves one entry" '[ "$rc" = 3 ] && [ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ]'
+bash "$CAD" arm --force --day 3 --time 08:30 >"$TMP/arm2.out" 2>&1
+check "arm --force replaces the entry on the chosen day and time" '[ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ] && grep -q "^30 08 \* \* 3 " "$TMP/tab"'
+bash "$CAD" arm --day 9 >/dev/null 2>&1; rc=$?
+check "arm --day 9 exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" arm --time 25:00 >/dev/null 2>&1; rc=$?
+check "arm --time 25:00 exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" arm --bogus >/dev/null 2>&1; rc=$?
+check "arm with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+bash "$CAD" run >/dev/null 2>&1; rc=$?
+check "run without --project or JIRA_PROJECT_KEY exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" run --project PROJ --limit 500 >"$TMP/run0.out" 2>&1; rc=$?
+check "run invokes reconcile-backlog.mjs with --dry-run and never --apply" '[ "$rc" = 0 ] && grep -q -- "--dry-run --project PROJ --limit 500" "$TMP/reconcile.args" && ! grep -q -- "--apply" "$TMP/reconcile.args"'
+check "run writes latest.jsonl with the proposal list and summary" '[ -s "$TMP/out/latest.jsonl" ] && grep -q "PROJ-101" "$TMP/out/latest.jsonl" && grep -q "PROJ-102" "$TMP/out/latest.jsonl" && grep -q "reconcile-backlog-cadence OK:" "$TMP/run0.out"'
+
+cp "$TMP/out/latest.jsonl" "$TMP/latest.before"
+STUB_RC=2 bash "$CAD" run --project PROJ >"$TMP/run1.out" 2>&1; rc=$?
+check "a failing reconcile exits with its code and preserves latest.jsonl" '[ "$rc" = 2 ] && cmp -s "$TMP/out/latest.jsonl" "$TMP/latest.before"'
+bash "$CAD" run --project PROJ --limit 0 >/dev/null 2>&1; rc=$?
+check "run --limit 0 exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
+check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+RECONCILE_LIB="$HERE/reconcile-lib.mjs" node -e '
+import(process.env.RECONCILE_LIB).then(({ classifyTicket }) => {
+  const res = classifyTicket({
+    key: "PROJ-3218",
+    issueType: "Task",
+    status: "To Do",
+    targetStatus: "Done",
+    commentBodies: [],
+    hygieneKeys: new Set(),
+    subjectCommits: [{ sha: "abc1234", date: "2026-10-01", subject: "feat: [PROJ-3218] wire config" }],
+    bodyOnlyCommits: [],
+    description: "Acceptance criterion: verify the repo setting is enabled in GitHub.",
+  });
+  if (res.disposition !== "RESCOPE") { console.error("expected RESCOPE, got " + res.disposition); process.exit(1); }
+});
+' >"$TMP/outcome.out" 2>&1; rc=$?
+check "observable-outcome ticket with commit evidence alone is proposed as RESCOPE, never CLOSE" '[ "$rc" = 0 ]'
+
+mkdir -p "$TMP/runner"
+printf '[fired 2026-11-09 07:00:00]\nstub\n[exit rc=0]\n' >"$TMP/runner/reconcile-backlog-cadence.log"
+bash "$CAD" status >"$TMP/st2.out" 2>&1
+check "status prints the run log line" 'grep -qE "^  run log    .*reconcile-backlog-cadence.log \(last write: [0-9-]+ [0-9:]+\)$" "$TMP/st2.out" && grep -q "^             last line: \[exit rc=0\]$" "$TMP/st2.out"'
+
+bash "$CAD" disarm --dry-run >/dev/null 2>&1
+check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-BacklogReconcile" "$TMP/tab"'
+bash "$CAD" disarm >"$TMP/dis0.out" 2>&1; rc=$?
+check "disarm removes the entry and the runner" '[ "$rc" = 0 ] && ! grep -q "# HIMMEL-BacklogReconcile" "$TMP/tab" && [ ! -e "$TMP/runner/reconcile-backlog-cadence.sh" ]'
+bash "$CAD" disarm >"$TMP/dis1.out" 2>&1; rc=$?
+check "disarm with nothing armed is a no-op that exits 0" '[ "$rc" = 0 ] && grep -q "nothing armed" "$TMP/dis1.out"'
+bash "$CAD" bogus >/dev/null 2>&1; rc=$?
+check "an unknown verb exits 1" '[ "$rc" = 1 ]'
+
+echo "reconcile-backlog-cadence: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
