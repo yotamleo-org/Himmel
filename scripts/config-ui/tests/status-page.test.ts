@@ -204,6 +204,25 @@ test("Needs you says nothing about an old Jira copy, a missing ledger or an item
   }
 });
 
+test("the link beside an unread list opens a view that has Fleet health, also where there is work to show", async () => {
+  const work = { lists: { ledger: new Date().toISOString() }, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] };
+  const answer = { ...fixture.model, work, owed: { state: "failed", reason: "the database could not be read" } };
+  const unread = { asks: [], notReady: [], notes: [], owed: answer.owed };
+  const hrefs = ([bellPanel(unread, null, () => {}), needsPage(unread)] as unknown as El[]).flatMap((el) => el.tags("a").filter((a) => a.textContent === "See Fleet health").map((a) => String((a as unknown as { href: string }).href)));
+  expect(hrefs).toHaveLength(2);
+  for (const href of hrefs) {
+    await onPage(href.replace(/^\//, ""), async () => Response.json(answer), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.textContent).toContain("Fleet health");
+      } finally {
+        unmount();
+      }
+    });
+  }
+});
+
 test("the link to Fleet health finds it, with the reason, when the first read failed", async () => {
   await onPage("#/status?health=1", async () => new Response("no", { status: 500 }), async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
@@ -554,6 +573,15 @@ const rowOf = (el: El, key: number | string) => el.marked("ticket", `PROJ-${key}
 const textsIn = (row: El, cls: string) => row.find((e) => e.className.split(" ")[0] === cls).map((e) => e.textContent);
 const like = (n: number, change: (i: number) => object = () => ({})) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low", jira: "Backlog", prs: [], merged: [], ...change(i) })) });
 const DESIGN = { by: "prio", step: "todo/design" };
+
+test("with a picked step whose stage is still being read, no group is given a total", () => {
+  const unread = { ...like(8, (i) => (i % 2 ? { step: "review/open" } : {})) };
+  unread.stages = unread.stages.map((s) => (s.id === "review" ? { ...s, unread: true as const } : s));
+  const { el } = draw({ by: "prio", step: "todo/design,review/open" }, unread);
+  expect(headsIn(el)).toHaveLength(2);
+  for (const head of headsIn(el)) expect(head).not.toMatch(/\d of \d/);
+  for (const g of el.find((e) => e.className === "w21-grp")) expect(foldOf(g).find((e) => e.className === "w21-n")[0].textContent).not.toMatch(/\d/);
+});
 
 test("what every group shares stands once in the list's head, and its column is gone", () => {
   const { el } = draw(DESIGN, like(12));

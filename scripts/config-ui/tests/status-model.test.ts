@@ -120,6 +120,12 @@ const NOW = Date.parse("2026-01-15T12:00:00Z");
 const build = (f: Facts, version: string | null = null) => buildStatus(f, version, NOW);
 const find = (f: Facts, key: string, version: string | null = null) => build(f, version).model.tickets.find((t) => t.key === key)!;
 
+test("a list for you that could not be read is not called healthy", () => {
+  const at = new Date(NOW).toISOString();
+  const rows = [{ id: "l", type: "list", state: "open", owner: null, changed: "", body: { text: "needs", written: at, failed: at } }];
+  expect(build(world([{ k: 1 }], { db: db({ rows }) })).model.owed.state).toBe("failed");
+});
+
 test("two open pull requests on one ticket keep their own step", () => {
   const f = world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-1")], queue: [{ repo: "example/repo", pr: 8, state: "in_flight" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "running" }] } });
   const t = find(f, "PROJ-1");
