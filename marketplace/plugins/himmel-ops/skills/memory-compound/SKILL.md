@@ -167,7 +167,7 @@ going into the explained file of step 5:
 2. `open work`: write it into its home first, an open ticket or the file the next
    session reads; then remove it (`:: open work -> <KEY or absolute path>`). A line
    that is wrong and still open takes this reason alone.
-3. `in the repo` (`:: in the repo: <path>`) and `history` (`:: history`): remove.
+3. `in the repo` (`:: in the repo: <path>`) and `history` (`:: history`): remove, or put the new line.
 4. `repo gap`: keep it until its text is on main. If a ticket carries it, write
    `wait for <KEY>: <rule>` (`:: repo gap, waits for <KEY>`); the truth check
    reports that line when the ticket closes.
