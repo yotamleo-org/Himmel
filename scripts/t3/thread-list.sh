@@ -75,14 +75,24 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 ACTIVE = ("preparing", "starting", "running")
+LIVE_SESSION = ("starting", "ready", "running", "waiting")
 SETTLED_FOR_WAIT = ("cancelled", "completed", "failed", "interrupted", "waiting")
 ITEM_ACTIVE = ("pending", "running", "waiting")
 BACKGROUND_ITEMS = ("command_execution", "dynamic_tool", "subagent")
 EXECUTION_ITEMS = BACKGROUND_ITEMS + ("file_change", "file_search", "web_search", "compaction")
 IN_IDS = "thread_id IN (SELECT value FROM json_each(?))"
 THREADS = "SELECT thread_id, title, created_at, updated_at, payload_json FROM orchestration_v2_projection_threads "
-UNSETTLED = "json_extract(payload_json, '$.settledOverride') IS NOT 'settled'"
+UNSETTLED = (
+    "(json_extract(payload_json, '$.settledOverride') IS NOT 'settled' "
+    "AND (json_extract(payload_json, '$.settledOverride') IS NOT NULL "
+    "OR json_extract(payload_json, '$.settledAt') IS NULL))"
+)
 PR_WATCH = "pull-request-watch:"
+
+
+def is_closed(thread):
+    override = thread.get("settledOverride")
+    return override == "settled" or (override is None and bool(thread.get("settledAt")))
 
 
 def project_id(con, path):
@@ -144,8 +154,8 @@ def background_tasks(thread, latest, runs, providers, items):
         return []
     tasks = {}
     active_provider = thread.get("activeProviderThreadId")
-    for provider_id, payload in providers:
-        if active_provider is None or provider_id == active_provider:
+    for provider_id, payload, live in providers:
+        if live and (active_provider is None or provider_id == active_provider):
             for t in payload.get("pendingBackgroundTasks") or []:
                 if t.get("taskId"):
                     tasks.setdefault(t["taskId"], t)
@@ -186,17 +196,19 @@ def background_tasks(thread, latest, runs, providers, items):
 def used_instances(tid, thread, runs, providers, items):
     selection = thread.get("modelSelection") or {}
     used = {(name, tid) for name in (thread.get("providerInstanceId"), selection.get("instanceId") or selection.get("provider")) if name}
-    by_id = dict(providers)
+    by_id = {pid: (payload, live) for pid, payload, live in providers}
     unnamed = False
-    native = [by_id.get(thread.get("activeProviderThreadId"))]
-    native += [p for p in by_id.values() if p.get("pendingBackgroundTasks")]
+    active_rec = by_id.get(thread.get("activeProviderThreadId"))
+    native = [active_rec[0]] if active_rec is not None else []
+    native += [payload for payload, live in by_id.values() if live and payload.get("pendingBackgroundTasks")]
     for r in runs:
         if r["status"] not in ACTIVE + ("waiting", "queued") or (r["status"] == "queued" and r["held"]):
             continue
         names = {n for n in (r["instance"], r["chosen"]) if n}
         unnamed = unnamed or not names
         used |= {(n, tid) for n in names}
-        native.append(by_id.get(r["provider_thread"]))
+        rec = by_id.get(r["provider_thread"])
+        native.append(rec[0] if rec is not None else None)
     for p in native:
         if p is not None:
             unnamed = unnamed or not p.get("providerInstanceId")
@@ -236,10 +248,23 @@ def census(con, rows):
         runs.setdefault(tid, []).append(
             {"run_id": run_id, "ordinal": ordinal, "status": status, "held": held, "started": started,
              "instance": instance, "chosen": chosen, "provider_thread": provider_thread})
-    for tid, provider_id, payload in con.execute(
-            "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
-            "WHERE " + IN_IDS, (ids,)):
-        providers.setdefault(tid, []).append((provider_id, json.loads(payload)))
+    pt_cols = {row[1] for row in con.execute("PRAGMA table_info(orchestration_v2_projection_provider_threads)")}
+    has_sessions = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orchestration_v2_projection_provider_sessions'"
+    ).fetchone() is not None
+    if "provider_session_id" in pt_cols and has_sessions:
+        for tid, provider_id, payload, session_status in con.execute(
+                "SELECT pt.thread_id, pt.provider_thread_id, pt.payload_json, ps.status "
+                "FROM orchestration_v2_projection_provider_threads pt "
+                "LEFT JOIN orchestration_v2_projection_provider_sessions ps "
+                "ON ps.provider_session_id = pt.provider_session_id "
+                "WHERE pt.thread_id IN (SELECT value FROM json_each(?))", (ids,)):
+            providers.setdefault(tid, []).append((provider_id, json.loads(payload), session_status in LIVE_SESSION))
+    else:
+        for tid, provider_id, payload in con.execute(
+                "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
+                "WHERE " + IN_IDS, (ids,)):
+            providers.setdefault(tid, []).append((provider_id, json.loads(payload), True))
     marks = ",".join("?" * len(ITEM_ACTIVE))
     for tid, item_id, run_id, kind, status, payload in con.execute(
             "SELECT thread_id, turn_item_id, run_id, type, status, payload_json FROM orchestration_v2_projection_turn_items "
@@ -270,7 +295,7 @@ def census(con, rows):
         out.append({
             "usedInstances": used, "unnamedInstance": unnamed,
             "threadId": tid, "title": title, "status": status, "openRun": activity is not None,
-            "settled": thread.get("settledOverride") == "settled",
+            "settled": is_closed(thread),
             "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
             "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
             "createdAt": created, "updatedAt": updated,
