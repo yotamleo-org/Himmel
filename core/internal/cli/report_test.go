@@ -190,6 +190,7 @@ func TestReportForm(t *testing.T) {
 		"changed":  "exit 0\n",
 		"vanished": "exit 0\n",
 	})
+	recorded(tr)
 	tr.write(tr.script("changed"), "exit 0 # changed\n")
 	if err := os.Remove(tr.script("vanished")); err != nil {
 		t.Fatal(err)
@@ -282,6 +283,8 @@ func TestReportAsksForNoInstallation(t *testing.T) {
 		tr.want(label, tr.run("PreToolUse", tr.index("PreToolUse", check("refuse"))), 42, "ran refuse.sh", "deny refuse.sh")
 	}
 	both("nothing installed")
+	recorded(tr)
+	both("nothing installed, with a session record")
 	base := filepath.Join(tr.home, ".himmel")
 	tr.write(filepath.Join(base, "installed"), "ok")
 	both("a mark without a runtime")

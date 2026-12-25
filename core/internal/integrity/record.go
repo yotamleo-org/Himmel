@@ -83,7 +83,6 @@ type Checker struct {
 	Channel string
 
 	record    *Record
-	fixed     bool
 	guardData *Verdict
 }
 
@@ -146,20 +145,7 @@ func (c *Checker) current() (*Record, error) {
 	return r, err
 }
 
-func AtHead(project, session string) (*Checker, error) {
-	c := &Checker{Project: project, Session: session, fixed: true}
-	pins, err := c.pinsAtHead()
-	if err != nil {
-		return nil, err
-	}
-	c.record = &Record{Pins: pins, Project: project}
-	return c, nil
-}
-
 func (c *Checker) forget() {
-	if c.fixed {
-		return
-	}
 	c.record = nil
 	c.guardData = nil
 }

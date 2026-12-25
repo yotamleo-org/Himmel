@@ -112,6 +112,7 @@ type run struct {
 	envNames  map[string]bool
 	bash      string
 	checker   *integrity.Checker
+	record    *integrity.SessionRecord
 	checkerMu sync.Mutex
 	resolver  *config.Resolver
 	scope     scope

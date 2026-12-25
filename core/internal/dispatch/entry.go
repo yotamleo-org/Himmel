@@ -3,6 +3,7 @@ package dispatch
 import (
 	"errors"
 	"fmt"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
@@ -96,10 +97,34 @@ func newEntry(o Options, payload []byte) (*run, error) {
 	if r.call, err = h.Normalize(payload, o.Event, o.Event); err != nil {
 		return nil, fmt.Errorf("the input of %s: %w", o.Event, err)
 	}
-	if r.checker, err = integrity.AtHead(o.Project, r.call.Session); err != nil {
-		return nil, fmt.Errorf("the checks of %s cannot be compared: %w", o.Project, err)
+	dir, err := recordDir(o.Env)
+	if err != nil {
+		return nil, err
+	}
+	if r.record, err = integrity.OpenSessionRecord(dir, o.Project, r.call.Session); err != nil {
+		return nil, err
+	}
+	if r.call.RawTool != "" {
+		if err := r.record.VerifyToolFiles(); err != nil {
+			return nil, fmt.Errorf("the tool names cannot be translated: %w", err)
+		}
 	}
 	return r, nil
+}
+
+func recordDir(env []string) (string, error) {
+	if dir := envValue(env, "HIMMEL_HOOK_INTEGRITY_DIR"); dir != "" {
+		return dir, nil
+	}
+	home := envValue(env, "HOME")
+	if home == "" {
+		account, err := user.Current()
+		if err != nil {
+			return "", fmt.Errorf("no home for the session record: %w", err)
+		}
+		home = account.HomeDir
+	}
+	return filepath.Join(home, ".claude", "himmel", "hook-integrity"), nil
 }
 
 func (r *run) entryMembers() ([]member, error) {
@@ -183,15 +208,15 @@ func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (m
 }
 
 func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
-	v := r.verifyMember(m.script)
-	if !v.OK {
-		return chain.Result{}, fmt.Errorf("%s: the file check of %s failed: %s", m.base, v.RelPath, reason(v))
+	files, err := r.record.VerifyCheck(m.script)
+	if err != nil {
+		return chain.Result{}, fmt.Errorf("%s: the file check failed: %w", m.base, err)
 	}
 	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), m.window)
 	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
 		return out, nil
 	}
-	if changed, ok := integrity.Unchanged(v.Files); !ok {
+	if changed, ok := integrity.Unchanged(files); !ok {
 		return out, fmt.Errorf("%s: %s changed while the check ran", m.base, changed)
 	}
 	switch out.Kind {
