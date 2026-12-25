@@ -278,6 +278,30 @@ mkdoc "$T/handovers/PROJ-1-succ-2026-11-23.md" T-old-chief "- 10:02 SUCCESSION a
 hb write --transcript "$T/f.jsonl" --doc "$T/handovers/PROJ-1-succ-2026-11-23.md" --worktree "$T/wt" --out "$T/out/fs.md" >/dev/null 2>&1
 check "with the chief named only by a SUCCESSION bullet, RULING-F is still must-carry" 'grep -q "^item L5 (cross-session, must-carry)$" "$T/out/fs.md" && grep -qF "your chief is **\`$CHIEF\`**" "$T/out/fs.md"'
 
+echo "chief-chain (verify knows every chief the writer knew)"
+CHDOC="$T/handovers/PROJ-1-chain-2026-11-23.md"
+mkdoc "$CHDOC" "$CHIEF" "- 10:02 SUCCESSION accepted: T-new-chief replaces $CHIEF"
+hb write --transcript "$T/f.jsonl" --doc "$CHDOC" --worktree "$T/wt" --out "$T/out/ch.md" >/dev/null 2>&1
+cut_item "$T/out/ch.md" L5 "$T/cut-ch.md"
+hb verify --brief "$T/cut-ch.md" --transcript "$T/f.jsonl" >"$T/ch.out" 2>&1; chrc=$?
+check "with the earlier chief's RULING-F deleted, verify exits 1 naming its id" '[ "$chrc" = 1 ] && grep -q "must-carry L5" "$T/ch.out"'
+check "the unchanged brief of the same doc verifies" 'hb verify --brief "$T/out/ch.md" --transcript "$T/f.jsonl" | grep -qx "hop-brief: ok"'
+sed '/^source: /s/ chiefs .*$//' "$T/out/ch.md" >"$T/ch-nochain.md"
+hb verify --brief "$T/ch-nochain.md" --transcript "$T/f.jsonl" >"$T/chn.out" 2>&1; chnrc=$?
+check "a source line without a chain fails the source check" '[ "$chnrc" = 1 ] && grep -q "verify failed: source" "$T/chn.out"'
+sed "/^source: /s/ chiefs .*\$/ chiefs $CHIEF/" "$T/out/ch.md" >"$T/ch-short.md"
+hb verify --brief "$T/ch-short.md" --transcript "$T/f.jsonl" >"$T/chs.out" 2>&1; chsrc=$?
+check "a recorded chain that lacks the clause's chief fails" '[ "$chsrc" = 1 ] && grep -q "verify failed: chief-chain T-new-chief" "$T/chs.out"'
+cut_item "$T/out/ch.md" L5 "$T/ch-both-cut.md"
+sed '/^source: /s/ chiefs .*$/ chiefs T-new-chief/' "$T/ch-both-cut.md" >"$T/ch-both.md"
+hb verify --brief "$T/ch-both.md" --transcript "$T/f.jsonl" >"$T/chb.out" 2>&1; chbrc=$?
+check "a shortened chain with the earlier chief's item deleted: verify exits 1 on the selected count" '[ "$chbrc" = 1 ] && grep -q "verify failed: selected-count" "$T/chb.out"'
+build "$T/ch-late.jsonl" tokens ruling-a markers own-1
+hb write --transcript "$T/ch-late.jsonl" --doc "$CHDOC" --worktree "$T/wt" --out "$T/out/ch-late.md" >/dev/null 2>&1
+build "$T/ch-late-tail.jsonl" chief-f; cat "$T/ch-late-tail.jsonl" >>"$T/ch-late.jsonl"
+hb verify --brief "$T/out/ch-late.md" --transcript "$T/ch-late.jsonl" --fresh --worktree "$T/wt" >"$T/chf.out" 2>&1; chfrc=$?
+check "a newer delivery of the earlier chief: verify --fresh exits 1 naming it" '[ "$chfrc" = 1 ] && grep -q "fresh: newer delivery L5" "$T/chf.out"'
+
 echo "peer-sendmessage-not-newest"
 build "$T/g.jsonl" tokens ruling-a markers own-1 chief-f peer-g
 hb write --transcript "$T/g.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/g.md" --budget 1024 >/dev/null 2>&1
@@ -503,7 +527,7 @@ echo "empty-brief (a transcript the writer cannot read never yields an ok brief)
 printf '{"role":"user","content":"hello"}\n{"role":"assistant","content":"hi"}\n' >"$T/foreign.jsonl"
 hb write --transcript "$T/foreign.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/foreign.md" >/dev/null 2>"$T/foreign.err"; frc=$?
 check "a transcript of a foreign format: write exits 3 naming the cause and leaves no file" '[ "$frc" = 3 ] && grep -q "no readable item" "$T/foreign.err" && [ ! -e "$T/out/foreign.md" ]'
-printf 'source: session foreign transcript %s head %s row 2 budget 16000\neligible: 0\nselected: 0\n' "$T/foreign.jsonl" "$SHA40" >"$T/out/empty.md"
+printf 'source: session foreign transcript %s head %s row 2 budget 16000 chiefs T-chief\neligible: 0\nselected: 0\n' "$T/foreign.jsonl" "$SHA40" >"$T/out/empty.md"
 hb verify --brief "$T/out/empty.md" --transcript "$T/foreign.jsonl" >"$T/ev.out" 2>&1; evrc=$?
 check "the empty brief the old writer wrote for it: verify exits 1 naming the empty check" '[ "$evrc" = 1 ] && grep -q "verify failed: empty" "$T/ev.out"'
 
@@ -565,7 +589,7 @@ for shape in delegated-wake leading-slash leading-dollar plain; do
     check "$shape: the assistant row before it is untouched" 'grep -q "^L2 assistant E - " "$T/cd-$shape.kinds"'
     hb write --transcript "$sf" --doc "$DOC" --worktree "$T/wt" --out "$T/out/cd-$shape.md" >"$T/cd-$shape.out" 2>&1; cdrc=$?
     check "$shape: nothing the chief sent is before it, so the write stops with exit 3 naming its row" '[ "$cdrc" = 3 ] && grep -q "L3" "$T/cd-$shape.out" && [ ! -e "$T/out/cd-$shape.md" ]'
-    printf 'source: session codex transcript %s head %s row 3 budget 16000\neligible: 1\nselected: 1\n' "$sf" "$SHA40" >"$T/out/cd-$shape-hand.md"
+    printf 'source: session codex transcript %s head %s row 3 budget 16000 chiefs T-chief\neligible: 1\nselected: 1\n' "$sf" "$SHA40" >"$T/out/cd-$shape-hand.md"
     hb verify --brief "$T/out/cd-$shape-hand.md" --transcript "$sf" >"$T/cd-$shape-v.out" 2>&1; cdvc=$?
     check "$shape: a brief for it is refused, verify exits 1 naming no-delivery" '[ "$cdvc" = 1 ] && grep -q "verify failed: no-delivery" "$T/cd-$shape-v.out"'
     { cat "$CX"; tail -1 "$sf"; } >"$T/cd-$shape-late.jsonl"
