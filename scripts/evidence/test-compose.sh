@@ -106,6 +106,7 @@ if (cmd === 'side') {
         exit: s.exit ?? (before ? 1 : 0), claim: s.claim ?? (before ? 'fails: the thing is missing' : 'holds'), duration_ms: 1000, size: '160x45',
         sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: { captures: 2, gap_ms: 500, byte_identical: true },
         text_hashes: { 'final.txt': sha(fin), frames }, files: { 'transcript.txt': h('transcript.txt'), 'screenshot.png': h('screenshot.png'), 'recording.mp4': h('recording.mp4') },
+        ...(s.extra || {}),
     });
 } else if (cmd === 'bundle') {
     const [d, bdir, adir, slug, host, driver] = a;
@@ -269,6 +270,31 @@ pair m2 '{}' "{\"ref\":\"$OTHER40\"}"
 cb "${PIN[@]}"
 refused "(m) an After ref that is not --head refuses ref-mismatch" 1 ref-mismatch
 
+RSHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+OSHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+rent() { printf '{"extra":{"recorded_on":"%s","pr_data_sha256":"%s"}}' "$1" "$2"; }
+RENT="$(rent google "$RSHA")"
+pair r1 "$RENT" '{}'
+cb "${PIN[@]}"
+refused "14011 one half with and one without the machine: stamp-mismatch (Before)" 1 stamp-mismatch
+pair r2 '{}' "$RENT"
+cb "${PIN[@]}"
+refused "14011 one half with and one without the machine: stamp-mismatch (After)" 1 stamp-mismatch
+pair r3 "$RENT" "$(rent google "$OSHA")"
+cb "${PIN[@]}"
+refused "14011 two data files: stamp-mismatch" 1 stamp-mismatch
+ONLY_ON='{"extra":{"recorded_on":"google"}}'
+pair r4 "$ONLY_ON" "$ONLY_ON"
+cb "${PIN[@]}"
+refused "14011 a half that names a machine and no data file is refused" 1 side-shape
+ONLY_SHA="{\"extra\":{\"pr_data_sha256\":\"$RSHA\"}}"
+pair r5 "$ONLY_SHA" "$ONLY_SHA"
+cb "${PIN[@]}"
+refused "14011 a half that names a data file and no machine is refused" 1 side-shape
+pair r6 "$(rent elsewhere "$RSHA")" "$(rent elsewhere "$RSHA")"
+cb "${PIN[@]}"
+refused "14011 an unknown machine name in a half is refused" 1 side-shape
+
 J="$SUITE/j"
 mkside "$J/before" before
 mkside "$J/after" after
@@ -308,6 +334,9 @@ vf "$JB"; vrefused "(j.4) concordant bwrap, main@, test true refuses test-bundle
 vf "$JB" --test-mode; vok "(j.4) the same bundle passes verify --test-mode"
 jb s5; jstamp '"bwrap"' "\"main@$HEAD40\"" false
 vf "$JB"; vok "(j) a real-shaped bundle (bwrap, main@, test false) verifies in default mode"
+
+jb r7; fxj patch "$JB/manifest.json" 'j.recorded_on="elsewhere"'; fxj resync "$JB"
+vf "$JB" --test-mode --pin-ref HEAD; vrefused "14011 an unknown machine name in a manifest is refused" 1 manifest-shape
 
 jb t1; printf 'x' >> "$JB/before/screenshot.png"
 vf "$JB" --test-mode --pin-ref HEAD; vrefused "(j) a changed asset byte fails verify" 1 hash-mismatch
@@ -558,6 +587,19 @@ pair l2b "{$MJ}" "{$MJ}"
 OUT="$(node "$CMP" build --ticket TEST-1 --pr 12 --slug yotamleo-org/Himmel --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" --out "$OD" "${PIN[@]}" 2>&1)"; RC=$?
 OUT2="$(bash "$FX/scripts/evidence/gate.sh" "$OD" 2>&1)"; RC2=$?
 if [ "$RC" -eq 0 ] && [ "$RC2" -eq 0 ] && [ "$OUT2" = "EVIDENCE-GATE ok" ] && grep -q '"host": "yotamleo-org/himmel-evidence"' "$OD/manifest.json"; then pass "(l2) the gate passes the real-name bundle"; else bad "(l2) real-name bundle (rc=$RC/$RC2; got: $(printf '%s' "$OUT$OUT2" | head -3 | tr '\n' '|'))"; fi
+sentence() { grep -F 'One driver ran on both commits' "$OD/EVIDENCE.md"; }
+want_line() {
+    local claim
+    claim="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).driver.claim)' "$OD/manifest.json")"
+    printf '%s. One driver ran on both commits %san offline Linux sandbox (160x45 terminal, empty home, no credentials). Before ended `EVIDENCE-CLAIM fails` (exit 1); After ended `EVIDENCE-CLAIM holds` (exit 0).' "$claim" "$1"
+}
+WITH="{$MJ,\"extra\":{\"recorded_on\":\"google\",\"pr_data_sha256\":\"$RSHA\"}}"
+pair r8 "$WITH" "$WITH"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "google"' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented Google machine, in ')" ]; then pass "14011 the sentence names the machine"; else bad "14011 the sentence names the machine (rc=$RC; got: $(sentence))"; fi
+pair r9 "{$MJ}" "{$MJ}"
+cb "${PIN[@]}"
+if [ "$RC" -eq 0 ] && ! grep -q recorded_on "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'in ')" ]; then pass "14011 without the field it is the old sentence, byte for byte"; else bad "14011 old sentence (rc=$RC; got: $(sentence))"; fi
 refdrv() {
     local n="$1"; shift
     { printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n'; printf '%s\n' "$@"; echo 'echo fixture'; } > "$FX/scripts/evidence/drivers/test/$n.sh"

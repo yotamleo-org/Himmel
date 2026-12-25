@@ -547,6 +547,7 @@ head="$(nj field "$m" head)"; marker="$(nj field "$m" marker)"; pr="$(nj field "
 tp pr_view "$pr" "$slug" > "$run/scratch/pr.json" || tfail pr_view
 pr_lines="$(nj pr "$run/scratch/pr.json")" || tfail pr_view
 pr_cross="$(printf '%s\n' "$pr_lines" | sed -n 2p)"
+pr_base="$(printf '%s\n' "$pr_lines" | sed -n 3p)"
 pr_head="$(printf '%s\n' "$pr_lines" | sed -n 4p)"
 [ "$pr_cross" = false ] || reject "fork-pr"
 [ "$pr_head" = "$head" ] || reject "stale-head"
@@ -556,6 +557,9 @@ if [ "$(printf '%s\n' "$drv_header" | awk -F'\t' '$1 == "verify" { print $2 }')"
     title_type="${title_type#"${title_type%%[![:space:]]*}"}"
     title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
     case "$title_type" in fix|feat) reject "title-mismatch" ;; esac
+fi
+if [ -n "$(nj field "$m" recorded_on)" ]; then
+    [ "$pr_base" = "$(nj field "$m" base)" ] || reject "stale-base"
 fi
 
 o="$(nj stage "$snap" "$upload" "$SNAPSHOT_MANIFEST_SHA256" copy 2>&1)" || relay "$o" 1

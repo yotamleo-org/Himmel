@@ -51,6 +51,17 @@ Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
 
+### On a rented test machine
+
+Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
+
+```bash
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit > pr.json
+record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
+```
+
+`--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
+
 ## Verify mode
 
 `record.sh --mode verify` re-runs one side of a driver and records nothing for publishing. It makes no `gh` read, renders no media and always runs sandboxed.
