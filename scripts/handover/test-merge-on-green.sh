@@ -168,7 +168,7 @@ d=$(dirname "$0")
 printf "%s" "${MERGE_WATCH_POST_GO:-}" > "$d/check-ci.postgo"
 [ -z "${STUB_CI_OUT:-}" ] || printf '%s\n' "$STUB_CI_OUT" >&2
 printf "%s\n" "${CHECK_CI_DISTINCT_DEADLINE:-}" >> "$d/check-ci.distinct"
-n=$(( $(cat "$d/check-ci.count" 2>/dev/null || echo 0) + 1 ))
+printf "%s\n" "$*" >> "$d/check-ci.args"n=$(( $(cat "$d/check-ci.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$d/check-ci.count"
 rc=$(sed -n "${n}p" "$d/check-ci.rcs")
 [ -n "$rc" ] || rc=$(tail -n 1 "$d/check-ci.rcs")

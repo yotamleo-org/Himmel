@@ -897,7 +897,15 @@ CR_STATE=${CR_STATE:-unknown}
 
 CI_DEADLINE_ROUNDS=3
 ci_round=0
-while :; do
+ci_rc=7
+if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
+    ci_rc=0
+    look_start=$SECONDS
+    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
+        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle 5 || ci_rc=$?
+    echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
+fi
+while [ "$ci_rc" -eq 7 ]; do
     ci_round=$((ci_round + 1))
     ci_rc=0
     if [ -n "$selector" ]; then

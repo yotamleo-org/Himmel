@@ -986,6 +986,21 @@ if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "3475-a: the an
 if [ "$(cat "$LAST_TMP/scripts/check-ci.postgo" 2>/dev/null)" = 1 ]; then pass; else fail "4071: merge-on-green did not mark its check-ci call post-GO (MERGE_WATCH_POST_GO=1)"; fi
 
 mog4136_calls() { cat "$LAST_TMP/scripts/check-ci.count" 2>/dev/null || echo 0; }
+
+mog12948_args() { paste -sd, - < "$LAST_TMP/scripts/check-ci.args"; }
+STUB_CI_RC=0 run_mog 0 "12948-a: a green look merges"
+if [ "$(mog12948_args)" = "--no-wait --settle 5" ]; then pass; else fail "12948-a: one look with its settle, no CI wait; calls were: $(mog12948_args)"; fi
+STUB_CI_RCS="7 0" run_mog 0 "12948-b: a pending look goes into the CI wait and merges"
+if [ "$(mog12948_args)" = "--no-wait --settle 5," ]; then pass; else fail "12948-b: the wait follows the look, calls were: $(mog12948_args)"; fi
+for mog12948_rc in 1 2 3; do
+    STUB_CI_RCS="$mog12948_rc 0" run_mog 14 "12948-c: a look that exits $mog12948_rc refuses at once"
+    if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-c: exit $mog12948_rc is never waited on, check-ci ran $(mog4136_calls)"; fi
+    assert_gh_lacks "12948-c: exit $mog12948_rc never merges" "pr merge"
+done
+MERGE_ON_GREEN_CI_LOOK=0 STUB_CI_RC=0 run_mog 0 "12948-d: the switch brings the CI wait back"
+if [ "$(mog12948_args)" = "" ]; then pass; else fail "12948-d: no look under the switch, calls were: $(mog12948_args)"; fi
+
+export MERGE_ON_GREEN_CI_LOOK=0
 STUB_CI_RCS="7 0" run_mog 0 "4136-a: one DEADLINE-PENDING round, then green, merges"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "4136-a: check-ci should run twice, ran $(mog4136_calls)"; fi
 if [ "$(grep -c '^1$' "$LAST_TMP/scripts/check-ci.distinct" 2>/dev/null)" = 2 ]; then pass; else fail "4136-a: every check-ci call must carry CHECK_CI_DISTINCT_DEADLINE=1"; fi
@@ -1016,6 +1031,7 @@ assert_gh_lacks "4136-f: no merge attempted" "pr merge"
 STUB_CI_RCS="7 0" STUB_ROUND_FAIL=1 run_mog 14 "4136-g: an unreadable re-read refuses (fail closed, exit 14)"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "4136-g: no re-watch on an unreadable head, ran $(mog4136_calls)"; fi
 assert_gh_lacks "4136-g: no merge attempted" "pr merge"
+unset MERGE_ON_GREEN_CI_LOOK
 
 mog3475_base=$(mktemp -d "${TMPDIR:-/tmp}/mog-3475-anchor.XXXXXX")
 if [ -z "$mog3475_base" ] || [ ! -d "$mog3475_base" ]; then
