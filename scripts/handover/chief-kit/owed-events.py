@@ -401,12 +401,13 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
     closed_epoch = {}
     ledger_path = Path(bucket) / 'owed.jsonl'
     if ledger_path.is_file():
-        for raw in ledger_path.read_text(encoding='utf-8').splitlines():
-            if not raw.strip():
-                continue
-            rec = json.loads(raw)
-            if rec.get('op') == 'close' and rec.get('ref') and isinstance(rec.get('epoch'), (int, float)):
-                closed_epoch[rec['ref']] = max(closed_epoch.get(rec['ref'], 0), rec['epoch'])
+        with ledger_path.open(encoding='utf-8') as fh:
+            for raw in fh:
+                if not raw.strip():
+                    continue
+                rec = json.loads(raw)
+                if rec.get('op') == 'close' and rec.get('ref') and isinstance(rec.get('epoch'), (int, float)):
+                    closed_epoch[rec['ref']] = max(closed_epoch.get(rec['ref'], 0), rec['epoch'])
     for row in rows:
         if row.get('action') == 'notify' and not row['closed'] and row.get('source_id') in closed_ids:
             retire(row, 'source-closed:' + row['source_id'])

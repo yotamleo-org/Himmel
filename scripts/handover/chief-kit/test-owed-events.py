@@ -663,6 +663,8 @@ class ProofNotices(unittest.TestCase):
         self.owe('close', '--id', first, '--key', 'seen', now=w2)
         self.run_events(now=w2 + 3600)
         self.assertEqual(self.open_notices('proof-staged'), [], 'closing in W2 must not re-raise immediately on the next tick')
+        self.run_events(now=w2 + 7 * 86400 - 1)
+        self.assertEqual(self.open_notices('proof-staged'), [], 'still suppressed one second before the seven-day cutoff')
         self.run_events(now=w2 + 7 * 86400)
         self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'returns once 7 days have passed since close')
 
