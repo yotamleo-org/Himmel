@@ -36,7 +36,9 @@ fi
 bad=0
 flag() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
 
-names="$(printf '%s\n' "$tracked" | LC_ALL=C grep -E "^$HELPERS|(^|/)test-no-[^/]*\.sh\$")"
+names="$(printf '%s\n' "$tracked" | LC_ALL=C grep -E "^$HELPERS|(^|/)test-no-[^/]*\.sh\$")" || [ $? -eq 1 ] || {
+  echo "check-removal-ratchets: cannot filter the file list in $root" >&2; exit 2
+}
 
 helpers=""
 while IFS= read -r p; do

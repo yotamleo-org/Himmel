@@ -93,7 +93,7 @@ mkrepo; commit; rm "$R/$HELPER"
 row "RED: a tracked helper the gate cannot read fails closed" 1 "cannot read $R/$HELPER"
 
 mkrepo; commit; rm "$R/.github/workflows/ci.yml"
-row"RED: a tracked workflow the gate cannot read fails closed" 1 "cannot read $R/.github/workflows/ci.yml"
+row "RED: a tracked workflow the gate cannot read fails closed" 1 "cannot read $R/.github/workflows/ci.yml"
 
 mkrepo; rm "$R/scripts/ci/suite-tiers.tsv"; commit
 row "RED: a missing suite-tiers.tsv fails closed" 1 "cannot read $R/scripts/ci/suite-tiers.tsv"
@@ -103,6 +103,12 @@ row "GREEN: an untracked test-no-*.sh is not the tree's yet" 0 ""
 
 mkrepo; rm -rf "$R/scripts/one-shot"; commit
 row "GREEN: no helpers dir at all" 0 ""
+
+mkrepo; commit
+mkdir -p "$tmp/shim"
+printf '#!/bin/sh\ncase "$*" in *test-no-*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/shim/grep"
+chmod +x "$tmp/shim/grep"
+PATH="$tmp/shim:$PATH" row "RED: a failed name filter fails closed" 2 "cannot filter the file list"
 
 bash "$GATE" --root > "$tmp/out" 2>&1; rc=$?
 if [ "$rc" -eq 2 ] && grep -qF -- usage "$tmp/out"; then pass "RED: --root with no value -> usage, exit 2"; else fail "--root with no value -> rc=$rc, expected usage and exit 2"; fi
