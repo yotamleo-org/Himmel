@@ -132,6 +132,7 @@ func within(base, dir string) bool {
 }
 
 type closureScan struct {
+	isFile  func(string) bool
 	fileDir string
 	root    string
 	assigns map[string][]string
@@ -277,7 +278,7 @@ func (s *closureScan) resolveSourceArg(arg string) (hits []string, bad bool) {
 			continue
 		}
 		for _, b := range bases {
-			if c := resolvePath(b, tail); isFile(c) && !seen[c] {
+			if c := resolvePath(b, tail); s.isFile(c) && !seen[c] {
 				seen[c] = true
 				hits = append(hits, c)
 			}
@@ -296,19 +297,19 @@ func SourcedClosure(file, root string) (Closure, error) {
 	if err != nil {
 		return Closure{}, err
 	}
-	return sourcedClosure(raw, file, root), nil
+	return sourcedClosure(raw, file, root, isFile), nil
 }
 
 // sourcedClosure scans raw, the verified bytes of file, so that what is
 // scanned is what was checked.
-func sourcedClosure(raw []byte, file, root string) Closure {
+func sourcedClosure(raw []byte, file, root string, isFile func(string) bool) Closure {
 	var lines []string
 	for l := range strings.SplitSeq(string(raw), "\n") {
 		if !commentLine.MatchString(l) {
 			lines = append(lines, l)
 		}
 	}
-	s := &closureScan{fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
+	s := &closureScan{isFile: isFile, fileDir: filepath.Dir(file), root: root, assigns: map[string][]string{}}
 	for _, l := range lines {
 		for _, m := range assign.FindAllStringSubmatchIndex(l, -1) {
 			if v, ok := assignValue(l, m[1]); ok {

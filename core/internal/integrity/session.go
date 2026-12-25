@@ -27,6 +27,60 @@ type SessionRecord struct {
 	data    []Identity
 	checked bool
 	dataErr error
+	read    map[string]*reading
+}
+
+// reading is a file of the project as it was read and scanned in this run.
+type reading struct {
+	Identity
+	digest  string
+	closure *Closure
+	looked  map[string]bool // what the scan found to be a file, and what not
+}
+
+// settled is the age from which a later edit surely has another change time.
+const settled = time.Second
+
+// open gives a file as it is now. It is read again only when it has changed.
+func (s *SessionRecord) open(path string) (*reading, error) {
+	if r := s.read[path]; r != nil {
+		if _, same := Unchanged([]Identity{r.Identity}); same {
+			return r, nil
+		}
+		delete(s.read, path)
+	}
+	start := time.Now()
+	body, id, err := readIdentified(path)
+	if err != nil {
+		return nil, err
+	}
+	r := &reading{Identity: id, digest: GitBlobSHA1(body)}
+	if start.Sub(time.Unix(0, id.ctime)) > settled {
+		if s.read == nil {
+			s.read = map[string]*reading{}
+		}
+		s.read[path] = r
+	}
+	return r, nil
+}
+
+func (r *reading) sources(root string) Closure {
+	if r.closure != nil {
+		same := true
+		for path, was := range r.looked {
+			same = same && isFile(path) == was
+		}
+		if same {
+			return *r.closure
+		}
+	}
+	r.looked = map[string]bool{}
+	cl := sourcedClosure(r.body, r.Path, root, func(path string) bool {
+		r.looked[path] = isFile(path)
+		return r.looked[path]
+	})
+	r.closure = &cl
+	return cl
 }
 
 func OpenSessionRecord(dir, project, session string) (*SessionRecord, error) {
@@ -83,26 +137,26 @@ func readPins(path string) map[string]string {
 	return pins
 }
 
-func (s *SessionRecord) file(path string, needsPin bool) (Identity, error) {
+func (s *SessionRecord) file(path string, needsPin bool) (*reading, error) {
 	at := (&Checker{Project: s.project}).locate(path)
 	if at.why != "" {
-		return Identity{}, fmt.Errorf("%s: %s", at.rel, at.why)
+		return nil, fmt.Errorf("%s: %s", at.rel, at.why)
 	}
-	body, id, err := readIdentified(at.resolved)
+	r, err := s.open(at.resolved)
 	if err != nil {
-		return id, fmt.Errorf("%s could not be read: %w", at.rel, err)
+		return nil, fmt.Errorf("%s could not be read: %w", at.rel, err)
 	}
 	if s.pins == nil {
-		return id, nil
+		return r, nil
 	}
 	pin := s.pins[at.rel]
 	if pin == "" && needsPin {
-		return id, fmt.Errorf("%s is not in the session record", at.rel)
+		return nil, fmt.Errorf("%s is not in the session record", at.rel)
 	}
-	if pin != "" && pin != GitBlobSHA1(body) {
-		return id, fmt.Errorf("%s differs from the session record", at.rel)
+	if pin != "" && pin != r.digest {
+		return nil, fmt.Errorf("%s differs from the session record", at.rel)
 	}
-	return id, nil
+	return r, nil
 }
 
 func (s *SessionRecord) Holds(rel string) bool {
@@ -115,16 +169,19 @@ func (s *SessionRecord) ReadRecorded(rel string) ([]byte, error) {
 	if s.pins == nil {
 		return nil, fmt.Errorf("the session has no record to compare %s with", rel)
 	}
-	id, err := s.file(filepath.Join(s.project, rel), true)
-	return id.body, err
-}
-
-func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
-	id, err := s.file(script, false)
+	r, err := s.file(filepath.Join(s.project, rel), true)
 	if err != nil {
 		return nil, err
 	}
-	files := []Identity{id}
+	return r.body, nil
+}
+
+func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
+	member, err := s.file(script, false)
+	if err != nil {
+		return nil, err
+	}
+	files := []Identity{member.Identity}
 	if s.pins == nil {
 		return files, nil
 	}
@@ -132,11 +189,14 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{id.Path: true}
-	for next := 0; next < len(files); next++ {
-		cl := sourcedClosure(files[next].body, files[next].Path, root)
+	seen := map[string]bool{member.Path: true}
+	queue := []*reading{member}
+	for len(queue) > 0 {
+		from := queue[0]
+		queue = queue[1:]
+		cl := from.sources(root)
 		if len(cl.Unresolved) > 0 {
-			return nil, fmt.Errorf("%s has an unresolved source statement: %s", files[next].Path, cl.Unresolved[0])
+			return nil, fmt.Errorf("%s has an unresolved source statement: %s", from.Path, cl.Unresolved[0])
 		}
 		for _, lib := range cl.Libs {
 			resolved, err := realPath(lib)
@@ -150,10 +210,11 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 			if len(seen) > maxClosureFiles {
 				return nil, fmt.Errorf("%s sources more than %d files", script, maxClosureFiles)
 			}
-			if id, err = s.file(lib, true); err != nil {
+			found, err := s.file(lib, true)
+			if err != nil {
 				return nil, err
 			}
-			files = append(files, id)
+			files, queue = append(files, found.Identity), append(queue, found)
 		}
 	}
 	data, err := s.guardData()
@@ -197,12 +258,12 @@ func (s *SessionRecord) guardData() ([]Identity, error) {
 	}
 	slices.Sort(rels)
 	for _, rel := range slices.Compact(rels) {
-		id, err := s.file(filepath.Join(s.project, rel), true)
+		r, err := s.file(filepath.Join(s.project, rel), true)
 		if err != nil {
 			s.data, s.dataErr = nil, err
 			break
 		}
-		s.data = append(s.data, id)
+		s.data = append(s.data, r.Identity)
 	}
 	return s.data, s.dataErr
 }
