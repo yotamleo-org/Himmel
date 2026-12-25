@@ -1,10 +1,6 @@
-// Pure-code inbound router for the telegram bridge v2.
-// Classifies a raw message string into control | dispatch | followup | chat.
-// No side effects, no I/O, table-driven matching only.
-//
-// SECURITY: ticket keys must validate ^[A-Z][A-Z0-9]+-[0-9]+$. A bad key in
-// "work on <X>" / "stop <X>" falls through to chat (never dispatch/control),
-// so attacker-controlled text can never reach a ticket path.
+// Telegram inbound router: classifies a raw message as control, dispatch, followup or chat.
+// Pure code, no I/O. SECURITY: "work on <X>" and "stop <X>" act only on a key matching KEY;
+// anything else is chat, so attacker-controlled text never reaches a ticket path.
 const KEY = /^[A-Z][A-Z0-9]+-[0-9]+$/;
 export const isTicketKey = (s: string): boolean => KEY.test(s);
 
