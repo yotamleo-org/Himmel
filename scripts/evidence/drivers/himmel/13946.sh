@@ -35,7 +35,7 @@ row() {
         himmel_tmp_mkdir row tree' _ "$src" 2>&1) || rc=$?
     while IFS= read -r _; do made=$((made + 1)); done < "$work/btlog"
     mode=$(command -p stat -c %a "$out" 2>/dev/null || command -p stat -f %Lp "$out" 2>/dev/null)
-    echo "-- $label: exit $rc, btrfs creates $made, mode ${mode:-none}, printed ${out#"$work"/}"
+    echo "-- $label: exit $rc, btrfs creates $made, mode ${mode:-none}, printed root-$label/$(basename "$out" | cut -d. -f1).XXXXXX"
     case "$out" in "$root"/row.??????) ;; *) bad="$bad $label-name" ;; esac
     [ "$rc" -eq 0 ] && [ -d "$out" ] && [ "$mode" = 700 ] || bad="$bad $label-folder"
     [ "$made" -eq "$want" ] || bad="$bad $label-creates-$made"
@@ -88,7 +88,7 @@ out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GI
     bash "$work/kit/scripts/cr/impacted-suites.sh" --plan HEAD~1..HEAD 2>&1) || rc=$?
 made=""
 while IFS= read -r l; do made="$made ${l#"$work"/}"; done < "$work/btlog"
-echo "-- suite list --plan: exit $rc, work folder made by btrfs:$made"
+echo "-- suite list --plan: exit $rc, work folder made by btrfs:${made%.??????}.XXXXXX"
 [ "$rc" -eq 0 ] || { printf '%s\n' "${out//"$work"/.}"; bad="$bad plan-exit-$rc"; }
 case "$made" in " u/himmel_tmp/impacted-suites."??????) ;; *) bad="$bad plan-work-not-a-tree" ;; esac
 [ ! -e "$work/${made# }" ] || bad="$bad plan-work-left"
@@ -104,7 +104,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" FAKE_HOME="$u" HIMMEL_TMP_ROOT="
         HIMMEL_TEST_FIXTURE=1 HIMMEL_REAL_STATE_ASSUME_STATION=1 TMPDIR="$run" bash "$1/lib/test-run-guard" check --quiet row "$d/state" || rc=$?
         printf "%s:%s " "${d##*/}" "$rc"
     done' _ "$src" "$u" 2>&1) || bad="$bad guard-setup"
-echo "-- test-run-guard on the two trees and on a folder outside them: $out"
+echo "-- test-run-guard on the two trees and on a folder outside them: ${out/run.??????:/run.XXXXXX:}"
 case "$out" in run.??????":0 session.t3-row:0 station:77 ") ;; *) bad="$bad guard" ;; esac
 
 mkdir "$work/end" || fail "no removal folder"
