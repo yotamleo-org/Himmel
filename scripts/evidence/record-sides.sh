@@ -87,6 +87,10 @@ for spec in "${specs[@]}"; do
             exit 2
         fi
     done
+    if [ -L "$out_root/$side" ] || [ -L "$out_root/$side/out" ]; then
+        echo "record-sides: the folder of side '$side' is a symlink" >&2
+        exit 2
+    fi
 done
 
 i=0
