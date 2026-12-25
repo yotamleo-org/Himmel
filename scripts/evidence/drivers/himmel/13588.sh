@@ -60,18 +60,22 @@ done
 [ -z "$bad" ] || fail "heavy files meet in shard$bad"
 
 echo "3. the install sequences, file by file"
-for f in scripts/test-adopt-sequences.sh scripts/test-adopt-sequences-[b-k].sh; do
+for p in "" -b -c -d -e -f -g -h -i -j -k; do
+    f="scripts/test-adopt-sequences$p.sh"
     [ -f "$f" ] || fail "$f is missing"
-    grep -oE '"[^"|]+\|[^"|]*\|' "$f" > "$T/here"
+    grep -v '^[[:space:]]*#' "$f" | grep -oE '"[^"|]+\|[^"|]*\|' > "$T/here"
     c=$(grep -c . "$T/here")
     echo "   ${f##*/}: $c"
-    grep -q "^$f	" scripts/ci/suite-tiers.tsv || fail "${f##*/} has no tier"
+    cut -f1 scripts/ci/suite-tiers.tsv | grep -qxF -- "$f" || fail "${f##*/} has no tier"
+    [ "$c" -ge 1 ] || fail "${f##*/} holds no sequence"
     [ "$c" -le 4 ] || fail "${f##*/} holds $c sequences, more than 4"
     cat "$T/here" >> "$T/sequences"
 done
 c=$(grep -c . "$T/sequences")
 [ "$c" -eq 16 ] || fail "$c sequences, there were 16"
-[ -z "$(sort "$T/sequences" | uniq -d)" ] || fail "a sequence stands twice"
+sort "$T/sequences" > "$T/sorted" || fail "cannot sort the sequences"
+uniq -d "$T/sorted" > "$T/twice" || fail "cannot compare the sequences"
+[ ! -s "$T/twice" ] || fail "a sequence stands twice"
 echo "4. the slowest shard of the old runs, 1 is best, 1.3 the limit"
 bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger scripts/ci/suite-durations.tsv > "$T/balance" 2>&1
 rc=$?
