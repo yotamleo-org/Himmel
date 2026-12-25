@@ -276,6 +276,16 @@ test("13885: a database that can no longer be read gives no all-clear from what 
   expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 2 pieces of work yet.`);
 });
 
+test("13885: the order of work with rows that name nobody gives no all-clear", () => {
+  expect(nowWords(withWork({ dropped: [], faster: [piece("f1", { who: "" }), piece("f2", { who: "" })] }), NOW).stuck).toBe("Nothing on the list of open work is stuck. The order of work names nobody for 2 pieces of work.");
+});
+
+test("13885: a lost database with left-out rows does not say that nothing was stuck", () => {
+  const m = withWork({ dropped: [], faster: [], lost: 2 });
+  m.sources = { ...m.sources, db: { state: "error", reason: "x", at: ago(0.1), stale: false } } as typeof m.sources;
+  expect(nowWords(m, NOW).stuck).not.toContain("Nothing was stuck then.");
+});
+
 test("13885: rows that were left out give no all-clear for every piece of work", () => {
   expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
 });
