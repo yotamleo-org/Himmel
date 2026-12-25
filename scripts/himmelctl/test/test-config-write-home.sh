@@ -88,7 +88,7 @@ for f in "$repo"/scripts/evidence/drivers/*/*.sh; do
     [ -r "$f" ] || { unread=$((unread + 1)); continue; }
     grep -qE '(configPath|policyConfigPath)\(\)' "$f" || continue
     asks=$((asks + 1))
-    grep -qE 'HIMMEL_LUNA_CONFIG_PATH|FAKE_ACCOUNT_HOME' "$f" || loose="$loose ${f#"$repo"/}"
+    { grep -q 'FAKE_ACCOUNT_HOME=' "$f" && grep -q 'fake-account-home\.cjs' "$f"; } || grep -q 'HIMMEL_LUNA_CONFIG_PATH' "$f" || loose="$loose ${f#"$repo"/}"
 done
 if [ "$unread" -eq 0 ] && [ "$asks" -gt 0 ] && [ -z "$loose" ]; then
     ok "text scan: a proof script that asks for the settings path names one or makes up the account"
