@@ -141,6 +141,7 @@ caller_line() {
         state="$(bounded 5 systemctl --user is-enabled "$t")"
         case "$state" in
             enabled*) printf '; %s is enabled' "$t" ;;
+            '') printf '; %s check not done: unreadable' "$t" ;;
             *) printf '; WARN %s is not enabled on this machine' "$t" ;;
         esac
     done <<<"$(printf '%s\n' "$ticket" "$comments" | grep -iE '(Runs|Called by|Real run):' | grep -oE '[A-Za-z0-9_@][A-Za-z0-9_@.-]*\.timer\b' | sort -u)"

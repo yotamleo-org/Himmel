@@ -97,6 +97,8 @@ lacks "the chart line carries no detail" "$OUT" "/home/x"
 has "a red run without this merge does not warn" "$OUT" "no main CI run at this commit; red in last finished main run at 222222222222, whether it holds this merge is not known: test-thing.sh"
 has "missing line warns" "$OUT" 'Caller: WARN the ticket says it runs'
 has "timer not enabled warns" "$OUT" "WARN x.timer is not enabled"
+: > "$S/timer"; rm "$S/comments" "$S/posts"; run
+has "an unread timer state is not a warning" "$OUT" "x.timer check not done: unreadable"
 
 reset; printf '7 completed %s failure\n' "$SHA" > "$S/run-at"
 printf 'FAIL test-thing.sh\n' > "$S/failed-log"; run
