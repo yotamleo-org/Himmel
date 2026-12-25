@@ -2,13 +2,14 @@
 import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, list, liveSteps, make, many, pageHead, pctDone, progress, sourceLine, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { ticketPage, ticketTop } from "./status-ticket.js";
-import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
+import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { breakdown, live, waves, workflow };
 const TICK_MS = 10_000;
+const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
@@ -70,7 +71,7 @@ function recall(host, was, moved) {
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "breakdown", t: "", sub: "", by: "promise", health: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
-  let running = null, reads = 0, left = null;
+  let running = null, reads = 0, left = null, drawnOn = null;
   const asked = { chain: false, notes: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
@@ -145,6 +146,7 @@ export function statusPage(page) {
   function draw(moved = false) {
     if (!host) return;
     const was = remember(host);
+    drawnOn = today();
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
@@ -155,7 +157,7 @@ export function statusPage(page) {
     if (moved && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start" });
   }
   function redrawAges() {
-    if (shownModel && ui.view === "needs" && !has(ui.t)) return;
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return drawnOn === today() ? undefined : draw();
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
     else draw();
@@ -238,7 +240,10 @@ export function statusPage(page) {
     if (gen !== reads) return;
     if (r?.status === 400 && !known) {
       unknown = `There is no version ${v}. `;
-      return draw();
+      draw();
+      const needs = await loadNeeds(page.token);
+      if (gen === reads) page.onNeeds?.(needs);
+      return;
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) {

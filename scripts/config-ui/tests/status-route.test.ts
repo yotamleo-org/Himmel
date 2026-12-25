@@ -164,6 +164,13 @@ test("13230: a half-written last line from the start is a failed read and no lis
   expect(n.owed.reason).toBe("1 line of the owed ledger cannot be read");
 });
 
+test("13270: a row without its id, or a close row without its ref, is a failed read that says why", async () => {
+  for (const lost of [{ op: "add", kind: "step", actor: "operator", text: "Lost" }, { op: "close", key: "PROJ-1" }]) {
+    const n = await withLedger({}, `${stepRow("o1")}${JSON.stringify(lost)}\n`).needs();
+    expect([ids(n), n.owed]).toEqual([[], { state: "failed", reason: "1 line of the owed ledger cannot be read" }]);
+  }
+});
+
 test("13230: a half-written last line after a good read keeps the last good list and says that it failed", async () => {
   const { needs, file } = withLedger();
   expect(ids(await needs())).toEqual(["o1"]);
@@ -215,12 +222,18 @@ test("13230: a newest HANDOFF that is not UTF-8 marks the list", async () => {
   expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
 });
 
-test("13230: the step is shown as written, with its path and without a secret", async () => {
+test("13638: the step is shown without its path and without a secret", async () => {
   const secret = "s3cr3t-value-0123456789";
-  const { needs } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
-  const todo = (await needs()).asks[0].todo;
-  expect(todo).toStartWith("Run ~/x/sign.sh with ");
-  expect(todo).not.toContain(secret);
+  const { needs, model } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
+  for (const todo of [(await needs()).asks[0].todo, (await model()).asks[0].todo]) {
+    expect(todo).toStartWith("Run (file) with ");
+    expect(todo).not.toContain(secret);
+  }
+});
+
+test("13638: an address in the step stays as it is", async () => {
+  const { needs, model } = withLedger({}, stepRow("o1", { next_action: "Open /api/status and read it" }));
+  for (const answer of [await needs(), await model()]) expect(answer.asks[0].todo).toBe("Open /api/status and read it");
 });
 
 test("13230: a new failing pull request changes neither number", async () => {

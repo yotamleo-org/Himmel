@@ -2,7 +2,7 @@
 // scripts, started only when their input is found: named in the settings (environment, himmel.conf, the checkout's .env)
 // or the newest file of that name under the handover root. Everything here lives in a scratch directory, the checkout root included.
 import { test, expect, afterEach, mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -132,6 +132,21 @@ test("13230: a read or a parse that fails, and a ticket of unknown status, are n
   writeFileSync(join(s.d, "chief-HANDOFF.md"), Buffer.from([0x23, 0x23, 0x20, 0xff, 0xfe, 0x0a]));
   writeFileSync(join(s.mirror, `${KP}-5.md`), mirrorIssue(5, "To Do", "To Do", [], "odd status").replace('statusCategory: "To Do"', "statusCategory: Sideways"));
   expect(failedOf(env).sort()).toEqual([`${KP}-5 category`, "handoff items"]);
+});
+
+test("13270: an unknown category is named as not understood, with quotes or without", () => {
+  for (const written of ['"Sideways"', "Sideways"]) {
+    const s = scratch(), env = owedFixture(s, `queue: ${KP}-2 chief step`);
+    writeFileSync(join(s.mirror, `${KP}-5.md`), mirrorIssue(5, "To Do", "To Do", [], "odd status").replace('statusCategory: "To Do"', `statusCategory: ${written}`));
+    expect([written, failedOf(env)]).toEqual([written, [`${KP}-5 category`]]);
+  }
+});
+
+test("13270: a review folder that cannot be looked at is a failed read, and one that does not exist is not", () => {
+  const s = scratch(), env = owedFixture(s, `queue: ${KP}-2 chief step`);
+  expect(failedOf(env)).toEqual([]);
+  symlinkSync("ledgers", join(s.d, "specs", "ledgers"));
+  expect(failedOf(env)).toEqual(["round ledger"]);
 });
 
 test("13230: the program that reads the questions leaves out a pool hold and names what it could not read", () => {

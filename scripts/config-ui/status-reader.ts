@@ -27,12 +27,19 @@ const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
-/** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
+/** What is owed. null rows = there is no ledger on this machine; the questions found outside it can still be there. null questions = they could not be read. */
 type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean };
 type Questions = { items: OwedItem[]; missing: string[] };
+/** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes(?:\/[^\/\n"'`,;:)\]]*[^\/\s"'`,;:)\]([{<=|](?=\/))?))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))`;
+const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
+const SPACE = String.raw`(?<!\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
+const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-]|\.\w|[^\n]*\S/)`;
+const MORE = String.raw`(?!${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
+const RELATIVE = String.raw`(?<![\w/])[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.\-]+\.(?:md|jsonl)\b`;
+const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
 
 /** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
@@ -156,7 +163,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { rows, damaged } = readLedger(bucket);
     if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
     return { value: { ...await readOutside(), rows: rows.map((r) => ({
-      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: o.redact(r.next_action) } : {}),
+      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: noPaths(o.redact(r.next_action)) } : {}),
     })) } };
   }
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {

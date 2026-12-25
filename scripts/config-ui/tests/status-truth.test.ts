@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
 import CASES from "../../handover/chief-kit/operator-ready-cases.json";
+import LINES from "../../handover/chief-kit/ledger-line-cases.json";
 import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
@@ -137,6 +138,13 @@ test("13230: a damaged line is counted, and a blank one is not", () => {
   const dir = written(good, "{ half");
   expect(openLedger(dir)).toEqual(readLedger(dir).rows);
   expect(openLedger(dir).map((r) => r.id)).toEqual(["o1"]);
+});
+
+for (const { name, line } of LINES.damaged) test(`13270 damaged line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`))).toMatchObject({ damaged: 1, rows: [{ id: "o1" }] });
+});
+for (const { name, line } of LINES.sound) test(`13270 sound line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`)).damaged).toBe(0);
 });
 
 test("13230: every operator item is in exactly one group", () => {
