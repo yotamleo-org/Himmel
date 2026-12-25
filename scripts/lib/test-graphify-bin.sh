@@ -732,7 +732,7 @@ gh_bin="$tmpdir/gup-held-bin"; mkdir -p "$gh_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gh_bin/graphify"; chmod +x "$gh_bin/graphify"
 gh_log="$tmpdir/gup-held-log"; : > "$gh_log"
 out=$(HOME="$gh_home" GRAPHIFY_PLUGIN_DIR="$gh_home/gplug" PATH="$gh_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gh_tools" UV_LIST_FILE="$gh_list" \
-      UV_BIN_DIR="$gh_bin" UV_LOG="$gh_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=3 \
+      UV_BIN_DIR="$gh_bin" UV_LOG="$gh_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=3 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "held: rc 0 (a skip is not a failure)" grep -q '^RC=0$' <<<"$out"
 assert "held: says SKIP with the holder count" grep -q 'SKIP: 3 graphify-mcp process' <<<"$out"
@@ -757,7 +757,7 @@ ghp_bin="$tmpdir/gup-held-platforms-bin"; mkdir -p "$ghp_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$ghp_bin/graphify"; chmod +x "$ghp_bin/graphify"
 ghp_log="$tmpdir/gup-held-platforms-log"; : > "$ghp_log"
 out=$(HOME="$ghp_home" GRAPHIFY_PLUGIN_DIR="$ghp_home/gplug" PATH="$ghp_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$ghp_tools" UV_LIST_FILE="$ghp_list" \
-      UV_BIN_DIR="$ghp_bin" UV_LOG="$ghp_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=1 \
+      UV_BIN_DIR="$ghp_bin" UV_LOG="$ghp_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "held platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "held platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
@@ -778,7 +778,7 @@ psc_log="$tmpdir/gup-skiptrack-log"; : > "$psc_log"
 psc_marker="$psc_home/gplug/skills/graphify/.graphify_pin_skip_count"
 
 out=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
-      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
+      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "skip-track 1st: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "skip-track 1st: skill WAS refreshed despite the package skip" \
@@ -788,7 +788,7 @@ assert "skip-track 1st: counter reads 1 consecutive" grep -q 'SKIPPED 1 consecut
 assert "skip-track 1st: counter file persisted at 1" test "$(cat "$psc_marker" 2>/dev/null)" = "1"
 
 out2=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
-      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
+      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "skip-track 2nd: rc 0" grep -q '^RC=0$' <<<"$out2"
 assert "skip-track 2nd: counter reads 2 consecutive" grep -q 'SKIPPED 2 consecutive' <<<"$out2"
@@ -802,7 +802,7 @@ assert "skip-summary: reports the 2 consecutive skips + versions" grep -q "2 con
 
 psc_list_at_pin="$tmpdir/gup-skiptrack-list-atpin"; printf 'graphifyy v%s\n' "$pinned_ver" > "$psc_list_at_pin"
 out3=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list_at_pin" \
-      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
+      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "skip-track reset: rc 0" grep -q '^RC=0$' <<<"$out3"
 assert "skip-track reset: counter file removed once the pin is no longer being skipped" \
@@ -812,7 +812,7 @@ sum=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stu
 assert "skip-summary after reset: empty" test -z "$sum"
 
 out4=$(HOME="$psc_home" GRAPHIFY_PLUGIN_DIR="$psc_home/gplug" PATH="$psc_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$psc_tools" UV_LIST_FILE="$psc_list" \
-      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 \
+      UV_BIN_DIR="$psc_bin" UV_LOG="$psc_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2 \
       bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "skip-track after reset: counter restarts at 1" grep -q 'SKIPPED 1 consecutive' <<<"$out4"
 
@@ -932,7 +932,7 @@ printf '%s\n' "/home/u/.local/share/uv/tools/$gfy_pypi/bin/python -m server"
 FAKEPS3
 chmod +x "$iso_dir/ps"
 # shellcheck disable=SC2016
-assert "ps fallback survives a ps that rejects -ww (the Git Bash shape)" \
+assert "ps fallback survives a ps that rejects -ww" \
   "$(command -v bash)" -c 'PATH="$1"; export PATH; out=$(. "$2/graphify-bin.sh"; _graphify_mcp_holders) && [ "$out" = "1" ]' _ "$iso_dir" "$SCRIPT_DIR"
 rm -f "$iso_dir/ps"
 
@@ -1000,7 +1000,7 @@ gp_bin="$tmpdir/gup-probe-bin"; mkdir -p "$gp_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gp_bin/graphify"; chmod +x "$gp_bin/graphify"
 gp_log="$tmpdir/gup-probe-log"; : > "$gp_log"
 out=$(HOME="$gp_home" GRAPHIFY_PLUGIN_DIR="$gp_home/gplug" PATH="$gp_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gp_tools" UV_LIST_FILE="$gp_list" \
-      UV_BIN_DIR="$gp_bin" UV_LOG="$gp_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=unavailable \
+      UV_BIN_DIR="$gp_bin" UV_LOG="$gp_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=unavailable \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable: rc 0 (a deliberate skip is not a failure)" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable: says it cannot probe" grep -q 'cannot probe for graphify-mcp holders' <<<"$out"
@@ -1023,7 +1023,7 @@ gpp_bin="$tmpdir/gup-probe-platforms-bin"; mkdir -p "$gpp_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gpp_bin/graphify"; chmod +x "$gpp_bin/graphify"
 gpp_log="$tmpdir/gup-probe-platforms-log"; : > "$gpp_log"
 out=$(HOME="$gpp_home" GRAPHIFY_PLUGIN_DIR="$gpp_home/gplug" PATH="$gpp_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gpp_tools" UV_LIST_FILE="$gpp_list" \
-      UV_BIN_DIR="$gpp_bin" UV_LOG="$gpp_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=unavailable \
+      UV_BIN_DIR="$gpp_bin" UV_LOG="$gpp_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=unavailable \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
@@ -1041,7 +1041,7 @@ gpo_bin="$tmpdir/gup-probe-ok-bin"; mkdir -p "$gpo_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gpo_bin/graphify"; chmod +x "$gpo_bin/graphify"
 gpo_log="$tmpdir/gup-probe-ok-log"; : > "$gpo_log"
 out=$(HOME="$gpo_home" GRAPHIFY_PLUGIN_DIR="$gpo_home/gplug" PATH="$gpo_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gpo_tools" UV_LIST_FILE="$gpo_list" \
-      UV_BIN_DIR="$gpo_bin" UV_LOG="$gpo_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=unavailable GRAPHIFY_UNPROBED_OK=1 \
+      UV_BIN_DIR="$gpo_bin" UV_LOG="$gpo_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=unavailable GRAPHIFY_UNPROBED_OK=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable+override: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable+override: performs the install" grep -qE 'tool install --force --with mcp>=1\.30\.0,<3 graphifyy' "$gpo_log"
@@ -1057,7 +1057,7 @@ gpv_bin="$tmpdir/gup-probe-veto-bin"; mkdir -p "$gpv_bin"
 printf '#!/usr/bin/env bash\necho x\n' > "$gpv_bin/graphify"; chmod +x "$gpv_bin/graphify"
 gpv_log="$tmpdir/gup-probe-veto-log"; : > "$gpv_log"
 out=$(HOME="$gpv_home" GRAPHIFY_PLUGIN_DIR="$gpv_home/gplug" PATH="$gpv_bin:$stub_dir/bin:$base_path" UV_TOOL_DIR="$gpv_tools" UV_LIST_FILE="$gpv_list" \
-      UV_BIN_DIR="$gpv_bin" UV_LOG="$gpv_log" GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2 GRAPHIFY_UNPROBED_OK=1 \
+      UV_BIN_DIR="$gpv_bin" UV_LOG="$gpv_log" GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2 GRAPHIFY_UNPROBED_OK=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "holders+override: still reports the holder SKIP" grep -q 'SKIP: 2 graphify-mcp process' <<<"$out"
 # shellcheck disable=SC2016
@@ -1279,20 +1279,20 @@ else
   echo "[test-graphify-bin] SKIP: POSIX stage+swap cases (uname is neither Linux nor Darwin)"
 fi
 
-echo "[test-graphify-bin] graphify_update (Windows seam): AT the pin, [ollama] missing, holders=2 -> SKIP, no install"
+echo "[test-graphify-bin] graphify_update (non-POSIX seam): AT the pin, [ollama] missing, holders=2 -> SKIP, no install"
 lf_setup win-atpin "$pinned_ver"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\ncase "$2" in *openai*) exit 1 ;; *) exit 0 ;; esac\n' > "$lf_tools/graphifyy/bin/python"
 chmod +x "$lf_tools/graphifyy/bin/python"
-out=$(lf_run GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=2)
+out=$(lf_run GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=2)
 assert "win at-pin no-ollama + holders: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "win at-pin no-ollama + holders: SKIPs" grep -q 'SKIP: 2 graphify-mcp process' <<<"$out"
 # shellcheck disable=SC2016
 assert "win at-pin no-ollama + holders: NO install attempted" bash -c '! grep -q "tool install" "$1"' _ "$lf_log"
 
-echo "[test-graphify-bin] graphify_update (Windows seam): holders=0 -> swaps directly, no staging"
+echo "[test-graphify-bin] graphify_update (non-POSIX seam): holders=0 -> swaps directly, no staging"
 lf_setup win-clear 0.0.1
-out=$(lf_run GRAPHIFY_PLATFORM_OVERRIDE=MINGW64_NT-10.0 GRAPHIFY_MCP_HOLDERS=0)
+out=$(lf_run GRAPHIFY_PLATFORM_OVERRIDE=OtherOS GRAPHIFY_MCP_HOLDERS=0)
 assert "win clear: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "win clear: swapped" grep -q -- '--force' "$lf_log"
 # shellcheck disable=SC2016
@@ -2204,7 +2204,7 @@ EOF
   run_finding2_case node
   run_finding2_case python python
 else
-  echo "[test-graphify-bin] SKIP: Finding 2 symlink test needs real symlink support (\`ln -s\` creating an ACTUAL symlink, verified via [ -L ]) -- not available on this box (Windows without Developer Mode/admin, most likely)."
+  echo "[test-graphify-bin] SKIP: Finding 2 symlink test needs real symlink support (\`ln -s\` creating an ACTUAL symlink, verified via [ -L ]) -- not available on this box."
 fi
 
 echo "[test-graphify-bin] graphify_price_hooks: Finding 3 -- repricing preserves an existing 0600 mode (CR round 3)"
@@ -2248,7 +2248,7 @@ EOF
   run_finding3_case node
   run_finding3_case python python
 else
-  echo "[test-graphify-bin] SKIP: Finding 3 mode-preservation test is POSIX-only (uname reports neither Linux nor Darwin) -- moot on Windows, which has no POSIX permission bits here."
+  echo "[test-graphify-bin] SKIP: Finding 3 mode-preservation test is POSIX-only (uname reports neither Linux nor Darwin)."
 fi
 
 unreg="$tmpdir/unreg"; mkdir -p "$unreg"
