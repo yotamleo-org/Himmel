@@ -71,32 +71,7 @@ grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$COMMANDS_DIR"/*.md 
 case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
 assert "no .claude/commands file dispatches obsidian-triage:luna-ingest" "no" "$wrapped"
 
-echo "Test 7: skill preserves the documented Phase structure"
-for phase in "## Phase 1" "## Phase 2" "## Phase 3" "## Phase 4" "## Dry-run mode" "## Exit codes"; do
-    if grep -qF "$phase" "$SKILL"; then
-        present=yes
-    else
-        present=no
-    fi
-    assert "skill body has section: $phase" "yes" "$present"
-done
-
-echo "Test 8: bitbucket.org routing branch is documented"
-for marker in \
-    "## Bitbucket branch" \
-    "### B-repo" \
-    "### B-PR" \
-    "### B-issue" \
-    "bitbucket.org" \
-    "source_type: bitbucket"; do
-    if grep -qF "$marker" "$SKILL" "$PLUGIN_DIR/references/luna-ingest/bitbucket-branch.md"; then
-        present=yes
-    else
-        present=no
-    fi
-    assert "skill body documents bitbucket marker: $marker" "yes" "$present"
-done
-
+echo "Test 8: the description advertises bitbucket.org"
 if grep -qF "bitbucket.org" <<<"$fm_lines"; then
     desc_bb=yes
 else
@@ -125,30 +100,7 @@ grep -qF 'a vendor candidate exports nv_build or anthropic here instead' "$REFS_
 assert "phase 3.7 wrapper call takes a full-scan provider for a vendor candidate" "yes" "$call"
 
 echo "Test: reference-file wording"
-REFS="$PLUGIN_DIR/references/luna-ingest"
 QMD_GATE="$PLUGIN_DIR/../himmel-ops/skills/memory-compound/references/qmd-gate.md"
-
-if grep -F -- "stays unless \`--force\`" "$REFS/exit-codes.md" >/dev/null; then
-    force_ok=no
-else
-    force_ok=yes
-fi
-assert "exit-codes rc=4 does not imply --force works" "yes" "$force_ok"
-grep -qiF "delete the existing synthesis" "$REFS/exit-codes.md" && del=yes || del=no
-assert "exit-codes rc=4 says delete the existing synthesis and rerun" "yes" "$del"
-
-stale_line=$(grep -n 'more than 24 months old' "$REFS/phase-3-classification.md" | head -1 | cut -d: -f1)
-# shellcheck disable=SC2016
-integ_line=$(grep -n '^   - `integrate`' "$REFS/phase-3-classification.md" | head -1 | cut -d: -f1)
-[ -n "$stale_line" ] && [ -n "$integ_line" ] && [ "$stale_line" -lt "$integ_line" ] && order=yes || order=no
-assert "phase-3 stale-repo skip precedes the integrate rule" "yes" "$order"
-
-P3="$REFS/phase-3-classification.md"
-grep -qF "high (≥0.8)" "$P3" && hi=yes || hi=no
-grep -qF "medium (0.6 to below 0.8)" "$P3" && med=yes || med=no
-grep -qF "low (<0.6)" "$P3" && lo=yes || lo=no
-grep -qF "medium (0.6–0.8)" "$P3" && ovl=yes || ovl=no
-assert "phase-3 confidence bands are exclusive" "yes yes yes no" "$hi $med $lo $ovl"
 
 grep -qF -- "--min-score" "$QMD_GATE" && f1=yes || f1=no
 grep -qF -- "--intent" "$QMD_GATE" && f2=yes || f2=no

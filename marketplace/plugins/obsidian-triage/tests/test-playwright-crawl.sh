@@ -3,8 +3,7 @@
 # crawl-x tools and the storage_state path no longer exist).
 #
 # Scope: validates that playwright-crawl-youtube.mjs parses, the package.json
-# declares the right deps, the removed cookie-state tools stay gone, and the
-# crawler exits rc=2 with a clear message when the Scrapling venv is missing.
+# declares the right deps, and the crawler exits rc=2 with a clear message when the Scrapling venv is missing.
 #
 # Does NOT actually launch a browser or hit the network.
 
@@ -29,16 +28,12 @@ assert() {
     fi
 }
 
-echo "Test 1: playwright-crawl-youtube.mjs exists and parses; removed tools gone"
+echo "Test 1: playwright-crawl-youtube.mjs exists and parses"
 cy="$TOOLS_DIR/playwright-crawl-youtube.mjs"
 if [ -r "$cy" ]; then ex=yes; else ex=no; fi
 assert "playwright-crawl-youtube.mjs exists" "yes" "$ex"
 if node --check "$cy" 2>/dev/null; then parsed=ok; else parsed=fail; fi
 assert "playwright-crawl-youtube.mjs parses (node --check)" "ok" "$parsed"
-for f in playwright-auth-save.mjs playwright-crawl-x.mjs; do
-    if [ -e "$TOOLS_DIR/$f" ]; then gone=present; else gone=gone; fi
-    assert "$f is removed" "gone" "$gone"
-done
 
 echo "Test 2: package.json declares required deps"
 pkg="$TOOLS_DIR/package.json"

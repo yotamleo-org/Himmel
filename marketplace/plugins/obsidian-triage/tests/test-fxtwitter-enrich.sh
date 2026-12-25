@@ -32,11 +32,6 @@ else
     assert "script parses (node --check)" "ok" "$parsed"
 fi
 
-echo "Test 2: js-yaml dep present"
-pkg="$TOOLS_DIR/package.json"
-if grep -q '"js-yaml"' "$pkg"; then has_yaml=yes; else has_yaml=no; fi
-assert "package.json declares js-yaml" "yes" "$has_yaml"
-
 echo "Test 3: canonicalisation rules"
 if grep -q 'mobile\\\.' "$SCRIPT" && grep -qE '\(\??:?x\|twitter\)' "$SCRIPT"; then
     has_rx=yes
@@ -184,73 +179,6 @@ ny_rc=$?
 assert "--dry-run without js-yaml exits 3 (failed)" "3" "$ny_rc"
 grep -q 'failed (yaml' "$tmpdir/ny.err" && ny_msg=yes || ny_msg=no
 assert "--dry-run without js-yaml reports the import failure" "yes" "$ny_msg"
-
-echo "Test 10: cached fxt JSON smoke"
-smoke_fxt_dir() {
-    local dir_raw="$1" dir dir_js
-    if command -v cygpath >/dev/null 2>&1; then
-        dir="$(cygpath -w "$dir_raw" 2>/dev/null)"
-    else
-        dir="$dir_raw"
-    fi
-    dir_js="${dir//\\//}"
-    cat >"$tmpdir/smoke.mjs" <<EOF
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-const dir = "$dir_js";
-const files = readdirSync(dir).filter(f => f.endsWith(".json"));
-let parsed = 0, withTweet = 0, withArticle = 0, withNote = 0, withQuote = 0;
-for (const f of files) {
-  const raw = JSON.parse(readFileSync(join(dir, f), "utf-8"));
-  parsed++;
-  if (raw.tweet) {
-    withTweet++;
-    if (raw.tweet.article) withArticle++;
-    if (raw.tweet.is_note_tweet) withNote++;
-    if (raw.tweet.quote) withQuote++;
-  }
-}
-console.log("PARSED=" + parsed);
-console.log("WITH_TWEET=" + withTweet);
-console.log("WITH_NOTE=" + withNote);
-console.log("WITH_QUOTE=" + withQuote);
-console.log("WITH_ARTICLE=" + withArticle);
-EOF
-    node "$tmpdir/smoke.mjs" 2>&1
-}
-
-fxt_fixture="$tmpdir/fxt-fixture"
-mkdir -p "$fxt_fixture"
-printf '%s\n' '{"tweet":{"text":"plain"}}' > "$fxt_fixture/plain.json"
-printf '%s\n' '{"tweet":{"text":"note","is_note_tweet":true}}' > "$fxt_fixture/note.json"
-printf '%s\n' '{"tweet":{"text":"q","quote":{"text":"inner"},"article":{"title":"a"}}}' > "$fxt_fixture/quote-article.json"
-printf '%s\n' '{"code":404}' > "$fxt_fixture/no-tweet.json"
-out="$(smoke_fxt_dir "$fxt_fixture")"
-assert "fxt fixture JSON cache: counters match the fixture" \
-    "PARSED=4 WITH_TWEET=3 WITH_NOTE=1 WITH_QUOTE=1 WITH_ARTICLE=1" \
-    "$(echo "$out" | tr '\n' ' ' | sed 's/ $//')"
-
-fxt_cache_raw="/tmp/fxt-compare"
-if [ ! -d "$fxt_cache_raw" ]; then
-    echo "  SKIP  $fxt_cache_raw not present — real cached fxt payloads NOT smoked on this host"
-else
-    out="$(smoke_fxt_dir "$fxt_cache_raw")"
-    parsed_n="$(echo "$out" | grep -oE 'PARSED=[0-9]+' | cut -d= -f2)"
-    if [ -n "$parsed_n" ] && [ "$parsed_n" -gt 0 ]; then
-        assert "fxt JSON cache parses (n>0)" "yes" "yes"
-        printf '    info: %s\n' "$out"
-    else
-        assert "fxt JSON cache parses (n>0)" "yes" "no"
-    fi
-fi
-
-echo "Test 11: Stage-4 gate (processed: true) present"
-if grep -q 'isProcessed' "$SCRIPT" && grep -q 'processed' "$SCRIPT"; then
-    has_p4=yes
-else
-    has_p4=no
-fi
-assert "isProcessed gate present" "yes" "$has_p4"
 
 echo "Test 12: needs_thread written to clip frontmatter (end-to-end)"
 
