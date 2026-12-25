@@ -134,7 +134,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | /cr-scores | Per-critic CR scorecard. Use when asked how the review critics are scoring. |  |
 | /cr-tune | Draft CR critic tuning proposals. | Mine the CR ledger for disproved classes per critic and draft citation-backed tuning proposals (.coderabbit.yaml / critics.json) — proposals only, never auto-applied |
 | /cr-learnings-refresh | Refresh CR findings from CodeRabbit learnings. |  |
-| /claude-md-audit | Audit changed CLAUDE.md files (claude-md-improver rubric). Use before committing a CLAUDE.md edit. |  |
+| /claude-md-audit | Audit changed CLAUDE.md files (claude-md-improver rubric). Use before opening a PR that edits CLAUDE.md. |  |
 | /shell-lint | Lint staged shell before committing. Use when a commit changes a shell script. | Pre-emptive advisory shell lint — run shellcheck + UTF-8 BOM + errexit-leak checks on staged shell (or named files) BEFORE the commit attempt, so the loop fixes issues instead of bouncing off the pre-commit gate. |
 | /backlog-reconcile | Close Jira tickets done by merged commits. Use when sweeping the backlog. | Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs` (its pure-code classifier) — runs its default `--dry-run` mode, groups the CLOSE/RESCOPE candidates into the batched-close shape from the earlier close-sweep command (A shipped / D rescope partial; B superseded and C stale have no automated trigger in this engine and stay a manual call), and only re-invokes with `--apply --only <keys> --max-close <n> --hygiene-doc <path>` on the chief's explicit approval. Revives that command's surface, not its ~7-agent fan-out. |
 
