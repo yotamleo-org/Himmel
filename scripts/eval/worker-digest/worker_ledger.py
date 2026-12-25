@@ -1,4 +1,41 @@
 #!/usr/bin/env python3
+"""scripts/eval/worker-digest/worker_ledger.py - the worker ledgers writer.
+
+Turns one digest (worker-digest.ts) into two ledger writes, then a marker:
+  1. one worker-failures row per digest failures row (registered in
+     scripts/observability/ledgers.json as `worker-failures`);
+  2. one eval-runs row with eval "leg-trajectory" and meta.observational true;
+  3. the digest itself at <state-dir>/<session>.json, LAST, as the commit marker.
+
+  Path: $HIMMEL_WORKER_SESSION_FAILURES_LEDGER, else ~/.himmel/leg-failures.jsonl.
+  Sidecar: <failures-ledger>.call-ids.jsonl (full tool_call_ids for rows with >5 failures).
+
+WORKER-FAILURES ROW (v 1):
+  v, ts, host, source, kind "leg-failure"       registry envelope
+  session     the worker's session uuid
+  leg, console, ticket, pr                      who the row belongs to, or null
+  agent       {id, role, kind, model} from the digest
+  class       "<failure>/<sub>", the digest's closed-list class
+  failure     denied | suite | blocked | error | run_error | traj
+  count, identical_retry, recovered, first_ts, last_ts
+  tool_call_ids  at most five tool-call ids
+  final_red   suite rows only
+  refusal_line  denied rows only, optional: redacted first refusal line (<= 240 code points, one line, or null)
+  meta        optional, refreshed rows only: {digest_id, refreshed_at}
+  cause       optional, "cgroup-oom" (joined from $HIMMEL_CGROUP_EVENTS_LEDGER within 60s)
+
+Usage:
+  worker_ledger.py record --digest F [--worker N --ticket K --chief C --pr N --doc D --lane L]
+                       [--digest-error timeout|crash|no-journal|bad-json|too-big]
+                       [--failures-ledger P] [--eval-ledger P] [--state-dir D]
+  worker_ledger.py backfill --since YYYY-MM-DD [--projects D] [--denials-ledger P] [--live-minutes N]
+                       [--refresh] [--budget-seconds N] [--failures-ledger P] [--eval-ledger P] [--state-dir D]
+  worker_ledger.py validate <worker-failures ledger>
+
+Exit codes (backfill): 0 settled, 1 failed > 0, 3 budget deferred remaining sessions.
+Refresh order per session: (1) eval-runs row keeping original ok ts + meta.refreshed_at/digest_id;
+(2) session failure rows (and sidecar) replaced keeping original ts; (3) marker updated with digest_id.
+"""
 
 import argparse
 import fcntl
