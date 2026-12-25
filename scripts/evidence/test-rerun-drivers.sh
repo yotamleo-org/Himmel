@@ -154,7 +154,7 @@ out=$(bash "$tx/scripts/evidence/rerun-drivers.sh" --driver "$scratch/txd/a.sh" 
 case "$out" in *"cannot open "*mutate-resolve.awk*) ok "the missing resolver is named" ;; *) bad "missing resolver: $out" ;; esac
 
 mk 09-side "if [ -z \"\${EVIDENCE_SIDE:-}\" ]; then echo \"EVIDENCE-CLAIM holds\"; else echo \"EVIDENCE-CLAIM fails: the driver was told its side\"; exit 1; fi"
-env -u EVIDENCE_SIDE bash "$RUN" --driver "$scratch/d/09-side.sh" > /dev/null 2>&1; check "a re-run does not tell the driver its side" "$?" 0
+EVIDENCE_SIDE=before bash "$RUN" --driver "$scratch/d/09-side.sh" > /dev/null 2>&1; check "a re-run does not tell the driver its side" "$?" 0
 
 after=$(git status --porcelain --untracked-files=all; git rev-parse HEAD)
 check "the checkout is unchanged" "$after" "$before"
