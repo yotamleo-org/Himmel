@@ -514,5 +514,19 @@ if [ "$rc" -eq 2 ] && [ ! -s "$RN/viewed" ] && [ ! -e "$RN/few.tsv" ] && grepq "
 else
   fail "LD23: rc=$rc out: $out"
 fi
+: >"$RN/viewed"
+out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --runs 2 --renew "$RN/two.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
+if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 333 " ]; then
+  pass "LD23: two runs where two were asked: both are read"
+else
+  fail "LD23: read '$(tr '\n' ' ' <"$RN/viewed")' out: $out"
+fi
+: >"$RN/viewed"
+out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --runs 3 --ledger "$FXR/ledger.tsv" 2>&1)
+if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 333 " ]; then
+  pass "LD23: the drift check reads the runs there are"
+else
+  fail "LD23: drift check read '$(tr '\n' ' ' <"$RN/viewed")' out: $out"
+fi
 
 rst_tally
