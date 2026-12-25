@@ -193,6 +193,27 @@ def build_body(name, entry, update):
     return "\n".join(out) + "\n"
 
 
+def create(jbin, args):
+    """(key, why). The command prints Created before its later steps, so a failed exit can still mean a ticket."""
+    if not jbin:
+        return None, "no jira CLI found"
+    try:
+        r = subprocess.run(jbin + args, capture_output=True, text=True, timeout=fr.JIRA_TIMEOUT, cwd=fr.primary_root())
+        out, err, why = r.stdout, r.stderr, "exit %d" % r.returncode if r.returncode else ""
+    except subprocess.TimeoutExpired as e:
+        out, err, why = e.stdout, "", "timed out"
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, fr.excerpt(str(e))
+    if isinstance(out, bytes):
+        out = out.decode("utf-8", "replace")
+    m = re.search(r"^Created ([A-Z][A-Z0-9]+-\d+)$", out or "", re.M)
+    if why:
+        why = fr.refusal("\n".join(x for x in err.splitlines() if not x.startswith("jira: --new-reason:"))) or why
+    elif not m:
+        why = fr.excerpt(out)
+    return m.group(1) if m else None, why
+
+
 def file_one(a, state, name, entry, today, project, jbin):
     """True when the file is handled, False when Jira failed, None when today's new tickets are used up."""
     cls = "slow/" + name
@@ -227,19 +248,19 @@ def file_one(a, state, name, entry, today, project, jbin):
     if used >= MAX_NEW:
         return None
     title = fr.fit_title("a slow test file, " + name[:-len(".sh")], SECTOR)
-    out = fr.with_file(body, lambda f: fr.jira(jbin, [
+    key, why = fr.with_file(body, lambda f: create(jbin, [
         "create", "--type", "Task", "--title", title, "--desc-file", f,
         "--labels", "failure-loop,fl-%s,standalone" % fr.slug(cls), "--sector", SECTOR, "--backlog",
         "--proposed-version", "backlog", "--why", "filed for a slow test file, awaiting triage", "--project", project,
         "--new-reason", "one ticket per slow test file; no ticket carries this file's label"]))
-    m = re.search(r"^Created ([A-Z][A-Z0-9]+-\d+)$", out or "", re.M)
-    if not m:
-        say("%s: create failed: %s" % (cls, fr.JIRA_ERR or fr.excerpt(out)))
+    if not key:
+        say("%s: create failed: %s" % (cls, why))
         return False
     state["new"] = {"day": today, "n": used + 1}
-    c["ticket"], c["last_comment_day"] = m.group(1), today
-    say("%s: filed %s" % (cls, m.group(1)))
-    fr.notify(a, "intake", m.group(1), "filed for a slow test file: class %s" % cls)
+    c["ticket"], c["last_comment_day"] = key, today
+    owed = "; a later step failed: " + why if why else ""
+    say("%s: filed %s%s" % (cls, key, owed))
+    fr.notify(a, "intake", key, "filed for a slow test file: class %s%s" % (cls, owed))
     return True
 
 
