@@ -2123,7 +2123,7 @@ fast_local_class() {
         over() { [ "$1" -ne 124 ] || why="$why: over the time limit of ${FL_SETUP}s at merge base $mb"; exit 2; }
         git archive "$mb" -- scripts/ci/impacted-selection.sh scripts/handover/suite-coverage.sh scripts/ci/run-shell-tests.sh scripts/lib/timeout-bin.sh | tar -x -C "$dir" || exit 2
         why='looking for GNU timeout'
-        [ -r "$dir/scripts/lib/timeout-bin.sh" ] && ."$dir/scripts/lib/timeout-bin.sh" || exit 2
+        [ -r "$dir/scripts/lib/timeout-bin.sh" ] && . "$dir/scripts/lib/timeout-bin.sh" || exit 2
         [ -n "${_TIMEOUT_BIN:-}" ] || { echo "FAST-LOCAL UNAVAILABLE (bounded classifier needs GNU timeout)" >&2; exit 2; }
         why='suite selection, impacted-selection.sh'
         env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || over $?
