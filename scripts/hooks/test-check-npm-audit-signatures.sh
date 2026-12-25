@@ -195,8 +195,6 @@ assert_eq "npm 11.19.1 → gate passes (exit 0)" "0" "$rc"
 assert_eq "npm 11.19.1 → gate still reaches npm audit signatures" "audit signatures" "$(tr '\n' ' ' < "$log7" | sed 's/ *$//')"
 rm -rf "$d7"; rm -f "$log7" "$of7"
 
-rm -rf "$npm_stub"
-
 du=$(make_pkg '{"name":"z"}') || exit 1
 mkdir -p "$du/plugins/café"
 printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$du/plugins/café/package.json"
@@ -206,7 +204,8 @@ assert_eq "prod-dep pkg under a non-ASCII folder → the folder is read by its n
 rm -rf "$du"
 
 if [ -z "${SIG_TEST_CHILD:-}" ]; then
-    probe=$(mktemp -d "${TMPDIR:-/tmp}/cr-npmsig-probe.XXXXXX") || exit 1
+    probe="$npm_stub/probe"
+    mkdir "$probe" || exit 1
     SIG_TEST_CHILD=1 GIT_INDEX_FILE="$probe/index" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" >/dev/null 2>&1
     assert_eq "a caller's GIT_INDEX_FILE is not written" "no" "$([ -e "$probe/index" ] && echo yes || echo no)"
     mkdir "$probe/bin" "$probe/cwd"
@@ -216,8 +215,8 @@ if [ -z "${SIG_TEST_CHILD:-}" ]; then
     chmod +x "$probe/bin/mktemp" "$probe/bin/git" "$probe/bin/mkdir"
     ( cd "$probe/cwd" && SIG_TEST_CHILD=1 PATH="$probe/bin:$PATH" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" ) >/dev/null 2>&1
     assert_eq "a failed fixture setup stops the suite before it makes a folder" "no" "$([ -e "$probe/made" ] && echo yes || echo no)"
-    rm -rf "$probe"
 fi
+rm -rf "$npm_stub"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
