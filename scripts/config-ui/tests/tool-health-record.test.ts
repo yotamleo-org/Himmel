@@ -147,3 +147,14 @@ test("the command prints a day's record without writing, refuses a day that has 
     expect(cli(env, "--day", "2026-01-01", "--dry-run").stdout).toContain("nothing recorded");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a ledger that cannot be read is said so and exits non-zero, never an empty day", () => {
+  const { dir, env } = cliEnv();
+  rmSync(join(dir, "eval.jsonl"));
+  mkdirSync(join(dir, "eval.jsonl"));
+  const out = cli(env, "--day", DAY, "--dry-run");
+  expect(out.stderr).toContain("could not be read");
+  expect(out.stdout).not.toContain("no session ran");
+  expect(out.status).toBe(1);
+  rmSync(dir, { recursive: true, force: true });
+});
