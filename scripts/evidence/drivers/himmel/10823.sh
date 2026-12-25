@@ -2,6 +2,7 @@
 # evidence: A handoff line that is only the template's hint in angle brackets is not listed as owed by the operator, while a real item and a bracketed https link are still listed.
 # verify: fix
 # mutate: scripts/handover/chief-kit/tracker.py::r'|<(?!
+# not-shown: the status page in a browser and a live handover folder (https://spec.commonmark.org/0.31.2/#autolinks)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
