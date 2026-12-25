@@ -16,7 +16,7 @@ backfill="$repo/scripts/luna/backfill-sessions.sh"
 fx="$(tmpdir)" || fail "no scratch"
 trap 'rm -rf -- "$fx"' EXIT
 fx="$(cd "$fx" && pwd -P)" || fail "no scratch"
-export HOME="$fx/home" HERMES_HOME="$fx/home/.hermes/profiles/agent"
+export HOME="$fx/u" HERMES_HOME="$fx/u/.hermes/profiles/agent"
 unset CODEX_HOME T3CODE_HOME
 work="$fx/work" vault="$fx/vault" ledger="$fx/ledger.json"
 brain="$fx/agy/$(printf '%s' antigravity | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{print $1}')/antigravity-acp/brain/agy-one/.system_generated/logs"
@@ -47,7 +47,7 @@ printf 'aaaaaaaaaaaaaaaa:earlier-hermes\n' > "$ledger"
 common=(--state-file "$ledger" --vault-registry /dev/null --luna-vault-path "$vault" --projects-dir "$fx/projects"
     --codex-sessions-dir "$fx/codex" --antigravity-dir "$fx/agy")
 event='{"hook_event_name":"on_session_finalize","session_id":"old-one","profile":"agent"}'
-state() { find "$fx/home" "$vault" "$ledger" -type f -exec cksum {} + | sort; }
+state() { find "$fx/u" "$vault" "$ledger" -type f -exec cksum {} + | sort; }
 
 echo "1. a finalize call or a Hermes-only source exits 0, prints nothing and writes nothing"
 before="$(state)"
@@ -60,12 +60,12 @@ quiet() {
     [ "$(state)" = "$before" ] || fail "$label changed the vault, the ledger or the Hermes folder"
 }
 quiet "old hook command" --hermes-finalize --hermes-profile agent "${common[@]}"
-quiet "old hook with a store root" --hermes-finalize --hermes-dir "$fx/home/.hermes" --hermes-profile agent "${common[@]}"
+quiet "old hook with a store root" --hermes-finalize --hermes-dir "$fx/u/.hermes" --hermes-profile agent "${common[@]}"
 quiet "bare finalize" --hermes-finalize
 quiet "source hermes" --source hermes --all --hermes-profile agent "${common[@]}"
 plain="$(bash "$backfill" --dry-run --all "${common[@]}" 2>&1)" || fail "plain dry run failed: $plain"
 grep -q '^backfill\[claude\]: new=1 ' <<< "$plain" || fail "the plain run does not see the Claude session"
-for option in "--hermes-dir $fx/home/.hermes" "--hermes-profile agent"; do
+for option in "--hermes-dir $fx/u/.hermes" "--hermes-profile agent"; do
     read -r flag value <<< "$option"
     out="$(bash "$backfill" "$flag" "$value" --dry-run --all "${common[@]}" 2>&1)" || fail "$flag failed: $out"
     [ "$out" = "$plain" ] || fail "$flag changes the result: $out"
