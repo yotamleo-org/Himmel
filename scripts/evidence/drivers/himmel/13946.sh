@@ -138,6 +138,25 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
 echo "-- removal at the end of a run: $out"
 [ "$out" = "green:gone:./evidence/a/raw ./tree-logs/inner/report ./x y/run.log (mode 700) ; red:stays:; busy:stays:; open:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
 
+mkdir "$work/nest" || fail "no nested folder"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/nest" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    sleep() { :; }
+    root=$2
+    d=$(himmel_tmp_mkdir run tree) || exit 9
+    inner=$(HIMMEL_TMP_ROOT="$d" himmel_tmp_mkdir run tree) || exit 9
+    mkdir -p "$inner/evidence" "$inner/tree-logs/deep" "$d/scripts/evidence" || exit 9
+    echo e > "$inner/evidence/raw" && echo r > "$inner/tree-logs/deep/report" && echo s > "$d/scripts/evidence/source" || exit 9
+    own_tree_done "$inner" 3 "$d" 2>/dev/null
+    own_tree_done "$d" 0 "$root" 2>/dev/null
+    [ ! -e "$d" ] || printf "outer:stays "
+    cd "$root/tree-logs/${d##*/}" && find . -type f | LC_ALL=C sort | tr "\n" " "' _ "$src" "$work/nest" 2>&1) || bad="$bad nested-setup"
+out=${out//run.??????/run.XXXXXX}
+echo "-- a red run inside a green one: $out"
+[ "$out" = "./run.XXXXXX/evidence/raw ./run.XXXXXX/tree-logs/deep/report " ] || bad="$bad nested"
+
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"
 qr() {

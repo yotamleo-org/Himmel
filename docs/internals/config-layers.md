@@ -458,7 +458,8 @@ below its start. A warning goes to stderr above 200 trees in one folder.
 A run removes its own tree at its end only when it was green, the tree is a
 direct child of its temp root and no process works in it or holds a file there
 open; `*.log` files and
-`evidence/` are copied to `tree-logs/` first. Otherwise the tree stays, with one
+`evidence/` are copied to `tree-logs/` first, and so are the `evidence/` and
+`tree-logs/` of a run folder kept inside it. Otherwise the tree stays, with one
 line on stderr that says why.
 
 Two keys an operator may have in `.env` are never read from it:

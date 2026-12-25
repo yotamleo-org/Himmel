@@ -51,7 +51,7 @@ own_tree_copy_out() (
         [ -d "$1/$sub" ] || continue
         mkdir -p "$2" && cp -R -p "$1/$sub" "$2/" || exit 1
     done
-    (cd "$1" && find . \( -path ./evidence -o -path ./tree-logs \) -prune -o -type f -name '*.log' -print) | while IFS= read -r f; do
+    (cd "$1" && find . \( -path ./evidence -o -path ./tree-logs \) -prune -o -type f \( -name '*.log' -o -path '*/run.??????/evidence/*' -o -path '*/run.??????/tree-logs/*' \) -print) | while IFS= read -r f; do
         mkdir -p "$2/${f%/*}" && cp -p "$1/$f" "$2/$f" || exit 1
     done
 )
