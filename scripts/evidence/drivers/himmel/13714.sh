@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ledger-drift.sh --renew gives a row three times too low the median of five logs and leaves a row that is off by less than both bounds as it is.
 # verify: fix
+# not-shown: a finished GitHub run of the ledger-drift workflow and its artifact (https://github.com/yotamleo-org/Himmel)
 # mutate: scripts/ci/ledger-drift.sh::change = (d * 4 > old[s] && d > 15 && target != old[s])
 set -u
 
