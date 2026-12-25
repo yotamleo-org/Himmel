@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -152,14 +151,6 @@ func (tr *trial) compare(row bothRow) {
 	if got.err != want.err {
 		t.Errorf("%s: stderr %q\n today %q", row.label, got.err, want.err)
 	}
-	whole := func(s string) bool { return json.Valid([]byte(s)) && strings.HasPrefix(s, "{") }
-	if row.denies && !whole(want.out) {
-		// The answer of a refusal is one whole object, also where today's is none.
-		if !whole(got.out) || !strings.Contains(got.out, `"deny"`) {
-			t.Errorf("%s: a refusal without one whole object: %q", row.label, got.out)
-		}
-		return
-	}
 	if got.out != want.out {
 		t.Errorf("%s: stdout %q\n today %q", row.label, got.out, want.out)
 	}
@@ -299,10 +290,11 @@ func TestReportSignalIsNoRefusalByTheReadinessCheck(t *testing.T) {
 
 func TestBothRunnersAloneOnStdout(t *testing.T) {
 	scripts := allowing()
+	scripts["refuse-spaced"] = "echo '  no  ' >&2\necho >&2\nexit 2\n"
 	var rows []bothRow
 	for name := range scripts {
-		if name != "refuse" && name != "json" {
-			rows = append(rows, bothRow{label: name + " alone", event: "PostToolUse", names: []string{name}, alone: true})
+		if name != "json" {
+			rows = append(rows, bothRow{label: name + " alone", event: "PostToolUse", names: []string{name}, denies: strings.HasPrefix(name, "refuse"), alone: true})
 		}
 	}
 	bothRunners(t, scripts, rows)

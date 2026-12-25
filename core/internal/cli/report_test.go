@@ -189,8 +189,8 @@ func (tr *trial) want(label string, a answer, rc int, report ...string) {
 	switch {
 	case rc == 44 && (a.out != "" || strings.Count(a.err, "\n") != 1 || !strings.HasSuffix(a.err, "\n")):
 		tr.t.Errorf("%s: a fault has no answer and one line of cause: stdout %q stderr %q", label, a.out, a.err)
-	case rc == 42 && (!whole || strings.TrimSpace(a.err) == ""):
-		tr.t.Errorf("%s: a refusal has one whole object and a reason: stdout %q stderr %q", label, a.out, a.err)
+	case rc == 42 && (a.out != "" && !whole || strings.TrimSpace(a.err) == ""):
+		tr.t.Errorf("%s: a refusal has a reason, and nothing or one whole object: stdout %q stderr %q", label, a.out, a.err)
 	case rc == 0 && a.out != "" && !whole:
 		tr.t.Errorf("%s: an allow has nothing or one whole object: stdout %q", label, a.out)
 	}
@@ -227,15 +227,15 @@ func TestReportForm(t *testing.T) {
 		{"allowed", pre, []string{check("quiet")}, 0, []string{"ran quiet.sh", "allow"}, "", ""},
 		{"allowed with an answer", post, []string{check("quiet"), check("note")}, 0, []string{"ran quiet.sh", "ran note.sh", "allow"}, "a note", ""},
 		{"allowed with a text", post, []string{check("heard")}, 0, []string{"ran heard.sh", "allow"}, "", "heard"},
-		{"refused", pre, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, "not this one", "not this one"},
+		{"refused", pre, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
 		{"refused by an answer", pre, []string{check("answer")}, 42, []string{"ran answer.sh", "deny answer.sh"}, "by answer", "by answer"},
-		{"refused after the tool", post, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, `"decision":"block"`, "not this one"},
-		{"second of three refuses", pre, []string{check("heard"), check("refuse"), check("quiet")}, 42, []string{"ran heard.sh", "ran refuse.sh", "deny refuse.sh"}, "not this one", "not this one"},
+		{"refused after the tool", post, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
+		{"second of three refuses", pre, []string{check("heard"), check("refuse"), check("quiet")}, 42, []string{"ran heard.sh", "ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
 		{"second of three crashes", pre, []string{check("quiet"), check("crash"), check("note")}, 44, nil, "", "crash.sh"},
 		{"second of three is killed", pre, []string{check("quiet"), check("killed"), check("note")}, 44, nil, "", "killed.sh"},
 		{"second of three hangs", pre, []string{check("quiet"), check("slow", `,"timeout_s":1`), check("note")}, 44, nil, "", "slow.sh"},
 		{"second of three cannot start", pre, []string{check("quiet"), check("vanished"), check("note")}, 44, nil, "", "vanished.sh"},
-		{"a refusal wins over a fault", pre, []string{check("crash"), check("refuse")}, 42, []string{"fault crash.sh", "ran refuse.sh", "deny refuse.sh"}, "not this one", "not this one"},
+		{"a refusal wins over a fault", pre, []string{check("crash"), check("refuse")}, 42, []string{"fault crash.sh", "ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
 		{"file check", pre, []string{check("changed")}, 44, nil, "", "changed.sh"},
 		{"unknown check", pre, []string{check("quiet"), check("nobody")}, 44, nil, "", "nobody"},
 		{"another script than the index says", pre, []string{`{"guard":"quiet","script":"scripts/hooks/heard.sh"}`}, 44, nil, "", "quiet"},
@@ -243,7 +243,7 @@ func TestReportForm(t *testing.T) {
 	} {
 		a := tr.run(c.event, tr.index(c.event, c.checks...))
 		tr.want(c.label, a, c.rc, c.report...)
-		if !strings.Contains(a.out, c.out) || !strings.Contains(a.err, c.err) {
+		if !strings.Contains(a.out, c.out) || (a.out == "") != (c.out == "") || !strings.Contains(a.err, c.err) {
 			t.Errorf("%s: stdout %q stderr %q, want %q and %q in them", c.label, a.out, a.err, c.out, c.err)
 		}
 	}

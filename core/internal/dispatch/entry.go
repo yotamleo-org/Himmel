@@ -83,7 +83,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			}
 		case out.Kind == chain.Deny:
 			e.Deny = true
-			e.Stdout, e.Stderr = r.refusal(m.base, out, len(members) > 1)
+			e.Stdout, e.Stderr = refusal(out)
 			return e, nil
 		case len(members) == 1:
 			said.addLone(r.event, m.base, out)
@@ -98,24 +98,14 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	return e, nil
 }
 
-// refusal passes a check's own answer on as today's runner does. Where the
-// check gave no whole object, the program writes one with the reason.
-func (r *run) refusal(base string, out chain.Result, chained bool) (stdout []byte, stderr string) {
-	reason := out.Reason
-	if reason == "" {
-		reason = "himmel: " + base + " denied"
+// refusal passes a check's own answer on as today's runner does. It adds no
+// object of its own: Claude Code would show that in place of the check's words.
+func refusal(out chain.Result) (stdout []byte, stderr string) {
+	stderr = out.Stderr
+	if said := chain.BlockReason(out.Output); chain.Trim(said) != "" && chain.Trim(stderr) == "" {
+		stderr = said + "\n" + stderr
 	}
-	stdout, stderr = []byte(out.Stdout), reason+"\n"
-	if out.Output == nil {
-		stdout = encode(r.dialect.deny(r.event, reason))
-	}
-	if chained {
-		stderr = out.Stderr
-		if said := chain.BlockReason(out.Output); chain.Trim(said) != "" && chain.Trim(stderr) == "" {
-			stderr = said + "\n" + stderr
-		}
-	}
-	return stdout, stderr
+	return []byte(out.Stdout), stderr
 }
 
 // readinessRefusal is the line with which today's chain refuses when the
