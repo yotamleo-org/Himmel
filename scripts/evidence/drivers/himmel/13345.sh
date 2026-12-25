@@ -30,7 +30,7 @@ while IFS= read -r s; do
 done < "$list"
 RUNNER
 
-demo() { git -C "$work/repo" -c user.name=demo -c user.email=demo@localhost -c commit.gpgsign=false "$@"; }
+demo() { git -C "$work/repo" -c user.name=demo -c user.email=demo -c commit.gpgsign=false "$@"; }
 git init -q "$work/repo" || setup "no demo git"
 printf 'scripts/t/test-scan.sh\trun\t1\n' > "$work/repo/scripts/ci/final-check-scans.txt"
 
