@@ -53,7 +53,7 @@
 # bypass_honoured below); the spawners also strip it from every worker child env.
 set -euo pipefail
 
-[ "${HIMMEL_WORKER:-0}" = "1" ] || exit 0
+[ "${HIMMEL_WORKER:-0}" = "1" ] || [ "${HIMMEL_CONSOLE_LEG:-0}" = "t3" ] || exit 0
 
 # shellcheck disable=SC2154  # rc is assigned by rc=$? inside the same trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT

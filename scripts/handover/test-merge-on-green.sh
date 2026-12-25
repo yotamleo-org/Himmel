@@ -15,6 +15,7 @@ unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_LA
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
+unset T3_USERDATA T3CODE_HOME
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
 export MOG_STATION=true
@@ -1652,13 +1653,76 @@ if prune_branch_gone "$P_REPO"; then fail "11i: branch deleted despite a kept wo
 assert_audit_has "11i: audit records the refusal" "prune=dirty-kept"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf 'own-notes/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/own-notes"; printf 'n\n' > "$P_WT/own-notes/n"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + ignored user files → kept, exit 0"
+if [ -f "$P_WT/own-notes/n" ]; then pass; else fail "13521: ignored user files were removed"; fi
+if prune_branch_gone "$P_REPO"; then fail "13521: branch deleted despite a kept worktree"; else pass; fi
+assert_audit_has "13521: audit records the keep" "prune=keep-rule-kept"
+assert_err_has "13521: the file is named" "first: own-notes/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf '.superpowers/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/.superpowers"; printf 'n\n' > "$P_WT/.superpowers/plan.md"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .superpowers folder → kept, exit 0"
+if [ -f "$P_WT/.superpowers/plan.md" ]; then pass; else fail "13521: .superpowers was removed"; fi
+assert_audit_has "13521: audit records that keep" "prune=keep-rule-kept"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+git -C "$P_REPO" config status.showUntrackedFiles no
+printf 'n\n' > "$P_WT/untracked-work"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + untracked work hidden by a git setting → kept, exit 0"
+if [ -f "$P_WT/untracked-work" ]; then pass; else fail "13521: hidden untracked work was removed"; fi
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3="$(mktemp -d "${TMPDIR:?}/mog-t3.XXXXXX")" || exit 1
+python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-mog',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+T3_USERDATA="$MOG_T3" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a thread's worktree → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a thread's worktree was removed"; fi
+assert_err_has "13521: the thread is named" "owned by T3 thread t-mog"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3WT="$(dirname "$P_WT")/.t3/worktrees/proj"
+mkdir -p "$MOG_T3WT"
+git -C "$P_REPO" worktree move "$P_WT" "$MOG_T3WT/wt" || fail "13521: setup: worktree move"
+P_WT="$MOG_T3WT/wt"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a tree in T3's folder with no table → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a tree in T3's folder was removed without a table"; fi
+assert_err_has "13521: the missing table is said" "the T3 threads cannot be read"
+rm -rf "$MOG_T3"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf '.codex/\n' >> "$P_REPO/.git/info/exclude"
+git -C "$P_WT" check-ignore -q .codex/config.toml || fail "13521: setup: git does not ignore .codex/ in the fixture"
+mkdir -p "$P_WT/.codex"; printf 'mine\n' > "$P_WT/.codex/config.toml"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .codex/config.toml → kept, exit 0"
+if [ -f "$P_WT/.codex/config.toml" ]; then pass; else fail "13521: an ignored .codex/config.toml was removed"; fi
+assert_err_has "13521: the .codex folder is named" "first: .codex/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged from inside the worktree → deferred, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed"; fi
 assert_audit_has "11j: audit records the deferral" "prune=own-cwd-deferred"
 assert_err_has "11j2: hint says the worktree was kept" "KEPT worktree '$P_WT'"
 assert_err_has "11j2: hint says why (the merge ran from inside it)" "merge ran from inside it"
-assert_err_has "11j2: hint carries the prune command" "git -C '$P_REPO' worktree remove '$P_WT' && git -C '$P_REPO' branch -D 'feat/mog-prune'"
+assert_err_has "11j2: hint names the one worktree and who removes it" "Its maker removes this one worktree: '$P_WT'"
+if grep -qF 'worktree remove' <<< "$LAST_ERR"; then fail "11j2: hint still names a removal by hand (err: $LAST_ERR)"; else pass; fi
 if [ "$(grep -cF 'KEPT worktree' <<< "$LAST_ERR")" = "1" ]; then pass; else fail "11j2: expected exactly one keep hint (err: $LAST_ERR)"; fi
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
@@ -2141,9 +2205,9 @@ cat > "$shimdir/git" <<GITSHIM
 REAL_GIT="$REAL_GIT"
 P_REPO_NORM="$P_REPO_NORM"
 P_WT_NORM="$P_WT_NORM"
-if [ "\$1" = "-C" ] && [ "\$3" = "worktree" ] && [ "\$4" = "remove" ]; then
+if [ "\$1" = "-C" ] && [ "\$5" = "worktree" ] && [ "\$6" = "remove" ]; then
     c2=\$(cd "\$2" 2>/dev/null && pwd -P) || c2="\$2"
-    c5=\$(cd "\$5" 2>/dev/null && pwd -P) || c5="\$5"
+    c5=\$(cd "\$7" 2>/dev/null && pwd -P) || c5="\$7"
     if [ "\$c2" = "\$P_REPO_NORM" ] && [ "\$c5" = "\$P_WT_NORM" ]; then
         # Reproduce the MEASURED wreck: contents + .git gone,
         # admin row pruned away, empty directory left, non-zero exit.
