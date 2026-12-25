@@ -2,22 +2,45 @@
 # evidence: himmel-secrets refuses to store when it is run with a made-up HOME and writes nothing, keeps a replaced value, and restore brings that value back
 # verify: feature
 # mutate: scripts/lib/himmel-secrets::_hs_die "not storing $1
-# not-shown: the real store of each system, which a stand-in replaces here (https://github.com/yotamleo-org/Himmel)
+# not-shown: the Linux store, which the suites cover with stand-ins, and a real Mac store (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-suite=scripts/lib/test-secrets-refusal.sh
-[ -f "$suite" ] || fail "no refusal test at this ref"
+tree="$PWD"
+HS="$tree/scripts/lib/himmel-secrets"
+[ -f "$HS" ] || fail "no himmel-secrets at this ref"
 
-out="$(bash "$suite" 2>&1)"; rc=$?
-printf '%s\n' "$out"
-[ "$rc" -eq 0 ] || fail "the test is red"
-for row in "PASS refused under a made-up HOME, nothing written" \
-    "PASS the account's own store goes through" \
-    "PASS the replaced value is kept and restore brings it back"; do
-    printf '%s\n' "$out" | grep -qxF -- "$row" || fail "row missing: $row"
-done
+unset NODE_ENV HIMMEL_TEST_FIXTURE HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS CLAUDECODE
+TMP="$(mktemp -d "${TMPDIR:?}/ev-13871.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=scripts/lib/fixtures/security-stub.sh
+. "$tree/scripts/lib/fixtures/security-stub.sh" || fail "no stand-in"
+export PATH="$SBIN:$PATH" HIMMEL_CONFIG_DIR="$TMP/conf" HOME="$TMP/home"
+mkdir -p "$HOME/Library/Keychains" "$TMP/work" || fail "fixture"
+: > "$HOME/Library/Keychains/login.keychain-db"
+cd "$TMP/work" || fail "no work folder"
+
+seed() { sreset; printf 'himmel\tEV_13871\tfake-old\n' > "$SSTUB_STORE"; }
+held() { grep -c "^$1	EV_13871	$2\$" "$SSTUB_STORE"; }
+put() { printf 'fake-new' | env "$@" bash "$HS" put --stdin EV_13871 2>&1; }
+
+seed
+out="$(put HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$SBIN")"; rc=$?
+echo "1. a store under a made-up HOME: exit $rc"
+[ "$(held himmel fake-old)" -eq 1 ] || fail "it stored under a made-up HOME"
+[ "$rc" -eq 2 ] || fail "exit $rc, want 2"
+case "$out" in *"this looks like a test run"*) ;; *) fail "the refusal gives no reason" ;; esac
+
+seed
+put HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS= >/dev/null; rc=$?
+echo "2. the same call where the stand-in is not marked as real: exit $rc"
+[ "$rc" -eq 0 ] && [ "$(held himmel fake-new)" -eq 1 ] || fail "the store was refused"
+[ "$(held himmel-previous fake-old)" -eq 1 ] || fail "the old value was not kept"
+
+bash "$HS" restore EV_13871 >/dev/null 2>&1; rc=$?
+echo "3. restore: exit $rc"
+[ "$rc" -eq 0 ] && [ "$(held himmel fake-old)" -eq 1 ] || fail "restore did not bring the old value back"
 
 echo "EVIDENCE-CLAIM holds"
