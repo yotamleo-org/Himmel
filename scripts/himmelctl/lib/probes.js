@@ -211,6 +211,14 @@ function parseDotEnv(raw) {
 const STATUSLINE_COMMAND_RE = /^(\S+)\s+"([^"]+)"$/;
 const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| true$/;
 
+const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
+
+function isOtherHimmelStatusLine(script, ctx) {
+  if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
+  const current = path.join(ctx.repoRoot, 'marketplace', 'plugins', 'claude-hud', 'dist', 'index.js');
+  return fs.existsSync(current) && fs.realpathSync(script) !== fs.realpathSync(current);
+}
+
 function verifyStatusLineCommand(command, ctx) {
   if (typeof command !== 'string') return 'no usable command';
   const g = command.trim().match(STATUSLINE_GUARDED_RE);
@@ -224,6 +232,7 @@ function verifyStatusLineCommand(command, ctx) {
   const resolved = path.isAbsolute(scriptPath) ? scriptPath : path.resolve(ctx.repoRoot, scriptPath);
   const usable = isUsableFile(resolved, { execCheck: false });
   if (!usable.ok) problems.push(`script '${resolved}' ${usable.reason}`);
+  else if (isOtherHimmelStatusLine(resolved, ctx)) problems.push(`script '${resolved}' is an older bar or another himmel copy's`);
   return problems.length > 0 ? problems.join('; ') : null;
 }
 
