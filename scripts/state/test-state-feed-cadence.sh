@@ -149,6 +149,11 @@ printf 'echo "Usage: state-feed-cadence.sh <run|arm>" >&2\nexit 1\n' >"$TMP/oldr
 cp "$TMP/tab" "$TMP/tab.before"
 STATE_FEED_ROOT="$TMP/oldroot" bash "$CAD" arm --force >"$TMP/old.out" 2>&1; rc=$?
 check "arm refuses a checkout whose script does not know run-checks" '[ "$rc" = 2 ] && grep -q "does not know run-checks" "$TMP/old.out" && cmp -s "$TMP/tab" "$TMP/tab.before"'
+sed '/# HIMMEL-StateChores/s/^/#2520# /' "$TMP/tab" >"$TMP/tab.paused"; cp "$TMP/tab.paused" "$TMP/tab"
+bash "$CAD" arm --force >"$TMP/paused.out" 2>&1; rc=$?
+check "arm --force leaves a paused job paused" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-StateChores" "$TMP/tab")" = 1 ] && grep -q "^#2520# .*# HIMMEL-StateChores" "$TMP/tab" && grep -q "HIMMEL-StateChores is paused" "$TMP/paused.out"'
+bash "$CAD" status >"$TMP/st4.out" 2>&1
+check "status says paused" 'grep -q "^paused     HIMMEL-StateChores" "$TMP/st4.out"'
 bash "$CAD" disarm --dry-run >/dev/null 2>&1; rc=$?
 check "disarm --dry-run keeps the entry" '[ "$rc" = 0 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
