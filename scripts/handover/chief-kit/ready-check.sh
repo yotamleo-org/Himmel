@@ -628,29 +628,10 @@ fi
 RESULT=0
 mark_fail() { RESULT=1; }
 PRF_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every pr_files call below  # prim-ok: ready-check sources no prim.sh
-prf_fetch() {
-    local meta count rows listed
-    local q='"\(.head.sha) \(.changed_files)"'
-    meta=$("$GH" api "repos/$owner/$repo/pulls/$PR" --jq "$q" 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1
-    [ "${meta%% *}" = "$SHA" ] || return 1
-    count=${meta#* }
-    case "$count" in ''|*[!0-9]*) return 1 ;; esac
-    "$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" \
-        --jq '.[] | {filename, previous_filename, status, patch} | @json' > "$PRF_DIR/files" 2>/dev/null || return 1  # swallow-ok: a failed or partial listing returns 1
-    rows=$(jq -r '.filename' "$PRF_DIR/files") || return 1
-    listed=0
-    if [ -n "$rows" ]; then
-        listed=$(printf '%s\n' "$rows" | LC_ALL=C sort -u | wc -l | tr -d ' ')
-        [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -lt 3000 ] || return 1
-    fi
-    [ "$listed" -eq "$count" ] || return 1
-    meta=$("$GH" api "repos/$owner/$repo/pulls/$PR" --jq "$q" 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1
-    [ "${meta%% *}" = "$SHA" ]
-}
 pr_files() {
     [ -n "$PRF_DIR" ] || return 1
     if [ ! -e "$PRF_DIR/rc" ]; then
-        if prf_fetch; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
+        if GH_CMD="$GH" bash "$SELF_DIR/../../lib/gh-pr-snapshot.sh" --files "$nwo" "$PR" "$SHA" > "$PRF_DIR/files"; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
     fi
     [ "$(cat "$PRF_DIR/rc" 2>/dev/null)" = 0 ] || return 1  # swallow-ok: an unreadable marker reads as failed
     jq -r "$1" "$PRF_DIR/files"
