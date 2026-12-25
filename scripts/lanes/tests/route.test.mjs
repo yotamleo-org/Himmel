@@ -11,6 +11,8 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
 import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
+import { resolveModel } from '../route.mjs';
+import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
 process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
@@ -2346,4 +2348,13 @@ test('the enrichment script default Claude model is the one the pending row keep
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
   assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+});
+
+test('an older Claude model is no live lane: it cannot be dispatched, and its judge verdicts still have a class', () => {
+  for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
+    for (const chain of ['impl', 'think', 'chief', 'helper']) {
+      assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, effort: 'medium', named: true }).refusal, `${id} on ${chain}`);
+    }
+    assert.equal(effectiveJudgeClass('anthropic', id, 'high', REGISTRY), modelClass);
+  }
 });
