@@ -157,14 +157,15 @@ function loadSessions(file: string, t: number): Map<string, Session> {
 export function createAuth(path: string, now: () => number, env: Env = process.env, file: string | null = null) {
   const sessions = file ? loadSessions(file, now()) : new Map<string, Session>();
   let saved = now();
-  const save = () => {
-    if (!file) return;
-    try { writePrivateFile(file, JSON.stringify(Object.fromEntries(sessions))); saved = now(); } catch (e) {
+  /** False when the old file is still there, so that a restart would bring back a session that ended. */
+  const save = (): boolean => {
+    if (!file) return true;
+    try { writePrivateFile(file, JSON.stringify(Object.fromEntries(sessions))); saved = now(); return true; } catch (e) {
       console.error(`himmelctl: ui: the sessions could not be kept: ${(e as Error).message}`);
-      try { unlinkSync(file); } catch { }
+      try { unlinkSync(file); return true; } catch (gone) { return (gone as NodeJS.ErrnoException).code === "ENOENT"; }
     }
   };
-  const end = (key: string) => { if (sessions.delete(key)) save(); };
+  const end = (key: string) => !sessions.delete(key) || save();
   let fails: number[] = [];
   return {
     login(user: unknown, password: unknown): LoginResult {
@@ -197,9 +198,9 @@ export function createAuth(path: string, now: () => number, env: Env = process.e
       if (t - saved >= SAVE_EVERY_MS) save();
       return id;
     },
-    logout(cookie: string | null): void {
+    logout(cookie: string | null): boolean {
       const id = sessionId(cookie);
-      if (id) end(sha(id));
+      return !id || end(sha(id));
     },
   };
 }

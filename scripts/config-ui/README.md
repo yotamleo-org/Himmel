@@ -513,7 +513,9 @@ and removed; a symlink or a file others can read is refused.
 `POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie. A session
 ends after 12 hours without use, and 7 days after the login at the latest. An open page reads the server by itself,
 and that counts as use. The always-on service keeps its sessions in `~/.himmel/state/ui-sessions` (mode 600), so a restart does not
-log you out. The file holds a hash of each cookie and never a value that logs somebody in; a symlink, a file others can
+log you out; the last use is written at most every ten minutes, so after a restart the 12 hours can end that much sooner. One
+always-on service per home folder: two would not hear of each other's log outs. `POST /api/logout` answers 500 when the file can be
+neither written nor removed. The file holds a hash of each cookie and never a value that logs somebody in; a symlink, a file others can
 read or a damaged file is refused, and everybody logs in again. Other servers hold sessions in memory. Setting the login again ends
 every session. After five failed logins in 15 minutes every login
 gets 429 with `Retry-After`, even one with the right password. The limit is global because every client
