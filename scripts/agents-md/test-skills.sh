@@ -623,6 +623,10 @@ g --write
 file_has "$F/.agents/skills/pl/SKILL.md" '`${CLAUDE_PLUGIN_ROOT}` is `marketplace/plugins/p`' "T18 a plugin row names its plugin folder"
 file_lacks "$F/.agents/skills/plain/SKILL.md" 'CLAUDE_PLUGIN_ROOT}` is' "T18 a project row has no plugin line"
 
+printf '\nT19 the stub names Antigravity tools\n'
+file_has "$F/.agents/skills/plain/SKILL.md" '`read_file`/`edit_file`/`write_file`/`run_command`' "T19 the stub maps the file and shell tools"
+file_has "$F/.agents/skills/plain/SKILL.md" 'a worker asks its chief, never the user' "T19 a worker's question goes to its chief"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -eq 0 ]; then
     echo ok

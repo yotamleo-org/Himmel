@@ -9,5 +9,5 @@ This skill's steps are in `.claude/skills/writing-for-agents/SKILL.md`, a path f
 - The arguments placeholder in its steps stands for the text the user gave after the skill's name.
 - A line that holds `!` followed by a backticked command is context Claude Code ran before the steps: run that command yourself first.
 - `run_in_background: true` means start the command as a background job and wait for it to finish.
-- A step that needs a Claude Code tool you do not have (Agent, Skill, AskUserQuestion, TaskStop, SendMessage) is done another way: ask the question in plain text, or do the step yourself. Never skip a check or gate the step runs.
+- A step may name a Claude Code tool you do not have. Antigravity: `Read`/`Edit`/`Write`/`Bash` are `read_file`/`edit_file`/`write_file`/`run_command`, `Agent` is `invoke_subagent`, `TaskStop` is `manage_task`. Otherwise do the step yourself. For `AskUserQuestion`, a worker asks its chief, never the user; any other session asks in plain text. Never skip a check or gate the step runs.
 - `$CLAUDE_PROJECT_DIR` is the repository root. `$HIMMEL_REPO` is the himmel primary checkout; a step that needs it set and finds it unset stops as that step says.
