@@ -14,65 +14,68 @@ mkdir -p "$wt" || exit 2
 printf '#!/usr/bin/env bash\nexit 0\n' >"$w/quiet"
 cat >"$w/sleeps" <<'SH'
 #!/usr/bin/env bash
-echo $$ > "$EV/pid"
+echo $$ > "$STOP_ROW/pid"
 exec sleep 60
 SH
 cat >"$w/ends" <<'SH'
 #!/usr/bin/env bash
-echo $$ > "$EV/pid"
-: > "$EV/arm"
+echo $$ > "$STOP_ROW/pid"
+: > "$STOP_ROW/arm"
 SH
-cat >"$w/early" <<'SH'
-trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$EV/held" ]; then
-    while [ ! -s "$EV/pid" ]; do sleep 0.05; done
-    : > "$EV/held"
-    while [ ! -e "$EV/sent" ]; do sleep 0.05; done
+cat >"$w/early.sh" <<'SH'
+trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
+    n=0; while [ ! -s "$STOP_ROW/pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
+    : > "$STOP_ROW/held"
+    n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 fi' DEBUG
 SH
-cat >"$w/late" <<'SH'
+cat >"$w/late.sh" <<'SH'
 trap() {
-    if [ -z "$1" ] && [ -e "$EV/arm" ] && [ ! -e "$EV/held" ]; then
-        : > "$EV/held"
-        while [ ! -e "$EV/sent" ]; do sleep 0.05; done
+    if [ -z "$1" ] && [ -e "$STOP_ROW/arm" ] && [ ! -e "$STOP_ROW/held" ]; then
+        : > "$STOP_ROW/held"
+        n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
     fi
     builtin trap "$@"
 }
 SH
 chmod +x "$w/quiet" "$w/sleeps" "$w/ends"
 
-bad=0
-exec 2>/dev/null
-stop_at() {
-    local moment="$1" codex="$2" pid rc i=0 state=ended open
-    export EV="$w/$moment"
-    mkdir -p "$EV/jobs" || exit 2
-    setsid env BASH_ENV="$w/$moment" HOME="$EV" TMPDIR="$EV" CODEX_EXEC_TIMEOUT=20 CODEX_BIN="$codex" CODEX_HOOK_TRUST_CHECK="$w/quiet" CODEX_REAP_HELPER="$w/quiet" \
-        CODEX_JOBS_DIR="$EV/jobs" HIMMEL_FLOW_RUNS_LEDGER="$EV/ledger" \
-        bash scripts/codex/dispatch-codex-exec.sh --worktree "$wt" --model stub-model do-it >"$EV/out" 2>&1 </dev/null &
-    pid=$!
-    while [ ! -e "$EV/held" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
-    if [ ! -e "$EV/held" ]; then
-        echo "Setup failed: the launcher was never held at the $moment moment"
-        kill -KILL -- "-$pid" 2>/dev/null
-        exit 2
-    fi
-    kill -TERM "$pid"
-    : >"$EV/sent"
-    wait "$pid" 2>/dev/null
-    rc=$?
-    if kill -0 "$(cat "$EV/pid")" 2>/dev/null; then
-        state=running
-        kill -KILL "$(cat "$EV/pid")" 2>/dev/null
-    fi
-    open="$(find "$EV/jobs" -maxdepth 1 -name '*.json' | wc -l | tr -d ' ')"
-    echo "Stopped at the $moment moment: exit $rc, Codex stub $state, jobs still open $open"
-    [ "$rc" = 143 ] && [ "$state" = ended ] && [ "$open" = 0 ] || bad=$((bad + 1))
-}
-stop_at early "$w/sleeps"
-stop_at late "$w/ends"
-if [ "$bad" = 0 ]; then
-    echo 'EVIDENCE-CLAIM holds'
-else
-    echo "EVIDENCE-CLAIM fails: $bad of 2 stopped lanes did not end cleanly"
-    exit 1
-fi
+cat >"$w/run.js" <<'JS'
+const { spawn } = require("child_process");
+const fs = require("fs"), path = require("path");
+const [root, wt] = process.argv.slice(2);
+const nap = ms => new Promise(done => setTimeout(done, ms));
+const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
+const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+(async () => {
+  let failed = 0;
+  for (const [moment, codex, hold] of [["early", "sleeps", "early.sh"], ["late", "ends", "late.sh"]]) {
+    const dir = path.join(root, moment), jobs = path.join(dir, "jobs");
+    fs.mkdirSync(jobs, { recursive: true });
+    const out = fs.openSync(path.join(dir, "out"), "w");
+    const child = spawn("bash", ["scripts/codex/dispatch-codex-exec.sh", "--worktree", wt, "--model", "stub-model", "do-it"], {
+      detached: true, stdio: ["ignore", out, out],
+      env: { ...process.env, HOME: dir, STOP_ROW: dir, BASH_ENV: path.join(root, hold), CODEX_EXEC_TIMEOUT: "20",
+        CODEX_BIN: path.join(root, codex), CODEX_HOOK_TRUST_CHECK: path.join(root, "quiet"), CODEX_REAP_HELPER: path.join(root, "quiet"),
+        CODEX_JOBS_DIR: jobs, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
+    });
+    let rc;
+    child.on("exit", (code, sig) => { rc = sig || code; });
+    const held = await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) && rc === undefined;
+    try { process.kill(child.pid, "SIGTERM"); } catch {}
+    fs.writeFileSync(path.join(dir, "sent"), "");
+    await until(() => rc !== undefined, 30000);
+    const pid = Number(read(path.join(dir, "pid")));
+    const running = pid > 0 && alive(pid);
+    if (running) process.kill(pid, "SIGKILL");
+    try { process.kill(-child.pid, "SIGKILL"); } catch {}
+    const open = fs.readdirSync(jobs).filter(name => name.endsWith(".json")).length;
+    console.log(`Stopped at the ${moment} moment: held ${held ? "yes" : "no"}, exit ${rc}, Codex stub ${running ? "running" : "ended"}, jobs open ${open}`);
+    if (!held || rc !== 143 || running || open) failed++;
+  }
+  console.log(failed ? `EVIDENCE-CLAIM fails: ${failed} of 2 stopped lanes did not end cleanly` : "EVIDENCE-CLAIM holds");
+  process.exit(failed ? 1 : 0);
+})();
+JS
+node "$w/run.js" "$w" "$wt"
