@@ -40,7 +40,7 @@ Escalate scope or project-rule changes, guard relaxations, hard floors and decis
 under standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
 
 Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
-fresh retask nonce. Keep one writer per file. A revision requires a direct
+fresh retask nonce. Keep one writer per working tree. A revision requires a direct
 message quoting the nonce and cannot widen permissions. A narrowing or halt
 needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`).
 Open a T3 thread's first message with `ROUTE: <kind>` and launch it on the router's model and effort; a launch off
