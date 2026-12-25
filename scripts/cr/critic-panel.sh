@@ -1027,7 +1027,7 @@ if [ "$CHECK_MODE" = "1" ]; then
     const j = JSON.parse(fs.readFileSync(reg, "utf8"));
     const p = (j.panel || []).filter(r => r.slug && r.model);
     if (!p.length) throw new Error("no rows");
-    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "") + "\t" + (r.route_provider || r.provider || "-")).join("\n"));
+    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "-") + "\t" + (r.route_provider || r.provider || "-")).join("\n"));
   } catch (e) {
     process.exit(7);
   }
@@ -1050,6 +1050,7 @@ if [ "$CHECK_MODE" = "1" ]; then
     while IFS="	" read -r slug model tier row_provider; do
         [ -n "$slug" ] || continue
         [ "$row_provider" = "-" ] && row_provider=""
+        [ "$tier" = "-" ] && tier=""
         case "$row_provider" in
             openai-codex|claude-api|api|claude-subscription|subscription|gemini-api) _ck_launchable=1 ;;
             *) _ck_launchable=0 ;;

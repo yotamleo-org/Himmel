@@ -1855,6 +1855,10 @@ check "H8: exit 0" "$h8_rc" "0"
 check_contains "H8: a launcher that declines is skipped" "$(h8 5)" "row clrow: skipped (its launcher declined"
 check_contains "H8: a failing launcher is dead" "$(h8 1)" "row clrow: dead (rc=1)"
 check_contains "H8: a completed review with every citation dropped is alive" "$(h8 4)" "row clrow: ok"
+printf '%s' '{"panel":[{"slug":"clrow","model":"claude-x","provider":"claude-subscription","route_provider":"claude-subscription","effort":"medium"}]}' > "$tmp/h12.json"
+h12_out="$(H8_RC=0 CRITICS_JSON="$tmp/h12.json" CRITIC_FIRST_PASS="$tmp/h8-cfp.sh" bash "$PANEL" --check </dev/null 2>&1)"; h12_rc=$?
+check_contains "H12: a row with no tier keeps its provider" "$h12_out" "row clrow: ok"
+check "H12: and passes --check" "$h12_rc" "0"
 printf '%s' '{"panel":[{"slug":"paidgone","model":"vendor/x","provider":"openrouter","tier":"paid"}]}' > "$tmp/h10.json"
 h10_out="$(CRITICS_JSON="$tmp/h10.json" bash "$PANEL" --check </dev/null 2>&1)"; h10_rc=$?
 check_contains "H10: a paid row with no launcher is dead without --all-tiers" "$h10_out" "row paidgone: dead (no launcher"
