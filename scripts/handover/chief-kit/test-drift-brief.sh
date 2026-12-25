@@ -250,8 +250,8 @@ contains 'B3: the trust sentence names the trust paths' "$(line_of 'trust-review
 contains 'B3: the Writes note lets a Dependabot PR edit its own site files' "$(line_of '> **Writes note:**')" "site package files for the astro rows only, or as a Dependabot PR's own files"
 contains 'B3: hashes are regenerated' "$comb_text" 'gets its hashes regenerated'
 contains 'B3: a young security release gets an allow line' "$comb_text" 'line naming the advisory'
-contains 'B3: a landed PR is closed as superseded' "$comb_text" '--comment "Superseded by #'
-contains 'B3: a deferred PR is closed as deferred' "$comb_text" '--comment "Deferred: <reason>, tracked in <KEY>"'
+contains 'B3: a landed PR is closed as superseded' "$comb_text" '--replaced-by <merged pr>'
+contains 'B3: a deferred PR is closed as deferred' "$comb_text" '--reason "Deferred: <reason>, tracked in <KEY>"'
 contains 'B3: the deferral ticket is High or above' "$comb_text" 'High or above'
 mk_pr 22 'Bump a from 1 to 2' '' "$X_REQ" | prs_file
 comb '#22'
@@ -267,7 +267,7 @@ BUS=marketplace/plugins/himmel-bus/package.json
 comb '#31,#32' --key ACME-1
 same 'B5: the core-path PR is left out of the Dependabot block' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#32'
 case "$(writes_of)" in *himmel-bus*) fail 'B5: a core path is in Writes' ;; *"$X_REQ"*) pass 'B5: no core path in Writes' ;; *) fail "B5: no Writes line ($comb_err)" ;; esac
-not_contains 'B5: no close line for it' "$comb_text" 'gh pr close 31'
+not_contains 'B5: no close line for it' "$comb_text" 'pr-close.sh close 31'
 contains 'B5: stderr names the core path' "$comb_err" "drift-brief: PR #31 touches core path $BUS: route it apart"
 contains 'B5: the NOT-in-scope line names it' "$(line_of '> NOT in scope:')" '#31'
 lint_err="$(keyed_lint "$comb_brief")" && pass 'B5: the brief without it passes brief-lint.sh' || fail "B5: brief-lint refused: $lint_err"
