@@ -46,6 +46,7 @@ case "${1:-}" in
         else
             rm -f "$dir/live" || die "cannot remove the old live list"
         fi
+        [ -f "$dir/himmel" ] || die "it was switched off meanwhile, so it is off"
         echo "phase program: on, $3" ;;
     off)
         [ $# -eq 1 ] || usage

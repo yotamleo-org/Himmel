@@ -95,8 +95,8 @@ run
 rc=$?
 if [ "$rc" = 2 ]; then ok "wrapper killed by a signal: refused"; else bad "wrapper killed: rc=$rc"; fi
 jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \\|\\| exit 2$"; "")' "$STORED" > "$TMP/open.json"
-if cmp -s "$TMP/open.json" "$STORED"; then
-  bad "the entry does not end with || exit 2"
+if [ ! -s "$TMP/open.json" ] || cmp -s "$TMP/open.json" "$STORED"; then
+  bad "no table without || exit 2 could be made"
 elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/open.json" >/dev/null 2>&1; then
   bad "the wirer accepts an entry before a command without || exit 2"
 else

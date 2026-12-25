@@ -120,6 +120,14 @@ check "after off: today's command runs" "$(today_runs)" "today"
 cmd off
 check "off twice: exit 0" "$rc" "0"
 
+mkdir -p "$tmp/off-between"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) bash -p "%s" off > /dev/null 2>&1 ;; esac\n' "$(command -v mv)" "$CMD" > "$tmp/off-between/mv"
+chmod 755 "$tmp/off-between/mv"
+check "off in the middle of on: on says that it is off" "$(PATH="$tmp/off-between:$PATH" bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$? $(place_state)")" "phase program: it was switched off meanwhile, so it is off
+rc=1 absent"
+cmd off
+
 write_pin "$zeros"
 cmd on "$built" "$digest"
 check "the pin file names another program: refused" "$rc" "1"
