@@ -78,10 +78,12 @@ runs two fleet admissions and each can wait its turn for the admission lock, for
 with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
 report a worker as running until it confirms.
 
-`headed-arm.sh` still refuses a launch whose `Writes:` overlap a live hold,
-unless the holds `OFF` file is set: it exits 2, writes the holder line and the
-grant text to the worker log, and appends a `BLOCKED launch` bullet to the
-brief.
+**The code does not follow that rule in one place yet.** `headed-arm.sh` still
+refuses a launch whose `Writes:` overlap a live hold, unless the holds `OFF`
+file is set (`holds.py off --reason <text>` writes it): it exits 2, writes the
+holder line and the grant text to the worker log, and appends a `BLOCKED launch`
+bullet to the brief. Treat that refusal as the code lagging the rule, not as a
+reason to wait.
 
 Two rules govern the fan-out. **A shared file never holds work back:** two
 workers in separate worktrees may write the same file; `next-dispatchable.sh`
