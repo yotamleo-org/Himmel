@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
-# Commits THROUGH pre-commit, never --no-verify, so the gitleaks and secret hooks block a key before it is committed or pushed.
+# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit and alarmed on every run.
 # Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
@@ -8,9 +8,18 @@ log() { echo "[vault-autosync] $*"; }
 
 _stall_file=""
 _reason_file=""
+_held_names=""
+_held_first=""
 _stall_clear() {
   [ -z "$_stall_file" ] || rm -f "$_stall_file"
   [ -z "$_reason_file" ] || rm -f "$_reason_file"
+}
+_settle() {
+  _stall_clear
+  [ -n "$_held_names" ] || return 0
+  [ -z "$_reason_file" ] || printf 'gitleaks:%s\n' "$_held_first" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
+  _send_alert "vault-autosync STALL: the secret scan refused these files in $REPO_ROOT, so they are left out of the commit and not backed up: $_held_names"
+  return 0
 }
 
 _refused_files() {
@@ -101,6 +110,57 @@ _unstage_pr_lane() {
   fi
   rm -f "$list"
   return "$rc"
+}
+_scan_staged() {
+  gitleaks git --pre-commit --staged --redact --no-banner --log-level error --exit-code 77 \
+    --report-format template --report-template "$1/template" --report-path "$1/report" >/dev/null 2>&1
+}
+_listed() {
+  local want="$1" item
+  shift
+  for item in "$@"; do [ "$item" != "$want" ] || return 0; done
+  return 1
+}
+_hold_refused() {
+  local dir
+  command -v gitleaks >/dev/null 2>&1 || return 1
+  dir="$(git rev-parse --absolute-git-dir)/vault-autosync-scan" || return 1
+  rm -rf "$dir" && mkdir "$dir" || return 1
+  if _unstage_refused "$dir"; then
+    rm -rf "$dir"
+    return 0
+  fi
+  rm -rf "$dir"
+  return 1
+}
+_unstage_refused() {
+  local dir="$1" rc=0 f="" st p q
+  local -a refused=() matched=() held=()
+  printf '%s' '{{range .}}{{.File}}{{"\x00"}}{{end}}' >"$dir/template" || return 1
+  _scan_staged "$dir" || rc=$?
+  [ "$rc" -eq 77 ] || return 1
+  while IFS= read -r -d '' f; do refused+=("$f"); done <"$dir/report"
+  [ -z "$f" ] && [ "${#refused[@]}" -gt 0 ] || return 1
+  git diff --cached --name-status -M -z >"$dir/staged" || return 1
+  while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+    q=""
+    case "$st" in R*) IFS= read -r -d '' q ;; esac
+    f="${q:-$p}"
+    _listed "$f" "${refused[@]}" || continue
+    matched+=("$f")
+    for f in "$p" ${q:+"$q"}; do
+      held+=("$f")
+      [ -n "$_held_first" ] || _held_first="$f"
+      case "$f" in *[[:cntrl:]]*) f="$(printf '%q' "$f")" ;; esac
+      _held_names="${_held_names:+$_held_names, }$f"
+    done
+  done <"$dir/staged"
+  for f in "${refused[@]}"; do
+    _listed "$f" ${matched[@]+"${matched[@]}"} || return 1
+  done
+  printf '%s\0' "${held[@]}" >"$dir/held" &&
+    git --literal-pathspecs reset -q --pathspec-from-file="$dir/held" --pathspec-file-nul || return 1
+  _scan_staged "$dir"
 }
 _stage_all() { git add -A && _unstage_pr_lane; }
 _nothing_staged() { git diff --cached --quiet; }
@@ -251,7 +311,7 @@ _push() {
 }
 
 _done_nothing_to_commit() {
-  _stall_clear
+  _settle
   log "$1"
   [ -f "$_push_file" ] || exit 0
   local branch rc=0
@@ -347,6 +407,12 @@ if ! _commit; then
       fi
       ! _commit || _blocked=0
     fi
+    if [ "$_blocked" = 1 ] && _hold_refused; then
+      if _nothing_staged; then
+        _done_nothing_to_commit "nothing to commit beside the files the secret scan refused."
+      fi
+      ! _commit || _blocked=0
+    fi
     if [ "$_blocked" = 1 ]; then
       log "commit BLOCKED by pre-commit (secret detected, or a hook keeps modifying files) — NOT pushing." >&2
       _stall_reason "$_commit_out"
@@ -355,7 +421,7 @@ if ! _commit; then
     fi
   fi
 fi
-_stall_clear
+_settle
 log "committed."
 
 _push

@@ -8,6 +8,12 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.158] — 2026-12-26
+
+### Fixed
+- One file the secret scan refuses no longer stops the whole autosync. `scripts/vault-autosync.sh` leaves the files the scan names unstaged (both sides of a rename), scans the rest again, commits and pushes it, and alerts through `LUNA_VAULT_ALERT_CMD` on every run until those files get in. A scan that cannot run, or whose report cannot be read, commits nothing.
+- `.gitleaks.toml` allows a bare ticket number (capital letters, a hyphen, digits). The same number with anything added is still scanned.
+
 ## [0.4.157] — 2026-12-16
 
 ### Added

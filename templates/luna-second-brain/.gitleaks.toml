@@ -51,4 +51,5 @@ regexes = [
   # owed.jsonl close rows: `"key":"decision-1064"`. The field name `key` plus a
   # hyphenated id trips generic-api-key on entropy. Digits-only shape, anchored.
   '''^decision-[0-9]+$''',
+  '''^[A-Z]{2,8}-[0-9]{1,6}$''',
 ]

@@ -503,6 +503,138 @@ for p in "notes/Preferences.md" "Local State.md" "notes/Default.md" "daily-journ
   if git -C "$G" check-ignore -q -- "$p"; then fail "S13 note kept: $p" "ignored"; else pass "S13 note kept: $p"; fi
 done
 
+mkscan() {
+  FV="$TMP/$1/vault"
+  FB="$TMP/$1/bare.git"
+  mkdir -p "$TMP/$1"
+  git init -q -b main "$FV"
+  git init -q --bare -b main "$FB"
+  git -C "$FV" remote add origin "$FB"
+  cp "$HERE/../.gitleaks.toml" "$FV/"
+  cat >"$FV/.pre-commit-config.yaml" <<'EOF'
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks git --pre-commit --staged --redact --verbose --no-banner
+        language: system
+        pass_filenames: false
+EOF
+  printf 'seed\n' >"$FV/seed.md"
+  printf 'clean\n' >"$FV/tracked.md"
+  seq 1 40 >"$FV/moving.md"
+  git -C "$FV" add -A
+  git -C "$FV" commit -q -m seed --no-verify
+  git -C "$FV" push -q origin main
+  (cd "$FV" && pre-commit install >/dev/null 2>&1)
+}
+fv_head() { git -C "$FV" rev-parse HEAD; }
+fv_ever() { git -C "$FV" log --all --format= --name-only -- "$1"; }
+fv_has_text() { git -C "$FV" log --all -p | grep -c -F -- "$1"; }
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "SKIP S27-S34 — gitleaks not on PATH"
+else
+  tok="$(printf 'gh%s_%s' p aK3dLm9QpR2sT5vW8xY1zB4cE6fG7hJ0nMqU)"
+  gen="$(printf '%s%s' q8Zr2LmX9vTb w3Kd7NpF5sHj)"
+  tk="$(printf '%s-%s' QWERTZ 130579)"
+  leak='réfusé note.md'
+
+  mkscan s27
+  for i in 1 2 3 4 5 6 7 8 9; do printf 'note %s\n' "$i" >"$FV/n$i.md"; done
+  printf 'x %s\n' "$tok" >"$FV/$leak"
+  before="$(alert_count)"
+  fx_sync
+  assert_eq "S27 the other nine files are committed" "9" "$(git -C "$FV" ls-files 'n[1-9].md' | wc -l | tr -d ' ')"
+  assert_eq "S27b and pushed" "yes" "$(fx_synced)"
+  assert_eq "S27c the refused file is in no commit" "" "$(fv_ever "$leak")"
+  assert_eq "S27d it stays, unstaged" "??" "$(git -C "$FV" -c core.quotePath=false status --porcelain | cut -c1-2)"
+  assert_eq "S27e and unchanged" "x $tok" "$(cat "$FV/$leak")"
+  assert_eq "S27f one alarm, at once" "$((before + 1))" "$(alert_count)"
+  assert_has "S27g which names the file" "$leak" "$(tail -n 1 "$ALERTS")"
+  assert_eq "S27h the reason file names it" "gitleaks:" "$(head -c 9 "$FV/.git/vault-autosync-reason")"
+  assert_eq "S27i no stall episode is open" "no" "$([ -e "$FV/.git/vault-autosync-stall" ] && echo yes || echo no)"
+
+  head_before="$(fv_head)"
+  fx_sync
+  assert_eq "S28 the next run alarms again" "$((before + 2))" "$(alert_count)"
+  assert_eq "S28b and commits nothing" "$head_before" "$(fv_head)"
+
+  printf 'later\n' >"$FV/later.md"
+  fx_sync
+  assert_eq "S29 a later note is committed past the refused file" "later.md" "$(git -C "$FV" ls-files later.md)"
+  assert_eq "S29b and pushed" "yes" "$(fx_synced)"
+  assert_eq "S29c the alarm comes again" "$((before + 3))" "$(alert_count)"
+
+  printf 'x %s\n' "$tok" >>"$FV/tracked.md"
+  git -C "$FV" mv moving.md moved.md
+  printf 'x %s\n' "$tok" >>"$FV/moved.md"
+  printf 'more\n' >"$FV/more.md"
+  fx_sync
+  assert_eq "S30 a refused edit of a tracked file keeps the committed bytes" "clean" "$(git -C "$FV" show HEAD:tracked.md)"
+  assert_eq "S31 a refused rename commits neither the new name" "" "$(fv_ever moved.md)"
+  assert_eq "S31b nor the deletion of the old one" "moving.md" "$(git -C "$FV" ls-tree --name-only HEAD moving.md)"
+  assert_eq "S31c the note beside them is committed" "more.md" "$(git -C "$FV" ls-files more.md)"
+  amsg="$(tail -n 1 "$ALERTS")"
+  assert_has "S31d the alarm names the tracked file" "tracked.md" "$amsg"
+  assert_has "S31e and the renamed one" "moved.md" "$amsg"
+  assert_eq "S31f no commit holds the secret" "0" "$(fv_has_text "$tok")"
+
+  rm -f "$FV/$leak"
+  printf 'clean again\n' >"$FV/tracked.md"
+  printf 'moved\n' >"$FV/moved.md"
+  before="$(alert_count)"
+  fx_sync
+  assert_eq "S32 once fixed they are committed" "" "$(git -C "$FV" status --porcelain)"
+  assert_eq "S32b and pushed" "yes" "$(fx_synced)"
+  assert_eq "S32c no further alarm" "$before" "$(alert_count)"
+  assert_eq "S32d the reason file is gone" "no" "$([ -e "$FV/.git/vault-autosync-reason" ] && echo yes || echo no)"
+
+  mkscan s33
+  printf 'api_key = %s\n' "$tk" >"$FV/ticket.md"
+  fx_sync
+  assert_eq "S33 a bare ticket number passes the scan" "ticket.md" "$(git -C "$FV" ls-files ticket.md)"
+  printf 'api_key = %s-%s\n' "$tk" "$gen" >"$FV/tail.md"
+  printf '%s\napi_key = %s\n' "$tk" "$gen" >"$FV/beside.md"
+  fx_sync
+  assert_eq "S33b a ticket number with a secret-like tail is refused" "" "$(fv_ever tail.md)"
+  assert_eq "S33c a key beside a ticket number is refused" "" "$(fv_ever beside.md)"
+  assert_has "S33d and both are named" "beside.md, tail.md" "$(tail -n 1 "$ALERTS")"
+
+  mkdir -p "$TMP/stub"
+  cat >"$TMP/stub/gitleaks" <<EOF
+#!/usr/bin/env bash
+rep=""
+while [ \$# -gt 0 ]; do
+  [ "\$1" != --report-path ] || rep="\$2"
+  shift
+done
+[ -n "\$rep" ] || exit 1
+case "\$(cat "$TMP/stub/mode")" in
+  broken) exit 2 ;;
+  empty) : >"\$rep" ;;
+  cut) printf 'a.md' >"\$rep" ;;
+  foreign) printf 'nowhere.md\0' >"\$rep" ;;
+  again) printf 'a.md\0' >"\$rep" ;;
+esac
+exit 77
+EOF
+  chmod +x "$TMP/stub/gitleaks"
+  mkscan s34
+  printf 'a\n' >"$FV/a.md"
+  printf 'b\n' >"$FV/b.md"
+  head_before="$(fv_head)"
+  for mode in broken empty cut foreign again; do
+    printf '%s\n' "$mode" >"$TMP/stub/mode"
+    PATH="$TMP/stub:$PATH" fx_sync
+    assert_eq "S34 scan report '$mode': the run fails" "1" "$?"
+    assert_eq "S34b scan report '$mode': nothing is committed" "$head_before" "$(fv_head)"
+  done
+  fx_sync
+  assert_eq "S34c control: the same files commit under the real scan" "" "$(git -C "$FV" status --porcelain)"
+fi
+
 echo "----"
 if [ "$FAILED" -eq 0 ]; then
   echo "PASS: vault-autosync-stall ($0)"
