@@ -15,7 +15,6 @@ give_up() {
 [ -n "$today" ] || give_up "usage: phase-entry.sh <event> <name> <limit-seconds> <command>"
 
 bin=${HOME:-}/.himmel/phase/himmel
-call=''
 
 pinned_events='PreToolUse PermissionRequest UserPromptSubmit'
 work=${HOME:-}/.himmel/phase/.call.$$.$RANDOM$RANDOM
@@ -105,32 +104,40 @@ live_line() {
     [ -n "$listed" ] || return 1
 }
 
+log_fault() {
+    local dir="${HOME:-}/.himmel/log" log session='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
+    log="$dir/fallback.log"
+    [[ $(cat <&3) =~ $pattern ]] && session=${BASH_REMATCH[1]}
+    mkdir -p "$dir" || return 0
+    case "$1" in pin|pin-changed|list-behind) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
+    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
+}
+
 [ -e "$bin" ] || today_runs
 listed='' bad_list=''
 if ! chain; then
     live_line
     case $? in 0) ;; 1) today_runs ;; *) bad_list=1 ;; esac
 fi
-call=$(cat; printf x)
-call=${call%x}
+if ! mkdir -m 700 "$work" 2>/dev/null || ! (printf '%65536s' '' > "$work/in") 2>/dev/null; then
+    start 1 log_fault no-room - 3< /dev/null
+    today_runs
+fi
+if ! cat 2>/dev/null > "$work/in"; then
+    start 1 log_fault no-room - 3< /dev/null
+    today_runs < <(cat "$work/in"; cat)
+fi
 trap 'stop; give_up "interrupted"' HUP INT TERM
-
-log_fault() {
-    local dir="${HOME:-}/.himmel/log" log session='' pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,100})"'
-    log="$dir/fallback.log"
-    [[ $call =~ $pattern ]] && session=${BASH_REMATCH[1]}
-    mkdir -p "$dir" || return 0
-    case "$1" in pin|pin-changed|list-behind) [ -z "$session" ] || ! awk -v c="cause=$1" -v s="session=$session" '$4 == c && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0 ;; esac
-    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
-}
 
 run_today() {
     trap - HUP INT TERM
-    today_runs < <(printf '%s' "$call" 2>/dev/null)
+    today_runs < "$work/in"
 }
 
 fall_back() {
-    start 1 log_fault "$1" "$2"
+    local src=/dev/null
+    [ ! -f "$work/in" ] || src=$work/in
+    start 1 log_fault "$1" "$2" 3< "$src"
     run_today
 }
 
@@ -160,14 +167,16 @@ sha_of() {
     printf '%s' "${got%% *}"
 }
 
-check_blob() {
-    local check='' blob=''
-    if [ -n "$1" ] && IFS= read -r blob 2>/dev/null < "$1"; then printf '%s' "$blob"; return 0; fi
+kept_sums() {
+    local note=$1 index=$2 check='' blob=''
+    sums=''
+    if [ -n "$note" ] && IFS= read -r sums 2>/dev/null < "$note"; then return 0; fi
     IFS= read -r check 2>/dev/null < "$entry.checks" || [ -n "$check" ] || return 1
     case "$check" in ''|*/*) return 1 ;; esac
     blob=$(git hash-object --no-filters -- "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/$check") || return 1
-    [ -z "$1" ] || { printf '%s\n' "$blob" > "$work/blob" && mv -f "$work/blob" "$1"; } # prim-ok: the entry runs on machines with no shared lib loaded
-    printf '%s' "$blob"
+    [ -n "$index" ] || index=$(sha_of "$entry.json")
+    sums="$index $blob"
+    [ -z "$note" ] || { printf '%s\n' "$sums" > "$work/sums" && mv -f "$work/sums" "$note"; } # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 one_check() {
@@ -187,7 +196,7 @@ pinned_ok() {
     want=$(pin_program "$pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
-    [ -z "$listed" ] || [ "$listed" = "$want $index $(check_blob "$dir/$session.phase-check.$name")" ] || return 12
+    [ -z "$listed" ] || { kept_sums "$dir/$session.phase-check.$name" "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
     if [ -e "$note" ]; then
@@ -208,19 +217,17 @@ placed_ok() {
 }
 
 prepare() {
-    mkdir -m 700 "$work" || return 9
-    printf '%s' "$call" > "$work/in" || return 8
     if pinned; then pinned_ok; else placed_ok || return 6; [ -z "$listed" ] || listed_after_a_call || return 12; fi
 }
 
 listed_after_a_call() {
-    local pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,100})"' note='' program
-    if [[ $call =~ $pattern ]]; then
+    local pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,100})"' note='' program='' line
+    if [[ $(< "$work/in") =~ $pattern ]]; then
         note=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
-        mkdir -p "$note" && note=$note/${BASH_REMATCH[1]}.phase-check.$name || note=''
+        { [ -d "$note" ] || mkdir -p "$note"; } && note=$note/${BASH_REMATCH[1]}.phase-check.$name || note=''
     fi
-    program=$(sed -n 's/^sha256=//p' "${HOME:-}/.himmel/phase/placed")
-    [ "$listed" = "$program $(sha_of "$entry.json") $(check_blob "$note")" ]
+    while IFS= read -r line; do case "$line" in sha256=*) program=${line#sha256=} ;; esac; done < "${HOME:-}/.himmel/phase/placed"
+    kept_sums "$note" '' && [ "$listed" = "$program $sums" ]
 }
 
 one_object() {
@@ -321,7 +328,6 @@ case "$rc" in
     0) ;;
     6) fall_back changed - ;;
     7) fall_back pin - ;;
-    8) fall_back no-room - ;;
     10) fall_back pin-changed - ;;
     11) fall_back checks - ;;
     12) fall_back list-behind - ;;
