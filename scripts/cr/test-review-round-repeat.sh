@@ -450,6 +450,142 @@ start "$h4"
 assert_eq "$rc" 8 "T3 a T3 NO-GO is read by the round gate"
 assert_has "$err" "repeated NO-GO class option-parsing" "T3 the T3 NO-GOs raise the repeated-class veto (err: $err)"
 
+# shellcheck disable=SC2016
+sup_scope="$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1"' _ "$fx")" || fail "the verdict scope of the fixture"
+sup_dir="$tmp/hroot/$sup_scope/verdicts"
+sup_put() {
+    local qid="$1" name="$2" word="$3" head="$4" at="$5" pr="$6" body mac x
+    shift 6
+    # shellcheck disable=SC2016
+    body="$(printf '# VERDICT %s - %s\n\nwriter-session: judge-sess\nwritten-at: 2026-11-29T%s:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$qid" "$name" "$at" "$word" "$head" "$pr"; printf x)"
+    body="${body%x}"
+    for x in "$@"; do body="$body$x"$'\n'; done
+    # shellcheck disable=SC2016
+    mac="$(printf '%s' "$body" | bash -c '. "$1" && go_verdict_mac "$2" "$3" "$4"' _ "$fx/scripts/lib/go-gate.sh" "$sup_scope" "$qid" "$name")" || fail "sign $qid"
+    mkdir -p "$sup_dir/$qid"
+    { printf '%s' "$body"; printf 'mac: %s\n' "$mac"; } > "$sup_dir/$qid/$name.md"
+}
+sup_of() {
+    # shellcheck disable=SC2016
+    printf 'supersedes: %s/judge:%s' "$1" "$(bash -c '. "$1" && go_record_sha256' _ "$fx/scripts/lib/go-gate.sh" < "$sup_dir/$1/judge.md")"
+}
+rule='repeat-ruling: cut drop the retry layer'
+sup_branch() {
+    mkbranch "$1"
+    flag3
+    state 2 "$h3"
+    sup_put "$1-n" judge NO-GO "$h4" 04:10 1 "${2-nogo-cause: ci}"
+    sup_n="$(sup_of "$1-n")"
+}
+sup_taken() {
+    jgo "$h4"
+    assert_eq "$rc:$out" "0:$1" "$2 (err: $err)"
+    assert_eq "$(judge_rows)" 1 "$2: one judge-go row"
+}
+sup_refused() {
+    jgo "$h4"
+    assert_eq "$rc:$out" "8:" "$1 (err: $err)"
+    assert_eq "$(judge_rows)" 0 "$1: no judge-go row"
+}
+
+sup_branch sg1
+sup_put sg1-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_refused "SG1 one superseding GO without the ruling is refused"
+sup_put sg1-gb judge GO "$h4" 04:30 1 "$sup_n" "$rule"
+sup_taken sg1-gb/judge "SG1 a later superseding GO with the ruling is taken past the earlier folder"
+
+sup_branch sg2
+sup_put sg2-ga judge GO "$h4" 04:20 1 "$sup_n" "$rule"
+sup_put sg2-gb judge GO "$h4" 04:30 1 "$sup_n"
+sup_taken sg2-ga/judge "SG2 the folder order does not decide: the ruling may sit in the first folder"
+
+sup_branch sg3
+sup_put sg3-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg3-gb judge GO "$h4" 04:30 1 "$sup_n"
+sup_refused "SG3 two superseding GOs without the ruling are refused"
+assert_has "$err" "must carry a line 'repeat-ruling:" "SG3 names the missing line"
+
+sup_branch sg4
+sup_put sg4-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg4-gb judge GO "$h4" 04:30 1 "$rule"
+sup_refused "SG4 a ruling on a GO that supersedes nothing is refused"
+
+sup_branch sg5
+sup_put sg5-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg5-gb judge GO "$h4" 04:30 1 "$sup_n" "$rule"
+sup_put sg5-z judge NO-GO "$h4" 04:40 1 "nogo-cause: ci"
+sup_refused "SG5 a still later NO-GO overturns the ruled GO"
+sup_put sg5-gc judge GO "$h4" 04:50 1 "$sup_n" "$(sup_of sg5-z)"
+sup_refused "SG5 a GO past the later NO-GO does not lend its force to the older ruled GO"
+sup_put sg5-gd judge GO "$h4" 04:55 1 "$sup_n" "$(sup_of sg5-z)" "$rule"
+sup_taken sg5-gd/judge "SG5 one GO that supersedes both and carries the ruling is taken"
+
+sup_branch sg6
+sup_put sg6-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg6-gb judge GO "$h3" 04:30 1 "$sup_n" "$rule"
+sup_refused "SG6 a ruled GO at another head is refused"
+
+sup_branch sg7
+sup_put sg7-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg7-gb judge GO "$h4" 04:30 1 "$sup_n"
+{ sed '$d' "$sup_dir/sg7-gb/judge.md"; printf '%s\n' "$rule"; tail -n 1 "$sup_dir/sg7-gb/judge.md"; } > "$tmp/forged" && mv "$tmp/forged" "$sup_dir/sg7-gb/judge.md"
+sup_refused "SG7 a ruling added after the signature is refused"
+
+sup_branch sg8 "note: no cause"
+sup_put sg8-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg8-gb judge GO "$h4" 04:30 1 "$sup_n" "$rule"
+sup_refused "SG8 a NO-GO for a defect is never superseded"
+
+sup_branch sg9
+sup_put sg9-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg9-gb judge GO "$h4" 04:05 1 "$sup_n" "$rule"
+sup_refused "SG9 a ruled GO older than the NO-GO is refused"
+
+sup_branch sg10
+sup_put sg10-g old GO "$h4" 04:20 1 "$sup_n" "$rule"
+sup_put sg10-g new GO "$h4" 04:30 1 "$sup_n"
+sup_refused "SG10 in one folder only the newest GO speaks"
+
+sup_branch sg11
+sup_put sg11-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg11-gb judge GO "$h4" 04:30 2 "$sup_n" "$rule"
+sup_refused "SG11 a ruled GO for another PR is refused"
+
+sup_branch sg12
+printf '3\n' > "$rdir/$gb.round"
+amend "$h1" c-1 --set pre_existing=true
+sup_put sg12-ga judge GO "$h4" 04:20 1 "branch: feat/other" "$sup_n"
+sup_refused "SG12 past the cap a superseding GO bound to another branch is refused"
+sup_put sg12-gb judge GO "$h4" 04:30 1 "$sup_n"
+sup_taken sg12-gb/judge "SG12 past the cap a later superseding GO of this branch is taken"
+
+for sup_o in sg13:a sg14:z; do
+    sup_b="${sup_o%:*}" sup_p="${sup_o#*:}"
+    sup_branch "$sup_b"
+    sup_put "$sup_b-$sup_p" judge NO-GO "$h4" 04:10 2 "nogo-cause: ci"
+    sup_put "$sup_b-go2" judge GO "$h4" 04:20 2 "$(sup_of "$sup_b-$sup_p")"
+    sup_put "$sup_b-go1" judge GO "$h4" 04:30 1 "$sup_n" "$rule"
+    sup_refused "SG13 a NO-GO of another PR at this head refuses, folder $sup_p"
+    assert_has "$err" "is not a judge GO bound to" "SG13 names the GO of the other PR, folder $sup_p"
+done
+
+sup_branch sg15
+sup_put sg15-ga judge GO "$h4" 04:20 1 "$sup_n"
+sup_put sg15-gb judge GO "$h4" 04:30 1 "branch: feat/other" "$sup_n"
+mv "$sup_dir/sg15-gb/judge.md" "$tmp/sg15-new.md"
+sup_put sg15-gb judge GO "$h4" 04:25 1 "$rule"
+mkdir -p "$tmp/swap-bin"
+cat > "$tmp/swap-bin/grep" <<'STUB'
+#!/usr/bin/env bash
+"$SWAP_GREP" "$@"; rc=$?
+case "$*" in '-E ^repeat-ruling: '*) [ "$rc" -ne 0 ] || [ ! -f "$SWAP_NEW" ] || mv -f "$SWAP_NEW" "$SWAP_OLD" ;; esac
+exit "$rc"
+STUB
+chmod +x "$tmp/swap-bin/grep"
+SWAP_GREP="$(command -v grep)" SWAP_NEW="$tmp/sg15-new.md" SWAP_OLD="$sup_dir/sg15-gb/judge.md" PATH="$tmp/swap-bin:$PATH" \
+    sup_refused "SG15 a GO rewritten during the read does not join the old ruling to the new supersedes line"
+assert_eq "$(test -e "$tmp/sg15-new.md" && echo unused)" "" "SG15 the rewrite took place"
+
 awk '/^writer_session_line_ok\(\)/,/^}/' "$RR" > "$tmp/ok.sh"
 awk '/^const writerOk = /,/^};/' "$RR" > "$tmp/ok.js"
 # shellcheck source=../lib/t3-thread-id.sh

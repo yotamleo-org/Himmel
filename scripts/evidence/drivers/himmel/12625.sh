@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: write-verdict.sh --verify-route refuses a forged T3 judge GO (a same-family judge, a launch bound to another head) before it is written, and writes a valid cross-family GO that go.sh --trust-reviewed accepts.
-# not-shown: a real T3 Antigravity judge thread (a recording stub answers thread show), the live proof owed to the ticket and the --bind path
+# not-shown: a real T3 judge thread (a recording stub answers thread show), the live proof owed to the ticket and the --bind path
 # not-shown: the missing route id, model mismatch, non-T3 session and NO-GO rows (test-write-verdict-t3.sh) and macOS
 set -u
 
@@ -37,6 +37,8 @@ origin_url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || origin_url=h
 cp -R "$repo/scripts" "$fx/scripts" || { echo "EVIDENCE-CLAIM fails: no harness copy in the fixture"; exit 1; }
 repo="$fx"
 WV="$repo/scripts/handover/chief-kit/write-verdict.sh"
+opus="$(bash "$repo/scripts/lib/supported-models.sh" list --current --family opus | head -n 1)"
+[ -n "$opus" ] || { echo "EVIDENCE-CLAIM fails: no current opus model"; exit 1; }
 sha_codex="$(git -C "$fx" rev-parse feat/codex-work)"
 sha_other="$(git -C "$fx" rev-parse feat/other-work)"
 export CR_LEDGER="$fx/.git/cr-critic-scores.jsonl" HIMMEL_REPO="$fx"
@@ -104,9 +106,9 @@ case "$out" in *"matches author family"*) ;; *) bad="$bad same-family-not-judged
 unlaunch f1
 
 echo "2. a forged GO for a head the judge launch is not bound to, with --verify-route"
-mk_thread judge-gem-2 antigravity gemini-4-carbon
-launch f2 antigravity-t3 judge-gem-2 antigravity gemini-4-carbon "$r_other" "$sha_codex"
-out="$(wv f2 GO "$sha_other" judge-gem-2 antigravity gemini-4-carbon "$r_other")"
+mk_thread judge-claude-2 claudeAgent "$opus"
+launch f2 claude-t3 judge-claude-2 claudeAgent "$opus" "$r_other" "$sha_codex"
+out="$(wv f2 GO "$sha_other" judge-claude-2 claudeAgent "$opus" "$r_other")"
 rc=$?
 echo "   writer exit code: $rc"
 echo "   refusal: $(first_line "$out")"
@@ -116,10 +118,10 @@ case "$out" in *"does not match verdict head"*) ;; *) bad="$bad wrong-head-not-j
 [ -z "$(written f2)" ] || bad="$bad wrong-head-written"
 unlaunch f2
 
-echo "3. a valid cross-family GO (a T3 Antigravity judge launched for this head), with --verify-route"
-mk_thread judge-gem-3 antigravity gemini-4-carbon
-launch f3 antigravity-t3 judge-gem-3 antigravity gemini-4-carbon "$r_codex" "$sha_codex"
-out="$(wv f3 GO "$sha_codex" judge-gem-3 antigravity gemini-4-carbon "$r_codex")"
+echo "3. a valid cross-family GO (a T3 Claude judge launched for this head), with --verify-route"
+mk_thread judge-claude-3 claudeAgent "$opus"
+launch f3 claude-t3 judge-claude-3 claudeAgent "$opus" "$r_codex" "$sha_codex"
+out="$(wv f3 GO "$sha_codex" judge-claude-3 claudeAgent "$opus" "$r_codex")"
 rc=$?
 echo "   writer exit code: $rc"
 v="$(written f3)"

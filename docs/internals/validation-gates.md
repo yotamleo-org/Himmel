@@ -579,7 +579,12 @@ A round whose panel aborted before it ran is given back (`abort`). A round whose
 panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
 reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
 ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
-that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before. A refusal past the cap (exit 8)
+that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before.
+
+A round past the cap that was not given back and got no outside answer at its head (for example, only the Claude floor
+answered) can be started again at that head, as a free round only. Fix why the outside critic failed first: each try
+uses one of the five free rounds. Start again before committing anything else. When the increment is no longer free,
+or the five are used, the start is refused. A refusal past the cap (exit 8)
 names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 
@@ -587,15 +592,16 @@ PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail
 
 A judge NO-GO at a head vetoes every GO at that head and after it, whatever later judges say, with one exception: a
 later judge's GO may supersede it by naming that exact record. A judge writing a NO-GO records its cause with
-`write-verdict.sh --cause <ci|outside-code|authority|defect>`, as the signed header line `nogo-cause:`: `ci` when the
-only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a ticket
-record, say), `authority` when the only blocker is a ruling only the operator can give (any class set), `defect` for
-anything in the diff. Only a `ci`, `outside-code` or `authority` NO-GO can be superseded. A `defect` NO-GO, one
-with no cause line (every NO-GO written before the option), an unsigned one and an edited one stand until a new head.
-An `authority` NO-GO is lifted only by a GO that also carries a signed `ruling: <id>` line (the writer's
-`--ruling <id>`, the spec's `ruling` key): the id must be a recorded, non-reserved row of the bucket's
-`specs/decisions/rulings-in-force.jsonl`, checked by the writer and again by the merge gate; a GO that cites no ruling,
-or an id the ledger does not hold, leaves the NO-GO standing.
+`write-verdict.sh --cause <ci|outside-code|authority|thin-question|defect>`, as the signed header line `nogo-cause:`:
+`ci` when the only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a
+ticket record, say), `authority` when the only blocker is a ruling only the operator can give (any class set),
+`thin-question` only when the question or the material handed over was too thin to rule and nothing read points to a
+defect, `defect` for anything in the diff, a test, proof or coverage it should carry included. Only a `ci`, `outside-code`,
+`authority` or `thin-question` NO-GO can be superseded. A `defect` NO-GO, one with no cause line (every NO-GO written
+before the option), an unsigned one and an edited one stand until a new head. An `authority` NO-GO is lifted only by a
+GO that also carries a signed `ruling: <id>` line (the writer's `--ruling <id>`, the spec's `ruling` key): the id must
+be a recorded, non-reserved row of the bucket's `specs/decisions/rulings-in-force.jsonl`, checked by the writer and
+again by the merge gate; a GO that cites no ruling, or an id the ledger does not hold, leaves the NO-GO standing.
 
 The re-judge is dispatched through `gen-judge-brief.py --dispatch-json` with the NO-GO's qid in the spec's
 `supersedes` key and a fresh qid of its own. The generator lists that qid's NO-GO records at the head, hashes each and

@@ -260,3 +260,5 @@ else
   echo "    Restart Codex so the newly-enabled plugins load; new project hooks are"
   echo "    trust-hashed on first use (interactive Codex prompts once)."
 fi
+
+HIMMEL_PATH="$REPO_ROOT" bash "$SCRIPT_DIR/../machine-setup/codex-floor-advisory.sh" || echo "WARN        : Codex floor report failed; the install itself is done"

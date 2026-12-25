@@ -60,12 +60,6 @@ Run this from the **code repo** whose sessions you want captured. Be idempotent 
 
    **Legacy `.env` cleanup — tell the operator, don't go read the file.** An earlier version of this step wrote `LUNA_VAULT_PATH=` into the repo-root `.env`. That line is inert for the capture hook, but it is not inert everywhere: `/himmel-ops:himmel-update`'s luna-template step still bridges the key from `.env`, and a bridged value only loses to a value already live in the environment. So a **standalone** `himmelctl update` from a plain shell (no Claude session, nothing exporting the new value) would upgrade the old vault. Advise removing or updating that stale line. Do not grep for it yourself — the `block-read-secrets` guard hard-blocks any Bash command whose text contains a `.env` path.
 
-3. **Confirm the REST API key is discoverable.** The hook delivers notes via the Obsidian Local REST API when a key is available, and falls back to writing on disk otherwise. Check whether either:
-   - `OBSIDIAN_API_KEY` is set in the environment, or
-   - `<vault>/.obsidian/plugins/obsidian-local-rest-api/data.json` exists.
-
-   If neither is found, warn that REST delivery won't work until they install/enable the Local REST API plugin and set `OBSIDIAN_API_KEY` — but note the **on-disk fallback still captures notes without it** (Obsidian picks up file changes automatically).
-
-4. **Report.** State exactly what you wrote (which file, which key), which precedence tier now wins for this repo, and the absolute vault path sessions will land in. For BY-NAME, show both the repo `vault` key and how the name resolved (registry entry or `~/Documents/<name>` convention). For GLOBAL, name `~/.claude/settings.json` → `env.LUNA_VAULT_PATH`, then read that file's `SessionEnd` entries: name the one for `end-session-wiki.sh` if it is there, otherwise say the hook is not wired (the helper only warns when wiring fails) and point to section 7 of `docs/setup/new-machine.md`. Repeat the **new sessions only** caveat.
+3. **Report.** State exactly what you wrote (which file, which key), which precedence tier now wins for this repo, and the absolute vault path sessions will land in. For BY-NAME, show both the repo `vault` key and how the name resolved (registry entry or `~/Documents/<name>` convention). For GLOBAL, name `~/.claude/settings.json` → `env.LUNA_VAULT_PATH`, then read that file's `SessionEnd` entries: name the one for `end-session-wiki.sh` if it is there, otherwise say the hook is not wired (the helper only warns when wiring fails) and point to section 7 of `docs/setup/new-machine.md`. Repeat the **new sessions only** caveat.
 
 Keep it tight. Ask the targeting question, validate, write, confirm — nothing more.
