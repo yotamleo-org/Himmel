@@ -770,6 +770,33 @@ check "12495-rewake-other-key (control): the failed key has its guard row" "$(pf
 out="$(rewake --id o2 --wake now --reason r)"; rc=$?
 check "12495-rewake-other-key (control): a FAIL on one key does not block another key" "$rc" "0"
 
+CB="$WORK/cascade"; mkdir -p "$CB"
+cascade_add() { bash "$OWE" add --bucket "$CB" --chief Z "$@" >/dev/null || fail "13212 fixture add"; }
+notice() { cascade_add --kind ruling --text "$2" --metadata "{\"actor\":\"$3\",\"action\":\"notify\",\"event\":\"$4\",\"source_id\":\"$1\"}"; }
+open_ids() { bash "$OWE" list --bucket "$CB" --json | jq -r '[.[].id] | join(",")'; }
+cascade_add --kind step --key TEST-1 --text 'the source step'
+notice o1 'an ask' operator operator-digest
+notice o1 'a notice' chief proof-staged
+notice o10 'an ask of another row' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'a step of the same source' --metadata '{"actor":"chief","action":"next-step","source_id":"o1"}'
+bash "$OWE" close --bucket "$CB" --id o2 --key telegram-msg-1 >/dev/null 2>&1; rc=$?
+check "13212 closing a notice exits 0" "$rc" "0"
+check "13212 closing a notice leaves its source open" "$(open_ids)" "o1,o3,o4,o5"
+notice o1 'a second ask' operator operator-digest
+bash "$OWE" close --bucket "$CB" --id o1 --key TEST-1 >/dev/null 2>&1; rc=$?
+check "13212 closing the source exits 0" "$rc" "0"
+check "13212 closing the source closes its open notices and nothing else" "$(open_ids)" "o4,o5"
+check "13212 the closed notices name the source" "$(jq -r 'select(.op == "close" and (.ref == "o3" or .ref == "o6")) | .key' "$CB/owed.jsonl" | sort -u)" "source-closed:o1"
+check "13212 the notice closed earlier keeps its one close row" "$(jq -r 'select(.op == "close" and .ref == "o2") | .key' "$CB/owed.jsonl")" "telegram-msg-1"
+notice o5 'an ask of the old step' operator operator-digest
+cascade_add --kind step --key TEST-2 --text 'the newer step' --metadata '{"actor":"chief","action":"next-step"}'
+bash "$OWE" close --bucket "$CB" --id o5 --superseded-by o8 >/dev/null 2>&1; rc=$?
+check "13212 superseding the source exits 0" "$rc" "0"
+check "13212 superseding the source closes its notice" "$(open_ids)" "o4,o8"
+notice o8 'an ask of the replaced step' operator operator-digest
+out="$(bash "$OWE" replace --bucket "$CB" --chief Z --id o8 --text 'the replaced step' 2>&1)"; rc=$?
+check "13212 replacing the source prints the new id" "$rc|$out" "0|o10"
+check "13212 replacing the source closes its notice" "$(open_ids)" "o4,o10"
 export OWE_NOW_EPOCH=$NOW
 XR="$WORK/13230-off"
 mkroute "$XR" false no
@@ -943,6 +970,103 @@ check "13230-replace-nolock a ledger that cannot be locked exits 4" "$rc" "4"
 check "13230-replace-nolock and writes nothing" "$(cat "$XF")" "$before"
 rmdir "$XF.lock"
 race13230 13230-replace-nolock-race "$NF2" noflock
+
+J3="$WORK/jira-stub3"
+cat > "$J3" <<'STUB'
+#!/bin/sh
+echo "$1 $2" >> "$STUB_DIR/calls3.log"
+case "$1" in
+    comment)
+        if [ "$3" = --adf-file ]; then
+            text="$(jq -r '.content[].content[].text' "$4")" || exit 1
+            printf '%s\n' "$text" | sed 's/[[:blank:]]*$//' >> "$STUB_DIR/c3.$2"
+        else
+            case "$3" in "PROOF "*" OVERTAKEN "*) exit 1 ;; esac
+            printf '%s\n' "$3" >> "$STUB_DIR/c3.$2"
+        fi ;;
+    comments) cat "$STUB_DIR/c3.$2" 2>/dev/null; exit 0 ;;
+esac
+STUB
+chmod +x "$J3"
+export OWE_JIRA_CLI="$J3" OWE_NOW_EPOCH=1800000000
+OB="$WORK/over"; mkdir -p "$OB"; OF="$OB/owed.jsonl"; C3="$WORK/c3.ACME-3361"
+oadd() { local m="${2:-}"; [ -n "$m" ] || m='{}'; bash "$OWE" add --bucket "$OB" --chief Z --kind "${1:-proof}" --key ACME-3361 --text 'live proof' --metadata "$m"; }
+oclose() { bash "$OWE" close --bucket "$OB" --key ACME-3361 "$@"; }
+odated() { python3 -I "$HERE/proof_wake.py" dated --bucket "$OB" --now 1800000000; }
+oadd proof '{"source_pr":9001}' >/dev/null
+R='ruled: the _old_ route is gone (see **doc** *2*)'
+mirror ACME-3361 Done
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused() {
+    local want="$1"; shift
+    oclose "$@" >"$WORK/ov.out" 2>&1; rc=$?
+    grep -qF -- "$want" "$WORK/ov.out" || rc="$rc, said: $(cat "$WORK/ov.out")"
+}
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN
+check "13361 OVERTAKEN with no ruling text is refused for that" "$rc" "2"
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN --ruling ''
+check "13361 an empty ruling text is refused for that" "$rc" "2"
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN --ruling '   '
+check "13361 a blank ruling text is refused for that" "$rc" "2"
+orefused 'must be one line with no control character' --chief Z --id o1 --proof-result OVERTAKEN --ruling $'two\nlines'
+check "13361 a ruling with a line break is refused for that" "$rc" "2"
+orefused 'needs --chief' --id o1 --proof-result OVERTAKEN --ruling "$R"
+check "13361 OVERTAKEN with nobody named as ruling is refused for that" "$rc" "2"
+orefused 'needs --chief' --chief '' --id o1 --proof-result OVERTAKEN --ruling "$R"
+check "13361 an empty --chief is refused for that" "$rc" "2"
+orefused 'takes no --proof-artifact' --chief Z --id o1 --proof-result OVERTAKEN --ruling "$R" --proof-artifact doc:1
+check "13361 OVERTAKEN takes no proof file" "$rc" "2"
+orefused '--ruling goes only with' --chief Z --id o1 --proof-result PASS --proof-artifact doc:1 --ruling "$R"
+check "13361 PASS takes no ruling" "$rc" "2"
+check "13361 every refusal leaves the row open" "$(cat "$OF")" "$before" # read-sink-ok: the test's own scratch file
+check "13361 every refusal posts nothing" "$(cat "$C3" 2>/dev/null)" "" # read-sink-ok: the test's own scratch file
+oclose --chief Z --id o1 --proof-result OVERTAKEN --ruling "$R" >"$WORK/ov.out" 2>&1; rc=$?
+check "13361 OVERTAKEN with a ruling closes the row" "$rc" "0"
+check "13361 the ledger line holds result, text and author" "$(jq -rs '.[-1] | [.op, .ref, .proof_result, .ruling, .ruled_by] | join("|")' "$OF")" "close|o1|OVERTAKEN|$R|Z"
+check "13361 the ticket comment holds text and author verbatim" "$(cat "$C3")" "PROOF o1 OVERTAKEN 2027-01-15 ruled-by=Z: $R" # read-sink-ok: the test's own scratch file
+check "13361 on a Done ticket no proof-failed row opens" "$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0"
+check "13361 an overtaken row is not counted as run" "$(odated)" "0/0"
+oadd >/dev/null
+Q="the chief's \"no\" covers it \\ all"
+oclose --chief Z --id o2 --proof-result OVERTAKEN --ruling "$Q" >/dev/null 2>&1; rc=$?
+check "13361 a ruling with quotes and a backslash is kept as it is" "$rc|$(jq -rs '.[-1].ruling' "$OF")|$(tail -n 1 "$C3")" "0|$Q|PROOF o2 OVERTAKEN 2027-01-15 ruled-by=Z: $Q" # read-sink-ok: the test's own scratch files
+oadd >/dev/null
+LONG="$(printf 'word%.0s ' $(seq 1 1000))end"
+oclose --chief Z --id o3 --proof-result OVERTAKEN --ruling "$LONG" >/dev/null 2>&1; rc=$?
+check "13361 a very long ruling is one whole comment line" "$rc|$(tail -n 1 "$C3")" "0|PROOF o3 OVERTAKEN 2027-01-15 ruled-by=Z: $LONG" # read-sink-ok: the test's own scratch file
+oadd >/dev/null
+n="$(grep -c '^comment ' "$WORK/calls3.log")"
+printf 'PROOF o4 OVERTAKEN 2027-01-15 ruled-by=Z: ruled and more\n' >> "$C3"
+oclose --chief Z --id o4 --proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
+check "13361 a longer line on the ticket is not read back as this one" "$rc|$(grep -c '^comment ' "$WORK/calls3.log")" "0|$((n + 1))"
+oadd ticket >/dev/null
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused 'only a proof row closes as OVERTAKEN' --chief Z --id o5 --proof-result OVERTAKEN --ruling ruled
+check "13361 a row that is no proof row is not closed as OVERTAKEN" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
+oadd proof '{"source_pr":9001}' >/dev/null
+oclose --chief Z --id o6 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 (control) PASS closes as before" "$rc|$(jq -rs '.[-1] | has("proof_result")' "$OF")" "0|false"
+check "13361 (control) and a passed row is counted as run" "$(odated)" "0/1"
+oadd >/dev/null
+oclose --chief Z --id o7 --proof-result FAIL --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 (control) FAIL on a Done ticket still opens the proof-failed row" "$rc|$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0|1"
+quoting="$(oadd)"; quoted="$(oadd)"
+oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1; rc=$?
+check "13361 the close that quotes a PASS line goes through" "$rc" "0"
+oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1" # read-sink-ok: the test's own scratch file
+noart="$(oadd)"; before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused 'takes no --proof-artifact' --chief Z --id "$noart" --proof-result OVERTAKEN --ruling ruled --proof-artifact ''
+check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
+blank="$(oadd)"
+oclose --chief 'Z  ' --id "$blank" --proof-result OVERTAKEN --ruling 'the route is gone  ' >/dev/null 2>&1; rc=$?
+check "13361 blanks at the end of the ruling and the ruler are cut" "$rc|$(jq -rs '.[-1] | [.ruling, .ruled_by] | join("|")' "$OF")|$(tail -n 1 "$C3")" "0|the route is gone|Z|PROOF $blank OVERTAKEN 2027-01-15 ruled-by=Z: the route is gone" # read-sink-ok: the test's own scratch files
+both="$(oadd)"
+vrow="$(oadd proof "{\"actor\":\"chief\",\"action\":\"validate-proof\",\"validation\":\"pending\",\"owed_refs\":[\"$both\"]}")"
+before="$(cat "$OF")"; said="$(cat "$C3")" # read-sink-ok: the test's own scratch files
+orefused 'a validated: key does not go with' --chief Z --id "$both" --key "validated:$vrow" --proof-result OVERTAKEN --ruling ruled
+check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said" # read-sink-ok: the test's own scratch files
+unset OWE_JIRA_CLI
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

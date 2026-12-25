@@ -87,6 +87,7 @@ make_mock_clone() {
 make_claude_logging_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
 exit 0
 EOF
@@ -96,6 +97,7 @@ EOF
 make_claude_reinstall_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
 case "\$*" in
   "plugin install "*@himmel)
@@ -110,6 +112,7 @@ EOF
 make_claude_bump_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$PWD|\$@" >> "$2"
 [ "\$1 \$2" = "plugin update" ] || exit 0
 reg="\$HOME/.claude/plugins/installed_plugins.json"
@@ -207,6 +210,7 @@ log_drift_fail="$TMP/claude-invocations-drift-fail.log"
 claude_stub_drift_fail="$TMP/claude-install-failing-stub"
 cat > "$claude_stub_drift_fail" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$log_drift_fail"
 [ "\$*" = "plugin install p1@himmel" ] && exit 1
 exit 0
@@ -250,6 +254,7 @@ log_drift_un="$TMP/claude-invocations-drift-un.log"
 : > "$log_drift_un"
 cat > "$claude_stub_drift_un" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$log_drift_un"
 case "\$*" in "plugin uninstall --keep-data p1@himmel") exit 1 ;; esac
 exit 0
@@ -470,6 +475,7 @@ jq -n --arg c "$p1_cache" --arg live "$wt_live" '{version:2,plugins:{"p1@himmel"
 claude_stub_projfail="$TMP/claude-update-failing-stub"
 cat > "$claude_stub_projfail" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$PWD|\$@" >> "$log_proj"
 case "\$*" in *"--scope user"*) exit 1 ;; esac
 exit 0
@@ -781,6 +787,7 @@ mkdir -p "$TMP/unrecorded-cache"
 make_enabling_stub() {
     cat > "$1" <<EOF
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 case "\$*" in "plugin install "*) ;; *) exit 0 ;; esac
 s="\$HOME/.claude/settings.json"
 r="\$HOME/.claude/plugins/installed_plugins.json"

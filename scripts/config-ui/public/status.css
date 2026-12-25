@@ -1,5 +1,5 @@
 /* The Status page: its frame, Breakdown and the ticket page. */
-.w21-status{--s:var(--muted);--h:0;position:relative;min-width:0;margin:calc(-1*var(--s4)) calc(-1*var(--s4)) 0;color:var(--ink);font:15px/1.45 var(--font-ui);font-variant-numeric:tabular-nums}
+.w21-status{--s:var(--muted);--h:0;--name:100%;--digits:0;--tk:9px 62px minmax(0,2.1fr) minmax(0,1.05fr) minmax(0,.8fr) minmax(0,1fr) 86px 44px 104px;position:relative;min-width:0;margin:calc(-1*var(--s4)) calc(-1*var(--s4)) 0;color:var(--ink);font:15px/1.45 var(--font-ui);font-variant-numeric:tabular-nums}
 :where(.w21-status) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 :where(.w21-status) button:disabled{cursor:default}
 :where(.w21-status) a{color:var(--accent);text-decoration:none;text-underline-offset:3px}
@@ -103,11 +103,24 @@
 .w21-look-heat .w21-c i{display:none}
 .w21-stk{grid-column:2/-1;display:flex;gap:2px;height:32px;margin:8px 2px}
 .w21-sg{min-width:30px;padding:0 7px;border-radius:4px;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;background:color-mix(in srgb,var(--s) 46%,var(--surface))}
+.w21-sg.w21-of{min-width:78px}
 .w21-hint{margin:0;padding:2px 20px 10px;font-size:12.5px;color:var(--muted)}
 
 /* lists of tickets */
 .w21-cap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px 8px;font-size:13px;color:var(--muted)}
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
+.w21-grp{border-top:1px solid var(--rule)}
+.w21-grp>.w21-cap+.w21-tk{border-top:0}
+.w21-fold{flex:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;text-align:left}
+.w21-fold b{flex:0 0 min(var(--name),55%);overflow-wrap:anywhere}
+.w21-n{min-width:var(--digits);font-variant-numeric:tabular-nums}
+.w21-share{flex:none;width:72px;height:3px;border-radius:2px;background:var(--rule)}
+.w21-share i{display:block;height:3px;border-radius:2px;background:var(--s,var(--muted))}
+.w21-same{min-width:0;margin-left:-4px;overflow-wrap:anywhere}
+.w21-same::before{content:"·";margin-right:5px}
+.w21-same .w21-stop{color:var(--crit)}
+.w21-fold[aria-expanded="true"] .w21-chev{transform:rotate(135deg)}
+.w21-fold:hover b{color:var(--accent)}
 .w21-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .w21-ty{justify-self:start;padding:0 6px;border:1px solid var(--line-2);border-radius:4px;font-size:11.5px;line-height:1.5;color:var(--muted);white-space:nowrap}
 .w21-ty-bug{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,transparent)}
@@ -118,7 +131,7 @@
 .w21-nm small{display:block;margin-top:2px;font-weight:400;font-size:12.5px;color:var(--muted)}
 .w21-nm small.w21-stop{color:var(--crit)}
 .w21-subtask{grid-template-columns:9px 24px minmax(0,1fr) max-content}
-.w21-cols,.w21-tkh{grid-template-columns:9px 62px minmax(0,2.1fr) minmax(0,1.05fr) minmax(0,.8fr) minmax(0,1fr) 86px 44px 104px}
+.w21-cols,.w21-tkh{grid-template-columns:var(--tk)}
 .w21-tkh{display:grid;gap:12px;padding:7px 20px 6px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--muted)}
 .w21-stp,.w21-won,.w21-jst{min-width:0;font-size:13px;line-height:1.3;color:var(--muted)}
 .w21-stp.w21-stop{color:var(--crit)}
@@ -175,13 +188,31 @@
 .w21-fact b{font-weight:500;text-align:right;color:var(--ink)}
 .w21-fact span{white-space:nowrap}
 
-/* Needs you: the lines of the bell, as a page */
-.w21-status[data-view="needs"]>div{padding:8px 20px 20px}
-.w21-status[data-view="needs"] ul{margin:0;padding:0;list-style:none}
+/* Needs you: one card for each ready item */
+.w21-status[data-view="needs"]>div{display:grid;gap:14px;max-width:1000px;padding:16px 20px 20px}
+.w21-status[data-view="needs"]>div>p{margin:0;color:var(--muted)}
+.w21-status[data-view="needs"] article{min-width:0;padding:14px 18px 14px 16px;border:1px solid var(--rule);border-left:3px solid var(--c-amber);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
+.w21-status[data-view="needs"] article[data-old]{border-left-color:var(--rule-strong);color:var(--muted)}
+.w21-status[data-view="needs"] article h2{margin:0 0 10px;font-size:16px;font-weight:600;line-height:1.35}
+.w21-status[data-view="needs"] [data-todo]{padding:9px 12px;border-radius:8px;background:var(--surface-2)}
+.w21-status[data-view="needs"] [data-todo] small{display:block;color:var(--muted);font-size:12px}
+.w21-status[data-view="needs"] [data-todo] p{margin:2px 0 0}
+.w21-status[data-view="needs"] article>p{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;color:var(--muted);font-size:13px}
+
+/* Fleet health, under the heading of the four views */
+.w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}
+.w21-head details[data-health] summary{padding:9px 14px;color:var(--muted);cursor:pointer}
+.w21-head details[data-health] summary b{margin-right:8px;color:var(--ink);font-weight:600}
+.w21-head details[data-health] small a{color:inherit}
+.w21-head details[data-health] ul{margin:0;padding:0;list-style:none}
+.w21-head details[data-health] li{border-top:1px solid var(--rule);border-radius:0;padding:9px 14px;overflow-wrap:anywhere}
+.w21-head details[data-health] li>span{color:var(--muted);font-size:12px;white-space:nowrap}
 
 @media (max-width:760px){
   .w21-views,.w21-fld-end,.w21-right{margin-left:0}
   .w21-tkh{display:none}
+  .w21-same{flex-basis:100%;margin-left:0}
+  .w21-same::before{content:none}
   .w21-cols{grid-template-columns:9px max-content minmax(0,1fr) max-content}
   .w21-cols .w21-ty,.w21-cols .w21-stp,.w21-cols .w21-jst,.w21-cols .w21-won,.w21-cols .w21-age{display:none}
   .w21-cols .w21-key:last-child{order:-1}

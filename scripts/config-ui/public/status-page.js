@@ -2,14 +2,14 @@
 import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, list, liveSteps, make, many, pageHead, pctDone, progress, sourceLine, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { ticketPage, ticketTop } from "./status-ticket.js";
-import { VIEW_EVENT, needsPage, viewSettings } from "./status-notes.js";
+import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { breakdown, live, waves, workflow };
 const TICK_MS = 10_000;
-const KEPT = ["v", "view", "t", "sub", "by", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -61,14 +61,14 @@ function recall(host, was, moved) {
 }
 
 /**
- * @param {{ token: string, onNeeds: (needs: { notes: object[], asks: object[] }) => void }} page
+ * @param {{ token: string, onNeeds: (needs: { asks: object[], notReady: object[], notes: object[], owed: object }) => void }} page
  *   Read page.token on every request and never copy it: a tab can sign in after the page was made.
- *   onNeeds runs after every read.
+ *   onNeeds runs after every read, a failed one too.
  * @returns {{ render: () => string, mount: () => () => void, load: () => Promise<void> }}
  *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
  */
 export function statusPage(page) {
-  let ui = { ...CLEAR, v: "", view: "breakdown", t: "", sub: "", by: "promise" };
+  let ui = { ...CLEAR, v: "", view: "breakdown", t: "", sub: "", by: "promise", health: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null;
   const asked = { chain: false, notes: false, more: new Set() };
@@ -112,15 +112,35 @@ export function statusPage(page) {
       const back = btn("w21-goback", `← Back to ${from}`, () => go({ t: "", sub: "" }));
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
     }
-    if (ui.view === "needs") return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: ["Only what waits for you."], tail: [ages] }), needsPage(m.asks)];
+    if (ui.view === "needs") return needsView(seen, crumbs);
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages] }), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), VIEWS[ui.view](m, seen, go)];
+  }
+  const needsOf = () => ({
+    asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
+    owed: failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" },
+  });
+  function needsView(seen, crumbs) {
+    const needs = needsOf();
+    return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: [needsLine(needs)], tail: [] }), needsPage(needs)];
+  }
+  function health() {
+    const box = fleetHealth(needsOf());
+    box.open = ui.health === "1";
+    box.ontoggle = () => {
+      const open = box.open ? "1" : "";
+      if (!host || open === ui.health) return;
+      ui.health = open;
+      history.replaceState(null, "", addressOf(ui));
+    };
+    return box;
   }
   function waiting() {
+    if (failed && ui.view === "needs" && !has(ui.t)) return needsView({ ...ui }, [["Needs you", null]]);
     const box = make("div", "w21-none", failed || unknown || (ui.v ? `Reading ${versionName({ name: ui.v })}…` : "Reading the status…"));
     box.setAttribute("role", "status");
     if (unknown) box.append(btn("w21-chip", "Open the running version", () => go({ v: "" })));
-    return [make("h1", "", "Status"), box];
+    return [make("h1", "", "Status"), box, ...(failed && ui.health === "1" ? [health()] : [])];
   }
   function draw(moved = false) {
     if (!host) return;
@@ -135,6 +155,7 @@ export function statusPage(page) {
     if (moved && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start" });
   }
   function redrawAges() {
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return;
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
     else draw();
@@ -219,9 +240,12 @@ export function statusPage(page) {
       unknown = `There is no version ${v}. `;
       return draw();
     }
+    const was = failed;
     if (!r || (!r.ok && r.status !== 304)) {
       failed = r ? refused(r.status) : "The server does not answer.";
-      return redrawAges();
+      if (failed === was) redrawAges();
+      else draw();
+      return page.onNeeds?.(needsOf());
     }
     times(r);
     failed = unknown = "";
@@ -231,7 +255,8 @@ export function statusPage(page) {
         if (gen !== reads) return;
         compose();
         draw();
-      } else redrawAges();
+      } else if (was) draw();
+      else redrawAges();
     } else {
       const name = versionOf(next), first = !answer;
       const stale = closed?.v !== name || closed.tag !== next.closedTag;
@@ -247,7 +272,7 @@ export function statusPage(page) {
       asked.more.clear();
       settle(name);
     }
-    page.onNeeds?.({ notes: answer.notes, asks: answer.asks });
+    page.onNeeds?.(needsOf());
   }
   function settle(name) {
     compose();

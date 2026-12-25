@@ -59,6 +59,12 @@ expect() {
     check "$1" "$2" "${4:-}"
 }
 
+payload "$TMP/t3.json" "$TMP" "seq 9 | xargs -P 8 -n1 echo"
+run_hook "$TMP/t3.json" HIMMEL_CONSOLE_LEG=t3
+check deny "the mark of a T3 worker instance"
+run_hook "$TMP/t3.json"
+check allow "the same command with no mark (a chief instance)"
+
 SCR="$TMP/scratchpad"
 mkdir -p "$SCR"
 cat >"$SCR/loaded-runs.sh" <<'LOADED'
