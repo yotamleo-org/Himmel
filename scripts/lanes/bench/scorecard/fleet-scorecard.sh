@@ -130,6 +130,19 @@ def read(path):
         return fh.read()
 
 
+def parent_costs(names):
+    if not names:
+        return ["- parent cost-eq : " + na("no --parent")]
+    burn = os.path.normpath(os.path.join(HERE, "..", "..", "worker-burn.sh"))
+    out = []
+    for name in names:
+        r = subprocess.run(["bash", burn, name], capture_output=True, text=True)
+        m = re.search(r"\bcost-eq=([0-9.]+k?)", r.stdout)
+        why = (r.stderr.strip().splitlines() or ["no cost-eq in its worker-burn line"])[-1]
+        out.append("- parent cost-eq (%s): %s" % (name, m.group(1) if m else na(why)))
+    return out
+
+
 def args():
     ap = argparse.ArgumentParser(prog="fleet-scorecard.sh", allow_abbrev=False)
     ap.add_argument("here")
@@ -146,13 +159,14 @@ def args():
     ap.add_argument("--tz")
     ap.add_argument("--out")
     ap.add_argument("--exposure-screen")
+    ap.add_argument("--parent", action="append", default=[])
     a = ap.parse_args()
     if a.out and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", a.out):
         refuse("--out is a local path, never a URL: " + a.out)
     if a.exposure_screen is not None:
         if not a.out:
             refuse("--exposure-screen needs --out")
-        if any([a.manifest, a.doc, a.since, a.prs, a.cr_ledger, a.verdicts, a.chief_doc, a.denials, a.mirror, a.tz]):
+        if any([a.manifest, a.doc, a.since, a.prs, a.cr_ledger, a.verdicts, a.chief_doc, a.denials, a.mirror, a.tz, a.parent]):
             refuse("--exposure-screen takes only --out")
         return a
     if not a.manifest and not a.doc:
@@ -888,6 +902,7 @@ def main():
                   "protocol", "delivery", "stalls", "denials", "cost-eq per merged PR"],
                  [[wk["label"], f["lane"], f["live"], f["ready"], f["interventions"], f["breakdown"], f["protocol"],
                    f["delivery"], f["stalls"], f["denials"], f["cost"]] for wk, _, f, _ in scored]), "",
+           *parent_costs(a.parent), "",
            "## Per lane", "",
            table(["lane", "workers", "merged", "in flight", "judge GO", "judge NO-GO", "blockers", "majors", "CR findings",
                   "median rounds to clean", "median launch to LIVE", "median launch to READY", "interventions",
