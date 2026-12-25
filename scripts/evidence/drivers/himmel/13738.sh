@@ -12,7 +12,8 @@ cli="$PWD/scripts/uninstall.sh"
 [ -f "$cli" ] || fail "no uninstall.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13738.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$w"' EXIT
-w="$(cd -P "$w" && pwd)" || fail "no scratch directory"
+real="$(cd -P "$w" && pwd)" || fail "no scratch directory"
+w="$real"
 mkdir -p "$w/made-up/junk" "$w/real/folder" || fail "cannot build fixtures"
 echo keep > "$w/real/folder/keep"
 export HOME="$w/made-up"
