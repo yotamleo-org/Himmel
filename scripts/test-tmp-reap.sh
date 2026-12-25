@@ -83,7 +83,7 @@ echo "== 0. a session record with no session id (made-up process table, any host
 BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
 mkdir -p "$BR/bin" "$BR/home"
 printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$BR/bin/ps"
-printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
+printf '#!/bin/sh\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
 chmod +x "$BR/bin/ps" "$BR/bin/lsof"
 bsid() { printf '%08d-0000-0000-0000-000000000000' "$1"; }
 BRUN="$(bsid 100)"; BNAMED="$(bsid 101)"; BNEWER="$(bsid 200)"
@@ -147,14 +147,21 @@ contains "0e. ... and is named with what it still keeps" "$out" "session record 
 
 broken_tree; broken_rec broken 200006010000; broken_rec "$BP" 200106010000
 touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
-out="$(breap)"
+out="$(breap)"; rc=$?
+check "0f. control: two old records, rc 0" "$rc" 0
 exists "0f. control: of two old records, the older one decides what was changed since" "$BCL/$BNEWER"
 broken_keeps_listed "0f. control"
 
 broken_tree; broken_rec broken 200006010000; broken_rec "$BP"
-out="$(breap)"
+out="$(breap)"; rc=$?
+check "0g. control: a fresh record beside an old one, rc 0" "$rc" 0
 check "0g. control: a fresh record beside an old one keeps every folder" "$(finished_left)" 10
 broken_keeps_listed "0g. control"
+
+broken_tree; broken_rec broken 200006010000
+out="$(BROKEN_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0h. an old record written again during the run, rc 0" "$rc" 0
+check "0h. ... keeps every finished folder" "$(finished_left)" 10
 kill "$BP" 2>/dev/null
 
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: the rows below read liveness from /proc ($fails failure(s) above)"; [ "$fails" -eq 0 ]; exit; }

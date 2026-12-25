@@ -43,11 +43,11 @@ write() {
 }
 
 threads create || fail "the made-up database was not written"
-write
+write || fail "the checkpoint did not finish"
 listed="$(jq -r '[.sessions[].id] | sort | join(" ")' "$tmp/bucket/chief-load-live.json")"
 echo "listed while live: $listed"
 threads archive || fail "the made-up database was not changed"
-write
+write || fail "the checkpoint after archiving did not finish"
 rows="$(jq -r '.shift | split("@")[0]' "$tmp/bucket"/*.jsonl 2>/dev/null | sort | paste -sd ' ')"
 echo "rows once archived: $rows"
 

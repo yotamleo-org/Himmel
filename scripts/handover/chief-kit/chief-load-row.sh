@@ -628,7 +628,7 @@ def t3_sessions(cutoff):
         con.execute("PRAGMA query_only=ON")
         stems = [os.path.basename(f)[:-3] for f in glob.glob(os.path.join(bucket, "chief-*.md"))]
         columns = {c[1] for c in con.execute("PRAGMA table_info(orchestration_v2_projection_threads)")}
-        payload = "payload_json" if "payload_json" in columns else "NULL"
+        payload = "CASE WHEN json_valid(payload_json) THEN payload_json END" if "payload_json" in columns else "NULL"
         rows = con.execute(
             "SELECT thread_id, title, created_at, updated_at, archived_at, "
             "json_extract({0}, '$.lineage.parentThreadId'), json_extract({0}, '$.lineage.relationshipToParent'), "

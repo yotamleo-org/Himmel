@@ -126,7 +126,8 @@ $1
 "*) return 0 ;; esac; [ -n "$UNREAD_REF" ] && changed_since "$2" "$UNREAD_REF"; }
 changed_since() {
     local o
-    o="$(find "$1" -newer "$2" -print 2>/dev/null)" || return 0
+    [ $((NOW - $(mtime "$2"))) -ge "$BROKEN_AGE" ] || return 0
+    o="$(find "$1" -newer "$2" -print -quit 2>/dev/null)" || return 0
     [ -n "$o" ]
 }
 

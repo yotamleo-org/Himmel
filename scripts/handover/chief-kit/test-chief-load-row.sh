@@ -611,12 +611,14 @@ rows = [("r-chief", "Epoch 16 chief priorities", None, "claudeAgent"),
 for tid, title, parent, instance in rows:
     payload = {"providerInstanceId": instance, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}}
     db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL,?)", (tid, "p", title, now, now, json.dumps(payload)))
+db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('r-bad','p','a broken payload',?,?,NULL,NULL,'{')", (now, now))
 db.commit()
 PYT3
 printf '{"v":1,"chiefs":{"e17":{"state":"active","threadId":"r-reg"}}}\n' > "$CP_STATE_DIR/chief-target.json"
 RB="$tmp/bucket-role"; mkdir -p "$RB"; RC="$tmp/cfg-role"; mkdir -p "$RC/projects"
 liver() { CLAUDE_CONFIG_DIR="$RC" bash "$W" --bucket "$RB" --live-checkpoint --t3-db "$RDB"; }
-rout1="$(liver 2>/dev/null)"
+rc=0; rout1="$(liver 2>/dev/null)" || rc=$?
+check "the role checkpoint exits 0 beside a thread with a broken payload" "$rc" "0"
 listed="$(jq -r '[.sessions[].id] | sort | join(" ")' "$RB/chief-load-live.json")"
 check "the live list holds the chief, the sub-chief, the registered chief and the chief-instance thread, never a builder or an ordinary delegating thread" "$listed" "r-chief r-inst r-reg r-sub"
 check "the checkpoint says why an active session has no record row yet" "$(printf '%s\n' "$rout1" | grep -c 'record row once it leaves the active list')" "1"
@@ -626,7 +628,8 @@ db = sqlite3.connect(sys.argv[1])
 db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z'")
 db.commit()
 PYT3
-liver >/dev/null 2>&1
+rc=0; liver >/dev/null 2>&1 || rc=$?
+check "the checkpoint that writes the rows exits 0" "$rc" "0"
 rrows() { jq -r --arg p "t3:$1@" 'select(.shift | startswith($p)) | .shift' "$RB/chief-load.jsonl" 2>/dev/null | wc -l | tr -d ' '; }
 check "a chief titled 'Epoch 16 chief priorities' gets a row" "$(rrows r-chief)" "1"
 check "a sub-chief titled 'E16 T1 Sub-Chief: ship line' gets a row" "$(rrows r-sub)" "1"
