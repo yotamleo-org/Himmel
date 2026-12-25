@@ -23,17 +23,24 @@ if [ -n "$ledger" ]; then
   LEDGER="$ledger" MERGED="$merged_ledger" node -e '
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const lp = process.env.LEDGER, out = process.env.MERGED;
-const dir0 = path.dirname(lp), base = path.basename(lp);
+let target = lp;
+try {
+  if (fs.lstatSync(lp).isSymbolicLink()) target = path.resolve(path.dirname(lp), fs.readlinkSync(lp));
+} catch (_) {}
+const dir0 = path.dirname(target), base = path.basename(target);
 let dir = dir0, name = base;
 try {
-  if (fs.existsSync(lp)) { const r = fs.realpathSync(lp); dir = path.dirname(r); name = path.basename(r); }
+  if (fs.existsSync(target)) { const r = fs.realpathSync(target); dir = path.dirname(r); name = path.basename(r); }
   else if (fs.existsSync(dir0)) { dir = fs.realpathSync(dir0); }
 } catch (_) {}
 const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
 let archives = [];
 try {
   archives = fs.readdirSync(dir).filter(n => n.startsWith(prefix) && n.slice(prefix.length).endsWith(".jsonl.zst")).sort().map(n => path.join(dir, n));
-} catch (_) { archives = []; }
+} catch (err) {
+  if (err && err.code === "ENOENT") { archives = []; }
+  else { console.error("cr-tune.sh: cannot list ledger directory: " + (err && err.message || err)); process.exit(2); }
+}
 if (!archives.length) process.exit(3);
 const seen = new Set(), lines = [];
 const push = (text) => {
