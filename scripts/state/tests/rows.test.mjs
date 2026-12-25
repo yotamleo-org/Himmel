@@ -59,6 +59,18 @@ test('Q1 an asked question is listed with the time it was opened; asked again it
   assert.ok(Date.parse(r.opened));
 });
 
+test('Q2 a question and an answer with a line break, asked and given again, stay one row and one answer', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('which\nport?'));
+  assert.deepEqual(s.rowOk('open', ask('which\nport?')), { id, existing: true });
+  const answer = { id, actor: 'chief-t', role: 'chief', data: { answer: 'keep\nit' } };
+  s.rowOk('answer', answer);
+  const before = s.events();
+  assert.equal(s.rowOk('answer', answer).existing, true);
+  assert.equal(s.events(), before);
+  assert.equal(JSON.parse(s.ok('row', 'list', '{"type":"question"}')).length, 1);
+});
+
 test('Q3 of two claims at one moment one wins and the other exits 4 naming the holder', async () => {
   const s = sandbox();
   const { id } = s.rowOk('open', ask('two takers?'));

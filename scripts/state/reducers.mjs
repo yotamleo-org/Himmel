@@ -84,7 +84,7 @@ function changeRow(tx, row) {
 }
 
 const CTRL = /[\u0000-\u001f\u007f]/g;
-function clean(v, key, kind) {
+export function clean(v, key, kind) {
   if (v === null || typeof v === 'boolean') return v;
   if (typeof v === 'string') {
     const s = v.replace(CTRL, '');
