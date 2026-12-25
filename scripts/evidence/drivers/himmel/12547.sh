@@ -38,7 +38,7 @@ chmod +x "$w/gh" "$w/classify"
 printf '{"schema":1,"workers":[]}\n' > "$w/b/fleet.json"
 printf 'v1.0.1\tfalse\t\n' > "$mirror.versions.tsv"
 
-gc() { git -C "$w/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+gc() { git -C "$w/git" -c user.name=t -c user.email=t-c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 git -C "$w/git" init -q -b main || fail "no fixture repository"
 gc commit -q --allow-empty -m init || fail "no fixture main"
 commit() { printf '%s\n' "$1" > "$w/msg"; gc commit -q --allow-empty -F "$w/msg" || fail "no fixture commit"; }
