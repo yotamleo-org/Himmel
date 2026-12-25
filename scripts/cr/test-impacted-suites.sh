@@ -2600,6 +2600,7 @@ while IFS= read -r s; do
         capkill-nomark:P[12]:test-fl-a.sh|capkill-similar:P[12]:test-fl-a.sh|capkill-first:P[12]:test-fl-a.sh|capkill-live:P[12]:test-fl-a.sh|capkill-p2:P2:test-fl-a.sh) fate='ran 124' ;;
         capkill-abort:P[12]:test-fl-a.sh|capkill-abort-nofirst:P[12]:test-fl-a.sh|capkill-both:P[12]:test-fl-a.sh|capkill-nofirst:P[12]:test-fl-a.sh|capkill-firstdir:P[12]:test-fl-a.sh) fate='ran 124' ;;
         capkill-p2:P1:test-fl-a.sh) fate='ran 1' ;;
+        no-verdict:P1:test-fl-a.sh) printf '[NO VERDICT] %s (1s) - left out\n' "$s" ;;
         flake:P1:test-fl-a.sh)
             printf '{"suite":"%s"}\n' "$s" > "$FAIL_LOG_DIR/flake-ledger.jsonl"
             printf '[FLAKE] %s (first run rc=1, passed on retry, 1s)\n' "$s" ;;
@@ -3262,6 +3263,9 @@ flr_header reason runner-manifest-mismatch 'FLC5 mismatch reason'
 flr_case all-skip; flr_run
 flr_header status complete 'FLC5S all-capability-skipped run has only deferrals'
 for s in a b c; do flr_row "$s" skip "FLC5S $s remains skip, not PASS"; done
+flr_case no-verdict; flr_run
+flr_row a skip 'FLC5N a suite the runner reports as no verdict is skip, never PASS'
+flr_row b pass 'FLC5N its neighbour still passes'
 flr_case changed-phase-list; flr_run
 if [ "$rc" -eq 2 ] && grepq "$record" -E '^status[[:space:]]+invalid$'; then pass 'FLP phase list symlink refused'; else fail "FLP phase list symlink rc=$rc record=$record out=$out"; fi
 for scenario in phase-header-link phase-rows-link; do

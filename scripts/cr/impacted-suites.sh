@@ -2665,6 +2665,7 @@ fl_phase_rows() {
         fl_marker_paths '[FLAKE]' "$p/canary.log"
         if [ -r "$p/fail-logs/flake-ledger.jsonl" ]; then jq -r '.suite // empty' "$p/fail-logs/flake-ledger.jsonl" 2>/dev/null || :; fi
     } | fl_relative_paths > "$p/flakes"
+    fl_marker_paths '[NO VERDICT]' "$p/canary.log" | fl_relative_paths > "$p/noverdict"
     while IFS= read -r s; do
         state=unrun detail="$fl_phase_reason" rc=- secs=0 log=- hash=-
         if [ "$fl_phase_reason" != lock-wait-expired ] && [ -r "$p/manifest" ]; then
@@ -2675,7 +2676,9 @@ fl_phase_rows() {
                 "unrun "*) state=unrun; detail='budget-exhausted' ;;
             esac
         fi
-        if [ "$rc" = 0 ]; then
+        if [ "$rc" = 0 ] && grep -Fxq "$s" "$p/noverdict"; then
+            state=skip detail=capability
+        elif [ "$rc" = 0 ]; then
             state=pass detail=-
             if grep -Fxq "$s" "$p/caps"; then
                 state=timeout detail=cap-alert
