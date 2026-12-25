@@ -545,9 +545,11 @@ cat > "$T11_DIR/meta.json" <<EOF
 {"status":"running","pid":1101,"lane":"codex","task_name":"t11","shared_branch":"feat/new-owner","repo_dir":"$LOCK_REPO"}
 EOF
 SHARED_BRANCH_LOCK_HOLDER_PID=1102 bash "$LOCK" acquire "$LOCK_REPO" "feat/new-owner" codex >/dev/null 2>&1
-T11_LOCK=$(git -C "$LOCK_REPO" rev-parse --path-format=absolute --git-common-dir)/himmel-shared-branch/feat-new-owner.lock
+T11_COMMON=$(git -C "$LOCK_REPO" rev-parse --path-format=absolute --git-common-dir)
+T11_LOCK="${T11_COMMON:?}/himmel-shared-branch/feat-new-owner.lock"
 out=$(SWAP_PID=1102 SWAP_JSON='{"pid":1103}' SWAP_FILE="$T11_LOCK/owner.json" WORKER_PID_ALIVE_CMD="$SWAP_STUB" RECONCILE_GRACE_SECS=0 bash "$RECONCILE" 2>&1)
 assert_contains "T11 dead row is orphaned" "orphaned codex/t11 pid=1101" "$out"
+assert_file_contains "T11 dead row metadata marked orphaned" '"status": "orphaned"' "$T11_DIR/meta.json"
 assert_file_contains "T11 lock took a new owner between the two reads" '"pid":1103' "$T11_LOCK/owner.json"
 rm -rf "$T11_DIR" "$T11_LOCK"
 
@@ -563,10 +565,11 @@ rm -rf "$T12_DIR"
 T13_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t13"
 mkdir -p "$T13_DIR"
 printf '{"status":"running","pid":1301,"lane":"codex","task_name":"t13"}\n' > "$T13_DIR/meta.json"
+cp "$T13_DIR/meta.json" "$TMP/t13.before"
 out=$(LIVE_PIDS='' RECONCILE_GRACE_SECS=0 bash "$RECONCILE" --list-live 2>&1)
 rc=$?
 assert_rc "T13 list-live on a dead row succeeds" 0 "$rc"
-assert_file_contains "T13 list-live leaves the dead row unchanged" '"status":"running"' "$T13_DIR/meta.json"
+if cmp -s "$TMP/t13.before" "$T13_DIR/meta.json"; then pass "T13 list-live leaves the dead row unchanged"; else fail "T13 list-live changed the dead row"; fi
 rm -rf "$T13_DIR"
 
 echo "---"
