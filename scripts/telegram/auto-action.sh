@@ -222,8 +222,8 @@ echo "resolved=$(basename "$RESOLVED")"
 SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
 THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
-if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>&1)"; then
-    case "$THREAD" in
+if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>/dev/null)"; then
+    case "$($THREAD_CMD --doc "$RESOLVED" 2>&1)" in
         *"more than one"*) echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2; exit 6 ;;
     esac
     THREAD="$($THREAD_CMD 2>/dev/null)" || THREAD=""

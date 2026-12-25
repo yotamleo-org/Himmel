@@ -61,14 +61,14 @@ printf '#!/bin/sh\nexit 3\n' > "$w/no-arm"
 chmod +x "$w/send" "$w/thread" "$w/spent" "$w/lint" "$w/no-arm"
 arm() {
     env HANDOVER_DIR="$w/docs" AUTO_ACTION_SEND_CMD="$w/send" AUTO_ACTION_THREAD_CMD="$w/thread" AUTO_ACTION_ARM_CMD="$w/no-arm" \
-        bash scripts/telegram/auto-action.sh arm-resume "$w/docs/h.md" "$1" >/dev/null 2>&1
+        bash scripts/telegram/auto-action.sh arm-resume "$w/docs/h.md" "$1" >/dev/null 2>"$w/err"
 }
 : > "$w/sent"
 if arm smart && grep -qF -e '--refuse-settled thr-chief' "$w/sent"; then echo "   sent"; else bad="$bad arm-not-sent"; fi
 : > "$w/sent"
 if ! arm 02:00 && [ ! -s "$w/sent" ]; then echo "   clock time refused"; else bad="$bad arm-clock-time-accepted"; fi
 : > "$w/settled"
-if ! arm smart; then echo "   settled thread reported as not sent"; else bad="$bad arm-settled-accepted"; fi
+if ! arm smart && grep -qF 'the chief thread is settled' "$w/err"; then echo "   settled thread reported as not sent"; else bad="$bad arm-settled-accepted"; fi
 rm -f "$w/settled"
 
 echo "== a Claude launch on a spent budget is refused"

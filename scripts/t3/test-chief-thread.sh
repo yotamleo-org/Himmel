@@ -39,6 +39,8 @@ jq '.chiefs["chief-b"].threadId = "thr-a"' "$T/two.json" > "$T/two/chief-target.
 CP_STATE_DIR="$T/two" run; check "two primaries on one thread are still two" "$rc" "3"
 : > "$CP_STATE_DIR/chief-target.json"
 run --name chief-a;           check "an empty registry is rc 4" "$rc" "4"
+cat "$T/two.json" "$T/two.json" > "$CP_STATE_DIR/chief-target.json"
+run --name chief-a;           check "two snapshots in one file are rc 4" "$rc" "4"
 echo '{not json' > "$CP_STATE_DIR/chief-target.json"
 run --name chief-a;           check "a garbled registry is rc 4" "$rc" "4"
 
