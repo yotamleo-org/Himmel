@@ -1981,40 +1981,57 @@ done
 echo "--- 23: a stop signal as codex starts, and as the clean-up begins"
 cat > "$TMP/stops/early.sh" <<'EOF'
 trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
-  while [ ! -s "$STOP_ROW/pid" ]; do sleep 0.05; done
+  n=0; while [ ! -s "$STOP_ROW/pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
   : > "$STOP_ROW/held"
-  while [ ! -e "$STOP_ROW/sent" ]; do sleep 0.05; done
+  n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 fi' DEBUG
 EOF
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho $$ > "$STOP_ROW/pid"\n: > "$STOP_ROW/arm"\n' > "$TMP/stops/codex-ends"
 chmod +x "$TMP/stops/codex-ends"
-stop_at() {
-  local row="$TMP/stops/$1-$2" codex="$3" hold="$4" pid n=0
-  mkdir -p "$row"
-  set -m
-  STOP_ROW="$row" BASH_ENV="$hold" CODEX_EXEC_TIMEOUT=60 CODEX_BIN="$codex" CODEX_JOBS_DIR="$row/jobs" \
-    CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$row/ledger" \
-    bash "$DISPATCH" --worktree "$WT" --model qwen-plus do-it >"$row/out" 2>&1 </dev/null &
-  pid=$!
-  set +m
-  while [ ! -e "$row/held" ] && [ "$n" -lt 300 ]; do sleep 0.05; n=$((n + 1)); done
-  kill "-$2" "$pid" 2>/dev/null
-  : > "$row/sent"
-  wait "$pid"
-  STOP_RC_GOT=$?
-  STOP_BAD=""
-  [ -e "$row/held" ] || STOP_BAD="never held, "
-  ! kill -0 "$(cat "$row/pid" 2>/dev/null || echo 999999999)" 2>/dev/null || { STOP_BAD="${STOP_BAD}codex alive, "; kill -9 "$(cat "$row/pid")"; }
-  ! compgen -G "$row/jobs/*.json" >/dev/null || STOP_BAD="${STOP_BAD}live job entry, "
-  grep -q '"ev":"end"' "$row/ledger" 2>/dev/null || STOP_BAD="${STOP_BAD}no end row, "
-}
-for stop in TERM:143 INT:130 HUP:129; do
-  sig="${stop%:*}" want="${stop#*:}"
-  stop_at early "$sig" "$TMP/stops/codex" "$TMP/stops/early.sh"
-  if [ -z "$STOP_BAD" ] && [ "$STOP_RC_GOT" = "$want" ]; then pass "23a $sig before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $sig: ${STOP_BAD}exit $STOP_RC_GOT"; fi
-  stop_at late "$sig" "$TMP/stops/codex-ends" "$TMP/stops/hold.sh"
-  if [ -z "$STOP_BAD" ] && [ "$STOP_RC_GOT" = "$want" ]; then pass "23b $sig as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $sig: ${STOP_BAD}exit $STOP_RC_GOT"; fi
+cat > "$TMP/stops/window.js" <<'EOF'
+const { spawn } = require("child_process");
+const fs = require("fs"), path = require("path");
+const [root, dispatch, wt, reap] = process.argv.slice(2);
+const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
+const nap = ms => new Promise(done => setTimeout(done, ms));
+const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
+const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+(async () => {
+  for (const [moment, codex, hold] of [["early", "codex", "early.sh"], ["late", "codex-ends", "hold.sh"]]) {
+    for (const signal of Object.keys(CODE)) {
+      const dir = path.join(root, `${moment}-${signal}`), jobs = path.join(dir, "jobs"), bad = [];
+      fs.mkdirSync(dir);
+      const out = fs.openSync(path.join(dir, "out"), "w");
+      const child = spawn("bash", [dispatch, "--worktree", wt, "--model", "qwen-plus", "do-it"], {
+        detached: true, stdio: ["ignore", out, out],
+        env: { ...process.env, STOP_ROW: dir, BASH_ENV: path.join(root, hold), CODEX_EXEC_TIMEOUT: "20", CODEX_BIN: path.join(root, codex),
+          CODEX_JOBS_DIR: jobs, CODEX_REAP_HELPER: reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
+      });
+      let rc;
+      child.on("exit", (code, sig) => { rc = sig || code; });
+      if (!await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held");
+      try { process.kill(child.pid, signal); } catch {}
+      fs.writeFileSync(path.join(dir, "sent"), "");
+      if (!await until(() => rc !== undefined, 30000)) bad.push("launcher still running");
+      const pid = Number(read(path.join(dir, "pid")));
+      if (pid && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
+      try { process.kill(-child.pid, "SIGKILL"); } catch {}
+      if (entries(jobs)) bad.push("live job entry");
+      if (!read(path.join(dir, "ledger")).includes('"ev":"end"')) bad.push("no end row");
+      if (rc !== CODE[signal]) bad.push(`exit ${rc}`);
+      console.log(`${moment} ${signal}|${bad.join(", ") || "ok"}`);
+    }
+  }
+  process.exit(0);
+})();
+EOF
+node "$TMP/stops/window.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/stops/window" 2>&1 || true
+for stop in SIGTERM SIGINT SIGHUP; do
+  if grep -qx "early $stop|ok" "$TMP/stops/window"; then pass "23a $stop before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "late $stop|ok" "$TMP/stops/window"; then pass "23b $stop as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $stop: $(cat "$TMP/stops/window")"; fi
 done
 
 echo
