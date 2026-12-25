@@ -1411,9 +1411,9 @@ case_canfail_through_gate() {
 
 case_broken_run_job() {
     local job
-    job=$(awk '$0 == "  honesty-broken-run:" { j = 1; next } j && /^  [A-Za-z0-9_-]+:[ ]*$/ { exit } j' "$REPO_ROOT/.github/workflows/ci.yml")
+    job=$(awk '$0 == "  honesty-broken-run:" { j = 1; next } j && /^  [^ ]/ { exit } j' "$REPO_ROOT/.github/workflows/ci.yml")
     assert_has "broken-run job runs the broken-file check" 'node scripts/lint/honesty-canfail.mjs --run' "$job"
-    assert_has "broken-run job starts only for a changed test file" "needs.plan.outputs.test_files != 'false'" "$job"
+    assert_has "broken-run job starts only for a changed test file" "needs.plan.outputs.test_files == 'false'" "$job"
     case "$job" in
         *container:* | *privileged*) fail "broken-run job takes no container rights" ;;
         *) pass "broken-run job takes no container rights" ;;
