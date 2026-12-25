@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Promise: stop.sh stops merges for the merge script's own stop check, never claims a thread was told when it was not, and never lifts a hold it did not place.
+# shellcheck disable=SC2016
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+STOP="$HERE/stop.sh"
+GATE="$HERE/../../lib/go-gate.sh"
+# shellcheck source=../../lib/portable-timeout.sh
+. "$HERE/../../lib/portable-timeout.sh"
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3M_DB HIMMEL_PROFILE_SETTINGS_DIR STOP_LIMIT_SECS HIMMEL_T3_SEND_DEDUPE_OFF T3_SEND_TIMEOUT T3_SEND_LEDGER T3_SEND_LOCKDIR
+T="$(mktemp -d "${TMPDIR:-/tmp}/stop-test.XXXXXX")" || exit 1
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" 2>/dev/null; }
+check() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
+refute() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then bad "$n"; else ok "$n"; fi; }
+expect_rc() { if [ "$RC" = "$2" ]; then ok "$1"; else bad "$1 (rc=$RC)"; fi; }
+said() { check "$1" grep -qF -- "$2" "$T/out"; }
+run() { timeout 120 bash "$STOP" "$@" >"$T/out" 2>&1; RC=$?; }
+held() (
+    # shellcheck disable=SC1090
+    . "$GATE" >/dev/null 2>&1
+    go_stop_file "$@"
+)
+
+cat > "$T/t3" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "thread list") [ -z "${STUB_LIST_FAIL:-}" ] || exit 1; cat "$STUB_LIST" ;;
+  "thread show") row="$(jq -c --arg k "$3" '[.[] | select(.threadId == $k)] | first // empty' "$STUB_LIST")"
+                 [ -n "$row" ] || { echo "Thread $3 is no longer available." >&2; exit 1; }
+                 jq -cn --argjson t "$row" '{thread: $t, messages: []}' ;;
+  "thread send") [ "$3" != id-hang ] || sleep 60
+                 body="$(cat)"
+                 echo "$3" >> "$STUB_LOG"
+                 printf '%s\n' "$body" > "$STUB_LOG.$3"
+                 [ -f "$T3_SEND_DB" ] || exit 0
+                 started=null
+                 [ "$(jq -r --arg k "$3" '.[] | select(.threadId == $k) | .status' "$STUB_LIST")" = running ] || started='"2026-01-01T00:00:00Z"'
+                 rid="run-$3-$$"
+                 q="'"
+                 sqlite3 -cmd ".timeout 5000" "$T3_SEND_DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('$rid','$3',json_object('startedAt',json('$started')));
+                   INSERT INTO orchestration_v2_projection_messages VALUES ('m-$rid','$3','$rid','user','2026-01-01T00:00:00Z',json_object('text','${body//$q/$q$q}'))" ;;
+esac
+STUB
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${STUB_GH_FAIL:-}" ] || exit 1
+echo '[{"number":7,"headRefName":"feat/DEMO-1-one"},{"number":8,"headRefName":"fix/demo-1-two"},{"number":9,"headRefName":"feat/DEMO-10-other"}]'
+STUB
+chmod +x "$T/t3" "$T/gh"
+thread() { printf '{"threadId":"%s","title":"%s","status":"%s","settled":%s,"latestRunId":"r0","projectId":"p"}' "$1" "$2" "$3" "$4"; }
+printf '[%s,%s,%s,%s,%s,%s]\n' "$(thread id-me me running false)" "$(thread id-idle idle-one idle false)" "$(thread id-busy busy-one running false)" \
+    "$(thread id-chief chief idle false)" "$(thread id-done done-one completed true)" "$(thread id-other other-one idle false)" > "$T/list.json"
+printf '[%s,%s,%s,%s,%s]\n' "$(thread id-a a idle false)" "$(thread id-b b idle false)" "$(thread id-c c running false)" \
+    "$(thread id-d d idle false)" "$(thread id-hang hang-one idle false)" > "$T/hang.json"
+export T3_SEND_BIN="$T/t3" GH="$T/gh" T3_SEND_PROJECT="$T"
+
+fresh() {
+    rm -rf "${T:?}/home"
+    mkdir -p "$T/home/t3/userdata"
+    export HOME="$T/home" XDG_STATE_HOME="$T/home/state" T3CODE_HOME="$T/home/t3" T3_SEND_DB="$T/home/t3.sqlite" T3_THREAD_ID=id-me
+    export STUB_LIST="$T/list.json" STUB_LOG="$T/home/sends"
+    unset STUB_LIST_FAIL STUB_GH_FAIL
+    printf '{"providerInstances":{"worker":{"driver":"claudeAgent","enabled":true,"config":{}}}}\n' > "$T3CODE_HOME/userdata/settings.json"
+    sqlite3 "$T3_SEND_DB" "CREATE TABLE orchestration_v2_projection_projects (x);
+        CREATE TABLE projection_projects (project_id, workspace_root, deleted_at);
+        CREATE TABLE orchestration_v2_projection_threads (thread_id, provider_instance_id, payload_json);
+        CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, payload_json);
+        CREATE TABLE orchestration_v2_projection_messages (message_id, thread_id, run_id, role, created_at, payload_json);
+        INSERT INTO projection_projects VALUES ('p', '$T', NULL);
+        INSERT INTO orchestration_v2_projection_threads SELECT v, 'worker', '{}' FROM (SELECT 'id-me' v UNION SELECT 'id-idle' UNION SELECT 'id-busy'
+          UNION SELECT 'id-chief' UNION SELECT 'id-other' UNION SELECT 'id-a' UNION SELECT 'id-b' UNION SELECT 'id-c' UNION SELECT 'id-d' UNION SELECT 'id-hang');"
+    CP="$HOME/.himmel/state/cp"
+}
+sends() { sort "$STUB_LOG" 2>/dev/null | tr '\n' ' '; }
+
+echo "-- T1 merge"
+fresh
+run merge "bad main"
+expect_rc "T1 exit 0 when all reached" 0
+check "T1 the merge script's stop check reports off.merge" test "$(held merge pr-7)" = "$CP/off.merge"
+check "T1 the file names setter and reason" grep -q '^setter=id-me$' "$CP/off.merge"
+check "T1 told every unsettled thread but the caller" test "$(sends)" = "id-busy id-chief id-idle id-other "
+said "T1 an idle target started" "started      idle-one (id-idle)"
+said "T1 a busy target is queued" "queued       busy-one (id-busy)"
+said "T1 nobody missing" "not reached: none"
+check "T1 a record file exists" grep -q "^id-busy$(printf '\t')busy-one$(printf '\t')queued" "$HOME"/.himmel/state/line/stops/*.tsv
+
+echo "-- T6 read is observed"
+run status
+expect_rc "T6 status is non-zero while somebody has not read" 1
+said "T6 busy target not read" "queued       busy-one (id-busy): not read yet"
+said "T6 idle target read" "read         idle-one (id-idle)"
+said "T6 names the unread" "not read: busy-one"
+sqlite3 "$T3_SEND_DB" "UPDATE orchestration_v2_projection_runs SET payload_json = json_object('startedAt','2026-01-01T00:01:00Z') WHERE thread_id = 'id-busy'"
+run status
+expect_rc "T6 status exit 0 once the run started" 0
+said "T6 busy target read" "read         busy-one (id-busy)"
+sqlite3 "$T3_SEND_DB" "DELETE FROM orchestration_v2_projection_messages WHERE thread_id = 'id-busy';
+    INSERT INTO orchestration_v2_projection_messages VALUES ('other','id-busy','run-other','user','2026-01-01T00:00:00Z',json_object('text','unrelated'));
+    INSERT INTO orchestration_v2_projection_runs VALUES ('run-other','id-busy',json_object('startedAt','2026-01-01T00:02:00Z'))"
+run status
+said "T6 a later run without this message is not read" "not read: busy-one"
+
+echo "-- T2 one PR"
+fresh
+run pr 7 "wrong head"
+expect_rc "T2 exit 0" 0
+check "T2 pr-7 held" held merge pr-7
+refute "T2 pr-8 not held" held merge pr-8
+said "T2 nobody told without --tell" "no thread was told"
+check "T2 no send" test -z "$(sends)"
+
+echo "-- T3 a ticket"
+fresh
+run ticket DEMO-1 "scope wrong" --tell busy-one
+expect_rc "T3 exit 0" 0
+check "T3 both PRs held" test -e "$CP/off.pr-7" -a -e "$CP/off.pr-8"
+refute "T3 another ticket's PR is not held" test -e "$CP/off.pr-9"
+said "T3 says later PRs are not covered" "a PR opened later is not covered"
+check "T3 told the named thread only" test "$(sends)" = "id-busy "
+run off ticket DEMO-1
+check "T3 off lifts both" test ! -e "$CP/off.pr-7" -a ! -e "$CP/off.pr-8"
+
+echo "-- T4 GitHub unreadable"
+fresh
+export STUB_GH_FAIL=1
+run ticket DEMO-1 "scope wrong"
+expect_rc "T4 refused" 1
+said "T4 names the wider stop" "stop.sh merge"
+refute "T4 no file" test -d "$CP"
+
+echo "-- T5 one target hangs"
+fresh
+export STUB_LIST="$T/hang.json"
+start=$SECONDS
+STOP_LIMIT_SECS=10 run merge "bad main"
+took=$((SECONDS - start))
+expect_rc "T5 exit non-zero" 1
+check "T5 ends inside the limit (took ${took}s)" test "$took" -le 30
+said "T5 names the hanging target" "not reached: hang-one"
+said "T5 the busy one is queued" "queued       c (id-c)"
+check "T5 the file holds" held merge
+
+echo "-- T7 T3 down"
+fresh
+export STUB_LIST_FAIL=1
+run merge "bad main"
+expect_rc "T7 exit 3" 3
+check "T7 the file exists" test -e "$CP/off.merge"
+said "T7 the sentence" "merges are stopped, no thread was told"
+
+echo "-- T8 lifting"
+fresh
+run merge "bad main"
+export T3_THREAD_ID=id-other
+: > "$STUB_LOG"
+run off merge
+expect_rc "T8 another thread without a reason is refused" 1
+check "T8 file stays" test -e "$CP/off.merge"
+said "T8 names the setter" "set by id-me"
+printf '{"v":1,"chiefs":{"c":{"mode":"t3","state":"active","threadId":"id-chief"}}}\n' > "$CP/chief-target.json"
+run off merge "main is green again"
+expect_rc "T8 with a reason it lifts" 0
+refute "T8 file gone" test -e "$CP/off.merge"
+check "W2 lift told the busy threads and the chief" test "$(sends)" = "id-busy id-chief "
+said "W2 names the idle ones" "not told, idle  idle-one (id-idle)"
+check "W2 the notice says lifted" grep -q 'LIFTED: off.merge' "$STUB_LOG.id-busy"
+run status
+said "W2 nothing in force after" "no stop is in force"
+
+fresh
+T3_THREAD_ID="" run pr 7 "wrong head"
+T3_THREAD_ID="" run off pr 7
+expect_rc "T8 an unknown setter needs a reason" 1
+check "T8 file stays for unknown setter" test -e "$CP/off.pr-7"
+
+echo "-- W1 a hand-placed hold"
+fresh
+mkdir -p "$CP"; : > "$CP/off.pr-7"
+run pr 7 "wrong head"
+said "W1 says it is left as it is" "already in force, left as it is"
+check "W1 not overwritten" test ! -s "$CP/off.pr-7"
+run off pr 7 "done"
+expect_rc "W1 off does not lift it" 1
+check "W1 file stays" test -e "$CP/off.pr-7"
+said "W1 says why" "was not written by stop.sh"
+run ticket DEMO-1 "scope wrong"
+run off ticket DEMO-1
+check "W1 lifting the ticket leaves the hand-placed one" test -e "$CP/off.pr-7" -a ! -e "$CP/off.pr-8"
+
+echo "-- T9 no database"
+fresh
+rm -f "$T3_SEND_DB"
+run merge "bad main"
+expect_rc "T9 same result without the database" 0
+check "T9 held" held merge
+run status
+expect_rc "T9 status cannot claim anybody read" 3
+said "T9 says so" "cannot read T3's run record"
+
+echo "-- usage"
+fresh
+run merge
+expect_rc "a stop without a reason is refused" 2
+run pr x "r"
+expect_rc "a non-number PR is refused" 2
+refute "nothing created by refused calls" test -d "$CP"
+
+echo "passed $PASS failed $FAIL"
+[ "$FAIL" = 0 ]
