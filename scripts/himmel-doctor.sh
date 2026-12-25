@@ -2084,7 +2084,7 @@ _c33_ledger_lock() {
 
 _c33_station_delivery() {
     local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
-    [ -s "$mark" ] || return 0
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
     if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
         [ -e "$mark" ] || return 0
         why="the undelivered station finding mark cannot be read ($mark)"
