@@ -61,7 +61,7 @@ git -C "$work/target" init -q || fail "no scratch target repository"
 printf '%s' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":["hermes"],"lanesMeaningful":true,"alwaysOn":false}' > "$h/cache/install-profile.json"
 ctl() {
     (cd "$work/target" && env -u HERMES_PY -u HERMES_BIN -u LANES_REGISTRY HOME="$h" USERPROFILE="$h" HERMES_HOME="$h/.hermes" \
-        HIMMELCTL_CACHE_DIR="$h/cache" HIMMELCTL_BIN_DIR="$h/ctl-bin" HIMMEL_LUNA_CONFIG_PATH="$h/cache/luna-config.json" \
+        HIMMELCTL_CACHE_DIR="$h/cache" HIMMELCTL_BIN_DIR="$h/ctl-bin" HIMMEL_POLICY_FOLLOWS_HOME=1 \
         HIMMELCTL_INTERACTIVE=0 PATH="$bin:$PATH" node "$root/scripts/himmelctl/bin.js" "$@" </dev/null 2>&1)
 }
 quiet() {
