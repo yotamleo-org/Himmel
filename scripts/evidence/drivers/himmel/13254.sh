@@ -16,7 +16,7 @@ import fcntl, os, sys
 fd = os.open(sys.argv[1], os.O_RDWR)
 try:
     fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 128, 0)
-except OSError:
+except (BlockingIOError, PermissionError):
     print("held")
 else:
     os.ftruncate(fd, 3)
