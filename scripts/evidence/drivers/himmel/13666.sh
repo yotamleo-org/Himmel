@@ -11,13 +11,13 @@ trap 'rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)"
 
 . scripts/lib/fixture-tempdir.sh || { echo "setup: no fixture library"; exit 2; }
-if ! { mkdir -p "$w/src" "$w/ho" "$w/home/.config/himmel" && cp -R scripts "$w/src/scripts" && git init -q "$w/src" &&
+if ! { mkdir -p "$w/src" "$w/ho" "$w/hm/.config/himmel"&& cp -R scripts "$w/src/scripts" && git init -q "$w/src" &&
         git -C "$w/src" remote add origin https://github.com/example/himmel.git &&
         fixture_nonprimary_tree "$w/src" "$w/np" && git init -q "$w/prim"; }; then
     echo "setup: no fixture tree"
     exit 2
 fi
-export HOME="$w/home" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_CONFIG_DIR="$w/home" HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
+export HOME="$w/hm" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_CONFIG_DIR="$w/hm" HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
 export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT CLAUDE_CODE_SESSION_ID T3_THREAD_ID HIMMEL_REPO
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
