@@ -67,9 +67,10 @@ list() {
         .data.repository.pullRequests.nodes[]
         | (.closedAt | fromdateiso8601) as $at
         | select([.comments.nodes[]
+            | (.createdAt | fromdateiso8601) as $said
+            | select($said >= $at - 600)
             | select((.body | startswith($marker))
-                or ((.author.__typename // "") != "Bot"
-                    and (.createdAt | fromdateiso8601 | . >= $at - 600 and . <= $at + 600)))] == [])
+                or ((.author.__typename // "") != "Bot" and $said <= $at + 600))] == [])
         | "| #\(.number) | \(.closedAt[0:10]) | \(.headRefName | cell) | \(.title | cell) |"')" \
         || { echo "pr-close: closed pull requests not parsed" >&2; exit 1; }
     branches="$(printf '%s' "$refs" | jq -r '
