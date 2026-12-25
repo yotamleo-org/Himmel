@@ -130,7 +130,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   The hand command stays for any other page and for a return in flight when this landed. Reports, logs and audits under no such path send
   as before.
 - **Read send and sign ask.** The check above is the **sign ask**: it applies only to
-  `send-file --sign <chat_id> <path>`, the form the spec-sign copy (`spec-cc.sh`) runs, and a refusal there
+  `send-file --sign <chat_id> <path>`, and a refusal there
   stands. A send **without `--sign`** is for reading: a page that passes the check goes as above, with its verdicts
   in the caption; a `.md` or `.html` spec or plan page that does not pass (its name opens with a ticket key, or a critic file,
   a `spec-source` marker or a plan critic governs it) goes marked **DRAFT, not for signing**, in the caption and at the top of the

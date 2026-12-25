@@ -911,9 +911,9 @@
       "kind": "spec-cc",
       "class": "escalate",
       "group": "spec-copy",
-      "sender": "scripts/handover/chief-kit/spec-cc.sh",
-      "pin": "_mba_send \"$chat\" \"$text\" spec-cc",
-      "sample": "Copy, no action needed: the chief signed a ticket spec under your standing approval; no page sent: no page sealed at its current bytes"
+      "sender": "scripts/telegram/poller.ts",
+      "pin": "kindChat(\"spec-cc\"",
+      "sample": "Signed under your standing approval, no action needed (1): a spec. Ask the chief for any page."
     },
     {
       "kind": "spec-signer",

@@ -248,15 +248,13 @@ line and no per-ticket reason.
     `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
   - **The copy to the operator.** After your signature row is written and the
     lock is released, `operator spec` runs `scripts/handover/chief-kit/spec-cc.sh`
-    for 60 seconds at most, and the operator gets a copy of the spec. It sends
-    the minerva page (`<spec without .md>.html`) only when the row's SPEC critic
-    return seals it with a `CONTENT-SHA256` line and the page on disk still
-    hashes to it; the page goes to the spec-copy group beside its text line, or
-    to his direct chat when no spec-copy group is set, and the line says which.
-    Without a sealed page one text line names the spec path, its hash and why
-    no page went. His own signature sends no copy. A failed or hung copy never
-    blocks or undoes the signature: the command prints `WARN spec copy not sent`
-    with the resend command and exits 0. Run that line to resend.
+    for 60 seconds at most, which lists the spec by its first heading and keys.
+    Nothing is sent then. The operator gets one message a day, at 18:00 local
+    time, with every spec signed since the last one, in the spec-copy group or
+    in their direct chat when no spec-copy group is set. A page goes only when
+    they ask for it. Their own signature is not listed. A failed or hung listing
+    never blocks or undoes the signature: the command prints `WARN spec copy not
+    sent` with the resend command and exits 0. Run that line to list it.
   - **`signer-check`.** `jira release signer-check <K…> [--spec <file>]
     [--mirror <dir>]` prints, per key, `SIGNER <K> chief|operator <record
     id|default>`, `SIGNER <K> operator <record id> via <V>` (the key's chief

@@ -1624,6 +1624,24 @@ export function makeRepeatedFailureAlert(root: string, dm: () => number | null, 
   };
 }
 
+export async function sendSpecDay(root: string, chat: number | null, now = new Date()): Promise<void> {
+  const list = join(root, "consoles", "spec-day.tsv");
+  const absent = (e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; };
+  const rows = (await readFile(list, "utf8").catch(absent)).split("\n").slice(0, -1);
+  const sent = Number(await readFile(`${list}.sent`, "utf8").catch(absent)) || 0;
+  const evening = new Date(now);
+  evening.setHours(18, 0, 0, 0);
+  if (evening > now) evening.setDate(evening.getDate() - 1);
+  let end = sent;
+  while (end < rows.length && Number(rows[end].split("\t")[0]) * 1000 < evening.getTime()) end++;
+  if (end === sent || chat === null) return;
+  const specs = [...new Set(rows.slice(sent, end).map((row) => { const [, title, keys] = row.split("\t"); return `- ${title} (${keys})`; }))];
+  const text = `Signed under your standing approval, no action needed (${specs.length}):\n${specs.join("\n")}\nAsk the chief for any page.`;
+  const deps = await noticeDeps();
+  await queueNotice(root, chat, kindChat("spec-cc", chat, text, deps), text, "spec-cc", deps);
+  await atomicWrite(`${list}.sent`, String(end));
+}
+
 export type MonitorSendFn = (text: string) => Promise<boolean>;
 export type MonitorCfg = { send: MonitorSendFn | null; reason: string; operatorChat: number | null };
 type MonitorDeps = { f?: typeof fetch; sleep?: (ms: number) => Promise<void>; mkSignal?: (ms: number) => AbortSignal };
@@ -1958,6 +1976,10 @@ export async function main(): Promise<void> {
   if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
   const configWatchTimer = setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
   if (typeof configWatchTimer.unref === "function") configWatchTimer.unref();
+  const specDayTick = guarded(() => sendSpecDay(root, operatorChat));
+  specDayTick();
+  const specDayTimer = setInterval(specDayTick, 60_000); // t13b-ok: unref'd daily list check in the existing poller process, no new service
+  if (typeof specDayTimer.unref === "function") specDayTimer.unref();
   const drain = makeDrain(async () => {
     const notifiedChats = new Set<number>();
     await ingestBatch(

@@ -547,7 +547,7 @@ lint_dirty "K1: copy true fails the lint" "bypass-ask: copy is either absent or 
 
 lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
 mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'
-lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/handover/chief-kit/spec-cc.sh has no row" --table "$T/no-spec-cc.json" --only kinds
+lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/telegram/poller.ts has no row" --table "$T/no-spec-cc.json" --only kinds
 mkdir -p "$T/ovk1/scripts/x" "$T/ovk2/scripts/x" "$T/ovk3/scripts/x"
 printf '#!/usr/bin/env bash\n_mba_send "$chat" "$msg" "$kind" || exit 1\n' > "$T/ovk1/scripts/x/new-sender.sh"
 lint_dirty "K2: a non-literal kind at a route call outside the named list fails the lint" "scripts/x/new-sender.sh: non-literal kind" --table "$TABLE" --only kinds --overlay "$T/ovk1"
