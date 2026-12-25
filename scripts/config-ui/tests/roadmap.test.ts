@@ -729,7 +729,7 @@ test("Board: the Sector filter on the No version tab is the Sector's name, not t
   expect(shown({ theme: r.themes.indexOf(name) }, turned)).toBe(2);
   expect(shown({ theme: r.themes.indexOf(name) }, nv)).toBe(2);
   expect(shown({ theme: r.themes.indexOf("tracker") }, turned)).toBe(0);
-  expect(shown({ theme: 99 }, turned)).toBe(0);
+  expect(shown({ theme: 99 }, turned)).toBe(2);
 });
 
 test("Board: Done is a folded column, open while a find is set, and each column's number is the cards drawn with a Jira line that says so", () => {
@@ -765,10 +765,10 @@ test("Board: the Project, Theme and Only filters narrow the lanes, and are on th
   const moved = { ...r, tickets: r.tickets.map((t) => (t.k === 1 ? { ...t, id: "LOC-1" } : t)) };
   const proj = board(moved);
   expect(proj).toContain('data-rm-filter="project"');
-  const p = optIdx(proj, "project", "LOC");
-  expect(board(moved, { project: p })).toContain("Roadmap in the ui");
-  expect(board(moved, { project: p })).not.toContain("Orphaned work");
-  expect(board(moved, { project: optIdx(proj, "project", "HIMMEL") })).not.toContain("Roadmap in the ui");
+  expect(proj).toContain('<option value="LOC">LOC</option>');
+  expect(board(moved, { project: "LOC" })).toContain("Roadmap in the ui");
+  expect(board(moved, { project: "LOC" })).not.toContain("Orphaned work");
+  expect(board(moved, { project: "HIMMEL" })).not.toContain("Roadmap in the ui");
   expect(r.planThemes).toEqual(["(no theme)", "fleet", "tracker"]);
   const fleet = board(r, { planTheme: optIdx(board(r), "planTheme", "fleet") });
   expect(fleet).toContain("Ready work");
