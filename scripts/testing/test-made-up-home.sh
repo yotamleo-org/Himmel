@@ -27,7 +27,7 @@ gone="$(bash -c '. "$1"; muh_new two; printf %s "$MUH_ROOT"' _ "$HERE/made-up-ho
 [ -n "$gone" ] && [ ! -e "$gone" ] && ok "new: the root is removed on exit" || no "new: root left behind: $gone"
 
 export MUH_PROBE=outside
-out="$(muh_run bash -c 'printf "%s|%s|%s|%s|%s" "$HOME" "$PRE_COMMIT_HOME" "${MUH_PROBE-unset}" "$GIT_ALLOW_PROTOCOL" "$(git config user.name)"')"
+out="$(muh_run bash -c 'printf "%s|%s|%s|%s|%s" "$HOME" "$PRE_COMMIT_HOME" "${MUH_PROBE-unset}" "$GIT_ALLOW_PROTOCOL" "$(git config --global user.name)"')"
 [ "$out" = "$MUH_HOME|$MUH_HOME/.pre-commit|unset|file|Made Up" ] \
     && ok "run: made-up home and identity, a caller variable stays out" || no "run: $out"
 muh_keep MUH_PROBE
