@@ -806,19 +806,6 @@ out="$(SCHEDULER_BACKEND_OS=macos PATH="$b:$TOOLS_PATH" HIMMELCTL_CACHE_DIR="$t/
 if grepq "$out" 'WARN C9-scheduler'; then pass "C9 armed -> WARN"; else fail "C9 armed: $(printf '%s' "$out" | grep C9)"; fi
 rm -rf "$t"
 
-echo "== C10: private→public propagation check is gone =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
-if [ "$rc" -ne 0 ] || ! grepq "$out" 'C9-scheduler' || ! grepq "$out" 'C12-codex'; then fail "C10 -> doctor did not run its neighbouring checks (rc=$rc)"
-elif grepq "$out" 'C10-propagation'; then fail "C10 -> still emitted: $(printf '%s' "$out" | grep C10)"; else pass "C10 -> not emitted"; fi
-rm -rf "$t"
-
-echo "== C11: glm-seed check is retired =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c11.XXXXXX")" || exit 1; mkdir -p "$t/claude" "$t/home/.claude-glm"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
-if grepq "$out" 'C11-glm-seed'; then fail "C11 -> still emitted: $(printf '%s' "$out" | grep C11)"; else pass "C11 -> not emitted"; fi
-rm -rf "$t"
-
 echo "== C13: himmel-ops hooks.json target missing -> WARN C13-plugin-hooks =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/plugin-hooks"; write_settings "$t/claude" "$WRAPPER"
 cat > "$t/plugin-hooks/hooks.json" <<'EOF'

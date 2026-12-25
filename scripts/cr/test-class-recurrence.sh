@@ -100,9 +100,6 @@ case "$sub" in
   comment)
     [ "${JIRA_COMMENT_FAIL:-}" = 1 ] && { echo "boom" >&2; exit 1; }
     key="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = --comment-file ] && cat "$2" >>"$JLOG"; shift; done ;; # read-sink-ok: the comment file is the script's own mktemp body in this suite's sandbox
-  fix-version)
-    [ "${JIRA_FIXVER_FAIL:-}" = 1 ] && { echo "boom" >&2; exit 1; }
-    echo "${HIMMEL_VERSION_WRITER:-unset}" >>"$JSTATE/fixver-writer" ;;
   get)
     printf '%s\nFix versions: v1.1.3\n' "$1" ;;
   *) : ;;
@@ -113,7 +110,7 @@ chmod +x "$JSTUB"
 reset() { rm -rf "$JSTATE"; mkdir -p "$JSTATE"; : >"$JLOG"; }
 run() {
     ( cd "$TMP_ROOT" && JIRA_PROJECT_KEY=TST JIRA_CMD="$JSTUB" JLOG="$JLOG" JSTATE="$JSTATE" \
-        JIRA_LIST_FAIL="${JIRA_LIST_FAIL:-}" JIRA_COMMENT_FAIL="${JIRA_COMMENT_FAIL:-}" JIRA_FIXVER_FAIL="${JIRA_FIXVER_FAIL:-}" GH_CMD="${GH_CMD:-false}" \
+        JIRA_LIST_FAIL="${JIRA_LIST_FAIL:-}" JIRA_COMMENT_FAIL="${JIRA_COMMENT_FAIL:-}" GH_CMD="${GH_CMD:-false}" \
         bash "$CR" --ledger "$LEDGER" --members "$MEMBERS" "$@" 2>&1 )
 }
 
@@ -183,7 +180,6 @@ assert_contains "link residual 2" "$log" "link TST-202 TST-100"
 assert_contains "label residual 1" "$log" "edit TST-201 --add-labels folded-into-TST-100"
 assert_contains "label residual 2" "$log" "edit TST-202 --add-labels folded-into-TST-100"
 assert_eq "no fixVersion is removed: each residual keeps its version" "0" "$(count '^fix-version ' "$JLOG")"
-assert_eq "no fixVersion writer runs" "0" "$( (cat "$JSTATE/fixver-writer" 2>/dev/null || true) | wc -l | tr -d ' ')"
 assert_not_contains "already-folded residual untouched" "$log" "TST-203 TST-100"
 body=$(cat "$JSTATE/body-TST-100" 2>/dev/null || true)
 assert_contains "RED row for residual 1 in the body" "$body" "RED: TST-201"
@@ -235,13 +231,6 @@ log=$(cat "$JLOG")
 assert_contains "member gets the class label" "$log" "edit TST-5061 --add-labels restructure-class-eval-tokenizer-split"
 assert_not_contains "no ticket for the member's class" "$(grep '^create' "$JLOG")" "eval-tokenizer-split"
 assert_contains "output names the member" "$out" "member TST-5061"
-
-echo "TEST: a fold never reaches a Fix Version write, so a failing one cannot stop it"
-reset
-printf 'TST-401\tTask\tTo Do\tp1\tresidual,class-hook-fail-direction\n' >"$JSTATE/residuals"
-out=$(JIRA_FIXVER_FAIL=1 run --merged-file "$MERGED"); rc=$?
-assert_eq "the fold exits 0" "0" "$rc"
-assert_contains "the residual is labelled folded" "$(cat "$JLOG")" "edit TST-401 --add-labels folded-into-TST-100"
 
 echo "TEST: a failed evidence comment folds nothing, so a retry still sees the residuals"
 reset

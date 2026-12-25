@@ -926,11 +926,6 @@ if [ -n "$c1_backup_dest" ] && [ -f "$c1_backup_dest/manifest.tsv" ]; then
             ;;
     esac
 
-    c1_list_out=$(run_engine restore --vault "$C1_VAULT" --template-dir "$C1_TMPL" --list 2>&1) || true
-    case "$c1_list_out" in
-        *"$C1_VAULT"*|*"test-vault-with-t"*) ;;
-        *)  ;;
-    esac
     c1_list_rc=0
     run_engine restore --vault "$C1_VAULT" --template-dir "$C1_TMPL" --list >/dev/null 2>&1 || c1_list_rc=$?
     assert_eq "C1-t-in-path: restore --list exits 0 (vault with 't' found)" "0" "$c1_list_rc"
