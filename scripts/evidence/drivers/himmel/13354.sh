@@ -27,7 +27,7 @@ run() { node --test-name-pattern="$1" --test-reporter=tap "$suite" > "$d/out" 2>
 show() {
     grep -E "^(not )?ok |^ +error: 'stub call started|^ +actual: 'hung'" "$d/out" | head -n 3
     grep -o -m1 'call [0-9]* of 20 was not admitted' "$d/out"
-    ! grep -q 'ledger-locked-or-unwritable' "$d/out" || echo "   refused: ledger-locked-or-unwritable"
+    ! grep -q 'ledger-locked-or-unwritable' "$d/out" || echo "   a paid call was refused: the ledger was locked"
 }
 
 late='managed API commitment is visible to pause'
