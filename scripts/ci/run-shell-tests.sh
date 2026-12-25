@@ -492,6 +492,7 @@ scripts/evidence/test-gate.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
+scripts/evidence/test-record-on-boat.sh
 scripts/evidence/test-render.sh
 scripts/evidence/test-required.sh
 scripts/evidence/test-secret-scan.sh

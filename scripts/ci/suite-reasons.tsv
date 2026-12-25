@@ -89,6 +89,7 @@ skip	scripts/evidence/test-gate.sh	skipped off-Linux only — station-side Linux
 skip	scripts/evidence/test-prove.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-publish.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-record.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
+skip	scripts/evidence/test-record-on-boat.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2; the script it tests runs on the Linux station only
 skip	scripts/evidence/test-render.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-required.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
 skip	scripts/evidence/test-secret-scan.sh	skipped off-Linux only — station-side Linux tool suite: it refuses off Linux with rc 2 (GNU find/stat/date); macOS evidence runs in a Tart clone driven from the station
