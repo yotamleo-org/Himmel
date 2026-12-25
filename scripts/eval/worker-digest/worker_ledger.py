@@ -231,10 +231,10 @@ def other_session_call_ids(path, session):
     return seen
 
 
-def _dedup_other_sessions(frows, failures_ledger, session):
+def _dedup_rows_against_locked(frows, path, session):
     if not any(r.get("tool_call_ids") for r in frows):
         return frows
-    seen = other_session_call_ids(failures_ledger, session)
+    seen = other_session_call_ids(path, session)
     if not seen:
         return frows
     out = []
@@ -257,6 +257,41 @@ def _dedup_other_sessions(frows, failures_ledger, session):
             nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
         out.append(nr)
     return out
+
+
+def _append_session_dedup(path, session, rows):
+    if not rows:
+        return []
+    with _ledger_lock(path, fcntl.LOCK_EX):
+        have = failure_keys(path, session)
+        add = [r for r in _dedup_rows_against_locked(rows, path, session) if (r["agent"]["id"], r["class"]) not in have]
+        if add:
+            with open(path, "a", encoding="utf-8") as fh:
+                for r in add:
+                    fh.write(_dump(r))
+        return add
+
+
+def _replace_session_dedup(path, session, rows):
+    with _ledger_lock(path, fcntl.LOCK_EX):
+        add = _dedup_rows_against_locked(rows, path, session)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as out:
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as src:
+                    for line in src:
+                        if session in line:
+                            try:
+                                r = json.loads(line)
+                            except json.JSONDecodeError:
+                                r = None
+                            if isinstance(r, dict) and r.get("session") == session:
+                                continue
+                        out.write(line)
+            for r in add:
+                out.write(_dump(r))
+        os.replace(tmp, path)
+        return add
 
 
 def failure_keys(path, session):
@@ -649,14 +684,10 @@ def record(digest, who, failures_ledger, eval_ledger):
             return 0, 1
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
-        frows = _dedup_other_sessions(frows, failures_ledger, session)
         if status == "ok" and prev is not None:
-            add = frows
-            _replace_session(failures_ledger, session, add)
+            add = _replace_session_dedup(failures_ledger, session, frows)
         else:
-            have = failure_keys(failures_ledger, session)
-            add = [r for r in frows if (r["agent"]["id"], r["class"]) not in have]
-            _append(failures_ledger, add)
+            add = _append_session_dedup(failures_ledger, session, frows)
         seen = eval_statuses(eval_ledger, session)
         e = 0
         if not ("ok" in seen or (seen and status != "ok")):
@@ -751,7 +782,6 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
         if not same:
             eval_runs.append_row(erow, eval_ledger)
         _stop_after("eval")
-        frows = _dedup_other_sessions(frows, failures_ledger, session)
         for r in frows:
             r.update({k: v for k, v in held.items() if (current.get("meta") or {}).get(k) is None})
             r["ts"] = old.get((r["agent"]["id"], r["class"]), oldest or anchor)
@@ -759,7 +789,7 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
             problems = validate(r)
             if problems:
                 raise ValueError("worker-failures row %s: %s" % (r["class"], "; ".join(problems)))
-        _replace_session(failures_ledger, session, frows)
+        _replace_session_dedup(failures_ledger, session, frows)
         _stop_after("failures")
         _write_marker(marker, digest, erow)
         return "refreshed"

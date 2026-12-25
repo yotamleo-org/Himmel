@@ -270,49 +270,61 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     if (!candidates.length) continue;
     const rawIds = new Set();
     for (const id of Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []) if (typeof id === 'string') rawIds.add(id);
-    for (const slot of candidates) {
-      for (const h of slot.tools.values()) {
-        if (!Array.isArray(h.denied_calls)) continue;
-        for (const c of h.denied_calls) if (Array.isArray(c) && typeof c[0] === 'string' && c[1] === r.class) rawIds.add(c[0]);
-      }
-    }
-    const freshIds = [], dupIds = [];
+    const dupIds = [];
     for (const id of rawIds) {
       const key = `${r.class}\0${id}`;
       const owner = seenCallIds.get(key);
       if (owner && owner !== r.session) dupIds.push(id);
-      else { freshIds.push(id); if (!owner) seenCallIds.set(key, r.session); }
+      else if (!owner) seenCallIds.set(key, r.session);
     }
     const dupSet = dupIds.length ? new Set(dupIds) : null;
     let remDup = dupIds.length;
     for (const slot of candidates) {
       const health = [...slot.tools.values()];
-      const rawCount = slot.known && health.every((h) => h.classes && typeof h.classes === 'object')
+      const hasClassMaps = slot.known && health.every((h) => h.classes && typeof h.classes === 'object');
+      const rawCount = hasClassMaps
         ? health.reduce((n, h) => n + (num(h.classes[r.class]) ? h.classes[r.class] : 0), 0) : r.count;
       const cutTotal = remDup > 0 ? Math.min(remDup, rawCount) : 0;
       remDup -= cutTotal;
+      const tool = inferredTool(r.class);
       if (slot.known && cutTotal > 0) {
         let rem = cutTotal;
-        for (const h of health) {
-          if (rem <= 0) break;
-          const cur = h.classes && num(h.classes[r.class]) ? h.classes[r.class] : 0;
-          if (!cur) continue;
-          const cut = Math.min(cur, rem);
-          h.classes = { ...h.classes, [r.class]: cur - cut };
+        const applyCut = (h, cut) => {
+          if (h.classes && num(h.classes[r.class])) h.classes = { ...h.classes, [r.class]: Math.max(0, h.classes[r.class] - cut) };
           h.failures = Math.max(0, h.failures - cut);
           if (r.failure === 'error' || r.failure === 'suite') h.errors = Math.max(0, h.errors - cut);
           if (r.failure === 'denied') h.denials = Math.max(0, h.denials - cut);
-          if (dupSet && Array.isArray(h.denied_calls)) {
+        };
+        if (dupSet) {
+          for (const h of health) {
+            if (rem <= 0 || !Array.isArray(h.denied_calls)) continue;
+            const matched = h.denied_calls.filter((c) => Array.isArray(c) && c[1] === r.class && dupSet.has(c[0])).length;
+            if (!matched) continue;
+            const cut = Math.min(matched, rem);
             h.denied_calls = h.denied_calls.filter((c) => !(Array.isArray(c) && c[1] === r.class && dupSet.has(c[0])));
+            applyCut(h, cut);
+            rem -= cut;
           }
-          rem -= cut;
+        }
+        if (rem > 0 && hasClassMaps) {
+          const ordered = tool && slot.tools.has(tool) ? [slot.tools.get(tool), ...health.filter((h) => h.tool !== tool)] : health;
+          for (const h of ordered) {
+            if (rem <= 0) break;
+            const cur = num(h.classes[r.class]) ? h.classes[r.class] : 0;
+            if (!cur) continue;
+            const cut = Math.min(cur, rem);
+            applyCut(h, cut);
+            rem -= cut;
+          }
+        } else if (rem > 0 && tool && slot.tools.has(tool)) {
+          applyCut(slot.tools.get(tool), Math.min(slot.tools.get(tool).failures, rem));
         }
       }
       const count = rawCount - cutTotal;
       if (!count) continue;
       const keptRowIds = dupSet && Array.isArray(r.tool_call_ids) ? r.tool_call_ids.filter((id) => !dupSet.has(id)) : r.tool_call_ids;
       slot.failures.push({ ...r, count, tool_call_ids: keptRowIds });
-      const tool = inferredTool(r.class), h = slot.tools.get(tool);
+      const h = slot.tools.get(tool);
       if (!slot.known && tool) {
         if (h) { h.failures += count; if (r.failure === 'error' || r.failure === 'suite') h.errors += count; if (r.failure === 'denied') h.denials += count; }
         else slot.tools.set(tool, { tool, calls: null, failures: count, errors: r.failure === 'error' || r.failure === 'suite' ? count : 0, denials: r.failure === 'denied' ? count : 0, legacy: true });
