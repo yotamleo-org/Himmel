@@ -269,7 +269,8 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
     writeFileSync(gate, "");
     await expect(page.locator('[data-source="github"]')).toHaveCount(0, { timeout: 20_000 });
     await expect(page.locator('[data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
-    await expect(stage(page, "review")).toHaveText("2");
+    await expect(stage(page, "review")).toHaveText("1");
+    await expect(stage(page, "checks")).toHaveText("1");
     expect(await page.evaluate(() => (window as Window & { kept?: number }).kept)).toBe(1);
     await shots("complete");
     expect(problems).toEqual([]);
