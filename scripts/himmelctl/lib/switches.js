@@ -8,6 +8,7 @@ const data = require('./switches.json');
 
 const USAGE = 'usage: himmelctl switches [--json] | switches off <id> --reason <text> | switches on <id> [--yes]';
 const CRON_LINE = /^\s*(@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly)|[0-9*~][0-9*/,~-]*(\s+[0-9A-Za-z*/,~-]+){4})\s+\S/;
+const QMD_OFF = { id: 'qmd-daemon', file: '.himmel/state/qmd-daemon.off', off: 'rm ~/.himmel/state/qmd-daemon.off', on: 'touch ~/.himmel/state/qmd-daemon.off' }; // t13b-ok: lists the qmd off flag only, starts nothing
 const PAUSES = [
   { mark: /^#paused (\d{4}-\d{2}-\d{2}) ([^#]*)# (.*)$/s, read: (m) => ({ since: m[1], reason: m[2], line: m[3] }) },
   { mark: /^\s*#2520# ?(.*)$/s, read: (m) => ({ line: m[1], reason: '#2520#', operator: true }) },
@@ -127,7 +128,7 @@ function quote(text) {
 }
 
 function stopRows(root) {
-  const rows = data.stopFiles.map((stop) => {
+  const rows = [...data.stopFiles, QMD_OFF].map((stop) => {
     const file = path.join(home(), stop.file);
     const present = fileState(file);
     const command = (present ? stop.off : stop.on).replace('<root>', () => quote(root));

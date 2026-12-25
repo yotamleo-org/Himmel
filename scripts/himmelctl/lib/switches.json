@@ -21,7 +21,6 @@
   "stopFiles": [
     { "id": "holds:write", "file": ".himmel/state/holds/OFF", "off": "rm ~/.himmel/state/holds/OFF", "on": "mkdir -p ~/.himmel/state/holds && touch ~/.himmel/state/holds/OFF" },
     { "id": "ci-runner", "file": ".himmel/ci-runner.stop", "off": "bash <root>/scripts/handover/chief-kit/vm-runner.sh on", "on": "bash <root>/scripts/handover/chief-kit/vm-runner.sh off" },
-    { "id": "qmd-daemon", "file": ".himmel/state/qmd-daemon.off", "off": "rm ~/.himmel/state/qmd-daemon.off", "on": "touch ~/.himmel/state/qmd-daemon.off" },
     { "id": "cgroup-run", "file": ".himmel/state/cgroup-run.off", "off": "rm ~/.himmel/state/cgroup-run.off", "on": "touch ~/.himmel/state/cgroup-run.off" }
   ],
   "hotSwitch": {
