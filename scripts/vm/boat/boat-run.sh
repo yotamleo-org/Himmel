@@ -514,7 +514,10 @@ cleanup_lock() {
     if [ "$PLAN" = paid100 ]; then boat_lock_wait "$secs" && now; else boat_lock; fi
 }
 grant_done() {
-    [ "$PLAN" != paid100 ] || boat_grant_done "$(jq -r --argjson i "$1" '.entries[$i].idempotency_key' <<<"$RUN")" || return 0
+    local id
+    [ "$PLAN" = paid100 ] || return 0
+    id="$(jq -r --argjson i "$1" '.entries[$i] | select(.state | IN("held", "deleting") | not) | .idempotency_key' <<<"$RUN")"
+    [ -z "$id" ] || boat_grant_done "$id" || return 0
 }
 
 BOUND=""
@@ -663,6 +666,8 @@ dispatch() {
             reason=ledger-drift rc=4
         fi
         if [ "$rc" = 0 ] && [ "$PLAN" = paid100 ]; then
+            now
+            if reason="$(boat_start_gates_missing "$PLAN")"; then boat_unlock; log "gate $reason is not yes"; return 2; fi
             reason="$(boat_grant start "$LIMITS" $((60 + ttl)) "$idem")"
             rc=$?
         fi
@@ -693,11 +698,11 @@ dispatch() {
             0:409)
                 case "$code" in
                     sandbox_restoring|idempotency_in_progress) boat_unlock; wait_for 5; continue ;;
-                    *) hold_entry "$i" unresolved-intent; boat_unlock; grant_done "$i"; return 5 ;;
+                    *) hold_entry "$i" unresolved-intent; boat_unlock; return 5 ;;
                 esac ;;
             0:4[0-9][0-9])
                 boat_start_result "$aid" refused
-                if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; grant_done "$i"; return 5; fi
+                if [ "$(jq -r --argjson i "$i" '.entries[$i].attempts | length' <<<"$RUN")" -gt 1 ]; then hold_entry "$i" unresolved-intent; boat_unlock; return 5; fi
                 set_entry "$i" '{"state":"void"}'
                 boat_unlock
                 grant_done "$i"

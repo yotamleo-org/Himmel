@@ -784,7 +784,18 @@ payloads() {
 }
 payloads default
 
-not_called() { ! grep -qE -- "^($1)( |\$)" "$F/calls.log" 2>/dev/null; }
+not_called() {
+    [ -e "$F/calls.log" ] || return 0
+    grep -qE -- "^($1)( |\$)" "$F/calls.log"
+    [ "$?" = 1 ]
+}
+new_case call-log
+check "call log: none yet: nothing was called" not_called new
+echo 'extend bx_fake1' >"$F/calls.log"
+check "call log: another call is no start" not_called new
+rm "$F/calls.log"
+mkdir "$F/calls.log"
+check "call log: one that cannot be read proves nothing" test "$(not_called new 2>/dev/null && echo proved)" = ""
 yes_for() {
     local file="$1" kind="$2" plan="$3" date="$4" extra="${5-}"
     [ -n "$extra" ] || extra='{}'
@@ -905,6 +916,35 @@ paid100_yeses() {
     check "b2: a no before an idle machine is exchanged: named" said "gate oc6 is not yes"
     check "b2: a no before an idle machine is exchanged: it is kept" state_is '.sandboxes[0].state' warm
 
+    for g in go-live oc4 oc5; do
+        for n in start extension exchange; do
+            paid100_case "b2-answer-$g-$n"
+            case "$n" in
+                extension) pool acquire --billed ;;
+                exchange) pool acquire --billed --type default ;;
+            esac
+            : >"$F/calls.log"
+            no_for "$g"
+            mv "$CASE/evidence/gates/no-$g.json" "$CASE/no.json"
+            wrap_boat <<SH
+#!/usr/bin/env bash
+[ "\$1" != limits ] || mv "$CASE/no.json" "$CASE/evidence/gates/no-$g.json"
+exec "$CASE/bin/boat.real" "\$@"
+SH
+            run --max-sandboxes 1 -- true
+            row="b2: a no to $g while Boat answers, $n"
+            check "$row: exit 2" rc_is 2
+            check "$row: named" said "gate $g is not yes"
+            check "$row: Boat was asked once" calls_are limits 1
+            check "$row: no start and no extension" not_called 'new|extend'
+            case "$n" in
+                start) check "$row: no place is left" state_is '.sandboxes | length' 0 ;;
+                extension) check "$row: the machine is deleted" gone bx_fake1 ;;
+                exchange) check "$row: the idle machine is kept" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake1","warm"]' ;;
+            esac
+        done
+    done
+
     paid100_case b2-run
     prepared_no
     write_no | hook on-new
@@ -966,6 +1006,8 @@ asked after the yes|.asked_at = "2026-12-19T10:30:00Z"
 asked at the same moment|.asked_at = .date
 no quote_ref|del(.quote_ref)
 a blank quote_ref|.quote_ref = " "
+a quote_ref of tabs|.quote_ref = "\t\t"
+a quote_ref of line ends|.quote_ref = "\n\r\n"
 no set|del(.limits_set)
 set C|.limits_set = "C"
 ROWS
@@ -1054,6 +1096,24 @@ no end of the month|.subscriptionCurrentPeriodEnd = "soon"|missing-counter|subsc
 a paid next start|.nextStartDollars = 0.03|next-start-paid
 ROWS
     check "b7: all rows were read" test "$n" = 17
+
+    paid100_case b7-failed
+    pool acquire --billed --type default
+    : >"$F/calls.log"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+"$CASE/bin/boat.real" "\$@" || exit
+[ "\$1" != limits ] || exit 1
+SH
+    own_pool p
+    refused "b7: an answer whose command failed at a start" limits-unreadable
+    run --max-sandboxes 1 -- true
+    check "b7: an answer whose command failed at an exchange: exit 125" rc_is 125
+    check "b7: an answer whose command failed at an exchange: the idle machine is kept" said "admission refused: limits-unreadable; idle bx_fake1 is kept"
+    run --type default -- true
+    check "b7: an answer whose command failed at an extension: exit 125" rc_is 125
+    check "b7: an answer whose command failed at an extension: its text" said "boat-pool: admission refused: limits-unreadable"
+    check "b7: an answer whose command failed: no start and no extension" not_called 'new|extend'
 
     paid100_case b7-balance
     fake '.wallet.balanceDollars = 15'
@@ -1183,6 +1243,23 @@ SH
     fake '.planIncluded.vmHoursRemaining = 21'
     own_pool p
     check "b9: five machines and 21 hours at a start: it starts" rc_is 0
+
+    paid100_case b9-between
+    pool acquire --billed
+    fake '.activeSandboxes = 1 | .planIncluded.vmHoursRemaining = 6'
+    grant_at other "$T0"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+"$CASE/bin/boat.real" "\$@" || exit
+[ "\$1" = limits ] && [ ! -e "$CASE/ready" ] || exit 0
+: >"$CASE/ready"
+echo '[]' >"$CASE/granted.json"
+jq -c '.activeSandboxes = 2' "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"
+SH
+    run -- true
+    check "b9: another machine gets ready while Boat answers: exit 125" rc_is 125
+    check "b9: another machine gets ready while Boat answers: named" said "boat-pool: admission refused: included-hours"
+    check "b9: another machine gets ready while Boat answers: no extension" not_called extend
 
     paid100_case b9-two
     fake '.planIncluded.vmHoursRemaining = 8'

@@ -240,12 +240,21 @@ reap_unrecorded() {
     return "$rc"
 }
 
-admit_swap() {
-    local missing
-    [ "$PLAN" = paid100 ] || { admit_start; return; }
+answer_with_yeses() {
+    local missing limits
     now
     if missing="$(boat_start_gates_missing "$PLAN")"; then echo "gate $missing is not yes"; return 5; fi
-    boat_grant look "$(account_limits)" "$LONGEST" ""
+    limits="$(account_limits)" || { echo limits-unreadable; return 4; }
+    now
+    if missing="$(boat_start_gates_missing "$PLAN")"; then echo "gate $missing is not yes"; return 5; fi
+    printf '%s\n' "$limits"
+}
+admit_swap() {
+    local answer rc
+    [ "$PLAN" = paid100 ] || { admit_start; return; }
+    answer="$(answer_with_yeses)" || { rc=$?; echo "$answer"; return "$rc"; }
+    now
+    boat_grant look "$answer" "$LONGEST" ""
 }
 unplace() {
     tx '([.sandboxes[] | select(.slot == $slot) | .created_at] | first) as $at
@@ -268,11 +277,14 @@ claim() {
     now
     tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .busy.until = $until else . end) | {state: ., out: null}' \
         --arg slot "$slot" --argjson pid "$$" --argjson until $((NOW + 900)) >/dev/null || die 2 "$MALFORMED"
-    if reason="$(boat_start_gates_missing "$PLAN")"; then reason="gate $reason is not yes" rc=5
-    elif reason="$(boat_grant start "$(account_limits)" "$LONGEST" "$slot")"; then boat_unlock; return 0
-    else reason="admission refused: $reason" rc=4; fi
+    if reason="$(answer_with_yeses)"; then
+        now
+        if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; fi
+        rc=4
+    else rc=$?; fi
     boat_unlock
     unplace "$slot"
+    [ "$rc" = 5 ] || reason="admission refused: $reason"
     log "$reason"
     return "$rc"
 }
@@ -366,9 +378,11 @@ may_extend() {
     local reason open waited=0 asked=0
     while :; do
         now
-        if reason="$(boat_start_gates_missing "$PLAN")"; then log "gate $reason is not yes"; return 5; fi
         open="$(boat_granted "")"
-        reason="$(boat_grant extend "$(account_limits)" "$LONGEST" "")" && return 0
+        if reason="$(answer_with_yeses)"; then
+            now
+            reason="$(boat_grant extend "$reason" "$LONGEST" "" "$open")" && return 0
+        elif [ "$?" = 5 ]; then log "$reason"; return 5; fi
         case "$reason" in
             limits-unreadable)
                 [ "$asked" = 0 ] || break

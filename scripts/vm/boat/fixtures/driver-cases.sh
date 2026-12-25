@@ -1585,6 +1585,19 @@ paid100-b2-no-between-two-starts)
     ok "named" said "gate oc6 is not yes"
     ok "the second fork is not sent" test "$(requests | grep -c '/fork')" = 1
     ok "cleaned up" all_deleted ;;
+paid100-b2-no-while-boat-answers)
+    run_setup paid100
+    gate later oc4 paid100 no 2026-12-20T09:00:00Z
+    mv "$CASE/evidence/gates/later.json" "$CASE/no.json"
+    mv "$CASE/stubs/secret-tool" "$CASE/stubs/secret-tool.real"
+    printf '#!/bin/bash\n! grep -qs %s %s/runs/*.json || mv %s %s 2>/dev/null\nexec %s "$@"\n' "'\"state\":\"intent\"'" "$CASE/state" \
+        "$CASE/no.json" "$CASE/evidence/gates/later.json" "$CASE/stubs/secret-tool.real" >"$CASE/stubs/secret-tool"
+    chmod +x "$CASE/stubs/secret-tool"
+    run100 1 a
+    ok "exit 2" rc_is 2
+    ok "named" said "gate oc4 is not yes"
+    ok "Boat was asked right before the start" test "$(count_req 'GET /limits')" = 2
+    ok "no start" test "$(count_req POST)" = 0 ;;
 paid100-b3-both-never-counts)
     run_setup paid100
     for g in go-live oc4 oc5; do
@@ -1719,6 +1732,30 @@ paid100-b8-second-try-with-five-machines)
     ok "exit 0" rc_is 0
     ok "the create went out twice" test "$(count_req 'POST /sandboxes$')" = 2
     ok "no start is left recorded" granted_are '[]' ;;
+paid100-b8-an-unclear-409-after-a-lost-answer | paid100-b8-a-400-after-a-lost-answer)
+    run_setup paid100
+    status=400
+    case "$NAME" in *409*) status=409 ;; esac
+    fake ".faults = [{method: \"POST\", path: \"^/sandboxes\$\", status: 500, times: 1}, {method: \"POST\", path: \"^/sandboxes\$\", status: $status, times: 1, body: {error: {code: \"conflict\"}}}]"
+    run100 1 a
+    ok "exit 6" rc_is 6
+    ok "the create went out twice" test "$(count_req 'POST /sandboxes$')" = 2
+    ok "the start is unresolved" jq -es 'any(.[]; .entries[0].state == "held" and .entries[0].cause == "unresolved-intent")' "$CASE"/state/runs/*.json
+    ok "its record stays" test "$(jq length "$CASE/granted.json")" = 1 ;;
+paid100-b8-a-400-at-once)
+    run_setup paid100
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 400, times: 1}]'
+    run100 1 a
+    ok "exit 5" rc_is 5
+    ok "one create went out" test "$(count_req 'POST /sandboxes$')" = 1
+    ok "no start is left recorded" granted_are '[]' ;;
+paid100-b8-a-deletion-without-an-answer)
+    run_setup paid100
+    fake '.create_overrides = {state: "error"} | .faults = [{method: "DELETE", path: "^/sandboxes/", status: 500, times: 1}]'
+    run100 1 a
+    ok "exit 6" rc_is 6
+    ok "the deletion is unresolved" jq -es 'any(.[]; .entries[0].state == "held" and .entries[0].cause == "lost-operation")' "$CASE"/state/runs/*.json
+    ok "its record stays" test "$(jq length "$CASE/granted.json")" = 1 ;;
 paid100-b8-open-start-of-an-earlier-run)
     run_setup paid100
     fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 3}]'

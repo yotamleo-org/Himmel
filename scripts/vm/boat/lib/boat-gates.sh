@@ -152,7 +152,7 @@ boat_oc6() {
     local rec asked
     rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
     jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B"))
-        and (.quote_ref | type) == "string" and (.quote_ref | test("[^ ]"))' <<<"$rec" >/dev/null 2>&1 || return 1
+        and (.quote_ref | type) == "string" and (.quote_ref | test("[^[:space:]]"))' <<<"$rec" >/dev/null 2>&1 || return 1
     asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
     [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
     printf '%s\n' "$rec"

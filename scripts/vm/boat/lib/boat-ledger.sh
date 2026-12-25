@@ -215,12 +215,12 @@ boat_granted() {
         | map(select(.id != $id and $now - .at < 900))' "$file" 2>/dev/null
 }
 boat_grant() {
-    local kind="$1" limits="$2" longest="$3" id="$4" reason caps wallet open field at end=""
+    local kind="$1" limits="$2" longest="$3" id="$4" seen="${5-[]}" reason caps wallet open field at end=""
     jq -e 'type == "object"' <<<"$limits" >/dev/null 2>&1 || { echo limits-unreadable; return 4; }
     reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
     caps="$(boat_plan_limits paid100 "$(boat_limits_set paid100)")" || { echo missing-counter; return 4; }
     wallet="$(boat_oc1 paid100 | jq -e .wallet_dollars)" || { echo missing-counter; return 4; }
-    open="$(boat_granted "$id")" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
+    open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
     for field in planIncluded.periodEnd subscriptionCurrentPeriodEnd; do
         at="$(boat_epoch "$(jq -r --arg f "$field" 'getpath($f | split(".")) // ""' <<<"$limits" 2>/dev/null)")" || { echo "Boat's limits lack $field" >&2; echo missing-counter; return 4; }
         [ -n "$end" ] && [ "$end" -le "$at" ] || end="$at"
