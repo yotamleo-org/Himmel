@@ -765,7 +765,7 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	18
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	192
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	279
+scripts/hooks/test-block-write-into-main-checkout-forms.sh	603
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	88
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	196
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
