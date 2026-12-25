@@ -16,7 +16,8 @@ jq -e '.rows | map(select(.name == "pr-check" and .antigravity == true)) | lengt
 echo "the list of skills Antigravity leaves out"
 jq -e '.exclude | index("pr-check") == null' .agents/skills.json >/dev/null 2>&1 || bad="$bad [still-excluded]"
 echo "the skill's own description"
-grep -q '^description: .*Antigravity' .agents/skills/pr-check/SKILL.md || bad="$bad [skill-not-for-antigravity]"
+dir=.agents/skills/pr-check
+grep -q '^description: .*Antigravity' "$dir/SKILL.md" ||bad="$bad [skill-not-for-antigravity]"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
