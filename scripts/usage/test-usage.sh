@@ -1683,13 +1683,14 @@ check "deleted file: rows that were closed before do not come back" "0" \
   "$(jq '[.[] | fromjson | select(.session == "agent-la") | .calls] | add' "$DF/store/phase-cost-state/emitted/$LAT.json")"
 DF="$M1/dfg"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
 m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
-df_before="$(dfday 2026-11-04)"
+dfsum() { dfday 2026-11-04 | jq -rs '[.[] | "\(.session):\(.calls):\(.usd)"] | sort | join(",")'; }
+df_before="$(dfsum)"
 printf '#!/usr/bin/env bash\ncase "$*" in *"window-pass.mjs window "*) rm -f "%s" ;; esac\nexec "%s" "$@"\n' \
   "$DFP/$LAT/subagents/agent-la.jsonl" "$(command -v node)" > "$DF/bin/node"; chmod +x "$DF/bin/node"
 PATH="$DF/bin:$PATH" dfgrow "$DFP/$LAT.jsonl"
 check "deleted file: a file deleted after the list was made and before it was read keeps its calls" "gone/$df_before/1" \
-  "$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+  "$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$(dfsum)/$(dfcalls 2026-11-05)"
 dfgrow "$DFP/$LAT.jsonl"
-check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfsum)/$(dfcalls 2026-11-05)"
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi
