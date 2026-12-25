@@ -112,7 +112,7 @@ EOS
 chmod +x "$d/ss/git" "$d/ss/usage"
 pulse() {
     HOME="$d/home" HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$PWD" PULSE_STATE_DIR="$d/ss/state" \
-        PULSE_GIT="$d/ss/git" PULSE_ALERT="$d/ss/alert" PULSE_BRANCHES=/bin/true PULSE_SYNC=/bin/true \
+        PULSE_GIT="$d/ss/git" PULSE_ALERT="$d/ss/alert" PULSE_BRANCHES="/bin/true" PULSE_SYNC="/bin/true" \
         PULSE_USAGE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" \
         bash scripts/observability/station-state-pulse.sh run 2>&1
 }
