@@ -28,8 +28,8 @@ fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-check.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
-# shellcheck source=lib/npm-view-stub.sh
-. "$(cd "$(dirname "$0")" && pwd)/lib/npm-view-stub.sh"
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
 npm_view_stub "$TMP/npm-view" || exit 1
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"

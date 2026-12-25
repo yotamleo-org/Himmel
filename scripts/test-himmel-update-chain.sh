@@ -44,8 +44,8 @@ fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-# shellcheck source=lib/npm-view-stub.sh
-. "$(cd "$(dirname "$0")" && pwd)/lib/npm-view-stub.sh"
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
 npm_view_stub "$TMP/npm-view" || exit 1
 
 pass=0
