@@ -164,8 +164,8 @@ test("first_use_failure_keeps_finished_build: a build another start finished mea
   expect(existsSync(join(r.dist, ".agui-sources"))).toBe(true);
 });
 
-test("first_use_marker_present_skips_build: dist/.agui-sources means built, so bun never runs", () => {
-  const r = firstUse({ body: "exit 1", before: (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, ".agui-sources"), "[]"); } });
+test("first_use_marker_present_skips_build: dist/.agui-sources and dist/index.html mean built, so bun never runs", () => {
+  const r = firstUse({ body: "exit 1", before: (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, ".agui-sources"), "[]"); writeFileSync(join(d, "index.html"), PAGE); } });
   expect(r.threw).toBeNull();
   expect(existsSync(r.calls)).toBe(false);
   expect(r.logs).toEqual([]);

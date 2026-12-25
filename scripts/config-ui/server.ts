@@ -2,7 +2,7 @@
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
@@ -140,6 +140,65 @@ const AGUI_MISSING = `<!doctype html><meta charset="utf-8"><title>AG-UI page not
 bun install
 bun run build</pre>
 `;
+const AGUI_MISSING_READONLY = `<!doctype html><meta charset="utf-8"><title>AG-UI page not built</title>
+<h1>The AG-UI page is not built</h1>
+<p>This himmel install is in a read-only prefix, so first-use build cannot write the page here.</p>
+<p>Install or copy himmel into a writable directory, or ask whoever manages the install prefix to build the AG-UI page once.</p>
+`;
+const AGUI_LOCK_WAIT_MS = 5 * 60_000;
+const AGUI_LOCK_POLL_MS = 50;
+
+function dirReadOnly(dir: string): boolean {
+  try {
+    accessSync(dir, fsConstants.W_OK);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "EACCES" || code === "EPERM" || code === "EROFS";
+  }
+}
+function nearestExistingDir(p: string): string | null {
+  let cur = resolve(p);
+  for (;;) {
+    try {
+      if (statSync(cur).isDirectory()) return cur;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM") return cur;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+}
+function isPrefixReadOnly(dist: string, web: string): boolean {
+  const dirs = [nearestExistingDir(dist), nearestExistingDir(web)];
+  if (existsSync(dist)) dirs.push(nearestExistingDir(dirname(resolve(dist))));
+  return dirs.some((d) => d !== null && dirReadOnly(d));
+}
+function isAguiBuilt(dist: string): boolean {
+  return existsSync(join(dist, ".agui-sources")) && existsSync(join(dist, "index.html"));
+}
+function sleepSync(ms: number): void {
+  if (typeof Bun !== "undefined" && typeof Bun.sleepSync === "function") Bun.sleepSync(ms);
+  else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function acquireAguiBuildLock(dist: string, waitMs = AGUI_LOCK_WAIT_MS): Lock | { busy: string } {
+  const lockPath = join(dirname(resolve(dist)), ".agui-build.lock");
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const lock = acquireLock(lockPath);
+    if (!("busy" in lock)) return lock;
+    if (lock.busy.includes("interrupted") || Date.now() >= deadline) return lock;
+    sleepSync(AGUI_LOCK_POLL_MS);
+  }
+}
+function aguiRunError(status: 400 | 404 | 409, census: Fleet["census"] | "failed"): { status: 400 | 404 | 409 | 503; body: string } {
+  if (status === 400) return { status, body: "bad run id" };
+  if (status === 409) return { status, body: "run id is ambiguous" };
+  if (census !== "ok") return { status: 503, body: census === "degraded" ? "fleet census degraded" : "fleet census unavailable" };
+  return { status: 404, body: "no such run" };
+}
 
 const BUILD_STEP = "cd scripts/config-ui/agui-web && bun run build";
 function aguiSourceGone(dist: string, web: string): boolean {
@@ -178,7 +237,10 @@ function staleBanner(html: string, dist: string, web: string): string {
 function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   let root: string;
   try { root = realpathSync(dist); statSync(join(root, "index.html")); }
-  catch { return new Response(AGUI_MISSING, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); }
+  catch {
+    const html = isPrefixReadOnly(dist, web) ? AGUI_MISSING_READONLY : AGUI_MISSING;
+    return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
   let rel: string;
   try { rel = decodeURIComponent(path.slice("/agui/".length)) || "index.html"; } catch { return new Response("not found", { status: 404 }); }
   let real: string;
@@ -693,6 +755,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     warmSecretLiterals();
     return fleetRun;
   }
+  async function resolveAguiRun(run: string): Promise<{ path: string } | { status: 400 | 404 | 409 | 503; body: string }> {
+    const home = env.HOME || homedir();
+    const discover = (): Promise<Fleet["census"] | "failed"> => fleetOnce().then((f) => f.census, () => "failed" as const);
+    let found = await resolveJournal(home, run);
+    let census: Fleet["census"] | "failed" = "ok";
+    if ("status" in found && found.status === 404) {
+      const joined = fleetRun !== null;
+      census = await discover();
+      found = await resolveJournal(home, run);
+      if (joined && "status" in found && found.status === 404) {
+        census = await discover();
+        found = await resolveJournal(home, run);
+      }
+    }
+    return "path" in found ? found : aguiRunError(found.status, census);
+  }
   const mode = readOnly ? "ro" : "rw";
   const redaction = () => `${literalsEpoch}.${seen.size}`;
   const weakEtag = (url: URL, body: string) =>
@@ -1044,14 +1122,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path.startsWith("/api/agui/")) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = path.slice("/api/agui/".length);
-        let found = await resolveJournal(env.HOME || homedir(), run);
-        if ("status" in found && found.status === 404) {
-          const joined = fleetRun !== null;
-          await fleetOnce().catch(() => undefined);
-          found = await resolveJournal(env.HOME || homedir(), run);
-          if (joined && "status" in found && found.status === 404) { await fleetOnce().catch(() => undefined); found = await resolveJournal(env.HOME || homedir(), run); }
-        }
-        if ("status" in found) return new Response(found.status === 400 ? "bad run id" : found.status === 404 ? "no such run" : "run id is ambiguous", { status: found.status });
+        const found = await resolveAguiRun(run);
+        if ("status" in found) return new Response(found.body, { status: found.status, headers: { "cache-control": "no-store" } });
         active++;
         const body = guardStream(journalStream(found.path, {
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
@@ -1144,13 +1216,21 @@ export function launchUrl(base: string, token: string, o: { landing: "fleet" | "
 
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
   if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
-  log("himmelctl: ui: rebuilding the AG-UI page");
+  if (isPrefixReadOnly(dist, web)) throw new Error(`the AG-UI install prefix is read-only (${web})`);
+  const lock = acquireAguiBuildLock(dist);
+  if ("busy" in lock) throw new Error(`could not lock the AG-UI build: ${lock.busy}`);
   try {
-    buildAgui(web);
-  } catch {
-    log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
-    execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
-    execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+    if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
+    log("himmelctl: ui: rebuilding the AG-UI page");
+    try {
+      buildAgui(web);
+    } catch {
+      log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
+      execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
+      execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+    }
+  } finally {
+    try { lock.release(); } catch { }
   }
 }
 
@@ -1159,18 +1239,58 @@ function buildAgui(web: string): void {
   execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
 }
 
-export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
-  if (existsSync(join(dist, ".agui-sources"))) return;
+function cleanPartialDist(dist: string, before: Set<string> | null): void {
+  try {
+    if (!before) {
+      rmSync(dist, { recursive: true, force: true });
+      return;
+    }
+    for (const name of readdirSync(dist)) {
+      if (!before.has(name)) rmSync(join(dist, name), { recursive: true, force: true });
+    }
+    if (readdirSync(dist).length === 0) rmSync(dist, { recursive: true, force: true });
+  } catch { }
+}
+
+function runFirstUseBuild(log: (m: string) => void, dist: string, web: string): void {
+  if (isAguiBuilt(dist)) return;
+  const hadDist = existsSync(dist);
   const hadPage = existsSync(join(dist, "index.html"));
+  if (!hadPage && existsSync(join(dist, ".agui-sources"))) {
+    try { rmSync(join(dist, ".agui-sources"), { force: true }); } catch { }
+  }
+  let before: Set<string> | null = null;
+  if (hadDist) try { before = new Set(readdirSync(dist)); } catch { }
   log("himmelctl: ui: building the AG-UI page (first use, about a minute)");
   try {
     buildAgui(web);
   } catch (e) {
     log(`himmelctl: ui: building the AG-UI page failed (${(e as Error).message}); the server starts without it. Build it by hand: ${BUILD_STEP}`);
-    if (!hadPage && !existsSync(join(dist, ".agui-sources"))) {
-      try { rmSync(dist, { recursive: true, force: true }); } catch { }
-    }
+    if (!hadPage && !isAguiBuilt(dist)) cleanPartialDist(dist, before);
   }
+}
+
+const READONLY_PREFIX_MSG = (web: string) =>
+  `himmelctl: ui: the AG-UI page is not built and the install prefix is read-only (${web}); install himmel in a writable directory or have the prefix owner build it`;
+
+export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
+  if (isAguiBuilt(dist)) return;
+  if (isPrefixReadOnly(dist, web)) { log(READONLY_PREFIX_MSG(web)); return; }
+  let lock: Lock | { busy: string };
+  try {
+    lock = acquireAguiBuildLock(dist);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    log(code === "EACCES" || code === "EPERM" || code === "EROFS"
+      ? READONLY_PREFIX_MSG(web)
+      : `himmelctl: ui: building the AG-UI page failed (${(e as Error).message}); the server starts without it. Build it by hand: ${BUILD_STEP}`);
+    return;
+  }
+  if ("busy" in lock) {
+    log(`himmelctl: ui: skipped first-use AG-UI build (${lock.busy}); the server starts without it`);
+    return;
+  }
+  try { runFirstUseBuild(log, dist, web); } finally { try { lock.release(); } catch { } }
 }
 
 async function readPassword(): Promise<string> {
@@ -1214,24 +1334,26 @@ if (import.meta.main) {
   const i = process.argv.indexOf("--port");
   const a = process.argv.indexOf("--agui");
   const service = process.argv.includes("--service");
+  const aguiWeb = process.env.CONFIG_UI_AGUI_WEB || AGUI_WEB;
+  const aguiDist = process.env.CONFIG_UI_AGUI_DIST || join(aguiWeb, "dist");
   let fixed: string | undefined;
   if (service) {
     try {
       fixed = readOrCreateToken(join(process.env.HOME || homedir(), ".himmel", "state", "ui-token"), newToken);
-      rebuildAguiIfStale((m) => console.error(m));
+      rebuildAguiIfStale((m) => console.error(m), aguiDist, aguiWeb);
     } catch (e) {
       console.error(`himmelctl: ui: ${(e as Error).message}`);
       process.exit(1);
     }
   }
-  if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m));
+  if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(AGUI_DIST, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
   console.log(service ? url.split("#")[0] : url);
-  const stale = url.includes("/agui/") ? aguiStaleWarning() : null;
+  const stale = url.includes("/agui/") ? aguiStaleWarning(aguiDist, aguiWeb) : null;
   if (stale) console.error(stale);
   process.on("SIGINT", () => process.exit(0));
   process.on("SIGTERM", () => process.exit(0));
