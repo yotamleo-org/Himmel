@@ -59,6 +59,7 @@ Environment: T3_SEND_DB, T3CODE_HOME and T3_SEND_PROJECT, as for t3-send.sh.
 HOLD_SECONDS = 90
 MAX_WAKES = 10
 MAX_TRIES = 3
+RECORD_MAX, RECORD_KEPT = 4000, 2000
 SEND_SECONDS = 180
 ACTIVE = ("preparing", "starting", "running", "waiting")
 LIVE_SESSION = ("starting", "ready", "running", "waiting")
@@ -377,7 +378,16 @@ def why_not(t3, thread, finding, person, leads):
 class Ledger:
     def __init__(self, path):
         self.path, self.last, self.failed = path, {}, {}
-        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        if len(lines) > RECORD_MAX:
+            lines = lines[-RECORD_KEPT:]
+            draft = path.with_suffix(".new")
+            with open(draft, "w", encoding="utf-8") as out:
+                out.write("\n".join(lines) + "\n")
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(draft, path)
+        for line in lines:
             row = json.loads(line)
             self.note(row["state"], row["keys"])
 

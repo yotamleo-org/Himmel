@@ -814,6 +814,18 @@ def _(w):
     check("and goes on once the first has ended", "cut-off:woken", w.look("--wake"))
 
 
+@case("the record has a limit")
+def _(w):
+    w.lost()
+    w.look("--wake")
+    path = w.record() / "ledger.jsonl"
+    sent = path.read_text()
+    old = json.dumps({"at": ago(9), "state": "sent", "keys": ["old"]}) + "\n"
+    path.write_text(old * 4001 + sent)
+    check("the newest message is still remembered", ("lost-run:already-woken", 1), (w.look("--wake"), len(w.calls())))
+    check("and the record is cut", 2000, len(path.read_text().splitlines()))
+
+
 @case("arguments")
 def _(w):
     for wrong in (["--limit-minutes", "0"], ["--limit-minutes", "x"], ["--bucket", "/nowhere/at/all"], ["--wak"], ["more"]):

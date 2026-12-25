@@ -138,6 +138,8 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
   manifest of `--bucket`. The waiting thread gets nothing. A newer turn or settling the thread ends the case. A chief that
   waits for a person itself is told at a later run. Nothing runs the script by itself: how soon a chief hears depends on
   how often it is run.
+- The record of sent messages is cut to its newest 2000 lines once it has more than 4000. A wait that is still open after
+  that many newer messages can be told a second time.
 - Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
   running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
   or added a field to a run, a loss note or a linked pull request. A Claude thread whose last turn completed has a
