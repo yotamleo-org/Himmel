@@ -15,15 +15,21 @@ floor="$(jq -r '.claude_floor.model' scripts/cr/critics.json)"
 echo "claude-pair=$pair claude_floor=$floor"
 [ "$pair $floor" = "claude-opus-5-6 claude-opus-5-6" ] || fail "critics name $pair and $floor"
 
-echo "2. no eval runner or smoke test default names a 5.5 model"
-left="$(grep -nE 'claude-(opus|sonnet)-5-5' \
-    scripts/eval/docs-review/run.sh scripts/eval/graphify-ab/run.sh scripts/eval/lib/disjoint-graders.sh \
-    scripts/eval/prose-ablation/measure/judge.py scripts/eval/prose-ablation/measure/run_one.py \
-    scripts/eval/prose-ablation/measure/run_rep.sh scripts/eval/relay-cost/run.sh \
-    scripts/eval/retrieval-eval/pilot/arms.json scripts/eval/retrieval-eval/pilot/judge.py \
-    scripts/handover/chief-kit/smoke-consult-sandbox.sh)"; rc=$?
-[ "$rc" = 1 ] || fail "grep rc=$rc: $left"
-echo "none left"
+echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
+for row in \
+    "docs-review/run.sh opus 1" "graphify-ab/run.sh sonnet 1" "lib/disjoint-graders.sh opus 1" \
+    "prose-ablation/measure/judge.py opus 2" "prose-ablation/measure/run_one.py sonnet 1" \
+    "prose-ablation/measure/run_rep.sh sonnet 1" "relay-cost/run.sh sonnet 1" \
+    "retrieval-eval/pilot/arms.json sonnet 2" "retrieval-eval/pilot/judge.py sonnet 1" \
+    "../handover/chief-kit/smoke-consult-sandbox.sh sonnet 2"; do
+    read -r file family want <<< "$row"
+    file="scripts/eval/$file"
+    have="$(grep -cE "claude-$family-5-6([^0-9A-Za-z-]|$)" "$file")"
+    echo "$file: claude-$family-5-6 on $have line(s)"
+    [ "$have" = "$want" ] || fail "$file names claude-$family-5-6 on $have line(s), not $want"
+    left="$(grep -nE 'claude-(opus|sonnet)-5-5' "$file")"; rc=$?
+    [ "$rc" = 1 ] || fail "$file: grep rc=$rc: $left"
+done
 
 echo "3. the alias opus is read by the verdict's date"
 tmp="$(mktemp -d "${TMPDIR:?}/ev-13891.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
