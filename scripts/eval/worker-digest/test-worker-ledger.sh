@@ -873,5 +873,92 @@ if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 
   check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
 fi
 
+echo "23. cross-session failed tool-call deduplication (worker_ledger.py and tool-health.mjs)"
+DD="$TMP/dedup"; mkdir -p "$DD/st" "$DD/home"
+DD1=13555000-0000-4000-8000-000000000001
+DD2=13555000-0000-4000-8000-000000000002
+DD3=13555000-0000-4000-8000-000000000003
+DD4=13555000-0000-4000-8000-000000000004
+dd_digest() {
+  jq -nc --arg s "$1" --argjson fs "$2" '{
+    digest_v:1, mapper_v:1, trajectory_v:1, session:$s, status:"ok", model:"claude-opus-5-5",
+    metrics:{turns:2, tool_calls:3, failures:1},
+    failures:$fs
+  }'
+}
+dd_f() {
+  jq -nc --arg cls "$1" --arg fail "$2" --argjson cnt "$3" --argjson ids "$4" '{
+    agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
+    class:$cls, failure:$fail, count:$cnt, identical_retry:0, recovered:false,
+    first_ts:1791288000000, last_ts:1791288001000, tool_call_ids:$ids
+  }'
+}
+dd_digest "$DD1" "[$(dd_f error/enoent error 1 '["tc_fork_dup"]'),$(dd_f error/other error 1 '[]')]" >"$DD/d1.json"
+dd_digest "$DD2" "[$(dd_f error/enoent error 1 '["tc_fork_dup"]'),$(dd_f error/other error 1 '[]')]" >"$DD/d2.json"
+dd_digest "$DD3" "[$(dd_f error/enoent error 1 '["tc_uniq_two"]')]" >"$DD/d3.json"
+dd_digest "$DD4" "[$(dd_f error/enoent error 2 '["tc_fork_dup","tc_uniq_three"]')]" >"$DD/d4.json"
+for n in 1 2 3 4; do
+  python3 "$LL" record --digest "$DD/d$n.json" --failures-ledger "$DD/f.jsonl" --eval-ledger "$DD/e.jsonl" --state-dir "$DD/st" >/dev/null 2>&1 || bad "dedup record d$n exits 0"
+done
+check "forked session with same tool_call_id books once across DD1 and DD2" '[ "$(jq -s "[.[] | select(.class == \"error/enoent\" and (.session == \"$DD1\" or .session == \"$DD2\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 1 ]'
+check "two different tool_call_ids in two sessions still count as two" '[ "$(jq -s "[.[] | select(.class == \"error/enoent\" and (.session == \"$DD1\" or .session == \"$DD3\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
+check "partial overlap drops only the already-booked tool_call_id" '[ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].count" "$DD/f.jsonl")" = 1 ] && [ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].tool_call_ids | join(\",\")" "$DD/f.jsonl")" = "tc_uniq_three" ]'
+check "rows without tool_call_ids are kept as they are" '[ "$(jq -s "[.[] | select(.class == \"error/other\")] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
+check "deduped failures ledger still validates" 'python3 "$LL" validate "$DD/f.jsonl" >/dev/null'
+
+TH1=13555000-0000-4000-8000-000000000011
+TH2=13555000-0000-4000-8000-000000000012
+TH3=13555000-0000-4000-8000-000000000013
+dd_frow() {
+  jq -nc --arg s "$1" --arg cls "$2" --arg fail "$3" --argjson cnt "$4" --argjson ids "$5" '{
+    v:1, ts:"2026-10-07T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py",
+    kind:"leg-failure", session:$s, leg:"N1", console:"c", ticket:"ACME-1", pr:1,
+    agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
+    class:$cls, failure:$fail, count:$cnt, identical_retry:0, recovered:false,
+    first_ts:1791288000000, last_ts:1791288001000, tool_call_ids:$ids
+  }'
+}
+dd_leg_e() {
+  jq -nc --arg s "$1" '{
+    v:1, ts:"2026-10-07T08:00:00Z", host:"h", eval:"leg-trajectory", run_id:$s, status:"ok",
+    lane:"native", model:"claude-opus-5-5", n:2, reps:1, metrics:{}, ci:{}, ci_level:null, ci_method:null,
+    meta:{observational:true, leg:"N1"}
+  }'
+}
+{
+  dd_frow "$TH1" error/enoent error 1 '["tc_exist_dup"]'
+  dd_frow "$TH2" error/enoent error 1 '["tc_exist_dup"]'
+  dd_frow "$TH1" denied/block-read-secrets denied 1 '["tc_den_a"]'
+  dd_frow "$TH3" denied/block-read-secrets denied 1 '["tc_den_b"]'
+  dd_frow "$TH1" error/other error 1 '[]'
+  dd_frow "$TH2" error/other error 1 '[]'
+} >"$DD/th-legacy-f.jsonl"
+{ dd_leg_e "$TH1"; dd_leg_e "$TH2"; dd_leg_e "$TH3"; } >"$DD/th-legacy-e.jsonl"
+HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-legacy-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-legacy-f.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-legacy.json" 2>"$DD/th-legacy.err"
+check "tool-health (existing legacy rows) counts a shared tool_call_id once" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/enoent\") | .count] | add // 0" "$DD/th-legacy.json")" = 1 ]'
+check "tool-health (existing legacy rows) counts two distinct tool_call_ids as two" '[ "$(jq "[.hooks[] | select(.class == \"denied/block-read-secrets\") | .failures] | add // 0" "$DD/th-legacy.json")" = 2 ]'
+check "tool-health (existing legacy rows) keeps rows without tool_call_ids as they are" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/other\") | .count] | add // 0" "$DD/th-legacy.json")" = 2 ]'
+
+dd_erow() {
+  jq -nc --arg s "$1" --argjson th "$2" --argjson tf "$3" '{
+    v:1, ts:"2026-10-07T08:00:00Z", host:"h", eval:"leg-trajectory", run_id:$s, status:"ok",
+    lane:"native", model:"claude-opus-5-5", n:2, reps:1, metrics:{}, ci:{}, ci_level:null, ci_method:null,
+    meta:{observational:true, leg:"N1", tool_health:$th, tool_failures:$tf}
+  }'
+}
+{
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/enoent","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_dup"]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/other","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":[]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"denied/block-read-secrets","failure":"denied","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_da"]}]'
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/enoent","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_dup"]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/other","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":[]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"denied/block-read-secrets","failure":"denied","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_db"]}]'
+} >"$DD/th-known-e.jsonl"
+: >"$DD/th-empty-f.jsonl"
+HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-known-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-known.json" 2>"$DD/th-known.err"
+check "tool-health (existing known rows) counts shared tool_call_id once and lowers tool failure total" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/enoent\") | .count] | add // 0" "$DD/th-known.json")" = 1 ] && [ "$(jq ".tools[] | select(.tool == \"Read\") | .failures" "$DD/th-known.json")" = 3 ]'
+check "tool-health (existing known rows) counts two distinct denied calls as two" '[ "$(jq "[.hooks[] | select(.class == \"denied/block-read-secrets\") | .failures] | add // 0" "$DD/th-known.json")" = 2 ]'
+check "tool-health (existing known rows) keeps rows without tool_call_ids as they are" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/other\") | .count] | add // 0" "$DD/th-known.json")" = 2 ]'
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

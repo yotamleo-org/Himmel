@@ -316,6 +316,58 @@ def _replace_session(path, session, rows):
         os.replace(tmp, path)
 
 
+def other_session_call_ids(path, session):
+    """(class, tool_call_id) pairs already recorded under another session."""
+    seen = set()
+    try:
+        fh = open(path, encoding="utf-8")
+    except FileNotFoundError:
+        return seen
+    with fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(r, dict) or r.get("session") == session:
+                continue
+            cls = r.get("class")
+            ids = r.get("tool_call_ids")
+            if isinstance(cls, str) and isinstance(ids, list):
+                for tid in ids:
+                    if isinstance(tid, str):
+                        seen.add((cls, tid))
+    return seen
+
+
+def _dedup_other_sessions(frows, failures_ledger, session):
+    if not any(r.get("tool_call_ids") for r in frows):
+        return frows
+    seen = other_session_call_ids(failures_ledger, session)
+    if not seen:
+        return frows
+    out = []
+    for r in frows:
+        ids = r.get("tool_call_ids")
+        if not ids:
+            out.append(r)
+            continue
+        cls = r["class"]
+        kept = [tid for tid in ids if (cls, tid) not in seen]
+        dropped = len(ids) - len(kept)
+        if dropped == 0:
+            out.append(r)
+            continue
+        new_count = r["count"] - dropped
+        if new_count <= 0:
+            continue
+        nr = dict(r, count=new_count, tool_call_ids=kept)
+        if nr.get("identical_retry") is not None:
+            nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
+        out.append(nr)
+    return out
+
+
 def failure_keys(path, session):
     """(agent.id, class) of the rows this session already has."""
     keys = set()
@@ -722,6 +774,7 @@ def record(digest, who, failures_ledger, eval_ledger):
             return 0, 1
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
+        frows = _dedup_other_sessions(frows, failures_ledger, session)
         if status == "ok" and prev is not None:
             add = frows
             _replace_session(failures_ledger, session, add)
@@ -823,6 +876,7 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
         if not same:
             eval_runs.append_row(erow, eval_ledger)
         _stop_after("eval")
+        frows = _dedup_other_sessions(frows, failures_ledger, session)
         for r in frows:
             r.update({k: v for k, v in held.items() if (current.get("meta") or {}).get(k) is None})
             r["ts"] = old.get((r["agent"]["id"], r["class"]), oldest or anchor)

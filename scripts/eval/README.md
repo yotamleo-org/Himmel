@@ -758,7 +758,9 @@ historical codex label in explicit recorder input or document titles to claudex.
 Backfill never borrows its own launcher's lane or guesses from a model.
 
 `worker-digest/tool-health.mjs` reads eval-runs and worker-failures and computes UTC
-calendar-day rollups by model, lane and worker-vs-chief role. Rates use summed
+calendar-day rollups by model, lane and worker-vs-chief role. Each failed tool
+call counts once across forked sessions (deduplicated by failure class and
+`tool_call_id`, while rows without `tool_call_ids` are kept as they are). Rates use summed
 counts, never averages of session percentages. Deny-hook rates divide by
 Bash calls across the selected population. Recovery is count-weighted over
 known class outcomes (the ledger's boolean describes the entire class row);
@@ -848,7 +850,9 @@ itself. A rate over several days sums the counts first: 1/10 and 9/30 are
 
 It is idempotent by session, under a per-session flock: a marker with status
 `ok` appends nothing; otherwise only the missing rows are appended (keyed by
-agent and class), and a later `ok` digest supersedes a `partial` or
+agent and class), a `tool_call_id` already recorded for the same failure class
+under another session is left out so forked sessions count each failed call
+once (rows without `tool_call_ids` stay as they are), and a later `ok` digest supersedes a `partial` or
 `inconclusive` one with one more eval-runs row.
 
 ```bash
