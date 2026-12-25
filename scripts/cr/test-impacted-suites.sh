@@ -3667,18 +3667,10 @@ else
     fail "FLS10 ready=$fls_term_ready sent=$fls_term_sent rc=$fls_term_rc leftover=$(ls "$FLH/mutex")"
 fi
 
-# shellcheck source=scripts/lib/own-tree.sh
-# shellcheck disable=SC1091
-. "$REPO_ROOT/scripts/lib/own-tree.sh"
-fls_left=""
-for fls_work in "$FLH"/himmel_tmp/impacted-suites.*; do
-    [ -e "$fls_work" ] || continue
-    own_tree_is "$fls_work" || fls_left="$fls_left $fls_work"
-done
-if [ -n "$fls_left" ]; then
+if compgen -G "$FLH/himmel_tmp/impacted-suites.*" >/dev/null; then
     fail "FLS11 work dir leaked after TERM during the slot wait: $(ls -d "$FLH"/himmel_tmp/impacted-suites.* 2>&1)"
 else
-    pass 'FLS11 after TERM during the slot wait the work dir is removed, or stays as a file tree'
+    pass 'FLS11 work dir removed after TERM during the slot wait'
 fi
 rm -rf -- "$FLH/mutex"
 echo "== fast-local slot count =="
@@ -4065,6 +4057,9 @@ if _part a; then
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
 rs_root="$(himmel_tmp_root)" || rs_root=""
+# shellcheck source=scripts/lib/own-tree.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/own-tree.sh"
 rs_probe() {
     local label="$1" want="$2" rc v a="" b="" c=""
     shift 2
