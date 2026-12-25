@@ -450,6 +450,21 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("13824: of one live and three dead notices Needs you shows the live one, and the list is not called incomplete", async ({ page }) => {
+  await open(page, "jira");
+  const row = (id: string, x: object) => JSON.stringify({ op: "add", id, ...READY, text: id, ...x }) + "\n";
+  writeFileSync(join(scratchDir, "handover", "state", "himmel", "owed.jsonl"), row("live", { key: "PROJ-7", text: ASK }) + row("done", { key: "PROJ-5" })
+    + row("follows", { key: undefined, source_id: "done" }) + row("nocause", { key: undefined }));
+  await expect(page.locator(".w21-changed")).toHaveText(/^Last change \d\d:\d\d$/);
+  await address(page, "view=needs");
+  await page.reload();
+  const card = page.locator("#w21-status article[data-ask]");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(ASK);
+  await expect(status(page)).not.toContainText("may be incomplete");
+  expect(problems).toEqual([]);
+});
+
 test("only ready items are counted, fleet problems wait under Fleet health, and a damaged ledger is never a zero", async ({ page, context }) => {
   test.setTimeout(240_000);
   problems = [];
