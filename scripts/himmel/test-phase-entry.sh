@@ -83,7 +83,7 @@ run allow PostToolUse
 today_not_run "clean allow, no output"
 check "clean allow, no output: exit 0" "$rc" "0"
 check "clean allow, no output: nothing printed" "$out$err" ""
-check "the program gets this entry's checks only, and a report file" "$(sed 's/ --report .*/ --report/' "$ARGS")" "hook --harness claude --event PostToolUse --index $CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.json --report"
+check "the program gets this entry's checks only, and a report file" "$(sed 's/ --report .*/ --report/' "$ARGS")" "hook --harness claude --event PostToolUse --index $CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.json --fail-safe --report"
 
 run allow_json PostToolUse
 today_not_run "clean allow with an answer"
