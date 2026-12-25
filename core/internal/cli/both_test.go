@@ -342,21 +342,38 @@ func TestUnrolledCallIsWrittenAnew(t *testing.T) {
 	}
 }
 
+// alive is false for a child that ends within half a second: one that was killed,
+// or has ended and is not collected yet, is still listed for a moment.
 func alive(pid string) bool {
-	return exec.Command("kill", "-0", pid).Run() == nil
+	for until := time.Now().Add(500 * time.Millisecond); ; time.Sleep(10 * time.Millisecond) {
+		state, err := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+		if err != nil || bytes.HasPrefix(bytes.TrimSpace(state), []byte("Z")) {
+			return false
+		}
+		if time.Now().After(until) {
+			return true
+		}
+	}
 }
 
 func TestBothRunnersLeaveAChild(t *testing.T) {
 	const mustRun = "guard-memory-capture"
 	leaves := func(call string) string { return call + " &\necho $! >\"$SEEN.pid\"\n" }
 	tr := newTrial(t, map[string]string{
-		"apart":   leaves("sleep 30 >/dev/null 2>&1 </dev/null"),
+		"apart":   leaves("sleep 300 >/dev/null 2>&1 </dev/null"),
 		"holds":   leaves("sleep 2"),
 		"hangs":   leaves("sleep 60"),
 		"refuses": leaves("sleep 60") + "echo no >&2\nexit 2\n",
 		mustRun:   leaves("sleep 60") + "exit \"$END\"\n",
-		"looks":   "kill -0 \"$(cat \"$SEEN.pid\")\" 2>/dev/null && echo alive >&2\nexit 0\n",
-		"quiet":   "exit 0\n",
+		"looks": `p=$(cat "$SEEN.pid")
+for _ in 1 2 3 4 5 6; do
+	case $(ps -o stat= -p "$p") in '' | Z*) exit 0 ;; esac
+	sleep 0.1
+done
+echo alive >&2
+exit 0
+`,
+		"quiet": "exit 0\n",
 		// kill -0 finds an ended check until the program has collected it.
 		"watches": leaves("(while kill -0 $$ 2>/dev/null; do sleep 0.01; done)") + "exit 0\n",
 	})
