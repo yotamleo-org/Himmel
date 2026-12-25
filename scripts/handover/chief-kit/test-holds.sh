@@ -1108,6 +1108,9 @@ same "9186 summary: with no open PR the pr row is stale too (2), no other count 
 D9626="$(mkdoc PROJ-9626-case.md)"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
 same "10632 an ask whose asker has no lock and no row on an open PR is dropped" "$RC:$OUT" "0:"
+asks_count() { env HOLDS_MIRROR="$W/mirror9186" "$@" python3 -I "$SUT" summary --repo "$R10" --open-prs '#4702' 2>/dev/null | cut -d/ -f3; }
+same "the summary does not count the ask of a gone asker" "$(asks_count)" 0
+same "the summary counts it when the sweep faults" "$(asks_count HOLDS_QUEUE_LOCK="$W/bin/ql-rc1")" 1
 printf 'PROJ-9626\tlab\n' > "$(rowf scripts/s9626b.sh "$R10")"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
 same "10632 an unparseable row of the asker's key keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
@@ -1125,6 +1128,7 @@ same "10632 an unread open-PR list (?) keeps the ask" "$RC:$(printf '%s' "$OUT" 
 run env HOLDS_QUEUE_LOCK="$W/bin/ql-rc1" HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
 same "10632 a queue-lock sweep that fails keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
 lock_hold "$D9626"
+same "the summary counts the ask of a live asker" "$(asks_count)" 1
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
 same "10632 a live worker (its lock held) keeps the ask with no open PR" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
 rm -f "$(rowf scripts/s9626.sh "$R10")"
