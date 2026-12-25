@@ -14,7 +14,10 @@ trap 'rm -rf "$w"' EXIT
 . scripts/lib/load-dotenv.sh || exit 2
 policy=$(HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 _himmel_policy_dir) || exit 2
 case "$policy" in "$w"/*) ;; *) exit 2 ;; esac
-mkdir -p "$policy" "$w/bin" "$w/project" || exit 2
+mkdir -p "$policy" "$w/bin" "$w/project" "$w/harness" || exit 2
+ln -s "$repo/scripts" "$w/harness/scripts" || exit 2
+git -C "$w/harness" init -q || exit 2
+git -C "$w/harness" remote add origin https://github.com/h/h.git || exit 2
 printf '%s' '{"policy":{"HIMMEL_MERGE_OWN_FORKS":"x/y"}}' >"$policy/config.json"
 git -C "$w/project" init -q || exit 2
 git -C "$w/project" remote add origin https://github.com/o/r.git || exit 2
@@ -46,7 +49,7 @@ run() {
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash -R %s --match-head-commit abc123"},"cwd":"%s"}' "$name" "$w/project" |
         (cd "$w/project" && HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 PATH="$w/bin:$PATH" RESOLVED="$resolved" \
             CRITICS_BASE_JSON="$repo/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
-            bash "$repo/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
+            bash "$w/harness/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
     echo "$label: exit $rc"
     [ "$rc" = "$want" ] || bad="$bad $label"
 }
