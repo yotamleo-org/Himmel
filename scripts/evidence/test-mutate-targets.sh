@@ -155,7 +155,7 @@ commit_as_base() { fixture_git "$1" add -A && fixture_git "$1" commit -q -m base
 based_tree() {
     local t
     t=$(tree "$@") || return 1
-    fixture_git "$t" init -q && commit_as_base "$t" || return 1
+    fixture_git "$t" init -q && commit_as_base "$t" || { printf '%s' "$scratch/no-tree"; return 1; }
     printf '%s' "$t"
 }
 drift_tests() {
