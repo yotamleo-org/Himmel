@@ -63,7 +63,7 @@ state=removed
 echo "   exit $rc, checkout $state, fork-path server: $(alive "$srv"), other-path server: $(alive "$other")"
 [ "$rc" -eq 0 ] || bad="$bad exit-$rc"
 [ "$state" = present ] || bad="$bad checkout-removed"
-printf '%s\n' "$out" | grep -q -F "kept: $fork (not confirmed)" || bad="$bad checkout-not-named"
+grep -q -F "kept: $fork (not confirmed)" <<<"$out" || bad="$bad checkout-not-named"
 [ "$(alive "$srv")" = gone ] || bad="$bad fork-server-still-running"
 [ "$(alive "$other")" = alive ] || bad="$bad other-server-killed"
 

@@ -122,7 +122,7 @@ for n in himmel himmelctl himmelctl.js qmd; do
     [ ! -e "$bin/$n" ] && [ ! -L "$bin/$n" ] || bad="$bad shim-$n-left-behind"
 done
 [ -d "$fork" ] || bad="$bad fork-removed"
-printf '%s\n' "$out" | grep -q -F "$hm/qmd-fork (not confirmed)" || bad="$bad fork-not-named"
+grep -q -F "$hm/qmd-fork (not confirmed)" <<<"$out" || bad="$bad fork-not-named"
 echo "   boot unit after uninstall: $([ -e "$unit" ] || [ -L "$unit" ] && echo present || echo absent), enable link: $([ -e "$wants" ] || [ -L "$wants" ] && echo present || echo absent)"
 { [ ! -e "$unit" ] && [ ! -L "$unit" ]; } || bad="$bad boot-unit-left-behind"
 { [ ! -e "$wants" ] && [ ! -L "$wants" ]; } || bad="$bad enable-link-left-behind"

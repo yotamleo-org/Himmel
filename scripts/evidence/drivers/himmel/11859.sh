@@ -99,26 +99,26 @@ echo "1. --purge-state --yes: the collection and the checkout"
 run_case yes-run yes
 [ "$rc" -eq 0 ] || bad="$bad yes-exit-$rc"
 [ "$removes" -eq 0 ] || bad="$bad collection-removed"
-printf '%s\n' "$out" | grep -q -F 'kept: ev-vault (your search index is never changed)' || bad="$bad collection-not-named"
+grep -q -F 'kept: ev-vault (your search index is never changed)' <<<"$out" || bad="$bad collection-not-named"
 [ "$state" = present ] || bad="$bad yes-removed-the-checkout"
-printf '%s\n' "$out" | grep -q -F "kept: $fork (not confirmed)" || bad="$bad checkout-not-named"
+grep -q -F "kept: $fork (not confirmed)" <<<"$out" || bad="$bad checkout-not-named"
 
 echo "2. --purge-state at a terminal, y to the checkout question"
 run_case answered tty
 { [ "$rc" -eq 0 ] && [ "$state" = removed ]; } || bad="$bad y-did-not-remove"
-printf '%s\n' "$out" | grep -q -F "Remove the qmd search tool himmel installed at $fork?" || bad="$bad not-asked"
+grep -q -F "Remove the qmd search tool himmel installed at $fork?" <<<"$out" || bad="$bad not-asked"
 [ "$removes" -eq 0 ] || bad="$bad collection-removed-after-y"
 
 echo "3. himmelctl uninstall --purge-state at a terminal, n to the checkout question"
 run_case usual himmelctl
 [ "$rc" -eq 0 ] || bad="$bad usual-exit-$rc"
-printf '%s\n' "$out" | grep -q -F "Remove the qmd search tool himmel installed at $fork?" || bad="$bad usual-not-asked"
+grep -q -F "Remove the qmd search tool himmel installed at $fork?" <<<"$out" || bad="$bad usual-not-asked"
 [ "$state" = present ] || bad="$bad usual-removed"
 [ "$removes" -eq 0 ] || bad="$bad usual-collection-removed"
 
 echo "4. a checkout beside the default path"
 run_case beside yes
-{ [ "$rc" -eq 2 ] && [ "$state" = present ] && printf '%s\n' "$out" | grep -q 'refusing suspicious path'; } || bad="$bad beside-path"
+{ [ "$rc" -eq 2 ] && [ "$state" = present ] && grep -q 'refusing suspicious path' <<<"$out"; } || bad="$bad beside-path"
 
 echo "5. INDEX_PATH leads into ~/.claude/himmel, a folder every uninstall removes"
 mkdir -p "$w/index/.claude/himmel"
