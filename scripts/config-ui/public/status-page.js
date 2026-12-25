@@ -97,8 +97,9 @@ export function statusPage(page) {
     const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      if (m.work && ["now", "live", "waves"].includes(ui.view)) return { count: live, sub: totalLine(m.work, ui) };
-      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
+      const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
+      if (m.work && ["now", "live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
+      return { count: live, sub: [...share, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]

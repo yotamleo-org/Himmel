@@ -589,11 +589,13 @@ if (!OWN) test("Live draws the rows of the list as tracks between the tickets, a
   await open(page, "work");
   await view(page, "live");
   await expect(status(page)).toContainText("rows of open work");
+  await expect(status(page)).toContainText(/% *done · \d+ of \d+ tickets/);
   await expect(page.locator(".w21-live [data-block]")).toHaveCount(0);
   await expect(page.locator('.w21-rowg[data-ticket="L4"]')).toContainText("L4 · Place 5 · builder-3");
   await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
   await placePick(page).selectOption("5");
   await expect(status(page)).toContainText("rows of open work in place 5");
+  await expect(status(page)).not.toContainText("done ·");
   await expect(page.locator(".w21-rowg")).toHaveCount(2);
   await expect(page.locator('[data-band="queue"] .w21-n')).toHaveText("2");
   await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
