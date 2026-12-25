@@ -3607,10 +3607,11 @@ for fls_i in 1 2 3; do
     flq_bg "fls-$fls_i" "$FLH/wt-s$fls_i" "${fls_heads[fls_i-1]}" HIMMEL_FAST_LOCAL_SLOTS=2 SUITE_LOCK_WAIT=60 FL_FIXTURE_PAR_DIR="$FLS_PAR"
     eval "fls_pid$fls_i=$flq_pid"
 done
-fls_ok=1
+fls_ok=1; fls_why=""
 for fls_i in 1 2 3; do
     fls_p="fls_pid$fls_i"
-    wait "${!fls_p}" || fls_ok=0
+    wait "${!fls_p}"; fls_rc=$?
+    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1)"; }
 done
 fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
 fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
@@ -3620,7 +3621,7 @@ fls_runs=$(wc -l < "$flr_runs.lockdirs" 2>/dev/null | tr -d ' ')
 if [ "$fls_ok" = 1 ] && [ "$fls_two" -ge 2 ] && [ "$fls_max" = 2 ] && [ "$(wc -l < "$FLS_PAR/seen" | tr -d ' ')" = 3 ]; then
     pass 'FLS1 two slots run two fast-local runs in parallel and the third queues behind them'
 else
-    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null) out=$(cat "$FLH"/fls-?.out 2>/dev/null)"
+    fail "FLS1 ok=$fls_ok seen=$(tr '\n' ' ' < "$FLS_PAR/seen" 2>/dev/null)${fls_why:- out=$(cat "$FLH"/fls-?.out 2>/dev/null)}"
 fi
 if [ "$fls_expired" = 0 ] && [ "$fls_lockdirs" = "$fls_runs" ] && [ "$fls_runs" -ge 3 ]; then
     pass 'FLS2 concurrent slots never expire the lock and each run has its own scan-root lock dir'
