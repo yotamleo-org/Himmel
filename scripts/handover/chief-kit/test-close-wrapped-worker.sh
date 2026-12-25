@@ -2669,6 +2669,7 @@ post_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
 if [ "$pre_handovers" = present ]; then
     echo "SKIP: cannot judge no-leak: $REPO_ROOT/handovers was there before this suite started"
+    check "no-leak: the handovers/ dir that was there is still there" "$post_handovers" "present"
 else
     check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "absent"
 fi
