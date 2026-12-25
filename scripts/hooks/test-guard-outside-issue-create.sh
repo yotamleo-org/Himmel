@@ -464,9 +464,10 @@ if [ -f "$REAL/.claude/settings.json" ] && [ -f "$REAL/.codex/hooks.json" ]; the
     check "I5 a crashing guard denies through the Claude chain: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
     : >"$ENTRY_LOG"
     out=$(printf '%s' "$payload" | bash "$PROJ/.codex/run-hook.sh" --sandbox guard-outside-issue-create.sh 2>/dev/null)
-    check "I5 a crashing guard allows through the Codex adapter: exit" "$?" 0
-    hasnt "I5 a crashing guard allows through the Codex adapter: no deny" "$out" '"permissionDecision":"deny"'
-    check "I5 a crashing guard allows through the Codex adapter: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
+    check "I5 a crashing guard denies through the Codex adapter: exit" "$?" 0
+    has "I5 a crashing guard denies through the Codex adapter: deny" "$out" '"permissionDecision":"deny"'
+    has "I5 a crashing guard denies through the Codex adapter: named" "$out" 'no verdict from guard-outside-issue-create.sh (exit 3)'
+    check "I5 a crashing guard denies through the Codex adapter: one entry" "$(wc -l <"$ENTRY_LOG" | tr -d ' ')" 1
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
