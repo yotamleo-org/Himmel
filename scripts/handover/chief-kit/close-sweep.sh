@@ -266,7 +266,7 @@ fetch_repo() {
 }
 
 prune_one() {
-    local repo="$1" wt="$2" cache="$3" tries="${CLOSE_SWEEP_PRUNE_RETRIES:-3}" try=0 rc out summary partial failed benign
+    local repo="$1" wt="$2" cache="$3" tries="${CLOSE_SWEEP_PRUNE_RETRIES:-3}" try=0 rc out summary partial failed benign why
     while :; do
         out=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd "$repo" && bash "$CLEAN_SH" --only "$wt" --only-allow-unmerged --pr-cache "$cache" 2>&1 </dev/null 9>&-)
         rc=$?
@@ -291,7 +291,12 @@ prune_one() {
     case "$out" in
         *'is not a registered worktree'*) if [ ! -e "$wt" ]; then PRUNE_RESULT=gone; return; fi ;;
     esac
-    if [ "$benign" -eq 1 ]; then PRUNE_RESULT=kept; return; fi
+    if [ "$benign" -eq 1 ]; then
+        why=$(printf '%s\n' "$out" | sed -n 's/^KEEP clean-garden: .*: keep-rule: //p' | head -n 1)
+        PRUNE_RESULT="kept${why:+:$why}"
+        [ -z "$why" ] || log "kept $wt: $why"
+        return
+    fi
     PRUNE_RESULT=failed
 }
 

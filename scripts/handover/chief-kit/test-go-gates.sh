@@ -763,6 +763,43 @@ check "11770-f: ...and refuse it at A (exit 10, no GO)" "$(go34 "$A29")" "10:non
 rm -rf "$V29"
 
 
+go56() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$B29" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes "$@" 93 "$B29" >/dev/null 2>"$GO_TMP/go56.err" ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$B29" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$B29"
+}
+rm -rf "$V29"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""
+check    "11956-G1: a NO-GO at A refuses the plain GO at B" "$(go56)" "10:none"
+contains "11956-G1: the refusal names K" "$(cat "$GO_TMP/go56.err")" "verdict K holds a NO-GO for the earlier head"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G2: a judge GO at B clears it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"
+check    "11956-G3: no NO-GO, the plain GO is written" "$(go56)" "0:go"
+git clone -q "$fx29" "$GO_TMP/clone56"
+Q56=$(git -C "$GO_TMP/clone56" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit-tree -p "$A29" -m q "$A29^{tree}")
+hv29 K judge "**NO-GO** for head \`$Q56\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G4: a NO-GO at a missing commit refuses" "$(go56 --trust-reviewed J)" "10:none"
+contains "11956-G4: the order cannot be told" "$(cat "$GO_TMP/go56.err")" "cannot tell whether"
+fx29_git fetch -q "$GO_TMP/clone56" "$Q56"
+check    "11956-G5: after the fetch the GO at B covers it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"; mkdir -p "$GO_TMP/shim56"
+hv29 L judge "**NO-GO** for head \`$B29\`." "$T3_29" ""; rm -rf "$GO_TMP/land56"; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") [ ! -d "%s" ] || { cp -R "%s"/. "%s"/; rm -rf "%s"; } ;; esac\nexec "%s" "$@"\n' \
+  "$B29" "$A29" "$GO_TMP/land56" "$GO_TMP/land56" "$V29" "$GO_TMP/land56" "$(command -v git)" > "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G6: a NO-GO landing at B during the order question about A refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+check    "11956-G6: the record landed" "$([ -d "$GO_TMP/land56" ] && echo waiting || echo landed)" "landed"
+rm -rf "$V29"
+hv29 L judge "**NO-GO** for head \`$A29\`." "$T3_29" ""; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$P29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$A29\`." "$T2_29" ""
+sed "s/$B29 $A29/$B29 $P29/" "$GO_TMP/shim56/git" > "$GO_TMP/shim56/git.new"; mv "$GO_TMP/shim56/git.new" "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G7 control: J's GO at A covers the NO-GO at its parent" "$(go56)" "0:go"
+check    "11956-G7: a NO-GO landing at A during the order question about its parent refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+contains "11956-G7: L landed and is named" "$(cat "$GO_TMP/go56.err")" "verdict L holds a NO-GO for the earlier head ${A29:0:8}"
+rm -rf "$V29"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-gates.sh"
