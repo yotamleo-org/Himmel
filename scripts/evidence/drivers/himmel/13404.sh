@@ -2,7 +2,7 @@
 # evidence: a suite that asks for a writable git copy gets one line with the reason and the installed bubblewrap version when the copy cannot be mounted; the git folder stays read-only, and no other suite or machine hears anything
 # verify: fix
 # mutate: scripts/lib/suite-bwrap.sh::asks for a writable git copy
-# not-shown: a run with a real bubblewrap older than https://github.com/containers/bubblewrap/releases/tag/v0.11.0 ; a stand-in answers for it here
+# not-shown: a run with a real bubblewrap (https://github.com/containers/bubblewrap) older than 0.11.0; a stand-in answers for it here
 # shellcheck disable=SC2015,SC2016
 set -u
 
