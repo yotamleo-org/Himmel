@@ -1170,6 +1170,216 @@ grep -Fxq 'runner-rc 75' "$LOG" || fail "H1: the busy batch never ran"
 echo run > docs/example
 commit "h1 restore"
 
+(
+    trap - ERR
+    set +e
+    wb=$tmp/wb wbad=0
+    wcert=.git/cr-prepublish/topic
+    doccmd=$HIMMEL_REPO/scripts/testing/test-documented-commands.sh
+    cp "$doccmd" "$tmp/doccmd.saved"
+    echo 'echo doccmd >> "$LOG"' > "$doccmd"
+    mkdir -p "$wb"
+    git init -q --bare -b main "$wb/origin"
+    git clone -q "$wb/origin" "$wb/repo" 2> /dev/null
+    git -C "$tmp/himmel" archive main | tar -xf - -C "$wb/repo"
+    cp -R "$tmp/himmel/scripts/sample" "$wb/repo/scripts/"
+    cp "$tmp/himmel/scripts/ci/run-shell-tests.sh" "$wb/repo/scripts/ci/"
+    cd "$wb/repo" || exit 1
+    git config user.name fixture
+    git config user.email fixture
+    for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
+        printf '%s\n' '# accepts --touched' 'exit 0' > "$f"
+    done
+    mkdir -p scripts/{qa,guardrails,handover/chief-kit,model,trustlisted,corefile,pathfile}
+    cp "$root/scripts/guardrails/leak-classes.sh" scripts/guardrails/
+    cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/
+    cp "$root/.gitleaks.toml" .
+    : > .leak-classes-ignore
+    echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
+    echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
+    echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
+    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]}}]}'
+    echo "$registry" > scripts/qa/model-registry.json
+    for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
+    printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
+    echo old > docs/gone
+    commit base
+    git push -q origin main 2> /dev/null
+
+    wb_new() { git checkout -q -f -B topic main && git clean -qfd && rm -f "$wcert" && : > "$LOG"; }
+    wb_run() {
+        out=$(trap - ERR; "$BASH" "$tool" "$@" 2>&1)
+        rc=$?
+    }
+    wb_check() { wb_run check --title-file "$title" --body-file "$body" --tests github; }
+    wb_certified() { [ "$rc" = 0 ] && [ -f "$wcert" ] && [ "$(head -n 1 "$wcert")" = 'v 3' ]; }
+    wb_refused() { [ "$rc" != 0 ] && [ ! -e "$wcert" ] && [[ "$out" == *"FAIL $1"* ]] && [[ "$out" == *"$2"* ]]; }
+    wb_row() {
+        local st=$?
+        if [ "$st" = 0 ]; then
+            echo "ok - $1"
+        else
+            echo "FAIL - $1: rc=$rc $(tail -n 4 <<< "$out")"
+            wbad=1
+        fi
+    }
+    wb_touch() { wb_new && echo "echo changed" >> "$1" && commit change && wb_check; }
+    wb_key() { printf 'token=gh%s_%s\n' p "$(openssl rand -hex 18)"; }
+    wb_leak() { printf 'see /ho%s/%s/notes\n' me zelda; }
+
+    wb_plain() {
+        wb_new && echo work >> scripts/sample/code && echo more >> docs/example && commit change || return 1
+        export DECIDE=required
+        wb_check
+        unset DECIDE
+        wb_certified || return 1
+        if grep -Eq '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG"; then out="started: $(cat "$LOG")"; return 1; fi
+        grep -Fxq 'step evidence owed' "$wcert" && grep -Eq '^step suites github [0-9]+$' "$wcert" || return 1
+        cp "$wcert" "$wb/good"
+        wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ]
+    }
+    wb_plain
+    wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
+
+    wb_lists() {
+        local d
+        for d in trustlisted corefile pathfile; do
+            wb_touch "scripts/$d/a.sh" && wb_refused tests-github "scripts/$d/a.sh" || return 1
+        done
+    }
+    wb_lists
+    wb_row "WB a file of each of the three lists is refused"
+    wb_rename() {
+        wb_new && git mv scripts/trustlisted/a.sh scripts/sample/moved.sh && commit rename || return 1
+        wb_check
+        wb_refused tests-github scripts/trustlisted/a.sh
+    }
+    wb_rename
+    wb_row "WB a rename away from a listed name is refused"
+    wb_short() {
+        wb_new && : > scripts/ci/ci-trust-paths.txt && echo 'echo changed' >> scripts/trustlisted/a.sh && commit short || return 1
+        wb_check
+        wb_refused tests-github scripts/trustlisted/a.sh
+    }
+    wb_short
+    wb_row "WB the branch shortens the list: main's list counts"
+    wb_hand() {
+        [ -f "$wb/good" ] || return 1
+        wb_new && echo 'echo changed' >> scripts/trustlisted/a.sh && commit hand || return 1
+        local h
+        h=$(git rev-parse HEAD)
+        mkdir -p "${wcert%/*}"
+        sed -e "s/^head .*/head $h/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/good" > "$wcert"
+        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$h" >> .git/cr-critic-scores.jsonl
+        wb_run verify --branch topic --tip "$h" --record-only
+        [ "$rc" != 0 ] && [[ "$out" == *scripts/trustlisted/a.sh* ]]
+    }
+    wb_hand
+    wb_row "WB a hand-written v 3 for a listed file is refused by verify"
+
+    wb_registered() { wb_touch scripts/model/covered.sh && wb_refused tests-github scripts/model/covered.sh; }
+    wb_registered
+    wb_row "WB a file the model registry syncs is refused and named"
+    wb_registry_short() {
+        wb_new && echo '{"models":[]}' > scripts/qa/model-registry.json && echo 'echo changed' >> scripts/model/covered.sh && commit short || return 1
+        wb_check
+        wb_refused tests-github scripts/model/covered.sh
+    }
+    wb_registry_short
+    wb_row "WB the branch shortens the registry: main's registry counts"
+    wb_registry_rename() {
+        wb_new && git mv scripts/model/covered.sh scripts/sample/moved.sh && commit rename || return 1
+        wb_check
+        wb_refused tests-github scripts/model/covered.sh
+    }
+    wb_registry_rename
+    wb_row "WB a rename away from a registered file is refused"
+    wb_registry_broken() {
+        git checkout -q -f main && echo '{broken' > scripts/qa/model-registry.json && commit broken && git push -q origin main 2> /dev/null || return 1
+        wb_touch scripts/sample/code
+        local held=0
+        wb_refused tests-github model-registry.json || held=1
+        git checkout -q -f main && echo "$registry" > scripts/qa/model-registry.json && commit mended && git push -q origin main 2> /dev/null || return 1
+        return "$held"
+    }
+    wb_registry_broken
+    wb_row "WB an unreadable registry is refused"
+
+    wb_planted() {
+        wb_new && wb_key > docs/note && commit key || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_planted
+    wb_row "WB a planted key is refused"
+    wb_removed() {
+        wb_new && wb_key > docs/note && commit key && git rm -q docs/note && echo ok > docs/other && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_removed
+    wb_row "WB a key added and removed again within the range is refused"
+    wb_merge() {
+        wb_new && echo one > docs/note && commit one || return 1
+        git checkout -q -B side main && echo two > docs/note && commit two && git checkout -q topic || return 1
+        git merge -q --no-edit side > /dev/null 2>&1
+        wb_key > docs/note && commit resolved && echo clean > docs/note && commit cleaned || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_merge
+    wb_row "WB a key written in a merge's resolution and removed later is refused"
+    wb_binary() {
+        wb_new && echo 'docs/note binary' > .gitattributes && wb_key > docs/note && commit key && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_binary
+    wb_row "WB a key in a file git calls binary by the branch's .gitattributes, removed later, is refused"
+    wb_leaked() {
+        wb_new && wb_leak > docs/note && commit leak || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked
+    wb_row "WB a leak finding is refused"
+    wb_leaked_message() {
+        wb_new && echo fine > docs/note && commit "$(wb_leak)" || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked_message
+    wb_row "WB a leak finding in a commit message only is refused"
+    wb_deletes() {
+        wb_new && git rm -q docs/gone && commit delete || return 1
+        wb_check
+        wb_certified
+    }
+    wb_deletes
+    wb_row "WB a clean change that deletes a file is certified"
+    wb_no_scanner() {
+        wb_new && echo fine > docs/note && commit fine || return 1
+        printf '%s\n' '#!/usr/bin/env bash' 'exit 127' > "$tmp/bin/gitleaks"
+        chmod +x "$tmp/bin/gitleaks"
+        wb_check
+        rm -f "$tmp/bin/gitleaks"
+        wb_refused secret-scan ''
+    }
+    wb_no_scanner
+    wb_row "WB a missing scanner is refused"
+    wb_without() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        wb_run check --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && grep -q '^ran scripts/sample/test-mapped.sh$' "$LOG"
+    }
+    wb_without
+    wb_row "WB without the option the certificate is v 2 and the suites ran"
+
+    cp "$tmp/doccmd.saved" "$doccmd"
+    exit "$wbad"
+) || fail "WB rows"
+
 run 3 active
 has inactive
 git checkout -q main
