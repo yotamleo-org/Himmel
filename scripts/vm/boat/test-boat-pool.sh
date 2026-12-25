@@ -1001,6 +1001,9 @@ put("hit/packed.bin", b"\x28\xb5\x2f\xfd made up")
 put("hit/packed.xz", lzma.compress(b"made up"))
 put("hit/packed.bz2", bz2.compress(b"made up"))
 put("hit/packed.7z", b"7z\xbc\xaf\x27\x1c made up")
+put("hit/packed.rar", b"Rar!\x1a\x07\x01\x00 made up")
+put("hit/claude-long-display.txt", rows({"display": long, "pastedContents": {}, "timestamp": 1, "sessionId": "s"}))
+put("hit/claude-prefixed.zip", b"#!/bin/sh\nexit 0\n" + zipped(("notes.txt", rows(prompt))))
 put("hit/codex-long-first-row.txt", rows(meta))
 put("hit/codex-later-rows.txt", rows({"timestamp": "t", "type": "response_item", "payload": {"type": "message", "role": "user"}}))
 put("hit/codex-history.txt", rows({"session_id": "s", "ts": 1, "text": "made up"}))
@@ -1028,7 +1031,7 @@ PY
 (cd "$CASE/files" && find . -type f | LC_ALL=C sort | sed 's|^\./||' | tr '\n' '\0') >"$CASE/list"
 session_files "$CASE/files" none "$CASE/list" | tr '\0' '\n' >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "36 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 36
+check "39 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 39
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
