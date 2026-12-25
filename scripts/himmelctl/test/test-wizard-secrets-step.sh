@@ -131,9 +131,9 @@ grep -qE "^  GEMINI_API_KEY: \{ kind: 'process-env' \}," "$repo_root/scripts/him
   || fail "config-feed: no presence source for GEMINI_API_KEY"
 echo "ok: manifest — card row present, no Windows wording"
 
-run_case unasked '[["walk through secrets", "run"],["Proceed\\?", "n"]]'
+run_case unasked '[["\\? profile", "luna"],["walk through secrets", "run"],["Proceed\\?", "n"]]'
 [ "$rc" -eq 0 ] || fail "unasked: wizard exited $rc, want 0"
-grep -qF GEMINI_API_KEY "$c/transcript" || fail "unasked: control — the walk did not reach the cards"
+[ "$(answers '.secrets.GEMINI_API_KEY')" = "card" ] || fail "unasked: control — the walk did not reach the cards"
 for k in PERPLEXITY_API_KEY XAI_API_KEY; do
   grep -qF "$k" "$c/transcript" && fail "unasked: setup still names $k"
   [ "$(answers ".secrets.$k")" = "null" ] || fail "unasked: the answers file records $k"
