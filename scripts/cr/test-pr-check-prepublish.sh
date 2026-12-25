@@ -23,7 +23,8 @@ inventory() {
     done < "$tmp/inventory"
 }
 [ -f "$root/scripts/cr/pr-check-prepublish.sh" ] || fail "missing prepublish loop"
-mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
+mkdir -p "$HIMMEL_REPO/scripts/"{cr,ci,handover/chief-kit,evidence}
+: > "$HIMMEL_REPO/scripts/ci/final-check-scans.txt"
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
 cp "$root/scripts/cr/pr-check-offbox.sh" "$HIMMEL_REPO/scripts/cr/"
@@ -281,7 +282,8 @@ git push -q origin main
 ox=$tmp/ox
 oxa=$ox/anchor
 OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
-offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local"
+offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
+offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list"
 ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
 ox_pin() {
     local sum
@@ -569,6 +571,42 @@ ox_case_offbox_drivers_local() {
     [ "$(grep -c '^record ' "$C/log")" = "$(grep -c '^record ' "$C/log-at-first-call")" ] || ox_fail "the driver ran again after the first CLI call"
     [ -n "$(ox_guest log)" ] && [ "$(ox_payload list)" = scripts/t/test-ok.sh ] || ox_fail "sent: $(ox_payload list)"
     if ox_guest_has log evidence/drivers; then ox_fail "a driver path is in the guest's run"; fi
+}
+ox_scan() {
+    cp -R "$oxa" "$C/anchor" && oxa=$C/anchor && printf 'scripts/t/test-%s.sh\trun\t1\n' "$1" > "$oxa/scripts/ci/final-check-scans.txt" || exit 1
+}
+ox_case_offbox_scan_runs() {
+    ox_scan ok2
+    OX_LIST=ok
+    ox_check 0
+    ox_station ok2
+    ox_receipts ok2=0 ok=0
+    ox_cert yes
+}
+ox_case_offbox_scan_red() {
+    ox_scan red
+    OX_LIST=ok
+    ox_check 1
+    ox_says 'whole-tree scan without a pass: scripts/t/test-red.sh'
+    ox_station red
+    ox_receipts red=1
+    [ ! -e "$F/calls.log" ] || ox_fail "the batch ran after a red scan"
+    ox_cert no
+}
+ox_case_offbox_scan_no_result() {
+    ox_scan daily
+    OX_LIST=ok
+    ox_check 1
+    ox_says 'whole-tree scan without a pass: scripts/t/test-daily.sh'
+    ox_cert no
+}
+ox_case_offbox_scan_no_list() {
+    ox_scan ok2
+    rm "$oxa/scripts/ci/final-check-scans.txt"
+    OX_LIST=ok
+    ox_check 1
+    ox_says 'no whole-tree scan list'
+    ox_cert no
 }
 offbox_cases() {
     local c n=0 bad=0
@@ -906,6 +944,7 @@ cp "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh" "$pa/anchor/scripts/cr/"
 cp "$root/scripts/cr/impacted-suites.sh" "$pa/anchor/scripts/cr/impacted-suites.real.sh"
 cp "$root/scripts/ci/suite-ledger.sh" "$pa/anchor/scripts/ci/"
 printf '\n' > "$pa/anchor/scripts/ci/tree-invariant-suites.txt"
+: > "$pa/anchor/scripts/ci/final-check-scans.txt"
 cp "$root/scripts/handover/chief-kit/fill_order.py" "$pa/anchor/scripts/handover/chief-kit/"
 cp "$HIMMEL_REPO/scripts/evidence/required.sh" "$HIMMEL_REPO/scripts/evidence/verify.py" "$HIMMEL_REPO/scripts/evidence/secret-scan.mjs" "$pa/anchor/scripts/evidence/"
 cat > "$pa/anchor/scripts/cr/impacted-suites.sh" <<'SHIM'
