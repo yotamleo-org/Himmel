@@ -2372,6 +2372,9 @@ def main():
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
     if args.extract_body_repos:
+        _tools_dir = str(Path(__file__).resolve().parent)
+        if _tools_dir not in sys.path:
+            sys.path.insert(0, _tools_dir)
         from lib.clip_body_repos import extract_and_rank_clip_body_repos
         import json as _json
         import os as _os
