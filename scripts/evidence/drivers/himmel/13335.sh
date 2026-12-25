@@ -17,7 +17,7 @@ fx="$w/repo"
 mkdir -p "$fx/lib" "$fx/use" "$w/shim" || fail "fixture folders"
 cd "$fx" || fail "no fixture"
 git init -q . || fail "git init"
-g() { git -c user.email=e@e -c user.name=e "$@"; }
+g() { git -c user.email=e -c user.name=e "$@"; }
 echo '# t' > lib/target-lib.sh
 i=1
 while [ "$i" -le 20 ]; do
