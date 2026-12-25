@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: One --preflight run of the real marker gate lists all three missing review steps with their fixes and writes nothing, a CI run still pending exits 75 as a wait in both modes, and the complete branch then clears as before.
+# verify: feature
 # billed-exempt: Check 25 evidence driver runs the marker gate on a local fixture repository with stubbed gh and check-ci and no live API spend
-# not-shown: A real GitHub PR or CI run, the refusals that still stop at once (marker binding, tools, ledger read), and the callers that read exit 75.
+# not-shown: A real GitHub PR or CI run, the refusals that still stop at once (marker binding, tools, ledger read), and the callers that read exit 75. (https://github.com/yotamleo-org/Himmel)
 # mutate: scripts/cr/clear-review-marker.sh::[ "$preflight" -eq 1 ] || exit 75
 set -uo pipefail
 
@@ -98,7 +99,7 @@ log_before=$(wc -l < .git/clear-cr-marker.log)
 gate
 [ "$rc" -eq 75 ] || fail "the clear did not exit 75 on CI still running"
 marker || fail "the clear removed the marker while CI was running"
-tail -n +"$((log_before + 1))" .git/clear-cr-marker.log | grep -q REFUSED && fail "CI still running was logged as a refusal"
+! grep -q REFUSED <<< "$(tail -n +"$((log_before + 1))" .git/clear-cr-marker.log)" || fail "CI still running was logged as a refusal"
 
 echo "3. CI goes green"
 echo green > .git/ci-state || setup_error
