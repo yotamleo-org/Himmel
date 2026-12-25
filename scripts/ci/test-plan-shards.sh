@@ -231,10 +231,12 @@ cat > "$step_dir/scripts/ci/plan-shards.sh" <<'STUB'
 printf '%s\n' "$*" >> "$STEP_ARGS_LOG"
 printf 'shards=[1]\nabsent_shards=\nshard_total=1\n'
 STUB
+CI_JSON="$PS/ci.json"
+bash "$SRC_ROOT/scripts/lib/testlib-yaml-to-json.sh" "$CI" > "$CI_JSON"
 run_plan_step() {
-  python3 -I - "$CI" "$1" "$step_dir/$1.run" <<'PY' || return 1
-import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1]))
+  python3 -I - "$CI_JSON" "$1" "$step_dir/$1.run" <<'PY' || return 1
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
 step = next(s for s in doc["jobs"]["plan"]["steps"] if s.get("id") == sys.argv[2])
 if step["env"].get("CI_MAX_SHARDS") != "${{ vars.CI_MAX_SHARDS }}":
     sys.exit(1)
@@ -263,9 +265,9 @@ real_dir="$PS/real"
 mkdir -p "$real_dir/scripts/ci"
 cp "$PS/plan-shards.sh" "$PS/shard-has-work.sh" "$PS/run-shell-tests.sh" "$real_dir/scripts/ci/"
 run_real_step() {
-  python3 -I - "$CI" "$real_dir/shards.run" <<'PY' || return 1
-import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1]))
+  python3 -I - "$CI_JSON" "$real_dir/shards.run" <<'PY' || return 1
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
 step = next(s for s in doc["jobs"]["plan"]["steps"] if s.get("id") == "shards")
 open(sys.argv[2], "w").write(step["run"])
 PY
