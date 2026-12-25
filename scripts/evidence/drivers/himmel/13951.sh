@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a resumed prose-ablation folder judges again a score another judge model gave, and still reuses a score from the same model
 # verify: fix
-# mutate: scripts/eval/prose-ablation/measure/judge.py::if stored.get("model") == MODEL
+# mutate: scripts/eval/prose-ablation/measure/judge.py::stored = json.load(open(res_path))
 # not-shown: a real judge model, which a stand-in replaces here (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 umask 077
