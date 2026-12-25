@@ -6,9 +6,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../testing/made-up-home.sh
+# shellcheck source=../../testing/testlib-made-up-home.sh
 # shellcheck disable=SC1091
-. "$HERE/../../testing/made-up-home.sh"
+. "$HERE/../../testing/testlib-made-up-home.sh"
 muh_need git tar bun
 
 muh_new status-page

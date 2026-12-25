@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Promise: a path test built on made-up-home.sh cannot quietly reach the real home, a real tool or a real remote.
-# Tests: scripts/testing/made-up-home.sh
+# Promise: a path test built on testlib-made-up-home.sh cannot quietly reach the real home, a real tool or a real remote.
+# Tests: scripts/testing/testlib-made-up-home.sh
 # Deterministic: scratch roots and stubs only, no network, no clock, no fixed wait; reads the committed HEAD.
 # shellcheck disable=SC2015,SC2016  # ok/no never fail; the single-quoted bash -c body expands inside the made-up home
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=made-up-home.sh
+# shellcheck source=testlib-made-up-home.sh
 # shellcheck disable=SC1091
-. "$HERE/made-up-home.sh"
+. "$HERE/testlib-made-up-home.sh"
 muh_need git tar
 
 pass=0; fail=0
@@ -23,7 +23,7 @@ rc=0; out="$( (muh_need git muh-no-such-tool; echo went-on) 2>&1)" || rc=$?
 muh_new one
 [ -d "$MUH_HOME" ] && [ -d "$MUH_TMP" ] && [ -d "$MUH_BIN" ] && [ -f "$MUH_CALLS" ] && [ ! -s "$MUH_CALLS" ] \
     && ok "new: root with home, tmp, bin and an empty call log" || no "new: root is incomplete"
-gone="$(bash -c '. "$1"; muh_new two; printf %s "$MUH_ROOT"' _ "$HERE/made-up-home.sh")"
+gone="$(bash -c '. "$1"; muh_new two; printf %s "$MUH_ROOT"' _ "$HERE/testlib-made-up-home.sh")"
 [ -n "$gone" ] && [ ! -e "$gone" ] && ok "new: the root is removed on exit" || no "new: root left behind: $gone"
 
 export MUH_PROBE=outside
@@ -44,7 +44,7 @@ muh_stub muhtool 3 "$MUH_TMP/canned"
 rc=0; out="$(muh_run muhtool a 'b c')" || rc=$?
 [ "$rc" -eq 3 ] && [ "$out" = "canned line" ] && ok "stub: first on PATH, exit status and printed file" || no "stub (rc=$rc): $out"
 muh_run muhtool
-[ "$(muh_calls muhtool)" = 2 ] && [ "$(muh_calls other)" = 0 ] && ok "calls: counts this tool only" || no "calls: $(cat "$MUH_CALLS")"
+[ "$(muh_calls muhtool)" = 2 ] && [ "$(muh_calls other)" = 0 ] && ok "calls: counts this tool only" || no "calls: muhtool $(muh_calls muhtool), other $(muh_calls other)"
 muh_stub quiet
 muh_no_calls quiet other && ok "no_calls: an uncalled stand-in passes" || no "no_calls: uncalled refused"
 rc=0; out="$(muh_no_calls quiet muhtool 2>&1)" || rc=$?
@@ -75,7 +75,7 @@ MUH_HOME="$inside"
 
 real="$MUH_TMP/realhome"
 mkdir -p "$real"
-rc=0; out="$(HOME="$real" bash -c '. "$1"; muh_new marked; muh_fenced 2>&1 && echo clean; echo x >>"$HOME/.gitconfig"; muh_fenced 2>&1' _ "$HERE/made-up-home.sh")" || rc=$?
+rc=0; out="$(HOME="$real" bash -c '. "$1"; muh_new marked; muh_fenced 2>&1 && echo clean; echo x >>"$HOME/.gitconfig"; muh_fenced 2>&1' _ "$HERE/testlib-made-up-home.sh")" || rc=$?
 [ "$rc" -ne 0 ] && grep -qx clean <<<"$out" && grep -q 'the real home changed' <<<"$out" \
     && ok "fenced: a written real home is refused" || no "fenced: marker (rc=$rc): $out"
 

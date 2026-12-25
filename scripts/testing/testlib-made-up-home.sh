@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# made-up-home.sh: source it; the one made-up home every path test builds (decision 2543), all of it under TMPDIR.
+# testlib-made-up-home.sh: source it; the one made-up home every path test builds (decision 2543), all of it under TMPDIR.
 # Calls: muh_need TOOL.. | muh_new NAME | muh_keep VAR.. | muh_run CMD.. | muh_stub TOOL [STATUS] [FILE] | muh_calls TOOL | muh_no_calls TOOL.. | muh_repo FOLDER.. | muh_fenced
 # muh_new sets an EXIT trap (call it in the test's own shell, never in $(...)); muh_fenced watches the real home's .gitconfig.
 

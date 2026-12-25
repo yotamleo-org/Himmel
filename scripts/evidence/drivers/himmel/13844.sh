@@ -2,7 +2,7 @@
 # evidence: the Status page server's path suite starts the real server on a made-up state folder and passes, and it goes red for each of five faults planted in the server: a builder, the merged pull requests, a damaged ledger, the tickets, and the token check (https://github.com/yotamleo-org/Himmel)
 # not-shown: the live T3 store, Jira copy and GitHub, for which made-up files and a stand-in gh stand (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: scripts/testing/made-up-home.sh::tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
+# mutate: scripts/testing/testlib-made-up-home.sh::tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
 # tools: bun
 set -u
 

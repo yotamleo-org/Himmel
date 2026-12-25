@@ -2,7 +2,7 @@
 # evidence: a test built on the made-up home stays inside it, and the offline commit-and-push suite lets a good commit through, refuses a bad subject, a push to main and a push without either attestation, and goes red when the push-to-main check is broken (https://github.com/yotamleo-org/Himmel)
 # not-shown: GitHub and the network, for which a scratch remote and stand-in programs stand (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: scripts/testing/made-up-home.sh::tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
+# mutate: scripts/testing/testlib-made-up-home.sh::tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
 # tools: bun
 set -u
 
