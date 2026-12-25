@@ -152,7 +152,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.229` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.231` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
@@ -517,7 +517,7 @@ _Generated from `marketplace/plugins/obsidian-triage/skills/*/SKILL.md` by `scri
 | Skill | What it does |
 |-------|--------------|
 | `obsidian-triage:contra` | Use to contrast recent luna notes with past views, or explore analogies between technical and personal notes. |
-| `obsidian-triage:grow-feed-log` | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. Use when a message reports a feed or watering. |
+| `obsidian-triage:grow-feed-log` | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. Use when a message reports a feed, a watering or a nutrient label. |
 | `obsidian-triage:luna-ingest` | Use when saving GitHub repos or issues, or bitbucket.org repos, issues or PRs, as structured luna notes. |
 | `obsidian-triage:luna-upgrade-all` | Upgrade many luna-second-brain vaults to the current himmel template, dry-run first, per-vault confirm. Use when several vaults need the update. |
 | `obsidian-triage:luna-upgrade` | Use when checking or upgrading one luna-second-brain vault to the current himmel template. |
@@ -578,10 +578,10 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
-| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. |
+| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. Use when asked to run or hand over a chief session. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
-| `/himmel-doctor` |  | Diagnose the health of a himmel install. |
+| `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
 | `/himmel-report` |  | Report a wrong himmel refusal or review point. |
 | `/himmel-update-all` | `[--check] [--vault <path>] [--template-dir <path>]` | Update himmel and the luna vault together. |
 | `/himmel-update` |  | Update this himmel checkout. |
