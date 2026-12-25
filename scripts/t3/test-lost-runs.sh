@@ -305,17 +305,17 @@ def _(w):
     check("first it waits", ("person:wait", []), (w.verdicts().get("kid"), w.calls()))
     w.later(100)
     w.look(*options)
-    check("a child's parent and a manifest row's chief are told", ("person:woken", "person:woken", None),
+    check("a child's parent is told, and the chief about a manifest row and about a thread without a parent", ("person:woken", "person:woken", "person:woken"),
           tuple(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")))
-    check("both messages go to the chief, none to a waiting thread", ["boss", "boss"], [call.split()[-2] for call in w.calls()])
+    check("both messages go to the chief, none to a waiting thread", ["boss", "boss", "boss"], [call.split()[-2] for call in w.calls()])
     check("it names the thread and the run", True, any("thread kid waits for a person since" in m and "login" in m for m in w.messages()))
     w.later(100)
     w.look(*options)
-    check("the same wait is not told again", ("person:already-woken", 2), (w.verdicts().get("kid"), len(w.calls())))
+    check("the same wait is not told again", ("person:already-woken", 3), (w.verdicts().get("kid"), len(w.calls())))
     w.turn("kid", 2, "completed", start=0, end=0)
     w.list("kid")
     w.look(*options)
-    check("once a person answered, nothing more", (None, 2), (w.verdicts().get("kid"), len(w.calls())))
+    check("once a person answered, nothing more", (None, 3), (w.verdicts().get("kid"), len(w.calls())))
 
 
 @case("person: a chief that waits, and an approval")
