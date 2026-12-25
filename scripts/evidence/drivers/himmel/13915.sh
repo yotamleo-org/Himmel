@@ -30,7 +30,9 @@ bad=""
 for run in 1 2 3; do
     : >"$CALLS"
     bash "$repo/scripts/observability/station-state-pulse.sh" run >"$w/out" 2>&1
-    echo "run $run exit code: $?"
+    rc=$?
+    echo "run $run exit code: $rc"
+    [ "$rc" -eq 0 ] || bad="$bad failed-run-$run"
     sed -n "s|$w|<scratch>|g; /^sync \\|^usage /p" "$CALLS" | cut -c1-160 | sed 's/^/   | /'
     n="$(grep -c '^sync ' "$CALLS")"
     if [ "$run" -eq 3 ]; then

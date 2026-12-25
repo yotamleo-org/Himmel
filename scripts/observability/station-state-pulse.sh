@@ -141,7 +141,7 @@ retry_held() {
     [ -n "$1" ] || return 1
     read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || return 1
     case "$ts$n" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$why" = "$1" ] && [ "$n" -ge 2 ] && [ $(($(date +%s) - ts)) -lt "$RETRY_HELD_SECONDS" ]
+    [ "$why" = "$1" ] && [ "$n" -ge 2 ] && [ $(($(date +%s) - 10#$ts)) -lt "$RETRY_HELD_SECONDS" ]
 }
 
 retry_note() {
@@ -151,11 +151,13 @@ retry_note() {
     read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || { n=0; why=""; }
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     [ "$why" = "$new" ] || n=0
-    printf '%s %s %s\n' "$(date +%s)" "$((n + 1))" "$new" | atomic_write "$STATE_DIR/state-pulse-retry"
+    [ "$why" != "$new" ] || [ "${2:-0}" -eq 0 ] || return 0
+    printf '%s %s %s\n' "$(date +%s)" "$((10#$n + 1))" "$new" | atomic_write "$STATE_DIR/state-pulse-retry"
 }
 
 step_station() {
     local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind held=0 tried=0
+    local chief="${bucket:+$bucket/$stem}"
     statefile="$STATE_DIR/station-sync.state"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
@@ -166,7 +168,7 @@ step_station() {
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
     [ "$cur" != ok ] || rm -f "$STATE_DIR/state-pulse-retry"
-    ! retry_held "$(behind_reason "$cur" "$bucket")" || held=1
+    ! retry_held "$(behind_reason "$cur" "$chief")" || held=1
     if [ "$behind" -gt 0 ] && [ "$held" -eq 0 ]; then
         if [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
@@ -194,7 +196,7 @@ step_station() {
                 ;;
             *) step_skip station_sync "origin-main-unchanged" ;;
         esac
-        [ "$tried" -eq 0 ] || retry_note "$bucket"
+        [ "$tried" -eq 0 ] || retry_note "$chief"
         return 0
     fi
     out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
@@ -202,7 +204,7 @@ step_station() {
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
-    retry_note "$bucket"
+    retry_note "$chief" "$held"
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
@@ -233,7 +235,7 @@ step_usage() {
     if [ -d "$store/.lock" ]; then state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"; return 0; fi
     local common ledger=()
     common="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-    [ ! -f "$common/cr-critic-scores.jsonl" ] || ledger=(--ledger "$common/cr-critic-scores.jsonl")
+    [ -z "$common" ] || [ ! -f "$common/cr-critic-scores.jsonl" ] || ledger=(--ledger "$common/cr-critic-scores.jsonl")
     step_run usage 180 "${usage[@]}" --budget-seconds 90 ${ledger[@]+"${ledger[@]}"}
 }
 
