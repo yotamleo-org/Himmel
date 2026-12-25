@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Add the commit slot to the pre-commit hook that `pre-commit install` wrote.
+# Running it again changes nothing; a later `pre-commit install` removes the
+# line, so setup runs this after it.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)" || exit 1
+# shellcheck source=/dev/null
+. "$here/../lib/git-clean.sh" || exit 1
+# shellcheck source=/dev/null
+. "$here/../lib/prim.sh" || exit 1
+
+hook="$(git_clean rev-parse --git-path hooks/pre-commit)" || exit 1
+if [ ! -f "$hook" ]; then
+    echo "install-commit-slots: no pre-commit hook at $hook" >&2
+    exit 1
+fi
+grep -q 'commit-slot\.sh' "$hook" && exit 0
+
+line='[ ! -f scripts/hooks/commit-slot.sh ] || . scripts/hooks/commit-slot.sh'
+new="$(awk -v add="$line" '{ print } NR == 1 { print add }' "$hook")" || exit 1
+printf '%s\n' "$new" | atomic_write "$hook" || exit 1
+chmod 755 "$hook"
