@@ -79,6 +79,24 @@ rc=0; out="$(HOME="$real" bash -c '. "$1"; muh_new marked; muh_fenced 2>&1 && ec
 [ "$rc" -ne 0 ] && grep -qx clean <<<"$out" && grep -q 'the real home changed' <<<"$out" \
     && ok "fenced: a written real home is refused" || no "fenced: marker (rc=$rc): $out"
 
+muh_new keyring
+muh_keep DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
+found="$(muh_run bash -c 'command -v secret-tool busctl security')"
+want="$MUH_BIN/secret-tool
+$MUH_BIN/busctl
+$MUH_BIN/security"
+[ "$found" = "$want" ] && ok "keyring: no real keyring tool is found on PATH" || no "keyring: a real keyring tool is found: $found"
+got=""
+if [ "$found" = "$want" ]; then
+    printf 'made-up-value' | muh_run secret-tool store --label row service himmel key MUH_ROW scope user
+    got="$(muh_run secret-tool lookup service himmel key MUH_ROW scope user)"
+fi
+[ "$got" = made-up-value ] && grep -q made-up-value "$MUH_HOME/keyring.tsv" \
+    && ok "keyring: a save lands in the made-up home" || no "keyring: a save cannot leave the made-up home"
+out="$(muh_run bash -c 'printf "%s|%s|%s" "$DBUS_SESSION_BUS_ADDRESS" "$XDG_RUNTIME_DIR" "$HIMMEL_SECRETS_RUNTIME_DIR"')"
+[ "$out" = "unix:path=$MUH_ROOT/no-bus|$MUH_ROOT/runtime|$MUH_ROOT/runtime" ] && [ ! -e "$MUH_ROOT/no-bus" ] && [ ! -e "$MUH_ROOT/runtime/bus" ] \
+    && ok "keyring: the session bus is a dead path, also when a caller keeps the real one" || no "keyring: bus: $out"
+
 rc=0; out="$(muh_new inner 2>&1; echo went-on)" || rc=$?
 [ "$rc" -ne 0 ] && [ "$out" = "made-up-home: muh_new called in a subshell; call it in the test's own shell" ] && [ -d "$MUH_ROOT" ] \
     && ok "new: a call in a subshell is refused and the parent's root stays" || no "new: subshell (rc=$rc): $out"

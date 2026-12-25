@@ -32,6 +32,38 @@ _muh_marker() {
     fi
 }
 
+_muh_keyring_stubs() {
+    cat >"$MUH_BIN/secret-tool" <<'STUB' || return 1
+#!/usr/bin/env bash
+root="${0%/bin/*}"
+printf 'secret-tool %s\n' "$*" >>"$root/calls.log"
+verb="${1:-}"; shift
+[ "${1:-}" != --label ] || shift 2
+case "$verb" in
+    store) IFS= read -r val || true; printf '%s\t%s\n' "$*" "$val" >>"$root/home/keyring.tsv" ;;
+    lookup)
+        [ -f "$root/home/keyring.tsv" ] || exit 1
+        awk -F'\t' -v k="$*" '$1 == k { v = $2; hit = 1 } END { if (hit) printf "%s", v; exit !hit }' "$root/home/keyring.tsv" ;;
+esac
+STUB
+    cat >"$MUH_BIN/busctl" <<'STUB' || return 1
+#!/usr/bin/env bash
+printf 'busctl %s\n' "$*" >>"${0%/bin/*}/calls.log"
+echo 'b false'
+STUB
+    cat >"$MUH_BIN/security" <<'STUB' || return 1
+#!/usr/bin/env bash
+root="${0%/bin/*}"
+printf 'security %s\n' "$*" >>"$root/calls.log"
+case "${1:-}" in
+    -i) cat >>"$root/home/keyring.tsv" ;;
+    add-generic-password) printf '%s\n' "$*" >>"$root/home/keyring.tsv" ;;
+    find-generic-password) exit 44 ;;
+esac
+STUB
+    chmod +x "$MUH_BIN/secret-tool" "$MUH_BIN/busctl" "$MUH_BIN/security"
+}
+
 muh_new() {
     local base
     [ "$BASH_SUBSHELL" -eq 0 ] || { echo "made-up-home: muh_new called in a subshell; call it in the test's own shell" >&2; exit 1; }
@@ -52,6 +84,7 @@ muh_new() {
     : >"$MUH_CALLS" || exit 1
     printf '[user]\n\tname = Made Up\n\temail = made-up@example.invalid\n[init]\n\tdefaultBranch = main\n' \
         >"$MUH_ROOT/gitconfig" || exit 1
+    _muh_keyring_stubs || exit 1
 }
 
 muh_keep() {
@@ -78,6 +111,9 @@ muh_run() {
         GIT_ALLOW_PROTOCOL=file \
         GIT_TEMPLATE_DIR="$MUH_ROOT/git-template" \
         HEADED_ARM_CPUSLICE=off \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$MUH_ROOT/no-bus" \
+        XDG_RUNTIME_DIR="$MUH_ROOT/runtime" \
+        HIMMEL_SECRETS_RUNTIME_DIR="$MUH_ROOT/runtime" \
         "$@"
 }
 
