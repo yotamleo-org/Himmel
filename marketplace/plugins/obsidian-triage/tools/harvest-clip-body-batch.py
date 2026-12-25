@@ -2476,7 +2476,7 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         return 2
     restored = left = 0
     clippings = (vault / "Clippings").resolve()
-    if Path(manifest.get("folder") or "").resolve() != clippings:
+    if Path(manifest.get("folder") or "") != clippings:
         print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
         return 2
     for note in manifest["notes"]:
