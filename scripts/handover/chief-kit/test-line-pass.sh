@@ -30,7 +30,7 @@ git init -q "$W/repo"
 commit() { git -C "$W/repo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "$1" && git -C "$W/repo" rev-parse HEAD; }
 H1="$(commit one)"
 
-fx() { node --no-warnings "$HERE/fixtures/line-db.mjs" "$@"; }
+fx() { node --no-warnings "$HERE/fixtures/test-line-db.mjs" "$@"; }
 pr_json() {
     local c="[{\"status\":\"COMPLETED\",\"conclusion\":\"${2:-SUCCESS}\"}]"
     case "${2:-}" in running) c='[{"status":"IN_PROGRESS"}]' ;; none) c='[]' ;; esac

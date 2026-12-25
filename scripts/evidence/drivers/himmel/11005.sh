@@ -20,7 +20,7 @@ EOF
 git init -q "$w/repo"
 git -C "$w/repo" -c user.email=ev@example.com -c user.name=ev commit -q --allow-empty -m one
 head="$(git -C "$w/repo" rev-parse HEAD)"
-fx() { node --no-warnings "$kit/fixtures/line-db.mjs" "$@"; }
+fx() { node --no-warnings "$kit/fixtures/test-line-db.mjs" "$@"; }
 pr_json() { printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","title":"feat: [DEMO-7] x","statusCheckRollup":[%s]}\n' "$head" "$1" > "$w/pr.json"; }
 ready() { (cd "$w/repo" && bash "$kit/row.sh" ready 7); }
 

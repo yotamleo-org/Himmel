@@ -1,4 +1,4 @@
-// line-db.mjs - a scratch state database for the READY-row suite, its evidence driver and the cost run.
+// Promise: the READY-row suite, its evidence driver and the cost run build a scratch state database, never the live one.
 // Needs HIMMEL_STATE_DB_DIR, HIMMEL_TMP_ROOT and HOME inside the scratch root; refuses the live database.
 //   init | pr <n> <head> | step <n> <head> <step> [ticket] | count | bulk <open PRs> [older merged PRs]
 import * as D from '../../../state/db.mjs';
