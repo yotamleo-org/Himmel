@@ -6,8 +6,6 @@ set -uo pipefail
 here="$(CDPATH='' cd -- "$(dirname -- "$0")" >/dev/null && pwd)" || exit 1
 # shellcheck source=/dev/null
 . "$here/../lib/git-clean.sh" || exit 1
-# shellcheck source=/dev/null
-. "$here/../lib/prim.sh" || exit 1
 
 hook="$(git_clean rev-parse --git-path hooks/pre-commit)" || exit 1
 if [ ! -f "$hook" ]; then
@@ -18,5 +16,9 @@ grep -q 'commit-slot\.sh' "$hook" && exit 0
 
 line='[ ! -f scripts/hooks/commit-slot.sh ] || . scripts/hooks/commit-slot.sh'
 new="$(awk -v add="$line" '{ print } NR == 1 { print add }' "$hook")" || exit 1
-printf '%s\n' "$new" | atomic_write "$hook" || exit 1
-chmod 755 "$hook"
+tmp="$(mktemp "$hook.XXXXXX")" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\n' "$new" >"$tmp" || exit 1
+chmod 755 "$tmp" && [ -x "$tmp" ] || exit 1
+# prim-ok: git skips a hook that is not executable, so the mode is set before the rename
+mv -f -- "$tmp" "$hook"

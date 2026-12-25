@@ -4,7 +4,7 @@
 # hook process, so the kernel frees it when that process ends, however it ends.
 
 himmel_commit_slot() {
-    local dir i n=0 who
+    local dir i n=0 who rc
     [ -z "${HIMMEL_COMMIT_SLOT:-}" ] || return 0
     # shellcheck source=/dev/null
     . "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh" || return 0
@@ -22,14 +22,20 @@ himmel_commit_slot() {
     while :; do
         for i in 1 2 3 4; do
             exec 9>>"$dir/himmel-commit-slot.$i"
+            rc=0
             # prim-ok: with_lock takes one named lock, this takes any of four
-            if flock -n 9; then
+            flock -n 9 || rc=$?
+            if [ "$rc" -eq 0 ]; then
                 printf '%s\n' "$PWD" >"$dir/himmel-commit-slot.$i"
                 export HIMMEL_COMMIT_SLOT="$i"
                 [ "$n" -lt 3 ] || echo "commit-slot: got a slot after ${n}s" >&2
                 return 0
             fi
             exec 9>&-
+            if [ "$rc" -ne 1 ]; then
+                echo "commit-slot: the lock call failed ($rc), the checks run without a slot" >&2
+                return 0
+            fi
         done
         if [ "$n" -eq 3 ]; then
             who="$(cat "$dir"/himmel-commit-slot.[1-4] 2>/dev/null | tr '\n' ' ')" # swallow-ok: the names are only a hint in the wait message

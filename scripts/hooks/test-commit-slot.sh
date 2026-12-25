@@ -49,6 +49,12 @@ if command -v flock >/dev/null 2>&1; then
     out="$(timeout 10 bash "$work/take.sh" "$here/commit-slot.sh" 2>/dev/null)"
     [ "$out" = 1 ] || bad "a dead holder did not free its slot (got '$out')"
     for p in "${pids[@]}"; do pkill -P "$p" 2>/dev/null; done
+
+    mkdir -p "$work/stub"
+    printf '%s\n' '#!/usr/bin/env bash' 'exit 71' >"$work/stub/flock"
+    chmod +x "$work/stub/flock"
+    PATH="$work/stub:$PATH" timeout 5 bash "$here/commit-slot.sh" 2>"$work/err71" || bad "a failing flock made the commit wait"
+    grep -q 'lock call failed (71)' "$work/err71" || bad "a failing flock was not shown"
 else
     echo "SKIP: flock is missing"
 fi
@@ -61,6 +67,18 @@ bash "$here/install-commit-slots.sh" || bad "second install failed"
 [ "$(grep -c 'commit-slot\.sh' .git/hooks/pre-commit)" -eq 1 ] || bad "install is not idempotent"
 [ -x .git/hooks/pre-commit ] || bad "hook lost its execute bit"
 [ "$(.git/hooks/pre-commit 2>&1)" = checks ] || bad "hook without the slot script does not run the checks"
+
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p scripts/hooks scripts/lib
+    cp "$here/commit-slot.sh" scripts/hooks/
+    cp "$here/../lib/git-clean.sh" scripts/lib/
+    # shellcheck disable=SC2016
+    printf '%s\n' 'flock -n ".git/himmel-commit-slot.$HIMMEL_COMMIT_SLOT" true || printf "held %s" "$HIMMEL_COMMIT_SLOT"' >>.git/hooks/pre-commit
+    out="$(timeout 20 .git/hooks/pre-commit 2>/dev/null)"
+    slot="${out##* }"
+    [ "$out" = "$(printf 'checks\nheld %s' "$slot")" ] || bad "the installed hook held no slot while its checks ran (got '$out')"
+    flock -w 5 ".git/himmel-commit-slot.$slot" true || bad "the slot stayed held after the hook ended"
+fi
 
 [ "$fail" -eq 0 ] && echo "PASS: commit-slot"
 exit "$fail"
