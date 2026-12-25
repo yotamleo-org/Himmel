@@ -73,13 +73,14 @@ run_case() {
     NAME="$1" SCOPE="${1%-*}" BAD=0
     CASE_HOME="$dir/home" HIMMEL="$dir/himmel" PROJECT="$dir/project"
     { mkdir -p "$CASE_HOME" "$PROJECT" && cp -a "$TREE" "$HIMMEL" && shorten_plugin_list "$HIMMEL"; } || return 3
-    printf '[user]\n\tname = try\n\temail = try@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$CASE_HOME/.gitconfig"
+    printf '[user]\n\tname = try\n\temail = try@example.invalid\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n' >"$CASE_HOME/.gitconfig"
     export HOME="$CASE_HOME"
     { git -C "$PROJECT" init -q && echo hello >"$PROJECT/README.md" && git -C "$PROJECT" add -A && git -C "$PROJECT" commit -qm first; } || return 3
     touch "$dir/start" && sleep 0.1
 
     t=$SECONDS
     install "${1#*-}" "$dir/run1.log"; rc=$?
+    [ "$rc" -eq 0 ] || cat "$dir/run1.log" >>"$dir/failed.log"
     written="$(written_since "$dir/start")"
     ops="$(ops_state)"
     echo "INFO $NAME: first run exit $rc after $((SECONDS - t)) s, $(printf '%s\n' "$written" | grep -c .) files written, himmel-ops $ops"
@@ -94,6 +95,7 @@ run_case() {
 
     t=$SECONDS
     install current "$dir/run2.log"; rc=$?
+    [ "$rc" -eq 0 ] || cat "$dir/run2.log" >>"$dir/failed.log"
     echo "INFO $NAME: second run exit $rc after $((SECONDS - t)) s"
     check "the second run succeeds" "$(first_error "$dir/run2.log")" [ "$rc" -eq 0 ]
     check "himmel-ops is there after the second run" "" [ "$(ops_state)" = there ]
@@ -101,7 +103,7 @@ run_case() {
         left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
-    if [ "$BAD" = 1 ] && grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$dir"/run*.log; then
+    if [ "$BAD" = 1 ] && [ -f "$dir/failed.log" ] && grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$dir/failed.log"; then
         echo "NO VERDICT $NAME: the disk of the machine is full, or the network failed"; return 3
     fi
     return "$BAD"
@@ -122,7 +124,7 @@ for c in "$@"; do run_case "$c" >"$WORK/$c.out" 2>&1 & pids+=("$!"); done
 worst=0 i=0
 for c in "$@"; do
     wait "${pids[$i]}"; rc=$?; i=$((i + 1))
-    [ "$rc" -le "$worst" ] || worst=$rc
+    if [ "$rc" -eq 1 ] || [ "$worst" -eq 0 ]; then worst=$rc; fi
     cat "$WORK/$c.out"
 done
 echo "Finished after $SECONDS s. Full logs on the machine: $WORK/<case>/run1.log and run2.log"

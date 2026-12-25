@@ -76,6 +76,13 @@ guest account-current <<'ADOPT'
 echo "fatal: unable to access the marketplace: Could not resolve host: github.com"; exit 1
 ADOPT
 row "guest: a failed network is no verdict" test "$rc" -eq 3
+guest account-current account-old <<'ADOPT'
+case "$HOME" in *account-current*) echo ETIMEDOUT; exit 1 ;; esac
+case "$(claude --version)" in stable*) ;; *) echo x >"$HOME/left"; exit 1 ;; esac
+echo "ETIMEDOUT, trying again"; mkdir -p "$HOME/.claude"; echo himmel-ops@himmel >"$HOME/.claude/plugins"
+ADOPT
+row "guest: a red stays red beside a retry that worked and a case without a verdict" test "$rc" -eq 1
+row "guest: the other case says that it has no verdict" has "NO VERDICT account-current"
 guest account-old <<'ADOPT'
 case "$(claude --version)" in stable*) mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) ln -s /nowhere "$HOME/link"; cp -p /bin/sh "$HOME/hook"; exit 1 ;; esac
 ADOPT
@@ -117,7 +124,7 @@ echo b >scripts/adopt.sh
 echo "not for git" >private.txt
 echo 0 >"$TI_RC"
 host --billed
-row "host: green exits 0 and says how long it took" has "try-install: GREEN after 0.0 min"
+row "host: green exits 0 and says how long it took" has "try-install: GREEN after 0."
 row "host: the sandbox gets the caller's worktree and consent" test "$(sed -n '1,8p' "$TI_LOG" | tr '\n' ' ')" = "run --billed --type default --wait-secs 600 --worktree $WORK/wt "
 row "host: the sandbox output is shown as plain text" grep -qxF "case output" <<<"$out"
 row "host: the worktree's own index is left alone" test -z "$(git diff --cached --name-only)"

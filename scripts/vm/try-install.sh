@@ -40,7 +40,7 @@ worktree_print() {
     scratch="$(tmpdir)" || return 1
     (
         objects="$(git -C "$1" rev-parse --path-format=absolute --git-path objects)" && mkdir "$scratch/objects" \
-            && cp "$(git -C "$1" rev-parse --path-format=absolute --git-path index)" "$scratch/index" || exit 1
+            && cp -p "$(git -C "$1" rev-parse --path-format=absolute --git-path index)" "$scratch/index" || exit 1
         export GIT_INDEX_FILE="$scratch/index" GIT_OBJECT_DIRECTORY="$scratch/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
         git -C "$1" add -A && tree="$(git -C "$1" write-tree)" && fingerprint "$1" "$tree"
     )
