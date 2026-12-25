@@ -266,7 +266,9 @@ it conflicts; without it the page says "CI not known" instead of a zero. Four vi
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
-line under the heading gives the age of the Jira copy.
+line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
+when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
+number that depends on it, and asks again after two seconds.
 
 **Needs you** (`#/status?view=needs`) holds one card for each item that is ready for you: an operator row of the owed
 ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what

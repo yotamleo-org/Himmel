@@ -1,7 +1,7 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
   DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip,
+  paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
@@ -204,8 +204,13 @@ export function filters(model, ui, go) {
   return box;
 }
 
+const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === stageOf(id)));
 export function emptyNote(model, ui, go) {
   const n = make("div", "w21-none"), on = filtersOn(model, ui);
+  if (asksUnread(model, ui)) {
+    n.append("The checks are still being read.");
+    return n;
+  }
   n.append(on.length ? `No tickets match. Filters on: ${on.join(", ")}. ` : "No tickets here.");
   if (on.length) n.append(btn("w21-chip", "Reset filters", () => go({ ...CLEAR })));
   return n;
@@ -386,7 +391,7 @@ export function ticketList(model, ui, go, label, tickets, board) {
   const f = make("section", "w21-list"), right = make("span", "w21-right"), sort = Object.hasOwn(SORTS, ui.sort ?? "") ? ui.sort : "step", per = ui.prefs?.per ?? 0;
   right.append(make("span", "w21-lbl", "Sort"), pick("Sort", SORT_NAMES, sort, (v) => go({ sort: v, page: 0 })));
   if (!tickets.length) {
-    f.append(cap(label, 0, right), emptyNote(model, ui, go));
+    f.append(cap(label, asksUnread(model, ui) ? null : 0, right), emptyNote(model, ui, go));
     return f;
   }
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
@@ -423,12 +428,14 @@ function stageHead(model, ui, go, s, c, unread) {
   const h = make("div", "w21-sh"), n = c.stage[s.id] ?? 0, wait = unread && s.id === "done", empty = !ids.length;
   const top = press(btn("w21-shb", "", ids.length ? () => go({ step: toggle(ui, ids, all) }) : null), all), l = make("span", "w21-shl"), bar = make("i");
   h.dataset.stage = s.id;
-  top.disabled = empty;
+  top.disabled = empty || !!s.unread;
   paint(bar, s.id);
   bar.style.setProperty("width", `${Math.max(2, Math.round((100 * n) / Math.max(1, c.total)))}%`);
   l.append(sw(s.id), s.label);
-  top.append(l, make("b", "", wait || empty ? "–" : ui.prefs?.pct ? pct(n, c.total) : fmt(n)));
-  if (!wait && !empty) top.append(bar);
+  const total = make("b", "", wait || empty ? "–" : ui.prefs?.pct ? pct(n, c.total) : fmt(n));
+  if (s.unread) total.replaceChildren(unreadMark());
+  top.append(l, total);
+  if (!wait && !empty && !s.unread) top.append(bar);
   const hide = btn("w21-hide", "×", () => go({ hide: [...list(ui.hide), s.id].join(","), step: toggle(ui, ids, true) }));
   hide.setAttribute("aria-label", `Hide ${s.label}`);
   h.append(top, tip(hide, "Hide this column", true));
@@ -461,7 +468,9 @@ function stepCells(model, ui, go, s, c, unread) {
       if (c.dropped || picked.has(DROPPED)) col.append(cell(x.id, fmt(c.dropped), x.label, picked.has(DROPPED), flip, DROPPED_TIP, " w21-off"));
     } else {
       const n = c.step[x.id] ?? 0;
-      col.append(cell(x.id, unread && s.id === "done" ? "–" : stepCount(x, n, ui.prefs?.pct ? (k) => pct(k, c.total) : fmt), x.label, picked.has(x.id), flip, meaning(model, x.id)));
+      const one = cell(x.id, unread && s.id === "done" ? "–" : stepCount(x, n, ui.prefs?.pct ? (k) => pct(k, c.total) : fmt), x.label, picked.has(x.id), flip, meaning(model, x.id));
+      if (s.unread) one.querySelector("b").replaceChildren(unreadMark());
+      col.append(one);
     }
   }
   if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), "Proof still owed", !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), "A proof is still owed. Each of these tickets is also counted in its own step.", " w21-off"));
@@ -529,7 +538,7 @@ function board(model, ui, go, rows, unread) {
       const bar = make("div", "w21-stk");
       for (const s of stages) {
         const n = x.stage[s.id] ?? 0;
-        if (!n) continue;
+        if (!n || s.unread) continue;
         const b = btn(inPicked(s) === null ? "w21-sg" : "w21-sg w21-of", number(s, n, x.total), open(s));
         b.dataset.stage = s.id;
         b.style.setProperty("flex", `${n} 0 0`);
@@ -538,10 +547,24 @@ function board(model, ui, go, rows, unread) {
         peek(b, s.id, `${s.label} · ${r.name}`, mine(s), shares(s));
         bar.append(b);
       }
+      const hidden = stages.reduce((sum, s) => sum + (s.unread ? x.stage[s.id] ?? 0 : 0), 0);
+      if (hidden) {
+        const b = make("span", "w21-sg");
+        b.append(unreadMark());
+        b.style.setProperty("flex", `${hidden} 0 0`);
+        bar.append(b);
+      }
       row.append(bar);
     } else {
       for (const s of stages) {
         const n = x.stage[s.id] ?? 0, hollow = !liveSteps(s).length;
+        if (s.unread) {
+          const none = make("span", "w21-c w21-c0");
+          none.dataset.stage = s.id;
+          none.append(unreadMark());
+          row.append(none);
+          continue;
+        }
         if (!n) {
           const none = make("span", "w21-c w21-c0", hollow ? "–" : "");
           none.dataset.stage = s.id;

@@ -3,7 +3,7 @@
 // leaves out the other three views only. Unset, nothing is left out.
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -225,6 +225,57 @@ test("failing checks, conflicts and open needs are shown as they are, and a CI t
   for (const [id, n] of [["checks/failing", "–"], ["review/conflict", "–"], ["review/open", "0"], ["checks/running", "1"], ["checks/unknown", "1"]]) await expect(cell(id)).toHaveText(n);
   await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 of them");
   await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are not there: gh is not logged in to GitHub.");
+});
+
+test("13445: a slow GitHub and slow questions: the page comes first with the mark, then complete, without a reload", async ({ page }) => {
+  test.setTimeout(60_000);
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  let gate = "", doc = "";
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => {
+    scratchDir = dir;
+    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+    gate = join(dir, "release");
+    doc = join(dir, "x-HANDOFF.md");
+    mkdirSync(join(dir, "bucket"), { recursive: true });
+    writeFileSync(join(dir, "bucket", "owed.jsonl"), "");
+    writeFileSync(env.GH_CMD, `#!/bin/sh\nwhile [ ! -e '${gate}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.1; done\ncat '${join(dir, "gh-prs.json")}'\n`, { mode: 0o755 });
+    execFileSync("mkfifo", [doc]);
+    return { ...env, HIMMEL_CHIEF_DOC: doc };
+  } });
+  const writer = spawn("sh", ["-c", `while [ ! -e '${gate}' ]; do [ -p '${doc}' ] || exit; sleep 0.1; done; while [ -p '${doc}' ]; do printf '## Open operator items\\n' > '${doc}'; sleep 0.2; done`], { detached: true, stdio: "ignore" });
+  try {
+    await page.goto(`${h.url}&page=status`);
+    await expect(status(page)).toHaveAttribute("data-ready", "true");
+    await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are still being read.");
+    await expect(page.locator('[data-source="questions"]')).toHaveText("The open questions are still being read.");
+    await expect(stage(page, "review")).toContainText("still being read");
+    await expect(stage(page, "todo")).toHaveText("3");
+    await expect(page.locator(".w21-sub")).not.toContainText("CI is not known");
+    await page.evaluate(() => { (window as Window & { kept?: number }).kept = 1; });
+    const shots = async (name: string) => {
+      const into = process.env.STATUS_SHOTS;
+      if (!into) return;
+      for (const scheme of ["light", "dark"] as const) {
+        for (const [size, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]] as const) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.setViewportSize({ width, height });
+          await page.screenshot({ path: join(into, `${name}-${size}-${scheme}.png`) });
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+    };
+    await shots("reading");
+    writeFileSync(gate, "");
+    await expect(page.locator('[data-source="github"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('[data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(stage(page, "review")).toHaveText("2");
+    expect(await page.evaluate(() => (window as Window & { kept?: number }).kept)).toBe(1);
+    await shots("complete");
+    expect(problems).toEqual([]);
+  } finally {
+    try { process.kill(-writer.pid!, "SIGKILL"); } catch { problems = []; }
+  }
 });
 
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {

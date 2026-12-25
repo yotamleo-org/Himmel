@@ -7,6 +7,8 @@ const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
+const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
+const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 /** "" when the whole list was read. */
 const unreadWords = (owed) => (owed.state === "failed" ? UNREAD : owed.outsideMissing ? INCOMPLETE : "");
 
@@ -27,11 +29,19 @@ export function newAsks(asks, storage, now = Date.now()) {
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
+const AGAIN_MS = 2_000, TRIES = 20;
+
 export async function loadNeeds(token) {
   try {
-    const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) return unreadNeeds();
-    const { asks, notReady, notes, owed } = await r.json();
+    let got;
+    for (let i = 0; ; i++) {
+      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+      if (!r.ok) return unreadNeeds();
+      got = await r.json();
+      if (!asking(got) || i === TRIES) break;
+      await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
+    }
+    const { asks, notReady, notes, owed } = got;
     return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
   } catch (_) { return unreadNeeds(); }
 }
@@ -92,6 +102,7 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
     const unread = needs ? unreadWords(needs.owed) : "";
     if (!needs) say.push("Reading…");
     else if (unread) say.push(`${unread} `);
+    else if (asking(needs)) say.push(PART.questions);
     else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
     if (unread) words[0].append(healthLink("/#/status?health=1"));
@@ -167,7 +178,7 @@ const ticketLink = (key) => {
 };
 
 export function needsLine(needs) {
-  if (!needs || needs.owed.state === "failed" || !needs.asks.length) return "";
+  if (!needs || needs.owed.state === "failed" || asking(needs) || !needs.asks.length) return "";
   const n = needs.asks.length;
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
@@ -186,6 +197,7 @@ export function needsPage(needs, now = Date.now()) {
   }
   const { asks, owed } = needs, unread = unreadWords(owed);
   if (unread) say(`${unread} `).append(healthLink("#/status?health=1"));
+  else if (asking(needs)) say(PART.questions);
   else if (!asks.length) say("Nothing needs you.");
   for (const ask of asks) {
     const card = make("article"), todo = make("div"), foot = make("p");
@@ -247,7 +259,8 @@ export function fleetHealth(needs) {
   if (why) line("unread", "warn", why, []);
   if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
   const n = rows.children.length;
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  const reading = owed.reading ?? [];
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
   box.append(summary, rows);
   return box;
