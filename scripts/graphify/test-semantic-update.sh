@@ -1197,16 +1197,19 @@ echo ended > "$WS/batch-status"
 out=$(BATCH_STUB_DROP=1 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73 --corpus-root "$C73" --corpus-class himmel-code --backend claude-api); rc=$?
 grep -q 'claude-shim-rc=1' "$WS/calls.log" && pass "T73 the replay shim exited 1 on the unanswered prompt" || fail "T73 (rc=$rc): $(cat "$WS/calls.log")"
 
-echo "T73b: a pending batch that misses every chunk at replay is moved aside, makes no paid call, and leaves the next fire behind the paid-run gates"
+echo "T73b: a pending batch that misses every chunk at replay is moved aside, records its batch cost, makes no paid call, and leaves the next fire behind the paid-run gates"
 C73B="$WS/c73b"; new_corpus "$C73B"; batch_reset
 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api >/dev/null
 echo ended > "$WS/batch-status"; : > "$WS/calls.log"
 out=$(BATCH_STUB_DROP=1 GRAPHIFY_STUB_DROP_FAILED=1 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api); rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$C73B/graphify-out/semantic-batch" ] && compgen -G "$C73B/graphify-out/semantic-batch-retired-*" >/dev/null \
+[ "$rc" -eq 5 ] && [ ! -e "$C73B/graphify-out/semantic-batch" ] && compgen -G "$C73B/graphify-out/semantic-batch-retired-*" >/dev/null \
   && [[ "$out" == *"semantic-batch-retired-"* ]] && [[ "$out" == *"missed every chunk"* ]] \
-  && pass "T73b total replay miss retired the pending batch aside and printed why" || fail "T73b (rc=$rc): $(ls "$C73B/graphify-out") $out"
-[ "$(grep -c '^submit' "$WS/batch.log")" -eq 1 ] && ! grep -q '^lane ' "$WS/calls.log" \
-  && pass "T73b retiring the missed batch made no paid call or resubmit" || fail "T73b paid calls: $(cat "$WS/batch.log") / $(cat "$WS/calls.log")"
+  && pass "T73b total replay miss exited 5, retired the pending batch aside and printed why" || fail "T73b (rc=$rc): $(ls "$C73B/graphify-out") $out"
+[ "$(lastrun "$C73B" cost_usd)" = "0.0035" ] \
+  && pass "T73b failure row records the retired batch cost_usd 0.0035" || fail "T73b failrow cost_usd: $(tail -1 "$C73B/graphify-out/semantic-runs.jsonl")"
+lane_rc=0; grep -q '^lane ' "$WS/calls.log" || lane_rc=$?
+[ "$(grep -c '^submit' "$WS/batch.log")" -eq 1 ] && [ "$lane_rc" -eq 1 ] \
+  && pass "T73b retiring the missed batch made no paid call or resubmit" || fail "T73b paid calls (lane_rc=$lane_rc): $(cat "$WS/batch.log") / $(cat "$WS/calls.log")"
 out2=$(env HIMMEL_API_LANE=off HIMMEL_API_ACCOUNT=A PATH="$WS/bin:$PATH" bash "$SCRIPT" --name t73b --corpus-root "$C73B" --corpus-class himmel-code --backend claude-api 2>&1); rc2=$?
 [ "$rc2" -eq 2 ] && [[ "$out2" == *"API lane is off"* ]] && [ "$(grep -c '^submit' "$WS/batch.log")" -eq 1 ] \
   && pass "T73b the next fire still hits the paid-run gates with no pending batch" || fail "T73b next fire (rc=$rc2): $out2"
