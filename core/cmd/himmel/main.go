@@ -2,7 +2,7 @@
 //
 // Exit contract (spec 4.2.1): 0 is an allow. A deliberate deny is 42 for
 // every harness, written only after a complete JSON decision. With
-// --report, 44 says the program did not decide. Any other end, including exitUsage without a decision, is a crash
+// --report or after a signal, 44 says the program did not decide. Any other end, including exitUsage without a decision, is a crash
 // that the launcher fails closed.
 package main
 
@@ -35,6 +35,7 @@ func run(args []string, streams cli.HookIO) int {
 	var err error
 	switch args[0] {
 	case "hook":
+		streams.Ending = cli.EndOnSignal()
 		return cli.RunHook(args[1:], streams)
 	case "debug":
 		err = debugShell(args[1:], streams.Stdin, stdout)

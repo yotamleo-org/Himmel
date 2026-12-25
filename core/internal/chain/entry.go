@@ -33,10 +33,13 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	if err := errors.Join(inErr, outErr, errErr); err != nil {
 		return spawn(err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := begin(cmd); errors.Is(err, errEnding) {
+		return Result{Kind: Timeout, Reason: err.Error(), Elapsed: time.Since(start)}
+	} else if err != nil {
 		return spawn(err)
 	}
 	pid := cmd.Process.Pid
+	defer live.Delete(pid)
 	go func() {
 		_, _ = stdin.Write(input)
 		_ = stdin.Close()
@@ -80,6 +83,11 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	if state != nil && state.Exited() {
 		select {
 		case <-written:
+		case <-ending:
+			select {
+			case <-written:
+			case <-time.After(endedText):
+			}
 		case <-time.After(max(lastText, min(waitDelay, bound-time.Since(start)))):
 		}
 	}

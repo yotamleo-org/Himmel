@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"himmel/core/internal/dispatch"
 )
@@ -27,24 +28,48 @@ func fault(stderr io.Writer, cause any) int {
 	return ExitFault
 }
 
-func runReported(o dispatch.Options, hio HookIO) (status int) {
+type outcome struct {
+	entry dispatch.Entry
+	err   error
+}
+
+func runReported(o dispatch.Options, hio HookIO) int {
+	decided := make(chan outcome, 1)
+	go func() { decided <- decide(o, hio.Stdin) }()
+	d, ok := await(hio.Ending, decided, decidesWithin)
+	if !ok || d.err != nil {
+		return fault(hio.Stderr, hio.Ending.cause(d.err))
+	}
+	written := make(chan int, 1)
+	go func() { written <- writeAnswer(o.ReportPath, d.entry, hio) }()
+	status, ok := await(hio.Ending, written, writesWithin)
+	if !ok {
+		_ = os.Remove(o.ReportPath)
+		time.AfterFunc(faultWithin, func() { os.Exit(ExitFault) })
+		return fault(hio.Stderr, hio.Ending.cause(nil))
+	}
+	return status
+}
+
+func decide(o dispatch.Options, stdin io.Reader) (d outcome) {
 	defer func() {
 		if p := recover(); p != nil {
-			status = fault(hio.Stderr, p)
+			d.err = fmt.Errorf("%v", p)
 		}
 	}()
 	if err := clearReport(o.ReportPath); err != nil {
-		return fault(hio.Stderr, err)
+		return outcome{err: err}
 	}
-	payload, err := io.ReadAll(hio.Stdin)
+	payload, err := io.ReadAll(stdin)
 	if err != nil {
-		return fault(hio.Stderr, fmt.Errorf("reading the input: %w", err))
+		return outcome{err: fmt.Errorf("reading the input: %w", err)}
 	}
-	e, err := dispatch.RunEntry(o, payload)
-	if err != nil {
-		return fault(hio.Stderr, err)
-	}
-	writeReport(o.ReportPath, e)
+	d.entry, d.err = dispatch.RunEntry(o, payload)
+	return d
+}
+
+func writeAnswer(path string, e dispatch.Entry, hio HookIO) int {
+	writeReport(path, e)
 	if n, err := hio.Stdout.Write(e.Stdout); (err != nil || n != len(e.Stdout)) && !e.Deny {
 		return fault(hio.Stderr, "the answer could not be written")
 	}

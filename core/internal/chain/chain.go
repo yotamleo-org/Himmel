@@ -122,9 +122,10 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 	if err := ctx.Err(); err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
-	if err := cmd.Start(); err != nil {
+	if err := begin(cmd); err != nil {
 		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
 	}
+	defer live.Delete(cmd.Process.Pid)
 	var waitErr error
 	done := make(chan struct{})
 	go func() {

@@ -33,12 +33,21 @@ type HookIO struct {
 	Start  time.Time
 	// LoginHome is supplied only by tests. The CLI always resolves the account home.
 	LoginHome string
+	Ending    *Ending
 }
 
 // RunHook implements `himmel hook` and returns the process status: 0 for an
 // allow and, once a complete JSON decision is written, ExitDeny for a deny.
 // Any other status is a call the launcher must fail closed.
 func RunHook(args []string, hio HookIO) int {
+	if hio.Ending == nil {
+		hio.Ending = &Ending{}
+	} else if !asksForReport(args) {
+		go func() {
+			<-hio.Ending.done
+			os.Exit(fault(hio.Stderr, hio.Ending.cause(nil)))
+		}()
+	}
 	o, err := parseHook(args, hio.Env, hio.LoginHome)
 	if err != nil && asksForReport(args) {
 		return fault(hio.Stderr, err)
@@ -61,6 +70,9 @@ func RunHook(args []string, hio HookIO) int {
 		return faultStatus(o, hio, cause)
 	}
 	d, err := dispatch.Dispatch(o, payload)
+	if hio.Ending.by.Load() != nil {
+		select {}
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: %v\n", err)
 		return exitUsage
