@@ -190,7 +190,9 @@ case "$1" in
         echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
         cp "$4" "$LOG.verdicts"
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
-            grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
+            taken='PASS|SKIP .+'
+            case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
+            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
     *) list=${PAR:-}
@@ -550,9 +552,7 @@ ox_case_offbox_unlisted() {
     ox_station unlisted
     ox_receipts ok=0 unlisted=0
 }
-ox_case_offbox_drivers_local() {
-    local side
-    OX_LIST=ok
+ox_owes() {
     command -v bwrap > /dev/null || ox_shim bwrap 'exit 1'
     ox_write scripts/t/code.sh 'echo work'
     ox_write scripts/evidence/drivers/himmel/1.sh '#!/usr/bin/env bash
@@ -562,8 +562,14 @@ ox_case_offbox_drivers_local() {
 # mutate: scripts/t/code.sh::echo work
 : x'
     OX_ENV=(DECIDE=required)
+}
+ox_case_offbox_drivers_local() {
+    local side
+    OX_LIST=ok
+    ox_owes
     ox_check 0
     ox_says 'PASS evidence'
+    [ "$(sed -n '1p;10p' "$W/.git/cr-prepublish/topic")" = $'v 2\nstep evidence 0' ] || ox_fail "the certificate is not today's"
     ox_runs 1
     for side in before after mutant; do grep -q "^record .*--side $side " "$C/log-at-first-call" || ox_fail "the $side side did not run before the first CLI call"; done
     [ "$(grep -c '^record ' "$C/log")" = "$(grep -c '^record ' "$C/log-at-first-call")" ] || ox_fail "the driver ran again after the first CLI call"
@@ -572,7 +578,8 @@ ox_case_offbox_drivers_local() {
 }
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
-off-as-today certificate-v3 skips boat-not-measured trial"
+off-as-today certificate-v3 skips boat-not-measured trial
+evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
         git push -q "$ox/public.git" "HEAD:refs/heads/$1" && git update-ref "refs/remotes/origin/$1" HEAD) || ox_fail "cannot publish the copy in use"
@@ -590,7 +597,16 @@ gx_setup() {
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
     swap "$gxa/scripts/cr/pr-check-offbox.sh" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$HOME/.himmel/config.json'
     echo 'echo documented-commands >> "$OX_STATION"' > "$gxa/scripts/testing/test-documented-commands.sh"
-    printf 'station\tscripts/t/test-flip.sh\tit needs this computer\nskip\tscripts/t/test-daily.sh\tit runs once a day\n' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    printf 'station\t%s\n' $'scripts/t/test-flip.sh\tit starts a tool the machines lack' $'scripts/t/hub.test.mjs\tit starts node itself' \
+        $'scripts/t/test-unlisted.sh\tone case is skipped there' $'scripts/t/own.test.mjs\ttwo cases are skipped there' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    printf 'skip\tscripts/t/test-daily.sh\tit runs once a day\n' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    mkdir -p "$gxa/scripts/handover" || return 1
+    cat > "$gxa/scripts/handover/suite-coverage.sh" <<'GXCOVER'
+[ "$1" != --root ] || shift 2
+for s in "$@"; do
+    case "$s" in */test-flip.sh) echo "$s: runs in PR CI (cap 60s)" ;; *) echo "$s: not run in CI (SKIP_LIST)" ;; esac
+done
+GXCOVER
     cat > "$gxa/scripts/cr/impacted-suites.sh" <<'GXLIST'
 here=$HOME/stub
 suites() { awk '{print $2}' "$here/plan"; }
@@ -604,6 +620,7 @@ case "$1" in
         [ "${5:-}" != --into ] || into=$6
         mkdir -p "$into" && cp "$here/fast.tsv" "$into/$(git rev-parse HEAD).tsv" ;;
     --check)
+        if grep '^SUITE [^ ]*/own\.test\.mjs = SKIP ' "$4" | sed 's/^SUITE \([^ ]*\) .*/impacted-suites: SKIP NOT ACCEPTED \1 (CI has no runner for it)/' | grep . >&2; then exit 1; fi
         for s in $(suites); do grep -Eq "^SUITE $s = (PASS|CI|SKIP .+)\$" "$4" || exit 1; done
         case " $* " in *" --record "*) printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;; esac
         cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
@@ -654,8 +671,15 @@ gx_receipts() {
 gx_ran() {
     local got
     [ "$(sed -n 1p "$W/.git/cr-prepublish/topic")" = 'v 3' ] || ox_fail "the certificate is not v 3"
-    got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v '^ran here \(shellcheck\|evidence\) ' | sort)
+    got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v -e '^ran here shellcheck ' -e '^ran [a-z]* evidence ' | sort)
     [ "$got" = "$(printf 'ran %s\n' "$@" | sort)" ] || ox_fail "the certificate says: $got"
+}
+gx_evidence() {
+    local cert=$W/.git/cr-prepublish/topic line='ran here evidence none was run'
+    [ "$1" != owed ] || line='ran owed evidence a recording is asked for before the merge'
+    [ "$(sed -n 10p "$cert")" = "step evidence $1" ] && [ "$(tail -n 2 "$cert")" = $'ran here shellcheck it never leaves this computer\n'"$line" ] || ox_fail "the certificate says: $(cat "$cert")"
+    if grep -q '^record ' "$C/log"; then ox_fail "the proof script was started here"; fi
+    gx_verify ok
 }
 gx_verify() {
     local want=$1 rc=0
@@ -983,12 +1007,93 @@ ox_case_station_row() {
     gx google
     printf 'station\tscripts/t/test-ok.sh\ta row of this change\n' >> "$W/scripts/ci/suite-reasons.tsv"
     ox_write note.txt again
-    gx_plan ok flip
+    ox_write scripts/t/hub.test.mjs "import { test } from 'node:test';"
+    gx_plan ok flip hub.test.mjs
     ox_check 0
     gx_sent scripts/t/test-ok.sh
-    gx_here scripts/t/test-flip.sh
-    gx_ran 'google scripts/t/test-ok.sh' 'here scripts/t/test-flip.sh it needs this computer' 'skip documented-commands no-docs-skills-hooks'
+    gx_here
+    gx_receipts 'test-ok.sh 0 google'
+    ox_receipts
+    if grep -q '^SUITE .* = PASS' < <(grep -E 'test-flip|hub\.test' "$C/out"); then ox_fail "a suite left to GitHub counts as passed"; fi
+    ox_says 'SUITE scripts/t/test-flip.sh = SKIP left to github, a ruled skip with its run and sum is owed: it starts a tool the machines lack'
+    ox_says 'SUITE scripts/t/hub.test.mjs = SKIP left to github, a ruled skip with its run and sum is owed: it starts node itself'
+    gx_ran 'google scripts/t/test-ok.sh' 'github scripts/t/test-flip.sh it starts a tool the machines lack' 'github scripts/t/hub.test.mjs it starts node itself' \
+        'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
+}
+ox_case_station_on_machine() {
+    gx google
+    ox_write scripts/t/own.test.mjs "import { test } from 'node:test';"
+    gx_plan unlisted own.test.mjs
+    echo 'cut=true
+line_of() { :; }
+manifest() { echo "unrun scripts/t/test-unlisted.sh"; }' > "$S/google.edit"
+    ox_check 1
+    ox_says 'not finished at google: scripts/t/test-unlisted.sh'
+    gx_here
+    ox_cert no
+    rm -rf "$S/google.edit" "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish"
+    : > "$S/google.calls"
+    echo '0 125 no machine of Google is left' | tee "$S/google.does" > "$S/boat.does"
+    gx_nothing 'no result from a test machine'
+    rm "$S/google.does" "$S/boat.does"
+    ox_check 0
+    gx_sent scripts/t/test-unlisted.sh scripts/t/own.test.mjs
+    gx_here
+    gx_ran 'google scripts/t/test-unlisted.sh one case is skipped there' 'google scripts/t/own.test.mjs two cases are skipped there' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_station_fast() {
+    gx google
+    gx_own
+    printf 'station\tscripts/t/test-quick.sh\ta tool is missing there\n' >> "$oxa/scripts/ci/suite-reasons.tsv"
+    gx_publish "$CASE_NAME"
+    gx_plan ok quick
+    ox_check 0
+    gx_here
+    gx_sent scripts/t/test-ok.sh fast-local
+    gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-quick.sh a tool is missing there' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_evidence_owed() {
+    gx google
+    gx_boat_measured
+    ox_owes
+    gx_plan ok
+    for place in google boat-google; do
+        rm -rf "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish"
+        gx_place "$place"
+        ox_check 0
+        ox_says 'SKIP evidence owed: the recording is asked for before the merge'
+        gx_here
+        gx_ran "${place%-google} scripts/t/test-ok.sh" 'skip documented-commands no-docs-skills-hooks'
+        gx_evidence owed
+    done
+}
+ox_case_evidence_not_owed() {
+    gx google
+    gx_plan ok
+    ox_check 0
+    gx_evidence skip
+}
+ox_case_evidence_owed_fenced() {
+    gx google
+    ox_owes
+    gx_plan ok flip
+    ox_write scripts/t/one.pem x
+    ox_check 0
+    gx_asked 0 0
+    gx_here scripts/t/test-ok.sh scripts/t/test-flip.sh
+    gx_evidence owed
+}
+ox_case_evidence_as_today() {
+    gx none
+    ox_owes
+    gx_plan ok
+    ox_check 0
+    ox_says 'PASS evidence'
+    grep -q '^record ' "$C/log" || ox_fail "the proof script was not started"
+    [ "$(sed -n '1p;10p' "$W/.git/cr-prepublish/topic")" = $'v 2\nstep evidence 0' ] || ox_fail "the certificate is not today's"
 }
 ox_case_fenced_path() {
     gx google
@@ -1059,7 +1164,9 @@ ox_case_certificate_v3() {
     gx_verify ok
     cp "$cert" "$C/good"
     for edit in '/^ran google /d' '/^ran here shellcheck/d' '/ documented-commands /d' 's/^ran google /ran mars /' 's/^\(ran here [^ ]*\).*/\1/' 's/^ran here shellcheck/ran google shellcheck/' \
-        's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/'; do
+        's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/' \
+        '10s/.*/step evidence 0/' '10s/.*/step evidence owed/' 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' \
+        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/' '8s/ 0 / github /'; do
         sed "$edit" "$C/good" > "$cert"
         ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: $edit"
         gx_verify invalid-format
@@ -1068,6 +1175,14 @@ ox_case_certificate_v3() {
     gx_verify invalid-format
     sed -n '1,12p' "$C/good" | sed '1s/.*/v 2/' > "$cert"
     gx_verify ok
+    sed -e '10s/.*/step evidence owed/' -e 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' "$C/good" > "$cert"
+    gx_verify ok
+    cp "$cert" "$C/owed"
+    for edit in 's/^ran owed evidence .*/ran here evidence none was run/' '10s/.*/step evidence skip/' '10s/.*/step evidence 0/' '/^ran owed evidence /d'; do
+        sed "$edit" "$C/owed" > "$cert"
+        ! cmp -s "$C/owed" "$cert" || ox_fail "control: nothing changed: $edit"
+        gx_verify invalid-format
+    done
 }
 ox_case_skips() {
     gx google
@@ -1744,6 +1859,278 @@ grep -Fxq 'runner-rc 75' "$LOG" || fail "H1: the busy batch never ran"
 [ ! -e "$cert" ] || fail "H1 certified"
 echo run > docs/example
 commit "h1 restore"
+
+(
+    trap - ERR
+    set +e
+    wb=$tmp/wb wbad=0
+    wcert=.git/cr-prepublish/topic
+    doccmd=$HIMMEL_REPO/scripts/testing/test-documented-commands.sh
+    cp "$doccmd" "$tmp/doccmd.saved"
+    echo 'echo doccmd >> "$LOG"' > "$doccmd"
+    mkdir -p "$wb"
+    git init -q --bare -b main "$wb/origin"
+    git clone -q "$wb/origin" "$wb/repo" 2> /dev/null
+    git -C "$tmp/himmel" archive main | tar -xf - -C "$wb/repo"
+    cp -R "$tmp/himmel/scripts/sample" "$wb/repo/scripts/"
+    cp "$tmp/himmel/scripts/ci/run-shell-tests.sh" "$wb/repo/scripts/ci/"
+    cd "$wb/repo" || exit 1
+    git config user.name fixture
+    git config user.email fixture
+    for f in scripts/ci/check-*.sh scripts/ci/shellcheck-pr-range.sh scripts/docs/*.sh scripts/lint/*.sh scripts/hooks/check-unchecked-mktemp.sh; do
+        printf '%s\n' '# accepts --touched' 'exit 0' > "$f"
+    done
+    mkdir -p scripts/{qa,guardrails,handover/chief-kit,model,trustlisted,corefile,pathfile}
+    cp "$root/scripts/guardrails/leak-classes.sh" scripts/guardrails/
+    cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/
+    cp "$root/.gitleaks.toml" .
+    : > .leak-classes-ignore
+    echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
+    echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
+    echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
+    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]}}]}'
+    echo "$registry" > scripts/qa/model-registry.json
+    for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
+    printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
+    echo old > docs/gone
+    rm -f scripts/ci/suite-durations.tsv
+    : > scripts/ci/suite-tiers.tsv
+    printf '#!/usr/bin/env bash\n[ "$1" != --root ] || shift 2\nfor s in "$@"; do echo "$s: runs in PR CI (cap 60s)"; done\n' > scripts/handover/suite-coverage.sh
+    commit base
+    git push -q origin main 2> /dev/null
+
+    wb_new() { git checkout -q -f -B topic main && git clean -qfd && rm -f "$wcert" && : > "$LOG"; }
+    wb_run() {
+        out=$(trap - ERR; "$BASH" "$tool" "$@" 2>&1)
+        rc=$?
+    }
+    wb_check() { wb_run check --title-file "$title" --body-file "$body" --tests github; }
+    wb_certified() { [ "$rc" = 0 ] && [ -f "$wcert" ] && [ "$(head -n 1 "$wcert")" = 'v 3' ]; }
+    wb_refused() { [ "$rc" != 0 ] && [ ! -e "$wcert" ] && [[ "$out" == *"FAIL $1"* ]] && [[ "$out" == *"$2"* ]]; }
+    wb_row() {
+        local st=$?
+        if [ "$st" = 0 ]; then
+            echo "ok - $1"
+        else
+            echo "FAIL - $1: rc=$rc $(tail -n 4 <<< "$out")"
+            wbad=1
+        fi
+    }
+    wb_touch() { wb_new && echo "echo changed" >> "$1" && commit change && wb_check; }
+    wb_key() { printf 'token=gh%s_%s\n' p "$(openssl rand -hex 18)"; }
+    wb_leak() { printf 'see /ho%s/%s/notes\n' me zelda; }
+
+    wb_only_shellcheck() {
+        [ "$(grep -E '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG" | sed -E 's,^cgroup --kind suite -- bash [^ ]*/ci/shellcheck-pr-range\.sh [0-9a-f]{40}$,shellcheck,')" = shellcheck ] ||
+            { out="started: $(cat "$LOG")"; return 1; }
+    }
+    wb_plain() {
+        wb_new && echo work >> scripts/sample/code && echo more >> docs/example && commit change || return 1
+        export DECIDE=required
+        wb_check
+        unset DECIDE
+        wb_certified || return 1
+        wb_only_shellcheck || return 1
+        grep -Fxq 'step evidence owed' "$wcert" && grep -Eq '^step suites github [0-9]+$' "$wcert" || return 1
+        [ "$(tail -n +13 "$wcert")" = "$(printf '%s\n' 'ran github scripts/sample/test-mapped.sh' 'ran skip documented-commands left to github' \
+            'ran here shellcheck it never leaves this computer' 'ran owed evidence a recording is asked for before the merge')" ] || { out="certificate: $(cat "$wcert")"; return 1; }
+        cp "$wcert" "$wb/good"
+        wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ]
+    }
+    wb_plain
+    wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
+
+    wb_real() {
+        cp -R "$HIMMEL_REPO" "$wb/anchor" &&
+            cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
+            mkdir -p "$wb/anchor/scripts/ci" && printf '\n' > "$wb/anchor/scripts/ci/tree-invariant-suites.txt" || return 1
+        wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
+        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --tests github 2>&1)
+        rc=$?
+        wb_certified && grep -Fxq 'ran github scripts/sample/test-mapped.sh' "$wcert" || return 1
+        wb_only_shellcheck || return 1
+        jq -se --arg h "$(git rev-parse HEAD)" 'map(select(.kind == "impacted" and .head == $h)) | length == 1 and .[0].unverdicted_n == 0' .git/cr-critic-scores.jsonl > /dev/null
+    }
+    wb_real
+    wb_row "WB the real selection program takes the changed suite as left to GitHub and records the row"
+
+    wb_lists() {
+        local d
+        for d in trustlisted corefile pathfile; do
+            wb_touch "scripts/$d/a.sh" && wb_refused tests-github "scripts/$d/a.sh" || return 1
+        done
+    }
+    wb_lists
+    wb_row "WB a file of each of the three lists is refused"
+    wb_rename() {
+        wb_new && git mv scripts/trustlisted/a.sh scripts/sample/moved.sh && commit rename || return 1
+        wb_check
+        wb_refused tests-github scripts/trustlisted/a.sh
+    }
+    wb_rename
+    wb_row "WB a rename away from a listed name is refused"
+    wb_short() {
+        wb_new && : > scripts/ci/ci-trust-paths.txt && echo 'echo changed' >> scripts/trustlisted/a.sh && commit short || return 1
+        wb_check
+        wb_refused tests-github scripts/trustlisted/a.sh
+    }
+    wb_short
+    wb_row "WB the branch shortens the list: main's list counts"
+    wb_hand() {
+        [ -f "$wb/good" ] || return 1
+        wb_new && echo 'echo changed' >> scripts/trustlisted/a.sh && commit hand || return 1
+        local h
+        h=$(git rev-parse HEAD)
+        mkdir -p "${wcert%/*}"
+        sed -e "s/^head .*/head $h/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/good" > "$wcert"
+        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$h" >> .git/cr-critic-scores.jsonl
+        wb_run verify --branch topic --tip "$h" --record-only
+        [ "$rc" != 0 ] && [[ "$out" == *scripts/trustlisted/a.sh* ]]
+    }
+    wb_hand
+    wb_row "WB a hand-written v 3 for a listed file is refused by verify"
+
+    wb_registered() { wb_touch scripts/model/covered.sh && wb_refused tests-github scripts/model/covered.sh; }
+    wb_registered
+    wb_row "WB a file the model registry syncs is refused and named"
+    wb_registry_short() {
+        wb_new && echo '{"models":[]}' > scripts/qa/model-registry.json && echo 'echo changed' >> scripts/model/covered.sh && commit short || return 1
+        wb_check
+        wb_refused tests-github scripts/model/covered.sh
+    }
+    wb_registry_short
+    wb_row "WB the branch shortens the registry: main's registry counts"
+    wb_registry_rename() {
+        wb_new && git mv scripts/model/covered.sh scripts/sample/moved.sh && commit rename || return 1
+        wb_check
+        wb_refused tests-github scripts/model/covered.sh
+    }
+    wb_registry_rename
+    wb_row "WB a rename away from a registered file is refused"
+    wb_registry_broken() {
+        git checkout -q -f main && echo '{broken' > scripts/qa/model-registry.json && commit broken && git push -q origin main 2> /dev/null || return 1
+        wb_touch scripts/sample/code
+        local held=0
+        wb_refused tests-github model-registry.json || held=1
+        git checkout -q -f main && echo "$registry" > scripts/qa/model-registry.json && commit mended && git push -q origin main 2> /dev/null || return 1
+        return "$held"
+    }
+    wb_registry_broken
+    wb_row "WB an unreadable registry is refused"
+
+    wb_planted() {
+        wb_new && wb_key > docs/note && commit key || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_planted
+    wb_row "WB a planted key is refused"
+    wb_removed() {
+        wb_new && wb_key > docs/note && commit key && git rm -q docs/note && echo ok > docs/other && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_removed
+    wb_row "WB a key added and removed again within the range is refused"
+    wb_merge() {
+        wb_new && echo one > docs/note && commit one || return 1
+        git checkout -q -B side main && echo two > docs/note && commit two && git checkout -q topic || return 1
+        git merge -q --no-edit side > /dev/null 2>&1
+        wb_key > docs/note && commit resolved && echo clean > docs/note && commit cleaned || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_merge
+    wb_row "WB a key written in a merge's resolution and removed later is refused"
+    wb_binary() {
+        wb_new && echo 'docs/note binary' > .gitattributes && wb_key > docs/note && commit key && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_binary
+    wb_row "WB a key in a file git calls binary by the branch's .gitattributes, removed later, is refused"
+    wb_leaked() {
+        wb_new && wb_leak > docs/note && commit leak || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked
+    wb_row "WB a leak finding is refused"
+    wb_leaked_beside() {
+        wb_new && wb_leak > docs/note && printf '%b' "$1" > docs/a && commit leak && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked_beside 'plain\n'
+    wb_row "WB a leak added and removed again within the range is refused"
+    wb_leaked_beside 'a\0b\n'
+    wb_row "WB a leak added and removed again beside a file with a NUL byte is refused"
+    wb_removed_beside() {
+        wb_new && wb_key > docs/note && echo '%PDF-1.7' > docs/a && commit key && git rm -q docs/note && commit removed || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_removed_beside
+    wb_row "WB a key added and removed again beside a file that begins like a PDF is refused"
+    wb_key_message() {
+        wb_new && echo fine > docs/note && commit "%PDF-1.7 $(wb_key)" || return 1
+        wb_check
+        wb_refused secret-scan ''
+    }
+    wb_key_message
+    wb_row "WB a key in a commit message that begins like a PDF is refused"
+    wb_same_name() {
+        wb_new && mkdir -p prepublish-texts && wb_leak > prepublish-texts/title && commit leak || return 1
+        wb_check
+        wb_refused leak-scan prepublish-texts/title:
+    }
+    wb_same_name
+    wb_row "WB a changed file with the name of a scanned text is scanned itself"
+    wb_coloured() {
+        git config color.ui always
+        wb_leaked_beside 'plain\n'
+        local bad=$?
+        git config --unset color.ui
+        return "$bad"
+    }
+    wb_coloured
+    wb_row "WB a leak added and removed again is refused with color.ui=always"
+    wb_leaked_message() {
+        wb_new && echo fine > docs/note && commit "$(wb_leak)" || return 1
+        wb_check
+        wb_refused leak-scan ''
+    }
+    wb_leaked_message
+    wb_row "WB a leak finding in a commit message only is refused"
+    wb_deletes() {
+        wb_new && git rm -q docs/gone && commit delete || return 1
+        wb_check
+        wb_certified
+    }
+    wb_deletes
+    wb_row "WB a clean change that deletes a file is certified"
+    wb_no_scanner() {
+        wb_new && echo fine > docs/note && commit fine || return 1
+        printf '%s\n' '#!/usr/bin/env bash' 'exit 127' > "$tmp/bin/gitleaks"
+        chmod +x "$tmp/bin/gitleaks"
+        wb_check
+        rm -f "$tmp/bin/gitleaks"
+        wb_refused secret-scan ''
+    }
+    wb_no_scanner
+    wb_row "WB a missing scanner is refused"
+    wb_without() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        wb_run check --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && grep -q '^ran scripts/sample/test-mapped.sh$' "$LOG"
+    }
+    wb_without
+    wb_row "WB without the option the certificate is v 2 and the suites ran"
+
+    cp "$tmp/doccmd.saved" "$doccmd"
+    exit "$wbad"
+) || fail "WB rows"
 
 run 3 active
 has inactive
