@@ -258,12 +258,13 @@ check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG"
 install_fake
 
 left_over() { pgrep -f "^sleep 2[789]7[.]$MARK\$" | wc -l | tr -d ' '; }
+late=10; [ -n "${EPOCHREALTIME:-}" ] || late=11
 for mode in child stubborn worker; do
     install_fake
     started=$SECONDS
     run "$mode" PreToolUse 180
     today_ran "program past its time, $mode"
-    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no)" "yes"
+    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le $late ] && echo yes || echo no)" "yes"
     check "program past its time, $mode: no process is left" "$(left_over)" "0"
     pkill -f "^sleep 287[.]$MARK\$"
 done
