@@ -79,7 +79,10 @@ function readEvalRows(path, env, window) {
   try {
     if (!hasArchives(path)) {
       const hot = legRows(window);
-      try { eachLine(path, hot.add); } catch { hot.rows.length = 0; }
+      try { eachLine(path, hot.add); } catch (e) {
+        if (e.code !== 'ENOENT') return { error: `eval-runs ledger unreadable: ${e.message}` };
+        hot.rows.length = 0;
+      }
       if (!hasArchives(path)) return { rows: hot.rows };
     }
     const args = [observability('compact-ledgers.mjs'), '--registry', env.HIMMEL_LEDGER_REGISTRY || observability('ledgers.json'), '--id', 'eval-runs', '--read'];

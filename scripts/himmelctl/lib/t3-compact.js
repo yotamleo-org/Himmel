@@ -339,7 +339,7 @@ function references(deps, cli) {
 }
 
 async function readIngest() {
-  return { live: false, reason: 'the usage store is removed', covered: new Set() };
+  return { live: false, reason: 'the telemetry store is removed', covered: new Set() };
 }
 
 const planSha = ({ sha256: _, ...body }) => sha256(JSON.stringify(body));

@@ -20,6 +20,7 @@ if (day >= today) { console.error(`tool-health-record: ${day} has not finished (
 const repo = env.HIMMEL_REPO || stationRoot(dirname(import.meta.dir));
 const scanEnv = { ...env, HIMMEL_REPO: repo };
 const rollup = readToolHealth(env, new URLSearchParams({ since: day }), Date.parse(`${day}T23:59:59.999Z`), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now)), repoRoot: repo });
+if (rollup.state === "incomplete") { console.error(`tool-health-record: the ledgers for ${day} could not be read (${rollup.reason}); nothing recorded`); process.exit(1); }
 const body = buildRecord(rollup, { day });
 if (!body) { console.log(`tool-health-record: no session ran on ${day}; nothing recorded`); process.exit(0); }
 if (args.includes("--dry-run")) { console.log(JSON.stringify(body)); process.exit(0); }

@@ -473,7 +473,7 @@ Workflow and Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answ
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
-usage store, Workflow status events or CR round markers.
+usage store or the T3 state store, Workflow status events or CR round markers.
 An entry shows only when present, so an adopter machine sees no Chief or
 Maintainer page; the page you are on stays on the
 rail while the answer is pending or failed. A `page=` landing on a hidden page
