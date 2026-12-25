@@ -11,7 +11,6 @@ import { StringDecoder } from "node:string_decoder";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
-import { readPhaseCostTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
 
 type Env = Record<string, string | undefined>;
 export type PhaseCostRow = {
@@ -24,9 +23,8 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; tooHigh?: string;
 };
-export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
@@ -745,31 +743,7 @@ export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
   return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
 }
 
-const NOT_IN_STORE = "not in the telemetry store yet, so this section is not shown";
-const telemetryNote = (t: CostTelemetry): string => {
-  const at = t.coverage["usage-records"]?.at;
-  if (t.state === "ok") return `Read from the telemetry store, last ingested ${at}`;
-  if (t.state === "stale") return `Telemetry store is stale: last ingested ${at}`;
-  if (t.state === "incomplete") return "Telemetry store ingest is incomplete, so no rows are shown";
-  if (t.state === "missing") return "Telemetry store is missing, so nothing is shown and no source ledger is read";
-  return `Telemetry store is unavailable (${t.reason})`;
-};
-
-function costFromTelemetry(env: Env, day: string | undefined, now: number | undefined): CostModel {
-  const out = readPhaseCostTelemetry(env, Database, { now });
-  const telemetry: CostTelemetry = { mode: "telemetry", state: out.state, ...(out.reason ? { reason: out.reason } : {}), coverage: out.coverage };
-  const rows = (out.rows as PhaseCostRow[]).filter((r) => DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0);
-  const base: CostModel = out.state === "ok" || out.state === "stale" ? buildCostModel(rows, day) : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
-  return {
-    ...base, coverageNote: telemetryNote(telemetry), telemetry,
-    t3: { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` },
-    route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
-    fable: { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
-  };
-}
-
-export async function readCostAsync(env: Env, day?: string, { now }: { now?: number } = {}): Promise<CostModel> {
-  if (uiReadsTelemetry(env)) return costFromTelemetry(env, day, now);
+export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
   const stored = (await stampKey(storeFile(env))) !== null;
   const [rows, ledger, turns, verdict] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env), stored ? readVerdictLedgerAsync(env) : []]);
   return costFrom(env, day, rows, stored, ledger, turns, verdict);
