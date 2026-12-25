@@ -1,6 +1,7 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
@@ -220,7 +221,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || "/tmp", ".himmel/state"), "workers")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);
