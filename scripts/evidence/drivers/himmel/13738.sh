@@ -12,7 +12,7 @@ cli="$PWD/scripts/uninstall.sh"
 [ -f "$cli" ] || fail "no uninstall.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13738.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf -- "$w"' EXIT
-w="$(cd -P "$w" && pwd)"
+w="$(cd -P "$w" && pwd)" || fail "no scratch directory"
 mkdir -p "$w/made-up/junk" "$w/real/folder" || fail "cannot build fixtures"
 echo keep > "$w/real/folder/keep"
 export HOME="$w/made-up"
@@ -20,6 +20,8 @@ export HOME="$w/made-up"
 cat > "$w/check.sh" <<'CHECK'
 . "$1" --source-only || exit 9 # read-sink-ok: the driver passes this checkout's own uninstall.sh
 notes="$2"
+command_not_found_handle() { echo x >> "$notes"; return 127; }
+PATH="$notes.none"
 set -T
 trap '[ "$BASH_SUBSHELL" -eq 0 ] || echo x >> "$notes"' DEBUG
 real_home_under "$3" "$4"

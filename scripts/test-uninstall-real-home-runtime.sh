@@ -342,6 +342,9 @@ env HOME="$TMP/w/home" PATH="$HBIN" bash -c '. "$1" --source-only || exit 9
         real_home_under "$3" "$4"; echo "$?"
         shift 4
     done' _ "$CLI" "${UNDER_ROWS[@]}" > "$UNDER_GOT" 2>&1 </dev/null
+_under_rc=$?
+if [ "$_under_rc" -eq 0 ] && [ "$(grep -c '' "$UNDER_GOT")" -eq $((${#UNDER_ROWS[@]} / 4)) ]; then pass "(u) the rows end cleanly with one line each"
+else fail "(u) the rows ended with $_under_rc or printed more or less than one line each"; fi
 _i=0
 while IFS= read -r _got || [ -n "$_got" ]; do
     [ "$_i" -lt "${#UNDER_ROWS[@]}" ] || break
