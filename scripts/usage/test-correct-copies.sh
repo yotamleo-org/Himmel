@@ -120,7 +120,10 @@ copy z; Z="$ROOT/z"
 mkdir -p "$Z/projects/slug/a/subagents"
 call 04T10:00:04 ah "$TEXT" > "$Z/projects/slug/a/subagents/agent-a.jsonl"
 rm "$Z/projects/slug/a.jsonl"
+za="$(jq -r 'select(.meta.session == "a") | input_filename' "$Z/store/phase-cost-state"/*.json)"
+mv "$za" "$ROOT/za.json"
 collect_without_the_rule "$Z/store" "$Z/projects"
+mv "$ROOT/za.json" "$za"
 check "the collector closed the rows of a deleted file" "0/14" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
 must --store "$Z/store" --projects "$Z/projects" --apply > /dev/null
 check "a state whose rows are closed is not taken as the original: 9 calls and the helper's" "0/10" "$(session_calls "$Z/store" a)/$(total "$Z/store")"
@@ -410,6 +413,17 @@ fix --store "$K" --undo "$(backup_of "$K")" > /dev/null
 check "and --undo run again gives the same bytes back" "$before" "$(bytes "$K")"
 copy k; stopped "$K" Z SIGTERM
 check "a stop by SIGTERM leaves no lock and a complete store" "no/$(rows "$ROOT/new" | cksum)" "$([ -e "$K/.lock" ] && echo yes || echo no)/$(rows "$K" | cksum)"
+
+C="$ROOT/cont"; mkdir -p "$C/projects/slug/b/subagents"
+{ title COR-1-N1-c; thread; } > "$C/projects/slug/a.jsonl"
+{ title COR-1-N2-c; thread "$MARK"; call 04T10:00:11 b1 "$TEXT"; } > "$C/projects/slug/b.jsonl"
+call 04T10:00:12 bh1 "$TEXT" > "$C/projects/slug/b/subagents/agent-b.jsonl"
+settle "$C/projects"; collect "$C/store" "$C/projects"
+rm "$C/projects/slug/b.jsonl"
+call 04T10:00:13 bh2 "$TEXT" >> "$C/projects/slug/b/subagents/agent-b.jsonl"
+collect "$C/store" "$C/projects"
+check "a continued T3 thread's file is deleted and its session goes on: its own call stays and no copied call comes back" "6/3/1/2" \
+  "$(total "$C/store")/$(session_calls "$C/store" a)/$(session_calls "$C/store" b)/$(session_calls "$C/store" agent-b)"
 
 check "no collector run stopped, also none inside a helper" "no" "$([ -e "$ROOT/collector-stopped" ] && echo yes || echo no)"
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi
