@@ -134,10 +134,11 @@ userkey KEPT_TOKEN
 ours "\"OLD_TOKEN\":\"$OURKEY\",\"KEPT_TOKEN\":\"$OURKEY\""
 gen
 ours "\"KEPT_TOKEN\":\"$OURKEY\""
-gen
+gen; rc=$?
+gone=no; [ -e "$D/OLD_TOKEN" ] || gone=yes
 userkey OLD_TOKEN
-gen
-if [ "$(cat "$D/OLD_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a removed name leaves the list when the remaining key is the user's"; else bad "a removed name stayed on the list and the user's new key was deleted"; fi
+gen; rc2=$?
+if [ "$rc$rc2$gone" = 00yes ] && [ "$(cat "$D/OLD_TOKEN" 2>/dev/null)" = "$USERKEY" ]; then ok "a removed name leaves the list when the remaining key is the user's"; else bad "a removed name stayed on the list and the user's new key was deleted"; fi
 
 fresh raced
 ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
@@ -145,7 +146,7 @@ cat >"$T/raced.cjs" <<'EOF'
 const fs = require("fs"), look = fs.lstatSync, write = fs.writeFileSync;
 fs.lstatSync = (f, ...a) => { const r = look(f, ...a); if (!r && String(f).endsWith("OBSIDIAN_API_KEY")) write(f, process.env.RACED_KEY); return r; };
 EOF
-RACED_KEY="$USERKEY" NODE_OPTIONS="--require $T/raced.cjs" gen
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/raced.cjs\"" gen
 if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
 
 fresh cut
@@ -154,7 +155,7 @@ cat >"$T/cut.cjs" <<'EOF'
 const fs = require("fs"), write = fs.writeFileSync;
 fs.writeFileSync = (f, ...a) => { write(f, ...a); if (String(f).endsWith("OBSIDIAN_API_KEY")) process.exit(9); };
 EOF
-NODE_OPTIONS="--require $T/cut.cjs" gen
+NODE_OPTIONS="--require \"$T/cut.cjs\"" gen
 ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
 gen
 if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$OURKEY" ]; then ok "a key written by a run cut off before listing it is kept"; else bad "a key written by a run cut off before listing it is overwritten"; fi
@@ -165,13 +166,13 @@ cat >"$T/cutbefore.cjs" <<'EOF'
 const fs = require("fs"), write = fs.writeFileSync;
 fs.writeFileSync = (f, ...a) => { if (String(f).endsWith("OBSIDIAN_API_KEY")) process.exit(9); write(f, ...a); };
 EOF
-NODE_OPTIONS="--require $T/cutbefore.cjs" gen
+NODE_OPTIONS="--require \"$T/cutbefore.cjs\"" gen
 mkdir -p "$D" && printf '%s' "$USERKEY" >"$D/OBSIDIAN_API_KEY"
 gen
 if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a hand-made key file after a run cut off before the write is kept"; else bad "a hand-made key file after a run cut off before the write is overwritten"; fi
 
 n=0
-for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}' '{"obsidian-vault":["../OTHER_TOKEN"]}'; do
+for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}' '{"obsidian-vault":["../OTHER_TOKEN"]}' '{"obsidian-vault":[["OLD_TOKEN"]]}'; do
   n=$((n+1)); fresh "damaged$n"
   ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
   gen

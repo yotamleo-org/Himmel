@@ -106,7 +106,7 @@ if (!fs.existsSync(claudeJson) && !fs.existsSync(onDemandJson)) die(`neither ~/.
 const readServers = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers : null) || {};
 const globalServers = { ...readServers(onDemandJson), ...readServers(claudeJson) };
 const isNameMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
-  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => SECRET_VAR.test(n) && !/[\\/]/.test(n)));
+  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => typeof n === "string" && SECRET_VAR.test(n) && !/[\\/]/.test(n)));
 if (fs.existsSync(writtenList)) {
   try { writtenNames = JSON.parse(fs.readFileSync(writtenList, "utf8")); }
   catch { writtenNames = null; }
