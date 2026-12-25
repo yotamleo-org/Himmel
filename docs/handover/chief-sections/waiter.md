@@ -478,7 +478,9 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     **Your manifest:** `<your manifest>` — <note>.
 
     **The waiter wraps workers; do not run `worker-event` / `close-wrapped-worker` by
-    hand; run any other bounded script as `timeout 90` in the foreground.** Started
+    hand; run any other bounded script as `timeout 90` in the foreground.** The gate
+    scripts (`go.sh`, `ready-check.sh`, `ready-go.sh`) take no prefix, and
+    `ready-check.sh` runs in the background. Started
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
