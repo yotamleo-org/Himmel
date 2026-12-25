@@ -946,3 +946,22 @@ test('the api lane has no concurrency cap of its own: the 11th and the 20th held
   assert.match(refused.stderr, /api bank gate said SKIPPED-BANK/);
   assert.equal(g.called(), false);
 });
+
+test('a launcher terminated mid-call stops the call and settles its reservation', async () => {
+  const f = fixture();
+  const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
+  const first = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, STUB_HOLD: hold }, stdio: 'ignore' });
+  const done = new Promise((resolve) => first.on('close', resolve));
+  let stub = 0;
+  try {
+    const until = Date.now() + 15000;
+    const ready = () => existsSync(f.paths.env) && /^resv_pid=\d+$/m.test(readFileSync(f.paths.env, 'utf8'));
+    while (!ready() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(f.status().reserved_usd, '0.100000');
+    stub = Number(/^stub_pid=(\d+)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1]);
+    first.kill('SIGTERM');
+    await Promise.race([done, new Promise((r) => setTimeout(r, 10000))]);
+    assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
+    assert.equal(f.status().reserved_usd, '0.000000');
+  } finally { rmSync(hold, { force: true }); if (stub && alive(stub)) process.kill(stub, 'SIGKILL'); }
+});

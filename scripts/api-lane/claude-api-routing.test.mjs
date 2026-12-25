@@ -128,25 +128,6 @@ test('a call killed by a signal settles its reservation too', () => {
   assert.equal(f.status().reserved_usd, '0.000000');
 });
 
-test('a launcher terminated mid-call stops the call and settles its reservation', async () => {
-  const f = fixture();
-  const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
-  const first = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, STUB_HOLD: hold }, stdio: 'ignore' });
-  const done = new Promise((resolve) => first.on('close', resolve));
-  let stub = 0;
-  try {
-    const until = Date.now() + 15000;
-    const ready = () => existsSync(f.paths.env) && /^resv_pid=\d+$/m.test(readFileSync(f.paths.env, 'utf8'));
-    while (!ready() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    assert.equal(f.status().reserved_usd, '0.100000');
-    stub = Number(/^stub_pid=(\d+)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1]);
-    first.kill('SIGTERM');
-    await Promise.race([done, new Promise((r) => setTimeout(r, 10000))]);
-    assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
-    assert.equal(f.status().reserved_usd, '0.000000');
-  } finally { rmSync(hold, { force: true }); if (stub && alive(stub)) process.kill(stub, 'SIGKILL'); }
-});
-
 test('a call that outruns the call timeout is stopped, even one ignoring TERM, and settles', () => {
   const f = fixture();
   const hold = join(f.dir, 'hold'); writeFileSync(hold, '');

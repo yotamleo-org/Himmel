@@ -8,8 +8,7 @@
       {
         "allow": {
           "scripts/api-lane/bulk-call.test.mjs": 7,
-          "scripts/api-lane/claude-api-routing.test.mjs": 1,
-          "scripts/api-lane/claude-api.test.mjs": 6,
+          "scripts/api-lane/claude-api.test.mjs": 7,
           "scripts/config-ui/tests/actions.test.ts": 4,
           "scripts/config-ui/tests/agui-fleet-graph.test.ts": 1,
           "scripts/config-ui/tests/agui-fleet-load.test.ts": 4,
