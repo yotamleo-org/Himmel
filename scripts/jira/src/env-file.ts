@@ -56,8 +56,8 @@ export function readEnvFile(envPath: string, keys: ReadonlySet<string>, env: Nod
   }
 }
 
-function profileFilePath(confDir: string, profileFromEnv: boolean): string | undefined {
-  const env = { HIMMEL_PROFILE: profileFromEnv ? process.env.HIMMEL_PROFILE : undefined };
+export function profileFilePath(confDir: string, fromEnv: string | undefined): string | undefined {
+  const env = { HIMMEL_PROFILE: fromEnv };
   readEnvFile(join(confDir, 'himmel.conf.local'), new Set(['HIMMEL_PROFILE']), env);
   const name = env.HIMMEL_PROFILE;
   if (!name || name.startsWith('.') || !/^[A-Za-z0-9._-]+$/.test(name)) return;
@@ -78,7 +78,7 @@ export function stationJiraBaseUrl(configDir: string, opts: { profileFromEnv: bo
   const keys = new Set(['JIRA_BASE_URL']);
   const env: NodeJS.ProcessEnv = {};
   readEnvFile(join(configDir, 'himmel.conf.local'), keys, env);
-  const profile = profileFilePath(configDir, opts.profileFromEnv);
+  const profile = profileFilePath(configDir, opts.profileFromEnv ? process.env.HIMMEL_PROFILE : undefined);
   if (profile) readEnvFile(profile, keys, env);
   readEnvFile(join(configDir, 'himmel.conf'), keys, env);
   readEnvFile(opts.envPath ?? envFilePath(), keys, env);

@@ -15,7 +15,7 @@ Prerequisites:
   - pip install paramiko python-dotenv
 
 Usage:
-  python scripts/machine-setup/ubuntu-vm-setup.py [--vm-name ubuntu_new]
+  python scripts/machine-setup/ubuntu-vm-setup.py --vm-name <name>
 """
 
 import base64
@@ -123,7 +123,7 @@ def install_nopasswd_sudoers(client, user):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--vm-name", default="ubuntu_new", help="VirtualBox VM name")
+    parser.add_argument("--vm-name", required=True, help="VirtualBox VM name")
     args = parser.parse_args()
     vm = args.vm_name
 

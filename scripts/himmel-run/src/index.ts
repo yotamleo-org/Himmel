@@ -100,7 +100,7 @@ program
       onStderrMatch: opts.onStderrMatch,
       thenCmd: resolveThenCmd(opts.thenCmd, opts.thenCmdJson),
       redactRegex: opts.redactRegex,
-      noCache: opts.noCache,
+      noCache: opts.cache === false,
     });
 
     const line = `exit=${res.exitCode} | ${res.summary} | run=${res.runId}`;

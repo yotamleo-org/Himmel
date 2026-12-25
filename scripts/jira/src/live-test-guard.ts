@@ -79,8 +79,9 @@ function parentOf(procRoot: string, pid: number): number | 'gone' | 'malformed' 
   let status: string;
   try {
     status = readFileSync(join(procRoot, String(pid), 'status'), 'utf8');
-  } catch {
-    return 'gone';
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ESRCH' ? 'gone' : 'malformed';
   }
   const m = /^PPid:\s*(\d+)\s*$/m.exec(status);
   return m ? Number(m[1]) : 'malformed';
@@ -103,7 +104,7 @@ function environOf(procRoot: string, pid: number): NodeJS.ProcessEnv | null {
  * Is this process a live test? The marker is the union of the own env and every claude ancestor's
  * exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
  * value adds the empty set). The config dir is the outermost marked ancestor's, else the own env's.
- * A malformed status or an unreadable claude environ is marked with no keys and no config dir; a
+ * A malformed or unreadable status or an unreadable claude environ is marked with no keys and no config dir; a
  * vanished ancestor ends the walk. Under the vitest harness (underTest(env)) the walk is skipped.
  */
 export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessEnv; pid?: number } = {}): {

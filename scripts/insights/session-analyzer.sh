@@ -126,7 +126,8 @@ awk '
         close(path)
     }
 ' "$TMP_JSONL_SESS" | \
-jq -r '
+jq -Rr '
+    fromjson? | objects |
     if .__FILE__ then
         "FILE:\(.__FILE__)"
     else

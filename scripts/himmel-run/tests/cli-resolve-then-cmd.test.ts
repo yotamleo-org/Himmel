@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { resolveThenCmd } from '../src/index.js';
 
 describe('resolveThenCmd', () => {
@@ -84,5 +85,29 @@ describe('resolveThenCmd', () => {
   it('prefers --then-cmd-json when both are given', () => {
     const out = resolveThenCmd('legacy,format', '["json","format"]');
     expect(out).toEqual(['json', 'format']);
+  });
+});
+
+describe('--no-cache', () => {
+  it('reaches the run as noCache', async () => {
+    vi.resetModules();
+    const called = Promise.withResolvers<void>();
+    const run = vi.fn(async () => { called.resolve(); return { exitCode: 0, summary: 'ok', runId: 'r' }; });
+    vi.doMock('../src/run.js', () => ({ run }));
+    const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+    const argv = process.argv;
+    process.argv = ['node', entry, 'tag', '--no-cache', '--', 'true'];
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await import('../src/index.js');
+      await called.promise;
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ noCache: true }));
+    } finally {
+      process.argv = argv;
+      exitSpy.mockRestore();
+      stdoutSpy.mockRestore();
+      vi.doUnmock('../src/run.js');
+    }
   });
 });

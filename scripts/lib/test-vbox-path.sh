@@ -80,6 +80,11 @@ got=$(HIMMEL_SECRETS_KEYRING=off ubuntu_vm_user=u ubuntu_vm_pass=p VBOXMANAGE_PA
     "$T7_STUBS" "$LIB_DIR_NATIVE/../machine-setup/ubuntu-vm-setup.py" 2>/dev/null)
 assert_eq "T7 ubuntu-vm-setup.py vboxmanage() runs the resolved VBoxManage" "0 fake VBoxManage --version" "$got"
 
+t9_rc=0
+HIMMEL_SECRETS_KEYRING=off ubuntu_vm_user=u ubuntu_vm_pass=p VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" PYTHONPATH="$T7_STUBS" \
+    "$PYTHON3" "$LIB_DIR_NATIVE/../machine-setup/ubuntu-vm-setup.py" >"$TMP/t9.out" 2>&1 || t9_rc=$?
+assert_eq "T9 ubuntu-vm-setup.py without --vm-name is a usage error" "2" "$t9_rc"
+
 T8_STUB="$TMP/t8-vboxmanage"
 cat >"$T8_STUB" <<'EOF'
 #!/bin/sh

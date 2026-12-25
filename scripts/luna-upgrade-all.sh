@@ -46,6 +46,10 @@ LIST_ONLY=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --vault|--roots|--registry|--template-dir|--from)
+            [ $# -ge 2 ] || { echo "luna-upgrade-all: $1 needs a value" >&2; exit 2; } ;;
+    esac
+    case "$1" in
         sweep|apply|restore)
             SUBCOMMAND="$1"; shift ;;
         --vault)
