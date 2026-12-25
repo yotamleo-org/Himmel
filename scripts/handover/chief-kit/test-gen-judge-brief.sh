@@ -105,12 +105,26 @@ lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$WORK/preflight.sh"
 mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
-rc=0; arm_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1)" || rc=$?
+arm_dry_run() {
+    (
+        unset -v WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
+        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1
+    )
+}
+rc=0; arm_out="$(arm_dry_run)" || rc=$?
 if [ "$rc" = 0 ] && case "$arm_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
     pass "headed-arm-worker --judge's Tier and prior-art gates accept the generated brief (dry-run completed, rc 0)"
 else
     fail "headed-arm-worker --judge did not complete a dry run on the generated brief (rc=$rc): $arm_out"
 fi
+
+rc=0; arm_1m_out="$(export WORKER_SESSION_CONTEXT=1m; arm_dry_run)" || rc=$?
+if [ "$rc" = 0 ] && case "$arm_1m_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
+    pass "9859: the judge dry run completes (rc 0) when the caller exports WORKER_SESSION_CONTEXT=1m"
+else
+    fail "9859: the judge dry run is refused under a WORKER_SESSION_CONTEXT=1m caller (rc=$rc): $arm_1m_out"
+fi
+lacks "9859: the dry run never takes the 1m path from the caller's environment" "$arm_1m_out" "--autocompact auto"
 
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
@@ -346,7 +360,7 @@ lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
 lacks "dispatch: no ROUTE re-judge finding line on a first judge" "$p" "ROUTE: judge re-judge finding"
 lacks "dispatch: no REASON on a first judge" "$p" "REASON:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
-    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>\`"
+    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|thin-question|defect>\`"
 has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599 --head $HEAD40\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
@@ -496,7 +510,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599 --head @HEAD@` (it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a `git archive` pipe of your own is refused; exit 3 means no `tree/` could be made, and the printed dir is still yours for a NO-GO), write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599 --head @HEAD@` (it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a `git archive` pipe of your own is refused; exit 3 means no `tree/` could be made, and the printed dir is still yours for a NO-GO), write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|thin-question|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, `thin-question` only when the question or the material you were handed was too thin to rule and nothing you read points to a defect, else `defect`. A test, proof or coverage that the change itself should carry and does not is a `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -710,7 +724,7 @@ p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.
 has "supersedes: the write line pins the record by qid, name and go_record_sha256" "$p" "--supersedes jk301/judge:$KSHA"
 has "supersedes: the brief names the record's absolute path to read" "$p" "Read \`$KF\` before you rule."
 has "supersedes: the brief says the GO evidence names the qid" "$p" "your evidence names \`jk301\`"
-has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|authority|defect>"
+has "cause: the write line carries --cause" "$p" "--cause <ci|outside-code|authority|thin-question|defect>"
 has "cause: the brief says when each cause applies" "$p" "On a NO-GO, pass \`--cause ci\` when the only blocker is CI at this head"
 sspec s3 '["bad/qid"]'; srefused "a malformed qid is refused" s3
 sspec s4 '["js301"]'; srefused "the spec's own qid is refused" s4
@@ -724,6 +738,21 @@ sspec s8 '["jo301"]'; srefused "a qid whose only NO-GO is at another head is ref
 sspec s9 '["jd301"]' 302; srefused "a qid whose NO-GO has cause defect is refused" s9
 grep -q "$SROOT/$SSCOPE/verdicts/jd301/judge.md" "$WORK/s.err" && pass "supersedes: the defect refusal names the file" || fail "supersedes: the defect refusal names no file: $(cat "$WORK/s.err")"
 sspec s10 '["jn301"]' 303; srefused "a qid whose NO-GO carries no cause is refused" s10
+
+TF="$(krec jt301 judge "$HEAD40" 305 "nogo-cause: thin-question")"
+# shellcheck disable=SC2016  # the inner shell expands its own arguments
+TSHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$TF")"
+[ "${#TSHA}" = 64 ] && pass "supersedes: setup: the thin-question record has a digest" || fail "supersedes: setup: digest '$TSHA'"
+OF="$(krec jt302 judge "0000000000000000000000000000000000000001" 306 "nogo-cause: thin-question")"
+grep -q '^\*\*NO-GO\*\* for head .0000000000000000000000000000000000000001' "$OF" && grep -q '^mac: .' "$OF" \
+    && pass "supersedes: setup: the record at another head is there" || fail "supersedes: setup: no record at another head"
+sspec t1 '["jt301"]' 305; srun t1
+p="$(printf '%s' "$s_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"])' 2>/dev/null)"
+[ "$s_rc" = 0 ] && pass "supersedes: a named thin-question NO-GO at the head dispatches" || fail "supersedes: thin-question rc=$s_rc: $(cat "$WORK/s.err")"
+has "supersedes: the write line pins the thin-question record" "$p" "--supersedes jt301/judge:$TSHA"
+has "cause: the brief says when thin-question applies" "$p" "\`thin-question\` only when the question or the material you were handed was too thin to rule"
+has "cause: missing coverage stays a defect" "$p" "A test, proof or coverage that the change itself should carry and does not is a \`defect\`."
+sspec t2 '["jt302"]' 306; srefused "a qid whose only thin-question NO-GO is at another head is refused" t2
 
 krec ja301 judge "$HEAD40" 304 "nogo-cause: authority" >/dev/null
 JAF="$SROOT/$SSCOPE/verdicts/ja301/judge.md"
