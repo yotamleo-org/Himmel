@@ -381,17 +381,17 @@ class Ledger:
     def __init__(self, path):
         self.path, self.last, self.failed = path, {}, {}
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        rows = [json.loads(line) for line in lines]
+        for row in rows:
+            self.note(row["state"], row["keys"])
         if len(lines) > RECORD_MAX:
-            lines = lines[-RECORD_KEPT:]
+            unsure = [line for line, row in zip(lines[:-RECORD_KEPT], rows) if any(self.last[key] == "claimed" for key in row["keys"])]
             draft = path.with_suffix(".new")
             with open(draft, "w", encoding="utf-8") as out:
-                out.write("\n".join(lines) + "\n")
+                out.write("\n".join(unsure + lines[-RECORD_KEPT:]) + "\n")
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(draft, path)
-        for line in lines:
-            row = json.loads(line)
-            self.note(row["state"], row["keys"])
 
     def note(self, state, keys):
         for key in keys:
@@ -529,10 +529,11 @@ def look(options, home, t3):
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
-            if row["thread"] in due or len(due) == MAX_WAKES:
+            to = row.get("to") or row["thread"]
+            if to in due or len(due) == MAX_WAKES:
                 row["verdict"] = "next-time"
             else:
-                due[row["thread"]] = row
+                due[to] = row
     for row in due.values():
         try:
             row["verdict"] = wake(t3, row, memory[row["thread"]], options)
