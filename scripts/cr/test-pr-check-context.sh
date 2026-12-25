@@ -333,13 +333,15 @@ cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14d/
 wt14d="$tmp/fake-himmel-list-wt"
 (cd "$anchor14d" && mkdir -p scripts/ci scripts/foo && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && printf 'exit 0\n' > scripts/foo/test-row.sh && git add -A && git commit -q -m "list" && git worktree add -q -b t14d-list "$wt14d" main) || { echo "FAIL: T14d could not add worktree"; fail=1; }
 (cd "$wt14d" && printf 'scripts/foo/test-row.sh\t^scripts/ci/\n' >> scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "add a row") || { echo "FAIL: T14d branch commit"; fail=1; }
-(cd "$anchor14d" && printf '# main touch\n' >> scripts/cr/critic-panel.sh && git add -A && git commit -q -m "main touches scripts/cr" && git update-ref refs/remotes/origin/main main) || { echo "FAIL: T14d main commit"; fail=1; }
+(cd "$anchor14d" && printf '# main touch\n' >> scripts/cr/critic-panel.sh && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "main touches scripts/cr and the list" && git update-ref refs/remotes/origin/main main) || { echo "FAIL: T14d main commit"; fail=1; }
 list14d() { (cd "$wt14d" && . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14d" "$1" origin/main "$(git rev-parse HEAD)"); }
 hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
 check "$hd14d" "$anchor14d" "T14d a branch behind main edits only tree-invariant-suites.txt: himmel_dir is the anchor"
 check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts"
 check "$(list14d "$wt14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts, also when himmel_dir is the branch"
 check "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/impacted-suites.sh" "origin/main..$(git rev-parse HEAD)" 2>/dev/null | grep -Fxc scripts/foo/test-row.sh)" "1" "T14d main's copy lists the suite of the branch's new row"
+(cd "$wt14d" && printf '# branch list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "edit the list") || { echo "FAIL: T14d branch list commit"; fail=1; }
+check "$(list14d "$wt14d")" "$wt14d/scripts/cr" "T14d the branch edits the list too: its own copy counts"
 (cd "$wt14d" && git checkout -q --orphan t14d-orphan && git commit -q -m orphan) || { echo "FAIL: T14d orphan commit"; fail=1; }
 hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
 check "$hd14d" "$anchor14d" "T14d no merge base: himmel_dir is the anchor"
