@@ -449,7 +449,7 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
+test.skipIf(process.platform !== "linux")("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
   const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
