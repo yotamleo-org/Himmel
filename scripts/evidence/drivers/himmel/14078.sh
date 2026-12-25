@@ -29,6 +29,9 @@ answer() {
         '{hookEventName:"PreToolUse",conversationId:"conv-1",cwd:$d,toolCall:{id:"call_1",name:"read_file",args:({Path:$p} + $r)}}' |
         bash "$adapter" 2>"$w/err") || rc=$?
     reason=$(jq -r '.reason // empty' <<<"$out" 2>/dev/null)
+    reason=${reason//"$w"/SCRATCH}
+    err=$(head -c 300 "$w/err")
+    err=${err//"$w"/SCRATCH}
     got=broken
     if [ "$rc" = 0 ] && [ -z "$out" ]; then got="read"; fi
     if [ "$rc" = 0 ] && [ "$(jq -r '.decision // empty' <<<"$out" 2>/dev/null)" = deny ]; then got=refused; fi
@@ -36,7 +39,7 @@ answer() {
 }
 
 answer '{}'
-[ "$got" = refused ] || fail "the whole long file is $got: $(head -c 300 "$w/err")"
+[ "$got" = refused ] || fail "the whole long file is $got: $err"
 grep -q "10 lines" <<<"$reason" || fail "the refusal is not the one about the size: $reason"
 answer '{"StartLine":3,"EndLine":6}'
 [ "$got" = read ] || fail "a part of four lines is $got: $reason"
