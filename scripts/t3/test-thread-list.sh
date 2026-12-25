@@ -317,5 +317,28 @@ got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
 if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
 rm -f "$T/userdata/statev2.sqlite"
 
+echo "btime 1700000000" > "$T/proc/stat"
+mkproc 500 t3code 1 /srv
+mkproc 510 antigravity 500 /wt/run
+mkdir -p "$T/userdata4"
+note() { printf '{"pid":%s,"startedAt":"%s"}\n' "$1" "$2" > "$T/userdata4/server-runtime.json"; }
+UP=2023-11-14T22:13:30.123Z
+T3_USERDATA="$T/userdata4" bash "$LIST" > "$T/bare.json" 2>/dev/null
+note 500 "$UP"
+T3_USERDATA="$T/userdata4" expect_rc "U1 a server with no registry record still lists" 0 bash "$LIST"
+if [ "$(grep -c 'pid 500.*no provider registry record' "$T/err")" = 1 ] && [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ]; then ok "U1 one stderr line names the server's process id"; else bad "U1 stderr: $(cat "$T/err")"; fi
+if cmp -s "$T/out" "$T/bare.json"; then ok "U1 the JSON on stdout is unchanged"; else bad "U1 stdout changed"; fi
+note 999 "$UP"
+T3_USERDATA="$T/userdata4" expect_rc "U2 a note of a server that is gone lists" 0 bash "$LIST"
+if [ ! -s "$T/err" ]; then ok "U2 no server, no line"; else bad "U2 stderr: $(cat "$T/err")"; fi
+note 500 2023-11-14T22:13:00.000Z
+T3_USERDATA="$T/userdata4" expect_rc "U3 a note older than the process that now has its pid lists" 0 bash "$LIST"
+if [ ! -s "$T/err" ]; then ok "U3 a reused pid is no server, no line"; else bad "U3 stderr: $(cat "$T/err")"; fi
+bash "$LIST" > "$T/before.json" 2>/dev/null
+printf '{"pid":100,"startedAt":"%s"}\n' "$UP" > "$T/userdata/server-runtime.json"
+expect_rc "U4 a server with a valid record lists" 0 bash "$LIST"
+if [ ! -s "$T/err" ] && cmp -s "$T/out" "$T/before.json"; then ok "U4 no line, and the output is byte for byte the same"; else bad "U4 stderr: $(cat "$T/err")"; fi
+rm -f "$T/userdata/server-runtime.json"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

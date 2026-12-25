@@ -409,12 +409,14 @@ if [ "$NOPROCS" != 1 ]; then
         [ -n "$BOOT" ] && [ "$2" = "$BOOT:${st:-}" ]
     }
     ROOTS=""
+    OWNERS=" "
     TAGS=" "
     for f in "$USERDATA"/provider-processes/*.json; do
         [ -f "$f" ] || continue
         owner="$(jq -r '"\(.owner.pid // "") \(.owner.startTime // "")"' "$f" 2>/dev/null)"
         case "${owner%% *}" in ""|*[!0-9]*) continue ;; esac
         same_process "${owner%% *}" "${owner#* }" || continue
+        OWNERS="$OWNERS${owner%% *} "
         ROOTS="$ROOTS $(jq -r '.processes[]? | select(.pid != null and .startTime != null) | "\(.pid):\(.startTime)"' "$f" 2>/dev/null | tr '\n' ' ')"
         while IFS="$(printf '\t')" read -r tpid tstart ttid; do
             case "$tpid" in ""|*[!0-9]*) continue ;; esac
@@ -424,6 +426,17 @@ if [ "$NOPROCS" != 1 ]; then
 $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threadId // "") | type == "string") and (.threadId // "") != "") | [.pid, .startTime, .threadId] | @tsv' "$f" 2>/dev/null)
 EOF
     done
+    read -r spid since <<< "$(jq -r 'select(.pid > 0) | "\(.pid) \(.startedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)"' "$USERDATA/server-runtime.json" 2>/dev/null)"
+    case "$OWNERS" in *" $spid "*) spid="" ;; esac
+    if [ -n "$spid" ] && line="$(cat "$PROC/$spid/stat" 2>/dev/null)"; then
+        rest="${line##*) }"
+        read -r state _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ st _ <<< "$rest"
+        btime="$(sed -n 's/^btime //p' "$PROC/stat" 2>/dev/null)"
+        hz="$(getconf CLK_TCK 2>/dev/null)"
+        if [ "$state" != Z ] && [ -n "$btime" ] && [ $(( btime + st / ${hz:-100} )) -le $(( since + 1 )) ]; then
+            echo "thread-list: a T3 server (pid $spid) has no provider registry record; its processes are not listed" >&2
+        fi
+    fi
     PAIRS=""
     for d in "$PROC"/[0-9]*; do
         [ -r "$d/stat" ] || continue
