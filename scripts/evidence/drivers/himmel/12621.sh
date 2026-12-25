@@ -17,7 +17,7 @@ const src = process.argv[2];
 const PP = await import(`${src}/scripts/lanes/plugin-profiles.mjs`);
 const reg = JSON.parse(readFileSync(`${src}/scripts/lanes/plugin-profiles.json`, 'utf8'));
 const deny = (name) => PP.resolveProfile(reg, name, { installed: [] }).permissions?.deny ?? [];
-const gaps = Object.keys(reg.profiles).flatMap((name) => [...(reg.profiles[name].denyTools ?? []), ...(reg.profiles[name].disallowedTools ?? [])]
+const gaps = Object.keys(reg.profiles).flatMap((name) => [...(reg.profiles[name]?.denyTools ?? []), ...(reg.profiles[name]?.disallowedTools ?? [])]
   .filter((tool) => !deny(name).includes(tool)).map((tool) => `${name}:${tool}`));
 if (gaps.length) { console.log(`not denied: ${gaps.join(' ')}`); process.exit(1); }
 if (['Write', 'Edit'].some((tool) => deny('worker-impl').includes(tool))) { console.log('worker-impl lost its write tools'); process.exit(1); }
