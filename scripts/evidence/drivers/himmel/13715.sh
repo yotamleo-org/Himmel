@@ -15,14 +15,14 @@ home="$w/home"
 dir="$home/.config/himmel/mcp-secrets/obsidian-vault"
 mkdir -p "$dir" "$w/out" || fail "no made-up home"
 
-ours() { printf '{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{%s}},"qmd":{"type":"stdio","command":"node"},"graphify":{"type":"stdio","command":"node"}}}\n' "$1" >"$home/.claude.json"; }
+ours() { printf '{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{%s}},"onepassword":{"type":"stdio","command":"node"},"graphify":{"type":"stdio","command":"node"}}}\n' "$1" >"$home/.claude.json"; }
 gen() { env -i PATH="$node_dir:/usr/bin:/bin" HOME="$home" HIMMEL_MCP_PROFILES_OUT="$w/out" node "$src/scripts/mcp/build-mcp-profiles.mjs" >"$w/gen.log" 2>&1; }
 holds() { [ "$(cat "$dir/$1" 2>/dev/null)" = "$2" ]; }
 
 printf 'theirs' >"$dir/USER_OWN_TOKEN"
 printf 'theirs' >"$dir/OBSIDIAN_API_KEY"
 ours '"OBSIDIAN_API_KEY":"first","OLD_TOKEN":"first"'
-gen
+gen || fail "the first run fails"
 holds USER_OWN_TOKEN theirs || fail "the user's key under another variable is gone"
 echo "ok   the user's key under another variable is kept"
 holds OBSIDIAN_API_KEY theirs || fail "the user's key under our variable was replaced"
