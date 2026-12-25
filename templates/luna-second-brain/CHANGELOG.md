@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.162] — 2026-12-25
+
+### Fixed
+- The test of two overlapping `setup.sh` runs now checks that the second run happened.
+
 ## [0.4.161] — 2026-12-25
 
 ### Fixed

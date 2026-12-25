@@ -1829,6 +1829,7 @@ OVERLAP
 chmod +x "$TMP/t85-overlap-bin/mv"
 setup_run t85-overlap; rc=$?
 assert_eq "T85-overlap setup rc" "0" "$rc"
+assert_eq "T85-overlap the other run happened" "1" "$(grep -c OTHER-RUN-EDIT "$V/_CLAUDE.md")"
 assert_eq "T85-overlap another run's copy never becomes the base" "$(sha_of "$HERE/../_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 
 nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
