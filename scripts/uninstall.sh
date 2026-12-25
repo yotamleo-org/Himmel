@@ -3054,7 +3054,7 @@ EOF
 
 _qmd_marked_into=0
 qmd_marked_checkout() {
-  local fork u link lu target cfork
+  local fork u link lu target cfork into=""
   case "${PROV_READ_STATE:-}" in ok|missing) ;; *) return 1 ;; esac
   fork="$(_qmd_fork_dir)"
   qmd_fork_plain_checkout "$fork" || return 1
@@ -3063,7 +3063,7 @@ qmd_marked_checkout() {
   u=$(jq -nc --arg p "$fork/.himmel-build-ok" '{kind:"file",path:$p}')
   link="$(_qmd_global_dir)"
   if [ -L "$link" ] && target="$(_qmd_canonical_dir "$link" 2>/dev/null)" && cfork="$(_qmd_canonical_dir "$fork")"; then
-    case "$target/" in "$cfork"/*) _qmd_marked_into=1 ;; esac
+    case "$target/" in "$cfork"/*) _qmd_marked_into=1; into="$(readlink "$link")" ;; esac
   fi
   [ "$HALTED" -eq 0 ] && qmd_stop_server "$u"
   if [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd"; then
@@ -3082,7 +3082,7 @@ qmd_marked_checkout() {
       echo "  kept: $link (the qmd global symlink into the checkout, which was not removed)"
     fi
     prov_read_outcome kept "$lu" "checkout-kept"
-  elif [ -e "$link" ]; then
+  elif [ "$(readlink "$link" 2>/dev/null)" != "$into" ]; then
     echo "  kept: $link (it no longer points into the qmd checkout)"
     prov_read_outcome kept "$lu" "replaced"
   elif guarded run rm -f -- "$link"; then
@@ -3099,6 +3099,9 @@ qmd_unwire_fork_checkout() {
   local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop _refs _index_rc=0
   if [ "${2:-}" = marked ]; then
     verdict="remove ours"
+    [ "${3:-}" != confirmed ] \
+      || [ "$(git --git-dir="$(_qmd_fork_dir)/.git" config --local --get himmel.created 2>/dev/null)" = true ] \
+      || verdict="keep replaced"
   else
     verdict=$(qmd_fork_verdict "$u") || { echo "  WARN: qmd fork checkout: could not read current state" >&2; return 0; }
   fi

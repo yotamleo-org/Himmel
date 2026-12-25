@@ -77,6 +77,7 @@ CTL_REPO="$SUITE_TMP/ctl-repo"; mkdir -p "$CTL_REPO/scripts"
 printf '#!/usr/bin/env bash\nexec bash %q "$@" --skip-tasks --skip-plugins --skip-hooks\n' \
   "$repo_root/scripts/uninstall.sh" > "$CTL_REPO/scripts/uninstall.sh"
 Q39='Remove the qmd search tool himmel installed at'
+LATE39=
 ADVICE39='To remove the search tool yourself, delete this folder; your search index is not in it.'
 HINT39='A run with --purge-state may ask whether to remove the search tool'
 _type39() {
@@ -287,14 +288,16 @@ if [ "$(id -u)" -ne 0 ]; then
   out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
   chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
   _kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40" "could not be searched for an index"
+else
+  echo "  skip - RED40 unreadable: root can read a mode 000 folder"
 fi
 chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
 
 _red38_seed red40-dotdot
-_index40 "$CASE_QMD_FORK_DIR/.git/my.db" dotdot
+_index40 "$CASE_QMD_FORK_DIR/.git/my-index" dotdot
 ln -s "$CASE_QMD_FORK_DIR/.git/refs" "$CASE_DIR/into-the-checkout"
-out40=$(INDEX_PATH="$CASE_DIR/into-the-checkout/../my.db" run_uninstall_ask y "${_args40[@]}"); rc40=$?
-_kept40 dotdot "$CASE_QMD_FORK_DIR/.git/my.db" "$out40" "$rc40"
+out40=$(INDEX_PATH="$CASE_DIR/into-the-checkout/../my-index" run_uninstall_ask y "${_args40[@]}"); rc40=$?
+_kept40 dotdot "$CASE_QMD_FORK_DIR/.git/my-index" "$out40" "$rc40"
 
 _red38_seed red40-reflog
 _b40="$(git -C "$CASE_QMD_FORK_DIR" branch --show-current)"
@@ -322,7 +325,7 @@ check "RED40 late file: a file written while the question waits keeps the checko
   "$([ -f "$CASE_QMD_FORK_DIR/late.txt" ] && echo yes || echo no)" "yes"
 
 # shellcheck disable=SC2329 # _type39 calls it
-_relink40() { mkdir -p "$CASE_DIR/other-qmd"; rm -f "$LINK39"; ln -s "$CASE_DIR/other-qmd" "$LINK39"; }
+_relink40() { rm -f "$LINK39"; ln -s "$CASE_DIR/not-there-yet" "$LINK39"; }
 new_case red40-late-link
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
@@ -333,7 +336,17 @@ mkdir -p "$(dirname "$LINK39")"
 ln -s "$CASE_QMD_FORK_DIR" "$LINK39"
 out40=$(LATE39=_relink40 _tty40); rc40=$?
 check "RED40 late link: a y removes the marked checkout" "$(_red38_there)" "no"
-check "RED40 late link: a link replaced while the question waits stays" "$(_link39)" "yes"
+check "RED40 late link: a link replaced while the question waits stays" "$(readlink "$LINK39")" "$CASE_DIR/not-there-yet"
+
+# shellcheck disable=SC2329 # _type39 calls it
+_reclone40() { mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/moved-away"; git clone -q "$CASE_DIR/moved-away" "$CASE_QMD_FORK_DIR"; }
+new_case red40-late-clone
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red_seed_git_fork "$CASE_QMD_FORK_DIR"
+git -C "$CASE_QMD_FORK_DIR" config --local himmel.created true
+out40=$(LATE39=_reclone40 _tty40); rc40=$?
+check "RED40 late clone: asked once" "$(_red38_asked "$out40")" "1"
+check "RED40 late clone: a clone put there while the question waits stays" "$(_red38_there)" "yes"
 
 _red38_seed red40-dry
 _index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" dry

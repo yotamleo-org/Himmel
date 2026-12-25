@@ -264,7 +264,10 @@ check "inventory verdict: a leftover qmd checkout the uninstall named passes" in
 printf '  kept: /home/h/.himmel/qmd-fork/.himmel-build-ok (already-absent)\n' >"$TMP/uninstall-silent.log"
 check "inventory verdict: a leftover qmd checkout the uninstall did not name fails" inlib 'grep -q -F -x /home/h/.himmel/qmd-fork <<<"$(inv_offenders "$1" "$2")"' "$INV" "$TMP/uninstall-silent.log"
 check "inventory verdict: the qmd link of a checkout the uninstall did not name fails" inlib 'grep -q -F -x /home/h/.bun/install/global/node_modules/@tobilu/qmd <<<"$(inv_offenders "$1" "$2")"' "$INV" "$TMP/uninstall-silent.log"
-for bad in .local/bin/himmelctl .local/bin/himmel.local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork-other .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
+cp -R "$INV" "$TMP/inv-stale"
+sed 's|/home/h/\.himmel/qmd-fork$|/home/h/elsewhere|' "$INV/inv-uninstalled/home.meta" >"$TMP/inv-stale/inv-uninstalled/home.meta"
+check "inventory verdict: a qmd link to somewhere else fails beside a named checkout" inlib 'grep -q -F -x /home/h/.bun/install/global/node_modules/@tobilu/qmd <<<"$(inv_offenders "$1" "$2")"' "$TMP/inv-stale" "$TMP/uninstall.log"
+for bad in .local/bin/himmelctl .local/bin/himmel .local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork-other .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
     printf 'f\t644\t1\t/home/h/%s\t\n' "$bad" >>"$INV/inv-uninstalled/home.meta"
     check "inventory verdict: a leftover $bad still fails by default" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "/home/h/$bad"
 done

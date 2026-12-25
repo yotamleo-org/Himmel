@@ -34,9 +34,9 @@ _reinstall41() {
     # shellcheck disable=SC2329 # qmd_install calls it
     qmd_cmd() { echo "qmd 2.6.3"; }
     printf '%s\n' "$QMD_FORK_REF" > "$(_qmd_build_stamp)"
-    prov_begin --writer install.sh -- "again-41" >/dev/null
+    prov_begin --writer install.sh -- "again-41" >/dev/null || exit 1
     qmd_install >/dev/null; rc=$?
-    prov_end ok >/dev/null
+    prov_end ok >/dev/null || exit 1
     exit "$rc"
   )
   check "RED41 reinstall: qmd_install succeeds" "$?" "0"
