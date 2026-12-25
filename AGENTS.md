@@ -16,15 +16,15 @@ Small findings: fix or drop; ticket only user/safety risks.
 
 Land changes via PR, never a direct push [enforced: no-push-to-main], after approval: the chief's signed GO or the operator's merge; a code owner for outside PRs.
 
-T3's `pull_request_create`, `pull_request_review` and `pull_request_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: a chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`; its worker sends READY; else the operator merges. [enforced: guard-t3-thread-tools]
+T3's `pull_request_create/_review/_merge` are refused here. Create: `gh pr create` (chief's worker: `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`), then `link_pull_request`. Review: `gh pr review <pr>`. Merge: `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>`, (chief for a T3 worker, else the worker after GO); without a chief, the operator. [enforced: guard-t3-thread-tools]
 
 PR CI runs the affected suites. Before it run only the proof, changed and at-risk
 tests, and once at the final head the suites CI leaves out.
 
 With a brief, follow its named chief, lane chief or sub-chief and Writes scope.
 Push and open the scoped PR after pr-check when grants allow. Report `READY` and
-wait for the chief's fresh GO for that PR and head. Without a brief, ask before an
-external write no standing initiative names.
+hold for the chief's merge or token-quoting fresh GO for that PR and head.
+Without a brief, ask before an external write no initiative injected into this session names.
 The operator decides rule and scope changes, guard relaxations, hard floors, spend,
 account and public-policy changes, reversals of their rulings and specs they marked.
 
@@ -35,8 +35,8 @@ another's diff is independent). Brief fully: a fresh child inherits no conversat
 Every dispatch names an explicit model, and its effort where offered.
 A helper prompt and a T3 thread's first message open `ROUTE: <kind>`; `scripts/lanes/route.mjs`
 recommends model and effort. Any model may be summoned; off the recommendation takes
-a line `REASON: <why>` (in that prompt or first message), logged for review; no reason lifts a budget cap or egress block. [enforced: guard-t3-route]
-A T3 thread on a same-class Codex or Antigravity model needs none (not a judge).
+a line `REASON: <why>` (in that prompt or first message), logged for review; no reason lifts a budget cap or egress block. (T3 launches) [enforced: guard-t3-route]
+Same-class Codex or Antigravity T3 threads at or above that effort need none (judges aside).
 As a top-tier parent, don't implement inline.
 Every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as
 a direct message quoting it (narrowing or halt needs none) and never widens
@@ -48,12 +48,12 @@ shared files.
 
 Handover records: the handover skill.
 
-- Docs for operators go in that repo's `docs/`; vault notes stay in the luna vault. [prose]
+- Operator docs go in the owning repo's `docs/`; vault notes stay in luna. [prose]
 - Public decision records → `docs/decisions/` (context, decision,
   consequences); internal specs, plans and rejections → the state repo bucket
   `specs/<type>/`, never himmel `docs/`. [enforced: docs-decision-records]
 
-On compaction, carry forward the ticket, branch, worktree, dirty or committed
+On compaction keep the ticket, branch, worktree, dirty or committed
 state, trailers, review owed, open findings and remaining steps.
 
 Content lookup: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"`.
@@ -73,8 +73,9 @@ Gate denial: the stuck-playbook skill. Full rules:
 - For code relationships, run the `explain` or `path` command of
   `scripts/graphify/worker-graph.sh` before the first grep or read. [prose]
 - With a brief you can write the named state-repo specs, plans, audits and
-  records. Sessions with tracked file holds also open their PR through
+  records. Sessions with tracked file holds also open or update their PR through
   `scripts/lanes/worker-pr-open.sh`. [prose]
+- For pr-check follow `scripts/cr/README.md`. [prose]
 - If a hook names a permitted replacement, use it within scope. Otherwise stop
   on denial. Only the named chief or operator can rule on a departure from
   loaded rules. [prose]
