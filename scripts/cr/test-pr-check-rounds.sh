@@ -4740,8 +4740,8 @@ assert_eq "$(rr_file rpcap delta)" "absent" "13820 free-cap: no delta round is s
 
 sn_branch rpbig
 start_round "$sn_h2" important rpbig >/dev/null || fail "rpbig fixture round 2"
-rp_i=0; while [ "$rp_i" -lt 90 ]; do echo "line $rp_i" >> "$repo/rpbig.txt"; rp_i=$((rp_i + 1)); done
-git -C "$repo" commit -q -am "rpbig 90 lines"
+rp_i=0; while [ "$rp_i" -lt 90 ]; do echo "echo $rp_i" >> "$repo/test-rpbig.sh"; rp_i=$((rp_i + 1)); done
+git -C "$repo" add test-rpbig.sh; git -C "$repo" commit -q -m "rpbig 90 lines"
 rp_h="$(git -C "$repo" rev-parse rpbig)"
 start_round "$rp_h" floor-only rpbig >/dev/null || fail "rpbig fixture round 3"
 rp_out="$(start_round "$rp_h" clean rpbig)"; rp_rc=$?
