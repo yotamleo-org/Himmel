@@ -18,6 +18,7 @@ trap 'rm -rf "$w"' EXIT
 cat >"$w/check.mjs" <<'EOF'
 const { noPaths } = await import(`${process.argv[2]}/scripts/config-ui/status-reader.ts`);
 console.log(noPaths('Read "/opt/My Docs/Salary Letter" first'));
+console.log(noPaths('Read "/opt/Project \\"Atlas\\"/budget.pdf" first'));
 console.log(noPaths("Read '/Volumes/Anna's SSD/a b' now"));
 console.log(noPaths("Read `/opt/My Docs/Salary Letter` first"));
 console.log(noPaths("Read /srv/app/config.yaml now"));
@@ -28,6 +29,7 @@ EOF
 seen="$(bun "$w/check.mjs" "$repo")" || fail "the reader did not load"
 echo "$seen"
 want="$(cat <<'EOF'
+Read "(file)" first
 Read "(file)" first
 Read '(file)' now
 Read `(file)` first
