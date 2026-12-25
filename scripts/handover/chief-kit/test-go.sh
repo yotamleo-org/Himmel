@@ -1183,12 +1183,16 @@ contains "13878: unbound: binding is named" "$out" "--bind --pr 77"
 br_rec "$R" bry2 GO "$BR_H" "pr: 77"$'\n'"bound-from: bry/judge.md"; br_go "$R" "$BR_H"
 check "13878: a bound GO at the present head clears it -> exit 0" "$rc" "0"
 
-for on in "headRefName,isCrossRepository" "repo view"; do
-  R=$(br_root "late-${on%%[ ,]*}"); br_rec "$R" bro NO-GO "$BR_H" "branch: feat/else"
+cat > "$GO_TMP/br-late-pred.sh" <<'STUB'
+cp -R "$BR_LATE/." "$BR_LATE_TO/"
+STUB
+for at in "read|headRefName,isCrossRepository|" "predecessor||$GO_TMP/br-late-pred.sh"; do
+  IFS='|' read -r during on pred <<< "$at"
+  R=$(br_root "late-$during"); br_rec "$R" bro NO-GO "$BR_H" "branch: feat/else"
   br_rec "$R-new" brw NO-GO "$BR_H" "branch: feat/refused"
-  BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="$on" br_go "$R" "$BR_H"
-  check "13878: a branch NO-GO written during '$on' -> exit 10" "$rc" "10"
-  check "13878: written during '$on': no GO file" "$(br_files "$R")" "0"
+  BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="$on" GO_PRED_CHECK="$pred" br_go "$R" "$BR_H"
+  check "13878: a branch NO-GO written during the $during check -> exit 10" "$rc" "10"
+  check "13878: written during the $during check: no GO file" "$(br_files "$R")" "0"
 done
 
 echo "---"
