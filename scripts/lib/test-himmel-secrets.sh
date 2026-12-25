@@ -744,7 +744,7 @@ assert_eq "KT a copy that answered late stores nothing and keeps the earlier val
 
 kt_seed
 printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
-got=$(kt KSTUB_LOOKUP_RC=124"$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
+got=$(kt KSTUB_LOOKUP_RC=124 "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
 assert_eq "KT restore that gets no answer does not say nothing is kept" "rc=2|0" "$(printf '%s' "$got" | grep rc=)|$(printf '%s' "$got" | grep -c 'nothing kept')"
 
 kt_seed '""'
