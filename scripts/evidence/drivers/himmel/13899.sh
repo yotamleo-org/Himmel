@@ -20,6 +20,7 @@ echo "$with"
 without="$(printed --yes --purge-state)" || fail "cannot build the command"
 echo "2. asked without it:"
 echo "$without"
-[ "$(grep -c -- ' --keep-backups' <<<"$without")" = 0 ] || fail "a printed command adds --keep-backups by itself"
+[ "$(grep -c . <<<"$without")" = 2 ] || fail "two commands were not printed"
+[ "$(grep -c -- ' --keep-backups' <<<"$without")" = 0 ] ||fail "a printed command adds --keep-backups by itself"
 
 echo "EVIDENCE-CLAIM holds"
