@@ -3611,7 +3611,7 @@ fls_ok=1; fls_why=""
 for fls_i in 1 2 3; do
     fls_p="fls_pid$fls_i"
     wait "${!fls_p}"; fls_rc=$?
-    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1)"; }
+    [ "$fls_rc" -eq 0 ] || { fls_ok=0; fls_why="$fls_why run $fls_i rc=$fls_rc last lines: $(tail -n 15 "$FLH/fls-$fls_i.out" 2>&1 | tr '\n' '|')"; }
 done
 fls_max=$(sort -n "$FLS_PAR/seen" 2>/dev/null | tail -1)
 fls_two=$(grep -c '^2$' "$FLS_PAR/seen" 2>/dev/null)
