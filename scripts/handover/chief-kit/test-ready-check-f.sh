@@ -258,7 +258,7 @@ printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_
 S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' \
-    'case "$*" in *ready-check-19.*) : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
+    'case "$*" in *ready-check-19.*) trap "" TERM; : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
     'PATH="${PATH#"${0%/*}:"}"; exec rm "$@"' > "$S17_SLOW/rm"
 chmod +x "$S17_SLOW/rm"
 s17_term() {
@@ -282,7 +282,10 @@ s17_term() {
     check "19 $label: and no run dir is left" "0" "$(find "$S17_TMP" -name 'ready-check-run.*' | wc -l | tr -d ' ')"
 }
 s17_term T8c 0
-s17_term T8s 7
+for _ in 1 2 3 4 5; do
+    s17_term T8s 7
+    [ ! -f "$S17_SLOW/held" ] || break
+done
 check "19 T8s control: the seam held the item-19 cleanup" "$([ -f "$S17_SLOW/held" ] && echo yes || echo no)" "yes"
 
 S_KW="$tmp/kill-wrap"; mkdir -p "$S_KW"
