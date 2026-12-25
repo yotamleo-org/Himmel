@@ -3517,7 +3517,8 @@ for _nw in turnfail:1 turnpend:7 appears:7; do
     check_eq "NW-l ${_nw%:*}: nothing but the settle was waited" 5 "$(settles)"
 done
 SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="turnfail:shard-1"
-CHECK_CI_SETTLE=5 run except-ctx --no-wait
+SETTLE_OVERRIDE=5
+run except-ctx --no-wait
 assert_rc 0 "NW-m --no-wait without --settle never settles, CHECK_CI_SETTLE included"
 check_eq "NW-m no sleep at all" "" "$(settles)"
 SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; HEAD_OVERRIDE=moving

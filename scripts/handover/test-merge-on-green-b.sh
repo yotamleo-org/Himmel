@@ -997,6 +997,10 @@ for mog12948_rc in 1 2 3; do
     if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-c: exit $mog12948_rc is never waited on, check-ci ran $(mog4136_calls)"; fi
     assert_gh_lacks "12948-c: exit $mog12948_rc never merges" "pr merge"
 done
+STUB_CI_RCS="6 0" run_mog 0 "12948-e: a blocked merge state at the look gets the CI wait's grace, then merges"
+if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-e: exit 6 goes into the wait, check-ci ran $(mog4136_calls)"; fi
+STUB_CI_RCS="6 6" run_mog 18 "12948-f: still blocked after the wait refuses (exit 18)"
+assert_gh_lacks "12948-f: still blocked never merges" "pr merge"
 MERGE_ON_GREEN_CI_LOOK=0 STUB_CI_RC=0 run_mog 0 "12948-d: the switch brings the CI wait back"
 if [ "$(mog12948_args)" = "" ]; then pass; else fail "12948-d: no look under the switch, calls were: $(mog12948_args)"; fi
 
