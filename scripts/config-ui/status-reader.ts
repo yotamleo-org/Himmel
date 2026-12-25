@@ -24,7 +24,7 @@ export type StatusReader = {
 };
 
 const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
-const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; }).join("|");
+const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
@@ -39,12 +39,12 @@ const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|e
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
 
 /** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. */
-function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>): () => Promise<Got<T>> {
+function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>, fresh: () => void): () => Promise<Got<T>> {
   type Last = { got?: Got<T>; error?: unknown; at: number };
   let last: Last | null = null, run: Promise<Last> | null = null;
   return async () => {
     const age = last ? Math.abs(now() - last.at) : Infinity;
-    if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; return (last = { ...r, at: now() }); });
+    if (age >= every) run ??= get().then((got) => ({ got }), (error) => ({ error })).then((r) => { run = null; last = { ...r, at: now() }; fresh(); return last; });
     const use = last && (age < 5 * every || !last.got || last.got.value === null) ? last : await Promise.race([
       null,
       run!,
@@ -80,6 +80,7 @@ class Source<T> {
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
+  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<Facts["git"] & {}>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -136,6 +137,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return r.state === "ok" ? { value: fresh, ...(r.unread.length ? { reason: `${r.unread.length} worker records could not be read` } : {}) } : { value: null, reason: "there are no worker records on this machine" };
   }
   const plain = (s: unknown) => noPaths(o.redact(String(s)));
+  const unshare = () => { shared = null; };
   const readQuestions = behind<Questions>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
     const { env } = settings();
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -145,11 +147,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
         done({ value: { missing, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
       } catch (e) { fail(e); }
     });
-  }));
+  }), unshare);
   const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
     const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
     return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
-  });
+  }, unshare);
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
     if (!(env.HIMMEL_FILL_ORDER || inHandoverRoot(env, "specs/priority/fill-order.jsonl"))) return done({ value: null });
@@ -160,7 +162,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
         done({ value: overlay && { title: plain(overlay.title), rows: overlay.buckets.map((b) => ({ title: plain(b.title), keys: b.waves.flat() })) } });
       } catch { done({ value: { title: "The order of work", rows: [], unread: true } }); }
     });
-  }));
+  }), unshare);
   async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading">> {
     try {
       const got = await readQuestions();
@@ -190,6 +192,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   async function facts(asked?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
+    const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     const d = await db.read(readDb);
     const ordered = await readOrder(), order = ordered.value;
     await turn();
@@ -202,7 +205,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
-    const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
+    const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const chainNotes = (): ChainNotes | null => {
@@ -219,7 +222,6 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || "/tmp", ".himmel/state"), "workers")]);
   }
-  let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);
     if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;

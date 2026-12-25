@@ -131,7 +131,8 @@ test("13230: what a named row covered moves to the card of the row that names it
 test("13824: a notice of a closed ticket is dropped, one of an open ticket stays, and one naming no cause is counted apart", () => {
   const rows = [{ op: "add", id: "o1", kind: "proof", key: "PROJ-1", text: "Prove it" }, notice("o2", "o1"),
     { op: "add", id: "o3", kind: "proof", key: "PROJ-2", text: "Prove that" }, notice("o4", "o3"),
-    step("o5", { key: "PROJ-1" }), step("o6"), ruling("o7"), step("o8", { key: "PROJ-2", answers: "o7" })];
+    step("o5", { key: "PROJ-1" }), step("o6"), ruling("o7"), step("o8", { key: "PROJ-2", answers: "o7" }),
+    ruling("o9"), step("o10", { key: "PROJ-1", answers: "o9" })];
   const got = liveRows(readLedger(written(rows)).rows, (key) => key === "PROJ-1");
   expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8"], ["o6"]]);
 });

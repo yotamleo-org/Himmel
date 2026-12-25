@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStatusReader } from "../status-reader";
@@ -21,5 +21,34 @@ test("13824: two askers inside one stamp share one build, and a changed source b
     expect((await reader.needs()).asks).toBe(one.asks);
     appendFileSync(ledger, row("o2"));
     expect((await reader.needs()).asks).not.toBe(one.asks);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("13824: a source that cannot be looked at does not fail the answer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-shared-"));
+  try {
+    const mirror = join(dir, "jira"), cursor = join(mirror, ".cursor.json");
+    mkdirSync(mirror);
+    symlinkSync(cursor, cursor);
+    const env = { HOME: dir, HIMMEL_JIRA_MIRROR: mirror, HIMMEL_STATE_DIR: join(dir, "state") };
+    const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => 1_000_000, redact: (s) => s });
+    expect((await reader.needs()).asks).toEqual([]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("13824: a GitHub read that finishes ends the shared build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-shared-"));
+  try {
+    const gh = join(dir, "gh");
+    writeFileSync(gh, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+    const env = { PATH: process.env.PATH, HOME: dir, GH_REPO: "o/n", GH_CMD: gh, HIMMEL_JIRA_MIRROR: join(dir, "jira"), HIMMEL_STATE_DIR: join(dir, "state") };
+    let now = 1_000_000;
+    const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => now, redact: (s) => s });
+    while ((await reader.read()).sources.github.state === "reading") await new Promise<void>((r) => setImmediate(r));
+    now += 61_000;
+    const old = await reader.read();
+    let next = old;
+    while (next === old) { await new Promise<void>((r) => setImmediate(r)); next = await reader.read(); }
+    expect(next.sources.github.state).toBe("ok");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

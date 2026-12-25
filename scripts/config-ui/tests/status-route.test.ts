@@ -301,6 +301,16 @@ async function orderOf(rows: [title: string, keys: string[]][], o: Opts = {}) {
   return order!;
 }
 
+test("13824: the time of the last change stays while the answer is the same", async () => {
+  const { model, clock } = boot();
+  type Changed = StatusModel & { changedAt: string };
+  const one = await model() as Changed;
+  clock.ahead += 61_000;
+  const two = await model() as Changed;
+  expect(two.generatedAt).not.toBe(one.generatedAt);
+  expect(two.changedAt).toBe(one.changedAt);
+});
+
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [
     { title: "Counting is wrong", state: "in review", keys: ["PROJ-2", "PROJ-4"] }, { title: "Loading is slow", state: "being built", keys: ["PROJ-11"] },
