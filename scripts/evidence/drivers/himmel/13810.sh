@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/status-reader.ts::const QUOTED =
+# mutate: scripts/config-ui/status-reader.ts::const QUOTED_OPEN =
 # tools: bun
 # evidence: the Status page's path rule, run under Bun (https://bun.com), hides double-, single-, and backtick-quoted paths with spaces whole (keeping apostrophes inside single quotes), masks /srv paths, and falls back to the unquoted rule when unclosed
 # not-shown: the Status page flow test row (waits for the flow suite on main) and a live browser page (https://bun.sh)
@@ -20,8 +20,11 @@ const { noPaths } = await import(`${process.argv[2]}/scripts/config-ui/status-re
 console.log(noPaths('Read "/opt/My Docs/Salary Letter" first'));
 console.log(noPaths('Read "/opt/Project \\"Atlas\\"/budget.pdf" first'));
 console.log(noPaths('Read \\"/opt/My Docs/Salary Letter.pdf\\"'));
+console.log(noPaths('Read \\"/opt/Project \\\\\\"Atlas\\\\\\"/budget.pdf\\"'));
 console.log(noPaths("Read '/Volumes/Anna's SSD/a b' now"));
+console.log(noPaths("Read \\'/Volumes/Anna\\'s SSD/Finance/payroll.pdf\\'"));
 console.log(noPaths("Read `/opt/My Docs/Salary Letter` first"));
+console.log(noPaths("Read \\`/opt/My Docs/Salary Letter.pdf\\`"));
 console.log(noPaths("Read /srv/app/config.yaml now"));
 console.log(noPaths('Read "/opt/My Docs/Salary Letter'));
 console.log(noPaths("Open '/opt/me/notes' and CPU/RAM"));
@@ -33,8 +36,11 @@ want="$(cat <<'EOF'
 Read "(file)" first
 Read "(file)" first
 Read \"(file)\"
+Read \"(file)\"
 Read '(file)' now
+Read \'(file)\'
 Read `(file)` first
+Read \`(file)\`
 Read (file) now
 Read "(file) Letter
 Open '(file)' and CPU/RAM

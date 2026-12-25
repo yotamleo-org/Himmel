@@ -34,14 +34,43 @@ type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
 const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|srv|Volumes))`;
-const QUOTED = String.raw`(?<=^"|[^\p{L}\d\\]")${ROOT}/(?:[^"\\\n]|\\[^\n])*(?=")|(?<=^\\"|[^\\]\\")${ROOT}/(?:[^"\\\n]|\\[^"\n])*(?=\\")|(?<=^\x60|[^\p{L}\d\\]\x60)${ROOT}/(?:[^\x60\\\n]|\\[^\n])*(?=\x60)|(?<=^\\\x60|[^\\]\\\x60)${ROOT}/(?:[^\x60\\\n]|\\[^\x60\n])*(?=\\\x60)|(?<=^'|[^\p{L}\d\\]')${ROOT}/(?:[^'\\\n]|\\[^\n]|(?<=[\p{L}\d])'(?=[\p{L}\d]))*(?='(?![\p{L}\d]))|(?<=^\\'|[^\\]\\')${ROOT}/(?:[^'\\\n]|\\[^'\n]|(?<=[\p{L}\d])'(?=[\p{L}\d]))*(?=\\')`;
+const QUOTED_OPEN = new RegExp(String.raw`(?:(?<=^|[^\p{L}\d\\])|(\\+))(["'\x60])(${ROOT}/)`, "gu");
+const WORD = /[\p{L}\d]/u;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const SPACE = String.raw`(?<!\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
 const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
 const MORE = String.raw`(?!${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
 const RELATIVE = String.raw`(?<![\w/])[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.\-]+\.(?:md|jsonl)\b`;
-const PATHS = new RegExp(String.raw`${QUOTED}|${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
-export const noPaths = (s: string) => s.replace(PATHS, "(file)");
+const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
+
+function unescapedQuote(s: string, start: number, end: number, q: string): number {
+  for (let i = start; i < end; i++) {
+    if (s[i] !== q) continue;
+    let bs = 0;
+    while (i - 1 - bs >= start && s[i - 1 - bs] === "\\") bs++;
+    if (bs % 2 === 0 && (q !== "'" || !WORD.test(s[i + 1] ?? ""))) return i;
+  }
+  return -1;
+}
+
+function maskQuoted(s: string): string {
+  QUOTED_OPEN.lastIndex = 0;
+  let out = "", pos = 0, m: RegExpExecArray | null;
+  while ((m = QUOTED_OPEN.exec(s)) !== null) {
+    const [, slashes = "", q = "", root = ""] = m;
+    const escaped = slashes.length % 2 === 1, pathStart = m.index + m[0].length - root.length;
+    const nl = s.indexOf("\n", pathStart), lineEnd = nl === -1 ? s.length : nl;
+    const close = unescapedQuote(s, pathStart, lineEnd, q);
+    if (!escaped && close === -1) continue;
+    const stop = close === -1 ? lineEnd : close, next = close === -1 ? lineEnd : close + 1;
+    const cut = escaped && stop - pathStart >= 2 && s[stop - 2] === "\\" && s[stop - 1] === q ? stop - 2 : stop;
+    out += s.slice(pos, pathStart) + "(file)" + s.slice(cut, next);
+    pos = QUOTED_OPEN.lastIndex = next;
+  }
+  return pos === 0 ? s : out + s.slice(pos);
+}
+
+export const noPaths = (s: string) => maskQuoted(s).replace(PATHS, "(file)");
 
 /** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
 function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>): () => Promise<Got<T>> {
