@@ -174,6 +174,19 @@ else
 fi
 rm -rf "$sbnv"
 fi
+sbnf=$(mktemp -d "${TMPDIR:-.}/rst-casenf.XXXXXX") || { fail "NF: mktemp failed"; sbnf=""; }
+if [ -n "$sbnf" ]; then
+printf '#!/usr/bin/env bash\nif [ ! -e "$0.ran" ]; then : > "$0.ran"; exit 1; fi\necho "SKIP: NO VERDICT: the parser"\n' > "$sbnf/test-once.sh"
+chmod +x "$sbnf/test-once.sh"
+outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" bash "$RUNNER" "$sbnf" 2>&1)
+if grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run rc=1, no verdict on retry' \
+    && grepq "$outnf" -F '1 NO VERDICT, 1 FLAKE'; then
+  pass "NF: a first failure is still reported when the retry gives no verdict"
+else
+  fail "NF: output: $outnf"
+fi
+rm -rf "$sbnf"
+fi
 
 echo "== Case 4: --list <sandbox> lists only, no execution =="
 sb4=$(mktemp -d "${TMPDIR:-/tmp}/rst-case4.XXXXXX") || { fail "4: mktemp failed"; sb4=""; }

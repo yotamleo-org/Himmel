@@ -130,7 +130,7 @@ else
     REMOTE="$TMP_ROOT/remote.git"
     cp -R "$TEMPLATE_ROOT" "$VAULT"
     if offline_sandbox; then
-        echo "NOTE: no network in the closed test sandbox: setup.sh gets the vault's local hooks only; GitHub also fetches the hooks from github.com"
+        echo "SKIP: NO VERDICT: no network in the closed test sandbox: setup.sh gets the vault's local hooks only; GitHub also fetches the hooks from github.com"
         local_hooks_only
     fi
     setup_out=$( cd "$VAULT" && bash scripts/setup.sh 2>&1 ); setup_rc=$?

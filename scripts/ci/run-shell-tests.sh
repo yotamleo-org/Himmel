@@ -3134,6 +3134,14 @@ ${suite_key#"$manifest_root"/}
 "
     printf '[NO VERDICT] %s (%ss) — it left out what the test sandbox cannot run; GitHub runs it in full\n' "$suite" "$dur"
     grep '^SKIP: NO VERDICT: ' "$log" | sed 's/^/    /'
+    if [ "$_attempt" -eq 2 ]; then
+      flake=$((flake + 1))
+      flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, no verdict on retry)
+"
+      printf '[FLAKE] %s (first run rc=%s, no verdict on retry)\n' "$suite" "$first_rc"
+      _flake_record "$relpath" "$first_rc" "$first_log"
+      _flake_announce "$relpath" "$first_rc"
+    fi
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
@@ -3659,7 +3667,7 @@ if [ "$ran" -eq 0 ]; then
   exit 1
 fi
 if [ "$no_verdict" -gt 0 ]; then
-  echo "OK: no suite failed; $((ran - no_verdict)) of $ran run suites passed, $no_verdict NO VERDICT ($skip skipped) skipped=$skipped_ran"
+  echo "OK: no suite failed; $((ran - no_verdict)) of $ran run suites passed, $no_verdict NO VERDICT, $flake FLAKE ($skip skipped) skipped=$skipped_ran"
 elif [ "$flake" -gt 0 ]; then
   echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
 else
