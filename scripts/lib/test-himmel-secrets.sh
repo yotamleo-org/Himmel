@@ -759,6 +759,106 @@ assert_eq "KT macOS status names the kept item" "1" "$(printf '%s' "$got" | grep
 got=$(dw "$HS" restore TEST_HS_KT 2>&1)
 assert_eq "KT macOS restore brings it back" "1|1" "$(grep -c '^himmel	TEST_HS_KT	fake-kt-old$' "$SSTUB_STORE")|$(grep -c '^himmel-previous	TEST_HS_KT	fake-kt-new$' "$SSTUB_STORE")"
 
+KE="$TMP/ke"
+ke_now=$(date +%s)
+ke_old=$((ke_now - 8 * 86400))
+ke_item() { printf 'service=%s key=%s scope=user\t%s\n' "$1" "$2" "${3-fake-ke-old}" >>"$KSTUB_STORE"; }
+ke_line() { printf 'user\t%s\t%s\n' "$1" "${2-$ke_old}" >>"$KE/kept-values"; }
+ke_fresh() { kreset; rm -rf "$KE"; mkdir -p "$KE"; }
+ke_seed() { ke_fresh; local n; for n; do ke_item himmel-previous "$n"; ke_line "$n"; done; }
+ke() { (cd "$REPO" && printf 'fake-ke-new' | env -u CLAUDECODE HIMMEL_CONFIG_DIR="$KE" "$@" 2>&1; echo "rc=$?"); }
+ke_kept() { grep -c "^service=himmel-previous key=$1 " "$KSTUB_STORE"; }
+ke_lines() { grep -c "	$1	" "$KE/kept-values"; }
+ke_said() { printf '%s' "$1" | grep -c "removed the kept old value of $2"; }
+ke_clears() { grep -c '^secret-tool clear' "$KSTUB_LOG"; }
+ke_gone() { printf '%s|%s|%s|%s' "$(printf '%s' "$1" | grep '^rc=')" "$(ke_said "$1" TEST_HS_OLD)" "$(ke_kept TEST_HS_OLD)" "$(ke_lines TEST_HS_OLD)"; }
+
+ke_seed TEST_HS_OLD
+got=$(ke "$HS" put --stdin TEST_HS_NEW)
+assert_eq "E1 put removes a value kept for 8 days and names it once" "rc=0|1|0|0" "$(ke_gone "$got")"
+# read-sink-ok: the file and the log are the suite's own, under its mktemp dir
+assert_eq "E11 no value in the output, the log or the record, and no lookup of the removed item" "0|0|0|0" \
+    "$(printf '%s' "$got" | grep -c fake-ke)|$(grep -c fake-ke "$KSTUB_LOG")|$(grep -c fake-ke "$KE/kept-values")|$(grep -c '^secret-tool lookup service himmel-previous key TEST_HS_OLD' "$KSTUB_LOG")"
+ke_seed TEST_HS_OLD; ke_item himmel TEST_HS_NEW
+got=$(ke "$HS" put-if-absent --stdin TEST_HS_NEW)
+assert_eq "E1 put-if-absent on a stored key removes it" "rc=0|1|0|0" "$(ke_gone "$got")"
+ke_seed TEST_HS_OLD
+printf 'JIRA_API_TOKEN=fake-ke-new\n' >"$TMP/ke.env"
+got=$(ke "$HS" import-env "$TMP/ke.env")
+assert_eq "E1 import-env removes it" "rc=0|1|0|0" "$(ke_gone "$got")"
+ke_seed TEST_HS_OLD; ke_item himmel-previous TEST_HS_NEW; ke_line TEST_HS_NEW "$ke_now"
+got=$(ke "$HS" restore TEST_HS_NEW)
+assert_eq "E1 restore of another key removes it" "rc=0|1|0|0" "$(ke_gone "$got")"
+ke_seed TEST_HS_OLD
+got=$(ke "$HS" status)
+assert_eq "E2 status removes it and does not list it" "rc=0|1|0|0|0" "$(ke_gone "$got")|$(printf '%s' "$got" | grep -c '^kept old value: TEST_HS_OLD$')"
+ke_fresh; ke_item himmel-previous TEST_HS_OLD; ke_line TEST_HS_OLD "$((ke_now - 6 * 86400))"
+got=$(ke "$HS" status)
+assert_eq "E3 a value kept for 6 days stays" "1|0" "$(ke_kept TEST_HS_OLD)|$(ke_clears)"
+mkdir -p "$TMP/ke-date"
+printf '#!/bin/sh\necho %s\n' "$((ke_now + 2 * 86400))" >"$TMP/ke-date/date"
+chmod +x "$TMP/ke-date/date"
+got=$(ke env PATH="$TMP/ke-date:$PATH" "$HS" status)
+assert_eq "E12 a clock 2 days ahead removes a 6-day value, the known limit" "0" "$(ke_kept TEST_HS_OLD)"
+ke_fresh; ke_item himmel-previous TEST_HS_OLD; ke_line TEST_HS_OLD "$((ke_now + 30 * 86400))"
+cp "$KE/kept-values" "$TMP/ke.before"
+got=$(ke "$HS" status)
+assert_eq "E4 a line dated in the future is left alone and named" "1|same|1" "$(ke_kept TEST_HS_OLD)|$(cmp -s "$TMP/ke.before" "$KE/kept-values" && echo same)|$(printf '%s' "$got" | grep -c 'dated ahead of the clock')"
+ke_fresh; ke_item himmel-previous TEST_HS_OLD
+got=$(ke "$HS" status)
+assert_eq "E5 a kept value with no line stays and gets one" "1|1|0" "$(ke_kept TEST_HS_OLD)|$(ke_lines TEST_HS_OLD)|$(ke_clears)"
+ke_seed TEST_HS_OLD TEST_HS_SECOND
+got=$(ke KSTUB_CLEAR_FAIL_N=1 "$HS" status)
+assert_eq "E6 a delete that fails keeps its line and does not hold up the next" "rc=0|1|1|0|0" \
+    "$(printf '%s' "$got" | grep '^rc=')|$(ke_kept TEST_HS_OLD)|$(ke_lines TEST_HS_OLD)|$(ke_kept TEST_HS_SECOND)|$(printf '%s' "$got" | grep -c 'stub failure')"
+ke_seed TEST_HS_OLD
+got=$(ke HOME="$TMP/ke-home" HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$KBIN" "$HS" status)
+assert_eq "E7 a made-up HOME with a real-counting tool removes nothing" "rc=0|0|1|1" \
+    "$(printf '%s' "$got" | grep '^rc=')|$(ke_clears)|$(ke_kept TEST_HS_OLD)|$(printf '%s' "$got" | grep -c '^kept old value: TEST_HS_OLD$')"
+ke_seed TEST_HS_OLD; ke_item himmel TEST_HS_OLD fake-ke-now
+got=$(ke KSTUB_FAIL_STORE_N=2 "$HS" put --stdin TEST_HS_OLD)
+got=$(ke "$HS" status)
+assert_eq "E8 a fresh copy under an old line is dated again before it is written" "1|0" "$(ke_kept TEST_HS_OLD)|$(ke_clears)"
+ke_seed TEST_HS_OLD
+ln -sn "$$" "$KE/kept-values.owner"
+got=$(ke "$HS" status)
+assert_eq "E9 a held lock means nothing is removed" "rc=0|1|0" "$(printf '%s' "$got" | grep '^rc=')|$(ke_kept TEST_HS_OLD)|$(ke_clears)"
+ke_fresh; ke_item himmel TEST_HS_NEW
+sleep 1 &
+ln -sn "$!" "$KE/kept-values.owner"
+got=$(ke "$HS" put --stdin TEST_HS_NEW)
+assert_eq "E16 a store waits for a lock that is soon free" "rc=0|1" "$(printf '%s' "$got" | grep '^rc=')|$(ke_kept TEST_HS_NEW)"
+ke_fresh; ke_item himmel TEST_HS_NEW
+true &
+ke_dead=$!
+wait "$ke_dead"
+ln -sn "$ke_dead" "$KE/kept-values.owner"
+got=$(ke "$HS" put --stdin TEST_HS_NEW)
+assert_eq "E16 a lock whose owner is gone is taken over" "rc=0|1" "$(printf '%s' "$got" | grep '^rc=')|$(ke_kept TEST_HS_NEW)"
+ke_fresh; ke_line TEST_HS_OLD
+got=$(ke "$HS" status)
+assert_eq "E13 a line with no kept value goes without a message" "0|0" "$(ke_lines TEST_HS_OLD)|$(printf '%s' "$got" | grep -c -e 'removed the kept' -e 'could not remove')"
+ke_seed TEST_HS_OLD; ke_item himmel TEST_HS_OLD fake-ke-now
+got=$(ke "$HS" restore TEST_HS_OLD)
+assert_eq "E14 restore brings back a value past its 7 days and dates the replaced one now" "1|1|1|0" \
+    "$(grep -c '^service=himmel key=TEST_HS_OLD scope=user	fake-ke-old$' "$KSTUB_STORE")|$(ke_kept TEST_HS_OLD)|$(awk -F'\t' -v t="$ke_now" '$2 == "TEST_HS_OLD" && $3 >= t { n++ } END { print n + 0 }' "$KE/kept-values")|$(ke_clears)"
+ke_seed TEST_HS_A TEST_HS_B TEST_HS_C TEST_HS_D4
+got=$(ke KSTUB_CLEAR_SLEEP=10 "$HS" status)
+assert_eq "E15 a delete that never answers ends the run and status still answers" "1|1|rc=0" \
+    "$(ke_clears)|$(printf '%s' "$got" | grep -c '^keyring: unlocked$')|$(printf '%s' "$got" | grep '^rc=')"
+
+sreset
+rm -rf "$KE"; mkdir -p "$KE"
+printf 'himmel-previous\tTEST_HS_OLD\tfake-ke-old\n' >"$SSTUB_STORE"
+ke_line TEST_HS_OLD
+got=$(dw env HIMMEL_CONFIG_DIR="$KE" "$HS" status 2>&1)
+assert_eq "E10 macOS status removes it through delete-generic-password" "1|0|1|0" \
+    "$(ke_said "$got" TEST_HS_OLD)|$(grep -c '^himmel-previous	' "$SSTUB_STORE")|$(grep -c '^security delete-generic-password' "$SSTUB_LOG")|$(printf '%s' "$got" | grep -c fake-ke)"
+printf 'himmel-previous\tTEST_HS_OLD\tfake-ke-old\n' >"$SSTUB_STORE"
+ke_line TEST_HS_OLD
+got=$(dw sh -c 'printf "%s" "fake-ke-new" | HIMMEL_CONFIG_DIR='"$KE $HS"' put --stdin TEST_HS_NEW 2>&1')
+assert_eq "E10 macOS put removes it" "1|0" "$(ke_said "$got" TEST_HS_OLD)|$(grep -c '^himmel-previous	TEST_HS_OLD	' "$SSTUB_STORE")"
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "All himmel-secrets tests passed."

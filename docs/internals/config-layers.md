@@ -281,7 +281,8 @@ secret key of a dotenv file that `scripts/himmelctl/lib/secrets-manifest.json`
 lists, in `secrets` or `stationSecrets`, and prints names only; any other line is named by its number, and a
 file whose quoted value does not close on its line is refused) and `export-env <file>`
 (writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
-(brings back the value the last store replaced).
+(brings back the value the last store replaced; a kept value is removed after 7
+days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
 `block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
 `restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
