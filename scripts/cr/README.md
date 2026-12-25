@@ -19,8 +19,10 @@ blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers 
 ticket). Both reject a dirty tree and require a pushed head unless you pass
 `--prepublish`. They run their helpers from the
 `himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
-The suite list is the exception: it always comes from `HIMMEL_REPO`, unless the branch
-itself changes `impacted-suites.sh` or `review-default-base.sh` (`suite-list-dir.sh`).
+The suite list is the exception: it comes from `HIMMEL_REPO` when the branch changes
+neither `impacted-suites.sh` nor `review-default-base.sh` and the checkout's two files
+equal those at `origin/<base>` as last fetched (`suite-list-dir.sh`). Updating a checkout
+that is behind saves a second run.
 Such a branch runs its fast tests once per copy, so finish its review first and run
 `check` after it: two runs instead of three.
 

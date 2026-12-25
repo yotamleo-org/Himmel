@@ -9,6 +9,13 @@ suite_list_dir() (
         ':(top)scripts/lib/review-default-base.sh'
     )
     mb=$(git merge-base "$base" "$head") || mb=""
+    for f in "${list_files[@]}"; do
+        f=${f#':(top)'}
+        want=$(git rev-parse --verify -q "$base:$f") &&
+            [ -f "$anchor/$f" ] &&
+            got=$(git hash-object --no-filters -- "$anchor/$f") &&
+            [ "$got" = "$want" ] || mb=""
+    done
     [ -z "$mb" ] || ! git diff --quiet --no-ext-diff "$mb" "$head" -- "${list_files[@]}" || dir="$anchor"
     printf '%s/scripts/cr\n' "$dir"
 )
