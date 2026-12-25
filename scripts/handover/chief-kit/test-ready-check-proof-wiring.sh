@@ -116,7 +116,7 @@ contains "17b prose that only mentions owed -> proof makes no modified script ow
 
 pw_flag; pw_pr nopublish
 STUB_BODY="$COV" pw_run full
-contains "17b an unfetchable head FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch PR head $PW_HEAD)"
+contains "17b an unfetchable head FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch PR head $PW_HEAD"
 notcontains "17b an unfetchable head never prints a 17b PASS" "$out" "[PASS] 17b."
 git -C "$PW_SEED" checkout -q --orphan pw-orphan
 git -C "$PW_SEED" commit -q --allow-empty -m "chore: unrelated history"
@@ -196,10 +196,40 @@ contains "7b --only 7 FAILs a missing bar" "$out" "[FAIL] 7b. proof bar: the sha
 notcontains "7b --only 7 never runs 17b" "$out" "17b."
 pw_plain; pw_pr nopublish
 STUB_BODY="$COV$OWED$PROOF_OK" pw_run only7
-contains "7b --only 7 FAILs an unfetchable head" "$out" "[FAIL] 7b. proof bar not checked (cannot fetch PR head $PW_HEAD)"
+contains "7b --only 7 FAILs an unfetchable head" "$out" "[FAIL] 7b. proof bar not checked (cannot fetch PR head $PW_HEAD"
 PW_HEAD=""
 STUB_BODY="$COV$OWED$PROOF_OK" pw_run only7
 contains "7b --only 7 FAILs an unreadable head" "$out" "[FAIL] 7b. proof bar not checked (cannot read the PR head)"
+
+if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
+    pw_real_sleep=$(command -v sleep)
+    mkdir -p "$tmp/fetchshim" "$tmp/hangshim"
+    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/hangshim/git"
+    chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git"
+    pw_lock() {
+        pw_plain; pw_pr
+        git -C "$PW_SEED" commit -q --allow-empty -m "chore: main moves"
+        PW_BASE=$(git -C "$PW_SEED" rev-parse HEAD)
+        git -C "$PW_SEED" push -q origin HEAD:refs/heads/main
+        PW_LOCK="$PW_RUN/.git/refs/remotes/origin/main.lock"
+        mkdir -p "${PW_LOCK%/*}"
+        : > "$PW_LOCK"
+    }
+    pw_lock
+    printf '#!/usr/bin/env bash\nrm -f %q\n' "$PW_LOCK" > "$tmp/fetchshim/sleep"
+    PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
+    contains "13745 a lock released after the first try: the fetch is tried again and passes" "$out" "[PASS] 17b. modified-script wiring"
+    notcontains "13745 a released lock leaves no fetch failure" "$out" "cannot fetch"
+    pw_lock
+    printf '#!/usr/bin/env bash\n' > "$tmp/fetchshim/sleep"
+    PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
+    contains "13745 a lock held for good FAILs with git's own words" "$out" "cannot fetch origin/main: error: cannot lock ref"
+    pw_plain; pw_pr
+    PATH="$tmp/hangshim:$PATH" READY_CHECK_FETCH_LIMIT=1 STUB_BODY="$COV" pw_run full
+    contains "13745 a fetch that never ends is stopped and the row says so" "$out" "cannot fetch origin/main: timed out, limit 1 s"
+else
+    echo "SKIP - 13745 fetch rows: no timeout binary"
+fi
 
 if [ "$fails" -eq 0 ]; then
     echo "all passed"
