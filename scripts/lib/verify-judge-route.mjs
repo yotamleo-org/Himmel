@@ -84,7 +84,7 @@ function parseCli(argv) {
 }
 
 function needsHigh(required, deep, asks, opts) {
-  return required >= deep && (opts['trust-change'] === 'true' ||
+  return opts['trust-change'] === 'true' || (required >= deep &&
     !asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust'));
 }
 

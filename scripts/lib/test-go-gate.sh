@@ -1858,7 +1858,7 @@ d_no "NC7: a rewritten record" "$rc" "$out"; d_has "NC7: reason" "$out" "evidenc
 ncq sym ''; ln -s "$NQ1/root.md" "$HR/$SC/verdicts/nq-sym/link.md"; nc_refuse sym "non-regular entry"
 
 me_head() {
-    lg -C "$CHK" checkout -q -B "da-me-$1" "$J" || return 1
+    lg -C "$CHK" checkout -q -B "da-me-$1" "${3:-$J}" || return 1
     case "$2" in
         move) lg -C "$CHK" mv trusted/old.txt moved.txt && lg -C "$CHK" commit -q -m "c move" && lg -C "$CHK" rev-parse HEAD ;;
         *) dcommit "$2" me ;;
@@ -1867,7 +1867,10 @@ me_head() {
 me_judge() {
     local rid
     rid=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$2" --no-lanes --record | jq -er .route_id) || return 1
-    t3v "$1" GO "$2" "$rid" claudeAgent claude-opus-5-5 medium claude-t3 me
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-opus-5-5 "${3:-medium}" claude-t3 me
+}
+me_carry() {
+    resign "$(vpath "$1" me)" "$1" "delta-noop-$3" "s/for head \`$2\`/for head \`$3\`/;s/^(pr: [0-9]+)\$/\\1\\ndelta: no-op\\ndelta-judged: $2\\ndelta-class: none/"
 }
 me_refused() {
     local head
@@ -1888,10 +1891,28 @@ me_refused move move
 me_judge me-empty "$BASE" || dfail "fixture: judge me-empty"
 out=$(gg go_trust_verdict "$HR" me-empty "$BASE" "$REAL" "$PRN" "" "$CHK"); rc=$?
 d_no "ME-empty: a head with no readable change" "$rc" "$out"; d_has "ME-empty: reason" "$out" "below the required high effort"
-HM=$(me_head lean core/y.sh)
+HM=$(me_head lean core/y.sh "$HO")
 mkH dah-me "$HM" me-plain "$HO" || dfail "fixture: mkH dah-me"
 out=$(gsnap go_check_verdict_route "$HV" "$REAL" "$HM" dah-me "" "$CHK"); rc=$?
-d_no "ME-lean: a finding re-judge leaning on a medium verdict, core file added" "$rc" "$out"
+d_no "ME-lean: a finding re-judge leaning on a medium verdict, core file added" "$rc" "$out"; d_has "ME-lean: reason" "$out" "no qualifying anchor record"
+HH=$(me_head plain-hi app.sh)
+me_judge me-hi "$HH" high || dfail "fixture: judge me-hi"
+HHM=$(me_head lean-hi core/y.sh "$HH")
+mkH dah-mehi "$HHM" me-hi "$HH" || dfail "fixture: mkH dah-mehi"
+out=$(gsnap go_check_verdict_route "$HV" "$REAL" "$HHM" dah-mehi "" "$CHK"); rc=$?
+d_ok "ME-lean-hi: the same re-judge leaning on a high verdict passes" "$rc" "$out"
+HCM=$(me_head carry-core core/z.sh "$HO")
+me_carry me-plain "$HO" "$HCM" || dfail "fixture: carry me-plain core"
+out=$(gg go_trust_verdict "$HR" me-plain "$HCM" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_no "ME-carry: a medium verdict carried to a core file" "$rc" "$out"; d_has "ME-carry: reason" "$out" "do not hold a valid GO"
+HCH=$(me_head carry-hi core/z.sh "$HH")
+me_carry me-hi "$HH" "$HCH" || dfail "fixture: carry me-hi core"
+out=$(gg go_trust_verdict "$HR" me-hi "$HCH" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_ok "ME-carry-hi: a high verdict carried to a core file passes" "$rc" "$out"
+HCO=$(me_head carry-plain app2.sh "$HO")
+me_carry me-plain "$HO" "$HCO" || dfail "fixture: carry me-plain ordinary"
+out=$(gg go_trust_verdict "$HR" me-plain "$HCO" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_ok "ME-carry-plain: a medium verdict carried to an ordinary head passes" "$rc" "$out"
 
 exit "$DAF"
 ) || FAIL=1

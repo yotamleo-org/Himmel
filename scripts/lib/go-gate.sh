@@ -583,7 +583,7 @@ go_trust_verdict() {
             carry=1
             continue
         fi
-        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid" "" "$checkout"); then
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid" "" "$checkout" "" "${8:-}"); then
             printf '%s\n' "$route_result"
             return 2
         fi
@@ -595,7 +595,7 @@ go_trust_verdict() {
             printf 'a derivative carry requires an authoritative checkout.\n'
             return 2
         fi
-        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" || return 3
+        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" || return 3
         return 0
     fi
     printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
@@ -789,7 +789,7 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
             if [ "$8" = real ]; then
                 rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
@@ -966,6 +966,12 @@ go_change_protected() (
     exit 0
 )
 
+go_protected_word() {
+    local rc=0
+    if [ "${4:-}" != protected ]; then go_change_protected "$1" "$2" "$3" || rc=$?; [ "$rc" -eq 1 ] && return 0; fi
+    printf protected
+}
+
 go_check_verdict_route() {
     local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
@@ -1018,10 +1024,8 @@ go_check_verdict_route() {
         vargs+=(--repo "$origin")
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
-    if [ "${8:-}" = protected ] || go_change_protected "${6:-}" "$2" "$3"; then
-        protected=protected
-        vargs+=(--trust-change true)
-    fi
+    protected=$(go_protected_word "${6:-}" "$2" "$3" "${8:-}")
+    [ -z "$protected" ] || vargs+=(--trust-change true)
     delta_why=""
     if [ -n "${6:-}" ] && [ "${7:-}" != full-floor ]; then
         if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}" "$protected"); then
@@ -1408,6 +1412,8 @@ go_noop_carry() (
     fi
     chain=$(go_noop_chain "$1" "$2" "$5") || { printf '%s\n' "$chain"; return 2; }
     cscope=$(go_verdict_scope "$7" "${8:-}") || return 2
+    local inherited
+    inherited=$(go_protected_word "$4" "$7" "$5" "${10:-}")
     [ "$1" = "$6/$cscope/verdicts" ] || { printf 'the derivative carry verdict scope does not match\n'; return 2; }
     while IFS= read -r line; do
         [ -n "$line" ] || continue
@@ -1455,7 +1461,7 @@ go_noop_carry() (
         printf 'the GO of %s at %s rests on %s, where %s holds no real (judged, not no-op) GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
-    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" "$4" >/dev/null; then
+    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" "$4" "$inherited" >/dev/null; then
         printf 'the GO of %s at %s rests on %s, where the verdicts of %s do not hold a valid GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
@@ -1498,7 +1504,7 @@ go_cf_noop_root() (
     local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
     local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
     local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj inherited=""
-    ! go_change_protected "$checkout" "$anchor" "$ghead" || inherited=protected
+    inherited=$(go_protected_word "$checkout" "$anchor" "$ghead")
     case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
     if ! scope=$(go_verdict_scope "$anchor" ""); then
         printf 'cannot resolve the verdict scope\n'
