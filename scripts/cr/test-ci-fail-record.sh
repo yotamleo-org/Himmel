@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Promise: a CI red is recorded even outside the impacted set, and a short scan the final check left out is named for the list.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
+work=$(mktemp -d "${TMPDIR:?}/cifail.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT
+bad=0
+no() { echo "FAIL $*"; bad=1; }
+
+mkdir -p "$work/tree/scripts/cr" "$work/tree/scripts/ci" "$work/tree/scripts/lib" "$work/bin" "$work/repo" || exit 1
+cp "$root/scripts/cr/ci-fail-record.sh" "$work/tree/scripts/cr/" &&
+    cp "$root/scripts/lib/gh-read.sh" "$root/scripts/lib/timeout-bin.sh" "$root/scripts/lib/git-clean.sh" "$work/tree/scripts/lib/" || exit 1
+printf 'scripts/t/test-listed.sh\trun\t1\n' > "$work/tree/scripts/ci/final-check-scans.txt"
+cat > "$work/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    *log-failed*) for s in $RED; do printf 'job\tstep\t2026-01-01T00:00:00Z [FAIL] scripts/t/test-%s.sh (rc=1, %ss)\n' "${s%:*}" "${s#*:}"; done ;;
+    *api*) echo "$HEAD_SHA" ;;
+    *"run download"*shell-unit*)
+        while [ "$1" != -D ]; do shift; done
+        for s in $RED; do echo "ran 1 scripts/t/test-${s%:*}.sh"; done > "$2/manifest-shard1.txt" ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/gh"
+git init -q "$work/repo" || exit 1
+head=1111111111111111111111111111111111111111
+printf '%s\n' scripts/t/test-impacted.sh > "$work/imp"
+
+record() {
+    rm -f "$work/ledger"
+    out=$(cd "$work/repo" && PATH="$work/bin:$PATH" HEAD_SHA=$head RED="$1" READY_CHECK_FAIL_LEDGER="$work/ledger" \
+        CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
+}
+row() { jq -e --arg s "scripts/t/test-$1.sh" "select(.suite == \$s) | $2" "$work/ledger" > /dev/null 2>&1; }
+says() { grep -qxF "ci-fail-record: add to the list: scripts/t/test-$1.sh" <<< "$out"; }
+
+mkdir -p "$work/repo/.git/cr-prepublish/fix"
+printf '%s scripts/t/test-ran.sh 0\n' "$head" > "$work/repo/.git/cr-prepublish/fix/topic.suites"
+record "impacted:3 short:19 long:20 ran:3 listed:3"
+row impacted '.kind == "fail" and .secs == 3' || no "no fail row with seconds: $out"
+row short '.kind == "miss" and .left_out == true and .secs == 19' || no "a red outside the impacted set was not recorded: $out"
+row ran '.left_out == false' || no "a suite the final check ran counts as left out"
+says short || no "a short left-out scan is not named: $out"
+says impacted || no "a short impacted scan left to CI is not named"
+if says long; then no "a 20 s suite is named"; fi
+if says ran; then no "a suite the final check ran is named"; fi
+if says listed; then no "a listed scan is named"; fi
+
+rm -r "$work/repo/.git/cr-prepublish"
+record "short:3"
+if says short; then no "named without any record of a final check at this head"; fi
+
+[ "$bad" = 0 ] && echo "PASS ci-fail-record"
+exit "$bad"
