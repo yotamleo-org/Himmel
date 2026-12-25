@@ -91,10 +91,11 @@ func TestFailedMemberLeavesNoHelperRunning(t *testing.T) {
 	b := bash(t)
 	marker := filepath.Join(t.TempDir(), "survived")
 	p := script(t, "fails.sh", "(sleep 3; touch '"+marker+"') &\nexit 1\n")
+	start := time.Now()
 	if r := Run(context.Background(), b, p, nil, os.Environ(), 5*time.Second); r.Kind != Error {
 		t.Fatalf("got %s %q", r.Kind, r.Reason)
 	}
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(time.Until(start.Add(4 * time.Second)))
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("a helper of the failed member kept running")
 	}
