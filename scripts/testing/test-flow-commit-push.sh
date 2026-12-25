@@ -16,6 +16,7 @@ STAND_INS=(gh curl wget npm npx ssh)
 TRAILERS_BOTH="Platforms tested: linux
 Security reviewed: manual - flow suite row"
 pass=0; fail=0
+MUH_ROOT=""
 ok() { echo "  PASS  $1"; pass=$((pass+1)); }
 no() { echo "  FAIL  $1"; fail=$((fail+1)); }
 die() { echo "FAIL: flow-commit-push could not set up: $1" >&2; exit 1; }

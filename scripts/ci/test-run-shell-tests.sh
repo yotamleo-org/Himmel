@@ -3393,7 +3393,7 @@ if pj_new 53; then
   printf 'more\n' >> "$pj/tree/docs/note.md"
   git -C "$pj/tree" commit -q -am "docs: note" || fail "54: fixture docs commit"
   out54=$(pj_run env PATH="$pj/no-pre-commit" bash "$pj_runner" --list --impacted HEAD~1..HEAD scripts 2>&1); rc54=$?
-  if grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
+  if [ "$rc54" -eq 0 ] && grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
     pass "54: a docs-only selection on a host without pre-commit still lists the flow suite to run"
   else
     fail "54: rc=$rc54 out: $out54"
