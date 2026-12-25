@@ -21,7 +21,7 @@ echo "to \$3: \$(cat)" >> "$w/sends"
 EOF
 
 git init -q "$w/repo"
-GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$w/repo" -c user.email=ev@example.com -c user.name=ev commit -q --allow-empty -m one
+GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$w/repo" -c user.email=ev-c user.name=ev commit -q --allow-empty -m one
 head="$(git -C "$w/repo" rev-parse HEAD)"
 fx() { node --no-warnings "$kit/fixtures/test-line-db.mjs" "$@"; }
 pr_json() { printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","title":"feat: [DEMO-7] x","statusCheckRollup":[%s]}\n' "$head" "$1" > "$w/pr.json"; }
