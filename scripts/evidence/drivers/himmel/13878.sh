@@ -15,7 +15,7 @@ cat > "$GO_TMP/br-bin/gh" <<'STUB'
 case "$*" in
     "pr view "*"--json headRefName,isCrossRepository") printf '{"headRefName":"feat/refused","isCrossRepository":false}\n'; exit 0 ;;
 esac
-exec "$BR_NEXT" "$@"
+PATH=${PATH//"${0%/*}:"/} exec "$BR_NEXT" "$@"
 STUB
 chmod +x "$GO_TMP/br-bin/gh" || exit 2
 export BR_NEXT="$GO_TMP/ready-bin/gh" PATH="$GO_TMP/br-bin:$PATH"

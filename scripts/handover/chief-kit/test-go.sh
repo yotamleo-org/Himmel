@@ -1105,7 +1105,7 @@ case "$*" in
         printf '{"headRefName":"feat/refused","isCrossRepository":%s}\n' "${BR_CROSS:-false}"
         exit 0 ;;
 esac
-exec "$BR_NEXT" "$@"
+PATH=${PATH//"${0%/*}:"/} exec "$BR_NEXT" "$@"
 STUB
 chmod +x "$BR_BIN/gh"
 br_commit() { git -C "$READY_REPO" -c user.name=t -c user.email=t@example.com commit-tree -p "$1" -m "feat(x): [$KP-1] br $2" "$(git -C "$READY_REPO" rev-parse "$SHA^{tree}")"; }
