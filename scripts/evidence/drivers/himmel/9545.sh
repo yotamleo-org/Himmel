@@ -14,10 +14,9 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 tmp="$(mktemp -d "${TMPDIR:?}/ev9545.XXXXXX")" || fail "mktemp failed" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 
-sed -n '/^ledger_grep_closure()/,/^}/p; /^cov_ledger_keys()/,/^}/p' "$script" > "$tmp/fns.sh"
+sed -n '/^ledger_grep()/,/^}/p; /^ledger_grep_closure()/,/^}/p; /^cov_ledger_keys()/,/^}/p' "$script" > "$tmp/fns.sh"
 # shellcheck source=/dev/null
 . "$tmp/fns.sh" || fail "the ledger step cannot be loaded"
-export READY_CHECK_LEDGER_PREFILTER=0
 export PR=77
 head=cafebabecafebabecafebabecafebabecafebabe
 old=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
