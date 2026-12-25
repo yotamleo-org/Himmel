@@ -131,8 +131,8 @@ retired one stays retired, pinned or not, until its thread is settled (kept in
 T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
 
 With no Konsole chief armed, `/chief <text>`, `/chief chief:<project> <text>`,
-`/chiefs`, the chief buttons, and plain text in a chief-inbox chat or a reply
-group all reach that thread. A plain private message that is not a reply still
+`/chiefs`, and plain text in a chief-inbox chat or a reply group all reach that
+thread. A plain private message that is not a reply still
 goes to the ordinary session. A configured `telegram.default_chief` still wins while its thread is live.
 A reply to a chief's line goes to the thread that sent it. Once that thread has
 been settled it goes to the live chief with the quoted line, and the
@@ -168,8 +168,8 @@ A line that arrives more than a minute after you wrote it also carries
 - **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
   queued if the chief is busy). With no live chief you get one line saying
   nothing was sent, and an open ask stays open. A send that times out says it may
-  have arrived; the bridge does not send that line again. `/chiefs` and the
-  buttons say that T3 did not answer. A station with no `t3` program behaves as
+  have arrived; the bridge does not send that line again. `/chiefs` says that T3
+  did not answer. A station with no `t3` program behaves as
   if there were no T3 chief.
 - **Restart:** a line still waiting for T3 is kept in `<bridge root>/consoles/held/`
   and sent first, in order, when the poller starts again. A line that T3 had not
