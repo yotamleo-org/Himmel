@@ -471,6 +471,7 @@ def qmd_search(ev, q, types, rerank, timeout, k, collection):
     plus rerank) -> (files, text, failure or None). Same seam and parsing as arm_qmd."""
     args = {"searches": [{"type": t, "query": q} for t in types], "collections": [collection],
             "limit": k, "intent": q, "rerank": rerank}
+    ev.billed_qmd_ok(args)
     cmd = os.environ.get("RETRIEVAL_EVAL_QMD_CMD")
     if cmd:
         out, to, rc = ev.run_cmd(shlex.split(cmd), timeout, stdin=json.dumps(args))
@@ -859,6 +860,11 @@ def cmd_run(a):
     if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", a.rev + "^{commit}"],
                       capture_output=True).returncode != 0:
         raise Usage("--rev %s is not a commit of %s" % (a.rev, repo))
+    if any(x != "vanilla" for x in real):
+        try:
+            ev.billed_qmd_ok({"searches": [], "rerank": True})
+        except ev.Refuse as e:
+            raise Refuse(str(e)) from e
     if real:
         check_prompt_target(a.model)
     os.makedirs(a.out, exist_ok=True)

@@ -347,6 +347,25 @@ check "screen-error clip flagged harvest_flag: injection-suspect (fail-closed)" 
 grep -qE '^harvest_flag_detail:\s*screen-error' "$screenerr_clip" && r=yes || r=no
 check "screen-error clip harvest_flag_detail: screen-error" "$r"
 
+vault_flagfail="$tmpdir/vault-flagfail"
+mkdir -p "$vault_flagfail/Clippings"
+flagfail_clip="$vault_flagfail/Clippings/tweet-flagfail.md"
+printf '%s\n' '---' 'title: "tweet from x.com/i/status/987"' 'source: https://x.com/i/status/987' 'type: tweet' 'tags: []' 'clipped_via: telegram' '---' \
+  '# tweet from x.com/i/status/987' '' 'https://x.com/i/status/987' '' '## Source' '[x](https://x.com/i/status/987)' >"$flagfail_clip"
+cp "$flagfail_clip" "$tmpdir/flagfail.orig"
+cat >"$tmpdir/screen-breaks.py" <<'EOF'
+import sys
+p = sys.argv[-1]
+s = open(p, encoding="utf-8").read()
+open(p, "w", encoding="utf-8").write(s.replace("---\n", "---\nbroken: [\n", 1))
+print("instruction-override")
+sys.exit(1)
+EOF
+FXT_FIXTURE="$tmpdir/fixture-screenerr.json" FXT_SCREENER="$tmpdir/screen-breaks.py" \
+  node "$SCRIPT" --vault "$vault_flagfail" >"$tmpdir/run8.out" 2>&1 || true
+cmp -s "$flagfail_clip" "$tmpdir/flagfail.orig" && r=yes || r=no
+check "a failed injection flag write reverts the clip to its stub" "$r"
+
 if [ "$fail" -ne 0 ]; then
   echo ""
   echo "run6 output:"; cat "$tmpdir/run6.out"

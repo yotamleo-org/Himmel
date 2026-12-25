@@ -1261,6 +1261,8 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
           resetTriage: false, statusGlyph: "v",
           statusMsg: `${res.message.replace(`${rel} -- `, "")} [injection-suspect: ${flag.detail}]`,
         });
+        if (flagRes.glyph === "~") return { glyph: "x", message: `${rel} -- injection flag-write refused (${flagRes.message}); clip NOT reverted and NOT flagged, review it by hand` };
+        if (flagRes.glyph !== "v") throw new Error(flagRes.message);
         return flagRes;
       } catch (e) {
         writeFileSync(clipPath, text, { encoding: "utf-8" });

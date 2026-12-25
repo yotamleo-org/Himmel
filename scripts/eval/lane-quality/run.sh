@@ -1275,7 +1275,7 @@ case "$1" in
   table) shift; cmd_table "$@" ;;
   pair) shift; cmd_pair "$@" ;;
   judge-pair) shift; need_billed "judge-pair"; cmd_judge_pair "$@" ;;
-  calibration) shift; ! has_arg --judge2-model "$@" || need_billed "calibration --judge2-model"; cmd_calibration "$@" ;;
+  calibration) shift; { ! has_arg --judge2-model "$@" && ! has_arg --auto-graders "$@"; } || need_billed "calibration with a second grader"; cmd_calibration "$@" ;;
   materialize) shift; [ $# -ge 2 ] || die "materialize <task> <dir> [--reference]"; materialize "$@" ;;
   -h|--help) usage ;;
   *) die "unknown command '$1' (list|run|table|pair|judge-pair|calibration|materialize)" ;;

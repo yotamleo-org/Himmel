@@ -15,7 +15,7 @@
 #
 # On Linux, install method is selected by who owns RTK_BIN_PATH:
 # a dpkg-owned binary (Debian/Ubuntu) still takes the deb + `sudo apt` path
-# above; a NON-package-owned binary (e.g. the ~/.local/bin/rtk static-pie
+# above, verified the same way; a NON-package-owned binary (e.g. the ~/.local/bin/rtk static-pie
 # musl build machine-setup's non-apt path leaves behind, or any other
 # machine with no apt at all) is replaced directly from the release's
 # `<arch>-unknown-linux-*` tarball, verified against that release's own
@@ -318,10 +318,22 @@ if [ -n "${RTK_DOWNLOAD_CMD:-}" ]; then
     exit 4
   fi
 elif [ "$BIN_OWNER" = "dpkg" ]; then
+  command -v sha256sum >/dev/null 2>&1 || { echo "upgrade-rtk: sha256sum required to verify rtk_amd64.deb" >&2; exit 2; }
   DEB="$INSTALL_DIR/rtk_amd64.deb"
+  CHECKSUMS_FILE="$INSTALL_DIR/checksums.txt"
+  if ! curl -fL --max-time 60 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/checksums.txt" -o "$CHECKSUMS_FILE"; then
+    echo "upgrade-rtk: download of checksums.txt ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
+    exit 2
+  fi
   if ! curl -fL --max-time 120 "https://github.com/rtk-ai/rtk/releases/download/${TARGET_TAG}/rtk_amd64.deb" -o "$DEB"; then
     echo "upgrade-rtk: download of rtk_amd64.deb ($TARGET_TAG) failed -- $RTK_BIN_PATH was never touched." >&2
     exit 2
+  fi
+  EXPECTED_SUM="$(awk '$2=="rtk_amd64.deb"{print $1; exit}' "$CHECKSUMS_FILE" 2>/dev/null)"
+  ACTUAL_SUM="$(sha256sum "$DEB" 2>/dev/null | awk '{print $1}')"
+  if [ -z "$EXPECTED_SUM" ] || [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then
+    echo "upgrade-rtk: rtk_amd64.deb does not match checksums.txt ($TARGET_TAG) -- expected ${EXPECTED_SUM:-<no entry>}, got ${ACTUAL_SUM:-<none>}. Refusing to install; $RTK_BIN_PATH was never touched." >&2
+    exit 4
   fi
   if ! sudo -n apt install -y "$DEB"; then
     echo "upgrade-rtk: 'sudo apt install' of the new rtk failed (or sudo needs a password -- NOPASSWD is not configured for this user) -- restoring the pre-upgrade backup." >&2

@@ -197,6 +197,8 @@ grep -q '^X_SCANNED=0$' <<<"$out_default" && r=yes || r=no; assert "disabled sca
 echo "Test 4: repo-security-scan.mjs CLI"
 node "$LIB" >/dev/null 2>&1; assert "no args -> exit 1" 1 "$?"
 node "$LIB" "../etc" >/dev/null 2>&1; assert "bad owner/repo -> exit 1" 1 "$?"
+ln -s "$LIB" "$tmpdir/scan-link.mjs"
+node "$tmpdir/scan-link.mjs" >/dev/null 2>&1; assert "no args through a link -> exit 1" 1 "$?"
 printf '%s' "$(cat "$tmpdir/gh.json" | sed 's#repos/x/evil#repos/o/r#g')" > "$tmpdir/gh-cli.json"
 out4="$(REPO_SCAN_GH_FIXTURE="$tmpdir/gh-cli.json" node "$LIB" o/r 2>/dev/null)"
 assert "CLI flagged repo -> exit 0 (advisory)" 0 "$?"
