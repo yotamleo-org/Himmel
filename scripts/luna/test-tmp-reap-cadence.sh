@@ -100,6 +100,17 @@ run arm
 assert_contains "a drifted row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
 [ "$(rows)" = 1 ] && pass "still one row after a replace" || fail "still one row after a replace"
 assert_contains "the drifted row is rewritten" "17 * * * * " "$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+EXACT_ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+printf '%s\n%s\n' "$EXACT_ROW" "$EXACT_ROW" >"$CSTATE/crontab"
+run arm
+assert_rc "exact row followed by duplicate live row re-arms, rc 0" 0 "$RC"
+assert_contains "exact row followed by duplicate live row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
+[ "$(rows)" = 1 ] && pass "duplicate live row below exact row is collapsed to one" || fail "duplicate live row below exact row is collapsed to one" "$(cat "$CSTATE/crontab")"
+printf '%s\n#%s\n' "$EXACT_ROW" "$EXACT_ROW" >"$CSTATE/crontab"
+run arm
+assert_rc "exact row followed by commented row re-arms, rc 0" 0 "$RC"
+assert_contains "exact row followed by commented row is re-armed" "armed HIMMEL-TmpReap" "$OUT"
+[ "$(rows)" = 1 ] && pass "commented row below exact row is collapsed to one" || fail "commented row below exact row is collapsed to one" "$(cat "$CSTATE/crontab")"
 
 echo "== status =="
 printf '[reap] tmp-reap: reaped 3 dir(s), 0 skipped, 12K considered\n' >"$TMP_REAP_CADENCE_LOG"
