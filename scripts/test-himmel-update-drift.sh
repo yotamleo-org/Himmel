@@ -126,6 +126,7 @@ STUBS="$TMP/cli-stubs"; mkdir -p "$STUBS"
 for t in claude codex npm bun uv sudo crontab systemctl; do
     printf '#!/bin/sh\nexit 0\n' > "$STUBS/$t"; chmod +x "$STUBS/$t"
 done
+printf '#!/bin/sh\necho "9.9.9 (Claude Code)"\n' > "$STUBS/claude"
 git init --bare --quiet "$TMP/hermes-rows.git"
 git -C "$CLONE" -c user.email=t@t.t -c user.name=t commit --quiet --allow-empty -m hermes-rows
 git -C "$CLONE" remote add origin "$TMP/hermes-rows.git"
