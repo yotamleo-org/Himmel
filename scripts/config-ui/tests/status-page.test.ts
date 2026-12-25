@@ -20,6 +20,7 @@ class El {
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   get lastChild() { return this.children.at(-1); }
+  querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
   set textContent(v: string) { this.children = [v]; }
   get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }

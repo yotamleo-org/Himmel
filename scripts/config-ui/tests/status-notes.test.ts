@@ -90,7 +90,7 @@ test("13230: the panel says in words what it could not read, and never that noth
   const partly = bell(needs({ owed: { state: "ok", outsideMissing: true } }));
   expect(failed.all("p")[0].textContent).toBe("This list could not be read. See Fleet health");
   expect(partly.all("p")[0].textContent).toBe("Some places could not be read, so this list may be incomplete. See Fleet health");
-  for (const el of [failed, partly]) expect(el.all("a").map((a) => a.href)).toEqual(["/#/status?health=1"]);
+  for (const el of [failed, partly]) expect(el.all("a").map((a) => a.href)).toEqual(["/#/status?view=breakdown&health=1"]);
   expect(lines(failed)).toHaveLength(1);
   const empty = bell(needs({ owed: { state: "failed" } }));
   for (const el of [bell(null), failed, partly, empty]) expect(el.textContent).not.toContain("Nothing new for you.");
@@ -346,7 +346,7 @@ test("13481: a list that was not read, or not completely, gives one sentence wit
   for (const [owed, words] of rows) {
     const empty = card(needs({ notReady: left, owed }));
     expect(empty.textContent).toBe(words);
-    expect(empty.all("a").map((a) => a.href)).toEqual(["#/status?health=1"]);
+    expect(empty.all("a").map((a) => a.href)).toEqual(["#/status?view=breakdown&health=1"]);
     const held = card(needs({ asks: [ask("o1")], owed }));
     expect(held.all("p")[0].textContent).toBe(words);
     expect(held.all("article")).toHaveLength(1);
