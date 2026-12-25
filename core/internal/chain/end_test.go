@@ -57,6 +57,7 @@ func TestEndAmongShortChecksSignalsOnlyOurOwnNumbers(t *testing.T) {
 			RunEntry(b, second, nil, os.Environ(), 5*time.Second)
 		}
 		watchSignals(t)
+		ending = make(chan struct{})
 		start := time.Now()
 		for range 5 {
 			both()

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	_ "himmel/core/internal/cleangit"
 	"himmel/core/internal/config"
 )
 

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	_ "himmel/core/internal/cleangit"
 	"himmel/core/internal/dispatch"
 )
 
@@ -354,6 +355,9 @@ func TestReportFile(t *testing.T) {
 	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
+	if lines(seen) == nil {
+		t.Error("the check never started")
+	}
 	for _, line := range lines(stopped) {
 		if line == "allow" || strings.HasPrefix(line, "deny") {
 			t.Errorf("a killed program leaves no last line: %q", lines(stopped))
