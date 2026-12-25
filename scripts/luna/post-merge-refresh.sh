@@ -355,9 +355,7 @@ pmr_half_step() {
     if load_is_high; then
         first=$(st_get "$half.defer")
         if [ -z "$first" ]; then first="$now"; st_put "$half.defer" "$now"; fi
-        for t in ${times:-}; do
-            [ "$t" -ge "$first" ] || first="$t"
-        done
+        for t in ${times:-}; do [ "$t" -ge "$first" ] || first="$t"; done
         if [ $((now - first)) -lt "$LOAD_DEFER_MAX_SECS" ]; then pmr_skip "$half" load; return 0; fi
     else
         st_rm "$half.defer"
