@@ -303,7 +303,7 @@ EOF
     first=rest; second=graphql
     if [ "$core" -lt "$floor" ] || [ -z "$CIC_PR_REPO" ]; then first=graphql; second=rest; fi
     if [ "$first" = graphql ] && [ "$floor" -gt 0 ] && ghb_read; then gql="$GHB_REMAINING"; fi
-    if [ "$first" = graphql ] && [ "$gql" -lt "$floor" ]; then
+    if [ "$first" = graphql ] && [ "$gql" -lt "$(ghq_floor graphql)" ]; then
         _cic_budget_wait 0 || return 2
     fi
     if [ "$first" = rest ]; then _cic_fetch_rest; else _cic_fetch_raw; fi
@@ -326,14 +326,14 @@ EOF
 _cic_is_rl() { ghb_is_rate_limited "${1:-}"; }
 
 _cic_budget_wait() {
-    local force="${1:-0}" floor="${CHECK_CI_API_FLOOR:-300}" jmax="${GH_BUDGET_JITTER_MAX:-15}"
+    local force="${1:-0}" floor api_floor="${CHECK_CI_API_FLOOR:-300}" jmax="${GH_BUDGET_JITTER_MAX:-15}"
     local out core_rem core_reset gql_rem gql_reset reset now wait_s jitter human max="${CIC_MAX_WAIT:-0}"
     local bucket=graphql rem bucket_reset rc
     local sleeper="${CIC_SLEEP_CMD:-sleep}"
-    case "$floor" in ''|*[!0-9]*) floor=300 ;; esac
+    case "$api_floor" in ''|*[!0-9]*) api_floor=300 ;; esac
     case "$jmax" in ''|*[!0-9]*) jmax=15 ;; esac
     case "$max" in ''|*[!0-9]*) max=0 ;; esac
-    [ "$floor" -eq 0 ] && [ "$force" != 1 ] && return 0
+    [ "$api_floor" -eq 0 ] && [ "$force" != 1 ] && return 0
     if [ -n "$CIC_RUN_ID" ] && [ "${CIC_DEADLINE:-0}" -gt 0 ]; then
         max=$((CIC_DEADLINE - SECONDS))
         if [ "$max" -le 0 ]; then CIC_ERR="run budget deadline exhausted"; CIC_DEADLINE_HIT=1; return 2; fi
@@ -366,6 +366,7 @@ _cic_budget_wait() {
     reset=0
     rem="$gql_rem"; bucket_reset="$gql_reset"
     if [ -n "$CIC_RUN_ID" ]; then bucket=core; rem="$core_rem"; bucket_reset="$core_reset"; fi
+    floor=$(ghq_floor "$bucket")
     if [ "$rem" -lt "$floor" ] && [ "$bucket_reset" -gt "$reset" ]; then reset=$bucket_reset; fi
     if [ "$reset" -eq 0 ]; then
         [ "$force" = 1 ] || return 0

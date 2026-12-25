@@ -366,7 +366,6 @@ test("a credentials directory never serves the login either", () => {
 });
 
 const PUBLIC = join(import.meta.dir, "../public");
-const settle = () => new Promise((r) => setTimeout(r, 120));
 const until = async (seen: () => boolean, ms = 5000) => { for (const end = Date.now() + ms; !seen() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10)); };
 const NAME = "JIRA_API_TOKEN";
 
@@ -376,29 +375,31 @@ function browser(base: string, lagMode = 0) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
   const real = globalThis.fetch;
+  let open = 0, opened = 0;
   const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token"]);
   const fetchStub = async (url: string, init: { headers?: Record<string, string>; body?: unknown } = {}) => {
     const path = String(url).split("?")[0];
     spy.urls.push(String(url));
     if (init.body !== undefined) spy.bodies.push({ url: path, body: String(init.body) });
     if (!answered.has(path)) return new Promise<Response>(() => {});
-    const r = await real(base + url, { ...init, headers: { ...init.headers, origin: base, ...(jar ? { cookie: jar } : {}) } });
-    if (path === "/api/mode" && lagMode) await new Promise((res) => setTimeout(res, lagMode));
-    const set = r.headers.get("set-cookie");
-    if (set) jar = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
-    return r;
+    const awaited = !(path === "/api/mode" && lagMode);
+    if (awaited) { open++; opened++; }
+    try {
+      const r = await real(base + url, { ...init, headers: { ...init.headers, origin: base, ...(jar ? { cookie: jar } : {}) } });
+      if (path === "/api/mode" && lagMode) await new Promise((res) => setTimeout(res, lagMode));
+      const set = r.headers.get("set-cookie");
+      if (set) jar = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
+      return new Response((await r.text()) || null, r);
+    } finally { if (awaited) open--; }
   };
-  return { spy, fetchStub, hasSession: () => jar !== "" };
+  const quiet = async () => {
+    let calm = 0, last = -1;
+    await until(() => { calm = open === 0 && opened === last ? calm + 1 : 0; last = opened; return calm >= 5; });
+  };
+  return { spy, fetchStub, quiet, hasSession: () => jar !== "" };
 }
 
-const GLOBALS = ["document", "location", "history", "fetch", "addEventListener", "localStorage", "sessionStorage", "console", "FormData"] as const;
-async function withGlobals(over: Record<string, unknown>, run: () => Promise<void>) {
-  const g = globalThis as Record<string, unknown>;
-  const names = [...GLOBALS, ...Object.keys(over)];
-  const saved = Object.fromEntries(names.map((n) => [n, g[n]]));
-  Object.assign(g, over);
-  try { await run(); } finally { for (const n of names) { if (saved[n] === undefined) delete g[n]; else g[n] = saved[n]; } }
-}
+const runPage = (src: string, names: Record<string, unknown>) => void new Function(...Object.keys(names), src)(...Object.values(names));
 const recorder = (spy: Spy) => ({
   localStorage: { setItem: (k: string, v: string) => spy.store.push(`${k}=${v}`) },
   sessionStorage: { getItem: (k: string) => spy.tabStorage.get(k) ?? null, removeItem: (k: string) => void spy.tabStorage.delete(k), setItem: (k: string, v: string) => { spy.tabStorage.set(k, v); spy.store.push(`${k}=${v}`); } },
@@ -409,7 +410,7 @@ const DATA_STUBS: Record<string, unknown> = {
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
   togglePin: () => ({ pins: [], msg: "" }), parseWorkflowRoute: () => null, apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
-  healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p,
+  healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 
 async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
@@ -437,13 +438,11 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
     ...stubs, ...recorder(b.spy), MutationObserver: class { observe() {} }, document: doc, fetch: b.fetchStub, addEventListener() {}, location: loc,
     history: { replaceState: (_a: unknown, _b: unknown, u: string) => { b.spy.history.push(u); loc.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } },
   };
-  await withGlobals(over, async () => {
-    new Function("setInterval", src)(() => 0);
-    await settle();
-    await run({
-      main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false,
-      fire: (type, target) => { let prevented = false; for (const h of handlers[type] ?? []) h({ target, preventDefault() { prevented = true; }, stopPropagation() {} }); return prevented; },
-    });
+  runPage(src, { ...over, setInterval: () => 0 });
+  await b.quiet();
+  await run({
+    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false,
+    fire: (type, target) => { let prevented = false; for (const h of handlers[type] ?? []) h({ target, preventDefault() { prevented = true; }, stopPropagation() {} }); return prevented; },
   });
 }
 
@@ -461,10 +460,8 @@ async function logIn(b: ReturnType<typeof browser>, search: string, user: string
   const status = { textContent: "" };
   class Form { get(k: string) { return k === "user" ? user : password; } }
   const over = { ...recorder(b.spy), FormData: Form, fetch: b.fetchStub, document: { getElementById: (id: string) => (id === "login" ? form : status) }, location: { search, origin: "http://127.0.0.1", replace: (u: string) => b.spy.replaced.push(u) } };
-  await withGlobals(over, async () => {
-    new Function(readFileSync(join(PUBLIC, "login.js"), "utf8"))();
-    await submit({ preventDefault() {} });
-  });
+  runPage(readFileSync(join(PUBLIC, "login.js"), "utf8"), over);
+  await submit({ preventDefault() {} });
   return status.textContent;
 }
 
@@ -478,7 +475,7 @@ function walk() {
     await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
       const ev = saveEvent(typed);
       p.fire("submit", ev.target);
-      await settle();
+      await b.quiet();
       refused = p.main(); refusedTop = p.top(); cleared = ev.input.value === "";
     });
     const href = /href="(\/login[^"]*)"/.exec(refused)?.[1] ?? "";
@@ -487,7 +484,7 @@ function walk() {
     await onPage(b, "#/config", async (p) => {
       backTop = p.top();
       p.fire("submit", saveEvent(typed).target);
-      await settle();
+      await b.quiet();
       backMain = p.main();
     });
     const envFile = join(dirname(s.home), "root", ".env");
@@ -539,7 +536,7 @@ test("a read-only UI refuses every write, login and logout included, so its head
   const s = boot({ noIdle: true, readOnly: true });
   const b = browser(s.base);
   await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
-    await settle();
+    await b.quiet();
     expect(p.readOnly()).toBe(true);
     expect(p.top()).not.toContain("login");
     expect(p.top()).not.toContain('data-act="logout"');
@@ -560,7 +557,7 @@ test("the header shows the login state: Log in while out, Log out while in, and 
   await onPage(b, "#/config", async (p) => {
     expect(p.top()).toContain('data-act="logout"');
     p.fire("click", clickEvent("logout"));
-    await settle();
+    await b.quiet();
     expect(b.hasSession()).toBe(false);
     expect(p.top()).toContain("not logged in");
     expect(p.top()).not.toContain('data-act="logout"');
@@ -579,7 +576,7 @@ test("a save refused with 401 (the session ended after the page loaded) offers L
     s.advance(60 * 60 * 1000 + 1);
     const ev = saveEvent("e2e-canary-" + randomBytes(8).toString("hex"));
     p.fire("submit", ev.target);
-    await settle();
+    await b.quiet();
     expect(ev.input.value).toBe("");
     expect(p.main()).toContain("what you typed was cleared");
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=%2F%23%2Fconfig"[^>]*>Log in<\/a>/);
@@ -621,7 +618,7 @@ test("a token-less tab with no session says to log in, and never names the termi
   const less = browser(s.base);
   await onPage(less, "#/config", async (p) => {
     expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
-    await settle();
+    await less.quiet();
     expect(p.status()).toContain("log in");
     expect(p.status()).not.toContain("himmelctl ui");
     expect(p.fire("auxclick", linkEvent("/agui/#t="))).toBe(true);
@@ -676,7 +673,7 @@ test("a token-less tab whose session began after it loaded gets a token on the F
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
-    await settle();
+    await b.quiet();
     expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}`]);
   });
 });
@@ -688,13 +685,13 @@ test("Log out drops the tab's kept token: a reload then holds none, and the Flee
   await onPage(b, "#/config", async (p) => {
     expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
     p.fire("click", clickEvent("logout"));
-    await settle();
+    await b.quiet();
     expect(b.hasSession()).toBe(false);
     expect([...b.spy.tabStorage.values()]).toEqual([]);
   });
   await onPage(b, "#/config", async (p) => {
     expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(true);
-    await settle();
+    await b.quiet();
     expect(p.status()).toContain("log in");
     expect(b.spy.went).toEqual([]);
   });
@@ -706,7 +703,7 @@ test("a Fleet link that names a run keeps it when the tab's token is put in the 
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
     expect(p.fire("click", linkEvent("/agui/#t=&run=r-1"))).toBe(true);
-    await settle();
+    await b.quiet();
     expect(b.spy.went).toEqual([`/agui/#t=${TOKEN}&run=r-1`]);
   });
 });
@@ -716,7 +713,7 @@ test("a read-only server with no token: a refused save is a plain 403 and the ro
   const b = browser(s.base);
   await onPage(b, "#/config", async (p) => {
     p.fire("submit", saveEvent("a-value").target);
-    await settle();
+    await b.quiet();
     expect(p.main()).toContain("(403)");
     expect(p.main()).not.toContain("/login");
     expect(p.main()).not.toContain("log in to save");
@@ -739,7 +736,7 @@ test("a remove refused for want of a session offers Log in and leaves the plante
   const b = browser(s.base);
   await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
     p.fire("click", removeEvent());
-    await settle();
+    await b.quiet();
     expect(p.main()).toContain("log in to remove a secret; nothing was removed");
     expect(p.main()).not.toContain("log in to save");
     expect(p.main()).not.toContain("what you typed was cleared");
@@ -749,7 +746,7 @@ test("a remove refused for want of a session offers Log in and leaves the plante
   await logIn(b, "", USER, s.password);
   await onPage(b, "#/config", async (p) => {
     p.fire("click", removeEvent());
-    await settle();
+    await b.quiet();
     expect(p.main()).toContain(">removed<");
   });
   expect(readFileSync(envFile, "utf8")).not.toContain(planted);
@@ -760,11 +757,11 @@ test("a local-window server (where a login cannot exist) never offers Log in on 
   const b = browser(s.base);
   await onPage(b, "#t=wrong-token&page=config", async (p) => {
     p.fire("submit", saveEvent("a-value").target);
-    await settle();
+    await b.quiet();
     expect(p.main()).not.toContain("Log in");
     expect(p.main()).not.toContain("/login");
     p.fire("click", removeEvent());
-    await settle();
+    await b.quiet();
     expect(p.main()).not.toContain("Log in");
     expect(p.main()).not.toContain("/login");
   });
@@ -779,11 +776,27 @@ test("a tab holding a stale launch token, with a login configured, still offers 
     expect(p.top()).not.toContain("not logged in");
     s.advance(60 * 60 * 1000 + 1);
     p.fire("submit", saveEvent("a-value").target);
-    await settle();
+    await b.quiet();
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
     expect(p.top()).toContain("not logged in");
     p.fire("submit", saveEvent("a-value").target);
-    await settle();
+    await b.quiet();
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);
   });
+});
+
+test("a page run still open when the next one starts leaves the real globals in place", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const names = ["fetch", "document", "location", "console"];
+  const real = names.map((n) => g[n]);
+  const hold = () => { let end!: () => void; const held = new Promise<void>((r) => (end = r)); return { held, end }; };
+  const a = hold(), z = hold();
+  const s = boot({ noIdle: true });
+  const first = onPage(browser(s.base), "#/config", () => a.held);
+  const second = onPage(browser(s.base), "#/config", () => z.held);
+  a.end();
+  await first;
+  z.end();
+  await second;
+  names.forEach((n, i) => expect(g[n] === real[i], n).toBe(true));
 });

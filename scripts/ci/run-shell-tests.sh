@@ -211,7 +211,7 @@ for _rst_a in "$@"; do
   if [ "$_rst_skip" -eq 1 ]; then _rst_skip=0; continue; fi
   case "$_rst_a" in
     --) break ;;
-    --list) _rst_list_mode=1; break ;;
+    --list|--print-jobs) _rst_list_mode=1; break ;;
     --skip-extra|--changed-since|--pr|--impacted|--only-list|--shard) _rst_skip=1 ;;
   esac
 done
@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-f].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-f].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -1474,6 +1474,7 @@ suite_lock_release() {
 }
 
 list_only=0
+print_jobs=0
 classify=0
 scan_repo_of_script=0
 scan=""
@@ -1496,6 +1497,10 @@ while [ "$#" -gt 0 ]; do
     --classify)
       list_only=1
       classify=1
+      shift
+      ;;
+    --print-jobs)
+      print_jobs=1
       shift
       ;;
     --skip-extra)
@@ -1573,6 +1578,7 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+[ "$print_jobs" -eq 0 ] || exec 6>&1 1>&2
 
 if [ "$scan_repo_of_script" -eq 0 ] && [ -n "$caller_top" ]; then
   _script_top=$(cd "$REPO_ROOT" && pwd -P)
@@ -2446,6 +2452,33 @@ _suite_parallel_denied() {
   done <<< "$parallel_deny"
   return 1
 }
+_suite_jobs_decide() {
+  if [ -n "${SUITE_JOBS:-}" ]; then
+    suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
+  elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
+    suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
+    suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
+    [ "$suite_jobs" -le 4 ] || suite_jobs=4
+  elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
+    suite_jobs=2
+    [ "$_ncpu" -lt 16 ] || suite_jobs=4
+  else
+    suite_jobs=1
+  fi
+  _deny_unknown=0
+  if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
+    _deny_unknown=1
+    if [ "$suite_jobs" -gt 1 ]; then
+      printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
+      suite_jobs=1
+    fi
+  fi
+}
+if [ "$print_jobs" -eq 1 ]; then
+  _suite_jobs_decide
+  printf '%s\n' "$suite_jobs" >&6
+  exit
+fi
 shard_assignment=""
 shard_binpack=0
 _shard_nl=$'\n'
@@ -2735,26 +2768,7 @@ if [ "$list_only" -eq 0 ]; then
   fi
 fi
 
-if [ -n "${SUITE_JOBS:-}" ]; then
-  suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
-elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
-  suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
-  suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
-  [ "$suite_jobs" -le 4 ] || suite_jobs=4
-elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
-  suite_jobs=2
-  [ "$_ncpu" -lt 16 ] || suite_jobs=4
-else
-  suite_jobs=1
-fi
-_deny_unknown=0
-if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
-  _deny_unknown=1
-  if [ "$suite_jobs" -gt 1 ]; then
-    printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
-    suite_jobs=1
-  fi
-fi
+_suite_jobs_decide
 _suites_longest_first() {
   [ -n "$1" ] || return 0
   local _sorted
@@ -2868,6 +2882,7 @@ _suite_attempts() {
       suite_tmp=''
     fi
   fi
+  [ -n "$suite_tmp" ] || printf '[NOT-STARTED] %s\n' "$suite"
   _lane_term_pending=0
   if [ -n "${_lane_live:-}" ]; then
     trap '_lane_term_pending=1' TERM
@@ -3161,6 +3176,9 @@ ${suite_key#"$manifest_root"/}
       failed_suites="${failed_suites}  ${suite} (rc=${rc})
 "
       printf '[FAIL] %s (rc=%s, %ss)\n' "$suite" "$rc" "$dur"
+      if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
+        printf '[RED-SKIP] %s\n' "$suite"
+      fi
       echo '----- last 100 lines -----'
     fi
     tail -n 100 "$log" | sed 's/^/    /'

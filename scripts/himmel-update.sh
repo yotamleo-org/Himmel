@@ -1406,7 +1406,7 @@ sync_t3_providers() {
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
-        0:*"home is still stale after refresh"*)
+        [05]:*"home is still stale after refresh"*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
             return 1 ;;
         0:*": home refreshed"*"(no change)"*)
@@ -1415,6 +1415,8 @@ sync_t3_providers() {
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
             STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
+        5:*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="$(printf '%s\n' "$out" | sed -n 's/^provider-instances: \(.* waits\{0,1\}, because .*\)$/\1/p')" ;;
         3:*)
             STATUS_t3_providers="failed"; DETAIL_t3_providers="refused: an instance names a bypass flag; nothing written"
             return 1 ;;
@@ -3754,11 +3756,11 @@ function emit(s, c) {
 function classify(s,   l, p) {
     rtn = 0
     if (s ~ /^[ \t]*$/) return "B"
-    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|incomplete|needs-reconcile|not-attempted)( |$)/) {
+    if (s ~ /^    [a-z_0-9]+ +(up-to-date|updated|skipped|failed|pending|waiting|incomplete|needs-reconcile|not-attempted)( |$)/) {
         split(s, p, " ")
         if (p[2] == "failed") return "R"
         if (p[2] == "updated") return "G"
-        if (p[2] == "pending" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
+        if (p[2] == "pending" || p[2] == "waiting" || p[2] == "incomplete" || p[2] == "needs-reconcile") return "Y"
         return "D"
     }
     l = tolower(s)
@@ -4278,6 +4280,34 @@ report_dependency_readiness() {
     return 0
 }
 
+CODEX_HOOKS_UNAPPROVED=0
+check_codex_hook_trust() {
+    local probe="$ROOT/scripts/codex/hook-trust-probe.mjs" out="" rc=0 why=""
+    if [ ! -f "$probe" ] || ! command -v node >/dev/null 2>&1; then
+        why="node or scripts/codex/hook-trust-probe.mjs is missing"
+    else
+        out="$(node "$probe" "$ROOT" 2>/dev/null)" || rc=$?
+        [ "$rc" -ne 10 ] || CODEX_HOOKS_UNAPPROVED="$(printf '%s\n' "$out" | grep -c '^off' || true)"
+        why="$(printf '%s\n' "$out" | awk -F '\t' '$1 == "unchecked" {print $2; exit}')"
+        if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep '^trusted' >/dev/null; then return 0; fi
+        [ -n "$why" ] || [ "$rc" -eq 10 ] || why="the probe gave no result (exit $rc)"
+    fi
+    [ -n "$why" ] || return 0
+    echo ""
+    echo "==> attention: codex hook approval"
+    echo "    WARNING: codex hook approval not checked: $why"
+}
+
+report_codex_hook_trust() {
+    local primary
+    [ "$CODEX_HOOKS_UNAPPROVED" -gt 0 ] || return 0
+    primary="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && primary="${primary%/.git}" || primary="$ROOT"
+    echo ""
+    echo "==> attention: codex hook approval"
+    echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve."
+}
+
 # ─── bus state directories ────────────────────────────────────
 # himmel-bus's store.busRoot() creates $XDG_STATE_HOME/himmel and himmel/bus on
 # first use; this is the belt-and-braces so a station has the
@@ -4340,7 +4370,9 @@ gap_audit_offer_safe() {
 
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
+    check_codex_hook_trust
     report_session_restart_required
+    report_codex_hook_trust
     exit 1
 fi
 
@@ -4368,5 +4400,7 @@ case "$STATUS_luna_template" in
         ;;
 esac
 gap_audit_offer_safe
+check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
+report_codex_hook_trust

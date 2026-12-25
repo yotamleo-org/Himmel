@@ -58,11 +58,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
   (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
-- **Lock/succession model-check evidence is optional, never a replacement judge**:
-  before judging a PR touching `queue-lock.sh` or
-  `chief-kit/succession-tracker.sh`, the chief assigns an isolated worker or
+- **Model-check evidence is optional, never a replacement judge**:
+  before judging a PR touching a source of a model in
+  `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
-  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <queue-lock|succession-tracker> <absolute-model.tla> <absolute-view.mjs>`.
+  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
   needed for fidelity review, not the compiler execution transcript. Keep
@@ -172,7 +174,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
   with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
   flips its own NO-GO). It works only when that NO-GO was written with `--cause ci`,
-  `--cause outside-code` or `--cause authority`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  `--cause outside-code`, `--cause authority` or `--cause thin-question` (the judge lacked material to rule); a `defect`
+  NO-GO, or one with no cause, stands until a new head, and the
   generator refuses the key. For an `authority` NO-GO (its only blocker was a ruling the operator has since given), the
   spec also carries `ruling`: the decision id, as a whole number, of a row `rulings-in-force.jsonl` holds; the generator
   renders it as `--ruling <id>` and the GO's evidence says why that ruling settles the blocker. A `ruling` with no

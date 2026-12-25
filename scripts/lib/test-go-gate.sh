@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash extended-analysis=false
+# shellcheck shell=bash extended-analysis=false disable=SC2030,SC2031
 # scripts/lib/test-go-gate.sh -- fixture test for scripts/lib/go-gate.sh's
 # chief_worker() predicate.
 #
@@ -53,6 +53,7 @@ SPELLINGS='
 " 1 "|1
 "2"|1
 "anything"|1
+"t3"|1
 '
 
 unset -f chief_worker go_gate 2>/dev/null || true
@@ -171,7 +172,11 @@ IFS="$old_ifs"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY 2>/dev/null || true
 GROOT="$ROOT/g4"
 mkdir -p "$GROOT/.locks/go"
+GANCHOR="$ROOT/g4-anchor"; mkdir -p "$GANCHOR/scripts/lib"
+git -C "$GANCHOR" init -q
+git -C "$GANCHOR" remote add origin https://github.com/o/r.git
 gate() {
+    local -x USER_SLUG=u HIMMEL_REPO="$GANCHOR"
     bash -c 'unset -f go_gate 2>/dev/null || true; . "$1"; go_gate "$2" "$3" "$4" "$5"' _ "$GO_GATE_SRC" "$1" "$2" "$GROOT" "${3:-o/r}"
 }
 
@@ -1705,6 +1710,269 @@ rh_nogo own-ticket-plain 0 "$(rh_row 1797 in-force "$TK_OWN")"
 rh_nogo superseded 1 "$(rh_row 1797 'superseded-by 1800' "$DISP")"
 rh_nogo other-ticket 1 "$(rh_row 1797 in-force "$DISP_OTHER")"
 rh_nogo ticketless 1 "$(rh_row 1797 in-force '')"
+exit "$FAIL"
+) || FAIL=1
+
+(
+FAIL=0
+unset -f go_stop_file go_pr_hold pr_class pr_files trust_path_check
+# shellcheck source=/dev/null
+. "$GO_GATE_SRC"
+
+SFH="$ROOT/sf-home"; SFD="$SFH/.himmel/state/cp"; mkdir -p "$SFD"
+sf() { HOME="$SFH" go_stop_file "$@"; }
+rc=0; out=$(sf merge pr-7) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "sf1: no entry is not rc 1 (rc=$rc out=$out)"
+: > "$SFD/off.merge"
+[ "$(sf merge pr-7)" = "$SFD/off.merge" ] || fail "sf1: a file does not stop"
+rm -f "$SFD/off.merge"; mkdir "$SFD/off.pr-7"
+[ "$(sf merge pr-7)" = "$SFD/off.pr-7" ] || fail "sf1: a directory does not stop"
+rc=0; sf merge pr-8 >/dev/null || rc=$?
+[ "$rc" -eq 1 ] || fail "sf1: another PR's stop file stopped pr-8 (rc=$rc)"
+rmdir "$SFD/off.pr-7"; ln -s "$SFD/nowhere" "$SFD/off.tests"
+[ "$(sf tests)" = "$SFD/off.tests" ] || fail "sf1: a dangling link does not stop"
+rm -f "$SFD/off.tests"; : > "$SFD/off.merge"; chmod 000 "$SFH/.himmel/state"
+rc=0; out=$(sf merge pr-7) || rc=$?
+chmod 700 "$SFH/.himmel/state"; rm -f "$SFD/off.merge"
+case "$rc:$out" in "0:$SFH/.himmel/state cannot be searched") ;; *) fail "sf2: an unsearchable parent hides a stop file (rc=$rc out=$out)" ;; esac
+
+PH="$ROOT/ph"; mkdir -p "$PH"
+cat > "$PH/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${PH_TITLE-fix(x): ACME-1 thing}"
+EOF
+cat > "$PH/jira" <<'EOF'
+#!/usr/bin/env bash
+[ -z "${PH_JIRA_FAIL:-}" ] || exit 1
+[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
+printf '%s\tTask\tx\n' "$2"
+printf 'Labels: %s\n' "${PH_LABELS:-}"
+EOF
+chmod +x "$PH/gh" "$PH/jira"
+ph_doc() { printf '# chief\n\n## Live state\n%s\n\n## Results\n- merge-hold: all\n' "$1" > "$PH/doc.md"; }
+ph() { GH="$PH/gh" JIRA_CMD="$PH/jira" go_pr_hold o/r 7 "$PH" "${1:-$PH/doc.md}"; }
+ph_held() { local rc=0 out; out=$(ph "${3:-}") || rc=$?; case "$rc:$out" in "0:"*"$2"*) ;; *) fail "ph1: $1 (rc=$rc out=$out)" ;; esac; }
+ph_doc ''
+rc=0; out=$(ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a clear PR reads as held, or a merge-hold outside Live state counts (rc=$rc out=$out)"
+for l in held operator-gated operator-decision operator operator-present; do
+    PH_LABELS="ux, $l" ph_held "the label $l" "carries the label $l"
+done
+for t in 7 '#7' ACME-1 all; do
+    ph_doc "- merge-hold: 3, $t"
+    ph_held "merge-hold: $t" "Live state holds"
+done
+ph_doc ''
+PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
+PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
+PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
+ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
+
+PC="$ROOT/pc"; mkdir -p "$PC/anchor" "$PC/bin"
+cat > "$PC/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+path="$2"; jqx=""
+while [ $# -gt 0 ]; do [ "$1" != --jq ] || jqx="$2"; shift; done
+case "$path" in
+    */contents/scripts/ci/ci-trust-paths.txt\?*)
+        case "${PC_LIST:-ok}" in
+            fail) echo "HTTP 502" >&2; exit 1 ;;
+            404) echo "HTTP 404" >&2; exit 1 ;;
+            *) echo '^trust/' ;;
+        esac ;;
+    */contents/.claude/settings.json\?*) echo "HTTP 404" >&2; exit 1 ;;
+    */pulls/5/files) jq -r "$jqx" "$PC_FILES" ;;
+    */pulls/5) printf '{"head":{"sha":"%s"},"changed_files":%s}' "${PC_HEAD:-$PC_SHA}" "${PC_COUNT:-$(jq length "$PC_FILES")}" | jq -r "$jqx" ;;
+    *) exit 91 ;;
+esac
+STUB
+chmod +x "$PC/bin/gh"
+pcg() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@t "$@"; }
+pcg -C "$PC/anchor" init -q -b main
+pcg -C "$PC/anchor" commit -q --allow-empty -m one
+pcg clone -q --bare "$PC/anchor" "$PC/origin.git"
+pcg -C "$PC/anchor" remote add origin https://github.com/o/r
+pcg -C "$PC/anchor" config url."$PC/origin.git".insteadOf https://github.com/o/r
+export PC_SHA="$PINSHA" PC_FILES="$PC/files.json"
+pc_files() { printf '%s\n' "$@" | jq -R 'split(" ") | {filename: .[0]} + (if .[1] then {previous_filename: .[1]} else {} end)' | jq -s . > "$PC_FILES"; }
+pc() {
+    local want="$1" lbl="$2" rc=0 out
+    shift 2
+    pc_files "$@"
+    out=$(GH="$PC/bin/gh" pr_class "${PC_NWO:-o/r}" 5 "$PC_SHA" main "$PC/anchor") || rc=$?
+    [ "$rc:$out" = "$want" ] || fail "pc1: $lbl (want $want got $rc:$out)"
+}
+pc 0:tests "a test- name" scripts/x/test-y.sh
+pc 0:tests "each test rule" scripts/x/test_y.py scripts/test/a scripts/tests/b lib/fixtures/c scripts/evidence/drivers/h/1.sh web/a.test.ts
+pc 0:code "a plain script beside a test" scripts/x/test-y.sh scripts/x/a.sh
+pc 0:code "a docs file named test-x.md" docs/test-x.md
+pc 0:code "a .md outside docs" README.md
+pc 0:code "a test renamed from a code path" "scripts/tests/a scripts/a"
+PC_COUNT=2 pc 1: "a short listing" scripts/tests/a
+PC_HEAD=$OTHERSHA pc 1: "a moved head" scripts/tests/a
+pc 0:trust "a trust path, tests or not" trust/test-a
+PC_LIST=fail pc 1: "an unreadable trust list" scripts/tests/a
+PC_LIST=404 PC_NWO=other/repo pc 0:trust "not-adopted" scripts/tests/a
+pcg -C "$PC/anchor" commit -q --allow-empty -m two
+pcg -C "$PC/anchor" push -q origin main
+pcg -C "$PC/anchor" reset -q --hard HEAD~1
+pc 0:trust "a trust hit with a stale anchor (the anchor refusal)" trust/a
+exit "$FAIL"
+) || FAIL=1
+
+(
+export HOME="$PINHOME" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset HIMMEL_REPO HANDOVER_DIR 2>/dev/null || true
+LN_H="$ROOT/ng-harness"; LN_G="$ROOT/ng-root"
+mkdir -p "$LN_H/scripts/lib" "$LN_G/.locks/go"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG
+ngit() { git -C "$LN_H" -c user.name=t -c user.email=t@t "$@"; }
+ngit init -q
+ngit remote add origin https://github.com/o/r.git
+ngit commit -q --allow-empty -m one; OLD=$(ngit rev-parse HEAD)
+ngit commit -q --allow-empty -m two; NH=$(ngit rev-parse HEAD)
+ngit commit -q --allow-empty -m three; NEWER=$(ngit rev-parse HEAD)
+export HIMMEL_REPO="$LN_H"
+HSCOPE=u/ng-harness
+ng_go() { printf 'pr=%s\nhead=%s\nmac=%s\n' "$1" "$2" "$(pin_mac go_mac "$1" "$2" "${3:-o/r}")" > "$LN_G/.locks/go/$1.$2"; }
+# shellcheck disable=SC2016
+ng_rec() {
+    local scope=$1 q=$2 v=$3 head=$4 pr=$5 at=$6 extra=${7:-} f
+    f="$LN_G/$scope/verdicts/$q/judge-$q.md"
+    mkdir -p "${f%/*}"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$q" "$at" "$v" "$head" "$pr" > "$f"
+    [ -z "$extra" ] || printf '%s\n' "$extra" >> "$f"
+    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4" < "$5"' _ "$GO_GATE_SRC" "$scope" "$q" "judge-$q" "$f")" >> "$f"
+}
+ng_reset() { rm -r "$LN_G"; mkdir -p "$LN_G/.locks/go"; ng_go 7 "$NH"; }
+FOREIGN=2222222222222222222222222222222222222222
+ng_run() {
+    local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}" head="${NG_HEAD:-$NH}"
+    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
+}
+allowed() { ng_run; { [ "$rc" -eq 0 ] && [ -z "$out" ]; } || fail "$1 (rc=$rc): $out"; }
+refused() { ng_run; case "$rc:$out" in "2:"*"$2"*) ;; *) fail "$1 (rc=$rc): $out" ;; esac; }
+T1=2026-01-01T00:00:00Z; T2=2026-01-02T00:00:00Z
+NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE=''
+
+ng_reset
+allowed "10b: a GO with no verdicts was not allowed with empty stdout"
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10a: a NO-GO after the GO did not refuse and name the verdict" "verdict K holds a NO-GO"
+NG_PRE='go_head_nogo() { return 0; }; export -f go_head_nogo'
+refused "10h: an exported go_head_nogo of the caller was trusted" "verdict K holds a NO-GO"
+NG_PRE=''
+
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: ci"
+ng_rec "$HSCOPE" K2 GO "$NH" 7 "$T2" "supersedes: K/judge-K:$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$GO_GATE_SRC" "$LN_G/$HSCOPE/verdicts/K/judge-K.md")"
+mv "$LN_G/$HSCOPE/verdicts/K2/judge-K2.md" "$ROOT/ng-k2"
+refused "10c: baseline, the NO-GO alone did not refuse" "NO-GO"
+mkdir -p "$LN_G/$HSCOPE/verdicts/K2"; mv "$ROOT/ng-k2" "$LN_G/$HSCOPE/verdicts/K2/judge-K2.md"
+allowed "10c: a NO-GO a newer signed GO names still refused"
+
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
+allowed "10d: a NO-GO at an older ancestor head refused (merge-on-green allows it)"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$NEWER" 7 "$T1" "nogo-cause: defect"
+refused "10d: a NO-GO at a descendant head did not refuse" "at or after"
+
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$NH" 8 "$T1" "nogo-cause: defect"
+allowed "10e: another pull request's NO-GO refused"
+
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+mkdir "$LN_G/$HSCOPE/verdicts/K/judge-bad.md"
+refused "10f: a record that cannot be read did not refuse" "cannot"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "NOTE: 10f chmod-000 folder row not run as root (root reads a mode-000 folder); the directory-as-record row above covers the unreadable refusal"
+else
+    ng_reset; mkdir -p "$LN_G/$HSCOPE/verdicts/K"; chmod 000 "$LN_G/$HSCOPE/verdicts"
+    refused "10f: an unreadable verdict folder did not refuse" "cannot"
+    chmod 700 "$LN_G/$HSCOPE/verdicts"
+fi
+ng_reset
+NGL="$ROOT/ng-lib"; mkdir -p "$NGL"; cp -R "$(dirname "$GO_GATE_SRC")/." "$NGL/"; rm "$NGL/go-head-nogo.sh"
+NG_LIB="$NGL/go-gate.sh"
+mkdir -p "$LN_G/$HSCOPE/verdicts"
+allowed "10f: a library folder without go-head-nogo.sh refused a valid GO"
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10f: a library folder without go-head-nogo.sh missed the late NO-GO" "verdict K holds a NO-GO"
+NG_LIB=''
+cdp=$(cd "$ROOT" && CDPATH="$ROOT" bash -c '. ng-lib/go-gate.sh; printf %s "$_GO_GATE_DIR"')
+[ "$cdp" = "$(cd "$NGL" && pwd -P)" ] || fail "10k: CDPATH changed the library folder: $cdp"
+ng_reset
+NG_NWO=a/b/c; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" a/b/c
+allowed "10f: a handover root with no verdict folder needed a scope"
+mkdir -p "$LN_G/$HSCOPE/verdicts"
+NG_PRE='git() { case "$*" in *--get-regexp*) return 128 ;; esac; command git "$@"; }'
+refused "10l: a failed read of the remotes did not refuse" "remotes of"
+NG_PRE=''
+refused "10f: an unresolved verdict scope did not refuse" "scope for a/b/c"
+NG_NWO=''; NG_HEAD=''
+ng_reset
+ngit remote remove origin
+allowed "10f: a handover root with no verdict folder needed an origin"
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10f: an anchor with no origin and verdicts did not refuse" "origin of"
+ngit remote add origin https://github.com/o/r.git
+
+ng_reset
+ngit remote add upstream https://github.com/up/repo.git
+NG_NWO=up/repo; ng_go 7 "$NH" up/repo
+allowed "10g: a handover root with no verdict folder needed to tell himmel apart"
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10g: a non-origin remote of the harness was taken for an adopted repository" "not its origin"
+NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" up/repo
+# shellcheck disable=SC2016
+NG_PRE='tr() { local i; i=$(cat); case $i in *remote.*) return 1 ;; esac; printf %s "$i" | command tr "$@"; }'
+refused "10m: a failed lower-casing of the remotes did not refuse" "cannot be lower-cased"
+printf '[remote "origin"]\n\turl = https://github.com/o/r.git\n' > "$ROOT/ng-gitconfig"
+NG_PRE="export GIT_CONFIG='$ROOT/ng-gitconfig'"
+refused "10n: a caller's GIT_CONFIG hid a non-origin remote of the harness" "not its origin"
+NG_HEAD='' NG_PRE=''
+ngit remote remove upstream
+ng_go 7 "$NH" up/repo
+mkdir "$ROOT/ng-objects"
+NG_PRE="export GIT_OBJECT_DIRECTORY='$ROOT/ng-objects'"
+refused "10o: a caller's GIT_OBJECT_DIRECTORY hid the harness head" "the head is a commit there"
+NG_PRE='' NG_NWO=''
+
+ng_reset
+NG_NWO=acme/widget; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" acme/widget
+ng_rec "$HSCOPE" K NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
+allowed "10g: himmel's NO-GO refused an adopted repository's merge"
+ng_rec u/acme--widget A NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
+refused "10g: an adopted repository's own NO-GO did not refuse" "verdict A holds a NO-GO"
+NG_NWO=''; NG_HEAD=''
+
+ng_reset
+ngit remote set-url origin https://github.com/o/old-name.git
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10j: a renamed repository's harness head was taken for an adopted repository" "the head is a commit there"
+ngit remote set-url origin https://github.com/o/r.git
+
+HS="$(cd "$(dirname "$BLOCK_CR_MERGE_SRC")" && pwd)"
+HSUITE="$HS/test-block-unresolved-cr-merge.sh"
+HFX="$ROOT/ng-hook"
+sed -n '/^new_fixture() {/,/^}/p' "$HSUITE" | sed -e "s|abc123|$NH|g" > "$ROOT/ng-fixture.sh"
+grep -q '^new_fixture() {' "$ROOT/ng-fixture.sh" || fail "10i: new_fixture is gone from $HSUITE"
+ng_hook() {
+    rc=0
+    printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit %s"},"cwd":"%s"}' "$NH" "$HFX/repo" > "$ROOT/ng-payload"
+    out=$(cd "$HFX/repo" && PATH="$HFX/bin:$PATH" GH_STUB_MODE=clean GH_STUB_LOG="$ROOT/ng-gh.log" GH_STUB_NWO=o/r GH_STUB_PR_NWO=o/r \
+        GH_READ_ENV_ROOT="$HFX/ghread-none" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$LN_G" \
+        CRITICS_BASE_JSON="$HS/../cr/critics.json" CRITICS_LOCAL_JSON="$ROOT/none.json" \
+        _as_claude bash "$BLOCK_CR_MERGE_SRC" < "$ROOT/ng-payload" 2>&1) || rc=$?
+}
+( export SCRIPT_DIR="$HS"; . "$ROOT/ng-fixture.sh"; new_fixture "$HFX" ) >/dev/null 2>&1
+export HOME="$PINHOME"
+ng_reset; ng_go 42 "$NH"
+ng_hook; [ "$rc" -eq 0 ] || fail "10i: the real hook refused a GO with no NO-GO (rc=$rc): $out"
+ng_rec "$HSCOPE" K NO-GO "$NH" 42 "$T1" "nogo-cause: defect"
+ng_hook; case "$rc:$out" in "2:"*"verdict K holds a NO-GO"*) ;; *) fail "10i: the real hook let a NO-GO after the GO through (rc=$rc): $out" ;; esac
 exit "$FAIL"
 ) || FAIL=1
 

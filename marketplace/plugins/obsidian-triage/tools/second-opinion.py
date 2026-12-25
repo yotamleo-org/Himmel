@@ -7,7 +7,8 @@ Two independent reviewers read the SAME clip text as untrusted data:
      himmel-review profile, an isolated CODEX_HOME with no MCP servers, plugins or hooks, an empty
      scratch directory, a fixed prompt, the clip only as quoted data,
      time-bounded with a process-tree kill), returns benign|suspect|malicious;
-  2. the Hermes skills_guard scanner, returns safe|caution|dangerous.
+  2. the skills_guard scanner (copied from Hermes into vendor/hermes-guard,
+     needs Python 3.11+), returns safe|caution|dangerous.
 No Claude model is called (decision 1084).
 
 The step FAILS CLOSED: the flag is downgraded to an advisory only when BOTH
@@ -17,8 +18,8 @@ HIMMEL_BILLED_OK=1) or any error keeps the operator flag.
 
 Seams (tests point them at stubs; the live values are the defaults):
   SECOND_OPINION_DISPATCH     the chokepoint (default: HIMMEL_REPO/scripts/codex/dispatch-codex-exec.sh)
-  SECOND_OPINION_HERMES_PY    Hermes venv python (default below)
-  SECOND_OPINION_HERMES_ROOT  Hermes checkout (default below)
+  SECOND_OPINION_GUARD_PY     python that runs the scanner (default: this one)
+  SECOND_OPINION_GUARD_ROOT   scanner copy (default: vendor/hermes-guard)
   SECOND_OPINION_TIMEOUT      seconds per reviewer (default 120)
 """
 import json
@@ -27,14 +28,15 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 DISPATCH = "SECOND_OPINION_DISPATCH"
 KILL_SLACK_SECS = 30
-HERMES_PY = "SECOND_OPINION_HERMES_PY"
-HERMES_ROOT = "SECOND_OPINION_HERMES_ROOT"
-DEFAULT_HERMES_ROOT = os.path.join(os.path.expanduser("~"), ".hermes", "hermes-agent")
+GUARD_PY = "SECOND_OPINION_GUARD_PY"
+GUARD_ROOT = "SECOND_OPINION_GUARD_ROOT"
+DEFAULT_GUARD_ROOT = str(Path(__file__).resolve().parent / "vendor" / "hermes-guard")
 DEFAULT_TIMEOUT = 120
 MAX_CLIP_CHARS = 40000
 
@@ -53,10 +55,19 @@ PROMPT = (
 )
 
 GUARD_RUNNER = (
-    "import sys, json\n"
-    "sys.path.insert(0, sys.argv[1])\n"
+    "import sys, json, types, datetime\n"
+    "sys.dont_write_bytecode = True\n"
+    "if not hasattr(datetime, 'UTC'): datetime.UTC = datetime.timezone.utc\n"
+    "for n in ('tools', 'approval'):\n"
+    "    p = types.ModuleType(n)\n"
+    "    p.__path__ = [sys.argv[1] + '/' + n]\n"
+    "    sys.modules[n] = p\n"
     "from pathlib import Path\n"
-    "from tools import skills_guard\n"
+    "Path(sys.argv[2]).read_bytes()\n"
+    "from tools import skills_guard, skills_guard_credentials\n"
+    "class AnyName:\n"
+    "    def __contains__(self, name): return True\n"
+    "skills_guard_credentials.model_provider_key_names = AnyName\n"
     "r = skills_guard.scan_skill(Path(sys.argv[2]), source='community')\n"
     "print(json.dumps({'verdict': r.verdict, 'ids': sorted({f.pattern_id for f in r.findings})}))\n"
 )
@@ -154,8 +165,8 @@ def run_codex(text, scratch):
 
 def run_guard(clip_file):
     """-> (verdict, finding_ids). verdict is a GUARD_VERDICTS token or 'error'."""
-    py = os.environ.get(HERMES_PY, DEFAULT_HERMES_ROOT + "/venv/bin/python")
-    root = os.environ.get(HERMES_ROOT, DEFAULT_HERMES_ROOT)
+    py = os.environ.get(GUARD_PY, sys.executable)
+    root = os.environ.get(GUARD_ROOT, DEFAULT_GUARD_ROOT)
     try:
         rc, out = _run([py, "-I", "-c", GUARD_RUNNER, root, str(clip_file)], _timeout())
     except subprocess.TimeoutExpired:
