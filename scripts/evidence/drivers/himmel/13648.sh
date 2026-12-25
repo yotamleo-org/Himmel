@@ -6,6 +6,7 @@
 # not-shown: a real recorded session, since every session here is made up (https://github.com/yotamleo-org/Himmel)
 # not-shown: each file shape of Claude Code, Codex and T3, a file that cannot be read and a file that changes during the copy, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -19,6 +19,7 @@ import zlib
 WINDOW = 8192
 SQLITE = b"SQLite format 3\0"
 SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07",b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+SELF_EXTRACTING = (b"Rar!\x1a\x07", b"7z\xbc\xaf\x27\x1c")
 STORE_NAME = re.compile(rb"(?:^|/)(?:state(?:v2|_\d+)?|logs_\d+)\.(?:sqlite3?|db)[^/]*$", re.I)
 STORE_TABLE = re.compile(
     rb"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`\[]?"
@@ -142,7 +143,7 @@ def holds(name, data):
             found = any(holds(os.fsencode(f.filename), packed.read(f)) for f in packed.infolist())
         if found or zipped:
             return found
-    if data.startswith(SEALED):
+    if data.startswith(SEALED) or any(mark in data for mark in SELF_EXTRACTING):
         return True
     if data.startswith(SQLITE):
         return store(name, data[:WINDOW])
