@@ -284,6 +284,33 @@ check "11 b a number, and further down an inner commit: listed" "$(row feat/demo
 check "11 b a revert that was reverted on the PR page: not listed" "$(row feat/demo-101-r35)" ""
 check "11 b a commit that only speaks of a revert takes nothing back" "$(row feat/demo-101-r36)$(row feat/demo-101-r37)" ""
 
+mk "$tmp/p13"
+sb feat/demo-101-mergerev; s merge -q --no-ff -m 'Merge pull request #61' feat/demo-101-mergerev
+sb feat/demo-101-ffrev; s merge -q --ff-only feat/demo-101-ffrev
+sb feat/demo-101-keep; s merge -q --no-ff -m 'Merge pull request #63' feat/demo-101-keep
+inpr "$(sha feat/demo-101-ffrev) merged 62 $(sha feat/demo-101-ffrev) main"
+s rm -q demo-101-mergerev.txt demo-101-ffrev.txt
+s commit -qm 'Revert "Merge pull request #61" (#64)' -m 'Reverts #61'
+s commit -q --allow-empty -m 'chore: take back ff (#65)' -m 'Reverts #62'
+publish; scan
+check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-mergerev)" "NO-OWNER no"
+check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ffrev)" "NO-OWNER no"
+check "11 c un-reverted merge commit: not listed" "$(row feat/demo-101-keep)" ""
+
+mk "$tmp/p13b"
+s remote add origin https://github.com/acme/app.git
+sb feat/demo-101-foreign; s merge -q --squash feat/demo-101-foreign >/dev/null; s commit -qm 'foreign (#71)'; f_at="$(sha main)"
+sb feat/demo-101-unrev; s merge -q --squash feat/demo-101-unrev >/dev/null; s commit -qm 'unrev (#72)'; u_at="$(sha main)"
+inpr "$(sha feat/demo-101-foreign) merged 71 $f_at main
+$(sha feat/demo-101-unrev) merged 72 $u_at main"
+s commit -q --allow-empty -m 'chore: upstream note (#73)' -m 'Reverts other/repo#71'
+s rm -q demo-101-unrev.txt; s commit -qm 'revert: drop unrev (#74)' -m 'Reverts acme/app#72'
+sc demo-101-unrev; s commit -q --allow-empty -m 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
+publish; scan
+check "11 d foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
+check "11 d prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""
+inpr ''
+
 mk "$tmp/b"
 s checkout -q -b feat/demo-101-old main; printf 'x\n' > "$S/old.txt"; s add old.txt; GIT_COMMITTER_DATE='@1650000000 +0000' s commit -qm old
 s checkout -q -b feat/demo-101-setback main; sc newer; printf 'y\n' > "$S/back.txt"; s add back.txt; GIT_COMMITTER_DATE='@1000000000 +0000' s commit -qm setback; s checkout -q main

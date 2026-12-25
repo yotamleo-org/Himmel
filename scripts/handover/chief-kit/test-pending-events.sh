@@ -43,4 +43,16 @@ check 'former ask does not report its old READY lines' '' "$out"
 printf '%s\n' '- READY #3 h3' >> "$tmp/doc.md"
 check 'former ask reports a new READY' 'N1 READY 3' "$(events transition)"
 
+for marker in MERGED WRAPPED; do
+    printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
+    fleet ',"t3_kind":"ask"'
+    out="$(events "ask-to-task-$marker")"
+    check "ask-to-task: ask ending in $marker emits nothing" '' "$out"
+    fleet ',"t3_kind":"task"'
+    out="$(events "ask-to-task-$marker")"
+    check "ask-to-task: former ask does not emit old $marker" '' "$out"
+    printf '%s\n' "- $marker #2" >> "$tmp/doc.md"
+    check "ask-to-task: former ask emits a new $marker" "N1 $marker 3" "$(events "ask-to-task-$marker")"
+done
+
 [ "$fails" -eq 0 ]

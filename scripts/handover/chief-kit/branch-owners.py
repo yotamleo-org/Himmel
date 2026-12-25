@@ -186,21 +186,36 @@ def commit_prs(repo, trunk, heads, cache, undone):
         except (ValueError, KeyError, TypeError, AttributeError):
             raise Unread('the commit PR list could not be parsed')
         save(cache, {'trunk': trunk, 'shipped': known})
-    return shipped(), held
+    reverted_known = {h for h in heads if h in known and all(undone(*m) for m in known[h])}
+    return shipped(), held, reverted_known
+
+
+def repo_nwo(repo):
+    try:
+        url = git(repo, 'remote', 'get-url', 'origin').strip()
+    except Unread:
+        return ''
+    m = re.match(r'^(?:(?:https?|ssh)://[^/]+/|[^/@:]+@[^:]+:)([^/]+/[^/]+?)(?:\.git)?/?$', url)
+    return m.group(1).lower() if m else ''
 
 
 def reverts(repo, main):
     """(a test for merge commit and PR number: is it reverted on the trunk, and the revert not itself reverted?,
-    the branch heads whose merge commit is)"""
+    the branch heads whose merge commit is, the reverted PR numbers)"""
+    nwo = repo_nwo(repo)
     back = {}
     for entry in git(repo, 'log', '-i', '--grep=revert', '--format=%H%x00%B%x01', main).split('\x01'):
         sha, _, text = entry.lstrip('\n').partition('\0')
         title = text.split('\n')[0]
         own = re.findall(r'\(#(\d+)\)$', title)
         sure = {*re.findall(r'(?m)^This reverts commit ([0-9a-f]{40})', text),
-                *('#' + n for n in re.findall(r'(?m)^Reverts #(\d+)', text))} \
+                *('#' + n for n in re.findall(r'(?m)^Reverts #(\d+)', text)),
+                *(('#' + n for n in re.findall(rf'(?m)^Reverts (?i:{re.escape(nwo)})#(\d+)', text)) if nwo else ())} \
             or {'#' + n for n in re.findall(r'^Revert ".*\(#(\d+)\)"', title)}
         said = text if re.match(r'(?i)revert(\(.*?\))?!?:', title) else '\n'.join(re.findall(r'(?m)^(?:This reverts|Reverts)\b.*', text))
+        if nwo:
+            said = re.sub(r'(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)',
+                          lambda m: '#' + m.group(2) if m.group(1).lower() == nwo else '', said)
         named = sure | (set(re.findall(r'#\d+|\b[0-9a-f]{7,40}\b', said)) - {'#' + n for n in own})
         if named:
             back[sha] = own, sure, named
@@ -223,7 +238,20 @@ def reverts(repo, main):
                     heads.add(git(repo, 'rev-parse', '-q', '--verify', spec).strip())
                 except Unread:
                     pass
-    return undone, heads
+    reverted_prs = {w[1:] for _, _, named in back.values() for w in named if w[0] == '#' and undone('', w[1:])}
+    if reverted_prs:
+        for line in git(repo, 'log', '--grep=#', '--format=%H%x00%s', main).splitlines():
+            sha, _, subj = line.partition('\0')
+            if not sha or sha in back:
+                continue
+            m = re.match(r'^Merge pull request #(\d+)\b', subj) or re.search(r'\(#(\d+)\)$', subj)
+            if m and m.group(1) in reverted_prs:
+                for spec in (sha + '^{commit}', sha + '^2'):
+                    try:
+                        heads.add(git(repo, 'rev-parse', '-q', '--verify', spec).strip())
+                    except Unread:
+                        pass
+    return undone, heads, reverted_prs
 
 
 def open_keys(primary, project):
@@ -326,7 +354,7 @@ def survey(repo, base, unread):
         dirty = dict(zip((t[0] for t in trees), pool.map(uncommitted, (t[0] for t in trees))))
     opened = source('GitHub', {}, open_prs, repo)
     keys = source('Jira', None, open_keys, os.path.dirname(common_dir(HERE)), project) if project else None
-    undone, reverted = reverts(repo, main)
+    undone, reverted, reverted_prs = reverts(repo, main)
     open_heads = {h for heads in opened.values() for h in heads}
 
     def pushed(head, pr_heads):
@@ -346,12 +374,19 @@ def survey(repo, base, unread):
             info['detached:' + path] = (head, int(when), subject)
             state['detached:' + path] = dirty[path]
 
+    if reverted_prs:
+        check_contained = {head for name, (head, _, _) in info.items()
+                           if head in contained - reverted and head not in open_heads and head != main}
+        if check_contained:
+            _, _, reverted_contained = source('GitHub', (set(), set(), set()), commit_prs,
+                                              repo, trunk, check_contained, base + '-shipped.json', undone)
+            reverted = reverted | reverted_contained
     own = {name for name, (head, _, _) in info.items() if head not in contained - reverted and head not in open_heads}
     left = [n for n in info if (n in own or state.get(n, 'no') != 'no')
             and (state.get(n, 'no') != 'no' or not (n in opened and pushed(info[n][0], opened[n])))]
     ask = {info[n][0] for n in left if n in own} - contained
     gone = landed(repo, main, ask, base + '-merge.json')
-    inside, held = source('GitHub', (set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)
+    inside, held, _ = source('GitHub', (set(), set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)
     gone = gone | inside | held
 
     rows = []

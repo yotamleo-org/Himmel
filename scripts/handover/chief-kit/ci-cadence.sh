@@ -97,17 +97,41 @@ fmt_age() {
     else printf '%sd' $(( s / 86400 )); fi
 }
 
+workflow_born() {
+    local dir="${CI_CADENCE_DIR:-$PWD}" wf="$1" ref=""
+    for ref in origin/main main HEAD; do
+        git -C "$dir" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && break  # swallow-ok: probes origin/main, main, HEAD in order
+        ref=""
+    done
+    [ -n "$ref" ] || return 1
+    git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
+    git -C "$dir" log --diff-filter=A --follow --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null | tail -n 1  # swallow-ok: unreadable git history stays none
+}
+
 cmd_field() {
-    local rows rc=0 out="" wf status concl epoch id period state age flag name p t
+    local rows rc=0 out="" wf status concl epoch id period state age flag name p t born
     t="$(now)"
     rows="$(cmd_last)" || rc=$?
     [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] || printf '?\n'; return 0; }
     while IFS=$'\t' read -r wf status concl epoch id; do
         [ -n "$wf" ] || continue
         name="${wf%.yml}"
-        if [ "$status" = none ]; then out="${out:+$out,}$name:none"; continue; fi
         period=24
         for p in $WORKFLOWS; do [ "${p%%:*}" = "$wf" ] && period="${p##*:}"; done
+        if [ "$status" = none ]; then
+            born="$(workflow_born "$wf")" || born=""
+            case "$born" in
+                ''|0|*[!0-9]*) out="${out:+$out,}$name:none" ;;
+                *)
+                    age=$(( t - born )); [ "$age" -ge 0 ] || age=0
+                    if [ "$age" -gt $(( period * 5400 )) ]; then
+                        out="${out:+$out,}$name:none:$(fmt_age "$age"):0:MISSED"
+                    else
+                        out="${out:+$out,}$name:none"
+                    fi ;;
+            esac
+            continue
+        fi
         state="$concl"; [ "$status" = completed ] || state=running
         age=$(( t - epoch )); [ "$age" -ge 0 ] || age=0
         flag=""
@@ -141,6 +165,10 @@ cmd_cause() {
     local wf="${1:-}" id="${2:-}" kind="${3:-}" view url why
     wf="${wf%.yml}"
     case "$id" in ''|*[!0-9]*) echo "ERR ci-cadence: cause needs a numeric run id" >&2; return 1 ;; esac
+    if [ "$id" -eq 0 ] && [ "$kind" = MISSED ]; then
+        printf '%s run=0 MISSED no scheduled run cause: no scheduled run has ever fired, past 1.5 times its period\n' "$wf"
+        return 0
+    fi
     view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""  # swallow-ok: an unreadable run view still wakes, with the cause said unreadable
     IFS=$'\t' read -r url why <<< "$view"
     [ -n "$url" ] || url="run $id (url unreadable)"
