@@ -131,6 +131,8 @@ type Inputs struct {
 	Engine        *EngineRecord
 	Overlay       *ModeFile
 	LegacyEnabled bool
+	// OptIns are the workflow switches the behaviour directory sets to true.
+	OptIns map[string]bool
 }
 
 type Resolver struct {
@@ -261,7 +263,7 @@ func (r *Resolver) operatorMode(g Guard) Mode {
 	if g.LegacyKey != "" {
 		legacy = member(p["workflowGuards"], g.LegacyKey)
 	}
-	optIn := legacy == true || (legacy == nil && g.LegacyKey != "" && r.in.LegacyEnabled)
+	optIn := legacy == true || (legacy == nil && g.LegacyKey != "" && (r.in.LegacyEnabled || r.in.OptIns[g.LegacyKey]))
 	set := member(p["guards"], g.ID)
 	value := set
 	if value == nil {
@@ -381,7 +383,9 @@ type LoadOptions struct {
 	Engine        *EngineRecord
 	OverlayPath   string
 	LegacyEnabled bool
-	Deadline      time.Time
+	// BehaviourDir is HIMMEL_CONFIG_DIR. It can only switch workflow guards on.
+	BehaviourDir string
+	Deadline     time.Time
 }
 
 // Load reads every input. A registry, engine record or overlay that fails its
@@ -406,7 +410,7 @@ func Load(o LoadOptions) (*Resolver, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := Inputs{Registry: reg, LegacyEnabled: o.LegacyEnabled, Engine: o.Engine}
+	in := Inputs{Registry: reg, LegacyEnabled: o.LegacyEnabled, OptIns: optIns(o.BehaviourDir), Engine: o.Engine}
 	if o.EnginePath != "" {
 		body, readPathErr := safefs.ReadPath(o.EnginePath)
 		if readPathErr != nil {

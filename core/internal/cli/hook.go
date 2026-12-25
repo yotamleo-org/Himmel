@@ -195,6 +195,7 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 	if o.Config.Project == "" {
 		o.Config.Project = o.Project
 	}
+	o.Config.BehaviourDir = valueOf(env, "HIMMEL_CONFIG_DIR")
 	o.Env = env
 	return o, nil
 }
