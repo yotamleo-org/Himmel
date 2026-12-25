@@ -5,7 +5,7 @@ import type { LedgerRow, OwedItem, PrRead } from "./board";
 import CHAIN from "./public/chain-w21.json";
 import UI from "./public/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
-import { operatorItems } from "./status-asks";
+import { liveRows, operatorItems } from "./status-asks";
 import type { DbFacts } from "./status-db";
 import type { GhPr } from "./status-github";
 import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
@@ -253,7 +253,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
-  const needs = operatorItems(f.owed ?? [], f.questions ?? null, (key) => issues.get(key)?.title);
+  const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
+  const needs = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const ledger = f.sources.owed, owed: StatusModel["owed"] = {
     state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
@@ -276,13 +277,13 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     },
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
-    notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, now),
+    notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
     asks: needs.ready, notReady: needs.notReady, owed,
   };
   return { model, closed: { tag, tickets: closed } };
 }
 
-function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: string) => boolean>, owedOf: Map<string, number>, now: number): Note[] {
+function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: string) => boolean>, owedOf: Map<string, number>, noCause: string[], now: number): Note[] {
   const refOf = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`, uniq = (l: string[]) => [...new Set(l)];
   const failing = prs.filter((p) => p.ci === "red"), holds = f.db?.holds ?? [];
   const inThread = new Set((f.t3 ?? []).flatMap((t) => [...t.prs.map((p) => p.number), ...[...t.title.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1]))]));
@@ -301,6 +302,7 @@ function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: stri
     ...note("expired-holds", "warn", uniq(expired.map((h) => h.ticket)), expired.length, "hold is past its review date", "holds are past their review date"),
     ...note("chief-decision", "warn", waiting, waiting.length, "ticket waits for the chief’s decision", "tickets wait for the chief’s decision"),
     ...note("owed-proofs", "info", owing, owing.length, "finished ticket still owes a proof", "finished tickets still owe a proof"),
+    ...note("no-cause", "info", noCause, noCause.length, "notice has no cause named", "notices have no cause named"),
     ...note("malformed", "info", malformed, malformed.length, "record cannot be read", "records cannot be read"),
   ];
 }
