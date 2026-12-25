@@ -16,8 +16,10 @@ billed = "--billed" in sys.argv
 sys.argv = [a for a in sys.argv if a != "--billed"]
 if not billed and os.environ.get("HIMMEL_BILLED_OK") != "1":
     sys.exit("judge.py makes billed claude calls: pass --billed or set HIMMEL_BILLED_OK=1")
+if len(sys.argv) < 3 or any(a.startswith("-") for a in sys.argv[1:3]):
+    sys.exit("usage: judge.py <runs dir> <out dir> [--model M] [--passes N] [--jobs N] [--billed]")
 RUNS, OUT = sys.argv[1:3]
-arg = lambda name, default: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+arg =lambda name, default: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 MODEL, PASSES, JOBS = arg("--model", "claude-opus-5-5"), int(arg("--passes", "2")), int(arg("--jobs", "6"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(OUT, "blind"), exist_ok=True)

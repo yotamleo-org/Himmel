@@ -15,11 +15,12 @@ d="$(mktemp -d "${TMPDIR:?}/13465.XXXXXX")" || fail "no scratch" # prim-ok: the 
 trap 'rm -rf "$d"' EXIT
 
 mkdir -p "$d/bin" "$d/home" "$d/copy/scripts/hooks" "$d/runs/t1/A/1/grade" || fail "no scratch dirs"
-printf '#!/bin/sh\necho called >> "%s/calls"\necho '\''{"result":"SCORE: 3","is_error":false}'\''\n' "$d" > "$d/bin/claude"
+printf '#!/bin/sh\necho called >> "%s/calls"\necho '\''{"result":"SCORE: 3","is_error":false}'\''\n' "$d" > "$d/bin/claude" || fail "no model stand-in"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nfor a; do shift; [ "$a" = --reflink=auto ] || set -- "$@" "$a"; done\nexec /bin/cp "$@"\n' > "$d/bin/cp"
-chmod +x "$d/bin/claude" "$d/bin/cp"
+printf '#!/bin/sh\nfor a; do shift; [ "$a" = --reflink=auto ] || set -- "$@" "$a"; done\nexec /bin/cp "$@"\n' > "$d/bin/cp" || fail "no cp stand-in"
+chmod +x "$d/bin/claude" "$d/bin/cp" || fail "stand-ins are not executable"
 export PATH="$d/bin:$PATH" HOME="$d/home"
+[ "$(command -v claude)" = "$d/bin/claude" ] || fail "the model stand-in is not the claude on PATH"
 cp -R "$repo/scripts/lanes" "$repo/scripts/lib" "$d/copy/scripts/" || fail "cannot copy the probe"
 cp "$repo/scripts/hooks/run-hook-with-bash.js" "$repo/scripts/hooks/hook-integrity.js" "$d/copy/scripts/hooks/" || fail "cannot copy the probe's launcher"
 printf 'echo PROCEED\n' > "$d/copy/scripts/lib/usage-preflight.sh"

@@ -128,7 +128,7 @@ case "$REPLAY_TIMEOUT" in ''|*[!0-9]*) REPLAY_TIMEOUT=0 ;; esac
 [ -d "$FROM" ] || { echo "hook-smoke-demo: --from '$FROM' is not a directory" >&2; exit 2; }
 if [ "$OPENROUTER" = 1 ]; then
     [ "$RUN_CLAUDE" = 0 ] || { echo "hook-smoke-demo: --openrouter-key needs --codex-only" >&2; exit 2; }
-    [ -n "${OPENROUTER_API_KEY:-}" ] || { echo "hook-smoke-demo: --openrouter-key: OPENROUTER_API_KEY is unset or empty" >&2; exit 2; }
+    [ -n "${OPENROUTER_API_KEY:+x}" ] || { echo "hook-smoke-demo: --openrouter-key: OPENROUTER_API_KEY is unset or empty" >&2; exit 2; }
     export -n OPENROUTER_API_KEY
 fi
 # billed-opt-in: --billed|HIMMEL_BILLED_OK

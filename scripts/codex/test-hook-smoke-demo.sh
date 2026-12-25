@@ -423,6 +423,13 @@ refused "--openrouter-key with an empty variable" "OPENROUTER_API_KEY is unset o
 orun "<unset>" --billed --codex-only --openrouter-key
 refused "--openrouter-key with an unset variable" "OPENROUTER_API_KEY is unset or empty"
 
+set +e
+OUT="$(env -u HIMMEL_BILLED_OK OPENROUTER_API_KEY="$OR_VAL" PATH="$SEEBIN:$BIN:$PATH" \
+    bash -x "$SMOKE" --from "$FIX" --codex-only --openrouter-key 2>&1)"
+set -e
+if grep -qF 'OPENROUTER=1' <<<"$OUT" && ! grep -qF -- "$OR_VAL" <<<"$OUT"
+then pass "a traced run checks the key without printing it"; else fail "a traced run printed the key, or did not trace"; fi
+
 orun "$OR_VAL" --billed --codex-only
 assert_rc 0 "--billed opens the paid gate without the variable" "billed: $OUT"
 if [ "$(cat "$ENVW")" = "OPENROUTER_API_KEY=empty FIXTURE_API_KEY=empty argv=clean" ]

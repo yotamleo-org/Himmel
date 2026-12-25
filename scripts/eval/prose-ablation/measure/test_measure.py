@@ -787,6 +787,10 @@ class BilledOptionTest(Tmp):
         write(runs, "t1/A/1/grade/diff.patch", "+x\n")
         cmd = [sys.executable, "-I", os.path.join(HERE, "judge.py")]
         self.refused(self.run_cmd(*cmd, runs, out, "--passes", "1"))
+        r = self.run_cmd(*cmd, runs, "--billed", "--passes", "1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("usage: judge.py", r.stderr)
+        self.assertEqual(self.count(), 0)
         r = self.run_cmd(*cmd, "--billed", runs, out, "--passes", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.count(), 1, r.stdout + r.stderr)
