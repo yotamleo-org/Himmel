@@ -151,9 +151,9 @@ rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/nq.log" "$HIMMELCTL_CACHE_DIR/launch-log
 M_ROOT="$GO_TMP/m-root"; mkdir -p "$M_ROOT"
 M_BLOB=$(printf 'core fixture\n' | n_git hash-object -w --stdin) || exit 1
 M_TREE=$(export GIT_INDEX_FILE="$GO_TMP/m-index"; n_git read-tree "$N_TREE" \
-  && n_git update-index --add --cacheinfo "100755,$M_BLOB,scripts/handover/queue-lock.sh" \
+  && n_git update-index --add --cacheinfo "100644,$M_BLOB,scripts/guardrails/ready-pass-13877.md" \
   && n_git write-tree) || exit 1
-M_C=$(n_git commit-tree "$M_TREE" -p "$N_J" -m "feat(x): [$KP-1] ready-pass core") || exit 1
+M_C=$(n_git commit-tree "$M_TREE" -p "$N_J" -m "feat(x): [$KP-1] ready-pass guard") || exit 1
 M_P=$(n_commit p "$N_J") || exit 1
 ready_pass_ledger "$N_CO" "$M_C" "$M_P"
 for h in "$M_C" "$M_P"; do
@@ -182,15 +182,15 @@ m_opus mmed 55555555-5555-4555-8555-555555555555 medium || exit 1
 m_sonnet mcore "$M_C" || exit 1
 m_sonnet mplain "$M_P" || exit 1
 rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
-check "13877: an earlier medium GO does not count for a head with a core file" "$rc" 10
+check "13877: an earlier medium GO does not count for a head with a guard file" "$rc" 10
 contains "13877: the refusal names the strength reason" "$out" "not from a strong-class"
-check "13877: no GO written for the core head" "$(m_lock "$M_C")" "none"
+check "13877: no GO written for the guard head" "$(m_lock "$M_C")" "none"
 rc=0; out=$(m_go mplain "$M_P" 2>&1) || rc=$?
-check "13877: the same medium GO counts for a head without the core file" "$rc" 0
+check "13877: the same medium GO counts for a head without the guard file" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 m_opus mhigh 66666666-6666-4666-8666-666666666666 high || exit 1
 rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
-check "13877: an earlier high GO counts for the head with a core file" "$rc" 0
+check "13877: an earlier high GO counts for the head with a guard file" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/mmed.log" "$HIMMELCTL_CACHE_DIR/launch-logs/mhigh.log"
 I6_OTHER=22222222-2222-4222-8222-222222222222
