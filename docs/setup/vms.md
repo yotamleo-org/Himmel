@@ -4,7 +4,7 @@ Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Ap
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
-To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name <name>`
+To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
@@ -309,7 +309,7 @@ client.connect("127.0.0.1", port=2222,
 Run the setup script (handles everything automatically):
 
 ```bash
-python scripts/machine-setup/ubuntu-vm-setup.py --vm-name <name>
+python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm
 ```
 
 **Prerequisites before running:**

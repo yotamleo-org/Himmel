@@ -80,6 +80,8 @@ t9_rc=0
 HIMMEL_SECRETS_KEYRING=off ubuntu_vm_user=u ubuntu_vm_pass=p VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" PYTHONPATH="$T7_STUBS" \
     "$PYTHON3" "$LIB_DIR_NATIVE/../machine-setup/ubuntu-vm-setup.py" >"$TMP/t9.out" 2>&1 || t9_rc=$?
 assert_eq "T9 ubuntu-vm-setup.py without --vm-name is a usage error" "2" "$t9_rc"
+case "$(cat "$TMP/t9.out")" in *"required: --vm-name"*) t9_why=yes ;; *) t9_why=no ;; esac
+assert_eq "T9 the usage error names --vm-name" "yes" "$t9_why"
 
 T8_STUB="$TMP/t8-vboxmanage"
 cat >"$T8_STUB" <<'EOF'

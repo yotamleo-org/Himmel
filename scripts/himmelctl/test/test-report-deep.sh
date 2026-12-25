@@ -147,7 +147,7 @@ for bad in "status --deep" "status --guard" "status --no-network"; do
   rc=0
   # shellcheck disable=SC2086
   "$node_bin" "$wizard" $bad >"$work/bad.out" 2>&1 || rc=$?
-  { [ "$rc" -eq 2 ] && grep -q "is not valid with 'status'" "$work/bad.out"; } \
+  { [ "$rc" -eq 2 ] && grep -q -- "${bad#status } is not valid with 'status'" "$work/bad.out"; } \
     || fail "$bad: expected a usage error, got rc=$rc"
 done
 pass "an option of another subcommand is refused"

@@ -75,8 +75,8 @@ program
   .option('--inspect <runId>', 'replay log for runId then exit')
   .allowUnknownOption(false)
   .allowExcessArguments()
-  .action(async (tag: string, opts) => {
-    const dashIdx = process.argv.lastIndexOf('--');
+  .action(async (tag: string, opts, command) => {
+    const dashIdx = process.argv.indexOf('--');
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
     if (opts.inspect) {
@@ -84,6 +84,11 @@ program
       const out = await inspect(tag, opts.inspect);
       process.stdout.write(out);
       process.exit(0);
+    }
+
+    if (wrapped.length > 0 && command.args.length - wrapped.length !== 1) {
+      console.error('himmel-run: unexpected argument before --');
+      process.exit(2);
     }
 
     if (wrapped.length === 0) {

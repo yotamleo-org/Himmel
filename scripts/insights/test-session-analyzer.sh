@@ -249,6 +249,11 @@ _write_jsonl "$BROKEN_ROOT/proj-a/session-2.jsonl" \
     "2026-04-02T08:00:00Z" "2026-04-02T09:00:00Z" "/tmp/proj-a" ""
 REPORT_BROKEN="$(bash "$ANALYZER" --projects-dir "$BROKEN_ROOT" 2>&1)"
 assert_contains "broken-line: the next session is still counted" "2026-04" "$REPORT_BROKEN"
+if grepq "$REPORT_BROKEN" -E 'Sessions analyzed: *2($|[^0-9])'; then
+    pass "broken-line: both sessions are counted"
+else
+    fail "broken-line: expected 2 sessions" "$(printf '%s' "$REPORT_BROKEN" | grep -i session | head -3)"
+fi
 
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
