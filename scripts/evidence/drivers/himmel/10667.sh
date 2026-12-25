@@ -29,7 +29,7 @@ adopt() {
     git -C "$1" init -q && git -C "$1" commit -q --allow-empty -m init || return 1
     ( cd "$1" && bash "$src/scripts/adopt.sh" --profile all --scope project --target "$1" ) > "$w/adopt.log" 2>&1 \
         || { tail -n 5 "$w/adopt.log" | short; return 1; }
-    git -C "$1" add -A && git -C "$1" commit -q -m adopted
+    git -C "$1" switch -q -c chore/adopted && git -C "$1" add -A && git -C "$1" commit -q -m "chore: adopted"
 }
 shared_hooks() { jq '[.hooks.PreToolUse[]?.hooks[].command] | length' "$1/.claude/settings.json"; }
 local_keys() { jq -c '{env: (.["env"] // {} | keys), statusLine: (.statusLine != null), hooks: (.hooks // {} | keys), allow: .permissions.allow}' "$1/.claude/settings.local.json"; }
