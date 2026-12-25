@@ -12,6 +12,15 @@
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
 # shellcheck disable=SC2059
 set -uo pipefail
+fields_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) fields_part="$2" ;;
+        *) echo "test-tick-fields.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$fields_part" = "$1" ]; }
 KP=HIMMEL
 kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
@@ -27,7 +36,7 @@ mkdir -p "$hs_dir/slot-1"
 printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=worker=Himmel range=all suites=176\n' \
     "$$" "$(proc_tree_process_identity "$$")" "$(($(date +%s) - 3600))" > "$hs_dir/slot-1/owner"
 export HIMMEL_SUITE_SEMAPHORE_DIR="$hs_dir" HIMMEL_SUITE_SLOT_CAP=1200
-contains 'the canary held slot is one the tick reports' "$(bash "$SUT" 2>/dev/null)" ' slotage=Himmel:all:176suites:60m'
+_part a && contains 'the canary held slot is one the tick reports' "$(bash "$SUT" 2>/dev/null)" ' slotage=Himmel:all:176suites:60m'
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-sem"
 d4670="$W/handover/${KP}-4670-chief-fails.md"
 d4670_free="$W/handover/${KP}-4670-chief-nolock.md"
@@ -36,6 +45,7 @@ printf '%s\n' '# chief' > "$d4670_free"
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 fails_of() { TOKEN='' bash "$SUT" --doc "$1" 2>/dev/null | sed -n -E 's/.* fails=([^ ]*).*/\1/p'; }
 frow() { printf '{"v":1,"ts":"%s","leg":"%s","class":"%s","failure":"denied","count":%s,"recovered":%s}\n' "$1" "$2" "$3" "$4" "${5:-null}"; }
+if _part a; then
 rm -f "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$HIMMEL_EVAL_RUNS_LEDGER" "$HIMMEL_FAILURE_ROUTES_LOG"
 same 'fails= is absent when no ledger exists yet' "$(fails_of "$d4670")" ''
 same 'fails=? when the chief lock has no readable start' "$(fails_of "$d4670_free")" '?'
@@ -542,6 +552,10 @@ contains 'an unpushed commit past the threshold reads vault=PUSH-LAG:<age>' "$(t
 mkdir -p "$W/vault4911bad/.git"; echo garbage > "$W/vault4911bad/.git/HEAD"
 contains 'a corrupt vault reads vault=unknown and the tick still runs' "$(t4911 "$W/vault4911bad")" ' vault=unknown'
 
+fi
+if _part b; then
+# shellcheck disable=SC2016  # the stub's $1 must reach the stub unexpanded
+printf '#!/bin/sh\necho "leaks $1: none (mirror synced now)"\n' > "$W/lk-probe-0.sh"
 c5163="$W/cloud5163"
 mkdir -p "$c5163"
 cp "$W/handover/chief.md" "$c5163/chief.md" 2>/dev/null || printf '%s\n' '# chief' > "$c5163/chief.md"
@@ -1445,6 +1459,7 @@ same 'a doc with no ledger reads overdue-proofs=0' "$(ct_f "$ct_out_0" overdue-p
 ct_help="$(bash "$SUT" --help 2>&1)"
 same 'the header names close-tracks= and overdue-proofs=' "$(printf '%s\n' "$ct_help" | grep -c -E '^close-tracks=<n> and overdue-proofs=<n> follow open=')" 1
 same 'neither new field is in the waiter action key' "$(grep -c -E '^(close-tracks|overdue-proofs)	' "$HERE/wake-rules.tsv")" 0
+fi
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-tick-fields.sh'
