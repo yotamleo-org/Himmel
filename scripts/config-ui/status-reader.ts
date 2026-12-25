@@ -1,5 +1,6 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
@@ -163,8 +164,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { rows, damaged } = readLedger(bucket);
     if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
     return { value: { ...await readOutside(), rows: rows.map((r) => ({
-      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: noPaths(o.redact(r.next_action)) } : {}),
+      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...shownStep(r.next_action),
     })) } };
+  }
+  function shownStep(step: unknown) {
+    if (typeof step !== "string") return { mark: undefined };
+    const safe = o.redact(step), shown = noPaths(safe);
+    return { next_action: shown, mark: shown === safe ? undefined : createHash("sha256").update(safe).digest("hex").slice(0, 16) };
   }
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {
     const name = `specs/versions/${version}-promise.tsv`, bucket = /^[\w.-]+$/.test(version) ? bucketWith(env, name) : null;

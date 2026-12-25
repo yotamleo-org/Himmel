@@ -19,7 +19,7 @@ export type Outside = { title: string; type: string; version: string | null; jir
 export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
-export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[] };
+export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; mark?: string; why: string; covers: string[]; also: string[] };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 export type StatusModel = {
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;

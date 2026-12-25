@@ -95,7 +95,7 @@ export function operatorItems(rows: LedgerRow[], questions: OwedItem[] | null, t
     for (const key of keys) if (items.has(key)) cover(key);
     for (const q of outside.values()) if (q.key && keys.has(q.key) && cover(q.id)) also.push(q.text);
     const key = keyOf(card.key), title = key ? titleOf(key) : undefined;
-    return { id: card.id, key, ...(title ? { title } : {}), text: wordsOf(card), due: String(card.due), todo: String(card.next_action),
+    return { id: card.id, key, ...(title ? { title } : {}), text: wordsOf(card), due: String(card.due), todo: String(card.next_action), ...(card.mark ? { mark: card.mark } : {}),
       why: (REASONS as Record<string, string>)[String(card.capability)], covers, also };
   });
   return { ready: asks, notReady: [...items.values(), ...outside.values()].filter((i) => !placed.has(i.id)) };

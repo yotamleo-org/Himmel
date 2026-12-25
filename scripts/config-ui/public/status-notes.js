@@ -19,7 +19,7 @@ function save(storage, key, value) {
   return true;
 }
 
-const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - Date.parse(ask.due) >= DAY]);
+const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - Date.parse(ask.due) >= DAY, ...(ask.mark ? [ask.mark] : [])]);
 
 export function newAsks(asks, storage, now = Date.now()) {
   const past = seen(storage);
