@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# evidence: the Status page server's path suite starts the real server on a made-up state folder and passes, and it goes red for each of five faults planted in the server: a builder, the merged pull requests, a damaged ledger, the tickets, and the token check.
+# evidence: the Status page server's path suite starts the real server on a made-up state folder and passes, and it goes red for each of five faults planted in the server: a builder, the merged pull requests, a damaged ledger, the tickets, and the token check (https://github.com/yotamleo-org/Himmel)
 # not-shown: the live T3 store, Jira copy and GitHub, for which made-up files and a stand-in gh stand (https://github.com/yotamleo-org/Himmel)
-# verify: feature
-# mutate: scripts/config-ui/tests/test-status-page-flow.sh::exit "$rc"
+# verify: fix
+# mutate: scripts/testing/made-up-home.sh::tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
+# tools: bun
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 tree="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 suite=scripts/config-ui/tests/test-status-page-flow.sh
+grep -qF "$suite" "$tree/scripts/ci/suite-tiers.tsv" || fail "no tier row for the path suite of the server's answers at this ref"
 [ -f "$tree/$suite" ] || fail "no path suite for the server's answers at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-13844.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
@@ -36,8 +38,8 @@ plant() {
     run_suite || rc=$?
     cp "$w/save" "$file" || fail "$name: restore"
     echo "$name: exit $rc"
-    grep -m1 -F "  FAIL  $red" "$w/out" | cut -c1-120
     { [ "$rc" -ne 0 ] && grep -qF "  FAIL  $red" "$w/out"; } || fail "$name: the planted fault was not caught"
+    echo "   red row: $red"
 }
 
 plant "2. no session joins its ticket" scripts/config-ui/status-model.ts 'for (const k of new Set(keys)) of.set(' "builder: the ticket with a builder"
