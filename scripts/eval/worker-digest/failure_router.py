@@ -882,11 +882,12 @@ def route(a):
         else:
             fires = {cls: firing(table, cls, by[cls]) for cls in sorted(by)}
         def weight(c):
+            if not fires[c]:
+                return 0
             hit = [r for r in fires[c][2] if r.get("stopped")] if c.startswith("denied/") else fires[c][2]
             return len(sessions(hit))
 
-        for cls in sorted(pend) if a.backfill else sorted((c for c in fires if fires[c]),
-                                                          key=lambda c: (-weight(c), c)):
+        for cls in sorted((c for c in fires if a.backfill or fires[c]), key=lambda c: (-weight(c), c)):
             special = None
             if fires[cls]:
                 t, workers, counted = fires[cls]

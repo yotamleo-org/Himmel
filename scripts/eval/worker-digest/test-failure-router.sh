@@ -705,6 +705,13 @@ python3 "$REAL" route --ledger "$F37/l.jsonl" --state "$F37/s.json" --log "$F37/
 check "it is read by its key, not reported as unverified" 'grep -q "error/Adopt workers=3 recurred-after-done ACME-9960" "$F37/out"'
 rm -f "$STUB/list."
 
+echo "a backfill spends the cap on the largest kind first"
+F38="$TMP/f38"; mkdir -p "$F38"
+SAVE="$LED"; LED="$F38/l.jsonl"; for _ in 1 2 3; do row null error/Aaa; done; for _ in 1 2 3 4 5; do row null error/Zzz; done; LED="$SAVE"
+for c in error/Aaa error/Zzz; do jq -nc --arg c "$c" '{v:1, ts:"2026-10-07T00:00:00Z", host:"h", source:"scripts/eval/worker-digest/failure_router.py", kind:"route-decision", class:$c, workers:3, decision:"capped", ticket:null}'; done >"$F38/log"
+python3 "$REAL" route --backfill --ledger "$F38/l.jsonl" --state "$F38/s.json" --log "$F38/log" --inbox "$F38/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F38/out" 2>&1
+check "the larger capped kind is filed before the smaller" 'grep -m 1 " filed " "$F38/out" | grep -q error/Zzz'
+
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"
 SAVE="$LED"; LED="$F31/l.jsonl"
