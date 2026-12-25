@@ -381,7 +381,9 @@ case "$LG_ERR" in *'CODEX_EXTERNAL_WRITES_OK'*) bad "D4 antigravity message must
 rm -f "$LGC"
 
 echo "== 13979: the main-checkout check has a language behind the fence =="
-LANGD="$T/lang-git"; LANGLOG="$LANGD/seen"; mkdir -p "$LANGD"
+LANGD="$T/lang-git"
+LANGLOG="$LANGD/seen"
+mkdir -p "$LANGD"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "LC_ALL=${LC_ALL-unset} LANG=${LANG-unset}" >> "%s"\nexec "%s" "$@"\n' \
     "$LANGLOG" "$(command -v git)" > "$LANGD/git"
