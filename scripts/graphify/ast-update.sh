@@ -309,10 +309,14 @@ elif grep -qF '[graphify watch] No relevant changes; graphify-out left untouched
 elif _inc=$(sed -En 's/.*AST cache: [0-9]+\/([0-9]+) files served from cache .*; ([0-9]+) to extract.*/\2 \1/p' "$_gout" | tail -n 1) && [ -n "$_inc" ]; then
   _extract="${_inc% *}"; _changed="$_extract"; _scanned="${_inc#* }"
 fi
+_read=$(sed -En 's/.*AST cache: [0-9]+\/[0-9]+ files served from cache .*; ([0-9]+) to extract.*/\1/p' "$_gout" | tail -n 1)
+if [ -z "$_read" ]; then
+  if [ "$_extract" = 0 ]; then _read=0; else _read="null"; fi
+fi
 rm -f "$_gout"
-printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"reason":%s}\n' \
+printf '{"ts":"%s","rc":%s,"forced":%s,"extract":%s,"changed":%s,"scanned":%s,"read":%s,"reason":%s}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_graphify_rc" "$([ "${#_force_args[@]}" -gt 0 ] && echo true || echo false)" \
-  "$_extract" "$_changed" "$_scanned" "$_reason" >> "$OUT_DIR/ast-update-runs.jsonl" 2>/dev/null \
+  "$_extract" "$_changed" "$_scanned" "$_read" "$_reason" >> "$OUT_DIR/ast-update-runs.jsonl" 2>/dev/null \
   || echo "ast-update: WARN could not append to $OUT_DIR/ast-update-runs.jsonl" >&2
 if [ -f "$_pre_ast" ]; then
   _kept="$OUT_DIR/graph.pre-ast.kept.json"

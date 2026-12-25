@@ -785,10 +785,10 @@ row_slow_graph_floors_hourly() {
     cm $((BASE+1500)) src/b.sh
     printf 'ok' > "$C/ast.mode"; echo $((BASE+2200)) > "$C/now"
     tick graph
-    assert_eq "slow_graph_floors_hourly: inside the hour the graph does not run" 1 "$(ncalls ast)"
+    assert_eq "slow_graph_floors_hourly: inside the half hour the graph does not run" 1 "$(ncalls ast)"
     assert_contains "slow_graph_floors_hourly: the floor is logged" "graph hold=slow-floor" "$TICK_OUT"
-    echo $((BASE+1000+3600)) > "$C/now"; tick graph
-    assert_eq "slow_graph_floors_hourly: it runs again an hour on" 2 "$(ncalls ast)"
+    echo $((BASE+1000+1800)) > "$C/now"; tick graph
+    assert_eq "slow_graph_floors_hourly: it runs again half an hour on" 2 "$(ncalls ast)"
     cm $((BASE+4700)) src/c.sh
     echo $((BASE+5400)) > "$C/now"; tick graph
     assert_eq "slow_graph_floors_hourly: a fast run lifts the floor" 3 "$(ncalls ast)"
@@ -799,10 +799,10 @@ row_load_defers_then_runs() {
     NOW=$((BASE+1000)); tick both PMR_LOAD=999
     assert_eq "load_defers_then_runs: load at or above the cores defers keyword" 0 "$(ncalls 'qmd update')"
     assert_contains "load_defers_then_runs: the defer is a skip" "keyword skip=load" "$TICK_OUT"
-    NOW=$((BASE+1000+1799)); tick both PMR_LOAD=999
-    assert_eq "load_defers_then_runs: still deferred before 1800 s" 0 "$(ncalls 'qmd update')"
-    NOW=$((BASE+1000+1800)); tick both PMR_LOAD=999
-    assert_eq "load_defers_then_runs: runs anyway after 1800 s" 1 "$(ncalls 'qmd update')"
+    NOW=$((BASE+100+1799)); tick both PMR_LOAD=999
+    assert_eq "load_defers_then_runs: still deferred under 1800 s after the merge" 0 "$(ncalls 'qmd update')"
+    NOW=$((BASE+100+1800)); tick both PMR_LOAD=999
+    assert_eq "load_defers_then_runs: runs anyway 1800 s after the merge" 1 "$(ncalls 'qmd update')"
     assert_eq "load_defers_then_runs: graph too" 1 "$(ncalls ast)"
 }
 

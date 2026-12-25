@@ -2049,6 +2049,31 @@ rc=0; out=$(run_pm post-merge both --dry-run 2>&1) || rc=$?
 assert_rc "post-merge --dry-run exits 0" 0 "$rc"
 assert_contains "post-merge --dry-run names the row it would add" "# $PM_TASK" "$out"
 if [ "$(pm_tab)" = "$(cat "$PMSTATE/crontab.before")" ] && [ ! -e "$PM_RUNNER" ]; then pass "post-merge --dry-run touches no crontab row and writes no runner"; else fail "post-merge --dry-run changed state" "$(pm_tab)"; fi
+
+echo "TEST: status says how old the code graph and each search collection are"
+printf '#!/bin/sh\nprintf "himmel (qmd://himmel/)\\n  Updated:  10m ago\\nluna (qmd://luna/)\\n  Updated:  17h ago\\n"\n' > "$PMBIN/qmd"
+out=$(run_pm status 2>&1) || true
+assert_contains "status_freshness: names each collection with its age" "search: himmel 10m ago, luna 17h ago" "$out"
+assert_contains "status_freshness: names the code graph" "freshness: himmel code graph" "$out"
+printf '#!/bin/sh\nexit 0\n' > "$PMBIN/qmd"
+
+echo "TEST: arm beside the post-merge tick sets up no hourly himmel rebuild"
+run_pm disarm >/dev/null 2>&1 || true
+rm -f "$PMSTATE/crontab"
+run_pm arm --vault "$VAULT" --ast-only >/dev/null 2>&1 || true
+run_pm post-merge graph >/dev/null 2>&1 || true
+out=$(run_pm arm --vault "$VAULT" --ast-only --force --dry-run 2>&1) || true
+assert_not_contains "hourly_covered: the dry-run adds no hourly entry" "15 * * * *" "$out"
+rc=0; out=$(run_pm arm --vault "$VAULT" --ast-only --force 2>&1) || rc=$?
+assert_rc "hourly_covered: arm exits 0" 0 "$rc"
+assert_not_contains "hourly_covered: the hourly row is removed" "# HIMMEL-GraphMapAst-Himmel" "$(pm_tab)"
+assert_contains "hourly_covered: the tick row stays" "# $PM_TASK" "$(pm_tab)"
+assert_contains "hourly_covered: the banner says why" "not armed: $PM_TASK" "$out"
+if [ ! -e "$PMDIR/graphmap-ast-himmel.sh" ]; then pass "hourly_covered: no hourly runner is left"; else fail "hourly_covered: the hourly runner is left"; fi
+assert_registry "hourly_covered: the hourly flow is no longer expected" 'all(.expected_tasks[]; . != "HIMMEL-GraphMapAst-Himmel")'
+rc=0; out=$(run_pm post-merge off 2>&1) || rc=$?
+assert_contains "hourly_covered: turning the tick off says nothing refreshes the graph" "nothing now refreshes" "$out"
+run_pm disarm >/dev/null 2>&1 || true
 export HIMMEL_OBSERVABILITY_CONFIG="$SAVED_OBS_PM"
 
 
