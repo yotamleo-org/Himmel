@@ -40,8 +40,8 @@
 // toward it" — fires only on `spent`. A `funded` verdict does the OPPOSITE:
 // it refuses the in-process Agent dispatch and names that lane.
 // The codex funded threshold and the dispatch refuse point are now ONE
-// value (funded-max-pct.mjs, default 90), so no 90-98% disagreement band
-// remains for codex; other banks keep their 99 default.
+// value (funded-max-pct.mjs, default 99, as for the other banks), so no
+// disagreement band remains for codex.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
