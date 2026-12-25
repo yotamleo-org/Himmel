@@ -3,7 +3,6 @@
 # not-shown: the live station's 96,600-entry temp tree; this driver uses 300 empty session dirs in a scratch root
 # mutate: scripts/tmp-reap.sh::disk_sweep() {::+3
 set -uo pipefail
-export TMP_REAP_GO_FILE="$PWD/scripts/tmp-reap.sh"
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -13,6 +12,9 @@ src=scripts/tmp-reap.sh
 w=$(mktemp -d "${TMPDIR:?}/ev-12917.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private scratch root
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/disk" "$w/tmp" "$w/sessions" "$w/shim" "$w/home"
+export TMP_REAP_GO_FILE="$w/tmp-reap.go" TMP_REAP_MACHINE_ID_FILE="$w/machine-id"
+echo test-machine > "$TMP_REAP_MACHINE_ID_FILE"
+HIMMEL_TMP_ROOT="$w/disk" bash "$src" --allow > /dev/null || { echo "setup: --allow failed"; exit 2; }
 : > "$w/calls"
 i=0; while [ "$i" -lt 300 ]; do mkdir "$w/disk/session.e$i"; i=$((i+1)); done
 find "$w/disk" -exec touch -t 200001010000 {} +

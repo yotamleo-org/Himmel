@@ -27,7 +27,6 @@ set -uo pipefail
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export TMP_REAP_GO_FILE="$HERE/tmp-reap.sh"
 TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
 export TMP_REAP_SCOPE_REAPER
 # shellcheck source=/dev/null
@@ -41,6 +40,9 @@ trap cleanup EXIT
 REAL="$(cd "$T" && pwd -P)" || exit 1
 T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
+export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID_FILE="$T/machine-id"
+echo test-machine > "$TMP_REAP_MACHINE_ID_FILE"
+bash "$HERE/tmp-reap.sh" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
 fails=0

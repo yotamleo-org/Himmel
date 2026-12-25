@@ -5,14 +5,25 @@
 # shellcheck disable=SC2086  # word-splitting a /proc line and a jq row into positionals is the point
 set -u
 
-usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
+usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow|--allowed] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
 GO_FILE="${TMP_REAP_GO_FILE:-${HOME:-}/.himmel/state/tmp-reap.go}"
-APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""
+machine_number() {
+    local id=""
+    if [ -n "${TMP_REAP_MACHINE_ID_FILE:-}" ]; then id="$(cat "$TMP_REAP_MACHINE_ID_FILE" 2>/dev/null)"
+    elif [ "$(uname -s 2>/dev/null)" = Darwin ]; then id="$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ { print $4 }')"
+    else id="$(cat /etc/machine-id 2>/dev/null)"; fi
+    [ "$id" = uninitialized ] || printf '%s' "$id" | tr -cd 'A-Za-z0-9-'
+}
+allowed() { local id; id="$(machine_number)"; [ -n "$id" ] && [ -f "$GO_FILE" ] && [ "$(cat "$GO_FILE" 2>/dev/null)" = "$id" ]; }
+APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""; HELD=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) ;;
         --apply) APPLY=1 ;;
-        --allow) if ! { mkdir -p "$(dirname "$GO_FILE")" && : > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
+        --allowed) allowed; exit ;;
+        --allow) id="$(machine_number)"
+                 [ -n "$id" ] || { echo "tmp-reap: this computer's own number cannot be read, so the clean-up stays off" >&2; exit 2; }
+                 if ! { mkdir -p "$(dirname "$GO_FILE")" && printf '%s\n' "$id" > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
                  echo "tmp-reap: this computer now allows the clean-up; to take that back, remove $GO_FILE"
                  exit 0 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
@@ -29,8 +40,8 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 SCOPED=0; [ -n "$SCOPE_JUDGE$SCOPE_SESSION" ] && SCOPED=1
-if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ ! -f "$GO_FILE" ]; then
-    APPLY=0
+if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && ! allowed; then
+    APPLY=0; HELD=1
     echo "tmp-reap: nobody has allowed the clean-up on this computer yet, so nothing is deleted. The list is what it would remove."
     echo "tmp-reap: to let it start, a person runs: bash $(cd "$(dirname "$0")" && pwd)/tmp-reap.sh --allow"
 fi
@@ -765,5 +776,9 @@ if [ "$APPLY" = 1 ]; then
     fi
     [ "$failed" -eq 0 ]
 else
-    printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (re-run with --apply to archive then reap)\n' "$total" "$KEPT" "$REMAINING"
+    if [ "$HELD" = 1 ]; then
+        printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (held until a person runs --allow)\n' "$total" "$KEPT" "$REMAINING"
+    else
+        printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (re-run with --apply to archive then reap)\n' "$total" "$KEPT" "$REMAINING"
+    fi
 fi
