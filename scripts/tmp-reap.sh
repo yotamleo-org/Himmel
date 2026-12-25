@@ -603,11 +603,11 @@ disk_reap() {
 disk_entry() {
     local idle_min="${2:-$DISK_AGE_MIN}"
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
+    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
+    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
     if young "$1" "$idle_min"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$idle_min"; return 0; fi
-    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
-    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
     disk_reap "$1" "unused $idle_min min"
 }
 disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
@@ -681,7 +681,7 @@ disk_sweep() {
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
              -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
-             -o -type d \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
+             -o -type d -perm 700 \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do

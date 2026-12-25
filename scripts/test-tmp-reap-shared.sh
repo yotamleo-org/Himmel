@@ -41,7 +41,8 @@ case "$3 $4" in
     "remote get-url") f=origin ;;
     "worktree list") f=worktrees ;;
     "for-each-ref "*) f=refs ;;
-    "ls-remote "*) f=remote; [ ! -e "$FAKE/late" ] || cat "$FAKE/late" >> "$FAKE/refs" ;;
+    "ls-remote "*) f=remote; [ ! -e "$FAKE/late" ] || cat "$FAKE/late" >> "$FAKE/refs"
+        [ ! -e "$FAKE/arrive" ] || echo y > "$(cat "$FAKE/arrive")" ;;
     *) exit 64 ;;
 esac
 [ ! -e "$FAKE/$f.fail" ] || exit 1
@@ -68,7 +69,7 @@ ago() { date -v-"$1"M +%Y%m%d%H%M 2>/dev/null || date -d "$1 minutes ago" +%Y%m%
 aged() { local min="$1"; shift; find "$@" -exec touch -h -t "$(ago "$min")" {} +; }
 fresh() {
     rm -rf "$DK" "$T/tmp" "$T/state"; mkdir -p "$DK" "$T/tmp"
-    rm -f "$T"/*.fail "$T/late"
+    rm -f "$T"/*.fail "$T/late" "$T/arrive"
     echo "sleep 120 HOME=/x" > "$T/ps.txt"
     printf 'p1\nn/usr/lib/x\n' > "$T/lsof.txt"
     printf 'worktree %s/repo\nbranch refs/heads/main\n' "$T" > "$T/worktrees"
@@ -147,6 +148,10 @@ jq -cn '[range(1000) | {title: "x", headRefName: "y"}]' > "$T/prs"
 check "2. the cut-off list has 1000 rows" "$(jq length "$T/prs")" 1000
 unread "the PR list is cut off"
 
+fresh; mk $K-9209; aged 4320 "$DK"; echo "$DK/$K-9209/new" > "$T/arrive"
+reap --apply > /dev/null; check "2. a file arriving while the remote answers: apply rc 0" "$?" 0
+exists "2. a file that arrives while the remote answers keeps the folder" "$DK/$K-9209/new"
+
 echo "== 3. the temp folder that T3 sessions share =="
 P=session.t3-p; Q=session.t3-q
 shared() {
@@ -219,6 +224,8 @@ fresh
 mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dAy123 himmel-fixture.tReE12 cgroup-host-oPeN12 warden-eNv123 tmp.aB3xY9
 mk warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes session.plain/prim.aB3xY9
 echo x > "$DK/quiet-run-hardening-ticket.md"; echo x > "$DK/gh-read.aB3xY9"
+chmod 700 "$DK"/*/
+mk warden-Phase2 release-engine-Docker; chmod 755 "$DK/warden-Phase2" "$DK/release-engine-Docker"
 mkdir -p "$T/elsewhere"; echo x > "$T/elsewhere/f"; ln -s "$T/elsewhere" "$DK/prim.lInK12"; ln -s "$T/elsewhere" "$DK/prim.aB3xY9/out"
 aged 4320 "$DK" "$T/elsewhere"
 aged 1380 "$DK/prim.dAy123"
@@ -233,7 +240,7 @@ exists "5. a test folder with a registered worktree stays" "$DK/himmel-fixture.t
 exists "5. a test folder with an open file stays" "$DK/cgroup-host-oPeN12"
 exists "5. a test folder named as TMPDIR stays" "$DK/warden-eNv123"
 exists "5. a link with a test folder's name stays" "$DK/prim.lInK12"
-for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9; do
+for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9 warden-Phase2 release-engine-Docker; do
     exists "5. a file, or a name somebody wrote by hand, stays: $n" "$DK/$n"
 done
 exists "5. a folder with another name stays (control)" "$DK/tmp.aB3xY9"
@@ -250,6 +257,7 @@ linked prim.dEp123/a/b/wt "$G"
 linked prim.dPr123/a/b/c/d/e/wt "$G"
 linked prim.gOn123/wt "$T/nowhere/.git/worktrees/w"
 mkdir -p "$DK/prim.oWn123/repo/.git/worktrees/w"; linked prim.oWn123/wt ../repo/.git/worktrees/w
+chmod 700 "$DK"/*/
 aged 4320 "$DK"
 reap --apply > /dev/null; check "5. linked worktrees: apply rc 0" "$?" 0
 exists "5. a test folder with another repository's worktree stays" "$DK/prim.oTh123/wt/.git"
