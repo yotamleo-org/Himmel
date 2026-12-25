@@ -9,6 +9,9 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}" || fail "no checkout"
 d="$(mktemp -d "${TMPDIR:?}/usage-hour.XXXXXX")" || fail "no scratch directory" # prim-ok: isolated evidence sandbox
 trap 'rm -rf "$d"' EXIT
+unset COUNT_RC
+unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
 export HOME="$d/home" PULSE_STATE_DIR="$d/state" HIMMEL_USAGE_STORE="$d/store"
 export HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$PWD" PULSE_ALERT="$d/alert" PULSE_BRANCHES="/bin/true"
 export PULSE_USAGE="$d/count" PULSE_GIT="$d/git" PULSE_SYNC="/bin/true"

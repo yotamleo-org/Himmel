@@ -5,7 +5,8 @@ TASK_NAME="HIMMEL-StatePulse"
 UNIT_BASE="himmel-station-pulse"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}"
-HEALTH_DIR="${PULSE_HEALTH_DIR:-$STATE_DIR/health}"
+STATION_STATE="${SS_STATE:-$STATE_DIR/station-sync.state}"
+HEALTH_DIR="${PULSE_HEALTH_DIR:-${SS_HEALTH_DIR:-$(dirname "$STATION_STATE")/health}}"
 CHIEF_TARGET="${PULSE_CHIEF_TARGET:-$STATE_DIR/cp/chief-target.json}"
 UNIT_DIR="${PULSE_UNIT_DIR:-${HOME:-}/.config/systemd/user}"
 SC="${PULSE_SYSTEMCTL:-systemctl}"
@@ -121,7 +122,7 @@ heal_refresh() {
     local cur
     case "$FAILED" in *"station_heal rc="*) return 0 ;; esac
     grep -Eq '"last_rc":[1-9]' "$HEALTH_DIR/station_heal.json" 2>/dev/null || return 0
-    cur="$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)"
+    cur="$(cat "$STATION_STATE" 2>/dev/null)"
     case "$cur" in *pending*|*unverified*|*-failed*) return 0 ;; ok|BEHIND:*) ;; *) return 0 ;; esac
     [ "$(healable_count "$cur")" -eq 0 ] || return 0
     step_done station_heal 0 "cleared: no marker left to heal"
@@ -129,7 +130,7 @@ heal_refresh() {
 
 step_station() {
     local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
-    statefile="$STATE_DIR/station-sync.state"
+    statefile="$STATION_STATE"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
@@ -192,19 +193,20 @@ step_spool() {
 
 usage_alert() {
     local store="$1" rc="$2" err="$3" n=0 stale="" now mt lw yday
+    local diag="${SS_USAGE_DIAG_DIR:-$store}"
     now="${SS_USAGE_NOW:-$(date +%s)}"
-    [ ! -f "$store/sync-failures" ] || n="$(cat "$store/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts at one
+    [ ! -f "$diag/sync-failures" ] || n="$(cat "$diag/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts at one
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     if [ "$rc" = 0 ]; then
         n=0
-        rm -f "$store/sync-failures" "$store/last-failure.txt"
+        rm -f "$diag/sync-failures" "$diag/last-failure.txt"
     elif [ "$rc" != skipped ]; then
-        mkdir -p "$store" || echo "WARN usage_store diagnostics dir not writable" >&2
+        mkdir -p "$diag" || echo "WARN usage_store diagnostics dir not writable" >&2
         n=$((n + 1))
-        printf '%s\n' "$n" > "$store/sync-failures"
+        printf '%s\n' "$n" > "$diag/sync-failures"
         { printf 'ts=%s rc=%s\n' "$now" "$rc"
           printf '%s' "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
-        } > "$store/last-failure.txt" 2>/dev/null
+        } > "$diag/last-failure.txt" 2>/dev/null
     fi
     mt="$(_sh_mtime "$store/records.jsonl")"
     if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
@@ -214,7 +216,8 @@ usage_alert() {
         case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
     fi
     [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
-    local message="ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$store/last-failure.txt"
+    if [ "$rc" = skipped ]; then rc="$(_sh_num "$HEALTH_DIR/usage.json" last_rc)"; fi
+    local message="ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=${rc:-unknown} diag=$diag/last-failure.txt"
     echo "$message" >&2
     echo "$message" >> "$LOG"
 }
@@ -225,7 +228,7 @@ usage_health() {
 }
 
 refresh_usage_state() (
-    local state="$STATE_DIR/station-sync.state" cur health rest
+    local state="$STATION_STATE" cur health rest
     [ -f "$state" ] || return 0
     # prim-ok: recheck the current health and state together under the station writer lock
     exec 9>"$state.lock" || return 1

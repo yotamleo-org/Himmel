@@ -19,6 +19,8 @@ contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] doe
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
 export PULSE_STATE_DIR="$W/state" PULSE_REPO="$REPO_ROOT" PULSE_UNIT_DIR="$W/units" PULSE_CALLS="$W/calls"
+unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
 export HIMMEL_USAGE_STORE="$PULSE_STATE_DIR/usage"
 mkdir -p "$PULSE_STATE_DIR/cp" "$W/bucket"
 : > "$W/bucket/chief-a.md"
@@ -114,6 +116,7 @@ check "the second pulse preserves the successful timestamp" "$(cat "$H/usage.jso
 printf '{"last_window":"2000-01-01"}\n' > "$HIMMEL_USAGE_STORE/build-checkpoint.json"
 run_pulse
 contains "an old window alerts even during the cooldown" "$out" "ALERT usage_store stale=last_window=2000-01-01"
+contains "a skipped count keeps the last numeric result" "$out" "last_rc=0"
 echo '{"last_rc":0,"last_ok_ts":1}' > "$H/usage.json"
 run_pulse
 check "an old success permits the next count" "$(grep -c '^usage ' "$PULSE_CALLS")" 2
@@ -125,7 +128,10 @@ run_pulse
 contains "old records still alert" "$out" "ALERT usage_store stale=records_age="
 rm -f "$HIMMEL_USAGE_STORE/records.jsonl"
 
+export SS_STATE="$W/custom.state" SS_HEALTH_DIR="$H" SS_USAGE_DIAG_DIR="$W/diagnostics"
+echo "BEHIND:plugins" > "$SS_STATE"
 fresh; USAGE_RC=3 run_pulse
+check "a failed count updates the configured station" "$(cat "$SS_STATE")" "BEHIND:plugins,usage_stale"
 check "4 a failing step makes the run exit 1" "$rc" 1
 contains "4 it says which step on stderr" "$out" "usage rc=3"
 contains "4 the CRITICAL alert names the step and rc" "$calls" "alert fail station-pulse usage rc=3"
@@ -134,14 +140,17 @@ contains "4 the steps after it still ran" "$calls" "board --doc"
 lacks "one failure has no consecutive alarm" "$out" "ALERT usage_store"
 USAGE_RC=3 run_pulse
 contains "two failures raise the alarm" "$out" "ALERT usage_store stale=no consecutive_failures=2 last_rc=3"
-diag="$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")"
+check "the configured directory tracks both failures" "$(cat "$SS_USAGE_DIAG_DIR/sync-failures")" 2
+diag="$(cat "$SS_USAGE_DIAG_DIR/last-failure.txt")"
 contains "diagnostics keep the error" "$diag" "boom"
 for value in ABCDEF0123456789 ZYXWVU9876543210 JSONSECRET12345; do
     lacks "diagnostics redact credentials" "$diag" "$value"
 done
 run_pulse
 check "failed counts retry immediately" "$(grep -c '^usage ' "$PULSE_CALLS")" 3
-check "success clears the counter" "$([ -f "$HIMMEL_USAGE_STORE/sync-failures" ] && echo present || echo cleared)" cleared
+check "success clears the counter" "$([ -f "$SS_USAGE_DIAG_DIR/sync-failures" ] && echo present || echo cleared)" cleared
+check "a retry clears only the usage marker" "$(cat "$SS_STATE")" "BEHIND:plugins"
+unset SS_STATE SS_HEALTH_DIR SS_USAGE_DIAG_DIR
 contains "4 a clean run clears the alert" "$calls" "alert clear station-pulse"
 fresh; OWED_RC=5 run_pulse
 contains "4 a failing owed-events read is a failure of the spool step" "$out" "owe_spool rc=5"

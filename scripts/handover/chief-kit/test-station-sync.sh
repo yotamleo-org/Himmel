@@ -51,6 +51,7 @@ mkdir -p "$W/vault"
 export SS_UPDATE="$W/update" SS_UPGRADE="$W/upgrade" SS_CALLS="$W/calls" SS_STATE="$W/station-sync.state" \
        SS_PRIMARY="$W" SS_VAULT="$W/vault" SS_QMD_CLONE="$W/no-such-clone" SS_T_DRYRUN="$W/dry-clean" \
        SS_SYSTEMCTL="$W/no-systemctl"
+unset SS_USAGE_DIAG_DIR SS_USAGE_NOW SS_HEALTH_DIR PULSE_HEALTH_DIR PULSE_CHIEF_TARGET
 export HIMMEL_USAGE_STORE="$W/usage-store" SS_UCALLS="$W/ucalls" SS_TCALLS="$W/tcalls"
 cat > "$W/usage-compute" <<'EOF2'
 #!/usr/bin/env bash

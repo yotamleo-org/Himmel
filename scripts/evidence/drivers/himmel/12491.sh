@@ -111,6 +111,8 @@ exit 3
 EOS
 chmod +x "$d/ss/git" "$d/ss/usage"
 pulse() {
+    unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+    unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
     HOME="$d/home" HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$PWD" PULSE_STATE_DIR="$d/ss/state" \
         PULSE_GIT="$d/ss/git" PULSE_ALERT="$d/ss/alert" PULSE_BRANCHES="/bin/true" PULSE_SYNC="/bin/true" \
         PULSE_USAGE="$d/ss/usage" HIMMEL_USAGE_STORE="$d/ss/store" \

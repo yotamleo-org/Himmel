@@ -58,6 +58,8 @@ printf 'exit 0\n' > "$ROOT/alert"
 printf '#!/usr/bin/env bash\necho ran >> "%s"\n' "$ROOT/ucalls" > "$ROOT/usage-compute"
 chmod +x "$ROOT/git" "$ROOT/usage-compute"
 pulse() {
+  unset SS_STATE SS_HEALTH_DIR SS_STATE_HEALTH_REGISTRY SS_USAGE_DIAG_DIR SS_USAGE_NOW
+  unset PULSE_HEALTH_DIR PULSE_CHIEF_TARGET PULSE_TIMEOUT
   HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$REPO" PULSE_STATE_DIR="$ROOT/state" \
     PULSE_GIT="$ROOT/git" PULSE_ALERT="$ROOT/alert" PULSE_BRANCHES=/bin/true PULSE_SYNC=/bin/true \
     PULSE_USAGE="$ROOT/usage-compute" bash "$REPO/scripts/observability/station-state-pulse.sh" run 2>&1
