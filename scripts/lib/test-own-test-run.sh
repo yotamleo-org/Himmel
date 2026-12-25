@@ -89,8 +89,7 @@ echo "$$" > "$1/self"
 while :; do sleep 1; done
 EOF
 cat > "$T/detach.sh" <<'EOF'
-perl -MPOSIX -e 'POSIX::setsid(); exec "sleep", "600"' &
-echo "$!" > "$1/helper"
+perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", shift) or die; print F "$$\n"; close F; exec "sleep", "600"' "$1/helper" &
 echo "$$" > "$1/self"
 wait
 EOF
@@ -221,8 +220,21 @@ RC=0
 jq -cn '{tool_name:"Bash",tool_input:{command:"kill -9 1234"}}' | bash "$REPO/scripts/hooks/block-destructive-commands.sh" > /dev/null 2>&1 || RC=$?
 check "the check still refuses the raw form" "$RC" 2
 
-if [ -f /sys/fs/cgroup/cgroup.controllers ] && systemd-run --user --scope --quiet --collect -- true > /dev/null 2>&1; then
+if [ -f /sys/fs/cgroup/cgroup.controllers ] && systemd-run --user --scope --quiet --collect --slice-inherit -p MemoryMax=12G -p MemorySwapMax=12G -- true > /dev/null 2>&1; then
     rows scope
+    new_case
+    real="$(command -v systemd-run)"
+    mkdir "$W/bin"
+    cat > "$W/bin/systemd-run" <<EOF
+#!/bin/sh
+case "\$*" in *himmel-test-run-*) grep -c 'end it with' "$W/err" > "$W/early" ;; esac
+exec "$real" "\$@"
+EOF
+    chmod +x "$W/bin/systemd-run"
+    PATH="$W/bin:$PATH" begin "$T/stubborn.sh" "$W"
+    check "scope: the number is printed only when the run can be ended" "$(cat "$W/early")" 0
+    finish "$N"
+    check "scope: that run is ended by its number" "$RC $(settled "$(pid_of self)")" "0 gone"
 else
     echo "SKIP - scope rows: this computer has no user systemd with cgroup v2"
 fi

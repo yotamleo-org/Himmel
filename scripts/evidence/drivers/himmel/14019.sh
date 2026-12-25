@@ -12,8 +12,8 @@ SID=CLAUDE_CODE_SESSION_ID
 [ -f "$RUN" ] || fail "there is no script that ends one's own test run"
 
 T="$(mktemp -d "${TMPDIR:?}/ev14019.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
-neighbour=""
-trap '[ -z "$neighbour" ] || kill -KILL "$neighbour" 2>/dev/null; rm -rf "$T"' EXIT
+neighbour="" neighbour_child=""
+trap '[ -z "$neighbour" ] || kill -KILL "$neighbour" "$neighbour_child" 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -m 700 "$T/root"
 export HIMMEL_TMP_ROOT="$T/root" "$SID"=session-a
 cat > "$T/hangs.sh" <<'EOF'
@@ -33,6 +33,7 @@ bash -- "$T/hangs.sh" "$T" > /dev/null 2>&1 &
 neighbour=$!
 disown "$neighbour"
 until_file "$T/self"
+neighbour_child="$(cat "$T/child")"
 rm -f "$T/self" "$T/child"
 bash "$RUN" start "$T/hangs.sh" "$T" > /dev/null 2> "$T/err" &
 disown $!

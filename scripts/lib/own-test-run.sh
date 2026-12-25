@@ -26,6 +26,7 @@ own-test-run.sh list
 
 The box is a systemd scope, or else a process group. A group is trusted only while a
 process known from it is still the same one; otherwise nothing is ended.
+A scope limits memory and swap, each to HIMMEL_WORKER_SESSION_MEMORY_MAX (default 12G).
 A T3, Claude or Codex program in the box is left and listed.
 This gives nobody permission to run a test on a computer where none may run.
 EOF
@@ -169,7 +170,7 @@ show() {
     done
 }
 
-announce() { say "run $1; end it with: bash scripts/lib/own-test-run.sh end $1"; }
+number_line() { printf 'own-test-run: run %s; end it with: bash scripts/lib/own-test-run.sh end %s\n' "$1" "$1"; }
 
 new_record() {
     local i=0
@@ -198,8 +199,8 @@ first_identity() {
 
 run_in_scope() {
     write_record "" "" || refuse "cannot write the record"
-    announce "$NUMBER"
-    "${SCOPE[@]}" "--unit=himmel-test-run-$NUMBER" -- bash -- "$@"
+    "${SCOPE[@]}" "--unit=himmel-test-run-$NUMBER" -- \
+        bash -c "printf '%s\n' \"\$1\" >&2; shift; exec bash -- \"\$@\"" _ "$(number_line "$NUMBER")" "$@"
 }
 
 run_in_group() {
@@ -210,7 +211,7 @@ run_in_group() {
     set +m
     id="$(first_identity "$pid")" || id=""
     if write_record "$pid" "$id" && [ -n "$id" ]; then
-        announce "$NUMBER"
+        number_line "$NUMBER" >&2
     else
         say "run $NUMBER is not on record and cannot be ended by number"
     fi
