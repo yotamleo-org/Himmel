@@ -353,6 +353,7 @@ flagfail_clip="$vault_flagfail/Clippings/tweet-flagfail.md"
 printf '%s\n' '---' 'title: "tweet from x.com/i/status/987"' 'source: https://x.com/i/status/987' 'type: tweet' 'tags: []' 'clipped_via: telegram' '---' \
   '# tweet from x.com/i/status/987' '' 'https://x.com/i/status/987' '' '## Source' '[x](https://x.com/i/status/987)' >"$flagfail_clip"
 cp "$flagfail_clip" "$tmpdir/flagfail.orig"
+chmod 600 "$flagfail_clip"
 cat >"$tmpdir/screen-breaks.py" <<'EOF'
 import sys
 p = sys.argv[-1]
@@ -368,6 +369,8 @@ check "a failed injection flag write reverts the clip to its stub" "$r"
 kept="$flagfail_clip.kept-1"
 grep -q '^broken: \[' "$kept" 2>/dev/null && grep -q "a person's line" "$kept" && grep -qF 'tweet-flagfail.md.kept-1' "$tmpdir/run8.out" && r=yes || r=no
 check "an edit made in between is saved beside the clip and named" "$r"
+[ "$(stat -c %a "$kept" 2>/dev/null || stat -f %Lp "$kept" 2>/dev/null)" = 600 ] && r=yes || r=no
+check "the saved file is no more readable than the clip" "$r"
 
 if [ "$fail" -ne 0 ]; then
   echo ""

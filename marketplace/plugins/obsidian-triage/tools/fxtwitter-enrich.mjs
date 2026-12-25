@@ -40,7 +40,7 @@
  *   3 — run completed but at least one clip failed (distinct
  *       from 0 so a caller gating on exit code sees a 100%-failure run)
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep, dirname } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -1420,10 +1420,11 @@ function resolvedThreadMarkers(fmRaw) {
 }
 
 function saveBeside(clipPath, bytes) {
+  const mode = statSync(clipPath).mode & 0o777;
   for (let n = 1; ; n++) {
     const path = `${clipPath}.kept-${n}`;
     try {
-      writeFileSync(path, bytes, { flag: "wx" });
+      writeFileSync(path, bytes, { flag: "wx", mode });
       return path;
     } catch (e) {
       if (e.code !== "EEXIST" || n >= 100) throw e;
