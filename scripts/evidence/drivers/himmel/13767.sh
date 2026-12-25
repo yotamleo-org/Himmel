@@ -57,7 +57,7 @@ chmod +x "$w/bin/gh" "$w/bin/jira" || fail "fixture stubs"
 
 collect() {
   rc=0
-  HOME="$w" HIMMEL_TMP_ROOT="$w/disk" EV="$w" JIRA_PROJECT_KEY=ACME FAILURE_ROUTER_NOTIFY_CMD=true \
+  HOME="$w" HIMMEL_TMP_ROOT="$w/disk" EV="$w" JIRA_PROJECT_KEY="ACME" FAILURE_ROUTER_NOTIFY_CMD=true \
     CADENCE_ALERT_DEDUPE_DIR="$w/alerts" CADENCE_ALERT_STREAK_DIR="$w/streak" \
     python3 "$src/scripts/eval/worker-digest/slow_tests.py" collect "$1" --repo "$w/repo" --state "$w/state.json" \
     --now 2026-10-07T06:00:00Z --gh-bin "$w/bin/gh" --jira-bin "$w/bin/jira" > "$w/out" 2>&1 || rc=$?
