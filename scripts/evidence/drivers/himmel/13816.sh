@@ -2,9 +2,7 @@
 # evidence: the prompt a panel reviewer gets for a diff asks whether a new test's fault could come back, and the rule that followed it is still there, for each of three model families.
 # verify: fix
 # mutate: scripts/cr/critic-first-pass.sh::that is actually in the diff. A fabricated finding
-# not-shown: no model is called, so what a reviewer then does with the question is not shown (header form: https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md#the-driver-contract)
-# not-shown: the builder texts are instruction text and are not run here (header form: https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md#the-driver-contract)
-# not-shown: the Claude floor reviewer has its own instructions and does not carry the question (header form: https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md#the-driver-contract)
+# not-shown: no model is called, so what a reviewer then does with the question is not shown; the builder texts are instruction text and are not run here; the Claude floor reviewer has its own instructions and does not carry the question (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
