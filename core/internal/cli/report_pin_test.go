@@ -277,6 +277,13 @@ func TestReportPinFileNamesEventAndCheck(t *testing.T) {
 	runs("one name on two events", "PermissionRequest", "PermissionRequest.same", "ran one.sh")
 	runs("one name on two events", "PreToolUse", "PreToolUse.same", "ran one.sh")
 
+	// Small letters sort after "shell-chain", event names before it.
+	pin("PreToolUse.x", "shell-chain", "shell-chain.x", "stop.x")
+	runs("the chain between single lines", "PreToolUse", "shell-chain", "ran one.sh", "ran two.sh")
+	for _, name := range []string{"PreToolUse.x", "shell-chain.x", "stop.x"} {
+		runs("a single line beside the chain", "PreToolUse", name, "ran one.sh")
+	}
+
 	for label, names := range map[string][]string{
 		"the chain first":         {"shell-chain", "PreToolUse.x"},
 		"a name twice":            {"PreToolUse.x", "PreToolUse.x", "shell-chain"},
