@@ -99,11 +99,34 @@ EOF
     has "H2 names the line" 't/test-bothpass.sh:3 every branch of this if passes'
     lint --files t/test-onefails.sh
     rc_is "H2 passes a branch that leaves non-zero" 0
+    put t/test-echopass.sh <<'EOF'
+# Tests: tool.sh
+if bash tool.sh x; then echo "PASS a"; else echo "PASS b"; fi
+EOF
+    put t/test-asserts.sh <<'EOF'
+# Tests: tool.sh
+if bash tool.sh x; then pass "s"; assert_eq a b c; else pass "s"; assert_eq a d e; fi
+EOF
+    put t/test-unparsable.sh <<'EOF'
+# Tests: tool.sh
+if ; then
+EOF
+    lint --files t/test-echopass.sh
+    rc_is "H2 counts an echoed PASS as a pass" 1
+    lint --files t/test-asserts.sh
+    rc_is "H2 counts an assert helper as able to fail" 0
+    OUT=$(cd "$REPO" && OXLINT_FAIL_CLOSED=1 HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --files t/test-unparsable.sh 2>&1 </dev/null); RC=$?
+    rc_is "H2 refuses in CI a script it cannot parse" 1
+    has "H2 says it could not parse" 't/test-unparsable.sh could not be parsed'
+    ln -s test-header.sh "$REPO/t/test-linked.sh"
+    lint --files t/test-linked.sh
+    rc_is "a new test that is a link is refused" 1
+    has "the link refusal says why" 't/test-linked.sh is a link'
 else
     echo "SKIP H2: shfmt not on PATH"
 fi
 
-if [ "$(uname -s)" = Linux ] && command -v bwrap >/dev/null 2>&1 && command -v prlimit >/dev/null 2>&1; then
+if [ "$(uname -s)" = Linux ] && (cd "$REPO" && bash scripts/lib/sandbox-run.sh -- true) >/dev/null 2>&1; then
     put t/test-own-copy.sh <<'EOF'
 # Tests: tool.sh
 greet() { echo "hello $1"; }
@@ -159,10 +182,20 @@ EOF
     has "H3 run 2 reports a test that only checks the exit status" 't/test-status-only.sh is green when tool.sh does nothing'
     lint --run --files t/test-header.sh
     hasnt "H3 passes the twin that asserts on the output" 'green'
+    hasnt "the asserting twin really ran" 'not run'
     lint --run --files t/test-sourced.sh
     hasnt "a sourced file does not end the test with 0" 'green'
+    hasnt "the sourced twin really ran" 'not run'
     lint --run --files t/test-doc.sh
     hasnt "H3 passes a text check that goes red on an empty file" 'green'
+    ln -s /etc/hostname "$REPO/outside.sh"
+    put t/test-outside-target.sh <<'EOF'
+# Tests: outside.sh
+echo "PASS x"
+EOF
+    lint --run --files t/test-outside-target.sh
+    has "a failed override is reported, not read as red" 't/test-outside-target.sh: not judged, the broken copy could not be put in place'
+    lint --run --files t/test-doc.sh
     has "H4 counts the rows that still pass" 'for the review: 1 of 2 rows of t/test-doc.sh pass with doc.md broken'
     lint --run --files t/test-writes-tree.sh
     has "a test that writes outside scratch is not judged" 't/test-writes-tree.sh: not run in the sandbox'

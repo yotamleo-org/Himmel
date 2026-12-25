@@ -1,7 +1,7 @@
 // Can a new or changed test fail at all? Usage: honesty-canfail.mjs [--run] [--files PATH...]
 // Added files: H1 and H2 refuse. Changed files: print only. --run also runs the test with its file broken.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,7 +70,7 @@ function h1(root, test, files) {
 }
 
 const PASS_NAME = /^(t_|_)?(pass|passed|ok)$/i;
-const FAIL_NAME = /^(t_|_)?(fail(ed|_[a-z0-9_]+)?|bad|nok|no|ko|ng|die|abort|false)$/i;
+const FAIL_NAME = /^(t_|_)?(fail(ed|_[a-z0-9_]+)?|(assert|expect|check)(_[a-z0-9_]+)?|bad|nok|no|ko|ng|die|abort|false)$/i;
 
 function walk(node, visit) {
   if (Array.isArray(node)) {
@@ -93,6 +93,7 @@ function branchKind(stmts) {
     if (FAIL_NAME.test(name ?? '')) fails = true;
     if ((name === 'exit' || name === 'return') && args.length && args[0] !== '0') fails = true;
     if (args.some((a) => /^\W*FAIL/.test(a))) fails = true;
+    if ((name === 'echo' || name === 'printf') && args.some((a) => /^\W*(PASS|ok)\b/.test(a))) passes = true;
     if ((n.Assigns ?? []).some((a) => /fail/i.test(a.Name?.Value ?? ''))) fails = true;
   });
   return { passes, fails };
@@ -101,7 +102,7 @@ function branchKind(stmts) {
 export function allPassIfs(source) {
   const r = spawnSync('shfmt', ['-ln', 'bash', '--to-json'], { input: source, encoding: 'utf8', maxBuffer: 1 << 28 });
   if (r.error?.code === 'ENOENT') return null;
-  if (r.status !== 0) return [];
+  if (r.status !== 0) return false;
   const lines = [];
   const elifs = new Set();
   walk(JSON.parse(r.stdout), (n) => {
@@ -229,6 +230,10 @@ function main(argv) {
     if (refuses) rc = 1;
   };
   let noShfmt = false;
+  const links = new Set([...added, ...changed].filter((p) => lstatSync(join(root, p)).isSymbolicLink()));
+  for (const test of links) report(added.includes(test), `${test} is a link. Add the test as a file.`);
+  added = added.filter((p) => !links.has(p));
+  changed = changed.filter((p) => !links.has(p));
   for (const test of [...added, ...changed]) {
     const isNew = added.includes(test);
     const header = h1(root, test, files);
@@ -236,7 +241,8 @@ function main(argv) {
     if (test.endsWith('.sh')) {
       const lines = allPassIfs(read(root, test));
       if (lines === null) noShfmt = true;
-      for (const line of lines ?? []) report(isNew, `${test}:${line} every branch of this if passes, so the row can't fail. Make one branch fail, or print SKIP and leave non-zero.`);
+      if (lines === false) report(isNew && process.env.OXLINT_FAIL_CLOSED === '1', `${test} could not be parsed by shfmt, so the check for an if whose every branch passes did not run.`);
+      for (const line of lines || []) report(isNew, `${test}:${line} every branch of this if passes, so the row can't fail. Make one branch fail, or print SKIP and leave non-zero.`);
     }
   }
   if (noShfmt) report(process.env.OXLINT_FAIL_CLOSED === '1', 'shfmt not found on PATH: the check for an if whose every branch passes did not run.');
@@ -268,6 +274,10 @@ function main(argv) {
       }
       if (r.fail.rc === 0 && /^\s*(\[?SKIP\]?)\b/m.test(r.base.out)) {
         console.log(`note: ${test}: not judged, it skips a part here`);
+        continue;
+      }
+      if (r.fail.rc === 125) {
+        console.log(`note: ${test}: not judged, the broken copy could not be put in place: ${r.fail.out.trim().split('\n').at(-1)}`);
         continue;
       }
       const refuses = H3_REFUSES && isNew;
