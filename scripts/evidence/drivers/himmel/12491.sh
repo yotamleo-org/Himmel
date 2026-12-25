@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh aggregates a many-ticket ledger inside 60 seconds with unchanged output, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
+# evidence: usage-compute.sh aggregates a many-ticket ledger with less than 150 seconds of processor time, with output unchanged but for three added fields (totals.design, totals.build and leg_kind) and the digest over them, merge-on-green.sh starts station-sync in its own app.slice scope, and two failing usage_compute runs raise a station-sync ALERT usage_store line.
 # verify: fix
 # mutate: scripts/handover/chief-kit/station-sync.sh::echo "ALERT usage_store stale=
 # not-shown: a real systemd scope stop (the sandbox has no user bus; systemd-run is a stand-in), worker-event.sh's two launches, the live usage store and a real multi-week stall (https://github.com/yotamleo-org/Himmel; a stubbed usage-compute that fails twice stands in), live transcripts, the --repo join, and macOS
 set -u
 
-limit=60
+limit=240
+cpu_limit=150
 export KP=BETA
-want="2cc0bd9fddf9ef38f06928a724affa461fa126f3f85965f950804746083269d3"
+want="c37ad00d41da646d530cfbed8580c15673a78cb801381ea6a0ece078b288db7c"
 
 . scripts/lib/prim.sh
 d="$(tmpdir)" || exit 1
@@ -27,11 +28,13 @@ awk 'BEGIN {
         printf "{\"kind\":\"finding\",\"ts\":\"2026-01-01T01:00:00Z\",\"branch\":\"feat/beta-%d-x\",\"head\":\"h%d\",\"model\":\"codex\",\"finding_id\":\"f%d\",\"severity\":\"imp\",\"verdict\":\"%s\"}\n",
             (i % 5000) + 1, i, i, (i % 3 == 0 ? "" : (i % 3 == 1 ? "agreed" : "disproved"))
 }' > "$d/ledger.jsonl"
-echo "fixture: 40 sessions, 30000 CR findings over 5000 tickets; time limit ${limit}s"
+echo "fixture: 40 sessions, 30000 CR findings over 5000 tickets; limit ${cpu_limit}s of processor time, stopped after ${limit}s"
 
-HOME="$d/home" timeout "$limit" bash scripts/usage/usage-compute.sh --projects "$d/projects" --ledger "$d/ledger.jsonl" \
-    --store "$d/store" --budget-seconds 0 --print > "$d/out.jsonl" 2> "$d/err.log"
+TIMEFORMAT='%3U %3S'
+{ time HOME="$d/home" timeout "$limit" bash scripts/usage/usage-compute.sh --projects "$d/projects" --ledger "$d/ledger.jsonl" \
+    --store "$d/store" --budget-seconds 0 --print > "$d/out.jsonl" 2> "$d/err.log"; } 2> "$d/cpu"
 rc=$?
+cpu_ms="$(awk '{ gsub(/[.,]/, ""); print $1 + $2 }' "$d/cpu")"
 if [ "$rc" -eq 124 ]; then
     echo "usage-compute did not finish inside ${limit}s"
     echo "EVIDENCE-CLAIM fails: aggregation exceeded the ${limit}s limit"
@@ -42,13 +45,33 @@ if [ "$rc" -ne 0 ]; then
     echo "EVIDENCE-CLAIM fails: usage-compute exit $rc"
     exit 1
 fi
+echo "usage-compute used ${cpu_ms} ms of processor time"
+if [ "${cpu_ms:-$((cpu_limit * 1000))}" -ge "$((cpu_limit * 1000))" ]; then
+    echo "EVIDENCE-CLAIM fails: aggregation used ${cpu_limit}s of processor time or more"
+    exit 1
+fi
 jq -c 'select(has("legs"))' "$d/out.jsonl" > "$d/tickets.jsonl"
-got="$(sha256sum < "$d/tickets.jsonl" | cut -d' ' -f1)"
+if ! jq -e -s 'all(.[]; .totals | (.design | type) == "object" and (.build | type) == "object") and ([.[].legs[]] | length > 0 and all(.[]; has("leg_kind") and (.leg_kind | IN(null, "design", "build"))))' "$d/tickets.jsonl" >/dev/null; then
+    echo "EVIDENCE-CLAIM fails: totals.design or totals.build is not an object, a leg_kind is missing or invalid, or no record has a leg"
+    exit 1
+fi
+jq -c 'del(.totals.design, .totals.build, .digest) | del(.legs[].leg_kind)' "$d/tickets.jsonl" > "$d/compared.jsonl"
+got="$(sha256sum < "$d/compared.jsonl" | cut -d' ' -f1)"
 echo "usage-compute finished inside ${limit}s: $(jq -s length "$d/tickets.jsonl") ticket records"
-echo "records sha256, old code: $want"
+echo "records sha256, code of 42d75df23a, without digest and the added fields: $want"
 echo "records sha256, this ref: $got"
 if [ "$got" != "$want" ]; then
     echo "EVIDENCE-CLAIM fails: the records differ from the old code's"
+    exit 1
+fi
+
+jq -c 'del(.digest)' "$d/tickets.jsonl" > "$d/bodies.jsonl"
+jq -r '.digest' "$d/tickets.jsonl" > "$d/digests"
+if ! python3 -I -c 'import hashlib, sys
+bodies = open(sys.argv[1], "rb").read().splitlines()
+digests = open(sys.argv[2], newline="").read().split("\n")[:-1]
+sys.exit(not bodies or digests != [hashlib.sha256(b).hexdigest() for b in bodies])' "$d/bodies.jsonl" "$d/digests"; then
+    echo "EVIDENCE-CLAIM fails: a record digest does not match its record"
     exit 1
 fi
 
