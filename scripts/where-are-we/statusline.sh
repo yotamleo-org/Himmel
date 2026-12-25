@@ -38,8 +38,9 @@ base="${base%$'\n'}"
 printf '%s' "$base"
 
 _enabled() {
-    case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
-        0|false|off|no) return 1 ;;
+    local v="${1:-}"
+    case "${v//[[:space:]]/}" in
+        0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
         *) return 0 ;;
     esac
 }

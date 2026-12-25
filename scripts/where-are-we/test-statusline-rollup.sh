@@ -150,6 +150,31 @@ else
     fail "non-numeric jira-timeout -> $(cat "$out9" 2>/dev/null)"
 fi
 
+out10="$TMP/c10.json"
+STUB10="$TMP/jira-stub10.sh"
+cat > "$STUB10" <<'STUB10'
+#!/usr/bin/env bash
+if [ "$1" = "get" ]; then
+    printf '%s\n' '{"fields":{"parent":{"key":"ACME-514"}}}'
+else
+    printf 'ACME-601\t\tDone\tempty-type-col\n'
+    printf 'ACME-602\tTask\tDONE\tupper-done\n'
+    printf 'ACME-603\tTask\tIn Progress\topen\n'
+fi
+STUB10
+chmod +x "$STUB10"
+mkdir -p "$TMP/trspy"
+REAL_TR="$(command -v tr)"
+printf '#!/usr/bin/env bash\necho tr >> "%s/tr.hits"\nexec "%s" "$@"\n' "$TMP" "$REAL_TR" > "$TMP/trspy/tr"
+chmod +x "$TMP/trspy/tr"
+rm -f "$TMP/tr.hits"
+PATH="$TMP/trspy:$PATH" bash "$SUT" --key ACME-603 --out "$out10" --jira-cmd "bash $STUB10" >/dev/null 2>&1
+if [ "$(jq -r '.done' "$out10" 2>/dev/null)" = "1" ] && [ "$(jq -r '.total' "$out10" 2>/dev/null)" = "3" ] && [ ! -s "$TMP/tr.hits" ]; then
+    pass "single awk handles empty col2 and mixed-case DONE without forking tr"
+else
+    fail "single awk check -> done=$(jq -r '.done' "$out10" 2>/dev/null) total=$(jq -r '.total' "$out10" 2>/dev/null) tr_hits=$(wc -l < "$TMP/tr.hits" 2>/dev/null || echo 0)"
+fi
+
 echo "---"
 echo "rollup: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

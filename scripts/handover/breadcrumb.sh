@@ -203,12 +203,12 @@ cmd_resolve() {
     fi
 
     local git_hits=""
-    if [ -n "$cur_head" ]; then
+    if [ "$status" != "FRESH" ] && [ -n "$cur_head" ]; then
         git_hits="$(git -C "$cwd" log --oneline -n 30 --all 2>/dev/null | grep -F -- "$ticket" | head -n 8 || true)"
     fi
 
     local jira_line=""
-    if [ "$no_jira" -eq 1 ]; then
+    if [ "$status" = "FRESH" ] || [ "$no_jira" -eq 1 ]; then
         jira_line="(skipped — --no-jira)"
     else
         if [ "$jira_set" -ne 1 ]; then

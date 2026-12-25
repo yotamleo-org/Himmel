@@ -120,6 +120,41 @@ out6=$(bash "$BURN" "$TMP/empty.jsonl" 2>&1); rc6=$?
 eq "a transcript with no assistant calls exits 3, not 0" "$rc6" "3"
 has "and says the arm never ran" "$out6" "the arm never ran"
 
+printf '%s\n' \
+    '{"type":"custom-title","customTitle":"empty-fields-worker","sessionId":"e1"}' \
+    '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"hi"}],"usage":{}}}' \
+    > "$TMP/empty-fields.jsonl"
+mkdir -p "$TMP/cutspy"
+REAL_CUT="$(command -v cut)"
+printf '#!/usr/bin/env bash\necho cut >> "%s/cut.hits"\nexec "%s" "$@"\n' "$TMP" "$REAL_CUT" > "$TMP/cutspy/cut"
+chmod +x "$TMP/cutspy/cut"
+rm -f "$TMP/cut.hits"
+out_ef=$(PATH="$TMP/cutspy:$PATH" bash "$BURN" "$TMP/empty-fields.jsonl"); rc_ef=$?
+eq "empty usage/model fields parse cleanly with rc 0" "$rc_ef" "0"
+has "empty usage/model keeps calls=1 and unknown model" "$out_ef" "calls=1 avg-ctx=0 first-turn=0 out=0 compactions=0 text-only=1 cache-read=0 cache-create=0 input=0"
+eq "summary split does not fork cut" "$(wc -l < "$TMP/cut.hits" 2>/dev/null | tr -d '[:space:]')" ""
+
+mkdir -p "$TMP/mproj/a"
+cp "$FIXTURE" "$TMP/mproj/a/older-name.jsonl"
+printf '%s\n' \
+    '{"type":"custom-title","customTitle":"leg-burn-fixture-legN000","sessionId":"s2"}' \
+    '{"type":"assistant","message":{"id":"m9","model":"claude-sonnet-5-6","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":3}}}' \
+    > "$TMP/mproj/a/zzz-newer-name.jsonl"
+touch -t 202601010000 "$TMP/mproj/a/zzz-newer-name.jsonl"
+touch -t 202606010000 "$TMP/mproj/a/older-name.jsonl"
+out_mt=$(WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000); rc_mt=$?
+eq "newest-mtime transcript wins even when older filename" "$rc_mt" "0"
+has "older-name.jsonl (newer mtime) selected" "$out_mt" "older-name.jsonl: calls=4"
+
+mkdir -p "$TMP/nopy"
+for _t in bash jq awk grep sed date stat tr basename dirname cat; do
+    _p="$(command -v "$_t" 2>/dev/null || true)"
+    [ -n "$_p" ] && ln -sf "$_p" "$TMP/nopy/$_t"
+done
+out_nopy=$(PATH="$TMP/nopy" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000); rc_nopy=$?
+eq "non-python3 fallback resolves session name cleanly" "$rc_nopy" "0"
+has "non-python3 fallback picks same newest-mtime file" "$out_nopy" "older-name.jsonl: calls=4"
+
 echo "---"
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

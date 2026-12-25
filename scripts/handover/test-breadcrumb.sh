@@ -273,6 +273,24 @@ if [ "$(uname -s)" = Linux ]; then
     fi
 fi
 
+echo "TEST 22: FRESH skips Jira lookup; DEGRADED still runs it"
+HEADN=$(git -C "$REPO" rev-parse HEAD)
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --head-sha "$HEADN" \
+    --branch feat/acme-477-resolver --next-step "proceed" >/dev/null 2>&1
+JIRA_SENTINEL="$TMP_ROOT/jira-called"
+JIRA_SPY="$TMP_ROOT/jira-spy.sh"
+printf '#!/usr/bin/env bash\ntouch "%s"\necho "ACME-477\tTask\tIn Progress\ttitle"\n' "$JIRA_SENTINEL" > "$JIRA_SPY"
+chmod +x "$JIRA_SPY"
+rm -f "$JIRA_SENTINEL"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "bash $JIRA_SPY" 2>&1) || rc=$?
+case "$rc" in 0) pass "FRESH with jira-cmd exits 0";; *) fail "want rc=0, got $rc" "$out";; esac
+if [ ! -e "$JIRA_SENTINEL" ]; then pass "FRESH skips unused Jira lookup"; else fail "FRESH invoked Jira lookup unnecessarily"; fi
+printf '{"branch":"feat/acme-477-resolver","head_sha":"0000000000000000000000000000000000000000","next_step":"old"}\n' > "$BC"
+rm -f "$JIRA_SENTINEL"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "bash $JIRA_SPY" 2>&1) || rc=$?
+case "$rc" in 3) pass "DEGRADED with jira-cmd exits 3";; *) fail "want rc=3, got $rc" "$out";; esac
+if [ -e "$JIRA_SENTINEL" ]; then pass "DEGRADED still invokes Jira lookup"; else fail "DEGRADED skipped Jira lookup"; fi
+
 echo "TEST 14: usage errors"
 rc=0; out=$(bash "$SCRIPT" 2>&1) || rc=$?
 case "$rc" in 1) pass "exit 1 on missing subcommand";; *) fail "want rc=1, got $rc" "$out";; esac

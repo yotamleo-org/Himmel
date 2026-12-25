@@ -126,14 +126,42 @@ else
         exit 2
     fi
     TRANSCRIPT=""
-    NEWEST=0
-    while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        mt=$(date -r "$f" +%s 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)
-        if [ "$mt" -ge "$NEWEST" ]; then NEWEST="$mt"; TRANSCRIPT="$f"; fi
-    done <<EOF
+    if command -v python3 >/dev/null 2>&1; then
+        TRANSCRIPT=$(python3 -I -c '
+import mmap, os, sys
+root, want = sys.argv[1], b"\"customTitle\":\"" + os.fsencode(sys.argv[2]) + b"\""
+files = []
+for folder, _, names in os.walk(root):
+    for name in names:
+        path = os.path.join(folder, name)
+        try:
+            if os.path.isfile(path) and not os.path.islink(path):
+                info = os.stat(path)
+                files.append((info.st_mtime_ns, path, info.st_size))
+        except OSError:
+            continue
+for _, path, size in sorted(files, reverse=True):
+    if size < len(want):
+        continue
+    try:
+        with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            hit = data.find(want) >= 0
+    except (OSError, ValueError):
+        continue
+    if hit:
+        print(path)
+        break
+' "$PROJECTS" "$ARG")
+    else
+        NEWEST=0
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            mt=$(date -r "$f" +%s 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)
+            if [ "$mt" -ge "$NEWEST" ]; then NEWEST="$mt"; TRANSCRIPT="$f"; fi
+        done <<EOF
 $(grep -rlF "\"customTitle\":\"$ARG\"" "$PROJECTS" 2>/dev/null)
 EOF
+    fi
     if [ -z "$TRANSCRIPT" ]; then
         echo "worker-burn: no transcript found for session name: $ARG (searched $PROJECTS)" >&2
         exit 2
@@ -175,18 +203,9 @@ SUMMARY=$(jq -nr '
      ([.pm | to_entries[] | "\(.key):\(.value[0]):\(.value[1])"] | join(","))] | @tsv
 ' "$TRANSCRIPT") || { echo "worker-burn: cannot parse transcript: $TRANSCRIPT" >&2; exit 2; }
 
-CALLS=$(printf '%s' "$SUMMARY" | cut -f1)
-CTX=$(printf '%s' "$SUMMARY" | cut -f2)
-FIRST=$(printf '%s' "$SUMMARY" | cut -f3)
-OUT=$(printf '%s' "$SUMMARY" | cut -f4)
-COMP=$(printf '%s' "$SUMMARY" | cut -f5)
-TOOLED=$(printf '%s' "$SUMMARY" | cut -f6)
-CR=$(printf '%s' "$SUMMARY" | cut -f7)
-CC=$(printf '%s' "$SUMMARY" | cut -f8)
-INP=$(printf '%s' "$SUMMARY" | cut -f9)
-REWARM_SUM=$(printf '%s' "$SUMMARY" | cut -f10)
-REWARM_N=$(printf '%s' "$SUMMARY" | cut -f11)
-PER_MODEL=$(printf '%s' "$SUMMARY" | cut -f12)
+IFS=$'\t' read -r CALLS CTX FIRST OUT COMP TOOLED CR CC INP REWARM_SUM REWARM_N PER_MODEL <<EOF_SUMMARY
+$SUMMARY
+EOF_SUMMARY
 
 if [ "${CALLS:-0}" -eq 0 ]; then
     echo "worker-burn: no assistant calls in $TRANSCRIPT (the arm never ran)" >&2

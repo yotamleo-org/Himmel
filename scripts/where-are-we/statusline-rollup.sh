@@ -98,18 +98,12 @@ fi
 list_rc=0
 rows="$(run_jira list --jql "parent = $epic" --limit 500)" || list_rc=$?
 if [ "$list_rc" -ne 0 ]; then exit 0; fi
-done_n=0
-total_n=0
-while IFS="$(printf '\t')" read -r col1 _col2 col3 _rest; do
-    printf '%s' "$col1" | grep -qE '^[A-Z]+-[0-9]+$' || continue
-    total_n=$(( total_n + 1 ))
-    lc="$(printf '%s' "$col3" | tr '[:upper:]' '[:lower:]')"
-    if [ "$lc" = "done" ]; then
-        done_n=$(( done_n + 1 ))
-    fi
-done <<EOF
-$rows
-EOF
+counts="$(printf '%s\n' "$rows" | awk -F'\t+' '
+    { sub(/^\t+/, "") }
+    $1 ~ /^[A-Z]+-[0-9]+$/ { t++; if (tolower($3) == "done") d++ }
+    END { print d + 0, t + 0 }')" || exit 0
+done_n="${counts% *}"
+total_n="${counts#* }"
 
 write_cache "$epic" "$done_n" "$total_n"
 exit 0
