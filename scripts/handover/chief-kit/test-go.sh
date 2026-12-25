@@ -1193,7 +1193,26 @@ for at in "read|headRefName,isCrossRepository|" "predecessor||$GO_TMP/br-late-pr
   BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="$on" GO_PRED_CHECK="$pred" br_go "$R" "$BR_H"
   check "13878: a branch NO-GO written during the $during check -> exit 10" "$rc" "10"
   check "13878: written during the $during check: no GO file" "$(br_files "$R")" "0"
+  contains "13878: written during the $during check: the record is named" "$out" "verdict brw holds a NO-GO"
 done
+
+mkdir -p "$GO_TMP/br-grep-bin"
+cat > "$GO_TMP/br-grep-bin/grep" <<'STUB'
+#!/usr/bin/env bash
+PATH=${PATH//"${0%/*}:"/}
+if [ "$1" = -rqs ]; then
+    rc=0; grep "$@" || rc=$?
+    cp -R "$BR_FIRST/." "$BR_LATE_TO/"
+    exit "$rc"
+fi
+exec grep "$@"
+STUB
+chmod +x "$GO_TMP/br-grep-bin/grep"
+R=$(br_root late-first); br_rec "$R-first" bro NO-GO "$BR_H" "branch: feat/else"
+br_rec "$R-new" brw NO-GO "$BR_H" "branch: feat/refused"
+PATH="$GO_TMP/br-grep-bin:$PATH" BR_FIRST="$R-first/$VSCOPE/verdicts" BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="headRefName,isCrossRepository" br_go "$R" "$BR_H"
+check "13878: the first record appears after the probe, the NO-GO during the head read -> exit 10" "$rc" "10"
+check "13878: first record late: no GO file" "$(br_files "$R")" "0"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

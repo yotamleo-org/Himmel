@@ -845,7 +845,10 @@ if [ "$FIX_SET" -eq 0 ]; then
         if grep -rqs '^branch: ' "$BVD"; then _go_branch_head; fi
         BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
         if [ -n "$BRECS" ]; then
-            [ "$BREAD" -eq 1 ] || _go_branch_head
+            if [ "$BREAD" -eq 0 ]; then
+                _go_branch_head
+                BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
+            fi
             if [ -z "$BHEAD" ]; then
                 _go_quota_report "$GO_REFUSED" || true
                 echo "go: could not evaluate PR #$PR at $SHA - the PR's head branch was not read, so a judge's NO-GO of that branch cannot be ruled out. No GO written." >&2
