@@ -1,8 +1,6 @@
 // cost.ts — the Cost page's data: the phase-cost rows usage-compute.sh keeps (docs/internals/usage-records.md), read through
 // usage-read.sh --phase-cost, turned into one model: the day's dollars, and each phase of the work with the parts it is made of.
-// Nothing is computed in the browser and nothing is written. Every figure carries how it was got: counted (a ledger or the
-// session's own usage), derived (a counted total split by the last-tool rule), unpriced (a call's model has no price row).
-// A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
+// Nothing is computed in the browser and nothing is written.
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
