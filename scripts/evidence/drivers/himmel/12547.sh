@@ -12,7 +12,10 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12547.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HANDOVER_DIR="$w/ho" USER_SLUG=tester
 export TICKET_STATUS_STATE_DIR="$w/ts-none" HIMMEL_ADMISSIONS_LEDGER="$w/ledger-none.jsonl"
-export NEXT_DISPATCH_BODY_CACHE=off HIMMEL_CORE_CHECK_BATCH=off NEXT_DISPATCH_NOW=1796000000
+nd() { export "NEXT_DISPATCH_$1=$2"; }
+nd BODY_CACHE off
+nd NOW 1796000000
+export HIMMEL_CORE_CHECK_BATCH=off
 P=ACME
 mirror="$w/jira-mirror/$P"
 mkdir -p "$HOME" "$HANDOVER_DIR" "$w/b" "$mirror" "$w/git" || fail "no fixture"
@@ -59,9 +62,13 @@ commit "fix(x): [$P-73] shipped, a step still owed (#113)"
 other closes 116 "the fix for $P-75" "Closes $P-75"
 bash "$kit/owe.sh" add --bucket "$w/b" --chief fx --kind step --key "$P-73" --text "run it on the other host" > /dev/null || fail "no owed row"
 
-out="$(NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_JIRA_CLI="$w/jira.js" \
-    NEXT_DISPATCH_MIRROR="$mirror" NEXT_DISPATCH_GH_CMD="$w/gh" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" \
-    bash "$kit/next-dispatchable.sh" --workers-from "$w/b/fleet.json" --owners "$P-999" --top 30 2>/dev/null)"
+nd GIT_DIR "$w/git"
+nd MAIN_REF main
+nd JIRA_CLI "$w/jira.js"
+nd MIRROR "$mirror"
+nd GH_CMD "$w/gh"
+nd CLASSIFY_CMD "$w/classify"
+out="$(bash "$kit/next-dispatchable.sh" --workers-from "$w/b/fleet.json" --owners "$P-999" --top 30 2>/dev/null)"
 listed="$(awk -F'\t' '$1 == "# close-track" && $2 == "MERGED-NOT-CLOSED" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
 echo "1. merged but not closed: ${listed:-none}"
 echo "   expected: $P-30 (subject) and $P-75 (Closes line); not 70 (another slice), 72 (hand-off), 73 (open owed row)"
