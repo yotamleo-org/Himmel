@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-build-mcp-profiles.sh — the generated MCP profiles must not
 # carry secret env values; they live in 0600 files the launcher shim reads.
-# Platforms tested: linux
+# Platforms tested: linux, macos
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/build-mcp-profiles.XXXXXX")" || exit 1; trap 'rm -rf "$T"' EXIT
@@ -69,6 +69,58 @@ cat >"$OD" <<EOF
 EOF
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen4.log" 2>&1; rc4=$?
 if [ "$rc4" -eq 0 ] && [ -f "$G" ]; then ok "registry resolves without a ~/.claude.json"; else bad "generator rc=$rc4 needs ~/.claude.json even with a registry ($(tr '\n' ' ' <"$T/gen4.log"))"; fi
+
+USERKEY="user-key-$$-not-real"
+OURKEY="our-key-$$-not-real"
+fresh() {
+  export HOME="$T/$1/home" USERPROFILE="$T/$1/home" HIMMEL_MCP_PROFILES_OUT="$T/$1/out"
+  R="$HOME/.config/himmel/mcp-secrets"; D="$R/obsidian-vault"; L="$T/$1/gen.log"
+  mkdir -p "$HOME" "$HIMMEL_MCP_PROFILES_OUT"
+}
+ours() {
+  printf '{"mcpServers":{"obsidian-vault":{"type":"stdio","command":"node","args":["-e","0"],"env":{%s}},%s,"graphify":{"type":"stdio","command":"node","args":["-e","0"]}}}\n' "$1" "$OP" >"$HOME/.claude.json"
+}
+userkey() { mkdir -p "$D"; printf '%s' "$USERKEY" >"$D/$1"; chmod 600 "$D/$1"; }
+userrun() { node "$HERE/secret-launch.mjs" obsidian-vault node -e "process.stdout.write(process.env.$1||'')" 2>/dev/null; }
+gen() { node "$HERE/build-mcp-profiles.mjs" >"$L" 2>&1; }
+snap() {
+  node -e '
+const fs=require("fs"),path=require("path");
+const walk=(d)=>fs.readdirSync(d).sort().flatMap((n)=>{const f=path.join(d,n),s=fs.statSync(f);
+const at=f.startsWith(process.argv[1])?[s.ino,s.mtimeMs]:[];
+return s.isDirectory()?walk(f):[[f,s.mode,...at,fs.readFileSync(f,"utf8")].join(" ")]});
+process.stdout.write(process.argv.slice(1).flatMap(walk).join("\n"))' "$R" "$HIMMEL_MCP_PROFILES_OUT"
+}
+
+fresh other
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+userkey USER_OWN_TOKEN
+gen
+if [ "$(cat "$D/USER_OWN_TOKEN" 2>/dev/null)" = "$USERKEY" ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$OURKEY" ]; then ok "user key under another variable survives beside ours"; else bad "user key under another variable was removed"; fi
+if [ "$(userrun USER_OWN_TOKEN)" = "$USERKEY" ]; then ok "user profile on a shared server still finds its key"; else bad "user profile on a shared server lost its key"; fi
+
+fresh same
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+userkey OBSIDIAN_API_KEY
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "user key under the same variable stays"; else bad "user key under the same variable was replaced (rc=$rc)"; fi
+if [ "$(grep -c 'obsidian-vault.*OBSIDIAN_API_KEY' "$L")" = "1" ] && lacks "$USERKEY" "$L" && lacks "$OURKEY" "$L"; then ok "one line names the server and variable, no value"; else bad "kept key not reported in one value-free line"; fi
+ours '"OBSIDIAN_HOST":"127.0.0.1"'
+gen
+if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "user key stays when our entry drops the variable"; else bad "user key removed when our entry dropped the variable"; fi
+
+fresh stale
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\",\"OLD_TOKEN\":\"$OURKEY\""
+gen
+W="$R/.generator-written.json"
+wmode="$(stat -c %a "$W" 2>/dev/null || stat -f %Lp "$W" 2>/dev/null)" # gnu-ok: BSD stat -f fallback
+if [ "$wmode" = "600" ] && grep -q OLD_TOKEN "$W" && lacks "$OURKEY" "$W"; then ok "written list is 0600 and holds names only"; else bad "written list missing, not 0600 or holds a value (mode '$wmode')"; fi
+ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
+gen
+if [ ! -e "$D/OLD_TOKEN" ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "generator-written file is removed when unneeded and updated when changed"; else bad "generator-written files not removed or updated"; fi
+before="$(snap)"
+gen
+if [ -n "$before" ] && [ "$(snap)" = "$before" ]; then ok "a second run changes nothing"; else bad "a second run changed files"; fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
