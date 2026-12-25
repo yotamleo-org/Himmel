@@ -52,8 +52,8 @@ if [ -s "$TMP/want" ] && cmp -s "$TMP/want" "$TMP/got"; then ok "the index holds
 if sed 's|.*/||' "$TMP/got" | cmp -s - "$CHECKS"; then ok "the list beside the index names the same checks"; else bad "the list and the index differ"; fi
 if jq -e '[.groups[].members[] | select(has("look_for_approval")) | [.script, .look_for_approval]] == [["scripts/hooks/approval-grant-check.sh", true]]' "$INDEX" >/dev/null; then ok "the index names the look for a waiting approval, on the approval check alone"; else bad "the index does not name the look on the approval check alone"; fi
 
-jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \"\\$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\""; ""; "g")' "$STORED" > "$TMP/short.json"
-if cmp -s "$TMP/short.json" "$STORED"; then
+if ! jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \"\\$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\""; ""; "g")' "$STORED" > "$TMP/short.json" ||
+  cmp -s "$TMP/short.json" "$STORED"; then
   bad "the short chain was not made"
 elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/short.json" >/dev/null 2>&1; then
   bad "the wirer accepts a wrapped chain without one of its checks"
