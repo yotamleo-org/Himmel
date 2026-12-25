@@ -1441,7 +1441,7 @@ def runs_none:
   elif .prog == "gh" then ((.argv[1] // {t: "lit", v: ""}) | lit
     and (wv | isin(["pr", "issue", "run", "api", "repo", "release", "workflow", "search", "label", "status", "cache"])))
     and (.argv[1:] | all(.[]; lit and wv != "--"))
-  elif .prog == "rg" then $rgc == "" and (.argv[1:] | all(.[]; lit and ((wv | test("^--(pre|hostname-bin|search-zip)|^-[^-]*z")) | not)))
+  elif .prog == "rg" then $rgc == "" and (.argv[1:] | all(.[]; lit and ((.g | not) or (wv | test("^[A-Za-z0-9_./]"))) and ((wv | test("^--(pre|hostname-bin|search-zip)|^-[^-]*z")) | not)))
   else true end;
 def linep: .prog == "sed" and (.argv[1:] | all(.[]; lit)) and ((.argv[1:] | map(wv)) as $w
   | $w[0] == "-n" and (($w[1] // "") | test("^[0-9]+(,([0-9]+|[$]))?p(;[0-9]+(,([0-9]+|[$]))?p)*$"))

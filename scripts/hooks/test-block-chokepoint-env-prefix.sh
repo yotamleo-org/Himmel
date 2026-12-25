@@ -2145,6 +2145,7 @@ assert_deny "10568 rg twin opens archives" "$(j 'rg -nz '\''read -r'\'' scripts/
 assert_deny "10568 rg twin config by prefix" "$(j 'RIPGREP_CONFIG_PATH=./c rg '\''read -r'\'' scripts/handover/*.sh')"
 assert_deny "10568 rg twin a name as argument" "$(j 'rg '\''read -r'\'' $A scripts/handover/*.sh')"
 assert_deny "10568 rg twin feeds a shell" "$(j 'rg -N '\''read -r'\'' scripts/handover/*.sh | bash')"
+assert_deny "10568 rg twin a bare star after a value" "$(j 'rg -n -e '\''read -r'\'' -e -- * scripts/handover/*.sh')"
 assert_allow "10568 rg with git" "$(j 'git log --oneline -3; rg -n '\''export '\'' scripts/handover/*.sh')"
 assert_allow "10568 sed line range after grep" "$(j 'grep -n '\''read -r'\'' scripts/handover/*.sh | sed -n 1,20p')"
 assert_allow "10568 sed line ranges" "$(j 'grep -n '\''export '\'' scripts/handover/*.sh | sed -n '\''1,20p;40,$p'\''')"
