@@ -53,7 +53,7 @@ reconcile_rtk_hook() {
     return 1
   fi
 
-  local himmel_fwd="${himmel//\\//}"
+  local himmel_fwd="$himmel"
   local guard="bash \"${himmel_fwd}/scripts/hooks/rtk-hook-guard.sh\""
 
   local before after

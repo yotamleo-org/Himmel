@@ -167,7 +167,7 @@ function main(mode, staged) {
   const catalogPath = join(root, 'docs/commands-catalog.md');
   const cmdDir = join(root, '.claude/commands');
   const catalogText = staged
-    ? execFileSync('git', ['show', `:${relative(root, catalogPath).replace(/\\/g, '/')}`], { cwd: root, encoding: 'utf8' })
+    ? execFileSync('git', ['show', `:${relative(root, catalogPath)}`], { cwd: root, encoding: 'utf8' })
     : readFileSync(catalogPath, 'utf8');
   const generated = staged ? loadGeneratedStaged(root, '.claude/commands') : loadGenerated(cmdDir);
   const { text, violations, changed } = regenerateCatalog(catalogText, generated, mode);

@@ -44,7 +44,7 @@ wire_handover_dir() {
   local settings="$1" hdir="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-handover-dir: jq required" >&2; return 1; }
 
-  local hdir_fwd="${hdir//\\//}"
+  local hdir_fwd="$hdir"
 
   mkdir -p "$(dirname "$settings")"
   local base="{}"

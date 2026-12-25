@@ -104,7 +104,7 @@ wire_statusline() {
   local settings="$1" himmel="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-statusline: jq required" >&2; return 1; }
 
-  local himmel_fwd="${himmel//\\//}"
+  local himmel_fwd="$himmel"
   local hud_js="${himmel_fwd}/marketplace/plugins/claude-hud/dist/index.js"
   local cmd="[ -f \"${hud_js}\" ] && exec node \"${hud_js}\" || true"
 
