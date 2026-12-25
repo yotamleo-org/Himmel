@@ -34,6 +34,15 @@ trap cleanup EXIT
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || bad "canon_path"
+export HOME="$TMP_ROOT/home"
+unset T3_USERDATA T3CODE_HOME
+mkdir -p "$HOME/.t3/userdata" || bad "made-up T3 folder"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY' || bad "made-up T3 table"
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.commit()
+PY
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO"
