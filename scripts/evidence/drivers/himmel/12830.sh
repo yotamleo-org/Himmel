@@ -24,6 +24,7 @@ launch 98 none
 [ "$rc" -eq 0 ] || fail "launch refused at 98% used with no limit set"
 launch 99 none
 [ "$rc" -ne 0 ] || fail "launch allowed at 99% used with no limit set"
+case "$out" in *'99% used, limit 99%'*) ;; *) fail "the refusal at 99% does not state 99% used, limit 99%" ;; esac
 setting 100
 launch 96 100
 [ "$rc" -eq 0 ] || fail "launch refused although the setting is 100"
