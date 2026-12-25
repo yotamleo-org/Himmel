@@ -1294,6 +1294,7 @@ scripts/docs/test-ui-doc-actions.sh	0
 scripts/ci/test-snyk-weekly-workflow.sh	0
 scripts/lib/test-cr-first-release.sh	44
 scripts/himmelctl/test/test-install-ui-handoff.sh	4
+scripts/himmelctl/test/test-install-version-floor.sh	83
 scripts/guardrails/test-settings-waiter-allow.sh	1
 scripts/ci/test-billed-optin.sh	31
 scripts/ci/test-ci-go-gate.sh	0

@@ -39,7 +39,11 @@ JSON
 
 stubbin="$td/stubbin"
 mkdir -p "$stubbin"
-printf '#!/usr/bin/env bash\necho "[]"\n' > "$stubbin/claude"
+cat > "$stubbin/claude" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
+echo "[]"
+STUB
 chmod +x "$stubbin/claude"
 
 run_install() {

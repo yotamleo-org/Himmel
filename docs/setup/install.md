@@ -31,7 +31,9 @@ cd <your-project>                                           # the install acts o
 
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq`, `python3`, and the Claude Code CLI on
-your `PATH`. `gh` is optional for the install but used by the PR and
+your `PATH`, version 2.1.295 or newer. With an older one the install stops before it
+writes a file and says `Claude Code <version> is too old for himmel-ops`: update Claude
+Code, then run the same command again. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
