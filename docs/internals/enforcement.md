@@ -5766,9 +5766,8 @@ and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
 matches. An OAuth match ends early only where a complete token of one of these
 four shapes starts inside it: an API key, a plain OAuth token, a service-account
 OAuth token (one character and a dot after the prefix), and a GitHub token that
-starts after the first 20 characters of the OAuth body. An OAuth token with a dot elsewhere in
-its first 20 characters, glued straight after an OAuth-shaped run, does not end
-it: the two are read as one value. On a hit it emits `systemMessage` plus `additionalContext` and sends
+starts after the first 20 characters of the OAuth body.
+On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
