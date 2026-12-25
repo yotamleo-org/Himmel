@@ -135,6 +135,7 @@ send_all() {
     for p in ${pids[@]+"${pids[@]}"}; do kill -0 "$p" 2>/dev/null && killtree "$p"; done
     wait 2>/dev/null
     : > "$TMP/results"
+    : > "$TMP/errors"
     i=0
     while IFS="$TAB" read -r id state title; do
         i=$((i + 1))
@@ -147,7 +148,9 @@ send_all() {
             "") why="not sent or unfinished inside ${LIMIT}s; it may still arrive" ;;
             *) why="$(oneline "$(tail -n 1 "$TMP/out.$i")")" ;;
         esac
-        case "$rc" in started|queued) ;; *) rc="not reached" ;; esac
+        case "$rc" in started|queued) ;; *) rc="not reached"
+            [ ! -s "$TMP/out.$i" ] || printf '#error\t%s\t%s\n' "$id" "$(oneline "$(cat "$TMP/out.$i")")" >> "$TMP/errors" ;;
+        esac
         printf '%s\t%s\t%s\t%s\n' "$id" "${title:-$id}" "$rc" "${why:--}" >> "$TMP/results"
     done < "$TMP/targets"
 }
@@ -289,7 +292,7 @@ do_set() {
     fi
     send_all "stop-$stamp"
     awk -F '\t' -v OFS='\t' '{ print $1, $3, "not reached", "waits for an answer" }' "$TMP/asked" >> "$TMP/results"
-    { cat "$TMP/results" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
+    { cat "$TMP/results" "$TMP/errors" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
     print_results
     print_open "$TMP/open" ""
     [ "$KIND" != merge ] || say "$CHILDREN"

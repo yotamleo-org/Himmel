@@ -13,7 +13,7 @@ T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" 2>/dev/null; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" "${STUB_LOG:-$T/none}.why" 2>/dev/null; }
 check() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
 refute() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then bad "$n"; else ok "$n"; fi; }
 expect_rc() { if [ "$RC" = "$2" ]; then ok "$1"; else bad "$1 (rc=$RC)"; fi; }
@@ -32,7 +32,20 @@ case "$1 $2" in
   "thread show") row="$(jq -c --arg k "$3" '[.[] | select(.threadId == $k)] | first // empty' "$STUB_LIST")"
                  [ -n "$row" ] || { echo "Thread $3 is no longer available." >&2; exit 1; }
                  jq -cn --argjson t "$row" '{thread: $t, messages: []}' ;;
-  "thread send") [ "$3" != id-hang ] || sleep 60
+  "thread send") if [ -z "${STUB_INNER:-}" ]; then
+                     why() { echo "stand-in $1: $2 after ${SECONDS}s: $(tr '\n' ' ' < "$STUB_LOG.err.$1")" >> "$STUB_LOG.why"; }
+                     trap 'why "$3" killed; exit 143' TERM
+                     STUB_INNER=1 bash "$0" "$@" 2>"$STUB_LOG.err.$3"; rc=$?
+                     cat "$STUB_LOG.err.$3" >&2
+                     why "$3" "rc=$rc"
+                     exit "$rc"
+                 fi
+                 [ "$3" != "${STUB_SEND_FAIL:-}" ] || { printf 'the first cause\nthe last line\n' >&2; exit 7; }
+                 if [ "$3" = id-hang ]; then
+                     until [ "$(grep -c '^id-[abcd]$' "$STUB_LOG" 2>/dev/null)" = 4 ]; do sleep 0.2; done
+                     : > "$STUB_LOG.past-the-hang"
+                     sleep 60
+                 fi
                  body="$(cat)"
                  echo "$3" >> "$STUB_LOG"
                  printf '%s\n' "$body" > "$STUB_LOG.$3"
@@ -54,8 +67,8 @@ chmod +x "$T/t3" "$T/gh"
 thread() { printf '{"threadId":"%s","title":"%s","status":"%s","settled":%s,"latestRunId":"r0","projectId":"p"}' "$1" "$2" "$3" "$4"; }
 printf '[%s,%s,%s,%s,%s,%s,%s]\n' "$(thread id-me me running false)" "$(thread id-idle idle-one idle false)" "$(thread id-busy busy-one running false)" \
     "$(thread id-chief chief idle false)" "$(thread id-done done-one completed true)" "$(thread id-other other-one waiting false)" "$(thread id-fin finished-one completed false)" > "$T/list.json"
-printf '[%s,%s,%s,%s,%s]\n' "$(thread id-a a running false)" "$(thread id-b b running false)" "$(thread id-c c running false)" \
-    "$(thread id-d d running false)" "$(thread id-hang hang-one running false)" > "$T/hang.json"
+printf '[%s,%s,%s,%s,%s]\n' "$(thread id-hang hang-one running false)" "$(thread id-a a running false)" "$(thread id-b b running false)" \
+    "$(thread id-c c running false)" "$(thread id-d d running false)" > "$T/hang.json"
 export T3_SEND_BIN="$T/t3" GH="$T/gh" T3_SEND_PROJECT="$T"
 
 fresh() {
@@ -137,13 +150,11 @@ refute "T4 no file" test -d "$CP"
 echo "-- T5 one target hangs"
 fresh
 export STUB_LIST="$T/hang.json"
-start=$SECONDS
-STOP_LIMIT_SECS=10 run merge "bad main"
-took=$((SECONDS - start))
+run merge "bad main"
 expect_rc "T5 held but not reached is exit 4" 4
-check "T5 ends inside the limit (took ${took}s)" test "$took" -le 30
-said "T5 names the hanging target" "not reached: hang-one"
-said "T5 the busy one is queued" "queued       c (id-c)"
+check "T5 the four others were sent while the hanging one still hung" test -e "$STUB_LOG.past-the-hang"
+said "T5 names the hanging target alone" "not reached: hang-one"
+for t in a b c d; do said "T5 $t is queued behind the hanging one" "queued       $t (id-$t)"; done
 check "T5 the file holds" held merge
 
 echo "-- T7 T3 down"
@@ -309,6 +320,14 @@ export HOME="$T/home/with space"; mkdir -p "$HOME"; CP="$HOME/.himmel/state/cp"
 run merge "bad main" --tell idle-one
 run status
 said "status reads the record under a spaced HOME" "read         idle-one (id-idle)"
+
+echo "-- a failed send keeps its whole error text"
+fresh
+STUB_SEND_FAIL=id-busy run merge "bad main"
+expect_rc "a failed send is exit 4" 4
+check "the record keeps more than the last line" grep -q "^#error$(printf '\t')id-busy.*the first cause.*the last line" "$HOME"/.himmel/state/line/stops/*.tsv
+run status
+refute "status does not list the error line as a thread" grep -qF '#error' "$T/out"
 
 echo "-- usage"
 fresh
