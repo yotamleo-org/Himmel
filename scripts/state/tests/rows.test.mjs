@@ -1,0 +1,226 @@
+// Promise: a question is a row written without the feed's lease, one claim wins, nothing secret or oversized is stored, export and rebuild agree, and a worktree cannot migrate the live database.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as D from '../db.mjs';
+import { main } from '../himmel-state.mjs';
+
+const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = path.join(STATE, 'himmel-state.mjs');
+const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
+fs.mkdirSync(BASE, { recursive: true, mode: 0o700 });
+const SCRATCH = fs.mkdtempSync(path.join(BASE, 'state-rows.'));
+process.on('exit', () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
+const HEAD = execFileSync('git', ['-C', STATE, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const ASKER = 'mcp:launch:135b5cc8752571e68818b1de18c0c0ffcbed807d95789106113050f5ec8dd63a';
+let seq = 0;
+
+const ONLY_001 = path.join(SCRATCH, 'schema1');
+fs.mkdirSync(ONLY_001);
+fs.copyFileSync(path.join(STATE, 'schema', '001-v1.sql'), path.join(ONLY_001, '001-v1.sql'));
+
+function sandbox({ pending = false } = {}) {
+  const root = path.join(SCRATCH, `r${++seq}`);
+  const home = path.join(root, 'home');
+  const dbDir = path.join(root, 'state');
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: dbDir };
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
+  const ok = (...args) => { const r = cli(...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
+  const row = (op, a) => cli('row', op, JSON.stringify(a));
+  const rowOk = (op, a) => JSON.parse(ok('row', op, JSON.stringify(a)));
+  const dbPath = path.join(dbDir, 'himmel-state.db');
+  Object.assign(process.env, env);
+  if (pending) {
+    fs.mkdirSync(dbDir, { mode: 0o700 });
+    const db = D.openWriter(dbPath, { create: true });
+    D.migrate(db, { dir: ONLY_001 });
+    D.transact(db, (tx) => tx.append({ kind: 'state.enable', subject: 'state', actor: 't', actor_role: 'system', trust: 'system', body: { generation: 1, scopes: [] } }), { lifecycle: true });
+    db.close();
+  } else ok('enable');
+  const events = () => { const db = D.openReader(dbPath); try { return db.prepare('SELECT count(*) c FROM events').get().c; } finally { db.close(); } };
+  return { env, cli, ok, row, rowOk, root, home, dbPath, events };
+}
+
+const ask = (text, extra = {}) => ({ type: 'question', actor: ASKER, role: 'worker', level: 1, data: { asker: ASKER, text, ...extra } });
+
+test('Q1 an asked question is listed with the time it was opened; asked again it is the same row', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('which port?', { recommendation: 'keep it' }));
+  assert.match(id, /^q-[0-9]+$/);
+  assert.deepEqual(s.rowOk('open', ask('which port?', { recommendation: 'keep it' })), { id, existing: true });
+  const [r] = JSON.parse(s.ok('row', 'list', '{"type":"question"}'));
+  assert.deepEqual([r.id, r.state, r.level, r.body.text], [id, 'open', 1, 'which port?']);
+  assert.ok(Date.parse(r.opened));
+});
+
+test('Q3 of two claims at one moment one wins and the other exits 4 naming the holder', async () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('two takers?'));
+  const claim = (actor) => new Promise((res) => {
+    const p = spawn(process.execPath, [CLI, 'row', 'claim', JSON.stringify({ id, actor, role: 'worker' })], { env: s.env });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('exit', (code) => res({ code, err, actor }));
+  });
+  const both = await Promise.all([claim('thread-a'), claim('thread-b')]);
+  assert.deepEqual(both.map((r) => r.code).sort(), [0, 4], both.map((r) => r.err).join());
+  const winner = both.find((r) => r.code === 0).actor;
+  assert.match(both.find((r) => r.code === 4).err, new RegExp(`held by ${winner}`));
+});
+
+test('Q4 claim, release, claim ends claimed', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('again?'));
+  const who = { id, actor: 'thread-a', role: 'worker' };
+  for (const op of ['claim', 'release', 'claim']) s.rowOk(op, who);
+  const [r] = JSON.parse(s.ok('row', 'list', JSON.stringify({ id })));
+  assert.deepEqual([r.state, r.owner], ['claimed', 'thread-a']);
+});
+
+test('Q5 a secret shape or more than 1000 characters is refused and writes no event', () => {
+  const s = sandbox();
+  const secret = `ghp_${crypto.randomBytes(24).toString('base64').replace(/[^A-Za-z0-9]/g, 'a')}${'Q7'.repeat(8)}`.slice(0, 40);
+  const { id } = s.rowOk('open', ask('a clean one'));
+  const before = s.events();
+  for (const bad of [`use ${secret} here`, 'x'.repeat(1001)]) {
+    const a = s.row('open', ask(bad));
+    assert.equal(a.status, 1, a.stderr);
+    const b = s.row('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: bad } });
+    assert.equal(b.status, 1, b.stderr);
+    assert.ok(!`${a.stderr}${b.stderr}`.includes(secret));
+  }
+  assert.equal(s.events(), before);
+  s.ok('export', path.join(s.root, 'ledger'));
+});
+
+test('Q5b a secret as the writer, a nested text and a rewritten asker are refused or ignored; two askers get two rows', () => {
+  const s = sandbox();
+  const secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  const { id } = s.rowOk('open', ask('same words'));
+  const before = s.events();
+  assert.equal(s.row('claim', { id, actor: secret, role: 'worker' }).status, 1);
+  assert.equal(s.row('open', ask('short', { context: ['x'.repeat(2000)] })).status, 1);
+  assert.equal(s.events(), before);
+  assert.notEqual(s.rowOk('open', { ...ask('same words'), actor: 'thread-b' }).id, id);
+  s.rowOk('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: 'yes', asker: 'thread-x' } });
+  assert.equal(JSON.parse(s.ok('row', 'list', JSON.stringify({ id })))[0].body.asker, ASKER);
+  assert.equal(s.cli('migrate', 'pendng').status, 2);
+});
+
+test('Q6 200 rows and a real head export with the real scanner and rebuild with zero differences', () => {
+  const s = sandbox();
+  Object.assign(process.env, s.env);
+  const db = D.openWriter(s.dbPath);
+  for (let i = 0; i < 200; i++) {
+    const { id } = D.writeRow(db, 'open', ask(`question ${i}`, { head_sha: HEAD }));
+    if (i % 2) D.writeRow(db, 'claim', { id, actor: ASKER, role: 'worker' });
+    if (i % 3 === 0) D.writeRow(db, 'answer', { id, actor: 'chief-t', role: 'chief', data: { answer: `yes ${i}` } });
+    if (i % 9 === 0) D.writeRow(db, 'miss', { id, actor: 'line-pass', role: 'cron' });
+    if (i % 6 === 0) D.writeRow(db, 'deliver', { id, actor: 'line-pass', role: 'cron' });
+  }
+  db.close();
+  const ledger = path.join(s.root, 'ledger');
+  s.ok('export', ledger);
+  const text = fs.readdirSync(ledger).map((f) => fs.readFileSync(path.join(ledger, f), 'utf8')).join('');
+  assert.ok(text.includes(HEAD) && !text.includes('"source_key":"row-'));
+  const out = s.ok('rebuild', ledger);
+  assert.match(out, /rows: 200 rows, 0 differences/);
+  assert.match(out, /zero differences/);
+});
+
+test('Q7 a row written during a feed run leaves the lease and the run writes on', () => {
+  const s = sandbox();
+  Object.assign(process.env, s.env);
+  const db = D.openWriter(s.dbPath);
+  const generation = Number(db.prepare("SELECT value FROM meta WHERE key='generation'").get().value);
+  D.acquireLease(db, 'run-1');
+  s.rowOk('open', ask('during the feed?'));
+  s.ok('go-step', 'set', 'PROJ-1', '7', HEAD, 'ready');
+  const r = D.write(db, [{ kind: 'ticket.record', subject: 'PROJ-1', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { key: 'PROJ-1', state: 'live', record_present: 1 } }], { fence: { generation, run: 'run-1' } });
+  assert.equal(r.skipped, undefined);
+  db.close();
+});
+
+test('Q8 with the database disabled go-step set, open and claim exit non-zero', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('before'));
+  s.ok('disable');
+  assert.equal(s.cli('go-step', 'set', 'PROJ-1', '7', HEAD, 'ready').status, 1);
+  assert.equal(s.row('open', ask('after')).status, 9);
+  assert.equal(s.row('claim', { id, actor: 'a', role: 'worker' }).status, 9);
+});
+
+test('Q9 with the migration pending go-step records, a row exits 9 and the feed still writes', () => {
+  const s = sandbox({ pending: true });
+  assert.ok(JSON.parse(s.ok('go-step', 'set', 'PROJ-1', '7', HEAD, 'go-signed')).event_id);
+  const r = s.row('open', ask('too early'));
+  assert.equal(r.status, 9, r.stderr);
+  assert.match(r.stderr, /message/);
+  const db = D.openWriter(s.dbPath);
+  D.acquireLease(db, 'run-1');
+  const w = D.write(db, [{ kind: 'ticket.record', subject: 'PROJ-1', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { key: 'PROJ-1', state: 'live', record_present: 1 } }], { fence: { generation: 1, run: 'run-1' } });
+  assert.equal(w.skipped, undefined);
+  db.close();
+});
+
+test('Q10 the third way refuses another kind and a cache write', () => {
+  const s = sandbox();
+  Object.assign(process.env, s.env);
+  const db = D.openWriter(s.dbPath);
+  const ev = { kind: 'state.disable', subject: 'state', actor: 't', actor_role: 'system', trust: 'system', body: { generation: 1 } };
+  assert.throws(() => D.transact(db, (tx) => tx.append(ev), { rows: true }), (e) => e.code === 'bad-call');
+  assert.throws(() => D.transact(db, (tx) => tx.cache('DELETE FROM cache_meta'), { rows: true }), (e) => e.code === 'cache-only');
+  db.close();
+});
+
+test('Q11 migrate and enable from a worktree refuse the live database, the primary checkout migrates it', () => {
+  const home = path.join(SCRATCH, 'live-home');
+  const worktree = path.join(SCRATCH, 'wt');
+  const primary = path.join(SCRATCH, 'primary');
+  fs.mkdirSync(path.join(home, '.himmel', 'state', 'db'), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(worktree);
+  fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: elsewhere\n');
+  fs.mkdirSync(path.join(primary, '.git'), { recursive: true });
+  const saved = { home: D.hooks.home, checkout: D.hooks.checkout, env: process.env.HOME };
+  delete process.env.HIMMEL_STATE_DB_DIR;
+  process.env.HOME = home;
+  D.hooks.home = () => home;
+  try {
+    const dbPath = path.join(home, '.himmel', 'state', 'db', 'himmel-state.db');
+    assert.equal(main(['migrate', 'pending']), 0);
+    assert.equal(fs.existsSync(dbPath), false);
+    const db = D.openWriter(dbPath, { create: true });
+    D.migrate(db, { dir: ONLY_001 });
+    db.close();
+    D.hooks.checkout = () => worktree;
+    for (const argv of [['migrate'], ['enable'], ['migrate', 'pending']]) assert.throws(() => main(argv), /worktree/, argv.join(' '));
+    D.hooks.checkout = () => primary;
+    assert.equal(main(['migrate', 'pending']), 0);
+    const backups = path.join(home, '.himmel', 'backups', 'state');
+    const kept = fs.readdirSync(backups).filter((f) => f.startsWith('pre-migrate-'));
+    assert.equal(kept.length, 1);
+    const old = D.openReader(path.join(backups, kept[0]));
+    assert.equal(old.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
+    old.close();
+  } finally {
+    D.hooks.home = saved.home;
+    D.hooks.checkout = saved.checkout;
+    process.env.HOME = saved.env;
+  }
+});
+
+test('Q13 a change that names an older event is refused, and only one answer stands', () => {
+  const s = sandbox();
+  const { id } = s.rowOk('open', ask('stale?'));
+  const answered = s.rowOk('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: 'yes' } });
+  assert.equal(s.row('deliver', { id, actor: 'line-pass', role: 'cron', prev: answered.event_id - 1 }).status, 4);
+  assert.equal(s.row('answer', { id, actor: 'other', role: 'worker', data: { answer: 'no' } }).status, 4);
+  s.rowOk('deliver', { id, actor: 'line-pass', role: 'cron', prev: answered.event_id });
+  assert.equal(s.row('claim', { id, actor: 'a', role: 'worker' }).status, 4);
+});
