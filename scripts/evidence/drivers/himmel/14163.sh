@@ -46,8 +46,8 @@ bun -e 'const m = await import(process.env.LEDGER); m.mintKey(process.env.DIR + 
 { bun "$w/writer.ts" dead die || true; } >/dev/null 2>&1
 [ -f "$w/.lock" ] || fail "the writer that died left no lock"
 sleep 0.4
-bun "$w/writer.ts" first 0 || fail "the lock of a writer that died is not taken over"
-bun "$w/writer.ts" slow 2000 &
+bun "$w/writer.ts" first 0 2>/dev/null || fail "the lock of a writer that died is not taken over"
+bun "$w/writer.ts" slow 2000 2>/dev/null &
 slow=$!
 i=0
 until [ -f "$w/slow.in" ]; do
@@ -56,7 +56,7 @@ until [ -f "$w/slow.in" ]; do
     sleep 0.1
 done
 sleep 0.4
-bun "$w/writer.ts" second 0 || fail "the second writer wrote nothing"
+bun "$w/writer.ts" second 0 2>/dev/null || fail "the second writer wrote nothing"
 wait "$slow" || fail "the slow writer wrote nothing"
 bun "$w/check.ts" || fail "two writes at once broke the chain or share a number"
 echo "EVIDENCE-CLAIM holds"
