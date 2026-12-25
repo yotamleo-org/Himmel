@@ -989,7 +989,7 @@ for path in merged landed detached parked superseded; do
 done
 expect "15: settled: a detached commit on no remote stays" "$out" is_file "$S_DET/lone.txt"
 expect "15: settled: a branch commit on no remote stays" "$out" is_dir "$S_BR"
-expect_not "16: portability: suite uses portable touch -t instead of GNU touch -d" "" grep -qE 'touch[[:space:]]+-d' "$0"
+expect_not "16: portability: suite uses portable touch -t instead of GNU touch -d" "" grep -qE 'touch[[:space:]]+-d' "$SCRIPT_DIR/test-worktree-orphans.sh"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
