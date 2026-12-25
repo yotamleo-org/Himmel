@@ -224,9 +224,12 @@ _dispatch_cleanup() {
     return 0
 }
 trap _dispatch_cleanup EXIT
-trap 'trap "" TERM INT HUP; exit 143' TERM
-trap 'trap "" TERM INT HUP; exit 130' INT
-trap 'trap "" TERM INT HUP; exit 129' HUP
+_arm_stop_traps() {
+    trap 'trap "" TERM INT HUP; exit 143' TERM
+    trap 'trap "" TERM INT HUP; exit 130' INT
+    trap 'trap "" TERM INT HUP; exit 129' HUP
+}
+_arm_stop_traps
 
 case "$EXEC_TIMEOUT" in
     ''|*[!0-9]*|0) echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT must be a positive integer number of seconds, got '$EXEC_TIMEOUT'" >&2; exit 2 ;;
@@ -986,6 +989,10 @@ fi
 OUTPUT_PID=$!
 exec 3> "$EVENT_FIFO"
 rm -f "$EVENT_FIFO"
+STOP_RC=""
+trap 'STOP_RC=143' TERM
+trap 'STOP_RC=130' INT
+trap 'STOP_RC=129' HUP
 if [ "$STDIN_BRIEF" -eq 0 ]; then
     # shellcheck disable=SC2086,SC2090  # pin_args is a fixed, space-safe flag list built above; embedded quotes are intentional, single argv tokens once split
     HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
@@ -1016,6 +1023,9 @@ JOB_FILE="$JOBS_DIR/${STARTED_AT}-${CODEX_CHILD_PID}.json"
 printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s}\n' \
     "$CODEX_CHILD_PID" "$$" "$(_json_escape "$WORKTREE")" "$STARTED_AT" \
     > "$JOB_FILE" 2>/dev/null
+
+_arm_stop_traps
+[ -z "$STOP_RC" ] || exit "$STOP_RC"
 
 wait "$CODEX_CHILD_PID"
 CODEX_RC=$?
@@ -1051,4 +1061,5 @@ elif [ "$CODEX_RC" -ne 0 ]; then
 else
     _emit_end_row 0
 fi
+trap '' TERM INT HUP
 exit "$CODEX_RC"
