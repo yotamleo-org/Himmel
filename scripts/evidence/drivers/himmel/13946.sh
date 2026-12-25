@@ -61,14 +61,15 @@ case "$out" in *converted*) bad="$bad existing-converted" ;; esac
 case "$out" in *kept*made*|*made*kept*) ;; *) bad="$bad existing-or-new" ;; esac
 case "$out" in *"201 file trees"*) ;; *) bad="$bad no-warning" ;; esac
 
-g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -c user.name=t -c user.email=t@t -C "$work/repo" "$@"; }
+n=/dev/null
+g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" git -c user.name=t -c user.email=t@t -C "$work/repo" "$@"; }
 mkdir -p "$work/repo" "$work/home" "$work/kit" || fail "no repo folder"
 cp -R "$src" "$work/kit/scripts" || fail "cannot copy the program"
 { g init -q -b main && g commit -q --allow-empty -m seed; } || fail "cannot seed the repo"
 : > "$work/btlog"
 rc=0
 out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$work/home" \
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HIMMEL_TEST_FIXTURE=1 \
+    GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" HIMMEL_TEST_FIXTURE=1 \
     bash "$work/kit/scripts/_new-worktree.sh" feat/row --no-install --no-fetch 2>&1) || rc=$?
 echo "-- new worktree: exit $rc, btrfs made $(while IFS= read -r l; do printf '%s ' "${l#"$work"/}"; done < "$work/btlog")"
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad worktree-exit-$rc"; }
