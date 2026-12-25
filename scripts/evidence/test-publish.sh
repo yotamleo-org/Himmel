@@ -84,11 +84,6 @@ if [ -f "$SUITE/gate-replay" ] && [ ! -f "$SUITE/gate-hook.sh" ]; then
 fi
 exec bash "\${BASH_SOURCE[0]%/*}/gate-real.sh" "\$@"
 SH
-cat > "$FX/scripts/handover/chief-kit/bucket-gitleaks.sh" <<SH
-#!/usr/bin/env bash
-printf '%s\n' "\${TMPDIR:-}" >> "$FX/gitleaks-tmpdir.log"
-exec bash "\${BASH_SOURCE[0]%/*}/bucket-gitleaks-real.sh" "\$@"
-SH
 printf 'v1\n' > "$FX/app.txt"
 fg add -A && fg commit -q -m base
 BASE40="$(fg rev-parse HEAD)"
