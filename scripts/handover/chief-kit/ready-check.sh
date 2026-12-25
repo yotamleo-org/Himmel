@@ -627,6 +627,34 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
+PRF_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every pr_files call below  # prim-ok: ready-check sources no prim.sh
+prf_fetch() {
+    local meta count rows listed
+    local q='"\(.head.sha) \(.changed_files)"'
+    meta=$("$GH" api "repos/$owner/$repo/pulls/$PR" --jq "$q" 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1
+    [ "${meta%% *}" = "$SHA" ] || return 1
+    count=${meta#* }
+    case "$count" in ''|*[!0-9]*) return 1 ;; esac
+    "$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" \
+        --jq '.[] | {filename, previous_filename, status, patch} | @json' > "$PRF_DIR/files" 2>/dev/null || return 1  # swallow-ok: a failed or partial listing returns 1
+    rows=$(jq -r '.filename' "$PRF_DIR/files") || return 1
+    listed=0
+    if [ -n "$rows" ]; then
+        listed=$(printf '%s\n' "$rows" | LC_ALL=C sort -u | wc -l | tr -d ' ')
+        [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -lt 3000 ] || return 1
+    fi
+    [ "$listed" -eq "$count" ] || return 1
+    meta=$("$GH" api "repos/$owner/$repo/pulls/$PR" --jq "$q" 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1
+    [ "${meta%% *}" = "$SHA" ]
+}
+pr_files() {
+    [ -n "$PRF_DIR" ] || return 1
+    if [ ! -e "$PRF_DIR/rc" ]; then
+        if prf_fetch; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
+    fi
+    [ "$(cat "$PRF_DIR/rc" 2>/dev/null)" = 0 ] || return 1  # swallow-ok: an unreadable marker reads as failed
+    jq -r "$1" "$PRF_DIR/files"
+}
 crf_hold_note() {
     local lib; lib="$(cd "$SELF_DIR/../../lib" && pwd)/cr-first-release.sh"
     [ -r "$lib" ] || return 0
@@ -1447,7 +1475,7 @@ else
 fi
 
 commits_json=$(printf '%s' "$snapshot" | jq -c '.[0].commits' 2>/dev/null)
-files_json=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
+files_json=$(pr_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
 ATTEST_HELPER="$(cd "$SELF_DIR/../../lib" && pwd)/attest-trailers.sh"
 
 if [ -z "$commits_json" ] || [ "$commits_json" = "null" ]; then
@@ -1662,9 +1690,9 @@ dep_pr_generated() {
     author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
     [ "$author" = "app/dependabot" ] || return 1
     files="${files_json:-}"
-    [ -n "$files" ] || files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
+    [ -n "$files" ] || files=$(pr_files '.filename') || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
     [ -n "$files" ] || return 1
-    prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable rename list is not a dependency-only PR
+    prev=$(pr_files '.previous_filename // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable rename list is not a dependency-only PR
     [ -z "$prev" ] || files="$files
 $prev"
     bad=$(printf '%s\n' "$files" | grep -Ev '(^|/)(package\.json|package-lock\.json|bun\.lock|requirements[A-Za-z0-9._-]*\.txt)$' || true)  # swallow-ok: every name a manifest is grep rc 1, and an empty set is the answer
@@ -1938,7 +1966,7 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the title's keys with $core_lib/ticket-status.sh)"
         elif [ -z "${files_json:-}" ]; then
             core_out="FAIL unread (cannot read the PR's files)"
-        elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+        elif ! core_prev=$(pr_files '.previous_filename // empty'); then
             core_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$core_list" ]; then
             core_out="FAIL unread (no core list at $core_list)"
@@ -2039,7 +2067,7 @@ if [ "$ONLY7" -eq 0 ]; then
             ev_out="FAIL unread (cannot read the title's keys with $ev_lib/ticket-status.sh)"
         elif [ -z "${files_json:-}" ]; then
             ev_out="FAIL unread (cannot read the PR's files)"
-        elif ! ev_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+        elif ! ev_prev=$(pr_files '.previous_filename // empty'); then
             ev_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$ev_req" ] || [ ! -f "$ev_cli" ]; then
             ev_out="FAIL unread (no required.sh at $ev_req or ticket-policy-cli.mjs at $ev_cli)"
@@ -2449,7 +2477,7 @@ if [ "$ONLY7" -eq 0 ]; then
 plug_prev=""
 plug_prev_ok=1
 if [ -n "$files_json" ]; then
-    plug_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || plug_prev_ok=0  # swallow-ok: rc checked, an unreadable rename list FAILs check 9
+    plug_prev=$(pr_files '.previous_filename // empty' 2>/dev/null) || plug_prev_ok=0  # swallow-ok: rc checked, an unreadable rename list FAILs check 9
 fi
 plug_files=$(printf '%s\n%s\n' "$files_json" "$plug_prev" | grep -E '^marketplace/plugins/[^/]+/' || true)
 if [ -z "$files_json" ]; then
@@ -2694,7 +2722,7 @@ bash scripts/ci/run-shell-tests.sh --shard ${{ matrix.shard }}/8 .
 SUITES: ${{ inputs.suites }}
 LINES
 )
-        patch=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq ".[] | select(.filename == \"$1\") | .patch // empty" 2>/dev/null) || { wf_why="cannot read the diff of $1"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        patch=$(pr_files "select(.filename == \"$1\") | .patch // empty") || { wf_why="cannot read the diff of $1"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         [ -n "$patch" ] || { wf_why="the diff of $1 is not available"; return 1; }
         bad=$(printf '%s\n' "$patch" | WF_WIRING_LINES="$wiring_lines" awk -v frag=" && inputs.suites == ''" '
             function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -2789,7 +2817,7 @@ EOF
         rows=$("$GH" run list --repo "$nwo" --workflow "$1" --event workflow_dispatch --branch "$wf_branch" --json databaseId,event,status,conclusion,headSha,headBranch,displayTitle --limit 20 2>/dev/null) || { wf_why="cannot list the branch's dispatch runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         rows=$(printf '%s' "$rows" | jq -r --arg h "$SHA" --arg b "$wf_branch" '.[] | select(.event == "workflow_dispatch" and .status == "completed" and .conclusion == "failure" and .headBranch == $b and .headSha != $h and ((.displayTitle // "") | startswith("macos-cadence suites:") | not)) | "\(.databaseId) \(.headSha)"' 2>/dev/null)  # swallow-ok: unparsable runs read as none, which returns 1 on the next line
         [ -n "$rows" ] || return 1
-        prev_files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        prev_files=$(pr_files '.previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         if ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
             && { ! git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then  # swallow-ok: a failed fetch is reported through wf_why on the next line
             wf_why="cannot fetch PR head $SHA to compare it with an earlier dispatch"
@@ -2832,7 +2860,7 @@ EOF
         return 1
     }
     wf_undispatchable_ok=1
-    wf_undispatchable=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | select(.status == "removed" or .status == "added" or .status == "renamed") | .filename' 2>/dev/null) || wf_undispatchable_ok=0
+    wf_undispatchable=$(pr_files 'select(.status == "removed" or .status == "added" or .status == "renamed") | .filename') || wf_undispatchable_ok=0
     if [ "$wf_undispatchable_ok" -eq 0 ]; then
         wf_err="cannot read which workflow files the PR removes"
     else
@@ -2900,7 +2928,7 @@ if [ "$ONLY7" -eq 0 ]; then
 if [ -z "$files_json" ]; then
     echo "[FAIL] 11. cannot read PR files — added-but-unwired files not checked"
     mark_fail
-elif ! unw_added=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | select(.status == "added") | .filename' 2>/dev/null); then
+elif ! unw_added=$(pr_files 'select(.status == "added") | .filename'); then
     echo "[FAIL] 11. cannot read which files the PR adds — added-but-unwired files not checked"
     mark_fail
 elif [ -z "$unw_added" ]; then
@@ -3164,7 +3192,7 @@ check_outside_pr() {
         o16_fail c "the latest lint run of workflow CI at $o_h7 is $o_lint, want SUCCESS: the CI run, or a maintainer's approve-and-run for a fork"
     fi
 
-    o_files=$("$_TIMEOUT_BIN" -k 5 20 "$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
+    o_files=$(pr_files '.filename, (.previous_filename // empty)') || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
     [ -n "$o_files" ] || o_frc=1
     o_surf=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$o_anchor/scripts/ci/outside-lint-surface.txt" 2>/dev/null) || o_surf=""  # swallow-ok: an unreadable or empty list fails 16d just below
     if [ "$o_frc" -ne 0 ]; then
