@@ -3974,6 +3974,13 @@ echo "$outCCc3" | jq -e '.detail | contains("last error: ERR the key was refused
 echo "ok: cadence real-runs (c3) — the line above a failure marker is the error"
 cc_clean
 
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc4=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc4" | jq -e '.detail | contains("ERR from the run before") | not' >/dev/null \
+  || fail "cadence real-runs (c4): a failed run with no output must not borrow an earlier run's line (got: $outCCc4)"
+echo "ok: cadence real-runs (c4) — a run with no output names no error"
+cc_clean
+
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
 outCCd=$(run_cc "$work/cc-enabled.json")
 echo "$outCCd" | jq -e '.actual == "degraded" and (.detail | test("duplicate"; "i") and contains("harvest"))' >/dev/null \

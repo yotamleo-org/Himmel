@@ -196,7 +196,9 @@ contains "7 a failed last run in the log gives a failing last line with no healt
 printf '== 2026-01-01T00:00:04Z run rc=0\n' >> "$PULSE_STATE_DIR/state-pulse.log"
 contains "7 a later clean run wins over the earlier failure" "$(bash "$SCRIPT" status)" "last line: [exit rc=0]"
 printf '{"id":"usage","last_rc":3,"last_ts":4102444800,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
-printf '== 2026-01-01T00:00:04Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
+printf '== 2026-01-01T00:00:04Z run rc=1\n' > "$PULSE_STATE_DIR/state-pulse.log"
+check "7 a footer whose start was rotated away names no step" "$(bash "$SCRIPT" status | grep -c 'last error: usage')" 0
+printf '== 2026-01-01T00:00:03Z run start\n== 2026-01-01T00:00:04Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
 contains "7 a failed run names the step and its reason" "$(bash "$SCRIPT" status)" "last error: usage: x"
 printf '{"id":"usage","last_rc":3,"last_ts":1,"last_ok_ts":0,"consecutive_skips":0,"note":"x"}\n' > "$H/usage.json"
 printf '== 2030-01-01T00:00:00Z run start\n== 2030-01-01T00:00:01Z run rc=1\n' >> "$PULSE_STATE_DIR/state-pulse.log"
