@@ -682,7 +682,7 @@ RESULT=0
 mark_fail() { RESULT=1; }
 rc_opt_reads=""
 opt_reads_start() {
-    [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp "${TMPDIR:-/tmp}/ready-check-opt.XXXXXX" 2>/dev/null) || rc_opt_reads=""  # swallow-ok: no scratch file only loses the refused rows of optional reads  # prim-ok: ready-check sources no prim.sh
+    [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp -t ready-check-opt.XXXXXX 2>/dev/null) || rc_opt_reads=""  # swallow-ok: no scratch file only loses the refused rows of optional reads  # prim-ok: ready-check sources no prim.sh
     [ -z "$rc_opt_reads" ] || : > "$rc_opt_reads"
 }
 opt_reads_count() {
