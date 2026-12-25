@@ -28,10 +28,10 @@ run_case() {
     git -C "$fork" init -q
     printf 'fork file\n' >"$fork/tracked.txt"
     git -C "$fork" add -A
-    git -C "$fork" -c user.email=evidence-driver -c user.name=ev commit -qm seed
+    git -C "$fork" -c user.email=evidence-driver -c user.name=ev commit -qm seed || { echo "EVIDENCE-CLAIM fails: no fixture commit"; exit 1; }
     git init -q --bare "$w/$1-origin.git"
     git -C "$fork" remote add origin "$w/$1-origin.git"
-    git -C "$fork" push -q origin HEAD:refs/heads/main
+    git -C "$fork" push -q origin HEAD:refs/heads/main || { echo "EVIDENCE-CLAIM fails: no fixture push"; exit 1; }
     stamp="$(QMD_FORK_DIR="$fork" _qmd_build_stamp)"
     printf 'ok\n' >"$stamp"
     (
