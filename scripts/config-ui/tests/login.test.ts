@@ -210,16 +210,16 @@ test("a log out holds after a restart even when the session file cannot be repla
   expect(await b.afterRestart(c)).toBe(401);
 });
 
-test("a log out that the file cannot record says so each time until it can, and ends the session here all the same", async () => {
-  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
-  rmSync(b.sessionsFile);
-  mkdirSync(join(b.sessionsFile, "in-the-way"), { recursive: true });
-  const out = await b.logout(c);
-  expect([out.status, (await out.json()).error]).toEqual([500, expect.stringContaining("a restart may accept the old session")]);
-  expect(out.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
-  expect((await b.feed({ cookie: c })).status).toBe(401);
-  expect((await b.logout(c)).status).toBe(500);
-  rmSync(b.sessionsFile, { recursive: true });
+test.skipIf(process.getuid?.() === 0)("a log out that the file cannot record says so and keeps the cookie, so that it can be tried again", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password)), dir = join(b.sessionsFile, "..");
+  chmodSync(dir, 0o500);
+  try {
+    const out = await b.logout(c);
+    expect([out.status, (await out.json()).error]).toEqual([500, expect.stringContaining("a restart may accept the old session")]);
+    expect(out.headers.get("set-cookie")).toBeNull();
+    expect((await b.feed({ cookie: c })).status).toBe(401);
+    expect(await b.afterRestart(c)).toBe(200);
+  } finally { chmodSync(dir, 0o700); }
   expect((await b.logout(c)).status).toBe(200);
   expect(await b.afterRestart(c)).toBe(401);
 });
