@@ -823,8 +823,8 @@ adopter should know about the answers:
   satisfy `CR_REQUIRE_CROSS_MODEL`; the wizard says so at the question. The `--lanes` flag
   accepts only `none`; choose codex or hermes at the prompt or with `--with-codex` /
   `--with-hermes`.
-- **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
-  is executed either way (below).
+- **Always-on** prints the unattended-run setup note with doc links instead of a one-line
+  pointer; himmelctl neither runs nor publishes an OS hardening checklist (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
   `luna.phi.declared`; himmelctl creates none of the PHI markers (§4d).
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
@@ -881,12 +881,13 @@ mean the installer asserting something it cannot stand behind:
   `profileAllowlistScope` to `lanes.local.json`; it does **not** call
   `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
   and make an absent lane report as available.
-- **Machine hardening is printed, never executed.** With `alwaysOn=yes` the run
-  ends in a checklist of the
-  Phase-6 steps: power profile, no-lock-on-wake,
-  sshd, auto-logon. They are machine-wide, need an elevated shell, and
-  `himmelctl uninstall` cannot undo them, so they stay a checklist you run by
-  hand.
+- **No OS hardening checklist is run or published.** `himmelctl` neither executes nor
+  publishes OS-level machine-hardening steps. With `alwaysOn=yes` the epilogue prints the
+  links to what himmel supports for unattended runs today: the scheduler backend
+  ([§4c](#4c-scheduler-backend-auto-arm-resume)), scheduled cadences
+  ([`docs/cadences.md`](../cadences.md)), AFK shifts and unattended workflow rules
+  ([`docs/handover/afk-mode.md`](../handover/afk-mode.md)), and Linux Telegram bridge
+  persistence ([§8.6](#86-telegram-bridge-onboarding)).
 
 Every run ends with an honest summary: what was installed, what was skipped and
 why, and what remains manual. Under `--dry-run` the first bucket is labelled
