@@ -10,7 +10,6 @@ SRC="$(cd "${DOCCMD_SRC_ROOT:-$ROOT}" && pwd -P)"
 MANIFEST="${DOCCMD_MANIFEST:-$HERE/documented-commands.tsv}"
 ONLY="${DOCCMD_ONLY:-}"
 SETTINGS="$SRC/.claude/settings.json"
-LAUNCHER="$SRC/scripts/hooks/run-hook-with-bash.js"
 ROW_TIMEOUT="${DOCCMD_ROW_TIMEOUT:-120}"
 ROW_MEMBER_TIMEOUT_MS="${DOCCMD_MEMBER_TIMEOUT_MS:-45000}"
 MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
@@ -26,7 +25,6 @@ fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL fixture: jq not found"; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL fixture: node not found"; exit 1; }
-[ -f "$LAUNCHER" ] || { echo "FAIL fixture: no launcher at $LAUNCHER"; exit 1; }
 [ "${1:-}" = "--keys" ] || [ -f "$MANIFEST" ] || { echo "FAIL fixture: no manifest at $MANIFEST"; exit 1; }
 
 LINT_DOCS=(
@@ -69,12 +67,8 @@ if [ "${1:-}" = "--keys" ]; then
 fi
 
 
-MEMBERS=()
-while IFS= read -r m; do
-    [ -n "$m" ] && MEMBERS+=("$m")
-done < <(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))' "$SETTINGS" \
-    | sed 's/; else .*//' | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | grep -v 'run-hook-with-bash' | awk '!seen[$0]++')
-[ "${#MEMBERS[@]}" -gt 0 ] || { echo "FAIL fixture: no Bash --chain members in $SETTINGS"; exit 1; }
+CHAIN_CMD="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(contains("--chain"))' "$SETTINGS")"
+[ -n "$CHAIN_CMD" ] || { echo "FAIL fixture: no Bash --chain command in $SETTINGS"; exit 1; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/doccmd.XXXXXX")" || { echo "FAIL fixture: mktemp"; exit 1; }
 trap 'rm -rf "$SB"' EXIT
@@ -104,14 +98,13 @@ printf 'VERDICT [codex-1] = disproved\n' > "$SCRATCH"
 mkdir -p "$WT/scripts/cr"
 
 chain_verdict() {
-    local cwd=$1 cmd=$2 args=() m rc dec
-    for m in "${MEMBERS[@]}"; do args+=("$WT/$m"); done
+    local cwd=$1 cmd=$2 rc dec
     jq -n --arg c "$cmd" --arg cwd "$cwd" \
         '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd, session_id: "documented-commands"}' > "$SB/payload.json"
     ( cd "$cwd" && env -i PATH="$PATH" HOME="$SB/home" TMPDIR="$SB" XDG_RUNTIME_DIR="$SB/run" \
         LANG=C.UTF-8 LC_ALL=C.UTF-8 CLAUDE_PROJECT_DIR="$WT" HIMMEL_REPO="$ANCHOR" HIMMEL_CONSOLE_LEG=1 \
         RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS="$MEMBER_TIMEOUT_MS" \
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$ROW_TIMEOUT"} node "$LAUNCHER" --chain "${args[@]}" \
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$ROW_TIMEOUT"} sh -c "$CHAIN_CMD" \
         < "$SB/payload.json" > "$SB/out" 2> "$SB/err" )
     rc=$?
     dec=""
@@ -151,6 +144,9 @@ subst() {
     t=${t//@SB@/$SB}
     printf '%s' "${t//⏎/$'\n'}"
 }
+
+got=$(chain_verdict "$WT" 'git stash drop')
+[ "$got" = DENY ] || { echo "FAIL the Bash hook did not run: the settings command returned $got for 'git stash drop', expected DENY: $(head -c 500 "$SB/err" | tr '\n' ' ')"; exit 1; }
 
 if [ "$MANIFEST" = "$SRC/scripts/testing/documented-commands.tsv" ]; then
     for id in PP1 PP2 PP3; do
@@ -233,15 +229,15 @@ done < "$KEYS_FILE"
 if grep -q '^F08	' "$MANIFEST"; then
     f08_cwd=$(cwd_for wt)
     f08_cmd=$(subst "$(awk -F'\t' '$1 == "F08" { print $6 }' "$MANIFEST")")
-    all_members=("${MEMBERS[@]}")
-    MEMBERS=()
-    for m in "${all_members[@]}"; do
-        case $m in */block-write-into-main-checkout.sh) MEMBERS+=("$m") ;; esac
-    done
+    all_cmd=$CHAIN_CMD
+    # shellcheck disable=SC2016
+    CHAIN_CMD=$(sed -E -e 's#(block-write-into-main-checkout)\.sh"#\1.keep"#g' \
+        -e 's# "\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9_-]+\.sh"##g' \
+        -e 's#\.keep"#.sh"#g' <<< "$all_cmd")
     MEMBER_TIMEOUT_MS=1
     got=$(chain_verdict "$f08_cwd" "$f08_cmd")
     MEMBER_TIMEOUT_MS=$ROW_MEMBER_TIMEOUT_MS
-    MEMBERS=("${all_members[@]}")
+    CHAIN_CMD=$all_cmd
     if [ "$got" = DENY ] && grep -qF 'block-write-into-main-checkout.sh (budget=500ms' "$SB/reason"; then
         pass "slow chain: a must-run member over its window still fails closed"
     else
