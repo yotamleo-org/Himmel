@@ -432,14 +432,29 @@ check "no file can be written: today's command gets the same call" "$out" "$PAYL
 check "no file can be written: its exit code is unchanged" "$rc" "7"
 
 head -c 300000 /dev/zero | tr '\0' a > "$tmp/long"
-out=$(trap '' XFSZ; ulimit -f 100; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "a write that fails mid-call: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
-out=$(ulimit -f 100; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+out=$(ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "a write that fails mid-call, the signal as it came: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
-out=$(trap '' XFSZ; ulimit -f 1000; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+out=$(trap '' XFSZ; ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "a limit above the call, the signal ignored: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
-out=$(ulimit -f 1000; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+out=$(ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "a limit above the call, the signal as it came: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
+{ printf 'a\0\2b'; command cat "$tmp/long"; } > "$tmp/nul"
+out=$(FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' < "$tmp/nul" 2>/dev/null)
+check "a raw NUL byte, the copy written: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
+out=$(ulimit -f 200; command cat "$tmp/nul" | bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/nul-ran; cksum' 2>/dev/null); rc=$?
+check "a raw NUL byte, the copy not written: refused" "$rc $out" "2 "
+check "a raw NUL byte, the copy not written: today's command is not run" "$([ -e "$tmp/nul-ran" ] && echo ran || echo not)" "not"
+mkdir -p "$tmp/cut-tee"
+printf '#!/bin/sh\nhead -c 10\nkill -9 $$\n' > "$tmp/cut-tee/tee"; chmod 755 "$tmp/cut-tee/tee"
+out=$(command cat "$tmp/long" | PATH="$tmp/cut-tee:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/cut-ran; cksum' 2>/dev/null); rc=$?
+check "the copy step is ended midway: refused" "$rc $out" "2 "
+check "the copy step is ended midway: today's command is not run" "$([ -e "$tmp/cut-ran" ] && echo ran || echo not)" "not"
+mkdir -p "$tmp/no-tee"
+for tool in bash sh mkdir rm cat cksum date stat awk sleep; do ln -s "$(command -v "$tool")" "$tmp/no-tee/$tool"; done
+out=$(command cat "$tmp/nul" | PATH="$tmp/no-tee" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "no tee and no tr on the search path: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
 
 ends() { out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" "$1" shell-chain 30 "$2" 2>"$tmp/err"); rc=$?; }
 TODAY_LOG="$HOME/.himmel/log/today.log"
