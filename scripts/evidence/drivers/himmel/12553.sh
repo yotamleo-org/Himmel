@@ -6,6 +6,9 @@ set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 1
 bail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 for f in cost tool-health-t3 tool-health; do
-    bun test "./scripts/config-ui/tests/$f.test.ts" -t "leftover HIMMEL_UI_READ_MODEL" || bail "$f: the leftover variable changes the figures"
+    out=$(bun test "./scripts/config-ui/tests/$f.test.ts" -t "leftover HIMMEL_UI_READ_MODEL" 2>&1); rc=$?
+    echo "$out"
+    [ "$rc" -eq 0 ] || bail "$f: the leftover variable changes the figures"
+    grep -qE '^ *1 pass' <<< "$out" || bail "$f: the row did not run"
 done
 echo "EVIDENCE-CLAIM holds"
