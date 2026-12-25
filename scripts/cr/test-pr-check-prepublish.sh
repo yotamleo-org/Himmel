@@ -1316,7 +1316,7 @@ has 'SKIP evidence evidence: not required'
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
 mkdir -p "$tmp/nobwrap"
 for f in /usr/bin/* /bin/* "$(command -v node)"; do
-    [ "${f##*/}" = bwrap ] || [ -e "$tmp/nobwrap/${f##*/}" ] || ln -s "$f" "$tmp/nobwrap/${f##*/}"
+    [ "${f##*/}" = bwrap ] || [ -e "$tmp/nobwrap/${f##*/}" ] || [ -L "$tmp/nobwrap/${f##*/}" ] || ln -s "$f" "$tmp/nobwrap/${f##*/}"
 done
 mv "$tmp/bin/bwrap" "$tmp/bwrap.off"
 (
