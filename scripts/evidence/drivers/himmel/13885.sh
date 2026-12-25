@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: on a scratch state database the work lists become rows, a second run writes nothing, an ended piece of work closes its row, and a point taken off the operator's list is closed; the model of the Status page, run by Bun (https://bun.com/docs/runtime), then shows exactly the operator's open points, and each open piece of work under who has it or that nobody has
+# tools: bun
 # mutate: scripts/config-ui/status-work.ts::const kept = (state: string) =>
 # not-shown: the live lists and database, the cadence that runs this every 5 minutes, and the page drawn in a browser (the Playwright suite, https://playwright.dev, drives that); the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
