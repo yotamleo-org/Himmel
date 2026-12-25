@@ -1350,10 +1350,12 @@ def git_main_citations():
                 if partial:
                     pr = SUBJECT_PR_RE.search(subject)
                     st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
-                    st['complete'] = False
+                    st['complete'], st['own_sha'] = False, ''
                 else:
                     st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, False
-                    if not subject.startswith('Revert') and (k in subject_keys or names_own_work(body, k)):
+                    if subject.startswith('Revert'):
+                        st['own_sha'] = ''
+                    elif k in subject_keys or names_own_work(body, k):
                         st['own_sha'] = sha
         git_citations_memo.append(cites)
     return git_citations_memo[0]
