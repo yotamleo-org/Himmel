@@ -22,7 +22,7 @@ export function parseList(text) {
 }
 
 export function checkTimeMs(name, limit) {
-  const share = name === 'record-subagent-state' ? 1 : Math.max(2, Math.floor(limit / 3));
+  const share = name === 'record-subagent-state' ? 1 : Math.min(10, Math.max(2, Math.floor(limit / 3)));
   return share * 1000 - 500;
 }
 

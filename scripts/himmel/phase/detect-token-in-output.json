@@ -13,7 +13,7 @@
           "script": "scripts/hooks/detect-token-in-output.sh",
           "guard": "detect-token-in-output",
           "order": 0,
-          "timeout_ms": 19500
+          "timeout_ms": 9500
         }
       ]
     }

@@ -66,7 +66,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
               | (if .id != $w.id or .event != $w.e then "\($key): the index names another entry" else empty end),
                 (if .matcher != $w.m then "\($key): matcher differs" else empty end),
                 (if [.members[].script] != ["scripts/hooks/\($s[0]).sh"] then "\($key): checks differ: \([.members[].script] | join(" "))" else empty end),
-                (.members[] | select(has("timeout_s") or .timeout_ms != ((if $s[0] == "record-subagent-state" then 1 else ([2, ($w.h.timeout / 3 | floor)] | max) end) * 1000 - 500)) | "\($key): time limit differs")),
+                (.members[] | select(has("timeout_s") or .timeout_ms != ((if $s[0] == "record-subagent-state" then 1 else ([10, ([2, ($w.h.timeout / 3 | floor)] | max)] | min) end) * 1000 - 500)) | "\($key): time limit differs")),
             (if $on | not then (if $x != $w then "\($key): not listed but changed" else empty end)
              else
                (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
