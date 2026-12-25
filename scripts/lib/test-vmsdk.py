@@ -797,6 +797,25 @@ class TestAfterReportClones(unittest.TestCase):
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
 
+    def _source_registry(self, source):
+        reg = json.loads(vmsdk._REGISTRY.read_text())
+        reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299,
+                            "user_env": "custom_vm_user", "pass_env": "custom_vm_pass"}
+        env = {"HIMMEL_VM_AR_SOURCE_VM": source, "custom_vm_user": "builder", "custom_vm_pass": "pw2"}
+        for p in (mock.patch.object(vmsdk, "_load_registry", return_value=reg),
+                  mock.patch.dict(os.environ, env, clear=False)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_its_source_vm(self):
+        self._source_registry("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+
+    def test_ar_clone_of_an_unregistered_source_vm_is_unknown(self):
+        self._source_registry("nosuchvm")
+        with self.assertRaises(vmsdk.VMError):
+            self._ar()
+
     def test_ar_clone_beyond_max_is_unknown(self):
         with self.assertRaises(vmsdk.VMError):
             self._ar("himmel-ar-3", ar_max=2)

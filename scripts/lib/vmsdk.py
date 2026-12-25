@@ -310,16 +310,17 @@ _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new, else None.
+    """Registry-shaped spec for a clone of the source VM, else None.
 
     himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
-    himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
-    a loopback NAT rule to guest port 22 on an allocated port, so the port is
-    read back from the registered VM; user and password come from the
-    ubuntu_new entry.
+    himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both
+    clone HIMMEL_VM_AR_SOURCE_VM (default ubuntu_new) and get a loopback NAT
+    rule to guest port 22 on an allocated port, so the port is read back from
+    the registered VM; user and password come from the source VM's entry.
     """
+    source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or "ubuntu_new"
     m = _AR_CLONE.fullmatch(name)
-    if not m or "ubuntu_new" not in reg:
+    if not m or source not in reg:
         return None
     kind = m.group(1)
     max_env = _CLONE_MAX_ENV[kind]
@@ -337,7 +338,7 @@ def _ar_clone_spec(name, reg):
     if not ports:
         raise VMError(f"{name} has no loopback NAT rule to guest port 22; "
                       f"re-run {_CLONE_CREATOR[kind]} to create it")
-    spec = {k: v for k, v in reg["ubuntu_new"].items() if k != "ssh_port"}
+    spec = {k: v for k, v in reg[source].items() if k != "ssh_port"}
     spec["ssh_port"] = ports[0]
     return spec
 
