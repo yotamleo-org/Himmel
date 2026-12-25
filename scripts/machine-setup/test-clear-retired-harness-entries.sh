@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the update clears only retired entries Himmel is responsible for from Codex and Antigravity settings, leaves every user entry byte-identical, and a dry run or a second run changes nothing.
+# Promise: the update clears only retired entries Himmel is responsible for from Codex and Antigravity settings, keeps every user entry, and a dry run or a second run changes nothing.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -283,6 +283,21 @@ assert_eq "clean config: home byte-identical (a windows table with a user key, m
 assert_eq "clean config: checkout byte-identical (non-empty dirs, a user settings file, a user's own file and link in the old skill folder)" "$before_c" "$(snap "$CK")"
 assert_has "malformed hooks.json is reported and left alone" "malformed" "$OUT"
 assert_has "clean config: nothing to remove" "nothing to remove" "$OUT"
+
+echo "T5b a file that only looks retired stays"
+new_world t5b
+printf '%s\n' 'note = """' 'a sample: \"""' "[projects.'$CK/scripts/hermes']" '"""' > "$CH/config.toml"
+printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe x"},{"type":"command","command":"graphify x"}]}]}}\n' > "$CK/.gemini/settings.json"
+printf '{"himmel-antigravity-backstop":{"Stop":null}}\n' > "$T3/userdata/providers/antigravity/p1/config/hooks.json"
+before_h="$(snap "$H")"; before_c="$(snap "$CK")"
+run_clear --apply
+assert_eq "look-alikes: exits 0" 0 "$RC"
+assert_eq "a header inside a multiline string, a null event: home untouched" "$before_h" "$(snap "$H")"
+assert_eq "graphify settings with a POSIX hook stay" "$before_c" "$(snap "$CK")"
+mkdir -p "$W/shared"; printf '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"C:\\\\bin\\\\graphify.exe x"}]}]}}\n' > "$W/shared/settings.json"
+rm -rf "$CK/.gemini"; ln -s "$W/shared" "$CK/.gemini"
+run_clear --apply
+if [ -f "$W/shared/settings.json" ]; then pass "nothing is removed through a symlinked folder"; else fail "a file outside the checkout was removed"; fi
 
 echo "T6 a tracked leftover path is never removed"
 new_world t6

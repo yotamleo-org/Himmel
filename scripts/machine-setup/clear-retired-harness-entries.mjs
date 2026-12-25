@@ -166,9 +166,11 @@ function scanValueState(line, st) {
     let i = 0;
     while (i < line.length) {
         if (st.multi) {
-            const end = line.indexOf(st.multi, i);
-            if (end < 0) return;
+            let end = i;
+            while (end < line.length && !line.startsWith(st.multi, end)) end += st.multi === '"""' && line[end] === "\\" ? 2 : 1;
+            if (end >= line.length) return;
             i = end + 3;
+            while (i < end + 5 && line[i] === st.multi[0]) i++;
             st.multi = null;
             continue;
         }
@@ -241,7 +243,7 @@ function planConfigToml(file) {
     const dead = new Set();
     for (const d of drop) for (let i = d.s.start; i < d.s.end; i++) dead.add(i);
     const kept = lines.filter((_, i) => !dead.has(i));
-    changes.push({ file, items: drop.map((d) => ({ what: d.what, cls: d.cls })), next: joinLines(kept, endsWithNewline) });
+    changes.push({ file, was: text, items: drop.map((d) => ({ what: d.what, cls: d.cls })), next: joinLines(kept, endsWithNewline) });
 }
 
 function nameKeptRules(file) {
@@ -302,13 +304,14 @@ function planHooksJson(file, scopeRoot) {
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) return;
     const items = [];
     for (const event of Object.keys(spec)) {
+        if (!Array.isArray(spec[event])) continue;
         const next = prune(spec[event], items);
         if (next.length === 0) delete spec[event];
         else spec[event] = next;
     }
     if (items.length === 0) return;
     if (Object.keys(spec).length === 0) delete data[BACKSTOP_KEY];
-    changes.push({ file, items, next: `${JSON.stringify(data, null, 2)}\n` });
+    changes.push({ file, was: text, items, next: `${JSON.stringify(data, null, 2)}\n` });
 }
 
 function isTracked(repo, rel) {
@@ -355,7 +358,7 @@ function graphifyHooksOnly(abs) {
     };
     walk(data);
     if (commands.length === 0 || !commands.every((c) => /graphify/i.test(c))) return false;
-    return commands.some((c) => {
+    return commands.every((c) => {
         const first = c.trim().match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/);
         const exe = (first && (first[1] || first[2] || first[3])) || "";
         return /\.exe$/i.test(exe) || WIN_DRIVE.test(exe);
@@ -380,13 +383,13 @@ function planLeftovers(repo) {
     }
     for (const n of names) {
         const abs = path.join(skills, n);
-        if (isEmptyRealDir(abs) && isTracked(repo, `.agents/skills/${n}`) === false) {
+        if (!symlinkInChain(abs, repo) && isEmptyRealDir(abs) && isTracked(repo, `.agents/skills/${n}`) === false) {
             items.push({ what: `empty folder .agents/skills/${n}`, cls: "leftover" });
             removers.push(() => fs.rmdirSync(abs));
         }
     }
     const agents = path.join(repo, ".codex", "agents");
-    if (isEmptyRealDir(agents) && isTracked(repo, ".codex/agents") === false) {
+    if (!symlinkInChain(agents, repo) && isEmptyRealDir(agents) && isTracked(repo, ".codex/agents") === false) {
         items.push({ what: "empty folder .codex/agents", cls: "leftover" });
         removers.push(() => fs.rmdirSync(agents));
     }
@@ -419,7 +422,7 @@ function planLeftovers(repo) {
     const geminiDir = path.join(repo, ".gemini");
     const settings = path.join(geminiDir, "settings.json");
     const setStat = lstatOrNull(settings);
-    if (setStat && setStat.isFile() && isTracked(repo, ".gemini/settings.json") === false && graphifyHooksOnly(settings)) {
+    if (setStat && setStat.isFile() && !symlinkInChain(settings, repo) && isTracked(repo, ".gemini/settings.json") === false && graphifyHooksOnly(settings)) {
         const siblings = fs.readdirSync(geminiDir).filter((n) => /^settings\.json(?:~|\.(?:bak|backup|orig)(?:\.[^/]*)?|\.[^/]*\.bak)$/.test(n));
         items.push({ what: "file .gemini/settings.json (graphify hooks of the retired platform)", cls: "windows" });
         for (const n of siblings) notes.push(`kept, may be yours: ${path.join(geminiDir, n)}`);
@@ -470,6 +473,7 @@ for (const change of changes) {
             const bak = backupPath(change.file);
             fs.copyFileSync(change.file, bak);
             process.stdout.write(`BACKUP      : ${shown(change.file)} -> ${path.basename(bak)}\n`);
+            if (fs.readFileSync(change.file, "utf8") !== change.was) throw new Error("it changed while being cleared, left alone; run again");
             writeKeepingMode(change.file, change.next);
         }
         for (const item of change.items) process.stdout.write(`REMOVED     : ${label(item)}\n`);

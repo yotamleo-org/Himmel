@@ -3114,7 +3114,11 @@ UPD_EXT_TTL=86400
 UPD_PLUG_CURRENT=0
 UPD_PLUG_DEFERRED=0
 
-_ext_file() { printf '%s/external-refresh.tsv' "$(_rs_state_dir)"; }
+_ext_file() {
+    local profile=""
+    [ -z "${CLAUDE_CONFIG_DIR:-}" ] || profile="-$(printf '%s' "$CLAUDE_CONFIG_DIR" | cksum | cut -d' ' -f1)"
+    printf '%s/external-refresh%s.tsv' "$(_rs_state_dir)" "$profile"
+}
 
 _ext_load() {
     [ "$UPD_EXT_LOADED" -eq 0 ] || return 0
@@ -3169,14 +3173,14 @@ _ext_save() {
 _ext_note() {
     local state at ago left now
     state="$(_ext_field "$1" 4)"
-    case "$state" in failed|stale) ;; *) return 0 ;; esac
+    case "$state" in failed|stale|gone) ;; *) return 0 ;; esac
     at="$(_ext_field "$1" 3)"
     case "$at" in ''|*[!0-9]*) return 0 ;; esac
     now="$(date +%s)"
     ago=$(((now - at) / 3600))
     left=$(((UPD_EXT_TTL - (now - at) + 3599) / 3600))
     [ "$left" -ge 0 ] || left=0
-    if [ "$state" = failed ]; then
+    if [ "$state" != stale ]; then
         echo "    $1: last attempt failed ${ago}h ago (retry after ${left}h, --refresh-external forces)"
     else
         echo "    $1: still behind after the last attempt ${ago}h ago (retry after ${left}h, --refresh-external forces)"
@@ -3206,7 +3210,7 @@ _plugin_offered() {
         src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
         if [ -n "$src" ]; then
             v="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
-            if [ -n "$v" ]; then echo "want $v"; else echo none; fi
+            if [ -n "$v" ]; then echo "want $v"; else echo unknown; fi
             return 0
         fi
         if [ "$(jq -r '.source | type' <<<"$ent" 2>/dev/null)" != object ]; then echo none; return 0; fi
@@ -3231,7 +3235,9 @@ _plugin_offered() {
         src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
         [ -z "$src" ] || v="$(jq -r '.version // empty' "$clone/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
     fi
-    if [ -n "$v" ]; then echo "want $v"; else echo unknown; fi
+    if [ -n "$v" ]; then echo "want $v"; return 0; fi
+    v="$(jq -r '.source | objects | if .sha then "sha " + .sha elif .ref then "ref " + .ref else empty end' <<<"$ent" 2>/dev/null)" || v=""
+    echo "${v:-unknown}"
 }
 
 _plugin_due() {
@@ -3252,9 +3258,7 @@ _plugin_due() {
         want)
             if [ "$hasuser" != 1 ]; then
                 case "$spec" in *@himmel) return 1 ;; esac
-            elif [ "$(_node_vs_pin "$iv" "$off")" = ahead ]; then
-                verdict=current
-            elif [ "$iv" = "$off" ] && [ "$missing" -eq 0 ]; then
+            elif [ "$missing" -eq 0 ] && { [ "$iv" = "$off" ] || [ "$(_node_vs_pin "$iv" "$off")" = ahead ]; }; then
                 verdict=current
             else
                 verdict=behind
@@ -3291,6 +3295,7 @@ _plugin_moved() {
     local kind="$1" off="$2" b_ver="$3" b_sha="$4" installed="$5" spec="$6" ver sha ip
     IFS='|' read -r _ ver sha ip <<<"$(_plugin_reg "$installed" "$spec")"
     [ -z "$ip" ] || [ -d "$ip" ] || return 1
+    [ -n "$ver$sha" ] || return 1
     case "$kind" in
         want) [ "$ver" = "$off" ] || [ "$(_node_vs_pin "$ver" "$off")" = ahead ] ;;
         sha) _sha_match "$ver" "$sha" "$off" ;;
@@ -3341,6 +3346,10 @@ EOF
         specs="$(printf '%s' "$kept" | sed '/^$/d')"
         [ "$n_skipped" -eq 0 ] || echo "    $n_skipped enabled plugin(s) not installed, skipped."
     fi
+    local gone
+    _ext_load
+    gone="$(printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' '$4 == "gone" {print $1}')"
+    [ -z "$gone" ] || specs="$(printf '%s\n%s\n' "$specs" "$gone" | awk 'NF && !seen[$0]++')"
     if [ -z "$specs" ]; then
         echo "    no remote-sourced plugins installed."
         return 0
@@ -3383,6 +3392,18 @@ EOF
         fpin="${rpin:--}"
         case "$kind" in want|sha) fpin="$off" ;; esac
         set -- plugin update "$spec"
+        if [ "$rstate" = gone ] && [ "$(_plugin_reg "$installed" "$spec")" = "0|||" ]; then
+            if out=$("$claude_bin" plugin install "$spec" </dev/null); then
+                n_updated=$((n_updated + 1))
+                _ext_set "$spec" - ok
+            else
+                printf '%s\n' "$out"
+                failed="$failed $spec"
+                n_failed=$((n_failed + 1))
+                _ext_set "$spec" "$fpin" gone
+            fi
+            continue
+        fi
         if [ "${b_hu:-0}" = 1 ]; then
             set -- "$@" --scope user
         fi
@@ -3400,6 +3421,12 @@ EOF
         if _plugin_moved "$kind" "$off" "$b_ver" "$b_sha" "$installed" "$spec"; then
             n_updated=$((n_updated + 1))
             if [ "$kind" = ref ]; then _ext_set "$spec" "$off" ok; else _ext_set "$spec" - ok; fi
+            continue
+        fi
+        if [ -f "$installed" ] && [ "$(_plugin_reg "$installed" "$spec")" = "0|||" ]; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: the registry holds no record of $spec after the update"
+            _ext_set "$spec" "$fpin" stale
             continue
         fi
         here=1
@@ -3436,7 +3463,7 @@ EOF
             echo "    ERROR: $spec was uninstalled but the reinstall failed — run: claude plugin install $spec" >&2
             chain_rc=1
             n_failed=$((n_failed + 1))
-            _ext_set "$spec" "$fpin" failed
+            _ext_set "$spec" "$fpin" gone
             continue
         fi
         [ -z "$out" ] || printf '%s\n' "$out" | upd_plugin_out

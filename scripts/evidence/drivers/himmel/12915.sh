@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: an update clears only retired entries Himmel is responsible for from a seeded old Codex and Antigravity configuration and keeps the user's own entries byte-identical, approval rules included; the dry run changes no file and a second real run reports nothing to remove.
+# evidence: an update clears only retired entries Himmel is responsible for from a seeded old Codex and Antigravity configuration and keeps the user's own entries, the approval rules byte-identical; the dry run changes no file and a second real run reports nothing to remove.
 # verify: feature
 # mutate: scripts/machine-setup/clear-retired-harness-entries.mjs::if (owner) drop.push(
 set -u
