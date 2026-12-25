@@ -105,12 +105,26 @@ lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$WORK/preflight.sh"
 mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
-rc=0; arm_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1)" || rc=$?
+arm_dry_run() {
+    (
+        unset -v WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
+        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1
+    )
+}
+rc=0; arm_out="$(arm_dry_run)" || rc=$?
 if [ "$rc" = 0 ] && case "$arm_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
     pass "headed-arm-worker --judge's Tier and prior-art gates accept the generated brief (dry-run completed, rc 0)"
 else
     fail "headed-arm-worker --judge did not complete a dry run on the generated brief (rc=$rc): $arm_out"
 fi
+
+rc=0; arm_1m_out="$(export WORKER_SESSION_CONTEXT=1m; arm_dry_run)" || rc=$?
+if [ "$rc" = 0 ] && case "$arm_1m_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
+    pass "9859: the judge dry run completes (rc 0) when the caller exports WORKER_SESSION_CONTEXT=1m"
+else
+    fail "9859: the judge dry run is refused under a WORKER_SESSION_CONTEXT=1m caller (rc=$rc): $arm_1m_out"
+fi
+lacks "9859: the dry run never takes the 1m path from the caller's environment" "$arm_1m_out" "--autocompact auto"
 
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
