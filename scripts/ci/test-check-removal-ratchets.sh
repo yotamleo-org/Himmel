@@ -83,8 +83,17 @@ row "RED: a one-shot helper in a pre-commit hook" 1 "one-shot helper wired in .p
 mkrepo; printf '      - run: cd scripts/one-shot && bash check-no-oldterm.sh\n' >> "$R/.github/workflows/ci.yml"; commit
 row "RED: a one-shot helper in a workflow step (by basename)" 1 "one-shot helper wired in .github/workflows/ci.yml: $HELPER"
 
+mkrepo; printf 'true\n' > "$R/scripts/one-shot/two words.sh"; printf '      - run: bash "two words.sh"\n' >> "$R/.github/workflows/ci.yml"; commit
+row "RED: a second helper with a space in its name, wired" 1 "one-shot helper wired in .github/workflows/ci.yml: scripts/one-shot/two words.sh"
+
+mkrepo; printf '      - run: bash %s\n' "$HELPER" > "$R/.github/workflows/b.yml"; commit; rm "$R/.github/workflows/ci.yml"
+row "RED: an unreadable workflow does not hide a hit in another" 1 "one-shot helper wired in .github/workflows/b.yml: $HELPER"
+
+mkrepo; commit; rm "$R/$HELPER"
+row "RED: a tracked helper the gate cannot read fails closed" 1 "cannot read $R/$HELPER"
+
 mkrepo; commit; rm "$R/.github/workflows/ci.yml"
-row "RED: a tracked workflow the gate cannot read fails closed" 1 "cannot read $R/.github/workflows/ci.yml"
+row"RED: a tracked workflow the gate cannot read fails closed" 1 "cannot read $R/.github/workflows/ci.yml"
 
 mkrepo; rm "$R/scripts/ci/suite-tiers.tsv"; commit
 row "RED: a missing suite-tiers.tsv fails closed" 1 "cannot read $R/scripts/ci/suite-tiers.tsv"
