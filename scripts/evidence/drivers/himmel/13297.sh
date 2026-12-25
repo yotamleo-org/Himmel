@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: Splitting the launcher's one test file into four loses none of its 227 case names.
-# verify: refactor
+# evidence: test-claude-api.sh turns red when a part registers no case, and splitting the launcher's one test file into four loses none of its 227 case names.
+# verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
-# not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions); driver 12077 shows that the shell suite runs every part and fails one that registers no case
+# not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions); the empty part is shown with a stub node, not with a real empty test file
 # billed-exempt: hermetic evidence driver that lists case names with no-op bodies; it makes no billed call
 set -u
 
@@ -13,6 +13,26 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 unset CLAUDE_API_TEST_PART
 work="$(mktemp -d "${TMPDIR:?}/ev-13297.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
+
+mkdir "$work/bin" || fail "no scratch folder"
+# shellcheck disable=SC2016 # the stub's variables expand when the stub runs
+printf '%s\n' \
+  '#!/bin/bash' \
+  'echo "$CLAUDE_API_TEST_PART" >>"$STUB_LOG"' \
+  'if [ "$CLAUDE_API_TEST_PART" = "${STUB_EMPTY:-}" ]; then for a in "$@"; do case "$a" in *.test.mjs) echo "✔ $a (1ms)" ;; esac; done; fi' \
+  'exit 0' >"$work/bin/node"
+chmod +x "$work/bin/node" || fail "no stub node"
+suite_run() { PATH="$work/bin:$PATH" STUB_LOG="$work/calls" STUB_EMPTY="$1" API_LANE_TEST_JOBS=3 bash scripts/api-lane/test-claude-api.sh >"$work/out" 2>&1; }
+
+echo "0. the shell suite with a stub node: all parts register cases, then part 2/4 registers none"
+: >"$work/calls"
+suite_run "" || { tail -5 "$work/out"; fail "the suite failed with every part registering cases"; }
+: >"$work/calls"
+suite_run 2/4
+rc=$?
+grep -qx 2/4 "$work/calls" || fail "the stub node never ran part 2/4"
+echo "   exit $rc with part 2/4 registering no case"
+[ "$rc" -ne 0 ] || fail "the suite stayed green although a part registered no case"
 
 cat >"$work/list-hook.mjs" <<'EOF'
 import { registerHooks } from 'node:module';
