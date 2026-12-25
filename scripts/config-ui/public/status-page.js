@@ -9,7 +9,7 @@ import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
-const TICK_MS = 10_000;
+const TICK_MS = 10_000, AGAIN_MS = 2_000;
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
@@ -71,7 +71,7 @@ function recall(host, was, moved) {
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
-  let running = null, reads = 0, left = null;
+  let running = null, reads = 0, left = null, again = null;
   const asked = { chain: false, notes: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
@@ -97,7 +97,7 @@ export function statusPage(page) {
     const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), make("span", "", many(k.openPrs, "open pull request")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
+      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
     const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
@@ -144,7 +144,7 @@ export function statusPage(page) {
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
     if (ui.view === "now") return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), nowView(m, seen, go)];
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
-    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), ...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
   const needsOf = () => ({
     asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
@@ -303,7 +303,11 @@ export function statusPage(page) {
       asked.more.clear();
       settle(name);
     }
-    page.onNeeds?.(needsOf());
+    report();
+  }
+  function report() {
+    const needs = needsOf();
+    if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
   function settle(name) {
     compose();
@@ -326,7 +330,12 @@ export function statusPage(page) {
       compose();
       draw();
     }
-    const mine = { v, token, promise: read(v, ++reads).finally(() => { if (running === mine) running = null; }) };
+    const mine = { v, token, promise: read(v, ++reads).finally(() => {
+      if (running !== mine) return;
+      running = null;
+      clearTimeout(again);
+      if (host && !failed && answer?.owed?.reading) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
+    }) };
     running = mine;
     return mine.promise;
   }
@@ -360,6 +369,7 @@ export function statusPage(page) {
     else extras();
     return () => {
       clearInterval(timer);
+      clearTimeout(again);
       removeEventListener(VIEW_EVENT, look);
       document.removeEventListener("visibilitychange", tick);
       leave();

@@ -25,7 +25,11 @@ function boot(o: Opts = {}) {
   };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
-  const ask = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const raw = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const ask: typeof raw = async (...request) => {
+    for (let i = 0; !request[0]?.includes("part=chain") && i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
+    return raw(...request);
+  };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
   return { dir, db, src, clock, env, ask, model };
 }
@@ -320,8 +324,20 @@ async function orderOf(rows: [title: string, keys: string[]][], o: Opts = {}) {
   const dir = join(b.dir, "handover", "tester", "himmel", "specs", "priority");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "fill-order.jsonl"), JSON.stringify({ rev: 1, prev: "", confirm, at: "2026-01-15T00:00:00Z", by: "t", decision: 1, words: "w", yes: "y", ...cand }) + "\n");
-  return (await b.model()).order!;
+  let order = (await b.model()).order;
+  for (let i = 0; i < 300 && !order; i++) { await Bun.sleep(50); order = (await b.model()).order; }
+  return order!;
 }
+
+test("13824: the time of the last change stays while the answer is the same", async () => {
+  const { model, clock } = boot();
+  type Changed = StatusModel & { changedAt: string };
+  const one = await model() as Changed;
+  clock.ahead += 61_000;
+  const two = await model() as Changed;
+  expect(two.generatedAt).not.toBe(one.generatedAt);
+  expect([one.changedAt, two.changedAt]).toEqual([one.generatedAt, one.generatedAt]);
+});
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {
   expect(await orderOf([["Counting is wrong", ["PROJ-2", "PROJ-4"]], ["Loading is slow", ["PROJ-11"]], ["The calendar opens late", ["PROJ-1"]], ["Reports wait", ["PROJ-6", "PROJ-8"]]])).toEqual({ title: "What hurts most, in this order", rows: [

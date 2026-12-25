@@ -67,7 +67,7 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 30_000;
+const FEED_CACHE_MS = 30_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
@@ -601,6 +601,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   function feedStart(force = false): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
+    if (!force && feedRun?.error && feedRun.epoch === feedEpoch && now() - feedRun.at < FEED_RETRY_MS) return feedRun;
     if (!force && feedLast && now() - feedLast.at < FEED_CACHE_MS) return null;
     const run: FeedRun = { startedAt: now(), done: false, at: 0, promise: Promise.resolve(), epoch: feedEpoch, progress: null, waiters: [] };
     active++;
@@ -787,6 +788,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return statusEnvHeld.env;
   };
   const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  const changed = new Map<string, { content: string; at: string }>();
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
@@ -805,7 +807,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
       const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
-      const res = cached(req, weakEtag(url, steady + base), () => JSON.stringify({ ...JSON.parse(steady), generatedAt, sources: model.sources, jiraBase: base }));
+      const content = weakEtag(url, steady + base);
+      let last = changed.get(url.search);
+      if (last?.content !== content) last = remember(changed, url.search, { content, at: generatedAt });
+      const etag = weakEtag(url, steady + base + last.at);
+      const res = cached(req, etag, () => JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base }));
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;
     } catch (e) {

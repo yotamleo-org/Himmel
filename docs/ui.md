@@ -275,7 +275,9 @@ Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
-line under the heading gives the age of the Jira copy.
+line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
+when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
+number that depends on it, and asks again after two seconds.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. The bar counts only the points under a
