@@ -41,9 +41,9 @@ function boot(readOnly: boolean, extraEnv: Record<string, string> = {}) {
   mkdirSync(join(dir, "handover"));
   writeFileSync(join(dir, "critics.json"), JSON.stringify(BASE, null, 2) + "\n");
   const s = startServer({ onIdle: () => {},
-    port: 0, token: TOKEN, ...(readOnly ? { readOnly: true } : {}),
+    port: 0, token: TOKEN, feedWaitMs: 200, ...(readOnly ? { readOnly: true } : {}),
     env: { PATH: pathWithoutProbedClis(process.env.PATH), HOME: join(dir, "home"), HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: join(dir, "handover"),
-      HIMMELCTL_REPO_ROOT: join(dir, "station"), CRITICS_BASE_JSON: join(dir, "critics.json"), CRITICS_LOCAL_JSON: join(dir, "critics.local.json"),
+      HIMMELCTL_REPO_ROOT: join(dir, "station"), HIMMEL_REPORT_CADENCE_ROOT: join(dir, "cad"), CRITICS_BASE_JSON: join(dir, "critics.json"), CRITICS_LOCAL_JSON: join(dir, "critics.local.json"),
       RUN_HOOK_CHAIN_RUN_LOG: join(dir, "hook-runs.jsonl"), RUN_HOOK_CHAIN_SKIP_LOG: join(dir, "hook-chain-skips.jsonl"), ...extraEnv },
   });
   stop = () => s.stop();

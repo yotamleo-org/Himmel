@@ -66,7 +66,8 @@ EOF
 chmod +x "$W/bin/systemd-run"
 export PATH="$W/bin:$PATH" SDRUN_LOG="$W/sdrun.log"
 : > "$W/doc"
-run() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+run_n=0
+run() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 
 bash "$SCRIPT" >/dev/null 2>&1; check "1 no args rc" "$?" 2
 bash "$SCRIPT" --doc "$W/doc" "$W/msg" >/dev/null 2>&1; check "1 no fleet rc" "$?" 2
@@ -584,7 +585,7 @@ mkser() {
     python3 -I "$HERE/series-ledger.py" pass --ledger "$1/series/s16.json" --from "$SA" --to "$SW" >/dev/null 2>&1
     printf '{"schema":1,"workers":[%s]}\n' "$2" > "$1/fleet.json"
 }
-runf() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+runf() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 ROW8="{\"doc\":\"$SA\",\"label\":\"N8\"}"; ROW9="{\"doc\":\"$SW\",\"label\":\"N9\"}"
 mkser "$W/s-ok" "$ROW8,$ROW9"
 printf '# chief\n\n## Results\n' > "$W/doc"
@@ -1014,7 +1015,7 @@ doc21() {
     { printf '# worker\n\n> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n' "$flag"; printf '%s\n' "$@"; } > "$w21"
 }
 mkdir -p "$D21/mirror"
-run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+run21() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
 owed21() {
     if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
 }

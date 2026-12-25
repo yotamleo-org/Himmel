@@ -52,7 +52,7 @@ jq -e '(.autoMode | type == "object") and ((.autoMode | has("hard_deny") or has(
 grep -Eiq 'bypass|any command|all commands|all scripts|all of scripts|everything|reviewed' <<<"$TEXT"; rc=$?
 [ -n "$TEXT" ] && [ "$rc" = 1 ] && ok "T2 no trust entry reads as a blanket allow" || bad "T2 a trust entry reads as a blanket allow (grep rc=$rc)"
 TOOLING=$(jq -r '((.autoMode.environment // []) + (.autoMode.allow // []))[] | select(startswith("Source control:") | not)' "$TMP/impl.json" 2>/dev/null)
-extract_paths() { grep -oE '[A-Za-z0-9._/-]*/[A-Za-z0-9._/-]*' | sed 's/\.$//' | sort -u; }
+extract_paths() { grep -oE '[A-Za-z0-9._/+-]*/[A-Za-z0-9._/+-]*' | sed 's/\.$//' | sort -u; }
 GOT_PATHS=$(extract_paths <<<"$TOOLING")
 WANT_PATHS=$(printf '%s\n' "$ANCHOR/.claude/worktrees/" "$ANCHOR/marketplace/plugins/himmel-bus/bin/bus" \
     "$ANCHOR/scripts/check-ci.sh" "$ANCHOR/scripts/handover/chief-kit/append-results.sh" "$ANCHOR/scripts/lib/vmsdk.py" \
