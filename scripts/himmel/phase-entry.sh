@@ -151,8 +151,9 @@ fi
 
 run_today() {
     trap - HUP INT TERM
-    { true < "$work/in"; } 2>/dev/null || give_up "the kept call could not be read, run it again"
     today_runs < "$work/in"
+    # shellcheck disable=SC2317  # reached only when the kept file can't be opened
+    give_up "the kept call could not be read, run it again"
 }
 
 fall_back() {
