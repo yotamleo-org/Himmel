@@ -34,10 +34,14 @@ command -v jq >/dev/null || { echo "graph-use-report: jq is required" >&2; exit 
 
 # shellcheck disable=SC2016  # jq program, $x, $t, $g and $errs are jq variables
 JQ='
-  def pfx: "\\s*((if|elif|while|until|do|then|else|!)\\s+)*(\\w+=(\"(?>\\\\.|[^\"\\\\])*\"|'"'"'[^'"'"']*'"'"'|[^\\s\"'"'"']+)*\\s+)*(timeout\\s+\\d+\\s+)?(rtk\\s+(proxy\\s+)?)?";
-  def shc: "(^|[;&|(\n])" + pfx + "([^\\s\"'"'"'=]*/)?(ba|z)?sh\\s+-l?c\\s+";
-  def lead: "(^|[;&|(\n]|" + shc + "[\"'"'"'])" + pfx + "((ba)?sh\\s+)?([^\\s\"'"'"'=]*/)?";
-  def unq: gsub("(?<p>" + shc + ")?(?<q>\"(?>\\\\.|\\$\\([^)]*\\)|`[^`]*`|[^\"\\\\])*\"|'"'"'[^'"'"']*'"'"')"; if .p != null then .p + .q elif (.q | startswith("\"")) then ([.q | scan("\\$\\(([^)]*)\\)|`([^`]*)`") | .[] | select(. != null) | "; " + .] | join("")) else "" end);
+  def subs: [scan("\\$\\(([^)]*)\\)|`([^`]*)`") | .[] | select(. != null) | "; " + .] | join("");
+  def pfx: "\\s*(?>((if|elif|while|until|do|then|else|!)\\s+)*)(?>(\\w+=(?>(\"(?>\\\\.|\\$\\([^)]*\\)|`[^`]*`|[^\"\\\\])*\"|'"'"'[^'"'"']*'"'"'|[^\\s\"'"'"']+)*)\\s+)*)(timeout\\s+\\d+\\s+)?(rtk\\s+(proxy\\s+)?)?";
+  def pdir: "(?>[^\\s\"'"'"'=/]*/(?>[^\\s\"'"'"']*/)?)?";
+  def shc: "(^|[;&|(\n])" + pfx + pdir + "(ba|z)?sh\\s+-l?c\\s+";
+  def lead: "(^|[;&|(\n]|" + shc + "[\"'"'"'])" + pfx + "((ba)?sh\\s+)?" + pdir;
+  def stripq: gsub("\"(?>\\\\.|\\$\\([^)]*\\)|`[^`]*`|[^\"\\\\])*\"|'"'"'[^'"'"']*'"'"'"; "_");
+  def psubs: [scan("\"(?>\\\\.|\\$\\([^)]*\\)|`[^`]*`|[^\"\\\\])*\"") | subs] | join("");
+  def unq: gsub("(?<p>" + shc + ")?(?<q>\"(?>\\\\.|\\$\\([^)]*\\)|`[^`]*`|[^\"\\\\])*\"|'"'"'[^'"'"']*'"'"')"; if .p != null then (.p | stripq) + .q + (.p | psubs) elif (.q | startswith("\"")) then (.q | subs) else "" end);
   def rx(w): lead + w + "\\s+(?<form>query|explain|path)\\b";
   def rxq(w): lead + w + "\\s+(?<form>[a-z][a-z_-]*)\\b";
   def qhit: unq as $c
