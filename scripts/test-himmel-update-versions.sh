@@ -302,6 +302,23 @@ assert_contains "plugins: older user install behind a current project pin -> beh
 out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}') || true
 assert_contains "plugins: no user install -> falls back to the first entry" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
 
+dir_row() {
+    mkdir -p "$TMP/mp/.claude-plugin" "$TMP/mp/plugins/alpha/.claude-plugin"
+    printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+    printf '{"name":"alpha","version":"%s"}\n' "$1" > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+    printf '{"himmel":{"source":{"source":"directory","path":"%s"}}}\n' "$TMP/mp" > "$TMP/known_marketplaces.json"
+    pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}'
+}
+out=$(dir_row "2.0.0") || true
+assert_contains "plugins: folder-loaded plugin, stale install record, current folder -> current" "^ *plugins  *current  *1/1 installed" "$out"
+out=$(dir_row "1.5.0") || true
+assert_contains "plugins: folder-loaded plugin, older folder -> behind" "^ *plugins  *behind .*alpha(1\\.5\\.0->2\\.0\\.0)" "$out"
+printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha","version":"2.0.0"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+printf '{"name":"alpha"}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}') || true
+assert_contains "plugins: folder-loaded plugin, version only in the folder's marketplace entry -> current" "^ *plugins  *current  *1/1 installed" "$out"
+rm -rf "$TMP/mp" "$TMP/known_marketplaces.json"
+
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"
 rc=0
 out=$(HIMMEL_MARKETPLACE_JSON="$TMP/market.json" HIMMEL_INSTALLED_PLUGINS_JSON="$TMP/installed-noiv.json" \
