@@ -12,8 +12,7 @@ src=scripts/tmp-reap.sh
 w=$(mktemp -d "${TMPDIR:?}/ev-12917.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private scratch root
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/disk" "$w/tmp" "$w/sessions" "$w/shim" "$w/home"
-export TMP_REAP_GO_FILE="$w/tmp-reap.go" TMP_REAP_MACHINE_ID_FILE="$w/machine-id"
-echo test-machine > "$TMP_REAP_MACHINE_ID_FILE"
+export TMP_REAP_GO_FILE="$w/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
 HIMMEL_TMP_ROOT="$w/disk" bash "$src" --allow > /dev/null || { echo "setup: --allow failed"; exit 2; }
 : > "$w/calls"
 i=0; while [ "$i" -lt 300 ]; do mkdir "$w/disk/session.e$i"; i=$((i+1)); done

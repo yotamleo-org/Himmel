@@ -22,8 +22,7 @@ absent() { [ ! -e "$2" ] && echo "ok - $1" || { echo "FAIL - $1: $2 still exists
 DK="$T/disk"
 H="$T/home"
 export HIMMEL_TMP_ROOT="$DK"
-export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID_FILE="$T/machine-id"
-echo test-machine > "$TMP_REAP_MACHINE_ID_FILE"
+export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
 bash "$HERE/tmp-reap.sh" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
 export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SESSIONS_DIR="$T/sessions"
 export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/no-t3" TMP_REAP_REPO="$T/repo"

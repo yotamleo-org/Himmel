@@ -18,8 +18,7 @@ export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SE
 export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/none" TMP_REAP_HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config"
 export TMP_REAP_CRONTAB="$T/none" TMP_REAP_ATQ="$T/none" TMP_REAP_AT="$T/none" TMP_REAP_SCOPE_REAPER="$T/noop.sh"
 : > "$T/noop.sh"
-export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID_FILE="$T/machine-id"
-echo test-machine > "$TMP_REAP_MACHINE_ID_FILE"
+export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
 bash "$SCRIPT" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
 
 fails=0
@@ -291,7 +290,7 @@ exists "6. a shim folder without a number stays" "$DK/codex-shim-name"
 exists "6. a link with a shim's name stays" "$DK/codex-shim-666"
 
 echo "== 7. nothing is deleted before a person allows it on this computer =="
-unset TMP_REAP_MACHINE_ID_FILE
+unset TMP_REAP_MACHINE_ID
 export TMP_REAP_GO_FILE="$T/state-go/tmp-reap.go"
 fresh
 mk prim.gOa1b2
@@ -306,8 +305,8 @@ mkdir -p "$T/state-go"
 reap --apply > /dev/null; exists "7. an empty mark deletes nothing" "$DK/prim.gOa1b2"
 echo another-computer > "$TMP_REAP_GO_FILE"
 reap --apply > /dev/null; exists "7. another computer's mark deletes nothing" "$DK/prim.gOa1b2"
-out="$(TMP_REAP_MACHINE_ID_FILE=/dev/null reap --allow)"; check "7. no computer number: allow says no" "$?" 2
-TMP_REAP_MACHINE_ID_FILE=/dev/null reap --apply > /dev/null
+out="$(TMP_REAP_MACHINE_ID="" reap --allow)"; check "7. no computer number: allow says no" "$?" 2
+TMP_REAP_MACHINE_ID="" reap --apply > /dev/null
 exists "7. no computer number deletes nothing" "$DK/prim.gOa1b2"
 reap --allowed; check "7. asked: not allowed" "$?" 1
 reap --allow > /dev/null; check "7. allow rc 0" "$?" 0

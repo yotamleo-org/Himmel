@@ -9,7 +9,7 @@ usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow|--allowed] [--max-
 GO_FILE="${TMP_REAP_GO_FILE:-${HOME:-}/.himmel/state/tmp-reap.go}"
 machine_number() {
     local id=""
-    if [ -n "${TMP_REAP_MACHINE_ID_FILE:-}" ]; then id="$(cat "$TMP_REAP_MACHINE_ID_FILE" 2>/dev/null)"
+    if [ -n "${TMP_REAP_MACHINE_ID+set}" ]; then id="$TMP_REAP_MACHINE_ID"
     elif [ "$(uname -s 2>/dev/null)" = Darwin ]; then id="$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ { print $4 }')"
     else id="$(cat /etc/machine-id 2>/dev/null)"; fi
     [ "$id" = uninitialized ] || printf '%s' "$id" | tr -cd 'A-Za-z0-9-'
