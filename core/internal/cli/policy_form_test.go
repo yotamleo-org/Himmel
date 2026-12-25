@@ -37,7 +37,7 @@ func TestPolicyFileAsToday(t *testing.T) {
 	}
 	mjs := filepath.Join(base, "lib", "policy.mjs")
 	write(mjs, string(source))
-	write(filepath.Join(base, "lib", "policy-home.cjs"), "module.exports = { policyConfigPath: () => "+string(quoted)+" };\n")
+	write(filepath.Join(base, "lib", "policy-home.cjs"), "exports.policyConfigPath = () => "+string(quoted)+";\n")
 	write(registry, `{"guards":[{"id":"made-up","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"made-up.sh"}],"limits":{"made.up":{"type":"integer","default":7}}}`)
 
 	for _, c := range []struct {
