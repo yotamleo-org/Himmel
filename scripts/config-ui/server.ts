@@ -561,7 +561,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (path === "/api/logout") {
       const ended = auth.logout(req.headers.get("cookie"));
       const r = ended ? json({ ok: true }) : json({ error: "you are logged out here, but a restart may accept the old session: ~/.himmel/state/ui-sessions can be neither written nor removed" }, 500);
-      if (ended) r.headers.set("set-cookie", clearedCookie());
+      r.headers.set("set-cookie", clearedCookie());
       return r;
     }
     let b: Record<string, unknown>;

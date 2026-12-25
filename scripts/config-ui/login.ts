@@ -188,6 +188,7 @@ export function createAuth(path: string, now: () => number, env: Env = process.e
       return { status: 200, session: id };
     },
     session(cookie: string | null): string | null {
+      if (!kept) save();
       const id = sessionId(cookie);
       if (!id) return null;
       const key = sha(id), s = sessions.get(key), t = now();
