@@ -968,7 +968,7 @@ function flush(    i, v) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
-FNR == 1 { flush(); cur = FILENAME + 0; N = 0; split("", V) }
+FNR == 1 { flush(); cur = (FILENAME "") + 0; N = 0; split("", V) }
 { t = strip($0); L[++N] = t }
 t ~ re {
     v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
@@ -1098,7 +1098,7 @@ FILENAME == ARGV[2] {
     } else { bad = 1; exit 1 }
     next
 }
-FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
+FNR == 1 { decide(); cur = (FILENAME "") + 0; N = 0 }
 cur in hit { L[++N] = $0 }
 END { if (bad) exit 1; decide() }
 EOF
