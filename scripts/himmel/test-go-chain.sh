@@ -66,6 +66,26 @@ else
   ok "the wirer refuses a wrapped chain without one of its checks"
 fi
 
+mkdir -p "$TMP/proj/scripts/himmel"
+jq -r "$entry | .command" "$STORED" > "$TMP/cmd"
+run() { CLAUDE_PROJECT_DIR="$TMP/proj" sh -c "$(cat "$TMP/cmd")" </dev/null 2>"$TMP/err"; }
+run
+rc=$?
+if [ "$rc" = 2 ] && [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qF 'scripts/himmel/phase-entry.sh is missing' "$TMP/err" && grep -qF 'git checkout -- scripts/himmel/phase-entry.sh' "$TMP/err"; then
+  ok "wrapper file missing: refused, with the file and the restoring command in one line"
+else
+  bad "wrapper file missing: rc=$rc, $(cat "$TMP/err")"
+fi
+changed=""
+for code in 0 1 2 127; do
+  printf 'exit %s\n' "$code" > "$TMP/proj/scripts/himmel/phase-entry.sh"
+  run
+  rc=$?
+  [ "$rc" = "$code" ] || changed="$changed $code->$rc"
+done
+if [ -z "$changed" ]; then ok "wrapper file there: every exit code unchanged"; else bad "exit codes changed:$changed"; fi
+if ! jq -r '.hooks.PostToolUse[].hooks[].command' "$STORED" | grep -q 'is missing'; then ok "an entry after a command carries no refusal"; else bad "an entry after a command carries the refusal"; fi
+
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-chain.sh"
 else

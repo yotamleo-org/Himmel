@@ -214,10 +214,15 @@ function phaseLines(file) {
   }
 }
 
+const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
+
 export function readPhaseEntry(command) {
-  const m = typeof command === 'string' ? command.match(PHASE_RE) : null;
+  if (typeof command !== 'string') return null;
+  const refusing = command.startsWith(MISSING_WRAPPER);
+  const m = (refusing ? command.slice(MISSING_WRAPPER.length) : command).match(PHASE_RE);
   if (!m) return null;
   const [, event, name, limit, body] = m;
+  if (refusing !== (event === 'PreToolUse')) return null;
   const parts = body.split("'\\''");
   if (![...phaseLines('list'), ...phaseLines('chain')].includes(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
   const today = parts.join("'");
