@@ -1671,9 +1671,11 @@ check("repair: a filesystem without hard links is left untouched and reported",
 
 
 def recreated(src, dst):
-    if str(dst).endswith("n.md") and not os.path.exists(dst):
+    if not str(dst).endswith("n.md"):
+        return real_link(src, dst)
+    if not os.path.exists(dst):
         pathlib.Path(dst).write_text(SAVED, encoding="utf-8")
-    raise PermissionError("made-up filesystem without hard links")
+    raise PermissionError("made-up link failure at the note")
 
 
 root, clip = repair_case(original)
