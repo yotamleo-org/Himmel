@@ -39,8 +39,8 @@ echo "2. full update in a throwaway clone, Claude and Codex missing"
 clone="$work/checkout"
 git init -q --bare "$work/upstream.git"
 git init -q "$clone"
-git -C "$clone" config user.email test@test.test
-git -C "$clone" config user.name Test
+git -C "$clone" config user.email t@t
+git -C "$clone" config user.name t
 git -C "$clone" remote add origin "$work/upstream.git"
 mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib"
 for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
