@@ -189,7 +189,6 @@ outside services. These count, and none of them is a candidate for a test cut:
 | `scripts/test-adopt-sequences.sh`, `-b.sh` | install, doctor and uninstall chained |
 | `scripts/test-adopt-hooks-gates.sh` | commit and push through the hooks `adopt.sh` installs |
 | `scripts/hooks/test-check-commit-msg-precommit.sh` | commit-message check through `pre-commit` |
-| `scripts/hooks/test-fork-precommit-core.sh` | the fork's `pre-commit` template |
 | `scripts/testing/test-documented-commands.sh` | documented commands through the wired Bash hook chain |
 | `scripts/test-worktree-prune-unified.sh` | worktree clean-up |
 | `scripts/handover/chief-kit/test-chief-kit-e2e.sh`, `scripts/handover/test-worker-lifecycle.sh` | worker round trip |
