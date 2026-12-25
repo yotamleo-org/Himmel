@@ -328,10 +328,11 @@ if ! printf '%s\n' "$DENY_JSON" > "$DENY_FILE.tmp.$$" || ! mv -f "$DENY_FILE.tmp
 fi
 DENY_ARGS="--settings $DENY_FILE"
 
+sum12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-12; }
+
 put_list() {
     local p="$1" src="$2" body="$3" hash dir out
-    if command -v sha256sum >/dev/null 2>&1; then hash="$(printf '%s\n' "$body" | sha256sum | cut -c1-12)"
-    else hash="$(printf '%s\n' "$body" | shasum -a 256 | cut -c1-12)"; fi
+    hash="$(printf '%s\n' "$body" | sum12)"
     [ "${#hash}" = 12 ] || return 1
     dir="${src%/*/*}/mcp-$hash"
     out="$dir/$p.mcp.json"
@@ -477,10 +478,13 @@ for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select(
     slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
     [ -n "$slim" ] || continue
     p="${slim##*/}"; p="${p%.mcp.json}"
+    sum="${slim%/*}"; sum="${sum##*/mcp-}"
     if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ] \
-        || ! body="$(jq -c --slurpfile cur "$mp" '.mcpServers["himmel-bus"] = ($cur[0].mcpServers["himmel-bus"] // error("no bus"))' "$slim" 2>/dev/null)" \
+        || [ ! -f "$slim" ] || [ "$(sum12 < "$slim")" != "$sum" ] \
+        || ! body="$(jq -c --slurpfile cur "$mp" '($cur[0].mcpServers // error("no list")) as $c
+            | if $c["himmel-bus"] then .mcpServers["himmel-bus"] = $c["himmel-bus"] else . end' "$slim" 2>/dev/null)" \
         || ! mp="$(put_list "$p" "$slim" "$body")"; then
-        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no list with the message bus for profile '$p'" >&2
+        echo "provider-instances: warning: ${rid}_relay is left as it is, not made or changed: no usable list for profile '$p', or its stored list does not match its sum" >&2
         COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. - [$i]')" || die 2 "jq failed"
         continue
     fi
