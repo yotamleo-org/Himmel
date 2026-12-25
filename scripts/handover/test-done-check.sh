@@ -81,6 +81,9 @@ run
 
 reset; run --dry-run
 [ "$(posts)" = 0 ] && pass "dry run posts nothing" || bad "dry run posted"
+has "dry run shows the report" "$OUT" "1. Run proof:"
+RC=0; bash "$W/scripts/handover/done-check.sh" ABC-1 5 --dry-run >/dev/null 2>&1 || RC=$?
+[ "$RC" = 2 ] && [ "$(posts)" = 0 ] && pass "a trailing flag is refused and posts nothing" || bad "trailing flag: rc $RC, posts $(posts)"
 
 reset
 printf '{"models":[{"id":"lock","verdict":"CONFIRMED","reason":"/home/x breaks"}]}' > "$S/replay"

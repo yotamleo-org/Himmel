@@ -7,7 +7,7 @@ set -u
 dry=0
 if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
 key="${1:-}" pr="${2:-}"
-[[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ && "$pr" =~ ^[0-9]+$ ]] || { echo "usage: done-check.sh [--dry-run] <ticket-key> <pr-number>" >&2; exit 2; }
+[[ $# -eq 2 && "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ && "$pr" =~ ^[0-9]+$ ]] || { echo "usage: done-check.sh [--dry-run] <ticket-key> <pr-number>" >&2; exit 2; }
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
