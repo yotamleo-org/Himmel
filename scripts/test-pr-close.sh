@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Tests: scripts/pr-close.sh
+# Promise: a pull request closed through the command says why, and the list shows the ones that do not and the branches left behind
+set -u
+
+SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-close.sh"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/pr-close.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fails=$((fails + 1)); fi; }
+has() { case "$2" in *"$3"*) echo "ok   $1" ;; *) echo "FAIL $1: no [$3]"; fails=$((fails + 1)) ;; esac; }
+lacks() { case "$2" in *"$3"*) echo "FAIL $1: has [$3]"; fails=$((fails + 1)) ;; *) echo "ok   $1" ;; esac; }
+
+cat > "$tmp/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_DIR/calls"
+case "$*" in
+    "api graphql"*pullRequests\(states*) [ ! -e "$STUB_DIR/fail" ] || exit 1; cat "$STUB_DIR/closed.json" ;;
+    "api graphql"*refPrefix*) cat "$STUB_DIR/refs.json" ;;
+    "pr close"*) exit 0 ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/gh"
+export STUB_DIR="$tmp" PR_CLOSE_GH="$tmp/gh"
+calls() { cat "$tmp/calls" 2>/dev/null; }
+
+out="$(bash "$SCRIPT" close 7 2>&1)"; check "close without a reason is refused" "$?" 2
+out="$(bash "$SCRIPT" close 7 --reason '   ' 2>&1)"; check "a blank reason is refused" "$?" 2
+out="$(bash "$SCRIPT" close 7 --replaced-by 7 2>&1)"; check "a pull request cannot replace itself" "$?" 2
+check "a refused close calls nothing" "$(calls)" ""
+bash "$SCRIPT" close 7 --reason 'made-up reason' >/dev/null 2>&1; check "close with a reason" "$?" 0
+check "the reason goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: made-up reason"
+: > "$tmp/calls"
+bash "$SCRIPT" close 7 --replaced-by 9 >/dev/null 2>&1
+check "the successor goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: replaced by #9"
+
+repo="$tmp/repo"
+g() { git -C "$repo" -c user.name=Made -c user.email=made@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git init -q -b main "$repo"
+echo one > "$repo/a"; g add a; g commit -qm one
+g switch -qc squashed; echo two > "$repo/b"; g add b; g commit -qm two; squashed="$(g rev-parse HEAD)"
+g switch -q main; echo two > "$repo/b"; g add b; g commit -qm squash
+g switch -qc lost; echo three > "$repo/c"; g add c; g commit -qm three; lost="$(g rev-parse HEAD)"
+g switch -q main
+base="$(g rev-parse HEAD)"
+g update-ref refs/remotes/origin/main "$base"
+
+pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","comments":{"nodes":[%s]}}' "$1" "$1" "$1" "$2"; }
+say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s"}}' "$1" "$2" "$3"; }
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s]}}}}\n' \
+    "$(pr 11 '')" \
+    "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
+    "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
+    "$(pr 14 "$(say 'an old review word' 2026-03-01T08:00:00Z User)")" \
+    "$(pr 15 "$(say 'Superseded by #9' 2026-03-02T11:59:00Z User)")" > "$tmp/closed.json"
+ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "$3"; }
+printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s]}}}}\n' \
+    "$(ref main "$base" '')" \
+    "$(ref squashed "$squashed" '{"number":3,"state":"MERGED"}')" \
+    "$(ref lost "$lost" '')" \
+    "$(ref in-review "$lost" '{"number":4,"state":"OPEN"}')" \
+    "$(ref away 0000000000000000000000000000000000000001 '{"number":5,"state":"CLOSED"}')" > "$tmp/refs.json"
+
+out="$(cd "$repo" && bash "$SCRIPT" list 2>&1)"; check "list" "$?" 0
+has "closed with no word is listed" "$out" "| #11 |"
+lacks "closed with a reason is not listed" "$out" "| #12 |"
+has "a bot's words are no reason" "$out" "| #13 |"
+has "a comment from long before the close is no reason" "$out" "| #14 |"
+lacks "a word at the close counts" "$out" "| #15 |"
+has "squashed work reads as on main" "$out" "| squashed | merged #3 | Made | 2026-03-01 ${squashed:0:10} | yes, merging changes nothing |"
+has "work that is not on main" "$out" "| lost | never opened | Made | 2026-03-01 ${lost:0:10} | no, 1 file(s) differ |"
+has "a commit that is not here is not guessed" "$out" "| away | closed #5 | Made | 2026-03-01 0000000000 | unknown, commit not fetched |"
+lacks "a branch with an open pull request is not left over" "$out" "| in-review |"
+lacks "main is not left over" "$out" "| main |"
+
+: > "$tmp/fail"
+out="$(cd "$repo" && bash "$SCRIPT" list 2>/dev/null)"; check "a failed read is not an empty list" "$?/$out" "1/"
+
+[ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
+echo "all passed"
