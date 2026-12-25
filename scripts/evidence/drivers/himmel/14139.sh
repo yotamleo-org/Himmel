@@ -16,7 +16,7 @@ export HOME="$w/home" HERMES_HOME="$w/no-hermes" HIMMEL_UPDATE_LOG_DIR="$w/logs"
 export HIMMEL_UPDATE_CLAUDE_BIN="$w/no-claude"
 unset CLAUDE_USER_SETTINGS CLAUDE_CONFIG_DIR
 export HIMMEL_MARKETPLACE_JSON="$w/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$w/installed.json"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 repo="$w/repo"
 mkdir -p "$HOME" "$repo/marketplace" || fail "no scratch folders"
 cp -R "$src/scripts" "$repo/scripts" || fail "no copy of the scripts"
@@ -40,7 +40,8 @@ for part in "codex plugin re-sync" "status line wiring" "Antigravity profiles" "
 done
 
 echo "3. a Codex plugin outside the default set"
-mkdir -p "$CODEX_HOME/plugins/cache/himmel/luna-correlate/0.0.2"
+codex="$CODEX_HOME/plugins"
+mkdir -p "$codex/cache/himmel/luna-correlate/0.0.2"
 printf '#!/bin/sh\nexit 0\n' >"$w/codex-stub"
 chmod +x "$w/codex-stub"
 out="$(CODEX_BIN="$w/codex-stub" HIMMEL_UPDATE_LIB=1 bash -c '. "$1"; update_codex check' _ "$repo/scripts/himmel-update.sh" 2>&1)"
