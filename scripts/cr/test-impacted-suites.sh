@@ -1643,6 +1643,24 @@ out="$(cg_check HEAD~1..HEAD scripts/test-cg-plain.sh)"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" -F 'merge-base'; then pass "WB the option with a range that starts after main is refused"; else fail "WB short range: rc=$rc out=$out"; fi
 out="$( cd "$CG" && bash "$IS" --plan "$cg_base..HEAD" --tests-github 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--tests-github requires --check'; then pass "WB the option outside --check is refused"; else fail "WB the option with --plan: rc=$rc out=$out"; fi
+# shellcheck source=scripts/lib/signed-yes-fixture.sh
+. "$REPO_ROOT/scripts/lib/signed-yes-fixture.sh"
+git -C "$CG" remote add origin "$(git -C "$REPO_ROOT" remote get-url origin)"
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+git -C "$CG" checkout -q -B topic
+cg_head="$(git -C "$CG" rev-parse HEAD)"
+if ! { sy_setup "$REPO_ROOT" "$CG" && sy_author; }; then fail "PI set-up: no judge's records"; fi
+cg_record() { sy_x bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" --tests-github "$@" 2>&1; }
+cg_rows() { jq -s --arg h "$cg_head" 'map(select(.kind == "impacted" and .head == $h and .unverdicted_n == 0)) | length' "$CG/.git/cr-critic-scores.jsonl"; }
+printf 'SUITE scripts/test-cg-plain.sh = CI\n' > "$CG/.git/cg-verdicts"
+out="$(cg_record --record --branch topic --head "$cg_head")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F "scripts/trustlisted/a.sh is on main's ci-trust-paths.txt" && [ "$(cg_rows)" = 0 ]; then pass "PI2 a listed file without a judge's yes is refused, no row"; else fail "PI2 no yes: rc=$rc out=$out"; fi
+sy_yes pi1 "$cg_head" topic - || fail "PI1 set-up: no signed yes"
+out="$(cg_record --record --branch topic --head "$cg_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cg_rows)" = 1 ]; then pass "PI1 a listed file with the judge's yes for this branch and head is accepted and recorded"; else fail "PI1 with a yes: rc=$rc rows=$(cg_rows) out=$out"; fi
+out="$(cg_record)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F "scripts/trustlisted/a.sh is on main's ci-trust-paths.txt" && [ "$(cg_rows)" -le 1 ]; then pass "PI2 the same yes without --record is refused"; else fail "PI2 without --record: rc=$rc out=$out"; fi
+sy_gone
 rm -rf "$CG"
 
 plan_cx() { ( cd "$CX" && bash "$IS" --plan "$crange" 2>&1 ); }

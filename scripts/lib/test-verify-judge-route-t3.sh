@@ -683,6 +683,23 @@ for line in 'pr: 101' 'repo: acme/fork' 'delta: no-op' 'lane-rubric: R1-R4' 'bou
     row "BG$n. a record with ${line%% *} is no proof" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
     n=$((n + 1))
 done
+forge bg92 '1; /^route_id: / { print "tests-by-github: yes" }'
+row "PV1. a signed branch GO with tests-by-github: yes after its route number is proof" 0 "" direct --bound-from bg92/judge.md
+n=93
+for at in '1; /^route_id: / { print "tests-by-github: no" }' '1; /^route_id: / { print "tests-by-github: yes"; print "tests-by-github: yes" }' \
+    '/^route_id: / { print "tests-by-github: yes" } 1' '1; /^route_id: / { print "tests-by-github: yes"; print "made-up: x" }'; do
+    forge "bg$n" "$at"
+    row "PV1. another line, another place or a second one is no proof ($n)" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
+bound_line() { grep -c '^tests-by-github: yes$' "$verdicts/$1/bind-pr101-$SHA_CODEX.md"; }
+out="$(branch_go pw4 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --tests-by-github)" || bad "PW4 setup: $out"
+row "PW4. a branch GO with the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4
+check "PW4. ...the bound record has the line" "$(bound_line pw4)" 1
+row "PW4. ...and passes the merge check" 0 "" check_trust pw4 "$SHA_CODEX" 101
+out="$(branch_go pw4n judge-br "$CJ")" || bad "PW4 setup: $out"
+row "PW4. a branch GO without the line binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go pw4n
+check "PW4. ...the bound record has no line" "$(bound_line pw4n)" 0
 row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
 bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
 mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
