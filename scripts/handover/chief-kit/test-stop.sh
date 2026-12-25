@@ -46,6 +46,7 @@ case "$1 $2" in
                      : > "$STUB_LOG.past-the-hang"
                      sleep 60
                  fi
+                 [ -z "${STUB_TOUCH:-}" ] || touch -t 203001010000 "$STUB_TOUCH"
                  body="$(cat)"
                  echo "$3" >> "$STUB_LOG"
                  printf '%s\n' "$body" > "$STUB_LOG.$3"
@@ -407,6 +408,58 @@ expect_rc "no record is exit 4" 4
 run status
 expect_rc "status is non-zero without a record" 1
 said "status says why" "nobody was told: this stop has no record"
+
+echo "-- a lift that broke off with the file moved aside"
+fresh
+run pr 7 "wrong head"
+mv "$CP/off.pr-7" "$CP/.lifting.off.pr-7"
+run status
+expect_rc "status is non-zero with a stop left aside" 1
+said "status names it" "NOT in force: off.pr-7, moved aside by a lift"
+refute "status does not say nothing is in force" grep -qF "no stop is in force" "$T/out"
+T3_THREAD_ID=id-other run pr 7 "bad tests"
+check "a new stop puts it back first" test "$(grep -c '^setter=' "$CP/off.pr-7")" = 2
+check "nothing is left aside" test ! -e "$CP/.lifting.off.pr-7"
+fresh
+run pr 7 "wrong head"
+mv "$CP/off.pr-7" "$CP/.lifting.off.pr-7"
+T3_THREAD_ID=id-other run off pr 7
+expect_rc "the next lift still needs a reason" 1
+check "and it put the hold back" held merge pr-7
+mv "$CP/off.pr-7" "$CP/.lifting.off.pr-7"
+run off pr 7
+expect_rc "the setter's lift then finishes" 0
+check "open, nothing left aside" test ! -e "$CP/off.pr-7" -a ! -e "$CP/.lifting.off.pr-7"
+
+echo "-- a file with no open entry"
+fresh
+run pr 7 "wrong head"
+sed -n 's/^id=/lifted=/p' "$CP/off.pr-7" > "$T/lifted"
+cat "$T/lifted" >> "$CP/off.pr-7"
+run status
+expect_rc "status is non-zero for a file without an open entry" 1
+said "status says so" "in force: off.pr-7, no open entry"
+run off pr 7
+expect_rc "it opens only with a reason" 1
+run off pr 7 "the lift broke off"
+expect_rc "with a reason it opens" 0
+check "file gone" test ! -e "$CP/off.pr-7"
+
+echo "-- two setters without a thread id"
+fresh
+T3_THREAD_ID="" run pr 7 "one"
+T3_THREAD_ID="" run pr 7 "two"
+T3_THREAD_ID="" run off pr 7
+expect_rc "without a reason it is refused" 1
+said "the first stop is named" ": one"
+said "the second stop is named" ": two"
+
+echo "-- a touch while the notices are being sent"
+fresh
+STUB_TOUCH="$CP/off.merge" run merge "bad main" --tell idle-one
+run off merge
+expect_rc "a file touched during the send needs a reason" 1
+check "it stays" test -e "$CP/off.merge"
 
 echo "-- usage"
 fresh

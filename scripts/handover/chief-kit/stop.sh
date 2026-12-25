@@ -32,7 +32,7 @@ A thread in the middle of a turn reads the notice when that turn ends; `status` 
 An existing stop file is never overwritten, and `off` removes only files this command wrote.
 Each stop of a file is an entry of its own: `off` removes yours, and merges stay stopped until the last
 entry is lifted. With no entry of your own, a reason lifts them all. A file touched by hand opens only with a reason.
-rc 0 done; 1 refused, nothing changed (status: somebody has not read); 2 usage;
+rc 0 done; 1 refused, nothing changed (status: somebody has not read, or a stop is aside or empty); 2 usage;
 3 the stop holds or is lifted, T3 cannot be read; 4 it holds or is lifted, somebody not reached.
 EOF
     exit 2
@@ -205,6 +205,24 @@ add_line() {
     [ -n "$hand" ] || seen "$1"
 }
 
+restore() {
+    local f name
+    for f in "$CP"/.lifting.off.*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        name="${f#"$CP/.lifting."}"
+        if [ ! -e "$CP/$name" ] && [ ! -L "$CP/$name" ]; then
+            mv "$f" "$CP/$name" || die 1 "PUT BACK BY HAND: mv $f $CP/$name"
+            say "put back: $CP/$name, a lift broke off before removing it"
+        elif mine "$f" && mine "$CP/$name"; then
+            add_line "$name" "$(sed 1d "$f")" || die 1 "cannot put the entries of $f back into $CP/$name"
+            rm -f "$f"
+            say "put back: the entries of $f into $CP/$name"
+        else
+            say "WARNING: $f is left aside; $CP/$name, which holds now, is not stop.sh's to add it to"
+        fi
+    done
+}
+
 ticket_files() {
     local f
     for f in "$CP"/off.pr-*; do
@@ -225,6 +243,7 @@ parse_scope() {
 create_files() {
     local name block
     block="$(printf 'setter=%s\nat=%s\nscope=%s\nreason=%s\nid=%s' "${ME:-unknown}" "$at" "$scope" "$reason" "$stamp")"
+    restore
     for name in $files; do
         if mine "$CP/$name"; then
             add_line "$name" "$block" \
@@ -342,21 +361,36 @@ has_read() {
 }
 
 do_status() {
-    local f held=0 rec marker id title res why by at unread="" blind=0 n=0
+    local f held=0 rec marker id title res why by at unread="" blind=0 n=0 odd=0 open
+    for f in "$CP"/.lifting.off.*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        odd=1
+        if [ -e "$CP/${f##*/.lifting.}" ]; then
+            say "left aside, its entries are not listed below: $f"
+        else
+            say "NOT in force: ${f##*/.lifting.}, moved aside by a lift that is running or broke off ($f); the next stop or off puts it back"
+        fi
+    done
     for f in "$CP"/off.*; do
         [ -e "$f" ] || [ -L "$f" ] || continue
         held=1
         if mine "$f"; then
+            open=0
             while IFS="$TAB" read -r id by res at why; do
+                open=1
                 say "in force: ${f##*/}, set by $by at $at: $why"
                 [ -f "$RECORDS/$id.tsv" ] && continue
                 say "  nobody was told: this stop has no record"
                 n=$((n + 1))
                 unread="${unread:+$unread, }nobody was told"
             done < <(entries "$f")
+            [ "$open" = 1 ] || { odd=1; say "in force: ${f##*/}, no open entry (a lift broke off, or a hand changed it); off with a reason opens it"; }
         else say "in force: ${f##*/}, not written by stop.sh (setter unknown)"; fi
     done
-    [ "$held" = 1 ] || { say "no stop is in force"; return 0; }
+    if [ "$held" = 0 ]; then
+        [ "$odd" = 1 ] || say "no stop is in force"
+        return "$odd"
+    fi
     while IFS= read -r rec <&3; do
         any_in_force "$(head_of "$rec" files)" || continue
         marker="$(head_of "$rec" marker)"
@@ -392,11 +426,12 @@ do_status() {
     [ "$n" -gt 0 ] || say "no record of a thread told about a stop in force"
     if [ "$blind" = 1 ]; then say "cannot read T3's run record; nobody unread above is counted as stopped"; return 3; fi
     say "not read: ${unread:-none}"
-    [ -z "$unread" ]
+    [ -z "$unread" ] && [ "$odd" = 0 ]
 }
 
 lift_files() {
-    local reason="$1" files="$2" name id by scope at why list cand take left removed="" hit="" lifted="" want
+    local reason="$1" files="$2" name id by scope at why list cand take left removed="" hit="" lifted="" want aside
+    restore
     [ "$KIND" != ticket ] || files="$(ticket_files "$ARG")"
     case "$KIND" in merge) want=merge ;; *) want="$KIND $ARG" ;; esac
     for name in $files; do
@@ -405,6 +440,7 @@ lift_files() {
             say "left in place: $CP/$name was not written by stop.sh; its owner removes it"
             continue
         fi
+        [ ! -e "$CP/.lifting.$name" ] || die 1 "$CP/.lifting.$name is in the way; nothing lifted"
         list="$(entries "$CP/$name")"
         while IFS="$TAB" read -r id by scope at why; do
             [ -z "$id" ] || say "$name was set by $by at $at: $why"
@@ -435,13 +471,14 @@ lift_files() {
             done <<< "$left"
             continue
         fi
-        mv -f "$CP/$name" "$CP/.lifting" || die 1 "cannot remove $CP/$name; it is still in force"
-        if ! mine "$CP/.lifting" || { [ -z "${reason// /}" ] && touched "$name" "$CP/.lifting"; }; then
-            [ -e "$CP/$name" ] || [ -L "$CP/$name" ] || mv "$CP/.lifting" "$CP/$name" || die 1 "PUT BACK BY HAND: mv $CP/.lifting $CP/$name"
+        aside="$CP/.lifting.$name"
+        mv -f "$CP/$name" "$aside" || die 1 "cannot remove $CP/$name; it is still in force"
+        if ! mine "$aside" || { [ -z "${reason// /}" ] && touched "$name" "$aside"; }; then
+            [ -e "$CP/$name" ] || [ -L "$CP/$name" ] || mv "$aside" "$CP/$name" || die 1 "PUT BACK BY HAND: mv $aside $CP/$name"
             say "left in place: $CP/$name was replaced by hand meanwhile; its owner removes it"
             continue
         fi
-        rm -f "$CP/.lifting" "$CP/.seen.$name"
+        rm -f "$aside" "$CP/.seen.$name"
         say "lifted: $CP/$name"
         removed="${removed:+$removed }$name"
     done
