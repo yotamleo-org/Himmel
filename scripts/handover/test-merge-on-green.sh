@@ -770,6 +770,13 @@ STUBNODE
     fi
 }
 
+mog_himmel_go() {
+    local mac
+    mkdir -p "$HOME/.config/himmel" "$1/.locks/go" || return 1
+    [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+    mac=$(bash -c '. "$1"; go_mac 77 "$2" yotamleo-org/Himmel "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$2") || return 1
+    printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$2" "$mac" > "$1/.locks/go/77.$2"
+}
 run_mog() {
     local expected="$1" name="$2"; shift 2
     [ "${1:-}" = "--" ] && shift
@@ -819,6 +826,13 @@ run_mog() {
     fi
 
     set -- ${@+"${@//@SHA@/${MOG_SETUP_SHA:-}}"}
+    local -x HANDOVER_DIR="${HANDOVER_DIR-}"
+    if [ "${STUB_NWO:-}" = yotamleo-org/Himmel ] && [ -z "${MOG_NO_AUTOGO:-}" ] && [[ " $* " != *' --go '* ]]; then
+        local go_sha="${MOG_SETUP_SHA:-${STUB_SHA-abc123def456}}"
+        HANDOVER_DIR="${HANDOVER_DIR:-$tmp/go-root}"
+        mog_himmel_go "$HANDOVER_DIR" "$go_sha" || { LAST_TMP="$tmp"; fail "$name (setup: himmel GO)"; return; }
+        set -- "$@" --go "$HANDOVER_DIR/.locks/go/77.$go_sha"
+    fi
     local err rc
     local himmel_repo_dir="${MOG_HIMMEL_REPO:-$tmp}"
     if [ -n "${MOG_ANCHOR_READER:-}" ]; then
@@ -3118,6 +3132,27 @@ assert_merge_has "12089-e: merge pins the certified head" "--match-head-commit $
 rm -f "$GO_ROOT/.locks/go/77.$GO_SHA"
 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "12089-f: a himmel anchor merging another repository needs no GO"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-g: the anchor's origin still has the former name → exit 17"
+no_merge_call "12089-g: no merge call"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-h: the himmel repository, no go.sh anywhere → exit 17"
+no_merge_call "12089-h: no merge call"
+MOG_NO_AUTOGO=1 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/yotamleo/himmel.git HANDOVER_DIR="$GO_ROOT" STUB_NWO=yotamleo-org/Himmel STUB_PRIVATE=false STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-i: the same as a dry run → exit 17" -- --dry-run
+assert_err_has "12089-i: refused for the missing GO" "every caller needs a GO here"
+FORK_REPO="$MOG_SUITE_TMP/fork-repo"; git init -q "$FORK_REPO"; mkdir -p "$FORK_REPO/scripts/handover/chief-kit"; himmel_anchor "$FORK_REPO"
+MOG_CWD="$FORK_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-j: a checkout that carries go.sh, the anchor's origin elsewhere → exit 17"
+no_merge_call "12089-j: no merge call"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://user@github.com/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-k: an origin with a user name names another repository, no GO needed"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=ssh://git@ssh.GitHub.com:443/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "12089-l: the ssh port 443 form names another repository, no GO needed"
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com@other.example/other/harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-m: github.com as a user name is not github.com → exit 17"
+assert_err_has "12089-m: stderr prints the repair" "remote set-url origin"
+if grepq "$LAST_ERR" -F -- "other.example"; then fail "12089-m: stderr prints the origin it read"; else pass; fi
 
 mkdir -p "$GO_ROOT/.locks/go" "$GO_ROOT/consoles"
 VOICE_INBOX="$GO_ROOT/consoles/chief.md"
