@@ -92,7 +92,7 @@ check "RED42 normal clone: a y removes it" "$(_red38_there)" "no"
 
 echo "==== RED42: INDEX_PATH leads into a folder that uninstall removes ===="
 _index42() { mkdir -p "$(dirname "$1")"; printf 'the user index\n' > "$1"; }
-_same42() { [ "$(cat "$1" 2>/dev/null)" = "the user index" ] && echo same || echo differs; }
+_same42() { [ "$(cat "$1" 2>/dev/null)" = "the user index" ] && echo same || echo differs; } # read-sink-ok: every caller passes a path this suite made
 
 new_case cache
 _index42 "$HOME/.claude/himmel/index.sqlite"
