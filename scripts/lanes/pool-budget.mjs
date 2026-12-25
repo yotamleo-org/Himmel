@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 export const K = 5;
 export const CAP_MAX = 100000;
 
-const DEFAULT_BUILD_WIP = 20;
 const DEFAULT_PARKED_PR = 30;
 const PRIORITY_MAX = 1000;
 const PR_MAX = 2 ** 31;
@@ -173,15 +172,16 @@ const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function plan(state, caps) {
   if (!isObj(caps)) fail('caps must be an object');
-  const buildWip = checkCap(caps.build_wip, 'build_wip');
+  const uncapped = caps.build_wip === null;
+  const buildWip = uncapped ? CAP_MAX : checkCap(caps.build_wip, 'build_wip');
   const parkedPr = checkCap(caps.parked_pr, 'parked_pr');
   if (caps.worktree_ceiling !== undefined && caps.worktree_ceiling !== null) checkCap(caps.worktree_ceiling, 'worktree_ceiling');
   const { tracks, focus, fairness, build, parked, waiting } = validateState(state);
   const embargo = focus !== null && focus.embargo;
 
   const prio = Object.fromEntries(tracks.map((t) => [t.id, t.priority]));
-  const fl = floors(tracks, buildWip, focus);
-  const baseFloors = floors(tracks, buildWip, null).base;
+  const fl = floors(tracks, uncapped ? 0 : buildWip, focus);
+  const baseFloors = floors(tracks, uncapped ? 0 : buildWip, null).base;
   const used = Object.fromEntries(tracks.map((t) => [t.id, 0]));
   for (const b of build) used[b.track] += 1;
   const demand = Object.fromEntries(tracks.map((t) => [t.id, false]));
@@ -259,7 +259,7 @@ export function plan(state, caps) {
     }
   }
 
-  const outCaps = { build_wip: buildWip, parked_pr: parkedPr };
+  const outCaps = { build_wip: caps.build_wip, parked_pr: parkedPr };
   if (caps.worktree_ceiling !== undefined) outCaps.worktree_ceiling = caps.worktree_ceiling;
   return {
     caps: outCaps,
@@ -321,7 +321,7 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
     sources[field] = 'default';
     return dflt;
   };
-  const buildWip = cap('HIMMEL_BUILD_WIP_CAP', 'build_wip', DEFAULT_BUILD_WIP);
+  const buildWip = cap('HIMMEL_BUILD_WIP_CAP', 'build_wip', null);
   const parkedPr = cap('HIMMEL_PARKED_PR_CAP', 'parked_pr', DEFAULT_PARKED_PR);
 
   const wg = isObj(policy.workflowGuards) ? policy.workflowGuards : null;
@@ -344,8 +344,8 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
     ceilingN = checkCap(Number(out), 'ceiling');
     sources.worktree_ceiling = 'command';
   }
-  if (ceilingN !== null && buildWip + parkedPr > ceilingN) {
-    fail(`build_wip ${buildWip} + parked_pr ${parkedPr} exceeds worktree_ceiling ${ceilingN}`);
+  if (ceilingN !== null && (buildWip ?? 0) + parkedPr > ceilingN) {
+    fail(`build_wip ${buildWip ?? 0} + parked_pr ${parkedPr} exceeds worktree_ceiling ${ceilingN}`);
   }
   return { build_wip: buildWip, parked_pr: parkedPr, worktree_ceiling: ceilingN, sources };
 }
@@ -361,7 +361,7 @@ function room(rest, env) {
   }
   if (!('build' in used && 'parked' in used)) fail(USAGE);
   const caps = resolveCaps({ env, ceiling: null });
-  const side = (n, field) => ({ used: n, cap: caps[field], room: Math.max(0, caps[field] - n), source: caps.sources[field] });
+  const side = (n, field) => ({ used: n, cap: caps[field], room: caps[field] === null ? null : Math.max(0, caps[field] - n), source: caps.sources[field] });
   return { build: side(used.build, 'build_wip'), parked: side(used.parked, 'parked_pr') };
 }
 
