@@ -74,7 +74,7 @@ case "$raw$(cat "$errf" 2>/dev/null)" in *"Please sign in to view account usage"
 [ "$agy_rc" -eq 0 ] || unknown "probe-failed-or-timed-out"
 
 rows="$(jq -r --argjson now "$NOW" --argjson floor "$FLOOR" --arg group "$GROUP" '
-  if (.status // "SUCCESS") != "SUCCESS" then error("status")
+  if has("status") and .status != "SUCCESS" then error("status")
   else [(.command.data.groups // .data.groups // .groups // [])[]? | select(.name == $group) | .buckets[]?] as $b
   | if ($b | length) == 0 then error("no-buckets") else $b[] end
   | (.remaining_fraction | if type == "number" then . else error("fraction") end) as $f

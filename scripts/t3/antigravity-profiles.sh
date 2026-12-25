@@ -307,7 +307,9 @@ share_cli_login() {
     [ ! -L "${HOME%/}/.gemini" ] && [ ! -L "$CLI_ACP" ] || die 2 "$CLI_ACP or its parent is a symlink; refusing (no agy CLI login link written)"
     [ ! -e "$CLI_LOGIN" ] || die 2 "$CLI_LOGIN is not a regular file or a link; refusing"
     if ! mkdir -p "$CLI_ACP" || ! chmod 700 "$CLI_ACP"; then die 2 "cannot create $CLI_ACP"; fi
-    ln -sfn "$LOGIN_SRC" "$CLI_LOGIN" || die 2 "cannot link the agy CLI login at $CLI_LOGIN"
+    local lnflags=-s
+    [ ! -L "$CLI_LOGIN" ] || lnflags=-sfn
+    ln $lnflags "$LOGIN_SRC" "$CLI_LOGIN" || die 2 "cannot link the agy CLI login at $CLI_LOGIN (a token appeared there; nothing replaced)"
     echo "LOGIN-LINKED $CLI_LOGIN -> $LOGIN_SRC"
 }
 
