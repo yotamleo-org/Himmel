@@ -2,7 +2,7 @@
 // Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
 // Every other byte of the table stays. Writes only where it is told to; it changes no live table.
 // CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]; no arguments renew the stored files.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
@@ -33,6 +33,7 @@ export function build(text, registry, list) {
       for (const hook of entry.hooks) {
         const id = `claude:${event}:${n}`;
         n += 1;
+        if (typeof hook.command !== 'string') continue;
         const raw = JSON.stringify(hook.command);
         const at = text.indexOf(raw, cursor);
         if (at < 0) throw new Error(`go-phase: ${id} is not written the way JSON writes it, so it cannot be replaced byte for byte`);
@@ -63,7 +64,7 @@ export function build(text, registry, list) {
       }
     }
   }
-  const missing = list.filter(([, name]) => !indexes[name]);
+  const missing = list.filter(([event, name]) => indexes[name]?.groups[0].event !== event);
   if (missing.length) throw new Error(`go-phase: listed but not in the table: ${missing.map((m) => m.join(' ')).join(', ')}`);
   return { table: out + text.slice(cursor), indexes };
 }
@@ -89,7 +90,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')));
   mkdirSync(args.indexDir, { recursive: true });
-  for (const [name, index] of Object.entries(out.indexes)) writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
+  for (const file of readdirSync(args.indexDir)) {
+    const name = file.endsWith('.checks') ? file.slice(0, -'.checks'.length) : null;
+    if (name === null || Object.hasOwn(out.indexes, name)) continue;
+    rmSync(join(args.indexDir, file));
+    rmSync(join(args.indexDir, `${name}.json`), { force: true });
+  }
+  for (const [name, index] of Object.entries(out.indexes)) {
+    writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
+    writeFileSync(join(args.indexDir, `${name}.checks`), index.groups[0].members.map((m) => `${basename(m.script)}\n`).join(''));
+  }
   writeFileSync(args.hooks, `${JSON.stringify({ hooks: JSON.parse(out.table).hooks }, null, 2)}\n`);
   if (args.table) writeFileSync(args.table, out.table);
 }

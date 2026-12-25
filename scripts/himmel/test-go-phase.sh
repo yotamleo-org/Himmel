@@ -63,6 +63,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
                 (if [.members[].script] != ["scripts/hooks/\($s[0]).sh"] then "\($key): checks differ: \([.members[].script] | join(" "))" else empty end),
                 (.members[] | select(.timeout_s != $w.h.timeout) | "\($key): time limit differs")),
             (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
+            (if ($x.h.command | startswith("bash -p \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($s[0]) \($w.h.timeout) \u0027") | not) then "\($key): the wrapper is called with other arguments" else empty end),
             (if ($x.h | del(.command)) != ($w.h | del(.command)) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
           end
       else
@@ -80,6 +81,21 @@ compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile
 
 out=$(compare "$TABLE" "$STORED" "$HERE/phase" "$LIST")
 if [ -z "$out" ]; then ok "each listed index holds today's entry, and nothing else changed"; else bad "$out"; fi
+
+unmatched_checks() {
+  local name
+  while read -r _ name; do
+    jq -r '.groups[].members[].script | split("/") | last' "$1/$name.json" | cmp -s - "$1/$name.checks" &&
+      printf '%s.sh\n' "$name" | cmp -s - "$1/$name.checks" || echo "$name: the list of checks differs"
+  done < "$LIST"
+}
+out=$(unmatched_checks "$HERE/phase")
+if [ -z "$out" ]; then ok "beside each index stand its check file names, in order"; else bad "$out"; fi
+rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i" && : > "$TMP/i/bus-deliver-hook.checks"
+case "$(unmatched_checks "$TMP/i")" in
+  *"bus-deliver-hook: the list of checks differs"*) ok "a check taken out of a list of checks is named" ;;
+  *) bad "a check taken out of a list of checks is named" ;;
+esac
 
 if ! grep -Eq 'trigger-cr-on-|PostToolUseFailure|^PreToolUse' "$LIST"; then ok "the list holds no outward trigger and no check before a call"; else bad "the list holds an entry phase 1 leaves alone"; fi
 
@@ -106,7 +122,19 @@ copy && jq '.groups[0].members[0].timeout_s = 1' "$HERE/phase/detect-dirty-prima
 red "an index with another time limit is named" "detect-dirty-primary: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
 
 printf 'PostToolUse no-such-check\n' > "$TMP/list"
-if gen "$TABLE" "$TMP/list" 2>/dev/null; then bad "a name the table lacks is refused"; else ok "a name the table lacks is refused"; fi
+if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the table: PostToolUse no-such-check' "$TMP/err"; then ok "a name the table lacks is refused"; else bad "a name the table lacks is refused"; fi
+{ cat "$LIST"; printf 'Stop bus-deliver-hook\n'; } > "$TMP/list"
+if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the table: Stop bus-deliver-hook' "$TMP/err"; then ok "a name listed under another event is refused"; else bad "a name listed under another event is refused"; fi
+
+jq '.hooks.PostToolUse += [{"hooks": [{"type": "prompt", "prompt": "x"}]}]' "$TABLE" > "$TMP/t.json"
+if gen "$TMP/t.json" "$LIST"; then ok "a hook without a command is left alone"; else bad "a hook without a command is left alone"; fi
+
+gen "$TABLE" "$LIST" && grep -v ' bus-deliver-hook$' "$LIST" > "$TMP/list" && : > "$TMP/out/idx/other.json" &&
+  node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$TMP/list" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json"
+if [ ! -e "$TMP/out/idx/bus-deliver-hook.json" ] && [ ! -e "$TMP/out/idx/bus-deliver-hook.checks" ] && [ -e "$TMP/out/idx/other.json" ]; then ok "a name taken off the list takes its two files along"; else bad "a name taken off the list takes its two files along"; fi
+
+sed 's/PostToolUse bus-deliver-hook 30 /PostToolUse bus-deliver-hook 3 /' "$STORED" > "$TMP/h.json"
+red "a wrapper called with other arguments is named" "PostToolUse bus-deliver-hook: the wrapper is called with other arguments" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
 
 quoted="printf %s 'a b'"
 # shellcheck disable=SC2016
