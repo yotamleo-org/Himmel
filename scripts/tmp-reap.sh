@@ -621,11 +621,12 @@ made_by_mktemp() {
 }
 worktree_from_outside() {
     local list f l d
-    list="$(find "$1" -name .git -type f 2>/dev/null)" || return 0
+    list="$(find "$1" -name .git \( -type f -o -type l \) 2>/dev/null)" || return 0
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        [ -r "$f" ] || return 0
-        l=""; IFS= read -r l < "$f"
+        [ ! -L "$f" ] || return 0
+        l="$(cat "$f" 2>/dev/null)" || return 0
+        l="${l%%$'\n'*}"
         case "$l" in 'gitdir: '*) ;; *) continue ;; esac
         d="$(unset CDPATH; cd "${f%/*}" 2>/dev/null && cd "${l#gitdir: }" 2>/dev/null && pwd -P)" || return 0
         case "$d" in "$1"/*) ;; *) return 0 ;; esac
