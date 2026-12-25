@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a worker whose Results end in BLOCKED reads BLOCKED even when a later section's bullet names another marker, and a doc with no Results section is still read whole.
 # verify: fix
-# mutate: scripts/lib/worker-tail-status.sh::[ ! -r "${BASH_SOURCE[0]%/*}/status-marker.sh" ]
+# mutate: scripts/lib/worker-tail-status.sh::[ ! -r "${_wts_src%/*}/status-marker.sh" ]
 # not-shown: the chief board over real pull requests (https://cli.github.com/manual/gh_pr_list) and the wrap gate that call the reader, the holds summary count, the manifest note and the two documentation pages, which the unit suites and the diff cover
 # shellcheck disable=SC2016
 set -u

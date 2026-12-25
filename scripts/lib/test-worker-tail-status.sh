@@ -60,6 +60,7 @@ check "a rulings section after Results is part of the tail" "$(read_tail "$RUL")
 FREE="$W/free.md"
 printf '# t\n\n## Notes\n\n- 09:00 READY - no Results section\n' > "$FREE"
 check "a doc with no Results section is read whole" "$(read_tail "$FREE")" READY # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "sourced by bare name from its own folder, the Results tail still wins" "$(bash -c 'cd "$1" && . worker-tail-status.sh && worker_tail_status "$2"' _ "$HERE" "$RES")" BLOCKED # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all ok"
