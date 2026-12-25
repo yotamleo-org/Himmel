@@ -216,7 +216,7 @@ if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
 fi
 
 if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  [SKIP] fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
