@@ -28,12 +28,16 @@ kind:
   cut-off     the last turn failed because its session was closed or its process was killed
   past-limit  a run still stands in the list of a live session after the limit; never a Monitor
   failed      the last turn failed for another reason; never woken
+  person      (only for a thread with a chief) a run that only a person can end, such as a sign-in. The message goes to the thread in the fourth
+              column, its chief: the open parent thread, or --chief-thread for a row in a manifest of --bucket.
+              The waiting thread gets nothing, and the same wait is told once
 verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
   after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
              next-time (over 10 threads in this run, or a second message for the same thread)
-  already-woken: this script told the thread about it before
+  already-woken: this script sent this message before
+  chief-waits: the chief of a person row waits for a person itself, so it is told at a later run
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
@@ -308,6 +312,34 @@ def asks_a_person(t3, thread):
     return verdict
 
 
+def person_finding(thread, memory, now):
+    if thread["active"] or thread["latest"] is None or not memory["person"]:
+        return None
+    ended = thread["latest"]["ended"] or thread["latest"]["asked"]
+    waits = {i: task for i, task in {**memory["lost"], **memory["tasks"]}.items() if task["person"]} or {thread["latest"]["id"]: {}}
+    seen = max(task.get("gone") or task.get("first") or seconds_of(ended) for task in waits.values())
+    since = min((task.get("asked") or (stamp(task["first"]) if "first" in task else ended) for task in waits.values()))
+    return {"tasks": waits, "seen": seen, "since": since}
+
+
+def chief_of(t3, thread, options):
+    parent = (thread["body"].get("lineage") or {}).get("parentThreadId")
+    if parent and parent != thread["id"] and t3.thread(parent) is not None:
+        return parent
+    if thread["id"] in options.leads.named and options.chief != thread["id"]:
+        return options.chief
+    return None
+
+
+def cannot_hear(t3, chief):
+    target = t3.thread(chief)
+    if target is None:
+        return "no-lead"
+    if any(task["person"] for task in target["tasks"].values()) or (target["latest"] and asks_a_person(t3, target)):
+        return "chief-waits"
+    return None
+
+
 def why_not(t3, thread, finding, person, leads):
     body, latest, tasks = thread["body"], thread["latest"], finding["tasks"].values()
     if body.get("snoozedUntil") and seconds_of(body["snoozedUntil"]) > time.time():
@@ -385,11 +417,29 @@ def judge(t3, thread, memory, options, now):
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
+    wait = person_finding(thread, memory, now)
+    chief = chief_of(t3, thread, options) if wait else None
+    if chief:
+        keys = {f"person|{thread['id']}|{i}": i for i in wait["tasks"]}
+        told = {key: options.ledger.verdict(key) for key in keys}
+        due = sorted(key for key in keys if told[key] is None)
+        if not due:
+            verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
+        else:
+            verdict = cannot_hear(t3, chief) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
+        shown = due if verdict in ("wait", "wake") else sorted(keys)
+        rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": wait["since"], "keys": due,
+                     "noted": False, "to": chief, "parent": chief,
+                     "ids": [keys[key] if FIELD.fullmatch(keys[key]) else "(unnamed)" for key in shown]})
     return rows
 
 
 def text_for(row):
     ids = ", ".join(row["ids"])
+    if row["kind"] == "person":
+        return (f"Automatic note: thread {row['thread']} waits for a person since {row['since']}, at background run {ids}, "
+                "such as a sign-in. Its watch does not wake it. Get the person it needs, or settle the thread. "
+                "Do not send it a message while the run is open: T3 may take it as the answer.")
     if row["kind"] == "cut-off":
         return (f"Automatic note: your turn {ids} was cut off at {row['since']}, because its session was closed or its process was ended. "
                 "Go on where you stopped. Look first at what you had begun and check what is really there. "
@@ -405,14 +455,14 @@ def text_for(row):
 def send(row):
     key = "lost-runs:" + hashlib.sha256("\n".join(row["keys"]).encode()).hexdigest()
     try:
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["thread"], "-"],
+        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row.get("to") or row["thread"], "-"],
                               input=text_for(row), capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
-        print(f"lost-runs: the message to {row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
+        print(f"lost-runs: the message to {row.get('to') or row['thread']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
         return "unknown"
     if done.returncode == 0:
         return "sent"
-    print(f"lost-runs: no message to {row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
+    print(f"lost-runs: no message to {row.get('to') or row['thread']}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
     if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
@@ -497,8 +547,12 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wake", action="store_true", help="also send one message to each thread whose row says wake")
     parser.add_argument("--bucket", metavar="DIR", help="a thread named in a *.fleet.json of this folder has a lead")
+    parser.add_argument("--chief-thread", dest="chief", metavar="ID", default=os.environ.get("HIMMEL_CHIEF_THREAD_ID"),
+                        help="who is told about a thread of a --bucket manifest that waits for a person")
     parser.add_argument("--limit-minutes", type=minutes, default=130, metavar="N", help="when a run counts as endless (default 130)")
     options = parser.parse_args(sys.argv[2:])
+    if options.chief and not THREAD.fullmatch(options.chief):
+        parser.error("--chief-thread is not a thread id")
     if options.bucket is not None and not os.path.isdir(options.bucket):
         parser.error("--bucket is not a folder")
     home = Path(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) / "himmel" / "t3-lost-runs"

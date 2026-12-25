@@ -132,7 +132,12 @@ run. In four cases it wakes nobody, and `scripts/t3/lost-runs.sh` finds them:
 - A thread whose last turn had a run that waited for a person, such as a sign-in, is never woken for any reason once a
   look has seen that run, even after the run is gone. The script cannot tell a finished sign-in from one that was given
   up. A newer turn ends this, whoever started it, and so does settling the thread. A sign-in that began and ended
-  between two looks is not seen. Nothing tells a chief about such a thread yet.
+  between two looks is not seen.
+- Such a thread with a chief has a `person` row. With `--wake` its chief gets one message 90 seconds after the first sight at the
+  earliest: the open parent thread, or the thread given with `--chief-thread` (or `HIMMEL_CHIEF_THREAD_ID`) for a row in a
+  manifest of `--bucket`. The waiting thread gets nothing. A newer turn or settling the thread ends the case. A chief that
+  waits for a person itself is told at a later run. Nothing runs the script by itself: how soon a chief hears depends on
+  how often it is run.
 - Exit 3 means that T3's state could not be read, that the script's own record could not be read, or that another look is
   running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script needs,
   or added a field to a run, a loss note or a linked pull request. A Claude thread whose last turn completed has a

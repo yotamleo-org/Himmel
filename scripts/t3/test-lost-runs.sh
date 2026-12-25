@@ -287,6 +287,55 @@ def _(w):
     check("a turn later the same run gives no second message", ("past-limit:already-woken", 1), (w.look("--wake"), len(w.calls())))
 
 
+@case("person: the chief hears once")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("kid", parent="boss")
+    w.thread("leg")
+    w.thread("stray")
+    for tid in ("kid", "leg", "stray"):
+        w.turn(tid)
+        w.list(tid, {"taskId": "login", "awaited": True, "needsUserAction": True})
+    bucket = w.home / "bucket"
+    bucket.mkdir()
+    (bucket / "chief.fleet.json").write_text(json.dumps({"workers": [{"t3_thread": "leg"}]}))
+    options = ("--wake", "--bucket", str(bucket), "--chief-thread", "boss")
+    w.look(*options)
+    check("first it waits", ("person:wait", []), (w.verdicts().get("kid"), w.calls()))
+    w.later(100)
+    w.look(*options)
+    check("a child's parent and a manifest row's chief are told", ("person:woken", "person:woken", None),
+          tuple(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")))
+    check("both messages go to the chief, none to a waiting thread", ["boss", "boss"], [call.split()[-2] for call in w.calls()])
+    check("it names the thread and the run", True, any("thread kid waits for a person since" in m and "login" in m for m in w.messages()))
+    w.later(100)
+    w.look(*options)
+    check("the same wait is not told again", ("person:already-woken", 2), (w.verdicts().get("kid"), len(w.calls())))
+    w.turn("kid", 2, "completed", start=0, end=0)
+    w.list("kid")
+    w.look(*options)
+    check("once a person answered, nothing more", (None, 2), (w.verdicts().get("kid"), len(w.calls())))
+
+
+@case("person: a chief that waits, and an approval")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.question("boss", kind="user_input")
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.thread("asks", parent="boss")
+    w.turn("asks")
+    w.question("asks", kind="approval_request")
+    w.look("--wake")
+    w.later(100)
+    w.look("--wake")
+    check("a chief with an open question gets nothing yet", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
+    check("an approval alone gives no person row", None, w.verdicts().get("asks"))
+
+
 @case("no loss")
 def _(w):
     for tid in ("finished", "in-turn"):
