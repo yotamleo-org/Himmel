@@ -25,3 +25,23 @@ func TestTruncatedInputRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleOffKeepsHardChecks(t *testing.T) {
+	f := newFixture(t)
+	reg := registryJSON
+	for _, id := range []string{"trig", "wf-deny"} {
+		reg = strings.Replace(reg, `"id": "`+id+`"`, `"id":"`+id+`","module":"extra"`, 1)
+	}
+	f.write("scripts/guardrails/guards.json", reg)
+	f.write("registry/guards.index.json", `{"format":1,"groups":[
+ {"id":"hard","event":"PreToolUse","matcher":"Bash","members":[{"guard":"trig","script":"scripts/hooks/trig.sh"}]},
+ {"id":"wf","event":"PreToolUse","matcher":"Write","members":[{"guard":"wf-deny","script":"scripts/hooks/wf-deny.sh"}]}]}`)
+	f.write(".himmel/projects/fixture/policy.json", `{"schema":1,"id":"fixture","activated":true,"scope":"project-local","modules":{"extra":false}}`)
+	o := f.opts("claude", "PreToolUse")
+	if d := f.dispatch(o, bashCall("ls")); !d.Deny || !strings.Contains(d.Stderr, "trigger fired") {
+		t.Errorf("a hard check runs with its module off: %+v", d)
+	}
+	if d := f.dispatch(o, []byte(`{"tool_name":"Write","tool_input":{"file_path":"x"}}`)); d.Deny || len(d.Event.Members) != 0 {
+		t.Errorf("a workflow check is left out with its module off: %+v", d)
+	}
+}

@@ -630,7 +630,7 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 			if r.scope.state == unbound && m.tier != config.TierHard {
 				continue
 			}
-			if m.mode == config.ModeOff || !r.resolver.ModuleOn(m.index.Module) || (r.inertOnly && !neverSkip[m.base]) {
+			if m.mode == config.ModeOff || (m.tier == config.TierWorkflow && !r.resolver.ModuleOn(m.index.Module)) || (r.inertOnly && !neverSkip[m.base]) {
 				continue
 			}
 			st, err := os.Stat(m.script)

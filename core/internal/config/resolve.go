@@ -145,7 +145,8 @@ func (r *Resolver) GuardByScript(name string) (Guard, bool) { return r.in.Regist
 
 func (r *Resolver) GuardByID(id string) (Guard, bool) { return r.in.Registry.ByID(id) }
 
-// An explicit project enable can raise a disabled module.
+// A module switch covers workflow guards only; the caller runs hard guards
+// regardless. An explicit project enable can raise a disabled module.
 func (r *Resolver) ModuleOn(module string) bool {
 	if module == "" || r.in.Engine == nil {
 		return true
