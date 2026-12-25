@@ -19,9 +19,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
       READY to its chief.
     - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
       `codeowner-review-gate` check.
-    - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set (exported
-      by `headed-arm-worker.sh`, and set on every T3 worker instance)
-      or `--go` is passed. The chief merges a T3 worker's PR itself.
+    - For a himmel pull request merge-on-green asks every caller for a signed GO (`--go`).
+      Elsewhere it asks only when `HIMMEL_CONSOLE_LEG` is set (exported by `headed-arm-worker.sh`,
+      and set on every T3 worker instance) or `--go` is passed. The chief merges a T3 worker's PR itself.
     - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
       GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
       every caller.

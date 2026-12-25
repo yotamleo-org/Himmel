@@ -966,17 +966,40 @@ _anchor_origin_nwo() {
     case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
     printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
+_anchor_origin_github() {
+    local url host path
+    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || return 1
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://*/*|http://*/*|ssh://*/*) url=${url#*://}; host=${url%%/*}; path=${url#*/} ;;
+        *://*) return 1 ;;
+        *:*) host=${url%%:*}; path=${url#*:} ;;
+        *) return 1 ;;
+    esac
+    host=${host##*@}; host=${host%:*}
+    case "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in github.com|www.github.com|ssh.github.com) ;; *) return 1 ;; esac
+    case "$path" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    printf '%s' "$path" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
 himmel_target_why() {
-    local o
+    local o want
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    if [ "$want" = "$(printf '%s' "$HIMMEL_PUBLIC_ORIGIN_NWO" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
+        printf 'the PR belongs to %s, which merges only on a GO' "$HIMMEL_PUBLIC_ORIGIN_NWO"
+        return 0
+    fi
     if [ -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ]; then
         printf 'the himmel clone merges only on a GO'
         return 0
     fi
     [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
-    if o=$(_anchor_origin_nwo) && [ "$o" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
-        return 1
+    if o=$(_anchor_origin_github); then
+        [ "$o" = "$want" ] || return 1
+        printf 'the anchor carries chief-kit/go.sh and its origin is %s, so this is the himmel clone, which merges only on a GO' "$nwo"
+        return 0
     fi
-    printf 'the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than %s, so this is the himmel clone, which merges only on a GO' "$nwo"
+    printf "the anchor's origin is missing or is not a github.com address, so the himmel clone cannot be ruled out. If %s is not himmel, no GO can be signed for it: give the anchor its github.com address (git -C %s remote set-url origin <address>, or remote add when there is none)" "$nwo" "$himmel_repo"
+    return 2
 }
 
 SOLO_TAG=""
@@ -1003,7 +1026,9 @@ if [ "$solo_set" = 1 ]; then
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    ! solo_why=$(himmel_target_why) || solo_refuse solo-himmel-clone "$solo_why"
+    solo_rc=0
+    solo_why=$(himmel_target_why) || solo_rc=$?
+    [ "$solo_rc" -eq 1 ] || solo_refuse solo-himmel-clone "$solo_why"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -1011,8 +1036,10 @@ GO_CONTRACT=""
 MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
-target_himmel=0
-! himmel_target_why >/dev/null || target_himmel=1
+target_himmel=1
+target_rc=0
+target_why=$(himmel_target_why) || target_rc=$?
+[ "$target_rc" -ne 1 ] || target_himmel=0
 if [ "$target_himmel" -eq 1 ] || [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
     unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
@@ -1046,9 +1073,10 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ] || [ "$target_himmel" -eq 1 ]; th
         if [ -z "$go_reason" ]; then
             go_reason="go_gate for PR #$pr_num at $sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
+        [ "$is_worker" -eq 1 ] || go_reason=${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/}
         echo "merge-on-green: $go_reason" >&2
         if [ "$target_himmel" -eq 1 ] && [ "$is_worker" -eq 0 ]; then
-            echo "merge-on-green: every caller needs a GO here: $(himmel_target_why). Ask the chief for one, then pass --go $go_file" >&2
+            echo "merge-on-green: every caller needs a GO here: $target_why. A GO from the chief is passed as --go $go_file" >&2
         fi
         audit "REFUSED reason=policy-refused phase=chief-go repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
         exit 17

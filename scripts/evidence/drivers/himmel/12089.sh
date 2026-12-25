@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: check 22 of ready-check never says that Claude built a branch when nothing says so, owes the lane verdict for a T3 Codex launch line, and names a signed Google lineage beside a native launch line.
+# evidence: check 22 of ready-check never says that Claude built a branch when nothing says so, owes the lane verdict for a T3 Codex launch line, and names a signed Google lineage beside a native launch line; the merge script asks for a signed GO when the pull request is Himmel's, or may be.
 # not-shown: a whole ready-check run on a real pull request, a live T3 Codex or Antigravity thread, macOS
 # mutate: scripts/cr/lane-classify.sh::claudex|codex|codex-t3|codex-t3-*)
 set -u
@@ -78,15 +78,16 @@ case "$out" in *"Codex-built (lane=claudex in w.log)"*) ;; *) fail "the older Co
 echo "control, the older Codex marker: $out"
 
 m="$root/scripts/handover/merge-on-green.sh"
-eval "$(sed -n '/^_anchor_origin_nwo() {/,/^}/p; /^himmel_target_why() {/,/^}/p' "$m")"
-if ! declare -F himmel_target_why >/dev/null || ! declare -F _anchor_origin_nwo >/dev/null; then
+eval "$(sed -n '/^_anchor_origin_github() {/,/^}/p; /^himmel_target_why() {/,/^}/p' "$m")"
+if ! declare -F himmel_target_why >/dev/null || ! declare -F _anchor_origin_github >/dev/null; then
     fail "the merge script has no rule for the target repository"
 fi
 mkdir -p "$w/anchor/scripts/handover/chief-kit" "$w/other" || setup "no merge fixture"
 : > "$w/anchor/scripts/handover/chief-kit/go.sh"
 git init -q "$w/anchor" || setup "no anchor repository"
 git -C "$w/anchor" remote add origin https://github.com/acme/harness.git || setup "no anchor origin"
-ask() { export pr_repo_root="$1" himmel_repo="$2" nwo="$3"; himmel_target_why > /dev/null; }
+ask() { export pr_repo_root="$1" himmel_repo="$2" nwo="$3" HIMMEL_PUBLIC_ORIGIN_NWO=acme/public; himmel_target_why > /dev/null; [ "$?" != 1 ]; }
+ask "$w/other" "$w/other" Acme/Public || fail "the target under Himmel's own name was not taken for Himmel"
 ask "$w/anchor" "$w/other" acme/x || fail "a checkout with the GO writer was not taken for Himmel"
 ask "$w/other" "$w/anchor" acme/Harness || fail "the anchor's own repository was not taken for Himmel"
 if ask "$w/other" "$w/anchor" acme/widgets; then fail "another repository was taken for Himmel"; fi

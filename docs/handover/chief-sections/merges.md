@@ -38,7 +38,7 @@ runs `merge-on-green.sh`. On that READY run, from
 the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
 judge or trust review the PR needs, then
 `bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
-`bash scripts/handover/merge-on-green.sh <pr> [--jira-transition] --worker-doc <worker doc>`.
+`bash scripts/handover/merge-on-green.sh <pr> [--jira-transition] --worker-doc <worker doc> --go <GO file>`.
 `ready-check.sh` and `go.sh` read the himmel anchor (`HIMMEL_REPO`, else the
 primary checkout of the script's own tree), never the caller's cwd, so from any
 other directory (the luna bucket, `/tmp`) run them with `bash` before the absolute path

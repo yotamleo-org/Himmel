@@ -68,7 +68,7 @@ Steps run in this canonical order; only the tokens on the pointer's
   approval requirement lives in the ruleset and GitHub enforces it at merge
   time, so a merge refused for want of an approval is the rule working — leave
   the PR open and report it. `scripts/handover/pr-merge.sh` (plain-first)
-  remains the alternative. Advisory — branch protection still applies.
+  remains the alternative outside the himmel clone. Advisory — branch protection still applies.
   Jira close at merge: pass `--jira-transition` when this PR
   completes the cited ticket (`completes-ticket: yes`); omit the flag when the
   ticket spans further PRs (`completes-ticket: no`) — never a default. It closes
