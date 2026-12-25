@@ -628,6 +628,9 @@ put scripts/x/tplesc.mjs "const t = \`a \\\`
  old words
 */
 \`"
+put scripts/x/tplline.mjs "const t = \`
+//cdn.example/old.js
+\`"
 git add -A; git commit -q -m "chore: seed"; VB=$(git rev-parse HEAD)
 rdrv() {
     mkdir -p scripts/evidence/drivers/test
@@ -743,7 +746,13 @@ pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tplesc.mjs "c
 */
 \`"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/tplesc.mjs"]'
 vcheck "V16 an escaped backtick does not turn template text into a comment" fail "changed code file scripts/x/tplesc.mjs has no # mutate: target"
-check "V17 the wide hunk setting is on" "$(git config diff.interHunkContext 10; git config --get diff.interHunkContext)" "10"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tplline.mjs "const t = \`
+//cdn.example/new.js
+\`"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/tplline.mjs"]'
+vcheck "V19 a double slash inside a template literal is not a comment" fail "changed code file scripts/x/tplline.mjs has no # mutate: target"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; rdrv '# not-shown: nothing' "$M1" '# mutate:'; pr_end; clear_stub; opened_all '["scripts/x/run.sh"]'
+vcheck "V20 an empty mutate line is refused" fail "header-invalid"
+check "V17 the wide hunk setting is on""$(git config diff.interHunkContext 10; git config --get diff.interHunkContext)" "10"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "# above
 echo one
 echo two

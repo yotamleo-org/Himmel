@@ -235,15 +235,16 @@ def code_line(path, text):
     body = re.sub(r'\s', '', text)
     if path.endswith(('.sh', '.py')):
         body = body.split('#', 1)[0]
-    elif body.startswith('//'):
-        body = ''
     return body not in BARE_WORDS
 
 
-def without_block_comments(lines):
+def without_comments(lines):
     out, start, backtick_seen = list(lines), None, False
     for i, text in enumerate(lines):
         rest = text.strip()
+        if start is None and not backtick_seen and rest.startswith('//'):
+            out[i] = ''
+            continue
         if start is None and not backtick_seen and rest.startswith('/*'):
             start, rest = i, rest[2:]
         if start is not None:
@@ -266,7 +267,7 @@ def new_code(base, head, old, path):
     if r.returncode != 0:
         raise Unreadable('decision-unreadable')
     if not path.endswith(('.sh', '.py')):
-        lines = without_block_comments(lines)
+        lines = without_comments(lines)
     return any(code_line(path, lines[i]) for i in added)
 
 
@@ -854,6 +855,8 @@ class Verifier(object):
                 hdr[k] = v
             elif v:
                 hdr.setdefault(k, []).append(v)
+            else:
+                return None, 'header-invalid'
         return hdr, None
 
     def fresh_key(self, key, ctx, res, path, blob, rid, keyf, tool, ih, plat, sandbox):
