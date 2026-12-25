@@ -129,9 +129,9 @@ if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the ta
 jq '.hooks.PostToolUse += [{"hooks": [{"type": "prompt", "prompt": "x"}]}]' "$TABLE" > "$TMP/t.json"
 if gen "$TMP/t.json" "$LIST"; then ok "a hook without a command is left alone"; else bad "a hook without a command is left alone"; fi
 
-gen "$TABLE" "$LIST" && : > "$TMP/out/idx/other.json" && : > "$TMP/out/idx/other.checks" &&
-  node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json"
-if [ -e "$TMP/out/idx/other.json" ] && [ -e "$TMP/out/idx/other.checks" ]; then ok "regeneration removes no file"; else bad "regeneration removes no file"; fi
+if gen "$TABLE" "$LIST" && : > "$TMP/out/idx/other.json" && : > "$TMP/out/idx/other.checks" &&
+  node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json" &&
+  [ -e "$TMP/out/idx/other.json" ] && [ -e "$TMP/out/idx/other.checks" ]; then ok "regeneration removes no file"; else bad "regeneration removes no file"; fi
 
 { printf '# phase 1\n\n'; cat "$LIST"; } > "$TMP/list"
 out=$(unmatched_checks "$HERE/phase" "$TMP/list")
