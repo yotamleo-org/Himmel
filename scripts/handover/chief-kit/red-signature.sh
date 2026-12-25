@@ -67,7 +67,6 @@ def compared(body):
 
 
 def sign(kind, rest, body, full):
-    # (case, fail line, compared lines); None when not all of it is there
     rows = [i for i, l in enumerate(body) if ROW.match(l) and not COUNT.match(l)]
     declared = max([int(m.group(1)) for m in map(COUNT.match, body) if m], default=0)
     cases, heads = [], []
@@ -94,7 +93,6 @@ def sign(kind, rest, body, full):
 
 
 def block(log, i):
-    # the runner indents a dump by four; an unindented line in it is another stream's and is marked
     end = i
     while end < len(log) and log[end] != '-' * 26:
         end += 1
@@ -184,7 +182,6 @@ def show(job, suites):
             continue
         digest = hashlib.sha256('\n'.join(sig[:2] + sig[2]).encode('utf-8', 'replace')).hexdigest()
         fields = [job, suite, clip(sig[0]), clip(sig[1]), '#' + digest[:12]]
-        # shown only: the line compared can be too long to reach its canary text
         named = dict.fromkeys(found for line in sig[2] for found in NAMED.findall(line))
         print('\t'.join(fields + ([clip(' + '.join(named))] if named else [])))
 
