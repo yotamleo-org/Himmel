@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+/**
+# standalone-cli: chief — makes the hook table and the pin file in the maintainer's sitting
+*/
 // Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
 // Every other byte of the table stays. Writes only where it is told to; it changes no live table.
 // CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain]; no arguments renew phase 1's stored files, --with-chain those of the chain.
