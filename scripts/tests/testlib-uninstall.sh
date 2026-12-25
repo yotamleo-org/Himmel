@@ -75,7 +75,7 @@ fail() { echo "FAIL $*"; FAILED=$((FAILED + 1)); }
 # shellcheck disable=SC1091
 . "$(dirname "$CLI")/lib/hermetic-path.sh"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node; do
+          basename dirname readlink mktemp stat uname date id find xargs jq node; do
     link_hermetic_tool "$_t" "$HBIN"
 done
 for _excluded in claude pre-commit bun crontab schtasks systemctl; do

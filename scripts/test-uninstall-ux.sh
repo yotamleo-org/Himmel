@@ -43,7 +43,7 @@ mkdir -p "$HBIN"
 # shellcheck disable=SC1091
 . "$SCRIPTS/lib/hermetic-path.sh"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node git cksum diff; do
+          basename dirname readlink mktemp stat uname date id find xargs jq node git cksum diff; do
     link_hermetic_tool "$_t" "$HBIN"
 done
 # shellcheck source=lib/host-caps.sh
