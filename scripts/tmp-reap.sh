@@ -56,10 +56,12 @@ DISK_SESSION_IDLE_MIN=1440
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
 HERE_REAP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="${TMP_REAP_REPO:-$HERE_REAP/..}"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GH_REPO GH_HOST
 PILE_MAX="${TMP_REAP_PILE_MAX:-5000}"
+case "$PILE_MAX" in *[!0-9]*|??????????*) PILE_MAX=5000 ;; esac
 STATUS_FILE="${TMP_REAP_STATUS_FILE:-$HOME/.himmel/state/tmp-reap-last.json}"
 T3_BIN="${TMP_REAP_T3_BIN:-$HOME/.t3/bin/t3}"
-USED=0; REMAINING=0; KEPT=0
+USED=0; REMAINING=0; KEPT=0; STUCK=0
 budget() { [ -z "$MAX_REAP" ] || [ "$USED" -lt "$MAX_REAP" ]; }
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW"; }
@@ -346,29 +348,29 @@ EOF
 
 TICKETS_READ=0; TICKETS_UNKNOWN=1; TICKET_REFS=""
 tickets_read() {
-    local tmo refs remote prs
+    local tmo remote prs
     TICKETS_READ=1
     tmo="$(command -v timeout)" || tmo="$HERE_REAP/lib/shims/timeout"
-    refs="$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null)" && [ -n "$refs" ] || return 0
     remote="$(GIT_TERMINAL_PROMPT=0 "$tmo" 60 git -C "$REPO" ls-remote --heads origin 2>/dev/null </dev/null)" && [ -n "$remote" ] || return 0
     prs="$(cd "$REPO" && GH_PROMPT_DISABLED=1 "$tmo" 60 gh pr list --state open --limit 1000 --json title,headRefName 2>/dev/null </dev/null)" && [ -n "$prs" ] || return 0
     printf '%s' "$prs" | jq -e 'type == "array" and length < 1000 and all(.[]; (.title | type) == "string" and (.headRefName | type) == "string")' >/dev/null 2>&1 || return 0
     prs="$(printf '%s' "$prs" | jq -r '.[] | .title, .headRefName')" || return 0
-    TICKET_REFS="$refs
-$(printf '%s\n' "$remote" | cut -f2)
+    TICKET_REFS="$(printf '%s\n' "$remote" | cut -f2)
 $prs"
     TICKETS_UNKNOWN=0
 }
 ticket_held() {
-    local rest="${1##*/}" n
+    local rest="${1##*/}" n refs
     case "$rest" in HIMMEL-[0-9]*) ;; HIMMEL-*) return 0 ;; *) return 1 ;; esac
     [ "$TICKETS_READ" = 1 ] || tickets_read
     [ "$TICKETS_UNKNOWN" = 0 ] && [ -n "$WT_PATHS" ] || return 0
+    refs="$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads refs/remotes 2>/dev/null)" && [ -n "$refs" ] || return 0
     while :; do
         case "$rest" in *HIMMEL-*) rest="${rest#*HIMMEL-}" ;; *) return 1 ;; esac
         n="${rest%%[!0-9]*}"
         [ -n "$n" ] || continue
         case "
+$refs
 $TICKET_REFS
 $WT_PATHS
 " in *[!0-9]"$n"[!0-9]*) return 0 ;; esac
@@ -512,6 +514,11 @@ for fam in $FAMILIES; do
             printf 'REAP fixture  %s: %d entr(ies), %sK; %d kept\n' "$fam" "$n" "${kb:-0}" "$kept"
         else
             fix_failed=$((fix_failed + 1))
+            while IFS= read -r d; do
+                [ -z "$d" ] || { [ ! -e "$d" ] && [ ! -L "$d" ]; } || STUCK=$((STUCK + 1))
+            done <<EOF
+$list
+EOF
             printf 'SKIP fixture  %s: rm failed for some of %d entr(ies), not counted as reaped\n' "$fam" "$n"
         fi
     else
@@ -585,9 +592,9 @@ disk_reap() {
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
         elif [ ! -e "$1" ]; then printf 'REAP temp-root %s (already gone)\n' "$1"
         elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
-        else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); fi
+        else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
     elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
-    else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
+    else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
 }
 disk_entry() {
     local idle_min="${2:-$DISK_AGE_MIN}"
@@ -645,16 +652,16 @@ while read -r tier kb kind id path; do
     fi
     if in_use "$path"; then
         printf 'SKIP %-8s %8sK %s (became active, kept)\n' "$kind" "$kb" "$path"
-        continue
+        STUCK=$((STUCK+1)); continue
     fi
     if [ "$kind" != fixture ] && ! preserve "$path" "$id"; then
         printf 'SKIP %-8s %8sK %s (preserve failed, not reaped)\n' "$kind" "$kb" "$path"
-        failed=$((failed+1)); continue
+        failed=$((failed+1)); STUCK=$((STUCK+1)); continue
     fi
     if rm -rf -- "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
-        printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1))
+        printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1)); STUCK=$((STUCK+1))
     fi
 done <<EOF
 $SORTED
@@ -676,8 +683,8 @@ if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ -d "$CLAUDE_ROOT" ]; then
 fi
 
 write_status() {
-    local prev="" drained="" now_iso left=$((KEPT + REMAINING)) before="" alert=false
-    [ -f "$STATUS_FILE" ] && before="$(jq -r '.kept + .remaining | numbers | floor' "$STATUS_FILE" 2>/dev/null)"
+    local prev="" drained="" now_iso left=$((KEPT + REMAINING + STUCK)) before="" alert=false
+    [ -f "$STATUS_FILE" ] && before="$(jq -r '.left // (.kept + .remaining) | numbers | floor' "$STATUS_FILE" 2>/dev/null)"
     if [ "$left" -gt "$PILE_MAX" ] && [ -n "$before" ] && [ "$left" -gt "$before" ]; then
         alert=true
         echo "WARN tmp-reap: $left entries left, over the limit of $PILE_MAX and more than the $before of the run before" >&2

@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/tmp-reap.sh"
 T="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/tmp-reap-shared.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
-T="$(cd "$T" && pwd -P)"
+T="$(cd "$T" && pwd -P)" || exit 1
 DK="$T/disk"; BIN="$T/bin"
 mkdir -p "$BIN" "$T/home" "$T/repo" "$T/sessions"
 export HOME="$T/home" HIMMEL_TMP_ROOT="$DK" TMP_REAP_PLATFORM=darwin TMP_REAP_REPO="$T/repo" FAKE="$T"
@@ -34,10 +34,11 @@ STUB
 cat > "$BIN/git" <<'STUB'
 #!/bin/sh
 [ "$1 $2" = "-C $FAKE/repo" ] || exit 64
+[ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-}" ] || { echo "worktree /elsewhere"; exit 0; }
 case "$3 $4" in
     "worktree list") f=worktrees ;;
     "for-each-ref "*) f=refs ;;
-    "ls-remote "*) f=remote ;;
+    "ls-remote "*) f=remote; [ ! -e "$FAKE/late" ] || cat "$FAKE/late" >> "$FAKE/refs" ;;
     *) exit 64 ;;
 esac
 [ ! -e "$FAKE/$f.fail" ] || exit 1
@@ -46,17 +47,23 @@ STUB
 cat > "$BIN/gh" <<'STUB'
 #!/bin/sh
 [ "$1 $2" = "pr list" ] || exit 64
+[ -z "${GH_REPO:-}${GH_HOST:-}" ] || { echo '[]'; exit 0; }
 [ ! -e "$FAKE/prs.fail" ] || exit 1
 cat "$FAKE/prs"
 STUB
-chmod +x "$BIN/ps" "$BIN/lsof" "$BIN/git" "$BIN/gh"
+cat > "$BIN/rm" <<'STUB'
+#!/bin/sh
+case "$*" in *run.stuck*) exit 1 ;; esac
+exec /bin/rm "$@"
+STUB
+chmod +x "$BIN/ps" "$BIN/lsof" "$BIN/git" "$BIN/gh" "$BIN/rm"
 reap() { PATH="$BIN:$PATH" bash "$SCRIPT" "$@" 2>&1; }
 
 ago() { date -v-"$1"M +%Y%m%d%H%M 2>/dev/null || date -d "$1 minutes ago" +%Y%m%d%H%M; }
 aged() { local min="$1"; shift; find "$@" -exec touch -h -t "$(ago "$min")" {} +; }
 fresh() {
     rm -rf "$DK" "$T/tmp" "$T/state"; mkdir -p "$DK" "$T/tmp"
-    rm -f "$T"/*.fail
+    rm -f "$T"/*.fail "$T/late"
     echo "sleep 120 HOME=/x" > "$T/ps.txt"
     printf 'p1\nn/usr/lib/x\n' > "$T/lsof.txt"
     printf 'worktree %s/repo\nbranch refs/heads/main\n' "$T" > "$T/worktrees"
@@ -82,6 +89,12 @@ row "1. a three-hour-old folder with a bundle is kept while its branch exists" "
 row "1. a folder with no branch, worktree or PR is listed (control)" "$out" REAP "$K-9109"
 row "1. a folder changed just now is kept (control)" "$out" KEEP "$K-2"
 check "1. a folder with an unknown name is not listed" "$(printf '%s\n' "$out" | grep -c t5-1)" 0
+for v in GH_REPO=other/repo GH_HOST=other.example GIT_DIR=/elsewhere GIT_WORK_TREE=/elsewhere GIT_COMMON_DIR=/elsewhere; do
+    out="$(export "${v?}"; reap)"
+    row "1. ${v%%=*} in the environment does not change whose PRs count" "$out" KEEP "$K-9104"
+    row "1. ... nor whose branches count" "$out" KEEP "$K-9101-kit"
+    row "1. ... and an unheld folder is still listed (control)" "$out" REAP "$K-9109"
+done
 out="$(reap --apply)"; check "1. apply rc 0" "$?" 0
 exists "1. a local branch keeps the folder and its bundle" "$DK/$K-9101-kit/work.bundle"
 exists "1. ... and a loose file with the number" "$DK/$K-9101-body.md"
@@ -97,6 +110,11 @@ absent "1. a longer number with the same start does not hold a folder" "$DK/$K-9
 absent "1. a number that only shares digits does not hold a folder" "$DK/$K-1019"
 absent "1. a folder with no branch, worktree or PR goes (control)" "$DK/$K-9109"
 absent "1. an ordinary leftover of the same age goes (control)" "$DK/chief-route.old"
+fresh; mk $K-9109 $K-9110; aged 180 "$DK"
+echo refs/heads/fix/$k-9110-late > "$T/late"
+reap --apply > /dev/null; check "1. a branch made during the run: apply rc 0" "$?" 0
+exists "1. a branch made while the remote is asked keeps the folder" "$DK/$K-9110"
+absent "1. ... and one without a branch goes (control)" "$DK/$K-9109"
 
 echo "== 2. an answer that cannot be read keeps the folder =="
 unread() {
@@ -112,7 +130,9 @@ done
 fresh; mk $K-9109 chief-route.old; aged 180 "$DK"
 echo '{"message":"no"}' > "$T/prs"; unread "prs is no list"
 echo '[{"title":"x"}]' > "$T/prs"; unread "a PR has no branch name"
-jq -cn '[range(1000) | {title: "x", headRefName: "y"}]' > "$T/prs"; unread "the PR list is cut off"
+jq -cn '[range(1000) | {title: "x", headRefName: "y"}]' > "$T/prs"
+check "2. the cut-off list has 1000 rows" "$(jq length "$T/prs")" 1000
+unread "the PR list is cut off"
 
 echo "== 3. the temp folder that T3 sessions share =="
 P=session.t3-p; Q=session.t3-q
@@ -153,7 +173,7 @@ for root in "$DK" "$T/link"; do
     exists "$w: a session folder of another kind named as TMPDIR keeps its entries (control)" "$DK/session.plain/child"
 done
 shared "$DK"; : > "$T/worktrees.fail"
-reap --apply > /dev/null
+reap --apply > /dev/null; check "3. an unreadable worktree list: apply rc 0" "$?" 0
 exists "3. an unreadable worktree list keeps the entries" "$DK/$P/old"
 
 echo "== 4. a growing pile raises the alert =="
@@ -172,6 +192,12 @@ mk run.5; aged 180 "$DK/run.5"
 pile --max-reap 0; alert "4. entries past the cap count as left" true 1
 rm -rf "$T/state"
 pile; alert "4. with no run before" false 0
+fresh; mk run.1 run.2 run.3
+pile; alert "4. at the limit again" false 0
+mk run.stuck; aged 180 "$DK/run.stuck"
+pile; alert "4. an entry that cannot be removed counts as left" true 1
+out="$(TMP_REAP_PILE_MAX=5k reap --apply)"
+check "4. a limit that is no number gives no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }

@@ -550,12 +550,15 @@ printf '%s/projlink/t3q/.git\n' "$TMP_ROOT/t3alias" > "$(git -C "$TMP_ROOT/t3oth
 mkw "$RL" t3r fix/t3r 1 "$TMP_ROOT/t3otherdisk/t3r" >/dev/null || exit 1
 mkw "$RL" t3k fix/t3k 1 "$TMP_ROOT/t3codeother/t3k" >/dev/null || exit 1
 ln -s "$TMP_ROOT/t3codeother" "$TMP_ROOT/t3codedisk/projlink"
+mkw "$RL" t3w fix/t3w 1 "$TMP_ROOT/t3single" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3single" "$TMP_ROOT/t3disk/treelink"
 out=$(HOME="$LH" T3CODE_HOME="$TMP_ROOT/t3linkcode" RUN_REPO="$RL" run_wt prune)
 expect "11433b6: a T3 tree listed through a second link to the root is a T3 worktree" "$out" row_has "$out" "fix/t3s .*T3 worktree"
 expect "11433b7: a T3 tree under a project folder linked out of the root stays a T3 worktree" "$out" row_has "$out" "fix/t3p .*T3 worktree"
 expect "11433b8: the same tree listed through a second link to the root is a T3 worktree" "$out" row_has "$out" "fix/t3q .*T3 worktree"
 expect "13265a: a T3 tree listed by the real path of a linked project folder is a T3 worktree" "$out" row_has "$out" "fix/t3r .*T3 worktree"
 expect "13265b: the same under T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3k .*T3 worktree"
+expect "13265c: a tree that a link in ~/.t3/worktrees names directly is a T3 worktree" "$out" row_has "$out" "fix/t3w .*T3 worktree"
 expect "11433b3: a T3 tree listed by the real path of a linked ~/.t3/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3l .*T3 worktree"
 expect "11433b4: a T3 tree listed by the real path of a linked T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3c .*T3 worktree"
 expect_not "11433b5 control: a tree outside every T3 root is not a T3 worktree" "$out" row_has "$out" "nott3.*T3 worktree"

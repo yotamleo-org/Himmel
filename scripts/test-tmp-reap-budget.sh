@@ -10,7 +10,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${TMP_REAP_UNDER_TEST:-$HERE/tmp-reap.sh}"
 T="$(mktemp -d "${TMPDIR:?}/tmp-reap-budget.XXXXXX")" || exit 1
-T="$(cd "$T" && pwd -P)"
+T="$(cd "$T" && pwd -P)" || exit 1
 D_PIDS=""
 # shellcheck disable=SC2154
 trap 'for p in $D_PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$T"' EXIT

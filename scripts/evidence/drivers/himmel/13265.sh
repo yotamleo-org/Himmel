@@ -14,8 +14,8 @@ real="$(cd "$tmp" && pwd -P)" || fail "the scratch folder cannot be entered"
 tmp="$real"
 disk="$tmp/disk"; main="$tmp/main"
 project=HIMMEL # env-literal-ok: the cleanup under test matches this folder prefix
-mkdir -p "$disk/$project-9001" "$disk/$project-9002" "$tmp/empty" "$tmp/home" "$tmp/bin"
-echo work > "$disk/$project-9001/work.bundle"
+mkdir -p "$disk/$project-9001" "$disk/$project-9002" "$tmp/empty" "$tmp/home" "$tmp/bin" || fail "the fixture folders could not be made"
+echo work > "$disk/$project-9001/work.bundle" || fail "the fixture bundle could not be written"
 
 git init -q "$main" || fail "the fixture repository could not be made"
 git -C "$main" -c user.email=fixture -c user.name=fixture -c commit.gpgsign=false commit -q --allow-empty -m x || fail "the fixture commit failed"

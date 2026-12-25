@@ -297,12 +297,12 @@ t3_tree() {
     real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
     for path in "$1" "$real"; do
         while [ "${path%/*}" != "$path" ]; do
-            path="${path%/*}"
-            [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
-            [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
             for link in "${links[@]}"; do
                 [ -L "$link" ] && [ "$path" -ef "$link" ] && return 0
             done
+            path="${path%/*}"
+            [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
+            [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
         done
     done
     return 1
