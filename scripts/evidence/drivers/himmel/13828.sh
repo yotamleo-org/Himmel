@@ -2,6 +2,7 @@
 # evidence: The chief role check allows a harmless command when an outside program or a temporary file fails, and still refuses a chief-only one.
 # verify: fix
 # mutate: scripts/hooks/guard-chief-ctl-role.sh::parts=($input)
+# not-shown: the random refusal under load, which could not be made to happen again (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
