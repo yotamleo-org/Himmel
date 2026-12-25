@@ -3051,10 +3051,12 @@ def main():
             die('%s already exists in the bucket; refusing to overwrite a live worker doc' % (l['stem'] + '.md'))
         launchers[l['label']] = handover_path('launcher', a.bucket, l['label'])
         archived = os.path.join(glob.escape(archive), '*', glob.escape('launch-%s.sh' % l['label']))
-        found = [launchers[l['label']]] if os.path.exists(launchers[l['label']]) else glob.glob(archived)
+        found = [launchers[l['label']]] if os.path.lexists(launchers[l['label']]) else glob.glob(archived)
         if found:
             die('%s already exists; refusing to overwrite a launcher' % found[0])
         folder = os.path.dirname(launchers[l['label']])
+        if os.path.realpath(folder) != os.path.join(os.path.realpath(a.bucket), os.path.relpath(folder, a.bucket)):
+            die('launcher folder %s is a symlink or lies outside the bucket; no brief written' % folder)
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
@@ -3146,7 +3148,7 @@ def main():
             arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
         for l in workers:
-            print('launch with: bash %s' % launchers[l['label']])
+            print('launch with: bash %s' % shlex.quote(launchers[l['label']]))
         print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote(launchers[l['label']]) for l in workers)))
 
 
