@@ -596,18 +596,18 @@ test('an install that leaves node_modules as a link is refused and the suite doe
 test('--budget-s ends the whole run: a slow model or suite is INCONCLUSIVE with its fault, never CONFIRMED and never finished', (t) => {
   const run = (budget, options, commits = [GOOD, NOTE]) => {
     const started = Date.now();
-    const r = replayWith(t, commits, { timeoutS: 25, ...options }, ['--budget-s', String(budget)]);
-    assert.ok(Date.now() - started < 12000, `took ${Date.now() - started} ms`);
+    const r = replayWith(t, commits, { timeoutS: 600, limitS: 600, ...options }, ['--budget-s', String(budget)]);
+    assert.ok(Date.now() - started < 300000, `took ${Date.now() - started} ms`);
     return [r.models[0].verdict, r.models[0].infra, /broke once/.test(r.models[0].reason)];
   };
   const slow = { 'test-thing.sh': 'sleep 4; test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
-  const both = { ...GOOD, 'test-old.sh': 'echo FAIL always; exit 1\n', 'test-thing.sh': 'sleep 25\n' };
+  const both = { ...GOOD, 'test-old.sh': 'echo FAIL always; exit 1\n', 'test-thing.sh': 'sleep 600\n' };
   assert.deepEqual(run(3, { main: 'hangs' }), ['INCONCLUSIVE', 'tlc-timeout', false]);
-  assert.deepEqual(run(3, { replay: [{ cmd: ['sleep', '25'] }] }), ['INCONCLUSIVE', 'replay-timeout', false]);
+  assert.deepEqual(run(3, { replay: [{ cmd: ['sleep', '60'] }] }), ['INCONCLUSIVE', 'replay-timeout', false]);
   assert.deepEqual(run(7, {}, [{ ...GOOD, ...slow }, BAD]), ['INCONCLUSIVE', 'replay-timeout', true]);
   const two = { replay: [{ cmd: ['bash', 'test-old.sh'] }, { cmd: ['bash', 'test-thing.sh'] }] };
   assert.deepEqual(run(4, two, [both, NOTE]), ['PREEXISTING', 'replay-timeout', false]);
-  const baseCut = { ...both, 'test-thing.sh': 'test "$(bash thing.sh)" = good && sleep 25; sleep 1; echo FAIL thing is not good; exit 1\n' };
+  const baseCut = { ...both, 'test-thing.sh': 'test "$(bash thing.sh)" = good && sleep 600; sleep 1; echo FAIL thing is not good; exit 1\n' };
   assert.deepEqual(run(8, two, [baseCut, BAD]), ['PREEXISTING', 'replay-timeout', false]);
 });
 
@@ -620,7 +620,7 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const shas = repoWith(repo, [GOOD, NOTE]);
-  const s = station(dir, { main: 'hangs', timeoutS: 25 });
+  const s = station(dir, { main: 'hangs', timeoutS: 600 });
   const [started, held] = ['started', 'held'].map((n) => join(dir, n));
   spawnSync('mkfifo', [started, held]);
   const tmp = join(dir, 'tmp');

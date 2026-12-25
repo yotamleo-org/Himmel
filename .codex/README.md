@@ -50,8 +50,10 @@ full compat matrix.
   named guardrail with the hook JSON on **stdin** (inherited untouched) and, when
   it exits 2 (block), re-emits the block as Codex's JSON
   `permissionDecision:"deny"` with the guardrail's stderr as the reason, exiting
-  0. All other outcomes pass through (stdout decisions forwarded, exit code
-  propagated). This keeps the guardrails single-sourced: they run verbatim under
+  0. Before a tool call or a permission request, any exit code other than 0 and 2
+  is a refusal as well, and its reason names the guardrail;
+  `auto-arm-on-cap.sh` and `guard-worker-context-handoff.sh` are excepted. An
+  exit 0 lets the call run, unless stdout holds a JSON deny. This keeps the guardrails single-sourced: they run verbatim under
   Claude Code, which never invokes the adapter.
 
 ## Setup modes

@@ -32,6 +32,7 @@ export JIRA_PROJECTS=HIMMEL,QQQ,ZZZ JIRA_PROJECT_KEY=HIMMEL
 export UNGUARDED_LAUNCH_OK=1
 unset BRIEF_LINT_TEST_ENVLOG
 unset CLAUDE_GLM_CONFIG_DIR
+unset WORKER_SESSION_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
 WORKER="$HERE/headed-arm-worker.sh"

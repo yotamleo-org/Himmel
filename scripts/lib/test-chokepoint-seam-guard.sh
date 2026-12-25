@@ -348,6 +348,13 @@ assert_eq "G19c no ancestor, no marker (CI), a seam set -> ALLOW" "0" "$(gate "$
 Q13="$TMP/gproc13"; mkorphan "$Q13" PATH=/bin HIMMEL_CONSOLE_LEG=1
 assert_eq "G19d HIMMEL_CONSOLE_LEG alone is a marker -> 96 with a seam set" "96" "$(gate "$Q13" "$MOG" ARMAUTOMERGE=1)"
 assert_eq "G19e a seam set to the EMPTY string is still set -> 96" "96" "$(gate "$Q11" "$GO" HIMMEL_CONSOLE_LEG=)"
+Q16="$TMP/gproc16"; mkorphan "$Q16" PATH=/bin HIMMEL_CONSOLE_LEG=t3
+Q17="$TMP/gproc17"; mkorphan "$Q17" PATH=/bin
+for key in "$GO" "$MOG" scripts/handover/merge-fork-pr.sh scripts/handover/chief-kit/worker-token.sh; do
+    assert_eq "G19f a Codex thread with the T3 worker mark is refused by ${key##*/} -> 96" "96" "$(gate "$Q16" "$key" HIMMEL_CONSOLE_LEG=t3)"
+    assert_eq "G19g a Codex thread with no mark (a chief) passes the guard of ${key##*/} -> ALLOW" "0" "$(gate "$Q17" "$key")"
+done
+assert_eq "G19h the mark alone does not close a script that does not register it -> ALLOW" "0" "$(gate "$Q16" scripts/t3/t3-send.sh HIMMEL_CONSOLE_LEG=t3)"
 
 UP=scripts/lib/usage-preflight.sh
 up_rcs=""
