@@ -29,7 +29,7 @@ export type State = { open: Open | null; closedAt: number | null; at?: number };
 export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
 export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
-export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
+export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; carriedUnread?: boolean; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
 export type WaitingSnap = { kind: string; ticket: string | null; title: string; chief: string; since: string | null };
 export type Pr = { number: number; mergedAt: string; [k: string]: unknown };
 
@@ -274,7 +274,9 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const obs: Obs = { now: t.now, locks, lastEnd: ends.length ? Math.max(...ends) : null, chiefLiveAt: live.length ? Math.min(...live) : null };
   const prs = await t.merged(state0.open?.opened ?? t.now - 3 * DAY, t.now + MIN);
   const live0 = await t.boards?.(locks, spans);
-  const rows0 = rowsOf(live0?.boards ?? [], [], await t.t3?.());
+  const cutDue = step(state0, obs, o, offsetMin).closed?.why === "cut";
+  const tree = cutDue && prs !== null ? await t.t3?.() : undefined;
+  const rows0 = rowsOf(live0?.boards ?? [], [], tree);
   const carried = rows0.running.map((r): Carried => ({ ticket: r.ticket, title: r.title, stage: r.stage, pr: r.pr, url: r.url }));
   const waiting = rows0.waiting.map((w): WaitingSnap => ({ kind: w.kind, ticket: w.ticket, title: w.title, chief: w.chief, since: w.since }));
   return withLock(t.file, () => {
@@ -283,11 +285,11 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
     if (st.at !== undefined && t.now < st.at) return { state: st, spans: credited, locks, offsetMin, closed };
     for (let i = 0; i < 8; i++) {
       const r = step(st, obs, o, offsetMin);
-      if (r.closed && prs === null) return { state: st, spans: credited, locks, offsetMin, closed };
+      if (r.closed && (prs === null || (r.closed.why === "cut" && !cutDue))) return { state: st, spans: credited, locks, offsetMin, closed };
       st = r.state;
       if (!r.closed) break;
       const off = (r.closed.zone[0] === "-" ? -1 : 1) * (Number(r.closed.zone.slice(1, 3)) * 60 + Number(r.closed.zone.slice(4, 6)));
-      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...chiefsOf(credited, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
+      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...(r.closed.why === "cut" && tree === null ? { carriedUnread: true } : {}), ...chiefsOf(credited, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
       appendRow(t.file, full);
       closed.push(full);
     }
@@ -336,6 +338,7 @@ export type View = {
   waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null; url?: string | null }[]; carried: Carried[]; gap: Gap[];
   owedUnread?: string | null;
   t3Unread?: boolean;
+  carriedUnread?: boolean;
   t3At?: number;
   pager: { prev: string | null; next: string | null };
   last: { id: string; name: string; opened: string; closed: string; chiefs: number; shipped: number | null } | null;
@@ -432,7 +435,7 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
     if (!r) return empty;
     const sh = shipped(Date.parse(r.opened), Date.parse(r.closed), r.chiefs);
     return { ...empty, state: "none", shift: { id: r.id, name: r.name, opened: r.opened, closed: r.closed, why: r.why, zone: r.zone, nextCut: null, minutes: Math.round((Date.parse(r.closed) - Date.parse(r.opened)) / MIN) },
-      chiefs: r.chiefs, buckets: r.buckets, gap: r.gap, shipped: sh, carried: r.carried ?? [], waiting: [], pager: pager(r.id) };
+      chiefs: r.chiefs, buckets: r.buckets, gap: r.gap, shipped: sh, carried: r.carried ?? [], carriedUnread: r.carriedUnread, waiting: [], pager: pager(r.id) };
   }
   const lastRow = closedRows.at(-1);
   const last = lastRow ? { id: lastRow.id, name: lastRow.name, opened: lastRow.opened, closed: lastRow.closed, chiefs: lastRow.chiefs.length, shipped: lastRow.shipped ?? (lastRow.chiefs.length ? new Set(lastRow.chiefs.flatMap((c) => c.prs)).size : null) } : null;
