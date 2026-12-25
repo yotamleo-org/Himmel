@@ -106,13 +106,34 @@ aren't trusted/loaded. Re-check §3/§4.
 Hooks can only judge the command text they see. To stop
 `danger-full-access`, `approval_policy = "never"` and disabled hooks no matter
 how Codex is launched, install himmel's `requirements.toml`. It applies to every
-Codex run on the host, T3 Code full-access threads included, and moves
-`codex exec` from `never` to `on-request`, so test your lanes before installing.
+Codex run on the host and moves `codex exec` from `never` to `on-request`, so test
+your lanes before installing. A full-access Codex thread in T3 Code no longer
+starts with it: switch those threads to a narrower access mode first.
 If `/etc/codex/requirements.toml` already exists, merge by hand. From the repo root:
 
 ```bash
 sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
 ```
+
+`scripts/machine-setup/macos.sh` and `ubuntu.sh` report whether the floor is
+installed and print that command; neither runs `sudo` or writes `/etc/codex`.
+After you install it, prove it holds on this host, on macOS (seatbelt) and Linux
+(bwrap) alike:
+
+```bash
+bash scripts/codex/verify-codex-floor-live.sh
+```
+
+That runs the real `codex` under a throwaway `HOME` and asks for
+`danger-full-access` through a variable, `eval`, an absolute path and an `env`
+wrapper, and for hooks off. It also checks that `workspace-write` still writes in
+its workdir and `read-only` still refuses. It makes no model request. The
+approval policy is not probed. A file that differs from himmel's, as a hand
+merge does, gets a warning and the rows decide. It exits 0 only when every row
+holds, 1 on an escape, hooks off, a broken normal sandbox or a floor that is
+missing or unreadable, and 3 when nothing was proved (no `codex`, no scratch
+directory, or a row did not run and none failed), so a host that cannot be
+probed never reads as passing.
 
 Details and limits:
 [`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).

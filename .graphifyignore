@@ -7,3 +7,5 @@ archive/voice/
 scripts/eval/lane-quality/tasks/*/hidden/
 # graphify drops this page by its name as a possible credential store, so it can never be extracted.
 docs/internals/secrets.md
+# Skill pages under .agents/skills/: pointer stubs written by scripts/agents-md/skills.mjs, plus the hand-written pr-check and guard-fp-eval.
+.agents/skills/*/SKILL.md

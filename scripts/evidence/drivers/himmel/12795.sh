@@ -39,7 +39,9 @@ preflight() {
 rc=0
 out=$(preflight) || rc=$?
 [[ $rc == 2 && $out == *"matches author family"* ]] || fail "same-family default"
-jq -ce '{models: ([.lanes[] | select(.provider == "anthropic") | .models[] | {key: ("anthropic/" + .id), value: {denied_kinds: ["judge"]}}] | from_entries), judge_fallback: {order: [{provider: "openai", model: "gpt-6.3-astra"}], allow_same_family_fallback: true}}' "$root/scripts/lanes/lanes.json" > "$policy" || fail "no policy fixture"
+opus=$(bash "$root/scripts/lib/supported-models.sh" list --family opus) && [ -n "$opus" ] || fail "setup: the model list names no Opus"
+jq -Rn '{models:([inputs|{key:("anthropic/"+.),value:{denied_kinds:["judge"]}}]|from_entries),
+    judge_fallback:{order:[{provider:"openai",model:"gpt-6.3-astra"}],allow_same_family_fallback:true}}' <<<"$opus" > "$policy"
 rc=0
 out=$(preflight) || rc=$?
 [[ $rc == 2 && $out == *"provenance"* ]] || fail "unmarked route was accepted"

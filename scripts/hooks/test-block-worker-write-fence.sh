@@ -63,11 +63,25 @@ assert_rc "off-lane mcp tool"            0 "$(run_case '{"tool_name":"mcp__plugi
 assert_rc "anthropic-url non-glm"        0 "$(run_case "$(j_bash 'git push')" "ANTHROPIC_BASE_URL=https://api.anthropic.com")"
 assert_rc "glm url alone is not a worker lane" 0 "$(run_case "$(j_bash 'git config --get remote.origin.url')" "ANTHROPIC_BASE_URL=$GLM_URL")"
 
+assert_rc "mark of a T3 worker instance: origin/main repoint" 2 "$(run_case "$(j_bash 'git update-ref refs/remotes/origin/main HEAD')" HIMMEL_CONSOLE_LEG=t3)"
+step0="$(sed -n '/^ *if mb=/,/^ *fi$/p' "$(dirname "$HOOK")/../cr/pr-check-ref/10-step0.md")"
+assert_rc "mark of a T3 worker instance: the documented himmel-lane check of /pr-check step 0 is one command" 1 "$(printf '%s\n' "$step0" | grep -c 'git merge-base HEAD')"
+assert_rc "mark of a T3 worker instance: that check is allowed" 0 "$(run_case "$(j_bash "$step0")" HIMMEL_CONSOLE_LEG=t3)"
+assert_rc "no mark (a chief instance): the same command" 0 "$(run_case "$(j_bash 'git update-ref refs/remotes/origin/main HEAD')")"
+
 HOOKS_JSON="$(cd "$(dirname "$HOOK")/../.." && pwd -P)/marketplace/plugins/himmel-ops/hooks/hooks.json"
 REG_CMDS=$(jq -r '.. | .command? // empty' "$HOOKS_JSON")
 # shellcheck disable=SC2016  # literal unexpanded $CLAUDE_PROJECT_DIR is the registered command text
 if grep -q -F -e '--fail-closed-when "HIMMEL_WORKER=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh"' <<< "$REG_CMDS"; then REG_RC=0; else REG_RC=1; fi
 assert_rc "hooks.json registers the fence fail-closed on HIMMEL_WORKER=1" 0 "$REG_RC"
+FENCE_CMD="$(grep -F 'block-worker-write-fence.sh' <<< "$REG_CMDS")"
+run_registered() {
+    j_bash ls | env -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG CLAUDE_PLUGIN_ROOT="${HOOKS_JSON%/hooks/hooks.json}" \
+        CLAUDE_PROJECT_DIR="$ANCHOR_REPO" HIMMEL_REPO="$ANCHOR_REPO" "$1" bash -c "$FENCE_CMD" >/dev/null 2>&1
+    echo "$?"
+}
+assert_rc "registered fence, project without the script (the vault), T3 worker mark: allowed" 0 "$(run_registered HIMMEL_CONSOLE_LEG=t3)"
+assert_rc "registered fence, project without the script, HIMMEL_WORKER=1: refused" 2 "$(run_registered HIMMEL_WORKER=1)"
 
 assert_rc "worker config --get url (pinned overmatch)" 2 "$(run_case "$(j_bash 'git config --get remote.origin.url')" "HIMMEL_WORKER=1")"
 assert_rc "worker config pushInsteadOf set"   2 "$(run_case "$(j_bash 'git config url.https://github.com/.pushInsteadOf git@github.com:')" "HIMMEL_WORKER=1")"
@@ -723,7 +737,7 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-EXPECTED_CASES=259
+EXPECTED_CASES=265
 if [ "$CASES" -ne "$EXPECTED_CASES" ]; then
     echo "CASE-COUNT MISMATCH — ran $CASES, expected $EXPECTED_CASES"
     exit 1

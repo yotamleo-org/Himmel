@@ -25,9 +25,8 @@ launch() {
 
 why='the diff touches the CR scorer and needs the deeper model'
 while read -r kind profile; do
-    route=$(node "$root/scripts/lanes/route.mjs" ask --kind "$kind" --no-lanes </dev/null) || fail "no route for $kind"
-    model=$(jq -er .model <<<"$route") || fail "the $kind route names no model"
-    effort=$(jq -er .effort <<<"$route") || fail "the $kind route names no effort"
+    read -r model effort < <(node "$root/scripts/lanes/route.mjs" ask --kind "$kind" --no-lanes | jq -r 'select((.model // "") != "" and (.effort // "") != "") | "\(.model) \(.effort)"')
+    [ -n "${effort:-}" ] || fail "the router names no model and effort for $kind"
     for inst in claudeAgent ''; do
         launch "$kind" "$inst" "$model" "$effort" "$why"
         [ "$rc" = 2 ] || fail "$kind on ${inst:-no instance} was not refused (exit $rc)"

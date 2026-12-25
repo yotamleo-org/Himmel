@@ -214,8 +214,8 @@ SHIM=""
 echo "== I4: refusals change nothing =="
 plant
 before="$(snapshot)"
-OUT="$(env HOME=/ HIMMEL_TMP_ROOT="$T/tmp" bash "$SCRIPT" 2>&1)"; RC=$?
-check "I4 HOME=/ (not owned by the running user) exits 2" "$RC" 2
+OUT="$(env HOME=/usr HIMMEL_TMP_ROOT="$T/tmp" bash "$SCRIPT" 2>&1)"; RC=$?
+check "I4 HOME=/usr (not owned by the running user) exits 2" "$RC" 2
 OUT="$(env -u HOME HIMMEL_TMP_ROOT="$T/tmp" bash "$SCRIPT" 2>&1)"; RC=$?
 check "I4 HOME unset exits 2" "$RC" 2
 OUT="$(env HOME="$T/no-such-dir" HIMMEL_TMP_ROOT="$T/tmp" bash "$SCRIPT" 2>&1)"; RC=$?

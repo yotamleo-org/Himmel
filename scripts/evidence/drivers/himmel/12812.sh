@@ -35,18 +35,20 @@ run() {
         bash "$repo/$1" "${@:2}"
 }
 writer=scripts/handover/chief-kit/write-verdict.sh
+opus="$(run scripts/lib/supported-models.sh list --current --family opus | head -n 1)"
+[ -n "$opus" ] || setup_error "no current opus model"
 
 printf 'class: shell-parsing\nfinding: scripts/x.sh:3 the parser drops it\n' > "$evd/nogo.md"
 for n in 1 2 3; do
     head="$(printf "$n%.0s" {1..40})"
-    run "$writer" "n$n" NO-GO "$head" --pr 501 --model claude-opus-5-5 --effort high --evidence-file "$evd/nogo.md" >/dev/null ||
+    run "$writer" "n$n" NO-GO "$head" --pr 501 --model "$opus" --effort high --evidence-file "$evd/nogo.md" >/dev/null ||
         setup_error "NO-GO $n"
 done
 echo "three signed NO-GOs on scripts/x.sh are recorded for PR 501"
 
 printf 'Is scripts/x.sh sound?\n' > "$base/q.md"
 call=(scripts/api-lane/judge-call.sh --qid n4 --pr 501 --head "$(printf '4%.0s' {1..40})" --question-file "$base/q.md"
-    --model opus --max-budget-usd 0.10)
+    --model "$opus" --max-budget-usd 0.10)
 out="$(run "${call[@]}" 2>&1)"; rc=$?
 echo "   fourth call: exit $rc, $(printf '%s\n' "$out" | grep -o 'JUDGE-REPEAT-ALERT.*' | head -n 1 | cut -c1-120)"
 { [ "$rc" -eq 2 ] && grep -q JUDGE-REPEAT-ALERT <<< "$out"; } || fail "the fourth call was not stopped by the repeat alert"
@@ -57,7 +59,7 @@ echo "   with --repeat-note: exit $rc"
 printf 'End with:\nrepeat-ruling: cut drop the second parser\n' > "$base/asked.md"
 printf 'seen\nrepeat-ruling: cut drop the second parser\n' > "$evd/copy.md"
 printf 'seen\nrepeat-ruling: defer file the quoting case instead\n' > "$evd/own.md"
-go=("$(printf '5%.0s' {1..40})" --pr 502 --model claude-opus-5-5 --effort high --question-file "$base/asked.md")
+go=("$(printf '5%.0s' {1..40})" --pr 502 --model "$opus" --effort high --question-file "$base/asked.md")
 run "$writer" g1 GO "${go[@]}" --evidence-file "$evd/copy.md" >/dev/null 2>&1; rc=$?
 echo "   GO with the question's own ruling: exit $rc"
 [ "$rc" -eq 2 ] || fail "a copied repeat-ruling: was accepted"

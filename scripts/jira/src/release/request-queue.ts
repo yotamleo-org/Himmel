@@ -4,7 +4,7 @@ import { appendChain, readChain, writeSigned, type Chain } from './ledger.js';
 import { scopeOk, terminalOf } from './reducer.js';
 import { asksOperator, type TicketFacts } from './operator-work.js';
 import type { IssueSnap, Lease, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
-import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, pending, stranded, withdrawLocked } from './operator-acts.js';
+import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, lastPhases, pending, stranded, withdrawLocked } from './operator-acts.js';
 import { type Ctx, f, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
 
 const sameMove = (a: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>, b: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>): boolean =>
@@ -15,8 +15,9 @@ const refuseRm = (ctx: Ctx): void => {
 };
 
 function activeFor(ctx: Ctx, l: Loaded, o: Pick<RequestRow, 'key' | 'verb' | 'from_v' | 'to_v'>): RequestRow[] {
+  const phases = lastPhases(l);
   const active = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-    .filter((r) => r.key === o.key && (pending(r) || stranded(l, r)));
+    .filter((r) => r.key === o.key && (pending(r) || stranded(r, phases)));
   const claimed = active.find((r) => r.state.startsWith('claimed:'));
   if (claimed) throw new Error(`release request: ${claimed.req} on ${o.key} is claimed; ask again after the run`);
   const other = active.find((r) => !sameMove(r, o));
@@ -161,8 +162,9 @@ export function requestWithWords(ctx: Ctx, row: Omit<RequestRow, 'req' | 'ts' | 
   operatorFence(ctx);
   return locked(ctx, (l) => {
     if (((row.evidence ?? {}) as Record<string, unknown>).chief_placement !== undefined) activeFor(ctx, l, row);
+    const phases = lastPhases(l);
     const dup = [...latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).values()]
-      .find((r) => (pending(r) || stranded(l, r)) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
+      .find((r) => (pending(r) || stranded(r, phases)) && r.key === row.key && r.verb === row.verb && r.from_v === row.from_v && r.to_v === row.to_v);
     const withdrawn = dup && citedOperator(dup) === undefined
       ? withdrawLocked(ctx, l, { req: dup.req, reason: `refiled citing the operator's words (${operator.id})`, by: operator.id })
       : null;
@@ -403,7 +405,8 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
 }
 
 export function voidedRequests(l: Loaded): RequestRow[] {
-  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(l, q));
+  const phases = lastPhases(l);
+  return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(q, phases));
 }
 
 export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {
