@@ -168,10 +168,11 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 	if o.Project == "" && o.Home != "" {
 		base := filepath.Join(o.Home, ".himmel")
 		if _, err := os.Lstat(filepath.Join(base, "installed")); err == nil {
-			runtime, err := filepath.EvalSymlinks(filepath.Join(base, "runtime", "current"))
+			program, err := filepath.EvalSymlinks(filepath.Join(base, "runtime", "active"))
 			if err != nil {
 				return o, err
 			}
+			runtime := filepath.Dir(program)
 			o.Project = runtime
 			o.Config.Project = valueOf(env, "CLAUDE_PROJECT_DIR")
 			if o.Config.Project == "" {
@@ -181,7 +182,7 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 				}
 			}
 			// runtime is resolved, so resolve base too: a home may hold a symlink.
-			if real, err := filepath.EvalSymlinks(base); err == nil && filepath.Dir(runtime) == filepath.Join(real, "runtime") {
+			if real, err := filepath.EvalSymlinks(base); err == nil && filepath.Dir(runtime) == filepath.Join(real, "runtime", "store") {
 				o.ReleaseHome = real
 			}
 			if o.LauncherPath == "" {

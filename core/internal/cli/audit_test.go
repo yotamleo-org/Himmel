@@ -49,7 +49,8 @@ func TestBinaryAudit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(install, "runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(root, filepath.Join(install, "runtime", "current")); err != nil {
+	write(filepath.Join(root, "himmel"), "program")
+	if err := os.Symlink(filepath.Join(root, "himmel"), filepath.Join(install, "runtime", "active")); err != nil {
 		t.Fatal(err)
 	}
 	id := filepath.Join(root, ".git", "himmel", "project-id")
@@ -209,9 +210,10 @@ func TestBinaryAudit(t *testing.T) {
 	}
 
 	next()
-	current := filepath.Join(install, "runtime", "current")
-	remove(current)
-	release := filepath.Join(install, "runtime", "v1")
+	active := filepath.Join(install, "runtime", "active")
+	remove(active)
+	release := filepath.Join(install, "runtime", "store", "v1")
+	write(filepath.Join(release, "himmel"), "program")
 	files := map[string]string{}
 	publish := func(base, rel, body string) {
 		write(filepath.Join(base, rel), body)
@@ -231,7 +233,7 @@ func TestBinaryAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(filepath.Join(release, "manifest.json"), string(manifest))
-	if err := os.Symlink(release, current); err != nil {
+	if err := os.Symlink(filepath.Join(release, "himmel"), active); err != nil {
 		t.Fatal(err)
 	}
 	check("adopter default off", "claude", pre, payload("Bash", "ls"), 0, "")
