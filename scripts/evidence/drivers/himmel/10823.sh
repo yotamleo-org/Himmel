@@ -12,20 +12,21 @@ kit="$root/scripts/handover/chief-kit"
 w="$(mktemp -d "${TMPDIR:?}/ev-10823.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/state" "$w/handover"
-export HOME="$w/home" TICK_STATE_DIR="$w/state" JIRA_PROJECT_KEY=DEMO
+export HOME="$w/home" TICK_STATE_DIR="$w/state"
+h="$w/handover"
 
 printf '%s\n' '## Open operator items' '' \
     '<What only the operator can do: a merge, a credential, a dashboard flip.>' \
     '- approve the held spend' \
-    '- <https://example.invalid/approve>' > "$w/handover/chief-HANDOFF.md"
-printf '## Live state\n' > "$w/handover/chief.md"
+    '- <https://example.invalid/approve>' > "$h/c-HANDOFF.md"
+printf '## Live state\n' > "$h/c.md"
 
-python3 -B - "$kit" "$w/handover" <<'PY' || fail "the owed list is wrong"
+python3 -B - "$kit" "$h" <<'PY' || fail "the owed list is wrong"
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location('tracker', sys.argv[1] + '/tracker.py')
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
 t.round_status_all = lambda _: {'cap': 3, 'classes': [], 'keys': {}}
-items, _, _, chief, _ = t.operator_owed(sys.argv[2], sys.argv[2] + '/chief.md', 'v1', {}, {})
+items, _, _, chief, _ = t.operator_owed(sys.argv[2], sys.argv[2] + '/c.md', 'v1', {}, {})
 got = [r[2] for r in items + chief if r[0] == 'handoff']
 print('listed as owed:', got)
 sys.exit(0 if got == ['- approve the held spend', '- <https://example.invalid/approve>'] else 1)
