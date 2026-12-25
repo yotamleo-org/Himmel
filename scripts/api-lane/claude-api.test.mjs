@@ -866,6 +866,7 @@ test('a sender that is only under $HOME/.bun/bin is found from a timer job\'s sh
   const log = join(op.f.dir, 'own.log');
   writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\nenv > '${log}.env'\n`, { mode: 0o700 });
   const path = process.env.PATH.split(':').filter((d) => d && !existsSync(join(d, 'bun'))).join(':');
+  assert.notEqual(spawnSync('/bin/bash', ['-c', 'command -v bun'], { env: { PATH: path } }).status, 0);
   const r = op.go({ PATH: path });
   assert.deepEqual(op.undelivered(), []);
   assert.match(readFileSync(`${log}.env`, 'utf8'), /^PATH=/m);
