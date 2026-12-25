@@ -220,6 +220,7 @@ boat_grant() {
     reason="$(boat_plan_fits paid100 "$limits")" || { echo "$reason"; return 4; }
     caps="$(boat_plan_limits paid100 "$(boat_limits_set paid100)")" || { echo missing-counter; return 4; }
     wallet="$(boat_oc1 paid100 | jq -e .wallet_dollars)" || { echo missing-counter; return 4; }
+    if reason="$(boat_start_gates_missing paid100)"; then echo "gate $reason is not yes"; return 4; fi
     open="$(boat_granted "$id" | jq -ce --argjson seen "$seen" '. + $seen | unique_by(.id)' 2>/dev/null)" || { echo "the record of granted starts is unreadable" >&2; echo missing-counter; return 4; }
     for field in planIncluded.periodEnd subscriptionCurrentPeriodEnd; do
         at="$(boat_epoch "$(jq -r --arg f "$field" 'getpath($f | split(".")) // ""' <<<"$limits" 2>/dev/null)")" || { echo "Boat's limits lack $field" >&2; echo missing-counter; return 4; }

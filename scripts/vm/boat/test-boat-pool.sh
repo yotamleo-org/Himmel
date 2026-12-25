@@ -1030,6 +1030,16 @@ a word as the balance|.wallet_dollars = "none"
 a balance below zero|.wallet_dollars = -0.01
 ROWS
     check "b5: Boat got no call" no_calls
+
+    paid100_case b5-grant
+    record y-oc6 '.limits_set = "B" | .date = "2026-12-19T11:30:00Z"'
+    row="$(
+        . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
+        export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
+        boat_grant start "$(cat "$F/limits.json")" 3600 slot-1
+    )"
+    check "b5: a new oc6 right before the grant: it asks for a new oc1" test "$row" = "gate oc1 is not yes"
+    check "b5: a new oc6 right before the grant: no start is recorded" test ! -e "$CASE/granted.json"
 }
 
 paid100_answers() {
