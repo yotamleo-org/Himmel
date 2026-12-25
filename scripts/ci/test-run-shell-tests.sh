@@ -178,12 +178,13 @@ sbnf=$(mktemp -d "${TMPDIR:-.}/rst-casenf.XXXXXX") || { fail "NF: mktemp failed"
 if [ -n "$sbnf" ]; then
 printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\nif [ ! -e "$0.ran" ]; then : > "$0.ran"; exit 1; fi\n' > "$sbnf/test-once.sh"
 chmod +x "$sbnf/test-once.sh"
-outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" bash "$RUNNER" "$sbnf" 2>&1)
-if grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run rc=1, no verdict on retry' \
-    && grepq "$outnf" -F '1 NO VERDICT, 1 FLAKE'; then
+outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" SUITE_FLAKE_REPO_ID=nf bash "$RUNNER" "$sbnf" 2>&1)
+rcnf=$?
+if [ "$rcnf" -eq 0 ] && grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run failed rc=1, no verdict on retry' \
+    && grepq "$outnf" -F '1 NO VERDICT, 0 FLAKE' && grep -q '"rc":1' "$sbnf/flake.jsonl"; then
   pass "NF: a first failure is still reported when the retry gives no verdict"
 else
-  fail "NF: output: $outnf"
+  fail "NF: rc=$rcnf output: $outnf"
 fi
 rm -rf "$sbnf"
 fi

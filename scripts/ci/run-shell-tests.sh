@@ -3135,12 +3135,10 @@ ${suite_key#"$manifest_root"/}
     printf '[NO VERDICT] %s (%ss) — it left out what the test sandbox cannot run; GitHub runs it in full\n' "$suite" "$dur"
     grep '^SKIP: NO VERDICT: ' "$log" | sed 's/^/    /'
     if [ "$_attempt" -eq 2 ]; then
-      flake=$((flake + 1))
-      flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, no verdict on retry)
+      no_verdict_suites="${no_verdict_suites}    first run failed rc=${first_rc}, no verdict on retry
 "
-      printf '[FLAKE] %s (first run rc=%s, no verdict on retry)\n' "$suite" "$first_rc"
+      printf '    first run failed rc=%s, no verdict on retry\n' "$first_rc"
       _flake_record "$relpath" "$first_rc" "$first_log"
-      _flake_announce "$relpath" "$first_rc"
     fi
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
