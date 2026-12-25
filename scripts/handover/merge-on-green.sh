@@ -953,6 +953,22 @@ if ! declare -F agy_lane_role >/dev/null 2>&1; then
     exit 17
 fi
 
+for_himmel() {
+    local origin
+    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
+    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
+    origin=${origin%/}; origin=${origin%.git}
+    case "$origin" in
+        https://github.com/*) origin=${origin#https://github.com/} ;;
+        ssh://git@github.com/*) origin=${origin#ssh://git@github.com/} ;;
+        git@github.com:*) origin=${origin#git@github.com:} ;;
+        *) origin="" ;;
+    esac
+    case "$origin" in */*/*|*[!A-Za-z0-9._/-]*) origin="" ;; ?*/?*) ;; *) origin="" ;; esac
+    [ -z "$origin" ] || [ "$(printf '%s' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+}
+
 SOLO_TAG=""
 solo_cfg=""
 solo_set=0
@@ -977,21 +993,7 @@ if [ "$solo_set" = 1 ]; then
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || solo_refuse solo-himmel-clone "the himmel clone merges only on a GO"
-    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ]; then
-        solo_origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || solo_origin=""
-        solo_origin=${solo_origin%/}; solo_origin=${solo_origin%.git}
-        case "$solo_origin" in
-            https://github.com/*) solo_origin=${solo_origin#https://github.com/} ;;
-            ssh://git@github.com/*) solo_origin=${solo_origin#ssh://git@github.com/} ;;
-            git@github.com:*) solo_origin=${solo_origin#git@github.com:} ;;
-            *) solo_origin="" ;;
-        esac
-        case "$solo_origin" in */*/*|*[!A-Za-z0-9._/-]*) solo_origin="" ;; ?*/?*) ;; *) solo_origin="" ;; esac
-        [ -n "$solo_origin" ] \
-            && [ "$(printf '%s' "$solo_origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ] \
-            || solo_refuse solo-himmel-clone "the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
-    fi
+    ! for_himmel || solo_refuse solo-himmel-clone "this checkout carries chief-kit/go.sh, or the anchor does and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -1011,6 +1013,11 @@ if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)"
     chief_worker || is_worker=0
 else
     is_worker=0
+fi
+if [ "$is_worker" -eq 0 ] && [ -z "$GO_FLAG" ] && for_himmel; then
+    echo "merge-on-green: PR #$pr_num at $sha is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $pr_num $sha, then merge-on-green.sh $pr_num --go <GO file>." >&2
+    audit "REFUSED reason=policy-refused phase=himmel-go repo=$nwo pr=#$pr_num sha=$sha"
+    exit 17
 fi
 if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
     go_root=""

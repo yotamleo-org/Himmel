@@ -454,15 +454,28 @@ documented_commands() {
 documented_result() {
     if [ "$1" = 0 ]; then docs_status=0; pass documented-commands; else fail documented-commands "broken command" "update the documentation"; fi
 }
+github_runs() {
+    local rc=0
+    case "${1##*/}" in
+        test-*.sh) bash "$HIMMEL_REPO/scripts/handover/suite-coverage.sh" --root "$PWD" "$1" > "$tmp/asked" < /dev/null && grep -Fq -- "$1: runs in PR CI" "$tmp/asked" ;;
+        *)
+            echo "SUITE $1 = SKIP left to github" > "$tmp/ask" || return 1
+            bash "$impact" --check "$mb..$tip" --from-file "$tmp/ask" > "$tmp/asked" 2>&1 < /dev/null || rc=$?
+            [ "$rc" -le 1 ] && ! grep -Fq -- "SKIP NOT ACCEPTED $1 (" "$tmp/asked" ;;
+    esac
+}
 away_jobs() {
-    awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" &&
-        awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
-            "$tmp/station" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
+    local suite reason
+    awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" || return 1
+    while IFS=$'\t' read -r suite reason; do
+        if grep -Fxq -- "$suite" "$tmp/local" && ! grep -Fxq -- "$suite" "$tmp/passed" && github_runs "$suite"; then
+            printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/left" || return 1
+        fi
+    done < "$tmp/station"
+    awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
+        "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
     if [ "$fast_place" = wanted ]; then
-        if awk '$1=="LOCAL-FAST" {print $2}' "$tmp/plan" | grep -Fxf <(cut -f 1 "$tmp/station") > "$tmp/fast-station"; then
-            [ "$trial" = 0 ] || { suites_why="a trial runs no fast suite here"; order=none; return 1; }
-            fast_place=here
-        elif [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
+        if [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
             awk -F '\t' 'NF==6 && ($2=="unrun" || $2=="timeout") {open=1} END {exit open}' "$record"; then
             fast_place=before
         else
@@ -492,7 +505,7 @@ away() {
         4)
             [ "$trial" = 0 ] || { suites_why="a fenced path, so there is nothing to try"; order=none; return 1; }
             order="" here_reason="fenced path"
-            : > "$tmp/station"
+            : > "$tmp/station" && : > "$tmp/left" || return 1
             [ "$fast_place" = "" ] || fast_place=here
             if [ "$docs_status" = sent ]; then
                 rc=0
@@ -580,25 +593,28 @@ ran_rows() {
         FILENAME==ARGV[5] {skipped[$1]=$2; next}
         FILENAME==ARGV[6] {ci[$0]; next}
         FILENAME==ARGV[7] {station[$1]=$2; next}
+        FILENAME==ARGV[8] {left[$1]; next}
         function ran(place, reason) {print "ran " place " " $0 (reason=="" ? "" : " " reason)}
-        function here() {ran("here", $0 in station ? station[$0] : why!="" ? why : "a fast suite of this change has a station row")}
         $0 in before {ran("before", before[$0]); next}
-        $0 in passed {if ($0 in where) ran(where[$0]); else here(); next}
+        $0 in passed {if ($0 in where) ran(where[$0], station[$0]); else ran("here", why); next}
         $0 in quick {
             if (quick[$0]!="pass") ran("github", quick[$0])
             else if (fast=="before") ran("before", tip)
-            else if (fast=="here") here()
-            else ran(fast)
+            else if (fast=="here") ran("here", why)
+            else ran(fast, station[$0])
             next
         }
         $0 in skipped {ran("skip", skipped[$0]); next}
-        $0 in ci {ran("github")}' \
-        "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/impacted" || return 1
+        $0 in ci || $0 in left {ran("github", station[$0])}' \
+        "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/left" "$tmp/impacted" || return 1
     if [ "$docs_status" = skip ]; then echo "ran skip documented-commands no-docs-skills-hooks"
     elif [ -n "$here_reason" ]; then echo "ran here documented-commands $here_reason"
     else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
+    ran_last
+}
+ran_last() {
     echo "ran here shellcheck it never leaves this computer"
-    echo "ran here evidence $(if [ "$evidence_status" = skip ]; then echo "none was run"; else echo "it never leaves this computer"; fi)"
+    if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
 }
 
 suites() {
@@ -609,14 +625,14 @@ suites() {
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
-    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" || return 1
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
         away || bad=1
         [ "$fast_place" != wanted ] || order=none
         [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
-        [ -z "$order" ] || { awk -F '\t' 'FILENAME==ARGV[1] {here[$1]; next} $0 in here' "$tmp/station" "$tmp/local" > "$tmp/stay" && cp "$tmp/stay" "$tmp/local"; } || return 1
+        [ -z "$order" ] || : > "$tmp/local" || return 1
     fi
     [ "$trial" = 0 ] || record=$common/$store/.fast/$tip.tsv
     case "$fast_place" in
@@ -639,12 +655,14 @@ suites() {
         FILENAME==ARGV[3] {passed[$0];next}
         FILENAME==ARGV[4] {skipped[$1]=$2;next}
         FILENAME==ARGV[5] {ci[$0];next}
+        FILENAME==ARGV[6] {left[$1]=$2;next}
         $0 in failed {next}
         $0 in passed {print "SUITE " $0 " = PASS"; next}
         $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
         $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
+        $0 in left {print "SUITE " $0 " = SKIP left to github: " left[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
-        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1
+        "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/left" "$tmp/impacted" > "$tmp/verdicts" || return 1
     if [ "$trial" = 1 ]; then
         bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --into "$common/$store/.fast" || bad=1
     else
@@ -670,7 +688,7 @@ evidence_key() {
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
-    [ "$tests_github" = 1 ] || evidence_sandbox "$key"
+    [ "$tests_github" = 1 ] || [ -n "$way" ] || evidence_sandbox "$key"
 }
 evidence_sandbox() {
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then
@@ -773,8 +791,7 @@ suites_github() {
 ran_rows_github() {
     awk '{print "ran github " $0}' "$tmp/impacted" || return 1
     echo "ran skip documented-commands left to github"
-    echo "ran here shellcheck it never leaves this computer"
-    if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
+    ran_last
 }
 check_github() {
     local step
@@ -848,7 +865,12 @@ check() {
         fi
         finish
     fi
-    if [ "$trial" = 1 ]; then skip evidence trial; else evidence_steps; fi
+    if [ "$trial" = 1 ]; then skip evidence trial
+    elif [ -z "$way" ]; then evidence_steps
+    elif [ -s "$tmp/ev-required" ]; then
+        evidence_status=owed
+        skip evidence "owed: the recording is asked for before the merge"
+    fi
     [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
@@ -1015,8 +1037,8 @@ verify() {
         NR==8 && v==3 && /^step suites github [0-9]+$/ {github=1; suites=$4; next}
         NR==9 && v==1 && /^step coderabbit (0|skip)$/ {next}
         NR==9 && v>=2 && $0=="step coderabbit app" {next}
-        NR==10 && !github && /^step evidence (0|skip)$/ {next}
-        NR==10 && github && /^step evidence (owed|skip)$/ {owed=($3=="owed"); next}
+        NR==10 && v<3 && /^step evidence (0|skip)$/ {next}
+        NR==10 && v==3 && /^step evidence (owed|skip)$/ {owed=($3=="owed"); next}
         NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
