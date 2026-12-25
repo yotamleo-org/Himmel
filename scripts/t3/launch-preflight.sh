@@ -228,7 +228,7 @@ check_claude_bank() {
 check_denial() {
     local brief="$1" ticket label key hit
     # shellcheck source=../handover/chief-kit/denial-ack-lib.sh
-    . "$ROOT/scripts/handover/chief-kit/denial-ack-lib.sh" 2>/dev/null || return 0
+    . "$ROOT/scripts/handover/chief-kit/denial-ack-lib.sh" 2>/dev/null || { echo "PREFLIGHT WARN DENIAL unknown reason=\"denial helper failed to load\"" >&2; return 0; }
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
     for label in "$ticket" "$(basename "$brief" .md)"; do
         [ -n "$label" ] || continue
@@ -244,9 +244,9 @@ check_denial() {
 check_bank() {
     local brief="$1" instance="$2" kind="$3" model="${4:-}" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
+    case "$instance" in claudeAgent_*) check_claude_bank "$brief" "$model"; return 0 ;; esac
     lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { echo "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" >&2; return 0; }
     case "$lane" in antigravity-t3*) check_antigravity_bank "$brief" "$lane" "$model" "$kind"; return 0 ;; esac
-    case "$instance" in claudeAgent_*) check_claude_bank "$brief" "$model"; return 0 ;; esac
     [ "$lane" = codex-t3 ] || return 0
     value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
     if [ "$(printf '%s' "$value" | jq -r '.state // empty' 2>/dev/null)" != measured ]; then

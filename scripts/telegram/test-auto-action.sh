@@ -72,6 +72,7 @@ cat > "$THREAD_STUB" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$THREAD_ARGS_FILE"
 [ -z "${THREAD_NONE:-}" ] || exit 3
+if [ -n "${THREAD_TWO:-}" ] && [ "${1:-}" = --doc ]; then echo "chief-thread: more than one active T3 chief matches" >&2; exit 3; fi
 echo thr-chief
 EOF
 chmod +x "$ARM_STUB" "$THREAD_STUB"
@@ -128,6 +129,10 @@ out=$(ARM_STUB_OUT="ALREADY_SENT thr-chief (chief)" run arm-resume ACME-777 smar
 assert_rc "T10 an already-sent wake maps to rc 5" 5 "$rc"
 out=$(THREAD_NONE=1 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T10b no registered chief thread maps to rc 6" 6 "$rc"
+: > "$ARM_ARGS_FILE"
+out=$(THREAD_TWO=1 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10c two chiefs for one handover map to rc 6" 6 "$rc"
+assert_not_contains "T10d and the primary chief is not sent it instead" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
 
 out=$(ARM_STUB_RC=2 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T11 send failure maps to rc 6" 6 "$rc"

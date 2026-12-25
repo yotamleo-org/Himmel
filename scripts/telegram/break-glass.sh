@@ -367,7 +367,7 @@ op_launch_worker() {
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
     thread="$(chief_thread --doc "${fleet%.fleet.json}.md")" || { echo "ERR break-glass: no active T3 chief thread for $(basename "$fleet")" >&2; return 23; }
-    printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$state/wake-$label.msg"
+    printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$state/wake-$label.msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     scrub_env
     chief_send "$thread" "$state/wake-$label.msg" || return 23
     echo "asked chief thread $thread to launch $label in $wt (model $model)"
@@ -420,6 +420,7 @@ op_relaunch_chief() {
         return 1
     fi
     cmd="${BREAK_GLASS_CHIEF_CMD:-bash $PRIMARY/scripts/handover/chief/chief.sh}"
+    thread="$(chief_thread --name "$name")" || { echo "ERR break-glass: no active T3 chief thread registered as $name" >&2; return 23; }
     scrub_env
     # shellcheck disable=SC2086 # the seam is a command line by design
     out="$(cd "$PRIMARY" && $cmd next --name "$name" 2>&1)" || rc=$?
@@ -427,10 +428,9 @@ op_relaunch_chief() {
     [ "$rc" -eq 0 ] || return "$rc"
     doc="$(printf '%s\n' "$out" | sed -n 's/^doc: //p' | sed -n 1p)"
     [ -n "$doc" ] || { echo "ERR break-glass: next printed no successor doc line" >&2; return 23; }
-    thread="$(chief_thread --name "$name")" || { echo "ERR break-glass: no active T3 chief thread registered as $name" >&2; return 23; }
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
-    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$state/relaunch-$name.msg"
+    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$state/relaunch-$name.msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     chief_send "$thread" "$state/relaunch-$name.msg" || return 23
     echo "woke chief thread $thread onto $doc"
 }

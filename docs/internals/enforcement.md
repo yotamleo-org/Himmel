@@ -6769,20 +6769,18 @@ A sanctioned surface for the operator to trigger a bounded privileged action fro
 Telegram. Auth model **B2**: the **trusted bridge** (`scripts/telegram/`) parses a
 structured command and invokes the action DIRECTLY — the spawned `claude` agent is
 **never in the trust path**. So a conversational "resume HIMMEL-x" to the agent does
-NOT schedule anything; only the bridge-parsed `/arm` does. Auth = **operator-identity**: the
+NOT schedule anything; only the bridge-parsed `/arm` sends it (it schedules nothing). Auth = **operator-identity**: the
 allowlisted operator (sender ∈ global `allowFrom`) sent a non-forwarded, typed `/arm`
 in a DM **or an allowlisted group** — never body content an attacker could inject.
 
-**Command:** `/arm <ticket|path> [at HH:MM | auto | smart]` (default `smart`).
+**Command:** `/arm <ticket|path> [auto | smart]` (default `smart`).
 A ticket (`^[A-Z][A-Z0-9]+-[0-9]+$`) resolves to a resume handover under
 `handover_root` (case-insensitive, `specs/` excluded, `type: handover` preferred,
 ambiguity refused — never silently picked); a path must exist and resolve **under**
-`handover_root`. The bridge shells `auto-action.sh` → `arm-resume.sh` (per-handover
-dedup; no `--force`/`--dedup-any` remotely). An explicit `at HH:MM` rides
-`--long-gap` — a HUMAN typing a far time on Telegram IS the explicit choice the
-long-gap guard exists to force (the guard targets the orchestrator
-silently defaulting to a far park, not a typed one); `smart`/`auto` keep the bare
-call (the guard exempts those sentinels by design).
+`handover_root`. The bridge shells `auto-action.sh` → `t3-send.sh`, which sends the handover to the registered T3
+chief thread at once: the chief whose registered doc is that handover, else the primary chief. Nothing is scheduled, so
+a clock time is refused; `smart`/`auto` are accepted and mean the same. A settled thread is not revived, and an unknown
+send outcome is reported as one.
 
 **Activation flag — `TELEGRAM_AUTO_ACTIONS` (default OFF, operator-only).** A per-op
 enable-list: unset, `0`/`off`/`no`/`false` or a value with no valid op name enables

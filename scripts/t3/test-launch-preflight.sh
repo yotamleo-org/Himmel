@@ -324,6 +324,8 @@ has "--kind alone is enough to ask the table" "PREFLIGHT BANK reroute lane=opus"
 bank_run --instance claudeAgent_x --model sonnet --effort high
 check "a low bank does not touch a Claude launch" "$rc" 0
 check "a Claude launch prints no BANK line" "$(bank_lines)" 0
+USAGE_STUB=SKIPPED-BANK LAUNCH_PREFLIGHT_BANK_VALUE="$T/no-such-reader.mjs" bank_run --instance claudeAgent_x --model sonnet --effort high
+check "a spent Claude budget refuses when the Codex lane reader fails" "$rc" 1
 bank_run --model sonnet --effort high
 check "a launch with no instance is not a Codex launch" "$rc" 0
 check "a launch with no instance prints no BANK line" "$(bank_lines)" 0
