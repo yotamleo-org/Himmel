@@ -7,9 +7,10 @@ set -u
 
 SRC="$PWD"
 export HIMMEL_TMP_ROOT="${TMPDIR:?}"
-export HELPER="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
+kit="$SRC/scripts/handover/chief-kit"
+export HELPER="$kit/current-base-interaction.sh"
 # shellcheck disable=SC1091
-. "$SRC/scripts/handover/chief-kit/fixtures/interaction-suite-fixture.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
+. "$kit/fixtures/interaction-suite-fixture.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
 
 echo "1. a PR green alone, main moved, and the two together turn a suite red"
 witness_pair
