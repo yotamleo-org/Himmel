@@ -21,7 +21,7 @@ echo "to \$3: \$(cat)" >> "$w/sends"
 EOF
 
 git init -q "$w/repo"
-git -C "$w/repo" -c user.email=ev@example.com -c user.name=ev commit -q --allow-empty -m one
+GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$w/repo" -c user.email=ev@example.com -c user.name=ev commit -q --allow-empty -m one
 head="$(git -C "$w/repo" rev-parse HEAD)"
 fx() { node --no-warnings "$kit/fixtures/test-line-db.mjs" "$@"; }
 pr_json() { printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","title":"feat: [DEMO-7] x","statusCheckRollup":[%s]}\n' "$head" "$1" > "$w/pr.json"; }
@@ -42,8 +42,9 @@ ready || fail "a green PR left no row"
 [ "$(fx count)" = 1 ] || fail "not exactly one row"
 
 echo "== two passes of the line"
-bash "$kit/line-pass.sh" || fail "the first pass failed"
-bash "$kit/line-pass.sh" || fail "the second pass failed"
+pass_line() { local out; out="$(bash "$kit/line-pass.sh")" || return 1; printf '%s\n' "$out" | sed 's/ms=[0-9]*/ms=N/'; }
+pass_line || fail "the first pass failed"
+pass_line || fail "the second pass failed"
 cat "$w/sends"
 [ "$(grep -c . "$w/sends")" = 1 ] || fail "not exactly one wake"
 grep -q "^to chief-1: LINE 1 READY unsigned: #7" "$w/sends" || fail "the wake does not name the PR"
