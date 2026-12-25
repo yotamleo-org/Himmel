@@ -77,13 +77,37 @@ else
   bad "wrapper file missing: rc=$rc, $(cat "$TMP/err")"
 fi
 changed=""
-for code in 0 1 2 127; do
-  printf 'exit %s\n' "$code" > "$TMP/proj/scripts/himmel/phase-entry.sh"
+for pair in 0:0 2:2 1:2 127:2; do
+  printf 'exit %s\n' "${pair%:*}" > "$TMP/proj/scripts/himmel/phase-entry.sh"
   run
   rc=$?
-  [ "$rc" = "$code" ] || changed="$changed $code->$rc"
+  [ "$rc" = "${pair#*:}" ] || changed="$changed ${pair%:*}->$rc"
 done
-if [ -z "$changed" ]; then ok "wrapper file there: every exit code unchanged"; else bad "exit codes changed:$changed"; fi
+if [ -z "$changed" ]; then ok "wrapper file there: 0 and 2 pass, any other end of the wrapper is 2"; else bad "exit codes:$changed"; fi
+
+printf 'exit 0\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
+mkdir -p "$TMP/nobash"
+CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$TMP/nobash" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>/dev/null
+rc=$?
+if [ "$rc" = 2 ]; then ok "no bash on the path: refused"; else bad "no bash on the path: rc=$rc"; fi
+chmod 000 "$TMP/proj/scripts/himmel/phase-entry.sh"
+run
+rc=$?
+chmod 600 "$TMP/proj/scripts/himmel/phase-entry.sh"
+if [ "$rc" = 2 ]; then ok "wrapper not readable: refused"; else bad "wrapper not readable: rc=$rc"; fi
+# shellcheck disable=SC2016
+printf 'kill -9 $$\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
+run
+rc=$?
+if [ "$rc" = 2 ]; then ok "wrapper killed by a signal: refused"; else bad "wrapper killed: rc=$rc"; fi
+jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \\|\\| exit 2$"; "")' "$STORED" > "$TMP/open.json"
+if cmp -s "$TMP/open.json" "$STORED"; then
+  bad "the entry does not end with || exit 2"
+elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/open.json" >/dev/null 2>&1; then
+  bad "the wirer accepts an entry before a command without || exit 2"
+else
+  ok "the wirer refuses an entry before a command without || exit 2"
+fi
 if ! jq -r '.hooks.PostToolUse[].hooks[].command' "$STORED" | grep -q 'is missing'; then ok "an entry after a command carries no refusal"; else bad "an entry after a command carries the refusal"; fi
 
 if [ "$fails" -eq 0 ]; then

@@ -15,7 +15,8 @@ const WRAPPER = 'bash -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
 
 const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
 const CHAINS = { 'PreToolUse Bash': 'shell-chain' };
-const WRAPPED = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'$/;
+const WRAPPED = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'(?: \|\| exit 2)?$/;
+export const REFUSE_UNKNOWN_END = ' || exit 2';
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 
 export function unwrap(text) {
@@ -27,7 +28,8 @@ export function unwrap(text) {
 }
 
 export function wrap(event, name, timeout, today) {
-  return `${event === 'PreToolUse' ? MISSING_WRAPPER : ''}${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
+  const call = `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
+  return event === 'PreToolUse' ? `${MISSING_WRAPPER}${call}${REFUSE_UNKNOWN_END}` : call;
 }
 
 export function parseList(text) {

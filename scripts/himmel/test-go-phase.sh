@@ -29,7 +29,7 @@ unwrap() {
   # shellcheck disable=SC2016
   node -e '
 const fs = require("fs");
-const head = /^(?:\[ -f [^;]*phase-entry\.sh" \] \|\| \{ [\s\S]*?exit 2; \}; )?bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ \x27([\s\S]*)\x27$/;
+const head = /^(?:\[ -f [^;]*phase-entry\.sh" \] \|\| \{ [\s\S]*?exit 2; \}; )?bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ \x27([\s\S]*)\x27(?: \|\| exit 2)?$/;
 process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
   const m = JSON.parse(s).match(head);
   return m ? JSON.stringify(m[1].split("\x27\\\x27\x27").join("\x27")) : s;

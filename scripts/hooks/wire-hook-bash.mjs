@@ -218,8 +218,9 @@ const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phas
 
 export function readPhaseEntry(command) {
   if (typeof command !== 'string') return null;
-  const refusing = command.startsWith(MISSING_WRAPPER);
-  const m = (refusing ? command.slice(MISSING_WRAPPER.length) : command).match(PHASE_RE);
+  const end = ' || exit 2';
+  const refusing = command.startsWith(MISSING_WRAPPER) && command.endsWith(end);
+  const m = (refusing ? command.slice(MISSING_WRAPPER.length, -end.length) : command).match(PHASE_RE);
   if (!m) return null;
   const [, event, name, limit, body] = m;
   if (refusing !== (event === 'PreToolUse')) return null;
