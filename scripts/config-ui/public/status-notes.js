@@ -22,7 +22,7 @@ const markOf = (ask, now) => JSON.stringify([ask.text, ask.todo, ask.due, now - 
 
 export function newAsks(asks, storage, now = Date.now()) {
   const past = seen(storage);
-  return asks.filter((a) => past[a.id] !== markOf(a, now));
+  return asks.filter((a) => a.now !== false && past[a.id] !== markOf(a, now));
 }
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
@@ -168,8 +168,37 @@ const ticketLink = (key) => {
 
 export function needsLine(needs) {
   if (!needs || needs.owed.state === "failed" || !needs.asks.length) return "";
+  if (needs.asks.some((a) => a.part)) {
+    const now = needs.asks.filter((a) => a.now).length, later = needs.asks.length - now;
+    return `${now ? `${counted(now, "thing", "things")} you can do now` : "Nothing to do now"}${later ? `, ${later} for later` : ""}.`;
+  }
   const n = needs.asks.length;
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
+}
+
+function commandLine(command) {
+  const line = make("div"), copy = btn("w21-btn", "Copy", async () => {
+    try { await navigator.clipboard.writeText(command); copy.textContent = "Copied"; } catch (_) { copy.textContent = "Not copied: mark the line and copy it"; }
+  });
+  line.dataset.command = "1";
+  copy.setAttribute("aria-label", `Copy: ${command}`);
+  line.append(make("code", "", command), copy);
+  return line;
+}
+/** What stands between backticks in the text is a line to run; \u2424 is a line break. */
+function stepCard(ask, owed) {
+  const card = make("article");
+  card.dataset.ask = ask.id;
+  if (owed.state === "failed") card.dataset.old = "1";
+  card.append(make("h3", "", `${ask.no}. ${ask.text}`));
+  ask.todo.split("`").forEach((words, i) => {
+    if (i % 2) return card.append(commandLine(words));
+    for (const line of words.split("\u2424")) {
+      const text = line.replace(/^[\s,.;:]+/, "").trim();
+      if (text) card.append(make("p", "", text.charAt(0).toUpperCase() + text.slice(1)));
+    }
+  });
+  return card;
 }
 
 /** Only the console mounts this one and fleetHealth, so their addresses are the console's. */
@@ -187,7 +216,14 @@ export function needsPage(needs, now = Date.now()) {
   const { asks, owed } = needs, unread = unreadWords(owed);
   if (unread) say(`${unread} `).append(healthLink("#/status?health=1"));
   else if (!asks.length) say("Nothing needs you.");
+  let part = "";
   for (const ask of asks) {
+    if (ask.part) {
+      if (ask.part !== part) el.append(make("h2", "", ask.part));
+      part = ask.part;
+      el.append(stepCard(ask, owed));
+      continue;
+    }
     const card = make("article"), todo = make("div"), foot = make("p");
     card.dataset.ask = ask.id;
     if (owed.state === "failed") card.dataset.old = "1";
@@ -205,6 +241,7 @@ export function needsPage(needs, now = Date.now()) {
 const NOT_WRITTEN = "The chief has not written what you should do.";
 const WHY_NOT = {
   "a step row": NOT_WRITTEN, "action next-step": NOT_WRITTEN, next_action: NOT_WRITTEN,
+  "not on the list": "It is not on the operator\u2019s own list yet.",
   "a reason": "The chief has not said why it has to be you.", "a due date": "The chief has not set a date.", "its question is closed": "Its question is already closed.",
 };
 const SHOWN = 4;

@@ -1,5 +1,5 @@
 // The frame of the Status page, and the small DOM helpers its views share.
-export const STATUS_VIEWS = [["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
+export const STATUS_VIEWS = [["now", "Now"], ["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
 
 export const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -204,7 +204,7 @@ export function progress(model, count, go) {
 
 export function versionPick(model, go) {
   if (!model.version || !model.versions.length) return null;
-  const options = model.versions.map((v) => [v.name, `${versionName(v)} · ${fmt(v.done)} of ${fmt(v.total)} done`]);
+  const options = model.versions.filter((v) => v.total || v.name === model.version.name).map((v) => [v.name, `${versionName(v)} · ${fmt(v.done)} of ${fmt(v.total)} done`]);
   return pick("Version", options, model.version.name, (v) => go({ v }));
 }
 
@@ -222,6 +222,7 @@ export function pageHead({ ui, go, trail, title, sub, tail, back }) {
   views.setAttribute("role", "group");
   views.setAttribute("aria-label", "View");
   for (const [id, label] of STATUS_VIEWS) {
+    if (id === "now" && !ui.hasNow) continue;
     const b = press(btn("", label, () => go({ view: id, t: "", sub: "" })), ui.view === id && !has(ui.t));
     b.dataset.stView = id;
     views.append(b);

@@ -8,6 +8,7 @@ import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { operatorItems } from "./status-asks";
 import type { DbFacts } from "./status-db";
 import type { GhPr } from "./status-github";
+import { needsOf, workOf } from "./status-work";
 import type { Base, Closed, MergedPr, Note, Order, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 
 export type Issue = {
@@ -34,6 +35,11 @@ export type Facts = {
   planned?: string[];
   /** The overlay of the fill-order record, as its own export gave it. */
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
+  /** The newest merged pull requests, newest first, each with its local day. */
+  recent?: MergedPr[];
+  redact?: (s: string) => string;
+  /** redact, and no file path. */
+  plain?: (s: string) => string;
   sources: Record<SrcId, Src>;
   slug: string | null;
 };
@@ -149,6 +155,8 @@ function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: 
 }
 const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: "Its agent is parked", "IDLE-HELD": "Its agent is idle and held" };
 
+/** 2026-01-15, where this machine is */
+const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
 
@@ -250,13 +258,17 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
-  const needs = operatorItems(f.owed ?? [], f.questions ?? null, (key) => issues.get(key)?.title);
-  const ledger = f.sources.owed, owed: StatusModel["owed"] = {
+  const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
+  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today), plain, now);
+  const found = operatorItems(f.owed ?? [], f.questions ?? null, (key) => issues.get(key)?.title);
+  const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;
+  const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
     state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
   };
   const model: StatusModel = {
     order: order ?? null,
+    work,
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],

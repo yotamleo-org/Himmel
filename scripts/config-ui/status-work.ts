@@ -1,0 +1,38 @@
+// The rows of the state database as the Status page shows them: what needs the operator, what runs, what waits, and what nobody has.
+import type { DbRow } from "./status-db";
+import type { Ask, Work, WorkRow } from "./status-types";
+
+export const SILENT_MS = 3 * 3_600_000;
+const KEYS = /\s*\((?:[A-Z][A-Z0-9]+-\d+[,;\s]*)+\)|\s*\b[A-Z][A-Z0-9]+-\d{2,}\b/g;
+const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/;
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const byPlace = (a: DbRow, b: DbRow) => Number(a.body.place) - Number(b.body.place);
+/** A command keeps its paths and its keys: it has to run as it was written. */
+const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
+
+export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s: string) => string): Ask[] {
+  const say = (v: unknown) => outsideCode(redact(text(v)), (part) => plain(part).replace(KEYS, ""));
+  return rows.filter((r) => r.type === "need" && r.state === "open").sort(byPlace).map((r) => ({
+    id: r.id, key: null, text: say(r.body.text), due: "", todo: say(r.body.todo), why: "", covers: [], also: [],
+    part: say(r.body.part), no: text(r.body.no), now: /^now\b/i.test(text(r.body.part)),
+  }));
+}
+
+export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string) => string, now: number): Work | null {
+  const lists = Object.fromEntries(rows.filter((r) => r.type === "list").map((r) => [text(r.body.text), text(r.body.written)]));
+  if (!Object.keys(lists).length) return null;
+  const say = (v: unknown) => plain(text(v)), work = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state))
+    .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: (r.owner ? "" : r.body.since) || r.changed } }));
+  const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
+    const key = KEY.exec(text(r.body.where))?.[0] ?? null;
+    return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}) };
+  };
+  const reason = (r: DbRow): WorkRow["why"] => (r.state === "open" || !r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
+  const own = work.filter((r) => r.body.kind !== "improve"), oldest = (a: WorkRow, b: WorkRow) => String(a.since).localeCompare(String(b.since));
+  const dropped = own.filter(reason).map((r) => show(r, reason(r))).sort((a, b) => Number(b.why === "silent") - Number(a.why === "silent") || oldest(a, b));
+  const kept = (state: string) => own.filter((r) => r.state === state && !reason(r)).map((r) => show(r)).sort(oldest);
+  return {
+    lists, dropped, running: kept("running"), waiting: kept("waiting"), merged,
+    faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r)),
+  };
+}

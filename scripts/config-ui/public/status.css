@@ -208,6 +208,34 @@
 .w21-status[data-view="needs"] [data-todo] small{display:block;color:var(--muted);font-size:12px}
 .w21-status[data-view="needs"] [data-todo] p{margin:2px 0 0}
 .w21-status[data-view="needs"] article>p{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;color:var(--muted);font-size:13px}
+.w21-status[data-view="needs"]>div>h2{margin:10px 0 0;font-size:18px;font-weight:600}
+.w21-status[data-view="needs"] article h3{margin:0;font-size:16px;font-weight:600;line-height:1.35}
+.w21-status[data-view="needs"] article h3~p{font-size:15px}
+.w21-status[data-view="needs"] [data-command]{display:flex;align-items:center;gap:12px;margin:8px 0 0;padding:8px 8px 8px 12px;border-radius:8px;background:var(--surface-2)}
+.w21-status[data-view="needs"] [data-command] code{flex:1;min-width:0;font:13px/1.5 var(--font-mono);overflow-wrap:anywhere}
+.w21-written{margin:10px 0 0;color:var(--muted);font-size:13px}
+.w21-written.w21-warn{color:var(--beta)}
+
+/* Now: three answers, then the lists behind them */
+.w21-now{padding:0 20px 28px}
+.w21-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px 0 6px}
+.w21-answers section{padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}
+.w21-answers section[data-answer="you"]{border-left:3px solid var(--c-amber)}
+.w21-answers h2{margin:0 0 6px;font-size:14px;font-weight:600;color:var(--muted)}
+.w21-answers p{margin:0;font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+.w21-answers .w21-btn{margin-top:12px}
+.w21-block{padding:22px 0 0}
+.w21-block h2{margin:0;font-size:18px;font-weight:600}
+.w21-count{color:var(--muted);font-weight:500}
+.w21-block>p{margin:4px 0 0;max-width:90ch;color:var(--muted);font-size:14px}
+.w21-block>p.w21-warn{color:var(--beta)}
+.w21-block ul{margin:8px 0 0;padding:0;list-style:none}
+.w21-block li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;padding:9px 0;border-top:1px solid var(--rule)}
+.w21-block li b{display:block;font-weight:500;overflow-wrap:anywhere}
+.w21-block li small{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.w21-block li>span{text-align:right;font-size:13px;white-space:nowrap}
+.w21-block>.w21-btn{margin-top:10px}
+@media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
 
 /* Fleet health, under the heading of the four views */
 .w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}

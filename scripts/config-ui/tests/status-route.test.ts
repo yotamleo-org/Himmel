@@ -1,7 +1,7 @@
 // Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { startServer } from "../server";
@@ -101,6 +101,34 @@ test("a Jira copy that stopped syncing is stale", async () => {
   expect(m.notes.find((n) => n.id === "sources")!.refs).toEqual(["jira", "db"]);
   clock.ahead = 25 * HOUR;
   expect((await model()).sources.git.stale).toBe(true);
+});
+
+test("with work rows in the database the answer has the work, today's merges, and exactly the operator's own list", async () => {
+  const { model, ask } = boot({ db: { work: true } }), m = await model();
+  expect(Object.keys(m.work!.lists)).toEqual(["ledger", "needs", "order"]);
+  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
+  expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Mail the weekly report", "silent"], ["Print the calendar", "nobody"]]);
+  expect(m.work!.merged.map((p) => p.number)).toEqual([102, 101]);
+  expect(m.asks.map((a) => [a.no, a.text, a.now])).toEqual([["1", "Swap the account", true], ["2", "Try the new command", true], ["3", "Read the short text", false]]);
+  const needs = await (await ask("?part=needs")).json() as StatusModel;
+  expect(needs.asks).toEqual(m.asks);
+  expect((await boot().model()).work).toBeNull();
+});
+
+test("what is owed is as old as its ledger, not as the read of it", async () => {
+  const { model, src } = boot(), file = join(src!.bucket, "owed.jsonl"), old = new Date("2026-01-02T03:04:05.000Z");
+  utimesSync(file, old, old);
+  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
+});
+
+test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {
+  const { ask } = boot(), port = new URL((await ask()).url).port;
+  const get = (path: string, init: RequestInit = {}, host = `localhost:${port}`) => fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual", ...init, headers: { host, ...init.headers } });
+  const sent = await get("/?a=1");
+  expect([sent.status, sent.headers.get("location")]).toEqual([307, `http://127.0.0.1:${port}/?a=1`]);
+  expect((await get("/api/status", { headers: { "x-himmel-token": TOKEN } })).status).toBe(403);
+  expect((await get("/", { method: "POST" })).status).toBe(403);
+  for (const host of ["localhost", `localhost:${Number(port) + 1}`, `example.com:${port}`]) expect((await get("/", {}, host)).status).toBe(403);
 });
 
 const hashes = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile())

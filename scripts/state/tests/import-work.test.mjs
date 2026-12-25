@@ -50,7 +50,8 @@ function sandbox(files) {
   const run = () => node('import-work.mjs', lists);
   const cli = (...args) => { const r = node('himmel-state.mjs', ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
   const read = (sql) => { const db = D.openReader(path.join(dbDir, 'himmel-state.db')); try { return db.prepare(sql).all(); } finally { db.close(); } };
-  const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type })));
+  const opened = (r) => Number(r.id.split('-')[1]);
+  const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
   return { put, run, cli, rows, events, lists };
 }

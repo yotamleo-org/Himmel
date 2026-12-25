@@ -76,7 +76,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "populated" | "absent" | "multi" | "jira";
+type Mode = "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -142,6 +142,24 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(listed(page, "PROJ-2")).toContainText("Waiting for review");
   await expect(listed(page, "PROJ-2")).toContainText("PR #12");
   expect(await page.locator('.w21-sh[data-stage="todo"] i').evaluate((e) => (e as HTMLElement).style.width)).toBe("43%");
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("the page opens on Now with the work rows, and the operator's list has a line to copy", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, "work");
+  await expect(status(page)).toHaveAttribute("data-view", "now");
+  await expect(page.locator('[data-answer="stuck"]')).toContainText("1 piece of work has no owner.");
+  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(2);
+  await view(page, "breakdown");
+  await expect(status(page)).toHaveAttribute("data-view", "breakdown");
+  await view(page, "now");
+  await page.getByRole("button", { name: "Open your list" }).click();
+  await expect(status(page)).toHaveAttribute("data-view", "needs");
+  await expect(page.locator("article h3")).toHaveText(["1. Swap the account", "2. Try the new command", "3. Read the short text"]);
+  await page.getByRole("button", { name: "Copy: calendar --month" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("calendar --month");
+  await expect(page.locator("#w21-needs b")).toHaveText("2");
   expect(problems).toEqual([]);
 });
 

@@ -205,6 +205,41 @@ test("13230: a card gives the title, the step, why it is you, the date and the t
 
 const left = [{ id: "a", key: "PROJ-1", text: "A", reason: "a step row" }, { id: "b", key: "PROJ-2", text: "B", reason: "a step row" }];
 
+const point = (id: string, no: string, x = {}) => ({ ...ask(id), key: null, text: `Point ${id}`, due: "", why: "", todo: "", part: "Now, when awake", no, now: true, ...x });
+
+test("13885: the operator's own list keeps its order, its headings and its numbers, and a line to run has a copy button", async () => {
+  const command = "cd ~/work && run --month", copied: string[] = [], nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const list = needs({ asks: [point("a", "1", { todo: `In a terminal: \`${command}\`, then say what you see.\u2424It takes a minute.` }), point("b", "2"), point("c", "8a", { part: "Later", now: false })] });
+  const el = card(list);
+  expect(el.all("h2").map((h) => h.textContent)).toEqual(["Now, when awake", "Later"]);
+  expect(el.all("h3").map((h) => h.textContent)).toEqual(["1. Point a", "2. Point b", "8a. Point c"]);
+  expect(el.all("p").map((p) => p.textContent)).toEqual(["In a terminal:", "Then say what you see.", "It takes a minute."]);
+  expect(el.all("code").map((c) => c.textContent)).toEqual([command]);
+  const [copy] = el.all("button"), press = copy.onclick as unknown as () => Promise<void>;
+  try {
+    Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (s: string) => { copied.push(s); } } }, configurable: true });
+    await press();
+    expect([copied, copy.textContent]).toEqual([[command], "Copied"]);
+    Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+    await press();
+    expect(copy.textContent).toContain("Not copied");
+  } finally {
+    if (nav) Object.defineProperty(globalThis, "navigator", nav); else delete (globalThis as Record<string, unknown>).navigator;
+  }
+  expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
+});
+
+test("13885: only what can be done now is counted in the bar and shown in the bell", () => {
+  const list = needs({ asks: [point("a", "1"), point("c", "9", { part: "Later", now: false })] }), { bar, tools, stop } = mountBar(kept());
+  try {
+    bar.set(list);
+    expect(numbers(tools.innerHTML)).toEqual(["1", "1"]);
+    expect(ids(newAsks(list.asks, null, NOW))).toEqual(["a"]);
+  } finally {
+    stop();
+  }
+});
+
 test("13481: with everything read and no card, the page says that nothing needs you, and no more", () => {
   for (const n of [needs(), needs({ notReady: left }), needs({ owed: { state: "absent" } }), needs({ notReady: left, owed: { state: "absent" } })]) {
     expect(card(n).textContent).toBe("Nothing needs you.");

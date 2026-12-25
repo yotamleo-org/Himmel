@@ -1,6 +1,6 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
@@ -10,7 +10,7 @@ import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
-import type { Closed, Src, SrcId, StatusModel, TicketMore } from "./status-types";
+import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore } from "./status-types";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -30,6 +30,7 @@ const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "s
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean };
+type GitRead = { of: Facts["git"] & {}; recent: MergedPr[] };
 type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
@@ -72,8 +73,8 @@ class Source<T> {
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
-  const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<Facts["git"] & {}>(24 * HOUR, o);
-  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
+  const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
+  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
   const kept = new Map<string, { at: number; value: unknown }>();
   const reuse = <T>(key: string, get: () => T): T => {
@@ -100,11 +101,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { current, list } = runningVersion(dir, project, issues.values());
     return { value: { issues, versions: list, current }, at: lastSync, ...(bad ? { reason: `${bad} ${bad === 1 ? "file" : "files"} of the copy could not be read` } : {}) };
   }
-  async function readGit(env: Env): Promise<Got<Facts["git"] & {}>> {
+  async function readGit(env: Env): Promise<Got<GitRead>> {
     const project = env.JIRA_PROJECT_KEY || basename(jiraMirrorDir(env)), id = `${o.repo}\0${project}`;
     if (history?.id !== id) history = { id, read: createHistory(o.repo, project).read };
     const h = await history.read();
-    return h ? { value: h.of, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
+    return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
   }
   function readDb(): Got<Facts["db"] & {}> {
     try {
@@ -167,7 +168,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     }
     const { rows, damaged } = readLedger(bucket);
     if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
-    return { value: { ...await readOutside(), rows: rows.map((r) => ({
+    return { at: statSync(join(bucket, "owed.jsonl")).mtime.toISOString(), value: { ...await readOutside(), rows: rows.map((r) => ({
       ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: o.redact(r.next_action) } : {}),
     })) } };
   }
@@ -193,7 +194,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), order, sources, slug }, version };
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), order, sources, slug }, version };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);

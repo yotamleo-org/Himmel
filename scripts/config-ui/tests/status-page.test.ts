@@ -7,6 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -213,6 +214,78 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
       unmount();
     }
   });
+});
+
+const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
+const WORK = {
+  lists: { ledger: ago(1), needs: ago(1), order: ago(1) }, dropped: [piece("d1", { why: "nobody", who: "", state: "open" }), piece("d2", { why: "silent", since: ago(9) })],
+  running: [piece("r1", { key: "PROJ-7", next: "measure it" })], waiting: [piece("w1", { state: "waiting", waits: "a turn" })], faster: [piece("f1")], merged: [{ number: 8, day: "2026-01-15", title: "feat(calendar): [PROJ-1] the month opens at once" }],
+};
+const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
+
+test("13885: the first view answers three questions in sentences", () => {
+  const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
+  expect(nowWords(withWork({}, asks))).toEqual({
+    now: "1 piece of work is being done, and 1 waits for something. First in line: Piece f1. 1 change was merged today, the last one: The month opens at once.",
+    you: "1 thing waits for you now. First: Swap the account. 1 more can wait: steps that come later and questions.",
+    stuck: "1 piece of work has no owner. The chief hands them out. 1 piece of work is marked as running, but nothing was heard for over three hours.",
+  });
+  expect(nowWords(withWork({ dropped: [], faster: [], merged: [] }))).toEqual({
+    now: "1 piece of work is being done, and 1 waits for something. Nothing was merged today yet.", you: "Nothing waits for you right now.",
+    stuck: "Nothing. Every piece of work has somebody, and everybody was heard from in the last three hours.",
+  });
+});
+
+test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
+  const text = (work: object) => {
+    const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
+    return { el, block: (id: string) => el.marked("block", id)[0], written: (id: string) => el.marked("block", id)[0].find((e) => !!e.dataset.list)[0] };
+  };
+  const fresh = text({});
+  expect(fresh.el.find((e) => !!e.dataset.block).map((b) => [b.dataset.block, b.tags("h2")[0].textContent])).toEqual([
+    ["dropped", "Dropped or without an owner 2"], ["faster", "Makes our own work faster 1"], ["running", "Running 1"], ["waiting", "Waiting for something 1"], ["merged", "Merged today 1"]]);
+  for (const id of ["dropped", "faster", "running", "waiting", "merged"]) expect([id, fresh.written(id).textContent]).toEqual([id, expect.stringMatching(/was last written 1 hour ago\.$/)]);
+  expect(fresh.block("dropped").textContent).toMatch(/nobody has it.*silentlast word 9 hours ago/);
+  expect(fresh.block("running").textContent).toContain("With builder-1 · Next: measure it · PROJ-7");
+  expect(fresh.block("waiting").textContent).toContain("Waits for: a turn");
+  expect(fresh.block("merged").tags("a").map((a) => [a.href, a.textContent])).toEqual([[`${model.prBase}/pull/8`, "#8"]]);
+  const old = text({ lists: { ledger: ago(2.1), needs: ago(1), order: ago(25) } });
+  for (const id of ["dropped", "faster", "running"]) expect([id, old.written(id).className, old.written(id).textContent]).toEqual([id, "w21-written w21-warn", expect.stringContaining("It is old")]);
+});
+
+test("13885: a long list shows eight rows, and one press shows all", () => {
+  const running = Array.from({ length: 11 }, (_, i) => piece(`r${i}`)), went: Patch[] = [];
+  const drawn = (all: string) => (nowView(withWork({ running }), { all }, (p: Patch) => went.push(p), NOW) as unknown as El).marked("block", "running")[0];
+  expect(drawn("").tags("li")).toHaveLength(8);
+  drawn("").tags("button")[0].onclick!();
+  expect(went).toEqual([{ all: "running" }]);
+  expect(drawn("running").tags("li")).toHaveLength(11);
+});
+
+test("13885: outside text stays text in the first view, and ages and titles read as words", () => {
+  const rows = [piece("x", { text: HOSTILE, who: HOSTILE, next: HOSTILE, waits: HOSTILE })];
+  const el = nowView(withWork({ dropped: rows, running: rows, waiting: rows, faster: rows, merged: [{ number: 1, day: "", title: HOSTILE }] }, [{ id: "a", text: HOSTILE }]), { all: "" }, () => {}, NOW) as unknown as El;
+  expect(el.textContent).toContain(HOSTILE);
+  expect(el.tags("img")).toEqual([]);
+  expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ageWords(m * 60_000))).toEqual(["less than a minute", "1 minute", "59 minutes", "1 hour", "47 hours", "2 days"]);
+  expect(["feat(ci): [PROJ-1] the page opens", "fix!: PROJ-2: a line", "Plain words"].map(plainTitle)).toEqual(["The page opens", "A line", "Plain words"]);
+});
+
+test("13885: the page opens on Now where there is work to show, and on Breakdown where there is none", async () => {
+  for (const [work, title, other] of [[WORK, "Where things stand", "Outside the promises"], [null, "Outside the promises", "Where things stand"]] as const) {
+    for (const hash of ["#/status", "#/status?view=now"]) await onPage(hash, async () => Response.json({ ...fixture.model, work }), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.textContent).toContain(title);
+        expect(host.textContent).not.toContain(other);
+        expect(host.marked("stView", "now")).toHaveLength(work ? 1 : 0);
+      } finally {
+        unmount();
+      }
+    });
+  }
 });
 
 test("the browser test drives every view the page offers", () => {
