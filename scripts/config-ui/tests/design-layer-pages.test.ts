@@ -244,6 +244,16 @@ test("the spend table sits in a scroll box and is the wide kind", () => {
   expect(css).toMatch(/(^|\n)table\.wide\{[^}]*min-width:/);
 });
 
+test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report and Workflow Eval", () => {
+  const css = read("app.css");
+  expect(css).toMatch(/(^|\n)\.tw th,\.tw td\{[^}]*overflow-wrap:normal/);
+  expect(css).toMatch(/(^|\n)\.tw th\{[^}]*white-space:nowrap/);
+  const e2e = readFileSync(join(import.meta.dir, "e2e/tool-health-tables.e2e.ts"), "utf8");
+  expect(e2e).toContain("#/report");
+  expect(e2e).toContain("#/workflow/eval");
+  expect(e2e).toContain("Spend per shift");
+});
+
 test("the Chiefs table adds the length of each span after the span", () => {
   const html = page71();
   const chiefs = html.slice(html.indexOf("Chiefs</h2>"), html.indexOf("Spend per shift</h2>"));
