@@ -367,6 +367,7 @@ assert_contains "restart warning: channel pull updated" "pull  *updated" "$out"
 assert_contains "restart warning: channel pull printed" "RESTART CLAUDE NOW" "$out"
 assert_contains "restart warning: names the changed pinned file" "(e.g. scripts/hooks/channel-guard.sh)" "$out"
 assert_eq "restart warning: is the closing line" "    (re-pin refused: not the anchor tip). Exit claude and start a new session." "$(printf '%s\n' "$out" | tail -n 1)"
+assert_not_contains "restart warning: no answer contradicts it" "changed no plugin check" "$out"
 
 push_change_7 marketplace/plugins/himmel-ops/hooks/plugin-guard.sh
 git -C "$pusher7" tag v9.10.0
@@ -676,20 +677,32 @@ exit 0
 EOF
 chmod +x "$claude_13"
 run_13() {
-    printf '2.1.357 (Claude Code)\n' > "$TMP/version13"
+    printf '%s\n' "${version_13-2.1.357 (Claude Code)}" > "$TMP/version13"
     printf '%s\n' "$table_13" > "$mp_13/p/hooks/hooks.json"
+    printf '{"version":2,"plugins":{"p@local":[{"scope":"user","installPath":"%s"}]}}\n' "$mp_13/p" > "$cfg_13/plugins/installed_plugins.json"
     printf '%s\n' "$1" > "$TMP/during13"
+    rc_13=0
     out=$(USERPROFILE='' HOME="$home_13" HIMMEL_UPDATE_CLAUDE_BIN="$claude_13" HERMES_HOME="$TMP/no-hermes" \
-          CLAUDE_USER_SETTINGS="$cfg_13/settings.json" CLAUDE_CONFIG_DIR="$cfg_13" \
-          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+          HIMMEL_UPDATE_VERBOSE=0 CLAUDE_USER_SETTINGS="$cfg_13/settings.json" CLAUDE_CONFIG_DIR="$cfg_13" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_13=$?
 }
 run_13 ':'
-assert_contains "nothing changed: running sessions have it" "running sessions have it" "$out"
-assert_not_contains "nothing changed: no reload is asked for" "need a reload" "$out"
+assert_eq "the update of this test exits 0" "0" "$rc_13"
+assert_contains "nothing changed: the line says what was compared" "this update changed no plugin check and no Claude Code version" "$out"
+assert_contains "nothing changed: the line names what was not compared" "changed skills, commands and MCP servers need a reload or a new session" "$out"
+assert_not_contains "nothing changed: no plugin is named" "these need a reload" "$out"
 run_13 "printf '%s\n' '{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"one\"},{\"type\":\"command\",\"command\":\"two\"}]}]}}' > '$mp_13/p/hooks/hooks.json'"
 assert_contains "a new plugin entry: the plugin is named for a reload" "need a reload or a new session: reload: p@local" "$out"
 run_13 "printf '2.1.358 (Claude Code)\n' > '$TMP/version13'"
 assert_contains "a new Claude Code: both versions are named" "new session: Claude Code 2.1.357 -> 2.1.358" "$out"
+run_13 "printf '%s\n' '{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"one\\nzz-second-line\"}]}]}}' > '$mp_13/p/hooks/hooks.json'"
+assert_contains "a command with a line break: the plugin is named" "reload: p@local" "$out"
+assert_not_contains "a command with a line break: no part of it is printed" "zz-second-line" "$out"
+mkdir -p "$TMP/q13"
+run_13 "printf '{\"version\":2,\"plugins\":{\"p@local\":[{\"scope\":\"user\",\"installPath\":\"%s\"}],\"q@local\":[{\"scope\":\"user\",\"installPath\":\"%s\"}]}}\n' '$mp_13/p' '$TMP/q13' > '$cfg_13/plugins/installed_plugins.json'"
+assert_contains "a new plugin without hooks: it is named" "reload: q@local" "$out"
+version_13='' run_13 ':'
+assert_contains "no Claude Code version: it is said, not passed over" "Claude Code's version could not be read" "$out"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"
