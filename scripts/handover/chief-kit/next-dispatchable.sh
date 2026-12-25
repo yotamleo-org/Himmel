@@ -1353,7 +1353,8 @@ def git_main_citations():
                     st['complete'], st['own_sha'] = False, ''
                 else:
                     st['partial'], st['complete'], st['any_complete'], st['remaining'] = [], True, True, False
-                    if subject.startswith('Revert'):
+                    st['reverted'] = bool(re.match(r'revert\b', subject, re.I))
+                    if st['reverted']:
                         st['own_sha'] = ''
                     elif k in subject_keys or names_own_work(body, k):
                         st['own_sha'] = sha
@@ -3102,6 +3103,8 @@ def dispatch_truth():
                     and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
                 if cites[k]['own_sha']:
                     track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['own_sha'][:7]))
+                elif cites[k].get('reverted'):
+                    track.append(('CITED-DONE', k, 'last merge is a revert, check before closing'))
                 else:
                     track.append(('CITED-DONE', k, "named as done in another ticket's merge %s, check before closing" % cites[k]['sha'][:7]))
     if overdue:
