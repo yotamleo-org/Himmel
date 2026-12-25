@@ -317,7 +317,8 @@ other named 117 "the fix for ${KP}-76" "Completes ticket: yes (${KP}-76)"
 other two 118 "the fix for ${KP}-77, ${KP}-78 and ${KP}-79" "Closes ${KP}-77 and ${KP}-78, which ${KP}-79 found."
 commit whole80 "fix(x): [${KP}-80] shipped (#119)"
 bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-999 --text "close ${KP}-80 once this is run" > /dev/null || fail "could not add the second owed row"
-commit slice81 "fix(x): [${KP}-81] first slice (#120)
+commit whole81 "fix(x): [${KP}-81] shipped whole (#129)"
+commit slice81 "fix(x): [${KP}-81] a later part (#120)
 
 completes-ticket: no"
 other done81 121 "${KP}-81"
@@ -326,7 +327,8 @@ commit later82 "fix(x): [${KP}-999] later slice (#123)
 
 Remaining: ${KP}-82 needs its second half."
 other done82 124 "${KP}-82"
-commit revert83 "Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
+commit whole83 "fix(x): [${KP}-83] shipped (#125)"
+commit revert83"Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
 commit whole84 "fix(x): [${KP}-84] shipped (#127)"
 sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
 other done84 128 "${KP}-84"
