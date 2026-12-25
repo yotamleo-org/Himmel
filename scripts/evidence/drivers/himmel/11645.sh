@@ -13,6 +13,14 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11645.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home"
 mkdir -p "$HOME" "$w/bin"
+unset T3_USERDATA T3CODE_HOME
+mkdir -p "$HOME/.t3/userdata" || fail "made-up T3 folder"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY' || fail "made-up T3 table"
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.commit()
+PY
 
 repo="$w/repo"
 git init -q --initial-branch=main "$repo" || fail "git init"

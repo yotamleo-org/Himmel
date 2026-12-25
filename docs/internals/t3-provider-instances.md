@@ -85,6 +85,29 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
 - `scripts/tmp-reap.sh` cleans old entries inside these directories and keeps the directories.
 
+## Worker mark
+
+Every himmel profile instance is a worker unless its profile is exempt. A worker instance gets one `environment` entry,
+`HIMMEL_CONSOLE_LEG`: `t3` on `claudeAgent` and `codex`, `1` on `antigravity`.
+
+- **What it does.** The GO writer, `merge-on-green.sh`, the merge hook and the grant scripts treat a thread with any
+  `HIMMEL_CONSOLE_LEG` value as a worker. The worker write fence, the station load guard,
+  `jira release operator` and `stop-worker-processes.sh` also read `t3`.
+  The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
+- **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
+  in the vault would lose every shell call.
+- **Which instances.** The profile is the settings file named in `launchArgs`, the folder under `codex-profiles` in
+  `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
+  ids that run no himmel profile get no mark.
+- **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
+  `signer`, `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
+  script and a test pins it. Only the operator adds a name: an exempt thread can sign a GO and merge without one.
+  `auditor` is on it because judges run there and the verdict writer refuses a worker.
+- **Codex.** On a marked Codex thread `go.sh`, `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96, also
+  with a valid GO. This is intended. A chief on Codex uses the built-in `codex` instance, which has no mark.
+- A running thread keeps its old environment until its provider session restarts.
+- An `environment` that is not a list gets no mark, and a warning names the instance.
+
 ## Antigravity profile instances
 
 One `providerInstances.antigravity_<profile>` entry per profile that
@@ -112,14 +135,14 @@ the Claude entries go ahead.
   profile change waits until the operator fixes the Antigravity cause the report names.
 - **Environments.** `antigravity_chief` is written with
   `[{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}]`. Every other
-  Antigravity instance, an existing one included, gets `[{"name":"HIMMEL_CONSOLE_LEG","value":"1"}]` when it
-  has no environment; that is the only edit an existing entry receives. An existing `antigravity_chief`
+  Antigravity instance, an existing one included, gets the entry of "Worker mark" when it is missing; that and
+  its `TMPDIR` are the only edits an existing entry receives. An existing `antigravity_chief`
   whose pair differs is left alone, with one line naming it. Every Antigravity instance also gets the
   `TMPDIR` of "Temp directories".
 - **What counts as the same environment.** T3 normalises each entry to `{name, sensitive, value}`, so the check
   compares the set of `{name, value}` pairs in any order and ignores a boolean `sensitive`. Any other key, a
-  duplicate name, a `HIMMEL_CONSOLE_LEG` on a non-Antigravity instance or on `antigravity_chief`, a value
-  other than `1`, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
+  duplicate name, a `HIMMEL_CONSOLE_LEG` on an instance that is no worker, a value other than `1` on an Antigravity
+  worker or other than `t3` on a Claude or Codex one, `ARMAUTOMERGE` anywhere but `claudeAgent_chief` and `antigravity_chief`, or an `env`,
   `config.environment` or `launchArgs` on an Antigravity entry, exits 3 with nothing written. A `TMPDIR`
   is accepted only when it is that instance's own directory (for a relay id, its base's is accepted too).
 - **Himmel-only instances.** `antigravity_chief` (`HIMMEL_CONSOLE=1`) and `antigravity_worker` run the himmel
@@ -287,6 +310,72 @@ bash scripts/himmel-update.sh --only t3_providers
 
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
 idempotent, and also runs at the end of every full `himmel-update.sh`.
+
+## A profile waits while a T3 session on it works
+
+When the environment or the start arguments of a profile change, T3 closes that profile with every session on
+it. The other profiles and their sessions stay as they are. So `--apply` looks for working sessions right before
+it writes, and decides for each profile by itself:
+
+- A profile that would change or be removed and has a working session **waits**: its old entry stays as it is.
+- Every other change is written, with one backup. Temp directories are not made for the profiles that wait.
+- A profile that is new in the file has no session yet, so it is written. The exception is a built-in profile such as
+  `claudeAgent`: T3 runs it without an entry, so its first entry waits like any other change.
+- A `_relay` copy is a profile of its own.
+
+One line names the profiles that were written and those that wait, each with the number of its working sessions.
+It ends with the command that applies the rest now. That command names only the waiting profiles (`--only`).
+
+**Exit code.** 5 when at least one profile waits, also when others were written. 0 when none waits. A dry run says the
+same with "would" and exits 0.
+
+- **Working** means, in any project: a run that is queued, starting, running or waiting, or a thread with a
+  background run or a child that has not ended. A thread that only watches a pull request does not count, because
+  T3's server keeps that watch. A settled or archived thread counts while a run of it is open.
+- **Which profile a session belongs to.** The one chosen in the thread, and the one its open run, its current
+  provider thread or its background run uses. They differ after somebody changed the model during a turn; then the
+  session counts for both. A child counts for its own profile, and its parent for the parent's. A child on another
+  computer counts for no profile here.
+- **A working session that does not say which profile it uses** could belong to any, so every changed profile waits.
+  New profiles are still written.
+- **Where this comes from.** `scripts/t3/thread-list.sh --working <userdata folder>` reads `statev2.sqlite`
+  beside the settings file, opened read-only, with the same code as `--census`. It prints the number of working
+  sessions, how many of them name no profile, and the number for each profile.
+- **Is T3 running?** A T3 server holds an exclusive lock on `server-owner.sqlite` in that folder, and the
+  operating system drops the lock when the process ends, even after a crash. A T3 from before that lock is found
+  by `server-runtime.json`: its process is alive and did not start after the record was written. If T3 does not run, old
+  rows that still say "running" are ignored and every change is applied.
+- T3 runs and the state cannot be read, or neither the lock nor the record tells whether T3 runs: nothing is written,
+  also no new profile, and the line gives the reason. No
+  `statev2.sqlite` beside the settings file: every change is applied.
+- When nothing would change, the script does not look and says "no change".
+- Every kind of change waits, also a new name that T3 would take over without closing anything. A pure change of
+  order does not wait.
+- A session that starts between the check and the write is not seen. Only the profiles' temp directories and the
+  backup are made in between.
+- A run from inside a T3 session always sees at least that session, so that session's own profile waits.
+
+**On purpose.** `--apply --close-working-sessions` applies everything it is asked for although sessions work, and T3
+closes the sessions of the changed profiles. No environment variable does this, and `himmel-update.sh` never uses the
+option.
+
+**In the update.** The `t3_providers` row of the status table reads `waiting` when at least one profile waits, and
+names what was written, what waits and the command. It is not a failure: the update's exit code is the one of a skipped
+step, and the next update tries again.
+
+## Where the compaction limit's switch is read
+
+The 400K compaction limit (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) is off while `.context-defaults-off` lies in the
+handover folder. A run from cron does not have `HANDOVER_DIR` in its environment, so the script loads it from the
+himmel configuration or `.env` first, from its own checkout, whatever the current folder is.
+
+- The folder is known when `HANDOVER_DIR` names an existing folder.
+- With no `HANDOVER_DIR`, the repo's own `handovers/` counts only when somebody recorded that choice: an empty
+  `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
+  answers. The folder must exist, and no `settings.json` of Claude may name another `HANDOVER_DIR` or be
+  unreadable: neither the one in `~/.claude` nor the one in `CLAUDE_CONFIG_DIR`.
+- In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
+  neither added nor removed.
 
 ## Test
 
