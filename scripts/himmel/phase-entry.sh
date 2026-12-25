@@ -51,7 +51,7 @@ case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
 
-"$bin" hook --harness claude --event "$event" --group "$name" < "$work/in" > "$work/out" 2> "$work/err" &
+"$bin" hook --harness claude --event "$event" --index "${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name.json" < "$work/in" > "$work/out" 2> "$work/err" &
 pid=$!
 (
     sleep "$share" &

@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/prim.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
-export HOME="$tmp/home"; mkdir -p "$HOME"
+export HOME="$tmp/home" CLAUDE_PROJECT_DIR=/proj; mkdir -p "$HOME"
 export CALLS="$tmp/calls" SEEN="$tmp/seen" ARGS="$tmp/args"
 fails=0; passes=0
 pass()  { echo "ok - $1"; passes=$((passes+1)); }
@@ -73,7 +73,7 @@ run allow PostToolUse
 today_not_run "clean allow, no output"
 check "clean allow, no output: exit 0" "$rc" "0"
 check "clean allow, no output: nothing printed" "$out$err" ""
-check "the program gets this entry's checks only" "$(cat "$ARGS")" "hook --harness claude --event PostToolUse --group group-a"
+check "the program gets this entry's checks only" "$(cat "$ARGS")" "hook --harness claude --event PostToolUse --index /proj/scripts/himmel/phase/group-a.json"
 
 run allow_json PostToolUse
 today_not_run "clean allow with an answer"
