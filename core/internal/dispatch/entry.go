@@ -83,7 +83,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			}
 		case out.Kind == chain.Deny:
 			e.Deny = true
-			e.Stdout, e.Stderr = refusal(out)
+			e.Stdout, e.Stderr = refusal(out, len(members) > 1)
 			return e, nil
 		case len(members) == 1:
 			said.addLone(r.event, m.base, out)
@@ -100,9 +100,9 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 
 // refusal passes a check's own answer on as today's runner does. It adds no
 // object of its own: Claude Code would show that in place of the check's words.
-func refusal(out chain.Result) (stdout []byte, stderr string) {
+func refusal(out chain.Result, chained bool) (stdout []byte, stderr string) {
 	stderr = out.Stderr
-	if said := chain.BlockReason(out.Output); chain.Trim(said) != "" && chain.Trim(stderr) == "" {
+	if said := chain.BlockReason(out.Output); chained && chain.Trim(said) != "" && chain.Trim(stderr) == "" {
 		stderr = said + "\n" + stderr
 	}
 	return []byte(out.Stdout), stderr

@@ -189,7 +189,7 @@ func (tr *trial) want(label string, a answer, rc int, report ...string) {
 	switch {
 	case rc == 44 && (a.out != "" || strings.Count(a.err, "\n") != 1 || !strings.HasSuffix(a.err, "\n")):
 		tr.t.Errorf("%s: a fault has no answer and one line of cause: stdout %q stderr %q", label, a.out, a.err)
-	case rc == 42 && (a.out != "" && !whole || strings.TrimSpace(a.err) == ""):
+	case rc == 42 && !whole && (a.out != "" || strings.TrimSpace(a.err) == ""):
 		tr.t.Errorf("%s: a refusal has a reason, and nothing or one whole object: stdout %q stderr %q", label, a.out, a.err)
 	case rc == 0 && a.out != "" && !whole:
 		tr.t.Errorf("%s: an allow has nothing or one whole object: stdout %q", label, a.out)
@@ -228,7 +228,8 @@ func TestReportForm(t *testing.T) {
 		{"allowed with an answer", post, []string{check("quiet"), check("note")}, 0, []string{"ran quiet.sh", "ran note.sh", "allow"}, "a note", ""},
 		{"allowed with a text", post, []string{check("heard")}, 0, []string{"ran heard.sh", "allow"}, "", "heard"},
 		{"refused", pre, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
-		{"refused by an answer", pre, []string{check("answer")}, 42, []string{"ran answer.sh", "deny answer.sh"}, "by answer", "by answer"},
+		{"refused by an answer", pre, []string{check("answer")}, 42, []string{"ran answer.sh", "deny answer.sh"}, "by answer", ""},
+		{"refused by an answer in a chain", pre, []string{check("quiet"), check("answer")}, 42, []string{"ran quiet.sh", "ran answer.sh", "deny answer.sh"}, "by answer", "by answer"},
 		{"refused after the tool", post, []string{check("refuse")}, 42, []string{"ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
 		{"second of three refuses", pre, []string{check("heard"), check("refuse"), check("quiet")}, 42, []string{"ran heard.sh", "ran refuse.sh", "deny refuse.sh"}, "", "not this one"},
 		{"second of three crashes", pre, []string{check("quiet"), check("crash"), check("note")}, 44, nil, "", "crash.sh"},
