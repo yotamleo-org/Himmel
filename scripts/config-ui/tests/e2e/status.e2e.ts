@@ -588,6 +588,7 @@ if (!OWN) test("Waves holds every row of the made-up list, with arrows, short wo
   await expect(page.locator(".w21-lw")).toContainText("1 loop");
   await expect(page.locator(".w21-lw")).toContainText("L11 waits for L99");
   await page.locator(".w21-loose summary").click();
+  await expect(page.locator(".w21-loose .w21-nd").first()).toHaveCSS("position", "relative");
   await expect(page.locator('[data-card="L6"]')).toContainText("waits for a person: Ann");
   await expect(page.locator('[data-card="L7"]')).toContainText("waits for a test run");
   await expect(page.locator('[data-card="L7"]')).toContainText("#14 open", { timeout: 30_000 });
@@ -599,6 +600,6 @@ if (!OWN) test("Waves holds every row of the made-up list, with arrows, short wo
   await expect(status(page)).toContainText("rows of open work in place 5");
   await page.getByRole("button", { name: "All places", exact: true }).click();
   await view(page, "now");
-  await expect(status(page)).toContainText(/11\s*rows of open work/);
+  for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
   expect(problems).toEqual([]);
 });
