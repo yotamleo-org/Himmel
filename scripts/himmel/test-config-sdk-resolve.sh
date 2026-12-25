@@ -7,10 +7,22 @@ registry="$root/scripts/guardrails/guards.json"
 source "$root/scripts/lib/himmel-tmp.sh" || exit 1
 sandbox="$(himmel_tmp_mkdir config-sdk)" || exit 1
 trap 'rm -rf "$sandbox"' EXIT
+build_core() {
+  local out
+  out="$(CGO_ENABLED=0 go -C "$1" build -trimpath -o "$2" ./cmd/himmel 2>&1)" && return 0
+  printf '%s\n' "$out" >&2
+  grep -Eq 'dial tcp|module lookup disabled by GOPROXY' <<<"$out" && return 3
+  return 1
+}
+built=0
 if [ -z "$core" ]; then
   export GOTOOLCHAIN=local; awk -v have="$(cd "$sandbox" && go env GOVERSION 2>/dev/null)" '$1 == "go" { sub(/^go/, "", have); split(have, h, "."); split($2, n, "."); for (i = 1; i <= 3; i++) if (h[i]+0 != n[i]+0) exit !(h[i]+0 > n[i]+0) }' "$root/core/go.mod" || { echo "SKIP: go is absent or older than core/go.mod (or set HIMMEL_CORE_BIN)"; exit 0; }
   core="$sandbox/himmel"
-  CGO_ENABLED=0 go -C "$root/core" build -trimpath -o "$core" ./cmd/himmel || { echo "FAIL: go build" >&2; exit 1; }
+  build_core "$root/core" "$core" || {
+    [ "$?" -eq 3 ] && { echo "SKIP: no Go modules here (not cached, and the module proxy cannot be reached)"; exit 0; }
+    echo "FAIL: go build" >&2; exit 1
+  }
+  built=1
 fi
 [ -x "$core" ] || { echo "FAIL: no binary at $core" >&2; exit 2; }
 
@@ -72,6 +84,26 @@ check_variant() {
     fail=$((fail + 1))
   fi
 }
+
+check_build() {
+  local name="$1" want="$2" mod="$sandbox/$1" rc
+  mkdir -p "$mod/cmd/himmel"
+  { echo 'module probe'; grep '^go ' "$root/core/go.mod"; echo "${4:-}"; } >"$mod/go.mod"
+  printf 'package main\n%s\n' "$3" >"$mod/cmd/himmel/main.go"
+  GOPROXY=off GOSUMDB=off GOFLAGS=-mod=mod GOMODCACHE="$mod/modcache" build_core "$mod" "$mod/out" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq "$want" ]; then
+    echo "PASS $name: build_core returned $rc"
+    pass=$((pass + 1))
+  else
+    echo "FAIL $name: build_core returned $rc, expected $want"
+    fail=$((fail + 1))
+  fi
+}
+if [ "$built" -eq 1 ]; then
+  check_build broken-build 1 'func main( {'
+  check_build no-modules 3 $'import _ "example.invalid/m"\nfunc main() {}' 'require example.invalid/m v1.0.0'
+fi
 
 check_variant empty '' ''
 check_variant lowered '{"policy":{"guards":{"block-tail-pipe-on-gates":"off","block-rogue-claude-schedule":"warn","block-read-secrets":"off","afk-denied-to-request":"warn"},"limits":{"fleetCap":7,"worktreeCeiling":0,"usageCapThreshold":101,"subagentCaps":{"spawnDepth":3}}}}' '' '"layer":"config.json:policy.guards"'
