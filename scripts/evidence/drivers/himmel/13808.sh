@@ -35,7 +35,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "cannot make the checkout a repository"
 git init -q "$w/project" || fail "cannot make the target project"
 git -C "$w/project" symbolic-ref HEAD refs/heads/main || fail "cannot name the branch"
-git -C "$w/project" -c user.name=ev -c user.email=ev@example.invalid commit -q --allow-empty -m start || fail "cannot commit"
+git -C "$w/project" -c user.name=ev -c user.email=t commit -q --allow-empty -m start || fail "cannot commit"
 
 run() { (cd "$w/project" && bash "$src/scripts/adopt.sh" --profile core --scope project --target "$w/project" 2>&1 </dev/null); }
 out="$(STAND_IN_FAIL=1 run)"
