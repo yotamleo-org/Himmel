@@ -707,7 +707,7 @@ snapshot=""
 snapshot_fail_reason=""
 refresh_snapshot_or_keep_last() {
     local lock_wait="${1:-${GH_PR_SNAPSHOT_LOCK_WAIT:-}}" err_file out ref="${GH_READ_REFUSED_FILE:-}"
-    [ -z "$snapshot" ] || { opt_reads_start; ref="$rc_opt_reads"; }
+    [ -z "$snapshot" ] || { [ -n "$rc_opt_reads" ] || opt_reads_start; ref="$rc_opt_reads"; }
     err_file=$(mktemp "${TMPDIR:-/tmp}/ready-check-snap.XXXXXX" 2>/dev/null) || err_file=""  # prim-ok: ready-check sources no prim.sh; no file only loses the reason line
     snapshot_fail_reason=""
     if out=$(env GH_READ_REFUSED_FILE="$ref" GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT="$lock_wait" bash "$SNAPSHOT_SCRIPT" "$nwo" 0 "$PR" 2>"${err_file:-/dev/null}"); then

@@ -146,6 +146,9 @@ check "11402 F1 a snapshot read again: a timed-out one is made good by the next"
 rm -f "$GH_LOG.seq"
 rc=0; out="$(STUB_SNAP_SEQ='UNKNOWN 124 124 124 124 124' run 2>&1)" || rc=$?
 check "11402 F1 a snapshot read again: a state that stays unread is not judged" "$rc $(grep -c '^GH-STALL' <<< "$out")" "2 1"
+rm -f "$GH_LOG.seq"
+rc=0; out="$(STUB_SNAP_SEQ='UNKNOWN 124 UNKNOWN UNKNOWN UNKNOWN UNKNOWN' run 2>&1)" || rc=$?
+check "11402 F1 a snapshot read again: an early time-out outlives later UNKNOWN answers" "$rc $(grep -c '^GH-STALL' <<< "$out")" "2 1"
 rm -rf "$tmp/quota" "$GH_LOG.seq"
 
 wr_dir="$tmp/wrap/scripts/handover/chief-kit"
