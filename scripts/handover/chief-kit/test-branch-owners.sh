@@ -292,10 +292,11 @@ inpr "$(sha feat/demo-101-ffrev) merged 62 $(sha feat/demo-101-ffrev) main"
 s rm -q demo-101-mergerev.txt demo-101-ffrev.txt
 s commit -qm 'Revert "Merge pull request #61" (#64)' -m 'Reverts #61'
 s commit -q --allow-empty -m 'chore: take back ff (#65)' -m 'Reverts #62'
+s commit -q --allow-empty -m 'chore: upstream note (#66)' -m 'Reverts other/repo#63'
 publish; scan
 check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-mergerev)" "NO-OWNER no"
 check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ffrev)" "NO-OWNER no"
-check "11 c un-reverted merge commit: not listed" "$(row feat/demo-101-keep)" ""
+check "11 c un-reverted merge commit and foreign ref without origin: not listed" "$(row feat/demo-101-keep)" ""
 
 mk "$tmp/p13b"
 s remote add origin https://github.com/acme/app.git
@@ -306,9 +307,11 @@ $(sha feat/demo-101-unrev) merged 72 $u_at main"
 printf 'later\n' > "$S/demo-101-foreign.txt"; s commit -qam 'chore: edit foreign'
 s commit -q --allow-empty -m 'chore: upstream note (#73)' -m 'Reverts other/repo#71'
 s rm -q demo-101-unrev.txt; s commit -qm 'revert: drop unrev (#74)' -m 'Reverts acme/app#72'
-printf 'restored\n' > "$S/demo-101-unrev.txt"; s add demo-101-unrev.txt; s commit -qm 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
 publish; scan
 check "11 d foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
+check "11 d prefixed Reverts own-repo#n marks the branch reverted" "$(row feat/demo-101-unrev)" "NO-OWNER no"
+printf 'restored\n' > "$S/demo-101-unrev.txt"; s add demo-101-unrev.txt; s commit -qm 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
+publish; scan
 check "11 d prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""
 inpr ''
 

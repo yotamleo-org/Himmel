@@ -16,7 +16,12 @@ check() {
     fi
 }
 events() {
-    python3 -I "$HERE/pending-events.py" "$tmp/fleet.json" "$tmp/$1" '' > "$tmp/out" || echo "pending-events.py failed"
+    local rc=0
+    python3 -I "$HERE/pending-events.py" "$tmp/fleet.json" "$tmp/$1" '' > "$tmp/out" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "pending-events.py failed (rc=$rc)"
+        return "$rc"
+    fi
     cut -d ' ' -f1-3 "$tmp/out"
 }
 fleet() {
@@ -45,11 +50,15 @@ check 'former ask reports a new READY' 'N1 READY 3' "$(events transition)"
 
 for marker in MERGED WRAPPED; do
     printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
+    printf 'OTHER MERGED 999\n' > "$tmp/ask-to-task-$marker.wait.r0"
     fleet ',"t3_kind":"ask"'
-    out="$(events "ask-to-task-$marker")"
+    rc=0; out="$(events "ask-to-task-$marker")" || rc=$?
+    check "ask-to-task: ask ending in $marker exits 0" 0 "$rc"
     check "ask-to-task: ask ending in $marker emits nothing" '' "$out"
+    check "ask-to-task: existing .wait.r0 ack preserved" '1' "$(grep -cx 'OTHER MERGED 999' "$tmp/ask-to-task-$marker.wait.r0")"
     fleet ',"t3_kind":"task"'
-    out="$(events "ask-to-task-$marker")"
+    rc=0; out="$(events "ask-to-task-$marker")" || rc=$?
+    check "ask-to-task: former ask exits 0" 0 "$rc"
     check "ask-to-task: former ask does not emit old $marker" '' "$out"
     printf '%s\n' "- $marker #2" >> "$tmp/doc.md"
     check "ask-to-task: former ask emits a new $marker" "N1 $marker 3" "$(events "ask-to-task-$marker")"

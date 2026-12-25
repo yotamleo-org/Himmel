@@ -105,7 +105,7 @@ workflow_born() {
     done
     [ -n "$ref" ] || return 1
     git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
-    git -C "$dir" log --diff-filter=A --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null | tail -n 1  # swallow-ok: unreadable git history stays none
+    git -C "$dir" log --first-parent -m --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null  # swallow-ok: unreadable git history stays none
 }
 
 cmd_field() {
@@ -166,7 +166,7 @@ cmd_cause() {
     wf="${wf%.yml}"
     case "$id" in ''|*[!0-9]*) echo "ERR ci-cadence: cause needs a numeric run id" >&2; return 1 ;; esac
     if [ "$id" -eq 0 ] && [ "$kind" = MISSED ]; then
-        printf '%s run=0 MISSED no scheduled run cause: no scheduled run has ever fired, past 1.5 times its period\n' "$wf"
+        printf '%s run=0 MISSED no scheduled run cause: no scheduled run was found, past 1.5 times its period\n' "$wf"
         return 0
     fi
     view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""  # swallow-ok: an unreadable run view still wakes, with the cause said unreadable

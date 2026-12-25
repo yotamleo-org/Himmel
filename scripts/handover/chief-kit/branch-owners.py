@@ -213,9 +213,8 @@ def reverts(repo, main):
                 *(('#' + n for n in re.findall(rf'(?m)^Reverts (?i:{re.escape(nwo)})#(\d+)', text)) if nwo else ())} \
             or {'#' + n for n in re.findall(r'^Revert ".*\(#(\d+)\)"', title)}
         said = text if re.match(r'(?i)revert(\(.*?\))?!?:', title) else '\n'.join(re.findall(r'(?m)^(?:This reverts|Reverts)\b.*', text))
-        if nwo:
-            said = re.sub(r'(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)',
-                          lambda m: '#' + m.group(2) if m.group(1).lower() == nwo else '', said)
+        said = re.sub(r'(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)',
+                      lambda m: '#' + m.group(2) if nwo and m.group(1).lower() == nwo else '', said)
         named = sure | (set(re.findall(r'#\d+|\b[0-9a-f]{7,40}\b', said)) - {'#' + n for n in own})
         if named:
             back[sha] = own, sure, named

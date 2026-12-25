@@ -411,20 +411,32 @@ cg_seed; cg_row ci.yml in_progress - '50 hours' 207
 not_contains 'a run still in progress is not flagged' "$(cg_tick | cadence_of)" '207:MISSED'
 cg_git="$cg9247/gitrepo"
 mkdir -p "$cg_git/.github/workflows"
+cg_g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -C "$cg_git" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git init -q -b main "$cg_git"
 printf 'on: schedule\n' > "$cg_git/.github/workflows/ci.yml"
-env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -C "$cg_git" add .github/workflows/ci.yml
-GIT_AUTHOR_DATE="$(date -u -d '5 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%s) +0000" \
-    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -C "$cg_git" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm 'add ci'
+printf 'on: schedule\n' > "$cg_git/.github/workflows/ledger-drift.yml"
+cg_g add .github/workflows/ci.yml .github/workflows/ledger-drift.yml
+GIT_AUTHOR_DATE="$(date -u -d '5 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%s) +0000" cg_g commit -qm 'add ci and ledger-drift'
+cg_g checkout -q -b topic
+printf 'on: schedule\n' > "$cg_git/.github/workflows/pages.yml"
+cg_g add .github/workflows/pages.yml
+GIT_AUTHOR_DATE="$(date -u -d '5 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '5 days ago' +%s) +0000" cg_g commit -qm 'add pages on topic'
+cg_g checkout -q main
+cg_g rm -q .github/workflows/ledger-drift.yml
+GIT_AUTHOR_DATE="$(date -u -d '3 days ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '3 days ago' +%s) +0000" cg_g commit -qm 'remove ledger-drift'
 printf 'on: schedule\n' > "$cg_git/.github/workflows/fork-drift.yml"
-env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -C "$cg_git" add .github/workflows/fork-drift.yml
-GIT_AUTHOR_DATE="$(date -u -d '10 hours ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '10 hours ago' +%s) +0000" \
-    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY git -C "$cg_git" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm 'add fork-drift'
-cg_seed; rm -f "$cg9247/ci.yml.row" "$cg9247/fork-drift.yml.row"
+printf 'on: schedule\n' > "$cg_git/.github/workflows/ledger-drift.yml"
+cg_g add .github/workflows/fork-drift.yml .github/workflows/ledger-drift.yml
+GIT_AUTHOR_DATE="$(date -u -d '10 hours ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '10 hours ago' +%s) +0000" cg_g commit -qm 'add fork-drift and re-add ledger-drift'
+GIT_AUTHOR_DATE="$(date -u -d '2 hours ago' +%s) +0000" GIT_COMMITTER_DATE="$(date -u -d '2 hours ago' +%s) +0000" cg_g merge -q --no-ff -m 'merge topic' topic
+cg_seed; rm -f "$cg9247/ci.yml.row" "$cg9247/fork-drift.yml.row" "$cg9247/ledger-drift.yml.row" "$cg9247/pages.yml.row"
 cg_never="$(REPO="$cg_git" cg_tick | cadence_of)"
 contains 'a never-run workflow older than 1.5 periods reads MISSED' "$cg_never" 'ci:none:5d:0:MISSED'
 contains 'a never-run workflow younger than 1.5 periods stays none' ",$cg_never," ',fork-drift:none,'
 not_contains 'a young never-run workflow is not flagged MISSED' "$cg_never" 'fork-drift:none:'
+contains 'a deleted and reintroduced never-run workflow counts from reintroduction' ",$cg_never," ',ledger-drift:none,'
+contains 'a never-run workflow merged from an older topic branch counts from merge time' ",$cg_never," ',pages:none,'
+contains 'cause for id=0 MISSED says no scheduled run was found' "$(CI_CADENCE_GH="$cg9247/gh" bash "$HERE/ci-cadence.sh" cause ci 0 MISSED)" 'no scheduled run was found'
 cg_seed
 cg_bad="$(CG_FAIL=1 cg_tick)"
 same 'an unreadable gh reads cadence=?' "$(printf '%s\n' "$cg_bad" | cadence_of)" '?'

@@ -1,4 +1,5 @@
 """Read pending local lifecycle events; execution stays in the existing relay."""
+import fcntl
 import json
 import hashlib
 import os
@@ -158,6 +159,24 @@ def write_if_changed(path, text):
     os.replace(tmp, path)
 
 
+def merge_handled(path, entries):
+    lock_path = Path(str(path) + '.lock')
+    with open(lock_path, 'a+') as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            lines = path.read_text().splitlines() if path.exists() else []
+            seen = set(lines)
+            added = [e for e in entries if e not in seen]
+            if not added:
+                return
+            lines.extend(added)
+            tmp = Path(f'{path}.{os.getpid()}.tmp')
+            tmp.write_text(''.join(f'{line}\n' for line in lines))
+            os.replace(tmp, path)
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+
+
 def candidates(fleet, inbox, last):
     data = json.loads(Path(fleet).read_text())
     workers = data.get('workers', data.get('legs')) if isinstance(data, dict) else None
@@ -179,7 +198,7 @@ def candidates(fleet, inbox, last):
     handled_path = Path(inbox + '.wait.r0')
     handled_lines = handled_path.read_text().splitlines() if handled_path.exists() else []
     handled = set(handled_lines)
-    handled_added = False
+    new_handled = []
     observed_path = Path(inbox + '.wait.ready-docs')
     observed = json.loads(observed_path.read_text()) if observed_path.exists() else {}
     current = {}
@@ -243,8 +262,7 @@ def candidates(fleet, inbox, last):
             entry = f"{label} {marker} {summary['sums'][str(n)]}"
             if entry not in handled:
                 handled.add(entry)
-                handled_lines.append(entry)
-                handled_added = True
+                new_handled.append(entry)
         if worker.get('t3_kind') != 'ask' and cleanup and matches[-1][0] == floor:
             n, marker = cleanup[-1]
             digest = summary['sums'][str(n)]
@@ -287,8 +305,8 @@ def candidates(fleet, inbox, last):
             record.pop('cursor', None)
     write_if_changed(observed_path, json.dumps(current))
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
-    if handled_added:
-        write_if_changed(handled_path, ''.join(f'{line}\n' for line in handled_lines))
+    if new_handled:
+        merge_handled(handled_path, new_handled)
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
     for label, marker, n in events[pivot:] + events[:pivot]:
         output = Path(inbox + '.wait.le-' + label)
