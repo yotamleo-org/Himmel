@@ -174,9 +174,8 @@ When Claude usage reads spent, the router itself moves a spec, design, audit or 
 thread to the Antigravity T3 lane. A Claude outage with usage left does not make it
 move one. The Gemini model's own usage must read open. The router decides from the usage
 reading `scripts/lanes/resolve.mjs` takes from
-`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent
-or an ask excludes a family; the Gemini models draw the `antigravity-gemini` pool and
-Claude Opus and Sonnet 5.5 (ranked on `impl`, `think` and `helper`, never as a judge,
+`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent; the Gemini models draw the `antigravity-gemini` pool and
+Claude Opus and Sonnet 5.5 (Opus ranked on `impl`, `think` and `helper`, Sonnet on `impl` and `helper`, never as a judge,
 decision 2123) draw the separate `antigravity-third-party` pool, so one reading covers
 every model of its own pool and an empty pool refuses only the models that draw it. An
 unknown or empty usage keeps the thread on Claude: unknown usage is never chosen
