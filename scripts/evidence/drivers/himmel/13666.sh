@@ -26,7 +26,8 @@ printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 head_sha="$(printf '%040d' 1)"
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"headRefName\":\"feat/x\",\"headRefOid\":\"$head_sha\",\"isCrossRepository\":false,\"state\":\"OPEN\"}'" > "$w/gh"
 chmod +x "$w/gh"
-scratch="/tmp/claude-$(id -u)"
+. scripts/lib/himmel-tmp.sh || { echo "setup: no temp root library"; exit 2; }
+scratch="$(himmel_judge_scratch_legacy_root)" || { echo "setup: no evidence scratch path"; exit 2; }
 mkdir -m 700 "$scratch" 2>/dev/null
 if ! { [ -d "$scratch" ] && [ ! -L "$scratch" ] && [ -O "$scratch" ]; }; then
     echo "setup: the evidence scratch directory is not a directory of this user"
