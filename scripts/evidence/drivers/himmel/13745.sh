@@ -26,7 +26,7 @@ run_case() {
     g clone -q "$work/origin.git" "$work/c$n" && advance || exit 2
     cd "$work/c$n" || exit 2
     lock="$work/c$n/.git/refs/remotes/origin/main.lock"
-    export pr_mb_err="" pr_fetch_done=0 PR=1
+    export pr_mb_err="" pr_fetch_done=0 pr_fetch_spent=0 PR=1
     SHA=$(git rev-parse HEAD) && export SHA
 }
 want() {

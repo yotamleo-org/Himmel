@@ -118,6 +118,7 @@ pw_flag; pw_pr nopublish
 STUB_BODY="$COV" pw_run full
 contains "17b an unfetchable head FAILs, never PASSes" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch PR head $PW_HEAD"
 notcontains "17b an unfetchable head never prints a 17b PASS" "$out" "[PASS] 17b."
+contains "13745 a fetch that works without the head says so" "$out" "fetched, but the pull request head does not hold it"
 git -C "$PW_SEED" checkout -q --orphan pw-orphan
 git -C "$PW_SEED" commit -q --allow-empty -m "chore: unrelated history"
 PW_HEAD=$(git -C "$PW_SEED" rev-parse HEAD)
@@ -204,8 +205,14 @@ contains "7b --only 7 FAILs an unreadable head" "$out" "[FAIL] 7b. proof bar not
 if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     pw_real_sleep=$(command -v sleep)
     mkdir -p "$tmp/fetchshim" "$tmp/hangshim"
-    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/hangshim/git"
-    chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git"
+    pw_real_timeout=$(command -v timeout || command -v gtimeout)
+    mkdir -p "$tmp/boundshim" "$tmp/slowshim" "$tmp/credshim"
+    printf '#!/usr/bin/env bash\ncase " $* " in *"refs/heads/main:"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/hangshim/git"
+    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*"refs/heads/main:"*) %s 1 ;; *" fetch "*"refs/pull/"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/slowshim/git"
+    printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) echo "fatal: unable to access https://u:pw@hidden/tail@h.invalid/x" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$PW_REAL_GIT" > "$tmp/credshim/git"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %s "$@"\n' "$tmp/bounds.log" "$pw_real_timeout" > "$tmp/boundshim/timeout"
+    printf '#!/usr/bin/env bash\n' > "$tmp/fetchshim/sleep"
+    chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git" "$tmp/slowshim/git" "$tmp/credshim/git" "$tmp/boundshim/timeout"
     pw_lock() {
         pw_plain; pw_pr
         git -C "$PW_SEED" commit -q --allow-empty -m "chore: main moves"
@@ -221,12 +228,28 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     contains "13745 a lock released after the first try: the fetch is tried again and passes" "$out" "[PASS] 17b. modified-script wiring"
     notcontains "13745 a released lock leaves no fetch failure" "$out" "cannot fetch"
     pw_lock
-    printf '#!/usr/bin/env bash\n' > "$tmp/fetchshim/sleep"
+    printf "#!/usr/bin/env bash\necho \"\$1\" >> %q\n" "$tmp/pauses.log" > "$tmp/fetchshim/sleep"
+    : > "$tmp/pauses.log"
     PATH="$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
-    contains "13745 a lock held for good FAILs with git's own words" "$out" "cannot fetch origin/main: error: cannot lock ref"
+    contains "13745 a lock held for good FAILs with git's own words" "$out" "[FAIL] 17b. modified-script wiring not checked (cannot fetch origin/main: error: cannot lock ref"
+    notcontains "13745 a lock held for good never passes 17b" "$out" "[PASS] 17b."
+    check "13745 a lock held for good is tried three times, with two pauses" "$(tr '\n' ' ' < "$tmp/pauses.log")" "1 2 "
     pw_plain; pw_pr
     PATH="$tmp/hangshim:$PATH" READY_CHECK_FETCH_LIMIT=1 STUB_BODY="$COV" pw_run full
     contains "13745 a fetch that never ends is stopped and the row says so" "$out" "cannot fetch origin/main: timed out, limit 1 s"
+    pw_plain; pw_pr
+    : > "$tmp/bounds.log"
+    PATH="$tmp/boundshim:$PATH" STUB_BODY="$COV" pw_run full
+    check "13745 the first try of the first fetch gets the whole 25 s" "$(grep -m1 ' git fetch ' "$tmp/bounds.log" | cut -d' ' -f1-3)" "-k 5 25"
+    pw_plain; pw_pr
+    : > "$tmp/bounds.log"
+    PATH="$tmp/boundshim:$tmp/slowshim:$PATH" READY_CHECK_FETCH_LIMIT=3 STUB_BODY="$COV" pw_run full
+    contains "13745 a head that never answers after a slow main FAILs as timed out" "$out" "cannot fetch PR head $PW_HEAD: timed out, limit 3 s"
+    check "13745 the head's fetch gets only what main's left" "$(grep ' git fetch .*refs/pull/' "$tmp/bounds.log" | head -n1 | cut -d' ' -f3 | grep -cx '[12]')" "1"
+    pw_plain; pw_pr
+    PATH="$tmp/credshim:$tmp/fetchshim:$PATH" STUB_BODY="$COV" pw_run full
+    contains "13745 a password in an address is left out" "$out" "https://h.invalid/x"
+    notcontains "13745 no part of that password is printed" "$out" "hidden"
 else
     echo "SKIP - 13745 fetch rows: no timeout binary"
 fi
