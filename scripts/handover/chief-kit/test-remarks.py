@@ -64,6 +64,28 @@ class Remarks(unittest.TestCase):
         self.assertIn("done i1 (m1) blue lamp -> ACME-4", found)
         self.assertIn("repeat of m1", found)
 
+    def test_private_and_read_only(self):
+        token = "gh" + "p_" + "a1" * 18
+        self.say("a", "use " + token + " for the made-up lamp")
+        before = (self.work / "statev2.sqlite").read_bytes()
+        self.assertEqual(self.run_tool("collect", "--since", "2030-01-01T00:00").returncode, 0)
+        self.assertNotIn(token, self.stored()[0]["text"])
+        self.assertEqual((self.work / "statev2.sqlite").read_bytes(), before)
+        inside = subprocess.run([sys.executable, str(TOOL), "list", "--bucket", str(TOOL.parent)],
+                                capture_output=True, text=True)
+        self.assertNotEqual(inside.returncode, 0)
+        self.assertFalse((TOOL.parent / "remarks").exists())
+        alone = self.work / "copy" / "scripts" / "handover" / "chief-kit"
+        alone.mkdir(parents=True)
+        (alone / "remarks.py").write_bytes(TOOL.read_bytes())
+        bucket = self.work / "bucket"
+        bucket.mkdir()
+        unchecked = subprocess.run(
+            [sys.executable, str(alone / "remarks.py"), "collect", "--since", "2030-01-01T00:00", "--bucket", str(bucket)],
+            capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work)})
+        self.assertNotEqual(unchecked.returncode, 0)
+        self.assertFalse((bucket / "remarks" / "messages.jsonl").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
