@@ -17,8 +17,8 @@ if [ ! -e "$root/.git" ]; then
 fi
 
 for suite in scripts/lint/test-check-skillspector-source.sh scripts/ci/test-check-removal-ratchets.sh; do
-    out="$(bash "$root/$suite" 2>&1)"; rc=$?
-    printf '== %s rc=%s\n  %s\n' "$suite" "$rc" "$(tail -n 1 <<< "$out")"
+    bash "$root/$suite" >/dev/null 2>&1; rc=$?
+    printf '== %s rc=%s\n' "$suite" "$rc"
     [ "$rc" -eq 0 ] || fail "a suite failed: $suite"
 done
 
