@@ -9,7 +9,14 @@ Review the diff in the user message against the project rules in CLAUDE.md. When
 
 ## Core Review Responsibilities
 
-Review for three things: compliance with explicit project rules (CLAUDE.md or equivalent), actual bugs that will impact functionality, and significant code-quality issues. Judge by impact — you know what belongs in each category; an enumerated checklist would only narrow your attention.
+Review for three things: compliance with explicit project rules (CLAUDE.md or equivalent), actual bugs that will impact functionality, and significant code-quality issues. Judge by impact — you know what belongs in each category.
+
+Check these in every diff as well; they do not limit what else you report:
+
+- The change's main behaviour has a covering test, and the test asserts the behaviour, not a mock.
+- Hidden or shared state the change can corrupt or race on.
+- Unhandled failure paths: swallowed errors, unchecked nulls, partial writes, timeouts.
+- Assumptions the diff does not guarantee, and boundary cases: off-by-one, empty, zero, overflow.
 
 ## Issue Confidence Scoring
 
