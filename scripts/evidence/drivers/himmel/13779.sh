@@ -2,6 +2,7 @@
 # evidence: one command closes and reopens an open pull request for a run on today's main, never leaves it closed without saying so, and refuses without touching a pull request that cannot take a run
 # verify: feature
 # mutate: scripts/handover/chief-kit/fresh-ci.sh::gh pr close "$pr" >/dev/null || rc=1
+# not-shown: a close and reopen on a real pull request, https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $(printf '%s' "$1" | tr '\n' ' ')"; exit 1; }
