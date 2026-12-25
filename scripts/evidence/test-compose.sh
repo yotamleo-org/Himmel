@@ -628,6 +628,9 @@ cb "${PIN[@]}" --boat-record "$BJ"
 if [ "$RC" -eq 0 ] && grep -q '"recorded_on": "boat"' "$OD/manifest.json" && grep -q '"cmd_t1"' "$OD/manifest.json" && grep -q '"bx_t1"' "$OD/manifest.json" && [ "$(sentence)" = "$(want_line 'on a rented Boat machine, in ')" ]; then pass "14032 C1 a matching record: bundle and comment name Boat"; else bad "14032 C1 (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 vf "$OD" --test-mode --pin-ref HEAD
 vok "14032 C1 the Boat bundle verifies"
+fxj patch "$OD/manifest.json" 'delete j.boat'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+refused "14032 C1 a Boat bundle without Boat's record does not verify" 1 manifest-shape
 
 unproven() {
     cb "${PIN[@]}" --boat-record "$BJ" "${@:2}"
@@ -665,6 +668,11 @@ fault_line='With one line of the change taken out (`app.txt::v1`), the claim fai
 pair c4 "$ONBOAT" "$ONBOAT"; mkfault; mkboat "$MF"
 cb "${PIN[@]}" --boat-record "$BJ" --mutant "$MF"
 if [ "$RC" -eq 0 ] && grep -qxF "$fault_line" "$OD/EVIDENCE.md" && grep -q '"mutate": "app.txt::v1"' "$OD/manifest.json"; then pass "14032 C4 a planted fault gets its line (Boat)"; else bad "14032 C4 Boat (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+fxj patch "$OD/manifest.json" 'j.mutant.claim = "holds"'; fxj resync "$OD"
+vf "$OD" --test-mode --pin-ref HEAD
+refused "14032 C4 a bundle whose planted fault holds does not verify" 1 manifest-shape
+pair c4 "$ONBOAT" "$ONBOAT"; mkfault; mkboat "$MF"
+unproven "a planted fault in Boat's record and none given"
 pair c4 "$WITH" "$WITH"; mkfault
 cb "${PIN[@]}" --mutant "$MF"
 if [ "$RC" -eq 0 ] && grep -qxF "$fault_line" "$OD/EVIDENCE.md"; then pass "14032 C4 a planted fault gets its line (Google)"; else bad "14032 C4 Google (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi

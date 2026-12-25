@@ -58,13 +58,12 @@ cat > "$SUITE/bin/gh" <<'SH'
 #!/usr/bin/env bash
 slug=""
 while [ $# -gt 0 ]; do
-    case "$1" in --repo) slug="$2"; shift ;; --json) fields="$2"; shift ;; esac
+    case "$1" in --repo) slug="$2"; shift ;; esac
     shift
 done
-case "$fields" in
-    *headRefName*) printf '{"headRefName":"%s","commits":[{"messageHeadline":"%s"}]}\n' "$(cat "$SUITE/branch")" "$(cat "$SUITE/subject")" ;;
-    *) printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"OPEN","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null}\n' "$slug" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" ;;
-esac
+echo gh >> "$SUITE/ghcalls"
+printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","commits":[{"oid":"%s","messageHeadline":"%s"}]}\n' \
+    "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/last")" "$(cat "$SUITE/subject")"
 SH
 cat > "$SUITE/bin/boat" <<'SH'
 #!/usr/bin/env bash
@@ -85,11 +84,16 @@ case "$verb" in
                 rm -rf "$SUITE/remote"
                 : > "$SUITE/out"
                 for n in before after mutant; do
-                    mkdir -p "$SUITE/remote/$n"
-                    printf '{"side":"%s"}\n' "$n" > "$SUITE/remote/$n/side.json"
-                    printf '%s 0 %s\n' "$n" "$(sha256sum < "$SUITE/remote/$n/side.json" | cut -c1-64)" >> "$SUITE/out"
+                    d="$SUITE/remote/$n"
+                    mkdir -p "$d/frames"
+                    for f in transcript.txt screenshot.png recording.mp4 final.txt frames/00000.txt; do printf '%s\n' "$n" > "$d/$f"; done
+                    h="$(sha256sum < "$d/final.txt" | cut -c1-64)"
+                    printf '{"side":"%s","files":{"transcript.txt":"%s","screenshot.png":"%s","recording.mp4":"%s"},"text_hashes":{"final.txt":"%s","frames":{"00000.txt":"%s"}}}\n' "$n" "$h" "$h" "$h" "$h" "$h" > "$d/side.json"
+                    printf '%s 0 %s\n' "$n" "$(sha256sum < "$d/side.json" | cut -c1-64)" >> "$SUITE/out"
                 done
                 [ "$mode" != sum ] || printf 'x\n' >> "$SUITE/remote/after/side.json"
+                [ "$mode" != media ] || printf 'x\n' >> "$SUITE/remote/after/recording.mp4"
+                [ "$mode" != nomutant ] || rm -rf "$SUITE/remote/mutant"
                 [ "$mode" != rc ] || { printf '{"exitCode":1}\n'; exit 1; }
                 printf '{"exitCode":0}\n' ;;
             *) echo setup >> "$SUITE/calls"; printf '%s' "$last" > "$SUITE/setup";printf '{"exitCode":0}\n' ;;
@@ -114,8 +118,11 @@ export PATH="$SUITE/bin:$PATH"
 
 NUM=100
 reset() {
-    rm -rf "$SUITE/calls" "$SUITE/out" "$SUITE/rec" "$SUITE/command"
+    rm -rf "$SUITE/calls" "$SUITE/ghcalls" "$SUITE/out" "$SUITE/rec" "$SUITE/command"
     : > "$SUITE/calls"
+    unset SLUG PINREF
+    printf 'OPEN' > "$SUITE/state"
+    printf '%s' "$HEAD40" > "$SUITE/last"
     printf '%s' "${1:-ok}" > "$SUITE/mode"
     printf 'feat/himmel-%s-fixture' "$NUM" > "$SUITE/branch"
     printf 'feat: [HIMMEL-%s] fixture' "$NUM" > "$SUITE/subject"
@@ -125,7 +132,7 @@ reset() {
     printf '999\n' > "$HOME/never-boat"
 }
 run() {
-    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" 2>&1)"; RC=$?
+    OUT="$(cd "$FIX" && bash scripts/evidence/record-on-boat.sh --ticket TEST-1 --pr 7 --slug "${SLUG:-fixture-org/fixture-repo}" --out "$SUITE/rec" ${PINREF:+--pin-ref "$PINREF"} 2>&1)"; RC=$?
 }
 steps() { awk '{ s = ($1 == "pool") ? $2 : $1; if (s != last) printf "%s ", s; last = s }' "$SUITE/calls"; }
 head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
@@ -136,8 +143,15 @@ grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side m
     && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
 grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the pinned secret scanner, checked by its sum" || bad "14032 S1 secret scanner"
+! grep -q 'git clone' "$SUITE/setup" && grep -qF "git fetch -q --no-tags origin $BASE40 $HEAD40 $BASE40" "$SUITE/setup" \
+    && pass "14032 S1 the sandbox gets the named commits and no other branch" || bad "14032 S1 named commits"
+[ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
+[ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,url ] \
+    && pass "14032 S1 the data file holds the seven fields" || bad "14032 S1 data file"
+reset; PINREF=refs/remotes/origin/main; run
+[ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 
-for m in sum norecord rc; do
+for m in sum norecord rc media nomutant; do
     reset "$m"; run
     if [ "$RC" -ne 0 ] && ! grep -q '^pool drain' "$SUITE/calls" && grep -q 'bx_t1' <<<"$OUT" && [ ! -e "$SUITE/rec/boat.json" ]; then pass "14032 S2 $m: no record that passes, the sandbox stays and is named"; else bad "14032 S2 $m (rc=$RC; steps: $(steps); got: $(head3))"; fi
 done
@@ -153,6 +167,10 @@ trap '' PIPE; refused_before "14032 S3 a listed number with much text behind it 
 reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUITE/subject";refused_before "14032 S3 a ticket that can't be told is refused" never-boat
 reset; rm -f "$HOME/never-boat"; refused_before "14032 S3 a missing list is refused" never-boat
 reset; printf 'true' > "$SUITE/fork"; refused_before "14032 S3 a fork is refused" fork-pr
+reset; printf 'CLOSED' > "$SUITE/state"; refused_before "14032 S3 a closed pull request is refused" pr-closed
+reset; printf '%s' "$BASE40" > "$SUITE/last"; refused_before "14032 S3 a commit list that does not reach the head is refused" never-boat
+reset; PINREF="$(fg commit-tree "$HEAD40^{tree}" -p "$BASE40" -m "test: [HIMMEL-$LISTED] pinned")"
+refused_before "14032 S3 a listed commit that only the pin brings is refused" never-boat
 
 reset stop; run
 if [ "$RC" -ne 0 ] && grep -q 'bx_t1' <<<"$OUT" && ! grep -q '^pool drain' "$SUITE/calls"; then pass "14032 S4 stopped half way: the sandbox is named"; else bad "14032 S4 (rc=$RC; steps: $(steps); got: $(head3))"; fi
