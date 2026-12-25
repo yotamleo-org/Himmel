@@ -209,7 +209,7 @@ FL_P1_BUDGET=600
 FL_P2_BUDGET=180
 FL_P3_BUDGET=180
 FL_KILL_GRACE=30
-FL_SETUP=180
+FL_SETUP=600
 FL_DEADLINE=2880
 case "${SUITE_LOCK_WAIT:-}" in
     ''|*[!0-9]*) ;;
@@ -929,17 +929,17 @@ file_literal() {
     local f="$1" name="${1##*/}" parent
     if [[ $name =~ $generic_re ]]; then
         case "$f" in
-            */*) parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name" ;;
-            *) printf '%s\n' "$name" ;;
+            */*) parent="${f%/*}"; REPLY="${parent##*/}/$name" ;;
+            *) REPLY=$name ;;
         esac
     elif [ "${f#*/}" != "$f" ] && case "$name" in *[-_.]*) false ;; *) true ;; esac; then
         if [ "${2:-}" = cg ]; then
-            parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name"
+            parent="${f%/*}"; REPLY="${parent##*/}/$name"
         else
-            printf '/%s\n' "$name"
+            REPLY="/$name"
         fi
     else
-        printf '%s\n' "$name"
+        REPLY=$name
     fi
 }
 
@@ -970,8 +970,17 @@ function strip(s,    i, n, c, q, p) {
     }
     return s
 }
+function flush(    i, v) {
+    for (i = 1; i <= N; i++) {
+        if (L[i] ~ /^[ \t]*#/) continue
+        for (v in V)
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "(:?[-?=][^}]*)?\\}([^A-Za-z0-9_.]|$))")) { print name[cur]; return }
+    }
+}
 BEGIN { re = ENVIRON["SHORT_RE"] }
-{ t = strip($0); L[NR] = t }
+FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
+FNR == 1 { flush(); cur = FILENAME + 0; N = 0; split("", V) }
+{ t = strip($0); L[++N] = t }
 t ~ re {
     v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
     while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
@@ -982,13 +991,7 @@ t ~ re {
     }
     if (!found) for (i = 1; i <= k; i++) V[A[i]] = 1
 }
-END {
-    for (i = 1; i <= NR; i++) {
-        if (L[i] ~ /^[ \t]*#/) continue
-        for (v in V)
-            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "(:?[-?=][^}]*)?\\}([^A-Za-z0-9_.]|$))")) { print 1; exit }
-    }
-}
+END { flush() }
 EOF
 }
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
@@ -1035,7 +1038,7 @@ if [ -n "$dm_commit" ]; then
                 strict_needles "$dm_t" >> "$pats" || io_fail "writing a strict needle"
                 [ -s "$pats" ] || continue
             else
-                add_needle "$(file_literal "$dm_t")"
+                file_literal "$dm_t"; add_needle "$REPLY"
                 add_stem_needle "$dm_t"
                 bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
             fi
@@ -1080,34 +1083,77 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     PN = nm
     return 1
 }
-FNR == NR { if (prose($0)) P[PN] = 1; else real = 1; next }
-{ L[++N] = $0 }
-END {
-    if (real) { print 1; exit }
-    for (nm in P) {
+function decide(    nm, i, j, k, u, names) {
+    if (cur == "") return
+    if (!(cur in hit) || (cur in real)) { print name[cur]; return }
+    k = split(P[cur], names, " ")
+    for (j = 1; j <= k; j++) {
+        nm = names[j]
         for (i = 1; i <= N; i++) {
             if (L[i] ~ /^[ \t]*#/) continue
-            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
-            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
+            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
-            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
+            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print name[cur]; return }
             u = L[i]; gsub(/[0-9]*>&[0-9-]*/, "", u)
-            if (u ~ /[;&|]/ || L[i] !~ /^[ \t]*(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_warning|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print 1; exit }
+            if (u ~ /[;&|]/ || L[i] !~ /^[ \t]*(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_warning|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print name[cur]; return }
         }
     }
 }
+FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
+FILENAME == ARGV[2] {
+    if (match($0, /^[0-9]+:/)) {
+        n = substr($0, 1, RLENGTH - 1) + 0; hit[n] = 1
+        if (prose(substr($0, RLENGTH + 1))) P[n] = P[n] " " PN; else real[n] = 1
+    } else { bad = 1; exit 1 }
+    next
+}
+FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
+cur in hit { L[++N] = $0 }
+END { if (bad) exit 1; decide() }
 EOF
 }
-asg_keeps_edge() {
-    local f="$1" grc=0 keep
-    git show "${head_sha}:${f}" > "$work/asg.src" || io_fail "reading ${f} for its assignments"
-    grep -E -f "$work/asgpats" "$work/asg.src" > "$work/asg.lines" || grc=$?
-    [ "$grc" -le 1 ] || io_fail "reading the assignment lines of ${f}"
-    [ -s "$work/asg.lines" ] || return 0
-    asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
-    keep=$(awk -f "$work/asg.awk" "$work/asg.lines" "$work/asg.src") || io_fail "classifying the assignments of ${f}"
-    [ -n "$keep" ]
+asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
+read_blobs() {
+    local list="$1" dir="$2" p n=0
+    blob_args=()
+    : > "$dir.req" || io_fail "listing the files to read"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        printf '%s:%s\n' "$head_sha" "$p" >> "$dir.req" || io_fail "listing the files to read"
+        n=$((n + 1))
+        blob_args[n]=$n
+    done < "$list"  # read-sink-ok: a hit list this script wrote in its own scratch folder; each line is only sent to git as <head>:<path>
+    [ "$n" -gt 0 ] || return 0
+    rm -rf "$dir"
+    mkdir "$dir" || io_fail "creating the scratch tree of files to read"
+    git cat-file --batch < "$dir.req" > "$dir.batch" || io_fail "reading files at ${head_sha}"
+    LC_ALL=C awk -v dir="$dir" -v want="$n" '
+        !left {
+            if ($0 !~ /^[0-9a-f]+ blob [0-9]+$/) { bad = 1; exit 1 }
+            split($0, h, " "); left = h[3] + 1; file = dir "/" (++got)
+            printf "" > file
+            next
+        }
+        {
+            left -= length($0) + 1
+            if (left < 0) { bad = 1; exit 1 }
+            if (left) print > file
+            else { printf "%s", $0 > file; close(file) }
+        }
+        END { if (bad || left || got != want) exit 1 }
+    ' "$dir.batch" || io_fail "splitting the files read at ${head_sha}"
+}
+asg_keeps_edges() {
+    local grc=0
+    read_blobs "$1" "$work/asg.d"
+    [ "${#blob_args[@]}" -gt 0 ] || return 0
+    ( cd "$work/asg.d" || exit 3
+      LC_ALL=C grep -a -H -E -f "$work/asgpats" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
+    [ "$grc" -le 1 ] || io_fail "reading the assignment lines"
+    ( cd "$work/asg.d" || exit 3
+      LC_ALL=C awk -v rev="$head_sha" -f "$work/asg.awk" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
 }
 
 content_rules() {
@@ -1259,7 +1305,7 @@ tree_invariant_rows_head_and_checkout() {
 : > "$work/tree-invariants.raw" || io_fail "creating the raw tree-invariant list"
 tree_invariant_rows_head_and_checkout | grep -E -v '^[[:space:]]*(#|$)' | sort -u > "$work/tree-invariants.raw" || true
 : > "$work/tree-invariants" || io_fail "creating the tree-invariant list"
-while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
+while IFS=$'\t' read -r ti_suite ti_re ti_mode; do
     [ -n "$ti_suite" ] || continue
     ti_rc=2
     case "$ti_mode" in ''|added) ;; *) ti_re='' ;; esac
@@ -1369,7 +1415,7 @@ while IFS= read -r f; do
         esac
     fi
     name="${f##*/}"
-    add_needle "$(file_literal "$f")"
+    file_literal "$f"; add_needle "$REPLY"
     add_stem_needle "$f"
     bare_source_ere "$f" "$lits" >> "$pats" || io_fail "writing a bare source needle"
     printf '%s\n' "$f" >> "$seen" || io_fail "seeding the source closure"
@@ -1514,13 +1560,13 @@ grep_narrowed() {
         exit 2
     fi
     [ -s "$work/narrow.cand" ] || return 0
-    rm -rf "$narrow"
-    mkdir "$narrow" || io_fail "creating the ${what} scratch tree"
-    LC_ALL=C tr '\0' '\n' < "$work/narrow.cand" | sed "s/^${head_sha}://" | LC_ALL=C tr '\n' '\0' > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
+    rm -rf "$narrow" "$src"
+    mkdir "$narrow" "$src" || io_fail "creating the ${what} scratch tree"
+    while IFS= read -r -d '' p; do
+        printf '%s\0' "${p#"${head_sha}:"}" || io_fail "reading the ${what} candidates"
+    done < "$work/narrow.cand" > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
     : > "$work/narrow.reg" || io_fail "creating the ${what} candidate list"
     : > "$work/narrow.irr" || io_fail "creating the ${what} candidate list"
-    rm -rf "$src"
-    mkdir "$src" || io_fail "creating the ${what} scratch tree"
     if [ "$attr_slow" -eq 1 ]; then
         cp "$work/narrow.rel" "$work/narrow.irr" || io_fail "recording the ${what} candidates"
     else
@@ -1611,7 +1657,7 @@ narrow_write() {
     ' "$tagged" || io_fail "creating the ${what} scratch copy of a candidate"
 }
 narrow_ere() {
-    local pf="$1" narrow="$2" out="$3" what="$4"
+    local pf="$1" narrow="$2" out="$3" what="$4" p
     : > "$work/narrow.hits" || io_fail "creating the ${what} result file"
     grep_rc=0
     ( cd "$narrow" || exit 3
@@ -1620,12 +1666,21 @@ narrow_ere() {
         echo "impacted-suites: grep failed (rc=$grep_rc) ${what} — cannot tell which suites are impacted" >&2
         exit 2
     fi
-    LC_ALL=C tr '\0' '\n' < "$work/narrow.hits" | sed 's|^\./||' > "$out" || io_fail "reading ${what}"
+    while IFS= read -r -d '' p; do
+        printf '%s\n' "${p#./}" || io_fail "reading ${what}"
+    done < "$work/narrow.hits" > "$out" || io_fail "reading ${what}"
 }
 closure_grep() {
-    grep_narrowed "$1" "$work/srclits" "$2" "$3" ':(glob)**/*.sh'
+    if [ "$closure_narrowed" -eq 0 ]; then
+        grep_narrowed "$1" "$work/srclits" "$2" "$3" ':(glob)**/*.sh'
+        closure_narrowed=1
+        return 0
+    fi
+    : > "$2" || io_fail "creating the ${3} hit list"
+    [ ! -s "$work/narrow.cand" ] || narrow_ere "$1" "$work/narrow.d" "$2" "$3"
 }
 while [ -s "$front" ]; do
+    closure_narrowed=0
     : > "$work/srcpats"
     : > "$work/asgpats"
     : > "$work/asgshort" || io_fail "resetting the short-name assignment patterns"
@@ -1670,7 +1725,8 @@ while [ -s "$front" ]; do
             parent="${f%/*}"
             printf '%s\n' "${parent##*/}" >> "$work/importkeys" || io_fail "writing a package import key"
         fi
-        lit=$(file_literal "$f" src)
+        file_literal "$f" src
+        lit=$REPLY
         printf '%s\n' "$lit" >> "$work/srclits" || io_fail "writing a source-edge literal"
         case "$lit" in
             /*) src_pre='[^#]*'; dir_pre='[^[:space:]]*' ;;
@@ -1699,22 +1755,17 @@ while [ -s "$front" ]; do
         grep_rc=0
         grep -Fx -f "$varsrc" "$work/hit.asg" > "$work/hit.asg.src" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
-        while IFS= read -r hit; do
-            [ -n "$hit" ] || continue
-            asg_keeps_edge "$hit" || continue
-            printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a variable sourcer"
-        done < "$work/hit.asg.src"
+        asg_keeps_edges "$work/hit.asg.src" >> "$work/src.out" || io_fail "recording the variable sourcers"
     fi
     if [ -s "$work/hit.asgshort" ]; then
         short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
         short_re="${short_re%|}"
         short_var_sourced_awk > "$work/short.awk" || io_fail "writing the short-name sourcer program"
-        while IFS= read -r hit; do
-            [ -n "$hit" ] || continue
-            git show "${head_sha}:${hit}" > "$work/short.src" || io_fail "reading ${hit} for a short-name assignment"
-            sourced=$(SHORT_RE="$short_re" awk -f "$work/short.awk" "$work/short.src") || io_fail "reading the short-name sourcers"
-            if [ -n "$sourced" ]; then printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a short-name sourcer"; fi
-        done < "$work/hit.asgshort"
+        read_blobs "$work/hit.asgshort" "$work/short.d"
+        if [ "${#blob_args[@]}" -gt 0 ]; then
+            ( cd "$work/short.d" || exit 3
+              SHORT_RE="$short_re" awk -v rev="$head_sha" -f "$work/short.awk" "$work/short.d.req" "${blob_args[@]}" ) >> "$work/src.out" || io_fail "reading the short-name sourcers"
+        fi
     fi
     : > "$work/next"
     while IFS= read -r hit; do
@@ -1723,7 +1774,7 @@ while [ -s "$front" ]; do
         printf '%s\n' "$hit" >> "$seen" || io_fail "growing the source closure"
         seen_set="$seen_set$hit"$'\n'
         printf '%s\n' "$hit" >> "$work/next" || io_fail "growing the source closure"
-        add_needle "$(file_literal "$hit")"
+        file_literal "$hit"; add_needle "$REPLY"
         add_stem_needle "$hit"
     done < "$work/src.out"
     cp "$work/next" "$front" || io_fail "advancing the source closure"
@@ -1787,7 +1838,7 @@ while IFS= read -r f; do
     done < "$work/scan-roots"
 done < "$work/changed"
 
-while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
+while IFS=$'\t' read -r ti_suite ti_re ti_mode; do
     ti_rc=0
     ti_scan="$work/changed"
     [ "$ti_mode" != added ] || ti_scan="$2"
@@ -1836,8 +1887,10 @@ if [ "$closure_listed" -eq 1 ]; then
                 case "$f" in "$g"|"$g"/*) cg_hit=1; break ;; esac
             done < "$work/guarded"
             [ "$cg_hit" -eq 0 ] || break
-            { needle_ere "$(file_literal "$f" cg)"; printf '\n'; } >> "$work/cg-pats" || io_fail "writing a guarded-closure needle"
-            file_literal "$f" cg >> "$work/cg-lits" || io_fail "writing a guarded-closure literal"
+            file_literal "$f" cg
+            cg_lit=$REPLY
+            { needle_ere "$cg_lit"; printf '\n'; } >> "$work/cg-pats" || io_fail "writing a guarded-closure needle"
+            printf '%s\n' "$cg_lit" >> "$work/cg-lits" || io_fail "writing a guarded-closure literal"
         done < "$work/changed"
         if [ "$cg_hit" -eq 0 ] && [ -s "$work/cg-pats" ]; then
             cg_specs=$(tr '\n' ' ' < "$work/guarded-specs") || io_fail "converting the guarded pathspecs"
@@ -2076,23 +2129,31 @@ fast_local_class() {
     dir="$work/fl.class"
     mkdir -m 700 "$dir" || return 2
     (
-        trap 'rm -rf "$dir"' EXIT
+        why='extracting the merge base selector'
+        trap '[ "$?" -eq 0 ] || printf "FAST-LOCAL UNAVAILABLE (classifier: %s)\n" "$why" >&2; rm -rf "$dir"' EXIT
+        over() { [ "$1" -ne 124 ] || why="$why: over the time limit of ${FL_SETUP}s at merge base $mb"; exit 2; }
         git archive "$mb" -- scripts/ci/impacted-selection.sh scripts/handover/suite-coverage.sh scripts/ci/run-shell-tests.sh scripts/lib/timeout-bin.sh | tar -x -C "$dir" || exit 2
+        why='looking for GNU timeout'
         [ -r "$dir/scripts/lib/timeout-bin.sh" ] && . "$dir/scripts/lib/timeout-bin.sh" || exit 2
         [ -n "${_TIMEOUT_BIN:-}" ] || { echo "FAST-LOCAL UNAVAILABLE (bounded classifier needs GNU timeout)" >&2; exit 2; }
-        env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || exit 2
+        why='suite selection, impacted-selection.sh'
+        env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || over $?
+        why='reading the selection'
         sed -n 's/^mode //p' "$dir/selection" > "$work/fl.mode"
         sed -n 's/^reason //p' "$dir/selection" > "$work/fl.reason"
         case "$(cat "$work/fl.mode")" in
             impacted) sed -n 's/^suite //p' "$dir/selection" > "$dir/selected" ;;
             full)
+                why='extracting the merge base tree'
                 mkdir "$dir/tree" || exit 2
                 git archive "$mb" | tar -x -C "$dir/tree" || exit 2
-                (cd "$dir/tree" && env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_IMPACTED_FROM_BASE -u SUITE_MANIFEST -u SUITE_REPORT_PR TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/tree/scripts/ci/run-shell-tests.sh" --list .) > "$dir/list" || exit 2
+                why='listing the full plan, run-shell-tests.sh --list'
+                (cd "$dir/tree" && env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_IMPACTED_FROM_BASE -u SUITE_MANIFEST -u SUITE_REPORT_PR TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/tree/scripts/ci/run-shell-tests.sh" --list .) > "$dir/list" || over $?
                 sed -n 's/^\[RUN \] //p' "$dir/list" > "$dir/selected"
                 ;;
-            *) exit 2 ;;
+            *) why='the selector named no mode'; exit 2 ;;
         esac
+        why='filtering the candidate suites'
         git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
         git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
@@ -2119,7 +2180,9 @@ fast_local_class() {
             case "${s##*/}" in test-*.sh) [ -n "$s" ] && args+=("$s") ;; esac
         done < "$dir/candidates"
         [ "${#args[@]}" -gt 0 ] || exit 0
-        "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/handover/suite-coverage.sh" --runner "$dir/scripts/ci/run-shell-tests.sh" --root "$dir" "${args[@]}" > "$dir/coverage" || exit 2
+        why='suite coverage, suite-coverage.sh'
+        "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/handover/suite-coverage.sh" --runner "$dir/scripts/ci/run-shell-tests.sh" --root "$dir" "${args[@]}" > "$dir/coverage" || over $?
+        why='writing the fast-local list'
         sed -nE 's/^(.+): runs in PR CI \(cap [0-9]+s\)$/\1/p' "$dir/coverage" | LC_ALL=C sort -u > "$out"
     ) || rc=$?
     [ "$rc" -eq 0 ] || { : > "$out"; return 2; }
@@ -2937,6 +3000,7 @@ fl_interrupt_snapshot() {
 
 fl_interrupt() {
     trap '' INT TERM HUP
+    printf 'FAST-LOCAL NOT PASSED (interrupted) at step: %s\n' "${fl_step:-starting}" >&2
     if [ -n "$fl_child" ]; then
         local child identity i running start=$SECONDS deadline force_at marker_tmp
         local -a children=() identities=() parents=() sent=()
@@ -2989,15 +3053,20 @@ fl_fast_local() {
     local rc=0 s existing_run final_file="$work/fl.final" todo="$work/fl.todo"
     fl_start="$fl_invocation_start"
     fl_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    fl_step='resolving the home folder'
     fl_real_home=$(cd "$HOME" && pwd -P) || return 2
+    fl_step='checking for a clean tree at the head'
     fl_tree_clean || return 2
     fl_default_ref=refs/remotes/origin/main
+    fl_step='checking the merge base'
     if ! fl_trusted_base "$mb"; then
         printf 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref: git fetch origin, or base the range on origin/%s)\n' "${fl_default_ref#refs/remotes/origin/}" >&2
         return 2
     fi
+    fl_step='choosing the fast suites'
     fast_local_class "$fl_class" || return 2
     if [ "$fl_selection_mode" = full ]; then printf 'FAST-LOCAL SELECTION FULL (%s)\n' "$fl_selection_reason"; fi
+    fl_step='preparing the record and run folders'
     fl_blob=$(git hash-object --no-filters "$fl_class") || return 2
     fl_record_location || return 2
     if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ] || { [ -e "$fl_dir" ] && [ ! -d "$fl_dir" ]; }; then return 2; fi
@@ -3027,10 +3096,12 @@ fl_fast_local() {
     fl_run_tmp="$fl_head_tmp/$fl_run_id"
     fl_tmp="$fl_run_tmp/tmp"
     fl_base_wt="$fl_run_tmp/base"
+    fl_step='loading the helper scripts'
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
     . "$is_dir/../lib/worktree-prune-scoped.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
     fl_resolve_rank
+    fl_step='waiting for the fast-local lock'
     fl_mutex_acquire || rc=$?
     fl_lock_acquire_rc="$rc"
     if [ "$rc" -ne 0 ]; then
@@ -3043,6 +3114,7 @@ fl_fast_local() {
         return 2
     fi
     fl_lock_hold_start=$SECONDS
+    fl_step='looking for survivors of an interrupted run'
     if ! fl_interrupted_guard; then
         fl_status=invalid; fl_reason='interrupted-survivors'; fl_lock_outcome=survivors
         fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { fl_mutex_release; fl_lock_telemetry; return 2; }
@@ -3054,6 +3126,7 @@ fl_fast_local() {
     fi
     trap fl_cleanup EXIT
     trap fl_interrupt INT TERM HUP
+    fl_step='checking the tree again under the lock'
     fl_prune
     if ! fl_tree_clean; then
         fl_record_written=1
@@ -3063,6 +3136,7 @@ fl_fast_local() {
         trap - EXIT
         return 2
     fi
+    fl_step='reading the earlier record'
     if [ -n "$fl_from_run" ]; then
         if fl_record_read && awk -F '\t' '$2=="fail" && $3 !~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {found=1} END {exit !found}' "$work/fl.cached"; then
             fl_record_written=1
@@ -3093,6 +3167,7 @@ fl_fast_local() {
         cp "$final_file" "$fl_row_file" || return 2
         fl_unrun_rows "$todo" pending >> "$fl_row_file" || return 2
     fi
+    fl_step='preparing the temp folder'
     for fl_stale in "$fl_head_tmp"/*; do
         [ -e "$fl_stale" ] && [ "$fl_stale" != "$fl_run_tmp" ] || continue
         fl_stale_base="$fl_stale"
@@ -3106,6 +3181,7 @@ fl_fast_local() {
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then
+        fl_step='P1, the suites in parallel'
         fl_run_phase P1 "$todo" "$fl_njobs" "$FL_P1_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
         fl_mark "$fl_phase_status" "$fl_phase_reason"
         rc="$fl_phase_rc"
@@ -3113,6 +3189,7 @@ fl_fast_local() {
         if [ "$fl_status" != invalid ]; then
             awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P1/rows" > "$work/fl.p2"
             if [ -s "$work/fl.p2" ]; then
+                fl_step='P2, the red suites one by one'
                 fl_run_phase P2 "$work/fl.p2" 1 "$FL_P2_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
                 fl_mark "$fl_phase_status" "$fl_phase_reason"
                 [ "$fl_phase_rc" -eq 0 ] || rc="$fl_phase_rc"
@@ -3130,8 +3207,10 @@ fl_fast_local() {
                     done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
                     if [ -s "$work/fl.p3" ]; then
                         local refusal
+                        fl_step='preparing the merge base worktree for P3'
                         refusal=$(fl_base_refusal)
                         if [ -z "$refusal" ] && if [ -n "$fl_from_run" ]; then [ -d "$fl_from_run/P3" ]; else git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; fi; then
+                            fl_step='P3, the red suites on the merge base'
                             fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
                             fl_p3_rows > "$work/fl.p3.rows"
                             fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
@@ -3145,9 +3224,11 @@ fl_fast_local() {
             fi
         fi
     fi
+    fl_step='writing the record'
     if ! fl_tree_clean; then fl_status=invalid; fl_reason="$fl_dirty_reason"; rc=2; fi
     fl_write_record || return 2
     fl_summary "$fl_rec"
+    fl_step='reading the results, the rows and summary above say why'
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
     fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
     fl_cleanup
@@ -3242,8 +3323,11 @@ if [ "$fast_local_gate_mode" -eq 1 ]; then
     exit "$fl_gate_rc"
 fi
 if [ "$fast_local_mode" -eq 1 ]; then
-    fl_fast_local
-    exit $?
+    fl_step=starting
+    fl_rc=0
+    fl_fast_local || fl_rc=$?
+    [ "$fl_rc" -eq 0 ] || printf 'FAST-LOCAL NOT PASSED (exit %s) at step: %s\n' "$fl_rc" "$fl_step" >&2
+    exit "$fl_rc"
 fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     fl_default_ref=refs/remotes/origin/main
