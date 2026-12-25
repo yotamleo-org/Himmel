@@ -51,7 +51,7 @@ export async function readLinks(timeoutMs = LIST_TIMEOUT_MS) {
 
 export async function readRemote(m, timeoutMs = READ_TIMEOUT_MS) {
   if (!m.sshAlias || !m.repoPath) return { error: 'sshAlias or repoPath is missing' };
-  const { out, error } = await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=2', m.sshAlias, `echo "$(cat ~/.t3/userdata/environment-id) $(date +%s)"; env LC_ALL=C uptime; getconf _NPROCESSORS_ONLN; bash ${m.repoPath}/scripts/t3/thread-list.sh --census`], timeoutMs);
+  const { out, error } = await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=2', m.sshAlias, `echo "$(cat "\${T3CODE_HOME:-$HOME/.t3}/userdata/environment-id") $(date +%s)";env LC_ALL=C uptime; getconf _NPROCESSORS_ONLN; bash ${m.repoPath}/scripts/t3/thread-list.sh --census`], timeoutMs);
   if (error) return { error };
   const [head, up, cpuLine, ...rest] = out.split('\n');
   const [, id, clock] = /^(\S+) (\d+)$/.exec(head) ?? [];

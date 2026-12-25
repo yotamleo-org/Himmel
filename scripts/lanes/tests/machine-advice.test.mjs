@@ -114,6 +114,7 @@ test('the command reads the other machine over ssh and names it', () => {
   assert.equal(r.answer.move.environmentId, THERE);
   assert.equal(r.answer.move.projectId, 'p-there');
   assert.match(r.ssh, /thread-list\.sh --census$/m);
+  assert.ok(r.ssh.includes('echo "$(cat "${T3CODE_HOME:-$HOME/.t3}/userdata/environment-id") $(date +%s)"'), r.ssh);
 });
 
 test('an ssh name that leads to another T3 environment gives no advice', () => {
