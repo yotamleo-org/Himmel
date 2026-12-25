@@ -105,7 +105,7 @@ workflow_born() {
     done
     [ -n "$ref" ] || return 1
     git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
-    git -C "$dir" -c log.showSignature=false log --first-parent --diff-merges=first-parent --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null  # swallow-ok: unreadable git history stays none
+    git -C "$dir" -c log.showSignature=false -c diff.merges=first-parent log --first-parent -m --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null  # swallow-ok: unreadable git history stays none
 }
 
 cmd_field() {
