@@ -357,7 +357,7 @@ printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks
 out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
 rm -f "$t/home/.himmel/state/station-checks/undelivered"
 out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
-if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && ! grepq "$out2" -F 'station-mark-why'; then
+if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && grepq "$out2" 'C33-graph-stale' && ! grepq "$out2" -F 'station-mark-why'; then
     pass "C33 undelivered station finding -> WARN, gone with the mark"
 else
     fail "C33 station -> $(printf '%s' "$out$out2" | grep C33)"

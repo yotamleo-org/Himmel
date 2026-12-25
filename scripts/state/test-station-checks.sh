@@ -103,7 +103,7 @@ printf '902\tdddd\tsuccess\n901\tcccc00000000\tfailure\n' >"$TMP/runs"; run; rc=
 check "a green main says once that it is over" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ] && last | grep -q "^This is over, the check no longer finds it: Main is "'
 run
 check "and not again" '[ "$(sent)" = 3 ]'
-printf '904\teeee\tfailure\n903\tffff\tfailure\n' >"$TMP/runs"; reset; printf '904\teeee\tfailure\n903\tffff\tfailure\n' >"$TMP/runs"; run
+reset; printf '904\teeee\tfailure\n903\tffff\tfailure\n' >"$TMP/runs"; run
 check "a main already red for two runs says still red" 'grep -q "Main is still red: CI run 904 failed" "$TMP/sent"'
 
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; run; printf '902\tdddd\tsuccess\n' >"$TMP/runs"
@@ -281,6 +281,26 @@ check "nor from a machine, its zone or labels, or a stuck pull request" '[ "$(se
 
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
+
+
+reset; mkdir -p "$TMP/state"
+printf 'run-899\tred\t1\t1\t1\t0\t1\tMain is red: CI run 899 failed.\n' >"$TMP/state/red-main.tsv"
+printf '900\tabc\tfailure\n' >"$TMP/runs"; run
+check "a red main saved under the old id is neither sent again nor declared over" '[ "$(sent)" = 0 ]'
+
+reset; for n in 1 2 3 4 5 6; do echo "STALL $n idle - head=abc"; done >"$TMP/stalls"; run
+check "findings over the send limit are marked for the doctor" '[ "$(sent)" = 5 ] && grep -q "^1 station finding(s) not delivered to the chief (more than 5 from one check" "$TMP/state/undelivered"'
+run
+check "the rest goes on the next run and the mark is removed" '[ "$(sent)" = 6 ] && [ ! -e "$TMP/state/undelivered" ]'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; STUB_ALERT_RC=1 run
+ln -s "$TMP/no-such-dir/x" "$TMP/state/zz.tsv"; STUB_ALERT_RC=1 run; rc=$?
+check "an unreadable state list keeps the mark and fails the run" '[ "$rc" = 1 ] && grep -q "^unknown station finding" "$TMP/state/undelivered"'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+git -C "$TMP" remote set-url origin https://mirror.invalid/github.com/o/r.git; run
+check "a look-alike origin host reaches no chief" '[ "$(sent)" = 0 ] && grep -q "no running chief" "$TMP/run.out"'
+git -C "$TMP" remote set-url origin https://github.com/o/r.git
 
 echo "station-checks: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

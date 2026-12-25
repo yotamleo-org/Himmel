@@ -2083,9 +2083,11 @@ _c33_ledger_lock() {
 }
 
 _c33_station_delivery() {
-    local mark="${HOME:-}/.himmel/state/station-checks/undelivered"
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
     [ -s "$mark" ] || return 0
-    emit WARN C33-alert-delivery "$(head -n 1 "$mark" | tr -d '\r')" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+    why="$(head -n 1 "$mark" 2>/dev/null | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
 }
 
 check_c33_graph_stale() {
