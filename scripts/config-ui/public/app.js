@@ -843,7 +843,7 @@ async function writeRoadmap(t, change) {
     t.theme = i;
   }
   paint();
-  if (j.mirror === "refreshed" || local) loadRoadmap();
+  if (j.mirror === "refreshed" || local) { loadRoadmap(); loadBoard(); }
 }
 const COLS_BY_ID = { todo: "To Do", prog: "In Progress", rev: "In Review", ci: "IN CI", done: "Done", wont: "wont do" };
 let rmDrag = null;
@@ -968,7 +968,7 @@ document.addEventListener("change", (e) => {
   if (e.target.dataset.rmChain !== undefined) { roadmapUi.chain = e.target.value || null; return paint(); }
   if (e.target.dataset.rmFind !== undefined) { roadmapUi.find = e.target.value.trim() || null; return paint(); }
   const f = e.target.dataset.rmFilter;
-  if (f) { roadmapUi[f] = e.target.value === "" ? null : Number(e.target.value); return paint(); }
+  if (f) { roadmapUi[f] = e.target.value === "" ? null : f === "project" ? e.target.value : Number(e.target.value); return paint(); }
   const th = e.target.dataset.th;
   if (th === "src" || th === "sort") { thUi[th] = e.target.value || (th === "sort" ? "failed" : null); return paint(); }
   const name = e.target.dataset.toolFilter;

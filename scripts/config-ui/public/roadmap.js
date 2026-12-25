@@ -168,15 +168,17 @@ function driftHtml(d) {
   return `<div class="kv">drift ${n.drift} · unplanned ${n.unplanned} · no sector ${n.unthemed}</div>${plan}${trend}`;
 }
 
-const shownKs = (d, ui) => new Set(d.tickets.filter((t) => (ui.version == null || t.v === ui.version) && (ui.theme == null || t.theme === ui.theme)).map(idOf));
+const shownKs = (d, ui) => new Set(d.tickets.filter((t) => (ui.version == null || t.v === ui.version) && (ui.theme == null || t.theme === ui.theme)
+  && (ui.project == null || projectOf(t) === ui.project)).map(idOf));
 const opId = (o) => o.id || "HIMMEL-" + o.k;
+const noOps = (d) => ((d.sync || []).length ? "No sync ops for this filter" : "Jira already matches the workers");
 
 function syncHtml(d, ui) {
   const keep = shownKs(d, ui);
   const ops = (d.sync || []).filter((o) => keep.has(opId(o)));
   const body = ops.length ? ops.map((o) => `<tr><td>${esc(opId(o))}</td><td>${esc(o.marker)}</td><td>${esc(o.why)}</td>
       <td><code>${esc(jira(o.argv))}</code> <button class="btn" data-act="copy" data-cmd="${esc(jira(o.argv))}">copy</button></td></tr>`).join("")
-    : `<tr><td colspan="4" class="empty">Jira already matches the workers.</td></tr>`;
+    : `<tr><td colspan="4" class="empty">${noOps(d)}.</td></tr>`;
   return `<p class="ro">Planned only: the chief kit is the one writer, via the Jira CLI. Workers never write Jira and this page never does.</p>
     <div class="scroll"><table class="rm-sync data"><thead><tr><th>Ticket</th><th>Worker</th><th>Why</th><th>Command</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -387,6 +389,8 @@ const ONLY = [["blocked", (t, ct) => !!ct && ct.state === "blocked", true], ["wa
   ["drift", (t) => t.drift === 1, false], ["in a chain", (t, ct) => !!ct, true]];
 const fsel = (name, label, items, cur) => `<label>${label} <select data-rm-filter="${name}"><option value="">all</option>${items.map((x, i) =>
   `<option value="${i}"${cur === i ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+const projectSel = (d, cur) => `<label>Project <select data-rm-filter="project"><option value="">all</option>${[...new Set([...projectsOf(d), ...(cur == null ? [] : [cur])])].sort().map((x) =>
+  `<option value="${esc(x)}"${cur === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
 function laneFilters(d, ui, ch, sel) {
   const scope = d.tickets.filter((t) => sel < 0 || t.v === sel);
   const only = ONLY.map(([l, f, needs]) => { const n = needs && !chainOk(ch) ? -1 : scope.filter((t) => f(t, chainState(t, ch, d))).length;
@@ -394,7 +398,7 @@ function laneFilters(d, ui, ch, sel) {
   const onlySel = `<label>Only <select data-rm-filter="only"><option value="">all</option>${ONLY.map(([, , needs], i) =>
     `<option value="${i}"${needs && !chainOk(ch) ? " disabled" : ui.only === i ? " selected" : ""}>${esc(only[i])}</option>`).join("")}</select></label>`;
   return [`<label>Find <input type="search" data-rm-find value="${esc(ui.find || "")}" placeholder="find a ticket or title" aria-label="Find a ticket or title"></label>`,
-    fsel("project", "Project", projectsOf(d), ui.project) + fsel("planTheme", "Theme", d.planThemes, ui.planTheme) + onlySel];
+    projectSel(d, ui.project) + fsel("planTheme", "Theme", d.planThemes, ui.planTheme) + onlySel];
 }
 
 function barHtml(d, ui, ch, tab, sel) {
@@ -411,10 +415,10 @@ function barHtml(d, ui, ch, tab, sel) {
 
 const passOf = (d, ui, ch, from = d) => {
   const q = (ui.find || "").trim().toLowerCase(), only = ONLY[ui.only];
-  const sector = ui.theme == null ? null : from.themes[ui.theme], project = ui.project == null ? null : projectsOf(d)[ui.project];
+  const sector = ui.theme == null ? null : from.themes[ui.theme];
   return (t) => (ui.theme == null || (sector != null && d.themes[t.theme] === sector)) && !(ui.hideDone && t.b === "done")
     && (!ui.chain || !chainOk(ch) || (ch.tickets[idOf(t)] && ch.tickets[idOf(t)].chains.some((c) => c.id === ui.chain)))
-    && (ui.project == null || projectOf(t) === project) && (ui.planTheme == null || t.pt === ui.planTheme)
+    && (ui.project == null || projectOf(t) === ui.project) && (ui.planTheme == null || t.pt === ui.planTheme)
     && (!only || (only[2] && !chainOk(ch)) || only[1](t, chainState(t, ch, d)))
     && (!q || idOf(t).toLowerCase().includes(q) || t.t.toLowerCase().includes(q));
 };
@@ -729,7 +733,7 @@ function modeHtml(dr) {
 }
 
 const tidyUi = (ui, sel) => ({ ...ui, version: ui.v && ui.v !== "all" && sel >= 0 ? sel : null, theme: null });
-const tidyScope = (d, u) => (u.version != null ? d.versions[u.version].n : "every version");
+const tidyScope = (d, u) => `${u.version != null ? d.versions[u.version].n : "every version"}${u.project != null ? ` · project ${u.project}` : ""}`;
 
 function planDrift(d) {
   const n = d.drift.now;
@@ -741,7 +745,7 @@ function planDrift(d) {
 }
 function tidySync(d, u) {
   const keep = shownKs(d, u), ops = (d.sync || []).filter((o) => keep.has(opId(o)));
-  if (!ops.length) return { fold: finLine("rm-sync", true, "Worker to Jira sync", "Jira already matches the workers") };
+  if (!ops.length) return { fold: finLine("rm-sync", true, "Worker to Jira sync", noOps(d)) };
   return { card: groupOf("rm-sync", "Worker to Jira sync", `Worker to Jira sync · ${nTickets(ops.length)} · planned only: the chief kit writes Jira, this page never does`,
     `<div class="cc"><div class="scroll"><table class="data"><thead><tr><th>ticket</th><th>worker says</th><th>why</th><th></th></tr></thead><tbody>${ops.map((o) =>
       `<tr><td class="rm-key">${esc(opId(o))}</td><td>${esc(o.marker)}</td><td>${esc(o.why)}</td><td>${copyBtn(jira(o.argv), "copy the command")}</td></tr>`).join("")}</tbody></table></div></div>`) };
@@ -947,6 +951,7 @@ function boardPage(data, ui, extras) {
   if (!data) return page + `<p class="sub" id="status">loading…</p>`;
   if (data.source === "none") return page + noTrackerHtml();
   if (data.state !== "ok") return page + `<div class="nodata">${esc(data.reason || "board unavailable")}</div><button class="btn" data-act="refresh-roadmap">refresh</button>`;
+  if (ui.theme != null && !(ui.theme < data.themes.length)) ui = { ...ui, theme: null };
   const { drift: dr, chains: ch, versionChains: tabCh = ch, prs, owed } = extras;
   const tab = TABS.some(([id]) => id === ui.tab) ? ui.tab : "roadmap";
   const sel = selIndex(data, ui);

@@ -281,7 +281,7 @@ export function readRoadmap(o: Opts): Roadmap {
   all.sort((a, b) => (a.project ?? "").localeCompare(b.project ?? "") || a.k - b.k);
   const noVersionCount = all.filter((t) => t.noVersion).length;
   const projects = jiraGroups.map((g) => g.p);
-  const projectThemes = multi ? { projectThemes: Object.fromEntries(projects.map((p) => [p, [...new Set(all.filter((t) => t.project === p).map((t) => t.theme))]])) } : {};
+  const projectThemes = multi ? { projectThemes: Object.fromEntries(jiraGroups.map((g) => [g.p, [...new Set(g.mir.map((m) => themes.indexOf(themeOf.get(planKey(m)) ?? NO_SECTOR)))]])) } : {};
   if (o.noVersion) {
     return { ...empty, state: "ok", source, mirror: { dir: o.mirrorDir, count: mir.length, newest: mir.reduce((a, m) => (m.upd > a ? m.upd : a), "") },
       projects, ...projectThemes, releaseUnknown: unknown, tickets: all.filter((t) => t.noVersion), themes, planThemes, noVersionCount,
