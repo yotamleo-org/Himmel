@@ -61,7 +61,7 @@ if [ $# -gt 0 ]; then
     : > "$d/ran" && : > "$d/add" || exit 0
     if [ -n "$common" ]; then
         awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
-        find "$common/cr-prepublish" -type f -name '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
+        find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
     fi
     for run in "$@"; do
         rd 15 api "repos/$nwo/actions/runs/$run" --jq .head_sha > "$d/hs" 2>/dev/null || continue
