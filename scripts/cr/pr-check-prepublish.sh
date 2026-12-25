@@ -7,7 +7,8 @@ anchor=$HIMMEL_REPO/scripts
 # shellcheck disable=SC1091
 if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pr-check-prepublish.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # shellcheck disable=SC1091
-. "$anchor/lib/review-default-base.sh" || exit 2
+{ . "$anchor/lib/review-default-base.sh" && . "$anchor/lib/tests-github.sh"; } || exit 2
+tests_github=0
 # shellcheck disable=SC1091
 . "$anchor/lib/git-clean.sh" || exit 2
 git_env_scrub
@@ -477,7 +478,7 @@ evidence_key() {
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
-    evidence_sandbox "$key"
+    [ "$tests_github" = 1 ] || evidence_sandbox "$key"
 }
 evidence_sandbox() {
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then
@@ -533,14 +534,68 @@ finish() {
     exit 1
 }
 
+scan_range() {
+    local scan=$tmp/scan main=$tmp/main texts=prepublish-texts f p out
+    local -a drop=()
+    mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
+    if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
+        tar -xf - -C "$main" && git init -q "$scan" && git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"; }; then
+        fail secret-scan "the scan cannot be set up" "check that main holds the two scanners"
+        return
+    fi
+    while IFS= read -r -d '' f; do
+        out=$(git ls-tree "$tip" -- ":(literal)$f") || { fail secret-scan "cannot read $f" "check the range"; return; }
+        case "$out" in 160000*) continue ;; esac
+        if ! { mkdir -p "$(dirname "$scan/$f")" && git cat-file blob "$tip:$f" > "$scan/$f"; }; then fail secret-scan "cannot copy $f" "check the range"; return; fi
+    done < "$tmp/heads"
+    while IFS= read -r p; do
+        case "$p" in "" | \#*) ;; *) drop+=(":(exclude,literal)$p") ;; esac
+    done < "$main/.leak-classes-ignore"
+    if ! { cp "$main/.leak-classes-ignore" "$scan/.leak-classes-ignore" && cp "$tmp/title" "$scan/$texts/title" && cp "$tmp/body" "$scan/$texts/body" &&
+        git log --format=%B "$mb..$tip" > "$scan/$texts/messages" &&
+        git -c core.quotePath=false log --full-history -p --text --no-textconv --no-ext-diff --no-renames --diff-merges=remerge --format= "$mb..$tip" \
+            -- . ${drop[@]+"${drop[@]}"} > "$tmp/patches" &&
+        awk '/^diff /{h=0} /^@@/{h=1; next} h && /^[+]/{print substr($0, 2)}' "$tmp/patches" > "$scan/$texts/added" &&
+        git -C "$scan" add -f -A && git -C "$scan" ls-files -z > "$tmp/scanned"; }; then
+        fail secret-scan "the texts of the range cannot be collected" "check the range"
+        return
+    fi
+    while IFS= read -r -d '' f; do
+        out=$(cd "$scan" && bash "$main/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$main/.gitleaks.toml" "$f") ||
+            { fail secret-scan "$f: $out" "remove it from every commit of the branch"; return; }
+    done < "$tmp/scanned"
+    pass secret-scan
+    if (cd "$scan" && xargs -0 bash "$main/scripts/guardrails/leak-classes.sh" --files < "$tmp/scanned"); then
+        pass leak-scan
+    else
+        fail leak-scan "a finding, or the scan did not run" "remove it from the files and texts of the branch"
+    fi
+}
+suites_github() {
+    local impact=$anchor/cr/impacted-suites.sh
+    bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
+    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
+    awk '{print "SUITE " $0 " = CI"}' "$tmp/impacted" > "$tmp/verdicts" || return 1
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github
+}
+check_github() {
+    local step
+    if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
+    docs_status=skip
+    scan_range
+    [ "$failed" = 0 ] || finish
+    for step in evidence documented-commands suites fast-local model-replay; do skip "$step" "left to github"; done
+    suites_github || fail suites "the suite row was not recorded" "read the refusal above"
+}
 check() {
-    local title="" body=""
+    local title="" body="" why
     local docs_status=0 evidence_status=skip suite_count=0
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
+            --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
             --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
         esac
@@ -567,9 +622,23 @@ check() {
     else
         fail body "invalid PR" "correct the title and body"
     fi
+    if [ "$tests_github" = 1 ]; then
+        why=$(tests_github_refusal "$base" "$mb" "$tip") || fail tests-github "$why" "run check without --tests"
+        [ "$failed" = 0 ] || finish
+    fi
     evidence_decide
     ranges cheap
     [ "$failed" = 0 ] || finish
+    if [ "$tests_github" = 1 ]; then
+        check_github
+        ranges slow
+        review
+        if [ "$failed" = 0 ]; then
+            clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
+            write_certificate
+        fi
+        finish
+    fi
     evidence_steps
     [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
@@ -679,8 +748,10 @@ write_certificate() {
     b=$(sha256_hex "$tmp/body") || die "cannot hash body"
     p=$(sha256_hex "$tmp/proofs") || die "cannot hash inputs"
     umask 077
-    if ! printf '%s\n' 'v 2' "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
-        'step range-gates 0' "step documented-commands $docs_status" "step suites 0 $suite_count" \
+    local version='v 2' ran="step suites 0 $suite_count"
+    if [ "$tests_github" = 1 ]; then version='v 3' ran="step suites github $suite_count"; fi
+    if ! printf '%s\n' "$version" "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
+        'step range-gates 0' "step documented-commands $docs_status" "$ran" \
         'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' | atomic_write "$cert"; then
         die "cannot save certificate"
     fi
@@ -688,7 +759,7 @@ write_certificate() {
 
 refuse() { echo "REFUSED $1"; failed=1; }
 verify() {
-    local requested="" record_only=0 cert_head title="" body="" want_t want_b
+    local requested="" record_only=0 cert_head title="" body="" want_t want_b why
     branch=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -709,16 +780,19 @@ verify() {
     if ! awk '
         NR==1 && $0=="v 1" {v=1; next}
         NR==1 && $0=="v 2" {v=2; next}
+        NR==1 && $0=="v 3" {v=3; next}
         NR==2 && /^branch [^ ]+$/ {next}
         NR==3 && /^head [0-9a-f]+$/ && length==45 {next}
         NR==4 && /^base [0-9a-f]+$/ && length==45 {next}
         NR==5 && /^inputs [0-9a-f]+ [0-9a-f]+ ([0-9a-f]+|-)$/ && length($2)==64 && length($3)==64 && (length($4)==64 || $4=="-") {next}
         NR==6 && $0=="step range-gates 0" {next}
         NR==7 && /^step documented-commands (0|skip)$/ {next}
-        NR==8 && /^step suites 0 [0-9]+$/ {next}
+        NR==8 && v!=3 && /^step suites 0 [0-9]+$/ {next}
+        NR==8 && v==3 && /^step suites github [0-9]+$/ {next}
         NR==9 && v==1 && /^step coderabbit (0|skip)$/ {next}
-        NR==9 && v==2 && $0=="step coderabbit app" {next}
-        NR==10 && /^step evidence (0|skip)$/ {next}
+        NR==9 && v>=2 && $0=="step coderabbit app" {next}
+        NR==10 && v!=3 && /^step evidence (0|skip)$/ {next}
+        NR==10 && v==3 && /^step evidence (owed|skip)$/ {next}
         NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
@@ -728,6 +802,9 @@ verify() {
     if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
         ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
         refuse evidence-ci-unavailable
+    fi
+    if [ "$(sed -n '1p' "$cert")" = "v 3" ]; then
+        why=$(tests_github_refusal "$base" "$mb" "$tip") || refuse "tests-github: $why"
     fi
     if [ -n "$title$body" ]; then
         [ -f "$title" ] && [ -f "$body" ] || die "supply both --title-file and --body-file"
