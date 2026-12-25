@@ -248,6 +248,8 @@ def file_one(a, state, name, entry, today, project, jbin):
     if used >= MAX_NEW:
         return None
     title = fr.fit_title("a slow test file, " + name[:-len(".sh")], SECTOR)
+    state["new"] = {"day": today, "n": used + 1}
+    fr.save_state(a.state, state)
     key, why = fr.with_file(body, lambda f: create(jbin, [
         "create", "--type", "Task", "--title", title, "--desc-file", f,
         "--labels", "failure-loop,fl-%s,standalone" % fr.slug(cls), "--sector", SECTOR, "--backlog",
@@ -256,7 +258,6 @@ def file_one(a, state, name, entry, today, project, jbin):
     if not key:
         say("%s: create failed: %s" % (cls, why))
         return False
-    state["new"] = {"day": today, "n": used + 1}
     c["ticket"], c["last_comment_day"] = key, today
     owed = "; a later step failed: " + why if why else ""
     say("%s: filed %s%s" % (cls, key, owed))
