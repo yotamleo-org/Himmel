@@ -382,6 +382,121 @@ else
 fi
 unset -f mv
 
+# shellcheck disable=SC2016  # the child shell expands these, not this one
+sig_child='
+. "$1" # read-sink-ok: the library path under test, passed by this suite
+n=0
+sig=$3
+mv() {
+    command mv "$@"
+    n=$((n + 1))
+    if [ "$n" -eq 1 ]; then kill -s "$sig" $$; fi
+    return 0
+}
+worktree_in_use "$2"
+echo "REACHED-AFTER"
+'
+for t12_sig in TERM INT HUP; do
+    t12_dir="$TMPDIR_ROOT/t12-$t12_sig-wt"
+    mkdir -p "$t12_dir"
+    touch "$t12_dir/.git"
+    if command -v perl >/dev/null 2>&1; then
+        # shellcheck disable=SC2016  # perl's $SIG, not a shell variable
+        t12_out=$(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$BASH" -c "$sig_child" _ "$WT_INUSE_LIB" "$t12_dir" "$t12_sig" 2>&1)
+    else
+        t12_out=$("$BASH" -c "$sig_child" _ "$WT_INUSE_LIB" "$t12_dir" "$t12_sig" 2>&1)
+    fi
+    t12_rc=$?
+    if [ -e "$t12_dir/.git" ]; then
+        pass "T12: SIG$t12_sig between the renames leaves the worktree restored at its path"
+    else
+        fail "T12: SIG$t12_sig between the renames left the worktree missing from '$t12_dir'"
+    fi
+    if [ -e "$t12_dir.worktree-inuse-probe" ]; then
+        fail "T12: SIG$t12_sig stranded a probe path"
+        rm -rf "$t12_dir.worktree-inuse-probe"
+    else
+        pass "T12: SIG$t12_sig leaves no probe path behind"
+    fi
+    if [ "$t12_rc" -ne 0 ] && ! grepq "$t12_out" -F "REACHED-AFTER"; then
+        pass "T12: SIG$t12_sig still ends the caller (rc $t12_rc), the signal is not swallowed"
+    else
+        fail "T12: SIG$t12_sig was swallowed (rc $t12_rc): $t12_out"
+    fi
+done
+
+# shellcheck disable=SC2016  # the child shell expands these, not this one
+trap_child='
+. "$1" # read-sink-ok: the library path under test, passed by this suite
+if [ "$3" = "with" ]; then
+    trap "echo exit-trap" EXIT
+    trap "echo term-trap" TERM
+    trap "echo int-trap" INT
+    trap "echo hup-trap" HUP
+fi
+before=$(trap -p EXIT INT TERM HUP)
+worktree_in_use "$2"
+rc=$?
+after=$(trap -p EXIT INT TERM HUP)
+if [ "$before" = "$after" ]; then echo "TRAPS-SAME rc=$rc"; else echo "TRAPS-CHANGED"; printf "%s\n--\n%s\n" "$before" "$after"; fi
+if [ "$3" = "with" ]; then trap - EXIT; fi
+'
+for t13_mode in with without; do
+    t13_dir="$TMPDIR_ROOT/t13-$t13_mode-wt"
+    mkdir -p "$t13_dir"
+    touch "$t13_dir/.git"
+    t13_out=$("$BASH" -c "$trap_child" _ "$WT_INUSE_LIB" "$t13_dir" "$t13_mode" 2>&1)
+    if grepq "$t13_out" -Fx "TRAPS-SAME rc=1"; then
+        pass "T13: the caller's EXIT/INT/TERM/HUP traps ($t13_mode) are unchanged after a clean return"
+    else
+        fail "T13: the caller's traps ($t13_mode) changed across worktree_in_use: $t13_out"
+    fi
+done
+
+case "$(uname -s)" in
+    Darwin)
+        t14_dir="$TMPDIR_ROOT/t14-wt"
+        mkdir -p "$t14_dir"
+        touch "$t14_dir/.git"
+        t14_lsof="$TMPDIR_ROOT/t14-lsof-holder"
+        printf '#!%s\nprintf "p%%s\\n" 4242\nexit 0\n' "$BASH" > "$t14_lsof"
+        chmod +x "$t14_lsof"
+        if WORKTREE_INUSE_LSOF="$t14_lsof" worktree_in_use "$t14_dir" 2>/dev/null \
+            && [ "$WORKTREE_INUSE_RESULT" = "in-use-confirmed" ] \
+            && grepq "$WORKTREE_INUSE_DETAIL" -F "4242" \
+            && [ -e "$t14_dir/.git" ] && [ ! -e "$t14_dir.worktree-inuse-probe" ]; then
+            pass "T14: lsof naming a holder is reported in-use-confirmed and nothing is renamed"
+        else
+            fail "T14: lsof holder not reported (result '$WORKTREE_INUSE_RESULT'): $WORKTREE_INUSE_DETAIL"
+        fi
+
+        t14_hang="$TMPDIR_ROOT/t14-lsof-hang"
+        printf '#!%s\ntrap "" TERM\nexec sleep 30\n' "$BASH" > "$t14_hang"
+        chmod +x "$t14_hang"
+        t14_start=$SECONDS
+        WORKTREE_INUSE_LSOF="$t14_hang" WORKTREE_INUSE_LSOF_TIMEOUT=1 worktree_in_use "$t14_dir" 2>/dev/null
+        t14_rc=$?
+        if [ "$t14_rc" -eq 1 ] && [ $((SECONDS - t14_start)) -lt 10 ] && [ -e "$t14_dir/.git" ] && [ ! -e "$t14_dir.worktree-inuse-probe" ]; then
+            pass "T14: a hung lsof is cut off and the rename probe still answers (free, rc 1)"
+        else
+            fail "T14: a hung lsof was not bounded (rc $t14_rc, $((SECONDS - t14_start))s)"
+        fi
+
+        t14_none="$TMPDIR_ROOT/t14-lsof-clean"
+        printf '#!%s\nexit 1\n' "$BASH" > "$t14_none"
+        chmod +x "$t14_none"
+        WORKTREE_INUSE_LSOF="$t14_none" worktree_in_use "$t14_dir" 2>/dev/null
+        if [ "$?" -eq 1 ]; then
+            pass "T14: lsof answering with no holder falls through to the rename probe (free, rc 1)"
+        else
+            fail "T14: a clean lsof answer was not treated as free"
+        fi
+        ;;
+    *)
+        echo "  SKIP: T14 — the lsof pre-check is Darwin-only"
+        ;;
+esac
+
 case "$(uname -s)" in
     Linux)
         # shellcheck disable=SC2016  # these are LITERAL text of the library's own gate line, matched verbatim against the file below -- not meant to expand here
@@ -459,6 +574,41 @@ if [ "$ro_parent_before" = "$ro_parent_after" ] && [ "$ro_dir_before" = "$ro_dir
     pass "RO: read-only mode renamed nothing (parent mtime, dir inode/mtime/ctime unchanged)"
 else
     fail "RO: read-only mode touched the directory (parent '$ro_parent_before' -> '$ro_parent_after'; dir '$ro_dir_before' -> '$ro_dir_after')"
+fi
+
+ko_dir="$TMPDIR_ROOT/ko-wt"
+mkdir -p "$ko_dir/.scratch" "$TMPDIR_ROOT/ko-home"
+git init -q "$ko_dir" || { echo "FAIL: KO setup: git init" >&2; exit 1; }
+mkdir -p "$ko_dir/.git/info"
+printf '.scratch/\n' >> "$ko_dir/.git/info/exclude"
+printf 'n\n' > "$ko_dir/.scratch/n"
+ko_run() (
+    unset T3_USERDATA T3CODE_HOME
+    export HOME="$TMPDIR_ROOT/ko-home" WORKER_SESSION_SCRATCH_OK=1
+    # shellcheck source=scripts/lib/worktree-inuse.sh
+    # shellcheck disable=SC1091
+    . "$WT_INUSE_LIB" || exit 1
+    "$@" 2>&1
+    rc=$?
+    echo "rc=$rc reason=$WORKTREE_KEEP_REASON"
+)
+ko_out=$(ko_run worktree_keep_reason "$ko_dir")
+if [ "$ko_out" = "rc=0 reason=ignored files that may be user data, first: .scratch/" ]; then
+    pass "KO: WORKER_SESSION_SCRATCH_OK=1 from outside does not loosen worktree_keep_reason"
+else
+    fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed worktree_keep_reason: $ko_out"
+fi
+ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n)
+if [ "$ko_out" = "rc=1 reason=" ]; then
+    pass "KO: WORKER_SESSION_SCRATCH_OK=1 from outside does not make a scratch file ignorable"
+else
+    fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed is_ignorable_ignored_stray: $ko_out"
+fi
+ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n 1)
+if [ "$ko_out" = "rc=0 reason=" ]; then
+    pass "KO: a caller that passes 1 still gets a scratch file as ignorable"
+else
+    fail "KO: a caller that passes 1 does not get a scratch file as ignorable: $ko_out"
 fi
 
 echo ""

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: himmel-core's version contract check accepts a build that keeps the contract and rejects one that exits 42 on an unknown verb.
+# evidence: himmel's version contract check accepts a build that keeps the contract and rejects one that exits 42 on an unknown verb.
 # not-shown: the Go core itself. This station has no host go, so the check runs against shell stubs; go build and go test run in the Core CI workflow (.github/workflows/core.yml). Also the darwin-arm64 binary on a Mac and the release job's signing.
 # mutate: scripts/himmel/test-core-version.sh:88
 # billed-exempt: hermetic Check 25 driver; runs a local shell check on shell stubs, makes no billed call
@@ -24,8 +24,8 @@ case "\$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) os=unknown ;; 
 case "\$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) arch=unknown ;; esac
 case "\$*" in
     "version --json") printf '{"triple":"%s","mvdan_sh":"$sh_ver","schemas":{},"index_formats":[],"go":"go1.0"}\n' "\$os-\$arch" ;;
-    version) printf 'himmel-core %s mvdan.cc/sh/v3 $sh_ver\n' "\$os-\$arch" ;;
-    "") echo "usage: himmel-core version" >&2; exit 2 ;;
+    version) printf 'himmel %s mvdan.cc/sh/v3 $sh_ver\n' "\$os-\$arch" ;;
+    "") echo "usage: himmel version" >&2; exit 2 ;;
     *) echo "unknown command \"\$1\"" >&2; exit $unknown_status ;;
 esac
 STUB

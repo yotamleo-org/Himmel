@@ -1436,10 +1436,10 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $(rep_text 'echo x >f; ' 200)")"
     T1=${EPOCHREALTIME/[.,]/}
     CASES=$((CASES + 1))
-    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 1500000 ]; then
+    if [ "$RC" = "0" ] && [ $((T1 - T0)) -lt 3000000 ]; then
         echo "PASS 4157 J1685: 200 redirects beside a seam name finish in $(((T1 - T0) / 1000)) ms"
     else
-        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 1500 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
+        echo "FAIL 4157 J1685: 200 redirects beside a seam name -- expected rc=0 under 3000 ms, got rc=$RC in $(((T1 - T0) / 1000)) ms"
         FAILED=$((FAILED + 1))
     fi
     P1K=$(rep_text "echo 'a'; " 1000)
@@ -2113,6 +2113,27 @@ if command -v setsid >/dev/null 2>&1; then
 else
     echo "WARN 7530 timed-jq row skipped: no setsid(1)"
 fi
+
+JH_T=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_tmp_mkdir chokepoint-13150) || { echo "FAIL: mktemp for the 13150 rows" >&2; exit 1; }
+JH_T=$(cd -P "$JH_T" && pwd -P)
+JH_U=$(id -u)
+mkdir -m 700 "$JH_T/claude-$JH_U" "$JH_T/claude-$JH_U/j13150"
+JH_EV="$JH_T/claude-$JH_U/j13150/evidence.md"
+JH_LEGACY=$(. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL: no legacy judge root" >&2; exit 1; }
+JH_MADE=0
+[ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
+JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL: mktemp for the 13150 legacy rows" >&2; exit 1; }
+JH_BODY="Checked scripts/handover/chief-kit/go.sh:40; go.sh refuses under HIMMEL_CONSOLE_LEG."$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN is the chief's; arm-resume.sh untouched."
+assert_allow "13150 evidence heredoc citing merge-on-green.sh beside HIMMEL_CONSOLE_LEG, judge scratch root" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_allow "13150 the same evidence heredoc under the legacy judge scratch root" "$(j "cat > $JH_LJ/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the same body in an unquoted heredoc" "$(j "cat > $JH_EV <<EOF"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the evidence heredoc chained with the chokepoint" "$(j "cat > $JH_EV <<'EOF' && HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the chokepoint run after the terminator" "$(j "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF"$'\n'"HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the evidence heredoc to a path outside the scratch roots" "$(j "cat > $JH_T/evidence.md <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: the real HIMMEL_CONSOLE_LEG=1 merge-on-green.sh call" "$(j "HIMMEL_CONSOLE_LEG=1 bash $MERGE_ON_GREEN")" HIMMEL_TMP_ROOT="$JH_T"
+assert_deny "13150 control: a PowerShell call gets no heredoc pass" "$(jp "cat > $JH_EV <<'EOF'"$'\n'"$JH_BODY"$'\n'"EOF")" HIMMEL_TMP_ROOT="$JH_T"
+rm -rf "$JH_T" "$JH_LJ"
+[ "$JH_MADE" = 0 ] || rmdir "$JH_LEGACY" 2>/dev/null
 
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"

@@ -1338,6 +1338,21 @@ out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify" PATH="$HXBIN:$PATH" \
   && pass "T22e a handovers line in .graphify-corpus-ignore keeps handovers/ out of the scratch copy" \
   || fail "T22e scratch copy should hold notes/n.md and no handovers/ file: $(cat "$HXLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
 
+SKCORPUS="$WS/skcorpus"; SKMAPS="$WS/skmaps"; SKLOG="$WS/sk.log"
+mkdir -p "$SKCORPUS/.agents/skills/check-ci" "$SKCORPUS/.claude/commands" "$SKMAPS"
+printf '# pointer\n' > "$SKCORPUS/.agents/skills/check-ci/SKILL.md"
+printf '# command\n' > "$SKCORPUS/.claude/commands/check-ci.md"
+[ ! -f "$HERE/../../.graphify-corpus-ignore" ] || cp "$HERE/../../.graphify-corpus-ignore" "$SKCORPUS/.graphify-corpus-ignore"
+sed "s#$HXLOG#$SKLOG#g" "$HXBIN/graphify" > "$HXBIN/graphify-sk"; chmod +x "$HXBIN/graphify-sk"
+: > "$SKLOG"
+out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify-sk" PATH="$HXBIN:$PATH" \
+  bash "$SCRIPT" --name sktest --corpus-root "$SKCORPUS" --backend claude-cli \
+  --maps-dir "$SKMAPS" --title "Sk Map" --slug sk-map --corpus-tag sk 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] || fail "T22e2 exit 0 (got $rc): $out"
+{ grep -qx './.claude/commands/check-ci.md' "$SKLOG" && ! grep -q '\.agents/skills' "$SKLOG"; } \
+  && pass "T22e2 the repository's .graphify-corpus-ignore keeps .agents/skills/ out of the scratch copy and .claude/commands/ in" \
+  || fail "T22e2 scratch copy should hold .claude/commands/check-ci.md and no .agents/skills/ page: $(cat "$SKLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
+
 NCCORPUS="$WS/nccorpus"; NCMAPS="$WS/ncmaps"; NCLOG="$WS/nc.log"
 mkdir -p "$NCCORPUS/notes" "$NCCORPUS/plugins/p/templates" "$NCCORPUS/scripts/testdata" "$NCCORPUS/plugins/p/evals" "$NCCORPUS/ci/x-fixtures" "$NCCORPUS/vend/skills" "$NCMAPS"
 printf '# n\n' > "$NCCORPUS/notes/n.md"
@@ -2238,6 +2253,9 @@ out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=not-a-url GRAPHIFY_LEDGER="$CLA
   && pass "T40l malformed claude backend host is refused instead of collapsing into the himmel-code wildcard allow" \
   || fail "T40l malformed claude host should fail rc=2 before wildcard/graphify without value disclosure (got $rc): $out calls=$(cat "$CLAUDE_PREFLIGHT_CALLS") ledger=$(cat "$CLAUDE_PREFLIGHT_LEDGER" 2>/dev/null)"
 
+printf 'process.stdout.write(JSON.stringify({ alias: "sonnet" }));\n' > "$WS/route-ok.mjs"
+printf 'process.exit(3);\n' > "$WS/route-fail.mjs"
+export GRAPHIFY_MAP_ROUTE_MJS="$WS/route-ok.mjs"
 MODELBIN="$WS/modelbin"; mkdir -p "$MODELBIN"
 MODELLOG="$WS/model-env.log"
 cat > "$MODELBIN/graphify" <<STUB
@@ -2273,6 +2291,27 @@ for model_case in unset empty emptyeffort haiku; do
     && pass "T41 claude-cli model+effort case $model_case passes '$expected' on every dispatch" \
     || fail "T41 model+effort case $model_case expected '$expected' on every dispatch (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
 done
+
+printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$WS/route-other.mjs"
+: > "$MODELLOG"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-other.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-routed --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-routed 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "stub-routed-alias:high" ] \
+  && pass "T41 an unset model is the router's answer on every dispatch" \
+  || fail "T41 routed model expected stub-routed-alias:high (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
+: > "$MODELLOG"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-noroute --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-noroute 2>&1 ); rc=$?
+[ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] && grep -qF 'route.mjs gave no model' <<< "$out" \
+  && pass "T41 a failing router refuses the semantic pass and dispatches nothing" \
+  || fail "T41 failing router should refuse before any dispatch (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
+
+: > "$MODELLOG"
+out=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_CLAUDE_CLI_MODEL=operator-pin GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-pinned --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-pinned 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "operator-pin:high" ] \
+  && pass "T41 an operator-set model runs even when the router gives none" \
+  || fail "T41 operator model should not need the router (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 
 BUDGETBIN="$WS/budgetbin"; mkdir -p "$BUDGETBIN"
 BUDGETLOG="$WS/budget-args.log"

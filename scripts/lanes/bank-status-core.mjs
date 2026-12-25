@@ -5,6 +5,11 @@
 // itself never spawns it.
 export const CODEX_USAGE_PROBE_REMEDY = 'run: bun scripts/lanes/codex-usage-probe.ts';
 
+import { createHash } from 'node:crypto';
+import { accessSync, constants, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 /** @param {unknown} v */
 export function parseResetsAtMs(v) {
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v * 1000;
@@ -29,8 +34,42 @@ export function defaultClaudeCachePath(env, _platform) {
   return '/tmp/claude/statusline-usage-cache.json';
 }
 
-/** @param {Record<string, unknown>} parsed @param {number} nowMs */
-export function claudeCacheReadings(parsed, nowMs) {
+/** @param {Record<string, string | undefined>} env */
+export function currentAccountHash(env) {
+  let configPath = env.CLAUDE_ACCOUNT_CONFIG?.trim();
+  if (!configPath && env.CLAUDE_CONFIG_DIR) {
+    const scoped = join(env.CLAUDE_CONFIG_DIR, '.claude.json');
+    try {
+      accessSync(scoped, constants.R_OK);
+      configPath = scoped;
+    } catch {
+      configPath = undefined;
+    }
+  }
+  try {
+    const config = JSON.parse(readFileSync(configPath || join(env.HOME ?? homedir(), '.claude.json'), 'utf8'));
+    const uuid = config?.oauthAccount?.accountUuid;
+    if (typeof uuid !== 'string' || !uuid) return null;
+    return createHash('sha256').update(uuid).digest('hex').slice(0, 16);
+  } catch {
+    return null;
+  }
+}
+
+/** @param {Record<string, unknown>} parsed @param {number} nowMs @param {Record<string, string | undefined>} env */
+function idleFiveHour(parsed, nowMs, env) {
+  const win = parsed.five_hour;
+  if (!win || typeof win !== 'object' || Array.isArray(win) || Object.keys(win).length > 0) return false;
+  const stamp = parsed.primaries_refreshed_at;
+  if (typeof stamp !== 'number') return false;
+  const age = Math.floor(nowMs / 1000) - stamp;
+  if (!(age >= 0 && age <= Number(env.CADENCE_USAGE_MAX_AGE || 600))) return false;
+  const account = currentAccountHash(env);
+  return account !== null && parsed.account === account;
+}
+
+/** @param {Record<string, unknown>} parsed @param {number} nowMs @param {Record<string, string | undefined>} [env] */
+export function claudeCacheReadings(parsed, nowMs, env = process.env) {
   const readings = [];
   const windows = [['five_hour', '5h'], ['seven_day', 'weekly']];
   for (const [key, label] of windows) {
@@ -40,6 +79,9 @@ export function claudeCacheReadings(parsed, nowMs) {
     const resetsMs = parseResetsAtMs(resets_at);
     if (!validPct(utilization) || resetsMs === null || resetsMs <= nowMs) continue;
     readings.push({ window: label, usedPct: utilization });
+  }
+  if (readings.some((r) => r.window === 'weekly') && idleFiveHour(parsed, nowMs, env)) {
+    readings.unshift({ window: '5h', usedPct: 0 });
   }
   return { readings, omitReason: readings.length ? null : 'no live window in statusline cache' };
 }

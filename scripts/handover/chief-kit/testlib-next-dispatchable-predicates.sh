@@ -1265,6 +1265,9 @@ u8_nd() {
     printf '%s\n' "$rc" > "$U8/rc.$label" || exit 1
     if [ "$rc" -ne 0 ]; then fail "(U8) $label: dispatcher exited $rc"; exit 1; fi
 }
+u8_age='^# source mirror_age_min=-\{0,1\}[0-9][0-9]*$'
+u8_noclock() { sed "s/$u8_age/# source mirror_age_min=N/" "$1"; }
+u8_same_read() { grep -q "$u8_age" "$1" && grep -q "$u8_age" "$2" && cmp -s <(u8_noclock "$1") <(u8_noclock "$2"); }
 u8_modes=("list|--top 40" "resume|--resume-only --top 40" "why|--why --top 40" "dispositions|--dispositions --top 40")
 for mode in "${u8_modes[@]}"; do
     name="${mode%%|*}"; args="${mode#*|}"
@@ -1273,7 +1276,7 @@ for mode in "${u8_modes[@]}"; do
     # shellcheck disable=SC2086
     u8_nd "$name.single" 1 $args
     [ "$(cat "$U8/rc.$name")" = 0 ] && pass "(U8) $name: the dispatcher exits 0" || fail "(U8) $name: rc $(cat "$U8/rc.$name"): $(head -c 300 "$U8/err.$name")"
-    cmp -s "$U8/out.$name" "$U8/out.$name.single" && pass "(U8) $name: the batched read prints the same bytes as one read per doc" \
+    u8_same_read "$U8/out.$name" "$U8/out.$name.single" && pass "(U8) $name: the batched read prints the same bytes as one read per doc" \
         || fail "(U8) $name: the batched read differs from one read per doc: $(diff "$U8/out.$name" "$U8/out.$name.single" | head -5)"
     [ -s "$U8/out.$name" ] && pass "(U8) $name: the dispatcher printed something" || fail "(U8) $name: the dispatcher printed nothing"
     [ -z "${ND_U8_EVIDENCE:-}" ] || { mkdir -p "$ND_U8_EVIDENCE"; cp "$U8/out.$name" "$ND_U8_EVIDENCE/out.$name"; }
@@ -1300,7 +1303,7 @@ u8_eq "(U8) count: the batch read every manifest of the directory" "$u8_scan_pat
 printf '{not json' > "$U8B/zz-broken.fleet.json"
 u8_nd broken ""  --top 40
 u8_nd broken.single 1 --top 40
-cmp -s "$U8/out.broken" "$U8/out.broken.single" && pass "(U8) a manifest the batch cannot read: the output is the one-doc output" \
+u8_same_read "$U8/out.broken" "$U8/out.broken.single" && pass "(U8) a manifest the batch cannot read: the output is the one-doc output" \
     || fail "(U8) a manifest the batch cannot read changed the output: $(diff "$U8/out.broken" "$U8/out.broken.single" | head -5)"
 u8_eq "(U8) a manifest the batch cannot read: no doc is answered from the batch" "$(awk -F'\t' '$1 == "worker_state" && $3 == "batch" { n++ } END { print n + 0 }' "$U8/count.broken")" 0
 u8_eq "(U8) a manifest the batch cannot read: each doc is still evaluated once" \
@@ -1316,7 +1319,7 @@ for mode in "${u8_modes[@]}"; do
     u8_nd "plain-$name" "" $args
     # shellcheck disable=SC2086
     u8_nd "plain-$name.single" 1 $args
-    cmp -s "$U8/out.plain-$name" "$U8/out.plain-$name.single" && pass "(U8) no anchor, $name: the batched read prints the same bytes as one read per doc" \
+    u8_same_read "$U8/out.plain-$name" "$U8/out.plain-$name.single" && pass "(U8) no anchor, $name: the batched read prints the same bytes as one read per doc" \
         || fail "(U8) no anchor, $name: the batched read differs from one read per doc: $(diff "$U8/out.plain-$name" "$U8/out.plain-$name.single" | head -5)"
     [ -s "$U8/out.plain-$name" ] && pass "(U8) no anchor, $name: the dispatcher printed something" || fail "(U8) no anchor, $name: the dispatcher printed nothing"
     [ -z "${ND_U8_EVIDENCE:-}" ] || cp "$U8/out.plain-$name" "$ND_U8_EVIDENCE/out.plain-$name"
@@ -1345,7 +1348,7 @@ for mode in "${u8_modes[@]}"; do
     # shellcheck disable=SC2086
     u8_nd "missing-$name.single" 1 $args
     [ "$(cat "$U8/rc.missing-$name")" = 0 ] && pass "(U8) a doc nobody can open, $name: the dispatcher exits 0" || fail "(U8) a doc nobody can open, $name: rc $(cat "$U8/rc.missing-$name"): $(head -c 300 "$U8/err.missing-$name")"
-    cmp -s "$U8/out.missing-$name" "$U8/out.missing-$name.single" && pass "(U8) a doc nobody can open, $name: the batched read prints the same bytes as one read per doc" \
+    u8_same_read "$U8/out.missing-$name" "$U8/out.missing-$name.single" && pass "(U8) a doc nobody can open, $name: the batched read prints the same bytes as one read per doc" \
         || fail "(U8) a doc nobody can open, $name: the batched read differs from one read per doc: $(diff "$U8/out.missing-$name" "$U8/out.missing-$name.single" | head -5)"
     [ -z "${ND_U8_EVIDENCE:-}" ] || cp "$U8/out.missing-$name" "$ND_U8_EVIDENCE/out.missing-$name"
 done
@@ -2763,9 +2766,9 @@ row91() { printf '%s\tHIMMEL-%s\tMedium\t%s\tt%s\tfiles=scripts/lib/f69-%s.sh' "
 warn91() { local key; for key in "$@"; do printf '# warn: HIMMEL-%s names scripts/lib/f69-%s.sh (not in the repo: a new file, or the collision check is blind)\n' "$key" "$key"; done; }
 head91="$(printf '%s\n' '# WARN CORE-CHECK-BATCH-FALLBACK exit' '# next-dispatchable: 3 To Do candidate(s), 3 collision-free, 3 RESUME (in work, no worker, no open PR)')"
 gold91_plain="$(printf '%s\n' "$head91"; row91 RESUME 6901 -; row91 RESUME 6902 -; row91 'LOCAL?' 6904 -; printf '# resume=2\n'; warn91 6901 6902 6904)"
-gold91_pool="$(printf '%s\n' "$head91"; row91 RESUME 6931 v1.0.1; row91 RESUME 6932 v1.0.1; row91 'LOCAL?' 6934 v1.0.1; row91 'LOCAL?' 6935 v1.0.1; printf '# pool=4/4\n'; warn91 6931 6932 6934 6935; printf '# dropped from v1.0.1: 1 of 3 To Do (below 1)\n')"
+gold91_pool="$(printf '%s\n' "$head91"; row91 RESUME 6931 v1.0.1; row91 RESUME 6932 v1.0.1; row91 'LOCAL?' 6934 v1.0.1; row91 'LOCAL?' 6935 v1.0.1; printf '# pool-budget build=1/20 parked=1/30\n# pool=4/4\n'; warn91 6931 6932 6934 6935; printf '# dropped from v1.0.1: 1 of 3 To Do (below 1)\n')"
 check "11391 R11: one band and no proof row: the plain output is the base output" "$gold91_plain" "$(r69 "$MP69" --no-classify --top 3 | grep -v '^# source ')"
-check "11391 R12: one band and no proof row: the pool output is the base output" "$gold91_pool" "$(r69 "$MQ1" --no-classify --top 4 --doc "$DQ1" --priority-pool-only | grep -v '^# source ')"
+check "11391 R12: one band and no proof row: the pool output is the base output" "$gold91_pool" "$(HIMMEL_CONFIG_DIR="$WORK/no-conf" HIMMEL_BUILD_WIP_CAP=20 HIMMEL_PARKED_PR_CAP=30 r69 "$MQ1" --no-classify --top 4 --doc "$DQ1" --priority-pool-only | grep -v '^# source ')"
 
 M="$P/mirror"; p_reset; p_mk "$KP"-11009; p_part "$KP"-11009 7003 owed proof; p_list
 has "11391 R13: a partial-merge proof row is a RESUME row" "$P_OUT" "RESUME	$KP-11009"

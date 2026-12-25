@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: prepublish runs the PR-range shellcheck through cgroup-run.sh, and a failing lint still fails the range gate through that wrapper.
-# not-shown: a real memory scope (the wrapper is a logging stub), a real shellcheck run (the lint script is a stub), the other prepublish steps, macOS
-# mutate: scripts/cr/pr-check-prepublish.sh:118
+# verify: refactor
+# mutate: scripts/cr/pr-check-prepublish.sh:134
+# not-shown: a real memory scope (the wrapper is a logging stub), a real shellcheck run (the lint script is a stub), the other prepublish steps, macOS (https://systemd.io/)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -18,11 +19,14 @@ git config --global user.name t || setup "no git config"
 git config --global user.email t || setup "no git config"
 
 policy=marketplace/plugins/himmel-ops/scripts
-mirror="$HOME/.himmel/state/jira-mirror/TEST"
+. "$repo/scripts/lib/ticket-status.sh" || setup "no ticket status helper"
+unset TICKET_STATUS_STATE_DIR
+mirror=$(ts_state_dir)/jira-mirror/TEST
 mkdir -p "$anchor/scripts/cr" "$anchor/scripts/evidence" "$anchor/$policy" "$mirror" || setup "no anchor"
 cp "$repo/$policy"/ticket-policy*.mjs "$anchor/$policy/" || setup "no ticket policy"
+cp "$repo/scripts/evidence/verify.py" "$anchor/scripts/evidence/" || setup "no verifier"
 printf '## Proof\nRun the test.\n' > "$mirror/TEST-1.md"
-echo 'echo "evidence: not required (fixture)"' > "$anchor/scripts/evidence/required.sh"
+echo 'echo "evidence: not required (exempt: fixture)"' > "$anchor/scripts/evidence/required.sh"
 echo 'exit 0' > "$anchor/scripts/cr/impacted-suites.sh"
 cp -R "$repo/scripts/lib" "$anchor/scripts/" || setup "no anchor lib"
 # shellcheck disable=SC2016

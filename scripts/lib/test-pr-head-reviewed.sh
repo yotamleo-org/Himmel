@@ -89,6 +89,7 @@ for d in cr lib; do
     done
 done
 cp "$root/scripts/guardrails/lib.sh" "$tmp/real/scripts/guardrails/"
+cp "$root/scripts/chokepoints.json" "$tmp/real/scripts/"
 cp "$root/scripts/lint/"{check-history-comments.sh,ticket-refs.awk,ticket-ref-allow.tsv} "$tmp/real/scripts/lint/"
 cp "$root/scripts/handover/chief-kit/"{write-verdict.sh,delta-class.sh} "$tmp/real/scripts/handover/chief-kit/"
 cp "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" "$tmp/real/scripts/cr/"

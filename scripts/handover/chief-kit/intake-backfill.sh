@@ -11,10 +11,10 @@
 #                 drain one batch through the tick's RM before filing the next. No guard override.
 #
 # UNPLACED  intake-backfill.sh --unplaced [--list] [--state STATE.json] [--since YYYY-MM-DD | --since-door]
-#   Read-only count of the open tickets with no version and no backlog label (the door places every new one). Prints `<new>`, then
+#   Read-only count of the open tickets with no version and not in Backlog (the door places every new one). Prints `<new>`, then
 #   `pending=<n> legacy=<n> stale-label=<n> serious-later=<n>`; --list adds one `KEY<TAB>bucket` row per counted ticket first.
 #   pending = the key has an open request (STATE's requests.pending_keys); new = created on or after the date, else legacy;
-#   stale-label = a version and the backlog label; serious-later = High or Highest, its earliest declared version later than the
+#   stale-label holds a version and either the status Backlog or the legacy label; serious-later = High or Highest, its earliest declared version later than the
 #   declared current one (STATE's `versions` order and `current`, never the dated versions file). --since-door takes the date from
 #   the git commit that added door.ts (HIMMEL_DOOR_REPO overrides the repository); with no such commit nothing is new.
 #
@@ -118,6 +118,7 @@ for path in glob.glob(mirror + '/*.md'):
     except ValueError:
         sys.exit('intake-backfill: cannot parse the labels or fixVersions of %s' % path)
     tickets.append({'key': key, 'type': unq(field(head, 'type')), 'cat': unq(field(head, 'statusCategory')),
+                    'status': unq(field(head, 'status')).lower(),
                     'prio': unq(field(head, 'priority')), 'labels': labels, 'ver': fixv, 'sector': unq(field(head, 'sector')),
                     'created': unq(field(head, 'created'))[:10]})
 
@@ -137,12 +138,12 @@ if os.environ['IB_UNPLACED'] == '1':
     for t in sorted((t for t in tickets if is_open(t) and t['type'] != 'Sub-task'), key=lambda t: int(t['key'].split('-')[1])):
         ls = t['labels']
         if t['ver']:
-            if 'backlog' in ls:
+            if t['status'] == 'backlog' or 'backlog' in ls:
                 found.append((t['key'], 'stale-label'))
             held = [order[v] for v in t['ver'] if v in order]
             if t['prio'] in ('High', 'Highest') and held and cur in order and min(held) > order[cur]:
                 found.append((t['key'], 'serious-later'))
-        elif 'backlog' not in ls:
+        elif not (t['status'] == 'backlog' or (t['status'] == 'to do' and 'backlog' in ls)):
             found.append((t['key'], 'pending' if t['key'] in pending else ('new' if since and t['created'] >= since else 'legacy')))
     n = lambda b: sum(1 for _, x in found if x == b)
     if os.environ['IB_LIST'] == '1':
@@ -161,7 +162,7 @@ for t in sorted((t for t in tickets if is_open(t) and not t['ver'] and t['type']
     # a matching pending key/verb/destination, including one already claimed by the RM.
     proposed = [l[9:] for l in ls if l.startswith('proposed-') and l[9:] in [*open_versions, 'backlog']]
     scoped = [l[6:] for l in ls if l.startswith('scope-') and l[6:] in open_versions]
-    low = [l for l in ls if LOW.match(l)]
+    low = t['status'] == 'backlog' or any(LOW.match(l) for l in ls)
     if proposed:
         r = (proposed[0], 'proposed-label')
     elif scoped:

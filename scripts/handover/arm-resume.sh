@@ -613,6 +613,29 @@ elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Leg kind:\*\* design[[:space:]]*
 else
     _arm_route_kind=build
 fi
+if [ "$_arm_route_kind" = design ]; then
+    _arm_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    # shellcheck source=../lib/py-armor.sh
+    . "$_arm_here/../lib/py-armor.sh"
+    if ! py_armor_capture -I "$_arm_here/chief-kit/gen-briefs.py" --writer-keys "$HANDOVER_PATH"; then
+        echo "ERR arm-resume: --writer-keys could not read the design leg's keys, so its closure state is unread and nothing resumes" >&2
+        exit 27
+    fi
+    _arm_wk="$PY_ARMOR_OUT"
+    _arm_wk_root="$(printf '%s' "$_arm_wk" | jq -er '.specs_root')" || { echo "ERR arm-resume: --writer-keys printed no specs_root: $_arm_wk" >&2; exit 27; }
+    for _arm_wk_key in $(printf '%s' "$_arm_wk" | jq -er '.keys[]'); do
+        if ! PY_ARMOR_BIN=bun PY_ARMOR_TIMEOUT="${PY_ARMOR_TIMEOUT:-120}" py_armor_capture "$_arm_here/../telegram/chief-route.ts" round-status "$_arm_wk_key" --specs "$_arm_wk_root" --json; then
+            echo "ERR arm-resume: round-status $_arm_wk_key failed, so its closure state is unread and nothing resumes" >&2
+            exit 27
+        fi
+        _arm_rs="$PY_ARMOR_OUT"
+        _arm_next="$(printf '%s' "$_arm_rs" | jq -er '.next')" || { echo "ERR arm-resume: round-status $_arm_wk_key printed no next: $_arm_rs" >&2; exit 27; }
+        if [ "$_arm_next" = closure ] || [ "$_arm_next" = edited ] || [ "$_arm_next" = signed ]; then
+            echo "ERR arm-resume: $_arm_wk_key is at next=$_arm_next; a closure round is a runner check, never a worker session, so this design leg does not resume" >&2
+            exit 27
+        fi
+    done
+fi
 if [ -n "$EFFORT" ]; then
     _arm_lanes_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes"
     if ! _arm_efforts="$(jq -er --slurpfile reg "$_arm_lanes_dir/lanes.json" '[$reg[0].lanes[] | select(.class == "claude-tier") | .models[]?.efforts[]?] as $native | [.efforts[] | select(. as $e | $native | index($e))] | select(length > 0) | join(" ")' "$_arm_lanes_dir/routing-table.json")"; then
@@ -2717,14 +2740,6 @@ _crontab_schedule() {
     fi
     local q_path
     q_path=$(printf '%q' "$_snap_path")
-    local self_clean="_scl=\$(crontab -l 2>/dev/null)
-_scr=\$?
-if [ \$_scr -eq 0 ]; then
-    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab -
-else
-    echo \"ERR arm-resume-runner: crontab -l failed (rc=\$_scr) at fire time -- refusing to self-clean or launch this tick; entry stays armed for the next one\" >&2
-    exit 1
-fi"
     local q_automerge=""
     if [ "$AUTOMERGE" -eq 1 ]; then
         if [ "$AUTOMERGE_GRANTS_MERGE_GATE" -eq 1 ]; then
@@ -2787,6 +2802,26 @@ $headed_launch_body"
     runner_dir="${ARM_RUNNER_DIR:-$HOME/.claude/handover/arm-runners}"
     runner_path="$runner_dir/$TASK_NAME.sh"
 
+    local q_fired
+    q_fired=$(printf '%q' "$runner_path.fired")
+    local self_clean="_scl=\$(crontab -l 2>/dev/null)
+_scr=\$?
+if [ \$_scr -eq 0 ]; then
+    if [ -e $q_fired ]; then
+        echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
+        exit 0
+    fi
+    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab - || {
+        : > $q_fired || {
+            echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry or write its .fired marker -- not launching; remove it with crontab -e\" | tee -a $q_log_file >&2
+            exit 1
+        }
+        echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry (on macOS grant cron Full Disk Access) -- it will not launch again; remove it with crontab -e\" | tee -a $q_log_file >&2
+    }
+else
+    echo \"ERR arm-resume-runner: crontab -l failed (rc=\$_scr) at fire time -- refusing to self-clean or launch this tick; entry stays armed for the next one\" >&2
+    exit 1
+fi"
     local term_app="" command_path="" q_commandfile=""
     if [ "$PLATFORM" = macos ] && [ "${ARM_TERMINAL_APP:-}" != "none" ]; then
         term_app="$(macos_resolve_term_app arm-resume)"
@@ -2861,8 +2896,9 @@ $launch_body"
         }
         chmod 700 "$command_path"
     fi
+    rm -f "$runner_path.fired"
     local _stale_path
-    for _stale_path in "$runner_dir"/HIMMEL-Resume-*.sh "$runner_dir"/HIMMEL-Resume-*.command; do
+    for _stale_path in "$runner_dir"/HIMMEL-Resume-*.sh "$runner_dir"/HIMMEL-Resume-*.command "$runner_dir"/HIMMEL-Resume-*.fired; do
         [ -f "$_stale_path" ] || continue
         find "$_stale_path" -type f -mtime +7 -exec rm -f {} \; 2>/dev/null || true
     done

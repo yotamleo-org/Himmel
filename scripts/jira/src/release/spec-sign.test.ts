@@ -125,7 +125,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 function fakeProc(marker: Record<string, string> = {}): { procRoot: string; hostNsPath: string } {
-  const procRoot = mkdtempSync(join(tmpdir(), 'engine-proc-'));
+  const procRoot = mkdtempSync(join(root, 'engine-proc-'));
   for (const [pid, ppid, uid, env] of [[300, 200, 1000, {}], [200, 100, 1000, marker], [100, 1, 1000, {}], [1, 0, 0, null]] as const) {
     mkdirSync(join(procRoot, String(pid)));
     writeFileSync(join(procRoot, String(pid), 'status'), `Name:\tp\nPPid:\t${ppid}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\nNSpid:\t${pid}\n`);
@@ -156,6 +156,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 const PAD_GRAMMARS = ['critic-spec-r9', 'critic-r9-plan', 'critic-r9a'];
@@ -789,12 +790,12 @@ describe('signed minerva specs', () => {
       expect(sections[1], 'the two sections are byte-equal').toBe(sections[0]);
     });
 
-    it('capped carry v2 docs: each chief doc section opens with the imperative not-yet sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
-      const notYet = '**Do not use this route for any real signing until the operator has approved live issuance (item 6); until then every command below is for fixtures only.**';
+    it('capped carry v2 docs: each chief doc section opens with the gate-status sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
+      const gate = '**This route is live for real signing: the issuance gate (item 6) is met.**';
       for (const rel of CHIEF_DOCS) {
         const lines = (docSection(chiefDoc(rel)) as string).split('\n');
         const first = lines.slice(2, lines.findIndex((l, i) => i > 2 && l === '')).join(' ');
-        expect(first.startsWith(notYet), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
+        expect(first.startsWith(gate), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
       }
     });
   });
@@ -1180,7 +1181,7 @@ describe('signed minerva specs', () => {
     writeFileSync(join(repo, 'notes', 'only-here.md'), 'x\n');
     const p = spec('K-1-check.md', join(repo, 'specs'), ['# K-1: a status check design',
       '## Fact ownership', '', '| fact | existing surfaces | owner |', '|---|---|---|', '| a | `notes/only-here.md` | `notes/only-here.md` |']);
-    const away = mkdtempSync(join(tmpdir(), 'not-himmel-'));
+    const away = mkdtempSync(join(root, 'not-himmel-'));
     const was = process.cwd();
     process.chdir(away);
     try {
@@ -3623,7 +3624,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       it('I6: a failing alert writes no chief record and no operator signature; no callback, a held key or a changed verdict refuses before any alert; a failing mark alert still writes with a WARN; an emergency key carries the bypass note', () => {
         declared();
         const m = mirror([['K-1', 'Task'], ['K-7', 'Task'], ['K-8', 'Task']]);
-        writeFileSync(join(m, 'K-8.md'), '---\nkey: "K-8"\ntype: "Bug"\npriority: "Highest"\n---\n');
+        writeFileSync(join(m, 'K-8.md'), '---\nkey: "K-8"\ntype: "Bug"\npriority: "Highest"\nlabels: ["red-main"]\n---\n');
         const c = withMirror(m);
         decide('1160', 'the chief signs every spec at this station');
         for (const rc of [1, 77]) {
@@ -3654,7 +3655,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
         expect(rowsOf('spec-signer').map((x) => x.id)).toEqual([mark.id, warned.row.id]);
         alerts = [];
         const bug = record(c, { keys: ['K-8'], decision: '1181', words: eight });
-        expect(bug.notes).toEqual(['K-8 bypassed (emergency Bug at Highest): the mark does not bind while it is', 'K-8 mark voids no signature']);
+        expect(bug.notes).toEqual(['K-8 bypassed (emergency label red-main): the mark does not bind while it is', 'K-8 mark voids no signature']);
         expect(alerts[0].notes).toEqual(bug.notes);
       });
 

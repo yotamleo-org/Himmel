@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -48,4 +49,16 @@ jobs:
       - name: Provision Chromium and system dependencies
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run browser tests
-        run: ./node_modules/.bin/playwright test
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/report.json
+        run: bunx playwright test --reporter=list,json
+      - name: Attest each test
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: node scripts/evidence/e2e-attest.mjs report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > e2e-attest.json
+      - name: Upload the attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: config-ui-e2e-attest
+          path: e2e-attest.json

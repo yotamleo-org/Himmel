@@ -1,6 +1,6 @@
 # Render a chart
 
-Use the docs site's existing Pele 1.10.0 to render `.mmd` charts in a docs page. Do not install a separate Pele package. If an SVG is needed, use that existing dependency and write it next to its `.mmd` file with the same name; if the renderer is unavailable, give the user the Mermaid text and report rendering as blocked. The API is at https://pele.run/api. Pass `{ limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }` as the options of `render`. Pele's defaults are smaller than a chart of 500 states can be. When Pele throws a `PeleError`, show the user the Mermaid text and the error.
+Use the docs site's existing Pele 1.13.0 to render `.mmd` charts in a docs page. Do not install a separate Pele package. If an SVG is needed, use that existing dependency and write it next to its `.mmd` file with the same name; if the renderer is unavailable, give the user the Mermaid text and report rendering as blocked. The API is at https://pele.run/api. Pass `{ limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }` as the options of `render`. Pele's defaults are smaller than a chart of 500 states can be. When Pele throws a `PeleError`, show the user the Mermaid text and the error.
 
 ## Colors
 

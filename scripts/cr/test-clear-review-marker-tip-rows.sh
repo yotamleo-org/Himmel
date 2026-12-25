@@ -51,7 +51,7 @@ build_repo_template() {
         cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
-    for f in chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+    for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
         cp "$LIB_DIR/$f" "$REPO_TEMPLATE/scripts/lib/$f" \
             || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     done
@@ -387,7 +387,7 @@ jg_record() {
 jg_case() {
     local f
     make_repo || exit 1
-    for f in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
+    for f in station-id.cjs policy-home.cjs go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
         cp "$LIB_DIR/$f" "$tmp/scripts/lib/$f" || { echo "FAIL: cp $f into the judge-go case failed" >&2; exit 1; }
     done
     git -C "$tmp" add scripts/lib
@@ -707,6 +707,116 @@ jg_gov nogo1 judge NO-GO "$jg_later" 2026-11-29T04:10:00Z "nogo-cause: ci"
 jg_nsha=$(jg_sha nogo1 judge)
 jg_gov sup1 judge GO "$B" 2026-11-29T04:20:00Z "supersedes: nogo1/judge:$jg_nsha"
 jg_expect 8 "9i a NO-GO at a later head is not cleared by a GO at this head"
+rm -rf "$tmp"
+
+jg_refuses() {
+    jg_hand
+    if [ "$jg_rc" -eq 8 ] && grep -qF -- "$2" "$jg_home/hand.err"; then pass; else
+        fail "$1 (want rc 8 and '$2'; rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+    fi
+}
+
+jg_nogo_edit() {
+    local f="$jg_bucket/nogo1/judge.md" c jg_split
+    c=$(cat "$f"; printf x); c="${c%x}"
+    c="${c/pr: 1$'\n'/}"
+    if [ "${1:-}" = split ]; then
+        jg_split="${B:0:20}"$'\r'"${B:20}"
+        c="${c/"$B"/$jg_split}"
+    fi
+    printf '%s' "$c" > "$f"
+}
+
+jg_fill() {
+    local n=1
+    while [ "$n" -le "$1" ]; do
+        mkdir -p "$jg_bucket/fill-$n"
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        printf '# VERDICT fill-%s - r\n\nwriter-session: fill\nwritten-at: 2026-01-01T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\nmac: %064d\n' \
+            "$n" "$(printf 'f%039d' "$n")" 0 > "$jg_bucket/fill-$n/r.md"
+        n=$((n + 1))
+    done
+}
+
+jg_snap_shim() {
+    local real; real=$(command -v mktemp)
+    : > "$jg_home/snap.log"
+    # shellcheck disable=SC2016  # the single-quoted text is the STUB's source
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\ncase " $* " in *go-verdict-snap*) [ "%s" != fail ] || exit 1 ;; esac\nexec %q "$@"\n' \
+        "$jg_home/snap.log" "$1" "$real" > "$tmp/bin/mktemp"
+    chmod +x "$tmp/bin/mktemp"
+}
+
+jg_case
+jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z
+jg_nogo_edit split
+jg_refuses "judge-go-cr-split-nogo: a NO-GO whose head a CR splits still refuses" "rules NO-GO for"
+rm -rf "$tmp"
+
+jg_sup_case ci
+jg_fill 60
+jg_snap_shim count
+jg_hand
+jg_snaps=$(grep -c go-verdict-snap "$jg_home/snap.log")
+echo "judge-go-supersede-count: $jg_snaps snapshots over 60 unrelated records"
+if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "sup1/judge" ]; then pass; else fail "judge-go-supersede-count: the superseding GO is taken (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"; fi
+if [ "$jg_snaps" -lt 40 ]; then pass; else fail "judge-go-supersede-count: unrelated records are not snapshotted (got $jg_snaps, want under 40)"; fi
+rm -rf "$tmp"
+
+jg_case
+real_node=$(command -v node)
+# shellcheck disable=SC2016  # the single-quoted text is the STUB's source
+printf '#!/usr/bin/env bash\n[ "${VS_MODE:-}" != scope ] || exit 3\nexec %q "$@"\n' "$real_node" > "$tmp/bin/node"
+chmod +x "$tmp/bin/node"
+jg_refuses "judge-go-select-fails: a failed selection refuses the GO" "verdict selection failed (rc 3) - the judge GO is refused"
+rm -rf "$tmp"
+
+jg_case
+rm -f "$jg_bucket/j8/judge.md"
+jg_fill 1
+jg_snap_shim fail
+jg_refuses "judge-go-snapshot-probe: a probe that cannot snapshot refuses" "cannot be read whole"
+rm -rf "$tmp"
+
+jg_src="$SCRIPT_DIR/review-round.sh"
+jg_vsdir=$(grep -c 'VS_DIR=' "$jg_src")
+jg_skips=$(grep -c 'verdict_skip "' "$jg_src")
+# shellcheck disable=SC2016  # the grep pattern is literal source text
+jg_oldcase=$(grep -c 'case " \$sel " in' "$jg_src")
+if [ "$jg_vsdir" -eq 1 ] && [ "$jg_skips" -eq 5 ] && [ "$jg_oldcase" -eq 0 ]; then pass; else
+    fail "judge-go-one-selector: one VS_DIR= line, five verdict_skip calls, no inline skip (got $jg_vsdir, $jg_skips, $jg_oldcase)"
+fi
+
+jg_case
+jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z
+jg_nogo_edit
+cat > "$jg_home/eio.cjs" <<'EIO'
+const fs = require("fs");
+const real = fs.readdirSync;
+fs.readdirSync = function (p, ...a) {
+  if (String(p).endsWith("/nogo1")) { fs.appendFileSync(process.env.EIO_FIRED, "x"); const e = new Error("EIO: i/o error, scandir"); e.code = "EIO"; throw e; }
+  return real.call(this, p, ...a);
+};
+EIO
+EIO_FIRED="$jg_home/eio.fired" NODE_OPTIONS="--require $jg_home/eio.cjs" jg_refuses "judge-go-unlisted-folder: a folder the selector cannot list is still read" "rules NO-GO for"
+if [ -s "$jg_home/eio.fired" ]; then pass; else fail "judge-go-unlisted-folder: the forced listing failure fired"; fi
+rm -rf "$tmp"
+
+jg_case
+mkdir -p "$jg_bucket/nogo1"
+: > "$jg_bucket/nogo1/judge.md"
+jg_refuses "judge-go-damaged-records: an empty record refuses" "nogo1/judge.md cannot be read whole"
+rm -rf "$tmp"
+
+jg_case
+mkdir -p "$jg_bucket/nogo1"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+{
+    printf '# VERDICT nogo1 - judge\n\nwriter-session: judge-sess-1\nwritten-at: 2026-11-29T04:10:00Z\n\n## Verdict\n\n**NO-GO** for head `%s' "${B:0:20}"
+    printf '\0'
+    printf '%s`.\n\npr: 1\n' "${B:20}"
+} > "$jg_bucket/nogo1/judge.md"
+jg_refuses "judge-go-damaged-records: a record with a NUL inside the head refuses" "nogo1/judge.md cannot be read whole"
 rm -rf "$tmp"
 
 echo

@@ -2,7 +2,7 @@
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
-const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
+import { eachAreaShowsOnlyItsLinks, openPage, railLabels } from "./nav-helper";
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
@@ -145,7 +145,7 @@ test("safety: a toggle shows only a dry-run plan; nothing runs without the typed
 
 test("header shows describe, the 12-char commit, checkout and feed time", async ({ page }) => {
   await open(page);
-  const top = page.locator("header.top");
+  const top = page.locator("header.w21-top #top");
   await expect(top).toContainText(HIMMEL_ID.describe);
   await expect(top).toContainText(HIMMEL_ID.commit.slice(0, 12));
   await expect(top).not.toContainText(HIMMEL_ID.commit.slice(0, 13));
@@ -155,14 +155,15 @@ test("header shows describe, the 12-char commit, checkout and feed time", async 
 
 test("header without feed.himmel reads version unknown, never blank", async ({ page }) => {
   await open(page, { noIdentity: true });
-  await expect(page.locator("header.top")).toContainText("version unknown (feed has no himmel identity)");
+  await expect(page.locator("header.w21-top #top")).toContainText("version unknown (feed has no himmel identity)");
 });
 
 test("rail page links are [Configure, Board, Shift, Morning report, Fleet, Health, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
+  await eachAreaShowsOnlyItsLinks(page);
 });
 
 test("at 390 px the page does not scroll horizontally", async ({ page }) => {
@@ -182,7 +183,7 @@ const SECTIONS_CALM = SECTIONS.filter((s) => s !== "Checks");
 
 async function openHealth(page: Page, v: Variant = {}, o: BootOpts = {}) {
   await open(page, v, o);
-  await page.locator("nav.pages").getByRole("link", { name: /^Health\b/ }).click();
+  await openPage(page, "health");
   await page.locator("#verdict .word").waitFor();
 }
 const verdictWord = (page: Page) => page.locator("#verdict .word");
@@ -190,12 +191,14 @@ const openTile = (page: Page, tile: string) => page.locator(`[data-act="health-t
 
 test("health: Config to Health to browser back; aria-current follows; one header on both", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
-  await page.locator("nav.pages").getByRole("link", { name: /^Health\b/ }).click();
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await openPage(page, "health");
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Health");
   expect(await page.evaluate(() => location.hash)).toBe("#/health");
-  await expect(page.locator("header.top")).toHaveCount(1);
-  await expect(page.locator("header.top")).toContainText(HIMMEL_ID.describe);
+  await expect(page.locator("header.w21-top #top")).toHaveCount(1);
+  await expect(page.locator("header.w21-top #top")).toContainText(HIMMEL_ID.describe);
+  await page.goBack();
+  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Shift");
   await page.goBack();
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("#h-configure")).toBeVisible();
@@ -294,7 +297,7 @@ test("health: returning to Configure before the feed lands paints Configure at o
   await page.goto(h.url);
   await page.evaluate(() => { location.hash = "#/health"; });
   await expect(verdictWord(page)).toHaveText("No data");
-  await page.locator("nav.pages a", { hasText: "Configure" }).click();
+  await openPage(page, "config");
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("main #verdict")).toHaveCount(0);
   await expect(page.locator("#h-configure")).toBeVisible();

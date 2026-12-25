@@ -9,6 +9,10 @@ post's nested <article> is cut out). Prints one JSON object:
   {"status": "ok", "items": [{"kind": "video"|"image", "url": str, "hls": bool}]}
   {"status": "login_wall"|"removed"|"no_media"|"error", "detail": str}
 
+The fetch never waits for network idle (x.com does not reach it): it waits for
+the <article> (X_MEDIA_ARTICLE_WAIT_MS, default 15000), then lets images and
+HLS playlists settle (X_MEDIA_SETTLE_MS, default 8000).
+
 A video is a direct https://video.twimg.com/...mp4 when the page carries one;
 a streamed (blob:) video resolves to its HLS master playlist from the captured
 network URLs, matched by the media id in its poster (hls: true).
@@ -24,6 +28,7 @@ import argparse
 import html as htmllib
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -142,6 +147,31 @@ def _batch_module():
     return mod
 
 
+def _wait_ms(name, default):
+    """A positive millisecond wait from the environment. Playwright reads a
+    timeout of 0 as "no timeout", so 0 and junk fall back to the default."""
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _await_media(page):
+    """Scrapling page_action: the status <article>, then a bounded settle. A
+    timeout is normal (removed or login pages have no article, x.com may never
+    go idle); the page is extracted as it stands."""
+    for wait in (
+            lambda: page.wait_for_selector(
+                "article", state="attached", timeout=_wait_ms("X_MEDIA_ARTICLE_WAIT_MS", 15000)),
+            lambda: page.wait_for_load_state(
+                "networkidle", timeout=_wait_ms("X_MEDIA_SETTLE_MS", 8000))):
+        try:
+            wait()
+        except Exception:
+            pass
+
+
 def fetch(url):
     """(html, final_url, status, net_urls). ImportError when scrapling is missing."""
     from scrapling.fetchers import StealthyFetcher
@@ -154,8 +184,8 @@ def fetch(url):
         pg.on("response", lambda r: net.append(r.url) if _https_host(r.url, VIDEO_HOST) else None)
 
     page = StealthyFetcher.fetch(
-        url, headless=True, network_idle=True, timeout=TIMEOUT_MS,
-        page_setup=setup, additional_args={"service_workers": "block"})
+        url, headless=True, network_idle=False, timeout=TIMEOUT_MS,
+        page_action=_await_media, page_setup=setup, additional_args={"service_workers": "block"})
     if not state["armed"]:
         raise RuntimeError("private-host guard did not install")
     final = str(getattr(page, "url", "") or url)

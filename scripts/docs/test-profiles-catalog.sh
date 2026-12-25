@@ -98,9 +98,10 @@ d=$(mkfix rel) && (cd "$TMP" && bash "$GEN" --check --root rel >/dev/null 2>&1);
 [ "$rc" = 0 ] && ok "--root accepts a relative directory" || bad "--root with a relative directory rc=$rc"
 
 PAGE="$ROOT/docs/profiles-catalog.md"
-for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'judge-ro adds Write' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
+for needle in '## Near-duplicates (no pruning)' '`worker-*`' '`judge` and `judge-ro`' 'have the same tools' '`design`, `creative`, `chief` appear in both' 'Antigravity-only (not in `scripts/lanes/plugin-profiles.json`): `worker`.'; do
     grep -qF -- "$needle" "$PAGE" && ok "near-duplicates: $needle" || bad "near-duplicates: missing $needle"
 done
+[ "$(grep -c '(profiles-matrix.md)' "$PAGE")" = 1 ] && ok "page links profiles-matrix.md exactly once" || bad "page does not hold exactly one link to profiles-matrix.md"
 HEADER='| name | kind | model | effort | tools | MCP | permission mode | launch line |'
 [ "$(grep -m1 '^| name |' "$PAGE")" = "$HEADER" ] && ok "page header row is exactly the eight columns" || bad "page header row is not the eight columns"
 for k in install launch agent route antigravity; do
@@ -118,9 +119,9 @@ cell_eq() {
     got=$(cells "$1" "$2")
     [ "$got" = "$3" ] && ok "exact cells: $1 $2" || bad "exact cells: $1 $2" "got:  $got | want: $3"
 }
-cell_eq agent auditor 'auditor | agent | opus | high | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
+cell_eq agent auditor 'auditor | agent | opus | medium | Read, Bash, WebFetch, WebSearch, mcp__qmd__query, mcp__qmd__get, mcp__qmd__multi_get, mcp__qmd__status, mcp__plugin_qmd_qmd__query, mcp__plugin_qmd_qmd__get, mcp__plugin_qmd_qmd__multi_get, mcp__plugin_qmd_qmd__status; deny: Write, Edit, NotebookEdit, Agent | plugin_qmd_qmd, qmd | default'
 cell_eq launch auditor 'auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default'
-cell_eq route audit 'audit | route | deep | high | auditor | - | -'
+cell_eq route audit 'audit | route | deep | medium | auditor | - | -'
 cell_eq route research 'research | route | standard | medium | auditor | - | -'
 cell_eq route critic-spec 'critic-spec | route | deep | high | - | - | -'
 cell_eq route chief-coordination 'chief-coordination | route | deep | medium | - | - | -'

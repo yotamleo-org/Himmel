@@ -4,15 +4,15 @@
 No dispatch hold or delivery side effect. A consumer acknowledges a notification
 with owe.sh close; the identity survives restart/succession and never reopens.
 
-A past-due or undated keyed step is named by its own row id in pending; no row is
-written for it. An open proof row (proof_wake.is_proof_row) wakes when proof_wake.fired says so (its wake fired, or a
-row with a source_pr and no wake reached its due); a legacy row (neither field) with a window end date (its due,
-else the one `by YYYY-MM-DD` in its text) wakes on that date: its row id in pending. Nothing is launched or written
-here: proof-launch.sh builds the brief and arms the worker. A woken row is no stale step, since its wake expires.
+A past-due or undated keyed non-proof step is named by its own row id in pending; no row is
+written for it. Open proof rows follow explicit wakes or fire immediately for a source PR.
+Legacy keyed rows without either surface as notices only. Proof rows never enter step deadline handling.
+The original row ID is the notification input. Only proof-launch.sh builds briefs
+and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
-`proof-wake-read-failed` notice a day, and an open row held back by a staging need a `proof-staged` notice each ISO
-week (plus an operator-digest item for an operator or Mac need). --repo is the checkout whose origin/main the event
-wakes read; without it only now, date and load wakes are read here.
+`proof-wake-read-failed` notice a day, a row held by a staging need one open `proof-staged` notice (after its ack, again in
+an ISO week later than the one it was raised in) and, for an operator or Mac need, one operator-digest row with the plain-words ask. A notice closes
+with its source. --repo is the checkout whose origin/main the event wakes read; without it only now, date and load wakes are read.
 
 The `spool` verb writes the owed lines of a partial merge to the station spool, one
 JSON row per line, every access under an exclusive flock. A run given --spool,
@@ -346,6 +346,37 @@ def drain_main(argv):
     return 1 if bad else 0
 
 
+NEED_WORDS = {
+    'mac': 'a Mac',
+    'gh-token': 'a GitHub token',
+    'guest-credential': 'a login only you have',
+    'read-secrets': 'a secret only you can read',
+    'bypass-launch': 'a launch you approve',
+    'go-code': 'your go code',
+    'throwaway-repo': 'a throwaway repository',
+}
+ASK_MAX = 240
+
+
+def ask_text(row, need=None):
+    key, text = row.get('key', ''), row['text']
+    dates = re.findall(r'\bby (\d{4}-\d{2}-\d{2})\b', text)
+    due = row.get('due') or (dates[0] if len(dates) == 1 else '')
+    if key:
+        text = re.sub(r'^\s*' + re.escape(key) + r'\b(?:\s+PR #\d+)?\s*:?\s*', '', text)
+    text = re.sub(r'\s*\bowed\s*(?:→|->)\s*(?:operator|proof|chief|worker)\b', '', text)
+    text = re.sub(r'\s*\((?:row )?o[1-9]\d*(?:, ?o[1-9]\d*)*\)', '', text)
+    if due:
+        text = re.sub(r'\s*\bby ' + re.escape(due) + r'\b', '', text)
+    text = ' '.join(text.split()).strip(' :;,.') or 'an action only you can take'
+    if len(text) > ASK_MAX:
+        end = text[-1] if text[-1] in '?!' else ''
+        text = text[:ASK_MAX].rsplit(' ', 1)[0].rstrip(' :;,.') + '…' + end
+    waits = 'waits on ' + NEED_WORDS.get(need, 'you') if need else ''
+    head = ' '.join(part for part in (key, waits) if part)
+    return 'Needs you: ' + (head + ': ' if head else '') + text + ('' if text[-1] in '?!' else '.') + (' Due ' + due + '.' if due else '')
+
+
 def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None, repo=None):
     import proof_wake
     is_proof_row = proof_wake.is_proof_row
@@ -357,13 +388,32 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
     by_identity = {r.get('identity'): r for r in rows if r.get('identity')}
     out = dict(stale_ids=[], stale_ticket_ids=[], stale_step_ids=[], invalid_ids=[], reminders=[], operator_digest=[], pending=[], summary='',
                spool_bad=spool_bad)
+
+    def retire(row, key):
+        try:
+            owe('close', '--id', row['id'], '--key', key)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return
+        row['closed'] = True
+
+    closed_ids = {r['id'] for r in rows if r['closed']}
+    for row in rows:
+        if row.get('action') == 'notify' and not row['closed'] and row.get('source_id') in closed_ids:
+            retire(row, 'source-closed:' + row['source_id'])
     opened = [r for r in rows if not r['closed']]
     if opened:
         age = max(0, now - min(r['epoch'] for r in opened)) // 60
         out['summary'] = str(len(opened)) + ':' + (str(age // 60) + 'h' if age >= 60 else str(age) + 'm')
 
+    def identity_of(event, parts):
+        return hashlib.sha256(json.dumps([event, *parts], separators=(',', ':')).encode()).hexdigest()
+
+    def notices(event, source):
+        return [r for r in rows if r.get('action') == 'notify' and r.get('event') == event and r.get('source_id') == source]
+
     def notify(event, source, actor, text, identity_parts):
-        identity = hashlib.sha256(json.dumps([event, *identity_parts], separators=(',', ':')).encode()).hexdigest()
+        identity = identity_of(event, identity_parts)
         previous = by_identity.get(identity)
         if previous:
             return None if previous['closed'] else previous['id']
@@ -372,15 +422,25 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         return owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', identity,
                    '--metadata-stdin', metadata=metadata)
 
-    def legacy_wake(row):
-        dates = re.findall(r'\bby (\d{4}-\d{2}-\d{2})\b', row['text'])
-        due = row.get('due') or (dates[0] if len(dates) == 1 else '')
-        try:
-            if not row.get('key') or today < datetime.date.fromisoformat(due):
-                return
-        except (ValueError, TypeError):
+    def notify_staged(row, need, text):
+        waiting = [r for r in notices('proof-staged', row['id']) if not r['closed']]
+        if not waiting:
+            return notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week])
+        for older in waiting[:-1]:
+            retire(older, 'replaced-by:' + waiting[-1]['id'])
+        return waiting[-1]['id']
+
+    def digest(source, text, parts, earlier):
+        parts = [*parts, 'ask']
+        current = by_identity.get(identity_of('operator-digest', parts))
+        waiting = [r for r in earlier if not r['closed'] and r is not current]
+        if not current and earlier and not waiting:
             return
-        out['pending'].append(row['id'])
+        item = notify('operator-digest', source, 'operator', text, parts)
+        for older in waiting:
+            retire(older, 'replaced-by:' + (item or current['id']))
+        if item:
+            out['operator_digest'].append(item)
 
     def say(item):
         if item:
@@ -400,18 +460,17 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
                    % (row.get('key', ''), wake['kind'], wake.get('arg', ''), row['id'], wake['expires'], row['text']), [row['id']]))
     for row, need, who in proof_wake.staged(rows):
         text = '%s: %s waits on a %s need (%s); it is not launched: %s' % (row.get('key', ''), row['id'], need, who, row['text'])
-        say(notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week]))
+        say(notify_staged(row, need, text))
         if who in ('operator', 'mac'):
-            item = notify('operator-digest', row['id'], 'operator', text, [row['id'], need, week])
-            if item:
-                out['operator_digest'].append(item)
+            digest(row['id'], ask_text(row, need), [row['id']], notices('operator-digest', row['id']))
     for row in opened:
         if is_proof_row(row):
             if proof_wake.launchable(row):
                 if row["id"] in launchable_ids:
                     out['pending'].append(row['id'])
-            else:
-                legacy_wake(row)
+            elif row.get('key'):
+                out['pending'].append(row['id'])
+            continue
         if row['kind'] == 'ticket' and not row.get('key') and now - row['epoch'] > stale_seconds:
             out['stale_ids'].append(row['id'])
             out['stale_ticket_ids'].append(row['id'])
@@ -431,9 +490,7 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         if row['id'] not in out['pending']:
             out['pending'].append(row['id'])
         if row.get('actor') == 'operator':
-            item = notify('operator-digest', row['id'], 'operator', row['key'] + ': ' + row['text'], [row['id'], due])
-            if item:
-                out['operator_digest'].append(item)
+            digest(row['id'], ask_text(row), [row['id']], notices('operator-digest', row['id']))
     for row in readiness:
         age = row['age_s']
         if not isinstance(age, int) or age < 86400:
@@ -444,9 +501,11 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         if item:
             out['reminders'].append(item)
             out['pending'].append(item)
-        item = notify('operator-digest', row['key'], 'operator', text, identity)
-        if item:
-            out['operator_digest'].append(item)
+        days = age // 86400
+        ask = 'Needs you: %s has waited %d day%s for a chief to decide whether it is ready to build. Decide it, or tell the chief to.' \
+            % (row['key'], days, '' if days == 1 else 's')
+        earlier = by_identity.get(identity_of('operator-digest', identity))
+        digest(row['key'], ask, identity, [earlier] if earlier else [])
     return out
 
 

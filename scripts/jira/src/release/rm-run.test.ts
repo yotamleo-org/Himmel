@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, declare, freeze, leaseAcquire, operatorDecision, request, rule, state,
+  apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, request, rule, state,
   JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing,
   type Ctx, type Decision, type DoorJiraPort, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
 } from './engine.js';
@@ -161,6 +161,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('rm-run: the on-demand release manager', () => {
@@ -892,7 +893,7 @@ describe('a delivered ticket in a later version follows its merge (decision 929)
 
 describe('the door rules every request; no model is asked', () => {
   beforeEach(() => {
-    vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(mkdtempSync(join(tmpdir(), 'door-credit-')), 'credit.json'));
+    vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(mkdtempSync(join(root, 'door-credit-')), 'credit.json'));
     judgeChild.on = true;
     judgeChild.spawns = [];
     judgeChild.reply = JSON.stringify([{ req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1.1.3', sector: 'Planning & tracking', ground: 'model', reason: 'a model ruled', supersedes: [] }]);
@@ -1028,35 +1029,80 @@ describe('rmRun with the door', () => {
     expect(state(ctx()).requests).toMatchObject({ open: [b.req], claimed: [] });
   });
 
-  it('a door ruling that leaves no version puts the backlog label on, an ADMIT takes it off, and a port that cannot add labels is PENDING (I6)', async () => {
+  it('reports pending placement when the port cannot transition', async () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+    mirror([{ key: 'K-2', fixVersions: [] }]);
+    ask('K-2');
+    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING .*Backlog placement on K-2/));
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ phase: 'applied' }]);
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
+  });
+
+  it('a door ruling that leaves no version places Backlog and an ADMIT advances to To Do (I6)', async () => {
     declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
     mirror([{ key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [], priority: 'High' }]);
     jira.lbl.set('K-3', ['backlog']);
     ask('K-2');
     ask('K-3');
-    const added: Array<[string, string[]]> = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key, labels) => { added.push([key, labels]); };
-    const lines = await rmRun(ctx(), door);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-\d+ Q-R1-0001 INTAKE K-2 none backlog→backlog BACKLOG .* door:mild: /));
-    expect(added).toEqual([['K-2', ['backlog']]]);
-    expect(jira.labelPuts).toContainEqual({ key: 'K-3', labels: ['backlog'] });
-    delete (jira as unknown as DoorJiraPort).addLabels;
-    mirror([{ key: 'K-4', fixVersions: [] }]);
-    ask('K-4');
-    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING R-R1-\d+: the backlog label on K-4: this Jira port cannot add labels$/));
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place.mock.calls).toEqual([['K-2', 'Backlog'], ['K-3', 'To Do']]);
   });
 
-  it('a rule O remove sends the key to the backlog with the label (I6)', async () => {
+  it('a rule O remove sends the key to the backlog by status (I6)', async () => {
     declared2();
     mirror([{ key: 'K-2', fixVersions: ['v1'] }]);
     jira.fv.set('K-2', ['v1']);
     ask('K-2', { to_v: 'v2' });
     operatorDecision(ctx(), { decision: '243', keys: ['K-2'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' });
-    const added: string[] = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key) => { added.push(key); };
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
     expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^RULING .* INTAKE K-2 remove v1→backlog BACKLOG /));
     expect(jira.fv.get('K-2')).toEqual([]);
-    expect(added).toEqual(['K-2']);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
+  });
+
+  it.each([
+    ['operator', {}],
+    ['rm', { 'C-1': 'P-1' }],
+  ] as const)('rm-run hands the judge the required parent after a later applied %s removal only when no operator ruled it (13082)', async (by, afterRemoval) => {
+    declared2();
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }, { key: 'C-2', fixVersions: [] }]);
+    const evidence = { follow_up_of: 'P-1', parent_status: 'In Progress', parent_version: 'v1', remainder: true };
+    const seenParents: Array<Record<string, string>> = [];
+    const spy: Judge = async (input) => {
+      seenParents.push(input.required_parent);
+      return input.requests.map((q) => (seenParents.length === 1 && q.key === 'C-1' && q.verb === 'INTAKE' ? { req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [], authority: 'rm', ref: null } as Decision : { req: q.req, outcome: 'HOLD' as const, reason: 'wait' }));
+    };
+    ask('C-1', { evidence });
+    await rmRun(ctx(), spy);
+    expect(seenParents.at(-1)).toEqual({ 'C-1': 'P-1' });
+
+    const removal = ask('C-1', { verb: 'REVERSION', from_v: 'v1', to_v: null, why: 'operator removal' });
+    leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'rm-1' });
+    const dec = by === 'operator'
+      ? operatorDecision(ctx(), { decision: '777', keys: ['C-1'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' })
+      : null;
+    claim(ctx(rmEnv));
+    const r = rule(ctx(rmEnv), {
+      req: removal.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
+      reason: 'removed C-1', supersedes: state(ctx()).records.filter((x) => x.key === 'C-1' && x.version === 'v1' && x.ruling).map((x) => x.ruling as string), authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
+    });
+    jira.fv.set('C-1', ['v1']);
+    await apply(ctx(rmEnv), r.id);
+    leaseRelease(ctx(rmEnv));
+
+    ask('C-2');
+    seenParents.length = 0;
+    const before = seenParents.length;
+    await rmRun(ctx(), spy);
+    expect(seenParents.length).toBeGreaterThan(before);
+    expect(seenParents.at(-1)).toEqual(afterRemoval);
   });
 
   it('rule() writes the door\'s op, outcome, authority and supersedes, but for the named exception (I14)', async () => {

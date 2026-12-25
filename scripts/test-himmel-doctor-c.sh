@@ -5,6 +5,7 @@
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-himmel-doctor.sh"
+export HIMMEL_DOCTOR_ROOT="$REPO_ROOT"
 SUITE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c-home.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 trap 'rm -rf "$SUITE_HOME" "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 export HOME="$SUITE_HOME" HIMMEL_POLICY_FOLLOWS_HOME=1
@@ -799,6 +800,18 @@ echo "== C61-codex-cli: installed newer than latest -> OK (never a downgrade WAR
 out="$(c61_run 0.100.0)"
 if grepq "$out" -F 'OK   C61-codex-cli'; then pass "C61 newer -> OK"; else fail "C61 newer -> $(printf '%s' "$out" | grep -A1 C61)"; fi
 
+echo "== C61-codex-cli: a guard chain on a Codex that ignores onFailure -> FAIL =="
+c61_hooks="$c60_t/home/.codex/plugins/cache/himmel/himmel-ops/1.0.0/hooks"; mkdir -p "$c61_hooks"
+printf '%s\n' '"command": "sh run-node.sh --chain --each a.sh"' > "$c61_hooks/hooks.json"
+out="$(CODEX_HOME="$c60_t/home/.codex" c61_run 0.150.0)"
+if grepq "$out" -F 'FAIL C61-codex-cli' && grepq "$out" -F '0.173.0'; then pass "C61 chain on an old Codex -> FAIL"; else fail "C61 chain on an old Codex -> $(printf '%s' "$out" | grep -A1 C61)"; fi
+printf '#!/usr/bin/env bash\nexit 1\n' > "$c60_t/codex-dumb"; chmod +x "$c60_t/codex-dumb"
+out="$(DOCTOR_CODEX_BIN="$c60_t/codex-dumb" DOCTOR_CODEX_LATEST=0.180.0 CODEX_HOME="$c60_t/home/.codex" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C61 --no-color 2>&1)"
+if grepq "$out" -F 'FAIL C61-codex-cli' && grepq "$out" -F 'cannot be read'; then pass "C61 chain on an unreadable Codex -> FAIL"; else fail "C61 chain on an unreadable Codex -> $(printf '%s' "$out" | grep -A1 C61)"; fi
+printf '%s\n' '"command": "sh run-node.sh a.sh"' > "$c61_hooks/hooks.json"
+out="$(CODEX_HOME="$c60_t/home/.codex" c61_run 0.150.0)"
+if grepq "$out" -F 'FAIL C61-codex-cli'; then fail "C61 single entries on an old Codex must not fail"; else pass "C61 single entries on an old Codex -> no FAIL"; fi
+
 echo "== C61-codex-cli: codex absent -> INFO =="
 out="$(DOCTOR_CODEX_BIN="$c60_t/none" DOCTOR_CODEX_LATEST=0.162.1 CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/home" bash "$DOC" --only C61 --no-color 2>&1)"
 if grepq "$out" -F 'INFO C61-codex-cli' && ! grepq "$out" -F 'WARN C61-codex-cli'; then pass "C61 absent -> INFO"; else fail "C61 absent -> $(printf '%s' "$out" | grep -A1 C61)"; fi
@@ -810,6 +823,10 @@ c62_run() { DOCTOR_CLAUDE_BIN="$1" CLAUDE_DIR="$c60_t/home/claude" HOME="$c60_t/
 echo "== C63-claude-cli: below the floor -> WARN naming claude update (RED) =="
 out="$(c62_run "$c60_t/claude-old")"
 if grepq "$out" -F 'WARN C63-claude-cli' && grepq "$out" -F 'claude update'; then pass "C63 below -> WARN"; else fail "C63 below -> $(printf '%s' "$out" | grep -A1 C63)"; fi
+
+if grepq "$out" -F 'FAIL C63-claude-cli' && grepq "$out" -F '2.1.295'; then pass "C63 chain on an old Claude Code -> FAIL"; else fail "C63 chain -> $(printf '%s' "$out" | grep -A1 C63)"; fi
+out="$(c62_run "$c60_t/claude-new")"
+if grepq "$out" -F 'OK   C63-claude-cli' && ! grepq "$out" -F 'FAIL C63-claude-cli'; then pass "C63 at the floor -> OK"; else fail "C63 at the floor -> $(printf '%s' "$out" | grep -A1 C63)"; fi
 
 echo "== C63-claude-cli: absent -> INFO, not a WARN =="
 out="$(c62_run "$c60_t/none")"
@@ -1996,18 +2013,17 @@ if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq 
 else
     echo "  SKIP: C91 no-jq — the curated shadow PATH cannot run bash without jq here"
 fi
-echo "== C59, C125, C118: jq not on PATH -> INFO naming jq, never a WARN about the data =="
+echo "== C59, C118: jq not on PATH -> INFO naming jq, never a WARN about the data =="
 if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
     printf '{"capturedAt":"2020-01-01T00:00:00Z"}\n' > "$c91_t/bank.json"
-    mkdir -p "$c91_t/pr-poll"; : > "$c91_t/pr-poll/enabled"; printf '{"ts":1,"cadence_s":60}\n' > "$c91_t/pr-poll/heartbeat.json"
     printf '{"notice_chat_id":-5333001590}\n' > "$c91_t/afk.json"
-    out="$(CODEX_USAGE_CACHE="$c91_t/bank.json" PR_POLL_STATE_DIR="$c91_t/pr-poll" HIMMEL_DOCTOR_AFK_CONFIG="$c91_t/afk.json" \
-        CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C59,C125,C118 --no-color 2>&1)"
-    for id in C59-codex-quota-cache C125-pr-poll C118-sudo-chat; do
+    out="$(CODEX_USAGE_CACHE="$c91_t/bank.json" HIMMEL_DOCTOR_AFK_CONFIG="$c91_t/afk.json" \
+        CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C59,C118 --no-color 2>&1)"
+    for id in C59-codex-quota-cache C118-sudo-chat; do
         if grepq "$out" "INFO $id: jq not on PATH" && ! grepq "$out" "WARN $id:"; then pass "$id no jq -> INFO"; else fail "$id no jq -> $(printf '%s' "$out" | grep "$id")"; fi
     done
 else
-    echo "  SKIP: C59/C125/C118 no-jq — the curated shadow PATH cannot run bash without jq here"
+    echo "  SKIP: C59/C118 no-jq — the curated shadow PATH cannot run bash without jq here"
 fi
 echo "== C91: a record that cannot be read, or that jq fails on, is INFO, never a silent OK =="
 c91_reset; mkdir -p "$c91_rec"

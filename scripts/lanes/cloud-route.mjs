@@ -65,8 +65,10 @@ export function loadTrust(path = join(REPO, 'scripts', 'ci', 'ci-trust-paths.txt
   return readFileSync(path, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l));
 }
 
+const COMMENTS_BLOCK = /\nComments: (?:\d+, oldest first|last \d+ of \d+, oldest first \(--all-comments for all\)|unavailable \([^\n]*\))(?:\n(?: {2}[^\n]*)?)*$/;
+
 export function parseJiraGet(raw) {
-  const text = raw.trimEnd();
+  const text = raw.trimEnd().replace(COMMENTS_BLOCK, '').trimEnd();
   const nl = text.indexOf('\n');
   const [key, type, status, ...title] = (nl < 0 ? text : text.slice(0, nl)).split('\t');
   return { key, type, status, title: title.join('\t'), description: nl < 0 ? '' : text.slice(nl + 1).trim(), raw: text };

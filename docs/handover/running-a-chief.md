@@ -30,9 +30,13 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check`, opens the PR, and reports to the chief at
-each milestone: live, a question, ready, blocked, wrapped. When the chief gives
-it a GO it merges, closes the ticket and ends.
+tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
+certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+pushes and opens the PR. It reports to the chief at each milestone: live, a
+question, ready, blocked, wrapped. When the chief gives it a GO it merges and
+ends. The merge closes the ticket only when the PR's completion contract is yes
+(`--contract yes`, which adds `--jira-transition`); a contract-no merge leaves
+the ticket open for its remainder or owed proof.
 
 ## Parallel waves
 
@@ -49,7 +53,16 @@ past it is refused. A PR that conflicts with main and has no worker is flagged
 
 A worker never merges on its own say-so. When it reports ready, the chief
 re-checks the PR at that exact commit, and only then writes a GO file for that
-one PR at that one commit. A push after the GO needs a new one. The GO is
+one PR at that one commit. With the `auto_go` flag on (the default), the chief's
+waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
+checks and signs the GO itself when every one passes; any refusal arrives as
+`ESCALATE auto-go <check>`. The chief first clears what the refused check names,
+lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
+check and `go.sh` reads no hold, so before signing with `go.sh` the chief checks
+the holds itself (a held or operator label, a `merge-hold:` line) and holds the
+PR while one stands. A brief that keeps the merge for the chief is no hold: the
+chief signs and merges that PR itself.
+A T3 thread worker's READY is always escalated: the chief merges that PR itself. A push after the GO needs a new one. The GO is
 written on your authority: tell the chief to hold a PR, change a ticket's scope
 or stop a worker, and it acts on that. Your rulings reach the chief from you
 directly, in its terminal or from Telegram with `/chief <session> <text>`.
@@ -152,6 +165,13 @@ does not change that name. `new` and `next` refuse (exit 1) a name that is
 not `chief` and does not end in `-chief`. A pre-rename `--name roadmap-console`
 is mapped to `roadmap-chief`, and `next` on a `…-console.md` predecessor launches a
 `…-chief.md` successor.
+
+**A long live state is read, not printed.** Claude Code cuts the output of a
+SessionStart hook over 10 KB to a 2 KB preview. When `## Live state` and
+`## Compact instructions` together are over 9,000 bytes, the hook prints neither. It
+names their lines in the chief's own doc, and the chief reads them before anything
+else. Unlike a worker, the chief is not refused other calls until it has read them:
+a check that failed by mistake would stop the whole fleet.
 
 It then acquires the queue lock on that document and prints the
 `release-token:` line. **That token belongs to the chief you are about to
@@ -262,11 +282,11 @@ helper kind.
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
 | Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
-| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `high` |
+| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
-| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
+| A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `medium` |
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
 | A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
 | A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
