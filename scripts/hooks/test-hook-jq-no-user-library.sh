@@ -217,6 +217,7 @@ scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
+scripts/vm/try-install.sh	static:needs-live-state	-	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -233,6 +234,7 @@ scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create
 scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
+scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:607
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

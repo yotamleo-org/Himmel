@@ -3,6 +3,8 @@
 # Usage: try-install.sh --billed [--worktree <path>] [<case>...] | --check <base> <tip>
 # Exit: 0 green; 1 red; 2 usage or refused by the pool; 3 no verdict (sandbox, network or npm).
 set -uo pipefail
+# shellcheck disable=SC1091
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "try-install.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 POOL="${TRY_INSTALL_POOL:-$HERE/boat/boat-pool.sh}"
