@@ -345,8 +345,22 @@ CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 git -C "$CASE_QMD_FORK_DIR" config --local himmel.created true
 out40=$(LATE39=_reclone40 _tty40); rc40=$?
+check "RED40 late clone: exit status" "$rc40" "0"
+check "RED40 late clone: the clone was made" "$([ -d "$CASE_DIR/moved-away/.git" ] && [ -d "$CASE_QMD_FORK_DIR/.git" ] && echo yes || echo no)" "yes"
 check "RED40 late clone: asked once" "$(_red38_asked "$out40")" "1"
 check "RED40 late clone: a clone put there while the question waits stays" "$(_red38_there)" "yes"
+
+# shellcheck disable=SC2329 # _type39 calls it
+_restore40() { mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/moved-away"; mv "$CASE_DIR/backup" "$CASE_QMD_FORK_DIR"; }
+new_case red40-late-restore
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red_seed_git_fork "$CASE_QMD_FORK_DIR"
+git -C "$CASE_QMD_FORK_DIR" config --local himmel.created true
+cp -R -p "$CASE_QMD_FORK_DIR" "$CASE_DIR/backup"
+out40=$(LATE39=_restore40 _tty40); rc40=$?
+check "RED40 late restore: exit status" "$rc40" "0"
+check "RED40 late restore: asked once" "$(_red38_asked "$out40")" "1"
+check "RED40 late restore: a copy put there while the question waits stays" "$(_red38_there)" "yes"
 
 _red38_seed red40-dry
 _index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" dry

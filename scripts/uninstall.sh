@@ -3062,8 +3062,8 @@ qmd_marked_checkout() {
   ! qmd_fork_recorded "$fork" || return 1
   u=$(jq -nc --arg p "$fork/.himmel-build-ok" '{kind:"file",path:$p}')
   link="$(_qmd_global_dir)"
-  if [ -L "$link" ] && target="$(_qmd_canonical_dir "$link" 2>/dev/null)" && cfork="$(_qmd_canonical_dir "$fork")"; then
-    case "$target/" in "$cfork"/*) _qmd_marked_into=1; into="$(readlink "$link")" ;; esac
+  if [ -L "$link" ] && into="$(readlink "$link")" && target="$(_qmd_canonical_dir "$link" 2>/dev/null)" && cfork="$(_qmd_canonical_dir "$fork")"; then
+    case "$target/" in "$cfork"/*) _qmd_marked_into=1 ;; esac
   fi
   [ "$HALTED" -eq 0 ] && qmd_stop_server "$u"
   if [ "$HALTED" -eq 0 ] && class_removes "$_ix_qmd"; then
@@ -3096,7 +3096,7 @@ qmd_marked_checkout() {
 }
 
 qmd_unwire_fork_checkout() {
-  local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop _refs _index_rc=0
+  local u="$1" verdict action reason path fork_dir resolved expected _porcelain _unpushed _ignored _iline _itop _refs _ident _index_rc=0
   if [ "${2:-}" = marked ]; then
     verdict="remove ours"
     [ "${3:-}" != confirmed ] \
@@ -3194,11 +3194,17 @@ EOF
     return 0
   fi
   if [ "${3:-}" != confirmed ]; then
+    _ident=$(ls -di -- "$resolved" 2>/dev/null)
     qmd_fork_removal_confirmed "$resolved" || {
       echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
       prov_read_outcome kept "$u" "not-confirmed"
       return 0
     }
+    if [ "$(ls -di -- "$resolved" 2>/dev/null)" != "$_ident" ]; then
+      echo "  kept: $resolved (replaced)$_qmd_cmd_note"
+      prov_read_outcome kept "$u" "replaced"
+      return 0
+    fi
     qmd_unwire_fork_checkout "$u" "${2:-}" confirmed
     return 0
   fi

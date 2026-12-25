@@ -313,7 +313,7 @@ _suite_timeout_for() {
       printf '2350' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;

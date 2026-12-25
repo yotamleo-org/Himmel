@@ -493,7 +493,7 @@ inv_offenders() {
         if [[ "$p" =~ ^(/(home/[^/]+|root))/(\.himmel/qmd-fork(/|$)|\.bun/install/global/node_modules/@tobilu/qmd$) ]] && [ -n "$log" ] \
             && grep -q -F -- "kept: ${BASH_REMATCH[1]}/.himmel/qmd-fork (" "$log" \
             && { [[ "$p" == */.himmel/qmd-fork* ]] || awk -F'\t' -v p="$p" -v t="${BASH_REMATCH[1]}/.himmel/qmd-fork" \
-                '$1 == "l" && $4 == p && index($5 "/", t "/") == 1 { found = 1 } END { exit !found }' "$1/inv-uninstalled/home.meta"; }; then continue; fi
+                '$1 == "l" && $4 == p && ($5 == t || $5 == t "/") { found = 1 } END { exit !found }' "$1/inv-uninstalled/home.meta"; }; then continue; fi
         left="$left$p"$'\n'
     done <<<"$rows"
     rows="$left"
