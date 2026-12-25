@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { declare } from './engine.js';
-import { appendChain, loadKey, readChain, mintKey } from './ledger.js';
+import { appendChain, loadKey, readChain } from './ledger.js';
 import type { Ctx, JiraPort } from './engine-core.js';
 import type { OperatorKind, OperatorRow } from './types.js';
 import { allowance, allowanceStatus, AnchorError, anchorOnly, readAllowance } from './allowance.js';
@@ -351,6 +351,34 @@ describe('readAllowance', () => {
     expect(readAllowance(VERSION, env())).toMatchObject({ usd: '30.000000' });
   });
 
+  it('a row for this version in a release whose release.json does not verify is unreadable', () => {
+    declared('R1');
+    base('60.000000', [KEY]);
+    writeFileSync(join(stateRoot(), 'R1', 'release.json'), '{}\n');
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*release\.json/) });
+  });
+
+  it('a declared release renamed to another directory is unreadable', () => {
+    declared('R1');
+    base('60.000000', [KEY]);
+    renameSync(join(stateRoot(), 'R1'), join(stateRoot(), 'R9'));
+    renameSync(join(keyDir(), 'R1.key'), join(keyDir(), 'R9.key'));
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R9.*release\.json/) });
+  });
+
+  it('a signed row for a version its release does not declare is unreadable', () => {
+    declared('R1', ['v1.1.4']);
+    base('60.000000', [KEY]);
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*does not declare v1\.1\.3/) });
+  });
+
+  it.each([['missing', undefined], ['empty', ''], ['a number', 5]])('a verified row whose ts is %s is unreadable, not a throw', (_name, ts) => {
+    declared();
+    base('60.000000', [KEY]);
+    put('R1', { kind: 'allowance', version: VERSION, usd: '1.000000', proofs: [KEY], ts: ts as string });
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/ts is missing/) });
+  });
+
   it('P-2: the anchor is {rows:0} when absent, then counts every version row, the replaced base included', () => {
     declared();
     expect(readAllowance(VERSION, env())).toEqual({ state: 'absent', anchor: { rows: 0 } });
@@ -415,11 +443,11 @@ describe('allowanceStatus: seam_moved', () => {
     const fakeHome = passwd();
     homeWith(fakeHome, shared);
     vi.stubEnv('HOME', fakeHome);
-    const release = join(status({ HOME: fakeHome }, real).root, 'R1');
-    mkdirSync(release, { recursive: true });
-    const k = mintKey(join(fakeHome, '.config', 'himmel', 'release', 'R1.key'));
-    writeFileSync(join(release, 'release.json'), '{}\n');
-    appendChain(join(release, 'operator.jsonl'), k, { id: 'O-R1-0001', kind: 'allowance', ts: '2026-11-26T10:00:00.000Z', decision: '1', version: VERSION, usd: '500.000000', proofs: [KEY] });
+    const state = status({ HOME: fakeHome }, real).root;
+    const release = join(state, 'R1');
+    const keyPath = join(fakeHome, '.config', 'himmel', 'release', 'R1.key');
+    declare(ctx('R1', { dir: release, keyPath, env: { HIMMEL_RELEASE_STATE_DIR: state } }), { project: 'HIMMEL', versions: [VERSION], decision: '106', verbatim: 'self-declared', mode: 'observe' });
+    appendChain(join(release, 'operator.jsonl'), loadKey(keyPath), { id: 'O-R1-0002', kind: 'allowance', ts: '2026-11-26T10:00:00.000Z', decision: '1', version: VERSION, usd: '500.000000', proofs: [KEY] });
     const moved = status({ HOME: fakeHome }, real);
     expect(moved).toMatchObject({ state: 'valid', usd: '500.000000', seam_moved: true });
     vi.stubEnv('HOME', real);

@@ -4,9 +4,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestry.js';
 import { appendOperator, loadOrThrow, locked, operatorFence, type Ctx, type Loaded } from './engine-core.js';
-import { loadKey, readChain, sha256, withLock } from './ledger.js';
+import { contentSha, loadKey, readChain, readSigned, sha256, withLock } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
-import type { OperatorRow } from './types.js';
+import type { Declaration, OperatorRow } from './types.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -138,9 +138,17 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
     }
     const chain = readChain<OperatorRow>(join(root, release, 'operator.jsonl'), k);
     if (chain.bad.length) return unreadable(`release ${release}: operator.jsonl does not verify (${chain.bad[0]})`);
-    chain.verified.forEach((r, i) => {
-      if ((r.kind === 'allowance' || r.kind === 'allowance-top-up') && r.version === version) found.push({ r, release, i });
-    });
+    const mine = chain.verified.flatMap((r, i) => ((r.kind === 'allowance' || r.kind === 'allowance-top-up') && r.version === version ? [{ r, release, i }] : []));
+    if (!mine.length) continue;
+    const decl = readSigned<Declaration>(join(root, release, 'release.json'), k);
+    const declRow = chain.verified.find((r) => r.kind === 'declare');
+    if (!decl.ok || !decl.value || !declRow || declRow.sha !== contentSha(decl.value) || decl.value.release !== release) {
+      return unreadable(`release ${release}: its release.json is missing or does not verify`);
+    }
+    if (!decl.value.versions.includes(version)) return unreadable(`release ${release}: it does not declare ${version}`);
+    const undated = mine.find(({ r }) => typeof r.ts !== 'string' || !r.ts);
+    if (undated) return unreadable(`${undated.r.id}: its ts is missing or not a string`);
+    found.push(...mine);
   }
   if (!found.length) return { state: 'absent', anchor: { rows: 0 } };
   found.sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
