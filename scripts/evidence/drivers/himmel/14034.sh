@@ -23,7 +23,7 @@ chmod +x "$w/crontab"
 step="$(sed -n 's/.*entry="\*\/\([0-9]*\) \* \* \* \*.*/\1/p' "$save")"
 [ -n "$step" ] || { echo "setup: the save's step is not readable"; exit 2; }
 out="$(HOME="$w/home" VAULT_STALL_CRONTAB="$w/crontab" VAULT_STALL_RUNNER_DIR="$w/runner" \
-    bash "$chk" arm --dry-run --vault "$w/vault" 2>&1)" || { echo "$out"; echo "setup: arm --dry-run failed"; exit 2; }
+    bash "$chk" arm --dry-run --vault "$w/vault" 2>&1)" || { echo "$out"; fail "arm wrote no line"; }
 field="$(printf '%s\n' "$out" | sed -n 's/.*and install: \([^ ]*\) .*/\1/p')"
 echo "the check's minutes: ${field:-none}; the save starts every $step minutes"
 
