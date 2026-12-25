@@ -19,7 +19,7 @@ printf -- '---\nname: a1\ndescription: x\n---\n# skill\n' > "$w/plug/a/skills/a1
 printf '{}\n' > "$pl/known_marketplaces.json"
 jq -n --arg p "$w/plug/a" '{version:2,plugins:{"a@mp":[{scope:"user",installPath:$p,version:"1"}]}}' > "$pl/installed_plugins.json"
 printf '{"profiles":{"design":{"enable":["a@mp"]}}}\n' > "$w/plugin-profiles.json"
-printf '{"profiles":{"design":{"fromProfiles":["design"]}}}\n' > "$w/agy.json"
+printf '{"profiles":{"design":{"fromProfiles":["design"],"resolve":"addon"}}}\n' > "$w/agy.json"
 printf '{"profiles":{"design":{"fromAgy":"design","localSkills":[]}}}\n' > "$w/codex.json"
 export T3_CP_REGISTRY="$w/codex.json" T3_AP_REGISTRY="$w/agy.json" T3_AP_PLUGIN_PROFILES="$w/plugin-profiles.json"
 export HIMMEL_CODEX_PROFILE_ROOT="$w/profiles" T3CODE_HOME="$w/t3" HIMMEL_AGY_SKILL_CACHE="$w/cache"

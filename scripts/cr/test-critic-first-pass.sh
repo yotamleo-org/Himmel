@@ -1240,9 +1240,10 @@ fi
 check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
 for which in base new; do
     if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
-    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" HIMMEL_FLOW_RUNS_LEDGER="$tmp/i6-tmp/flow-runs.jsonl" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
+rm -f "$tmp/i6-tmp/flow-runs.jsonl"
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
     print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
