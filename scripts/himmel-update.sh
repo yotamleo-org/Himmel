@@ -3880,7 +3880,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin|need a reload or a new session"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -4241,7 +4241,7 @@ fi
 
 _session_table() {
     local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" installed known rows spec path name mp src rel bin
-    bin="${HIMMEL_UPDATE_CLAUDE_BIN:-${CLAUDE_BIN:-claude}}"
+    bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     printf 'claude\t%s\n' "$(_cli_bare_version "$("$bin" --version 2>/dev/null </dev/null || true)")"
     installed="${HIMMEL_INSTALLED_PLUGINS_JSON:-$cfg/plugins/installed_plugins.json}"
     known="$cfg/plugins/known_marketplaces.json"
@@ -4255,10 +4255,9 @@ _session_table() {
         if [ -n "$src" ]; then
             rel="$(jq -r --arg n "$name" '.plugins[]? | select(.name == $n) | .source | strings' "$src/.claude-plugin/marketplace.json" 2>/dev/null)" || rel=""
             [ -z "$rel" ] || path="$src/$rel"
-        else
-            printf '%s\tfolder %s\n' "$spec" "$path"
         fi
-        [ ! -f "$path/hooks/hooks.json" ] || jq -r --arg s "$spec" '(.hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | "\($s)\t\($e) \($m) \(.command // .prompt // "")"' "$path/hooks/hooks.json" 2>/dev/null \
+        printf '%s\tfolder %s\n' "$spec" "$path"
+        [ ! -f "$path/hooks/hooks.json" ] || jq -r --arg s "$spec" '(.hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | "\($e) \($m) \(.command // .prompt // "")" | gsub("[\r\n\t]+"; " ") | "\($s)\t\(.)"' "$path/hooks/hooks.json" 2>/dev/null \
             || printf 'unread\t%s\n' "$path/hooks/hooks.json"
     done <<EOF
 $rows
@@ -4276,12 +4275,16 @@ report_running_sessions() {
     plugins="${plugins% }"
     [ -z "$plugins" ] || what="reload: $plugins"
     [ "$old" = "$new" ] || what="${what:+$what; }new session: Claude Code ${old:-?} -> ${new:-?}"
+    if [ -z "$old" ] || [ -z "$new" ]; then
+        what="${what:+$what; }new session: Claude Code's version could not be read"
+    fi
     if ! command -v jq >/dev/null 2>&1 || printf '%s\n' "$SESSION_TABLE" "$after" | grep '^unread' >/dev/null; then
         what="${what:+$what; }new session: the plugin tables could not be read"
     fi
+    [ -n "$what" ] || [ -z "$(report_session_restart_required)" ] || return 0
     echo ""
     if [ -z "$what" ]; then
-        echo "==> running sessions have it"
+        echo "==> this update changed no plugin check and no Claude Code version; changed skills, commands and MCP servers need a reload or a new session"
     else
         echo "==> these need a reload or a new session: $what"
     fi
