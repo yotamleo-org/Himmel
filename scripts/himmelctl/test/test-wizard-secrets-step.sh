@@ -134,6 +134,7 @@ echo "ok: manifest — card row present, no Windows wording"
 run_case unasked '[["\\? profile", "luna"],["walk through secrets", "run"],["Proceed\\?", "n"]]'
 [ "$rc" -eq 0 ] || fail "unasked: wizard exited $rc, want 0"
 [ "$(answers '.secrets.GEMINI_API_KEY')" = "card" ] || fail "unasked: control — the walk did not reach the cards"
+grep -qF "walk through secrets" "$c/transcript" || fail "unasked: control — the transcript cannot be read"
 for k in PERPLEXITY_API_KEY XAI_API_KEY; do
   grep -qF "$k" "$c/transcript" && fail "unasked: setup still names $k"
   [ "$(answers ".secrets.$k")" = "null" ] || fail "unasked: the answers file records $k"
@@ -148,7 +149,9 @@ load_saved() {
   out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
 }
 load_saved '.secrets += {"PERPLEXITY_API_KEY": "card", "XAI_API_KEY": "card"}' || fail "loadProfile: a saved answer with both old names was refused: $out"
-load_saved '.secrets += {"NO_SUCH_KEY": "card"}' && fail "loadProfile: an unknown name was accepted"
-grep -qF "unknown secret 'NO_SUCH_KEY'" <<<"$out" || fail "loadProfile: the refusal does not name the unknown key"
-echo "ok: a saved answer with both old names loads, an unknown name is refused"
+for k in NO_SUCH_KEY OPENROUTER_API_KEY; do
+  load_saved ".secrets += {\"$k\": \"card\"}" && fail "loadProfile: $k was accepted, setup never asked for it"
+  grep -qF "unknown secret '$k'" <<<"$out" || fail "loadProfile: the refusal does not name $k"
+done
+echo "ok: a saved answer with both old names loads, a name that setup never asked for is refused"
 echo "ALL PASS"

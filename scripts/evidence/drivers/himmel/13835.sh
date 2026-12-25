@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Setup's list of keys to ask for holds neither the Perplexity nor the xAI key, both names stay known to the import, and a saved install answer that names them still loads.
 # verify: fix
-# mutate: scripts/himmelctl/bin.js::...SECRETS_MANIFEST.stationSecrets
+# mutate: scripts/himmelctl/bin.js::!RETIRED_SETUP_KEYS.includes(k)
 # not-shown: a real keyring import and the terminal walk; the suites test-himmel-secrets.sh and test-wizard-secrets-step.sh run those (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -15,7 +15,7 @@ mkdir -p "$w/home" "$w/cache" "$w/proj" || fail "no scratch folders"
 git init -q "$w/proj" || fail "no scratch repository"
 
 echo "1. the keys setup asks for"
-asked="$(node -p "require('$repo/scripts/himmelctl/lib/secrets-manifest.json').secrets.map((e) => e.name).join('\n')")" || fail "the list cannot be read"
+asked="$(node -p 'require(process.argv[1]).secrets.map((e) => e.name).join("\n")' "$repo/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the list cannot be read"
 printf '%s\n' "$asked"
 grep -Fxq GEMINI_API_KEY <<<"$asked" || fail "control: the list lacks a key that setup does ask for"
 grep -Eq '^(PERPLEXITY|XAI)_API_KEY$' <<<"$asked" && fail "setup still asks for one of the two keys"
