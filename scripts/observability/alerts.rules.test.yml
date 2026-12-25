@@ -781,3 +781,102 @@ tests:
               project: himmel
             exp_annotations:
               summary: 'one himmel session was denied 3 times by guard guard-x in the last day'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HimmelWatcherDown
+        exp_alerts:
+          - exp_labels:
+              job: flow-exporter
+              severity: page
+            exp_annotations:
+              summary: 'Exporter job flow-exporter is down'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HimmelHookChainLogUnreadable
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: '1 hook-chain skip log(s) unreadable — hook_chain_budget_events_recent may be under-counting'
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
