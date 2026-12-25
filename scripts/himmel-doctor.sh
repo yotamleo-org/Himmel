@@ -326,7 +326,7 @@ _c7_batch_lookup() {
     out="$(cd "$root" 2>/dev/null && ${tcmd:+"$tcmd" "${BRANCH_SHIPPED_TIMEOUT:-10}"} "${GH_CMD:-gh}" api graphql \
         -f "query=$q" -F 'owner={owner}' -F 'name={repo}' "${args[@]}" 2>/dev/null)"
     printf '%s' "$out" | jq -rRs --argjson n "$i" '(try fromjson catch {}) as $r | range($n)
-        | . as $i | ($r | .data?.repository?["b\($i)"]?.totalCount?) as $c
+        | . as $i | (($r | .data?.repository?["b\($i)"]?.totalCount?) // null) as $c
         | if ($c | type) != "number" then "unknown" elif $c > 0 then "merged" else "none" end' 2>/dev/null
 }
 

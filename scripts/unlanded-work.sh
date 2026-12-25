@@ -474,7 +474,7 @@ if [ "$HEALTH" = 1 ]; then
     if [ "$FORGE_ON" = 1 ] && [ "$FORGE_OK" != 1 ]; then
         echo "SWEEP-ERROR (forge) PR listing unavailable (gh failed, timed out or jq missing) — LOST-COMMITS check skipped" >> "$health_file"
     elif [ "$FORGE_OK" = 1 ]; then
-        prefetch_merged_heads "$REMOTE_NAME"
+        over_budget || prefetch_merged_heads "$REMOTE_NAME"
         if candidates="$(lost_candidates)"; then
             refs_total="$(printf '%s\n' "$candidates" | head -n 1)"
             picked="$(printf '%s\n' "$candidates" | sed '1d')"

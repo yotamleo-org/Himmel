@@ -13,6 +13,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 SCRIPT="${UNLANDED_WORK_SCRIPT:-$REPO_ROOT/scripts/unlanded-work.sh}"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found"; exit 1; }
 
+unset UNLANDED_BUDGET_SECS
+
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
@@ -564,6 +566,8 @@ git -C "$t/repo" gc -q --prune=now
 refs_before="$(git -C "$t/repo" for-each-ref)"
 if git -C "$t/repo" cat-file -e "${head9260}^{commit}" 2>/dev/null; then fail "fixture: merged head should be absent locally"; fi
 make_gh_stub "$t/stub" "feat/${kp}-9260-stale:MERGED:260:$head9260"
+out="$(cd "$t/repo" && UNLANDED_BUDGET_SECS=0 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"
+if grepq "$out" -E '^SWEEP-ERROR \(sweep\) partial: ' && ! git -C "$t/repo" cat-file -e "${head9260}^{commit}" 2>/dev/null; then pass "a spent budget -> partial, and no head is fetched"; else fail "spent budget fetch -> $out"; fi
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "stale remote ref behind its merged head -> head fetched, no SWEEP-ERROR, rc0"; else fail "stale remote ref -> rc=$rc out=$out"; fi
 if [ "$(git -C "$t/repo" for-each-ref)" = "$refs_before" ] && [ ! -e "$t/repo/.git/FETCH_HEAD" ]; then pass "prefetch writes no ref and no FETCH_HEAD"; else fail "prefetch changed refs or wrote FETCH_HEAD"; fi
