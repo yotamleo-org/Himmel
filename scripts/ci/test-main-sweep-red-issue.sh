@@ -242,7 +242,7 @@ newcase nightly-only-jobs
 printf 'failure%sshell-unit (macos-latest)\nfailure%sbun-suites (macos-latest)\nfailure%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 sweep
 if [ "$rc" -eq 0 ]; then ok "nightly-only reds exit 0"; else bad "nightly-only reds exit=$rc; out: $out"; fi
-hasnt "gh issue create" "$log" "a red windows worker / guard-corpus-full opens no main-red issue"
+hasnt "gh issue create" "$log" "a red macOS worker / guard-corpus-full opens no main-red issue"
 
 newcase nightly-red
 printf 'success%sbun-suites (macos-latest)\nsuccess%sguard-corpus-full\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
