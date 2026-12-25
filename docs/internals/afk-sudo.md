@@ -595,7 +595,9 @@ refuses a self-restart as well, by the chief's name or its thread id. The sessio
 this guards against mistakes; the operator's code is what protects.
 
 `chief-restart` sends the registered T3 chief thread a message to reload its handover doc. It stops nothing, starts no
-session and does not revive a settled thread. A hung chief keeps the message queued: stop the thread by hand in T3
+session and does not revive a settled thread. Its `--check`, run at the request and before the code is entered,
+already runs `scripts/t3/chief-thread.sh` from the named checkout as the operator user; the send also runs
+`scripts/t3/t3-send.sh` from that checkout. A hung chief keeps the message queued: stop the thread by hand in T3
 Code, then give the command again. A dead or full thread: open a new one in T3 Code and register it as chief. After a
 computer restart, `recover.sh` sends the same kind of message to the one chief registered with the armed doc, and
 starts no T3 Code: unless T3 Code is open, the status says to open it and give `/op chief-restart`. An arming is used

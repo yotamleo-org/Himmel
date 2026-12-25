@@ -76,11 +76,11 @@ printf 'Operator restart (request %s): reload your handover doc %s and continue 
 out=$(bash "$repo/scripts/t3/t3-send.sh" --refuse-settled "$thread" "$msg" 2>&1)
 rc=$?
 case $'\n'$out in
-    *$'\n'"sent $thread "*) say changed "sent a message to thread $thread of $chief to reload $doc; nothing was stopped"; exit 0 ;;
+    *$'\n'"sent $thread "*) say changed "sent, nothing was stopped: reload request to thread $thread of $chief for $doc"; exit 0 ;;
 esac
-[ "$rc" -ne 6 ] || die "nothing sent: thread $thread of $chief is settled; unsettle it in T3 Code, or open a new thread and register it as chief"
+[ "$rc" -ne 6 ] || die "nothing sent: the chief thread is settled; unsettle it in T3 Code, or register a new one (thread $thread of $chief)"
 case $out in
     *'WRITE_STATE: unknown'* | *'ALREADY_SENT '*) rc=124 ;;
 esac
 [ "$rc" -lt 124 ] || die "may have been sent, look at the thread before you repeat: thread $thread of $chief"
-die "nothing sent to thread $thread of $chief: $(printf '%s' "$out" | tail -n 1 | cut -c1-200)"
+die "nothing sent: $(printf '%s' "$out" | tail -n 1 | cut -c1-200); thread $thread of $chief"

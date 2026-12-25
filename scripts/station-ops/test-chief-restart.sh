@@ -111,6 +111,18 @@ has "I2: an earlier send of this request reads may have been sent" "may have bee
 out="$(STUB_MODE=fail op --session other --chief "$name")"
 has "I2: a plain failure reads nothing sent" "nothing sent" "$out"
 
+wide="mcp:launch:$(printf 'a%.0s' $(seq 1 64))"
+registry "$wide" "$doc"
+phone() { local detail="${1##*detail=}"; printf '%s' "${detail:0:100}"; }
+out="$(op --session other --chief "$name")"
+has "I4: the phone shows that nothing was stopped" "nothing was stopped" "$(phone "$out")"
+out="$(STUB_MODE=settled op --session other --chief "$name")"
+has "I1: the phone shows settled" "settled" "$(phone "$out")"
+has "I1: the phone shows what to do" "unsettle it in T3 Code, or register a new one" "$(phone "$out")"
+out="$(STUB_MODE=fail op --session other --chief "$name")"
+has "I2: the phone shows the cause" "nothing sent: t3-send: thread send failed" "$(phone "$out")"
+registry thr-2 "$doc"
+
 has "a bad chief name is bad-param" "result=bad-param name=chief" "$(op --session other --chief 'a b')"
 has "a missing doc fails" "no handover doc" "$(bash "$CR" --id t1 --operator-user "$me" --repo "$repo" --doc "$tmp/none.md" --session other --chief "$name" 2>&1)"
 check "I5: arm-resume.sh is never run" no "$([ -e "$tmp/armed.log" ] && echo yes || echo no)"
