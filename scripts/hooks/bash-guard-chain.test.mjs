@@ -1,5 +1,6 @@
 // Promise: before a shell command every guard refuses, passes and speaks in its chain as it does in an entry of its own, or more strictly
 // The exit tables are in bash-guard-chain-table.test.mjs and bash-guard-chain-table-held.test.mjs.
+// selector: names run-hook-with-bash.js run-node.sh himmel-scope.sh hook-integrity.js resolve-node.sh hooks.json settings.json
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
