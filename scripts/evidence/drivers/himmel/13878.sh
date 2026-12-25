@@ -5,7 +5,9 @@
 # not-shown: a live pull request and the merge after it (https://cli.github.com/manual/gh_pr_merge), and macOS
 set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
+[ -e .git ] || { git init -q && git add -A && git -c user.name=evidence -c user.email=evidence@invalid commit -qm tree; } || { echo "EVIDENCE-CLAIM fails: cannot make a throwaway repo"; exit 1; }
 export KP=HIMMEL
+export HIMMEL_TMP_ROOT="${TMPDIR:?}/himmel_tmp"
 # shellcheck source=/dev/null
 . "$PWD/scripts/handover/chief-kit/testlib-go.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
 
