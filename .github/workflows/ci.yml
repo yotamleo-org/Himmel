@@ -1134,6 +1134,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OXLINT_FAIL_CLOSED: '1'
           HONESTY_BASE: ${{ github.event.pull_request.base.sha }}
+          HONESTY_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           scope=all
           if [ "$EVENT" = pull_request ]; then
@@ -1299,6 +1300,7 @@ jobs:
       - name: Run each changed test with its tested file broken
         env:
           HONESTY_BASE: ${{ github.event.pull_request.base.sha }}
+          HONESTY_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/lint/honesty-canfail.mjs --run
 
   node-suites:

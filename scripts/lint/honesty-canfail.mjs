@@ -44,6 +44,15 @@ function baseRef(root) {
   }
 }
 
+function cutBeforeTheCheck(root) {
+  try {
+    const fork = git(root, ['merge-base', process.env.HONESTY_BASE || 'origin/main', process.env.HONESTY_HEAD || 'HEAD']).trim();
+    return git(root, ['ls-tree', '--name-only', fork, '--', 'scripts/lint/honesty-canfail.mjs']).trim() === '';
+  } catch {
+    return false;
+  }
+}
+
 function candidates(root, base) {
   if (!base) return { added: [], changed: [] };
   const diff = (filter) => nul(git(root, ['diff', '--no-renames', '--name-only', '-z', `--diff-filter=${filter}`, base, '--']));
@@ -232,6 +241,7 @@ function main(argv) {
     if (refuses) rc = 1;
   };
   let noShfmt = false;
+  const grace = cutBeforeTheCheck(root);
   const links = new Set([...added, ...changed].filter((p) => lstatSync(join(root, p)).isSymbolicLink()));
   for (const test of links) report(added.includes(test), `${test} is a link. Add the test as a file.`);
   added = added.filter((p) => !links.has(p));
@@ -239,7 +249,7 @@ function main(argv) {
   for (const test of [...added, ...changed]) {
     const isNew = added.includes(test);
     const header = h1(root, test, files);
-    if (header) report(isNew, header);
+    if (header) report(isNew && !grace, header);
     if (test.endsWith('.sh')) {
       const lines = allPassIfs(read(root, test));
       if (lines === null) noShfmt = true;

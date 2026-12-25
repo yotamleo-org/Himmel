@@ -39,7 +39,6 @@ triggers_mode=0
 paths=()
 canfail_run=()
 canfail_rc=0
-if [ "${HONESTY_RUN:-}" = 1 ]; then canfail_run=(--run); fi
 if [ "${1:-}" = --run ]; then
     canfail_run=(--run)
     shift

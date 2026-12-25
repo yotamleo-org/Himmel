@@ -81,6 +81,23 @@ rc_is "H1 passes the twin that names its file" 0
 lint --files old/test-old.sh
 rc_is "an unchanged test is not judged" 0
 
+judged() {
+    OUT=$(cd "$REPO" && HONESTY_BASE=$1 HONESTY_HEAD=$2 node scripts/lint/honesty-canfail.mjs --files t/test-noheader.sh 2>&1 </dev/null)
+    RC=$?
+}
+git -C "$REPO" rm -q --cached scripts/lint/honesty-canfail.mjs || exit 1
+WITHOUT=$(git -C "$REPO" write-tree) || exit 1
+git -C "$REPO" reset -q -- scripts/lint/honesty-canfail.mjs || exit 1
+OLD=$(git -C "$REPO" commit-tree "$WITHOUT" -m old) || exit 1
+MAIN=$(git -C "$REPO" commit-tree "HEAD^{tree}" -p "$OLD" -m main) || exit 1
+judged "$MAIN" "$OLD"
+rc_is "H1 does not refuse a branch cut before the check" 0
+has "H1 still prints its line there" 'note: t/test-noheader.sh has no "# Tests: <path>" line'
+judged "$MAIN" "$MAIN"
+rc_is "H1 refuses once the branch has taken main in" 1
+judged "$OLD" HEAD
+rc_is "H1 refuses when the fork point cannot be read" 1
+
 if command -v shfmt >/dev/null 2>&1; then
     put t/test-bothpass.sh <<'EOF'
 # Tests: tool.sh
