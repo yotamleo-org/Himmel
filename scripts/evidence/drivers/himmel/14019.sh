@@ -31,9 +31,11 @@ until_file() {
 
 bash -- "$T/hangs.sh" "$T" > /dev/null 2>&1 &
 neighbour=$!
+disown "$neighbour"
 until_file "$T/self"
 rm -f "$T/self" "$T/child"
 bash "$RUN" start "$T/hangs.sh" "$T" > /dev/null 2> "$T/err" &
+disown $!
 until_file "$T/self"
 i=0
 number=""
@@ -61,4 +63,4 @@ while [ "$i" -lt 100 ] && [ "$(state "$self") $(state "$child")" != "gone gone" 
 echo "own number: rc=$rc, script $(state "$self"), child $(state "$child"), neighbour $(state "$neighbour")"
 [ "$rc $(state "$self") $(state "$child")" = "0 gone gone" ] || fail "the hanging run was not ended whole"
 [ "$(state "$neighbour")" = alive ] || fail "the neighbour was ended too"
-echo "EVIDENCE-CLAIM holds: the session's own hanging run was ended whole, and nothing else"
+echo "EVIDENCE-CLAIM holds"
