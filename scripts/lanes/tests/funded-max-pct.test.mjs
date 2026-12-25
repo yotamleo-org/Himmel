@@ -78,7 +78,7 @@ test('lane status and route guard agree on a 96% reading, and the refusal names 
 
   setting('95');
   assert.equal(status(), 'spent');
-  for (const refused of [verify(), ask(), route('ask', '--lane', 'codex-t3')]) {
+  for (const refused of [verify(), ask(), route('ask', '--kind', 'build', '--lane', 'codex-t3')]) {
     assert.notEqual(refused.status, 0);
     assert.match(refused.stdout, /bank-spent/);
     assert.match(refused.stdout, /96% used, limit 95%/);
