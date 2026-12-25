@@ -328,7 +328,7 @@ commit later82 "fix(x): [${KP}-999] later slice (#123)
 Remaining: ${KP}-82 needs its second half."
 other done82 124 "${KP}-82"
 commit whole83 "fix(x): [${KP}-83] shipped (#125)"
-commit revert83"Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
+commit revert83 "Revert \"fix(x): [${KP}-83] shipped (#125)\" (#126)"
 commit whole84 "fix(x): [${KP}-84] shipped (#127)"
 sha84="$(git -C "$GR" rev-parse HEAD | cut -c1-7)"
 other done84 128 "${KP}-84"
