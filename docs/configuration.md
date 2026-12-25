@@ -321,7 +321,7 @@ Codex weekly allowance.
 ```mermaid
 flowchart TD
     WORK["work item in the parent session"] --> ROUTE{"route the dispatch"}
-    ROUTE --> GUARD{{"guard-implementor-dispatch.sh<br/>cost guard on native Agent dispatches only<br/>(blocks when the 5h Claude bank is ≥80% used<br/>or the weekly bank ≥85%;<br/>external-lane dispatch types are never deny-eligible)"}}
+    ROUTE --> GUARD{{"guard-implementor-dispatch.sh<br/>cost guard on native Agent dispatches only<br/>(blocks when the 5h Claude bank is ≥80% used<br/>or the weekly bank is full;<br/>external-lane dispatch types are never deny-eligible)"}}
     GUARD --> TIER["Claude tiers — native subagents<br/>(haiku / sonnet / opus / fable,<br/>always available)"]
     ROUTE --> EXT{{"external lanes — available only if<br/>their probe passes (lanes.json)"}}
     EXT -->|"codex on PATH"| CDX["codex-exec<br/>(scripts/codex/dispatch-codex-exec.sh)<br/>dormant, CODEX_EXEC_LANE_OK"]
@@ -1075,7 +1075,7 @@ written only into `.env` is not read (`load-dotenv.sh` bridges neither).
 | `LANES_REGISTRY` | unset | env | full registry-path override (test/CI; skips the local overlay) |
 | `HIMMEL_IMPL_LANE` | registry/overlay `defaultImplLane` | env | preferred implementation lane for `scripts/telegram/dispatch-lane.sh`; an explicit `--lane` still wins, and an unavailable selection is refused rather than substituted |
 | `CLAUDE_LANE_AUTO_RESEED` | ON | shell | `0` stops the lane config dirs (`~/.claude-openrouter`, `~/.claude-deepseek`) auto-reseeding from `~/.claude` |
-| `IMPL_GUARD_HARD` / `IMPL_GUARD_WARN` / `IMPL_GUARD_WEEKLY_HARD` / `IMPL_GUARD_WEEKLY_WARN` / `IMPL_GUARD_CACHE_*` | 80 / 65 / 85 / 70 / … | env | implementor-dispatch cost-guard thresholds (5-hour and weekly windows) |
+| `IMPL_GUARD_HARD` / `IMPL_GUARD_WARN` / `IMPL_GUARD_WEEKLY_HARD` / `IMPL_GUARD_WEEKLY_WARN` / `IMPL_GUARD_CACHE_*` | 80 / 65 / 100 / 100 / … | env | implementor-dispatch cost-guard thresholds (5-hour and weekly windows) |
 | `HIMMEL_QUOTA_GAUGE_LEDGER` | `~/.himmel/quota-gauge.jsonl` | env | cross-lane quota observation ledger path |
 | `CODEX_EXTERNAL_WRITES_OK` | unset | shell | bypass the codex-lane external-write fence (`scripts/hooks/block-terminal-write-fence.sh`) |
 
