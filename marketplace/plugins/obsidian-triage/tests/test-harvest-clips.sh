@@ -188,6 +188,12 @@ else
 fi
 assert "luna-ingest still dispatched for github URLs" "yes" "$found"
 
+paid=""
+for name in claude-obsidian:x-read claude-obsidian:youtube claude-obsidian:research claude-obsidian:research-deep obsidian:defuddle XAI_API_KEY PERPLEXITY_API_KEY; do
+    if grep -qF -- "$name" "$CMD"; then paid="$paid $name"; fi
+done
+assert "harvest page names no outside fetch skill and no paid API key" "" "$paid"
+
 echo "Test 12: scan excludes Clippings/_synthesis/ (synthesize output, not source clips)"
 if grep -qE "\-not -path '\*/_synthesis/\*'" "$CMD"; then
     found=yes
