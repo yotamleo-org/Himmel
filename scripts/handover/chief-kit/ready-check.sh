@@ -376,10 +376,48 @@ _rcd_report() {
     [ "$first" -eq 0 ]
 }
 
+_rcd_stalled() { [ -s "$rcd_ref" ] && grep -q ' stall$' "$rcd_ref"; }
+_rcd_late() { [ "$rcd_end" -gt 0 ] && [ "$SECONDS" -ge "$rcd_end" ]; }
+_rcd_end_tree() {
+    local p n=0 all
+    all="$1 $(_rcd_descendants "$1" | tr '\n' ' ')"
+    for p in $all; do kill -TERM "$p"; done
+    while [ "$n" -lt 50 ]; do
+        for p in $all; do
+            if kill -0 "$p"; then sleep 0.1; n=$((n + 1)); continue 2; fi
+        done
+        return 0
+    done
+    for p in $all; do kill -KILL "$p"; done
+}
 _rcd_child() {
+    local rc=0
+    rcd_end=0
+    [ -z "$_TIMEOUT_BIN" ] || [ "$rcd_s" -lt 3 ] || rcd_end=$((SECONDS + 10#$rcd_s - 1))
     "$@" <&0 &
     rcd_pid=$!
-    wait "$rcd_pid"
+    (
+        while kill -0 "$rcd_pid"; do
+            if _rcd_stalled || _rcd_late; then _rcd_end_tree "$rcd_pid"; exit 0; fi
+            sleep 1
+        done
+    ) </dev/null >/dev/null 2>&1 &
+    rcd_watch=$!
+    wait "$rcd_pid" || rc=$?
+    if _rcd_stalled; then
+        wait "$rcd_watch"
+        [ "$rc" -ne 0 ] || rc=143
+    elif [ "$rc" -eq 143 ] && _rcd_late; then
+        wait "$rcd_watch"
+        rc=124
+    else
+        { kill "$rcd_watch"; wait "$rcd_watch"; } 2>/dev/null
+    fi
+    rcd_watch=""
+    return "$rc"
+}
+_rcd_cut_line() {
+    echo "ready-check: no verdict within the ${rcd_s} s ${rcd_lim}; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged; run it again when the station is quieter" >&2
 }
 # shellcheck disable=SC2329  # reached only through _rcd_term, which the TERM trap invokes
 _rcd_descendants() {
@@ -389,6 +427,7 @@ _rcd_descendants() {
 # shellcheck disable=SC2329  # invoked by the TERM trap below, which shellcheck does not follow
 _rcd_term() {
     local p kids
+    [ -z "${rcd_watch:-}" ] || kill "$rcd_watch" 2>/dev/null
     if [ -n "${rcd_pid:-}" ]; then
         kids=$(_rcd_descendants "$rcd_pid")
         kill -TERM "$rcd_pid" 2>/dev/null
@@ -399,8 +438,22 @@ _rcd_term() {
 }
 
 if [ -z "${_READY_CHECK_ARMED:-}" ]; then
-    rcd_s="${READY_CHECK_DEADLINE:-150}"
-    case "$rcd_s" in ''|*[!0-9]*) rcd_s=150 ;; esac
+    rcd_s="${READY_CHECK_DEADLINE:-450}"
+    case "$rcd_s" in ''|*[!0-9]*) rcd_s=450 ;; esac
+    rcd_lim="deadline (READY_CHECK_DEADLINE)"
+    case "${_CHIEF_RELAY_UNTIL:-}" in
+        ''|*[!0-9]*) ;;
+        *)
+            rcd_left=$((10#$_CHIEF_RELAY_UNTIL - $(date +%s)))
+            if [ "$rcd_left" -gt -10 ]; then
+                rcd_left=$((rcd_left - 40))
+                if [ "$rcd_left" -le 0 ]; then
+                    echo "ready-check: no verdict within the chief waiter's relay, it has no time left for this check. Nothing was judged; run it again" >&2
+                    exit 2
+                fi
+                if [ "$rcd_s" -eq 0 ] || [ "$rcd_left" -lt "$rcd_s" ]; then rcd_s="$rcd_left"; rcd_lim="left in the chief waiter's relay"; fi
+            fi ;;
+    esac
     _TIMEOUT_BIN=""
     if [ "$rcd_s" -gt 0 ]; then
         # shellcheck source=../../lib/timeout-bin.sh
@@ -408,7 +461,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
     fi
     rcd_ref=$(mktemp "${TMPDIR:-/tmp}/ready-check-refused.XXXXXX" 2>/dev/null) || rcd_ref=""  # swallow-ok: no scratch file runs this process unwrapped, as before
     if [ -n "$rcd_ref" ]; then
-        rcd_buf=""; rcd_err=""; rcd_pid=""
+        rcd_buf=""; rcd_err=""; rcd_pid=""; rcd_watch=""; rcd_end=0
         rcd_tmp=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-run.XXXXXX" 2>/dev/null) || rcd_tmp=""  # swallow-ok: no run dir leaves the child on the caller's TMPDIR, as before  # prim-ok: ready-check sources no prim.sh
         rcd_tmpdir="${rcd_tmp:-${TMPDIR:-/tmp}}"
         trap 'rm -f "$rcd_ref" "$rcd_buf" "$rcd_err"; [ -z "$rcd_tmp" ] || rm -rf "$rcd_tmp"' EXIT
@@ -437,7 +490,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
             fi
             if [ "$rcd_rc" -eq 124 ] || [ "$rcd_rc" -eq 137 ]; then
                 rm -f "$rcd_ref" "$rcd_buf" "$rcd_err"
-                echo "ready-check: no verdict within the ${rcd_s} s deadline (READY_CHECK_DEADLINE); a gate read stalled, nothing was judged" >&2
+                _rcd_cut_line
                 exit 2
             fi
             cat "$rcd_buf"; cat "$rcd_err" >&2  # read-sink-ok: our own mktemp buffers
@@ -457,7 +510,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
         fi
         rm -f "$rcd_ref"
         if [ "$rcd_rc" -eq 124 ] || [ "$rcd_rc" -eq 137 ]; then
-            echo "ready-check: no verdict within the ${rcd_s} s deadline (READY_CHECK_DEADLINE); a gate read stalled, nothing was judged" >&2
+            _rcd_cut_line
             exit 2
         fi
         exit "$rcd_rc"
@@ -627,10 +680,19 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
+rc_opt_reads=""
+opt_reads_start() {
+    [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp -t ready-check-opt.XXXXXX 2>/dev/null) || rc_opt_reads=""  # swallow-ok: no scratch file only loses the refused rows of optional reads  # prim-ok: ready-check sources no prim.sh
+    [ -z "$rc_opt_reads" ] || : > "$rc_opt_reads"
+}
+opt_reads_count() {
+    [ ! -s "$rc_opt_reads" ] || [ -z "${_RCD_REFUSED:-}" ] || cat "$rc_opt_reads" >> "$_RCD_REFUSED"  # read-sink-ok: our own mktemp buffer
+}
 crf_hold_note() {
     local lib; lib="$(cd "$SELF_DIR/../../lib" && pwd)/cr-first-release.sh"
     [ -r "$lib" ] || return 0
     (
+        unset GH_READ_REFUSED_FILE
         # shellcheck source=../../lib/cr-first-release.sh
         . "$lib" 2>/dev/null || exit 0
         cr_first_switch_on "$nwo" || exit 0
@@ -644,10 +706,11 @@ SNAPSHOT_REREAD_LOCK_WAIT=5
 snapshot=""
 snapshot_fail_reason=""
 refresh_snapshot_or_keep_last() {
-    local lock_wait="${1:-${GH_PR_SNAPSHOT_LOCK_WAIT:-}}" err_file out
+    local lock_wait="${1:-${GH_PR_SNAPSHOT_LOCK_WAIT:-}}" err_file out ref="${GH_READ_REFUSED_FILE:-}"
+    [ -z "$snapshot" ] || { [ -n "$rc_opt_reads" ] || opt_reads_start; ref="$rc_opt_reads"; }
     err_file=$(mktemp "${TMPDIR:-/tmp}/ready-check-snap.XXXXXX" 2>/dev/null) || err_file=""  # prim-ok: ready-check sources no prim.sh; no file only loses the reason line
     snapshot_fail_reason=""
-    if out=$(env GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT="$lock_wait" bash "$SNAPSHOT_SCRIPT" "$nwo" 0 "$PR" 2>"${err_file:-/dev/null}"); then
+    if out=$(env GH_READ_REFUSED_FILE="$ref" GH_CMD="$GH" GH_PR_SNAPSHOT_LOCK_WAIT="$lock_wait" bash "$SNAPSHOT_SCRIPT" "$nwo" 0 "$PR" 2>"${err_file:-/dev/null}"); then
         snapshot=$out
     elif [ -n "$err_file" ]; then
         snapshot_fail_reason=$(tail -n 1 "$err_file" | tr -cd '[:print:]')
@@ -943,6 +1006,7 @@ while [ "$attempt" -lt 5 ]; do
         refresh_snapshot_or_keep_last "$SNAPSHOT_REREAD_LOCK_WAIT"
     fi
 done
+[ "$mss" != "UNKNOWN" ] || opt_reads_count
 # shellcheck source=../../lib/non-gating-contexts.sh
 ng_json='[]'
 if . "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh" 2>/dev/null; then
@@ -1014,7 +1078,7 @@ else
         echo "[FAIL] 1. head=$head_now (want $SHA), mergeStateStatus=$mss (want CLEAN)"
     fi
     mark_fail
-    if [ "$head_now" = "$SHA" ] && [ "$mss" = "BLOCKED" ]; then blocked_by; fi
+    if [ "$head_now" = "$SHA" ] && [ "$mss" = "BLOCKED" ]; then ( unset GH_READ_REFUSED_FILE; blocked_by ); fi
 fi
 [ -z "$snapshot_fail_reason" ] || echo "       PR snapshot read failed: $snapshot_fail_reason"
 
@@ -1659,7 +1723,11 @@ cov_section=$(printf '%s\n' "$cov_body" | awk '
 cov_lines=$(printf '%s\n' "$cov_section" | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true)
 dep_pr_generated() {
     local author files prev bad
-    author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
+    if [ "$ONLY7" -eq 0 ]; then
+        author=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
+    else
+        author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
+    fi
     [ "$author" = "app/dependabot" ] || return 1
     files="${files_json:-}"
     [ -n "$files" ] || files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
@@ -2323,11 +2391,12 @@ if [ "$ONLY7" -eq 0 ]; then
             ticket_keys_from_title "$c26_title" | tr '[:lower:]' '[:upper:]' | awk '!seen[$0]++' | paste -sd' ' -
         ) || c26_keys=""
         c26_dep=0
-        ! dep_pr_generated || c26_dep=1
+        opt_reads_start
+        ! ( export GH_READ_REFUSED_FILE="$rc_opt_reads" GH_READ_TIMEOUT=15; dep_pr_generated ) || c26_dep=1
         c26_at="${_RCD_DEADLINE_AT:-}"
         case "$c26_at" in ''|*[!0-9]*) c26_at="" ;; esac
         if [ -z "$c26_at" ] && [ -z "${_RCD_DEADLINE_AT:-}" ]; then
-            case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-150} )) ;; esac
+            case "${READY_CHECK_DEADLINE:-450}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-450} )) ;; esac
         fi
         c26_dir=$(mktemp -d "${TMPDIR:?}/ready-check-c26.XXXXXX" 2>/dev/null) || c26_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
         c26_names="" c26_na=""
@@ -2347,6 +2416,7 @@ if [ "$ONLY7" -eq 0 ]; then
                 --names "$c26_names" ${c26_na:+--scratch-unavailable} --anchor "$(anchor_primary)" ${c26_at:+--deadline-at "$c26_at"} --cross-repo "$c26_cross" --dep-pr "$c26_dep" 2>&1 </dev/null) || c26_rc=$?
             printf '%s\n' "$c26_out"
             if [ "$c26_rc" -ne 0 ]; then
+                [ "$c26_gm" = observe ] || opt_reads_count
                 if [ "$c26_gm" = observe ]; then
                     echo "NOTE 26. helper exited $c26_rc (observe: not blocking)"
                 elif [ "$c26_rc" -eq 1 ]; then
@@ -3062,7 +3132,7 @@ check_bug_origin() {
         return 0
     fi
     if [ "$ONLY7" -eq 1 ]; then
-        bo_title=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json title --jq '.title' 2>/dev/null) || bo_title=""  # swallow-ok: an unreadable title warns just below
+        bo_title=$(env -u GH_READ_REFUSED_FILE "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json title --jq '.title' 2>/dev/null) || bo_title=""  # swallow-ok: an unreadable title warns just below
     else
         bo_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || bo_title=""  # swallow-ok: an unreadable title warns just below
     fi
@@ -3128,7 +3198,7 @@ check_cr_rate_limited() {
     [ ! -f "$cr_dir/timeout-bin.sh" ] || . "$cr_dir/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN skips this advisory row just below
     [ -n "$_TIMEOUT_BIN" ] || return 0
     # shellcheck disable=SC2016  # the body expands in the child shell
-    cr_out=$(GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
+    cr_out=$(env -u GH_READ_REFUSED_FILE GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
         . "$1" 2>/dev/null || exit 0  # read-sink-ok: $1 is the own lib path built from dirname of this script, never user input
         [ "$(cr_signal_state "$2" "$3" "$4" 2>/dev/null)" = skipped ] || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
         d=$(cr_signal_description "$2" "$3" "$4" 2>/dev/null) || exit 0  # swallow-ok: advisory, an unreadable status prints nothing
@@ -3296,7 +3366,7 @@ check_outside_pr() {
         echo "[SKIP] 16h/16i listed author $o_login"
     else
         # shellcheck disable=SC2016  # the body expands in the child shell
-        o_cr=$(env -u CR_OK_DESC_RE -u CR_SKIP_DESC_RE -u CR_BOT_USER_ID -u CR_STATUS_CONTEXT GH_CMD="$GH" \
+        o_cr=$(env -u GH_READ_REFUSED_FILE -u CR_OK_DESC_RE -u CR_SKIP_DESC_RE -u CR_BOT_USER_ID -u CR_STATUS_CONTEXT GH_CMD="$GH" \
             "$_TIMEOUT_BIN" -k 5 20 bash -c '. "$1" 2>/dev/null || exit 3; cr_signal_state "$2" "$3" "$4"' \
             _ "$o_lib/coderabbit-signal.sh" "$owner" "$repo" "$SHA" 2>/dev/null </dev/null) || o_cr="unreadable"  # read-sink-ok: $1 is this checkout's own lib path
         case "$o_cr" in
@@ -4017,7 +4087,7 @@ s17_body() {
             "COMPLETED/SUCCESS "[0-9]*) run_id="${agg#* }" ;;
             *) s17_why="no settled CI run (latest $S17_AGG: ${agg:-unreadable}${agg_err:+; $agg_err})" ;;
         esac
-        case "$agg" in "COMPLETED/FAILURE "[0-9]*) why="$s17_why"; s17_fl_failures "$d" "${agg#* }"; s17_why="$why" ;; esac
+        case "$agg" in "COMPLETED/FAILURE "[0-9]*) why="$s17_why"; ( unset GH_READ_REFUSED_FILE; s17_fl_failures "$d" "${agg#* }" ); s17_why="$why" ;; esac
         if [ -n "$run_id" ]; then
             if ! s17_run "gh api actions/runs/$run_id" "$(s17_bound 15)" "$d/hs" "$GH" api "repos/$owner/$repo/actions/runs/$run_id" --jq .head_sha; then
                 s17_fail "$s17_why"
@@ -4112,7 +4182,8 @@ check_interaction() {
         # shellcheck source=../../lib/timeout-bin.sh
         . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary skips the base read; the call library judges its own tool
         base=""
-        [ -z "$_TIMEOUT_BIN" ] || base=$("$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
+        opt_reads_start
+        [ -z "$_TIMEOUT_BIN" ] || base=$(env GH_READ_REFUSED_FILE="$rc_opt_reads" GH_READ_TIMEOUT=12 "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
         root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ) || root="$anchor/.no-handover-root"  # swallow-ok: an unresolved root is a path no directory sits at, so the call library writes no gate log and still answers or skips as it would
         HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below
@@ -4133,6 +4204,7 @@ check_interaction() {
         echo "[WARN] 19. interaction (shadow): $ic_reason"
     elif [ "$OBSERVE" -eq 0 ]; then
         echo "[FAIL] 19. interaction: $ic_reason"
+        opt_reads_count
         mark_fail
     else
         echo "[WARN] 19. interaction (observe): $ic_reason"
