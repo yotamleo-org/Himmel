@@ -245,7 +245,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => ticketMore((await facts()).f, key),
-    needs: async () => { const { asks, notReady, notes, owed } = (await build()).model; return { asks, notReady, notes, owed }; },
+    needs: async () => {
+      const { asks, notReady, notes, owed, work } = (await build()).model;
+      if (!work?.lists.needs || !owed.reading?.includes("questions")) return { asks, notReady, notes, owed };
+      const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");
+      return { asks, notReady, notes, owed: kept.length ? { ...rest, reading: kept } : rest };
+    },
     chainNotes,
   };
 }

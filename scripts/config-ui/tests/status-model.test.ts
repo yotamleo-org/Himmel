@@ -340,3 +340,31 @@ test("the page of one ticket works for any version", () => {
   expect(ticketMore(f, "PROJ-7")!.version).toBe("old");
   expect(ticketMore(f, "PROJ-8")).toBeNull();
 });
+
+test("a new push on GitHub drops a signed GO for the old database head", () => {
+  const base = db({ prs: [dbPr(7, "PROJ-1", { head: OLD })], signed: [{ pr: 7, head: OLD }] });
+  const gh = (head: string) => new Map([[7, { ci: "green" as const, conflict: false, branch: "feat/proj-1-x", title: "x", bot: false, head }]]);
+  expect(find(world([{ k: 1 }], { db: base, github: gh(HEAD) }), "PROJ-1").step).toBe("go/green");
+  expect(find(world([{ k: 1 }], { db: base, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
+});
+
+test("reaching the review-round limit shows built/limit even while a build session is still active", () => {
+  const f = world([{ k: 1, ...PROG }], { waits: WAITS({ rounds: read([{ key: "PROJ-1", branch: "feat/proj-1-x" }]) }), t3: [node("PROJ-1 Build it")] });
+  expect(find(f, "PROJ-1").step).toBe("built/limit");
+});
+
+test("a ticket-key hold parks a pull request whose ticket comes from the branch or title", () => {
+  const fromBranch = world([{ k: 1 }], { db: db({ prs: [dbPr(7, null, { branch: "feat/proj-1-work" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }) });
+  const fromTitle = world([{ k: 1 }], {
+    db: db({ prs: [dbPr(8, null, { branch: "misc" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }),
+    github: new Map([[8, { ci: "green", conflict: false, branch: "misc", title: "feat: [PROJ-1] add it", bot: false, head: HEAD }]]),
+  });
+  expect(find(fromBranch, "PROJ-1").step).toBe("checks/parked");
+  expect(find(fromTitle, "PROJ-1").step).toBe("checks/parked");
+});
+
+test("pending questions keep their reading mark even when an imported operator list is present", () => {
+  const rows = [{ id: "list:needs", type: "list", state: "open", owner: null, changed: "2026-01-15T11:55:00Z", body: { text: "needs", written: "2026-01-15T11:55:00Z" } }];
+  const f = world([{ k: 1 }], { db: db({ rows }), outsideReading: true, questions: null, specsRead: false });
+  expect(build(f).model.owed.reading).toEqual(["questions"]);
+});

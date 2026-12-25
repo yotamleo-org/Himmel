@@ -34,19 +34,23 @@ const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "
 
 const AGAIN_MS = 2_000, TRIES = 20;
 
-export async function loadNeeds(token) {
+const validNeeds = (v) => !!v && [v.asks, v.notReady, v.notes].every(Array.isArray) && typeof v.owed?.state === "string";
+
+export async function loadNeeds(token, onPartial) {
+  let good = null;
   try {
-    let got;
     for (let i = 0; ; i++) {
       const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-      if (!r.ok) return unreadNeeds();
-      got = await r.json();
-      if (!asking(got) || i === TRIES) break;
+      if (!r.ok) break;
+      const got = await r.json();
+      if (!validNeeds(got)) break;
+      good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
+      if (!asking(good) || i === TRIES) break;
+      onPartial?.(good);
       await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
     }
-    const { asks, notReady, notes, owed } = got;
-    return [asks, notReady, notes].every(Array.isArray) && typeof owed?.state === "string" ? { asks, notReady, notes, owed } : unreadNeeds();
-  } catch (_) { return unreadNeeds(); }
+  } catch (_) {}
+  return good ?? unreadNeeds();
 }
 
 const make = (tag, cls, text) => {

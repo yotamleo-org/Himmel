@@ -177,7 +177,7 @@ export function statusPage(page) {
     }
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
     if (ui.view === "now") {
-      const now = nowView({ ...m, owed: needsOf().owed }, seen, go);
+      const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
       return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
     }
@@ -185,12 +185,16 @@ export function statusPage(page) {
     const expanded = ui.showPrs && m.openPullRequests ? [prList(m)] : [];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, health()] }), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order)] : []), VIEWS[ui.view](m, seen, go)];
   }
-  const needsOf = () => ({
-    asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
-    owed: failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" },
-  });
+  const needsOf = (own = false) => {
+    let owed = failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" };
+    if (own && !failed && answer?.work?.lists?.needs && owed.reading?.includes("questions")) {
+      const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");
+      owed = kept.length ? { ...rest, reading: kept } : rest;
+    }
+    return { asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [], owed };
+  };
   function needsView(seen, crumbs, work) {
-    const needs = needsOf();
+    const needs = needsOf(true);
     return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: [needsLine(needs)], tail: work?.lists.needs ? [writtenLine(work, "needs", Date.now())] : [] }), needsPage(needs)];
   }
   function health() {
@@ -350,7 +354,7 @@ export function statusPage(page) {
     report();
   }
   function report() {
-    const needs = needsOf();
+    const needs = needsOf(true);
     if (!needs.owed.reading?.includes("questions")) page.onNeeds?.(needs);
   }
   function settle(name) {

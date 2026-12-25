@@ -78,7 +78,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
   const inDesign = issue.labels.includes("phase:design"), building = runs("build") && !inDesign;
   if (!isOpen(bucket)) return bucket === "wont" ? "done/dropped" : "done/merged";
   if (facts.prs.length) return furthest(facts.prs);
-  if (building) return "agent/building";
+  if (building) return facts.record?.building === "built/limit" ? "built/limit" : "agent/building";
   const said = JIRA_ACTIVE[bucket];
   if (said && !(bucket === "prog" && (inDesign || runs("design")))) return (said === "agent/building" && facts.record?.building) || said;
   if (/^backlog$/i.test(issue.sn.trim())) return "todo/backlog";
@@ -139,11 +139,13 @@ function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
     const mine = same(p.repo, f.slug), live = mine ? f.github?.get(p.number) : undefined, inQueue = queued.has(`${p.repo}#${p.number}`.toLowerCase());
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : inQueue ? "go/queue" : word === "none" ? "review/open" : "checks/unknown";
-    const held = [p.number, p.ticket].some((name) => parked.has(`${p.repo}#${name}`.toLowerCase())), go = mine && signed.has(`${p.number}@${p.head}`);
+    const ticket = [p.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
+    const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
+    const head = live?.head || p.head, go = mine && !!head && signed.has(`${p.number}@${head}`);
     const step: StepId = !REPLACEABLE.has(seen) || inQueue ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
     return {
       repo: p.repo, number: p.number, draft: p.draft, step, ci: word, ...(inQueue && step !== "go/queue" ? { note: "Also in the merge queue" } : {}),
-      ticket: [p.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null,
+      ticket,
     };
   });
 }
@@ -319,7 +321,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
     ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
   };
-  const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && !work?.lists.needs && ledger.state !== "error" ? ["questions" as const] : [])];
+  const parts = [...(reading ? ["github" as const] : []), ...(f.outsideReading && ledger.state !== "error" ? ["questions" as const] : [])];
   if (parts.length) owed.reading = parts;
   const model: StatusModel = {
     order: order ?? null,

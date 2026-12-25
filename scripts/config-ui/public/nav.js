@@ -139,8 +139,9 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   };
   const read = async () => {
     if (document.visibilityState !== "visible" || onStatus()) return;
-    const asked = token(), next = await notes.loadNeeds(asked);
-    if (!stopped && asked === token() && !onStatus()) set(next);
+    const asked = token();
+    const apply = (next) => { if (!stopped && asked === token() && !onStatus()) set(next); };
+    apply(await notes.loadNeeds(asked, apply));
   };
   const onClick = (e) => {
     const b = e.target.closest("button");

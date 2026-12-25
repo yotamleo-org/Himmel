@@ -290,6 +290,10 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const duplicate = [...full.slice(0, 199), full[0]];
   const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(duplicate)}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
   expect("prs" in over && over.prs.size).toBe(201);
+  expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,headRefName,headRefOid,");
+  const parsed = parsePrs(JSON.stringify([{ number: 7, headRefName: "b", headRefOid: HEAD, title: "t" }, { number: 8, headRefName: "c", title: "u" }]));
+  expect(parsed.get(7)?.head).toBe(HEAD);
+  expect(parsed.get(8)?.head).toBeUndefined();
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
