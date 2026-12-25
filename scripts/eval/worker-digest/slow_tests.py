@@ -20,7 +20,6 @@ import sys
 import tempfile
 import time
 import zipfile
-import zlib
 from datetime import timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +57,10 @@ def say(text):
 
 
 class GitHubError(Exception):
+    pass
+
+
+class OutOfTime(Exception):
     pass
 
 
@@ -116,18 +119,19 @@ def fetch(a, art, top, limit, pattern):
     path = os.path.join(top, "%d.zip" % art["id"])
     with open(path, "wb") as fh:
         fh.write(gh(a, ["api", "repos/{owner}/{repo}/actions/artifacts/%d/zip" % art["id"]]))
-    lines = []
+    lines, left = [], limit
     try:
         with zipfile.ZipFile(path) as z:
             for name in sorted(z.namelist()):
                 if not re.fullmatch(pattern, name):
                     continue
                 with z.open(name) as fh:
-                    data = fh.read(limit + 1)
-                if len(data) > limit:
+                    data = fh.read(left + 1)
+                left -= len(data)
+                if left < 0:
                     return None
                 lines += data.decode("utf-8", "replace").split("\n")
-    except (zipfile.BadZipFile, zlib.error) as e:
+    except Exception as e:
         raise GitHubError("unreadable artifact: " + fr.excerpt(str(e)))
     return [ln for ln in lines if ln]
 
@@ -139,13 +143,15 @@ def merge(into, entry):
     into["runs"] = sorted(set(into.get("runs", [])) | set(entry.get("runs", [])))
 
 
-def read_pair(a, run_id, attempt, arts, names, top):
+def read_pair(a, run_id, attempt, arts, names, top, deadline):
     """name -> {suite|row: [slowest, limit], runs} of one attempt of one run."""
     found, ran = {}, {}
     for art in arts:
         m = ARTIFACT.fullmatch(art["name"])
         if not m or int(m.group(2)) != attempt or art.get("expired"):
             continue
+        if time.monotonic() >= deadline:
+            raise OutOfTime()
         lines = fetch(a, art, top, MAX_RECORD_BYTES, r"slow-tests\.tsv")
         if lines is None:
             say("run %d attempt %d: %s is over 64 KiB, refused" % (run_id, attempt, art["name"]))
@@ -163,7 +169,7 @@ def read_pair(a, run_id, attempt, arts, names, top):
             f = ln.split("\t")
             name = f[1].rpartition("/")[2] if len(f) == 4 else ""
             if (len(f) != 4 or f[0] not in UNITS or names.get(name) != [f[1]] or f[1] not in ran[shard]
-                    or not NUMBER.fullmatch(f[2]) or not NUMBER.fullmatch(f[3]) or int(f[2]) < int(f[3])):
+                    or not NUMBER.fullmatch(f[2]) or not NUMBER.fullmatch(f[3]) or int(f[2]) <= int(f[3])):
                 refused += 1
                 continue
             merge(found.setdefault(name, {}), {f[0]: [int(f[2]), int(f[3])], "runs": [run_id]})
@@ -237,7 +243,10 @@ def file_one(a, state, name, entry, today, project, jbin):
 
 
 def alert(a, verb, *args):
-    subprocess.run(["bash", ALERT, verb, "slow-tests"] + list(args), timeout=fr.JIRA_TIMEOUT, check=False)
+    try:
+        subprocess.run(["bash", ALERT, verb, "slow-tests"] + list(args), timeout=fr.JIRA_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        say("alert %s failed: %s" % (verb, fr.excerpt(str(e))))
 
 
 def collect(a, state):
@@ -258,12 +267,14 @@ def collect(a, state):
             attempts = [n for n in range(1, run["run_attempt"] + 1) if "%d/%d" % (run["id"], n) not in read]
             if not attempts:
                 continue
-            if time.monotonic() >= deadline:
+            try:
+                if time.monotonic() >= deadline:
+                    raise OutOfTime()
+                arts = pages(a, "repos/{owner}/{repo}/actions/runs/%d/artifacts?per_page=100" % run["id"], "artifacts")
+                got = [(n, read_pair(a, run["id"], n, arts, names, top, deadline)) for n in attempts]
+            except OutOfTime:
                 say("out of time, the rest of the runs waits for the next call")
                 break
-            try:
-                arts = pages(a, "repos/{owner}/{repo}/actions/runs/%d/artifacts?per_page=100" % run["id"], "artifacts")
-                got = [(n, read_pair(a, run["id"], n, arts, names, top)) for n in attempts]
             except (GitHubError, KeyError) as e:
                 say("run %d: %s" % (run["id"], e))
                 failed = True
@@ -307,15 +318,15 @@ def collect(a, state):
         else:
             unfiled.add(name)
             failed = True
+        for key, created, found in pairs:
+            if name in found and name not in unfiled:
+                part.setdefault(key, [created, []])[1].append(name)
         fr.save_state(a.state, state)
     if new_waiting:
         fr.notify(a, "chief", "slow-tests: %d slow test files wait for the next day, %d new tickets a day"
                   % (len(waiting), MAX_NEW))
     for key, created, found in pairs:
-        if found & unfiled:
-            if found - unfiled:
-                part[key] = [created, sorted(set(part.get(key, ["", []])[1]) | (found - unfiled))]
-        else:
+        if not found & unfiled:
             read[key] = created
             part.pop(key, None)
     return failed

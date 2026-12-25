@@ -155,11 +155,12 @@ rec 201 1 1 'other\tscripts/a/test-one.sh\t700\t600'
 rec 201 1 1 'suite\tscripts/a/test-one.sh\t700\nsuite\tscripts/a/test-two.sh'
 rec 201 1 1 'suite\tscripts/a/test-one.sh\t700\t600\r'
 rec 201 1 1 'suite\tscripts/a/test-one.sh\t0\t600'
+rec 201 1 1 'suite\tscripts/a/test-one.sh\t600\t600'
 for p in scripts/a/test-none.sh scripts/c/plain.sh scripts/a/test-twice.sh elsewhere/test-one.sh 'scripts/a/test-one.sh;id' scripts/a/test-one.sh scripts/a/test-two.sh; do man 201 1 "ran 0 $p"; done
 rec 201 2 1 "$(printf 'suite\\tscripts/a/test-three.sh\\t700\\t600\\n%.0s' $(seq 1 2000))"; man 201 2 'ran 0 scripts/a/test-three.sh'
 collect 2026-10-07; rc=$?
 check "nothing is filed" '[ "$rc" = 0 ] && [ "$(creates)" = 0 ]'
-check "the log counts the refused lines and the file over 64 KiB" 'grep -q "run 201 attempt 1: refused 12 lines" "$S/out.log" && grep -q "slow-tests-shard2-attempt1 is over 64 KiB" "$S/out.log"'
+check "the log counts the refused lines and the file over 64 KiB" 'grep -q "run 201 attempt 1: refused 13 lines" "$S/out.log" && grep -q "slow-tests-shard2-attempt1 is over 64 KiB" "$S/out.log"'
 check "the log carries none of the record text" '! grep -q "test-none\|;id\|extra" "$S/out.log"'
 check "the run is read" 'grep -q "201/1" "$S/state.json"'
 
