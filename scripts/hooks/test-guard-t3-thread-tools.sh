@@ -676,7 +676,7 @@ run "PR: the create refusal names the worker's open route" 2 'bash scripts/lanes
 run "PR: the create refusal links the PR with link_pull_request" 2 'link_pull_request with the PR' \
     "$(pr_call "$T" pull_request_create "$(pr_args pull_request_create)")"
 run "PR: the review refusal names gh pr review" 2 'gh pr review <pr>' "$(pr_call "$T" pull_request_review "$(pr_args pull_request_review)")"
-run "PR: the merge refusal sends a worker to its chief" 2 'send READY to your chief' "$(pr_call "$T" pull_request_merge "$(pr_args pull_request_merge)")"
+run "PR: the merge refusal sends a worker to its chief" 2 'report READY in your results' "$(pr_call "$T" pull_request_merge "$(pr_args pull_request_merge)")"
 run "PR: the merge refusal names the chief's merge-on-green.sh line" 2 'bash scripts/handover/merge-on-green.sh <pr> --go <GO file>' \
     "$(pr_call "$T" pull_request_merge "$(pr_args pull_request_merge)")"
 for t in pull_request_create pull_request_review pull_request_merge; do

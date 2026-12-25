@@ -130,7 +130,7 @@ Then link it here: link_pull_request with the PR's URL." t3-pr-route "" "${tool#
         refuse "$tool (rule t3-pr-route)" "T3's pull_request_merge merges without himmel's merge gates (review threads, green CI, the chief's
 GO for a worker, a trust-reviewed GO for a CI trust path); auto and stack merge at a later head
 or merge other PRs. Merge on the shell route:
-  a chief's worker:  do not merge; send READY to your chief, who merges your PR
+  a chief's worker:  do not merge; report READY in your results; your chief merges your PR
   a chief:           from the worktree root, bash scripts/handover/merge-on-green.sh <pr> --go <GO file>
   any other session: the operator merges (merge-on-green.sh needs ARMAUTOMERGE=1 and the chief profile's allow rule)" t3-pr-route "" "${tool#"$p"}" ;;
 esac

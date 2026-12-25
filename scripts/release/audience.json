@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "specs/designs/himmel-product-redesign-control-plane.md 5.17, where audience is recorded",
-  "description": "Audience of every file that is not a guard script: the last matching row wins and an unlisted file is internal. A guard script takes its audience from scripts/guardrails/guards.json. Globs: * within one path segment, ** across segments. The release build (A14) ships adopter files only; the I12 and I16 tests read the same rows.",
+  "description": "Audience of every file that is not a guard script: the last matching row wins and an unlisted file is internal. A guard script takes its audience from scripts/guardrails/guards.json. Globs: * within one path segment, ** across segments. The release build (A14) packs every tracked file except archive/; the I12 and I16 tests read the same rows.",
   "default": "internal",
   "rows": [
     {"glob":"README.md","audience":"adopter","why":"public entry point"},

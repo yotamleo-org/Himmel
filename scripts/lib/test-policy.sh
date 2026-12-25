@@ -24,8 +24,8 @@ check() {
     done
     echo "PASS $* -> $want"
 }
-printf '%s\n' '{"policy":{"guards":{"require-quiet-run":"off"}},"features":{"dark":true}}' > "$tmp/other/config.json" || exit 1
-check enforce guard require-quiet-run
+printf '%s\n' '{"policy":{"guards":{"guard-worker-wakeup":"enforce"}},"features":{"dark":true}}' > "$tmp/other/config.json" || exit 1
+check off guard guard-worker-wakeup
 check false feature dark
 printf '%s\n' '{"policy":{"guards":{"agy-manage-task-input":"enforce","guard-chief-dispatch":"warn"}}}' > "$cfg" || exit 1
 check enforce guard antigravity_orchestration
@@ -37,11 +37,11 @@ printf '%s\n' '{"policy":{"workflowGuards":{"chief_dispatch":false}}}' > "$tmp/o
 printf '%s\n' '{"policy":{"workflowGuards":{"chief_dispatch":true}}}' > "$cfg" || exit 1
 bash "$lib/workflow-guards.sh" enabled chief_dispatch || exit 1
 printf '%s\n' '{"features":{"dark":true}}' > "$tmp/other/config.json" || exit 1
-printf '%s\n' '{"policy":{"guards":{"block-read-secrets":"off","guard-t3-thread-tools":"warn","unknown":"off","require-quiet-run":"warn"},"limits":{"worktreeCeiling":0,"fleetCap":0,"subagentCaps":{"spawnDepth":1}}},"features":{"dark":true}}' > "$cfg" || exit 1
+printf '%s\n' '{"policy":{"guards":{"block-read-secrets":"off","guard-t3-thread-tools":"warn","unknown":"off","guard-worker-wakeup":"warn"},"limits":{"worktreeCeiling":0,"fleetCap":0,"subagentCaps":{"spawnDepth":1}}},"features":{"dark":true}}' > "$cfg" || exit 1
 check enforce guard block-read-secrets
 check enforce guard guard-t3-thread-tools
 check enforce guard unknown
-check warn guard require-quiet-run
+check warn guard guard-worker-wakeup
 check 0 limit worktreeCeiling
 check 4 limit fleetCap
 check 1 limit subagentCaps.spawnDepth
@@ -51,22 +51,22 @@ check true feature dark
     trap 'chmod 700 "$HOME/.himmel"' EXIT
     check true feature dark
 ) || exit 1
-printf 'policy.guards.require-quiet-run=enforce\n' > .himmel/project.conf || exit 1
-printf 'policy.guards.require-quiet-run=off\npolicy.limits.worktreeCeiling=30\npolicy.limits.fleetCap=8\n' > "$project" || exit 1
-check warn guard require-quiet-run
+printf 'policy.guards.guard-worker-wakeup=enforce\n' > .himmel/project.conf || exit 1
+printf 'policy.guards.guard-worker-wakeup=off\npolicy.limits.worktreeCeiling=30\npolicy.limits.fleetCap=8\n' > "$project" || exit 1
+check warn guard guard-worker-wakeup
 check 30 limit worktreeCeiling
 check 4 limit fleetCap
-printf 'policy.guards.require-quiet-run=enforce\npolicy.limits.fleetCap=2\n' > "$project" || exit 1
-check enforce guard require-quiet-run
+printf 'policy.guards.guard-worker-wakeup=enforce\npolicy.limits.fleetCap=2\n' > "$project" || exit 1
+check enforce guard guard-worker-wakeup
 check 2 limit fleetCap
 rm "$project" || exit 1
-printf '%s\n' '{"policy":{"limits":{"worktreeCeiling":"0","fleetCap":1.5},"guards":{"require-quiet-run":"bad"}},"features":{"dark":"true"}}' > "$cfg" || exit 1
-check enforce guard require-quiet-run
+printf '%s\n' '{"policy":{"limits":{"worktreeCeiling":"0","fleetCap":1.5},"guards":{"guard-worker-wakeup":"bad"}},"features":{"dark":"true"}}' > "$cfg" || exit 1
+check enforce guard guard-worker-wakeup
 check 100 limit worktreeCeiling
 check 4 limit fleetCap
 check false feature dark
 printf '{bad' > "$cfg" || exit 1
-check enforce guard require-quiet-run
+check enforce guard guard-worker-wakeup
 check false feature dark
 node --input-type=module - "$lib" "$HOME/.himmel" "$tmp/other" <<'JS' || exit 1
 import fs from 'node:fs';
@@ -116,11 +116,11 @@ assert.ok(swapped);
 JS
 rm "$cfg" || exit 1
 ln -s "$tmp/other/config.json" "$cfg" || exit 1
-check enforce guard require-quiet-run
+check enforce guard guard-worker-wakeup
 check false feature dark
 rm "$cfg"; rmdir "$HOME/.himmel" || exit 1
 ln -s "$tmp/other" "$HOME/.himmel" || exit 1
-check enforce guard require-quiet-run
+check enforce guard guard-worker-wakeup
 check false feature dark
 
 cd "$lib/../.." || exit 1
@@ -166,23 +166,23 @@ const cli = (...args) => spawnSync(process.execPath, [lib + '/policy.mjs', ...ar
 
 const docs = [
   {},
-  { policy: { guards: { 'require-quiet-run': 'off', 'block-read-secrets': 'off', 'guard-chief-dispatch': 'warn' } } },
-  { policy: { guards: { 'require-quiet-run': 'bad' }, workflowGuards: { chief_dispatch: true }, limits: { fleetCap: 9, worktreeCeiling: 0, subagentCaps: { spawnDepth: 1 } } }, features: { dark: true } },
+  { policy: { guards: { 'guard-worker-wakeup': 'off', 'block-read-secrets': 'off', 'guard-chief-dispatch': 'warn' } } },
+  { policy: { guards: { 'guard-worker-wakeup': 'bad' }, workflowGuards: { chief_dispatch: true }, limits: { fleetCap: 9, worktreeCeiling: 0, subagentCaps: { spawnDepth: 1 } } }, features: { dark: true } },
   { policy: { limits: { fleetCap: 1.5 } }, features: { dark: 'true' } },
 ];
-const guards = ['require-quiet-run', 'block-read-secrets', 'guard-chief-dispatch', 'chief_dispatch', 'subagent_park', 'unknown'];
+const guards = ['guard-worker-wakeup', 'block-read-secrets', 'guard-chief-dispatch', 'chief_dispatch', 'subagent_park', 'unknown'];
 for (const doc of docs) {
   writeFileSync(cfg, JSON.stringify(doc));
-  for (const conf of ['', 'policy.guards.require-quiet-run=enforce\npolicy.limits.fleetCap=2\n']) {
+  for (const conf of ['', 'policy.guards.guard-worker-wakeup=enforce\npolicy.limits.fleetCap=2\n']) {
     writeFileSync(project, conf);
     for (const id of guards) assert.equal(explain('guard', id).value, guardMode(id), id);
     for (const n of ['fleetCap', 'worktreeCeiling', 'subagentCaps.spawnDepth', 'criticTimeout']) assert.equal(explain('limit', n).value, policyLimit(n), n);
     for (const n of ['dark', 'nope']) assert.equal(explain('feature', n).value, policyFeature(n), n);
   }
 }
-writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'require-quiet-run': 'off' }, limits: { fleetCap: 9 } }, features: { dark: true } }));
+writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'guard-worker-wakeup': 'off' }, limits: { fleetCap: 9 } }, features: { dark: true } }));
 writeFileSync(project, '');
-assert.equal(explain('guard', 'require-quiet-run').layer, 'config.json:policy.guards');
+assert.equal(explain('guard', 'guard-worker-wakeup').layer, 'config.json:policy.guards');
 assert.equal(explain('limit', 'fleetCap').layer, 'config.json:policy.limits');
 assert.equal(explain('limit', 'worktreeCeiling').layer, 'registry-default');
 assert.equal(explain('feature', 'dark').layer, 'config.json:features');
@@ -191,12 +191,20 @@ assert.equal(explain('limit', 'fleetCap').layer, 'project.conf');
 assert.deepEqual(JSON.parse(cli('explain', 'limit', 'fleetCap').stdout), { value: 2, layer: 'project.conf' });
 console.log('PASS explain agrees with the evaluator');
 
+writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'read-clamp': 'warn' } } }));
+writeFileSync(project, '');
+assert.deepEqual(explain('guard', 'read-clamp'), { value: 'enforce', layer: 'error' });
+const narrowed = cli('validate', 'guard', 'read-clamp', '"warn"');
+assert.equal(narrowed.status, 1);
+assert.match(narrowed.stdout, /allowedModes \[enforce\]/);
+console.log('PASS a check that only enforces refuses warn, and a stored warn enforces');
+
 const code = (...args) => cli('validate', ...args).status;
 const bad = cli('validate', 'guard', 'block-read-secrets', '"off"');
 assert.equal(bad.status, 1);
 assert.match(bad.stdout + bad.stderr, /allowedModes/);
 assert.equal(code('guard', 'block-read-secrets', '"enforce"'), 0);
-assert.equal(code('guard', 'read-clamp', '"off"'), 0);
+assert.equal(code('guard', 'guard-worker-wakeup', '"off"'), 0);
 assert.equal(code('guard', 'no-such-id', '"off"'), 1);
 assert.equal(code('workflowGuard', 'subagent_park', 'true'), 0);
 assert.equal(code('workflowGuard', 'subagent_park', '"true"'), 1);
@@ -208,12 +216,12 @@ assert.equal(code('limit', 'no.such', '4'), 1);
 assert.equal(limitName('policy.limits.subagentCaps.spawnDepth'), 'subagentCaps.spawnDepth');
 console.log('PASS validate admits only what the evaluator reads');
 
-const block = { policy: { guards: { 'read-clamp': 'off', 'block-read-secrets': 'off' }, limits: { subagentCaps: { spawnDepth: 0 } } } };
+const block = { policy: { guards: { 'guard-worker-wakeup': 'off', 'block-read-secrets': 'off' }, limits: { subagentCaps: { spawnDepth: 0 } } } };
 const all = spawnSync(process.execPath, [lib + '/policy.mjs', 'validate-all'], { input: JSON.stringify(block), encoding: 'utf8' });
 assert.equal(all.status, 0, all.stderr);
 const rows = JSON.parse(all.stdout);
 assert.equal(rows.length, 3);
-assert.deepEqual(rows.map(r => r.ok), [['guard', 'read-clamp', '"off"'], ['guard', 'block-read-secrets', '"off"'], ['limit', 'subagentCaps.spawnDepth', '0']].map(a => code(...a) === 0));
+assert.deepEqual(rows.map(r => r.ok), [['guard', 'guard-worker-wakeup', '"off"'], ['guard', 'block-read-secrets', '"off"'], ['limit', 'subagentCaps.spawnDepth', '0']].map(a => code(...a) === 0));
 console.log('PASS validate-all matches the single-key calls');
 
 const flat = spawnSync(process.execPath, [lib + '/policy.mjs', 'validate-all'], { input: JSON.stringify({ policy: { limits: { 'subagentCaps.spawnDepth': 3 } } }), encoding: 'utf8' });

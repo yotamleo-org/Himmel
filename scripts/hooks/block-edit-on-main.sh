@@ -68,11 +68,11 @@ fi
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-edit-on-main.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
-    echo "block-edit-on-main: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
+    echo "block-edit-on-main: jq not on PATH — refusing to evaluate; install jq" >&2
     exit 2
 fi
 if ! command -v git >/dev/null 2>&1; then
-    echo "block-edit-on-main: git not on PATH — refusing to evaluate; install git or comment the hook in .claude/settings.json" >&2
+    echo "block-edit-on-main: git not on PATH — refusing to evaluate; install git" >&2
     exit 2
 fi
 
@@ -89,7 +89,7 @@ else
     elif command -v python >/dev/null 2>&1; then
         CANON_MODE="python"
     else
-        echo "block-edit-on-main: needs GNU realpath -m or python (3.x) — refusing to evaluate; install GNU coreutils (macOS: brew install coreutils && add gnubin to PATH) or comment the hook" >&2
+        echo "block-edit-on-main: needs GNU realpath -m or python (3.x) — refusing to evaluate; install GNU coreutils (macOS: brew install coreutils && add gnubin to PATH)" >&2
         exit 2
     fi
 fi
@@ -196,8 +196,6 @@ Bypass / single-writer opt-out behave the same as the on-main case:
 
     EDIT_ON_MAIN_OK=1 claude            # session bypass (set in the launching shell)
     touch "$repo_real/.single-writer"   # local, gitignored single-writer opt-in
-
-Or temporarily comment out the hook stanza in .claude/settings.json.
 EOF
     exit 2
 fi
@@ -227,8 +225,6 @@ Or, if this is a single-writer repo you always commit to main directly
     touch "$repo_real/.single-writer"
 
 (Local + gitignored — never committed, so it cannot weaken a shared clone.)
-
-Or temporarily comment out the hook stanza in .claude/settings.json.
 EOF
 exit 2
 done <<< "$targets"

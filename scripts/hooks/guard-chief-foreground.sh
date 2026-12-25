@@ -2,8 +2,8 @@
 # guard-chief-foreground.sh — PreToolUse hook (matcher "Bash"):
 # a CHIEF session must run a long chief-kit script with the Bash tool's
 # run_in_background: true, never in the foreground. A foreground run blocks the
-# chief turn for minutes and every worker's SendMessage (READY, MERGED, BLOCKED,
-# quote-backs) queues behind it. Prose ("run it in the background") drifted
+# chief turn for minutes and every worker message queues behind it. Prose
+# ("run it in the background") drifted
 # twice, so per root CLAUDE.md's "Adding a rule" it is a hook.
 #
 # TRIP CONDITION: HIMMEL_CONSOLE_DOC is set (a cheap first gate, before stdin is
@@ -220,8 +220,7 @@ esac
 
 deny_msg="You are a CHIEF session running a long chief-kit script (${hit}) in the foreground — DENIED.
 
-A foreground run blocks this chief turn for minutes, and every worker's SendMessage (READY, MERGED,
-BLOCKED, quote-backs) queues behind it.
+A foreground run blocks this chief turn for minutes, and every worker message queues behind it.
 
 Re-issue the SAME command with the Bash tool's run_in_background set to true:
   Bash(command: <the command you just tried>, run_in_background: true)
