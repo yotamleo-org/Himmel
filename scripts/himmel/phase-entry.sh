@@ -34,6 +34,7 @@ log_fault() {
     log="$dir/fallback.log"
     session=$(jq -r '.session_id // empty' < "$work/in" 2>/dev/null | tr -cd 'A-Za-z0-9._-' | cut -c 1-100)
     mkdir -p "$dir" || return 0
+    [ "$1" != pin ] || [ -z "$session" ] || ! awk -v s="session=$session" '$4 == "cause=pin" && $6 == s { f = 1 } END { exit !f }' "$log" 2>/dev/null || return 0
     printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
 }
 
@@ -53,10 +54,35 @@ share=$((10#$limit / 3))
 [ "$name" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
-placed=${HOME:-}/.himmel/phase/placed
-size=$(wc -c < "$bin" 2>/dev/null | tr -d ' ')
-mtime=$(stat -c %Y "$bin" 2>/dev/null || stat -f %m "$bin" 2>/dev/null)
-{ grep -qx "size=$size" "$placed" && grep -qx "mtime=$mtime" "$placed"; } 2>/dev/null || fall_back changed -
+pinned_ok() {
+    local session dir pin blob now want got note
+    session=$(jq -r '.session_id // empty' < "$work/in")
+    case "$session" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+    dir=${HOME:-}/.claude/himmel/hook-integrity
+    pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
+    blob=$(git hash-object --no-filters -- "$pin") || return 1
+    [ "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$dir/$session.json")" = "$blob" ] || return 1
+    now=$(stat -L -c '%s %i %y %z' "$bin" 2>/dev/null || stat -L -f '%z %i %Fm %Fc' "$bin") || return 1
+    note=$dir/$session.phase-pin
+    if [ -e "$note" ]; then
+        [ "$(cat "$note")" = "$blob $now" ] # read-sink-ok: this script's own note
+        return
+    fi
+    want=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$pin")
+    if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$bin"); else got=$(shasum -a 256 < "$bin"); fi
+    [ -n "$want" ] && [ "${got%% *}" = "$want" ] || return 1
+    printf '%s\n' "$blob $now" > "$work/note" && mv -f "$work/note" "$note" # prim-ok: the entry runs on machines with no shared lib loaded
+}
+
+case "$event" in
+    PreToolUse|PermissionRequest|UserPromptSubmit)
+        pinned_ok 2>/dev/null || fall_back pin - ;;
+    *)
+        placed=${HOME:-}/.himmel/phase/placed
+        size=$(wc -c < "$bin" 2>/dev/null | tr -d ' ')
+        mtime=$(stat -c %Y "$bin" 2>/dev/null || stat -f %m "$bin" 2>/dev/null)
+        { grep -qx "size=$size" "$placed" && grep -qx "mtime=$mtime" "$placed"; } 2>/dev/null || fall_back changed - ;;
+esac
 
 count_answer() {
     mkdir -p "${HOME:-}/.himmel/log" && printf 'entry=%s\n' "$name" >> "${HOME:-}/.himmel/log/answered.log"

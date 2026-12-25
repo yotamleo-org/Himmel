@@ -62,6 +62,8 @@ printf 'entry=group-a\nentry=group-a\n' >> "$HOME/.himmel/log/answered.log"
 printf 'time=t entry=group-a event=Stop cause=time status=137 session=s\ntime=t entry=group-b event=Stop cause=status status=44 session=s\n' > "$HOME/.himmel/log/fallback.log"
 check "count: calls through Go and fallbacks by cause, per entry" "$(bash -p "$CMD" count)" "group-a: 3 through Go, 1 fallbacks (time 1)
 group-b: 0 through Go, 1 fallbacks (status 1)"
+printf 'time=t entry=shell-chain event=PreToolUse cause=pin status=- session=s\n' > "$HOME/.himmel/log/fallback.log"
+check "count: sessions behind the pin stand apart from fallbacks" "$(bash -p "$CMD" count | grep '^shell-chain')" "shell-chain: 0 through Go, 0 fallbacks, 1 sessions behind the pin"
 rm -f "$HOME/.himmel/log/answered.log" "$HOME/.himmel/log/fallback.log"
 check "count with no calls" "$(bash -p "$CMD" count)" "no calls yet"
 
@@ -77,6 +79,30 @@ check "off: the record is gone" "$([ -e "$RECORD" ] && echo yes || echo no)" "no
 check "after off: today's command runs" "$(today_runs)" "today"
 cmd off
 check "off twice: exit 0" "$rc" "0"
+
+co="$tmp/checkout"; chain="$co/scripts/himmel/phase/shell-chain"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
+mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib"
+cp "$CMD" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
+printf '{}\n' > "$chain.json"
+pin() { bash -p "$co/scripts/himmel/phase-program.sh" pin "$@" > /dev/null 2>&1; rc=$?; }
+pin "$built" shell-chain
+check "pin with no list of checks: refused" "$rc" "1"
+check "pin with no list of checks: no pin file" "$([ -e "$PIN" ] && echo yes || echo no)" "no"
+printf 'a.sh\n' > "$chain.checks"
+pin "$built" ../shell-chain
+check "pin with a name that is a path: usage" "$rc" "2"
+pin "$built" shell-chain
+check "pin: exit 0" "$rc" "0"
+check "pin: the four digests in order" "$(cat "$PIN" 2>/dev/null)" "PHASE_PIN_PROGRAM=$digest
+PHASE_PIN_INDEX=$(sha_of "$chain.json")
+PHASE_PIN_CHECKS=$(sha_of "$chain.checks")
+PHASE_PIN_WRAPPER=$(sha_of "$co/scripts/himmel/phase-entry.sh")"
+cmd on "$built" "$digest"
+mkdir -p "$HOME/.claude/himmel/hook-integrity"
+printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$HOME/.claude/himmel/hook-integrity/s-1.json"
+check "a written pin file lets the wrapper start the program before a call" \
+    "$(printf '{"session_id":"s-1"}' | CLAUDE_PROJECT_DIR="$co" bash -p "$co/scripts/himmel/phase-entry.sh" PreToolUse shell-chain 180 'echo today' 2>&1)" ""
+cmd off
 
 cmd
 check "no verb: usage" "$rc" "2"

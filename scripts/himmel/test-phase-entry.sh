@@ -56,6 +56,18 @@ esac
 FAKE
     chmod 755 "$BIN"
     record_placing
+    pin_program
+}
+RECORDS="$HOME/.claude/himmel/hook-integrity"
+PIN="$CLAUDE_PROJECT_DIR/scripts/hooks/lib/phase-pin.sh"
+NOTE="$RECORDS/s-1.phase-pin"
+sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
+record_session() { printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$RECORDS/s-1.json"; }
+pin_program() {
+    mkdir -p "${PIN%/*}" "$RECORDS"
+    printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$BIN")" > "$PIN"
+    record_session
+    rm -f "$NOTE"
 }
 record_placing() {
     printf 'size=%s\nmtime=%s\n' "$(wc -c < "$BIN" | tr -d ' ')" "$(stat -c %Y "$BIN" 2>/dev/null || stat -f %m "$BIN")" > "$HOME/.himmel/phase/placed"
@@ -138,6 +150,45 @@ run allow PostToolUse
 today_ran "program changed after its placing"
 check "changed program: the log says so" "$(grep -c ' cause=changed ' "$LOG" 2>/dev/null)" "1"
 check "changed program: it is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+install_fake
+
+pinned_out() {
+    today_ran "$1"
+    check "$1: the program is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+    check "$1: the log says so" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
+}
+install_fake
+rm -f "$RECORDS/s-1.json"
+run allow PreToolUse
+pinned_out "before a call, no session record"
+run allow PostToolUse
+today_not_run "after a call the pin is not asked"
+printf '{"pins":{}}' > "$RECORDS/s-1.json"
+run allow PreToolUse
+pinned_out "no entry for the pin file in the session record"
+record_session
+printf 'PHASE_PIN_INDEX=0\n' >> "$PIN"
+run allow PreToolUse
+pinned_out "pin file changed after the session record"
+pin_program
+printf '# other\n' >> "$BIN"
+run allow PreToolUse
+pinned_out "program that is not the pinned one"
+
+install_fake
+run allow PreToolUse
+today_not_run "first call of the pinned program"
+run allow PreToolUse
+today_not_run "a later call of the same program"
+sleep 0.1
+chmod 755 "$BIN"
+run allow PreToolUse
+pinned_out "program touched after the session's first call"
+
+install_fake
+rm -f "$RECORDS/s-1.json" "$LOG"
+for _ in 1 2; do printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 9 'true' > /dev/null 2>&1; done
+check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG" 2>/dev/null)" "1"
 install_fake
 
 started=$SECONDS
