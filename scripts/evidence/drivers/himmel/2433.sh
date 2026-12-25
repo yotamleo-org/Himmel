@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: upstream-watch.sh resolves the handover registry bucket and writes the delta report on a node-free PATH using jq and stat
 # verify: fix
-# mutate: scripts/upstreams/upstream-watch.sh::target_norm="$HIMMEL_ROOT_FOR_BUCKET"
+# mutate: scripts/upstreams/upstream-watch.sh::entry_id="$(path_ident "$entry_path" || true)"
 # not-shown: live GitHub API (https://cli.github.com/manual/gh_api) and Telegram bridge; gh, curl and bun are local stubs and PATH excludes node
 # shellcheck disable=SC2016
 set -u

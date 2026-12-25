@@ -102,24 +102,47 @@ forward_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check - >/dev/null 2>&1
 }
 
-patch_id_reverted() {
+commit_still_live() {
     local sha="$1" inv_pid="$2"
     shift 2
-    [ -n "$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" ] && return 0
+    local diff_file="$work_dir/csl.diff" del_file="$work_dir/csl.del" add_file="$work_dir/csl.add"
+    local added_n=0 deleted_n=0 blamed_n=0 f n
+    [ -n "$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" ] && return 1
     if [ -n "$inv_pid" ] && git --literal-pathspecs log --no-merges -p "${sha}..${BASE}" -- "$@" 2>/dev/null \
         | git patch-id --verbatim 2>/dev/null \
         | awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}'; then
+        return 1
+    fi
+    git --literal-pathspecs show --format= -p -U0 "$sha" -- "$@" > "$diff_file" 2>/dev/null || return 1
+    added_n="$(awk '/^\+/ && !/^\+\+\+ / {c++} END {print c+0}' "$diff_file")"
+    deleted_n="$(awk '/^-/ && !/^--- / {c++} END {print c+0}' "$diff_file")"
+    if [ "$added_n" -eq 0 ] && [ "$deleted_n" -eq 0 ]; then
+        [ -z "$(git --literal-pathspecs diff "${sha}..${BASE}" -- "$@" 2>/dev/null)" ] || return 1
         return 0
     fi
-    if git rev-parse --verify -q "${sha}^" >/dev/null 2>&1 \
-        && [ -z "$(git --literal-pathspecs diff "${sha}^..${BASE}" -- "$@" 2>/dev/null)" ]; then
-        return 0
+    if [ "$added_n" -gt 0 ]; then
+        for f in "$@"; do
+            git cat-file -e "${BASE}:${f}" 2>/dev/null || continue
+            n="$(git --literal-pathspecs blame --line-porcelain "$BASE" -- "$f" 2>/dev/null | grep -c "^${sha} " || true)"
+            blamed_n=$((blamed_n + n))
+        done
+        [ "$blamed_n" -eq "$added_n" ] || return 1
     fi
-    return 1
+    if [ "$deleted_n" -gt 0 ]; then
+        awk '/^-/ && !/^--- / {print substr($0, 2)}' "$diff_file" > "$del_file"
+        {
+            git --literal-pathspecs diff -U0 "${sha}..${BASE}" -- "$@" 2>/dev/null
+            git --literal-pathspecs log --no-merges -p -U0 "${sha}..${BASE}" -- "$@" 2>/dev/null
+        } | awk '/^\+/ && !/^\+\+\+ / {print substr($0, 2)}' > "$add_file"
+        if [ -s "$add_file" ] && awk 'NR==FNR {d[$0]=1; next} ($0 in d) {found=1; exit} END {exit !found}' "$del_file" "$add_file"; then
+            return 1
+        fi
+    fi
+    return 0
 }
 
 patch_id_landed() {
-    local branch="$1" mb f branch_pid inv_pid k pr_num h h_mb all_ok has_commit c cpid cinv match_sha match_pr pr_pid
+    local branch="$1" mb f branch_pid inv_pid all_ok has_commit c cpid cinv match_sha
     local -a files=() c_files=()
     PATCH_ID_EVIDENCE=""
     mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || return 1
@@ -129,34 +152,17 @@ patch_id_landed() {
     done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
     [ "${#files[@]}" -gt 0 ] || return 1
 
-    local main_pids="$work_dir/main_pids" pr_pids="$work_dir/pr_pids"
-    : > "$main_pids"; : > "$pr_pids"
+    local main_pids="$work_dir/main_pids"
+    : > "$main_pids"
     git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
-    if [ "$FORGE_OK" = 1 ] && [ "${#MH_OID[@]}" -gt 0 ]; then
-        for k in "${!MH_OID[@]}"; do
-            h="${MH_OID[$k]}"; pr_num="${MH_NUM[$k]}"
-            [ -n "$(git --literal-pathspecs log -1 --format=%H "${BASE}..${h}" -- "${files[@]}" 2>/dev/null)" ] || continue
-            h_mb="$(git merge-base "$BASE" "$h" 2>/dev/null)" || continue
-            git --literal-pathspecs diff --numstat "${h_mb}..${h}" -- "${files[@]}" 2>/dev/null | grep -q $'^-\t-\t' && continue
-            pr_pid="$(git --literal-pathspecs diff "${h_mb}..${h}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-            [ -n "$pr_pid" ] && printf '%s %s\n' "$pr_pid" "$pr_num" >> "$pr_pids"
-        done
-    fi
 
     branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
     inv_pid="$(git diff "${branch}..${mb}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
     if [ -n "$branch_pid" ]; then
         match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && ! patch_id_reverted "$match_sha" "$inv_pid" "${files[@]}"; then
+        if [ -n "$match_sha" ] && commit_still_live "$match_sha" "$inv_pid" "${files[@]}"; then
             PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE"
             return 0
-        fi
-        match_pr="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$pr_pids")"
-        if [ -n "$match_pr" ]; then
-            if [ -z "$inv_pid" ] || ! awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}' "$main_pids"; then
-                PATCH_ID_EVIDENCE="patch-id matches merged PR #${match_pr}"
-                return 0
-            fi
         fi
     fi
 
@@ -175,7 +181,7 @@ patch_id_landed() {
         done < <(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r --root -z "$c" 2>/dev/null)
         cinv="$(git diff "${c}" "${c}^" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
         match_sha="$(awk -v p="$cpid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && [ "${#c_files[@]}" -gt 0 ] && ! patch_id_reverted "$match_sha" "$cinv" "${c_files[@]}"; then
+        if [ -n "$match_sha" ] && [ "${#c_files[@]}" -gt 0 ] && commit_still_live "$match_sha" "$cinv" "${c_files[@]}"; then
             continue
         fi
         all_ok=0; break

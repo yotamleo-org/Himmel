@@ -13,6 +13,7 @@
 #
 # bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
+unset TEST_HIMMEL_ROOT
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WATCH="$SCRIPT_DIR/upstream-watch.sh"
@@ -77,6 +78,7 @@ make_fake_gh() {
   cat > "$f" <<'FAKE'
 #!/usr/bin/env bash
 set -uo pipefail
+unset TEST_HIMMEL_ROOT
 state="$(cd "$(dirname "$0")" && pwd)"
 world="$state/world.json"
 echo "$*" >> "$state/calls"
@@ -292,7 +294,7 @@ run_watch() {
   local state="$1"; shift
   UPSTREAM_WATCH_GH="$state/gh" \
     UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-    UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
+    UPSTREAM_WATCH_HIMMEL_ROOT="${TEST_HIMMEL_ROOT:-$state/empty-root}" \
     HANDOVER_DIR="$state/handover" \
     HANDOVER_REGISTRY="$state/registry.json" \
     HOME="$state/home" \
@@ -697,7 +699,7 @@ if [ -n "$missing_tool" ]; then
 else
   out=$(UPSTREAM_WATCH_GH="$state/gh" \
       UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-      UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
       HOME="$state/home" \
@@ -734,7 +736,7 @@ if [ -n "$jq_missing" ]; then
 else
   out=$(UPSTREAM_WATCH_GH="$state/gh" \
       UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-      UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
       PATH="$jq_free_bin" \
@@ -751,7 +753,7 @@ before=$(cat "$state/himmel-state/last_seen.json")
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 out=$(UPSTREAM_WATCH_GH="$state/gh" \
     UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-    UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
+    UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
     HANDOVER_DIR="$state/nonexistent-handover-dir" \
     bash "$WATCH" 2>&1); rc=$?
 assert_eq 2 "$rc" "report-write failure: exit code"
@@ -900,9 +902,22 @@ base_world > "$state/world.json"
 nl_root="$state/dir"$'\n'"line2"
 mkdir -p "$nl_root"
 jq -n --arg root "$nl_root" '{repos: {"himmel": {path: $root, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
-out=$(UPSTREAM_WATCH_HIMMEL_ROOT="$nl_root" run_watch "$state" 2>&1); rc=$?
+out=$(TEST_HIMMEL_ROOT="$nl_root" run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "newline path: completes with exit 10"
 if [ -f "$(report_path "$state")" ]; then pass "newline path: report written"; else fail "newline path: report missing"; fi
+
+echo "== test: NUL byte in registry path is rejected as malformed, never splits fields =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+jq -n --arg p "$state/empty-root" '{repos: {"himmel": {path: ($p + "\u0000other-user"), user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "NUL in registry path: rejected with exit 2"
+assert_has "$out" "NUL" "NUL in registry path: diagnostic names NUL"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "NUL in registry path: state untouched"
+if [ -d "$state/handover/other-user" ]; then fail "NUL in registry path: routed under split user"; else pass "NUL in registry path: no split-field report written"; fi
 
 echo "== test: registry bucket_name '..' is rejected as an unsafe path component =="
 state=$(new_scratch)

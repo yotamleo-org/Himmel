@@ -598,7 +598,11 @@ if jq -s -j '
             | ($v.path // "" | tostring) as $p
             | ($v.user // "" | tostring) as $u
             | (if ($v.bucket_name // "") == "" then $k else ($v.bucket_name | tostring) end) as $b
-            | "ok\u0000\($p)\u0000\($u)\u0000\($b)\u0000"
+            | if (($p | contains("\u0000")) or ($u | contains("\u0000")) or ($b | contains("\u0000"))) then
+                "err\u0000registry entry \(.key | tojson) contains NUL byte\u0000\u0000\u0000"
+              else
+                "ok\u0000\($p)\u0000\($u)\u0000\($b)\u0000"
+              end
           end
         end
       end
