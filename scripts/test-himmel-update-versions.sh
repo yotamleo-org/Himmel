@@ -138,6 +138,7 @@ mkdir -p "$TMP/shim"
 cat > "$TMP/shim/npm" <<EOF
 #!/bin/sh
 if [ "\$1" = view ] && [ "\$2" = "@openai/codex" ]; then echo "\${STUB_CODEX_LATEST:-0.163.0}"; exit 0; fi
+if [ "\$1" = view ] && [ "\$2" = "@anthropic-ai/claude-code" ]; then echo "\${STUB_CLAUDE_LATEST:-0.0.1}"; exit 0; fi
 [ -n "$REAL_NPM" ] && exec "$REAL_NPM" "\$@"
 exit 127
 EOF
@@ -408,6 +409,16 @@ rc=0; out=$(CODEX_BIN="$TMP/no-such-codex" LUNA_VAULT_PATH="$TMP/vault" run_upda
 assert_eq "codex absent: rc 0" "0" "$rc"
 assert_contains "codex absent: row reports not on PATH" "^ *codex  *n/a .*not on PATH" "$out"
 assert_not_contains "codex absent: nothing behind" "  behind " "$out"
+
+echo "Test 9: the claude row follows the reported latest version"
+printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' > "$TMP/shim/claude-999"
+chmod +x "$TMP/shim/claude-999"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.1 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude stale: rc 1" "1" "$rc"
+assert_contains "claude stale: row behind installed vs latest" "^ *claude  *behind  *999\\.0\\.0  *999\\.0\\.1" "$out"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.0 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude current: rc 0" "0" "$rc"
+assert_contains "claude current: row current" "^ *claude  *current  *999\\.0\\.0" "$out"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
