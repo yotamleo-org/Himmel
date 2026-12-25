@@ -48,9 +48,13 @@ function seedRunRows(dbPath: string, runs: { id: string; state: string; data: Re
   try {
     transact(db, (tx: any) => {
       for (const r of runs) {
-        tx.append({
+        const opened = tx.append({
           kind: "row.open", subject: r.id, actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
-          source_key: `row-${r.id}-0-open`, body: { id: r.id, type: "run", state: r.state, data: r.data },
+          source_key: `row-${r.id}-0-open`, body: { id: r.id, type: "run", data: r.data },
+        });
+        tx.append({
+          kind: "row.set", subject: r.id, actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+          source_key: `row-${r.id}-${opened.id}-${r.state}`, body: { id: r.id, prev: opened.id, state: r.state },
         });
       }
     }, { rows: true });

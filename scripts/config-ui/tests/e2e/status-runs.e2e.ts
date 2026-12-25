@@ -28,11 +28,11 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
       const db = openWriter(seeded.dbPath);
       try {
         transact(db, (tx: any) => {
-          tx.append({
+          const r1 = tx.append({
             kind: "row.open", subject: "r-901", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
             source_key: "row-r-901-0-open",
             body: {
-              id: "r-901", type: "run", state: "green",
+              id: "r-901", type: "run",
               data: {
                 run_id: "run-clean", ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1",
                 started: "2026-12-25T11:00:00.000Z", ended: "2026-12-25T11:02:00.000Z", rc: 0,
@@ -42,10 +42,15 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
             },
           });
           tx.append({
+            kind: "row.set", subject: "r-901", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: `row-r-901-${r1.id}-green`,
+            body: { id: "r-901", prev: r1.id, state: "green" },
+          });
+          const r2 = tx.append({
             kind: "row.open", subject: "r-902", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
             source_key: "row-r-902-0-open",
             body: {
-              id: "r-902", type: "run", state: "red",
+              id: "r-902", type: "run",
               data: {
                 run_id: "run-dirty-red", ticket: "PROJ-1", commit: SHA_B, dirty: true, place: "vm-2",
                 started: "2026-12-25T10:00:00.000Z", ended: "2026-12-25T10:03:00.000Z", rc: 1,
@@ -53,6 +58,11 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
                 sha256: LOG_SUM, for: "builder: red trial",
               },
             },
+          });
+          tx.append({
+            kind: "row.set", subject: "r-902", actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
+            source_key: `row-r-902-${r2.id}-red`,
+            body: { id: "r-902", prev: r2.id, state: "red" },
           });
         }, { rows: true });
       } finally { db.close(); }
