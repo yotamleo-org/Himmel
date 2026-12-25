@@ -41,6 +41,7 @@ SH
 chmod +x "$w/quiet" "$w/sleeps" "$w/ends"
 
 bad=0
+exec 2>/dev/null
 stop_at() {
     local moment="$1" codex="$2" pid rc i=0 state=ended open
     export EV="$w/$moment"
