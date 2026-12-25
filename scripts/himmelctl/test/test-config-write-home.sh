@@ -83,13 +83,17 @@ else
     bad "a named settings path was not given as named (rc=$rc)"
 fi
 
-loose="$(grep -lE '(configPath|policyConfigPath)\(\)' "$repo"/scripts/evidence/drivers/*/*.sh 2>/dev/null | while IFS= read -r f; do
-    grep -q 'HIMMEL_LUNA_CONFIG_PATH' "$f" || printf '%s\n' "${f#"$repo"/}"
-done)"
-if [ -z "$loose" ]; then
-    ok "no proof script asks for the settings path without naming one"
+asks=0 unread=0 loose=""
+for f in "$repo"/scripts/evidence/drivers/*/*.sh; do
+    [ -r "$f" ] || { unread=$((unread + 1)); continue; }
+    grep -qE '(configPath|policyConfigPath)\(\)' "$f" || continue
+    asks=$((asks + 1))
+    grep -qE 'HIMMEL_LUNA_CONFIG_PATH|FAKE_ACCOUNT_HOME' "$f" || loose="$loose ${f#"$repo"/}"
+done
+if [ "$unread" -eq 0 ] && [ "$asks" -gt 0 ] && [ -z "$loose" ]; then
+    ok "text scan: a proof script that asks for the settings path names one or makes up the account"
 else
-    bad "proof scripts ask for the account's settings path without naming one: $loose"
+    bad "text scan of proof scripts (unread=$unread asks=$asks):$loose"
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
