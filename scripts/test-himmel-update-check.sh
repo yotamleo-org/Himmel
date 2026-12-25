@@ -40,6 +40,17 @@ export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
 export CLAUDE_BIN="$TMP/suite-no-claude" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/suite-no-claude"
 mkdir -p "$HOME/.claude"
+REAL_NPM="$(command -v npm 2>/dev/null || true)"
+if [ -n "$REAL_NPM" ]; then
+    mkdir -p "$TMP/npm-shim"
+    cat > "$TMP/npm-shim/npm" <<NPM
+#!/bin/sh
+[ "\$1" = view ] && exit 1
+exec "$REAL_NPM" "\$@"
+NPM
+    chmod +x "$TMP/npm-shim/npm"
+    export PATH="$TMP/npm-shim:$PATH"
+fi
 
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
