@@ -22,6 +22,7 @@
 CLAUDE_MIN_VERSION="${CLAUDE_MIN_VERSION:-2.1.280}"
 CHAIN_MIN_CLAUDE="2.1.295"
 CHAIN_MIN_CODEX="0.173.0"
+CHAIN_SCRIPTS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)"
 
 claude_version_bare() {
     printf '%s\n' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1 || true
@@ -97,8 +98,8 @@ chain_floor_message() {
         printf 'The version of %s cannot be read, and himmel-ops needs %s or newer. Run: %s --version. Repair or reinstall it, then %s.\n' "$name" "$min" "$1" "$again"
         return 0
     fi
-    printf '%s %s is too old for himmel-ops, which needs %s or newer: an older one runs a shell command even when its guards crash. Run: bash scripts/himmel-update.sh --only clis, then %s.\n' \
-        "$name" "$CHAIN_FLOOR_SEEN" "$min" "$again"
+    printf '%s %s is too old for himmel-ops, which needs %s or newer: an older one runs a shell command even when its guards crash. Run: bash %q --only clis, then %s.\n' \
+        "$name" "$CHAIN_FLOOR_SEEN" "$min" "$CHAIN_SCRIPTS_DIR/himmel-update.sh" "$again"
 }
 
 chain_floor_install_gate() {

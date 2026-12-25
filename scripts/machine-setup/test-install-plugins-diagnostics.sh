@@ -65,7 +65,7 @@ SETTINGS="$TMP/settings-not-created.json"
 jq '.enabledPlugins = {"himmel-ops@himmel": true, "foo@mp": true}' "$TMP/template.json" > "$TMP/template-ops.json"
 for v in 2.1.294 "" 2.1.295; do
   : > "$TMP/calls"; rc0=0
-  out0=$(HOME="$TMP/floor-home" CLAUDE_CONFIG_DIR="$TMP/floor-home/.claude" \
+  out0=$(cd "$TMP" && HOME="$TMP/floor-home" CLAUDE_CONFIG_DIR="$TMP/floor-home/.claude" \
          PATH="$STUB_DIR:$PATH" STUB_VERSION="$v" STUB_CALLS="$TMP/calls" STUB_PRESENT="foo@mp himmel-ops@himmel" \
          bash "$SUT" --scope user --template "$TMP/template-ops.json" --settings "$SETTINGS" 2>&1) || rc0=$?
   if [ "$v" = 2.1.295 ]; then
@@ -76,6 +76,10 @@ for v in 2.1.294 "" 2.1.295; do
     [ ! -e "$HIMMEL_PROVENANCE_DIR" ] && [ ! -e "$TMP/floor-home" ] || fail "Claude Code $v: a refused run wrote files"
     grepq "$out0" "${v:-cannot be read}.*2.1.295.*run the same install command again" || fail "Claude Code $v: text: $out0"
     if grepq "$out0" "retry: claude plugin install"; then fail "Claude Code $v: a retry line cannot help"; fi
+  fi
+  if [ "$v" = 2.1.294 ]; then
+    named="${out0#*Run: bash }"; named="${named%% --only clis*}"
+    (cd "$TMP" && eval "[ -f $named ]") || fail "Claude Code $v: the named updater is not there from another folder: $named"
   fi
 done
 

@@ -73,6 +73,8 @@ for v in "gate-old:2.1.294 (Claude Code)" "gate-junk:no version"; do
     gate_at "${v%%:*}" "${v#*:}" 0
     check "install gate, real run, ${v#*:}: exit 1" "$rc" "1"
 done
+gate_at gate-exact "2.1.295 (Claude Code)" 0
+check "install gate, exactly the floor: exit 0" "$rc" "0"
 msg="$(claude_floor_message 2.1.200)"
 case "$msg" in *2.1.200*"$CLAUDE_MIN_VERSION"*"claude update"*) echo "ok - message names versions and the remedy" ;; *) echo "FAIL - message: [$msg]"; fails=$((fails+1)) ;; esac
 
