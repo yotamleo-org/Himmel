@@ -163,7 +163,9 @@ release is declared (`jira release state <R>` prints a status other than
   `jira release withdraw` and file a new one from where the ticket is now;
   `--chief-reason` works only on that new request, and places the ticket when Jira
   shows no version besides the two the request names. A request into a version
-  that is not current still stays open while Jira shows that version alone. A version-repair request
+  that is not current still stays open while Jira shows that version alone, unless
+  a standing operator ruling already placed the ticket there and none holds it in
+  the old version; then the run closes it and cites that ruling. A version-repair request
   is set aside as held and leaves the queue, and any other request stays claimed. A held repair
   shows in the repair's held list until an operator record answers it or the
   key's Fix Version changes again, and then a repair run withdraws it; you can

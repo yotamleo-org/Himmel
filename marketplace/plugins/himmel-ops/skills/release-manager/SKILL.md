@@ -49,8 +49,10 @@ description: Rule version intake, reversion, discharge; status, burn-down, READY
 > ticket is now; `--chief-reason` works only on that new request. It places the
 > ticket when Jira shows no version besides the two the request names, also when it
 > shows neither of them. A request into a version that is not current still stays
-> open while Jira shows that version alone. It does not work while an operator ruling stands on either
-> version; then only a newer operator record moves the ticket. Only the operator
+> open while Jira shows that version alone, unless a standing operator ruling
+> already placed the ticket there and none holds it in the old version; then the
+> run closes it and cites that ruling. `--chief-reason` does not work while an
+> operator ruling stands on either version; then only a newer operator record moves the ticket. Only the operator
 > moves a key out. A DISCHARGE is
 > accepted for a resolved ticket. A ruling made on the operator's authority
 > stands until a newer operator record (`door:operator-standing:<R-id>`).
