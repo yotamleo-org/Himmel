@@ -46,7 +46,7 @@ grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-
 numbers="$(printf '%s\n%s\n' "$texts" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
 listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"
 printf '%s\n' "$numbers" | grep -qxF -e "$listed"
-
+[ "$?" = 1 ] || refuse "never-boat this-change-may-not-go-there"
 
 default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
@@ -94,7 +94,6 @@ boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup
 
 boat exec "$id" --json --timeout 600 -- "$command_text" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
 
-bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool" >&2
 boat info "$id" --json </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
 boat history "$id" --limit 20 --json </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
 command_id="$(jq -r --arg c "$command_text" '[.commands[] | select(.command == $c)][0].commandId // empty' "$out/history.json")" && [[ $command_id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "boat-unproven no-command-record"
