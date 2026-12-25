@@ -847,9 +847,10 @@ def _(w):
     path.write_text(claim + old * 4001 + sent)
     w.look("--wake")
     check("a send of unknown end is still remembered after the cut", 1, path.read_text().count("unsure"))
-    path.write_text("{\n" + old * 4001 + sent)
+    damaged = "{\n" + old * 4001 + sent
+    path.write_text(damaged)
     w.look("--wake")
-    check("a damaged line stops the look before the record is cut", (3, 4003), (w.rc, len(path.read_text().splitlines())))
+    check("a damaged line stops the look before the record is cut", (3, True), (w.rc, path.read_text() == damaged))
 
 
 @case("arguments")
