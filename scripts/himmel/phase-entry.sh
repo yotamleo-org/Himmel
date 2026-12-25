@@ -191,17 +191,15 @@ sha_of() {
     printf '%s' "${got%% *}"
 }
 
-kept_sums() {
-    local note=$1 index=$2 check='' blob=''
+check_sums() {
+    local index=$1 check='' blob=''
     sums=''
-    if [ -n "$note" ] && IFS= read -r sums 2>/dev/null < "$note"; then return 0; fi
     IFS= read -r check 2>/dev/null < "$entry.checks" || [ -n "$check" ] || return 1
     case "$check" in ''|*/*) return 1 ;; esac
     blob=$(git hash-object --no-filters -- "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/$check") || return 1
     [ -n "$index" ] || index=$(sha_of "$entry.json")
     [ -n "$index" ] || return 1
     sums="$index $blob"
-    [ -z "$note" ] || { printf '%s\n' "$sums" > "$work/sums" && mv -f "$work/sums" "$note"; } # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 one_check() {
@@ -222,7 +220,7 @@ pinned_ok() {
     want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
-    [ -z "$listed" ] || { kept_sums "$dir/$session.phase-check.$name" "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
+    [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
     if [ -e "$note" ]; then
@@ -247,13 +245,9 @@ prepare() {
 }
 
 listed_after_a_call() {
-    local pattern='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,100})"' note='' program='' line
-    if [[ $(< "$work/in") =~ $pattern ]]; then
-        note=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
-        { [ -d "$note" ] || mkdir -p "$note"; } && note=$note/${BASH_REMATCH[1]}.phase-check.$name || note=''
-    fi
+    local program='' line
     while IFS= read -r line; do case "$line" in sha256=*) program=${line#sha256=} ;; esac; done < "${HOME:-}/.himmel/phase/placed"
-    kept_sums "$note" '' && [ "$listed" = "$program $sums" ]
+    check_sums '' && [ "$listed" = "$program $sums" ]
 }
 
 one_object() {

@@ -491,7 +491,7 @@ one_pin() {
     local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
     live PreToolUse one "$ONE"
     write_pin "PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
-    rm -f "$NOTE".* "$RECORDS"/s-1.phase-check.*
+    rm -f "$NOTE"
 }
 one() {
     rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
@@ -503,6 +503,13 @@ one_pin
 one one_allow
 check "a live single check: its allow passes byte for byte" "$rc [$out] $(times_run)" "0 [plain] 0"
 check "a live single check: the program is told its time left" "$(grep -cE -- '--left-ms [0-9]+$' "$ARGS")" "1"
+check "a live single check before a call: the program receives that event" "$(grep -c -- ' --event PreToolUse ' "$ARGS")" "1"
+echo changed >> "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+one one_allow
+check "a listed check changed after the session's first call: today's command runs once, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+check "a listed check changed after the session's first call: the log says so" "$(grep -c ' cause=list-behind ' "$LOG" 2>/dev/null)" "1"
+rm -f "$CLAUDE_PROJECT_DIR/scripts/hooks/one.sh"
+one_pin
 one one_refuse
 check "a live single check: a refusal adds no word" "$rc [$out$(cat "$tmp/err")]" "2 []"
 one one_end
@@ -586,7 +593,6 @@ printf '%s\n' 'require("child_process").execFileSync("bash", [process.env.PROBE]
 install_fake
 live PostToolUse one PostToolUse.one
 idx="$CLAUDE_PROJECT_DIR/scripts/himmel/phase/PostToolUse.one.json"
-rm -f "$RECORDS"/s-1.phase-check.*
 one_after() { rm -f "$CALLS" "$ARGS" "$LOG"; printf '%s' "$PAYLOAD" | FAKE=one_allow bash -p "$WRAP" PostToolUse PostToolUse.one 30 "$TODAY" > /dev/null 2>&1; sleep 0.3; }
 mv "$idx" "$tmp/idx"
 one_after
@@ -594,6 +600,11 @@ check "no index at the first call after: today's command, the program not starte
 mv "$tmp/idx" "$idx"
 one_after
 check "the index back: the program is started again" "$([ -e "$ARGS" ] && echo started)" "started"
+cp "$idx" "$tmp/idx"
+echo '{"changed":1}' > "$idx"
+one_after
+check "an index changed after the session's first call: today's command, the program not started" "$(times_run) $([ -e "$ARGS" ] && echo started)" "1 "
+mv "$tmp/idx" "$idx"
 
 for shell in sh dash; do
     command -v "$shell" > /dev/null 2>&1 || continue
