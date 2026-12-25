@@ -5,6 +5,7 @@
 # not-shown: the check started by the pre-commit framework on a real commit (https://pre-commit.com/)
 set -uo pipefail
 umask 077
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -31,7 +32,7 @@ for f in .pre-commit-config.yaml .github/workflows/a.yml .github/workflows/b.yml
 done
 for i in 1 2 3 4 5 6 7 8; do echo "# helper $i" > "$r/scripts/one-shot/helper-$i.sh"; done
 echo "run: bash scripts/one-shot/helper-3.sh" >> "$r/.github/workflows/b.yml"
-git -C "$r" add . || fail "git add"
+git -C "$r" add -f . || fail "git add"
 
 : > "$tmp/greps"
 out=$(PATH="$tmp/shim:$PATH" bash "$check" --root "$r" 2>&1); rc=$?
