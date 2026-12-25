@@ -552,9 +552,7 @@ ox_case_offbox_unlisted() {
     ox_station unlisted
     ox_receipts ok=0 unlisted=0
 }
-ox_case_offbox_drivers_local() {
-    local side
-    OX_LIST=ok
+ox_owes() {
     command -v bwrap > /dev/null || ox_shim bwrap 'exit 1'
     ox_write scripts/t/code.sh 'echo work'
     ox_write scripts/evidence/drivers/himmel/1.sh '#!/usr/bin/env bash
@@ -564,8 +562,14 @@ ox_case_offbox_drivers_local() {
 # mutate: scripts/t/code.sh::echo work
 : x'
     OX_ENV=(DECIDE=required)
+}
+ox_case_offbox_drivers_local() {
+    local side
+    OX_LIST=ok
+    ox_owes
     ox_check 0
     ox_says 'PASS evidence'
+    [ "$(sed -n '1p;10p' "$W/.git/cr-prepublish/topic")" = $'v 2\nstep evidence 0' ] || ox_fail "the certificate is not today's"
     ox_runs 1
     for side in before after mutant; do grep -q "^record .*--side $side " "$C/log-at-first-call" || ox_fail "the $side side did not run before the first CLI call"; done
     [ "$(grep -c '^record ' "$C/log")" = "$(grep -c '^record ' "$C/log-at-first-call")" ] || ox_fail "the driver ran again after the first CLI call"
@@ -574,7 +578,8 @@ ox_case_offbox_drivers_local() {
 }
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
-off-as-today certificate-v3 skips boat-not-measured trial"
+off-as-today certificate-v3 skips boat-not-measured trial
+evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
         git push -q "$ox/public.git" "HEAD:refs/heads/$1" && git update-ref "refs/remotes/origin/$1" HEAD) || ox_fail "cannot publish the copy in use"
@@ -592,7 +597,16 @@ gx_setup() {
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
     swap "$gxa/scripts/cr/pr-check-offbox.sh" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$HOME/.himmel/config.json'
     echo 'echo documented-commands >> "$OX_STATION"' > "$gxa/scripts/testing/test-documented-commands.sh"
-    printf 'station\tscripts/t/test-flip.sh\tit needs this computer\nskip\tscripts/t/test-daily.sh\tit runs once a day\n' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    printf 'station\t%s\n' $'scripts/t/test-flip.sh\tit starts a tool the machines lack' $'scripts/t/hub.test.mjs\tit starts node itself' \
+        $'scripts/t/test-unlisted.sh\tone case is skipped there' $'scripts/t/own.test.mjs\ttwo cases are skipped there' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    printf 'skip\tscripts/t/test-daily.sh\tit runs once a day\n' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    mkdir -p "$gxa/scripts/handover" || return 1
+    cat > "$gxa/scripts/handover/suite-coverage.sh" <<'GXCOVER'
+[ "$1" != --root ] || shift 2
+for s in "$@"; do
+    case "$s" in */test-flip.sh) echo "$s: runs in PR CI (cap 60s)" ;; *) echo "$s: not run in CI (SKIP_LIST)" ;; esac
+done
+GXCOVER
     cat > "$gxa/scripts/cr/impacted-suites.sh" <<'GXLIST'
 here=$HOME/stub
 suites() { awk '{print $2}' "$here/plan"; }
@@ -606,6 +620,7 @@ case "$1" in
         [ "${5:-}" != --into ] || into=$6
         mkdir -p "$into" && cp "$here/fast.tsv" "$into/$(git rev-parse HEAD).tsv" ;;
     --check)
+        if grep '^SUITE [^ ]*/own\.test\.mjs = SKIP ' "$4" | sed 's/^SUITE \([^ ]*\) .*/impacted-suites: SKIP NOT ACCEPTED \1 (CI has no runner for it)/' | grep . >&2; then exit 1; fi
         for s in $(suites); do grep -Eq "^SUITE $s = (PASS|CI|SKIP .+)\$" "$4" || exit 1; done
         case " $* " in *" --record "*) printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;; esac
         cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
@@ -658,6 +673,13 @@ gx_ran() {
     [ "$(sed -n 1p "$W/.git/cr-prepublish/topic")" = 'v 3' ] || ox_fail "the certificate is not v 3"
     got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v '^ran here \(shellcheck\|evidence\) ' | sort)
     [ "$got" = "$(printf 'ran %s\n' "$@" | sort)" ] || ox_fail "the certificate says: $got"
+}
+gx_evidence() {
+    local cert=$W/.git/cr-prepublish/topic line='ran here evidence none was run'
+    [ "$1" != owed ] || line='ran owed evidence a recording is asked for before the merge'
+    [ "$(sed -n 10p "$cert")" = "step evidence $1" ] && [ "$(tail -n 2 "$cert")" = $'ran here shellcheck it never leaves this computer\n'"$line" ] || ox_fail "the certificate says: $(cat "$cert")"
+    if grep -q '^record ' "$C/log"; then ox_fail "the proof script was started here"; fi
+    gx_verify ok
 }
 gx_verify() {
     local want=$1 rc=0
@@ -985,12 +1007,90 @@ ox_case_station_row() {
     gx google
     printf 'station\tscripts/t/test-ok.sh\ta row of this change\n' >> "$W/scripts/ci/suite-reasons.tsv"
     ox_write note.txt again
-    gx_plan ok flip
+    ox_write scripts/t/hub.test.mjs "import { test } from 'node:test';"
+    gx_plan ok flip hub.test.mjs
     ox_check 0
     gx_sent scripts/t/test-ok.sh
-    gx_here scripts/t/test-flip.sh
-    gx_ran 'google scripts/t/test-ok.sh' 'here scripts/t/test-flip.sh it needs this computer' 'skip documented-commands no-docs-skills-hooks'
+    gx_here
+    gx_receipts 'test-ok.sh 0 google'
+    ox_receipts
+    if grep -q '^SUITE .* = PASS' < <(grep -E 'test-flip|hub\.test' "$C/out"); then ox_fail "a suite left to GitHub counts as passed"; fi
+    gx_ran 'google scripts/t/test-ok.sh' 'github scripts/t/test-flip.sh it starts a tool the machines lack' 'github scripts/t/hub.test.mjs it starts node itself' \
+        'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
+}
+ox_case_station_on_machine() {
+    gx google
+    ox_write scripts/t/own.test.mjs "import { test } from 'node:test';"
+    gx_plan unlisted own.test.mjs
+    echo 'cut=true
+line_of() { :; }
+manifest() { echo "unrun scripts/t/test-unlisted.sh"; }' > "$S/google.edit"
+    ox_check 1
+    ox_says 'not finished at google: scripts/t/test-unlisted.sh'
+    gx_here
+    ox_cert no
+    rm -rf "$S/google.edit" "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish"
+    echo '0 125 no machine of Google is left' | tee "$S/google.does" > "$S/boat.does"
+    gx_nothing 'no result from a test machine'
+    rm "$S/google.does" "$S/boat.does"
+    ox_check 0
+    gx_sent scripts/t/test-unlisted.sh scripts/t/own.test.mjs
+    gx_here
+    gx_ran 'google scripts/t/test-unlisted.sh one case is skipped there' 'google scripts/t/own.test.mjs two cases are skipped there' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_station_fast() {
+    gx google
+    gx_own
+    printf 'station\tscripts/t/test-quick.sh\ta tool is missing there\n' >> "$oxa/scripts/ci/suite-reasons.tsv"
+    gx_publish "$CASE_NAME"
+    gx_plan ok quick
+    ox_check 0
+    gx_here
+    gx_sent scripts/t/test-ok.sh fast-local
+    gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-quick.sh a tool is missing there' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_evidence_owed() {
+    gx google
+    gx_boat_measured
+    ox_owes
+    gx_plan ok
+    for place in google boat-google; do
+        rm -rf "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish"
+        gx_place "$place"
+        ox_check 0
+        ox_says 'SKIP evidence owed: the recording is asked for before the merge'
+        gx_here
+        gx_ran "${place%-google} scripts/t/test-ok.sh" 'skip documented-commands no-docs-skills-hooks'
+        gx_evidence owed
+    done
+}
+ox_case_evidence_not_owed() {
+    gx google
+    gx_plan ok
+    ox_check 0
+    gx_evidence skip
+}
+ox_case_evidence_owed_fenced() {
+    gx google
+    ox_owes
+    gx_plan ok flip
+    ox_write scripts/t/one.pem x
+    ox_check 0
+    gx_asked 0 0
+    gx_here scripts/t/test-ok.sh scripts/t/test-flip.sh
+    gx_evidence owed
+}
+ox_case_evidence_as_today() {
+    gx none
+    ox_owes
+    gx_plan ok
+    ox_check 0
+    ox_says 'PASS evidence'
+    grep -q '^record ' "$C/log" || ox_fail "the proof script was not started"
+    [ "$(sed -n '1p;10p' "$W/.git/cr-prepublish/topic")" = $'v 2\nstep evidence 0' ] || ox_fail "the certificate is not today's"
 }
 ox_case_fenced_path() {
     gx google
@@ -1061,7 +1161,9 @@ ox_case_certificate_v3() {
     gx_verify ok
     cp "$cert" "$C/good"
     for edit in '/^ran google /d' '/^ran here shellcheck/d' '/ documented-commands /d' 's/^ran google /ran mars /' 's/^\(ran here [^ ]*\).*/\1/' 's/^ran here shellcheck/ran google shellcheck/' \
-        's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/'; do
+        's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/' \
+        '10s/.*/step evidence 0/' '10s/.*/step evidence owed/' 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' \
+        's/^ran google \(.*\)/ran owed \1 a recording is asked for before the merge/' '8s/ 0 / github /'; do
         sed "$edit" "$C/good" > "$cert"
         ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: $edit"
         gx_verify invalid-format
@@ -1070,6 +1172,14 @@ ox_case_certificate_v3() {
     gx_verify invalid-format
     sed -n '1,12p' "$C/good" | sed '1s/.*/v 2/' > "$cert"
     gx_verify ok
+    sed -e '10s/.*/step evidence owed/' -e 's/^ran here evidence .*/ran owed evidence a recording is asked for before the merge/' "$C/good" > "$cert"
+    gx_verify ok
+    cp "$cert" "$C/owed"
+    for edit in 's/^ran owed evidence .*/ran here evidence none was run/' '10s/.*/step evidence skip/' '10s/.*/step evidence 0/' '/^ran owed evidence /d'; do
+        sed "$edit" "$C/owed" > "$cert"
+        ! cmp -s "$C/owed" "$cert" || ox_fail "control: nothing changed: $edit"
+        gx_verify invalid-format
+    done
 }
 ox_case_skips() {
     gx google

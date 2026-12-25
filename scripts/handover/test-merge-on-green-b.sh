@@ -1994,7 +1994,39 @@ no_merge_call "7390-d: no merge call"
 MERGE_STATIC_RECHECK=1 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=anchor_noorigin_setup STUB_SHA="solo7390e" \
     run_mog 24 "7390-e: anchor with no origin of its own, global origin names another repo → re-check runs, refuses (exit 24)"
 assert_audit_lacks "7390-e: the static re-check is not skipped as another repo" "STATIC-RECHECK skipped reason=other-repo"
-rm -rf "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
+
+HG_PLAIN=$(mktemp -d "${TMPDIR:-/tmp}/mog-hg-plain.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+git init -q "$HG_PLAIN" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
+HG_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-hg-go.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+HG_ROOT=$(cd "$HG_ROOT" && pwd)
+hg_stopped() {
+    assert_err_has "$1: names the command that writes the GO" "go.sh --contract yes|no 77 $GO_SHA"
+    assert_err_has "$1: names the merge with the GO" "merge-on-green.sh 77 --go"
+    assert_err_lacks "$1: the session is not called a chief-spawned worker" "chief-spawned worker"
+    assert_audit_has "$1: audited as a policy refusal" "REFUSED reason=policy-refused phase=himmel-go"
+    assert_audit_lacks "$1: no merge intent recorded" "MERGING"
+    no_merge_call "$1: no merge call"
+}
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1: the himmel checkout, no worker, no GO → exit 17"
+hg_stopped "M1"
+MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1b: run from another checkout, the PR is of the himmel anchor's own repository → exit 17"
+hg_stopped "M1b"
+go_write "$HG_ROOT" 77 "$GO_SHA" || fail "M2: go.sh wrote no GO"
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M1c: a GO file is there, but the merge does not name it → exit 17"
+hg_stopped "M1c"
+HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
+    run_mog 0 "M2: the himmel checkout with a valid GO → merged" -- --go "$HG_ROOT/.locks/go/77.$GO_SHA"
+assert_merge_has "M2: merge pins the certified head" "--match-head-commit $GO_SHA"
+GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup STUB_SHA="$GO_SHA" \
+    run_mog 17 "M3: the anchor's origin cannot be read → exit 17"
+hg_stopped "M3"
+MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="hg4" \
+    run_mog 0 "M4: a PR of another repository, no worker, no GO → merged as before"
+assert_merge_has "M4: merge pins the certified head" "--match-head-commit hg4"
+rm -rf "$HG_PLAIN" "$HG_ROOT" "$SOLO_ADOPTED" "$SOLO_HANDOVER" "$SOLO_GLOBAL_CFG"
 
 cr_comment_count() { grep -c '^pr comment ' "$LAST_GH_LOG" 2>/dev/null || true; }
 CR9697_LEDGER=$(mktemp "${TMPDIR:-/tmp}/mog-9697-ledger.XXXXXX") || { echo "FAIL: mktemp failed" >&2; exit 1; }
