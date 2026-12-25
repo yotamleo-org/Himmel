@@ -17,6 +17,8 @@ rc=$?
 echo "listing a signed spec: exit $rc"
 [ "$rc" -eq 0 ] || fail "the spec was not listed: $(head -n 1 "$w/out")"
 grep -q "A plan for the thing" "$w/bridge/consoles/spec-day.tsv" || fail "the daily list has no row for the spec"
+queued="$(find "$w/bridge" -name 'outbox*' | head -n 1)"
+[ -z "$queued" ] || fail "signing a spec queued a Telegram message"
 
 cat >"$w/probe.ts" <<'TS'
 const { classify } = await import(`${process.cwd()}/scripts/telegram/router.ts`);

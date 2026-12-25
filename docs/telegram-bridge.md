@@ -185,7 +185,8 @@ A line that arrives more than a minute after you wrote it also carries
 - **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
   that thread, so your reply to it comes back there. Inside a thread that got a
   line from you, `chief-route.ts reply "<words>"` is enough: it goes to that
-  chat, under your last line, as a chief reply.
+  chat, under your last line (one still being sent counts), as a chief reply.
+  Words that are only a number are read as a chat id, so name the chat for them.
 - **Read, nothing to add:** inside the thread,
   `bun scripts/telegram/chief-route.ts ack <message_id>` marks that message of
   yours with 👍 and sends no text (if Telegram refuses the reaction, the bridge
