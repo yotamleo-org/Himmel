@@ -385,7 +385,14 @@ auto_suites() {
             | awk -F '\t' -v k="${2:-}" -v v="${3:-}" '$1 !~ ("^(" k ")$") {print; next} v!="" {print $1 "\t" v}'
         printf '%s\t%s\t-\t1\t-\t-\n' "$stub_id" "$1"
     } > "$TMP/work/.git/fast-local/$h.tsv"
+    if [ -n "${RACE:-}" ]; then
+        awk -F '\t' -v OFS='\t' -v id="$stub_id" '$1=="lister" {$2=id} $2=="pass" {$2="fail"} {print}' "$TMP/work/.git/fast-local/$h.tsv" > "$TMP/newer"
+        printf '#!/usr/bin/env bash\n[ "$*" != "hash-object --stdin" ] || [ ! -f %q ] || mv %q %q\nexec %q "$@"\n' \
+            "$TMP/newer" "$TMP/newer" "$TMP/work/.git/fast-local/$h.tsv" "$(command -v git)" > "$ANCHOR/bin/git"
+        chmod +x "$ANCHOR/bin/git"
+    fi
     STUB_PANEL_CLEAN=1 run_collect --prepublish --auto-finish-clean
+    rm -f "$ANCHOR/bin/git"
     cat "$TMP/suites.seen"
 }
 assert_eq "C3 the record says pass: auto-finish writes PASS" "SUITE $stub_id = PASS" "$(auto_suites pass)"
@@ -395,5 +402,6 @@ for k in lister mb head schema status suites_blob; do
     assert_eq "C4 a pass in a record with another $k: auto-finish writes CI" "SUITE $stub_id = CI" "$(auto_suites pass "$k" other)"
 done
 assert_eq "C4 a record of only mb, lister and a pass row: auto-finish writes CI" "SUITE $stub_id = CI" "$(auto_suites pass 'schema|status|head|suites_blob')"
+assert_eq "C6 a record replaced while collect reads it: head lines and rows come from one copy" "SUITE $stub_id = CI" "$(RACE=1 auto_suites pass lister other)"
 
 exit $((FAILED > 0 ? 1 : 0))
