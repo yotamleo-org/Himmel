@@ -64,7 +64,7 @@ THREADS = "SELECT thread_id, title, created_at, updated_at, payload_json FROM or
 UNSETTLED = (
     "(json_extract(payload_json, '$.settledOverride') IS NOT 'settled' "
     "AND (json_extract(payload_json, '$.settledOverride') IS NOT NULL "
-    "OR json_extract(payload_json, '$.settledAt') IS NULL))"
+    "OR coalesce(json_extract(payload_json, '$.settledAt'), '') = ''))"
 )
 PR_WATCH = "pull-request-watch:"
 
@@ -178,7 +178,7 @@ def used_instances(tid, thread, runs, providers, items):
     by_id = {pid: (payload, live) for pid, payload, live in providers}
     unnamed = False
     active_rec = by_id.get(thread.get("activeProviderThreadId"))
-    native = [active_rec[0]] if active_rec is not None else []
+    native = [active_rec[0]] if active_rec is not None and active_rec[1] else []
     native += [payload for payload, live in by_id.values() if live and payload.get("pendingBackgroundTasks")]
     for r in runs:
         if r["status"] not in ACTIVE + ("waiting", "queued") or (r["status"] == "queued" and r["held"]):
@@ -238,7 +238,7 @@ def census(con, rows):
                 "LEFT JOIN orchestration_v2_projection_provider_sessions ps "
                 "ON ps.provider_session_id = pt.provider_session_id "
                 "WHERE pt.thread_id IN (SELECT value FROM json_each(?))", (ids,)):
-            providers.setdefault(tid, []).append((provider_id, json.loads(payload), session_status in LIVE_SESSION))
+            providers.setdefault(tid, []).append((provider_id, json.loads(payload), session_status is None or session_status in LIVE_SESSION))
     else:
         for tid, provider_id, payload in con.execute(
                 "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "

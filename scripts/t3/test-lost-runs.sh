@@ -312,7 +312,7 @@ def _(w):
     w.later(131 * 60)
     check("a later task added to the same turn wakes with its own time, not the earlier task's", "past-limit:woken", w.look("--wake"))
     second_since = w.rows[0][5]
-    check("the second wake names only third-run and advances since", (["third-run"], True, second_since in w.messages()[-1], first_since not in w.messages()[-1]),
+    check("the second wake names only third-run and advances since", (["third-run"], True, True, True),
           (w.rows[0][4].split(","), second_since > first_since, second_since in w.messages()[-1], first_since not in w.messages()[-1]))
 
 
