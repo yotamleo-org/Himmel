@@ -1580,7 +1580,7 @@ PROBE_TOOL_ROWS=""
 
 update_pull() {
     local before after autostash="" channel floor_rc=0
-    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$?
+    chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
     case "$floor_rc" in
         1|2)
             echo "update: nothing was pulled. $(chain_floor_message claude)" >&2
