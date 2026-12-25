@@ -7,8 +7,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 broke() { echo "EVIDENCE-HARNESS error: $1"; exit 2; }
 
-REPO=$(cd "${EVIDENCE_REPO:-.}" && pwd) || broke "no checkout"
-. "$REPO/scripts/lib/prim.sh" || broke "no prim helpers"
+cd "${EVIDENCE_REPO:-.}" || broke "no checkout"
+. "$PWD/scripts/lib/prim.sh" || broke "no prim helpers"
 T=$(tmpdir) || broke "mktemp"
 trap 'rm -rf "$T"' EXIT
 
@@ -19,17 +19,16 @@ export WORKSPACE_TRUST_CONFIG="$T/trust.json" HIMMEL_FLOW_RUNS_LEDGER="$T/flows.
 export CADENCE_USAGE_CACHE="$T/bank.json" CLAUDE_USAGE_CACHE="$T/bank.json" CLAUDE_ACCOUNT_CONFIG="$T/account.json"
 export ARM_TEMP_CWD_OK=1 UNGUARDED_LAUNCH_OK=1
 BIN="$T/bin" STORE="$T/cron.store" NOW="$T/now" LAUNCHED="$T/launched" HANDOVERS="$T/statedocs/handovers"
-mkdir -p "$BIN" "$HOME/.himmel" "$HIMMEL_CONFIG_DIR" "$ARM_RESUME_DOTENV_ROOT" "$HANDOVERS" "$T/work" || broke "mkdir"
+mkdir -p "$BIN" "$HOME" "$HIMMEL_CONFIG_DIR" "$ARM_RESUME_DOTENV_ROOT" "$HANDOVERS" "$T/work" || broke "mkdir"
 git init -q "$T/work" || broke "git init"
 git init -q "$T/statedocs" || broke "git init"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-made-up"}}' >"$CLAUDE_ACCOUNT_CONFIG"
-. "$REPO/scripts/lib/fleet-slots-shield.sh" || broke "no fleet shield"
+. "$PWD/scripts/lib/fleet-slots-shield.sh" || broke "no fleet shield"
 fleet_slots_shield "$T" || broke "fleet shield"
-. "$REPO/scripts/lib/usage-cache-identity.sh" || broke "no usage identity"
+. "$PWD/scripts/lib/usage-cache-identity.sh" || broke "no usage identity"
 ACCT=$(current_account_hash)
 
 printf '#!/bin/sh\nexit 1\n' >"$BIN/at"
-printf '#!/bin/sh\nexit 1\n' >"$BIN/powershell"
 printf '#!/bin/sh\nexit 0\n' >"$BIN/atq"
 cat >"$BIN/crontab" <<EOF
 #!/bin/sh
@@ -47,7 +46,7 @@ cat >"$BIN/claude" <<EOF
 if [ "\$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi
 echo launched >> "$LAUNCHED"
 EOF
-chmod +x "$BIN/at" "$BIN/powershell" "$BIN/atq" "$BIN/crontab" "$BIN/date" "$BIN/claude" || broke "stubs"
+chmod +x "$BIN/at" "$BIN/atq" "$BIN/crontab" "$BIN/date" "$BIN/claude" || broke "stubs"
 
 RESET=$(( ($(date +%s) + 259200) / 60 * 60 ))
 python3 -I - "$T/slot.json" "$RESET" "$ACCT" <<'PY' || broke "usage figures"
@@ -64,7 +63,7 @@ arm() {
     printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n# made-up handover\n' "$T/work" >"$HANDOVERS/$name.md"
     env PATH="$BIN:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=none ARM_RUNNER_DIR="$T/runners-$name" \
         RESUME_SLOT_CACHE="$T/slot.json" SLOT_MAX_AGE=0 FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 \
-        bash "$REPO/scripts/handover/arm-resume.sh" --handover "$HANDOVERS/$name.md" "$@" >"$T/arm.out" 2>&1 \
+        bash "$PWD/scripts/handover/arm-resume.sh" --handover "$HANDOVERS/$name.md" "$@" >"$T/arm.out" 2>&1 \
         || { tail -n 20 "$T/arm.out"; broke "arm $name"; }
     line=$(grep -F '# HIMMEL-Resume-' "$STORE" | head -n 1)
     [ -n "$line" ] || broke "arm $name installed no entry"
