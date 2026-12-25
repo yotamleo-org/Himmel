@@ -20,7 +20,7 @@ case "${1-}" in
     sandbox)
         shift 2
         case "$*" in
-            true | "cat ./.himmel-probe-control") "$@" ;;
+            true | "cat "*probe-control) "$@" ;;
             *) exit 1 ;;
         esac ;;
     exec) cat > /dev/null; printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (0 found)' ;;
