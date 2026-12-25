@@ -288,6 +288,18 @@ describe("cgroup warden", () => {
     expect(propsOf(b, "t3code-claude-b1.scope").MemoryMax).toBe("infinity");
   });
 
+  test("a new process in a scope that can hold several threads is asked about at once, in any other known scope it is not", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const t3Threads = [{ threadId: "fx-builder", pids: [1301, 1302] }, { threadId: "fx-shared-a", pids: [1801, 1802] }];
+    const { at } = asking(b, () => ({ t3Tree: FLEET.t3Tree, t3Threads }));
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    await at(0);
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1303\n");
+    expect(await at(5_000)).toBe(1);
+    writeFileSync(join(agents, "t3code-codex-sh.scope", "cgroup.procs"), "1801\n1802\n1803\n");
+    expect(await at(10_000)).toBe(2);
+  });
+
   test("an absent registry is an empty one", async () => {
     const b = box({ chiefs: null });
     await tick(b.o);

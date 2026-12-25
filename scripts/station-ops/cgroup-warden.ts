@@ -326,21 +326,20 @@ async function fetchFleet(env: Env): Promise<unknown> {
 const KEEP_MS = 60_000;
 const NEW_SCOPE_MS = 35_000;
 
-export function keptFleet(ask: () => Promise<unknown>, root: string, now: () => number = Date.now): () => Promise<unknown> {
+const SHARES_THREADS = /^t3code-(codex|acp)-/;
+
+export function keptFleet(ask: () => Promise<unknown>, root: string, now: () => number = () => performance.now()): () => Promise<unknown> {
   let kept: { at: number; fleet: unknown; known: Set<number> } | null = null;
-  const unknownSince = new Map<string, number>();
+  let unknownSince = new Map<string, number>();
   return async () => {
     const at = now();
-    let fresh = false;
-    for (const s of scan(root).scopes) {
-      if (s.pids.some((p) => kept?.known.has(p))) {
-        unknownSince.delete(s.unit);
-        continue;
-      }
-      const since = unknownSince.get(s.unit) ?? at;
-      unknownSince.set(s.unit, since);
-      fresh ||= at - since < NEW_SCOPE_MS;
-    }
+    const unknown = scan(root).scopes.flatMap((s) => {
+      const strangers = s.pids.filter((p) => !kept?.known.has(p));
+      if (SHARES_THREADS.test(s.unit)) return strangers.map((p) => `${s.unit}:${p}`);
+      return strangers.length === s.pids.length ? [s.unit] : [];
+    });
+    unknownSince = new Map(unknown.map((k) => [k, unknownSince.get(k) ?? at]));
+    const fresh = [...unknownSince.values()].some((since) => at - since < NEW_SCOPE_MS);
     if (kept && !fresh && at - kept.at < KEEP_MS) return kept.fleet;
     kept = null;
     const fleet = await ask();
