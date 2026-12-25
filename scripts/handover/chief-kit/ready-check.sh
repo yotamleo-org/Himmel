@@ -3071,8 +3071,14 @@ for rp_f in $rp_paths; do
         rp_yes "cannot read $rp_f at $SHA"
     elif ! rp_hdr=$(bash "$(anchor_primary)/scripts/evidence/record.sh" --print-header "$rp_tmp"); then
         rp_yes "record.sh gives no header for $rp_f"
-    elif grep -qx $'verify\trefactor' <<< "$rp_hdr"; then
-        rp_yes "$rp_f says # verify: refactor"
+    else
+        rp_found=0
+        grep -qx $'verify\trefactor' <<< "$rp_hdr" || rp_found=$?
+        case "$rp_found" in
+            0) rp_yes "$rp_f says # verify: refactor" ;;
+            1) ;;
+            *) rp_yes "cannot search the header of $rp_f" ;;
+        esac
     fi
 done
 [ -z "$rp_tmp" ] || rm -f "$rp_tmp"

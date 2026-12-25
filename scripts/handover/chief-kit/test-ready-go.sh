@@ -383,6 +383,12 @@ contains "13383 ready-go prints the judge road for it" "$OUT" "NEXT: refactoring
 lacks    "13383 ...and no GO line" "$OUT" "SENDMESSAGE to="
 r13_run "$F13"
 contains "13383 a fix proof script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+mkdir -p "$tmp/grepfail"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1:$*" in -qx:*refactor*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/grepfail/grep"
+chmod +x "$tmp/grepfail/grep"
+PATH="$tmp/grepfail:$PATH" r13_run "$F13"
+contains "13383 a header that cannot be searched: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
 r13_run "$X13"
 contains "13383 a script whose header record.sh refuses: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
 contains "13383 ...and the NOTE names it" "$OUT" "NOTE refactor proof: record.sh gives no header for $READY_PASS_PROOF"
