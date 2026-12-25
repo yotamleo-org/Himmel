@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-worker-graph.sh — worker-graph.sh points graphify at the PRIMARY
-# checkout's graphify-out/ from a linked worktree, passes `path` through, and says so
-# when the graph is behind the worktree. A graphify stub on PATH echoes what it
-# was given, so no real graph is needed.
+# test-worker-graph.sh — verifies worker-graph.sh targets the primary checkout graph, passes path through, and reports staleness using a stub graphify on PATH.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/worker-graph.sh"

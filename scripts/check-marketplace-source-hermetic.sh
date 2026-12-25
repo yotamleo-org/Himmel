@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic marketplace-source guard: every plugin id that
-# install-plugins.sh actually INSTALLS on a fresh machine —
-# enabledPlugins entries with value === true (the ALWAYS tier) UNION every
+# Hermetic marketplace-source guard: every enabled or installable plugin marketplace must use a hermetic source.
 set -euo pipefail
 
 TEMPLATE_JSON="${HIMMEL_SETTINGS_TEMPLATE:-docs/setup/settings-template.json}"

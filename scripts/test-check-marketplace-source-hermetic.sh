@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for check-marketplace-source-hermetic.sh. Drives the guard with
-# fixture settings-template.json files via its env-override seam.
-#
-# Platform guard: pure jq + POSIX shell, bash 3.2+.
+# Smoke test for check-marketplace-source-hermetic.sh using fixture settings-template.json files.
 set -euo pipefail
 HERE="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUARD="$HERE/check-marketplace-source-hermetic.sh"
@@ -595,7 +592,6 @@ if ! run_guard "$tmp/tmpl.json" >/dev/null 2>&1; then
 fi
 echo "ok: url-sourced marketplace passes"
 
-# whose url is NOT https:// (e.g. ssh:// or a bare git@ scp-style remote)
 cat > "$tmp/tmpl.json" <<'JSON'
 {
   "enabledPlugins": {
