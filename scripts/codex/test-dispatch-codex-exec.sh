@@ -1745,6 +1745,22 @@ assert_rc 2 "20w two vendor triples refuse" "rc=$RC out=$OUT"
 if f3_exec_called; then fail "20w codex exec was called with two vendor triples"; else pass "20w codex exec never ran"; fi
 
 f3_new
+mkdir -p "$ROW_DIR/real/bin" "$ROW_DIR/link"
+# shellcheck disable=SC2016
+{
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$0" >> "%s"\n' "$ROW_DIR/started"
+  sed 1d "$F3"
+} > "$ROW_DIR/real/bin/codex"
+chmod +x "$ROW_DIR/real/bin/codex"
+ln -s ../real/bin/codex "$ROW_DIR/link/codex"
+F3_BIN="$ROW_DIR/link/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20vv a review through a linked program runs" "rc=$RC out=$OUT"
+REAL="$(cd -P "$ROW_DIR/real/bin" && pwd -P)"
+assert_eq "20vv every probe call and the review start the real program" "$REAL/codex" "$(sort -u "$ROW_DIR/started" 2>/dev/null)"
+if grep -qxF -- "\"$REAL\" = \"read\"" "$F3_LOG.config" 2>/dev/null; then pass "20vv the grant is the real program's folder"; else fail "20vv config: $(cat "$F3_LOG.config" 2>&1)"; fi
+assert_eq "20vv exactly one absolute-path read grant" "1" "$(grep -cE '^"/.*" = "read"$' "$F3_LOG.config" 2>/dev/null)"
+
+f3_new
 f3_run F3_PROBE_LEAK=1 -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20x the probe refuses when the sentinel is readable" "rc=$RC out=$OUT"
 case "$OUT" in *"the review sandbox probe failed (sentinel) - refusing"*) pass "20x the refusal names the sentinel step" ;; *) fail "20x refusal text: $OUT" ;; esac
