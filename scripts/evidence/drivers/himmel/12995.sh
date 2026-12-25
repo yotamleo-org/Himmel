@@ -15,7 +15,7 @@ repo=$(mktemp -d "${TMPDIR:?}/preflight.XXXXXX") || setup_error # prim-ok: isola
 trap 'rm -rf "$repo"' EXIT
 cd "$repo" || setup_error
 export HOME="$repo"
-unset XDG_CONFIG_HOME CHECK_CI_DISTINCT_DEADLINE CR_REQUIRE_CROSS_MODEL HIMMEL_REPO
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE XDG_CONFIG_HOME CHECK_CI_DISTINCT_DEADLINE CR_REQUIRE_CROSS_MODEL HIMMEL_REPO
 export GIT_CONFIG_NOSYSTEM=1 HIMMEL_POLICY_FOLLOWS_HOME=1 MERGE_BLOCK_ALERT_CMD=true
 git init -qb main || setup_error
 git config user.email evidence || setup_error
