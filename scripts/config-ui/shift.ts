@@ -336,6 +336,7 @@ export type View = {
   waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null; url?: string | null }[]; carried: Carried[]; gap: Gap[];
   owedUnread?: string | null;
   t3Unread?: boolean;
+  t3At?: number;
   pager: { prev: string | null; next: string | null };
   last: { id: string; name: string; opened: string; closed: string; chiefs: number; shipped: number | null } | null;
 };
@@ -412,7 +413,7 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
   return { waiting, running };
 }
 
-export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; t3?: T3Tree | null }): View {
+export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; t3?: T3Tree | null; t3At?: number }): View {
   const o = { ...o0, merged: o0.merged ?? [] };
   const opts = o.opts ?? DEFAULTS;
   const empty: View = { state: "none", shift: null, chiefs: [], buckets: [], mergedUnread: o0.merged === null, boardMissing: [], boardError: [], waiting: [], running: [], shipped: [], carried: [], gap: [], pager: { prev: null, next: null }, last: null };
@@ -440,7 +441,7 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   const c = chiefsOf(o.snap.spans, o.merged, open.opened, null, o.now, off);
   const { waiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
   return {
-    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null,
+    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null, t3At: o.t3 ? o.t3At : undefined,
     owedUnread: !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
     shipped: shipped(open.opened, null, c.chiefs),
     shift: { id: iso(open.opened, off), name: nameOf(open.opened, off, opts), opened: iso(open.opened, off), closed: null, why: null, zone: zoneOf(off), nextCut: iso(nextCut(open.opened, off, opts), off), minutes: Math.round((o.now - open.opened) / MIN) },

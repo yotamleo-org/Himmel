@@ -38,6 +38,8 @@ A driver is one bash file at `scripts/evidence/drivers/<project>/<number>.sh`, c
 - `# not-shown: <one line>`, one per path the driver does not exercise, at least one.
 - `# size: <cols>x<rows>`, optional, default `160x45`, at most `200x60`.
 
+A driver must not ask the station's key store when somebody runs it directly. One that starts the config page puts `NODE_ENV: "test"` in the server's environment. Any other driver that needs it writes the line `export HIMMEL_SECRETS_KEYRING=off`, the only line that names a key store and passes the driver scan. `scripts/evidence/test-driver-key-store.sh` counts the calls of every driver that uses the config page's code.
+
 The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold. In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
@@ -48,6 +50,17 @@ Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase
 - **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
+
+### On a rented test machine
+
+Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
+
+```bash
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit > pr.json
+record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
+```
+
+`--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
 
 ## Verify mode
 
