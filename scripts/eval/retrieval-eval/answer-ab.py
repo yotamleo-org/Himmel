@@ -673,7 +673,8 @@ def table(rows, arms):
     cols = ["arm", "n", "file_hit", "tokens_total", "tokens_per_file_hit", "weighted_total", "cost_usd",
             "retr_tokens_mean", "errors", "priced_usd", "cost_per_file_hit", "input", "output", "cache_read",
             "cache_creation", "cached_share", "ms_median", "turns_mean", "prime_usd", "cost_with_prime",
-            "cost_per_file_hit_with_prime", "route_failed"]
+            "cost_per_file_hit_with_prime"]
+    cols.append("route_failed")
     lines = ["\t".join(cols)]
     dash = lambda v, f: "-" if v is None else f % v  # noqa: E731
     for arm in arms:
