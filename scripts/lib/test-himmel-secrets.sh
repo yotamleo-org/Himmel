@@ -44,9 +44,11 @@ BASH_BIN=$(command -v bash)
 cat >"$TMP/lockdrv.sh" <<'DRV'
 _hs_die() { printf 'himmel-secrets: %s\n' "$*" >&2; exit 2; }
 _himmel_config_dir() { printf '%s\n' "$HIMMEL_CONFIG_DIR"; }
-HS_SCOPE_PROJECT=""
+HS_SCOPE_PROJECT="" HS_IMPORT_LOCK="" HS_KV_LOCK=""
 DRV
-sed -n '/^_hs_import_lock() {$/,/^}$/p' "$HS" >>"$TMP/lockdrv.sh"
+for _l_f in _hs_unlock_all _hs_link_lock _hs_import_lock; do
+    sed -n "/^$_l_f() {\$/,/^}\$/p" "$HS" >>"$TMP/lockdrv.sh"
+done
 cat >>"$TMP/lockdrv.sh" <<'DRV'
 _hs_import_lock
 echo locked
@@ -169,7 +171,7 @@ assert_eq "D2 the value is not on any security argv" "0" "$(grep -c 'fake-put' "
 assert_eq "D2 the write went through security -i" "1" "$(grep -c '^security -i$' "$SSTUB_LOG")"
 assert_eq "D2 no add-generic-password argv" "0" "$(grep -c '^security add-generic-password' "$SSTUB_LOG")"
 got=$(dw sh -c 'printf "%s" "second" | '"$HS"' put --stdin TEST_HS_D 2>&1; '"$HS"' get TEST_HS_D')
-assert_eq "D2 a second put replaces the item" "himmel-secrets: the old value of TEST_HS_D was kept; himmel-secrets restore brings it back|stored TEST_HS_D|TEST_HS_D=second" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+assert_eq "D2 a second put replaces the item" "himmel-secrets: the old value of TEST_HS_D was kept; himmel-secrets restore brings it back; it goes after 7 days|stored TEST_HS_D|TEST_HS_D=second" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
 got=$(dw "$HS" status)
 assert_eq "D2 status lists the item names" "keyring: unlocked|keyring item: TEST_HS_D|kept old value: TEST_HS_D" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
 got=$(dw sh -c 'printf "%s" "proj" | '"$HS"' put --project --stdin TEST_HS_D 2>&1')
