@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { pinnedSha, pinnedRead, boundedDirectoryNames, selectDecisionNames, decisionName, latestReturnName, memberLedgerName, reviewedSpecHashes, returnSha, canonicalDirectoryNames, returnDirectories, checkLatestReturns, declaredTickets, keyOf, CRITIC_FILE, criticRounds, findingIds, parseResidualLines, type Kind, memberLedgerState, optionalReturnAgreement, parseManifest, validateCappedFoldProofShape, validateCappedProofShape, type AnyCappedProof, type CappedFoldProof, type CappedLedgerProof, type FilePin, type MemberAbsencePin } from './pinned.js';
 import { contentSha, readChain } from './ledger.js';
 import { namesKey } from './verbatim.js';
+import { byTime } from './record-time.js';
 import { KEY_IN } from './judge-input.js';
 import type { IssueSnap, OperatorKind, OperatorRow } from './types.js';
 import { type Ctx, f, operatorFence, lockedAcross, readMirror, readMirrorFilesUnverified, appendOperator, type ReleaseRecord, readOperatorRecords, readSignerState } from './engine-core.js';
@@ -665,7 +666,7 @@ export type SpecAnswer = { ok: true } | { missing: string };
 function liveOf(rows: ReleaseRecord[]): { live: ReleaseRecord[]; newest: (k: string) => ReleaseRecord | undefined } {
   const superseded = new Set(rows.flatMap((r) => r.supersedes ?? []));
   const live = rows.map((r, i) => ({ r, i })).filter(({ r }) => !superseded.has(r.id))
-    .sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.i - b.i).map(({ r }) => r);
+    .sort((a, b) => byTime(a.r.ts, b.r.ts) || a.i - b.i).map(({ r }) => r);
   return { live, newest: (k: string) => live.filter((r) => ownsKey(r, k)).at(-1) };
 }
 
@@ -839,7 +840,7 @@ export function specCheck(env: Record<string, string | undefined>, keys: string[
         answer.set(k, { ok: true });
         return `SPEC ok ${k} ${fresh.r.spec_path} ${fresh.r.id}`;
       }
-      const last = judged.sort((a, b) => a.r.ts.localeCompare(b.r.ts)).at(-1) as { r: ReleaseRecord; why: string };
+      const last = judged.sort((a, b) => byTime(a.r.ts, b.r.ts)).at(-1) as { r: ReleaseRecord; why: string };
       answer.set(k, { missing: last.why });
       return `SPEC-STALE ${k} ${last.r.spec_path} ${last.r.id}`;
     } catch (e) {

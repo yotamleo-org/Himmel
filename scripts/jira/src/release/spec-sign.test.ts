@@ -3063,6 +3063,13 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       expect(out.answer.get('K-1')).toEqual({ missing: `K-1 needs the operator's own signature (${m.id}); the chief's signature ${r.id} does not count` });
     });
 
+    it('the signer records of one second come oldest first, with and without milliseconds', () => {
+      declared();
+      const late = signer(['K-1'], 'chief', '1171', '2026-10-22T10:00:00.500Z');
+      const early = signer(['K-1'], 'operator', '1170', '2026-10-22T10:00:00Z');
+      expect(readSignerState(specEnv(), mirror([['K-1', 'Task']])).records.map((r) => r.id)).toEqual([early.id, late.id]);
+    });
+
     it('a chief-signed parent row read by its sub-task, with a mark on the parent: the sub-task reads SPEC-NEEDS-OPERATOR naming that mark (I1)', () => {
       declared();
       const p = spec();

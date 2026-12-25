@@ -7,6 +7,7 @@ import { FENCE_MARKERS, isMarked, walk } from './fence-ancestry.js';
 import { readAdmissions, type Admission } from '../commands/admissions-ledger.js';
 import { reduce, type ReleaseState } from './reducer.js';
 import { sealRowPins } from './pin-seal.js';
+import { byTime } from './record-time.js';
 import type { SignerState } from './signer.js';
 import type { WriteBinding } from './version-writes.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
@@ -228,7 +229,7 @@ export function readSignerState(env: Record<string, string | undefined>, mirrorR
     if (chain.bad.length) unreadable ??= `release ${release}: operator.jsonl does not verify (${chain.bad[0]})`;
     chain.verified.forEach((r, i) => { if (r.kind === 'spec-signer') rows.push({ r, release, i }); });
   }
-  rows.sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
+  rows.sort((a, b) => byTime(a.r.ts, b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
   const records = rows.map(({ r }) => r);
   const issues = records.some((r) => r.keys?.length) ? readMirrorFilesUnverified(mirrorRoot).issues : null;
   return { records, unreadable, issues };

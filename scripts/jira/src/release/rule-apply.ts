@@ -1,5 +1,6 @@
 import { journalPath, readVersionWrites, type VersionWriteRow, type WriteBinding } from './version-writes.js';
 import { appendChain, readChain, withLockAsync } from './ledger.js';
+import { byTime } from './record-time.js';
 import { SECTOR_OPT_OUT, sectorField } from '../commands/sector.js';
 import { appendAdmission, assertAdmissionsWritable, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
 import { baselineId, effectOn, recordOf, scopeOk, terminalOf } from './reducer.js';
@@ -264,7 +265,7 @@ export function boundRemoval(env: Record<string, string | undefined>, release: s
     const path = journalPath(env);
     if (!path) return null;
     return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && w.from.includes(from) && !w.to.includes(from)
-      && !w.to.includes(to) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
+      && !w.to.includes(to) && byTime(w.ts, r.ts) >= 0 && sameSet(w.to, cur)).sort((a, b) => byTime(a.ts, b.ts)).at(-1) ?? null;
   } catch {
     return null;
   }
@@ -278,7 +279,7 @@ export function boundAdd(env: Record<string, string | undefined>, release: strin
     const path = journalPath(env);
     if (!path) return null;
     return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && !w.from.includes(to) && w.to.includes(to)
-      && w.from.includes(from) && w.to.includes(from) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
+      && w.from.includes(from) && w.to.includes(from) && byTime(w.ts, r.ts) >= 0 && sameSet(w.to, cur)).sort((a, b) => byTime(a.ts, b.ts)).at(-1) ?? null;
   } catch {
     return null;
   }
