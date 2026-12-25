@@ -11,7 +11,7 @@ import (
 )
 
 const optInRegistry = `{"guards":[
- {"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["enforce","warn","off"],"script":"wf.sh","legacyKey":"wf_key"},
+ {"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["enforce","warn","off"],"script":"block-subagent-park.sh","legacyKey":"wf_key"},
  {"id":"on","tier":"workflow","defaultMode":"enforce","allowedModes":["enforce","warn","off"],"script":"on.sh","legacyKey":"on_key"}],"limits":{}}`
 
 func TestSettingsFolderOptIn(t *testing.T) {
@@ -33,9 +33,14 @@ func TestSettingsFolderOptIn(t *testing.T) {
 		}
 	}
 	write(filepath.Join(dir, "scripts", "guardrails", "guards.json"), optInRegistry)
-	write(filepath.Join(dir, "scripts", "hooks", "wf.sh"), "echo 'opted in' >&2; exit 2\n")
-	cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "opt-in")
+	write(filepath.Join(dir, "scripts", "hooks", "block-subagent-park.sh"), "echo 'opted in' >&2; exit 2\n")
+	cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "opt-in")
 	cmd.Dir = dir
+	add := exec.Command("git", "add", "scripts")
+	add.Dir = dir
+	if out, err := add.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
@@ -78,7 +83,7 @@ func TestSettingsFolderOptIn(t *testing.T) {
 		home := t.TempDir()
 		env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "HIMMEL_CONFIG_DIR=" + folder}
 		payload := `{"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"}}`
-		rc := RunHook([]string{"--harness", "claude", "--event", "PreToolUse", "--project", dir, "--chain", "scripts/hooks/wf.sh"},
+		rc := RunHook([]string{"--harness", "claude", "--event", "PreToolUse", "--project", dir, "--chain", "scripts/hooks/block-subagent-park.sh"},
 			HookIO{LoginHome: home, Stdin: strings.NewReader(payload), Stdout: &out, Stderr: &stderr, Env: env, Start: time.Now()})
 		if rc != want || strings.Contains(stderr.String(), "opted in") != (want == ExitDeny) {
 			t.Errorf("hook with folder %q: rc %d stderr %q", folder, rc, stderr.String())

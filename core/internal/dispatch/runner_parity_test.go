@@ -19,7 +19,7 @@ func TestTruncatedInputRefuses(t *testing.T) {
 		{"codex", "PreToolUse", `"tool_name":"apply_patch","tool_input":{"input":"x"},"toolInputTruncated":true`, true},
 		{"antigravity", "PreToolUse", `"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"toolInputTruncated":true`, true},
 		{"claude", "PreToolUse", `"tool_name":"Bash","tool_input":{"command":"ls"},"toolInputTruncated":false`, false},
-		{"claude", "PostToolUse", `"tool_name":"Bash","tool_input":{"command":"ls"},"toolInputTruncated":true`, false},
+		{"claude", "PostToolUse", `"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"toolInputTruncated":true`, false},
 	} {
 		d := f.dispatch(f.opts(c.harness, c.event, "allow.sh"), []byte(`{`+c.body+`}`))
 		ran := len(d.Event.Members) != 0

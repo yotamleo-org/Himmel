@@ -65,7 +65,7 @@ func TestHookExitContract(t *testing.T) {
 	}
 	base := []string{"--harness", "claude", "--event", "PreToolUse", "--registry", filepath.Join(dir, "scripts", "guardrails", "guards.json"), "--config", filepath.Join(dir, "none.json"), "--chain"}
 	rc, out, errOut := hook(t, dir, call("cat .env"), append(base, "scripts/hooks/secrets.sh")...)
-	if rc != exitBlock || !json.Valid([]byte(out)) || !strings.Contains(errOut, "secret file") {
+	if rc != ExitDeny || !json.Valid([]byte(out)) || !strings.Contains(errOut, "secret file") {
 		t.Fatalf("deny: rc %d out %q err %q", rc, out, errOut)
 	}
 	rc, out, _ = hook(t, dir, call("ls"), append(base, "scripts/hooks/secrets.sh")...)

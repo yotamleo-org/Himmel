@@ -19,7 +19,6 @@ import (
 
 const (
 	ExitDeny  = 42
-	exitBlock = 2
 	exitCrash = 1
 	exitUsage = 2
 )
@@ -37,7 +36,7 @@ type HookIO struct {
 }
 
 // RunHook implements `himmel hook` and returns the process status: 0 for an
-// allow and, once a complete JSON decision is written, denyStatus for a deny.
+// allow and, once a complete JSON decision is written, ExitDeny for a deny.
 // Any other status is a call the launcher must fail closed.
 func RunHook(args []string, hio HookIO) int {
 	o, err := parseHook(args, hio.Env, hio.LoginHome)
@@ -51,8 +50,9 @@ func RunHook(args []string, hio HookIO) int {
 	}
 	payload, err := io.ReadAll(hio.Stdin)
 	if err != nil {
-		_, _ = fmt.Fprintf(hio.Stderr, "himmel hook: reading the payload: %v\n", err)
-		return faultStatus(o, false)
+		cause := fmt.Sprintf("himmel hook: reading the payload: %v", err)
+		_, _ = fmt.Fprintln(hio.Stderr, cause)
+		return faultStatus(o, hio, cause)
 	}
 	d, err := dispatch.Dispatch(o, payload)
 	if err != nil {
@@ -60,12 +60,13 @@ func RunHook(args []string, hio HookIO) int {
 		return exitUsage
 	}
 	if d.Deny && !json.Valid(d.Stdout) {
-		_, _ = fmt.Fprintln(hio.Stderr, "himmel hook: a deny without a complete JSON decision; failing closed")
-		return faultStatus(o, true)
+		cause := "himmel hook: a deny without a complete JSON decision; failing closed"
+		_, _ = fmt.Fprintln(hio.Stderr, cause)
+		return faultStatus(o, hio, cause)
 	}
 	if n, err := hio.Stdout.Write(d.Stdout); err != nil || n != len(d.Stdout) {
 		_, _ = fmt.Fprintf(hio.Stderr, "%shimmel hook: the answer could not be written\n", d.Stderr)
-		return faultStatus(o, d.Deny)
+		return exitCrash
 	}
 	_, _ = io.WriteString(hio.Stderr, d.Stderr)
 	e := d.Event
@@ -74,7 +75,7 @@ func RunHook(args []string, hio HookIO) int {
 		e.Verdict = "allow"
 	}
 	if d.Deny {
-		e.Exit, e.Verdict = denyStatus(o.Harness), "deny"
+		e.Exit, e.Verdict = ExitDeny, "deny"
 	}
 	if filepath.Base(o.StateDir) == "integrity" {
 		telemetry.Write(telemetryDB(o.StateDir), e, hio.Stderr)
@@ -82,18 +83,14 @@ func RunHook(args []string, hio HookIO) int {
 	return e.Exit
 }
 
-func denyStatus(harness string) int {
-	if harness == "claude" {
-		return exitBlock
+// faultStatus turns a fault on a blocking Claude Code event into a refusal
+// with its decision. Every other fault is a crash for the launcher.
+func faultStatus(o dispatch.Options, hio HookIO, cause string) int {
+	if o.Harness != "claude" || !dispatch.IsBlocking(o.Event) {
+		return exitCrash
 	}
+	_, _ = hio.Stdout.Write(dispatch.Refusal(o.Harness, o.Event, cause))
 	return ExitDeny
-}
-
-func faultStatus(o dispatch.Options, deny bool) int {
-	if o.Harness == "claude" && (deny || dispatch.IsBlocking(o.Event)) {
-		return exitBlock
-	}
-	return exitCrash
 }
 
 func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
