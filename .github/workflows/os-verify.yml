@@ -6,7 +6,7 @@ name: os-verify
 # 55 % of every runner-minute measured on 2026-09-29 while its windows/macOS
 # legs were advisory and mostly red. GitHub Free caps the account at 20
 # concurrent jobs, 5 of them macOS, so the default here is one OS, two shards.
-# Windows is dropped: macOS is the only choice.
+# macOS is the only choice.
 #
 # macOS runs ONLY the curated POC list scripts/ci/macos-poc-suites.txt
 # (`all` = the whole list, `impacted` = impacted AND listed; an empty
