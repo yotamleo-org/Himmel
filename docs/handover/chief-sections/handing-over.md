@@ -8,6 +8,18 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    writes the successor stub and this chief's `-HANDOFF.md` skeleton and launches
    the successor. **Name your own document, bucket, prefix and model** (continue on
    your own model).
+   **Every local branch with unshipped work needs an owner who runs.** `next` writes the branches
+   without one into the HANDOFF and the successor's doc, as its first task, and every name into
+   `<doc>-BRANCHES.tsv`. The registration of the next chief (step 4; not for a `--nwo` that is another
+   repository) prints the same section. The list never refuses a hand-over. Three files in the handover root, read by both:
+   - `branch-owners.tsv`: `branch<TAB>owner`, and a date after another tab if you like. A line holds at any commit.
+   - `branch-teams.tsv`: `owner<TAB>thread id`. An owner runs while one of its threads is in the T3 thread list and not settled.
+   - `branch-owners-proposed.tsv`: `branch<TAB>owner`, a proposal for a branch without an owner.
+
+   The station pulse makes the list once a day. When it is missing or over 26 hours old, the section says so and
+   a new one is started. A source that could not be read is named with its last good reading and the command that
+   reads it again; the last good list stays. By hand (about 3 minutes):
+   `python3 scripts/handover/chief-kit/branch-owners.py collect --repo <checkout>`, then `report` with the same `--repo`.
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
    Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a T3 settings file that already carries claudeAgent_creative gets that instance adopted by provider-instances.sh from the registry's 27-plugin Claude creative profile, with no second instance made.
+# evidence: a T3 settings file that already carries claudeAgent_creative gets that instance adopted by provider-instances.sh from the registry's Claude creative profile, which resolves to as many plugins as the registry lists for it, with no second instance made.
 # not-shown: the --apply write to the operator's real T3 Code settings file and a live Claude thread started on the instance
-# mutate: scripts/lanes/plugin-profiles.json:520
+# mutate: scripts/lanes/plugin-profiles.mjs::for (const id of (Array.isArray(spec?.enable) ? spec.enable : [])) enabledPlugins[id] = true;
 set -uo pipefail
 umask 077
 
@@ -19,7 +19,8 @@ printf '%s\n' '{"providerInstances":{"claudeAgent_creative":{"driver":"claudeAge
 
 echo "== the registry's creative profile"
 n="$(node scripts/lanes/plugin-profiles.mjs creative 2>&1 | jq '[.enabledPlugins[] | select(.)] | length' 2>/dev/null)"
-echo "creative resolves to ${n:-no} enabled plugins"
+want="$(jq '.profiles.creative as $c | (.base - ($c.drop // []) - ($c.nativeDrop // []) + $c.enable + .floor) | unique | length' scripts/lanes/plugin-profiles.json 2>/dev/null)"
+echo "creative resolves to ${n:-no} enabled plugins; the registry lists ${want:-none}"
 echo "== dry run over a settings file that already carries claudeAgent_creative"
 out="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w/disk" HIMMEL_TEST_FIXTURE=1 bash "$gen" --dry-run --only claudeAgent_creative --settings-file "$s" 2>&1)"
 rc=$?
@@ -29,5 +30,5 @@ echo "instance_narrow list: $(grep '^claudeAgent' <<<"$out" | tr '\n' ' ')"
 grep -qx 'claudeAgent_creative' <<<"$out" || fail "claudeAgent_creative is unknown to the registry: it is not on the instance_narrow list"
 grep -qE '^\+ +"launchArgs": "--settings [^ ]*/creative\.json' <<<"$out" || fail "claudeAgent_creative did not get the creative profile's settings"
 grep -qE '^\+ +"claudeAgent_[A-Za-z0-9_.-]*": \{' <<<"$out" && fail "the dry run would add a second Claude instance"
-[ "$n" = 27 ] || fail "creative resolves to ${n:-no} plugins, not 27"
+[ "${want:-0}" -gt 0 ] && [ "$n" = "$want" ] || fail "creative resolves to ${n:-no} plugins, the registry lists ${want:-none}"
 echo "EVIDENCE-CLAIM holds"
