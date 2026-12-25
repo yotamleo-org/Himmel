@@ -2,6 +2,7 @@
 # evidence: a suite that asks for a writable git copy gets one line with the reason and the installed bubblewrap version when the copy cannot be mounted; the git folder stays read-only, and no other suite or machine hears anything
 # verify: fix
 # mutate: scripts/lib/suite-bwrap.sh::asks for a writable git copy
+# not-shown: a run with a real bubblewrap older than https://github.com/containers/bubblewrap/releases/tag/v0.11.0 ; a stand-in answers for it here
 # shellcheck disable=SC2015,SC2016
 set -u
 
@@ -9,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-lib="$PWD/scripts/lib/suite-bwrap.sh"
+[ -f scripts/lib/suite-bwrap.sh ] || fail "no sandbox library at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-13404.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 fx="$w/repo"
@@ -20,11 +21,11 @@ printf '#!/usr/bin/env bash\necho plain\n' > "$fx/test-plain.sh"
 
 build() {
     REPO_ROOT="$fx" bash -c '
-        . "$1"
+        . ./scripts/lib/suite-bwrap.sh
         _sb_bwrap_bin() { printf "%s\n" "$STAND_IN"; }
         _sb_overlay_ok() { return "$ANSWER"; }
-        cd "$REPO_ROOT" && _suite_bwrap_build "$2" || exit 1
-        printf "%s\n" "${SUITE_BWRAP_ARGV[@]}" > "$3"' _ "$lib" "$fx/$1" "$w/argv" 2> "$w/err" || { cat "$w/err"; fail "the sandbox arguments were not built for $1"; }
+        cd "$REPO_ROOT" && _suite_bwrap_build "$1" || exit 1
+        printf "%s\n" "${SUITE_BWRAP_ARGV[@]}" > "$2"' _ "$fx/$1" "$w/argv" 2> "$w/err" || { cat "$w/err"; fail "the sandbox arguments were not built for $1"; }
 }
 
 export STAND_IN="$w/bwrap"
@@ -34,7 +35,8 @@ said="$(grep -c 'cannot mount a writable git copy.*(installed: bubblewrap 0\.9\.
 echo "asks, no overlay: $said line(s): $(cat "$w/err")"
 [ "$said" -eq 1 ] || fail "no line with the reason and the installed version"
 grep -qx -- --tmp-overlay "$w/argv" && fail "an overlay was asked for although it cannot be mounted"
-grep -A2 -x -- --ro-bind "$w/argv" | grep -qxF "$fx/.git" || fail "the git folder is not bound read-only"
+bound="$(grep -A2 -x -- --ro-bind "$w/argv")"
+grep -qxF "$fx/.git" <<< "$bound" || fail "the git folder is not bound read-only"
 
 build test-plain.sh
 grep -q 'writable git copy' "$w/err" && fail "a suite that asks for nothing got the line"
