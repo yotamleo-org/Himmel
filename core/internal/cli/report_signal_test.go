@@ -115,9 +115,11 @@ func TestReportSignalBeforeTheFirstCheck(t *testing.T) {
 	t.Logf("before the first check: %d ms", a.took.Milliseconds())
 }
 
+// An ended check keeps its number while its output is held, so its child learns
+// of the end from the state ps shows, not from kill -0.
 func TestReportSignalAfterTheLastCheck(t *testing.T) {
 	const (
-		waits  = "(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; echo 0 >\"$PIDS\"; exec sleep 30) &\n"
+		waits  = "(while s=$(ps -o stat= -p $$) && [ \"${s#Z}\" = \"$s\" ]; do sleep 0.01; done; echo 0 >\"$PIDS\"; exec sleep 30) &\n"
 		allow  = "echo '" + note + "'\n"
 		refuse = "echo 'no, because' >&2\nexit 2\n"
 	)

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // bothRow is one chain that today's runner and the program both run.
@@ -363,6 +364,8 @@ func TestBothRunnersLeaveAChild(t *testing.T) {
 		mustRun:   leaves("sleep 60") + "exit \"$END\"\n",
 		"looks":   "kill -0 \"$(cat \"$SEEN.pid\")\" 2>/dev/null && echo alive >&2\nexit 0\n",
 		"quiet":   "exit 0\n",
+		// kill -0 finds an ended check until the program has collected it.
+		"watches": leaves("(while kill -0 $$ 2>/dev/null; do sleep 0.01; done)") + "exit 0\n",
 	})
 	dir := t.TempDir()
 	child := func(seen string) string {
@@ -410,6 +413,7 @@ func TestBothRunnersLeaveAChild(t *testing.T) {
 	}{
 		{"held in the middle", []string{"hangs", "quiet"}, ""},
 		{"held by a refusal", []string{"refuses", "quiet"}, ""},
+		{"held by a child that waits for the check's end", []string{"quiet", "watches"}, ""},
 		{"held by the last must-run check, 0", []string{"quiet", mustRun}, "0"},
 		{"held by the last must-run check, 2", []string{"quiet", mustRun}, "2"},
 		{"held by the only check, 0", []string{mustRun}, "0"},
@@ -422,6 +426,9 @@ func TestBothRunnersLeaveAChild(t *testing.T) {
 		}
 		got := tr.run("PreToolUse", tr.index("PreToolUse", checks...), "SEEN="+seen, "END="+c.end)
 		tr.want(c.label, got, 44)
+		if got.took < 2*time.Second {
+			t.Errorf("%s: answered after %v, before the limit", c.label, got.took)
+		}
 		if !strings.Contains(got.err, "still held its output") {
 			t.Errorf("%s: %q does not name the held output", c.label, got.err)
 		}
