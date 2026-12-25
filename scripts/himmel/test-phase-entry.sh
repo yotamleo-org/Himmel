@@ -55,7 +55,12 @@ case "${FAKE:-allow}" in
 esac
 FAKE
     chmod 755 "$BIN"
+    record_placing
 }
+record_placing() {
+    printf 'size=%s\nmtime=%s\n' "$(wc -c < "$BIN" | tr -d ' ')" "$(stat -c %Y "$BIN" 2>/dev/null || stat -f %m "$BIN")" > "$HOME/.himmel/phase/placed"
+}
+answered() { if [ -f "$HOME/.himmel/log/answered.log" ]; then grep -cx 'entry=group-a' "$HOME/.himmel/log/answered.log"; else echo 0; fi; }
 
 run() {
     local mode=$1 event=$2 limit=${3:-9}
@@ -116,6 +121,28 @@ mv "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks" "$tmp/checks"
 run allow PostToolUse
 today_ran "no list of the entry's checks"
 mv "$tmp/checks" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks"
+
+rm -f "$HOME/.himmel/log/answered.log"
+run allow PostToolUse
+run refuse PostToolUse
+check "a call the program answered is counted" "$(answered)" "2"
+run status PostToolUse
+check "a fallback is not counted as answered" "$(answered)" "2"
+
+rm -f "$HOME/.himmel/phase/placed"
+run allow PostToolUse
+today_ran "program with no record of its placing"
+record_placing
+printf '# changed\n' >> "$BIN"
+run allow PostToolUse
+today_ran "program changed after its placing"
+check "changed program: the log says so" "$(grep -c ' cause=changed ' "$LOG" 2>/dev/null)" "1"
+check "changed program: it is not started" "$([ -e "$ARGS" ] && echo yes || echo no)" "no"
+install_fake
+
+started=$SECONDS
+printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
+check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
 
 chmod 644 "$BIN"
 run allow PostToolUse

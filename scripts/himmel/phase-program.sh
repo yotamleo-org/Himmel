@@ -36,5 +36,18 @@ case "${1:-}" in
         [ $# -eq 1 ] || usage
         rm -f "$dir/himmel" "$dir/placed" || die "cannot remove the program"
         echo "phase program: off" ;;
+    count)
+        [ $# -eq 1 ] || usage
+        cat "$HOME/.himmel/log/answered.log" "$HOME/.himmel/log/fallback.log" 2>/dev/null | awk '
+            { entry = ""; cause = ""
+              for (i = 1; i <= NF; i++) { if ($i ~ /^entry=/) entry = substr($i, 7); if ($i ~ /^cause=/) cause = substr($i, 7) }
+              if (entry == "") next
+              seen[entry] = 1
+              if (cause == "") go[entry]++; else { back[entry]++; by[entry " " cause]++ } }
+            END { for (entry in seen) {
+                    causes = ""
+                    for (key in by) { split(key, part, " "); if (part[1] == entry) causes = causes (causes == "" ? "" : ", ") part[2] " " by[key] }
+                    printf "%s: %d through Go, %d fallbacks%s\n", entry, go[entry], back[entry], (causes == "" ? "" : " (" causes ")") } }
+        ' | sort | { grep . || echo "no calls yet"; } ;;
     *) usage ;;
 esac

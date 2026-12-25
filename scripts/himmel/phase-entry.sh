@@ -47,7 +47,17 @@ fall_back() {
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
+[ "$name" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
+
+placed=${HOME:-}/.himmel/phase/placed
+size=$(wc -c < "$bin" 2>/dev/null | tr -d ' ')
+mtime=$(stat -c %Y "$bin" 2>/dev/null || stat -f %m "$bin" 2>/dev/null)
+{ grep -qx "size=$size" "$placed" && grep -qx "mtime=$mtime" "$placed"; } 2>/dev/null || fall_back changed -
+
+count_answer() {
+    mkdir -p "${HOME:-}/.himmel/log" && printf 'entry=%s\n' "$name" >> "${HOME:-}/.himmel/log/answered.log"
+}
 
 entry="${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name"
 
@@ -90,11 +100,13 @@ case "$rc" in
     0)
         [ ! -s "$work/out" ] || one_object "$work/out" || fall_back broken-answer "$rc"
         report_fits allow || fall_back report "$rc"
+        count_answer 2>/dev/null
         cat "$work/out"; cat "$work/err" >&2
         exit 0 ;;
     42)
         one_object "$work/out" || fall_back broken-answer "$rc"
         report_fits deny || fall_back report "$rc"
+        count_answer 2>/dev/null
         cat "$work/out"
         if [ -s "$work/err" ]; then cat "$work/err" >&2
         else

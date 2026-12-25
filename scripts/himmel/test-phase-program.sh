@@ -57,6 +57,13 @@ check "on: the record holds the digest" "$(grep -c "^sha256=$digest\$" "$RECORD"
 check "on: the record holds the size" "$(grep -c "^size=$(wc -c < "$BIN" | tr -d ' ')\$" "$RECORD")" "1"
 check "on: the record holds the time" "$(grep -cE '^mtime=[0-9]+$' "$RECORD")" "1"
 check "after on: the wrapper uses the program" "$(today_runs)" ""
+mkdir -p "$HOME/.himmel/log"
+printf 'entry=group-a\nentry=group-a\n' >> "$HOME/.himmel/log/answered.log"
+printf 'time=t entry=group-a event=Stop cause=time status=137 session=s\ntime=t entry=group-b event=Stop cause=status status=44 session=s\n' > "$HOME/.himmel/log/fallback.log"
+check "count: calls through Go and fallbacks by cause, per entry" "$(bash -p "$CMD" count)" "group-a: 3 through Go, 1 fallbacks (time 1)
+group-b: 0 through Go, 1 fallbacks (status 1)"
+rm -f "$HOME/.himmel/log/answered.log" "$HOME/.himmel/log/fallback.log"
+check "count with no calls" "$(bash -p "$CMD" count)" "no calls yet"
 
 printf 'other\n' > "$tmp/other"
 cmd on "$tmp/other" "$digest"
