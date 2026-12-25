@@ -1418,7 +1418,7 @@ live_on = not gh_stale and (bool(jira_cmd) or (os.environ.get('ND_LIVE') == '1' 
 if why_key and os.environ.get('ND_LIVE') != '1':
     live_on = False
 live_cache = {}
-LIVE_BATCH, LIVE_BATCH_S = 8, 40
+LIVE_BATCH, LIVE_BATCH_S = 8, float(os.environ.get('NEXT_DISPATCH_BATCH_S') or 40)  # the variable is the suite's seam
 
 def jira_argv(*keys):
     if jira_cmd:
@@ -1433,9 +1433,9 @@ def status_of(key, head):
     cols = head.split('\t')
     return cols[2].strip() if len(cols) >= 3 and cols[0] == key else None
 
-def live_read(key):
+def live_read(key, timeout=20):
     try:
-        r = subprocess.run(jira_argv(key), capture_output=True, text=True, timeout=20, check=True, env=jira_env(key))
+        r = subprocess.run(jira_argv(key), capture_output=True, text=True, timeout=timeout, check=True, env=jira_env(key))
         return status_of(key, (r.stdout.splitlines() or [''])[0])
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1446,11 +1446,16 @@ def live_read_batch(keys):
     before the batch form is asked key by key."""
     got, left, end = dict.fromkeys(keys), list(keys), time.monotonic() + LIVE_BATCH_S
     while len(left) > 1:
+        late = False
         try:
             out = subprocess.run(jira_argv(*left), capture_output=True, timeout=max(end - time.monotonic(), 0.1), env=jira_env(left[0])).stdout
+        except subprocess.TimeoutExpired as e:
+            out, late = e.stdout or b'', True
         except (OSError, subprocess.SubprocessError):
             return got
         if not out.startswith(b'\x1ebatch\n'):
+            if late:
+                return got
             break
         at = len(b'\x1ebatch\n')
         while left:
@@ -1460,8 +1465,14 @@ def live_read_batch(keys):
             at = head.end() + int(head.group(2))
             key = left.pop(0)
             got[key] = status_of(key, out[head.end():at].decode('utf-8', 'replace').split('\n')[0])
+        if late:
+            return got
         left = left[1:]
-    got.update((k, live_read(k)) for k in left)
+    for k in left:
+        rest = end - time.monotonic()
+        if rest <= 0:
+            break
+        got[k] = live_read(k, min(rest, 20))
     return got
 
 def live_fetch(keys):
@@ -3499,10 +3510,11 @@ def emit_stackable():
     elif live_rows:
         live_fetch([t[0]['key'] for t in ok])
     for i, row, reason in ok:
-        if row_class(i) is None:
+        rc = row_class(i)
+        if rc is None:
             continue
         drop(i, reason)
-        print(row)
+        print(row + (' LOCAL?' if live_rows and rc[0] == 'LOCAL?' else ''))
 
 def emit_free(rows):
     # Classify only the slots still open, then walk on in further batches so BLOCKED rows

@@ -1873,6 +1873,8 @@ lacks "9335 U5: the candidate is not listed plain either" "$ow_u5" "LOCAL${TAB}H
 ow_u5c="$(runs "$ow_ows" 1 --workers-from "$OW/fleet-u5c.json" --why)"
 has "9335 U5.ctl: with the series worker alone the candidate is STACKABLE" "$ow_u5c" "STACKABLE HIMMEL-851"
 [ "$(ow_n "$ow_u5c" '^STACKABLE ')" -ge 1 ] && pass "9335 U5.ctl: the STACKABLE row form is a line that starts with STACKABLE" || fail "9335 U5.ctl: no line starts with STACKABLE in the control run"
+ow_u5q="$(HIMMEL_FLAG_STACKED_SERIES=1 NEXT_DISPATCH_MIRROR="$ow_ows" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD=false NEXT_DISPATCH_PR_SNAPSHOT=off bash "$SUT" --workers-from "$OW/fleet-u5c.json" 2>"$WORK/u5q.err")"
+check "stack-unread: a STACKABLE row whose live status could not be read says LOCAL?" 1 "$(ow_n "$ow_u5q" '^STACKABLE .* LOCAL\?$')"
 [ "$(ow_n "$sf1" '^SERIES FAMILY ')" -ge 1 ] && pass "9335 U5.ctl: the SERIES FAMILY row form is a line that starts with SERIES FAMILY" || fail "9335 U5.ctl: no line starts with SERIES FAMILY in the family run"
 
 OW_M="$OW/x6b/HIMMEL"

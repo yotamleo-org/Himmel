@@ -1344,11 +1344,16 @@ case "${1:-}" in
         shift 2
         echo "$*" >> "$NS_JIRA_LOG.calls"
         many=$#
+        if [ -n "${NS_OLD:-}" ]; then
+            [ "$many" -gt 1 ] || sleep 2
+            set -- "$1"; many=1
+        fi
         [ "$many" = 1 ] || printf '\036batch\n'
         for key; do
             echo "$key" >> "$NS_JIRA_LOG"
             st="$(awk -v k="$key" '$1 == k {sub(/^[^ ]+ /, ""); print}' "$NS_STATUS")"
             [ "$st" != '!' ] || exit 1
+            [ "$st" != '~' ] || exec sleep 30
             line="$(printf '%s\tTask\t%s\tlive' "$key" "${st:-To Do}")"
             [ "$many" = 1 ] || printf '\036%s %d\n' "$key" "$((${#line} + 1))"
             printf '%s\n' "$line"
@@ -1420,6 +1425,15 @@ for ns_args in "--resume-only --classify" "--classify --resume-only"; do
     # read-sink-ok: the log this suite's own stand-in wrote
     check "11797: $ns_args neither sorts nor reads live" "|" "$(cat "$NS_SORT_LOG")|$(ns_reads)"
 done
+
+printf 'ACME-2010 ~\nACME-2030 Done\n' > "$NS_STATUS"
+nst="$(NEXT_DISPATCH_BATCH_S=4 ns_run "$NS_M" 0 --top 8)"
+has "batch-stall: statuses read before a stalled one are kept" "$nst" "LOCAL	ACME-2001	"
+has "batch-stall: the stalled ticket prints LOCAL?" "$nst" "LOCAL?	ACME-2010	"
+: > "$NS_STATUS"
+NS_OLD=1 NEXT_DISPATCH_BATCH_S=3 ns_run "$NS_M" 0 --top 8 > /dev/null
+ns_old_single="$(grep -cv ' ' "$NS_JIRA_LOG.calls")"  # read-sink-ok: the log this suite's own stand-in wrote
+[ "$ns_old_single" -lt 6 ] && pass "batch-limit: the key-by-key fallback stops at the batch limit ($ns_old_single single reads)" || fail "batch-limit: the key-by-key fallback ran past the batch limit ($ns_old_single single reads)"
 
 ns_mirror series
 mk ACME-2101 "To Do" Medium '[]' '["v1.0.1"]' '[]' "head" "Edit scripts/lib/ns-x.sh only."
