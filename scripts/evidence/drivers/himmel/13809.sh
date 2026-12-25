@@ -2,6 +2,7 @@
 # evidence: The suites of the PyPI-name check and the removed-features check, with their bad cases, pass on these sources.
 # verify: refactor
 # mutate: scripts/ci/check-removal-ratchets.sh::scanned="$(grep -lx
+# not-shown: the two checks started by the pre-commit framework on a real commit (https://pre-commit.com/)
 set -uo pipefail
 umask 077
 
