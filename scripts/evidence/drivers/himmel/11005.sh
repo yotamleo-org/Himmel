@@ -8,6 +8,7 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
 root="$(pwd -P)"
 kit="$root/scripts/handover/chief-kit"
+[ -f "$kit/row.sh" ] || fail "there is no row command in this tree"
 w="$(mktemp -d "${TMPDIR:?}/ev-11005.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 w="$(cd "$w" && pwd -P)"
 trap 'rm -rf "$w"' EXIT
