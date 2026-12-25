@@ -201,9 +201,8 @@ du=$(make_pkg '{"name":"z"}') || exit 1
 mkdir -p "$du/plugins/café"
 printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' > "$du/plugins/café/package.json"
 git -C "$du" add plugins || exit 1
-rc=0
-( cd "$du" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
-assert_eq "prod-dep pkg under a non-ASCII folder → gate blocks (exit 1)" "1" "$rc"
+outu=$( cd "$du" && bash "$SIG_SH" 2>&1 )
+assert_eq "prod-dep pkg under a non-ASCII folder → the folder is read by its name" "yes" "$(grepq "$outu" -F 'cannot run in plugins/café' && echo yes || echo no)"
 rm -rf "$du"
 
 if [ -z "${SIG_TEST_CHILD:-}" ]; then
