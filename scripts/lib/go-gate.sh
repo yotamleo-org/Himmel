@@ -1449,14 +1449,15 @@ go_noop_carry() (
 go_merge_only() (
     _go_scrub >/dev/null || return 1
     export GIT_NO_REPLACE_OBJECTS=1
-    local at="$3" line tree
+    local at="$3" line tree main
     local -a p
     [ "$2" != "$3" ] || return 1
+    main=$'\n'$(git -C "$1" rev-list --first-parent refs/remotes/origin/main 2>/dev/null)$'\n' || return 1
     while [ "$at" != "$2" ]; do
         line=$(git -C "$1" rev-list --parents -n 1 "$at" 2>/dev/null) || return 1
         read -r -a p <<< "$line"
         [ "${#p[@]}" -eq 3 ] || return 1
-        git -C "$1" merge-base --is-ancestor "${p[2]}" refs/remotes/origin/main 2>/dev/null || return 1
+        [[ $main == *$'\n'"${p[2]}"$'\n'* ]] || return 1
         tree=$(git -C "$1" merge-tree --write-tree "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
         [ "$tree" = "$(git -C "$1" rev-parse "$at^{tree}" 2>/dev/null)" ] || return 1
         at=${p[1]}

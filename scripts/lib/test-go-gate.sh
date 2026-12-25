@@ -1052,10 +1052,15 @@ printf 'solved\n' > "$MO/conf"; mo add conf && mo commit -qm solved
 MOS=$(mo rev-parse HEAD)
 mo checkout -q -b twice "$MOC"; mo merge -q --no-ff -m again main
 MOT=$(mo rev-parse HEAD)
+mo checkout -q -b topic main; mo_put topic t
+mo checkout -q main; mo merge -q --no-ff -m land topic
+mo update-ref refs/remotes/origin/main "$(mo rev-parse main)"
+mo checkout -q -b landed "$MOJ"; mo merge -q --no-ff -m landed topic
+MOL=$(mo rev-parse HEAD)
 mo_only() { USER_SLUG=u HOME="$PINHOME" gg12 go_merge_only "$MO" "$1" "$2"; }
 for row in "one clean merge of main:$MOJ:$MOC:0" "two clean merges of main:$MOJ:$MOT:0" \
     "a commit of our own after the merge:$MOJ:$MOO:1" "a line added inside a merge:$MOJ:$MOE:1" \
-    "a merge of another branch:$MOJ:$MOF:1" "a hand-solved conflict:$MOK:$MOS:1" "the judged head itself:$MOJ:$MOJ:1"; do
+    "a merge of another branch:$MOJ:$MOF:1" "a merge of a branch main took in:$MOJ:$MOL:1" "a hand-solved conflict:$MOK:$MOS:1" "the judged head itself:$MOJ:$MOJ:1"; do
     IFS=: read -r what from to want <<< "$row"
     got=$(mo_only "$from" "$to")
     [ "${got%%|*}" = "$want" ] || fail "merge_only: $what is rc $want: $got"
