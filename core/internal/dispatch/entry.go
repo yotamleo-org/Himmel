@@ -142,6 +142,10 @@ func (r *run) entryMembers() ([]member, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the index: %w", err)
 	}
+	list, pinned, err := r.checkPin(path, raw)
+	if err != nil {
+		return nil, err
+	}
 	idx, err := DecodeIndex(raw)
 	if err != nil {
 		return nil, fmt.Errorf("the index %s: %w", path, err)
@@ -167,6 +171,9 @@ func (r *run) entryMembers() ([]member, error) {
 			seen[m.script] = true
 			members = append(members, m)
 		}
+	}
+	if pinned && listOf(members) != list {
+		return nil, fmt.Errorf("the list of checks and the index %s differ", path)
 	}
 	var longest time.Duration
 	written := false

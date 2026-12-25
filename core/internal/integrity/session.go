@@ -105,6 +105,20 @@ func (s *SessionRecord) file(path string, needsPin bool) (Identity, error) {
 	return id, nil
 }
 
+func (s *SessionRecord) Holds(rel string) bool {
+	return s.pins[rel] != ""
+}
+
+// ReadRecorded returns the bytes of a project file that the session record
+// must vouch for.
+func (s *SessionRecord) ReadRecorded(rel string) ([]byte, error) {
+	if s.pins == nil {
+		return nil, fmt.Errorf("the session has no record to compare %s with", rel)
+	}
+	id, err := s.file(filepath.Join(s.project, rel), true)
+	return id.body, err
+}
+
 func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 	id, err := s.file(script, false)
 	if err != nil {
