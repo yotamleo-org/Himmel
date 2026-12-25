@@ -133,3 +133,18 @@ test("ticketPage renders Test runs pane, shows not-proven when empty, and escape
   const empty = ticketPage(m, { t: "PROJ-1" }, () => {}) as unknown as El;
   expect(empty.marked("pane", "runs")[0].textContent).toContain("No test runs recorded — not proven.");
 });
+
+test("a green run with nonzero or missing exit code is not proven", () => {
+  const makeRow = (id: string, body: Record<string, unknown>): DbRow => ({ id, type: "run", state: "green", owner: "thread-1", changed: "2026-12-25T12:00:00.000Z", body });
+  const base = { ticket: "PROJ-9", commit: HEAD, dirty: false, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T12:00:00.000Z" };
+  const runs = runsFor([
+    makeRow("r-10", { ...base, run_id: "rc-nonzero", rc: 1, started: "2026-12-25T12:02:00.000Z" }),
+    makeRow("r-11", { ...base, run_id: "rc-missing", started: "2026-12-25T12:01:00.000Z" }),
+    makeRow("r-12", { ...base, run_id: "rc-zero", rc: 0, started: "2026-12-25T12:00:00.000Z" }),
+  ], "PROJ-9", (s) => s);
+  expect(runs.map((r) => [r.runId, r.rc, r.proven])).toEqual([
+    ["rc-nonzero", 1, false],
+    ["rc-missing", null, false],
+    ["rc-zero", 0, true],
+  ]);
+});
