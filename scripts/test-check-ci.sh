@@ -1011,7 +1011,7 @@ rec_sleep_stats() {
                 [ "$line" -gt "$REC_SLEEP_MAX" ] && REC_SLEEP_MAX=$line
                 ;;
         esac
-    done < "$1"
+    done < "$STUBDIR/sleep.log"
 }
 
 cat > "$STUBDIR/alert-sender" <<'EOF'
@@ -1937,7 +1937,7 @@ SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 4
 assert_rc 2 "99 cap still fires with a POLL larger than --max-wait"
 assert_err_has "watch cap reached (" "99 cap message printed despite the large poll"
-rec_sleep_stats "$STUBDIR/sleep.log"
+rec_sleep_stats
 if [ "$rec_zero" = "0" ] && [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -le 4 ]; then
     pass "99 max-wait does not overshoot by a full POLL interval"
 else
@@ -2066,7 +2066,7 @@ SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 3
 assert_rc 2 "4131-b settle + slow round 2 hits the deadline with pending, rc 2"
 assert_err_has "DEADLINE-PENDING" "4131-b the verdict names the deadline-with-pending"
-rec_sleep_stats "$STUBDIR/sleep.log"
+rec_sleep_stats
 if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 3 ]; then
     pass "4131-b settle and round 2 share the --max-wait deadline"
 else
@@ -2078,7 +2078,7 @@ POLL_OVERRIDE=1
 SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 2
 assert_rc 2 "4131-c deadline mid-extension rc 2"
-rec_sleep_stats "$STUBDIR/sleep.log"
+rec_sleep_stats
 if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 2 ]; then
     pass "4131-c --max-wait bounds cap + extension together"
 else
@@ -2104,7 +2104,7 @@ REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 5
 assert_rc 2 "4131-d a deadline cutting the settle window short is rc 2, never green"
 assert_err_has "settle window" "4131-d the verdict names the truncated settle window"
 assert_err_has "DEADLINE-PENDING" "4131-d the verdict says pending, not broken"
-rec_sleep_stats "$STUBDIR/sleep.log"
+rec_sleep_stats
 if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -lt 5 ] && [ "$REC_SLEEP_SUM" -le 5 ]; then
     pass "4131-d the truncated settle stays inside --max-wait"
 else
