@@ -4442,7 +4442,12 @@ gap_audit_offer_safe() {
     [ -f "$lib" ] || return 0
     # shellcheck source=scripts/lib/gap-audit.sh
     # shellcheck disable=SC1091
-    ( . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer ) 2>/dev/null || true
+    (
+        if skipped hermes; then
+            export HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
+        fi
+        . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer
+    ) 2>/dev/null || true
 }
 
 if [ "$hermes_rc" -ne 0 ]; then

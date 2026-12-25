@@ -598,7 +598,25 @@ run_update --check
 assert_contains 'no skip drift: the preview read starts hermes' '^status ' "$(cat "$HLOG" 2>/dev/null)"
 run_update --only drift
 assert_contains 'no skip drift: the repair starts hermes' '^ensure ' "$(cat "$HLOG" 2>/dev/null)"
-unset HIMMEL_DRIFT_CTL
+
+cp "$SOURCE_ROOT/scripts/lib/gap-audit.sh" "$ROOT/scripts/lib/"
+DOCTOR="$TMP/stubs/doctor"
+cat > "$DOCTOR" <<EOF
+#!/usr/bin/env bash
+export STAND_CALL=doctor
+. "$ROOT/scripts/lib/resolve-hermes-py.sh"
+resolve_hermes_py >/dev/null 2>&1 || true
+EOF
+chmod +x "$DOCTOR"
+export GAP_AUDIT_DOCTOR_CMD="$DOCTOR"
+
+run_update --skip hermes
+assert_contains 'skip gap audit: the audit runs' '==> gap audit' "$out"
+assert_not_started 'skip gap audit: the doctor run starts no hermes program' "$HLOG"
+
+run_update
+assert_contains 'no skip gap audit: the doctor run starts hermes' '^doctor ' "$(cat "$HLOG" 2>/dev/null)"
+unset GAP_AUDIT_DOCTOR_CMD HIMMEL_DRIFT_CTL
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
