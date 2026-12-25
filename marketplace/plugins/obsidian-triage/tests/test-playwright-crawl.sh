@@ -28,12 +28,16 @@ assert() {
     fi
 }
 
-echo "Test 1: playwright-crawl-youtube.mjs exists and parses"
+echo "Test 1: playwright-crawl-youtube.mjs exists and parses; removed tools gone"
 cy="$TOOLS_DIR/playwright-crawl-youtube.mjs"
 if [ -r "$cy" ]; then ex=yes; else ex=no; fi
 assert "playwright-crawl-youtube.mjs exists" "yes" "$ex"
 if node --check "$cy" 2>/dev/null; then parsed=ok; else parsed=fail; fi
 assert "playwright-crawl-youtube.mjs parses (node --check)" "ok" "$parsed"
+for f in playwright-auth-save.mjs playwright-crawl-x.mjs; do
+    if [ -e "$TOOLS_DIR/$f" ]; then gone=present; else gone=gone; fi
+    assert "$f is removed" "gone" "$gone"
+done
 
 echo "Test 2: package.json declares required deps"
 pkg="$TOOLS_DIR/package.json"
