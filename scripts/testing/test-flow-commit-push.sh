@@ -30,7 +30,9 @@ entry_of() {
 }
 
 committed="$(git -C "$MUH_SRC" show HEAD:.pre-commit-config.yaml)" || die "no .pre-commit-config.yaml in HEAD"
-config="repos:
+settings="$(awk '/^[^ \t#-]/ { keep = !/^repos:/ } keep && !/^[[:space:]]*#/' <<<"$committed")"
+config="$settings
+repos:
   - repo: local
     hooks:"
 for hook in check-commit-msg check-push-target check-platforms-tested check-security-reviewed; do

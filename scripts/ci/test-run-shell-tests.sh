@@ -3350,7 +3350,7 @@ if pj_new 51; then
     out52=$(pj_run SUITE_TIER_MODE="$m51" SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" --list scripts/t 2>&1); rc52=$?
     n52=$(grep -c '^\[RUN \] scripts/t/test-' <<< "$out52")
     want52=2; [ "$m51" != daily ] || want52=0
-    if [ "$n52" -eq "$want52" ]; then
+    if [ "$rc52" -eq 0 ] && [ "$n52" -eq "$want52" ]; then
       pass "52: mode $m51 treats a flow suite like a pr suite ($n52 of 2 listed to run)"
     else
       fail "52: mode $m51: rc=$rc52, $n52 listed to run, want $want52; out: $out52"
