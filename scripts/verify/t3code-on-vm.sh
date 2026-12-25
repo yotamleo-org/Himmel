@@ -98,7 +98,7 @@ phase_seed() {
     start_server
     "$T" project add "$HOME/seed-project"
     local id
-    id="$("$T" thread start --base-dir "$B" --provider claudeAgent --model claude-haiku-4-5 --json "$HOME/seed-project" "seed message one" | jq -r .threadId)"
+    id="$("$T" thread start --base-dir "$B" --provider claudeAgent --model claude-haiku-5-5 --json "$HOME/seed-project" "seed message one" | jq -r .threadId)"
     "$T" thread send --base-dir "$B" "$id" "seed message two"
     printf '%s\n' "$id" >"$HOME/thread-id"
     say "refusal: a running T3 server holds the database"
