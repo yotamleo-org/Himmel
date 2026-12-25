@@ -5,9 +5,9 @@
    "id": "succession-1",
    "kind": "succession",
    "to": "DEMO-1101-N9001-short-slug",
-   "input": "SUCCESSION-RELAY sender=DEMO-nextleg-2026-01-01A-chief successor=DEMO-nextleg-2026-01-01B-chief worker=DEMO-1101-N9001-short-slug nonce=AA-N9001-0a1b2c3d",
-   "expected": "SUCCESSION relay from DEMO-nextleg-2026-01-01A-chief: your chief is now DEMO-nextleg-2026-01-01B-chief. Your current token `AA-N9001-0a1b2c3d`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: DEMO-nextleg-2026-01-01B-chief replaces DEMO-nextleg-2026-01-01A-chief",
-   "chars": 519
+   "input": "SUCCESSION-RELAY sender=DEMO-A-chief successor=DEMO-B-chief worker=DEMO-1101-N9001-short-slug nonce=AA-N9001-0a1b2c3d",
+   "expected": "SUCCESSION relay from DEMO-A-chief: your chief is now DEMO-B-chief. Your current token `AA-N9001-0a1b2c3d`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: DEMO-B-chief replaces DEMO-A-chief",
+   "chars": 447
   },
   {
    "id": "succession-2",
@@ -21,9 +21,9 @@
    "id": "succession-3",
    "kind": "succession",
    "to": "DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME",
-   "input": "SUCCESSION-RELAY sender=DEMO-nextleg-2026-03-05E-chief successor=DEMO-nextleg-2026-03-05F-chief worker=DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME nonce=CC-N9003-2c3d4e5f",
-   "expected": "SUCCESSION relay from DEMO-nextleg-2026-03-05E-chief: your chief is now DEMO-nextleg-2026-03-05F-chief. Your current token `CC-N9003-2c3d4e5f`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: DEMO-nextleg-2026-03-05F-chief replaces DEMO-nextleg-2026-03-05E-chief",
-   "chars": 519
+   "input": "SUCCESSION-RELAY sender=DEMO-nextleg-2026-03-05E-handoff-continuation-chief successor=DEMO-nextleg-2026-03-05F-handoff-continuation-chief worker=DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME nonce=CC-N9003-2c3d4e5f",
+   "expected": "SUCCESSION relay from DEMO-nextleg-2026-03-05E-handoff-continuation-chief: your chief is now DEMO-nextleg-2026-03-05F-handoff-continuation-chief. Your current token `CC-N9003-2c3d4e5f`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: DEMO-nextleg-2026-03-05F-handoff-continuation-chief replaces DEMO-nextleg-2026-03-05E-handoff-continuation-chief",
+   "chars": 603
   },
   {
    "id": "go-1",

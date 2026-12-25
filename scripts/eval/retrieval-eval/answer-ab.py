@@ -673,7 +673,7 @@ def table(rows, arms):
     cols = ["arm", "n", "file_hit", "tokens_total", "tokens_per_file_hit", "weighted_total", "cost_usd",
             "retr_tokens_mean", "errors", "priced_usd", "cost_per_file_hit", "input", "output", "cache_read",
             "cache_creation", "cached_share", "ms_median", "turns_mean", "prime_usd", "cost_with_prime",
-            "cost_per_file_hit_with_prime"]
+            "cost_per_file_hit_with_prime", "route_failed"]
     lines = ["\t".join(cols)]
     dash = lambda v, f: "-" if v is None else f % v  # noqa: E731
     for arm in arms:
@@ -691,7 +691,8 @@ def table(rows, arms):
                                 dash(s["cost_per_file_hit"], "%.4f"), str(s["input"]), str(s["output"]),
                                 str(s["cache_read"]), str(s["cache_creation"]), dash(s["cached_share"], "%.3f"),
                                 dash(s["ms_median"], "%d"), dash(s["turns_mean"], "%.1f"),
-                                dash(pm[0], "%.4f"), dash(pm[1], "%.4f"), dash(pm[2], "%.4f")]))
+                                dash(pm[0], "%.4f"), dash(pm[1], "%.4f"), dash(pm[2], "%.4f"),
+                                str(sum(r["route_failed"] for r in rs))]))
     return lines
 
 

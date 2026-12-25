@@ -7,7 +7,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 RC="$HERE/relay_cost.py"
 CLAUDE_BIN="${RELAY_COST_CLAUDE:-claude}"
 PREFLIGHT="${RELAY_COST_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}"
-RELAY_BATCH="$REPO/scripts/handover/chief-kit/relay-batch.sh"
+RELAY_BATCH="${RELAY_COST_RELAY_BATCH:-$REPO/scripts/handover/chief-kit/relay-batch.sh}"
 out=""; fixtures="$HERE/fixtures/messages.json"; arms="sonnet,haiku,script,path"; max_calls=20; max_usd=1
 
 die() { echo "run.sh: $1" >&2; exit 2; }
@@ -23,14 +23,15 @@ done
 [ -n "$out" ] || die "--out <dir> is required"
 [ -f "$fixtures" ] || die "no fixtures file $fixtures"
 case "$max_calls" in ''|*[!0-9]*|0) die "--max-calls needs a positive integer" ;; esac
-case "$arms" in *[[:space:]]*) die "--arms is comma-separated" ;; esac
-for a in ${arms//,/ }; do case "$a" in sonnet|haiku|script|path) ;; *) die "unknown arm: $a" ;; esac; done
+case "$arms" in ''|*[!a-z,]*|,*|*,|*,,*) die "--arms must be a comma-separated list of arm names (letters and commas only)" ;; esac
+IFS=, read -ra arm_list <<<"$arms"
+for a in "${arm_list[@]}"; do case "$a" in sonnet|haiku|script|path) ;; *) die "unknown arm: $a" ;; esac; done
 case ",$arms," in *,sonnet,*|*,haiku,*)
     # billed-opt-in: HIMMEL_BILLED_OK
     [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "the model arms make real, billed calls; set HIMMEL_BILLED_OK=1" ;;
 esac
 mkdir -p "$out" || exit 2
-out="$(cd "$out" && pwd)"
+out="$(cd "$out" && pwd -P)"
 # shellcheck source=../../lib/prim.sh
 . "$HERE/../../lib/prim.sh" || exit 2
 scratch="$(tmpdir)" || exit 2
@@ -48,12 +49,43 @@ SYSTEM='You are a message relay. You receive one command and deliver it by reply
 SUCCESSION relay from S: your chief is now C. Your current token `T`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: C replaces S'
 
 calls=0
-[ -f "$out/calls.log" ] && calls="$(wc -l <"$out/calls.log" | tr -d ' ')"
+legacy_calls=0
+if [ -f "$out/.legacy-calls" ]; then
+    legacy_calls="$(cat "$out/.legacy-calls" 2>/dev/null || echo 0)"
+elif [ ! -f "$out/calls.log" ]; then
+    legacy_calls="$(find "$out" -name '*.stream.jsonl' 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$legacy_calls" -gt 0 ]; then
+        printf '%s\n' "$legacy_calls" >"$out/.legacy-calls.tmp.$$" && mv -f "$out/.legacy-calls.tmp.$$" "$out/.legacy-calls" || exit 2
+    fi
+fi
+logged_calls=0
+[ -f "$out/calls.log" ] && logged_calls="$(wc -l <"$out/calls.log" | tr -d ' ')"
+calls=$((legacy_calls + logged_calls))
 streams="$(find "$out" -name '*.stream.jsonl' 2>/dev/null | wc -l | tr -d ' ')"
 [ "$streams" -le "$calls" ] || calls="$streams"
+check_fingerprint() {
+    local arm="$1" model="$2" d="$out/$1" fp
+    fp="$(python3 -I -c 'import hashlib,sys
+h = hashlib.sha256()
+h.update(sys.argv[1].encode() + b"\0" + sys.argv[2].encode() + b"\0" + sys.argv[3].encode() + b"\0")
+with open(sys.argv[4], "rb") as fh: h.update(fh.read())
+print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures")" || return 2
+    if [ -f "$d/.fingerprint" ]; then
+        [ "$(cat "$d/.fingerprint")" = "$fp" ] || {
+            echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, or model changed)" >&2
+            return 2
+        }
+    elif find "$d" -maxdepth 1 -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
+        echo "run.sh: resume fingerprint missing for arm $arm with existing results" >&2
+        return 2
+    else
+        printf '%s\n' "$fp" >"$d/.fingerprint.tmp.$$" && mv -f "$d/.fingerprint.tmp.$$" "$d/.fingerprint" || return 2
+    fi
+}
 model_arm() {
     local arm="$1" model="$2" id d="$out/$1"
     mkdir -p "$d" || return 2
+    check_fingerprint "$arm" "$model" || return 2
     for id in $ids; do
         [ -f "$d/$id.result.json" ] && continue
         [ "$calls" -lt "$max_calls" ] || { echo "run.sh: call cap $max_calls reached" >&2; return 3; }
@@ -68,12 +100,15 @@ model_arm() {
             --permission-mode dontAsk --output-format stream-json --verbose --max-budget-usd "$max_usd" \
             --setting-sources user --strict-mcp-config --no-session-persistence) >"$d/$id.stream.jsonl" 2>"$d/$id.stderr"
         python3 -I "$RC" price "$d/$id.stream.jsonl" >"$scratch/price.json" || return 2
-        python3 -I -c 'import json,sys
-p = json.load(open(sys.argv[1])); reply = p.get("reply", "")
+        python3 -I -c 'import json,os,sys
+with open(sys.argv[1]) as fh: p = json.load(fh)
+reply = p.get("reply", "")
 a, b = reply.find("{"), reply.rfind("}")
 try: delivery = json.loads(reply[a:b + 1])
 except ValueError: delivery = None
-json.dump(delivery, open(sys.argv[2], "w"))' "$scratch/price.json" "$d/$id.delivery.json" || return 2
+tmp = sys.argv[2] + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh: json.dump(delivery, fh)
+os.replace(tmp, sys.argv[2])' "$scratch/price.json" "$d/$id.delivery.json" || return 2
         finish "$arm" "$id" "$d/$id.delivery.json" "" || return 2
     done
 }
@@ -87,24 +122,35 @@ finish() {
     fi
     python3 -I -c 'import json,os,sys
 arm, fid, rc, msg, out, pj = sys.argv[1:7]
-row = {"id": fid, "arm": arm, "pass": rc == "0", "reason": msg}
+p = None
 if os.path.exists(pj):
-    p = json.load(open(pj)); row.update({k: p.get(k) for k in ("input", "cache_read", "cache_creation", "output", "cost_eq_cold", "cost_eq_warm", "cost_usd", "error")})
+    with open(pj) as fh: p = json.load(fh)
+errored = bool(p and p.get("error"))
+passed = (rc == "0") and not errored
+if errored and rc == "0":
+    msg = "FAIL %s (call errored)" % fid
+row = {"id": fid, "arm": arm, "pass": passed, "reason": msg}
+if p is not None:
+    row.update({k: p.get(k) for k in ("input", "cache_read", "cache_creation", "output", "cost_eq_cold", "cost_eq_warm", "cost_usd", "error")})
 else:
     row.update({"cost_eq_cold": 0, "cost_eq_warm": 0, "cost_usd": 0})
-json.dump(row, open(out, "w"), indent=1)' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.json" "$scratch/price.json" || {
+tmp = out + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh:
+    json.dump(row, fh, indent=1)
+os.replace(tmp, out)
+print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.json" "$scratch/price.json" || {
         echo "run.sh: could not write $out/$arm/$id.result.json" >&2; return 2; }
-    echo "$arm $msg"
     rm -f "$scratch/price.json"
 }
 
 script_arm() {
     local d="$out/script" id kind to input
     mkdir -p "$d" || return 2
+    check_fingerprint script "" || return 2
     local bus="$scratch/bus.sh" log="$scratch/bus.log"
-    # shellcheck disable=SC2016  # $2 and $3 expand in the stub, not here
+    # shellcheck disable=SC2016  # $1, $2 and $3 expand in the stub, not here
     # read-sink-ok: the stub only reads the body file this runner wrote under its own scratch dir
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$2" > "%s"; cat "$3" >> "%s"\n' "$log" "$log" > "$bus"
+    printf '#!/usr/bin/env bash\n[ "$#" -eq 3 ] && [ "$1" = send ] && [ -f "$3" ] || exit 1\nprintf "%%s\\n" "$2" > "%s"; cat "$3" >> "%s"\n' "$log" "$log" > "$bus"
     for id in $ids; do
         [ -f "$d/$id.result.json" ] && continue
         kind="$(fget "$id" kind)"; to="$(fget "$id" to)"; input="$(fget "$id" input)"
@@ -121,19 +167,24 @@ script_arm() {
             printf '#!/usr/bin/env bash\nprintf "1\\t%s\\topus\\t200000\\n"\n' "$to" >"$w/census.sh"
             ( HIMMEL_BUS_NAME='' BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$bus" \
                 bash "$RELAY_BATCH" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
-            python3 -I -c 'import json,sys
-for line in open(sys.argv[1]):
-    if line.startswith("SENDMESSAGE to="):
-        head, _, text = line.rstrip("\n").partition(" :: ")
-        json.dump({"to": head[len("SENDMESSAGE to="):], "message": text}, open(sys.argv[2], "w")); break
-else:
-    json.dump(None, open(sys.argv[2], "w"))' "$w/out.txt" "$d/$id.delivery.json" || return 2
+            python3 -I -c 'import json,os,sys
+delivery = None
+with open(sys.argv[1]) as fh:
+    for line in fh:
+        if line.startswith("SENDMESSAGE to="):
+            head, _, text = line.rstrip("\n").partition(" :: ")
+            delivery = {"to": head[len("SENDMESSAGE to="):], "message": text}; break
+tmp = sys.argv[2] + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh: json.dump(delivery, fh)
+os.replace(tmp, sys.argv[2])' "$w/out.txt" "$d/$id.delivery.json" || return 2
         else
             printf '%s' "$input" >"$scratch/$id.body"
             bash "$bus" send "$to" "$scratch/$id.body"
-            python3 -I -c 'import json,sys
-lines = open(sys.argv[1]).read().split("\n", 1)
-json.dump({"to": lines[0], "message": lines[1].rstrip("\n")}, open(sys.argv[2], "w"))' "$log" "$d/$id.delivery.json" || return 2
+            python3 -I -c 'import json,os,sys
+with open(sys.argv[1]) as fh: lines = fh.read().split("\n", 1)
+tmp = sys.argv[2] + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh: json.dump({"to": lines[0], "message": lines[1].rstrip("\n")}, fh)
+os.replace(tmp, sys.argv[2])' "$log" "$d/$id.delivery.json" || return 2
         fi
         finish script "$id" "$d/$id.delivery.json" "" || return 2
     done
@@ -142,12 +193,15 @@ json.dump({"to": lines[0], "message": lines[1].rstrip("\n")}, open(sys.argv[2], 
 path_arm() {
     local d="$out/path" id to
     mkdir -p "$d" || return 2
+    check_fingerprint path "" || return 2
     for id in $ids; do
         [ -f "$d/$id.result.json" ] && continue
         to="$(fget "$id" to)"
-        fget "$id" expected >"$d/$id.msg" || return 2
-        python3 -I -c 'import json,sys
-json.dump({"to": sys.argv[1], "message": "Read " + sys.argv[2] + ": that file is your message."}, open(sys.argv[3], "w"))' "$to" "$d/$id.msg" "$d/$id.delivery.json" || return 2
+        fget "$id" expected >"$d/$id.msg.tmp.$$" && mv -f "$d/$id.msg.tmp.$$" "$d/$id.msg" || return 2
+        python3 -I -c 'import json,os,sys
+tmp = sys.argv[3] + ".tmp." + str(os.getpid())
+with open(tmp, "w") as fh: json.dump({"to": sys.argv[1], "message": "Read " + sys.argv[2] + ": that file is your message."}, fh)
+os.replace(tmp, sys.argv[3])' "$to" "$d/$id.msg" "$d/$id.delivery.json" || return 2
         finish path "$id" "$d/$id.delivery.json" "$d/$id.msg" || return 2
     done
 }

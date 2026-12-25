@@ -105,7 +105,7 @@ body[data-read-only] :disabled{cursor:not-allowed;opacity:.5}
 .data svg{color:var(--accent);display:block}
 .fields{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);align-items:end;margin:0 0 var(--s3)}
 .fields label{display:grid;gap:2px;font:700 11px var(--font-ui);color:var(--muted)}
-.fields select{background:var(--bg);color:var(--ink);border:1px solid var(--rule-strong);border-radius:4px;font:12px var(--font-mono);padding:4px 8px}
+.fields select,.fields input[type=search]{background:var(--bg);color:var(--ink);border:1px solid var(--rule-strong);border-radius:4px;font:12px var(--font-mono);padding:4px 8px}
 /* The rest of the set the approved mockups share, taken from their CSS as written: eyebrow, legend
    and tag, the option chips (.seg/.o), the section sub-head, actions row, dashed footnote, example line, key, status
    words, bar rows, the solid and quiet buttons, and the KPI number on a group tile. A group colour rides --gc. */
@@ -194,7 +194,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .rm-col{border:1px solid var(--line);border-radius:10px;padding:var(--s2);min-width:0}
 .rm-col h4{margin:0 0 var(--s2);font-size:var(--fs-xs);color:var(--dim);display:flex;flex-wrap:wrap;gap:0 var(--s1);align-items:baseline;min-width:0}
 .rm-card[draggable]{cursor:grab}
-.rm-theme{max-width:100%;font:inherit}
+.rm-theme{max-width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--rule-strong);border-radius:4px}
 .rm-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:var(--s1) var(--s2);margin-bottom:var(--s1);overflow-wrap:anywhere}
 .rm-top{display:flex;flex-wrap:wrap;gap:0 var(--s1);align-items:baseline;font-size:var(--fs-xs)}
 .rm-title{font-size:var(--fs-sm);line-height:1.3}

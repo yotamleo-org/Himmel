@@ -35,7 +35,12 @@ W_IN = float(os.environ.get("WORKER_SESSION_BURN_W_INPUT", "1"))
 W_CR = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_READ", "0.1"))
 W_CC = float(os.environ.get("WORKER_SESSION_BURN_W_CACHE_CREATE", "1.25"))
 W_OUT = float(os.environ.get("WORKER_SESSION_BURN_W_OUTPUT", "5"))
-DEFAULT_DIR = "~/.claude/projects/-home-overlord-Documents-github-himmel"
+def default_projects_dir():
+    env = os.environ.get("RELAY_COST_PROJECTS_DIR")
+    if env:
+        return env
+    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    return os.path.join(os.path.expanduser("~"), ".claude", "projects", "-" + repo.lstrip(os.sep).replace(os.sep, "-"))
 KINDS = ("succession", "go", "ruling")
 FILLER = [
     "Start on the first item now and do not wait for the second.",
@@ -69,9 +74,9 @@ def pad(head, target):
 
 def gen_fixtures():
     fixtures = []
-    succ = [("DEMO-nextleg-2026-01-01A-chief", "DEMO-nextleg-2026-01-01B-chief", "DEMO-1101-N9001-short-slug", "AA-N9001-0a1b2c3d"),
+    succ = [("DEMO-A-chief", "DEMO-B-chief", "DEMO-1101-N9001-short-slug", "AA-N9001-0a1b2c3d"),
             ("DEMO-nextleg-2026-02-03C-chief", "DEMO-nextleg-2026-02-03D-chief", "DEMO-2203-N9002-a-longer-worker-doc-stem-2026-02-03", "BB-N9002-1b2c3d4e"),
-            ("DEMO-nextleg-2026-03-05E-chief", "DEMO-nextleg-2026-03-05F-chief", "DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME", "CC-N9003-2c3d4e5f")]
+            ("DEMO-nextleg-2026-03-05E-handoff-continuation-chief", "DEMO-nextleg-2026-03-05F-handoff-continuation-chief", "DEMO-3305-N9003-legN2b-a-resume-doc-with-a-very-long-stem-RESUME", "CC-N9003-2c3d4e5f")]
     for n, (sender, successor, worker, token) in enumerate(succ, 1):
         exp = succession_text(sender, successor, token)
         fixtures.append({"id": "succession-%d" % n, "kind": "succession", "to": worker,
@@ -154,7 +159,11 @@ def usage_row(stream):
                 result = rec
     if result is None:
         return {"error": True, "reason": "no result event"}
-    u = result.get("usage") or {}
+    u = result.get("usage")
+    if not isinstance(u, dict) or not u:
+        return {"error": bool(result.get("is_error")), "input": None, "cache_read": None, "cache_creation": None,
+                "output": None, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": None,
+                "reply": result.get("result") or ""}
     inp, cr, cc, out = (int(u.get(k, 0) or 0) for k in
                         ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
     return {"error": bool(result.get("is_error")), "input": inp, "cache_read": cr, "cache_creation": cc, "output": out,
@@ -203,11 +212,18 @@ def cmd_report(a):
     for arm in order:
         s = stat[arm]
         mark = "*" if s["unpriced"] and s["cold"] is not None else ""
+        pmark = "*" if (s["unpriced"] or base.get("unpriced")) and s["cold"] is not None else ""
         cold, warm, usd = (("%.0f" % s["cold"] + mark, "%.0f" % s["warm"] + mark, "%.5f" % s["usd"] + mark)
                            if s["cold"] is not None else ("n/a", "n/a", "n/a"))
+        w_pct = pct(s["warm"], base.get("warm"))
+        u_pct = pct(s["usd"], base.get("usd"))
+        if pmark:
+            if w_pct != "n/a":
+                w_pct += "*"
+            if u_pct != "n/a":
+                u_pct += "*"
         print("| %s | %d | %d%% | %s | %s | %s | %s | %s |" % (
-            arm, s["n"], round(s["pass"]), cold, warm, usd,
-            pct(s["warm"], base.get("warm")), pct(s["usd"], base.get("usd"))))
+            arm, s["n"], round(s["pass"]), cold, warm, usd, w_pct, u_pct))
     for arm in order:
         s = stat[arm]
         if s["unpriced"]:
@@ -228,7 +244,8 @@ def cmd_report(a):
 
 
 def cmd_turn_price(a):
-    files = sorted(glob.glob(os.path.join(os.path.expanduser(a.dir) + "--claude-worktrees-*", "*.jsonl")),
+    base_dir = a.dir or default_projects_dir()
+    files = sorted(glob.glob(os.path.join(os.path.expanduser(base_dir) + "--claude-worktrees-*", "*.jsonl")),
                    key=os.path.getmtime, reverse=True)[: a.sessions]
     reads = []
     for f in files:
@@ -273,7 +290,7 @@ def main():
     r.add_argument("--runs", required=True)
     r.add_argument("--fixtures", required=True)
     t = sp.add_parser("turn-price")
-    t.add_argument("--dir", default=DEFAULT_DIR)
+    t.add_argument("--dir", default=None)
     t.add_argument("--sessions", type=int, default=40)
     a = ap.parse_args()
     return {"gen": lambda: cmd_gen(a), "check": lambda: cmd_check(a), "price": lambda: cmd_price(a),
