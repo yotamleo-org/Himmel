@@ -2648,11 +2648,11 @@ while IFS= read -r sid; do
     TRANSCRIPT_PATH=""
     _find_transcript "$sid"
     [ "$TRANSCRIPT_PATH" = "$(old_glob "$sid")" ] || diffs=$((diffs + 1))
-done < "$3"
+done
 printf 'diffs=%d misses=%d\n' "$diffs" "$CNT_INDEX_MISS"
 PROBE
 } > "$SB/probe.sh"
-probe51="$("$BASH" "$SB/probe.sh" "$P51" "$SB/index" "$SB/sids" 2>&1)"
+probe51="$("$BASH" "$SB/probe.sh" "$P51" "$SB/index" < "$SB/sids" 2>&1)"
 assert_contains "index: every lookup matches the old glob, only hidden+absent miss" "diffs=0 misses=2" "$probe51"
 
 run51() {
