@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the evidence composer joins a Before and an After recording into one labelled side-by-side MP4, and holds the shorter clip on its last frame so both sides stay visible to the end.
 # not-shown: the real GitHub upload through gh --attach and the player GitHub draws in a comment (test-publish.sh covers the inline URL and its fallback against the gh fixture), a real terminal recording, and macOS
-# mutate: scripts/evidence/compose.mjs:223
+# mutate: scripts/evidence/compose.mjs::'[l][r]hstack=inputs=2,format=yuv420p',
 set -u
 
 compose="$PWD/scripts/evidence/compose.mjs"
