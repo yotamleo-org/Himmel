@@ -1534,6 +1534,14 @@ check "a judge-worded repeat-ruling: is written" "$rc" 0
 rc=0; wv qrr2 GO "$SHA_A" --evidence-file "$evd/rr-own.md" --question-file "$tmp/no-such" >/dev/null 2>&1 || rc=$?
 check "an unreadable --question-file is refused" "$rc" 2
 
+mkdir -p "$root/lane/$scope/verdicts" "$tmp/lane-elsewhere"
+mv "$root/lane/$scope/verdicts" "$tmp/lane-real"
+ln -s "$tmp/lane-elsewhere" "$root/lane/$scope/verdicts"
+rc=0; out=$(wv qlinked GO "$SHA_A" --evidence-file "$evd/rr-own.md" 2>&1) || rc=$?
+check "a linked lane verdict folder refuses a GO for a pull request" "$rc" 7
+contains "...saying why" "$out" "unreadable branch verdicts"
+check "...and writes nothing" "$([ -e "$scope_dir/qlinked" ] && echo written || echo none)" none
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

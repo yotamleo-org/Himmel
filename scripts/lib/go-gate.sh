@@ -355,7 +355,7 @@ go_origin_slug() (
 )
 
 go_branch_records() {
-    local files f hdr rc=0
+    local files f hdr rc=0 hits="" nul
     [ ! -L "$1" ] || return 2
     [ -e "$1" ] || return 0
     [ -d "$1" ] || return 2
@@ -364,11 +364,37 @@ go_branch_records() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         case "${f#"$1"/}" in */*/*) continue ;; */*) ;; *) continue ;; esac
-        hdr=$(go_header_lines "$f") || return 2
-        grep -q '^branch: ' <<< "$hdr" || continue
-        grep -q '^pr: ' <<< "$hdr" && continue
-        printf '%s\n' "$f"
+        hits+=$f$'\n'
     done <<< "$files"
+    [ -n "$hits" ] || return 0
+    nul=$(set -o pipefail; printf '%s' "$hits" | tr '\n' '\0' | xargs -0 cat | LC_ALL=C tr -cd '\000' | wc -c) || return 2
+    if [ "$nul" -ne 0 ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            hdr=$(go_header_lines "$f") || return 2
+            grep -q '^branch: ' <<< "$hdr" || continue
+            grep -q '^pr: ' <<< "$hdr" && continue
+            printf '%s\n' "$f"
+        done <<< "$hits"
+        return 0
+    fi
+    printf '%s' "$hits" | awk '{
+        f = $0; p = 0; d = 0; b = 0; pr = 0
+        while (!d && (r = (getline < f)) > 0) {
+            gsub(/\r/, "")
+            if ($0 ~ /^## Verdict[[:space:]]*$/ && !p) { p = 1; continue }
+            if (p == 1 && NF) { p = 2; continue }
+            if (p == 2) { if (NF) d = 1; p = 3; continue }
+            if (p == 3) {
+                if (!NF) { d = 1; continue }
+                if ($0 ~ /^branch: /) b = 1
+                if ($0 ~ /^pr: /) pr = 1
+            }
+        }
+        if (r < 0) exit 2
+        close(f)
+        if (b && !pr) print f
+    }' 2>/dev/null || return 2
 }
 
 go_import_branch_nogos() (
