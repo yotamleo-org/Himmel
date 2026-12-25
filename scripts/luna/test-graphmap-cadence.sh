@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # Smoke test for scripts/luna/graphmap-cadence.sh.
-#
 # Two daily cadence tasks are armed: HIMMEL-GraphMap-Luna (daily 13:00 ->
 # refresh-graph-map.sh --name luna ...) and HIMMEL-GraphMap-Himmel (daily
 # 13:20 -> refresh-graph-map.sh --name himmel ...). Unlike pipeline-cadence

@@ -286,7 +286,10 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
     entry.requireSkills = ['gpt-prompting'];
     entry.localSkills = [cloneLocal(LOCAL_SKILLS.codex)];
     entry.mcpServers = Object.fromEntries(wanted.filter((n) => isObj(st.catalog[n])).map((n) => [n, JSON.parse(JSON.stringify(st.catalog[n]))]));
-    if (restriction.sandbox) entry.sandbox = restriction.sandbox.mode;
+    if (restriction.sandbox) {
+      entry.sandbox = restriction.sandbox.mode;
+      entry.purpose = `${entry.purpose} (read-only unproven; no shell network)`;
+    }
   }
   if (role.uiProfile === true) entry.uiProfile = true;
   return entry;
@@ -651,7 +654,8 @@ function renderPage(ctx) {
     const via = c.state === 'hand' && c.via ? ` (via ${c.via})` : '';
     const list = j.unsupported.length ? `; unsupported: ${j.unsupported.join(', ')}` : '';
     const residual = c.out.view?.resolve === 'addon' ? '; add-on: the role base and floor skills are not carried (accepted residual)' : '';
-    return `${c.state}: \`${j.instance}\`${via}${list}${residual}`;
+    const limits = c.entry?.sandbox === 'read-only' ? '; read-only: unproven until sweep row R4 passes; no network from the shell' : '';
+    return `${c.state}: \`${j.instance}\`${via}${limits}${list}${residual}`;
   };
   const lines = [
     '# Profile matrix', '',

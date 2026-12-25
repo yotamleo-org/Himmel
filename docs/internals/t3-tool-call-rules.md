@@ -188,6 +188,13 @@ context, never from a worker's say-so.
 Before widening a thread the dispatcher runs `node scripts/lanes/route.mjs escalate <request.json>`: it prints the decision and exits 0 for
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
 
+**Caller.** `scripts/t3/t3-send.sh --mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]
+<threadId> <msg-file>` asks the evaluator before it sends: `auto_escalate` sends, `ask` exits 8, and `fail_closed` (or
+an evaluator that cannot run) exits 7, both with nothing sent. A missing caller or harness is a `fail_closed`. A send
+with no `--mcp-fallback` is not an escalation and is not checked, and the values are the caller's own word, so this
+records and limits a chief's fallback; it does not stop a session that omits the flag. No script asks the evaluator
+for a `mode-step-up` or a `model-ladder` step yet.
+
 **Ledger.** Every decision appends (best effort: a refusal is returned even when the row cannot be written, but a Tier B step is not) `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
 `~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
 It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so

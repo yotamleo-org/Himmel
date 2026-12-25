@@ -602,7 +602,14 @@ function applyBehaviourConfig(values, opts = {}) {
     err.recoverable = true;
     throw err;
   }
-  const legacy = envFile ? persistedConfig(envFile, keys) : {};
+  let legacy = envFile ? persistedConfig(envFile, keys) : {};
+  if (Object.keys(legacy).length) {
+    const scope = require('../../lib/env-copy-scope.cjs');
+    if (scope.leftOut(envFile, path.join(os.homedir(), '.himmel/env-backups'))) {
+      log(scope.note(envFile) + '. No old setting was moved out of it.');
+      legacy = {};
+    }
+  }
   validateBehaviourConfig(legacy);
   const base = persistedConfig(conf, keys);
   const local = persistedConfig(conf + '.local', keys);
