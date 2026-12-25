@@ -20,7 +20,7 @@ jira_js="$primary/scripts/jira/dist/index.js"
 head_line="Done check for PR #$pr (warnings only)"
 
 bounded() { local secs="$1"; shift; "$_TIMEOUT_BIN" --foreground -k 5 "$secs" "$@"; }
-jira() { bounded 8 node "$jira_js" "$@"; }
+jira() { "$_TIMEOUT_BIN" --foreground -k 2 8 node "$jira_js" "$@"; }
 
 run_line() { printf 'Run proof: no run row yet (run rows cannot be read here yet)'; }
 
@@ -48,7 +48,8 @@ newest_main_run() {
 
 main_ci() {
     local suites="$1" run state run_sha concl where="" holds="" label="main CI" rc=0 log red="" s
-    read -r run state run_sha concl <<<"$(newest_main_run --commit "$sha" --limit 5)"
+    if ! run="$(newest_main_run --commit "$sha" --limit 5)"; then printf '; check not done: unreadable'; return 0; fi
+    read -r run state run_sha concl <<<"$run"
     if [ "$state" != completed ]; then
         if [ -n "$state" ]; then where="; main CI running at this commit"; else where="; no main CI run at this commit"; fi
         label="last finished main run"
@@ -74,11 +75,12 @@ main_ci() {
         printf '; %s%s %s at %s%s, its failed log is unreadable' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"
         return 0
     fi
+    log="$(printf '%s\n' "$log" | sed -nE 's/.*\[FAIL\] ([^ ]+).*/\1/p' | sed 's|.*/||')"
     while IFS= read -r s; do
-        case "$log" in *"$s"*) red+=" $s" ;; esac
+        ! grep -qxF -- "$s" <<<"$log" || red+=" $s"
     done <<<"$suites"
     if [ -n "$red" ]; then printf '; %sred in %s at %s%s:%s' "$warn" "$label" "${run_sha:0:12}" "$holds" "$red"
-    else printf '; %s%s %s at %s%s, none of these suites is named in its failed log' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"; fi
+    else printf '; %s%s %s at %s%s, none of these suites has a [FAIL] line in its log' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"; fi
 }
 
 blast_line() {
@@ -170,7 +172,7 @@ if ! jira comments "$key" > "$work/comments"; then echo "check not done: unreada
 if grep -qF "$head_line" "$work/comments"; then echo "done-check: PR #$pr is already on $key"; exit 0; fi
 
 rc=0
-DONE_CHECK_WORK="$work" "$_TIMEOUT_BIN" -k 5 "${DONE_CHECK_LIMIT:-38}" bash "${BASH_SOURCE[0]}" "$key" "$pr" || rc=$?
+DONE_CHECK_WORK="$work" "$_TIMEOUT_BIN" -k 2 "${DONE_CHECK_LIMIT:-38}" bash "${BASH_SOURCE[0]}" "$key" "$pr" || rc=$?
 case "$rc" in
     124|137) why='time' ;;
     3) why='unreadable' ;;

@@ -37,7 +37,7 @@ cat > "$SUITE/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
   "pr view") [ ! -f "$S/no-pr" ] || exit 1; printf '%s\nscripts/thing.sh\n' "$SHA" ;;
-  "run list") case "$*" in *--commit*) cat "$S/run-at" 2>/dev/null ;; *) cat "$S/run-newest" 2>/dev/null ;; esac ;;
+  "run list") [ ! -f "$S/no-list" ] || exit 1; case "$*" in *--commit*) cat "$S/run-at" 2>/dev/null ;; *) cat "$S/run-newest" 2>/dev/null ;; esac ;;
   "run view") cat "$S/failed-log" ;;
 esac
 exit 0
@@ -86,7 +86,7 @@ reset
 printf '{"models":[{"id":"lock","verdict":"CONFIRMED","reason":"/home/x breaks"}]}' > "$S/replay"
 rm "$S/run-at"
 printf '9 completed 2222222222222222222222222222222222222222 failure\n' > "$S/run-newest"
-printf 'FAIL test-thing.sh\n' > "$S/failed-log"
+printf '[FAIL] scripts/test-thing.sh (rc=1, 2s)\n' > "$S/failed-log"
 printf 'Runs: a timer\nCalled by: x.timer\n' > "$S/ticket"
 printf 'export const x = 1;\n' > "$W/scripts/jira/dist/commands/runs-gate.js"
 echo missing > "$S/runs-said"
@@ -101,8 +101,16 @@ has "timer not enabled warns" "$OUT" "WARN x.timer is not enabled"
 has "an unread timer state is not a warning" "$OUT" "x.timer check not done: unreadable"
 
 reset; printf '7 completed %s failure\n' "$SHA" > "$S/run-at"
-printf 'FAIL test-thing.sh\n' > "$S/failed-log"; run
+printf '[FAIL] scripts/test-thing.sh (rc=1, 2s)\n' > "$S/failed-log"; run
 has "a red run of this merge warns" "$OUT" "; WARN red in main CI at 111111111111: test-thing.sh"
+
+reset; printf '7 completed %s failure\n' "$SHA" > "$S/run-at"
+printf '[PASS] scripts/test-thing.sh (2s)\n[FAIL] scripts/test-other.sh (rc=1, 2s)\n' > "$S/failed-log"; run
+lacks "a passing suite named in the failed log is not red" "$OUT" "red in main CI"
+
+reset; : > "$S/no-list"; run
+has "an unread CI list is said" "$OUT" "check not done: unreadable"
+lacks "an unread CI list is not an absent run" "$OUT" "no main CI run"
 
 reset; : > "$S/slow-chart"
 DONE_CHECK_LIMIT=3 run
