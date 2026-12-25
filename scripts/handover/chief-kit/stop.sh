@@ -39,6 +39,7 @@ ME="${T3_THREAD_ID:-}"
 case "$ME" in *[!A-Za-z0-9:%_.-]*) ME="" ;; esac
 LIMIT="${STOP_LIMIT_SECS:-90}"
 case "$LIMIT" in ''|*[!0-9]*) LIMIT=90 ;; esac
+LIMIT=$((10#$LIMIT))
 [ "$LIMIT" -le 90 ] || LIMIT=90
 T0=$SECONDS
 remaining() { local r=$((LIMIT - (SECONDS - T0))); [ "$r" -gt 0 ] || r=0; printf '%s' "$r"; }
@@ -354,7 +355,7 @@ do_off() {
     if [ "$KIND" = merge ]; then
         : > "$TMP/wake"
         while IFS="$TAB" read -r id state title; do
-            if [ "$state" = busy ] || printf '%s\n' "$chiefs" | grep -qxF -- "$id"; then
+            if [ "$state" = busy ] || grep -qxF -- "$id" <<< "$chiefs"; then
                 printf '%s\t%s\t%s\n' "$id" "$state" "$title" >> "$TMP/wake"
             else
                 say "not told, idle  $title ($id)"
