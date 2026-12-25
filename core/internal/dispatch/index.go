@@ -10,6 +10,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"time"
 
 	"himmel/core/internal/config"
 )
@@ -17,12 +18,20 @@ import (
 var IndexFormats = []int{1}
 
 type IndexMember struct {
-	Script   string `json:"script"`
-	Guard    string `json:"guard"`
-	Trigger  string `json:"trigger,omitempty"`
-	Order    *int   `json:"order,omitempty"`
-	Module   string `json:"module,omitempty"`
-	TimeoutS int    `json:"timeout_s,omitempty"`
+	Script    string `json:"script"`
+	Guard     string `json:"guard"`
+	Trigger   string `json:"trigger,omitempty"`
+	Order     *int   `json:"order,omitempty"`
+	Module    string `json:"module,omitempty"`
+	TimeoutS  int    `json:"timeout_s,omitempty"`
+	TimeoutMS int    `json:"timeout_ms,omitempty"`
+}
+
+func (m IndexMember) window() time.Duration {
+	if m.TimeoutMS > 0 {
+		return time.Duration(m.TimeoutMS) * time.Millisecond
+	}
+	return time.Duration(m.TimeoutS) * time.Second
 }
 
 type Group struct {
@@ -92,6 +101,8 @@ func DecodeIndex(raw []byte) (*Index, error) {
 				return nil, fmt.Errorf("group %s member %s names no guard", g.ID, m.Script)
 			case m.TimeoutS < 0 || m.TimeoutS > maxTimeoutS:
 				return nil, fmt.Errorf("group %s member %s: timeout_s out of range", g.ID, m.Script)
+			case m.TimeoutMS < 0 || m.TimeoutMS > maxTimeoutS*1000:
+				return nil, fmt.Errorf("group %s member %s: timeout_ms out of range", g.ID, m.Script)
 			case (g.Members[0].Order == nil) != (m.Order == nil):
 				return nil, fmt.Errorf("group %s mixes explicit and implicit order", g.ID)
 			case m.Order != nil && *m.Order <= last:

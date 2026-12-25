@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const lastText = 100 * time.Millisecond
+const (
+	lastText = 100 * time.Millisecond
+	lastBeat = 200 * time.Millisecond
+)
 
 func RunEntry(bash, script string, input []byte, env []string, bound time.Duration) Result {
 	start := time.Now()
@@ -69,11 +72,16 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	}
 	if stopped != "" {
 		killErr = killGroup(pid)
-		state = <-ended
+		select {
+		case state = <-ended:
+		case <-time.After(lastBeat):
+		}
 	}
-	select {
-	case <-written:
-	case <-time.After(max(lastText, min(waitDelay, bound-time.Since(start)))):
+	if state != nil && state.Exited() {
+		select {
+		case <-written:
+		case <-time.After(max(lastText, min(waitDelay, bound-time.Since(start)))):
+		}
 	}
 	for _, pipe := range []io.Closer{stdin, stdout, stderr} {
 		_ = pipe.Close()
@@ -83,6 +91,10 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	var over bool
 	r.Stdout, r.Stderr, over = out.read()
 	r.Elapsed = time.Since(start)
+	if state == nil {
+		r.Kind, r.Reason = Timeout, stopped+killErr
+		return r
+	}
 	switch ws, ok := state.Sys().(syscall.WaitStatus); {
 	case ok && ws.Exited():
 		r.Status = ws.ExitStatus()

@@ -137,3 +137,14 @@ func TestPreCompactBlocks(t *testing.T) {
 		t.Error("a harness without the event still refuses it")
 	}
 }
+
+func TestIndexTimeInMilliseconds(t *testing.T) {
+	for time, window := range map[string]string{`"timeout_ms":300,"timeout_s":30`: "300ms", `"timeout_ms":700`: "700ms"} {
+		f := newFixture(t)
+		f.write("scripts/hooks/trig.sh", "exec sleep 20\n")
+		f.write("registry/guards.index.json", `{"format":1,"groups":[{"id":"hard","event":"PreToolUse","matcher":"Bash","members":[{"guard":"trig","script":"scripts/hooks/trig.sh",`+time+`}]}]}`)
+		if d := f.dispatch(f.opts("claude", "PreToolUse"), bashCall("ls")); !d.Deny || !strings.Contains(d.Stderr, "within its "+window+" window") {
+			t.Errorf("%s: %+v %s", time, d.Deny, d.Stderr)
+		}
+	}
+}

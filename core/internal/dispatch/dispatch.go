@@ -561,9 +561,7 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 	}
 	base := filepath.Base(script)
 	out := member{script: script, base: base, tier: config.TierHard, mustRun: mustRunMembers[base], mode: config.ModeEnforce, index: im}
-	if im.TimeoutS > 0 {
-		out.window = time.Duration(im.TimeoutS) * time.Second
-	}
+	out.window = im.window()
 	g, ok := r.resolver.GuardByScript(base)
 	if indexed {
 		if g, ok = r.resolver.GuardByID(im.Guard); !ok {
@@ -582,7 +580,7 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 		}
 	}
 	if ok {
-		if g.TimeoutS > 0 && im.TimeoutS == 0 {
+		if g.TimeoutS > 0 && im.window() == 0 {
 			out.window = time.Duration(g.TimeoutS) * time.Second
 		}
 		if indexed {
@@ -625,7 +623,7 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 			}
 			// The registry's timeoutS is the hook entry's budget. A chain
 			// member without its own timeout keeps the per-member window.
-			if im.TimeoutS == 0 && (!indexed || len(g.Members) > 1) {
+			if im.window() == 0 && (!indexed || len(g.Members) > 1) {
 				m.window = 0
 			}
 			m.lone = indexed && len(g.Members) == 1 && m.base != chain.ReadinessGuard
@@ -786,6 +784,9 @@ func (r *run) hostSlow(res *groupResult) bool {
 func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Duration {
 	window := m.window
 	now := time.Now()
+	if m.index.TimeoutMS > 0 {
+		return min(window, r.entryDeadline().Sub(now))
+	}
 	switch {
 	case window == 0 && m.lone:
 		window = r.entryDeadline().Sub(now)
@@ -811,7 +812,7 @@ func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (st
 		return r.memberIntegrityFailure(m, v, res)
 	}
 	bound := r.bound(m, groupDeadline, res)
-	if bound < minMemberTimeout {
+	if bound <= 0 || bound < minMemberTimeout && m.index.TimeoutMS == 0 {
 		return res.fail(m.cannotRun("was left no safe window before the entry deadline", true))
 	}
 	res.logs[len(res.logs)-1].Budget = bound.Milliseconds()

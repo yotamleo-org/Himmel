@@ -162,10 +162,17 @@ func (r *run) entryMembers() ([]member, error) {
 			members = append(members, m)
 		}
 	}
+	var longest time.Duration
+	written := false
 	for i := range members {
-		if members[i].window == 0 || len(members) > 1 && members[i].index.TimeoutS == 0 {
+		if members[i].window == 0 || len(members) > 1 && members[i].index.window() == 0 {
 			members[i].window = memberWindow(r.opts.Env, len(r.call.Member))
 		}
+		longest = max(longest, members[i].window)
+		written = written || members[i].index.window() > 0
+	}
+	if written {
+		r.deadline = r.opts.Start.Add(longest)
 	}
 	return members, nil
 }
@@ -183,7 +190,7 @@ func (r *run) entryRegistry() (*config.Registry, error) {
 
 func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (member, error) {
 	base := filepath.Base(im.Script)
-	m := member{script: filepath.Join(r.opts.Project, im.Script), base: base, guard: im.Guard, index: im, window: time.Duration(im.TimeoutS) * time.Second}
+	m := member{script: filepath.Join(r.opts.Project, im.Script), base: base, guard: im.Guard, index: im, window: im.window()}
 	if im.Script != "scripts/hooks/"+base {
 		return m, fmt.Errorf("the index binds check %s to %s", im.Guard, im.Script)
 	}
@@ -212,7 +219,14 @@ func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 	if err != nil {
 		return chain.Result{}, fmt.Errorf("%s: the file check failed: %w", m.base, err)
 	}
-	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), m.window)
+	bound := m.window
+	if !r.deadline.IsZero() {
+		bound = min(bound, time.Until(r.deadline))
+	}
+	if bound <= 0 {
+		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
+	}
+	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
 	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
 		return out, nil
 	}
@@ -223,7 +237,7 @@ func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 	case chain.Allow:
 		return out, nil
 	case chain.Timeout:
-		return out, fmt.Errorf("%s: no answer within %d ms (%s)", m.base, m.window.Milliseconds(), out.Reason)
+		return out, fmt.Errorf("%s: no answer within %d ms (%s)", m.base, bound.Milliseconds(), out.Reason)
 	case chain.Spawn:
 		return out, fmt.Errorf("%s: could not start under %s: %s", m.base, r.bash, out.Reason)
 	}
