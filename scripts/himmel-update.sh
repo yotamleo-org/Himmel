@@ -3230,10 +3230,11 @@ _plugin_offered() {
     [ -f "$mj" ] || { echo unknown; return 0; }
     ent="$(jq -c --arg n "$name" '[.plugins[]? | select(.name == $n)][0] // empty' "$mj" 2>/dev/null)" || ent=""
     [ -n "$ent" ] || { echo unknown; return 0; }
-    v="$(jq -r '.version // empty' <<<"$ent" 2>/dev/null)" || v=""
-    if [ -z "$v" ]; then
+    v=""
+    if [ "$(jq -r '.source | type' <<<"$ent" 2>/dev/null)" != object ]; then
         src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
         [ -z "$src" ] || v="$(jq -r '.version // empty' "$clone/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
+        [ -n "$v" ] || v="$(jq -r '.version // empty' <<<"$ent" 2>/dev/null)" || v=""
     fi
     if [ -n "$v" ]; then echo "want $v"; return 0; fi
     v="$(jq -r '.source | objects | if .sha then "sha " + .sha elif .ref then "ref " + .ref else empty end' <<<"$ent" 2>/dev/null)" || v=""
@@ -3242,6 +3243,7 @@ _plugin_offered() {
 
 _plugin_due() {
     local spec="$1" installed="${2:-}" kind off hasuser="0" iv="" is="" ip="" rstate rpin verdict="ext" missing=0
+    [ "$(_ext_field "$spec" 4)" != gone ] || return 0
     read -r kind off <<<"$(_plugin_offered "$spec")"
     off="${off:-}"
     [ "$kind" != none ] || return 1
@@ -3445,6 +3447,12 @@ EOF
         if [ "${b_hu:-0}" != 1 ]; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec is not installed at user scope, so it is not reinstalled"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if ! jq -e --arg k "$spec" '.enabledPlugins[$k] == true and ((.pluginConfigs // {}) | has($k) | not)' "$settings" >/dev/null 2>&1; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec is turned off or has saved options, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (this turns it on and drops its options)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi

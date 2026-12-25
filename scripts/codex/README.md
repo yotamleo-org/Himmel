@@ -69,6 +69,8 @@ uses its own service.
 - Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path.
 - Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
   links into `.agents/skills/`, and a `.gemini/settings.json` holding only Windows graphify hooks.
+- `.gemini/settings.json` is deleted without a backup. A trust record you gave yourself for a
+  `scripts/hermes` folder of a checkout is removed too, with a backup; Codex asks you again.
 - Approval rules (`rules/default.rules`), backup copies and your other entries are never touched; what stays
   and still names a retired tool is listed as kept.
 

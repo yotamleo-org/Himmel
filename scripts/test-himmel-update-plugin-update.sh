@@ -577,6 +577,7 @@ apply() {
 case "$1 $2" in
     "plugin update") [ ! -f "$STUB_DIR/fail/$3" ] || exit 1; apply "$3" ;;
     "plugin install") if [ -f "$STUB_DIR/fail/$3.install-once" ]; then rm "$STUB_DIR/fail/$3.install-once"; exit 1; fi
+        jq --arg k "$3" '.enabledPlugins[$k] = true' "$CLAUDE_USER_SETTINGS" > "$CLAUDE_USER_SETTINGS.new" && mv "$CLAUDE_USER_SETTINGS.new" "$CLAUDE_USER_SETTINGS"
         [ ! -f "$STUB_DIR/note/$3" ] || echo "warning: REINSTALL-NOTE"
         [ ! -f "$STUB_DIR/restore/$3" ] || mkdir -p "$(cat "$STUB_DIR/restore/$3")"
         [ -f "$STUB_DIR/move/$3.reinstall" ] && { mv "$STUB_DIR/move/$3.reinstall" "$STUB_DIR/move/$3"; apply "$3"; } ;;
@@ -830,6 +831,39 @@ assert_contains "(k2) the marketplace was updated" "plugin marketplace update ma
 : > "$W_LOG"
 wrun --only marketplaces >/dev/null
 assert_contains "(k2) --only marketplaces behaves as --refresh-external for marketplaces" "plugin marketplace update manual1" "$(cat "$W_LOG")"
+echo "Test: (12969 u) a plugin that is off, or has saved options, is never reinstalled"
+wnew u
+wmanifest '[{"name":"off","source":{"source":"url","url":"https://example.invalid/o.git","sha":"'"$SHA_B"'"}},{"name":"opts","source":{"source":"url","url":"https://example.invalid/p.git","sha":"'"$SHA_B"'"}}]'
+mkdir -p "$W_HOME/inst/off" "$W_HOME/inst/opts"
+printf '{"enabledPlugins":{"off@himmel":false,"opts@himmel":true},"pluginConfigs":{"opts@himmel":{"options":{"k":"v"}}}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"off@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"opts@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/off" "$SHA_A" "$W_HOME/inst/opts" > "$W_REG"
+out_u="$(wrun)"
+assert_not_contains "(u) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")"
+assert_contains "(u) the off one is still off" "false" "$(jq -r '.enabledPlugins["off@himmel"]' "$W_HOME/.claude/settings.json")"
+assert_contains "(u) both are reported still behind" "0 updated, 2 still behind" "$out_u"
+
+echo "Test: (12969 v) the plugin.json version wins over the entry's version"
+wnew v
+mp="$W_HOME/.claude/plugins/marketplaces/extmp"
+mkdir -p "$mp/.claude-plugin" "$mp/p/.claude-plugin" "$W_HOME/inst/p"
+printf '{"name":"p","version":"1.1.0"}\n' > "$mp/p/.claude-plugin/plugin.json"
+printf '{"name":"extmp","plugins":[{"name":"p","version":"1.0.0","source":"./p"}]}\n' > "$mp/.claude-plugin/marketplace.json"
+wmanifest '[]'
+printf '{"enabledPlugins":{"p@extmp":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"p@extmp":[{"scope":"user","version":"1.0.0","installPath":"%s"}]}}\n' "$W_HOME/inst/p" > "$W_REG"
+wrun >/dev/null
+assert_contains "(v) the due plugin is updated" "plugin update p@extmp" "$(cat "$W_LOG")"
+
+echo "Test: (12969 w) a lost versioned plugin is installed again"
+wnew w
+wmanifest '[{"name":"lost","version":"2.0.0","source":"./lost"}]'
+printf '{"enabledPlugins":{}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{}}\n' > "$W_REG"
+mkdir -p "$(dirname "$W_TSV")"
+printf 'lost@himmel\t-\t%s\tgone\n' "$(date +%s)" > "$W_TSV"
+wrun >/dev/null
+assert_contains "(w) it is installed" "plugin install lost@himmel" "$(cat "$W_LOG")"
+
 echo ""
 echo "=== $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]

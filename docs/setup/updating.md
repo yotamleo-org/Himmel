@@ -490,8 +490,11 @@ calls it only for a plugin that is behind or due:
 - After a call the registry is read again. A plugin counts as updated only when
   the registry shows the offered value; a recorded install directory must also
   exist. One installed at
-  user scope that did not move gets one `uninstall --keep-data` plus `install`
-  (a failed install is tried twice). If that moves it, it counts as updated; if
+  user scope that did not move gets one `uninstall --keep-data` plus `install`,
+  only when it is turned on and has no saved options in `pluginConfigs`; else it
+  is reported `still behind`. A secret that lives only in the system's credential
+  store cannot be seen, and an uninstall deletes it. A failed install is tried
+  twice. If that moves it, it counts as updated; if
   both installs fail it counts as failed; otherwise it is reported `still behind`.
   A plugin that failed or is still behind is retried only after the TTL. The step ends with one line:
   `<c> current, <u> updated, <b> still behind, <f> failed, <d> deferred (TTL)`.
