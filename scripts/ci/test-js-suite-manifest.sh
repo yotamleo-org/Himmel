@@ -380,7 +380,7 @@ for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-su
       *) bad "W2 $job: artifact $art does not name its job as js-suite-manifest-${job}[-\${{ matrix.pkg }}]" ;; esac
   else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
 done
-[ "$w2_n" = 3 ] || bad "W2: $w2_n of 3 JS jobs checked"
+[ "$w2_n" = 5 ] || bad "W2: $w2_n of 5 JS jobs checked"
 
 if python3 -I - "$CI_YML" "$T" "$ROOT/scripts/ci/fixtures/js-suite-manifest/expected-suites.json" <<'PY'
 import collections, json, os, re, subprocess, sys
