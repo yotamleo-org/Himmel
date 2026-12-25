@@ -29,6 +29,10 @@ var entryEvents = map[string]bool{
 // chainTime is what a whole chain gets, counted from the program's start.
 const chainTime = 9500 * time.Millisecond
 
+// grantCheck spends a grant that can be used once and never refuses. After a
+// fault the grant is left for the chain that runs next.
+const grantCheck = "approval-grant-check.sh"
+
 func RunEntry(o Options, payload []byte) (Entry, error) {
 	if o.Start.IsZero() {
 		o.Start = time.Now()
@@ -50,6 +54,9 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var fault error
 	for i := range members {
 		m := &members[i]
+		if fault != nil && m.base == grantCheck {
+			continue
+		}
 		out, err := r.runCheck(m, i == len(members)-1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
 			e.Ran = append(e.Ran, m.base)
