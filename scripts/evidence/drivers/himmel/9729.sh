@@ -3,6 +3,7 @@
 # not-shown: a live Snyk scan
 # mutate: scripts/security/snyk-scan.sh::if (r[$5] == $2 && w[$5] == f)
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
