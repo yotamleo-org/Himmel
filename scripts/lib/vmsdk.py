@@ -466,13 +466,13 @@ class VM:
 
     @staticmethod
     def _read_all(out, err, timeout):
-        text, warnings = [], []
-        while True:
+        text, warnings, ended = [], [], False
+        while not ended:
             try:
                 while chunk := out.channel.recv(65536):
                     text.append(chunk)
                 warnings.append(err.read())
-                break
+                ended = True
             except socket.timeout as e:
                 if not err.channel.recv_stderr_ready():
                     raise GuestSilent(timeout, b"".join(text + warnings).decode(errors="replace")) from e
