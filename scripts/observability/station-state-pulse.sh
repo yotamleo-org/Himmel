@@ -14,6 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
+RETRY_HELD_SECONDS=2700
 STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
@@ -126,21 +127,50 @@ heal_refresh() {
     step_done station_heal 0 "cleared: no marker left to heal"
 }
 
+behind_reason() {
+    case "$1" in
+        *pending*) ;;
+        BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | paste -sd, - ;;
+    esac
+}
+
+retry_held() {
+    local ts n why
+    [ -n "$1" ] || return 1
+    read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || return 1
+    case "$ts$n" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$why" = "$1" ] && [ "$n" -ge 2 ] && [ $(($(date +%s) - ts)) -lt "$RETRY_HELD_SECONDS" ]
+}
+
+retry_note() {
+    local ts n why new
+    new="$(behind_reason "$(cat "$STATE_DIR/station-sync.state" 2>/dev/null)")"
+    if [ -z "$new" ]; then rm -f "$STATE_DIR/state-pulse-retry"; return 0; fi
+    read -r ts n why 2>/dev/null < "$STATE_DIR/state-pulse-retry" || { n=0; why=""; }
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    [ "$why" = "$new" ] || n=0
+    printf '%s %s %s\n' "$(date +%s)" "$((n + 1))" "$new" | atomic_write "$STATE_DIR/state-pulse-retry"
+}
+
 step_station() {
-    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind
+    local repo="$1" bucket="$2" stem="$3" head rec statefile cur out rc sync filelist behind held=0 tried=0
     statefile="$STATE_DIR/station-sync.state"
     sync=(bash "$repo/scripts/handover/chief-kit/station-sync.sh")
     [ -z "${PULSE_SYNC:-}" ] || sync=("$PULSE_SYNC")
+    sync=(env SS_USAGE=skip "${sync[@]}")
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
-    if [ "$behind" -gt 0 ]; then
+    [ "$cur" != ok ] || rm -f "$STATE_DIR/state-pulse-retry"
+    ! retry_held "$(behind_reason "$cur")" || held=1
+    if [ "$behind" -gt 0 ] && [ "$held" -eq 0 ]; then
         if [ -z "$bucket" ]; then
             state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
         else
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
+            tried=1
         fi
         cur="$(cat "$statefile" 2>/dev/null)"
     fi
@@ -154,12 +184,15 @@ step_station() {
     if [ "$rec" = "$head" ]; then
         case "$cur" in
             BEHIND:*)
+                if [ "$held" -eq 1 ]; then step_skip station_sync "behind-unchanged-retry-later"; return 0; fi
                 : > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
                 step_run station_sync 900 "${sync[@]}" --files "$filelist"
                 rm -f "$filelist"
+                tried=1
                 ;;
             *) step_skip station_sync "origin-main-unchanged" ;;
         esac
+        [ "$tried" -eq 0 ] || retry_note
         return 0
     fi
     out="$("${PULSE_GIT:-git}" -C "$repo" diff --name-only "$rec..$head" 2>&1)"; rc=$?
@@ -167,6 +200,7 @@ step_station() {
     printf '%s\n' "$out" > "$filelist" || { step_done station_sync 1 "cannot write $filelist"; return 0; }
     step_run station_sync 900 "${sync[@]}" --files "$filelist"
     rm -f "$filelist"
+    retry_note
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
@@ -195,7 +229,10 @@ step_usage() {
     [ -z "${PULSE_USAGE:-}" ] || usage=("$PULSE_USAGE")
     store="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}"
     if [ -d "$store/.lock" ]; then state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"; return 0; fi
-    step_run usage 180 "${usage[@]}" --budget-seconds 90
+    local common ledger=()
+    common="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    [ ! -f "$common/cr-critic-scores.jsonl" ] || ledger=(--ledger "$common/cr-critic-scores.jsonl")
+    step_run usage 180 "${usage[@]}" --budget-seconds 90 ${ledger[@]+"${ledger[@]}"}
 }
 
 step_chief_load() {

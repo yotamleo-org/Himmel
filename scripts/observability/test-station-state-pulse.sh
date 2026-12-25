@@ -50,7 +50,7 @@ export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_US
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC FETCH_RC ALERT_RC; }
+fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock" "$PULSE_STATE_DIR/state-pulse-retry"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC FOCUS_RC BOARD_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -433,5 +433,34 @@ rm -f "$W/node/scripts/package.json" "$W/node/package.json"
 fresh; run_node
 check "31 a restored checkout passes again" "$rc" 0
 contains "31 and clears the alert" "$calls" "alert clear station-pulse"
+
+git init -q "$W/node"; : > "$W/node/.git/cr-critic-scores.jsonl"; rm -rf "$PULSE_STATE_DIR/usage/.lock"
+fresh; run_node
+contains "33 the usage build names the primary checkout's review ledger" "$calls" "usage --budget-seconds 90 --ledger $W/node/.git/cr-critic-scores.jsonl"
+rm -f "$W/node/.git/cr-critic-scores.jsonl"; fresh; run_node
+lacks "33 control: with no ledger none is named" "$calls" "--ledger"
+
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "sync $* usage=${SS_USAGE:-}" >> "$PULSE_CALLS"\n' > "$W/sync-env"; chmod +x "$W/sync-env"
+fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo bbb > "$W/head"; echo scripts/jira/x.ts > "$W/difflist"; PULSE_SYNC="$W/sync-env" run_pulse
+contains "34 the sync is told the pulse builds the usage records itself" "$calls" "usage=skip"
+
+behind() { cp "$PULSE_STATE_DIR/state-pulse-retry" "$W/retry" 2>/dev/null || rm -f "$W/retry"; fresh; [ ! -f "$W/retry" ] || cp "$W/retry" "$PULSE_STATE_DIR/state-pulse-retry"; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "${2:-aaa}" > "$W/head"; echo "$1" > "$PULSE_STATE_DIR/station-sync.state"; run_pulse; }
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins,owe_spool_stale"; contains "35 a first behind run heals" "$calls" "sync --heal"
+behind "BEHIND:plugins"; contains "35 the second with the same reason still does" "$calls" "sync --files"
+behind "BEHIND:plugins,focus_state_stale"
+lacks "35 the third waits: no heal and no sync, whatever the stale markers say" "$calls" "sync "
+check "35 and that is not a failure" "$rc" 0
+contains "35 and the skip is recorded" "$(cat "$H/station_sync.json")" "behind-unchanged-retry-later"
+behind "BEHIND:plugins" bbb; contains "35 a moved origin/main is synced all the same" "$calls" "sync --files"
+behind "BEHIND:jira_cli"; contains "35 a new reason is tried at once" "$calls" "sync --heal"
+printf '%s 2 plugins\n' "$(date +%s)" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind ok; behind "BEHIND:plugins"; contains "35 after a recovery the same reason is new again" "$calls" "sync --heal"
+printf '0 2 plugins\n' > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "35 an old attempt is retried" "$calls" "sync --heal"
+echo garbage > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; contains "35 a damaged retry record runs as before" "$calls" "sync --heal"
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

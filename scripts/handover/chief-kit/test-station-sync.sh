@@ -738,8 +738,8 @@ contains "38 jira_cli runs its step" "$calls" "update --only jira_cli"
 lacks "38 hermes is never healed" "$calls" "--only hermes"
 lacks "38 no step for a component the state does not name" "$calls" "--only luna_template"
 contains "38 the re-check runs" "$calls" "update --versions"
-contains "38 the heal reports hermes and codex as still behind" "$out" "STATION=BEHIND:hermes,codex"
-check "38 the state is rewritten as a sync does" "$(cat "$SS_STATE")" "BEHIND:hermes,codex"
+contains "38 the heal reports codex as still behind and leaves hermes out" "$out" "STATION=BEHIND:codex"
+check "38 the state is rewritten as a sync does" "$(cat "$SS_STATE")" "BEHIND:codex"
 check "38 the heal runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
 lacks "38 and prints no usage_compute line" "$out" "usage_compute"
 check "38 stamp written" "$([ -s "$HEAL_STAMP" ] && echo yes)" "yes"
@@ -957,5 +957,16 @@ rm -rf "$HIMMEL_USAGE_STORE"
 
 REAL_REG="$HERE/../../lib/state-health-registry.tsv"
 check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
+
+run "$W/ver-heal-behind" docs/x.md
+contains "59 a behind hermes is not counted" "$out" "STATION=BEHIND:plugins,jira_cli,codex"
+
+: > "$SS_UCALLS"; SS_USAGE=skip run "$W/ver-current" docs/x.md
+check "60 a caller that builds usage itself gets no second build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+contains "60 and the sync says so" "$out" "SKIP usage_compute caller-runs-it"
+
+git init -q "$W/lp"; : > "$W/lp/.git/cr-critic-scores.jsonl"
+: > "$SS_UCALLS"; SS_PRIMARY="$W/lp" run "$W/ver-current" docs/x.md
+contains "61 the build names the primary checkout's review ledger" "$(cat "$SS_UCALLS")" "--ledger $W/lp/.git/cr-critic-scores.jsonl"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
