@@ -10,8 +10,8 @@ lib="$PWD/scripts/himmelctl/lib/probes.js"
 [ -f "$lib" ] || setup "the status library is absent"
 w="$(mktemp -d "${TMPDIR:?}/ev-13557.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home"
-dir="$HOME/.himmel/whisper"
+export HOME="$w"
+dir="$w/models"
 mkdir -p "$dir" "$w/empty" || setup "no fixture folders"
 printf 'stub' > "$dir/whisper-cli"
 chmod +x "$dir/whisper-cli"
@@ -22,7 +22,7 @@ ask() {
     EV_LIB="$lib" EV_W="$w" EV_MODEL="$1" node -e '
 const { runProbe } = require(process.env.EV_LIB);
 const w = process.env.EV_W;
-const env = { HOME: w + "/home", PATH: w + "/empty", HIMMEL_LUNA_CONFIG_PATH: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
+const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", HIMMEL_LUNA_CONFIG_PATH: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
 const r = runProbe({ id: "whisper-transcription", probe: { type: "cmd:whisper_ready" } },
   { repoRoot: w, targetPath: w, scope: "user", platform: "linux", env: env });
 console.log(r.actual + " " + String(r.detail).split("/").pop());
