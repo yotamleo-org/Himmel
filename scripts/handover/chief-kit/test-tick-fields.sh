@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# test-tick-fields.sh — the second half of test-tick.sh: the fails= ... slotage=
+# test-tick-fields.sh (this file runs part a; test-tick-fields-b.sh runs part b) — the second half of test-tick.sh: the fails= ... slotage=
 # field rows of the batched chief tick. test-tick.sh ran 490 s against the runner's 600 s cap
 # and every new tick field added rows, so it is split at the fails= section; the two halves share
 # tick-test-fixture.sh. Hermetic like test-tick.sh: no live queue, process, scheduler, GitHub or bank.
