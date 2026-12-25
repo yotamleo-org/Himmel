@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the Status page's server answers with what the state folder holds: its tickets, the builder on a ticket, merged pull requests, what is owed, and a named error for a state file it cannot read.
+# Promise: the Status page server's answers hold what the state folder holds: its tickets, the builder on a ticket, merged pull requests, what is owed, and a named error for a state file it cannot read.
 # Tests: scripts/config-ui/server.ts, scripts/config-ui/status-reader.ts, scripts/config-ui/status-model.ts, scripts/config-ui/status-history.ts
 # Deterministic: a made-up home and repository, a stand-in gh, loopback only; waits on the server's own URL line with a limit, no fixed wait.
 # shellcheck disable=SC2015
@@ -81,11 +81,11 @@ if (phase === "broken") appendFileSync(join(bucket, "owed.jsonl"), "{ half a lin
 const s = await start();
 try {
   const page = await s.get("/api/status"), m = page.body;
-  if (page.status !== 200 || !m) { row(`${phase}: the page data is answered`, false, [page.status, page.text.slice(0, 200)]); }
+  if (page.status !== 200 || !m) { row(`${phase}: the data is answered`, false, [page.status, page.text.slice(0, 200)]); }
   else if (phase === "empty") {
     const closed = (await s.get("/api/status?part=closed")).body;
     const errors = Object.entries(m.sources).filter(([, v]: any) => v.state === "error");
-    row("empty state: an empty page", same([m.tickets, closed.tickets, m.asks, m.notReady, m.counts.total], [[], [], [], [], 0]), [m.tickets, closed.tickets, m.asks, m.notReady, m.counts.total]);
+    row("empty state: an empty answer", same([m.tickets, closed.tickets, m.asks, m.notReady, m.counts.total], [[], [], [], [], 0]), [m.tickets, closed.tickets, m.asks, m.notReady, m.counts.total]);
     row("empty state: no source is an error", errors.length === 0, errors);
   } else if (phase === "full") {
     const closed = (await s.get("/api/status?part=closed")).body;
@@ -94,7 +94,7 @@ try {
       return [f.slice(0, -3), /^# [^:]+: (.*)$/m.exec(text)![1], /^status: "(.*)"$/m.exec(text)![1]];
     }).sort();
     const shown = [...m.tickets, ...closed.tickets].map((t: any) => [t.key, t.title, t.jira]).sort();
-    row("tickets: every ticket of the folder is on the page", same(shown, held), shown);
+    row("tickets: every ticket of the folder is in the server's answers", same(shown, held), shown);
     const one = m.tickets.find((t: any) => t.key === "MADE-1"), three = m.tickets.find((t: any) => t.key === "MADE-3");
     row("builder: the ticket with a builder shows with its builder", same([one?.step, one?.sessions.map((x: any) => [x.threadId, x.kind])], ["agent/building", [["thread-build", "build"]]]), one);
     row("builder: a finished thread is not shown as one", same(three?.sessions, []), three?.sessions);
@@ -104,7 +104,7 @@ try {
     row("owed: the operator's row of the ledger is asked", same(needs.asks.map((a: any) => [a.key, a.text, a.todo]), [["MADE-1", "Decide the made-up colour", "Say yes or no"]]), needs);
     row("owed: the ledger reads as fine", m.owed.state === "ok", m.owed);
     const bare = await s.get("/api/status", null);
-    row("token: the page data is refused without it", bare.status === 401, bare.status);
+    row("token: the data is refused without it", bare.status === 401, bare.status);
   } else {
     row("broken state file: the error is named", same([m.sources.owed.state, m.sources.owed.reason, m.owed.state], ["error", "1 line of the owed ledger cannot be read", "failed"]), [m.sources.owed, m.owed]);
   }

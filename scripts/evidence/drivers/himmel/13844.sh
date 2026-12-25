@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the Status page path suite starts the real server on a made-up state folder and passes, and it goes red for each of five faults planted in the server: a builder, the merged pull requests, a damaged ledger, the tickets, and the token check.
+# evidence: the Status page server's path suite starts the real server on a made-up state folder and passes, and it goes red for each of five faults planted in the server: a builder, the merged pull requests, a damaged ledger, the tickets, and the token check.
 # not-shown: the live T3 store, Jira copy and GitHub, for which made-up files and a stand-in gh stand (https://github.com/yotamleo-org/Himmel)
 # verify: feature
 # mutate: scripts/config-ui/tests/test-status-page-flow.sh::exit "$rc"
@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 tree="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 suite=scripts/config-ui/tests/test-status-page-flow.sh
-[ -f "$tree/$suite" ] || fail "no Status page path suite at this ref"
+[ -f "$tree/$suite" ] || fail "no path suite for the server's answers at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-13844.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 own="$w/own"
