@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: with the repository variable unset, ci.yml's plan step asks plan-shards.sh for 32 shard groups, the three fallbacks used when the plan leaves no output say 32 too, and the planner predicts a shorter longest shard at 32 than at 20.
+# evidence: the duration record holds test-silent-go-merge.sh at its measured length, and with the repository variable unset ci.yml's plan step asks plan-shards.sh for 32 shard groups, the three fallbacks used when the plan leaves no output say 32 too, and the planner predicts a shorter longest shard at 32 than at 20.
 # verify: fix
-# mutate: .github/workflows/ci.yml::CI_MAX_SHARDS:-32
+# mutate: scripts/ci/suite-durations.tsv::test-silent-go-merge.sh
 # not-shown: the real time of a full run at 32 groups, which only this pull request's own GitHub run shows (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -9,6 +9,11 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 ci=.github/workflows/ci.yml
+
+echo "0. the recorded seconds of test-silent-go-merge.sh"
+row="$(awk -F'\t' '$1 == "scripts/handover/chief-kit/test-silent-go-merge.sh" { print $2 }' scripts/ci/suite-durations.tsv)"
+echo "   ${row:-none}"
+[ "${row:-0}" -ge 150 ] || fail "the record says ${row:-nothing}, far below the measured length"
 
 echo "1. the plan step's fallback"
 n="$(sed -n "s/.*plan-shards\.sh \"\${CI_MAX_SHARDS:-\([0-9]*\)}\".*/\1/p" "$ci")"
