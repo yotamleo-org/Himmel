@@ -1,7 +1,7 @@
 // scripts/lanes/tests/funded-max-pct.test.mjs
 // The LANE_FUNDED_MAX_PCT clamp. Number.isFinite alone accepts
 // negatives, which made every live bank read "spent". The parser must require a
-// sane 1..100 value and fall back to the default otherwise.
+// sane 0..100 value and fall back to the default otherwise.
 // The default is 90, the SAME refuse point the dispatch preflight uses, so
 // bank-status and the dispatcher can no longer disagree in the 90-98 % band.
 import './lib/hermetic-config.mjs';
@@ -43,7 +43,7 @@ test('the Codex setting does not reach Claude', () => {
 });
 
 test('an invalid setting or a broken config file gives 90 and never throws', () => {
-  for (const bad of ['', 'abc', 0, '0.5', 101, -1, null, true, {}]) {
+  for (const bad of ['', 'abc', 0, '0.5', 101, -1, null, true, {}, [100]]) {
     setting(bad);
     assert.equal(fundedMaxPctForBank('codex', {}), 90, JSON.stringify(bad));
   }
@@ -102,9 +102,8 @@ test('values above 100 fall back to 90', () => {
   assert.equal(parseFundedMaxPct('999'), 90);
 });
 
-test('1 and 100 are accepted at the boundaries, below 1 is not', () => {
-  assert.equal(parseFundedMaxPct('0'), 90);
-  assert.equal(parseFundedMaxPct('1'), 1);
+test('0 and 100 are accepted at the boundaries', () => {
+  assert.equal(parseFundedMaxPct('0'), 0);
   assert.equal(parseFundedMaxPct('100'), 100);
 });
 
