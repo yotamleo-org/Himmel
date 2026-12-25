@@ -1233,7 +1233,7 @@ describe('signed minerva specs', () => {
   const sharedBases: string[] = [];
   for (const args of cappedVariants) beforeAll(() => {
     if (!realBun) return;
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'capped-shared-')));
+    const base = mkdtempSync(join(tmpdir(), 'capped-shared-'));
     sharedBases.push(base);
     const scratch = join(base, 'live'); mkdirSync(scratch);
     const built = buildCapped(scratch, ...args);
