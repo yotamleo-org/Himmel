@@ -1681,7 +1681,7 @@ cp "$DF/closed.json" "$DF/store/phase-cost-state/emitted/$LAT.json"
 dfgrow "$DFP/$LAT.jsonl"
 check "deleted file: rows that were closed before do not come back" "0" \
   "$(jq '[.[] | fromjson | select(.session == "agent-la") | .calls] | add' "$DF/store/phase-cost-state/emitted/$LAT.json")"
-DF="$M1/dfg"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
+DF="$M1/dfg"; DFP="$DF/projects/slug"; DFN=0; mkdir -p "$DF/bin"
 m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
 dfsum() { dfday 2026-11-04 | jq -rs '[.[] | "\(.session):\(.calls):\(.usd)"] | sort | join(",")'; }
 df_before="$(dfsum)"
