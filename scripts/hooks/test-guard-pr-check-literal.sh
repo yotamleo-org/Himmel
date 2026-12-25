@@ -21,7 +21,7 @@ ENV_LITERAL='bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS'
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 FAILED=0
-TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/guard-pr-check-literal-XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+TMP_BASE="$(mktemp -d "${TMPDIR:?}/guard-pr-check-literal-XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rmdir "$TMP_BASE"' EXIT
 mkdir -m 700 "$TMP_BASE-d" || { echo "FAIL mkdir $TMP_BASE-d"; exit 1; }
 TMP_ROOT="$TMP_BASE-d"
