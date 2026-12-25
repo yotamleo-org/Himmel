@@ -24,23 +24,39 @@ export function ledgerRows(text) {
 export const BREAK = '\u2424';
 const POINT = /^(?:([0-9]+[a-z]?)\.\s+(.*)|\*\*([A-Z])\.\s+(.*))$/;
 
+/** The lines outside the Done section and the smaller headings in it. */
+function undone(text) {
+  let level = 0;
+  return text.split('\n').filter((line) => {
+    const head = /^(#+)\s+(.*)$/.exec(line);
+    if (head && (!level || head[1].length <= level)) level = /^done\b/i.test(head[2]) ? head[1].length : 0;
+    return !level;
+  });
+}
+/** Everything is done: outside Done there are only headings, and under the first one words that are no point. */
+function allDone(text) {
+  let heads = 0;
+  return /^#+\s+done\b/im.test(text) && undone(text).every((line) => {
+    if (/^#+\s/.test(line)) heads += 1;
+    else if (line.trim()) return heads === 1 && !/^\s*(?:\d|[-*+•])/.test(line);
+    return true;
+  });
+}
+
 /** Every point of every section but Done, in its order: "1. **Title** rest", "8a. ..." or "**A. Title** rest". A line break of the text is kept as one BREAK. */
 export function needRows(text) {
-  const rows = [], seen = new Set();
+  const rows = [];
   let part = null, item = null;
   const close = () => {
     if (!item) return;
     const lines = item.lines.map(flat).filter(Boolean).join(BREAK), m = /^\*\*(.+?)\*\*(.*)$/.exec(lines);
     const title = (m ? m[1] : lines).replace(/[.:]$/, ''), rest = m ? m[2].replace(/^(?:[\s\u2424,:;]|\.(?=[\s\u2424]|$))+/, '') : '';
-    let src = `need:${cut(title, 100)}`;
-    while (seen.has(src)) src += '+';
-    seen.add(src);
-    rows.push({ src, type: 'need', state: 'open', data: { text: cut(title, 260), todo: cut(rest, 700), part: cut(part, 120), no: item.no, place: String(rows.length + 1) } });
+    rows.push({ src: `need:${cut(title, 100)}`, type: 'need', state: 'open', data: { text: cut(title, 260), todo: cut(rest, 700), part: cut(part, 120), no: item.no, place: String(rows.length + 1) } });
     item = null;
   };
-  for (const line of text.split('\n')) {
+  for (const line of undone(text)) {
     const head = /^#+\s+(.*)$/.exec(line), point = POINT.exec(line);
-    if (head) { close(); part = /^done\b/i.test(head[1]) ? null : head[1]; }
+    if (head) { close(); part = head[1]; }
     else if (point) { close(); if (part) item = { no: point[1] ?? point[3], lines: [point[1] ? point[2] : `**${point[4]}`] }; }
     else if (item) item.lines.push(line);
   }
@@ -74,8 +90,12 @@ export function wanted(dir) {
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name]) continue;
     try {
-      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8'), got = rowsOf(text);
-      if (!got.length && !(name === 'needs' && /^#+\s+done\b/im.test(text))) throw new Error('no row was found in it');
+      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
+      if (!got.length && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
+      for (const r of got) {
+        while (seen.has(r.src)) r.src += '+';
+        seen.add(r.src);
+      }
       rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at } });
       read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }

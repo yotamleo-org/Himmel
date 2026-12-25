@@ -122,6 +122,46 @@ test('a list of needs with everything done closes its rows, one that lost its sh
   assert.deepEqual([s.run().status, open()], [0, 0]);
 });
 
+test('a list of needs that lost its shape above Done keeps its rows, Windows line ends change nothing', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
+  const open = () => s.rows('need').filter((r) => r.state === 'open').length;
+  s.cli('enable');
+  s.run();
+  s.put('needs.md', NEEDS.replaceAll('\n', '\r\n'));
+  assert.deepEqual([s.run().status, open()], [0, 4]);
+  const events = s.events();
+  for (const point of ['1) **Swap the account**', '- **Swap the account**', ' 1. **Swap the account**', 'Swap the account']) {
+    s.put('needs.md', `# List\n\nWritten today.\n\n## Now\n${point}\n\n## Done\n- the first step\n`);
+    const r = s.run();
+    assert.deepEqual([point, r.status, open(), s.events()], [point, 1, 4, events]);
+    assert.match(r.stderr, /not read, its rows stay as they are: needs/);
+  }
+  s.put('needs.md', '# List\n1) **Swap the account**\n\n## Done\n');
+  assert.deepEqual([s.run().status, open()], [1, 4]);
+  s.put('needs.md', '# List\n\nWritten today. In order.\n\n## Now\n\n## Done\n### Yesterday\n1. **Swap the account**\n');
+  assert.deepEqual([s.run().status, open()], [0, 0]);
+});
+
+test('equal titles and a repeated ledger id are rows of their own, and a second run writes nothing', () => {
+  const table = (...states) => `### In front\n| # | What | State | Owner |\n|---|---|---|---|\n${states.map((x, i) => `| ${i + 1} | Cheaper checks | ${x} | lead |`).join('\n')}\n`;
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md', order: 'order.md' }), 'needs.md': `${NEEDS}\n## Later still\n9. **A short text.** Again.\n`,
+    'order.md': table('one', 'two', 'three'), 'ledger.jsonl': [piece('L1'), piece('L1', { next: 'test it' }), piece('L2')] });
+  const live = (type) => s.rows(type).filter((r) => r.state !== 'done').map((r) => [r.body.src, r.body.next]);
+  s.cli('enable');
+  assert.equal(s.run().status, 0);
+  const work = [['ledger:L1', 'build it'], ['ledger:L1+', 'test it'], ['ledger:L2', 'build it'], ['order:Cheaper checks', 'one'], ['order:Cheaper checks+', 'two'], ['order:Cheaper checks++', 'three']];
+  assert.deepEqual(live('work'), work);
+  assert.deepEqual(live('need').map((r) => r[0]).filter((x) => x.includes('short')), ['need:A short text', 'need:A short text+']);
+  const events = s.events();
+  for (let i = 0; i < 3; i++) assert.match(s.run().stdout, /, 0 written/);
+  assert.equal(s.events(), events);
+  s.put('order.md', table('four', 'five'));
+  s.put('ledger.jsonl', [piece('L1', { next: 'ship it' }), piece('L2')]);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(live('work'), [['ledger:L1', 'ship it'], ['ledger:L2', 'build it'], ['order:Cheaper checks', 'four'], ['order:Cheaper checks+', 'five']]);
+  assert.match(s.cli('verify'), /chain ok/);
+});
+
 test('a row with a secret is left out by its number, the others are written', { skip: spawnSync('gitleaks', ['version']).error ? 'gitleaks is not installed' : false }, () => {
   const token = `ghp_${'a1B2c3D4e5F6'.repeat(3)}`;
   const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1'), piece('L2', { next: `use ${token}` }), piece('L3')] });
