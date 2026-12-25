@@ -2,7 +2,7 @@
 # evidence: Setup's list of keys to ask for holds neither the Perplexity nor the xAI key, both names stay known to the import, and a saved install answer that names them still loads.
 # verify: fix
 # mutate: scripts/himmelctl/bin.js::!RETIRED_SETUP_KEYS.includes(k)
-# not-shown: a real keyring import and the terminal walk; the suites test-himmel-secrets.sh and test-wizard-secrets-step.sh run those (https://github.com/yotamleo-org/Himmel)
+# not-shown: a real import and the terminal walk; the suites test-himmel-secrets.sh and test-wizard-secrets-step.sh run those (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -13,6 +13,14 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13835.XXXXXX")" || fail "no scratch folder" # pri
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/cache" "$w/proj" || fail "no scratch folders"
 git init -q "$w/proj" || fail "no scratch repository"
+export HIMMEL_SECRETS_KEYRING=off
+export HOME="$w/home"
+export USERPROFILE="$w/home"
+export HIMMELCTL_CACHE_DIR="$w/cache"
+export HIMMEL_LUNA_CONFIG_PATH="$w/cache/config.json"
+export HIMMELCTL_INTERACTIVE=0
+export HIMMELCTL_REPO_ROOT="$repo"
+unset CLAUDECODE
 
 echo "1. the keys setup asks for"
 asked="$(node -p 'require(process.argv[1]).secrets.map((e) => e.name).join("\n")' "$repo/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the list cannot be read"
@@ -21,7 +29,7 @@ grep -Fxq GEMINI_API_KEY <<<"$asked" || fail "control: the list lacks a key that
 grep -Eq '^(PERPLEXITY|XAI)_API_KEY$' <<<"$asked" && fail "setup still asks for one of the two keys"
 
 echo "2. the names the import knows"
-known="$(HOME="$w/home" HIMMEL_SECRETS_KEYRING=off bash "$repo/scripts/lib/himmel-secrets" names --class secret)" || fail "the names cannot be listed"
+known="$(bash "$repo/scripts/lib/himmel-secrets" names --class secret)" || fail "the names cannot be listed"
 for k in PERPLEXITY_API_KEY XAI_API_KEY; do
     grep -Fxq "$k" <<<"$known" || fail "the import no longer knows $k"
     echo "$k"
@@ -29,9 +37,7 @@ done
 
 load() {
     printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","secrets":{%s}}\n' "$1" > "$w/saved.json"
-    out="$(cd "$w/proj" && env -u CLAUDECODE HOME="$w/home" USERPROFILE="$w/home" HIMMELCTL_CACHE_DIR="$w/cache" \
-        HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$repo" \
-        node "$repo/scripts/himmelctl/bin.js" install --dry-run --from-profile "$w/saved.json" 2>&1 </dev/null)"
+    out="$(cd "$w/proj" && node "$repo/scripts/himmelctl/bin.js" install --dry-run --from-profile "$w/saved.json" 2>&1 </dev/null)"
     rc=$?
     printf '%s\n' "$out" | tail -n 3
     echo "exit $rc"
