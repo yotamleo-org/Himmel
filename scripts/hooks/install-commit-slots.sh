@@ -13,8 +13,11 @@ if [ ! -f "$hook" ] || [ ! -r "$hook" ]; then
     exit 1
 fi
 line='[ ! -f scripts/hooks/commit-slot.sh ] || . scripts/hooks/commit-slot.sh'
-grep -qxF "$line" "$hook" && exit 0
-if ! head -n 1 "$hook" | grep -q '^#!.*bash'; then
+found=0
+grep -qxF "$line" "$hook" || found=$?
+[ "$found" -ne 0 ] || exit 0
+[ "$found" -eq 1 ] || exit 1
+if ! head -n 1 "$hook" | grep -qE '^#!( *[^ ]*/env( +-S)?)? *([^ ]*/)?bash( |$)'; then
     echo "install-commit-slots: $hook is not a bash script, left as it is" >&2
     exit 1
 fi

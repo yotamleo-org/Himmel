@@ -5,6 +5,8 @@
 
 himmel_commit_slot() {
     local dir i n=0 who rc
+    local -a opts=("-$-")
+    [[ ! -o pipefail ]] || opts+=(-o pipefail)
     [ -z "${HIMMEL_COMMIT_SLOT:-}" ] || return 0
     # shellcheck source=/dev/null
     . "${BASH_SOURCE[0]%/*}/../lib/git-clean.sh" || return 0
@@ -30,7 +32,7 @@ himmel_commit_slot() {
                 export HIMMEL_COMMIT_SLOT="$i"
                 [ "$n" -lt 3 ] || echo "commit-slot: got a slot after ${n}s" >&2
                 rc=0
-                "$BASH" "$0" "$@" 9>&- || rc=$?
+                "$BASH" "${opts[@]}" "$0" "$@" 9>&- || rc=$?
                 exit "$rc"
             fi
             exec 9>&-

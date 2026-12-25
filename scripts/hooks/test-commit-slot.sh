@@ -18,6 +18,7 @@ cleanup() {
 trap cleanup EXIT
 
 unset HIMMEL_COMMIT_SLOT
+for var in $(git rev-parse --local-env-vars); do unset "$var"; done
 git init -q "$work/repo" || exit 2
 cd "$work/repo" || exit 2
 git config core.hooksPath "$work/repo/.git/hooks" || exit 2
@@ -75,16 +76,22 @@ if command -v flock >/dev/null 2>&1; then
     cp "$here/../lib/git-clean.sh" scripts/lib/
     # shellcheck disable=SC2016
     printf '%s\n' 'flock -n ".git/himmel-commit-slot.$HIMMEL_COMMIT_SLOT" true; [ $? -ne 1 ] || printf "held %s" "$HIMMEL_COMMIT_SLOT"' 'sleep 60 >/dev/null 2>&1 &' 'echo $! >left.pid' >>.git/hooks/pre-commit
-    out="$(timeout 20 .git/hooks/pre-commit 2>/dev/null)"
+    out="$(timeout 20 .git/hooks/pre-commit 2>/dev/null)" || bad "the installed hook failed"
+    kill -0 "$(cat left.pid)" 2>/dev/null || bad "the process left running is gone"
     slot="${out##* }"
     [ "$out" = "$(printf 'checks\nheld %s' "$slot")" ] || bad "the installed hook held no slot while its checks ran (got '$out')"
     flock -w 5 ".git/himmel-commit-slot.$slot" true || bad "a process a check left running kept the slot"
     pids+=("$(cat left.pid)")
+
+    printf '%s\n' '#!/usr/bin/env -S bash -e' 'false' 'echo passed' >.git/hooks/pre-commit || exit 2
+    bash "$here/install-commit-slots.sh" || bad "install into a hook with -e failed"
+    timeout 20 .git/hooks/pre-commit >/dev/null 2>&1 && bad "the slot lost the -e of the hook's first line"
 fi
 
-printf '%s\n' '#!/usr/bin/env python3' 'print()' >.git/hooks/pre-commit
+printf '%s\n' '#!/usr/bin/env python3' 'print()' >.git/hooks/pre-commit || exit 2
 bash "$here/install-commit-slots.sh" 2>/dev/null && bad "a hook in another language was taken"
-grep -q 'commit-slot' .git/hooks/pre-commit && bad "a hook in another language was changed"
+grep -q 'commit-slot' .git/hooks/pre-commit
+[ $? -eq 1 ] || bad "a hook in another language was changed"
 
 [ "$fail" -eq 0 ] && echo "PASS: commit-slot"
 exit "$fail"
