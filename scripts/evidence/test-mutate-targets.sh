@@ -88,7 +88,7 @@ tree() {
     printf '%s\n' "$@" > "$t/src.sh"
     printf '%s' "$t"
 }
-run_tree() { MUTATE_TARGETS_ROOT="$1" bash "$SELF" 2>&1; }
+run_tree() { MUTATE_TARGETS_ROOT="${1:?fixture was not created}" bash "$SELF" 2>&1; }
 self_tests() {
     local T out rc value expect want got rows fixture
     T=$(tree shifted 'src.sh::echo target' 'a=1' '' 'echo target' 'b=2')
