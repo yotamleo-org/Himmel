@@ -293,7 +293,7 @@ assert_eq "row-ready hint: create exits 0" "0" "$rc_rr"
 assert_eq "row-ready hint: stdout is byte-for-byte unchanged" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_rr"
 contains "row-ready hint: stderr names row.sh ready 9" "$err_rr" "row.sh ready 9"
-contains "row-ready hint: stderr names exit 9 fallback" "$err_rr" "exit 9"
+contains "row-ready hint: stderr names exit 9 fallback" "$err_rr" "at exit 9 send READY as a message"
 
 echo "TEST: update path (existing open PR)"
 : > "$ARGV_LOG"

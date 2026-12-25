@@ -95,5 +95,5 @@ printf '%s\n' "$pr_err"
 want="PR 7 https://github.com/owner/repo/pull/7 $pr_head"
 [ "$pr_out" = "$want" ] || fail "stdout changed: expected '$want', got '$pr_out'"
 case "$pr_err" in *"row.sh ready 7"*) ;; *) fail "stderr did not name row.sh ready 7" ;; esac
-case "$pr_err" in *"exit 9"*) ;; *) fail "stderr did not name the exit 9 fallback" ;; esac
+case "$pr_err" in *"at exit 9 send READY as a message"*) ;; *) fail "stderr did not name the exit 9 fallback" ;; esac
 echo "EVIDENCE-CLAIM holds"
