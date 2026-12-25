@@ -720,9 +720,11 @@ row null suite/test-tick.sh 0 false worker 2026-09-10T10:00:00Z true
 row null suite/test-bank-preflight.sh 0 false worker 2026-09-10T10:00:00Z true
 row null error/Still 0 false worker 2026-10-06T10:00:00Z
 row null suite/release.test.ts 0 false worker 2026-09-10T10:00:00Z true
+row null denied/classifier:aa 0 false worker 2026-09-10T10:00:00Z
+row null denied/classifier:bb 0 false worker 2026-10-06T10:00:00Z
 for d in 09-26 10-01 10-06; do row null error/Other 0 false worker "2026-${d}T10:00:00Z"; done
 LED="$SAVE"
-jq -n '{v:1, classes:{"error/Gone":{ticket:"ACME-1"}, "suite/test-tick.sh":{ticket:"ACME-2"}, "suite/test-bank-preflight.sh":{ticket:"ACME-3"}, "error/Still":{ticket:"ACME-4"}, "suite/release.test.ts":{ticket:"ACME-5"}}}' >"$F31/s.json"
+jq -n '{v:1, classes:{"error/Gone":{ticket:"ACME-1"}, "suite/test-tick.sh":{ticket:"ACME-2"}, "suite/test-bank-preflight.sh":{ticket:"ACME-3"}, "error/Still":{ticket:"ACME-4"}, "suite/release.test.ts":{ticket:"ACME-5"}, "denied/classifier:aa":{ticket:"ACME-6"}}}' >"$F31/s.json"
 printf 'shard\tRun\t2026-10-07T01:00:00Z ^[[32m✓^[[39m src/commands/release.test.ts ^[[2m(^[[22m175 tests)\n' >"$STUB/js.log"
 tick="$(git -C "$HERE" ls-files --full-name ':/*/test-tick.sh')"; bank="$(git -C "$HERE" ls-files --full-name ':/*/test-bank-preflight.sh')"
 cat >"$STUB/gh" <<EOF3
@@ -735,7 +737,7 @@ case "\$*" in
 esac
 EOF3
 chmod +x "$STUB/gh"
-for k in 1 2 3 4 5; do printf 'ACME-%s\tTask\tBacklog\tt\n' "$k"; done >"$STUB/list.failure-loop"
+for k in 1 2 3 4 5 6; do printf 'ACME-%s\tTask\tBacklog\tt\n' "$k"; done >"$STUB/list.failure-loop"
 cl() { python3 "$FR" closable --ledger "$F31/l.jsonl" --state "$F31/s.json" --log "$F31/log" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin "$STUB/gh"; }
 nw="$(( $(calls create) + $(calls comment) ))"
 before="$(cat "$F31/l.jsonl" "$F31/s.json" | sha256sum)"
@@ -744,6 +746,7 @@ check "exit 0, nothing written, no create and no comment" '[ "$rc" = 0 ] && [ "$
 check "a quiet kind is proposed with its last row and the counter proof" 'grep -q "^- ACME-1: error/Gone, last row 2026-09-10" "$F31/out" && grep -q "counter: " "$F31/out"'
 check "a quiet suite that is green in the newest run is proposed with that run" 'grep -q "^- ACME-2: .*green in run 7" "$F31/out"'
 check "a test file named in a coloured job log is read as green" 'grep -q "^- ACME-5: .*release.test.ts green in run 7" "$F31/out"'
+check "a kind whose cause still has rows under another name is not proposed" '[ -s "$F31/out" ] && ! grep -q "^- ACME-6:" "$F31/out"'
 check "a red suite and a kind that still has rows are not proposed" '[ -s "$F31/out" ] && ! grep -q "^- ACME-3:" "$F31/out" && ! grep -q "^- ACME-4:" "$F31/out" && grep -q "ACME-3" "$F31/out"'
 cat >"$STUB/gh2" <<EOF4
 #!/usr/bin/env bash

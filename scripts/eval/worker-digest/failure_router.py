@@ -770,7 +770,7 @@ def closable(a, table, project, jbin):
         tracked = []
     runs, noisy, unknown, unproven, ready = None, 0, [], [], []
     for key in sorted(open_keys, key=lambda k: int(k.rsplit("-", 1)[1])):
-        classes = sorted(kinds.get(key, ()))
+        classes = sorted({cause_of(c) for c in kinds.get(key, ())})
         if not classes:
             unknown.append(key)
             continue
