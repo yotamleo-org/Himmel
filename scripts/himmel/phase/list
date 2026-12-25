@@ -1,3 +1,8 @@
 PostToolUse memory-bash-line-check
 PostToolUse check-hook-file-parse
 PostToolUse record-read-clamp
+PostToolUse auto-arm-on-subagent-cap
+PostToolUse record-subagent-state
+PostToolUse detect-dirty-primary
+PostToolUse inject-search-tools-note
+PostToolUse detect-token-in-output

@@ -49,6 +49,8 @@ else
   bad "the generator failed on the project table"
 fi
 
+if gen "$TABLE" "$LIST" && cp "$TMP/out/table.json" "$TMP/switched.json" && gen "$TMP/switched.json" "$LIST" 2>"$TMP/err" && cmp -s "$TMP/out/table.json" "$TMP/switched.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table: $(grep -m1 go-phase: "$TMP/err")"; fi
+
 # shellcheck disable=SC2016
 COMPARE='
 def rows($t): [ $t.hooks | to_entries[] | .key as $e | [ .value[] | .matcher as $m | .hooks[] | {m: $m, h: .} ] | to_entries[] | .value + {id: "claude:\($e):\(.key)", e: $e} ];
