@@ -24,9 +24,9 @@ export function ledgerRows(text) {
     try {
       const r = JSON.parse(line);
       if (!r.id) throw new Error('no id');
-      if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : null,
         data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString() } });
+      if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
     } catch { lost += 1; bad += 1; }
   }
   return Object.assign(rows, { lost, bad });
@@ -97,7 +97,7 @@ export function orderRows(text) {
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
 export function wanted(dir) {
-  const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [];
+  const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name]) continue;
     try {
@@ -108,11 +108,11 @@ export function wanted(dir) {
         seen.add(r.src);
       }
       rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(name === 'ledger' ? { lost: String(got.lost) } : {}) } });
-      if (got.bad) failed.push(`${name}: ${got.bad} lines cannot be read`);
+      if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
-  return { rows, read, failed };
+  return { rows, read, failed, partial };
 }
 
 export function changes(have, { rows, read }) {
@@ -174,14 +174,15 @@ export function main(dir) {
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
     const isCount = (r) => r.src === 'list:ledger';
     const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
-    const absent = new Set(list.filter((c) => !c.cur && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
+    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
     const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
     refused.push(...apply(R, db, counts));
     list.push(...counts);
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
-    return refused.length || want.failed.length ? 1 : 0;
+    for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
+    return refused.length || want.failed.length || want.partial.length ? 1 : 0;
   } finally { db.close(); }
 }
 

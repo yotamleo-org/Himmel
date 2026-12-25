@@ -61,7 +61,7 @@ export function nowWords(m, now = Date.now()) {
       lost && !nobody && !silent && "Nothing was stuck then.",
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
-    ]) : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
+    ]) : left ? `Nothing on this page is stuck. It is not known who has the ${pieces(left)} that could not be taken in.` : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
   };
 }
 

@@ -189,7 +189,7 @@ export function needsLine(needs) {
   return `${counted(n, "thing", "things")} only you can do. ${n === 1 ? "It is ready." : "Each one is ready."}`;
 }
 
-const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}]/gu, MASKED = "\u2039redacted\u203a";
+const HIDDEN = /(?![\n\t ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/gu, MASKED = "\u2039redacted\u203a";
 /** Only a whole line that shows every character it has can be copied. */
 function uncopied(command, why) {
   const line = make("div"), shown = command.replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
