@@ -31,7 +31,7 @@
 #   --tracked <f> tracked paths, one per line: the test's input. Default git ls-files.
 #   --shards <n>  default: the highest shard index in the logs (20 on a PR run), else 8.
 #   --runs <k>    default 3; 5 with --renew <file>, which writes a renewed list to <file>.
-# Exit: 0 balanced (--renew: 0 the list was written, balanced or not), 1 drift, 2 no usable input or a usage error.
+# Exit: 0 balanced (--renew: 0 the list was written, balanced or not), 1 drift, 2 no usable input, a list that cannot be written or a usage error.
 #
 # Platform guard: bash + awk; Linux CI is the only caller.
 set -uo pipefail
@@ -143,6 +143,7 @@ if [ -z "$logs" ]; then
   [ -n "${GITHUB_REPOSITORY:-}" ] && repo_args=(-R "$GITHUB_REPOSITORY")
   ids=$(gh run list ${repo_args[@]+"${repo_args[@]}"} --workflow ci.yml --branch main --status success \
     --limit "$((runs + 50))" --json databaseId,event --jq '.[] | select(.event != "pull_request") | .databaseId' | sed -n "1,${runs}p") || { echo "ledger-drift: gh run list failed" >&2; exit 2; }
+  [ "$(grep -c . <<<"$ids")" -eq "$runs" ] || { echo "ledger-drift: fewer than $runs green main runs that are not pull requests" >&2; exit 2; }
   for id in $ids; do
     gh run view ${repo_args[@]+"${repo_args[@]}"} "$id" --log > "$logs/run-$id.log" || { echo "ledger-drift: gh run view $id failed" >&2; exit 2; }
   done

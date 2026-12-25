@@ -500,10 +500,19 @@ fi
 echo "== LD22: a ledger that cannot be read writes no list =="
 mkdir -p "$RN/ledgerdir" || fail "LD22: cannot make the directory"
 out=$(renew "$RN/unread.tsv" "$FXR" "$RN/ledgerdir"); rc=$?
-if [ "$rc" -eq 2 ] && [ ! -e "$RN/unread.tsv" ]; then
+if [ "$rc" -eq 2 ] && [ ! -e "$RN/unread.tsv" ] && grepq "$out" -F 'the ledger cannot be read'; then
   pass "LD22: rc 2, no list"
 else
   fail "LD22: rc=$rc out: $out"
+fi
+
+echo "== LD23: fewer runs than asked writes no list =="
+: >"$RN/viewed"
+out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --runs 3 --renew "$RN/few.tsv" --ledger "$FXR/ledger.tsv" 2>&1); rc=$?
+if [ "$rc" -eq 2 ] && [ ! -s "$RN/viewed" ] && [ ! -e "$RN/few.tsv" ] && grepq "$out" -F 'fewer than 3 green main runs'; then
+  pass "LD23: two runs where three were asked: rc 2, no list"
+else
+  fail "LD23: rc=$rc out: $out"
 fi
 
 rst_tally
