@@ -1946,7 +1946,7 @@ _suite_stop() {
     ! proc_tree_process_identity_matches "$_pid" "$_ident" || kill -KILL "$_pid" 2>/dev/null
   done
 }
-trap '[ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
+trap 'trap "" TERM INT HUP; [ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
 
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null

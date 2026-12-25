@@ -3344,6 +3344,10 @@ st_case() {
 echo \$\$ > "$pj/pid.test"
 sleep 600 & echo \$! > "$pj/pid.group"
 if [ "$_child" = own ]; then set -m; sleep 600 & echo \$! > "$pj/pid.own"; set +m; fi
+if [ "$_child" = stubborn ]; then
+  bash -c 'trap "" TERM; echo \$\$ > "\$0"; exec sleep 600' "$pj/pid.stubborn" &
+  while [ ! -s "$pj/pid.stubborn" ]; do sleep 0.1; done
+fi
 : > "$pj/ready"
 wait
 SHEOF
@@ -3360,6 +3364,7 @@ SHEOF
       kill "$(cat "$pj/pid.group")" 2>/dev/null
     else
       kill -s "$_sig" "$_run" 2>/dev/null
+      [ "$_child" != stubborn ] || { sleep 0.5; kill -s "$_sig" "$_run" 2>/dev/null; }
     fi
     st_wait '! st_alive "$_run"' || kill -KILL "$_run" 2>/dev/null
     wait "$_pid" 2>/dev/null; _rc=$?
@@ -3391,6 +3396,7 @@ st_case 1 TERM 143 own
 st_case 1 INT "$st_int" own
 st_case 1 HUP 129 own
 st_case 1 none 0 group
+st_case 1 TERM 143 stubborn
 st_case 2 TERM 143 group
 st_reuse=$(
   # shellcheck source=../lib/proc-tree.sh
