@@ -16,7 +16,7 @@ fixture_repo() {
   : > "$w/repo/scripts/test-a.sh"
   git -C "$w/repo" init -q || return 1
   git -C "$w/repo" add scripts || return 1
-  git -C "$w/repo" -c user.name=t -c user.email=t@example.invalid commit -qm fixture || return 1
+  git -C "$w/repo" -c user.name=t -c user.email=fixture commit -qm fixture || return 1
   git -C "$w/repo" update-ref refs/remotes/origin/main HEAD
 }
 fixture_repo || fail "fixture repo"
