@@ -105,7 +105,7 @@ function load(ctx: Ctx): Loaded | { unknown: string } {
     k, decl: decl.value, baselines, base_history, operator,
     rulings: readChain<RulingRow>(f(ctx, 'rulings.jsonl'), k),
     events: readChain<EventRow>(f(ctx, 'events.jsonl'), k),
-    requests: readChain<RequestRow>(f(ctx, 'requests.jsonl'), k),
+    requests: withOwnNumbers(readChain<RequestRow>(f(ctx, 'requests.jsonl'), k)),
   };
 }
 
@@ -261,11 +261,31 @@ export function readLease(ctx: Ctx, k: Buffer): Lease {
   return l.value;
 }
 
+const sameAsk = (a: RequestRow, b: RequestRow): boolean => a.key === b.key && a.verb === b.verb && a.from_v === b.from_v && a.to_v === b.to_v;
+
+/** Two asks can stand under one number; the later one reads as <number>-2, so it never hides the older one. */
+export function withOwnNumbers(requests: Chain<RequestRow>): Chain<RequestRow> {
+  const asksOf = new Map<string, RequestRow[]>();
+  const numbered = (r: RequestRow): RequestRow => {
+    const asks = asksOf.get(r.req);
+    if (!asks) {
+      asksOf.set(r.req, [r]);
+      return r;
+    }
+    let n = asks.findIndex((x) => sameAsk(x, r));
+    if (n < 0) n = asks.push(r) - 1;
+    return n === 0 ? r : { ...r, req: `${r.req}-${n + 1}` };
+  };
+  return { ...requests, verified: requests.verified.map(numbered) };
+}
+
+export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {
+  return new Map(withOwnNumbers(requests).verified.map((r) => [r.req, r]));
+}
+
 export function latestRequests(requests: Chain<RequestRow>): Map<string, RequestRow> {
   if (requests.bad.length) throw new Error(`release: requests.jsonl does not verify (${requests.bad[0]})`);
-  const m = new Map<string, RequestRow>();
-  for (const r of requests.verified) m.set(r.req, r);
-  return m;
+  return latestOrEmpty(requests);
 }
 
 export const vName = (v: string | null) => v ?? 'backlog';

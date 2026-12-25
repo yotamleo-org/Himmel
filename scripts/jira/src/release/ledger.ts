@@ -1,9 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync,
-  writeFileSync,
+  writeFileSync, writeSync,
 } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { hasEnded, markOf, type ProcessMark, readMark } from './process-mark.js';
 
 export const GENESIS = 'genesis';
 
@@ -78,19 +79,53 @@ export function chainLine(prev: string, key: Buffer, fields: Record<string, unkn
   return JSON.stringify(sign(key, { ...rest, prev }));
 }
 
+interface LockHandle { lock: string; fd: number; ino: number }
+interface HeldChain { size: number; key: Buffer; chain: Chain<unknown> }
+
+const holds = new Map<string, { handle: LockHandle; chains: Map<string, HeldChain> }>();
+const holdOf = (path: string) => holds.get(dirname(resolve(path)));
+
+export function checkStillHeld(path: string): void {
+  const hold = holdOf(path);
+  if (!hold) return;
+  const { lock, ino } = hold.handle;
+  if (statSync(lock, { throwIfNoEntry: false })?.ino !== ino) {
+    throw new Error(`release: this run no longer holds ${lock}, so nothing was written to ${path}; run it again`);
+  }
+}
+
+const copyOf = <T>(c: Chain<unknown>): Chain<T> => ({ ...c, rows: [...c.rows], verified: [...c.verified], bad: [...c.bad], badKeys: new Set(c.badKeys) }) as Chain<T>;
+
 export function readChain<T>(path: string, key: Buffer): Chain<T> {
-  return parseChain<T>(existsSync(path) ? readFileSync(path, 'utf8') : '', key);
+  const hold = holdOf(path);
+  const known = hold?.chains.get(path);
+  if (known && known.key.equals(key) && known.size === statSync(path, { throwIfNoEntry: false })?.size) return copyOf<T>(known.chain);
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const chain = parseChain<T>(text, key);
+  if (!hold || !text) return chain;
+  hold.chains.set(path, { size: Buffer.byteLength(text), key, chain });
+  return copyOf<T>(chain);
 }
 
 export function appendChain<T>(path: string, key: Buffer, fields: object): T {
   const chain = readChain<T>(path, key);
   if (chain.bad.length) throw new Error(`release: ${path} does not verify (${chain.bad[0]}); refusing to append`);
   const line = chainLine(chain.head, key, fields as Record<string, unknown>);
+  checkStillHeld(path);
   appendFileSync(path, `${line}\n`);
+  const known = holdOf(path)?.chains.get(path);
+  if (known) {
+    const row: unknown = JSON.parse(line);
+    known.chain.rows.push(row);
+    known.chain.verified.push(row);
+    known.chain.head = sha256(line);
+    known.size += Buffer.byteLength(line) + 1;
+  }
   return JSON.parse(line) as T;
 }
 
 export function writeSigned(path: string, key: Buffer, value: object): void {
+  checkStillHeld(path);
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(sign(key, value), null, 2)}\n`);
   renameSync(tmp, path);
@@ -128,14 +163,28 @@ export function loadKey(path: string): Buffer {
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-interface LockHandle { lock: string; fd: number; ino: number }
+let own: ProcessMark | undefined;
+
+const holderOf = (lock: string): ProcessMark | null => {
+  try {
+    return readMark(readFileSync(lock, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+function isLeftBehind(lock: string, mtimeMs: number, staleMs: number): boolean {
+  const holder = holderOf(lock);
+  if (holder) return hasEnded(holder);
+  return Date.now() - mtimeMs > staleMs;
+}
 
 export function breakStaleLock(lock: string, staleMs: number, beforeBreak?: () => void): void {
   let seen;
   try {
     seen = statSync(lock);
   } catch { return; }
-  if (Date.now() - seen.mtimeMs <= staleMs) return;
+  if (!isLeftBehind(lock, seen.mtimeMs, staleMs)) return;
   const mutex = `${lock}.break`;
   let fd: number;
   try {
@@ -149,7 +198,7 @@ export function breakStaleLock(lock: string, staleMs: number, beforeBreak?: () =
   try {
     beforeBreak?.();
     const now = statSync(lock);
-    if (now.ino === seen.ino && Date.now() - now.mtimeMs > staleMs) unlinkSync(lock);
+    if (now.ino === seen.ino && isLeftBehind(lock, now.mtimeMs, staleMs)) unlinkSync(lock);
   } catch { } finally {
     closeSync(fd);
     try {
@@ -168,14 +217,27 @@ function acquireLock(dir: string, waitMs: number, staleMs: number): LockHandle {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       breakStaleLock(lock, staleMs);
-      if (Date.now() > deadline) throw new Error(`release: ${lock} is held; retry`);
+      if (Date.now() > deadline) {
+        const holder = holderOf(lock);
+        throw new Error(`release: ${lock} is held; retry${holder ? ` (process ${holder.pid} on ${holder.place} holds it)` : ''}`);
+      }
       sleep(50);
     }
   }
-  return { lock, fd, ino: fstatSync(fd).ino };
+  const handle = { lock, fd, ino: fstatSync(fd).ino };
+  try {
+    own ??= markOf(process.pid);
+    writeSync(fd, JSON.stringify(own));
+  } catch (e) {
+    releaseLock(handle);
+    throw e;
+  }
+  holds.set(resolve(dir), { handle, chains: new Map() });
+  return handle;
 }
 
 function releaseLock(h: LockHandle): void {
+  holds.delete(dirname(resolve(h.lock)));
   closeSync(h.fd);
   try {
     if (statSync(h.lock).ino === h.ino) unlinkSync(h.lock);

@@ -1,8 +1,7 @@
 import { changesMembership, grouped } from './reducer.js';
 import { keyNewestDecision, landed } from './rule-apply.js';
-import { latestOrEmpty } from './request-queue.js';
 import type { Op, OperatorRow, Phase, RequestRow, RulingRow } from './types.js';
-import type { Loaded } from './engine-core.js';
+import { latestOrEmpty, type Loaded } from './engine-core.js';
 
 export interface StatusRow {
   o: string;

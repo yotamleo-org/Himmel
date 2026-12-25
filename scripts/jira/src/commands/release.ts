@@ -29,7 +29,7 @@ import { parseFrozen } from './version-freeze.js';
 import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, FORK_LOGS, type ForkLog, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repairFork, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
 import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
@@ -701,6 +701,17 @@ export function registerRelease(program: Command): void {
       console.log(JSON.stringify(report, null, 2));
       if (report.status === 'stopped') process.exitCode = 3;
       else if (report.status === 'error') process.exitCode = 2;
+    });
+
+  rel.command('unfork <release>')
+    .description('Take out the last row of a release log when two runs wrote it and the row before it from the same state (the chief); without --apply it only shows the row')
+    .requiredOption('--log <name>', FORK_LOGS.join(' | '))
+    .option('--apply', 'Keep a full copy beside the log, take the row out and record it in fork-repairs.jsonl')
+    .action((release: string, o: { log: string; apply?: boolean }) => {
+      if (!FORK_LOGS.includes(o.log as ForkLog)) throw new Error(`release unfork: --log is one of ${FORK_LOGS.join(', ')}`);
+      const got = repairFork(ctxFor(release), { log: o.log as ForkLog, apply: o.apply === true });
+      console.log(`${o.apply ? `REMOVED from ${got.log}.jsonl, full copy in ${got.copy}` : `WOULD REMOVE from ${got.log}.jsonl`}: ${JSON.stringify(got.removed)}`);
+      if (o.apply) console.log('Run the command that wrote this row again.');
     });
 
   rel.command('repair-state <release>')

@@ -182,6 +182,10 @@ release is declared (`jira release state <R>` prints a status other than
   `UNAPPLIED` reason, wait out a held lease or fix the cause, then run
   `jira release decision-apply <R> <O-id>`; `jira release drift <R>` lists what is
   still unapplied.
+- **A release log that no longer verifies at its last row**: `jira release unfork
+  <R> --log <requests|rulings|operator|events>` shows the row when two runs wrote
+  from the same state; `--apply` keeps a full copy, takes the row out and records
+  it. It refuses any other fault. Then run the command that wrote the row again.
 - **Declaring a release and freezing a baseline are operator acts**, done by
   you on an operator decision: `jira release operator declare <R> --versions
   <current>,<next> --decision <n> --verbatim-file <f>` (mode `observe` by

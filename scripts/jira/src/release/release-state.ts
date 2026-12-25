@@ -4,9 +4,9 @@ import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import type { EventRow, IssueSnap, Lease, OperatorRow, RequestRow, RulingRow } from './types.js';
-import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
+import { factsOf, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
-import { admissionsOrNull, type Ctx, f, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
+import { admissionsOrNull, type Ctx, f, latestOrEmpty, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
 import { wordsCandidates } from './bridge-words.js';
 
 export interface StateOut extends ReleaseState {
