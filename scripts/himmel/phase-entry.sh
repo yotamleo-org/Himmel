@@ -186,6 +186,7 @@ kept_sums() {
     case "$check" in ''|*/*) return 1 ;; esac
     blob=$(git hash-object --no-filters -- "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/$check") || return 1
     [ -n "$index" ] || index=$(sha_of "$entry.json")
+    [ -n "$index" ] || return 1
     sums="$index $blob"
     [ -z "$note" ] || { printf '%s\n' "$sums" > "$work/sums" && mv -f "$work/sums" "$note"; } # prim-ok: the entry runs on machines with no shared lib loaded
 }
