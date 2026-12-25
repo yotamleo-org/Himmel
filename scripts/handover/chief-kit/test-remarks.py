@@ -86,6 +86,40 @@ class Remarks(unittest.TestCase):
         self.assertNotEqual(unchecked.returncode, 0)
         self.assertFalse((bucket / "remarks" / "messages.jsonl").exists())
 
+    def test_start_print(self):
+        self.store.execute("create table orchestration_v2_projection_provider_threads(thread_id, payload_json)")
+        for thread, session in (("t1", "chief-session"), ("t2", "judge-session")):
+            self.store.execute("insert into orchestration_v2_projection_provider_threads values(?,?)",
+                               (thread, json.dumps({"nativeThreadRef": {"nativeId": session}})))
+        for number in range(20):
+            self.say(f"a{number:02}", f"made-up ask {number}", at=f"2030-01-02T10:{number:02}:00Z")
+        bucket = self.work / "someone" / "project"
+        bucket.mkdir(parents=True)
+
+        def start(session, **env):
+            return subprocess.run(
+                [sys.executable, str(TOOL), "hook"], input=json.dumps({"session_id": session}), capture_output=True,
+                text=True, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
+
+        unready = start("chief-session")
+        self.assertEqual((unready.returncode, len(unready.stdout.splitlines())), (0, 1), unready.stdout)
+        collected = subprocess.run(
+            [sys.executable, str(TOOL), "collect", "--since", "2030-01-01T00:00", "--bucket", str(bucket)],
+            capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work)})
+        self.assertEqual(collected.returncode, 0, collected.stderr)
+        shown = start("chief-session")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("20 not handled", shown.stdout)
+        self.assertIn("made-up ask 19", shown.stdout)
+        self.assertLess(len(shown.stdout.splitlines()), 12)
+        other = start("judge-session")
+        self.assertEqual((other.returncode, other.stdout), (0, ""))
+        gone = start("chief-session", T3_USERDATA=str(self.work / "none"))
+        self.assertEqual(gone.returncode, 0)
+        (bucket / "remarks" / "messages.jsonl").write_text("not json\n")
+        broken = start("chief-session")
+        self.assertEqual((broken.returncode, len(broken.stdout.splitlines())), (0, 1), broken.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

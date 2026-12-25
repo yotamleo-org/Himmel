@@ -635,6 +635,16 @@
         ]
       },
       {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/handover/chief-kit/remarks.py\"; if [ -f \"$f\" ]; then python3 -I \"$f\" hook; fi; exit 0",
+            "timeout": 20
+          }
+        ]
+      },
+      {
         "matcher": "compact",
         "hooks": [
           {
