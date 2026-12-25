@@ -214,8 +214,14 @@ expect_allow "junk payload -> allow (fail open)"
 run_guard ''
 expect_allow "empty payload -> allow (fail open)"
 
-row_bash() { jq -nc --arg c "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"Bash",input:{command:$c}}]}}'; }
-row_send() { jq -nc --arg m "$1" --arg to "${2:-roadmap-chief}" '{type:"assistant",message:{content:[{type:"tool_use",name:"SendMessage",input:{to:$to,message:$m}}]}}'; }
+row_result() {
+    jq -nc --arg id "$1" --arg c "$2" --argjson e "${3:-false}" --argjson r "${4:-null}" \
+        '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,content:$c,is_error:$e}]},toolUseResult:$r}'
+}
+row_bash_call() { jq -nc --arg id "$1" --arg c "$2" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{command:$c}}]}}'; }
+row_send_call() { jq -nc --arg id "$1" --arg m "$2" --arg to "$3" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:"SendMessage",input:{to:$to,message:$m}}]}}'; }
+row_bash() { local id; id="b$(printf '%s' "$*" | cksum | cut -d' ' -f1)"; row_bash_call "$id" "$1"; row_result "$id" "${2:-append-results: appended to /handover/doc.md}" "${3:-false}"; }
+row_send() { local id; id="s$(printf '%s' "$*" | cksum | cut -d' ' -f1)"; row_send_call "$id" "$1" "${2:-roadmap-chief}"; row_result "$id" "${3:-Message sent}" "${4:-false}" "${5:-null}"; }
 APPEND="bash /repo/scripts/handover/chief-kit/append-results.sh /handover/ACME-1-N1-fixture-worker.md"
 mk_transcript() {
     local f="$TMP/$1.jsonl"; shift
@@ -257,6 +263,26 @@ expect_allow "BLOCKED sent to a console-named session -> allow"
 t="$(mk_transcript to-chief-lookalike "$R_EDIT" "$(row_send 'FINDING for a helper' roadmap-chief-worker)")"
 run_guard "$(payload "$t")"
 expect_block "real idle: a recipient only containing chief mid-name is not a chief -> block"
+for marker in READY FINDING BLOCKED; do
+    t="$(mk_transcript "bullet-failed-$marker" "$R_EDIT" "$(row_bash "$APPEND \"$marker 4702 head GREEN\"" 'append-results: doc has no Results heading - refusing' true)")"
+    run_guard "$(payload "$t")"
+    expect_block "$marker bullet that append-results.sh refused was not sent -> block"
+    t="$(mk_transcript "send-failed-$marker" "$R_EDIT" "$(row_send "$marker 4702 head GREEN" roadmap-chief 'no such agent' true)")"
+    run_guard "$(payload "$t")"
+    expect_block "$marker SendMessage that failed was not sent -> block"
+done
+t="$(mk_transcript bullet-hidden-failure "$R_EDIT" "$(row_bash "$APPEND \"READY 4702 head GREEN\" 2>&1 | tail -1" 'append-results: write failed for /handover/doc.md')")"
+run_guard "$(payload "$t")"
+expect_block "a bullet whose failure a pipe hides carries no success line -> block"
+t="$(mk_transcript send-success-false "$R_EDIT" "$(row_send 'READY 4702 head GREEN' roadmap-chief 'not delivered' false '{"success":false}')")"
+run_guard "$(payload "$t")"
+expect_block "a SendMessage result with success:false was not sent -> block"
+t="$(mk_transcript bullet-no-result "$R_EDIT" "$(row_bash_call lost1 "$APPEND \"READY 4702 head GREEN\"")")"
+run_guard "$(payload "$t")"
+expect_block "a bullet with no result in the transcript -> block"
+t="$(mk_transcript failed-then-sent "$(row_bash "$APPEND \"READY 4702 head GREEN\"" 'refusing' true)" "$(row_bash "$APPEND \"READY 4702 head GREEN\"")")"
+run_guard "$(payload "$t")"
+expect_allow "a refused bullet that is sent again and lands -> allow"
 t="$(mk_transcript marker-with-bg "$(row_bash "$APPEND \"READY 4702 head GREEN\"")" "$(row_bg b8)")"
 run_guard "$(payload "$t")"
 expect_allow "marker plus a running background task -> allow (unchanged)"
