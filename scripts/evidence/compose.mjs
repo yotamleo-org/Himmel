@@ -253,7 +253,7 @@ function driverClass(root, driver) {
             const word = /^EVIDENCE-REFUSED (.+)$/m.exec(r.stderr ?? '');
             refuse(word ? word[1] : 'header-invalid');
         }
-        return (/^verify\t(.*)$/m.exec(r.stdout) ?? [])[1] ?? '';
+        return (r.stdout ?? '').split('\n').find((l) => l.startsWith('verify\t'))?.slice('verify\t'.length) ?? '';
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

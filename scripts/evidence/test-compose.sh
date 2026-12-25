@@ -608,6 +608,7 @@ refdrv 2 '# verify: refactor'
 refdrv 3 '# verify: refactor' '# verify: refactor'
 refdrv 4 ':' '# verify: refactor'
 refdrv 5 '# verify: fix'
+refdrv 6 $'# verify: refactor\xe2\x80\xa8x'
 fg add -A && fg commit -q -m refactor-drivers
 HEAD40="$(fg rev-parse HEAD)"
 export FX_HEAD="$HEAD40"
@@ -649,6 +650,10 @@ for row in "3|twice" "4|below the header"; do
     vf "$D" --test-mode --pin-ref HEAD
     vrefused "C4 verify: '# verify: refactor' ${row#*|} is header-invalid" 1 'header-invalid verify'
 done
+use_driver 6
+pair c5r "{$HOLD}" "{$HOLD}"
+cb "${PIN[@]}"
+refused "C5 build: a class that only starts with refactor is not a refactoring" 1 claim-mismatch
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dirs" || bad "gate scratch survives"
 else
