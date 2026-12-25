@@ -163,6 +163,10 @@ run allow PreToolUse
 pinned_out "before a call, no session record"
 run allow PostToolUse
 today_not_run "after a call the pin is not asked"
+for ev in Stop SubagentStop PreCompact; do
+    run allow "$ev"
+    today_not_run "$ev is wrapped by no phase yet: add it to pinned_events on the day it is"
+done
 printf '{"pins":{}}' > "$RECORDS/s-1.json"
 run allow PreToolUse
 pinned_out "no entry for the pin file in the session record"

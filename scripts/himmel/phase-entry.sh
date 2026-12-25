@@ -74,8 +74,9 @@ pinned_ok() {
     printf '%s\n' "$blob $now" > "$work/note" && mv -f "$work/note" "$note" # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
-case "$event" in
-    PreToolUse|PermissionRequest|UserPromptSubmit)
+pinned_events='PreToolUse PermissionRequest UserPromptSubmit'
+case " $pinned_events " in
+    *" $event "*)
         pinned_ok 2>/dev/null || fall_back pin - ;;
     *)
         placed=${HOME:-}/.himmel/phase/placed
