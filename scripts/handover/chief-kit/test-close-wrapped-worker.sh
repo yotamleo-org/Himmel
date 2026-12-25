@@ -397,11 +397,12 @@ mkcmdline 990301 claude --output-format stream-json --verbose --input-format str
 printf '990301 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0\n' > "$W/proc/990301/stat"
 printf '{"pid":990301,"sessionId":"%s","procStart":"98765"}\n' "$T3SID" > "$W/sessions/990301.json"
 pgrep_x_stub 990301
-printf '#!/usr/bin/env bash\nexec timeout -k 5 60 bash %q "$@"\n' "$SCRIPT" > "$T3R/bounded"
+. "$HERE/../../lib/timeout-bin.sh"
+printf '#!/usr/bin/env bash\nexec %q -k 5 60 bash %q "$@"\n' "${_TIMEOUT_BIN:?T3 close test requires GNU timeout}" "$SCRIPT" > "$T3R/bounded"
 check "t3 row: the fleet row is lane t3" "$(jq -r '.workers[] | "\(.lane) \(.t3_thread)"' "$T3FLEET")" "t3 thr-9001"
-contains "t3 row: the process table holds the T3 claude" "$(CLAUDE_SESSIONS_PROC="$W/proc" PATH="$W/bin:$PATH" bash -c '. "$1"; claude_sessions' _ "$HERE/../../lanes/lib/claude-sessions.sh")" "990301"
+contains "t3 row: the process table holds the T3 claude" "$(CLAUDE_SESSIONS_PROC="$W/proc" CLAUDE_SESSIONS_PGREP="$W/bin/pgrep" bash -c '. "$1"; claude_sessions' _ "$HERE/../../lanes/lib/claude-sessions.sh")" "990301"
 reset_calls
-rc=0; out=$(CWL_SCRIPT="$T3R/bounded" fleet_env run --fleet "$T3FLEET" "$T3DOC" </dev/null 2>&1) || rc=$?
+rc=0; out=$(CLAUDE_SESSIONS_PGREP="$W/bin/pgrep" CWL_SCRIPT="$T3R/bounded" fleet_env run --fleet "$T3FLEET" "$T3DOC" </dev/null 2>&1) || rc=$?
 check "t3 row: rc 0 (124 = the call hung)" "$rc" "0"
 contains "t3 row: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "t3 row: no process is signalled" "$(cat "$CALLS")" ""
