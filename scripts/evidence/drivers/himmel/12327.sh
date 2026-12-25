@@ -33,7 +33,7 @@ shown="${note//"$R"/<root>}"
 shown="${shown//"$SHA"/<head>}"
 printf '%s\n' "${shown:-(go.sh printed no brief note)}"
 line="$(grep '^brief=' "$R/.locks/go/77.$SHA" 2>/dev/null)"
-echo "exit $rc, GO file line: ${line:-none}"
+echo "exit $rc, GO file line: \"${line:-none}\""
 bad=""
 [ "$rc" = 0 ] || bad="$bad exit=$rc"
 case "$note" in *"$R/worker.md says Completes ticket: no"*) ;; *) bad="$bad note-does-not-name-the-brief" ;; esac
