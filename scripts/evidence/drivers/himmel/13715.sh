@@ -31,11 +31,11 @@ echo "ok   the user's key under our variable is kept and the run says so"
 
 holds OLD_TOKEN first || fail "our own key file was not written"
 ours '"OLD_TOKEN":"second"'
-gen
+gen || fail "the second run fails"
 holds OLD_TOKEN second || fail "a key file the generator wrote is not updated"
 echo "ok   a key file the generator wrote is updated"
 ours '"OBSIDIAN_HOST":"127.0.0.1"'
-gen
+gen || fail "the third run fails"
 [ ! -e "$dir/OLD_TOKEN" ] || fail "a key file the generator wrote is not removed"
 holds OBSIDIAN_API_KEY theirs || fail "the user's key was removed with ours"
 echo "ok   only the generator's own key file is removed"

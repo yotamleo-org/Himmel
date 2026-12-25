@@ -39,7 +39,8 @@ generator after changing a key.
 
 The generator changes or removes only the key files named in its own list,
 `.generator-written.json` in that root, and removes one when our server entry
-stops naming its variable. Every other key file is kept, including one written
+stops naming its variable. A file on the list stays the generator's: a value you
+put into it yourself is replaced at the next run. Every other key file is kept, including one written
 before the list existed; to have the generator update such a file, delete it and
 re-run.
 

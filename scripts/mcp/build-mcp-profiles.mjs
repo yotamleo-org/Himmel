@@ -47,8 +47,8 @@ function recordWritten(key, names) {
 
 function externalizeSecrets(key, spec) {
   const env = spec.env || {};
-  const secretNames = Object.keys(env).filter((n) => SECRET_VAR.test(n));
-  if (spec.type === "http" || spec.type === "sse") return spec;
+  const remote = spec.type === "http" || spec.type === "sse";
+  const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
   const dir = path.join(secretsRoot, key);
   const mine = new Set((writtenNames[key] || []).filter((n) => fs.existsSync(path.join(dir, n))));
   for (const n of mine) {
@@ -77,14 +77,14 @@ function externalizeSecrets(key, spec) {
       }
       continue;
     }
+    mine.add(n);
+    recordWritten(key, mine);
     if (!present || readText(f) !== value) {
       fs.rmSync(f, { force: true });
       fs.writeFileSync(f, value, { mode: 0o600 });
     }
     fs.chmodSync(f, 0o600);
-    mine.add(n);
   }
-  recordWritten(key, mine);
   const out = { ...spec, command: "node", args: [launcher, key, spec.command, ...(spec.args || [])] };
   if (process.env.HIMMEL_MCP_SECRETS_DIR) rest.HIMMEL_MCP_SECRETS_DIR = process.env.HIMMEL_MCP_SECRETS_DIR;
   if (Object.keys(rest).length) out.env = rest; else delete out.env;
@@ -110,7 +110,7 @@ if (!fs.existsSync(claudeJson) && !fs.existsSync(onDemandJson)) die(`neither ~/.
 const readServers = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers : null) || {};
 const globalServers = { ...readServers(onDemandJson), ...readServers(claudeJson) };
 const isNameMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
-  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => typeof n === "string"));
+  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => SECRET_VAR.test(n) && !/[\\/]/.test(n)));
 if (fs.existsSync(writtenList)) {
   try { writtenNames = JSON.parse(fs.readFileSync(writtenList, "utf8")); }
   catch { writtenNames = null; }

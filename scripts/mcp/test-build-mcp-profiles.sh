@@ -119,11 +119,29 @@ ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
 gen
 if [ ! -e "$D/OLD_TOKEN" ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "generator-written file is removed when unneeded and updated when changed"; else bad "generator-written files not removed or updated"; fi
 before="$(snap)"
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -n "$before" ] && [ "$(snap)" = "$before" ]; then ok "a second run changes nothing"; else bad "a second run failed or changed files (rc=$rc)"; fi
+
+fresh remote
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
 gen
-if [ -n "$before" ] && [ "$(snap)" = "$before" ]; then ok "a second run changes nothing"; else bad "a second run changed files"; fi
+printf '{"mcpServers":{"obsidian-vault":{"type":"http","url":"http://127.0.0.1:9/mcp"},%s,"graphify":{"type":"stdio","command":"node"}}}\n' "$OP" >"$HOME/.claude.json"
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$D/OBSIDIAN_API_KEY" ]; then ok "our key file is removed when the server turns remote"; else bad "our key file stays after the server turned remote (rc=$rc)"; fi
+
+fresh cut
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+cat >"$T/cut.cjs" <<'EOF'
+const fs = require("fs"), write = fs.writeFileSync;
+fs.writeFileSync = (f, ...a) => { write(f, ...a); if (String(f).endsWith("OBSIDIAN_API_KEY")) process.exit(9); };
+EOF
+NODE_OPTIONS="--require $T/cut.cjs" gen
+ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
+gen
+if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key written by a cut-off run is still updated"; else bad "a key written by a cut-off run is never updated"; fi
 
 n=0
-for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}'; do
+for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}' '{"obsidian-vault":["../OTHER_TOKEN"]}'; do
   n=$((n+1)); fresh "damaged$n"
   ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
   gen
