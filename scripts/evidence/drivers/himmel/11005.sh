@@ -61,16 +61,16 @@ printf 'base\n' > "$pr_repo/f"
 git -C "$pr_repo" add f || fail "add base"
 GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$pr_repo" -c user.email=ev -c user.name=ev commit -qm base || fail "base commit"
 git -C "$pr_repo" push -q origin main || fail "push main"
-git -C "$pr_repo" checkout -q -b feat/demo-7-ready-hint || fail "branch"
+git -C "$pr_repo" checkout -q -b feat/local-7-ready-hint || fail "branch"
 printf 'change\n' > "$pr_repo/f"
 git -C "$pr_repo" add f || fail "add change"
 GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$pr_repo" -c user.email=ev -c user.name=ev commit -qm change || fail "change commit"
-git -C "$pr_repo" push -q -u origin feat/demo-7-ready-hint || fail "push branch"
+git -C "$pr_repo" push -q -u origin feat/local-7-ready-hint || fail "push branch"
 pr_head="$(git -C "$pr_repo" rev-parse HEAD)" || fail "pr head"
-printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/demo-7-ready-hint","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' \
+printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/local-7-ready-hint","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' \
     "$pr_head" > "$pr_repo/.git/cr-critic-scores.jsonl"
-printf 'feat(lanes): [DEMO-7] print row ready hint\n' > "$w/title.txt"
-printf '## User summary\nBuilders see the row.sh ready command after opening a PR.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body.txt"
+printf 'feat(lanes): [LOCAL-7] print row ready hint\n' > "$w/title.txt"
+printf '## User summary\nBuilders see the row.sh ready command after opening a PR.\n\nRED -> GREEN: test fails before, passes after.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body.txt"
 cat > "$w/gh-pr-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$* " in
