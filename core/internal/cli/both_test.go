@@ -1,0 +1,192 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// bothRow is one chain that today's runner and the program both run.
+type bothRow struct {
+	label  string
+	event  string
+	names  []string
+	input  string
+	env    []string
+	denies bool
+	index  string
+}
+
+const (
+	inPlace  = 3
+	bothWays = 3
+)
+
+// atEachPlace puts a check first, in the middle and last in a chain.
+func atEachPlace(name string, denies bool, others ...string) []bothRow {
+	rows := make([]bothRow, inPlace)
+	for at := range rows {
+		rows[at] = bothRow{label: fmt.Sprintf("%s at %d", name, at+1), names: slices.Insert(slices.Clone(others), at, name), denies: denies}
+	}
+	return rows
+}
+
+// bothRunners gives every chain to today's runner and to the program, and
+// compares the exit, both outputs byte for byte and the checks that ran.
+func bothRunners(t *testing.T, scripts map[string]string, rows []bothRow) {
+	t.Helper()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("today's runner needs node")
+	}
+	noted := map[string]string{}
+	for name, body := range scripts {
+		noted[name] = "echo " + name + ".sh >>\"$SEEN\"\n" + body
+	}
+	tr := newTrial(t, noted)
+	for i := range rows {
+		row := &rows[i]
+		if row.event == "" {
+			row.event = "PreToolUse"
+		}
+		if row.input == "" {
+			row.input = payload(row.event)
+		}
+		checks := make([]string, len(row.names))
+		for j, name := range row.names {
+			checks[j] = check(name)
+		}
+		row.index = filepath.Join(tr.home, fmt.Sprintf("chain-%03d.json", i))
+		tr.write(row.index, fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":%q,"members":[%s]}]}`, row.event, strings.Join(checks, ",")))
+		tr.pin(row.index, checks)
+	}
+	if _, err := program(); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	next := make(chan bothRow)
+	for range bothWays {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for row := range next {
+				tr.compare(row)
+			}
+		}()
+	}
+	for _, row := range rows {
+		next <- row
+	}
+	close(next)
+	wg.Wait()
+}
+
+func (tr *trial) today(row bothRow, seen string) (answer, error) {
+	runner, err := filepath.Abs(filepath.Join("..", "..", "..", "scripts", "hooks", "run-hook-with-bash.js"))
+	if err != nil {
+		return answer{}, err
+	}
+	args := []string{runner, "--chain"}
+	for _, name := range row.names {
+		args = append(args, tr.script(name))
+	}
+	cmd := exec.Command("node", args...)
+	cmd.Dir = tr.dir
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + tr.home, "TMPDIR=" + tr.t.TempDir(), "CLAUDE_PROJECT_DIR=" + tr.dir, "SEEN=" + seen}, row.env...)
+	cmd.Stdin = strings.NewReader(row.input)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = nil
+	}
+	return answer{rc: cmd.ProcessState.ExitCode(), out: out.String(), err: errOut.String()}, err
+}
+
+func (tr *trial) compare(row bothRow) {
+	t, dir := tr.t, tr.t.TempDir()
+	then, now := filepath.Join(dir, "today"), filepath.Join(dir, "program")
+	want, err := tr.today(row, then)
+	if err != nil {
+		t.Errorf("%s: %v", row.label, err)
+		return
+	}
+	report := filepath.Join(dir, "report")
+	cmd := tr.command(row.event, row.index, report, append([]string{"SEEN=" + now}, row.env...)...)
+	cmd.Stdin = strings.NewReader(row.input)
+	got := tr.finish(cmd, report)
+
+	ran := lines(then)
+	if !slices.Equal(ran, lines(now)) {
+		t.Errorf("%s: %q ran, today %q", row.label, lines(now), ran)
+	}
+	rc, last := 0, "allow"
+	if row.denies {
+		rc, last = 2, "deny "+ran[max(len(ran)-1, 0)]
+	}
+	if want.rc != rc || got.rc != map[int]int{0: 0, 2: ExitDeny}[rc] {
+		t.Errorf("%s: exit %d, today %d (stderr %q, today %q)", row.label, got.rc, want.rc, got.err, want.err)
+		return
+	}
+	lined := make([]string, 0, len(ran)+1)
+	for _, name := range ran {
+		lined = append(lined, "ran "+name)
+	}
+	if !slices.Equal(got.report, append(lined, last)) {
+		t.Errorf("%s: report %q", row.label, got.report)
+	}
+	if got.err != want.err {
+		t.Errorf("%s: stderr %q\n today %q", row.label, got.err, want.err)
+	}
+	whole := func(s string) bool { return json.Valid([]byte(s)) && strings.HasPrefix(s, "{") }
+	if row.denies && !whole(want.out) {
+		// The answer of a refusal is one whole object, also where today's is none.
+		if !whole(got.out) || !strings.Contains(got.out, `"deny"`) {
+			t.Errorf("%s: a refusal without one whole object: %q", row.label, got.out)
+		}
+		return
+	}
+	if got.out != want.out {
+		t.Errorf("%s: stdout %q\n today %q", row.label, got.out, want.out)
+	}
+}
+
+func says(json, more string) string {
+	return "cat <<'END'\n" + json + "\nEND\n" + more
+}
+
+func TestBothRunnersRefuse(t *testing.T) {
+	const deny = `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"use a && b, not <c>"}}`
+	refusals := map[string]string{
+		"json":           says(deny, "exit 0\n"),
+		"json-stderr":    says(deny, "printf 'said here'>&2\nexit 0\n"),
+		"json-blank":     says(deny, "echo ' ' >&2\nexit 0\n"),
+		"json-block":     says(`{"reason":" because \u003c ","decision":"block"}`, ""),
+		"json-silent":    says(`{"hookSpecificOutput":{"permissionDecision":"deny"}}`, ""),
+		"json-spelling":  says("{ \"z\": 1e999,\n  \"hookSpecificOutput\": {\"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"no\"},\n  \"a\": 1.0 }", ""),
+		"json-no-end":    "printf '%s' '" + deny + "'\n",
+		"two-json":       says(deny, "exit 2\n"),
+		"two-json-allow": says(`{"hookSpecificOutput":{"permissionDecision":"allow","permissionDecisionReason":"fine"}}`, "echo no >&2\nexit 2\n"),
+		"two-text":       "echo text\nprintf 'no,\\nbecause '>&2\nexit 2\n",
+		"two-silent":     "exit 2\n",
+		"two-stderr":     "echo '  no  ' >&2\necho >&2\nexit 2\n",
+	}
+	scripts := map[string]string{
+		"heard":  "printf 'heard'>&2\n",
+		"allows": says(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"yes"}}`, ""),
+	}
+	var rows []bothRow
+	for name, body := range refusals {
+		scripts[name] = body
+		rows = append(rows, atEachPlace(name, true, "heard", "allows")...)
+	}
+	bothRunners(t, scripts, rows)
+}
