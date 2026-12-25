@@ -207,7 +207,7 @@ export function progress(model, count, go) {
   const unread = [...model.stages].reverse().filter((s) => s.unread), together = unread.reduce((n, s) => n + count(s), 0);
   for (const s of [...model.stages].reverse()) {
     if (s.unread) {
-      if (s === unread[0] && together) part(unread, together, "Pull request open", `${fmt(together)}, checks still being read`, `${many(together, "ticket")}, checks still being read`);
+      if (s === unread[0] && together) part(unread, together, "Pull request open", "not read yet", "not read yet");
       continue;
     }
     const n = count(s);

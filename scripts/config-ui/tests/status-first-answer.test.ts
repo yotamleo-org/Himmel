@@ -12,7 +12,8 @@ import { ticketPage } from "../public/status-ticket.js";
 import { live } from "../public/status-live.js";
 import { waves } from "../public/status-waves.js";
 import { workflow } from "../public/status-workflow.js";
-import { progress, sourceLine } from "../public/status.js";
+import { statusPage } from "../public/status-page.js";
+import { sourceLine } from "../public/status.js";
 import { bellPanel, fleetHealth, loadNeeds, needsLine, needsPage } from "../public/status-notes.js";
 import fixture from "./fixtures/status-model.json";
 // @ts-ignore the fixture is plain ESM
@@ -49,7 +50,7 @@ function boot(o: { gh?: string } = {}) {
     }
     throw new Error("still being read after 4 s");
   };
-  return { ask, model, settled, clock, release: () => writeFileSync(gate, ""), gate };
+  return { ask, model, settled, clock, release: () => writeFileSync(gate, ""), gate, origin: `http://127.0.0.1:${s.port}` };
 }
 const compared = (m: StatusModel) => [m.tickets.map((t) => ({ ...t, sessions: t.sessions.map((s) => s.threadId) })), m.counts, m.stages, m.asks, m.notReady.map((i) => i.text), m.notes, m.owed];
 const unreadStages = (m: StatusModel) => m.stages.filter((s) => s.unread).map((s) => s.id);
@@ -189,9 +190,27 @@ test("13445 Waves card: an unread ticket has a dash for its stage mark", () => {
   expect(card(other).cls("w21-sw").length).toBe(1);
 });
 
-test("13445 the progress bar draws the unread stages as one part", () => {
-  const bar = progress(marked, (s: { id: string }) => ({ review: 2, checks: 1, go: 3, todo: 4 } as Record<string, number>)[s.id] ?? 0, go) as unknown as El;
-  expect(bar.children.map((b) => (b as El).attrs["aria-label"])).toEqual(["Pull request open: 6, checks still being read", "Not started: 4"]);
+test("13445 the progress bar of the page keeps every ticket, and says of the unread stages only that they are not read yet", async () => {
+  const b = boot(), host = Object.assign(new El("section"), { addEventListener() {}, removeEventListener() {}, contains: () => false, querySelector: () => null, querySelectorAll: () => [] });
+  const world = { location: { hash: "#/status?view=breakdown", pathname: "/", search: "" }, history: { replaceState() {}, pushState() {} }, localStorage: { getItem: () => null, setItem() {} }, scrollX: 0, scrollY: 0, scrollTo() {}, addEventListener() {}, removeEventListener() {} };
+  const was = Object.keys(world).map((n) => [n, Object.getOwnPropertyDescriptor(g, n)] as const);
+  for (const [n, value] of Object.entries(world)) Object.defineProperty(g, n, { value, configurable: true, writable: true });
+  undo.push(() => { for (const [n, d] of was) { if (d) Object.defineProperty(g, n, d); else delete g[n]; } });
+  Object.assign(g.document, { getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null });
+  const first = await b.model(), all = first.counts.total;
+  g.fetch = (url: string, init: RequestInit) => before.fetch(new URL(url, b.origin), init);
+  const status = statusPage({ token: TOKEN, onNeeds: () => {} });
+  undo.push(status.mount());
+  const parts = () => host.cls("w21-prog")[0].children.map((x) => (x as El).attrs["aria-label"]), widths = () => host.cls("w21-prog")[0].children.reduce((n, x) => n + parseInt((x as El).styles.flex), 0);
+  await status.load();
+  expect(first.stages.filter((s) => s.unread).flatMap((s) => s.steps).every((x) => x.count === null)).toBe(true);
+  expect(parts().filter((p) => p.includes("not read yet"))).toEqual(["Pull request open: not read yet"]);
+  expect(widths()).toBe(all);
+  b.release();
+  expect((await b.settled()).counts.total).toBe(all);
+  await status.load();
+  expect(parts().join()).not.toContain("not read yet");
+  expect(widths()).toBe(all);
 });
 
 test("13445 the page names what is still being read, and no list passes for complete", () => {
