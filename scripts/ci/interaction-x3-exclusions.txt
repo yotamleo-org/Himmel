@@ -7,3 +7,4 @@
 
 scripts/lint/test-check-swallowed-errors.sh	per-file scanner whose regex matches every shell file under hooks, cr, handover and ci
 scripts/handover/test-workflow-chain-e2e.sh	path suite that runs on every pull request; its '.' regex matches every change, so X3 would leave no PR behind main DISJOINT
+scripts/testing/test-flow-commit-push.sh	its pattern matches every path, so it would end DISJOINT for every PR behind main

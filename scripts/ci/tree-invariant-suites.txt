@@ -23,3 +23,4 @@ scripts/ci/test-check-no-absent-search-tools.sh	^(\.claude/agents/[^/]+\.md|mark
 scripts/lanes/tests/profile-matrix.test.mjs	^(scripts/lanes/(profile-matrix\.(mjs|json)|plugin-profiles\.json)|marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json)$
 scripts/lint/test-check-state-db-writes.sh	^scripts/lint/check-state-db-writes\.sh$
 scripts/handover/test-workflow-chain-e2e.sh	.
+scripts/testing/test-flow-commit-push.sh	.
