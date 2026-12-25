@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, clean, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
 export const SCHEMA_MAX = 2;
@@ -582,6 +582,7 @@ export function listRows(db, { type = null, id = null } = {}) {
 const WAITING = ['open', 'claimed'];
 
 export function writeRow(db, op, { actor, role, id, prev, type, level, data = {} }, { check } = {}) {
+  ({ actor, data } = clean({ actor, data }, 'data', 'row'));
   if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
   if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
   const who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
