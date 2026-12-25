@@ -190,3 +190,63 @@ func TestBothRunnersRefuse(t *testing.T) {
 	}
 	bothRunners(t, scripts, rows)
 }
+
+func allowing() map[string]string {
+	specific := func(more string) string {
+		return says(`{"hookSpecificOutput":{"hookEventName":"PreToolUse",`+more+`}}`, "")
+	}
+	return map[string]string{
+		"quiet":       "exit 0\n",
+		"still":       "exit 0\n",
+		"message-too": says(`{"systemMessage":"three","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"more"}}`, ""),
+		"allow":       specific(`"permissionDecision":"allow","permissionDecisionReason":"a && b <c> \u2028 \u007f"`),
+		"allow-too":   "echo beside >&2\n" + specific(`"permissionDecisionReason":"granted","permissionDecision":"allow"`),
+		"allow-bare":  says(`{"hookSpecificOutput":{"permissionDecision":"allow"}}`, ""),
+		"ask":         specific(`"permissionDecision":"ask","permissionDecisionReason":"sure?"`),
+		"message":     says("{ \"systemMessage\" : \"one\\ntwo\" }", ""),
+		"context":     specific(`"additionalContext":"a note\ttab"`),
+		"stops":       says(`{"continue":false,"stopReason":"enough"}`, ""),
+		"more-keys":   says(`{"z":1,"suppressOutput":true,"hookSpecificOutput":{"updatedInput":{"command":"x"},"hookEventName":"PreToolUse","a":2},"5":0}`, ""),
+		"empty":       says("{}", ""),
+		"plain":       "printf 'plain && text'\n",
+		"loud":        "echo out\nprintf err>&2\n",
+		"blank":       "echo ' '\n",
+		"list":        "echo '[{\"decision\":\"block\"}]'\n",
+		"broken":      `echo '{"hookSpecificOutput":{"permissionDecision":"allow"}'` + "\n",
+		"two":         `echo '{"systemMessage":"one"}{"systemMessage":"two"}'` + "\n",
+		"trailing":    says(`{"hookSpecificOutput":{"permissionDecision":"allow"}}`, "echo and more\n"),
+		"refuse":      "echo no >&2\nexit 2\n",
+		"json":        specific(`"permissionDecision":"deny","permissionDecisionReason":"no"`),
+	}
+}
+
+func TestBothRunnersAllowAtEachPlace(t *testing.T) {
+	scripts := allowing()
+	var rows []bothRow
+	for name := range scripts {
+		if !slices.Contains([]string{"still", "message-too", "refuse", "json"}, name) {
+			rows = append(rows, atEachPlace(name, false, "still", "message-too")...)
+			rows = append(rows, bothRow{label: name + " before a refusal", names: []string{name, "refuse"}, denies: true})
+		}
+	}
+	bothRunners(t, scripts, rows)
+}
+
+func TestBothRunnersAllowTogether(t *testing.T) {
+	var rows []bothRow
+	for _, names := range [][]string{
+		{"allow", "quiet"}, {"quiet", "ask"}, {"allow", "allow-too"}, {"allow-too", "quiet", "allow"}, {"allow", "ask"}, {"ask", "allow"},
+		{"allow", "message", "context"}, {"allow", "plain", "loud"}, {"plain", "loud", "blank"}, {"allow", "more-keys"}, {"stops", "allow"},
+		{"stops", "message"}, {"empty", "quiet"}, {"allow", "broken"}, {"two", "allow", "trailing"}, {"list", "allow"}, {"more-keys", "quiet"},
+	} {
+		rows = append(rows, bothRow{label: strings.Join(names, ", "), names: names})
+	}
+	rows = append(rows,
+		bothRow{label: "two grants before a refusal", names: []string{"allow", "allow-too", "refuse"}, denies: true},
+		bothRow{label: "two grants before a refusal by an answer", names: []string{"allow", "allow-too", "json"}, denies: true},
+		bothRow{label: "after a call", event: "PostToolUse", names: []string{"context", "message"}},
+		bothRow{label: "after a call, one answer", event: "PostToolUse", names: []string{"quiet", "context"}},
+		bothRow{label: "a prompt with plain text", event: "UserPromptSubmit", names: []string{"plain", "quiet"}},
+	)
+	bothRunners(t, allowing(), rows)
+}

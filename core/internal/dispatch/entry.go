@@ -51,7 +51,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	}
 	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
 	var e Entry
-	var res groupResult
+	var said held
 	var fault error
 	for i := range members {
 		m := &members[i]
@@ -73,15 +73,16 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			e.Deny = true
 			e.Stdout, e.Stderr = r.refusal(m.base, out, len(members) > 1)
 			return e, nil
+		case len(members) == 1:
+			said.addLone(r.event, m.base, out)
 		default:
-			r.collect(m.base, out, len(members) == 1, &res)
+			said.add(m.base, out)
 		}
 	}
 	if fault != nil {
 		return Entry{}, fault
 	}
-	d := r.merge([]groupResult{res})
-	e.Stdout, e.Stderr = d.Stdout, d.Stderr
+	e.Stdout, e.Stderr = said.give()
 	return e, nil
 }
 
@@ -278,20 +279,4 @@ func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 		return out, fmt.Errorf("%s: could not start under %s: %s", m.base, r.bash, out.Reason)
 	}
 	return out, fmt.Errorf("%s: ended without an answer (%s) %s", m.base, out.Reason, firstLine(out.Stderr))
-}
-
-func (r *run) collect(base string, out chain.Result, alone bool, res *groupResult) {
-	switch {
-	case out.Output != nil:
-		res.emitters = append(res.emitters, emitter{source: base, output: out.Output})
-	case strings.TrimSpace(out.Stdout) == "":
-	case alone && (r.event == "SessionStart" || r.event == "UserPromptSubmit"):
-		res.emitters = append(res.emitters, emitter{source: base, output: map[string]any{"hookSpecificOutput": map[string]any{
-			"hookEventName": r.event, "additionalContext": strings.TrimSuffix(out.Stdout, "\n")}}})
-	default:
-		res.stderr = append(res.stderr, out.Stdout)
-	}
-	if out.Stderr != "" {
-		res.stderr = append(res.stderr, out.Stderr)
-	}
 }
