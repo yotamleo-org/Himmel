@@ -352,7 +352,7 @@ run '1;id'
 exits "a job id that is not a number is refused" 2
 
 link() { printf 'https://github.com/o/r/actions/runs/%s/job/%s' "$1" "$2"; }
-lacks() { if printf '%s\n' "$out" | grep -qF -- "$2"; then no "$1"; else ok "$1"; fi; }
+lacks() { if grep -qF -- "$2" <<< "$out"; then no "$1"; else ok "$1"; fi; }
 quiet() { if [ "$rc" = 3 ] && [ -z "$out" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
 
 run --tell 'shell-unit (3)' "$(link 7 $bait)"

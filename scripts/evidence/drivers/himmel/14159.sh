@@ -38,15 +38,15 @@ tell() {
 
 tell "the first red part" 'shell-unit (3)' "$first"
 [ "$rc" -eq 0 ] || fail "the first red part brings no message"
-printf '%s\n' "$out" | grep -qF 'shell-unit (3)' || fail "the part is not named"
-printf '%s\n' "$out" | grep -qF 'scripts/ci/test-run-shell-tests.sh: 40a(b): queued=1' || fail "the test and line are not named"
+grep -qF 'shell-unit (3)' <<< "$out" || fail "the part is not named"
+grep -qF 'scripts/ci/test-run-shell-tests.sh: 40a(b): queued=1' <<< "$out" || fail "the test and line are not named"
 
 tell "a second red part" 'shell-unit (5)' "$later"
 [ "$rc" -eq 3 ] && [ -z "$out" ] || fail "a second message goes out before the end"
 
 tell "the end of the run" --end 'shell-unit (3)' "$first" 'shell-unit (5)' "$later"
 [ "$rc" -eq 0 ] || fail "the later red is never told"
-printf '%s\n' "$out" | grep -qF 'shell-unit (5)' || fail "the later part is not named"
+grep -qF 'shell-unit (5)' <<< "$out" || fail "the later part is not named"
 
 tell "a cancelled part" 'lint (cancelled)' "https://github.com/o/r/actions/runs/8/job/1"
 [ "$rc" -eq 3 ] && [ -z "$out" ] || fail "a cancelled part brings a message"
