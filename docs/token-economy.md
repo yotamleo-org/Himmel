@@ -255,7 +255,7 @@ Audit O5. At the time of this audit, Claude Code loaded `CLAUDE.md` directly and
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
 block installed once by `adopt.sh`/`himmel-update`), and a
-pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, ≤ 4,470 B, held in `limits/soft.tsv`) keeps
+pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, limit held in `limits/soft.tsv`) keeps
 it from re-accreting.
 
 **Method.** Tracked bytes straight from the object store (`git show <rev>:<path> | wc -c`)

@@ -6,8 +6,8 @@ Vault work follows that vault's instructions.
 ## Changes and shipping
 
 Work in a worktree. Put the ticket ID in every conventional commit and PR, and
-the `Platforms tested:` and `Security reviewed:` trailers in the first commit.
-Correct in a follow-up commit.
+the `Platforms tested:` and `Security reviewed:` trailers in any commit, best
+the first. Correct in a follow-up commit.
 Small findings: fix or drop; ticket only user/safety risks.
 
 - Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]
