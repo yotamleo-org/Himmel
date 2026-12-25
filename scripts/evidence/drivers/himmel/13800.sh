@@ -42,7 +42,7 @@ check live-caller-prefilter yes "$(grep -q '^grep -lIF ' "$w/git.log" && echo ye
 echo "== 2. check-marketplace-source-hermetic.sh reads clean shared marketplace once and still flags bad one"
 mkdir -p "$w/mkt/.claude-plugin" "$w/mkt-bad/.claude-plugin"
 printf '{"plugins":[{"name":"p1","source":"./p1"},{"name":"p2","source":"./p2"}]}\n' > "$w/mkt/.claude-plugin/marketplace.json"
-printf '{"plugins":[{"name":"evil","source":"ssh://git@example.com/x.git"}]}\n' > "$w/mkt-bad/.claude-plugin/marketplace.json"
+printf '{"plugins":[{"name":"evil","source":"ssh://example.invalid/x.git"}]}\n' > "$w/mkt-bad/.claude-plugin/marketplace.json"
 printf '{"enabledPlugins":{"p1@s":true,"p2@s":true,"p3@s":true},"extraKnownMarketplaces":{"s":{"source":{"source":"directory","path":"%s/mkt"}}}}\n' "$w" > "$w/t-ok.json"
 printf '{"enabledPlugins":{"evil@b":true},"extraKnownMarketplaces":{"b":{"source":{"source":"directory","path":"%s/mkt-bad"}}}}\n' "$w" > "$w/t-bad.json"
 REAL_JQ="$(command -v jq)"
