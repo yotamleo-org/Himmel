@@ -123,7 +123,7 @@ KEEP rows with the count the ceiling sees.
 
 One prune at a time: a fleet prune, and the prune phase of new, holds a lock on
 the repository. A second one says so and removes nothing (prune exits 0; new
-goes on and creates its tree). --dry-run takes no lock. Each removal also locks
+goes on and creates its tree). --dry-run and --accounting-only take no lock. Each removal also locks
 its own tree: a fleet prune keeps a tree another prune holds, --only waits up to
 30 s for it. A host with neither lock tool nor perl takes no lock. A lock tool
 that exits with anything but 0 or 1 warns once, and the run goes on without one.
@@ -345,7 +345,7 @@ PRIMARY_WORKTREE=$(cd "$(dirname "$COMMON_DIR")" && pwd)
 COMMON_DIR_ABS=$(cd "$COMMON_DIR" && pwd)
 
 if [ "$NO_PRUNE" -eq 0 ] && [ -z "$ONLY_TARGET" ] && [ "$HEALTH" -eq 0 ] && [ "$ORPHANS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] \
-    && [ "$SUBCMD" != "pr-cache" ] && command -v himmel_flock >/dev/null 2>&1; then
+    && [ "$ACCOUNTING_ONLY" -eq 0 ] && [ "$SUBCMD" != "pr-cache" ] && command -v himmel_flock >/dev/null 2>&1; then
     exec 8>"$COMMON_DIR_ABS/himmel-worktree-prune.lock"
     fleet_wait=(-n)
     [ -z "$LOCK_WAIT" ] || fleet_wait=(-w "$LOCK_WAIT")
