@@ -17,13 +17,17 @@ echo "claude-pair=$pair claude_floor=$floor"
 
 echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
 for row in \
-    "docs-review/run.sh opus 1" "graphify-ab/run.sh sonnet 1" "lib/disjoint-graders.sh opus 1" \
-    "prose-ablation/measure/judge.py opus 2" "prose-ablation/measure/run_one.py sonnet 1" \
-    "prose-ablation/measure/run_rep.sh sonnet 1" "relay-cost/run.sh sonnet 1" \
-    "retrieval-eval/pilot/arms.json sonnet 2" "retrieval-eval/pilot/judge.py sonnet 1" \
-    "../handover/chief-kit/smoke-consult-sandbox.sh sonnet 2"; do
-    read -r file family want <<< "$row"
-    file="scripts/eval/$file"
+    "opus 1 scripts/eval/docs-review/run.sh" \
+    "sonnet 1 scripts/eval/graphify-ab/run.sh" \
+    "opus 1 scripts/eval/lib/disjoint-graders.sh" \
+    "opus 2 scripts/eval/prose-ablation/measure/judge.py" \
+    "sonnet 1 scripts/eval/prose-ablation/measure/run_one.py" \
+    "sonnet 1 scripts/eval/prose-ablation/measure/run_rep.sh" \
+    "sonnet 1 scripts/eval/relay-cost/run.sh" \
+    "sonnet 2 scripts/eval/retrieval-eval/pilot/arms.json" \
+    "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py" \
+    "sonnet 2 scripts/handover/chief-kit/smoke-consult-sandbox.sh"; do
+    read -r family want file <<< "$row"
     have="$(grep -cE "claude-$family-5-6([^0-9A-Za-z-]|$)" "$file")"
     echo "$file: claude-$family-5-6 on $have line(s)"
     [ "$have" = "$want" ] || fail "$file names claude-$family-5-6 on $have line(s), not $want"
