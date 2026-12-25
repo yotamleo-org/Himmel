@@ -305,9 +305,12 @@ def _(w):
     check("first it waits", ("person:wait", []), (w.verdicts().get("kid"), w.calls()))
     w.later(100)
     w.look(*options)
-    check("a child's parent is told, and the chief about a manifest row and about a thread without a parent", ("person:woken", "person:woken", "person:woken"),
-          tuple(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")))
-    check("both messages go to the chief, none to a waiting thread", ["boss", "boss", "boss"], [call.split()[-2] for call in w.calls()])
+    check("one look sends the chief one message", (["person:next-time", "person:next-time", "person:woken"], 1),
+          (sorted(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")), len(w.calls())))
+    w.look(*options)
+    w.look(*options)
+    check("a child's parent is told, and the chief about a manifest row and about a thread without a parent", ["boss", "boss", "boss"],
+          [call.split()[-2] for call in w.calls()])
     check("each message names its own thread and the run", True,
           all(any(f"thread {tid} waits for a person since" in m and "login" in m for m in w.messages()) for tid in ("kid", "leg", "stray")))
     w.later(100)
@@ -840,6 +843,13 @@ def _(w):
     path.write_text(old * 4001 + sent)
     check("the newest message is still remembered", ("lost-run:already-woken", 1), (w.look("--wake"), len(w.calls())))
     check("and the record is cut", 2000, len(path.read_text().splitlines()))
+    claim = json.dumps({"at": ago(9), "state": "claimed", "keys": ["unsure"]}) + "\n"
+    path.write_text(claim + old * 4001 + sent)
+    w.look("--wake")
+    check("a send of unknown end is still remembered after the cut", 1, path.read_text().count("unsure"))
+    path.write_text("{\n" + old * 4001 + sent)
+    w.look("--wake")
+    check("a damaged line stops the look before the record is cut", (3, 4003), (w.rc, len(path.read_text().splitlines())))
 
 
 @case("arguments")
