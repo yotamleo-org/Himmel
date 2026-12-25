@@ -37,7 +37,7 @@ for n in 1 2 3 4; do
         continue
     fi
     grep -qF 'fixtures/block-write-into-main-checkout-forms.sh"' "$part" || bad+=("$part does not call the shared body")
-    limit="$(eval "$limit_fn"; SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT='' _suite_timeout_for "$part")" || fail "the limit table did not answer"
+    limit="$(eval "$limit_fn"; SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT='' _suite_timeout_for "$part" linux)" || fail "the limit table did not answer"
     echo "$part: limit ${limit}s"
     [ "$limit" = 600 ] || bad+=("the limit of $part is ${limit}s")
 done
