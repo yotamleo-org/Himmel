@@ -43,7 +43,7 @@ tests_github_yes() (
     branch=$1 head=$2 pr=${3:-} why="no judge's signed GO names this version"
     LC_ALL=C
     no() { echo "$1"; exit 1; }
-    here=$(cd "${BASH_SOURCE[0]%/*}" && pwd) || no "the merge gate's rules cannot be found"
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || no "the merge gate's rules cannot be found"
     anchor=$(cd "$here/../.." && pwd) || no "the merge gate's rules cannot be found"
     # shellcheck disable=SC1091
     if ! { . "$here/handover-path.sh" && . "$here/git-clean.sh" && . "$here/gh-read.sh" && . "$here/go-gate.sh"; }; then no "the merge gate's rules cannot be loaded"; fi

@@ -791,7 +791,8 @@ scan_range() {
     fi
 }
 suites_github() {
-    local impact=$anchor/cr/impacted-suites.sh log=$cert.suites rc=0
+    local impact=$anchor/cr/impacted-suites.sh
+    local log=$cert.suites rc=0
     : > "$tmp/local" && : > "$tmp/where" || return 1
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
