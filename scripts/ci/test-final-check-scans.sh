@@ -33,12 +33,16 @@ faults() {
         {print "unknown kind: " $1}
         END {if (!runs) print "no run row"}' "$root/scripts/ci/suite-durations.tsv" "$1"
     : > "$work/runs"
+    case "$1" in
+        "$root"/*|"$work"/*) cp "$1" "$work/list" ;;
+        *) echo "a list outside the tree: $1"; return 1 ;;
+    esac
     while IFS=$'\t' read -r suite kind _ || [ -n "$suite" ]; do
         case "$suite" in '#'*) continue ;; esac
         if [ ! -f "$root/$suite" ]; then echo "no such suite: $suite"
         elif [ "$kind" = run ]; then printf '%s\n' "$suite" >> "$work/runs"
         fi
-    done < "$1"
+    done < "$work/list"
     [ -s "$work/runs" ] || return 0
     (cd "$root" && SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" \
         bash scripts/ci/run-shell-tests.sh --list --only-list "$work/runs" .) > "$work/plan" 2>&1 || echo "the runner gave no plan"
