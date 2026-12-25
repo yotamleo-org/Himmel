@@ -732,6 +732,17 @@ reads the payload cwd, not the `cd`.
 short literal command against it (`--body-file`, `python3 <script>`); for
 edits, use absolute paths or a script file, never `cd &&` with a relative path.
 
+## Symptom: a Bash command is refused with `failed; blocking because onFailure is "block"` or `PreToolUse hook failed. This hook is configured to block continuation on failure.`
+
+The guard chain before the command ended without a verdict: its shell was killed, crashed
+or ran out of time. The command did not run, and no guard refused it.
+
+**What to do:** send the same command once more, then tell the chief. Another guard stops
+the third try. In Codex, refused again means that the updated plugin waits for approval: a
+person opens `/hooks` and approves. The thread then goes on; restart it only if it is still refused.
+In Claude Code, start a new session. `node was not found` needs a person in a normal terminal;
+the message holds the check command.
+
 ## Symptom: `wrap-subtree-check.sh` prints `WITHHELD:` although every task is stopped
 
 `WITHHELD:` lists live pids under the session. When the only survivors are the

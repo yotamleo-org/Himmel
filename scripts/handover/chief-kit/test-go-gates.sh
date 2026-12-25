@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -632,6 +632,14 @@ fresh31
 rc=0; out=$(go31 77 "$SHA") || rc=$?
 check    "9479: both callees rc 0 -> exit 0" "$rc" "0"
 check    "9479: both callees rc 0 -> a GO" "$(gofiles31)" "1"
+
+seen31="$S31/scripts/handover/chief-kit/live.seen"
+fresh31; rm -f "$seen31"
+rc=0; out=$(unset READY_CHECK_LIVE_VERIFY; go31 77 "$SHA") || rc=$?
+check    "P26 an approval hands the ready check 0" "$(cat "$seen31" 2>/dev/null)" "0"
+fresh31; rm -f "$seen31"
+rc=0; out=$(READY_CHECK_LIVE_VERIFY=1 go31 77 "$SHA") || rc=$?
+check    "P26 a 1 in the caller's environment is not handed on" "$(cat "$seen31" 2>/dev/null)" "0"
 
 fresh31
 rc=0; out=$(STUB_GH_RL=1 go31 77 "$SHA") || rc=$?
@@ -762,6 +770,43 @@ check "11770-e: a NO-GO at A and a later GO at B allow the plain GO at B" "$(go3
 check "11770-f: ...and refuse it at A (exit 10, no GO)" "$(go34 "$A29")" "10:none"
 rm -rf "$V29"
 
+
+go56() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$B29" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes "$@" 93 "$B29" >/dev/null 2>"$GO_TMP/go56.err" ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$B29" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$B29"
+}
+rm -rf "$V29"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""
+check    "11956-G1: a NO-GO at A refuses the plain GO at B" "$(go56)" "10:none"
+contains "11956-G1: the refusal names K" "$(cat "$GO_TMP/go56.err")" "verdict K holds a NO-GO for the earlier head"
+hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G2: a judge GO at B clears it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"
+check    "11956-G3: no NO-GO, the plain GO is written" "$(go56)" "0:go"
+git clone -q "$fx29" "$GO_TMP/clone56"
+Q56=$(git -C "$GO_TMP/clone56" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit-tree -p "$A29" -m q "$A29^{tree}")
+hv29 K judge "**NO-GO** for head \`$Q56\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+check    "11956-G4: a NO-GO at a missing commit refuses" "$(go56 --trust-reviewed J)" "10:none"
+contains "11956-G4: the order cannot be told" "$(cat "$GO_TMP/go56.err")" "cannot tell whether"
+fx29_git fetch -q "$GO_TMP/clone56" "$Q56"
+check    "11956-G5: after the fetch the GO at B covers it" "$(go56 --trust-reviewed J)" "0:go"
+rm -rf "$V29"; mkdir -p "$GO_TMP/shim56"
+hv29 L judge "**NO-GO** for head \`$B29\`." "$T3_29" ""; rm -rf "$GO_TMP/land56"; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$B29\`." "$T2_29" ""
+printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") [ ! -d "%s" ] || { cp -R "%s"/. "%s"/; rm -rf "%s"; } ;; esac\nexec "%s" "$@"\n' \
+  "$B29" "$A29" "$GO_TMP/land56" "$GO_TMP/land56" "$V29" "$GO_TMP/land56" "$(command -v git)" > "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G6: a NO-GO landing at B during the order question about A refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+check    "11956-G6: the record landed" "$([ -d "$GO_TMP/land56" ] && echo waiting || echo landed)" "landed"
+rm -rf "$V29"
+hv29 L judge "**NO-GO** for head \`$A29\`." "$T3_29" ""; mv "$V29" "$GO_TMP/land56"
+hv29 K judge "**NO-GO** for head \`$P29\`." "$T1_29" ""; hv29 J judge "**GO** for head \`$A29\`." "$T2_29" ""
+sed "s/$B29 $A29/$B29 $P29/" "$GO_TMP/shim56/git" > "$GO_TMP/shim56/git.new"; mv "$GO_TMP/shim56/git.new" "$GO_TMP/shim56/git"; chmod +x "$GO_TMP/shim56/git"
+check    "11956-G7 control: J's GO at A covers the NO-GO at its parent" "$(go56)" "0:go"
+check    "11956-G7: a NO-GO landing at A during the order question about its parent refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
+contains "11956-G7: L landed and is named" "$(cat "$GO_TMP/go56.err")" "verdict L holds a NO-GO for the earlier head ${A29:0:8}"
+rm -rf "$V29"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
