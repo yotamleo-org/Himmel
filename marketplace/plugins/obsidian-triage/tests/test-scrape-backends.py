@@ -1356,6 +1356,8 @@ check("render data: a pre tag quoted in a fence shields nothing below the fence"
       strip_text("```\n<pre>\n```\n\n" + TAIL) == "```\n<pre>\n```\n\n")
 PRES = "<pre>\n```\n</pre>\n\nMore words.\n\n<pre>\n```\n" + STATE + "\n</pre>\n"
 check("render data: a fence line inside a pre element opens no fence", strip_text(PRES) == PRES)
+QUOTED = "```\n> ```\n" + SCRIPT + "\n```\n"
+check("render data: a quoted fence line does not close a fence", strip_text(QUOTED) == QUOTED)
 t0 = time.monotonic()
 strip_text("@import url(a.css);\n" * 20000)
 check("control: a long import listing is read in bounded time", time.monotonic() - t0 < 20)
@@ -1396,6 +1398,7 @@ CLIPS = {
     "u-twosource.md": old_clip(LONG + "\n" + TAIL, after="## Source\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
     "u-notesheading.md": old_clip(LONG, after="My own notes.\n\n" + SCRIPT + "\n\n## Source notes\ny\n"),
     "v-fencedsource.md": old_clip(LONG + "\n```\n## Source\n```\n\n" + TAIL),
+    "u-hashsource.md": old_clip(LONG, after="## Source ##\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
 }
 for name, text in CLIPS.items():
     (folder / name).write_bytes(text.encode())
@@ -1425,6 +1428,12 @@ check("repair: a clip whose fetched text has no certain end is named and kept",
 check("repair: a clip with CRLF line ends is named and kept", "SKIP u-allcrlf.md" in out)
 out, rc = tool_run(folder, "--strip-render-data", "--apply")
 check("repair: a second run changes nothing", rc == 0 and on_disk() == WANT and " 0 changed" in out)
+capped = Path(tempfile.mkdtemp(dir=str(SCRATCH)))
+(capped / "a.md").write_bytes(CLIPS["u-twosource.md"].encode())
+(capped / "b.md").write_bytes(CLIPS["sub/tail2.md"].encode())
+out, rc = tool_run(capped, "--strip-render-data", "--apply", "--limit", "1")
+check("repair: a clip with no certain end takes no place under --limit",
+      rc == 0 and (capped / "b.md").read_bytes().decode() == WANT["sub/tail2.md"])
 out, rc = tool_run(folder, "--apply")
 check("repair: --apply without the repair flag is refused", rc == 2 and "--apply goes with" in out)
 
