@@ -355,8 +355,7 @@ wire_merge_gate() {
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
   printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    > "$settings.mergegate.tmp"
-  mv "$settings.mergegate.tmp" "$settings"
+    | atomic_settings_write "$settings" || return 1
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
