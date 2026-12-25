@@ -288,6 +288,10 @@ missing, stale, invalid or failing record refuses the push, and `--check`
 refuses `= CI` for a fast-local suite with no deferral status. It logs
 telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
 unchanged.
+Where the prepublish check is active, a code push asks only for the head's
+prepublish certificate. A certified head is not asked by this gate again, so
+main's list of tests may have grown since the certificate. Item 19 of the merge
+check (`ready-check.sh`), together with CI's run at the head, decides.
 If the mutex wait expires, the attempt is recorded without replacing an
 existing standing record for the same head.
 Waiters for the mutex queue by track rank (`HIMMEL_TRACK_RANK`, else the

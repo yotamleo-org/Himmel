@@ -163,5 +163,37 @@ echo "T15: the repo's own .graphifyignore drops docs/internals/secrets.md, which
 plan_case 15 "$(cat "$HERE/../../.graphifyignore")"
 [[ "$PLAN" != *docs/internals/secrets.md* && "$PLAN" == *docs/internals/other.md* ]] && pass "T15 secrets.md is not corpus, its neighbour is" || fail "T15 got: $PLAN"
 
+echo "T16: the repo's own .graphifyignore takes .agents/skills pages out of the plan, and the merge removes their nodes without a shrink refusal"
+D="$WS/p16"
+mkdir -p "$D/root/.agents/skills/check-ci" "$D/root/.agents/skills/drift-fix" "$D/root/.claude/commands" "$D/out" "$D/scratch/.claude/commands" "$D/scratch/graphify-out"
+for rel in .agents/skills/check-ci/SKILL.md .agents/skills/drift-fix/SKILL.md .claude/commands/check-ci.md; do printf 'x\n' > "$D/root/$rel"; done
+printf 'x\n' > "$D/scratch/.claude/commands/check-ci.md"
+cp "$HERE/../../.graphifyignore" "$D/root/.graphifyignore"
+python3 - "$D" <<'PY'
+import json, sys
+d = sys.argv[1]
+held, stuck, cmd = ".agents/skills/check-ci/SKILL.md", ".agents/skills/drift-fix/SKILL.md", ".claude/commands/check-ci.md"
+def node(i, sf):
+    return {"id": i, "label": i, "source_file": sf, "source_location": "L1", "_origin": "semantic"}
+def edge(s, t, sf):
+    return {"source": s, "target": t, "relation": "references", "source_file": sf, "_origin": "semantic"}
+json.dump({"version": 1, "files": {held: "old", cmd: "old"}, "stuck": {stuck: {"hash": "old", "attempts": 1, "reason": "not extracted: x"}}},
+          open(d + "/out/semantic-manifest.json", "w"))
+json.dump({"nodes": [node("h1", held), node("h2", held), node("h3", held), node("s1", stuck), node("s2", stuck), node("cmd", cmd)],
+           "edges": [edge("h1", "h2", held), edge("s1", "s2", stuck), edge("cmd", "h1", cmd)], "hyperedges": []},
+          open(d + "/out/graph.json", "w"))
+json.dump({"nodes": [node("cmd", cmd)], "edges": [], "hyperedges": []}, open(d + "/scratch/graphify-out/graph.json", "w"))
+PY
+python3 "$MERGE" plan --root "$D/root" --out "$D/out" --max-files 20 --plan "$D/plan.json" >/dev/null || fail "plan 16 exited non-zero"
+PLAN="$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print("|".join(" ".join(p[k]) for k in ("batch","deleted","backed_off")))' "$D/plan.json")"
+[ "$PLAN" = ".claude/commands/check-ci.md|.agents/skills/check-ci/SKILL.md .agents/skills/drift-fix/SKILL.md|" ] \
+  && pass "T16 control: the changed command page is planned, the skill pages are planned as deleted" || fail "T16 plan got: $PLAN"
+python3 "$MERGE" merge --name t --out "$D/out" --scratch "$D/scratch" --plan "$D/plan.json" >/dev/null 2>&1 || fail "merge 16 exited non-zero"
+[ "$(python3 "$REPORT" "$D/out/graph.json")" = "cmd |  | " ] && pass "T16 only the command page's node is left" || fail "T16 graph got: $(python3 "$REPORT" "$D/out/graph.json")"
+got="$(python3 -c 'import json,sys
+r=json.loads(open(sys.argv[1]).readlines()[-1]); m=json.load(open(sys.argv[2]))
+print(r["shrink_refused"], r["failed"], r["nodes_removed"], sorted(m["files"]), sorted(m["stuck"]))' "$D/out/semantic-runs.jsonl" "$D/out/semantic-manifest.json")"
+[ "$got" = "0 0 6 ['.claude/commands/check-ci.md'] []" ] && pass "T16 no shrink refusal, and the skill records left the manifest" || fail "T16 run got: $got"
+
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
