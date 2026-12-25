@@ -668,7 +668,7 @@ unchanged; only the launcher's own process count falls.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true
   only when the raw call's `tool_name` is exactly `Bash`, the harness translation
   left the input unchanged and the input carries no `himmel_lane`. A Grok or
-  Cursor call (always translated), a Codex or Antigravity call (`himmel_lane`)
+  Grok Build call (always translated), a Codex or Antigravity call (`himmel_lane`)
   and any other tool are outside it and keep today's behaviour in every decision
   the runner takes per lane. Each `hook-runs.jsonl` row records the lane's
   decision as `fast: {verdict, reason}`; for now `verdict` is always `none`, with
@@ -2758,6 +2758,20 @@ refuses, naming its reason:
 - 64 hops, a `status` without `PPid:`, an ancestry that ends short of pid 1, or
   a pid 1 whose `NSpid:` has more than one field.
 
+Off macOS the fence also refuses before it walks, in three cases:
+
+- `/proc` is missing.
+- The process cannot read its own start-up environment or arguments.
+- A preload flag is present (`--import`, `--require`, `-r`, `--loader`,
+  `--experimental-loader` or `--preload`). The fence looks at the runtime's own
+  arguments, at `NODE_OPTIONS` now and at start-up, and at the start-up command
+  line before the script name. The same flag after the script name is the
+  script's own argument and passes.
+
+Each refusal names its case. For a preload, run the command again from a shell
+whose `NODE_OPTIONS` holds no preload flag, and without the flag; for a missing
+`/proc`, run it on the host.
+
 **The host reference** is `host-ns` at
 `<passwd home>/.claude/handover/bridge/host-ns`. The poller writes it at
 start-up. Its path comes from `os.userInfo().homedir`, with no env input:
@@ -2765,7 +2779,8 @@ start-up. Its path comes from `os.userInfo().homedir`, with no env input:
 
 **Residuals:**
 
-- No `/proc` (macOS): only the environment check runs.
+- No `/proc` on macOS: only the environment check runs.
+- The fence is one layer of several; it isn't meant to stand alone.
 - A bridge running without its Bash sandbox can write `host-ns`. The namespace
   allow rests on the bridge sandbox's `denyWrite` of that path.
 - A process the bridge starts that leaves its ancestry (`setsid -f` plus a double
@@ -3635,18 +3650,54 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
 
-**Chief control (Decisions 2005, 2006).** The guard has one allow, rule
+**Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
 onto `claudeAgent_maintainer-hooks`, and `t3_thread_send` to a thread on it. A
 launch must use a new worktree (`workspaceStrategy.type` `worktree`, or
 `isolation` `worktree`), no remote environment, and carry the
-`> **Maintainer:** hook-edit — <reason>` line and the RETASK (maintainer) marker
-line in its prompt; the instance must be present, enabled and hash-verified. The
-chief is a caller whose `agy_lane_role` is `chief`, whose hook chain holds exactly
-one process classed `agy` or `claude` (the chief's own, so an unmarked `claude`
-or `agy` started below it is refused), who is not a chief worker or judge, and
-who is not a maintainer session. No env var, file, title or instance name makes a
-chief; the registered-chief proof of Decision 2006 arrives in a later slice.
+`> **Maintainer:** hook-edit — <reason>` line, the RETASK (maintainer) marker
+line and exactly one signed-work line in its prompt; the instance must be present,
+enabled and hash-verified. The signed-work line names the work and its ticket:
+
+A sentence that only mentions the marker is no such line.
+
+- `> **Signed work:** O-v<version>-<number> <KEY>`: the one row with that id in the
+  ledger of that release, complete, of kind `spec` with a decision or `spec-review`
+  with `decision` null, whose `keys` hold the ticket and which no row of any declared
+  release of the bucket supersedes. A release is declared by its `release.json`; other
+  release folders are ignored. A paper signed by the chief does not count while a
+  `spec-signer` mark in force says that only the operator signs some ticket, whether
+  or not the paper names it, or when a station-wide mark was in force at its
+  signature; or
+- `> **Signed work:** decision <number> <KEY>`: the last row of the number in
+  `rulings-in-force.jsonl` is `in-force`, not `reserved`, and its `tickets` hold the
+  ticket; no decision in force names it under `replaces`, and it is not a disposition
+  whose tickets are all in `closed-keys.txt`.
+
+Anything else is denied under `maintainer-chief-unsigned`, also when any row of the
+record is broken: no JSON, without the fields every row of that record has, or with a
+field the check reads in another form than its owner writes. The
+records are those of the one user and bucket the GO check takes for this checkout. The
+guard does not check that the message asks for that
+work or that the paper's file still has the signed content. A send needs no such line.
+
+On every harness the caller is the chief when all of this holds:
+
+- the hook input has no field `agent_id` (the field, `null` included, means a subagent);
+- exactly one agent process (`claude`, `codex` or `agy`) stands above the hook, up to
+  process 1, so a second agent started below the chief is refused;
+- T3's database gives exactly one thread for the input's `session_id`, on a known
+  instance that is no maintainer instance;
+- `chief-target.json` is of version 1 (the number) and has an entry with that thread, `mode` `t3`,
+  `state` `active` and the repository of the guard's own checkout (its git `origin`).
+
+A maintainer session and a session marked as worker, judge or signer are refused before
+that; an Antigravity chief needs its profile and mark as well as the registration. The
+database, T3's settings and `chief-target.json` are the ones under the account's home directory in the
+system's user list: `HOME`, `T3CODE_HOME`, `T3M_DB` and `CP_STATE_DIR` do not move them.
+What cannot be read is a no. Linux only: without `/proc` the answer is no. This guards
+against mistakes, not against forging: every agent runs as the same user and can write
+the files it reads.
 The operator sets `HIMMEL_HOOK_INTEGRITY_BYPASS_OK` (and may set
 `HIMMEL_MAINTAINER_ACTION`) in that instance's environment so a launched worker's
 hooks inherit the bypass. For the chief's allowed launch those two names, spelled
@@ -3855,6 +3906,8 @@ that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
+
+**Your own forks.** The hook refuses a merge into any repository other than the project's own. `HIMMEL_MERGE_OWN_FORKS` lists the exceptions as `owner/name` entries, separated by commas, under `"policy"` in `~/.himmel/config.json`. It is empty by default, so every other repository stays refused. A missing key, a wildcard, a JSON array or a file that cannot be read counts as an empty list. A listed fork passes this one check only. Its pull request still needs green CI, no review that requests changes, and a command that pins the head with `--match-head-commit`. A worker still needs its chief's GO, and a change to a CI trust path still needs a trust-reviewed GO. Do not count on the hook for the code review of a fork: read the open review threads and the critics' results yourself before you merge. `block-himmel-config-writes.sh` refuses an agent's write to that file: you add the entry yourself.
 
 **On Bitbucket Cloud** `pr-merge.sh` runs `bb_forge_cr_gate` (`scripts/lib/forge-bitbucket.sh`: unresolved threads, then `cr_reviewer_gate` at the locally resolved head) instead. It fails **closed** (exit 5; the GitHub gate fails open) and does not read CodeRabbit status or outside-diff body findings (GitHub-App reads). Bypass: `CR_MERGE_GATE_OK=1` or `CR_PROFILE=none`; a direct `bitbucket pr merge` is denied by `block-unresolved-cr-merge.sh` unless `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` are set in the launching shell.
 
@@ -5831,9 +5884,11 @@ shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
-matches, and an OAuth match ends where a second complete Google token starts.
-So a GitHub token or a Google token glued after a Google-shaped run is still
-found. On a hit it emits `systemMessage` plus `additionalContext` and sends
+matches. An OAuth match ends early only where a complete token of one of these
+four shapes starts inside it: an API key, a plain OAuth token, a service-account
+OAuth token (one character and a dot after the prefix), and a GitHub token that
+starts after the first 20 characters of the OAuth body.
+On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the

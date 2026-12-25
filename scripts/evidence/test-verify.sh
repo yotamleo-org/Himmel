@@ -493,7 +493,7 @@ WORDS="$(
         grep -o "c: '[a-z][a-z-]*'" "$ROOT/scripts/evidence/secret-scan.mjs" | sed "s/^c: '//; s/'\$//"
     } | sort -u
 )"
-NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant "
+NOT_VERIFY=" invalid-test-gh pr-metadata-unavailable fork-pr not-merged ref-mismatch media-failed unstable-still hash-mismatch probe-failed high-entropy-variant machine-not-rented "
 MISSING=""
 for w in $WORDS; do
     case "$NOT_VERIFY" in *" $w "*) continue ;; esac
