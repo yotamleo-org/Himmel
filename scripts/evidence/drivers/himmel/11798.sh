@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: block-write-into-main-checkout.sh allows bash -c bodies that set TIMEFORMAT, loop with for and time, or source a library then call one of its functions, and still refuses every write into the primary checkout in the same shapes.
-# mutate: scripts/hooks/block-write-into-main-checkout.sh:3676
+# mutate: scripts/hooks/block-write-into-main-checkout.sh::_bwimc_ib_raw=${t//
 # not-shown: the other two guards of the ticket (test-guard-pr-check-literal.sh and test-block-read-secrets.sh cover them), the live permission layer and the other PreToolUse guards
 set -u
 
