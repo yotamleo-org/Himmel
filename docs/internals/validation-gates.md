@@ -587,15 +587,16 @@ PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail
 
 A judge NO-GO at a head vetoes every GO at that head and after it, whatever later judges say, with one exception: a
 later judge's GO may supersede it by naming that exact record. A judge writing a NO-GO records its cause with
-`write-verdict.sh --cause <ci|outside-code|authority|defect>`, as the signed header line `nogo-cause:`: `ci` when the
-only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a ticket
-record, say), `authority` when the only blocker is a ruling only the operator can give (any class set), `defect` for
-anything in the diff. Only a `ci`, `outside-code` or `authority` NO-GO can be superseded. A `defect` NO-GO, one
-with no cause line (every NO-GO written before the option), an unsigned one and an edited one stand until a new head.
-An `authority` NO-GO is lifted only by a GO that also carries a signed `ruling: <id>` line (the writer's
-`--ruling <id>`, the spec's `ruling` key): the id must be a recorded, non-reserved row of the bucket's
-`specs/decisions/rulings-in-force.jsonl`, checked by the writer and again by the merge gate; a GO that cites no ruling,
-or an id the ledger does not hold, leaves the NO-GO standing.
+`write-verdict.sh --cause <ci|outside-code|authority|thin-question|defect>`, as the signed header line `nogo-cause:`:
+`ci` when the only blocker is CI not finished or not green at that head, `outside-code` when it lies outside the diff (a
+ticket record, say), `authority` when the only blocker is a ruling only the operator can give (any class set),
+`thin-question` only when the question or the material handed over was too thin to rule and nothing read points to a
+defect, `defect` for anything in the diff, a test, proof or coverage it should carry included. Only a `ci`, `outside-code`,
+`authority` or `thin-question` NO-GO can be superseded. A `defect` NO-GO, one with no cause line (every NO-GO written
+before the option), an unsigned one and an edited one stand until a new head. An `authority` NO-GO is lifted only by a
+GO that also carries a signed `ruling: <id>` line (the writer's `--ruling <id>`, the spec's `ruling` key): the id must
+be a recorded, non-reserved row of the bucket's `specs/decisions/rulings-in-force.jsonl`, checked by the writer and
+again by the merge gate; a GO that cites no ruling, or an id the ledger does not hold, leaves the NO-GO standing.
 
 The re-judge is dispatched through `gen-judge-brief.py --dispatch-json` with the NO-GO's qid in the spec's
 `supersedes` key and a fresh qid of its own. The generator lists that qid's NO-GO records at the head, hashes each and
@@ -603,7 +604,7 @@ refuses unless every one carries a supersedable cause; it renders each as `--sup
 judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
 cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
 evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
-the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`) and
+the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
 `cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
 cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
 superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
