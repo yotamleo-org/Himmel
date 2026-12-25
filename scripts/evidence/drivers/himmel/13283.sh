@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: one --fast-local run of main's copy of the suite list satisfies the finish and collect scripts, the final check and the fast-local gate when only main changed the list, and a record that lacks a suite main's list wants satisfies none of them; the refusals name the command that fixes it.
+# evidence: when only main changed the suite list, one --fast-local run of main's copy satisfies the finish and collect scripts and the fast-local gate and is reused by a second run of that copy; a record that lacks a suite main's list wants is refused by finish and the gate, gives collect no PASS, and is run again; the refusals name the command that fixes it.
 # verify: fix
 # mutate: scripts/cr/suite-list-dir.sh::|| dir="$anchor"
-# not-shown: the real context, panel, verdict, thread and marker scripts and a real suite runner, replaced by stubs; the real pr-check-finish.sh, pr-check-collect.sh, impacted-suites.sh and home-canary.sh run (https://github.com/yotamleo-org/Himmel)
+# not-shown: the final check itself, whose second run of main's copy stands in here (pr-check-prepublish.sh, suites); the real context, panel, verdict, thread and marker scripts and a real suite runner, replaced by stubs; the real pr-check-finish.sh, pr-check-collect.sh, impacted-suites.sh and home-canary.sh run (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 broken() { echo "driver setup failure: $1 (no claim)"; exit 2; }
@@ -72,6 +72,15 @@ for n in pr-check-context panel-first-pass write-verdicts orphan-check clear-rev
     for d in "$a" "$r"; do cp "$w/stub.sh" "$d/scripts/cr/$n.sh" || broken "stub $n"; done
 done
 cp "$w/stub.sh" "$r/scripts/check-ci.sh"
+mv "$a/scripts/cr/pr-check-finish.sh" "$a/scripts/cr/pr-check-finish-real.sh" || broken "wrap finish"
+cat > "$a/scripts/cr/pr-check-finish.sh" <<'EOS'
+#!/usr/bin/env bash
+args=("$@")
+for ((i = 0; i < $#; i++)); do
+    [ "${args[i]}" != --suites ] || cp "${args[i + 1]}" "$EV_ROOT/finish-suites"
+done
+exec bash "$(dirname "$0")/pr-check-finish-real.sh" "$@"
+EOS
 printf '#!/usr/bin/env bash\nexit 0\n' > "$a/bin/gh"
 chmod +x "$a/bin/gh"
 
@@ -113,7 +122,9 @@ finish() {
     rc=0
     (cd "$r" && PATH="$a/bin:$PATH" HIMMEL_REPO="$a" FX_HIMMEL_DIR="$2" bash "$a/scripts/cr/pr-check-finish.sh" --prepublish --head "$head" --verdicts "$w/in/verdicts" --suites "$w/in/suites") > "$w/fin" 2>&1 || rc=$?
 }
+collected() { grep -c " = $1\$" "$EV_ROOT/finish-suites" 2>/dev/null; }
 collect() {
+    rm -f "$EV_ROOT/finish-suites"
     rc=0
     (cd "$r" && PATH="$a/bin:$PATH" HIMMEL_REPO="$a" FX_HIMMEL_DIR="$1" bash "$a/scripts/cr/pr-check-collect.sh" --prepublish --auto-finish-clean) > "$w/col" 2>&1 || rc=$?
 }
@@ -131,6 +142,7 @@ run_list "$a"
 gate; want "main's copy ran: the fast-local gate accepts the record" 0 "$grc"
 finish PASS "$r"; want "main's copy ran: the finish script accepts the same record" 0 "$rc"
 collect "$r"; want "main's copy ran: the collect script closes a clean review with the same record" 0 "$rc"
+want "main's copy ran: collect takes both suites from that record as PASS" 2 "$(collected PASS)"
 final_check; want "main's copy ran: the final check takes the same record" "no new run" "$ran"
 
 run_list "$r"
@@ -138,6 +150,9 @@ gate; want "the older copy ran, suite two is missing: the fast-local gate refuse
 finish PASS "$r"; want "the older copy ran, suite two is missing: the finish script refuses" 21 "$rc"
 says "the finish refusal names main's copy and the command" "run: bash \"$a/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$head" "$w/fin"
 says "the gate refusal names the same copy" "bash \"$a/scripts/cr/impacted-suites.sh\" --fast-local" "$w/gate"
+collect "$r"
+want "the older copy ran, suite two is missing: collect takes no PASS from that record" 0 "$(collected PASS)"
+want "and leaves suite two to CI" 1 "$(grep -cxF "SUITE $two = CI" "$EV_ROOT/finish-suites" 2>/dev/null)"
 final_check; want "the older copy ran, suite two is missing: the final check runs the tests again" "a new run" "$ran"
 
 echo "The branch changes the list itself: nothing moves."

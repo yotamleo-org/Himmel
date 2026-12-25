@@ -23,8 +23,8 @@ The suite list is the exception: it comes from `HIMMEL_REPO` when the branch cha
 neither `impacted-suites.sh` nor `review-default-base.sh` and the checkout's two files
 equal those at `origin/<base>` as last fetched (`suite-list-dir.sh`). Updating a checkout
 that is behind saves a second run.
-Such a branch runs its fast tests once per copy, so finish its review first and run
-`check` after it: two runs instead of three.
+When finish takes the list from `himmel_dir` instead, the fast tests run once per
+copy, so finish the review first and run `check` after it: two runs instead of three.
 
 ## Review before pushing
 
