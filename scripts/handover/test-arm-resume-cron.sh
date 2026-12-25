@@ -773,11 +773,14 @@ day_entries() { grep -cF '# HIMMEL-Resume-' "$CRON_STORE" || true; }
 day_arm ahead --time smart --long-gap --force
 assert_eq "u: PRECONDITION a start planned three days ahead is installed" "1" "$(day_entries)"
 assert_eq "u: PRECONDITION the entry holds the planned minute" "$(( RESET_3D % 86400 ))" "$DAY_AT"
-day_fire "$((RESET_3D - 172800))" "two days early"
-day_fire "$((RESET_3D - 86400))" "one day early"
-day_fire "$((RESET_3D - 82800))" "one day early across a spring change"
-assert_eq "u: no launch before the planned day" "0" "$(tcc_runs)"
-assert_eq "u: the entry stays until the planned day" "1" "$(day_entries)"
+day_early() {
+    day_fire "$1" "$2"
+    assert_eq "u: no launch $2" "0" "$(tcc_runs)"
+    assert_eq "u: the entry stays $2" "1" "$(day_entries)"
+}
+day_early "$((RESET_3D - 172800))" "two days early"
+day_early "$((RESET_3D - 86400))" "one day early"
+day_early "$((RESET_3D - 82800))" "one day early across a spring change"
 day_fire "$RESET_3D" "the planned minute"
 assert_eq "u: it launches on the planned day" "1" "$(tcc_runs)"
 assert_eq "u: and the entry removes itself" "0" "$(day_entries)"
@@ -786,6 +789,7 @@ day_fire "$((RESET_3D - 3600))" "an hour early"
 assert_eq "u: a tick an hour before the planned moment launches, as across a spring change" "1" "$(tcc_runs)"
 SOON_AT=$(( ($(date +%s) + 1800) / 60 * 60 ))
 day_arm soon --time "$(printf '%02d:%02d' "$(( SOON_AT % 86400 / 3600 ))" "$(( SOON_AT % 3600 / 60 ))")"
+assert_eq "u: PRECONDITION the entry holds the minute asked for" "$(( SOON_AT % 86400 ))" "$DAY_AT"
 day_fire "$SOON_AT" "a start within the day"
 assert_eq "u: a start planned within the next day launches at its time" "1" "$(tcc_runs)"
 rm -f "$FAKE_NOW"

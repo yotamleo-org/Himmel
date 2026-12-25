@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: A session start planned three days ahead as a crontab entry does not launch on an earlier day, launches at the planned minute and then removes its entry; a start planned within the next day launches at its time.
-# not-shown: a real crontab or cron firing the entry, and a real session
+# verify: fix
+# evidence: With the planner and cron in one time zone, a session start planned three days ahead as a crontab entry does not launch on an earlier day, launches at the planned minute and removes its entry; a start planned within the next day launches at its time.
 # mutate: scripts/handover/arm-resume.sh::-ge $((TARGET_EPOCH - 43200))
+# not-shown: a real cron firing the entry, whose five fields carry no date (https://man7.org/linux/man-pages/man5/crontab.5.html), a real session, two time zones, and a real daylight-saving change
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -19,6 +20,8 @@ export WORKSPACE_TRUST_CONFIG="$T/trust.json" HIMMEL_FLOW_RUNS_LEDGER="$T/flows.
 export CADENCE_USAGE_CACHE="$T/bank.json" CLAUDE_USAGE_CACHE="$T/bank.json" CLAUDE_ACCOUNT_CONFIG="$T/account.json"
 export ARM_TEMP_CWD_OK=1 UNGUARDED_LAUNCH_OK=1
 BIN="$T/bin" STORE="$T/cron.store" NOW="$T/now" LAUNCHED="$T/launched" HANDOVERS="$T/statedocs/handovers"
+export TMPDIR="$T" HANDOVER_DIR="$HANDOVERS"
+unset _ARM_CACHE_DIR
 mkdir -p "$BIN" "$HOME" "$HIMMEL_CONFIG_DIR" "$ARM_RESUME_DOTENV_ROOT" "$HANDOVERS" "$T/work" || broke "mkdir"
 git init -q "$T/work" || broke "git init"
 git init -q "$T/statedocs" || broke "git init"
@@ -75,17 +78,20 @@ launches() { if [ -f "$LAUNCHED" ]; then grep -c launched "$LAUNCHED"; else echo
 entries() { grep -cF '# HIMMEL-Resume-' "$STORE" || true; }
 fire() {
     printf '%s\n' "$1" >"$NOW"
-    /bin/sh "$RUNNER" >"$T/fire.out" 2>&1 || { tail -n 20 "$T/fire.out"; fail "the runner failed ($2)"; }
+    env PATH="$BIN:$PATH" /bin/sh "$RUNNER" >"$T/fire.out" 2>&1 || { tail -n 20 "$T/fire.out"; broke "the runner failed ($2)"; }
     echo "   tick $2: launches=$(launches) entries=$(entries)"
+}
+early() {
+    fire "$1" "$2"
+    [ "$(launches)" -eq 0 ] && [ "$(entries)" -eq 1 ] || fail "it did not wait for the planned day ($2)"
 }
 
 echo "1. a start planned three days ahead"
 arm ahead --time smart --long-gap --force
 [ "$AT" -eq "$(( RESET % 86400 ))" ] || broke "the entry does not hold the planned minute"
-fire "$((RESET - 172800))" "two days early"
-fire "$((RESET - 86400))" "one day early"
-fire "$((RESET - 82800))" "one day early across a spring change"
-[ "$(launches)" -eq 0 ] && [ "$(entries)" -eq 1 ] || fail "it did not wait for the planned day"
+early "$((RESET - 172800))" "two days early"
+early "$((RESET - 86400))" "one day early"
+early "$((RESET - 82800))" "one day early across a spring change"
 fire "$RESET" "the planned minute"
 [ "$(launches)" -eq 1 ] && [ "$(entries)" -eq 0 ] || fail "it did not launch once at the planned minute"
 
@@ -97,6 +103,7 @@ fire "$((RESET - 3600))" "an hour early"
 echo "3. a start planned within the next day"
 SOON=$(( ($(date +%s) + 1800) / 60 * 60 ))
 arm soon --time "$(printf '%02d:%02d' "$(( SOON % 86400 / 3600 ))" "$(( SOON % 3600 / 60 ))")"
+[ "$AT" -eq "$(( SOON % 86400 ))" ] || broke "the entry does not hold the minute asked for"
 fire "$SOON" "its time"
 [ "$(launches)" -eq 1 ] && [ "$(entries)" -eq 0 ] || fail "it did not launch at its time"
 echo "EVIDENCE-CLAIM holds"
