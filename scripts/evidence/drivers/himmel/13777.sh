@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: stop.sh stops merges for the merge script's own stop check, says by name which threads were not reached, and leaves a hand-placed hold alone.
-# mutate: scripts/handover/chief-kit/stop.sh::>> "$TMP/targets"
+# mutate: scripts/handover/chief-kit/stop.sh::>> "$into"
 # not-shown: the live T3 server, GitHub and state folder (the suite uses stand-ins and a scratch home), and macOS and Windows (https://github.com/yotamleo-org/Himmel)
 set -u
 
