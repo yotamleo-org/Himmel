@@ -3075,6 +3075,12 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
+for (const name of [
+  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
+  'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
+  'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
+]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
+
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
   assert.equal(MUST_RUN_CHAIN_MEMBERS.has('check-write-hold.sh'), false);
 });
@@ -3937,7 +3943,7 @@ test('readiness residuals: the lone deadline kills the stalled grandchild, not j
 test('readiness residuals: the lone deadline default sits under the host timeout hooks.json registers', () => {
   const { DEFAULT_LONE_GUARD_TIMEOUT_MS } = require('./run-hook-with-bash.js');
   const hooks = JSON.parse(readFileSync(join(HERE, '../../marketplace/plugins/himmel-ops/hooks/hooks.json'), 'utf8'));
-  const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD));
+  const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD) && !hook.command.includes(' --each '));
   assert.ok(entry && entry.timeout > 0, 'hooks.json registers the readiness guard with a timeout');
   assert.ok(DEFAULT_LONE_GUARD_TIMEOUT_MS > 0 && DEFAULT_LONE_GUARD_TIMEOUT_MS < entry.timeout * 1000, String(DEFAULT_LONE_GUARD_TIMEOUT_MS));
 });
@@ -5367,7 +5373,7 @@ function gatePlugin(fx, planted) {
 }
 
 function gateRow(script, event = 'PreToolUse') {
-  const row = GATE_ROWS.find((candidate) => candidate.script === script && candidate.event === event);
+  const row = GATE_ROWS.flatMap((entry) => (entry.each ?? [entry]).map((member) => ({ event: entry.event, ...member }))).find((candidate) => candidate.script === script && candidate.event === event);
   assert.ok(row, `${script} ${event} is in the inventory`);
   return row;
 }
