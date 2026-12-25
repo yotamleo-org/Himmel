@@ -323,15 +323,43 @@ async function fetchFleet(env: Env): Promise<unknown> {
   }
 }
 
+const KEEP_MS = 60_000;
+const NEW_SCOPE_MS = 35_000;
+
+export function keptFleet(ask: () => Promise<unknown>, root: string, now: () => number = Date.now): () => Promise<unknown> {
+  let kept: { at: number; fleet: unknown; known: Set<number> } | null = null;
+  const unknownSince = new Map<string, number>();
+  return async () => {
+    const at = now();
+    let fresh = false;
+    for (const s of scan(root).scopes) {
+      if (s.pids.some((p) => kept?.known.has(p))) {
+        unknownSince.delete(s.unit);
+        continue;
+      }
+      const since = unknownSince.get(s.unit) ?? at;
+      unknownSince.set(s.unit, since);
+      fresh ||= at - since < NEW_SCOPE_MS;
+    }
+    if (kept && !fresh && at - kept.at < KEEP_MS) return kept.fleet;
+    kept = null;
+    const fleet = await ask();
+    const f = fleet as { t3Tree?: { nodes?: unknown[] } | null; t3Threads?: { pids?: number[]; sharedPids?: number[] }[] | null } | null;
+    if (f?.t3Tree?.nodes?.length && f.t3Threads?.length) kept = { at, fleet, known: new Set(f.t3Threads.flatMap((t) => [...(t.pids ?? []), ...(t.sharedPids ?? [])])) };
+    return fleet;
+  };
+}
+
 export async function main(o: { env: Env; once?: boolean }): Promise<number> {
   if (!existsSync(unitFile(o.env))) {
     console.error(`cgroup-warden: not armed (${unitFile(o.env)} is missing): nothing classified`);
     return 0;
   }
   const state: State = {};
+  const fleet = keptFleet(() => fetchFleet(o.env), userRoot(o.env));
   for (;;) {
     try {
-      await tick({ env: o.env, fleet: () => fetchFleet(o.env), state });
+      await tick({ env: o.env, fleet, state });
     } catch (e) {
       console.error(`cgroup-warden: pass failed: ${e instanceof Error ? e.message : e}`);
     }

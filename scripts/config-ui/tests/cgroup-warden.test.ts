@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { homeGrants, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
+import { homeGrants, keptFleet, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
 
 const G = 1024 ** 3;
 const M = 1024 ** 2;
@@ -231,6 +231,62 @@ describe("cgroup warden", () => {
       expect(b.calls).toEqual([]);
     });
   }
+
+  const asking = (b: ReturnType<typeof box>, answer: () => unknown = () => FLEET) => {
+    const t = { now: 0, asked: 0 };
+    const fleet = keptFleet(async () => { t.asked++; return answer(); }, join(b.dir, "cg"), () => t.now);
+    const at = async (now: number) => {
+      t.now = now;
+      await tick({ ...b.o, fleet });
+      return t.asked;
+    };
+    return { at };
+  };
+  const scopes = (...units: string[]) => ({ homes: { aa: units } });
+
+  test("the fleet answer is kept for a minute at most while every scope is known", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
+    expect([await at(0), await at(5_000), await at(55_000), await at(60_000), await at(65_000)]).toEqual([1, 1, 1, 2, 2]);
+  });
+
+  for (const [name, answer] of [["a failed answer", null], ["an empty answer", { t3Tree: { nodes: [] }, t3Threads: [] }]] as const) {
+    test(`${name} is never kept`, async () => {
+      const { at } = asking(box(scopes("t3code-claude-b1.scope")), () => answer);
+      expect([await at(0), await at(5_000), await at(10_000)]).toEqual([1, 2, 3]);
+    });
+  }
+
+  test("a new heavy process in a new scope is asked about, classed and capped on the first pass that sees it", async () => {
+    const b = box(scopes("t3code-claude-c1.scope"));
+    let answer: unknown = { ...FLEET, t3Threads: FLEET.t3Threads.filter((t: { pids: number[] }) => !t.pids.includes(1301)) };
+    const { at } = asking(b, () => answer);
+    await at(0);
+    const dir = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice", "t3code-claude-b1.scope");
+    mkdirSync(dir);
+    for (const [f, v] of [["memory.current", G], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(dir, f), `${v}\n`);
+    writeFileSync(join(dir, "cgroup.procs"), "1301\n1302\n");
+    b.o.systemctl = (args) => { b.calls.push(args); return true; };
+    b.calls.length = 0;
+    answer = FLEET;
+    expect(await at(5_000)).toBe(2);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual(WORKER);
+  });
+
+  test("a scope the answer does not know is asked about every pass while it is new, then once a minute", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-none.scope")));
+    expect([await at(0), await at(5_000), await at(30_000), await at(35_000), await at(40_000), await at(95_000)]).toEqual([1, 2, 3, 3, 3, 4]);
+  });
+
+  test("a process the kept answer knows as shared, moved into a worker's scope, lifts the cap without a new ask", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const { at } = asking(b);
+    await at(0);
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1801\n");
+    b.calls.length = 0;
+    expect(await at(5_000)).toBe(1);
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryMax).toBe("infinity");
+  });
 
   test("an absent registry is an empty one", async () => {
     const b = box({ chiefs: null });
