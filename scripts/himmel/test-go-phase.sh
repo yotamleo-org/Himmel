@@ -44,7 +44,7 @@ if gen "$TABLE" "$LIST"; then
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list -x later -x chain -x 'shell-chain.*'"$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later -x chain -x 'shell-chain.*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
