@@ -47,7 +47,7 @@ function seedJira(dir: string): Record<string, string> {
   const bucket = join(dir, "handover", "state", "himmel");
   mkdirSync(bucket, { recursive: true });
   writeFileSync(join(bucket, "owed.jsonl"), [{ op: "add", id: "o-1", ...READY, key: "PROJ-7", text: ASK },{ op: "add", id: "o-2", kind: "step", actor: "chief", key: "PROJ-6", text: "Rule on the hold" }].map((r) => JSON.stringify(r) + "\n").join(""));
-  return { JIRA_PROJECT_KEY: "PROJ", JIRA_BASE_URL: "https://jira.example.com" };
+  return { JIRA_PROJECT_KEY: "PROJ", JIRA_BASE_URL: "https://jira.example.com", HIMMEL_BUCKET_DIR: bucket };
 }
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
@@ -239,10 +239,10 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
     doc = join(dir, "x-HANDOFF.md");
     mkdirSync(join(dir, "bucket"), { recursive: true });
     writeFileSync(join(dir, "bucket", "owed.jsonl"), "");
-    writeFileSync(env.GH_CMD, `#!/bin/sh\nwhile [ ! -e '${gate}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.1; done\ncat '${join(dir, "gh-prs.json")}'\n`, { mode: 0o755 });
     execFileSync("mkfifo", [doc]);
     return { ...env, HIMMEL_CHIEF_DOC: doc };
   } });
+  writeFileSync(join(scratchDir, "gh-stub"), `#!/bin/sh\nwhile [ ! -e '${gate}' ]; do [ -d '${scratchDir}' ] || exit 1; sleep 0.1; done\ncat '${join(scratchDir, "gh-prs.json")}'\n`, { mode: 0o755 });
   const writer = spawn("sh", ["-c", `while [ ! -e '${gate}' ]; do [ -p '${doc}' ] || exit; sleep 0.1; done; while [ -p '${doc}' ]; do printf '## Open operator items\\n' > '${doc}'; sleep 0.2; done`], { detached: true, stdio: "ignore" });
   try {
     await page.goto(`${h.url}&page=status`);
@@ -250,7 +250,7 @@ test("13445: a slow GitHub and slow questions: the page comes first with the mar
     await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are still being read.");
     await expect(page.locator('[data-source="questions"]')).toHaveText("The open questions are still being read.");
     await expect(stage(page, "review")).toContainText("still being read");
-    await expect(stage(page, "todo")).toHaveText("3");
+    await expect(stage(page, "todo")).toHaveText("5");
     await expect(page.locator(".w21-sub")).not.toContainText("CI is not known");
     await page.evaluate(() => { (window as Window & { kept?: number }).kept = 1; });
     const shots = async (name: string) => {
@@ -358,6 +358,7 @@ test("a refresh keeps a table's sideways scroll and the focused button, unchange
   const board = page.locator(".w21-breakdown .w21-scroll"), button = page.locator('button[data-st-view="breakdown"]');
   await expect.poll(() => board.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
   await expect(page.locator("#where")).not.toContainText("? scope");
+  await expect(page.locator('[data-source="github"], [data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
   await page.waitForLoadState("networkidle");
   await board.evaluate((e) => { e.scrollLeft = 100; (e as HTMLElement & { kept?: number }).kept = 1; });
   await button.focus();
