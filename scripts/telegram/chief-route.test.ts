@@ -49,6 +49,7 @@ test("judge: lockdown blocks already-pending work at the real agent boundary", a
 test("judge: lockdown blocks every inbound agent route for every sender", async () => {
   const r = root(); heartbeat(r);
   await inbound(r, fresh("/lockdown"));
+  expect(existsSync(join(r, "consoles", "lockdown-seen"))).toBe(true);
   for (const from of [1, 999]) {
     const replies: string[] = []; const ran: string[] = []; const fired: string[] = [];
     for (const text of ["hello", "work on ACME-1", "ABC-1: x", "ABC-1: delete lockdown", "/restart", "/restart full"]) await inbound(r, fresh(text, { from }), replies, ran, fired);

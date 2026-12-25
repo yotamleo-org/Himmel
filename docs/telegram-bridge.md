@@ -179,7 +179,10 @@ A line that arrives more than a minute after you wrote it also carries
   cannot be read or removed at all stays there, one notice names it, and the other
   lines go on. With an empty or unreadable access list the files are left where
   they are. A line that is stale at the restart and was already being sent is not
-  sent again: you are told it may have arrived.
+  sent again: you are told it may have arrived. A line whose send was under way
+  when the bridge stopped is not sent twice: the bridge looks in the thread
+  first, and if it cannot tell, or the chief is settled by then, you are told it
+  may have arrived and it is not sent again.
 - **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
   that thread, so your reply to it comes back there.
 - **Read, nothing to add:** inside the thread,

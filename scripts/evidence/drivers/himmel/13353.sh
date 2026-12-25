@@ -13,7 +13,7 @@ trap 'rm -rf "$w"' EXIT
 
 cat >"$w/probe.ts" <<'TS'
 import { rmSync, writeFileSync } from "node:fs";
-const { routeToConsole, chiefDeliveriesIdle, sendWaiting } = await import(`${process.cwd()}/scripts/telegram/chief-route.ts`);
+const { routeToConsole, chiefDeliveriesIdle, sendWaiting, noteLockdown } =await import(`${process.cwd()}/scripts/telegram/chief-route.ts`);
 const root = process.argv[2];
 const thread = "11111111-1111-4111-8111-111111111111";
 let up = true;
@@ -56,6 +56,16 @@ rmSync(`${root}/lockdown`);
 up = true;
 await retry();
 console.log(`sent to T3 after a lockdown: ${sent.slice(1).join(" | ") || "nothing"}`);
+if (sent.length !== 1) process.exit(1);
+
+up = false;
+await write(43, "and this one");
+writeFileSync(`${root}/lockdown`, "locked\n");
+noteLockdown?.(root);
+rmSync(`${root}/lockdown`);
+up = true;
+await retry();
+console.log(`sent to T3 after a lockdown that was lifted before the next retry: ${sent.slice(1).join(" | ") || "nothing"}`);
 if (sent.length !== 1) process.exit(1);
 TS
 
