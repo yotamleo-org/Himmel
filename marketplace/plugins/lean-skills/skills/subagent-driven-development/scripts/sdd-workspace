@@ -78,17 +78,21 @@ case "$plan" in
   /*|[A-Za-z]:/*) raw_abs=$plan ;;
   *) raw_abs="$(pwd -P)/$plan" ;;
 esac
-before_up=${raw_abs%/..*}
-[ ! -L "$before_up" ] || [ -e "$before_up" ] || { echo "no such plan file: $plan" >&2; exit 2; }
-raw_dir=$(CDPATH='' cd -P -- "${raw_abs%/*}/" 2>/dev/null && pwd -P) || raw_dir=""
-[ -z "$raw_dir" ] || raw_abs="${raw_dir%/}/${raw_abs##*/}"
 
 IFS=/ read -r -a raw_parts <<< "$raw_abs"
 parts=()
 for seg in "${raw_parts[@]}"; do
   case "$seg" in
     ""|.) continue ;;
-    ..) [ ${#parts[@]} -gt 0 ] && unset "parts[$((${#parts[@]} - 1))]" || true ;;
+    ..)
+      [ ${#parts[@]} -gt 0 ] || continue
+      up_dir=$(IFS=/; printf '%s' "${parts[*]}")
+      case "$up_dir" in [A-Za-z]:*) ;; *) up_dir="/$up_dir" ;; esac
+      if [ -L "$up_dir" ]; then
+        raw_abs=$(CDPATH='' cd -P -- "$up_dir" 2>/dev/null && pwd -P) || { echo "no such plan file: $plan" >&2; exit 2; }
+        IFS=/ read -r -a parts <<< "${raw_abs#/}"
+      fi
+      [ ${#parts[@]} -eq 0 ] || unset "parts[$((${#parts[@]} - 1))]" ;;
     *) parts+=("$seg") ;;
   esac
 done

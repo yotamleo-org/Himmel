@@ -123,8 +123,10 @@ if [ -L "$W/docs/current" ]; then
   [ "$linked_ws" = "$archive_ws" ] || bad "a plan named through a link and .. did not get the workspace of the file it opens (got '$linked_ws')"
   [ "$(workspace docs/nowhere/../plan.md)" = "$docs_ws" ] || bad "a plan path with .. behind a missing folder no longer resolves"
   rm -r "$W/archive/v2"
-  gone_ws=$(workspace docs/current/../plan.md)
-  [ -z "$gone_ws" ] || bad "a plan named through a link with no target and .. got a workspace (got '$gone_ws')"
+  for gone in docs/current/../plan.md docs/current/./../plan.md; do
+    gone_ws=$(workspace "$gone"); gone_rc=$?
+    { [ "$gone_rc" = 2 ] && [ -z "$gone_ws" ]; } || bad "$gone, a link with no target, was not refused (rc=$gone_rc got '$gone_ws')"
+  done
 else
   echo "SKIP: this system makes no symlinks"
 fi

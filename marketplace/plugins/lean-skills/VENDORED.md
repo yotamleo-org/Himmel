@@ -151,13 +151,13 @@ ANY fix", "You MUST complete each phase" and "MUST have before fixing" are
 plain imperatives. No phase, order or
 requirement changed. A re-vendor copies upstream over it: redo all of it.
 
-deviation=skills/subagent-driven-development/scripts/sdd-workspace marker=raw_dir=
+deviation=skills/subagent-driven-development/scripts/sdd-workspace marker=up_dir=
 
 Deviation: upstream takes `..` out of a plan path before it follows links, so
 `docs/current/../plan.md` could name another plan and write into its workspace.
-The script now follows the links first, as the system does when it opens the
-file, and refuses a path whose last `..` follows a link with no target. Drop it
-when upstream does the same. A re-vendor copies upstream over it.
+The script now follows a link before it applies the `..` after it, as the
+system does when it opens the file, and refuses a `..` after a link with no
+target. Drop it when upstream does the same. A re-vendor copies upstream over it.
 
 ## Findings on obra/superpowers 7.1.0
 
