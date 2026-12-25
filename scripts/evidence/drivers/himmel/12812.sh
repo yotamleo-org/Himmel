@@ -73,7 +73,7 @@ carry="$(
     # shellcheck disable=SC1091
     . "$repo/scripts/handover/chief-kit/testlib-go.sh" >/dev/null 2>&1 || exit 2
     fx="$GO_TMP/mf"
-    g() { git -C "$fx" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+    g() { git -C "$fx" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
     put() { mkdir -p "$fx/${1%/*}" && printf '%s\n' "$2" >> "$fx/$1" && g add -A && g commit -qm "$2"; }
     git init -q -b main "$fx" && put scripts/ci/ci-trust-paths.txt '^scripts/ci/' || exit 2
     ready_pass_origin "$fx" "$(g rev-parse HEAD)" || exit 2
