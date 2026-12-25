@@ -139,7 +139,7 @@ bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
 check "disarm with a mistyped flag exits 1 and keeps the entry" '[ "$rc" = 1 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 cp "$TMP/tab" "$TMP/tab.live"; sed 's/^/#/' "$TMP/tab.live" >"$TMP/tab"
 bash "$CAD" status >"$TMP/st3.out" 2>&1
-check "a commented-out entry reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st3.out"'
+check "a commented-out entry reads paused" 'grep -q "^paused     HIMMEL-StateFeed" "$TMP/st3.out"'
 cp "$TMP/tab.live" "$TMP/tab"
 STATE_FEED_ROOT="$TMP/empty" bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
 check "arm from a root without the script exits 2 and leaves the entry alone" '[ "$rc" = 2 ] && [ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ]'
