@@ -3149,7 +3149,7 @@ fl_fast_local() {
         if git worktree list --porcelain | grep -Fx "worktree $fl_stale_base" >/dev/null; then
             git worktree remove --force "$fl_stale_base" 2>/dev/null || :
         fi
-        if ! command -v own_tree_is >/dev/null 2>&1 || ! own_tree_is "$fl_stale"; then rm -rf -- "$fl_stale"; fi
+        fl_is=1; if command -v own_tree_is >/dev/null 2>&1; then fl_is=0; own_tree_is "$fl_stale" || fl_is=$?; fi; [ "$fl_is" != 1 ] || rm -rf -- "$fl_stale"
     done
     worktree_prune_under . "$fl_head_tmp"
     if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "$fl_head_tmp"; then

@@ -5,6 +5,7 @@
 # not-shown: a real btrfs filesystem, where the create, the unprivileged removal and the speed were measured on the station (btrfs documents subvolumes at https://btrfs.readthedocs.io/en/latest/Subvolumes.html); stat and btrfs here are stand-ins on PATH, and the macOS row is a stat that rejects -c as BSD stat does
 # shellcheck disable=SC2016  # fixture bodies stay literal
 set -u
+unset HIMMEL_TMP_ROOT
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD/scripts"
@@ -186,6 +187,36 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/nest" HIM
 out=${out//run.??????/run.XXXXXX}
 echo "-- a red run inside a green one: $out"
 [ "$out" = "./run.XXXXXX/evidence/raw ./run.XXXXXX/tree-logs/deep/report " ] || bad="$bad nested"
+
+mkdir -p "$work/doubt/real" || fail "no unreadable folder"
+ln -s "$work/doubt/real" "$work/doubt/link" || fail "no linked folder"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/doubt/real" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    sleep() { :; }
+    root=$2
+    eval "real_$(declare -f own_tree_copy_out)"
+    for case in no-stat no-ls silent-search log-search link-root late-write; do
+        root=$2 rc=0 holder=""
+        [ "$case" != link-root ] || root=$3
+        d=$(HIMMEL_TMP_ROOT="$root" himmel_tmp_mkdir run tree) || exit 9
+        echo l > "$d/run.log" || exit 9
+        case "$case" in
+            no-stat) rc=3; stat() { return 1; } ;;
+            no-ls) rc=3; ls() { return 1; } ;;
+            silent-search) pgrep() { return 1; }; find() { case "$1" in /proc/*) return 1 ;; esac; command find "$@"; } ;;
+            log-search) find() { case "$1" in .) return 1 ;; esac; command find "$@"; } ;;
+            link-root) (cd "$d" && exec "$(command -v -p sleep)" 60) >/dev/null 2>&1 & holder=$! ; command sleep 1 ;;
+            late-write) own_tree_copy_out() { real_own_tree_copy_out "$@" && echo late >> "$1/run.log"; } ;;
+        esac
+        own_tree_done "$d" "$rc" "$root" 2>/dev/null
+        unset -f stat ls pgrep find
+        [ -z "$holder" ] || kill "$holder"
+        if [ -e "$d" ]; then printf "%s:stays; " "$case"; else printf "%s:gone; " "$case"; fi
+    done' _ "$src" "$work/doubt/real" "$work/doubt/link" 2>&1) || bad="$bad doubt-setup"
+echo "-- when a read fails: $out"
+[ "$out" = "no-stat:stays; no-ls:stays; silent-search:stays; log-search:stays; link-root:stays; late-write:stays; " ] || bad="$bad doubt"
 
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"
