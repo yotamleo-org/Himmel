@@ -478,13 +478,17 @@ const factsOf = (fields: Record<string, unknown>): TicketFacts => ({
 });
 
 class NoReleaseDeclared extends Error {
-  constructor(root: string) {
-    super(`no release is declared under ${root}, so an unversioned ticket has nowhere to queue its INTAKE; declare one (jira release operator declare) or file with --fix-version`);
+  constructor(root: string, residual = false) {
+    super(
+      residual
+        ? `no release is declared under ${root}, so an unversioned residual has nowhere to queue its INTAKE; declare one (jira release operator declare)`
+        : `no release is declared under ${root}, so an unversioned ticket has nowhere to queue its INTAKE; declare one (jira release operator declare) or file with --fix-version`,
+    );
   }
 }
 
 /** The one declared release an INTAKE goes to; throws when the state cannot be read or the choice is not unique. */
-export function intakeRelease(): string {
+export function intakeRelease(residual = false): string {
   const root = releaseRoot();
   let entries: string[] = [];
   try {
@@ -493,14 +497,14 @@ export function intakeRelease(): string {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
   const declared = entries.filter((d) => existsSync(join(root, d, 'release.json')));
-  if (declared.length === 0) throw new NoReleaseDeclared(root);
+  if (declared.length === 0) throw new NoReleaseDeclared(root, residual);
   if (declared.length > 1) throw new Error(`${declared.length} releases are declared (${declared.join(', ')}); an INTAKE needs exactly one`);
   return declared[0]!;
 }
 
 /** Throws unless an INTAKE with this why could be queued now, so the filing is refused before anything is created. */
-export function assertIntakeQueueable(why: string, o: IntakeWords & { toVersion?: string | null } = {}): void {
-  const ctx = ctxFor(intakeRelease());
+export function assertIntakeQueueable(why: string, o: IntakeWords & { toVersion?: string | null; residual?: boolean } = {}): void {
+  const ctx = ctxFor(intakeRelease(o.residual));
   loadOrThrow(ctx);
   refuseRequest(ctx, { verb: 'INTAKE', key: 'NEW', from_v: null, to_v: o.toVersion ?? null, why, origin: 'create', ticket: o.ticket, decision: o.decision });
   if (o.decision === undefined && o.words === undefined) return;
@@ -511,9 +515,9 @@ export function assertIntakeQueueable(why: string, o: IntakeWords & { toVersion?
 }
 
 /** Refuses an unversioned Bug, Task or Story (a follow-up or residual too) whose INTAKE could not be queued; runs before the POST. */
-export function preflightIntake(o: IntakeOptions, fields: Record<string, unknown>, title: string, testProject = false): void {
+export function preflightIntake(o: IntakeOptions & { residualOf?: string }, fields: Record<string, unknown>, title: string, testProject = false): void {
   if (intakeOwed(o.type, fields, testProject, o.proposal)) {
-    assertIntakeQueueable(intakeWhy(o, title), { toVersion: toVersionOf(o), ticket: factsOf(fields), decision: o.decision, words: o.words });
+    assertIntakeQueueable(intakeWhy(o, title), { toVersion: toVersionOf(o), ticket: factsOf(fields), decision: o.decision, words: o.words, residual: o.residualOf !== undefined });
   }
 }
 
@@ -566,7 +570,7 @@ export function followUpIntake<T extends IntakeOptions & { followUpOf?: string; 
   }
   const inCurrent = p.current !== undefined && p.versions.includes(p.current);
   const evidence = {
-    follow_up_of: p.key, parent_status: p.status, parent_version: inCurrent ? p.current : null,
+    follow_up_of: p.key, parent_status: p.status, parent_version: inCurrent ? p.current : (p.versions[0] ?? null),
     ...(o.remainder ? { remainder: true } : {}),
   };
   if (p.done) return { ...o, why: `follow-up of ${p.key}, which is closed (${p.status})`, evidence };
@@ -995,7 +999,10 @@ export async function rulesPlacement(o: RulesInput, declared: Declared | null): 
     throw new CreateRefused(`jira create: ${placement.reason}, but ${o.project} has no unreleased version; create one, or file with --backlog --proposed-version backlog --why <why>`);
   }
   if (declared === null && placement.propose !== undefined) {
-    throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>`);
+    const remedy = placement.residual
+      ? 'declare one (jira release operator declare) or pass --gate must:<ref>'
+      : 'pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>';
+    throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so ${remedy}`);
   }
   if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A' && placement.rule !== 'V') {
     console.error(`jira: --proposed-version ${o.proposedVersion} places nothing: only an operator ask names a version`);
