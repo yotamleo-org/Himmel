@@ -141,10 +141,10 @@
 #             substring scan is coarse - a target path built by STRING
 #             CONCATENATION inside the eval never appears as a literal
 #             substring and is not caught (same class of gap as `git
-#             apply`/`patch`'s diff-body target); a handful of allow-listed
-#             readers also accept their OWN rarely-used write flag (`sort -o
-#             FILE`, GNU `awk -i inplace`) - invisible to operand scanning
-#             once the verb itself is exempt.
+#             apply`/`patch`'s diff-body target). A reader with a writing option
+#             (`sort -o`, `awk -i`, `yq -i`) or a second `uniq` file is a
+#             candidate again. A pipe into a shell is inline eval when the
+#             protected path stands anywhere in the same command line.
 #          d. Everything else (`_operand_targets`): EVERY non-redirect
 #             operand of a non-exempt verb is a write-target candidate,
 #             scanned uniformly - no more per-verb source/target carve-outs
@@ -242,10 +242,9 @@
 #     (`'scripts/' + 'hooks/' + name`) never appears as one literal
 #     substring and is not caught - same class of gap as the inline-eval
 #     residual immediately above.
-#   - a handful of allow-listed readers accept their OWN rarely-used write
-#     flag (`sort -o FILE`, GNU `awk -i inplace`, `awk`'s internal
-#     `> file` inside a program string): invisible to operand scanning once
-#     the verb itself is exempt (see `4.c`). A REAL shell redirect wrapped
+#   - `awk`'s internal `> file` inside a program string is invisible to
+#     operand scanning once the verb is exempt (see `4.c`). A REAL shell
+#     redirect wrapped
 #     around any of these (`awk '...' file > scripts/hooks/a.sh`) is still
 #     caught by the position/verb-independent redirect scan (`4.a`).
 #   - wrapper / quoting displacement: `_clause_head_idx` (`4.b`) now handles
@@ -798,7 +797,7 @@ _interpreter_is_read_only() {
             python|python3)
                 case "$t_lc" in -c) return 1 ;; esac ;;
             bash|sh)
-                case "$t_lc" in -c|'<<'*) return 1 ;; esac
+                case "$t_lc" in -c) return 1 ;; '<<'*) [ "$script" = 1 ] || return 1 ;; esac
                 case "$t_lc" in
                     --rcfile|--init-file) i=$((i+1)) ;;
                     --*) ;;
@@ -956,8 +955,8 @@ _verb_is_read_only() {
             local operands=0
             while [ "$i" -lt "$n" ]; do
                 case "${tok[$i]}" in
-                    -f|-s|-w|*'>'|*'<') i=$((i+1)) ;;
-                    -*|*'>'*|*'<'*) ;;
+                    -f|-s|-w|--skip-fields|--skip-chars|--check-chars|*'>'|*'<') i=$((i+1)) ;;
+                    -?*|*'>'*|*'<'*) ;;
                     *) operands=$((operands+1)) ;;
                 esac
                 i=$((i+1))
@@ -1104,20 +1103,40 @@ _check_git_hook_routing() {
 }
 
 _pipes_into_shell() {
-    local rest="${1//||/;}" seg word
+    local src="$1" rest="" seg word quoted
+    case "$src" in *'|'*) ;; *) return 1 ;; esac
+    local re="^([^\"'\\\\]*)(\\\\.|'[^']*'|\"(\\\\.|[^\"\\\\])*\")(.*)\$"
+    while [[ "$src" =~ $re ]]; do
+        quoted="${BASH_REMATCH[2]}"
+        rest="$rest${BASH_REMATCH[1]}${quoted//|/_}"
+        src="${BASH_REMATCH[4]}"
+    done
+    rest="$rest$src"
+    rest="${rest//||/;}"
     case "$rest" in *'|'*) ;; *) return 1 ;; esac
     rest="${rest#*|}|"
     while [ -n "$rest" ]; do
         seg="${rest%%|*}"
         rest="${rest#*|}"
         seg="${seg#&}"
+        seg="${seg#"${seg%%[![:space:]]*}"}"
         seg="${seg%%[;&$'\n']*}"
         # shellcheck disable=SC2086 # intentional word split for tokenisation
         set -- $seg
         case "${1:-}" in bash|sh|*/bash|*/sh) shift ;; *) continue ;; esac
         word=""
-        for word in "$@"; do
-            case "$word" in -s) return 0 ;; -*) word="" ;; *'>'*|*'<'*) word=""; break ;; *) break ;; esac
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --rcfile|--init-file) shift ;;
+                --*) ;;
+                -s) return 0 ;;
+                -*n*) word="$1"; break ;;
+                -*[oO]|+*[oO]) shift ;;
+                -*|+*) ;;
+                *'>'*|*'<'*) break ;;
+                *) word="$1"; break ;;
+            esac
+            shift || break
         done
         [ -n "$word" ] || return 0
     done

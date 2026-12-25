@@ -158,7 +158,7 @@ write_json() {
 }
 bash_json() {
     local cmd="$1" cwd="$2"
-    cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"
+    cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"; cmd="${cmd//$'\n'/\\n}"
     printf '{"tool_name":"Bash","tool_input":{"command":"%s","cwd":"%s"}}' "$cmd" "$cwd"
 }
 pwsh_json() {
@@ -246,6 +246,9 @@ for spelling in \
     "bash -eo pipefail -ec 'rm scripts/hooks/a.sh'" \
     "bash --rcfile /dev/null -ec 'rm scripts/hooks/a.sh'" \
     "bash 2>/dev/null -ec 'rm scripts/hooks/a.sh'" \
+    "uniq - scripts/hooks/a.sh" \
+    $'echo \'rm scripts/hooks/a.sh\' |\nbash' \
+    "echo 'rm scripts/hooks/a.sh' | bash -o pipefail" \
     "echo 'rm scripts/hooks/a.sh' | bash"; do
     run_hook deny "6: $spelling" "$(bash_json "$spelling" "$REPO")" 1
 done
@@ -258,6 +261,10 @@ for spelling in \
     "bash scripts/hooks/test-x.sh -ec" \
     "bash -x scripts/hooks/test-x.sh" \
     "cat scripts/hooks/a.sh | grep bash" \
+    "bash scripts/hooks/test-x.sh <<< '{}'" \
+    "cat scripts/hooks/a.sh | sh -n" \
+    "grep -nE 'zsh|bash|sh' scripts/hooks/a.sh" \
+    "uniq --skip-fields 2 scripts/hooks/a.sh" \
     "cat scripts/hooks/a.sh || bash"; do
     run_hook allow "7: $spelling" "$(bash_json "$spelling" "$REPO")" 1
 done
