@@ -30,7 +30,9 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   originals back unless a note changed since (`--dry-run` only lists them). The
   fetched text ends at a `## Source` link to the clip's own address; a note without
   that is named and left alone. A save that collides with the write is kept in the
-  note or in a `.kept-` file beside it, and the file is named.
+  note or in a `.kept-` file beside it, and the file is named. The replaced file
+  itself is never deleted: it moves to `replaced/` in that run's backup folder,
+  or stays beside the note when that folder is on another disk.
   Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
   `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**
