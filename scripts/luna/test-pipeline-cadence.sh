@@ -1,58 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/luna/pipeline-cadence.sh (cron path,
 # daily harvest+triage worker, no-LLM fetch-health worker).
-#
-# Four cadence tasks are armed: HIMMEL-Pipeline-FetchHealth (daily 03:30 ->
-# direct fetch-health.py), HIMMEL-Pipeline-Harvest (daily 02:00 ->
-# /harvest-clips + /triage-clips), HIMMEL-Pipeline-Synthesize (daily 03:00
-# -> /synthesize-clips + /archive-clips), and HIMMEL-Pipeline-Health (daily
-# 04:00 -> vault-lint / obsidian-triage:vault-lint).
-# The three Claude workers launch with explicit --model pins
-# (harvest/synth and health, routed); fetch health is a plain
-# Python script. All four workers are exercised throughout the dry-run / arm /
-# shape / status / dedup / force / disarm / rollback tests below.
-#
-# Strategy: replace the scheduler with a fake — crontab via the
-# PIPELINE_CRONTAB seam (a state-file crontab that supports -l and -
-# install); point PIPELINE_BAT_DIR at a temp dir so the runners (.sh) are
-# inspectable; put a fake `claude` first on PATH. The POSIX code path is
-# forced with an OSTYPE override.
-#
-# Cron suite covers (C*):
-#   C1.  status with empty crontab ("no crontab for user") -> not armed.
-#   C2.  arm --dry-run prints runner bodies + all four entries, touches nothing.
-#   C3.  arm installs the marker-tagged entries (all daily: 30 03 and
-#        00 02/03/04 * * *) + executable runner .sh files; pre-existing
-#        unrelated crontab lines survive.
-#   C4.  Runner .sh is interactive-claude shaped: bounded `< /dev/null`,
-#        chained synthesize->archive prompt, NO -p/--print/--bg, log
-#        rotation + fire stamp.
-#   C5.  status after arm -> all four ARMED (+ run-log line).
-#   C6.  Re-arm without --force -> exit 3 (dedup), nothing duplicated.
-#   C7.  Re-arm --force + flag overrides -> entries replaced, unrelated
-#        line still intact, still exactly four markers.
-#   C8.  disarm removes entries + runners, keeps unrelated lines;
-#        second disarm is a no-op (rc 0).
-#   C9.  Fail-closed: crontab -l fails (rc 1 + stderr) -> arm/status
-#        exit 2; disarm exits 2 and keeps the runners.
-#   C9b. Crashed crontab -l (rc=255, EMPTY stderr) is NOT trusted-empty.
-#   C10. crontab install failure on fresh arm -> rc 4; no runner promoted
-#        to its final path, no staged .tmp litter.
-#   C10b. --force re-arm with failing install -> rc 4; OLD runners + OLD
-#        entries fully intact (no new-config half-state).
-#   C10c. disarm with failing install -> rc 4; entries + runners kept
-#        (install-succeeds-BEFORE-rm ordering invariant).
-#   C11. Hostile vault dirname + runner dir (& $ space %) land %q/\%-
-#        escaped in runner + entry — no fire-time injection.
-#   C15. Armed runner .sh EXECUTES end-to-end (recording claude stub,
-#        hostile dirnames): log created with stub output + [fired] stamp,
-#        prompt arrives as a SINGLE argv, cwd resolves to the vault,
-#        second fire rotates .log -> .log.prev, status shows a real
-#        mtime (date -r / stat -f fallback, not '?').
-#   C12. Validation rejects bad input on the cron path -> rc 1.
-#   C13. Unknown platform (OSTYPE=beos) -> exit 2.
-#   C14. Dry-run disarm with armed entries prints DRY tail, touches
-#        nothing.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
