@@ -749,7 +749,7 @@ if [ "\$*" = "+%s" ] && [ -s "$FAKE_NOW" ]; then cat "$FAKE_NOW"; else exec "$(c
 DATEEOF
 chmod +x "$DAYBIN/date"
 SLOT_AHEAD="$TMP/usage-3d.json"
-RESET_3D=$(( $(date +%s) + 259200 ))
+RESET_3D=$(( ($(date +%s) + 259200) / 60 * 60 ))
 python3 - "$SLOT_AHEAD" "$RESET_3D" "$ACCT" <<'PY'
 import datetime as d, json, sys
 iso = lambda t: d.datetime.fromtimestamp(t, d.timezone.utc).isoformat()
@@ -762,30 +762,31 @@ day_arm() {
     : > "$CRON_STORE"; rm -f "$TMP/claude-invoked" "$FAKE_NOW"
     ho=$(make_handover)
     FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" RESUME_SLOT_CACHE="$SLOT_AHEAD" SLOT_MAX_AGE=0 \
-        env PATH="$DAYBIN:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none bash "$ARM" --handover "$ho" "$@" >"$TMP/day-arm.out" 2>&1
+        env TZ=UTC0 PATH="$DAYBIN:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none bash "$ARM" --handover "$ho" "$@" >"$TMP/day-arm.out" 2>&1
     line=$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)
     DAY_RUNNER="$rdir/$(task_name_from_entry "$line").sh"
-    DAY_FIRST=$(printf '%s\n' "$line" | python3 -c 'import datetime as d, sys
-mm, hh = sys.stdin.read().split()[:2]
-now = d.datetime.now()
-t = now.replace(hour=int(hh), minute=int(mm), second=0, microsecond=0)
-print(int((t if t > now else t + d.timedelta(days=1)).timestamp()))')
+    DAY_AT=$(printf '%s\n' "$line" | awk '{ print ($2 * 60 + $1) * 60 }')
 }
-day_fire() { printf '%s\n' "$1" > "$FAKE_NOW"; /bin/sh "$DAY_RUNNER" >/dev/null 2>&1; }
+day_fire() { printf '%s\n' "$1" > "$FAKE_NOW"; /bin/sh "$DAY_RUNNER" >/dev/null 2>&1; assert_rc "u: the runner exits 0 ($2)" 0 "$?"; }
 day_entries() { grep -cF '# HIMMEL-Resume-' "$CRON_STORE" || true; }
 
 day_arm ahead --time smart --long-gap --force
 assert_eq "u: PRECONDITION a start planned three days ahead is installed" "1" "$(day_entries)"
-day_fire "$DAY_FIRST"; day_fire "$((DAY_FIRST + 86400))"
-assert_eq "u: no launch on day one or two" "0" "$(tcc_runs)"
+assert_eq "u: PRECONDITION the entry holds the planned minute" "$(( RESET_3D % 86400 ))" "$DAY_AT"
+day_fire "$((RESET_3D - 172800))" "two days early"
+day_fire "$((RESET_3D - 86400))" "one day early"
+day_fire "$((RESET_3D - 82800))" "one day early across a spring change"
+assert_eq "u: no launch before the planned day" "0" "$(tcc_runs)"
 assert_eq "u: the entry stays until the planned day" "1" "$(day_entries)"
-_fire=$DAY_FIRST
-while [ "$_fire" -lt "$RESET_3D" ]; do _fire=$((_fire + 86400)); done
-day_fire "$_fire"
+day_fire "$RESET_3D" "the planned minute"
 assert_eq "u: it launches on the planned day" "1" "$(tcc_runs)"
 assert_eq "u: and the entry removes itself" "0" "$(day_entries)"
-day_arm soon --time "$(future_time)"
-day_fire "$DAY_FIRST"
+day_arm spring --time smart --long-gap --force
+day_fire "$((RESET_3D - 3600))" "an hour early"
+assert_eq "u: a tick an hour before the planned moment launches, as across a spring change" "1" "$(tcc_runs)"
+SOON_AT=$(( ($(date +%s) + 1800) / 60 * 60 ))
+day_arm soon --time "$(printf '%02d:%02d' "$(( SOON_AT % 86400 / 3600 ))" "$(( SOON_AT % 3600 / 60 ))")"
+day_fire "$SOON_AT" "a start within the day"
 assert_eq "u: a start planned within the next day launches at its time" "1" "$(tcc_runs)"
 rm -f "$FAKE_NOW"
 
