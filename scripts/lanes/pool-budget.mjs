@@ -180,8 +180,11 @@ export function plan(state, caps) {
   const embargo = focus !== null && focus.embargo;
 
   const prio = Object.fromEntries(tracks.map((t) => [t.id, t.priority]));
-  const fl = floors(tracks, uncapped ? 0 : buildWip, focus);
-  const baseFloors = floors(tracks, uncapped ? 0 : buildWip, null).base;
+  const noShares = Object.fromEntries(tracks.map((t) => [t.id, 0]));
+  const fl = uncapped
+    ? { base: noShares, surplus: 0, effective: focus ? { ...noShares, [focus.track]: CAP_MAX } : noShares }
+    : floors(tracks, buildWip, focus);
+  const baseFloors = uncapped ? noShares : floors(tracks, buildWip, null).base;
   const used = Object.fromEntries(tracks.map((t) => [t.id, 0]));
   for (const b of build) used[b.track] += 1;
   const demand = Object.fromEntries(tracks.map((t) => [t.id, false]));
