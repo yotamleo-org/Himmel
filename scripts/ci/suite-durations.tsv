@@ -1554,7 +1554,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
 scripts/models/test-prompt-targets.sh	4
-marketplace/plugins/himmel-pa/tests/test-managed-runs.sh	20
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
 scripts/ci/test-budgets.sh	12
