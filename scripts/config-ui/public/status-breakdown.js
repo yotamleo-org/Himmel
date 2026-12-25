@@ -364,7 +364,7 @@ function groups(model, ui, go, board, tickets, opts) {
   const wholeLong = whole.where ? placeSentence(model, tickets[0], whole.where.text) : "";
   const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step, wholeLong), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
   const longest = Math.min(30, Math.max(...all.map((x) => x.under.length))), digits = fmt(tickets.length).length;
-  const top = lead ? [lead, ...(wholeLong ? [make("span", "w21-sr", wholeLong)] : [])] : [];
+  const top = lead ? [lead, ...(wholeLong ? [make("span", "w21-sr", wholeLong)] : [])] : [], dark = asksUnread(model, ui);
   return { gone, top, list: all.map(({ v, under, said }) => {
     const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
     const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
@@ -382,9 +382,11 @@ function groups(model, ui, go, board, tickets, opts) {
     g.style.setProperty("--name", `${longest}ch`);
     g.style.setProperty("--digits", `${digits}ch`);
     describe(fold, long, place);
-    fold.append(chev(), explain(make("b", "", under), long), make("span", "w21-n", fmt(mine.length)), share, ...(same ? [same] : []));
+    const n = make("span", "w21-n", dark ? "" : fmt(mine.length));
+    if (dark) n.append(unreadMark());
+    fold.append(chev(), explain(make("b", "", under), long), n, ...(dark ? [] : [share]), ...(same ? [same] : []));
     g.setAttribute("role", "group");
-    g.setAttribute("aria-label", `${under} ${fmt(mine.length)} of ${fmt(tickets.length)}${same ? ` · ${same.textContent}` : ""}`);
+    g.setAttribute("aria-label", `${under}${dark ? "" : ` ${fmt(mine.length)} of ${fmt(tickets.length)}`}${same ? ` · ${same.textContent}` : ""}`);
     head.append(fold);
     g.append(head);
     if (state.shut) return g;

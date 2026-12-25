@@ -109,7 +109,7 @@ export function bellPanel(needs, storage, onChange, clock = () => Date.now()) {
     else if (asking(needs)) say.push(PART.questions);
     else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
-    if (unread) words[0].append(healthLink("/#/status?health=1"));
+    if (unread) words[0].append(healthLink("/#/status?view=breakdown&health=1"));
     if (!saved) words.push(make("p", "", UNSAVED));
     body.replaceChildren(
       make("h2", "", "New for you"), ...(state === "failed" ? [...words, rows] : [rows, ...words]),
@@ -248,7 +248,7 @@ export function needsPage(needs, now = Date.now()) {
     return el;
   }
   const { asks, owed } = needs, unread = unreadWords(owed);
-  if (unread) say(`${unread} `).append(healthLink("#/status?health=1"));
+  if (unread) say(`${unread} `).append(healthLink("#/status?view=breakdown&health=1"));
   else if (asking(needs)) say(PART.questions);
   else if (!asks.length) say("Nothing needs you.");
   let part = "";
