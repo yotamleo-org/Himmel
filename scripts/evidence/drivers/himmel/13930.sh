@@ -20,6 +20,8 @@ cp "$src/lib/timeout-bin.sh" "$r/scripts/lib/" || fail "cannot copy the timeout 
 printf 'exit "$STUB_RC"\n' > "$r/scripts/ci/impacted-selection.sh" || fail "no selector stub"
 printf 'exit 0\n' > "$r/scripts/ci/run-shell-tests.sh" || fail "no runner stub"
 printf 'exit 0\n' > "$r/scripts/handover/suite-coverage.sh" || fail "no coverage stub"
+printf 'scripts/test-row.sh\t3\n' > "$r/scripts/ci/suite-durations.tsv" || fail "no durations table"
+: > "$r/scripts/ci/suite-tiers.tsv" || fail "no tiers table"
 { g init -q && g add -A && g commit -q -m seed; } || fail "cannot seed the fixture"
 base=$(g rev-parse HEAD) || fail "no base"
 g update-ref refs/remotes/origin/main "$base" || fail "no main ref"
