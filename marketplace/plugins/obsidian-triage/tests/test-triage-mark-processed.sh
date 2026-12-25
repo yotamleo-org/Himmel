@@ -310,7 +310,8 @@ assert "the no-op keeps the clip" "payload" "$(cat "$V/_evidence/half.md")"
 echo "Test 22: move() never unlinks the clip behind a symlink at the destination"
 V="$TMP/v22"; mkdir -p "$V/_evidence"
 printf 'realdata\n' > "$V/s.md"
-ln -s "$V/s.md" "$V/_evidence/s.md" 2>/dev/null || true
+ln -s "$V/s.md" "$V/_evidence/s.md"
+assert "ln -s runs" "0" "$?"
 if [ -L "$V/_evidence/s.md" ]; then
     assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
     assert "the real file is kept" "realdata" "$(cat "$V/s.md")"
