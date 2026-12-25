@@ -75,6 +75,11 @@ test("a quoted path with a space is hidden whole, and /srv is masked", () => {
     ["Read '/home/me/Salary Letter' first", "Read '(file)' first"],
     ["Read `/home/me/Salary Letter` first", "Read `(file)` first"],
     ["Read '/Volumes/Anna's SSD/a b' now", "Read '(file)' now"],
+    ['Read "/home/me/Project \\"Atlas\\"/budget.pdf" first', 'Read "(file)" first'],
+    ["Read '/home/me/Project \\'Atlas\\'/budget.pdf' first", "Read '(file)' first"],
+    ["Read `/home/me/Project \\`Atlas\\`/budget.pdf` first", "Read `(file)` first"],
+    ['Read "/home/me/dir\\\\" now', 'Read "(file)" now'],
+    ['Compare "/home/me/Project \\"Atlas\\"/a.pdf" and "/home/me/b c"', 'Compare "(file)" and "(file)"'],
     ['Compare "/home/me/a b" and "/home/me/c d"', 'Compare "(file)" and "(file)"'],
     ["Compare '/home/me/a b' and '/home/me/c d'", "Compare '(file)' and '(file)'"],
     ['Read "~/My Docs/Salary Letter" now', 'Read "(file)" now'],
@@ -86,6 +91,7 @@ test("a quoted path with a space is hidden whole, and /srv is masked", () => {
 test("an unclosed quoted path falls back to the unquoted rule and never crosses lines", () => {
   each([
     ['Read "/home/me/Salary Letter', 'Read "(file) Letter'],
+    ['Read "/home/me/Project \\"Atlas', 'Read "(file) \\"Atlas'],
     ["Read '/Volumes/Anna's SSD/a b", "Read '(file) b"],
     ['Read "/home/me/a.txt\nand "/home/me/b.txt"', 'Read "(file)\nand "(file)"'],
   ]);
