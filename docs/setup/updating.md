@@ -440,7 +440,8 @@ in a closing status table (`t3_providers` can also read `waiting`, see below):
 
 The **first genuine failure aborts the chain**: later items report
 `not-attempted`, the status table still prints, and the script exits
-non-zero. There is no rollback or atomicity: items that already succeeded
+non-zero. The hermes step is the exception: when it fails, the later steps
+still run and the update exits non-zero at the end. There is no rollback or atomicity: items that already succeeded
 before the failure are **not** undone; only the not-yet-attempted items are
 skipped.
 
@@ -856,6 +857,12 @@ instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
 advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
+
+`--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
+preview, under the same names, for example `--skip hermes,env_migration`. The
+status table shows each one as `left out`. An unknown name ends with exit 2
+before anything runs. Steps without a name (among them the plugin install and
+update pass, the codex sync and the cron runner migration) always run.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.

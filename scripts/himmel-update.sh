@@ -1578,6 +1578,15 @@ STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
+UPD_SKIP=""
+skipped() { case " $UPD_SKIP " in *" $1 "*) return 0 ;; esac; return 1; }
+step() {
+    local name="$1"
+    shift
+    skipped "$name" && return 0
+    "$@"
+}
+
 update_pull() {
     local before after autostash="" channel floor_rc=0
     chain_floor_check claude "${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" || floor_rc=$? # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
@@ -2273,6 +2282,7 @@ print_status_table() {
             hermes)        status="$STATUS_hermes";        detail="$DETAIL_hermes" ;;
             luna_template) status="$STATUS_luna_template"; detail="$DETAIL_luna_template" ;;
         esac
+        if skipped "$id"; then status="left out"; detail="asked for with --skip"; fi
         printf '    %-14s %-14s %s\n' "$id" "$status" "$detail"
     done <<EOF
 pull
@@ -2282,6 +2292,13 @@ qmd_fork
 hermes
 luna_template
 EOF
+    local left
+    for left in $UPD_SKIP; do
+        case "$left" in
+            pull|marketplace|jira_cli|qmd_fork|hermes|luna_template) ;;
+            *) printf '    %-14s %-14s %s\n' "$left" "left out" "asked for with --skip" ;;
+        esac
+    done
     if [ -n "$STATUS_graphify" ]; then
         printf '    %-14s %-14s %s\n' "graphify" "$STATUS_graphify" "$DETAIL_graphify"
     fi
@@ -3721,6 +3738,10 @@ USAGE
   -h, --help          this text
 
 Options (any position):
+  --skip <name>[,<name>]
+                      full update and --check only: leave these steps out
+                      (the --only names, e.g. --skip hermes,env_migration);
+                      the status table shows each as left out
   -v, -vv, -vvv, --verbose
                       print the full step-by-step output; the default shows
                       only changes, warnings, errors and the status table
@@ -3978,11 +3999,19 @@ upd_setup_output() {
 }
 
 upd_args=()
+upd_skip_given=""
+upd_skip_next=""
 for upd_a in "$@"; do
+    if [ -n "$upd_skip_next" ]; then
+        upd_skip_given="$upd_skip_given,$upd_a"
+        upd_skip_next=""
+        continue
+    fi
     case "$upd_a" in
         -v|-vv|-vvv|--verbose) UPD_VERBOSE=1 ;;
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
+        --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
 done
@@ -4002,6 +4031,31 @@ case "${1:-}" in
         echo "        run with --help for usage." >&2
         exit 2 ;;
 esac
+
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
+
+if [ -n "$upd_skip_given" ]; then
+    case "${1:-}" in
+        ""|--check|--dry-run) ;;
+        *)
+            echo "update: --skip works with the full update and with --check only — nothing was run." >&2
+            exit 2 ;;
+    esac
+    IFS=', ' read -r -a upd_names <<< "${upd_skip_given//$'\n'/ }"
+    for upd_a in ${upd_names[@]+"${upd_names[@]}"}; do
+        [ -n "$upd_a" ] || continue
+        case " $UPD_ITEMS " in
+            *" $upd_a "*) case " $UPD_SKIP " in *" $upd_a "*) ;; *) UPD_SKIP="${UPD_SKIP:+$UPD_SKIP }$upd_a" ;; esac ;;
+            *)
+                echo "update --skip: unknown item '$upd_a' — nothing was run. One of: $UPD_ITEMS" >&2
+                exit 2 ;;
+        esac
+    done
+    if [ -n "$upd_skip_next" ] || [ -z "$UPD_SKIP" ]; then
+        echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS" >&2
+        exit 2
+    fi
+fi
 
 case "${1:-}" in
     ""|--check|--dry-run|--only|--rebuild-stale)
@@ -4070,7 +4124,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: $UPD_ITEMS" >&2
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -4114,7 +4168,7 @@ if [ "${1:-}" = "--only" ]; then
         harness_links) sync_harness_links || only_rc=1 ;;
         tmp_reap)      sync_tmp_reap || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: $UPD_ITEMS" >&2
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -4158,42 +4212,42 @@ fi
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     check_pull_rc=0
-    check_pull || check_pull_rc=$?
+    step pull check_pull || check_pull_rc=$?
     case "$check_pull_rc" in
         0) ;;
         10|11)
-            report_plugin_gap
+            step plugins report_plugin_gap
             exit 0 ;;
         *) exit "$check_pull_rc" ;;
     esac
-    report_plugin_gap
+    step plugins report_plugin_gap
     reconcile_plugins check
     offer_retired_plugin_removal check
-    update_marketplace check || true
-    update_jira_cli check || true
-    update_config_ui check || true
-    update_statechart_renderer check || true
-    update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-    update_telegram_bridge check || true
-    update_qmd_fork check || true
-    run_hermes_step check || true
+    step marketplace update_marketplace check || true
+    step jira_cli update_jira_cli check || true
+    step config_ui update_config_ui check || true
+    step statechart update_statechart_renderer check || true
+    step bypass_daemon update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    step telegram update_telegram_bridge check || true
+    step qmd_fork update_qmd_fork check || true
+    step hermes run_hermes_step check || true
     update_codex check || true
     update_antigravity_backstop check || true
-    sync_agent_clis check || true
-    update_luna_template check || true
-    sync_marketplaces check || true
-    sync_graph check || true
+    step clis sync_agent_clis check || true
+    step luna_template update_luna_template check || true
+    step marketplaces sync_marketplaces check || true
+    step graph sync_graph check || true
     install_missing_himmel_plugins check || true
     update_installed_plugins check || true
-    refresh_drifted_plugin_caches check || true
+    step plugin-refresh refresh_drifted_plugin_caches check || true
     report_cadence_stale
     report_qmd_bun_missing
-    update_afk_helper check
-    report_toolchain check
-    sync_probe_tools check || true
+    step afk_helper update_afk_helper check
+    step toolchain report_toolchain check
+    step tools sync_probe_tools check || true
     report_guardrail_block
-    report_drift check
-    run_env_migration check || true
+    skipped drift-check || step drift report_drift check
+    step env_migration run_env_migration check || true
     run_cron_runner_migration check || true
     print_status_table
     exit 0
@@ -4201,7 +4255,7 @@ fi
 
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
 
-if is_dirty_tracked "$ROOT"; then
+if ! skipped pull && is_dirty_tracked "$ROOT"; then
     if [ "${HIMMEL_UPDATE_AUTOSTASH:-}" = "1" ]; then
         echo "" >&2
         echo "update: dirty tree — HIMMEL_UPDATE_AUTOSTASH=1, autostashing local changes around the pull." >&2
@@ -4215,14 +4269,17 @@ if is_dirty_tracked "$ROOT"; then
 fi
 
 chain_rc=0
+hermes_rc=0
 
-echo "==> [1/6] git pull --ff-only (branch: $branch)"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
-if ! update_pull; then
-    chain_rc=1
+if ! skipped pull; then
+    echo "==> [1/6] git pull --ff-only (branch: $branch)"
+    if ! update_pull; then
+        chain_rc=1
+    fi
 fi
 
-if [ "$chain_rc" -eq 0 ]; then
+if [ "$chain_rc" -eq 0 ] && ! skipped marketplace; then
     echo ""
     echo "==> [2/6] claude plugin marketplace update himmel"
     if ! update_marketplace apply; then
@@ -4230,7 +4287,7 @@ if [ "$chain_rc" -eq 0 ]; then
     fi
 fi
 
-if [ "$chain_rc" -eq 0 ]; then
+if [ "$chain_rc" -eq 0 ] && ! skipped jira_cli; then
     echo ""
     echo "==> [3/6] jira CLI dist rebuild (scripts/jira/dist)"
     if ! update_jira_cli apply; then
@@ -4238,7 +4295,7 @@ if [ "$chain_rc" -eq 0 ]; then
     fi
 fi
 
-if [ "$chain_rc" -eq 0 ]; then
+if [ "$chain_rc" -eq 0 ] && ! skipped qmd_fork; then
     echo ""
     echo "==> [4/6] qmd fork update"
     if ! update_qmd_fork apply; then
@@ -4246,15 +4303,15 @@ if [ "$chain_rc" -eq 0 ]; then
     fi
 fi
 
-if [ "$chain_rc" -eq 0 ]; then
+if [ "$chain_rc" -eq 0 ] && ! skipped hermes; then
     echo ""
     echo "==> [5/6] hermes update"
     if ! run_hermes_step apply; then
-        chain_rc=1
+        hermes_rc=1
     fi
 fi
 
-if [ "$chain_rc" -eq 0 ]; then
+if [ "$chain_rc" -eq 0 ] && ! skipped luna_template; then
     echo ""
     echo "==> [6/6] luna template upgrade (LUNA_VAULT_PATH)"
     if ! update_luna_template apply; then
@@ -4263,7 +4320,7 @@ if [ "$chain_rc" -eq 0 ]; then
 fi
 
 if [ "$chain_rc" -eq 0 ]; then
-    run_env_migration apply || true
+    step env_migration run_env_migration apply || true
     run_cron_runner_migration apply || true
 fi
 
@@ -4333,37 +4390,37 @@ ensure_bus_state_dirs() {
 
 update_codex apply
 update_antigravity_backstop apply
-sync_agent_clis apply || true
+step clis sync_agent_clis apply || true
 rewire_statusline
 wire_self_heartbeat
-sync_graphify
-sync_graph apply || true
-update_config_ui apply || true
-update_statechart_renderer apply || true
+step graphify sync_graphify
+step graph sync_graph apply || true
+step config_ui update_config_ui apply || true
+step statechart update_statechart_renderer apply || true
 update_luna_mcp || true
-update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-update_telegram_bridge apply || true
-sync_marketplaces
+step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+step telegram update_telegram_bridge apply || true
+step marketplaces sync_marketplaces
 install_missing_himmel_plugins apply
 update_installed_plugins apply
-refresh_drifted_plugin_caches apply
-report_plugin_gap
+step plugin-refresh refresh_drifted_plugin_caches apply
+step plugins report_plugin_gap
 reconcile_plugins apply
 offer_retired_plugin_removal apply
 report_cadence_stale apply
 report_qmd_bun_missing
-update_afk_helper apply
-report_toolchain apply
-sync_probe_tools apply || true
+step afk_helper update_afk_helper apply
+step toolchain report_toolchain apply
+step tools sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
 ensure_bus_state_dirs
 report_qmd_daemon_restart
-report_drift apply
-sync_agy_profiles || true
-sync_t3_providers || true
-sync_harness_links || true
-sync_tmp_reap || true
+skipped drift-check || step drift report_drift apply
+step agy_profiles sync_agy_profiles || true
+step t3_providers sync_t3_providers || true
+step harness_links sync_harness_links || true
+step tmp_reap sync_tmp_reap || true
 
 print_status_table
 
@@ -4374,6 +4431,12 @@ gap_audit_offer_safe() {
     # shellcheck disable=SC1091
     ( . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer ) 2>/dev/null || true
 }
+
+if [ "$hermes_rc" -ne 0 ]; then
+    echo "" >&2
+    echo "update: the hermes step failed — see the hermes row above; a failed hermes step does not stop the other steps." >&2
+    chain_rc=1
+fi
 
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
@@ -4389,6 +4452,8 @@ cat <<'EOF'
     - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
     - Plugins / slash commands / skills load at session start — RESTART any
       running Claude session to pick them up.
+EOF
+skipped hermes || cat <<'EOF'
     - hermes (if installed) was pulled + reinstalled; restart its gateway to
       pick up changes (docs/hermes-runbook.md).
 EOF

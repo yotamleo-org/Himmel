@@ -462,5 +462,97 @@ ARM_VAULT="$TMP/gone-vault" arm_old_layout 03:20
 rmdir "$TMP/gone-vault"
 cron_failed_case 'an arm that fails (vault gone)'
 
+HSTAND="$TMP/hermes stand-in"
+HBARE="$TMP/hbare/NousResearch/hermes-agent.git"
+HSRC="$HSTAND/hermes-agent"
+HLOG="$TMP/hermes-program.log"
+ENVLOG="$TMP/env-migrator.log"
+mkdir -p "$HBARE" "$HSTAND" "$TMP/stubs"
+git init -q --bare "$HBARE"
+git clone -q "$HBARE" "$TMP/hseed" 2>/dev/null
+git -C "$TMP/hseed" config user.email "test@test.test"
+git -C "$TMP/hseed" config user.name "Test"
+hseed_commit() {
+    printf '%s\n' "$1" > "$TMP/hseed/f.txt"
+    git -C "$TMP/hseed" add f.txt
+    git -C "$TMP/hseed" commit -q -m "$1"
+    git -C "$TMP/hseed" push -q origin HEAD:main
+}
+hseed_commit v1
+git -C "$HBARE" symbolic-ref HEAD refs/heads/main
+git clone -q "$HBARE" "$HSRC"
+git -C "$HSRC" config user.email "test@test.test"
+git -C "$HSRC" config user.name "Test"
+mkdir -p "$HSRC/.hermes/bin"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' "$HLOG" > "$HSRC/.hermes/bin/hermes"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/stubs/systemctl"
+chmod +x "$HSRC/.hermes/bin/hermes" "$TMP/stubs/systemctl"
+hseed_commit v2
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "nothing to move"\n' "$ENVLOG" > "$ROOT/scripts/setup/migrate-env.sh"
+
+hermes_tree() { find "$HSTAND" -type f -exec cksum {} + | sort; }
+run_update() {
+    rm -f "$ENVLOG" "$HLOG"
+    rc=0
+    out="$(PATH="$TMP/stubs:$PATH" HERMES_HOME="$HSTAND" bash "$ROOT/scripts/himmel-update.sh" -v "$@" 2>&1)" || rc=$?
+}
+assert_left_out() {
+    if grep -Eq "^ +$1 +left out +asked for with --skip" <<< "$out"; then
+        assert_pass "skip: the table shows $1 as left out"
+    else
+        assert_fail "skip: no left out row for $1 (output: $out)"
+    fi
+}
+assert_not_started() {
+    if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started with $(cat "$2")"; fi
+}
+hbefore="$(hermes_tree)"
+
+run_update --skip hermes,nosuch
+assert_eq 'skip: an unknown name is a usage error' 2 "$rc"
+assert_contains 'skip: an unknown name lists the known names' "unknown item 'nosuch'.*env_migration" "$out"
+assert_eq 'skip: an unknown name leaves hermes unchanged' "$hbefore" "$(hermes_tree)"
+assert_not_started 'skip: an unknown name starts no env migration' "$ENVLOG"
+
+run_update --only hermes --skip hermes
+assert_eq 'skip: refused together with --only' 2 "$rc"
+assert_eq 'skip: refused with --only, hermes unchanged' "$hbefore" "$(hermes_tree)"
+
+run_update --check --skip env_migration
+assert_eq 'skip: preview succeeds' 0 "$rc"
+assert_not_started 'skip: the preview starts no env migration' "$ENVLOG"
+assert_left_out env_migration
+
+run_update --skip hermes,env_migration
+assert_eq 'skip: full update succeeds' 0 "$rc"
+assert_eq 'skip: hermes is byte-identical' "$hbefore" "$(hermes_tree)"
+assert_not_started 'skip: no hermes program is started' "$HLOG"
+assert_not_started 'skip: the full update starts no env migration' "$ENVLOG"
+assert_left_out hermes
+assert_left_out env_migration
+if grep -Fq 'was pulled + reinstalled' <<< "$out"; then assert_fail 'skip: the end text still says hermes was pulled'; else assert_pass 'skip: the end text does not say hermes was pulled'; fi
+
+hhead="$(git -C "$HSRC" rev-parse HEAD)"
+run_update
+assert_eq 'no skip: update succeeds' 0 "$rc"
+assert_eq 'no skip: the same stand-in hermes is updated' "$(git -C "$TMP/hseed" rev-parse HEAD)" "$(git -C "$HSRC" rev-parse HEAD)"
+if [ "$hhead" != "$(git -C "$HSRC" rev-parse HEAD)" ] && [ -s "$ENVLOG" ]; then
+    assert_pass 'no skip: hermes moved and the env migration ran'
+else
+    assert_fail "no skip: hermes did not move or the env migration did not run (output: $out)"
+fi
+
+git -C "$HSRC" commit -q --allow-empty -m 'local unpushed'
+hseed_commit v3
+run_update
+assert_eq 'failed hermes: the update ends with an error' 1 "$rc"
+assert_contains 'failed hermes: the error names hermes' 'update: the hermes step failed' "$out"
+if grep -Eq '^ +luna_template +not-attempted' <<< "$out" || ! grep -Eq '^ +luna_template ' <<< "$out"; then
+    assert_fail "failed hermes: the luna template step did not run (output: $out)"
+else
+    assert_pass 'failed hermes: the luna template step still runs'
+fi
+if [ -s "$ENVLOG" ]; then assert_pass 'failed hermes: the env migration still runs'; else assert_fail 'failed hermes: the env migration did not run'; fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
