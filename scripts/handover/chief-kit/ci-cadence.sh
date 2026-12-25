@@ -105,7 +105,7 @@ workflow_born() {
     done
     [ -n "$ref" ] || return 1
     git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
-    git -C "$dir" log --diff-filter=A --follow --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null | tail -n 1  # swallow-ok: unreadable git history stays none
+    git -C "$dir" log --diff-filter=A --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null | tail -n 1  # swallow-ok: unreadable git history stays none
 }
 
 cmd_field() {

@@ -303,9 +303,10 @@ sb feat/demo-101-foreign; s merge -q --squash feat/demo-101-foreign >/dev/null; 
 sb feat/demo-101-unrev; s merge -q --squash feat/demo-101-unrev >/dev/null; s commit -qm 'unrev (#72)'; u_at="$(sha main)"
 inpr "$(sha feat/demo-101-foreign) merged 71 $f_at main
 $(sha feat/demo-101-unrev) merged 72 $u_at main"
+printf 'later\n' > "$S/demo-101-foreign.txt"; s commit -qam 'chore: edit foreign'
 s commit -q --allow-empty -m 'chore: upstream note (#73)' -m 'Reverts other/repo#71'
 s rm -q demo-101-unrev.txt; s commit -qm 'revert: drop unrev (#74)' -m 'Reverts acme/app#72'
-sc demo-101-unrev; s commit -q --allow-empty -m 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
+printf 'restored\n' > "$S/demo-101-unrev.txt"; s add demo-101-unrev.txt; s commit -qm 'fix: restore unrev (#75)' -m 'Reverts acme/app#74'
 publish; scan
 check "11 d foreign owner/repo#n does not count as reverting our PR" "$(row feat/demo-101-foreign)" ""
 check "11 d prefixed Reverts own-repo#n under a conventional title voids the revert" "$(row feat/demo-101-unrev)" ""
