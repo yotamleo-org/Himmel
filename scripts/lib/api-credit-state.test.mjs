@@ -1809,3 +1809,9 @@ test('expiry: a path that cannot be looked at is unknown, not a missing file', (
     assert.equal(r.stdout.trim(), 'api-credit: unknown (unreadable-state)', key);
   }
 });
+
+test('expiry: a named credit config that is gone is unknown, not an empty setup', () => {
+  const f = expiring();
+  rmSync(f.paths.config);
+  assert.deepEqual(f.text(), ['api-credit: unknown (unreadable-state)']);
+});

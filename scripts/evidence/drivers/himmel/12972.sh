@@ -13,7 +13,7 @@ out="$(node --test --test-reporter=tap --test-name-pattern='^expiry:' scripts/li
 rc=$?
 printf '%s\n' "$out" | grep -E '^(not ok|# (pass|fail) )'
 [ "$rc" -eq 0 ] || fail "the expiry unit rows exited $rc"
-grep -qx '# pass 5' <<<"$out" || fail "the five expiry unit rows did not all pass"
+grep -qx '# pass 6' <<<"$out" || fail "the six expiry unit rows did not all pass"
 
 echo "Cost page rows: the cost-credit suite of the config UI"
 out="$(bun test scripts/config-ui/tests/cost-credit.test.ts 2>&1)"

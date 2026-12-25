@@ -786,7 +786,7 @@ function readIfPresent(path, absent) {
 export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 1000)) {
   try {
     const path = configPathFor(env);
-    const config = readIfPresent(path, null);
+    const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, null);
     if (config === null) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
     const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
