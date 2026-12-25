@@ -141,6 +141,8 @@ for k in PERPLEXITY_API_KEY XAI_API_KEY; do
 done
 echo "ok: setup does not ask for the Perplexity and xAI keys, both names stay known"
 
+mkdir -p "$t/j4/himmel/scripts"
+printf 'exit 0\n' > "$t/j4/himmel/scripts/adopt.sh"
 load_saved() {
   jq "$1" "$t/j4/cache/install-profile.json" > "$t/saved-profile.json"
   out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
