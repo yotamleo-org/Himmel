@@ -205,6 +205,7 @@ function boatCheck(argv) {
         const dir = join(opt['--dir'], name);
         const s = readJson(join(dir, 'side.json'));
         if (!isObj(s?.files) || !isObj(s.text_hashes?.frames)) refuse('boat-unproven');
+        if (name !== 'mutant' && SIDE_FILES.some((f) => s.files[f] === null)) refuse('boat-unproven');
         readSideBytes(dir, s, name);
     }
     return 0;
@@ -497,7 +498,7 @@ function manifestShape(m) {
         && Array.isArray(m.not_shown) && m.not_shown.length > 0 && m.not_shown.every((x) => typeof x === 'string')
         && side(m.sides.before) && side(m.sides.after)
         && isObj(m.assets) && ASSET_NAMES.every((n) => HEX64.test(m.assets[n] ?? '') || (n === 'before-after.mp4' && !(n in m.assets))) && m.assets['manifest.json'] === null
-        && (m.recorded_on === undefined || Object.hasOwn(RENTED, m.recorded_on))
+        && (m.recorded_on === undefined || (typeof m.recorded_on === 'string' && Object.hasOwn(RENTED, m.recorded_on)))
         && (m.recorded_on === 'boat' ? isObj(m.boat) && ['sandbox', 'command', 'started_at', 'finished_at'].every((k) => typeof m.boat[k] === 'string' && m.boat[k] !== '') : m.boat === undefined)
         && (m.mutant === undefined || (isObj(m.mutant) && typeof m.mutant.mutate === 'string' && m.mutant.exit === 1 && String(m.mutant.claim).startsWith('fails: ')))
         && m.marker === `<!-- himmel:evidence-${m.head} -->`;

@@ -41,7 +41,8 @@ jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeComm
 base="$(jq -er '.baseRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
 head="$(jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))' "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
 [ "$(jq -r .isCrossRepository "$out/stage/pr.json")" = false ] || refuse "fork-pr"
-[ "$(jq -r .state "$out/stage/pr.json")" != CLOSED ] || refuse "pr-closed"
+state="$(jq -er .state "$out/stage/pr.json")" || refuse "pr-metadata-unavailable"
+case "$state" in OPEN | MERGED) ;; CLOSED) refuse "pr-closed" ;; *) refuse "pr-metadata-unavailable" ;; esac
 
 default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
