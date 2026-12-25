@@ -1122,6 +1122,8 @@ if ruled:
 if sys.argv[1]:
     print("\n".join(readiness_lines))
 print("# pool-counts %d/%d/%d/%d" % (len(rows), inflight, disposed, len(unresolved)))
+if invalid:
+    print("# pool-invalid %d" % len(invalid))
 for cls, key, reason in sorted(unresolved):
     print("# pool-unresolved %s %s %s" % (cls, key, reason))
 for key, reason in sorted(invalid.items()):
@@ -3856,6 +3858,7 @@ intake_age=""
 intake_age_first=0
 pool_parked_n=""
 pool_owed_n=""
+pool_invalid=""
 pool_unheld=""
 pool_blocked=""
 pool_chiefsign=""
@@ -3935,6 +3938,8 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
                 [ -z "$pool_owed_n" ] || [ "$pool_owed_n" -gt 0 ] || pool_owed_n=""
                 pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
+                pool_invalid="$(printf '%s\n' "$pd_summary" | sed -n 's/^# pool-invalid //p' | head -n 1)"
+                case "$pool_invalid" in ''|0|*[!0-9]*) pool_invalid="" ;; esac
                 ;;
         esac
         intake_summary="$(sed -n 's/^# intake \([0-9][0-9]*\)[ :].*/\1/p' "$pd_base.rows" | head -n 1)"  # swallow-ok: no line reads 0
@@ -5462,6 +5467,7 @@ if [ "$verbose" -eq 1 ]; then
     printf 'cloud: %s\n' "$cloud_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
+    [ -z "$pool_invalid" ] || printf 'pool-invalid: %s\n' "$pool_invalid"
     [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
     printf 'pool-closed: %s\n' "$pool_closed"
     printf 'prio: %s\n' "$prio_summary"
@@ -5550,6 +5556,7 @@ else
     compact_field orphans-wip "$orphans_wip"
     compact_field orphans-wip-age "$orphans_wip_age"
     compact_field pool "$pool_summary"
+    compact_field pool-invalid "$pool_invalid"
     compact_field pool-closed "$pool_closed"
     compact_field prio "$prio_summary"
     compact_field prio-stale "$prio_stale"

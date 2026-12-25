@@ -227,7 +227,7 @@ try {
 }
 if (!tickLine) fp = '';
 const field = {};
-for (const m of tickLine.matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
+for (const m of tickLine.matchAll(/(?:^|\s)([a-z][a-z0-9-]*)=(\S*)/g)) field[m[1]] = m[2];
 const pairs = (v) => new Map((v || '').split(',').map((p) => p.split(':')).filter((p) => /^N\d+[a-z]*$/.test(p[0] || '')).map((p) => [p[0], p.slice(1).join(':')]));
 const locks = pairs(field.workers);
 const usage = field.usage;
@@ -236,8 +236,12 @@ const [fleetLive, fleetCap] = (field.fleet || '').split('/').map(Number);
 const fleetOk = Number.isFinite(fleetLive) && Number.isFinite(fleetCap) && fleetCap > 0;
 const idle = fleetOk ? Math.max(0, fleetCap - fleetLive) : 0;
 const poolValues = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(field.pool || '');
-const pool = poolValues ? Object.fromEntries(['open', 'in_flight', 'dispositioned', 'undispositioned'].map((k, i) => [k, Number(poolValues[i + 1])])) : null;
-const poolSig = pool ? field.pool : '?';
+const poolInvalid = /^\d+$/.test(field['pool-invalid'] || '') ? Number(field['pool-invalid']) : 0;
+const pool = poolValues ? {
+    ...Object.fromEntries(['open', 'in_flight', 'dispositioned', 'undispositioned'].map((k, i) => [k, Number(poolValues[i + 1])])),
+    ...(poolInvalid > 0 ? { invalid_annotations: poolInvalid, warning: `${poolInvalid} invalid pool annotation${poolInvalid === 1 ? '' : 's'} — fix or remove in Live state` } : {}),
+} : null;
+const poolSig = pool ? `${field.pool}${poolInvalid > 0 ? `+invalid=${poolInvalid}` : ''}` : '?';
 const QUEUE_ROWS = 50;
 const queue = (() => {
     const q = { version: '', total: 0, doc: '', pline: '', state: 'unavailable', reason: 'tick', incoming_total: 0, incoming: [] };
