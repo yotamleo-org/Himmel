@@ -20,7 +20,6 @@ eval "$(sed -n '/^heartbeat() {/,/^}/p' "$repo/scripts/handover/chief-kit/chief-
 write() {
     hb_file="$w/bus/consoles/$1.md.wait" cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$3
     heartbeat "$2" || fail "the writer failed"
-    echo "line $1: $(cat "$hb_file")"
 }
 write plain waiting 0
 write counted waiting 1

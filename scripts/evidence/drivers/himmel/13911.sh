@@ -18,13 +18,13 @@ mkdir -p "$w/bus/consoles" "$w/home" || fail "fixture folders"
 export HOME="$w/home"
 
 eval "$(sed -n '/^heartbeat() {/,/^}/p' "$repo/scripts/handover/chief-kit/chief-wait.sh")"
-old=HIMMEL-nextleg-2026-10-30A-chief new=HIMMEL-nextleg-2026-10-30B-chief
+old=A-nextleg-2026-10-30A-x
+new=A-nextleg-2026-10-30B-x
 chief() {
     : > "$w/bus/consoles/$1.md" || fail "no inbox"
     printf '{"bucket":"himmel","project":"/repos/himmel"}' > "$w/bus/consoles/$1.md.meta.json"
     hb_file="$w/bus/consoles/$1.md.wait" cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$2
     heartbeat waiting || fail "the writer failed"
-    echo "line $1: $(cat "$hb_file")"
 }
 chief "$old" 0
 chief "$new" 1
