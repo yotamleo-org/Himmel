@@ -105,6 +105,33 @@ it does not leave out the whole-file rows of `scripts/lint/ticket-ref-allow.tsv`
 git ls-files -z --format='./%(path)' '*.sh' '*.bash' '*.zsh' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' | xargs -0 awk -f scripts/lint/comment-count.awk -v mode=tree | sort -t "$(printf '\t')" -k2,2nr
 ```
 
+### Go comment gate
+
+`scripts/lint/check-go-hygiene.sh` judges Go, which the new-comment gate does not read.
+It parses each file and refuses a comment that is not a doc comment, a directive
+(`//go:`, `//export`, a build tag, a cgo preamble), a licence header or a
+`Code generated … DO NOT EDIT.` line before the package clause, a `//nolint` with a linter and a
+`// reason`, a `//lint:ignore` or `//lint:file-ignore` with a check and a reason, the
+canonical `// import "path"` on the package clause, the closing `Output:` comment of an
+`Example` function, or a `Why:`, `Rationale:`, `Evidence:`, `Reason:` or `Invariant:`
+block. A comment above an import is not a doc comment. Commented-out code is refused, also
+inside a doc comment; indent the code a doc comment shows, as gofmt does.
+
+- It runs at pre-commit (`--staged`), at pre-push and in CI (`--range <base>
+  [--tip <ref>]`). CI runs the script and the Go source under `scripts/lint/gohygiene`
+  from the base commit; a base without the range mode passes with a message.
+- Only the `.go` files a change touches are judged. A file may not have more findings
+  than its base version, or the path it was renamed from; a new file is allowed none.
+  There is no baseline file and no exemption marker. `vendor`, `testdata` and
+  `node_modules` trees are not read.
+- A base version that does not parse allows no findings. `--staged` during a merge judges a
+  file only when it differs from both parents, against the parent that holds more findings;
+  `--range` always compares with the one base it is given.
+- `--staged` for a first commit, with no `HEAD` commit yet, compares with an empty tree.
+- A change with no `.go` file passes without a Go toolchain. A changed `.go` file that
+  does not parse, or a missing toolchain, exits 2 and names the cause.
+- `check-go-hygiene.sh <file.go|dir>...` still judges whole files, for a manual look.
+
 ### The edit-time check
 
 `scripts/hooks/block-new-comment-edit.sh` runs the same gate before an Edit, Write or

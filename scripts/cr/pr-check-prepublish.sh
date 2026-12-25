@@ -84,6 +84,7 @@ base ci/check-hardcoded-env-values.sh base ci/hardcoded-env-values-allow.txt
 base lint/check-history-comments.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
 base lint/check-new-ticket-ids.sh range lint/ticket-refs.awk lint/ticket-ref-allow.tsv
 base lint/check-new-comments.sh range lint/comment-count.awk lint/ticket-refs.awk lint/ticket-ref-allow.tsv
+base lint/check-go-hygiene.sh range lib/prim.sh lint/gohygiene/go.mod lint/gohygiene/main.go lint/gohygiene/check.go
 base lint/check-platform-dropped.sh range lint/platform-dropped-allow.json handover/chief-kit/platform-dropped.re
 base lint/check-no-tmp-literal.sh range lint/no-tmp-literal-allow.tsv
 base lint/check-no-npx-test-tools.sh range
@@ -112,6 +113,14 @@ shellcheck_cache_dir() {
 gate() (
     local src=$1 path=$2 form=$3 dir=scripts file
     shift 3
+    if [ "$path" = lint/check-go-hygiene.sh ]; then
+        git --no-literal-pathspecs grep -qF -e '--range)' "$mb" -- ":/scripts/$path"
+        case $? in
+            0) ;;
+            1) echo "prepublish: check-go-hygiene.sh has no range mode at the merge base, nothing to judge with" >&2; exit 0 ;;
+            *) exit 2 ;;
+        esac
+    fi
     if [ "$src" = base ]; then
         dir=$tmp/scripts
         for file in "$path" "$@"; do
