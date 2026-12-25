@@ -664,7 +664,7 @@ if [ "$NO_JUDGE" -eq 1 ]; then
     [ -z "$STANDING" ] || fail 5 "a standing judge NO-GO landed after check 5 ($STANDING)"
 fi
 GO_RC=0
-GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
+GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" --worker-doc "$WORKER_DOC" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
     GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
     [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line

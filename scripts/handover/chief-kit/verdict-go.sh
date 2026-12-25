@@ -6,7 +6,7 @@
 # steps in order and prints the message to send the worker.
 #
 # Usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path>
-#                      [--trust] [--worker <label>] [--doc <chief doc>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>]
+#                      [--trust] [--worker <label>] [--doc <chief doc>] [--worker-doc <brief>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>]
 #                      [--contract yes|no]
 #
 #   --contract is the brief's `Completes ticket:` answer, forwarded to go.sh. go.sh
@@ -46,13 +46,13 @@ set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 usage() {
-    echo "usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--trust] [--worker <label>] [--doc <chief doc>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>] [--contract yes|no]" >&2
+    echo "usage: verdict-go.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--trust] [--worker <label>] [--doc <chief doc>] [--worker-doc <brief>] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--model <id>] [--effort <level>] [--contract yes|no]" >&2
     exit 2
 }
 
 [ "$#" -ge 3 ] || usage
 QID="$1"; ANSWER="$2"; HEAD_SHA="$3"; shift 3
-PR=""; EVIDENCE=""; TRUST=0; WORKER=""; DOC=""; PRIOR=""; RESIDUAL_OF=""; MODEL=""; EFFORT=""; CONTRACT=""
+PR=""; EVIDENCE=""; TRUST=0; WORKER=""; DOC=""; WORKER_DOC=""; PRIOR=""; RESIDUAL_OF=""; MODEL=""; EFFORT=""; CONTRACT=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --contract)
@@ -66,6 +66,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE="$2"; shift 2 ;;
         --worker)        [ "$#" -ge 2 ] || usage; WORKER="$2"; shift 2 ;;
         --doc)           [ "$#" -ge 2 ] || usage; DOC="$2"; shift 2 ;;
+        --worker-doc)    [ "$#" -ge 2 ] || usage; WORKER_DOC="$2"; shift 2 ;;
         --prior)         [ "$#" -ge 2 ] || usage; PRIOR="$2"; shift 2 ;;
         --residual-of)   [ "$#" -ge 2 ] || usage; RESIDUAL_OF="$2"; shift 2 ;;
         --trust)        TRUST=1; shift ;;
@@ -92,6 +93,7 @@ fi
 GATE_DIR=$(gate_repo_dir verdict-go "; nothing ran" "; nothing ran") || exit 2
 case "$EVIDENCE" in /*) ;; *) EVIDENCE="$PWD/$EVIDENCE" ;; esac
 case "$DOC" in ''|/*) ;; *) DOC="$PWD/$DOC" ;; esac
+case "$WORKER_DOC" in ''|/*) ;; *) WORKER_DOC="$PWD/$WORKER_DOC" ;; esac
 cd "$GATE_DIR" || { echo "verdict-go: cannot enter the gated checkout $GATE_DIR; nothing ran" >&2; exit 2; }
 
 # shellcheck source=scripts/handover/chief-kit/residual-lines.sh
@@ -119,9 +121,9 @@ bash "$HERE/write-verdict.sh" "$QID" "$ANSWER" "$HEAD_SHA" --pr "$PR" --evidence
 GO_FILE=""
 if [ "$ANSWER" = "GO" ]; then
     if [ "$TRUST" -eq 1 ]; then
-        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} --trust-reviewed "$QID" "$PR" "$HEAD_SHA") || step_fail go.sh $?
+        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} ${WORKER_DOC:+--worker-doc "$WORKER_DOC"} --trust-reviewed "$QID" "$PR" "$HEAD_SHA") || step_fail go.sh $?
     else
-        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} "$PR" "$HEAD_SHA") || step_fail go.sh $?
+        GO_OUT=$(bash "$HERE/go.sh" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} ${CONTRACT:+--contract "$CONTRACT"} ${DOC:+--doc "$DOC"} ${WORKER_DOC:+--worker-doc "$WORKER_DOC"} "$PR" "$HEAD_SHA") || step_fail go.sh $?
     fi
     [ -z "$GO_OUT" ] || printf '%s\n' "$GO_OUT"
     GO_LAST=${GO_OUT##*$'\n'}

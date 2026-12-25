@@ -10,7 +10,7 @@
 # scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
 # A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
 #
-# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override "<reason>"] <pr-number> <full-40-hex-head-sha>
+# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--worker-doc <brief>] [--no-deliver] [--pred-override "<reason>"] <pr-number> <full-40-hex-head-sha>
 #        go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>
 #        go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>
 # Prints the written path. It is the last stdout line. Re-running overwrites (idempotent) and
@@ -170,7 +170,7 @@ GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-o
 [ -f "$GH_READ" ] || GH_READ=gh
 
 usage() {
-    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override \"<reason>\"] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--worker-doc <brief>] [--no-deliver] [--pred-override \"<reason>\"] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>" >&2
 }
@@ -196,6 +196,8 @@ CHECKOUT=""
 CHECKOUT_SET=0
 DELIVER_DOC=""
 DELIVER_DOC_SET=0
+WORKER_DOC=""
+WORKER_DOC_SET=0
 NO_DELIVER=0
 PRED_OVERRIDE=""
 PRED_OVERRIDE_SET=0
@@ -204,6 +206,10 @@ while :; do
         --doc)
             [ "$DELIVER_DOC_SET" -eq 0 ] || { usage; exit 2; }
             DELIVER_DOC="${2:-}"; DELIVER_DOC_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --worker-doc)
+            [ "$WORKER_DOC_SET" -eq 0 ] || { usage; exit 2; }
+            WORKER_DOC="${2:-}"; WORKER_DOC_SET=1
             shift 2 2>/dev/null || shift "$#" ;;
         --no-deliver)
             [ "$NO_DELIVER" -eq 0 ] || { usage; exit 2; }
@@ -259,6 +265,11 @@ PR="$1"; SHA="$2"
 if { [ "$DELIVER_DOC_SET" -eq 1 ] || [ "$NO_DELIVER" -eq 1 ]; } && { [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; }; then
     usage
     echo "go: --doc and --no-deliver belong to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
+    exit 2
+fi
+if [ "$WORKER_DOC_SET" -eq 1 ] && { [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; }; then
+    usage
+    echo "go: --worker-doc belongs to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
     exit 2
 fi
 if [ "$PRED_OVERRIDE_SET" -eq 1 ]; then
@@ -842,6 +853,44 @@ BY="${CHIEF_SESSION_NAME:-${USER:-$(id -un 2>/dev/null || echo unknown)}@$(hostn
 BY=$(printf '%s' "$BY" | tr -d '\r\n')
 AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
+BRIEF_STATE=""; BRIEF_NOTE=""
+_go_brief_note() {
+    local docs=() d v rows scope cdoc="" list seen="" why=""
+    [ "${GO_CT:-}" = yes ] || return 0
+    if [ "$WORKER_DOC_SET" -eq 1 ]; then
+        if [ -f "$WORKER_DOC" ] && [ -r "$WORKER_DOC" ]; then docs+=("$WORKER_DOC")
+        else why=" (cannot read $WORKER_DOC)"; fi
+    fi
+    if [ "$DELIVER_DOC_SET" -eq 1 ]; then cdoc="$DELIVER_DOC"
+    elif scope=$(go_verdict_scope "$ANCHOR"); then
+        cdoc=$(. "$HERE/go-deliver.sh" 2>/dev/null && gd_chief_doc "$ROOT" "$scope") || cdoc=""  # swallow-ok: no chief doc reads as no brief compared, which the note says
+    fi
+    list="${cdoc%.md}.fleet.json"
+    if [ -n "$cdoc" ] && [ -e "$list" ]; then
+        if rows=$(jq -r '(.workers // [])[]? | .doc // empty' "$list" 2>/dev/null); then
+            while IFS= read -r d; do
+                [ -f "$d" ] && grep -qE "^- ([0-9:]+ )?(\*\*)?(READY|MERGED)[ #-]+(PR[ #]+)?$PR([^0-9]|\$)" "$d" 2>/dev/null && docs+=("$d")
+            done <<< "$rows"
+        else why="$why (cannot read $list)"; fi
+    fi
+    for d in ${docs[@]+"${docs[@]}"}; do
+        v=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$d" 2>/dev/null) || v=""  # swallow-ok: an unread brief gives no answer, which reads as not compared
+        case "$v" in
+            *no*)
+                BRIEF_STATE=says-no
+                BRIEF_NOTE="$d says Completes ticket: no, but this GO finishes the ticket. If the brief is right: delete $DEST now and tell the worker. Put what is left into the PR text as a Remaining: line, take out a completes-ticket: yes line, and run go.sh again with --contract no."
+                return 0 ;;
+            *yes*) seen=yes ;;
+        esac
+    done
+    if [ -z "$seen" ] || [ -n "$why" ]; then
+        BRIEF_STATE=not-compared
+        BRIEF_NOTE="no worker brief was compared for PR #$PR$why. Check its Completes ticket line yourself, or run go.sh again with --worker-doc <brief>."
+    fi
+    return 0
+}
+_go_brief_note
+
 _go_announce_dest() { [ -z "${_GO_SENTINEL:-}" ] || printf '%s\n%s\n' "$DEST" "$AT" > "$_GO_SENTINEL" 2>/dev/null || true; }  # swallow-ok: a missing sentinel only turns a late cut into exit 11
 _go_announce_dest
 if ! mkdir -p "$DIR" || ! TMP=$(mktemp "$DIR/.go.XXXXXX"); then
@@ -860,11 +909,13 @@ if ! { printf 'pr=%s\nhead=%s\nby=%s\nat=%s\n' "$PR" "$SHA" "$BY" "$AT" \
         && { [ -z "$TRUST" ] || printf 'trust-reviewed=%s\n' "$TRUST"; } \
         && { [ "$FIX_SET" -eq 0 ] || printf 'fix-main-red-run=%s\n' "$FIXRUN"; } \
         && { [ -z "${GO_CT:-}" ] || printf 'contract=%s\n' "$GO_CT"; } \
+        && { [ -z "$BRIEF_STATE" ] || printf 'brief=%s\n' "$BRIEF_STATE"; } \
         && printf 'mac=%s\n' "$MAC"; } > "$TMP" || ! mv -f "$TMP" "$DEST"; then # prim-ok: any failed printf must fail the GO write; a pipe into atomic_write hides the producer's status
     rm -f "$TMP"
     echo "go: could not write $DEST" >&2
     exit 1
 fi
+[ -z "$BRIEF_NOTE" ] || echo "go: brief - $BRIEF_NOTE" >&2
 
 if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_MODEL" ] || GO_MODEL="${HIMMEL_VERDICT_MODEL:-}"
