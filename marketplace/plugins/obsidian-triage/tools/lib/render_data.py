@@ -3,7 +3,8 @@ A paragraph goes when all of it is data: complete script or style elements, line
 of serialized page state that carry a page mark, or a known page-state name given
 a JSON value. A docs site's data dump goes too, when it is the page's last
 line: JSON objects only, the first with docsConfig and deployment. Nothing goes between the first and last code mark of the page (three
-backticks or tildes, a pre tag), nor from an indented paragraph."""
+backticks or tildes, a pre tag), after a lone one, or from an indented
+paragraph."""
 import json
 import re
 
@@ -64,7 +65,7 @@ def _is_site_dump(line):
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
-    first, last = (marks[0].start(), marks[-1].end()) if marks else (0, 0)
+    first, last = (marks[0].start(), marks[-1].end() if len(marks) > 1 else len(text)) if marks else (0, 0)
     pieces = _BREAK.split(text)
     out, at, cut = [], 0, False
     for i in range(0, len(pieces), 2):
@@ -73,8 +74,6 @@ def strip_render_data(text):
         dump = len(marks) % 2 == 0 and not text[start + len(part):].strip() and _is_site_dump(part.strip("\r\n").rstrip())
         if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
-            if not sep and out:
-                out[-1] = "\n" if part.endswith("\n") else ""
             continue
         out += [part, sep]
     return "".join(out) if cut else text
