@@ -13,7 +13,7 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-TABLE="$ROOT/.claude/settings.json"
+TABLE="$TMP/today.json"
 REG="$ROOT/scripts/guardrails/guards.json"
 LIST="$HERE/phase/list"
 LATER="$HERE/phase/later"
@@ -36,6 +36,8 @@ process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/"(?:[^"\\
 }));' "$1"
 }
 
+unwrap "$ROOT/.claude/settings.json" > "$TABLE"
+
 if gen "$TABLE" "$LIST"; then
   unwrap "$TMP/out/table.json" > "$TMP/back.json"
   if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
@@ -46,6 +48,8 @@ if gen "$TABLE" "$LIST"; then
 else
   bad "the generator failed on the project table"
 fi
+
+if gen "$TABLE" "$LIST" && cp "$TMP/out/table.json" "$TMP/switched.json" && gen "$TMP/switched.json" "$LIST" 2>"$TMP/err" && cmp -s "$TMP/out/table.json" "$TMP/switched.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table: $(grep -m1 go-phase: "$TMP/err")"; fi
 
 # shellcheck disable=SC2016
 COMPARE='

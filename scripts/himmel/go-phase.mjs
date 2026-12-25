@@ -17,6 +17,15 @@ export function wrap(event, name, timeout, today) {
   return `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
 }
 
+const WRAPPED = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'$/;
+
+export function unwrap(text) {
+  return text.replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
+    const m = JSON.parse(s).match(WRAPPED);
+    return m ? JSON.stringify(m[1].replaceAll("'\\''", "'")) : s;
+  });
+}
+
 export function parseList(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
 }
@@ -26,7 +35,8 @@ export function checkTimeMs(name, limit) {
   return share * 1000 - 500;
 }
 
-export function build(text, registry, list, later = []) {
+export function build(source, registry, list, later = []) {
+  const text = unwrap(source);
   const settings = JSON.parse(text);
   const indexes = {};
   const wanted = new Set(list.map(([event, name]) => `${event} ${name}`));
