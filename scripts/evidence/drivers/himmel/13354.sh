@@ -61,7 +61,7 @@ broken() {
 
 inject "$sh" "$d/sh" 'CADENCE_USAGE_LANE=api fleet_launch_commit' before 'exit 9'
 broken "4. the launcher ends before the call" "$late" "no call is made"
-inject "$sh" "$d/sh" '  return 1' instead '  return 0'
+inject "$sh" "$d/sh" '  if stop_call; then _API_CALL_REAPED=1; fi' instead '  stop_call; _API_CALL_REAPED=1'
 broken "5. the launcher says a remaining process is gone" "$stop" "the attempt is released"
 IFS= read -r capped <<'SH'
 [ "$(find "$HIMMEL_FLEET_SLOTS" -maxdepth 1 -name 'claude-api:*' | wc -l)" -le 10 ] || refuse "own cap"
