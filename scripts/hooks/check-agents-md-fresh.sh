@@ -26,7 +26,40 @@ for file in AGENTS.md CLAUDE.md GEMINI.md; do
         exit 1
     fi
 done
+START='<!-- shared-rules:start -->'
+END='<!-- shared-rules:end -->'
+rule_lines() {
+    git show ":$1" | awk -v s="$START" -v e="$END" -v want="$2" '
+        $0 == s { starts++; inside = 1; next }
+        $0 == e { ends++; if (!inside) bad = 1; inside = 0; next }
+        !inside && /^## graphify$/ { graph = 1 }
+        (want == "shared" && inside) || (want == "own" && !inside && !graph) { print }
+        END { if (starts != 1 || ends != 1 || inside || bad) exit 3 }
+    '
+}
+claude_block=''
+for file in CLAUDE.md AGENTS.md; do
+    block=$(rule_lines "$file" shared) || { echo "$file needs one '$START' line and one '$END' line after it." >&2; exit 1; }
+    [ -n "$block" ] || { echo "The shared rules in $file are empty." >&2; exit 1; }
+    if [ "$file" = CLAUDE.md ]; then claude_block=$block; limit=850; else limit=1500; fi
+    if [ "$block" != "$claude_block" ]; then
+        echo "The shared rules differ. Make the block in CLAUDE.md and AGENTS.md one text. First difference:" >&2
+        diff <(printf '%s\n' "$claude_block") <(printf '%s\n' "$block") | awk '/^[<>]/ { print; exit }' >&2
+        exit 1
+    fi
+    own=$(rule_lines "$file" own | wc -c)
+    if [ "$own" -ge "$limit" ]; then
+        echo "$file has $((own)) bytes outside the shared block (limit $limit). A rule for every program goes inside it." >&2
+        exit 1
+    fi
+done
+if word=$(grep -Eo "\`Agent\`|\`fork\`|/pr-check|himmel-ops:|invoke_subagent|thought_level" <<< "$claude_block"); then
+    echo "The shared rules name something only one program has: ${word%%$'\n'*}. Move it outside the block." >&2
+    exit 1
+fi
+
 gemini_text=$(git show :GEMINI.md) || exit 2
+grep -q 'AGENTS\.md' <<< "$gemini_text" || { echo "GEMINI.md must send the reader to AGENTS.md." >&2; exit 1; }
 if grep -Eq '(^|[[:space:]])@[^[:space:]]+' <<< "$gemini_text"; then
     echo "Keep GEMINI.md additive. Remove the context import before staging." >&2
     exit 1
