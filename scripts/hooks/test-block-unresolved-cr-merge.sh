@@ -192,7 +192,7 @@ cp_crgate_deps() {
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
   mkdir -p "$1/../cr"
-  cp "$SCRIPT_DIR/../cr/critics.json" "$1/../cr/"
+  cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
 }
 
 pass=0; fail=0
