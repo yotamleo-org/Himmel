@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a fetched page is stored with its text and without its page state, style and script blocks; a page of only such blocks stays a retryable partial with a reason; a quoted code block is kept; a clip stored before is left byte for byte.
+# evidence: a fetched page is stored with its text and without its page state, style and script blocks and a docs site's data dump on its last line; a page of only such blocks stays a retryable partial with a reason; a quoted code block is kept; a clip stored before is left byte for byte.
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py::            md = strip_render_data(md)
 # not-shown: a live fetch by the reader service (https://jina.ai/reader) or the local headless browser: made-up reader answers stand in; the operator's vault and macOS
@@ -27,6 +27,8 @@ cat >"$w/data.md" <<'EOF'
 <script>
 (function(){var a = 1; boot(a);})();
 </script>
+
+{"docsConfig":{"name":"Made up"},"deployment":"d1"}{"page":{"slug":"/en/made-up"}}
 EOF
 { cat "$w/text.md"; echo; cat "$w/data.md"; } >"$w/pages/tail.md"
 cp "$w/data.md" "$w/pages/only.md"
