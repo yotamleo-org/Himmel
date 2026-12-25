@@ -1085,7 +1085,12 @@ cp "$HERE/../ci/ci-trust-paths-core.txt" "$fx/scripts/ci/" || exit 1
 cat > "$tmp/defer-bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-    'pr list') case "$*" in *'--json title'*) echo '[ACME-11392] replay';; *) echo 6158;; esac ;;
+    'pr list')
+        [ "${STUB_PR:-open}" != none ] || exit 0
+        case "$*" in
+            *'--json title'*) [ "${STUB_PR:-open}" != no-title ] || exit 1; echo "${STUB_TITLE:-[ACME-11392] replay}" ;;
+            *) echo 6158 ;;
+        esac ;;
     'repo view') echo 'example/replay main' ;;
     'api repos/example/replay/contents/scripts/ci/ci-trust-paths.txt?ref=main') cat "$CORE_TRUST" ;;
     'api repos/example/replay/pulls/6158') printf '%s|1\n' "$PR_HEAD" ;;
@@ -1152,6 +1157,73 @@ assert_eq "$(cksum < "$ledger")" "$before" "11121 the refusal writes nothing to 
 assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" kept "11121 the refusal keeps the marker"
 assert_eq "$(cat "$tmp/jira-notes")" "" "11121 the refusal posts no note"
 rm -f "$git_dir/cr-pending/rr-earlier"
+cp "$ledger" "$tmp/ledger.earlier"
+own_case() {
+    own_b="$1"
+    git -C "$repo" checkout -qB "$own_b" "$head_b" || fail "own-key fixture branch $own_b"
+    mkdir -p "$git_dir/cr-review-rounds/${own_b%/*}" "$git_dir/cr-pending/${own_b%/*}"
+    printf '4\n' > "$git_dir/cr-review-rounds/$own_b.round"
+    touch "$git_dir/cr-pending/$own_b"
+    : > "$ledger"
+    real_row "$own_b" "$head_b" own-sug ""
+    before="$(cksum < "$ledger")"
+}
+own_defer() {
+    out="$(cd "$repo" && PATH="$tmp/defer-bin:$fixture_path" GH="$tmp/defer-bin/gh" GH_CMD="$tmp/defer-bin/gh" \
+        CORE_TRUST="$fx/scripts/ci/ci-trust-paths-core.txt" PR_HEAD="$head_b" JIRA_LOG="$tmp/jira-notes" \
+        TRACKER=jira JIRA_PROJECT_KEY=HIMMEL CR_DEFER_TO="${OWN_ENV:-}" \
+        bash "$RR" defer --branch "$own_b" --head "$head_b" "$@" 2>&1)"; rc=$?
+}
+own_refused() {
+    assert_eq "$rc" 6 "11893 $1: exit 6 ($out)"
+    assert_has "$out" "own ticket" "11893 $1: the refusal names the own-ticket rule"
+    assert_has "$out" "neither --defer-to nor CR_DEFER_TO" "11893 $1: the refusal names the rerun"
+    assert_eq "$(cksum < "$ledger")" "$before" "11893 $1: the ledger is unchanged"
+    assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" kept "11893 $1: the marker is kept"
+}
+own_case fix/acme-7001-late
+STUB_PR=none own_defer --defer-to ACME-7001
+own_refused "own key from the branch name, no open PR"
+own_case fix/acme-7001-late
+STUB_PR=no-title own_defer --defer-to ACME-7001
+own_refused "own key from the branch name, title unreadable"
+own_case fix/acme-7001-late
+OWN_ENV=ACME-7001 STUB_PR=none own_defer
+own_refused "own key in CR_DEFER_TO"
+own_case fix/acme-7001-late
+own_defer --defer-to ACME-7001
+own_refused "branch key while the title names another ticket"
+own_case fix/acme-7001-late
+own_defer --defer-to ACME-11392
+own_refused "title key while the branch names another ticket"
+STUB_PR=none own_defer
+assert_eq "$rc" 0 "11893 the rerun with neither set closes ($out)"
+amend="$(grep '"kind":"amend"' "$ledger")"
+assert_has "$amend" '"verdict":"deferred","fu_class":"polish"' "11893 the rerun records polish"
+assert_lacks "$amend" 'deferred_to' "11893 the rerun names no ticket"
+assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" "" "11893 the rerun clears the marker"
+own_case fix/other-late
+own_defer --defer-to ACME-011392
+own_refused "title key with a leading zero"
+own_case fix/other-late
+STUB_TITLE='UTF-8 names [ACME-11392]' own_defer --defer-to ACME-11392
+own_refused "title key behind another word and number"
+for own_pair in pr-7570-acme-7001:ACME-7001 acme-7001-late:ACME-07001 acme-07001-late:ACME-7001 \
+    acme-7000-acme-7001:ACME-7000 acme-7000-acme-7001:ACME-7001; do
+    own_case "fix/${own_pair%:*}"
+    STUB_PR=none own_defer --defer-to "${own_pair#*:}"
+    own_refused "${own_pair#*:} on ${own_pair%:*}"
+done
+for own_other in ACME-9001 ACME-700 ACME-70011 ACME-7570; do
+    own_case fix/pr-7570-acme-7001
+    STUB_PR=none own_defer --defer-to "$own_other"
+    assert_eq "$rc" 0 "11893 control: a defer to $own_other is taken ($out)"
+    assert_has "$(grep '"kind":"amend"' "$ledger")" "\"deferred_to\":\"$own_other\"" "11893 control: the row names $own_other"
+    assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" "" "11893 control: $own_other clears the marker"
+done
+git -C "$repo" checkout -q rr-earlier || exit 1
+cp "$tmp/ledger.earlier" "$ledger"
+before="$(cksum < "$ledger")"
 : > "$tmp/jira-notes"
 touch "$git_dir/cr-pending/rr-earlier"
 defer_earlier

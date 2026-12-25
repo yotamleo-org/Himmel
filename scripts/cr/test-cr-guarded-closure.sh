@@ -49,7 +49,7 @@ PATH_RE='(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|[)}])?/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]
 CMD_RE='(^|[;&|(]|\$\(|(then|do|else)[[:space:]])[[:space:]]*"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.(sh|py|ts|mjs|cjs|js)'
 ASSIGN_RE='[A-Za-z_][A-Za-z0-9_]*=|:-'
 raw_edges() {
-  local f="$1" dir raw tail target cand
+  local f="$1" dir raw tail target cand sibling
   dir="$(dirname "$f")"
   {
     grep -E '(^|[;&|({[:space:]])(\.|source|bash|sh|node|bun|tsx|deno|python|python3|pwsh|exec)[[:space:]]' "$ROOT/$f" 2>/dev/null \
@@ -72,7 +72,12 @@ raw_edges() {
       /scripts/*|scripts/*) target="$(normalize "${tail#/}")" ;;
       *) target="$(normalize "$dir/${tail#/}")" ;;
     esac
-    for cand in "$target" "$target.ts" "$target.js" "$target.mjs" "$target.cjs" "$target/index.js"; do
+    case "$target" in
+      *.js) sibling="${target%.js}.ts" ;;
+      *.mjs) sibling="${target%.mjs}.ts" ;;
+      *) sibling="$target" ;;
+    esac
+    for cand in "$target" "$sibling" "$target.ts" "$target.js" "$target.mjs" "$target.cjs" "$target/index.js"; do
       [ -f "$ROOT/$cand" ] && { printf '%s\n' "$cand"; break; }
     done
   done
@@ -195,6 +200,15 @@ done
 n_specs="$(printf '%s\n' "$pathspec_block" | grep -oE "':\\(top\\)[^']+'" | grep -c .)"
 n_guarded="$(printf '%s\n' "$cr_guarded" | tr ' ' '\n' | grep -c .)"
 check "$n_specs" "$n_guarded" "cr_pathspecs has exactly one :(top) include per cr_guarded entry"
+js_missing=""
+js_beside=""
+for g in $cr_guarded; do
+  case "$g" in scripts/jira/src/*.ts) ;; *) continue ;; esac
+  case " $cr_guarded " in *" ${g%.ts}.js "*) ;; *) js_missing="$js_missing $g" ;; esac
+  [ ! -e "$ROOT/${g%.ts}.js" ] || js_beside="$js_beside ${g%.ts}.js"
+done
+check "$js_missing" "" "every guarded .ts file of the engine has its .js name in cr_guarded, which would load in its place"
+check "$js_beside" "" "no guarded .ts file of the engine has a .js file beside it, which would load in its place"
 
 fx="$(mktemp -d "${TMPDIR:-/tmp}/cr-closure.XXXXXX")" || exit 1
 mkdir -p "$fx/scripts/cr" "$fx/scripts/lib" "$fx/tools"
@@ -234,6 +248,18 @@ printf 'const { f } = await import("./dyn");\n' > "$fx/scripts/telegram/importer
 got="$(ROOT="$fx" edges scripts/lib/runner.sh | tr '\n' ' ')"
 check "$got" "scripts/telegram/r1.ts scripts/telegram/r2.ts scripts/telegram/r3.ts scripts/telegram/r4.ts scripts/telegram/r5.ts scripts/telegram/r6.ts " "edges() sees bun/tsx/deno/python/pwsh runners and a direct .ts call"
 check "$(ROOT="$fx" edges scripts/telegram/importer.ts)" "scripts/telegram/dyn.ts" "edges() sees a dynamic import()"
+mkdir -p "$fx/scripts/jira/src/release" "$fx/scripts/jira/src/commands"
+for n in release/one.ts release/two.ts release/both.ts release/both.js commands/three.ts commands/index.ts; do : > "$fx/scripts/jira/src/$n"; done
+sibling_edges() {
+  printf '%s\n' "$1" > "$fx/scripts/jira/src/release/importer.ts"
+  ROOT="$fx" edges scripts/jira/src/release/importer.ts
+}
+check "$(sibling_edges "import { a } from './one.js';")" "scripts/jira/src/release/one.ts" "edges() reads a .js import as the .ts file beside it when the .js file is missing"
+check "$(sibling_edges "const { b } = await import('./two.mjs');")" "scripts/jira/src/release/two.ts" "edges() reads a .mjs import as the .ts file beside it when the .mjs file is missing"
+check "$(sibling_edges "import { c } from './both.js';")" "scripts/jira/src/release/both.js" "edges() keeps the literal .js file when both exist"
+check "$(sibling_edges "import { d } from '../commands/three.js';")" "scripts/jira/src/commands/three.ts" "edges() reads a .js import through another folder as its .ts file"
+check "$(sibling_edges "import { e } from '../commands/index.js';")" "scripts/jira/src/commands/index.ts" "edges() reads a folder's index.js import as its index.ts"
+check "$(sibling_edges "import { f } from './gone.js';")" "" "edges() reports nothing when neither the .js nor the .ts file exists"
 check "$(edges scripts/telegram/chief-route.ts | grep -cxF scripts/jira/src/release/pinned.ts)" "1" "chief-route directly imports pinned.ts once"
 check "$(edges scripts/jira/src/release/pinned.ts)" "" "pinned.ts has no project dependencies"
 : > "$fx/scripts/lib/locked.sh"; chmod 000 "$fx/scripts/lib/locked.sh"
