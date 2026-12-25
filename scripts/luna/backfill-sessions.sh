@@ -1745,6 +1745,10 @@ CNT_REHEAL_INERT=0
 CNT_REHEAL_SKIP=0
 CNT_RECRYS=0
 CNT_RECRYS_SKIP=0
+CNT_INDEX_MISS=0
+CNT_FOLDER_WALKS=0
+TRANSCRIPT_INDEX="$TMP_VAULTSETS_DIR/transcripts"
+TRANSCRIPT_PATH=""
 
 _note_fm() {
     awk -v key="$1" '
@@ -1766,12 +1770,29 @@ _is_husk_note() {
     return 0
 }
 
+_build_transcript_index() {
+    local d f name
+    CNT_FOLDER_WALKS=$((CNT_FOLDER_WALKS + 1))
+    for d in "$PROJECTS_DIR"/*/; do
+        for f in "$d"*.jsonl; do
+            [ -f "$f" ] || continue
+            name="${f##*/}"
+            printf '%s\t%s\n' "${name%.jsonl}" "$f"
+        done
+    done > "$TRANSCRIPT_INDEX"
+}
+
 _find_transcript() {
     local sid="$1" d cand
+    TRANSCRIPT_PATH=""
     [ -n "$sid" ] || return 1
+    cand="$(_SID="$sid" LC_ALL=C awk -F '\t' '($1 "") == (ENVIRON["_SID"] "") { print substr($0, length($1) + 2); exit }' "$TRANSCRIPT_INDEX" 2>/dev/null)"
+    [ -n "$cand" ] && [ -f "$cand" ] && { TRANSCRIPT_PATH="$cand"; return 0; }
+    CNT_INDEX_MISS=$((CNT_INDEX_MISS + 1))
+    CNT_FOLDER_WALKS=$((CNT_FOLDER_WALKS + 1))
     for d in "$PROJECTS_DIR"/*/; do
         cand="${d}${sid}.jsonl"
-        [ -f "$cand" ] && { printf '%s' "$cand"; return 0; }
+        [ -f "$cand" ] && { TRANSCRIPT_PATH="$cand"; return 0; }
     done
     return 1
 }
@@ -1868,7 +1889,8 @@ _reheal_one() {
 
     local sid jl
     sid="$(_note_fm session_id "$note")"
-    jl="$(_find_transcript "$sid")"
+    _find_transcript "$sid" || true
+    jl="$TRANSCRIPT_PATH"
     if [ -z "$jl" ]; then
         CNT_REHEAL_INERT=$((CNT_REHEAL_INERT + 1))
         return 0
@@ -1910,7 +1932,8 @@ _recrystallize_one() {
     fi
     local sid jl
     sid="$(_note_fm session_id "$note")"
-    jl="$(_find_transcript "$sid")"
+    _find_transcript "$sid" || true
+    jl="$TRANSCRIPT_PATH"
     if [ -z "$jl" ]; then
         CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         return 0
@@ -1994,6 +2017,9 @@ _run_reheal() {
     total="$(awk 'END{print NR}' "$TMP_JSONL_LIST" 2>/dev/null)"
     [ -n "$total" ] || total=0
 
+    _build_transcript_index
+    [ "$PROGRESS_EVERY" -gt 0 ] && printf '%s: scanned 0/%d\n' "$mode" "$total" >&2
+
     while IFS= read -r note; do
         [ -n "$note" ] || continue
         scanned=$((scanned + 1))
@@ -2012,6 +2038,8 @@ _run_reheal() {
             fi
         fi
     done < "$TMP_JSONL_LIST"
+
+    printf '%s: folder-walks=%d index-miss=%d\n' "$mode" "$CNT_FOLDER_WALKS" "$CNT_INDEX_MISS" >&2
 
     if [ "$mode" = "recrystallize" ]; then
         printf 'recrystallize: crystallized=%d skipped=%d' "$CNT_RECRYS" "$CNT_RECRYS_SKIP"
