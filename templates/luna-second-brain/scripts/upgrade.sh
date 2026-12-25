@@ -939,16 +939,23 @@ process() {
         if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
             continue
         fi
-        if [ -L "$dst" ] || [ ! -f "$dst" ]; then
+        if retired_has_symlink_component "$rel" || [ -L "$dst" ] || [ ! -f "$dst" ]; then
             plan_row REPORT "$rel" " (retired Windows script is not a regular file — kept)"
             n_report=$((n_report+1))
-        elif retired_matches_shipped "$rel" "$dst"; then
-            plan_row REMOVE "$rel" " (retired Windows script)"
-            n_remove=$((n_remove+1))
-            [ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
         else
-            plan_row REPORT "$rel" " (retired Windows script has local edits — kept)"
-            n_report=$((n_report+1))
+            retired_rc=0
+            retired_matches_shipped "$rel" "$dst" || retired_rc=$?
+            if [ "$retired_rc" -eq 0 ]; then
+                plan_row REMOVE "$rel" " (retired Windows script)"
+                n_remove=$((n_remove+1))
+                [ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
+            elif [ "$retired_rc" -eq 2 ]; then
+                plan_row REPORT "$rel" " (retired Windows script is unreadable — kept)"
+                n_report=$((n_report+1))
+            else
+                plan_row REPORT "$rel" " (retired Windows script has local edits — kept)"
+                n_report=$((n_report+1))
+            fi
         fi
     done
 
@@ -971,6 +978,19 @@ RETIRED_PS1_FILES=(
     "scripts/Test-SalusOverlay.ps1"
     "scripts/lib/Salus-Overlay.ps1"
 )
+
+retired_has_symlink_component() {
+    local rel="$1" cur="$VAULT_DIR" part rest="$1"
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            */*) part="${rest%%/*}"; rest="${rest#*/}" ;;
+            *)   part="$rest"; rest="" ;;
+        esac
+        cur="$cur/$part"
+        [ -L "$cur" ] && return 0
+    done
+    return 1
+}
 
 retired_matches_shipped() {
     local rel="$1" dst="$2"
@@ -1047,7 +1067,7 @@ try:
     with open(dst, "rb") as fh:
         raw = fh.read()
 except OSError:
-    sys.exit(1)
+    sys.exit(2)
 h_raw = hashlib.sha256(raw).hexdigest()
 h_lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
 sys.exit(0 if (h_raw in allowed or h_lf in allowed) else 1)
@@ -1056,18 +1076,46 @@ PY
 
 remove_retired_file() {
     local rel="$1" dst="$2"
-    if git -C "$VAULT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-        && git -C "$VAULT_DIR" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
-        if git -C "$VAULT_DIR" rm -q -- "$rel" 2>/dev/null; then
-            return 0
-        fi
-        echo "  WARN: could not remove tracked retired file $rel (left as-is)" >&2
+    if retired_has_symlink_component "$rel" || [ -L "$dst" ] || [ ! -f "$dst" ]; then
+        echo "  WARN: retired file $rel is not a regular in-vault file (left as-is)" >&2
         return 1
     fi
-    if rm -f -- "$dst" 2>/dev/null && [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
-        return 0
+    if git -C "$VAULT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        local ls_out ls_rc=0
+        ls_out="$(git -C "$VAULT_DIR" ls-files -- "$rel" 2>/dev/null)" || ls_rc=$?
+        if [ "$ls_rc" -ne 0 ]; then
+            echo "  WARN: could not read git index for retired file $rel (left as-is)" >&2
+            return 1
+        fi
+        if [ -n "$ls_out" ]; then
+            if ! retired_matches_shipped "$rel" "$dst"; then
+                echo "  WARN: retired file $rel changed before removal (left as-is)" >&2
+                return 1
+            fi
+            if git -C "$VAULT_DIR" rm -q -- "$rel" 2>/dev/null; then
+                return 0
+            fi
+            echo "  WARN: could not remove tracked retired file $rel (left as-is)" >&2
+            return 1
+        fi
     fi
-    echo "  WARN: could not remove retired file $rel (left as-is)" >&2
+    local staged="$dst.retired-removing.$$"
+    if ! mv -- "$dst" "$staged" 2>/dev/null; then
+        echo "  WARN: could not stage untracked retired file $rel for removal (left as-is)" >&2
+        return 1
+    fi
+    if retired_matches_shipped "$rel" "$staged"; then
+        if rm -f -- "$staged" 2>/dev/null && [ ! -e "$staged" ] && [ ! -L "$staged" ]; then
+            return 0
+        fi
+        echo "  WARN: could not remove staged retired file $rel (left at $staged)" >&2
+        return 1
+    fi
+    if [ ! -e "$dst" ] && [ ! -L "$dst" ] && mv -- "$staged" "$dst" 2>/dev/null; then
+        echo "  WARN: retired file $rel changed before removal (restored as-is)" >&2
+    else
+        echo "  WARN: retired file $rel changed before removal (saved at $staged)" >&2
+    fi
     return 1
 }
 

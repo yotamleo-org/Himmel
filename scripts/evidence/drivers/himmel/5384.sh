@@ -9,6 +9,7 @@ doc="$PWD/docs/luna/end-session-wiki.md"
 [ -f "$upgrade" ] || { echo "setup: upgrade.sh is absent"; exit 2; }
 [ -f "$doc" ] || { echo "setup: end-session-wiki.md is absent"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || { echo "setup: sha256sum is absent"; exit 2; }
 git -C "$PWD" cat-file -e cf569dc176:templates/luna-second-brain/scripts/upgrade.ps1 2>/dev/null || { echo "setup: historical ps1 commit unreachable"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-5384.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -27,7 +28,9 @@ printf '{"version":"0.9.0"}\n' > "$v/.vault-template.json"
 git -C "$PWD" show cf569dc176:templates/luna-second-brain/scripts/upgrade.ps1 > "$v/scripts/upgrade.ps1" || { echo "setup: cannot extract upgrade.ps1"; exit 2; }
 git -C "$PWD" show cf569dc176:templates/luna-second-brain/scripts/setup.ps1 > "$v/scripts/setup.ps1" || { echo "setup: cannot extract setup.ps1"; exit 2; }
 printf '\n# local modification\n' >> "$v/scripts/setup.ps1"
-edited_sha="$(sha256sum "$v/scripts/setup.ps1" | cut -d' ' -f1)"
+edited_sha="$(sha256sum "$v/scripts/setup.ps1")" || { echo "setup: sha256sum failed"; exit 2; }
+edited_sha="${edited_sha%% *}"
+[ -n "$edited_sha" ] || { echo "setup: empty sha256"; exit 2; }
 
 git init -q "$v" || { echo "setup: git init failed"; exit 2; }
 { git -C "$v" add -A && git -C "$v" commit -qm seed; } || { echo "setup: git commit failed"; exit 2; }
@@ -39,8 +42,11 @@ echo "== 1. upgrade vault with unmodified and modified retired .ps1 scripts"
 bash "$upgrade" --template-dir "$t" --vault-dir "$v" --yes >"$w/out" 2>&1; rc=$?
 check upgrade-rc 0 "$rc"
 check unmodified-removed yes "$([ ! -e "$v/scripts/upgrade.ps1" ] && echo yes || echo no)"
-check unmodified-untracked "" "$(git -C "$v" ls-files 'scripts/upgrade.ps1')"
-check modified-kept "$edited_sha" "$(sha256sum "$v/scripts/setup.ps1" | cut -d' ' -f1)"
+ls_rc=0; ls_out="$(git -C "$v" ls-files 'scripts/upgrade.ps1')" || ls_rc=$?
+check unmodified-untracked "0|" "$ls_rc|$ls_out"
+after_rc=0; after_sha="$(sha256sum "$v/scripts/setup.ps1")" || after_rc=$?
+after_sha="${after_sha%% *}"
+check modified-kept "0|$edited_sha" "$after_rc|$after_sha"
 check modified-named yes "$(grep -q 'scripts/setup.ps1.*local edits' "$w/out" && echo yes || echo no)"
 
 echo "== 2. Luna guide marks obsidian-vault MCP search as optional"
