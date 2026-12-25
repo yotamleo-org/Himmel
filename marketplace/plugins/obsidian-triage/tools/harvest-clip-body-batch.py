@@ -55,6 +55,7 @@ Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 import argparse
 import contextlib
 import fcntl
+import glob
 import hashlib
 import itertools
 import json
@@ -2312,28 +2313,14 @@ def _free_name(clip: Path) -> Path:
     return Path(name)
 
 
-def _place(src: Path, dst: Path) -> None:
-    """Give `dst` the content of `src` without ever writing over a file."""
+def _linkable(clip: Path) -> None:
+    probe = _free_name(clip)
+    probe.unlink()
     try:
-        os.link(src, dst)
-        return
-    except FileExistsError:
-        raise
-    except OSError:
-        pass
-    data, mode = src.read_bytes(), stat.S_IMODE(src.stat().st_mode)
-    _create(dst, data)
-    os.chmod(dst, mode)
-
-
-def _create(dst: Path, data: bytes) -> None:
-    out = open(dst, "xb")
-    try:
-        with out:
-            out.write(data)
-    except BaseException:
-        dst.unlink(missing_ok=True)
-        raise
+        os.link(clip, probe)
+    except OSError as e:
+        raise OSError(f"this folder cannot hold hard links, so the note cannot be replaced safely ({e})") from e
+    probe.unlink()
 
 
 def _put_by(aside: Path, keep: Path) -> Path:
@@ -2350,6 +2337,7 @@ def _put_by(aside: Path, keep: Path) -> Path:
 def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Path:
     """Write `new_text` over `clip` only if it still holds `expect`. Returns
     where the replaced file went."""
+    _linkable(clip)
     staged, aside = _free_name(clip), None
     try:
         aside = _free_name(clip)
@@ -2363,12 +2351,12 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
         raise
     try:
         taken = aside.read_bytes()
-        _place(staged if taken == expect else aside, clip)
+        os.link(staged if taken == expect else aside, clip)
     except FileExistsError:
         raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
     except BaseException:
         try:
-            _place(aside, clip)
+            os.link(aside, clip)
             if clip.samefile(aside):
                 aside.unlink()
         except OSError:
@@ -2438,9 +2426,12 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
                 backup = run_dir / "files" / rel
                 backup.parent.mkdir(parents=True, exist_ok=True)
                 _atomic_write(backup, text)
-                notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8"))})
+                notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8")),
+                              "mode": stat.S_IMODE(clip.stat().st_mode)})
                 _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
                 held = _replace_keeping(clip, data, new_text, run_dir / "replaced" / rel)
+                notes[-1]["done"] = True
+                _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
                 if held.parent == clip.parent:
                     print(f"NOTE {rel} -- the replaced file stays beside the note as {held.name}")
         except ClipKept as e:
@@ -2488,11 +2479,21 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         try:
             original = (run_dir / "files" / note["path"]).read_bytes()
             if not clip.exists() and _sha(original) == note["before"]:
+                lost = [p for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*") if p.read_bytes() == original]
+                if note.get("done") or not lost:
+                    print(f"SKIP {note['path']} -- deleted or moved since that run; its original is in {run_dir / 'files' / note['path']}")
+                    left += 1
+                    continue
                 if dry_run:
                     print(f"WOULD BACK {note['path']} (missing)")
                     continue
-                clip.parent.mkdir(parents=True, exist_ok=True)
-                _create(clip, original)
+                staged = _free_name(clip)
+                try:
+                    staged.write_bytes(original)
+                    os.chmod(staged, note.get("mode", 0o600))
+                    os.link(staged, clip)
+                finally:
+                    staged.unlink(missing_ok=True)
                 restored += 1
                 print(f"BACK {note['path']} (it was missing)")
                 continue
@@ -2507,8 +2508,10 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                 print(f"WOULD BACK {note['path']}")
                 continue
             with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                _replace_keeping(clip, current, original.decode("utf-8"),
-                                 run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
+                held = _replace_keeping(clip, current, original.decode("utf-8"),
+                                        run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
+                if held.parent == clip.parent:
+                    print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1

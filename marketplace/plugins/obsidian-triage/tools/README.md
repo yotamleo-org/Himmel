@@ -27,7 +27,9 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   text holds such data and writes nothing; `--apply` cuts it, saving each original
   under `$LUNA_STATE_DIR/clip-backups/` (else `$XDG_STATE_HOME/luna/`, else
   `~/.local/state/luna/`) first, and `<vault> --restore <dir>` puts one run's
-  originals back unless a note changed since (`--dry-run` only lists them). The
+  originals back unless a note changed since (`--dry-run` only lists them); a note
+deleted or moved since stays gone. A note is replaced by hard link, so a folder
+that cannot hold hard links is left untouched and named. The
   fetched text ends at a `## Source` link to the clip's own address; a note without
   that is named and left alone. A save that collides with the write is kept in the
   note or in a `.kept-` file beside it, and the file is named. The replaced file

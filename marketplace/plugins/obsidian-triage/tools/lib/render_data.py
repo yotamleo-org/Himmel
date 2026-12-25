@@ -112,7 +112,7 @@ def _left_open(marks):
             if closed:
                 open_mark = ""
         elif "```" in line or "~~~" in line:
-            open_mark = "```" if "```" in line else "~~~"
+            open_mark = (re.search("`{3,}", line) or re.search("~{3,}", line))[0]
         elif "</pre" not in line:
             open_mark = "</pre"
         elif "<pre" not in line:
