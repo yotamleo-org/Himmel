@@ -19,7 +19,7 @@ const fail = (why: string) => { console.log(why); process.exit(1); };
 const start = Date.now();
 const out = redact(text, DEFAULT_REDACT_PATTERNS);
 const ms = Date.now() - start;
-console.log("in " + text.length + " characters, out " + out.length + ", " + ms + " ms");
+console.log("in " + text.length + " characters, out " + out.length);
 if (out.includes("madeupvalue123")) fail("the first value stayed");
 if (out.includes("crossingvalue456")) fail("the second value stayed");
 if (!out.includes("password=[REDACTED]")) fail("the output was not cleaned value by value");
