@@ -2,7 +2,7 @@
 # evidence: two halves recorded on one main commit still build into a bundle after main has moved on, and two halves that name different main commits are still refused.
 # verify: fix
 # mutate: scripts/evidence/compose.mjs::return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET]
-# not-shown: the recording itself, which needs the sandbox of https://github.com/containers/bubblewrap inside this one; the two halves are written by hand
+# not-shown: the recording itself, which needs the sandbox of https://github.com/containers/bubblewrap inside this one; the two halves are written by hand and stand-ins answer for the user and machine name
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -17,6 +17,13 @@ mkdir -p "$HOME" "$EVIDENCE_STATE_DIR" "$EVIDENCE_RUN_DIR" "$fx/scripts/handover
 for d in evidence lib guardrails; do cp -R "$src/scripts/$d" "$fx/scripts/$d" || fail "no tools"; done
 cp -R "$src/scripts/handover/chief-kit" "$fx/scripts/handover/" || fail "no tools"
 cp "$src/.gitleaks.toml" "$fx/" || fail "no tools"
+
+mkdir -p "$w/bin" || fail "no stand-ins"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in -un) echo zzrunner ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$w/bin/id"
+for c in hostname getent; do printf '#!/bin/sh\necho zzmachine\n' >"$w/bin/$c"; done
+chmod +x "$w"/bin/*
+export PATH="$w/bin:$PATH"
 
 g() { git -C "$fx" -c user.name=t -c user.email=t@t.invalid "$@"; }
 commit() { g add -A && g commit -q -m "$1" && g rev-parse HEAD; }
