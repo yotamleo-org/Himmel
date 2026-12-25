@@ -313,6 +313,10 @@ out=$(dir_row "2.0.0") || true
 assert_contains "plugins: folder-loaded plugin, stale install record, current folder -> current" "^ *plugins  *current  *1/1 installed" "$out"
 out=$(dir_row "1.5.0") || true
 assert_contains "plugins: folder-loaded plugin, older folder -> behind" "^ *plugins  *behind .*alpha(1\\.5\\.0->2\\.0\\.0)" "$out"
+printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha","version":"2.0.0"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+printf '{"name":"alpha"}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}') || true
+assert_contains "plugins: folder-loaded plugin, version only in the folder's marketplace entry -> current" "^ *plugins  *current  *1/1 installed" "$out"
 rm -rf "$TMP/mp" "$TMP/known_marketplaces.json"
 
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"

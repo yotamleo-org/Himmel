@@ -12,6 +12,7 @@ work="$(mktemp -d "${TMPDIR:?}/ev-11441.XXXXXX")" || fail "no temp folder" # pri
 trap 'rm -rf "$work"' EXIT
 
 clone="$work/checkout"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 git init -q --bare "$work/upstream.git"
 git init -q "$clone"
 git -C "$clone" config user.email t@t
