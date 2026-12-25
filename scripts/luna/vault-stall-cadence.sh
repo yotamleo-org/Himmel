@@ -784,7 +784,7 @@ cmd_arm() {
     runner="$RUNNER_DIR/vault-stall-cadence.sh"
     local pct='%' q="'" quoted
     quoted="'${runner//"$q"/"'\\''"}'"
-    entry="7,22,37,52 * * * *${quoted//"$pct"/\\%} # $TASK_NAME"
+    entry="7,22,37,52 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY vault-stall: would write $runner and install: $entry"
         return 0
