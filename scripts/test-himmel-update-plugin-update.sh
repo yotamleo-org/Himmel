@@ -571,7 +571,7 @@ reg="$HOME/.claude/plugins/installed_plugins.json"
 apply() {
     local f="$STUB_DIR/move/$1" v s
     [ -f "$f" ] || return 0
-    read -r v s < "$f"
+    read -r v s < "$f" # read-sink-ok: a log the test itself wrote
     jq --arg k "$1" --arg v "$v" --arg s "$s" '.plugins[$k] |= map(if .scope == "user" then
         (if $v != "-" then .version = $v else . end) | (if $s != "-" then .gitCommitSha = $s else . end) else . end)' "$reg" > "$reg.new" && mv "$reg.new" "$reg"
 }
@@ -639,13 +639,13 @@ assert_contains "(b) check mode lists the sha-behind plugin" "      shab@himmel"
 assert_not_contains "(b) check mode lists no current plugin" "      s1@himmel\|      v1@extmp\|      r1@extmp\|      cook@himmel" "$out_a"
 out_a="$(wrun)"
 n_a="$(wcalls)"
-if [ "$n_a" = 2 ]; then assert_pass "(a) 32 current plus 2 behind: exactly 2 plugin update calls"; else assert_fail "(a) expected 2 plugin update calls, got $n_a — log: $(cat "$W_LOG")"; fi
-assert_not_contains "(c) a cook-shaped entry (hex-prefix version, no gitCommitSha) is current" "plugin update cook@himmel" "$(cat "$W_LOG")"
+if [ "$n_a" = 2 ]; then assert_pass "(a) 32 current plus 2 behind: exactly 2 plugin update calls"; else assert_fail "(a) expected 2 plugin update calls, got $n_a — log: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
+assert_not_contains "(c) a cook-shaped entry (hex-prefix version, no gitCommitSha) is current" "plugin update cook@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(a) one summary line counts the outcome" "32 current, 2 updated, 0 still behind, 0 failed" "$out_a"
 : > "$W_LOG"
 rm -rf "$W_HOME/inst/s1"
 wrun >/dev/null
-assert_contains "(d) a missing installPath makes a current plugin due" "plugin update s1@himmel" "$(cat "$W_LOG")"
+assert_contains "(d) a missing installPath makes a current plugin due" "plugin update s1@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 e, e2) a ref plugin is called only when its recorded pin differs; an ahead plugin is never called"
 wnew e
@@ -658,12 +658,12 @@ printf '{"version":2,"plugins":{"refp@himmel":[{"scope":"user","version":"1.0.0"
 mkdir -p "$(dirname "$W_TSV")"
 printf 'refp@himmel\tv1.1.0\t%s\tok\n' "$(date +%s)" > "$W_TSV"
 wrun >/dev/null
-assert_not_contains "(e) a ref plugin whose row pin equals the ref is skipped" "plugin update refp@himmel" "$(cat "$W_LOG")"
-assert_not_contains "(e2) a want plugin ahead of the offered version is never called" "plugin update aheadp@himmel" "$(cat "$W_LOG")"
-assert_not_contains "(e2) and never reinstalled" "install aheadp@himmel" "$(cat "$W_LOG")"
+assert_not_contains "(e) a ref plugin whose row pin equals the ref is skipped" "plugin update refp@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(e2) a want plugin ahead of the offered version is never called" "plugin update aheadp@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(e2) and never reinstalled" "install aheadp@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 printf 'refp@himmel\tv1.0.0\t%s\tok\n' "$(date +%s)" > "$W_TSV"
 wrun >/dev/null
-assert_contains "(e) a ref plugin whose row pin differs is called" "plugin update refp@himmel" "$(cat "$W_LOG")"
+assert_contains "(e) a ref plugin whose row pin differs is called" "plugin update refp@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 f, g, h, j) unknown and project-only plugins follow their row; --refresh-external forces; check writes nothing"
 wnew g
@@ -673,12 +673,12 @@ printf '{"version":2,"plugins":{"ponytail@ponytail":[{"scope":"user","version":"
 wrun --check >/dev/null
 if [ ! -e "$W_TSV" ]; then assert_pass "(j) check mode writes no state file"; else assert_fail "(j) check mode wrote $W_TSV"; fi
 wrun >/dev/null
-assert_contains "(f) an unknown plugin is called with no row" "plugin update ponytail@ponytail" "$(cat "$W_LOG")"
-assert_contains "(f) a project-only plugin is called with no row" "plugin update coderabbit@claude-plugins-official" "$(cat "$W_LOG")"
+assert_contains "(f) an unknown plugin is called with no row" "plugin update ponytail@ponytail" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(f) a project-only plugin is called with no row" "plugin update coderabbit@claude-plugins-official" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(g) the outcome is recorded ok" "ok|" "$(wrow ponytail@ponytail)"
 : > "$W_LOG"
 out_g="$(wrun)"
-if [ "$(wcalls)" = 0 ]; then assert_pass "(g) a fresh row means no call"; else assert_fail "(g) fresh rows were called again: $(cat "$W_LOG")"; fi
+if [ "$(wcalls)" = 0 ]; then assert_pass "(g) a fresh row means no call"; else assert_fail "(g) fresh rows were called again: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 assert_contains "(g) the deferral is counted" "2 deferred (TTL)" "$out_g"
 wrun --refresh-external >/dev/null
 if [ "$(wcalls)" = 2 ]; then assert_pass "(h) --refresh-external forces both"; else assert_fail "(h) --refresh-external made $(wcalls) calls"; fi
@@ -697,13 +697,13 @@ assert_contains "(i) the failing item's row is failed" "failed|" "$(wrow bad@x)"
 assert_contains "(i) the other item's row is ok" "ok|" "$(wrow good@x)"
 : > "$W_LOG"
 out_i="$(wrun)"
-if [ "$(wcalls)" = 0 ]; then assert_pass "(i) within the TTL nothing is called"; else assert_fail "(i) calls within the TTL: $(cat "$W_LOG")"; fi
+if [ "$(wcalls)" = 0 ]; then assert_pass "(i) within the TTL nothing is called"; else assert_fail "(i) calls within the TTL: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 assert_contains "(i) the failure is printed every run" "bad@x: last attempt failed" "$out_i"
 wage bad@x 25
 rm -f "$W/stub/fail/bad@x"
 wrun >/dev/null
-assert_contains "(i) after the TTL the failed item is retried" "plugin update bad@x" "$(cat "$W_LOG")"
-assert_not_contains "(i) and only it" "plugin update good@x" "$(cat "$W_LOG")"
+assert_contains "(i) after the TTL the failed item is retried" "plugin update bad@x" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(i) and only it" "plugin update good@x" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 l, m) a call that moves nothing is still behind after one reinstall; one that moves is updated"
 wnew l
@@ -715,14 +715,14 @@ printf '1.0.0 %s\n' "$SHA_B" > "$W/stub/move/mover@himmel"
 out_l="$(wrun)"
 assert_contains "(l) the unmoved plugin is reported still behind" "still behind" "$out_l"
 assert_contains "(l) with its installed and offered values" "hall@himmel" "$(printf '%s\n' "$out_l" | grep 'still behind')"
-assert_contains "(l) one reinstall pair" "uninstall --keep-data hall@himmel" "$(cat "$W_LOG")"
-assert_contains "(l) its install half" "plugin install hall@himmel" "$(cat "$W_LOG")"
+assert_contains "(l) one reinstall pair" "uninstall --keep-data hall@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(l) its install half" "plugin install hall@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(l) the row is stale" "stale|" "$(wrow hall@himmel)"
 assert_contains "(m) the mover is counted updated with one call" "1 updated, 1 still behind" "$out_l"
-if [ "$(grep -c '^plugin update mover@himmel' "$W_LOG")" = 1 ] && ! grep -q 'install mover@himmel' "$W_LOG"; then assert_pass "(m) the mover took one call and no reinstall"; else assert_fail "(m) mover calls: $(cat "$W_LOG")"; fi
+if [ "$(grep -c '^plugin update mover@himmel' "$W_LOG")" = 1 ] && ! grep -q 'install mover@himmel' "$W_LOG"; then assert_pass "(m) the mover took one call and no reinstall"; else assert_fail "(m) mover calls: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 : > "$W_LOG"
 wrun >/dev/null
-assert_not_contains "(l) no call on the next run within the TTL" "hall@himmel" "$(cat "$W_LOG")"
+assert_not_contains "(l) no call on the next run within the TTL" "hall@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 m1, m3, m2) known ref bump, first-sight ref, unknown outcome"
 wnew m
@@ -734,7 +734,7 @@ mkdir -p "$(dirname "$W_TSV")"
 printf 'bump@himmel\tv1.0.0\t%s\tok\n' "$(( $(date +%s) - 90000 ))" > "$W_TSV"
 printf '1.1.0 -\n' > "$W/stub/move/unk@zz"
 out_m="$(wrun)"
-assert_contains "(m1) a known ref bump that does not move is reinstalled once" "uninstall --keep-data bump@himmel" "$(cat "$W_LOG")"
+assert_contains "(m1) a known ref bump that does not move is reinstalled once" "uninstall --keep-data bump@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(m1) and reported still behind" "bump@himmel" "$(printf '%s\n' "$out_m" | grep 'still behind')"
 assert_contains "(m1) the row keeps the old pin" "stale|v1.0.0" "$(wrow bump@himmel)"
 assert_not_contains "(m3) a first-sight ref gets no reinstall" "uiux@himmel" "$(grep 'install' "$W_LOG" | grep -v '^plugin update' || true)"
@@ -749,7 +749,7 @@ printf '{"name":"extmp","plugins":[{"name":"proj","version":"2.0.0","source":"./
 printf '{"enabledPlugins":{"proj@extmp":true}}\n' > "$W_HOME/.claude/settings.json"
 printf '{"version":2,"plugins":{"proj@extmp":[{"scope":"project","projectPath":"/x","version":"1.0.0","installPath":"%s"}]}}\n' "$W_HOME/inst/proj" > "$W_REG"
 out_n="$(wrun)"
-assert_not_contains "(n) no uninstall for a project-only plugin" "plugin uninstall" "$(cat "$W_LOG")"
+assert_not_contains "(n) no uninstall for a project-only plugin" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(n) it is reported still behind" "still behind: proj@extmp" "$out_n"
 
 echo "Test: (12969 o) a deleted install directory is reinstalled when the update call restores nothing"
@@ -760,8 +760,8 @@ printf '{"version":2,"plugins":{"gone@himmel":[{"scope":"user","version":"1.0.0"
 : > "$W/stub/fail/gone@himmel.install-once"
 : > "$W/stub/note/gone@himmel"
 out_o="$(HIMMEL_UPDATE_VERBOSE=0 wrun)"
-assert_contains "(o) it is reinstalled" "uninstall --keep-data gone@himmel" "$(cat "$W_LOG")"
-if [ "$(grep -c '^plugin install gone@himmel' "$W_LOG")" = 2 ]; then assert_pass "(o) a failed install is retried once"; else assert_fail "(o) install calls: $(cat "$W_LOG")"; fi
+assert_contains "(o) it is reinstalled" "uninstall --keep-data gone@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+if [ "$(grep -c '^plugin install gone@himmel' "$W_LOG")" = 2 ]; then assert_pass "(o) a failed install is retried once"; else assert_fail "(o) install calls: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 assert_contains "(o) a reinstall warning reaches the terminal" "REINSTALL-NOTE" "$out_o"
 assert_not_contains "(o) and it is not counted as updated" "1 updated" "$out_o"
 
@@ -773,10 +773,10 @@ printf '{"enabledPlugins":{"boom@himmel":true}}\n' > "$W_HOME/.claude/settings.j
 printf '{"version":2,"plugins":{"boom@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/boom" > "$W_REG"
 : > "$W/stub/fail/boom@himmel"
 wrun >/dev/null
-assert_contains "(p) the first run attempts the update" "plugin update boom@himmel" "$(cat "$W_LOG")"
+assert_contains "(p) the first run attempts the update" "plugin update boom@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 : > "$W_LOG"
 wrun >/dev/null
-assert_not_contains "(p) no second call within the TTL" "plugin update boom@himmel" "$(cat "$W_LOG")"
+assert_not_contains "(p) no second call within the TTL" "plugin update boom@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 q) a ref recorded as current is checked again after the TTL, without a reinstall"
 wnew q
@@ -788,8 +788,8 @@ wrun >/dev/null
 wage refq@himmel 25
 : > "$W_LOG"
 wrun >/dev/null
-assert_contains "(q) it is called again" "plugin update refq@himmel" "$(cat "$W_LOG")"
-assert_not_contains "(q) and not reinstalled" "uninstall" "$(cat "$W_LOG")"
+assert_contains "(q) it is called again" "plugin update refq@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(q) and not reinstalled" "uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 r) a failed ref check stays reported within the TTL"
 : > "$W/stub/fail/refq@himmel"
@@ -805,7 +805,7 @@ printf '{"enabledPlugins":{"back@himmel":true}}\n' > "$W_HOME/.claude/settings.j
 printf '{"version":2,"plugins":{"back@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/back" > "$W_REG"
 printf '%s\n' "$W_HOME/inst/back" > "$W/stub/restore/back@himmel"
 out_s="$(wrun)"
-assert_contains "(s) it is reinstalled" "plugin install back@himmel" "$(cat "$W_LOG")"
+assert_contains "(s) it is reinstalled" "plugin install back@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(s) and counted updated" "1 updated, 0 still behind" "$out_s"
 
 echo "Test: (12969 t) a restored directory does not hide a ref that changed and did not move"
@@ -828,10 +828,10 @@ printf '{"manual1":{"installLocation":"%s","autoUpdate":false}}\n' "$W_HOME/.cla
 printf '{"enabledPlugins":{}}\n' > "$W_HOME/.claude/settings.json"
 wrun --only marketplaces >/dev/null
 assert_contains "(k2) a mkt: row is written" "ok|" "$(wrow mkt:manual1)"
-assert_contains "(k2) the marketplace was updated" "plugin marketplace update manual1" "$(cat "$W_LOG")"
+assert_contains "(k2) the marketplace was updated" "plugin marketplace update manual1" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 : > "$W_LOG"
 wrun --only marketplaces >/dev/null
-assert_contains "(k2) --only marketplaces behaves as --refresh-external for marketplaces" "plugin marketplace update manual1" "$(cat "$W_LOG")"
+assert_contains "(k2) --only marketplaces behaves as --refresh-external for marketplaces" "plugin marketplace update manual1" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 echo "Test: (12969 u) a plugin that is off, or has saved options, is never reinstalled"
 wnew u
 wmanifest '[{"name":"off","source":{"source":"url","url":"https://example.invalid/o.git","sha":"'"$SHA_B"'"}},{"name":"opts","source":{"source":"url","url":"https://example.invalid/p.git","sha":"'"$SHA_B"'"}}]'
@@ -839,7 +839,7 @@ mkdir -p "$W_HOME/inst/off" "$W_HOME/inst/opts"
 printf '{"enabledPlugins":{"off@himmel":false,"opts@himmel":true},"pluginConfigs":{"opts@himmel":{"options":{"k":"v"}}}}\n' > "$W_HOME/.claude/settings.json"
 printf '{"version":2,"plugins":{"off@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"opts@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/off" "$SHA_A" "$W_HOME/inst/opts" > "$W_REG"
 out_u="$(wrun)"
-assert_not_contains "(u) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")"
+assert_not_contains "(u) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 assert_contains "(u) the off one is still off" "false" "$(jq -r '.enabledPlugins["off@himmel"]' "$W_HOME/.claude/settings.json")"
 assert_contains "(u) both are reported still behind" "0 updated, 2 still behind" "$out_u"
 
@@ -853,7 +853,7 @@ wmanifest '[]'
 printf '{"enabledPlugins":{"p@extmp":true}}\n' > "$W_HOME/.claude/settings.json"
 printf '{"version":2,"plugins":{"p@extmp":[{"scope":"user","version":"1.0.0","installPath":"%s"}]}}\n' "$W_HOME/inst/p" > "$W_REG"
 wrun >/dev/null
-assert_contains "(v) the due plugin is updated" "plugin update p@extmp" "$(cat "$W_LOG")"
+assert_contains "(v) the due plugin is updated" "plugin update p@extmp" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo "Test: (12969 w) a lost versioned plugin is installed again"
 wnew w
@@ -863,7 +863,7 @@ printf '{"version":2,"plugins":{}}\n' > "$W_REG"
 mkdir -p "$(dirname "$W_TSV")"
 printf 'lost@himmel\t-\t%s\tgone\n' "$(date +%s)" > "$W_TSV"
 wrun >/dev/null
-assert_contains "(w) it is installed" "plugin install lost@himmel" "$(cat "$W_LOG")"
+assert_contains "(w) it is installed" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
 echo ""
 echo "=== $pass passed, $fail failed ==="

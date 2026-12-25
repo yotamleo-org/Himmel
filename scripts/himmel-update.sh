@@ -2914,7 +2914,7 @@ EOF
             return 0
         fi
     fi
-    results="$(mktemp "${TMPDIR:-/tmp}/himmel-mkt-results.XXXXXX")" || results=""
+    results="$(mktemp -t himmel-mkt-results.XXXXXX)" || results=""
     # shellcheck disable=SC2086
     HIMMEL_UPDATE_MKT_RESULTS="$results" HIMMEL_UPDATE_CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" bash "$helper" $due || rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -3551,7 +3551,7 @@ _prune_dead_project_entries() {
         echo "    warn: $helper not found; dead project entries were not pruned." >&2
         return 0
     fi
-    list="$(mktemp "${TMPDIR:-/tmp}/himmel-prune-list.XXXXXX")" || return 0
+    list="$(mktemp -t himmel-prune-list.XXXXXX)" || return 0
     set -- --prune-worktrees --marketplace himmel --list-file "$list"
     [ "$mode" = "check" ] || set -- "$@" --apply
     while [ "$tries" -lt 2 ] && [ "$rc" -eq 1 ]; do

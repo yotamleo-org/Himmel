@@ -1779,7 +1779,7 @@ line1="$(grep '^  pin-' "$W20/out.txt")"
 loads3="$(drift20 "$W20/m3.json")"
 if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
 if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
-W21="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w21.XXXXXX")" || { bad "--only fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W21/bin"
+W21="$(mktemp -d -t pdrift-w21.XXXXXX)" || { bad "--only fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W21/bin"
 cat >"$W21/bin/gh" <<'GH'
 #!/usr/bin/env bash
 [ "$1" = auth ] && [ "$2" = status ] && exit 0
