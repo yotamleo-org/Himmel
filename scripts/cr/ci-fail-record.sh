@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cr/ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
 # Append the CI failure ledger rows for a red at a PR head: one `fail` row per
-# impacted suite (`miss` for any other) whose manifest `ran` line is nonzero in each named run, and a `round`
+# impacted suite (`unselected` for any other) whose manifest `ran` line is nonzero in each named run, and a `round`
 # row for every earlier failed head of that PR. The run's shell shard manifests and
 # its JS suite manifests are downloaded apart, so a JS red in a run with no shell
 # artifact still gets its row. check-ci.sh calls it the moment a red is known (the
@@ -82,7 +82,7 @@ if [ $# -gt 0 ]; then
             kind=fail
             if ! grep -Fxq -- "$s" "$d/imp"; then
                 [ -s "$d/imp" ] || continue
-                kind=miss
+                kind=unselected
             fi
             secs=$(awk -v s="$s" '{for (i = 1; i < NF - 1; i++) if ($i == "[FAIL]" && $(i + 1) == s) {v = $NF; sub(/s\)$/, "", v); if (v ~ /^[0-9]+$/ && v + 0 >= m) {m = v + 0; f = 1}}} END {if (f) print m; else print "null"}' "$d/log") || secs=null
             left=null
@@ -112,7 +112,7 @@ if [ -r "$ledger" ]; then
     jq -n -R -r --arg r "$nwo" --argjson p "$pr" --arg h "$head" '
         [inputs | fromjson? | select(type == "object" and .repo == $r and .pr == $p)] as $rows
         | ($rows | map(select(.kind == "round") | .head)) as $done
-        | $rows | map(select((.kind == "fail" or .kind == "miss") and .head != $h) | .head) | unique[]
+        | $rows | map(select((.kind == "fail" or .kind == "unselected") and .head != $h) | .head) | unique[]
         | select(. as $x | $done | index($x) | not)' "$ledger" 2>/dev/null | while IFS= read -r old; do  # swallow-ok: an unreadable ledger records no round
         add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$old" --arg n "$head" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{kind: "round", ts: $t, repo: $r, pr: $p, head: $h, next: $n}')"

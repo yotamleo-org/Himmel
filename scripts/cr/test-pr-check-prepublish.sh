@@ -23,8 +23,7 @@ inventory() {
     done < "$tmp/inventory"
 }
 [ -f "$root/scripts/cr/pr-check-prepublish.sh" ] || fail "missing prepublish loop"
-mkdir -p "$HIMMEL_REPO/scripts/"{cr,ci,handover/chief-kit,evidence}
-: > "$HIMMEL_REPO/scripts/ci/final-check-scans.txt"
+mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
 cp "$root/scripts/cr/pr-check-offbox.sh" "$HIMMEL_REPO/scripts/cr/"
@@ -55,6 +54,7 @@ echo 'test -s "$DOCCMD_SRC_ROOT/docs/example"' > "$HIMMEL_REPO/scripts/testing/t
 echo 'exit 0' > scripts/testing/test-documented-commands.sh
 echo 'run' > docs/example
 commit() { git add .; git commit -qm "$1"; }
+printf 'scripts/sample/test-scan.sh\trun\t1\n' > scripts/ci/final-check-scans.txt
 commit base
 git push -q origin main
 git checkout -qb topic
@@ -123,6 +123,7 @@ printf '%s\n' '# accepts --touched' 'echo gate >> "$LOG"' 'echo "sc-args $* cach
 mkdir -p scripts/sample
 for suite in extra mapped sibling; do echo 'exit 9' > "scripts/sample/test-$suite.sh"; done
 cat > scripts/ci/run-shell-tests.sh <<'RUN'
+if grep -q '/test-scan\.sh$' "${!#}" 2>/dev/null; then echo "[PASS] scripts/sample/test-scan.sh (0s)"; exit 0; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
@@ -283,7 +284,8 @@ ox=$tmp/ox
 oxa=$ox/anchor
 OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
 offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
-offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list"
+offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list offbox-scan-no-run-row offbox-scan-deferred
+offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list"
 ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
 ox_pin() {
     local sum
@@ -302,6 +304,7 @@ ox_setup() {
         cp -R "$root/scripts/ci" "$ox/tree/scripts/ci" &&
         find "$ox/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + &&
         git archive main scripts/ci | tar -xf - -C "$ox/tree" && mkdir -p "$ox/tree/scripts/t" "$ox"/tree/{templates,marketplace,packaging} || return 1
+    printf 'scripts/t/test-scan.sh\trun\t1\n' > "$ox/tree/scripts/ci/final-check-scans.txt" || return 1
     touch "$ox"/tree/{templates,marketplace,packaging}/kept
     {
         printf '%s\n' '#!/usr/bin/env bash' 'if [ -n "${OX_STATION:-}" ]; then' \
@@ -309,7 +312,7 @@ ox_setup() {
         cat "$root/scripts/ci/run-shell-tests.sh"
     } > "$ox/tree/scripts/ci/run-shell-tests.sh"
     printf 'scripts/t/test-daily.sh\tdaily\tfixture\n' > "$ox/tree/scripts/ci/suite-tiers.tsv"
-    for s in ok ok2 unlisted daily; do ox_suite "$s" 'exit 0'; done
+    for s in ok ok2 unlisted daily scan; do ox_suite "$s" 'exit 0'; done
     ox_suite red 'echo "expected 3 got 4"; exit 7'
     ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
     ox_suite skipin 'echo "SKIP x"'
@@ -393,13 +396,13 @@ ox_down() { ox_shim boat 'echo "$*" >> "${0%/*}/../down.log"; exit 1'; }
 ox_says() { grep -qF -- "$1" "$C/out" || ox_fail "no line '$1'"; }
 ox_station() {
     local got="" want=""
-    [ ! -e "$C/station" ] || got=$(cat "$C/station")
+    [ ! -e "$C/station" ] || got=$(grep -vx 'scripts/t/test-scan.sh' "$C/station")
     [ "$#" = 0 ] || want=$(printf 'scripts/t/test-%s.sh\n' "$@")
     [ "$got" = "$want" ] || ox_fail "the station was asked for: ${got:-nothing}"
 }
 ox_receipts() {
     local got="" want="" r
-    [ ! -e "$W/.git/cr-prepublish/topic.suites" ] || got=$(cat "$W/.git/cr-prepublish/topic.suites")
+    [ ! -e "$W/.git/cr-prepublish/topic.suites" ] || got=$(grep -v ' scripts/t/test-scan.sh ' "$W/.git/cr-prepublish/topic.suites")
     for r in "$@"; do want="$want$tip scripts/t/test-${r%=*}.sh ${r#*=}"$'\n'; done
     [ "$got" = "${want%$'\n'}" ] || ox_fail "receipts: ${got:-none}"
 }
@@ -411,6 +414,7 @@ ox_guest() { find "$F/sandboxes" -type f -path "*/himmel-offbox/run/result/$1" -
 ox_guest_has() { grep -q "$2" < <(ox_guest "$1"); }
 
 ox_case_offbox_pass_takes_no_slot() {
+    ox_scan ok
     OX_LIST="ok ok2"
     ox_hold
     ox_check 0
@@ -520,6 +524,7 @@ ox_case_offbox_fails_then_station() {
     ox_cert yes
 }
 ox_case_offbox_fails_then_defers() {
+    ox_scan ok
     OX_LIST="ok ok2"
     ox_down
     ox_hold
@@ -572,15 +577,37 @@ ox_case_offbox_drivers_local() {
     [ -n "$(ox_guest log)" ] && [ "$(ox_payload list)" = scripts/t/test-ok.sh ] || ox_fail "sent: $(ox_payload list)"
     if ox_guest_has log evidence/drivers; then ox_fail "a driver path is in the guest's run"; fi
 }
-ox_scan() {
-    cp -R "$oxa" "$C/anchor" && oxa=$C/anchor && printf 'scripts/t/test-%s.sh\trun\t1\n' "$1" > "$oxa/scripts/ci/final-check-scans.txt" || exit 1
-}
+ox_scan() { ox_write scripts/ci/final-check-scans.txt "$(printf 'scripts/t/test-%s.sh\trun\t1' "$1")" || exit 1; }
 ox_case_offbox_scan_runs() {
     ox_scan ok2
     OX_LIST=ok
+    ox_hold
     ox_check 0
-    ox_station ok2
+    ox_station
     ox_receipts ok2=0 ok=0
+    ox_runs 2
+    ox_cert yes
+}
+ox_case_offbox_scan_station() {
+    ox_scan unlisted
+    OX_LIST=ok
+    ox_check 0
+    ox_station unlisted
+    ox_receipts unlisted=0 ok=0
+    ox_cert yes
+}
+ox_case_offbox_scan_also_impacted() {
+    ox_scan ok2
+    OX_LIST="ok ok2"
+    ox_check 0
+    ox_station
+    ox_receipts ok2=0 ok=0
+    ox_says 'SUITE scripts/t/test-ok2.sh = PASS'
+}
+ox_case_offbox_scan_tip_list() {
+    cp -R "$oxa" "$C/anchor" && oxa=$C/anchor && printf 'scripts/t/test-red.sh\trun\t1\n' > "$oxa/scripts/ci/final-check-scans.txt" || exit 1
+    OX_LIST=ok
+    ox_check 0
     ox_cert yes
 }
 ox_case_offbox_scan_red() {
@@ -588,9 +615,23 @@ ox_case_offbox_scan_red() {
     OX_LIST=ok
     ox_check 1
     ox_says 'whole-tree scan without a pass: scripts/t/test-red.sh'
-    ox_station red
-    ox_receipts red=1
-    [ ! -e "$F/calls.log" ] || ox_fail "the batch ran after a red scan"
+    ox_station
+    ox_receipts red=7
+    ox_runs 1
+    ox_cert no
+}
+ox_case_offbox_scan_deferred() {
+    OX_LIST=ok
+    ox_hold
+    ox_check 75
+    ox_says 'DEFER suites: suite slots busy after 1s'
+    ox_cert no
+}
+ox_case_offbox_scan_no_run_row() {
+    ox_write scripts/ci/final-check-scans.txt "$(printf '# a note\trun')"
+    OX_LIST=ok
+    ox_check 1
+    ox_says 'no run row in the scan list'
     ox_cert no
 }
 ox_case_offbox_scan_no_result() {
@@ -601,8 +642,7 @@ ox_case_offbox_scan_no_result() {
     ox_cert no
 }
 ox_case_offbox_scan_no_list() {
-    ox_scan ok2
-    rm "$oxa/scripts/ci/final-check-scans.txt"
+    git -C "$W" rm -q scripts/ci/final-check-scans.txt && git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm 'no list' && tip=$(git -C "$W" rev-parse HEAD) || exit 1
     OX_LIST=ok
     ox_check 1
     ox_says 'no whole-tree scan list'
@@ -944,7 +984,6 @@ cp "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh" "$pa/anchor/scripts/cr/"
 cp "$root/scripts/cr/impacted-suites.sh" "$pa/anchor/scripts/cr/impacted-suites.real.sh"
 cp "$root/scripts/ci/suite-ledger.sh" "$pa/anchor/scripts/ci/"
 printf '\n' > "$pa/anchor/scripts/ci/tree-invariant-suites.txt"
-: > "$pa/anchor/scripts/ci/final-check-scans.txt"
 cp "$root/scripts/handover/chief-kit/fill_order.py" "$pa/anchor/scripts/handover/chief-kit/"
 cp "$HIMMEL_REPO/scripts/evidence/required.sh" "$HIMMEL_REPO/scripts/evidence/verify.py" "$HIMMEL_REPO/scripts/evidence/secret-scan.mjs" "$pa/anchor/scripts/evidence/"
 cat > "$pa/anchor/scripts/cr/impacted-suites.sh" <<'SHIM'
@@ -973,6 +1012,7 @@ git clone -q "$pa/origin" "$pa/wt" 2>/dev/null
     cat > scripts/ci/run-shell-tests.sh <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = --list ]; then echo '[RUN ] scripts/sample/test-fast.sh'; exit 0; fi
+if grep -q '/test-scan\.sh$' "${!#}" 2>/dev/null; then echo "[PASS] scripts/sample/test-scan.sh (0s)"; exit 0; fi
 phase=${SUITE_MANIFEST%/*}
 echo "${phase##*/}" >> "$PA_RUNS"
 printf 'mode full\nreason fixture\nran 1 scripts/sample/test-fast.sh\n' > "$SUITE_MANIFEST"

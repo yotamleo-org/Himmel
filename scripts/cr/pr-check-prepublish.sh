@@ -210,7 +210,7 @@ station_runner() {
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
 }
 offbox_batch() {
-    local client=$anchor/cr/pr-check-offbox.sh jobs suite verdict code rc=0
+    local client=$anchor/cr/pr-check-offbox.sh jobs suite verdict code rc=0 out=$tmp/offbox${2:-}
     local -a caps=(--cap SUITE_RUN_BUDGET=3000)
     bash "$client" enabled || return 0
     : >> "$log" || return 1
@@ -220,7 +220,7 @@ offbox_batch() {
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then echo "OFFBOX none: SUITE_PARALLEL_DENY is set" >&2; return 0; fi
     if ! jobs=$(station_runner --print-jobs .); then echo "OFFBOX none: the runner gave no number of jobs" >&2; return 0; fi
     [ -z "${SUITE_TIMEOUT:-}" ] || caps+=(--cap "SUITE_TIMEOUT=$SUITE_TIMEOUT")
-    bash "$client" run --mode batch --base "$mb" --head "$tip" --list "$tmp/offbox-list" --jobs "$jobs" --out "$tmp/offbox" "${caps[@]}" || return 0
+    bash "$client" run --mode batch --base "$mb" --head "$tip" --list "$tmp/offbox-list" --jobs "$jobs" --out "$out" "${caps[@]}" || return 0
     while IFS=$'\t' read -r suite verdict code _; do
         printf '%s %s %s\n' "$tip" "$suite" "$code" >> "$log" || return 1
         if [ "$verdict" = pass ]; then
@@ -228,10 +228,10 @@ offbox_batch() {
             printf '[OFFBOX] %s\n' "$suite"
         else
             printf '%s\n' "$suite" >> "$tmp/failed" || return 1
-            awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/offbox/canary.log"
+            awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$out/canary.log"
             rc=1
         fi
-    done < "$tmp/offbox/verdicts" || return 1
+    done < "$out/verdicts" || return 1
     return "$rc"
 }
 shell_batch() {
@@ -420,10 +420,11 @@ nonshell_batch() {
 }
 
 final_scans() {
-    local list=$anchor/ci/final-check-scans.txt suite rc=0
-    if [ ! -f "$list" ]; then echo "prepublish: no whole-tree scan list at $list" >&2; return 1; fi
-    awk -F '\t' '$2 == "run" {print $1}' "$list" > "$tmp/scans" || return 1
-    shell_batch "$tmp/scans" . || rc=1
+    local suite rc=0
+    git show "$tip:scripts/ci/final-check-scans.txt" > "$tmp/scanlist" || { echo "prepublish: no whole-tree scan list at the branch's tip" >&2; return 1; }
+    awk -F '\t' '!/^#/ && $2 == "run" {print $1}' "$tmp/scanlist" > "$tmp/scans" || return 1
+    [ -s "$tmp/scans" ] || { echo "prepublish: no run row in the scan list" >&2; return 1; }
+    if offbox_batch "$tmp/scans" -scans; then shell_batch "$tmp/scans" . || rc=1; else rc=1; fi
     [ "$suite_deferred" = 0 ] || return 1
     while IFS= read -r suite; do
         grep -Fxq -- "$suite" "$tmp/passed" || { echo "prepublish: whole-tree scan without a pass: $suite" >&2; rc=1; }

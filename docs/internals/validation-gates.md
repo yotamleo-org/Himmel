@@ -520,7 +520,7 @@ extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the
 that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
-A red suite outside the impacted set gets a `miss` row. When the final check did not run a shell
+A red suite outside the impacted set gets an `unselected` row. When the final check did not run a shell
 suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
 `ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
 
