@@ -175,12 +175,12 @@ def restore_snapshot(vm, name):
 
 def ensure_clean_snapshot(vm, name):
     """Restore to `name` if it exists, else raise — caller must create the
-    pristine baseline once (a bare PS+winget box) so cold-install tests reset to it.
+    pristine baseline once (a bare box) so cold-install tests reset to it.
     """
     if name not in list_snapshots(vm):
         raise VBoxError(
             f"snapshot {name!r} not found on {vm}; create the pristine baseline "
-            f"once with take_snapshot({vm!r}, {name!r}) on a bare PS+winget box"
+            f"once with take_snapshot({vm!r}, {name!r}) on a bare box"
         )
     restore_snapshot(vm, name)
 

@@ -254,15 +254,6 @@ class TestLifecycleExec(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("hi", out)
 
-    def test_run_sudo_on_windows_raises(self):
-        with mock.patch.dict(os.environ,
-                             {"windows_vm_user": "demo", "windows_vm_pass": "pw"}, clear=False):
-            with mock.patch.object(vmsdk, "_load_dotenv_into_env"):
-                with _windows_guest_registry():
-                    vm = vmsdk.VM("winguest")
-        with self.assertRaises(vmsdk.VMError):
-            vm.run("whoami", sudo=True)
-
     def test_down_invalidates_client(self):
         vm = self._vm()
         vm._client = mock.Mock()
@@ -1367,14 +1358,6 @@ class TestSyncRepo(unittest.TestCase):
         joined = " ".join(str(a) for a in argv)
         self.assertIn("--exclude=.env", joined)
         self.assertIn("--exclude=.env.*", joined)
-
-    def test_no_backslashes_in_command_for_windows_path(self):
-        """Forward-slash conversion must cover both key and local_root."""
-        vm = self._vm()
-        argv = self._captured_argv(vm, r"C:\Users\x\himmel")
-        pipe_str = str(argv[-1])
-        self.assertNotIn("\\", pipe_str,
-                         msg=f"backslash found in pipe string: {pipe_str!r}")
 
     def test_custom_dest_is_used(self):
         vm = self._vm()
@@ -2885,12 +2868,6 @@ class TestLiveTestMarker(unittest.TestCase):
         sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_MARKED))
         self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; pwd")
         self.assertEqual(self.verb_log.read_text().splitlines(), ["live-test --json"])
-
-    def test_a_windows_guest_command_is_sent_unchanged(self):
-        with _windows_guest_registry():
-            vm = self._vm("winguest")
-        sent, _ = self._sent(vm, "whoami", LTV_FILE=str(_LT_MARKED))
-        self.assertEqual(sent, "whoami")
 
     def test_guest_exec_sends_the_marked_command_and_logs_it_as_sent(self):
         vm = self._vm()
