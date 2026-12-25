@@ -199,18 +199,13 @@ test("row 2.6 passes only for a notice in the needs-you chat", async () => {
   expect(await verdictOf("2.6", answering(DIRECT))).not.toBe("pass");
 });
 
-test("row 1.11 is red for a prompt in another chat", async () => {
-  const world = (chat: number) => {
+test("row 1.11 is red while the old button still opens a prompt", async () => {
+  const world = (method: string, text: string) => {
     const calls: unknown[] = [];
-    const send = { verb: "send", id: "live", text: "e2e-1.11 words", rc: 0 };
-    return {
-      thread: "live", setup() {}, answer: async () => {}, tg: { calls },
-      tap: async () => { calls.push({ method: "sendMessage", chat, messageId: 7, body: { text: "Message for chief" } }); },
-      say: async () => ({ sends: [send], lines: [] }),
-    } as unknown as World;
+    return { setup() {}, tg: { calls }, tap: async () => { calls.push({ method, body: { text } }); } } as unknown as World;
   };
-  expect(await verdictOf("1.11", world(OPERATOR))).toBe("pass");
-  expect(await verdictOf("1.11", world(DIRECT))).not.toBe("pass");
+  expect(await verdictOf("1.11", world("answerCallbackQuery", "That button was removed. Write /chief <words>."))).toBe("pass");
+  expect(await verdictOf("1.11", world("sendMessage", "Message for chief Neon:"))).not.toBe("pass");
 });
 
 test("row 2.1 is red when the reply by hand is some other message", async () => {

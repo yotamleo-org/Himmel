@@ -434,29 +434,6 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
-  const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
-  const access = join(r, "access.json");
-  writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
-  const tick = join(r, "tick.sh"); const bank = join(r, "bank.sh");
-  writeFileSync(tick, "#!/usr/bin/env bash\nexit 1\n");
-  writeFileSync(bank, "#!/usr/bin/env bash\nprintf 'PROCEED\\n'\n");
-  for (const inbox of [f, f, successor]) {
-    writeFileSync(inbox, "wake\n");
-    writeFileSync(inbox + ".cursor", "0");
-    const p = Bun.spawn([BASH_BIN, join(import.meta.dir, "../handover/chief-kit/chief-wait.sh"), inbox], {
-      env: { ...process.env, BRIDGE_ROOT: r, TELEGRAM_ACCESS_PATH: access, CHIEF_WAIT_TICK: tick, CHIEF_WAIT_USAGE: bank }, stdout: "pipe", stderr: "pipe",
-    });
-    await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    expect(await p.exited).toBe(0);
-  }
-  const out = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
-  expect(out.map(m => m.console)).toEqual([NAME, "successor"]);
-  expect(out[0].text).toContain(`/chief <text>`);
-  expect(out.map(m => m.text).join("\n")).not.toContain("/console");
-  expect(out[1].text).toContain("successor");
-});
-
 test("trusted console outbox receipt routes a Telegram reply to that console, even with two live chiefs", async () => {
   for (const text of ["thanks, halt", "ABC-123: halt"]) {
     const r = root(); const f = heartbeat(r); heartbeat(r, "second");
@@ -1256,70 +1233,17 @@ test("an alias with no live chief, or two lineages, queues nothing", async () =>
   expect(readFileSync(b, "utf8")).toBe("");
 });
 
-async function tapHarness(r: string) {
+test("a tap on an old chief button says it was removed, and only to an allowed sender", async () => {
   const { makeChiefTap } = await import("./chief-route");
-  const answers: string[] = []; const prompts: { chat: number; text: string }[] = []; const pickers: { chat: number; markup: any }[] = [];
-  const tap = makeChiefTap({
-    root: r,
-    authorize: (from, chat) => from === 1 && chat === 1,
-    prompt: async (chat, text) => { prompts.push({ chat, text }); return 900 + prompts.length; },
-    picker: async (chat, _text, markup) => { pickers.push({ chat, markup }); return true; },
-    answer: async (_id, text) => { answers.push(text); },
-  });
-  return { tap, answers, prompts, pickers };
-}
-const tapOf = (data: string, extra: Record<string, unknown> = {}) => ({ callback_id: "cb1", from: 1, chat_id: 1, data, ...extra });
-
-test("a Send-to-chief tap from outside allowFrom is refused and writes nothing", async () => {
-  const r = root(); const old = heartbeat(r, OLD); const next = heartbeat(r, NEWEST);
-  const { tap, answers, prompts, pickers } = await tapHarness(r);
-  for (const extra of [{ from: 999 }, { chat_id: -99 }]) {
-    expect(tap(tapOf("chief:send", extra))).toBe(true);
-    expect(tap(tapOf("chief:pick", extra))).toBe(true);
-    expect(tap(tapOf(`chief:to:${OLD}`, extra))).toBe(true);
-  }
-  await tap.idle();
-  expect(answers).toEqual(Array(6).fill("Not authorized."));
-  expect(prompts).toEqual([]);
-  expect(pickers).toEqual([]);
-  expect(readFileSync(old, "utf8")).toBe("");
-  expect(readFileSync(next, "utf8")).toBe("");
-});
-
-test("an allowed Send-to-chief tap prompts for the text and the reply lands in the newest chief's inbox", async () => {
-  const r = root(); const old = heartbeat(r, OLD); const next = heartbeat(r, NEWEST);
-  const { tap, prompts } = await tapHarness(r);
-  expect(tap(tapOf("chief:send"))).toBe(true);
-  await tap.idle();
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0].text).toContain(NEWEST);
-  const replies: string[] = [];
-  await handleInbound(r, fresh("status please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
-  expect(readFileSync(next, "utf8")).toContain("[telegram from=1 chat=1 reply_to=901] status please\n");
-  expect(readFileSync(old, "utf8")).toBe("");
-});
-
-test("the picker lists the newest chief first and a pick pins that chief", async () => {
-  const r = root(); const old = heartbeat(r, OLD); heartbeat(r, NEWEST);
-  const { tap, prompts, pickers } = await tapHarness(r);
-  expect(tap(tapOf("chief:pick"))).toBe(true);
-  await tap.idle();
-  expect(pickers[0].markup.inline_keyboard.map((row: any[]) => row[0].callback_data)).toEqual([`chief:to:${NEWEST}`, `chief:to:${OLD}`]);
-  expect(tap(tapOf(`chief:to:${OLD}`))).toBe(true);
-  await tap.idle();
-  expect(prompts[0].text).toContain(OLD);
-  await handleInbound(r, fresh("old context please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
-  expect(readFileSync(old, "utf8")).toContain("] old context please\n");
-});
-
-test("a tap that is not a chief button falls through, and with no live chief nothing is prompted", async () => {
-  const r = root();
-  const { tap, answers, prompts } = await tapHarness(r);
+  const r = root(); const inbox = heartbeat(r); const answers: string[] = [];
+  const tap = makeChiefTap({ root: r, authorize: (from, chat) => from === 1 && chat === 1, answer: async (_id, text) => { answers.push(text); } });
+  const tapOf = (data: string, from = 1) => ({ callback_id: "cb1", from, chat_id: 1, data });
+  for (const data of ["chief:send", "chief:pick", `chief:to:${NAME}`]) expect(tap(tapOf(data))).toBe(true);
+  expect(tap(tapOf("chief:send", 999))).toBe(true);
   expect(tap(tapOf("afk:approve:abcdefgh"))).toBe(false);
-  expect(tap(tapOf("chief:send"))).toBe(true);
   await tap.idle();
-  expect(answers).toEqual(["No live chief."]);
-  expect(prompts).toEqual([]);
+  expect(answers).toEqual([...Array(3).fill("That button was removed. Write /chief <words>."), "Not authorized."]);
+  expect(readFileSync(inbox, "utf8")).toBe("");
 });
 
 test("a first word matching several chiefs of one lineage stays in the text sent to the newest", async () => {
@@ -1333,19 +1257,6 @@ test("an alias with no text after it queues nothing", async () => {
   const r = root(); const next = heartbeat(r, NEWEST);
   expect(await routeText(r, "/chief chief:himmel")).toContain("nothing was sent");
   expect(readFileSync(next, "utf8")).toBe("");
-});
-
-test("an allowed tap on a chief that is not live, or on a traversal name, is refused and appends nothing", async () => {
-  const r = root(); const next = heartbeat(r, NEWEST); const dead = heartbeat(r, OLD, "waiting", 100000);
-  const { tap, answers, prompts } = await tapHarness(r);
-  expect(tap(tapOf(`chief:to:${OLD}`))).toBe(true);
-  expect(tap(tapOf("chief:to:.."))).toBe(true);
-  await tap.idle();
-  expect(answers).toEqual(Array(2).fill("That chief is no longer live."));
-  expect(prompts).toEqual([]);
-  expect(readFileSync(dead, "utf8")).toBe("");
-  expect(readFileSync(next, "utf8")).toBe("");
-  expect(existsSync(join(r, "consoles", "replies"))).toBe(false);
 });
 
 test("a name outside the convention is its own lineage, never merged into a convention lineage", async () => {

@@ -146,14 +146,14 @@ export const ROWS: Row[] = [
     const send = landed(w.t3Calls().slice(before), w.thread, "e2e-1.10")[0];
     return { target: send ? undefined : "not in the thread", note: "the front-desk model run itself is not exercised", trace: { pushed: picked, picked, messageId: 0, chat: OPERATOR, thread: send?.ts } };
   } },
-  { id: "1.11", title: "button Send to chief", slice: ["B"], run: async (w) => {
+  { id: "1.11", title: "the old Send to chief button says it was removed", slice: [], run: async (w) => {
     w.setup();
     const at = w.tg.calls.length;
     await w.tap(OPERATOR, "chief:send");
-    const prompt = w.tg.calls.slice(at).find((c) => c.method === "sendMessage" && c.chat === OPERATOR && /Message for chief/.test(String(c.body.text)));
-    if (!prompt) return { target: "no prompt: the tap found no live chief" };
-    const d = await typed(w, OPERATOR, "e2e-1.11 words", replyTo(prompt.messageId!, String(prompt.body.text)));
-    return { target: delivered(d, w, "e2e-1.11"), trace: d };
+    const calls = w.tg.calls.slice(at);
+    const told = calls.some((c) => c.method === "answerCallbackQuery" && /removed/.test(String(c.body.text)));
+    const prompted = calls.some((c) => c.method === "sendMessage" && /Message for chief/.test(String(c.body.text)));
+    return { target: prompted ? "the button still opens a prompt" : told ? undefined : "the tap got no answer" };
   } },
   { id: "1.12", title: "fleet command with a T3 chief", slice: ["G"], run: async (w) => {
     withRegistry(w);

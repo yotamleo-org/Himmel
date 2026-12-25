@@ -1938,12 +1938,6 @@ export async function main(): Promise<void> {
   const chiefTap = makeChiefTap({
     root,
     authorize: autoGate.authorize,
-    prompt: async (chat, text) => {
-      let mid: number | null = null;
-      const ok = await sendMessage(token, chat, text, undefined, undefined, (m) => { mid = m; }, undefined, { force_reply: true, input_field_placeholder: "Your message for the chief" });
-      return ok ? mid : null;
-    },
-    picker: (chat, text, markup) => sendMessage(token, chat, text, undefined, undefined, undefined, undefined, markup),
     answer: (id, text) => answerCallbackQuery(token, id, text),
   });
   const coalesce = makeBurstCoalescer(dispatch);

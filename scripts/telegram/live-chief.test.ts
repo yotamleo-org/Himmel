@@ -458,16 +458,11 @@ describe("routing follows the live chief", () => {
     }
   });
 
-  test("/chiefs and the button say that T3 did not answer", async () => {
+  test("/chiefs says that T3 did not answer", async () => {
     const down: T3Cli = async () => { throw new Error("down"); };
     const r = root();
     const out = await route(r, down, sender().send, { kind: "consoles" });
     expect(out.map((o) => o.text)).toEqual(["⚠️ T3 did not say who the live chief is."]);
-    const answers: string[] = [];
-    const tap = makeChiefTap({ root: r, t3: down, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async (_i, text) => { answers.push(text); } });
-    tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:send" });
-    await tap.idle();
-    expect(answers).toEqual(["T3 did not answer."]);
   });
 
   test("a station with no t3 program answers as it did before T3 chiefs", async () => {
@@ -516,24 +511,6 @@ describe("routing follows the live chief", () => {
     await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
     expect(gone.sent.map((s) => s.thread)).toEqual([NEW, OLD]);
     expect(gone.sent[1].text).toContain('quote="a question from the second thread"');
-  });
-
-  test("the Send to chief and Choose chief buttons reach it", async () => {
-    const r = root(); const { cli } = fakeT3([thread(`mcp:${OLD}`, { title: "Mcp chief" })]);
-    const prompts: string[] = []; const pickers: any[] = []; const answers: string[] = [];
-    const tap = makeChiefTap({
-      root: r, t3: cli, authorize: () => true,
-      prompt: async (_c, text) => { prompts.push(text); return 900; },
-      picker: async (_c, _t, markup) => { pickers.push(markup); return true; },
-      answer: async (_i, text) => { answers.push(text); },
-    });
-    tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:pick" });
-    await tap.idle();
-    expect(pickers[0].inline_keyboard).toEqual([[{ text: "Mcp chief", callback_data: expect.stringMatching(/^chief:to:[0-9a-f]{16}$/) }]]);
-    tap({ callback_id: "b", from: 7, chat_id: 7, data: pickers[0].inline_keyboard[0][0].callback_data });
-    await tap.idle();
-    expect(prompts).toEqual(["Message for chief Mcp chief:"]);
-    expect(await consoleReplyTarget(r, 7, 900)).toBe(`mcp:${OLD}`);
   });
 });
 
@@ -675,7 +652,7 @@ describe("a delivery that waits outlives the process", () => {
   };
   const restart = async (r: string, send: T3Send, during: () => Promise<unknown> = async () => {}) => {
     const { cli } = fakeT3([thread(OLD)]);
-    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => 7 });
+    makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => 7 });
     await during();
     await chiefDeliveriesIdle();
   };
@@ -842,7 +819,7 @@ describe("a delivery that waits outlives the process", () => {
     await child(r, `${ok} await line("go ahead", 41, ok); process.exit(143);`);
     const before = leftovers(r);
     const { sent, send } = sender(); const { cli } = fakeT3([thread(OLD)]);
-    makeChiefTap({ root: r, authorize: () => false, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => null });
+    makeChiefTap({ root: r, authorize: () => false, answer: async () => {}, t3: cli, t3Send: send, operator: async () => null });
     await chiefDeliveriesIdle();
     expect(sent).toEqual([]);
     expect(leftovers(r)).toEqual(before);
@@ -884,7 +861,7 @@ describe("a line T3 did not take", () => {
       },
       retry: async (r: string) => { sendWaiting(r, Date.now() + 60_000); await chiefDeliveriesIdle(); },
       start: async (r: string) => {
-        makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: s.ask, t3Send: s.send, operator: async () => 7 });
+        makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: s.ask, t3Send: s.send, operator: async () => 7 });
         await chiefDeliveriesIdle();
       },
       bodies: (to?: string) => s.sent.filter((x) => !to || x.thread === to).map((x) => x.text.split("] ")[1]),
@@ -1264,7 +1241,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
   const put = (r: string, held: object, name = "001.json") => { mkdirSync(heldAt(r), { recursive: true }); writeFileSync(join(heldAt(r), name), JSON.stringify(held)); };
   const line = (extra: object = {}, ts = now()) => ({ msg: { from: 7, chat_id: 7, ts, message_id: 41 }, key: "tg:7:41", body: "go ahead", project: join(import.meta.dir, "../.."), ...extra });
   const start = async (r: string, cli: T3Cli, send: T3Send, operator: () => Promise<number | null> = async () => 7) => {
-    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator });
+    makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: cli, t3Send: send, operator });
     await chiefDeliveriesIdle();
   };
   const gate = () => { let open!: () => void; const shut = new Promise<void>((done) => { open = done; }); return { open, shut }; };
@@ -1304,31 +1281,11 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     mkdirSync(heldAt(r), { recursive: true });
     writeFileSync(join(heldAt(r), "002.json"), "not json");
     put(r, line({ thread: NEW, label: "Chief 2", body: "second", key: "tg:7:42" }), "003.json");
-    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => { if (++asked === 2) await rest.shut; return 7; } });
+    makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => { if (++asked === 2) await rest.shut; return 7; } });
     await until(() => !JSON.parse(readFileSync(join(heldAt(r), "001.json"), "utf8")).check);
     rest.open();
     await chiefDeliveriesIdle();
     expect(sent.map((s) => s.text.split("] ")[1])).toEqual(["first", "second"]);
-  });
-
-  test("a picked button whose chief has since changed opens no prompt", async () => {
-    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
-    const prompts: string[] = []; const pickers: any[] = []; const answers: string[] = [];
-    const tap = makeChiefTap({
-      root: r, t3: cli, authorize: () => true,
-      prompt: async (_c, text) => { prompts.push(text); return 900; },
-      picker: async (_c, _t, markup) => { pickers.push(markup); return true; },
-      answer: async (_i, text) => { answers.push(text); },
-    });
-    tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:pick" });
-    await tap.idle();
-    threads[0].settled = true;
-    threads.push(thread(NEW));
-    rmSync(liveChiefPath(r));
-    tap({ callback_id: "b", from: 7, chat_id: 7, data: pickers[0].inline_keyboard[0][0].callback_data });
-    await tap.idle();
-    expect(prompts).toEqual([]);
-    expect(answers.at(-1)).toBe("That chief is no longer live.");
   });
 
   test("a line that cannot be stored before its send waits and goes out once", async () => {
@@ -1350,7 +1307,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender(); let there: T3Cli | undefined;
     put(r, line({}, now() - 10));
     await withEnv({ T3_SEND_BIN: undefined }, async () => {
-      makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, get t3() { return there; }, t3Send: send, operator: async () => 7 });
+      makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, get t3() { return there; }, t3Send: send, operator: async () => 7 });
       await chiefDeliveriesIdle();
       expect(sent).toEqual([]);
       there = cli;
@@ -1393,7 +1350,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     const { sent, send } = sender(); const t3 = gate(); let hung = false;
     put(r, line({ ended: OLD, was: "Chief 1", copy: true, check: true }));
     put(r, line({ ended: NEXT, was: "Chief 3", copy: true, check: true, key: "tg:7:42" }), "002.json");
-    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: async (args) => { if (!hung) { hung = true; await t3.shut; } return cli(args); }, t3Send: send, operator: async () => 7 });
+    makeChiefTap({ root: r, authorize: () => true, answer: async () => {}, t3: async (args) => { if (!hung) { hung = true; await t3.shut; } return cli(args); }, t3Send: send, operator: async () => 7 });
     await until(() => hung);
     writeFileSync(join(r, "lockdown"), "locked\n");
     sendWaiting(r);

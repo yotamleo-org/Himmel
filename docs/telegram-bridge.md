@@ -88,11 +88,9 @@ message to a live chief that is busy is queued rather than dropped. `/chief` and
 case and the `/verb@botname` form. `/console` and `/consoles` are not bridge verbs; they reach the session as ordinary chat.
 These bridge verbs are separate from Claude Code's commands, where `/chief` is the only name.
 
-Each chief's first waiter start queues a DM: “Chief <name> is live — just
-send /chief <text>”. A successor announces its new identity on its first start;
-restarting the same waiter does not repeat the announcement. Replying to an
-announcement, chief acknowledgement, or chief answer routes to that
-chief using the bridge's saved chat/message-id receipt, not quoted text.
+Replying to a chief's acknowledgement or answer routes to that chief using the
+bridge's saved chat/message-id receipt, not quoted text. The bridge no longer
+announces a chief or offers chief buttons; an old button says it was removed.
 Explicit slash/control commands keep their own routing when sent as replies.
 
 Neither form starts a session. The bridge appends one line to that
