@@ -616,7 +616,7 @@ made_by_mktemp() {
     local LC_ALL=C r="${1##*[.-]}"
     [ "${#r}" -eq 6 ] || return 1
     case "$r" in *[!A-Za-z0-9]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
-    case "$r" in *[a-z0-9]*) return 0 ;; esac
+    case "$r" in *[a-z]*) return 0 ;; esac
     return 1
 }
 worktree_from_outside() {
