@@ -153,6 +153,9 @@ up "$C1" "the refusals stopped nothing (prefix sibling)"
 out=$(HIMMEL_CONSOLE_LEG=1 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
 rc_is 3 "a fleet worker (HIMMEL_CONSOLE_LEG=1, no HIMMEL_WORKER) is refused, exit 3"
 up "$B1" "the fleet worker call stopped nothing"
+out=$(HIMMEL_CONSOLE_LEG=t3 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
+rc_is 3 "a T3 worker (HIMMEL_CONSOLE_LEG=t3) is refused, exit 3"
+
 out=$(HIMMEL_WORKER=1 bash "$STOP" "$OTHER" --live 2>&1); rc=$?
 rc_is 3 "a dispatched worker is refused, exit 3"
 up "$B1" "the refused worker call stopped nothing"

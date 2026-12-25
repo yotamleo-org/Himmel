@@ -520,16 +520,14 @@ EOF_PINS
         emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
-    local missing="" cmd rel target
+    local missing="" rel target
     for hooks_json in "${hooks_files[@]}"; do
-        while IFS= read -r cmd; do
-            [ -n "$cmd" ] || continue
-            rel="$(printf '%s\n' "$cmd" | sed -n 's#.*CLAUDE_PROJECT_DIR/\([^"]*\)".*#\1#p')"
+        while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             target="$REPO_ROOT/$rel"
             [ -f "$target" ] || missing="$missing $rel"
         done <<EOF_CMDS
-$(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // empty | select(contains("CLAUDE_PROJECT_DIR/"))' "$hooks_json" 2>/dev/null)
+$(jq -r '[(.hooks // {})[][]? | .hooks[]? | .command // empty | scan("CLAUDE_PROJECT_DIR/([^\"]*)\"")[0]] | unique[]' "$hooks_json" 2>/dev/null)
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
@@ -4282,12 +4280,25 @@ check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and ask
     esac
 }
 
+_chain_on_old_harness() {
+    local id="$1" harness="$2" bin="$3" f rc=0
+    shift 3
+    chain_floor_check "$harness" "$bin" || rc=$?
+    case "$rc" in 1|2) ;; *) return 0 ;; esac
+    for f in "$@"; do
+        grep -qs -e ' --each ' "$f" || continue
+        emit FAIL "$id" "$(chain_floor_message "$harness")" "update it, restart it, then run /himmel-ops:himmel-update"
+        return 0
+    done
+}
+
 check_c61_codex_cli() {
     local bin="${DOCTOR_CODEX_BIN:-codex}" cur latest older timeout_bin="" t
     if ! command -v "$bin" >/dev/null 2>&1; then
         emit INFO C61-codex-cli "codex CLI not installed — version not checked"
         return
     fi
+    _chain_on_old_harness C61-codex-cli codex "$bin" "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json
     cur="$("$bin" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
     latest="${DOCTOR_CODEX_LATEST:-}"
     if [ -z "$latest" ] && command -v npm >/dev/null 2>&1; then
@@ -4338,6 +4349,7 @@ check_c63_claude_cli() {
         1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
+    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
 }
 
 check_c64_vm_runner() {
@@ -4486,6 +4498,23 @@ check_c77_bridge_stale() {
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
     [ -n "$started" ] || return 0
+    local fix_owed="" rec="" rec_mono="" mono rc
+    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in # swallow-ok: no state means nothing is known to be owed
+        *bridge_restart-*) fix_owed="a restart is owed (station-sync: bridge_restart marker) and the next station sync retries it; " ;;
+    esac
+    { IFS= read -r rec; IFS= read -r rec_mono; } 2>/dev/null < "$HOME/.himmel/state/bridge-restart.sha"
+    mono="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono=""
+    if [ -n "$rec" ] && [ -n "$rec_mono" ] && [ "$rec_mono" != 0 ] && [ "$mono" = "$rec_mono" ]; then
+        git -C "$REPO_ROOT" diff --quiet "$rec" HEAD -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; rc=$?
+        case "$rc" in
+            0)  emit OK C77-bridge-stale "$unit runs the checkout's scripts/telegram, scripts/lanes and scripts/lib (started by station-sync on ${rec:0:9})"
+                return 0 ;;
+            1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
+                emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                return 0 ;;
+        esac
+    fi
     case "$started" in
         @[0-9]*) started_ts="${started#@}" ;;
         *) started_ts="$(date -d "$started" +%s 2>/dev/null)" ;;  # gnu-ok: systemd on Linux prints a local-time stamp; BSD date cannot parse it, so the unreadable branch below covers it
@@ -4506,7 +4535,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"

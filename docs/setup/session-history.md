@@ -35,8 +35,8 @@ Where they live, from the same Claude directory page: transcripts are
 project folder is not part of the sweep.
 
 Other tools: Codex and Antigravity retention defaults and storage locations are
-**not known** here. This page cites no vendor page for them, and the script
-reads only the Claude Code layout.
+**not known** here, and this page cites no vendor page for them. The script
+takes each store as a source you name: see "Codex and Antigravity" below.
 
 ## What the copy holds, and what it does not
 
@@ -181,6 +181,62 @@ zstd -dc ~/session-archive/<project>/<session>.jsonl.zst | less
 This decompresses to the screen and changes nothing. Putting an archived
 transcript back into Claude Code's store so `/resume` lists it is **not
 supported** by this page: the vendor pages do not describe it.
+
+## Codex and Antigravity
+
+`--kind codex` and `--kind antigravity` copy the other two stores with the same
+age rule (a file's last-modified time, 30 days unless `--older-than` says
+otherwise), the same `ledger.tsv`, `--dry-run` and exit codes. `--source` is
+required with both kinds. Use a separate `--dest` for each store. The default
+`--kind claude` is unchanged.
+
+**Codex.** Source: the `sessions` folder or the `archived_sessions` folder
+under your Codex home, one at a time.
+
+- Copies `*.jsonl` and `*.jsonl.zst` at any depth, including files at the top
+  of the source. A `.jsonl` is compressed like a Claude transcript. A
+  `.jsonl.zst` is copied byte for byte after `zstd -t` passes on it; a corrupt
+  one is refused, named in the output, and makes the run exit 1.
+- The ledger key is the session's path below the source, without `.zst`. Codex renames a file
+  when it compresses it, so a session copied as `.jsonl` and later renamed to
+  `.jsonl.zst` with an unchanged modification time is the same session and is
+  not copied again. A `.jsonl.zst` with a newer modification time (resumed
+  turns, or recompression) is copied once more, so later turns are never lost.
+- Not copied: anything outside the folder you name. Do not point `--source` at
+  the whole Codex home: it also holds unrelated `.jsonl` files from plugins and
+  temp folders, and `history.jsonl` is not a session file.
+- `thread_history_1.sqlite`, the second copy of Codex thread history, is **out
+  of scope**: it is a database in use, not a session file, and nothing here
+  shows what it holds beyond the session files.
+
+**Antigravity.** Source: the `conversations` folder of the Antigravity data.
+
+- Copies `*.db`, `*.sqlite` and `*.sqlite3` at any depth. Each database is
+  taken with `sqlite3 -readonly ... .backup`, never `cp`, so a database in use
+  is copied as a consistent snapshot including its write-ahead rows. The
+  snapshot must pass `PRAGMA integrity_check` before it is compressed to
+  the database's own name plus `.zst`; otherwise the file is named as `FAILED` and
+  not recorded. A database written to while it is copied is left for the next run.
+  Needs `sqlite3`, and free space in the scratch root for one snapshot at a
+  time.
+- A database's age is the later of the database and its `-wal` file. Its
+  `-wal` and `-shm` files are not copied on their own. Opening a database that
+  has write-ahead rows makes SQLite rewrite its `-shm` index file; the database
+  and its `-wal` file are never changed. A closed database gets no new file
+  beside it, unless write-ahead rows were left behind, for example by a crash:
+  then SQLite may create the `-shm` file again.
+- A database whose last write was cut off in the middle (a `-journal` file that
+  still has to be rolled back) is named as `FAILED` and not copied. Open it once
+  with the program that owns it, then run the copy again.
+- Not copied: the `brain` step files and `.jsonl` logs. They are not in the
+  `conversations` folder, and this page does not copy them.
+- The script copies only; it never deletes a source file. Deleting old
+  Antigravity conversations is a separate step, after the copy is checked.
+
+**Running it.** Run these commands yourself in your own terminal or from your own
+scheduled job. If you use Antigravity inside T3 Code, its
+folder is protected: an agent's command that hands it to a script is refused, and
+this page does not change that. Do not paste an agent a rephrased command to get around it.
 
 ## Prune the copy
 
