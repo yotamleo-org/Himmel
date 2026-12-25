@@ -1806,6 +1806,9 @@ GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="
 if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'mkt:mk: ? not in the upstream registry'; then ok "--only: a marketplace checkout is not a registry entry"; else bad "--only: marketplace name rc=$rc21: $(cat "$W21/out.txt")"; fi
 drift21 --only; rc21=$?
 if [ "$rc21" -eq 64 ]; then ok "--only: a missing name is a usage error"; else bad "--only: missing name rc=$rc21"; fi
+printf '#!/bin/sh\nexit 1\n' >"$W21/bin/gh"
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 3 ]; then ok "--only: without a signed-in gh it is INCOMPLETE, never current"; else bad "--only: signed-out gh rc=$rc21: $(cat "$W21/out.txt")"; fi
 rm -rf "$W21"
 pins20="$(grep '^  pin-' "$W20/out.txt")"
 want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)

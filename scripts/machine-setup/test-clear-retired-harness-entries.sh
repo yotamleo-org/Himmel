@@ -224,7 +224,7 @@ assert_has "a kept Hermes project trust is named" "kept, may be yours: project t
 assert_has "a user's file in the old skill folder is named" "mine.md" "$OUT"
 nbak="$(find "$CH" "$T3" -name '*.bak[0-9]*' 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "both changed files were backed up first (config.toml, one hooks.json)" 2 "$nbak"
-bak="$(find "$CH" -maxdepth 1 -name 'config.toml.bak[0-9]*' | head -1)"
+bak="$CH/config.toml.bak1"
 assert_has "the config.toml backup holds the removed table" 'sha256:ff' "$(cat "$bak")"
 assert_has "apply prints what it removed" "REMOVED" "$OUT"
 

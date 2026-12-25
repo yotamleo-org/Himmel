@@ -76,7 +76,8 @@ for want in "retired script" "antigravity-hook-adapter" "source-command-a" ".cod
     grep -qF -- "$want" <<< "$dry" || fail "the dry run does not list $want"
 done
 
-if grep '^WOULD REMOVE' <<< "$dry" | grep -q 'hermes-agent'; then fail "the dry run would remove a user's entry"; fi
+would="$(grep '^WOULD REMOVE' <<< "$dry")"
+if grep -q 'hermes-agent' <<< "$would"; then fail "the dry run would remove a user's entry"; fi
 grep -qF "kept, may be yours: project trust /Users/me/.hermes/hermes-agent" <<< "$dry" || fail "the dry run does not name the kept entry"
 
 echo "3. the real run removes them, backs each file up first, and keeps the user entries"

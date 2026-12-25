@@ -75,7 +75,7 @@
 # Vendored single-file forks (telegram-himmel) still
 # require a manual file-level delta judgment when their UPSTREAM_PIN changes.
 #
-# Exit codes (a cadence keys its alert on these; --only <name>: 64 without a name, 3 unknown name):
+# Exit codes (a cadence keys its alert on these; --only <name>: 64 without a name, 3 unknown name or no usable gh):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
 #   2  DRIFT — at least one plugin is behind/changed upstream.
@@ -501,6 +501,7 @@ print("" if h is None else (h.get("reason") or "-")+("" if not r else "; release
 
 if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
   echo "drift-check: gh CLI not available/authenticated — skipping (fail-open)."
+  [ -z "$ONLY" ] || exit 3
   exit 0
 fi
 
