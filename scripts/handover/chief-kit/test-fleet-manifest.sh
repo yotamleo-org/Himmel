@@ -418,6 +418,32 @@ bash "$SCRIPT" t3 set "$tmp/m11/none.fleet.json" "$t1" --thread x1 >/dev/null 2>
 check '11. t3 set on a missing manifest is refused (rc 1)' 1 "$rc"
 bash "$SCRIPT" add "$m11" --lane t3 --lockless "$t2" >/dev/null 2>&1
 check '11. a repeated add keeps the t3_* fields' 'thr:abc_1-2 ask sent' "$(jq -r --arg d "$t2" '.workers[] | select(.doc == $d) | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$m11")"
+t3add="$tmp/m11/add.fleet.json"
+bash "$SCRIPT" add "$t3add" "$t2" --lane t3 --lockless --pending --thread 'thr:abc%20_1-2' --kind ask --notice pending:0 >/dev/null 2>&1; rc=$?
+check '11. add with T3 fields succeeds' 0 "$rc"
+check '11. add stores the T3 fields' 'thr:abc%20_1-2 ask pending:0' "$(jq -r '.workers[0] | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$t3add" 2>/dev/null)"
+bash "$SCRIPT" add "$t3add" "$t1" --lane t3 --lockless --pending --thread pending --kind task --notice sent >/dev/null 2>&1; rc=$?
+check '11. add accepts a pending task thread' '0 pending task sent' "$rc $(jq -r '.workers[1] | "\(.t3_thread) \(.t3_kind) \(.t3_notice)"' "$t3add" 2>/dev/null)"
+before="$(cat "$t3add" 2>/dev/null)"
+reject_t3add() {
+    local expected="$1"
+    shift
+    bash "$SCRIPT" add "$t3add" --lane t3 --lockless --pending "$@" >/dev/null 2>&1
+    check "11. add refuses [$*]" "$expected" "$?"
+    check '11. refused add leaves the manifest unchanged' "$before" "$(cat "$t3add" 2>/dev/null)"
+}
+reject_t3add 2 "$t3d" --thread 'bad/id'
+reject_t3add 2 "$t3d" --thread ''
+reject_t3add 2 "$t3d" --kind other
+reject_t3add 2 "$t3d" --notice pending:4
+reject_t3add 2 "$t3d" --notice
+reject_t3add 2 "$t3d" --kind ask --kind task
+reject_t3add 2 "$t3d" "$t1" --kind ask
+reject_t3add 1 "$t3d" --thread 'thr:abc%20_1-2' --kind ask
+bash "$SCRIPT" t3 unbind "$t3add" z1 >/dev/null 2>&1
+before="$(cat "$t3add" 2>/dev/null)"
+reject_t3add 1 "$t3d" --thread z1 --kind ask
+
 mkdir -p "$tmp/shim"
 printf '#!/bin/sh\necho x >> "%s/mv.log"\nexec /bin/mv "$@"\n' "$tmp" > "$tmp/shim/mv"; chmod +x "$tmp/shim/mv"
 : > "$tmp/mv.log"

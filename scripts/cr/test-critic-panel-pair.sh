@@ -252,6 +252,28 @@ IMP60='## Critical Issues (0 found)
 
 ## Suggestions (0 found)'
 
+cp "$HERE/critics.json" "$W/reg-shipped.json"
+shipped() {
+    local name="$1" shape="$2" author="$3"; shift 3
+    new_repo "$shape"; stamp "$author"
+    run "$name" shipped "$@"
+}
+pr() { qj '[(pair || {}).result, (pair || {}).reason || "", ((pair || {}).first || {}).slug || "", ((pair || {}).second || {}).slug || ""]'; }
+shipped s1 docs claude-opus-5-5
+check "QC6: a docs head keeps one reviewer and no pair row" "$(caplist s1)|$(qj 'pair === undefined')" "codex |true"
+shipped s2 scope claude-opus-5-5
+check "QC6: a guard head is reviewed by two families" "$(caplist s2)|$(pr)" 'codex gemini-api |["met","","codex","gemini-api"]'
+shipped s3 scope claude-opus-5-5 FM_BEHAV=codex=quota5
+check "QC7: codex out of quota: the record says degraded, never met" "$(pr)" '["degraded","members-failed","gemini-api",""]'
+has "QC7: the run names the missing family" "$(cat "$W/err-s3")" "codex unavailable"
+shipped s4 scope claude-opus-5-5 FM_BEHAV=codex=timeout
+check "QC7: a codex timeout certifies nothing" "$(qj '[pair.result, pair.reason]')" '["incomplete","unfinished"]'
+has "QC7: the timeout run says incomplete" "$(cat "$W/err-s4")" "k=2 pair incomplete"
+shipped s5 scope gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
+check "QC8: an openai author with Gemini out: claude-pair reviews alone, recorded degraded" "$(pr)|$rc" '["degraded","members-failed","claude-pair",""]|0'
+shipped s6 docs gpt-6.2-sol "FM_BEHAV=gemini-api=longq"
+check "QC8: the same outage on a docs head still holds (exit 9)" "$rc|$(capcount s6 claude-pair)" "9|0"
+
 new_repo docs; stamp claude-opus-5-5
 run n1 both
 check "QN1: on a single head one member runs" "$(caplist n1)" "codex "

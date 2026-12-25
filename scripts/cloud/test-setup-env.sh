@@ -61,6 +61,17 @@ run "$EMPTY" --dry-run --with-plugins
 case "$OUT" in *"step=plugins-marketplace action=add"*) ok "--with-plugins plans the marketplace add" ;; *) bad "--with-plugins no marketplace add: $OUT" ;; esac
 case "$OUT" in *"step=plugin:himmel-ops action=install"*"step=plugin:lean-skills action=install"*) ok "--with-plugins plans the lean set" ;; *) bad "--with-plugins not the lean set: $OUT" ;; esac
 case "$OUT" in *"step=plugin:qmd "*) bad "--with-plugins installs beyond the lean set" ;; *) ok "--with-plugins stays lean" ;; esac
+OLDC="$TMP/oldc"; mkdir -p "$OLDC"
+for t in dirname grep head cut; do ln -s "$(command -v "$t")" "$OLDC/$t"; done
+printf '#!/bin/sh\necho "2.1.294 (Claude Code)"\n' > "$OLDC/claude"; chmod +x "$OLDC/claude"
+run "$OLDC" --dry-run --plugins himmel-ops,lean-skills
+case "$OUT" in *"step=plugin:himmel-ops action=skip"*2.1.294*2.1.295*"step=plugin:lean-skills action=install"*) ok "an old Claude Code gets no himmel-ops" ;; *) bad "old Claude Code: $OUT" ;; esac
+printf '#!/bin/sh\nexit 1\n' > "$OLDC/claude"
+run "$OLDC" --dry-run --plugins himmel-ops
+case "$OUT" in *"step=plugin:himmel-ops action=skip"*"cannot be read"*) ok "an unreadable Claude Code gets no himmel-ops" ;; *) bad "unreadable Claude Code: $OUT" ;; esac
+printf '#!/bin/sh\necho "2.1.295 (Claude Code)"\n' > "$OLDC/claude"
+run "$OLDC" --dry-run --plugins himmel-ops
+case "$OUT" in *"step=plugin:himmel-ops action=install"*) ok "Claude Code at the floor gets himmel-ops" ;; *) bad "Claude Code at the floor: $OUT" ;; esac
 run "$EMPTY" --dry-run --plugins qmd,himmel-ops
 case "$OUT" in *"step=plugin:qmd action=install"*"step=plugin:himmel-ops action=install"*) ok "--plugins installs the named list" ;; *) bad "--plugins list not planned: $OUT" ;; esac
 case "$OUT" in *"step=plugin:lean-skills "*) bad "--plugins installs an unlisted plugin" ;; *) ok "--plugins installs only the list" ;; esac

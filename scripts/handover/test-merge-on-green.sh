@@ -15,6 +15,7 @@ unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS STUB_ON_CHECKS_CMD STUB_LA
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER_SESSION_DOC
 unset HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_NAME
 unset HIMMEL_REPO
+unset T3_USERDATA T3CODE_HOME
 export JIRA_PROJECT_KEY=ACME
 export MERGE_STATIC_RECHECK=0
 export MOG_STATION=true
@@ -135,7 +136,7 @@ interaction_cmd_verdict() {
  }
 STUBIC
     cp "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" "$tmp/scripts/lib/go-gate.sh" || return 1
-    for _mog_lib in go-head-nogo.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
+    for _mog_lib in go-head-nogo.sh git-clean.sh load-dotenv.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh project-mode.sh coderabbit-trigger-ledger.sh coderabbit-available.sh; do
         cp "$SCRIPT_DIR/../lib/$_mog_lib" "$tmp/scripts/lib/$_mog_lib" || return 1
     done
     cp "${MBA_LIB_SRC:-$SCRIPT_DIR/../lib/merge-block-alert.sh}" "$tmp/scripts/lib/merge-block-alert.sh" || return 1
@@ -980,6 +981,7 @@ STUB
     . "$SCRIPT_DIR/chief-kit/testlib-ready-pass.sh"
     GO_READY_REPO=$(mktemp -d "${TMPDIR:-/tmp}/mog-go-repo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
     git -C "$GO_READY_REPO" init -q
+    for _mog_c in x z; do git -C "$GO_READY_REPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m "$_mog_c" || { echo "FAIL: ready repo history" >&2; exit 1; }; done
     GO_SHA=$(ready_pass_repo "$GO_READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
     GO_OLD=$(ready_pass_repo "$GO_READY_REPO" old) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
     ready_pass_bin "$GO_READY_REPO/.bin"
@@ -1648,13 +1650,76 @@ if prune_branch_gone "$P_REPO"; then fail "11i: branch deleted despite a kept wo
 assert_audit_has "11i: audit records the refusal" "prune=dirty-kept"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf 'own-notes/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/own-notes"; printf 'n\n' > "$P_WT/own-notes/n"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + ignored user files → kept, exit 0"
+if [ -f "$P_WT/own-notes/n" ]; then pass; else fail "13521: ignored user files were removed"; fi
+if prune_branch_gone "$P_REPO"; then fail "13521: branch deleted despite a kept worktree"; else pass; fi
+assert_audit_has "13521: audit records the keep" "prune=keep-rule-kept"
+assert_err_has "13521: the file is named" "first: own-notes/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf '.superpowers/\n' >> "$P_REPO/.git/info/exclude"
+mkdir -p "$P_WT/.superpowers"; printf 'n\n' > "$P_WT/.superpowers/plan.md"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .superpowers folder → kept, exit 0"
+if [ -f "$P_WT/.superpowers/plan.md" ]; then pass; else fail "13521: .superpowers was removed"; fi
+assert_audit_has "13521: audit records that keep" "prune=keep-rule-kept"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+git -C "$P_REPO" config status.showUntrackedFiles no
+printf 'n\n' > "$P_WT/untracked-work"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + untracked work hidden by a git setting → kept, exit 0"
+if [ -f "$P_WT/untracked-work" ]; then pass; else fail "13521: hidden untracked work was removed"; fi
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3="$(mktemp -d "${TMPDIR:?}/mog-t3.XXXXXX")" || exit 1
+python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-mog',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+T3_USERDATA="$MOG_T3" MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a thread's worktree → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a thread's worktree was removed"; fi
+assert_err_has "13521: the thread is named" "owned by T3 thread t-mog"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+MOG_T3WT="$(dirname "$P_WT")/.t3/worktrees/proj"
+mkdir -p "$MOG_T3WT"
+git -C "$P_REPO" worktree move "$P_WT" "$MOG_T3WT/wt" || fail "13521: setup: worktree move"
+P_WT="$MOG_T3WT/wt"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + a tree in T3's folder with no table → kept, exit 0"
+if [ -d "$P_WT" ]; then pass; else fail "13521: a tree in T3's folder was removed without a table"; fi
+assert_err_has "13521: the missing table is said" "the T3 threads cannot be read"
+rm -rf "$MOG_T3"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
+mkdir -p "$P_REPO/.git/info"
+printf '.codex/\n' >> "$P_REPO/.git/info/exclude"
+git -C "$P_WT" check-ignore -q .codex/config.toml || fail "13521: setup: git does not ignore .codex/ in the fixture"
+mkdir -p "$P_WT/.codex"; printf 'mine\n' > "$P_WT/.codex/config.toml"
+MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
+    run_mog 0 "13521: merged + an ignored .codex/config.toml → kept, exit 0"
+if [ -f "$P_WT/.codex/config.toml" ]; then pass; else fail "13521: an ignored .codex/config.toml was removed"; fi
+assert_err_has "13521: the .codex folder is named" "first: .codex/"
+
+read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged from inside the worktree → deferred, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed"; fi
 assert_audit_has "11j: audit records the deferral" "prune=own-cwd-deferred"
 assert_err_has "11j2: hint says the worktree was kept" "KEPT worktree '$P_WT'"
 assert_err_has "11j2: hint says why (the merge ran from inside it)" "merge ran from inside it"
-assert_err_has "11j2: hint carries the prune command" "git -C '$P_REPO' worktree remove '$P_WT' && git -C '$P_REPO' branch -D 'feat/mog-prune'"
+assert_err_has "11j2: hint names the one worktree and who removes it" "Its maker removes this one worktree: '$P_WT'"
+if grep -qF 'worktree remove' <<< "$LAST_ERR"; then fail "11j2: hint still names a removal by hand (err: $LAST_ERR)"; else pass; fi
 if [ "$(grep -cF 'KEPT worktree' <<< "$LAST_ERR")" = "1" ]; then pass; else fail "11j2: expected exactly one keep hint (err: $LAST_ERR)"; fi
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
@@ -2137,9 +2202,9 @@ cat > "$shimdir/git" <<GITSHIM
 REAL_GIT="$REAL_GIT"
 P_REPO_NORM="$P_REPO_NORM"
 P_WT_NORM="$P_WT_NORM"
-if [ "\$1" = "-C" ] && [ "\$3" = "worktree" ] && [ "\$4" = "remove" ]; then
+if [ "\$1" = "-C" ] && [ "\$5" = "worktree" ] && [ "\$6" = "remove" ]; then
     c2=\$(cd "\$2" 2>/dev/null && pwd -P) || c2="\$2"
-    c5=\$(cd "\$5" 2>/dev/null && pwd -P) || c5="\$5"
+    c5=\$(cd "\$7" 2>/dev/null && pwd -P) || c5="\$7"
     if [ "\$c2" = "\$P_REPO_NORM" ] && [ "\$c5" = "\$P_WT_NORM" ]; then
         # Reproduce the MEASURED wreck: contents + .git gone,
         # admin row pruned away, empty directory left, non-zero exit.
@@ -2826,17 +2891,25 @@ mog_nogo_setup() {
         vroot="$GO_ROOT/late"
         export STUB_LAND_FROM="$vroot" STUB_LAND_TO="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
     fi
+    git -C "$1" fetch -q "$GO_READY_REPO" "$GO_SHA" && git -C "$1" fetch -q "$GO_READY_REPO" "$GO_OLD" || return 1
+    [ -z "${MOG_NOGO_FETCH:-}" ] || git -C "$1" fetch -q "$MOG_SIDE" "$MOG_FAR" || return 1
+    if [ -n "${MOG_NOGO_SHIM:-}" ]; then
+        # shellcheck disable=SC2016  # the stub's own text
+        printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") echo q >> "%s/order.q"; [ "$(grep -c q "%s/order.q")" -ne 3 ] || cp -R "%s"/. "%s"/ ;; esac\nexec "%s" "$@"\n' \
+            "$GO_SHA" "${MOG_NOGO_AT:-$GO_X}" "$1" "$1" "$MOG_NOGO_SHIM" "$vroot" "$(command -v git)" > "$1/bin/git" && chmod +x "$1/bin/git" || return 1
+    fi
     for rec in $MOG_NOGO; do
-        IFS=, read -r q v t x <<< "$rec"
+        IFS=, read -r q v t x h p <<< "$rec"
         vf="$vroot/$q/judge-$q.md"
         mkdir -p "$(dirname "$vf")"
         # shellcheck disable=SC2016  # literal backticks in the verdict line
-        printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\n' "$q" "$t" "$v" "$GO_SHA" > "$vf"
+        printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n' "$q" "$t" "$v" "${h:-$GO_SHA}" "${p:-77}" > "$vf"
         if [ -n "$x" ] && [ "$v" = NO-GO ]; then
             printf 'nogo-cause: %s\n' "$x" >> "$vf"
         elif [ -n "$x" ]; then
             printf 'supersedes: %s/judge-%s:%s\n' "$x" "$x" "$(bash -c '. "$1"; _go_sha256 < "$2"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$vroot/$x/judge-$x.md")" >> "$vf"
         fi
+        [ -z "$p" ] || printf '\nreason\n\npr: 77\n' >> "$vf"
         printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "$q" "judge-$q" < "$vf")" >> "$vf"
     done
 }
@@ -2890,6 +2963,53 @@ assert_audit_has "11523-nogo-after-last-read: audited as a late refusal" "REFUSE
 assert_audit_lacks "11523-nogo-after-last-read: no retry" "MERGE-RETRY"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-after-last-read: expected exactly the one refused merge call"; fi
 
+GO_X=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^"); GO_XX=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^")
+MOG_SIDE="$MOG_SUITE_TMP/side56"; mkdir -p "$MOG_SIDE"
+git clone -q --bare "$GO_READY_REPO" "$MOG_SIDE/r.git"; MOG_SIDE="$MOG_SIDE/r.git"
+MOG_FAR=$(git -C "$MOG_SIDE" -c user.name=t -c user.email=t@example.invalid commit-tree -p "$GO_X" -m far "$GO_X^{tree}")
+K56="K,NO-GO,2026-11-02T00:00:00Z," J56="J,GO,2026-11-03T00:00:00Z"
+M56_J="$J56"
+MOG_NOGO="$K56,$GO_X" mog_nogo_run 17 "11956-M1: a NO-GO at an earlier head refuses the merge"
+assert_audit_has "11956-M1: audited at the first read" "phase=chief-go-nogo "
+no_merge_call "11956-M1: no merge call"
+MOG_NOGO="$K56,$GO_X $M56_J" mog_nogo_run 0 "11956-M2: a judge GO at the head covers it"
+MOG_NOGO="$K56,$GO_OLD" mog_nogo_run 17 "11956-M3: a NO-GO at an orphaned head refuses"
+no_merge_call "11956-M3: no merge call"
+MOG_NOGO_LATE=1 MOG_NOGO="$K56,$GO_X" mog_nogo_run 17 "11956-M4: an earlier NO-GO landing after the first read refuses"
+assert_audit_has "11956-M4: audited as a late refusal" "phase=chief-go-nogo-late"
+no_merge_call "11956-M4: no merge call"
+MOG_NOGO="$K56,$GO_X,78" mog_nogo_run 0 "11956-M5: another PR's NO-GO that quotes this PR does not refuse"
+MOG_NOGO_SCOPE=""
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogo_setup MOG_NOGO="$K56,$GO_X" HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 0 "11956-M6: an operator merge with no GO reads neither rule"
+[ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
+MOG_NOGO="$K56,$MOG_FAR $M56_J" mog_nogo_run 17 "11956-M7: a NO-GO at a missing commit refuses"
+assert_err_has "11956-M7: stderr says nothing was judged" "could not be read, so nothing was judged"
+MOG_NOGO_FETCH=1 MOG_NOGO="$K56,$MOG_FAR $M56_J" mog_nogo_run 0 "11956-M8: after the fetch the judge GO covers it"
+MOG_NOGO="K,NO-GO,2026-11-04T00:00:00Z,,$GO_OLD $M56_J" mog_nogo_run 0 "11956-M9: a NO-GO stamped after its covering GO is covered"
+MOG_L56="$GO_ROOT/land56"; mkdir -p "$MOG_L56/L"
+# shellcheck disable=SC2016  # literal backticks in the verdict line
+printf '# VERDICT L - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 77\n' "$GO_SHA" > "$MOG_L56/L/judge-L.md"
+MOG_NOGO_SHIM="$MOG_L56" MOG_NOGO="$K56,$GO_X $J56" mog_nogo_run 17 "11956-M10: a NO-GO at the head landing during the late order question refuses"
+assert_audit_has "11956-M10: audited as a late refusal" "phase=chief-go-nogo-late"
+no_merge_call "11956-M10: no merge call"
+MOG_L57="$GO_ROOT/land57"; mkdir -p "$MOG_L57/L"
+sed "s/$GO_SHA/$GO_X/" "$MOG_L56/L/judge-L.md" > "$MOG_L57/L/judge-L.md"
+MOG_PAIR="K,NO-GO,2026-11-02T00:00:00Z,,$GO_XX J,GO,2026-11-03T00:00:00Z,,$GO_X"
+MOG_NOGO="$MOG_PAIR" mog_nogo_run 0 "11956-M12 control: J's GO between covers K's NO-GO"
+MOG_NOGO_AT="$GO_XX" MOG_NOGO_SHIM="$MOG_L57" MOG_NOGO="$MOG_PAIR" mog_nogo_run 17 "11956-M12: a NO-GO at the covering head landing during the late order question refuses"
+assert_err_has "11956-M12: L landed and is named" "verdict L holds a NO-GO for the earlier head ${GO_X:0:8}"
+assert_audit_has "11956-M12: audited as a late refusal" "phase=chief-go-nogo-late"
+no_merge_call "11956-M12: no merge call"
+MOG_OLDLIB="$GO_ROOT/oldlib56.sh"
+sed '/^go_earlier_nogo() ($/,/^)$/d' "${GO_GATE_SRC:-$SCRIPT_DIR/../lib/go-gate.sh}" > "$MOG_OLDLIB"
+if ! grep -q '^go_head_go() ($' "$MOG_OLDLIB" || grep -q '^go_earlier_nogo()' "$MOG_OLDLIB"; then fail "11956-M11 setup: the library must lack go_earlier_nogo only"; fi
+go_earlier_nogo() { return 0; }; export -f go_earlier_nogo
+GO_GATE_SRC="$MOG_OLDLIB" MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,,$GO_X" mog_nogo_run 17 "11956-M11: a library without go_earlier_nogo refuses, whatever the caller exported"
+unset -f go_earlier_nogo
+assert_err_has "11956-M11: stderr names the load failure" "cannot load go_head_nogo"
+no_merge_call "11956-M11: no merge call"
+rm -rf "$MOG_L56" "$MOG_L57" "$MOG_OLDLIB" "${MOG_SIDE%/r.git}"
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 17 "7165-a: chief worker without --go (valid GO on disk) → exit 17"
 assert_err_has "7165-a: stderr says --go is required" "needs --go $GO_ROOT/.locks/go/77.$GO_SHA"
