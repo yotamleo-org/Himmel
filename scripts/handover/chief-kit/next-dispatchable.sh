@@ -1420,11 +1420,16 @@ if why_key and os.environ.get('ND_LIVE') != '1':
 live_cache = {}
 LIVE_BATCH, LIVE_BATCH_S = 8, float(os.environ.get('NEXT_DISPATCH_BATCH_S') or 40)  # the variable is the suite's seam
 
+jira_base = []  # the command is looked up once, so no lookup runs on a read's time
+
 def jira_argv(*keys):
-    if jira_cmd:
-        return [jira_cmd, 'get', *keys]
-    common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=repo, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
-    return ['node', os.path.join(os.path.dirname(common), 'scripts/jira/dist/index.js'), 'get', *keys]
+    if not jira_base:
+        if jira_cmd:
+            jira_base[:] = [jira_cmd, 'get']
+        else:
+            common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=repo, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
+            jira_base[:] = ['node', os.path.join(os.path.dirname(common), 'scripts/jira/dist/index.js'), 'get']
+    return [*jira_base, *keys]
 
 def jira_env(key):
     return dict(os.environ, JIRA_PROJECT_KEY=os.environ.get('JIRA_PROJECT_KEY', key.split('-')[0]))
@@ -1444,7 +1449,12 @@ def live_read_batch(keys):
     """{key: status, or None when unreadable}. One process reads several keys and stops at the first it cannot read,
     so the keys behind that one go into the next process; the whole batch has LIVE_BATCH_S seconds. A Jira CLI built
     before the batch form is asked key by key."""
-    got, left, end = dict.fromkeys(keys), list(keys), time.monotonic() + LIVE_BATCH_S
+    got, left = dict.fromkeys(keys), list(keys)
+    try:
+        jira_argv()
+    except (OSError, subprocess.SubprocessError):
+        return got
+    end = time.monotonic() + LIVE_BATCH_S
     while len(left) > 1:
         late = False
         try:

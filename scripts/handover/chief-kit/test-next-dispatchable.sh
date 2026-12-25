@@ -1433,7 +1433,7 @@ has "batch-stall: the stalled ticket prints LOCAL?" "$nst" "LOCAL?	ACME-2010	"
 : > "$NS_STATUS"
 NS_OLD=1 NEXT_DISPATCH_BATCH_S=3 ns_run "$NS_M" 0 --top 8 > /dev/null
 ns_old_single="$(grep -cv ' ' "$NS_JIRA_LOG.calls")"  # read-sink-ok: the log this suite's own stand-in wrote
-[ "$ns_old_single" -lt 6 ] && pass "batch-limit: the key-by-key fallback stops at the batch limit ($ns_old_single single reads)" || fail "batch-limit: the key-by-key fallback ran past the batch limit ($ns_old_single single reads)"
+[ "$ns_old_single" -ge 1 ] && [ "$ns_old_single" -lt 6 ] && pass "batch-limit: the key-by-key fallback stops at the batch limit ($ns_old_single single reads)" || fail "batch-limit: the key-by-key fallback read no key or ran past the batch limit ($ns_old_single single reads)"
 
 ns_mirror series
 mk ACME-2101 "To Do" Medium '[]' '["v1.0.1"]' '[]' "head" "Edit scripts/lib/ns-x.sh only."
