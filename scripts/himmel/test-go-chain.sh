@@ -79,11 +79,15 @@ if [ "$(uname -s)" = Linux ]; then
 else
   echo "skip no bash on the path: this row runs on Linux only, elsewhere command -p finds the system bash"
 fi
-chmod 000 "$TMP/proj/scripts/himmel/phase-entry.sh"
-run
-rc=$?
-chmod 600 "$TMP/proj/scripts/himmel/phase-entry.sh"
-if [ "$rc" = 2 ]; then ok "wrapper not readable: refused"; else bad "wrapper not readable: rc=$rc"; fi
+if [ "$(id -u)" = 0 ]; then
+  echo "skip wrapper not readable: root reads any file"
+else
+  chmod 000 "$TMP/proj/scripts/himmel/phase-entry.sh"
+  run
+  rc=$?
+  chmod 600 "$TMP/proj/scripts/himmel/phase-entry.sh"
+  if [ "$rc" = 2 ]; then ok "wrapper not readable: refused"; else bad "wrapper not readable: rc=$rc"; fi
+fi
 # shellcheck disable=SC2016
 printf 'kill -9 $$\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
 run
