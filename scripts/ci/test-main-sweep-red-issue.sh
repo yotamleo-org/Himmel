@@ -239,19 +239,19 @@ else
 fi
 
 newcase nightly-only-jobs
-printf 'failure%sshell-unit (windows-latest)\nfailure%sbun-suites (windows-latest)\nfailure%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'failure%sshell-unit (macos-latest)\nfailure%sbun-suites (macos-latest)\nfailure%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 sweep
 if [ "$rc" -eq 0 ]; then ok "nightly-only reds exit 0"; else bad "nightly-only reds exit=$rc; out: $out"; fi
 hasnt "gh issue create" "$log" "a red windows worker / guard-corpus-full opens no main-red issue"
 
 newcase nightly-red
-printf 'success%sbun-suites (windows-latest)\nsuccess%sguard-corpus-full\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'success%sbun-suites (macos-latest)\nsuccess%sguard-corpus-full\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 sweep
 if [ "$rc" -eq 0 ]; then ok "red nightly exits 0"; else bad "red nightly exit=$rc; out: $out"; fi
 hasnt "gh issue create" "$log" "a red nightly (tier=all shell-unit) opens no main-red issue"
 
 newcase nightly-green-open
-printf 'success%sbun-suites (windows-latest)\nsuccess%sshell-unit (ubuntu-latest)\nsuccess%slint\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf 'success%sguard-corpus-full\nsuccess%sshell-unit (ubuntu-latest)\nsuccess%slint\n' "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
 printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
 printf '7\n' > "$STUB/open_issue"
 printf 'old body\n<!-- main-red-failed: shell-unit (ubuntu-latest) -->\n' > "$STUB/issue_body"
@@ -583,7 +583,7 @@ if command -v jq >/dev/null 2>&1; then
   newcase stale-red-newer-nightly
   printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
   printf '%s\n' "$NEWER" > "$STUB/newer-runs.json"
-  printf 'success%slint\nsuccess%sbun-suites (windows-latest)\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
+  printf 'success%slint\nsuccess%sguard-corpus-full\n' "$tab" "$tab" > "$STUB/jobs-950.tsv"
   sweep
   has "gh issue create" "$log" "a newer green nightly does not supersede a red fast sweep"
 

@@ -113,7 +113,6 @@ while IFS= read -r line; do
       esac
       continue ;;
     "main-sweep"*) continue ;;
-    *"(windows-latest"*) is_nightly=1; continue ;;
     "guard-corpus-full"*)
       [ "$concl" = "skipped" ] || is_nightly=1
       continue ;;
@@ -148,7 +147,7 @@ if [ -s "$TMP/agg-failed" ]; then
 fi
 
 if [ "$is_nightly" -eq 1 ]; then
-  echo "main-sweep-red-issue: run $RUN_ID is the nightly (windows workers / guard-corpus-full ran) -- its tier=all jobs are not the fast-sweep verdict; nothing to report."
+  echo "main-sweep-red-issue: run $RUN_ID is the nightly (guard-corpus-full ran) -- its tier=all jobs are not the fast-sweep verdict; nothing to report."
   exit 0
 fi
 
@@ -218,7 +217,6 @@ newer_sweep_clears() {
       "shell-unit (dispatch verify) ("*) n="${n/ (dispatch verify)/}" ;;
     esac
     case "$n" in
-      *"(windows-latest"*) return 1 ;;
       "guard-corpus-full"*) [ "$c" = "skipped" ] || return 1; continue ;;
     esac
     [ "$c" = "success" ] && printf '%s\n' "$n" >> "$TMP/newer-passed"
