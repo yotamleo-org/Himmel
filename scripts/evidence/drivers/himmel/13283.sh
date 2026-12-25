@@ -12,6 +12,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13283.XXXXXX")" || broken "mktemp" # prim-ok: the
 w="$(cd "$w" && pwd -P)" || broken "scratch path"
 EV_ROOT="$(cd "$TMPDIR" && pwd -P)" || broken "scratch root"
 export EV_ROOT
+export FX_SUITES="$w/finish-suites"
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/u" GIT_CONFIG_NOSYSTEM=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/u/ledger"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_FAST_LOCAL_CLOSURE HIMMEL_SUITES_LOCAL
@@ -31,7 +32,7 @@ one=scripts/test-fx-one.sh two=scripts/test-fx-two.sh
 set_always "$a" "$one $two"
 set_always "$r" "$one"
 
-for f in "$one" "$two"; do printf 'exit 0\n' > "$r/$f"; done
+for f in "$one" "$two"; do printf ': orphan-check.sh\nexit 0\n' > "$r/$f"; done
 printf '%s\t1\n%s\t1\n' "$one" "$two" > "$r/scripts/ci/suite-durations.tsv"
 : > "$r/scripts/ci/suite-tiers.tsv"
 printf 'fast_local_prepush_gate "$@"\n' > "$r/scripts/hooks/check-cr-before-push.sh"
@@ -77,7 +78,7 @@ cat > "$a/scripts/cr/pr-check-finish.sh" <<'EOS'
 #!/usr/bin/env bash
 args=("$@")
 for ((i = 0; i < $#; i++)); do
-    [ "${args[i]}" != --suites ] || cp "${args[i + 1]}" "$EV_ROOT/finish-suites"
+    [ "${args[i]}" != --suites ] || cp "${args[i + 1]}" "$FX_SUITES"
 done
 exec bash "$(dirname "$0")/pr-check-finish-real.sh" "$@"
 EOS
@@ -122,9 +123,9 @@ finish() {
     rc=0
     (cd "$r" && PATH="$a/bin:$PATH" HIMMEL_REPO="$a" FX_HIMMEL_DIR="$2" bash "$a/scripts/cr/pr-check-finish.sh" --prepublish --head "$head" --verdicts "$w/in/verdicts" --suites "$w/in/suites") > "$w/fin" 2>&1 || rc=$?
 }
-collected() { grep -c " = $1\$" "$EV_ROOT/finish-suites" 2>/dev/null; }
+collected() { grep -c " = $1\$" "$FX_SUITES" 2>/dev/null; }
 collect() {
-    rm -f "$EV_ROOT/finish-suites"
+    rm -f "$FX_SUITES"
     rc=0
     (cd "$r" && PATH="$a/bin:$PATH" HIMMEL_REPO="$a" FX_HIMMEL_DIR="$1" bash "$a/scripts/cr/pr-check-collect.sh" --prepublish --auto-finish-clean) > "$w/col" 2>&1 || rc=$?
 }
@@ -152,7 +153,7 @@ says "the finish refusal names main's copy and the command" "run: bash \"$a/scri
 says "the gate refusal names the same copy" "bash \"$a/scripts/cr/impacted-suites.sh\" --fast-local" "$w/gate"
 collect "$r"
 want "the older copy ran, suite two is missing: collect takes no PASS from that record" 0 "$(collected PASS)"
-want "and leaves suite two to CI" 1 "$(grep -cxF "SUITE $two = CI" "$EV_ROOT/finish-suites" 2>/dev/null)"
+want "and leaves suite two to CI" 1 "$(grep -cxF "SUITE $two = CI" "$FX_SUITES" 2>/dev/null)"
 final_check; want "the older copy ran, suite two is missing: the final check runs the tests again" "a new run" "$ran"
 
 echo "The branch changes the list itself: nothing moves."
