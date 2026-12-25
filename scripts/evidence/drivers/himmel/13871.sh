@@ -15,15 +15,13 @@ need() {
 }
 
 echo "1. bash scripts/test-real-state-guard.sh"
-out="$(bash scripts/test-real-state-guard.sh 2>&1)"
-echo "   exit $?"
+out="$(bash scripts/test-real-state-guard.sh 2>&1)" || fail "the suite is red"
 need "PASS - KT1 a made-up HOME: the reason"
 need "PASS - KT2 an unset HOME: the reason"
 need "PASS - KT5 restore under a made-up HOME: the reason"
 
 echo "2. bash scripts/lib/test-himmel-secrets.sh"
-out="$(bash scripts/lib/test-himmel-secrets.sh 2>&1)"
-echo "   exit $?"
+out="$(bash scripts/lib/test-himmel-secrets.sh 2>&1)" || fail "the suite is red"
 need "PASS KT an overwrite is stored, the old value is kept under the second name"
 need "PASS KT restore swaps the two"
 

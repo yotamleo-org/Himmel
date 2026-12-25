@@ -727,6 +727,20 @@ printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$
 got=$(kt KSTUB_FAIL_STORE_N=2 "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
 assert_eq "KT restore whose second store fails still holds the old value" "rc=2|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-older)"
 
+kt_seed
+printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
+got=$(kt KSTUB_FAIL_STORE_N=2 "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT a put that fails keeps the earlier kept value" "rc=2|1|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-old)|$(kt_held himmel-previous fake-kt-older)"
+
+kt_seed
+printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
+got=$(kt KSTUB_LOOKUP_RC=124 "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT restore that gets no answer does not say nothing is kept" "rc=2|0" "$(printf '%s' "$got" | grep rc=)|$(printf '%s' "$got" | grep -c 'nothing kept')"
+
+kt_seed '""'
+got=$(kt "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT a put over two quote characters keeps them" "1" "$(kt_held himmel-previous '""')"
+
 kt_seed ""
 got=$(kt "$HS" put --stdin TEST_HS_KT)
 assert_eq "KT an empty old value counts as none" "stored TEST_HS_KT|rc=0|0" "$(kt_lines "$got")|$(grep -c 'himmel-previous key=' "$KSTUB_STORE")"
