@@ -1010,7 +1010,7 @@ cmd_post_merge() {
         rm -f "$CRON_RUNNER_POST_MERGE"
         post_merge_unregister
         echo "graphmap-cadence: post-merge tick off"
-        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" \
+        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_AST_HIMMEL" ] \
             || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
         return 0
     fi
