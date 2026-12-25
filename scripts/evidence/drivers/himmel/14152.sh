@@ -2,6 +2,7 @@
 # evidence: A second T3 judge launch record for a route number that has one is refused before anything is written, and a second look with its own number is recorded.
 # verify: fix
 # mutate: scripts/handover/launch-record.sh::first="$(grep -E " role=judge session=[^ ]* session_id=t3:.* route_id=$route_id( |\$)" "$log")" || continue
+# not-shown: the signature's own refusal of two records under one number, which this change leaves as it is; the repository that holds it is https://github.com/yotamleo-org/Himmel
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
