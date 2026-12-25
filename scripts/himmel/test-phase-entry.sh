@@ -45,8 +45,8 @@ case "${FAKE:-allow}" in
     half) all allow; printf '{"decision":"al'; exit 0 ;;
     two) all allow; echo '{}'; echo '{}'; exit 0 ;;
     bare42) all 'deny b.sh'; exit 42 ;;
-    no_install_stamp) echo 'himmel: no install stamp' >&2; exit 0 ;;
-    not_activated) : > "$report"; exit 0 ;;
+    no_report) echo 'himmel: the checks were not run' >&2; exit 0 ;;
+    empty_report) : > "$report"; exit 0 ;;
     one_check_short) ran 'ran a.sh' allow; exit 0 ;;
     allow_says_deny) all 'deny b.sh'; exit 0 ;;
     refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
@@ -106,7 +106,7 @@ run refuse_quiet PreToolUse
 check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
-for mode in status usage killed hang half two bare42 no_install_stamp not_activated one_check_short allow_says_deny refusal_unreported refusal_wrong_name; do
+for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name; do
     run "$mode" PreToolUse 6
     today_ran "fault $mode"
     check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
