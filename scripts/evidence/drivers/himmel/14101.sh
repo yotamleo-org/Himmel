@@ -16,8 +16,8 @@ trap 'rm -rf "$tmp" "$probe"' EXIT
 
 [ -d node_modules ] || npm ci --no-audit --no-fund > "$tmp/install.log" 2>&1 || { tail -20 "$tmp/install.log"; fail "npm ci failed"; }
 mkdir -p "$tmp/release" "$tmp/keys" "$tmp/bin"
-printf '%s\n' '#!/usr/bin/env bash' 'echo "[]"' > "$tmp/bin/gh"
-chmod +x "$tmp/bin/gh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "[]"' > "$tmp/bin/gh" || fail "the gh stand-in cannot be written"
+chmod +x "$tmp/bin/gh" || fail "the gh stand-in cannot be made runnable"
 
 cat > "$probe" <<'PROBE'
 import { expect, it, vi } from 'vitest';

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { request } from '../client.js';
@@ -187,10 +187,10 @@ async function findProof(key: string, ref: string, req: typeof request): Promise
   }
   if (ref.split('/').includes('..')) throw new Error('that path leaves the tree');
   try {
-    run('git', ['cat-file', '-e', `origin/main:${ref}`]);
+    if (run('git', ['cat-file', '-t', `origin/main:${ref}`]).trim() !== 'blob') throw new Error('that path is not a file');
     return `file ${ref} on main`;
   } catch (e) {
-    if (!statSync(join(bucketDefault(), ref)).isFile()) throw e;
+    if (!lstatSync(join(bucketDefault(), ref)).isFile()) throw e;
     return `file ${ref} in the state repo`;
   }
 }
@@ -204,7 +204,7 @@ export async function doneCheck(
   const { doneBy } = options;
   if (doneBy !== undefined) {
     try {
-      return `Closed as Done. Proof: ${await findProof(key, doneBy, options.req)}.`;
+      return `Proof for a Done close: ${await findProof(key, doneBy, options.req)}.`;
     } catch (e) {
       throw new KeepRecordRefused(`REFUSED ${key} → ${t.name}: --done-by ${doneBy} is no proof: ${why(e).split('\n')[0]}. ${NOT_SENT}`);
     }

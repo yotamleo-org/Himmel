@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -22,8 +22,9 @@ vi.mock('node:child_process', async (orig) => {
     }
     if (cmd === 'gh') return JSON.stringify(ghPrs);
     if (cmd === 'git' && (args.includes('merge-base') || args.includes('cat-file'))) {
-      if (!args.some((a) => onMain.has(a.replace('origin/main:', '')))) throw new Error('not on main');
-      return '';
+      const hit = args.map((a) => a.replace('origin/main:', '')).find((a) => onMain.has(a));
+      if (!hit) throw new Error('not on main');
+      return args.includes('-t') ? (hit.includes('.') ? 'blob\n' : 'tree\n') : '';
     }
     return actual.execFileSync(cmd, args, opts ?? {});
   }) as typeof actual.execFileSync;
@@ -1255,6 +1256,7 @@ describe('keep record gate', () => {
       ghViews.set('14', { state: 'MERGED', baseRefName: 'side', url: PR_URL });
       onMain.add('abc1234');
       onMain.add('docs/done.md');
+      onMain.add('docs');
     });
     const keptTicket = () => {
       const fixture = keepFixture();
@@ -1300,6 +1302,7 @@ describe('keep record gate', () => {
       expect(await close(dated, 'Done', '--done-by', ref)).toMatchObject({ code: 0, posts: 1 });
       expect(comments()).toHaveLength(1);
       expect(comments()[0]).toContain(written);
+      expect(comments()[0]).toContain('Proof for a Done close: ');
     });
 
     it('P4: a file in the state repo is a proof', async () => {
@@ -1309,12 +1312,21 @@ describe('keep record gate', () => {
       expect(await close(free, 'Done', '--done-by', 'specs/audits/ACME-1.md')).toMatchObject({ code: 0, posts: 1 });
     });
 
+    it('P5: a link in the state repo is no proof', async () => {
+      const { root } = keptTicket();
+      mkdirSync(join(root, 'specs', 'audits'), { recursive: true });
+      writeFileSync(join(root, 'audit.md'), 'audit\n');
+      symlinkSync(join(root, 'audit.md'), join(root, 'specs', 'audits', 'ACME-1.md'));
+      expect(await close(free, 'Done', '--done-by', 'specs/audits/ACME-1.md')).toMatchObject({ code: 4, posts: 0 });
+    });
+
     it.each([
       ['an open pull request', '13'],
       ['a pull request merged elsewhere than main', '14'],
       ['a pull request that does not exist', '#15'],
       ['a commit that is not on main', 'def5678'],
       ['a file that does not exist', 'docs/none.md'],
+      ['a folder on main', 'docs'],
       ['a path out of the tree', '../release/v1.1.3/release.json'],
       ['an older ticket', 'ACME-2'],
       ['a ticket that does not exist', 'ACME-77'],
