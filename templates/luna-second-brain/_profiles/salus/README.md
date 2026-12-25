@@ -52,9 +52,10 @@ session, in the vault, run:
 bash scripts/setup.sh --medical      # puts the check's file back
 ```
 
-If calls are still refused, open `.claude/settings.json` in an editor, take out the
-`onFailure` field, repair the check, and put the field back. Do no medical work until
-it is back.
+If calls are still refused, close the session and repair the check from the terminal:
+`bash` must be found, the entry must be the one setup prints, and the check must answer
+within its time limit. Leave `onFailure` in: without it a broken check lets calls
+through. Do no medical work until calls go through again.
 
 ## Trusted processors
 Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
