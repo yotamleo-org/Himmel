@@ -357,7 +357,7 @@ cat >"$tmpdir/screen-breaks.py" <<'EOF'
 import sys
 p = sys.argv[-1]
 s = open(p, encoding="utf-8").read()
-open(p, "w", encoding="utf-8").write(s.replace("---\n", "---\nbroken: [\n", 1))
+open(p, "w", encoding="utf-8").write(s.replace("---\n", "---\nbroken: [\n", 1) + "a person's line\n")
 print("instruction-override")
 sys.exit(1)
 EOF
@@ -365,6 +365,9 @@ FXT_FIXTURE="$tmpdir/fixture-screenerr.json" FXT_SCREENER="$tmpdir/screen-breaks
   node "$SCRIPT" --vault "$vault_flagfail" >"$tmpdir/run8.out" 2>&1 || true
 grep -q 'injection flag-write failed' "$tmpdir/run8.out" && cmp -s "$flagfail_clip" "$tmpdir/flagfail.orig" && r=yes || r=no
 check "a failed injection flag write reverts the clip to its stub" "$r"
+kept="$flagfail_clip.kept-1"
+grep -q '^broken: \[' "$kept" 2>/dev/null && grep -q "a person's line" "$kept" && grep -qF 'tweet-flagfail.md.kept-1' "$tmpdir/run8.out" && r=yes || r=no
+check "an edit made in between is saved beside the clip and named" "$r"
 
 if [ "$fail" -ne 0 ]; then
   echo ""
