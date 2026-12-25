@@ -1066,6 +1066,23 @@ for row in "one clean merge of main:$MOJ:$MOC:0" "two clean merges of main:$MOJ:
     got=$(mo_only "$from" "$to")
     [ "${got%%|*}" = "$want" ] || fail "merge_only: $what is rc $want: $got"
 done
+mo_lines() { printf '%s\n' "$2" b c d e "$3" > "$MO/$1"; mo add "$1" && mo commit -qm "$1 $2 $3"; }
+mo_near() {
+    mo checkout -q main; mo_lines "$1" a f
+    mo checkout -q -b "j-$1" main; mo_lines "$1" j f
+    NJ=$(mo rev-parse HEAD)
+    mo checkout -q main
+}
+mo_take() {
+    mo update-ref refs/remotes/origin/main "$(mo rev-parse main)"
+    mo checkout -q -b "n-$1" "$NJ"; mo merge -q --no-ff -m take main || fail "merge_only: the $1 fixture did not merge"
+    got=$(mo_only "$NJ" "$(mo rev-parse HEAD)")
+    [ "${got%%|*}" = 1 ] || fail "merge_only: $2 is rc 1: $got"
+}
+mo_near edit; mo_lines edit a m; mo_take edit "a clean merge where main changed a file of the change"
+mo_near back; mo_lines back a m; mo_lines back a f; mo_take back "main changing a file of the change and putting it back"
+mo_near land; mo checkout -q -b t-land main; mo_lines land a m; mo checkout -q main; mo merge -q --no-ff -m land t-land
+mo_take land "main landing a branch that changed a file of the change"
 
 AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
 for site in "$GO_SCRIPT" "$AUTO_GO_SRC"; do
