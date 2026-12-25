@@ -28,7 +28,7 @@ const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 const HELP = `usage:
   compose.mjs build  --ticket <KEY> --pr <N> --slug <owner/name> --base <40 hex> --head <40 hex> --before <dir> --after <dir> [--out <bundle>] [--allow-unsandboxed] [--pin-ref <ref>] [--mutant <dir>] [--boat-record <boat.json>]
   compose.mjs verify <bundle> [--test-mode] [--pin-ref <ref>]
-  compose.mjs boat-command <record> [--pin]
+  compose.mjs boat-command <record> [--pin] [--script]
   compose.mjs boat-check   <record> [--pin] --boat-record <boat.json> --dir <folder of the sides>
       <record> is --ticket, --pr, --slug, --base, --head, --main <40 hex>, --number <32 hex>, --data-sha <64 hex>
 
@@ -158,6 +158,10 @@ function boatCommand(r) {
     ].join('\n');
 }
 
+function boatStored(script) {
+    return `bash -c '${script.replaceAll("'", "'\\''")}'`;
+}
+
 function boatArgs(opt) {
     const forms = { '--ticket': TICKET, '--pr': /^[1-9][0-9]*$/, '--slug': SLUG, '--base': HEX40, '--head': HEX40, '--main': HEX40, '--number': HEX32, '--data-sha': HEX64 };
     for (const [k, re] of Object.entries(forms)) if (!re.test(opt[k] ?? '')) usage(`${k} is missing or malformed`);
@@ -185,8 +189,9 @@ function boatProof(file, command, sidecars) {
 }
 
 function printBoatCommand(argv) {
-    const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin'] });
-    process.stdout.write(boatCommand(boatArgs(opt)));
+    const { opt } = parseArgs(argv, { val: BOAT_VALS, bool: ['--pin', '--script'] });
+    const script = boatCommand(boatArgs(opt));
+    process.stdout.write(opt['--script'] ? script : boatStored(script));
     return 0;
 }
 
@@ -194,7 +199,7 @@ function boatCheck(argv) {
     const { opt } = parseArgs(argv, { val: [...BOAT_VALS, '--boat-record', '--dir'], bool: ['--pin'] });
     if (!opt['--boat-record'] || !opt['--dir']) usage('--boat-record and --dir are required');
     const names = ['before', 'after', ...(existsSync(join(opt['--dir'], 'mutant')) ? ['mutant'] : [])];
-    boatProof(opt['--boat-record'], boatCommand(boatArgs(opt)), names.map((n) => [n, join(opt['--dir'], n)]));
+    boatProof(opt['--boat-record'], boatStored(boatCommand(boatArgs(opt))), names.map((n) => [n, join(opt['--dir'], n)]));
     return 0;
 }
 
@@ -410,7 +415,7 @@ function build(argv) {
     let boat = null;
     if (before.recorded_on === 'boat') {
         if (!opt['--boat-record'] || before.driver_path !== driverPath(ticket)) refuse('boat-unproven');
-        const command = boatCommand({ ticket, pr, slug, base, head, main: pinCommit, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' });
+        const command = boatStored(boatCommand({ ticket, pr, slug, base, head, main: pinCommit, number: before.boat_number, dataSha: before.pr_data_sha256, pin: pinToolchain === 'test' }));
         boat = boatProof(opt['--boat-record'], command, [['before', realBefore], ['after', realAfter], ...(mutant ? [['mutant', opt['--mutant']]] : [])]);
     } else if (opt['--boat-record']) {
         refuse('boat-unproven');

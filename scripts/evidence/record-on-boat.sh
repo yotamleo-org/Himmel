@@ -55,7 +55,7 @@ number="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" && [[ $number =~ ^[0-9a-
 data_sha="$(sha256sum <"$out/stage/pr.json" | cut -c1-64)"
 record=(--ticket "$ticket" --pr "$pr" --slug "$slug" --base "$base" --head "$head" --main "$main" --number "$number" --data-sha "$data_sha")
 [ -z "$pin_ref" ] || [ "$pin_ref" = "$default_pin" ] || record+=(--pin)
-command_text="$(node "$HERE/compose.mjs" boat-command "${record[@]}")" || refuse "command-unbuildable"
+script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && command_text="$(node "$HERE/compose.mjs" boat-command "${record[@]}")" || refuse "command-unbuildable"
 size="$(printf '%s' "$command_text" | wc -c)"
 [ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
 
@@ -92,10 +92,10 @@ mkdir -p ../out"
 boat push "$id" "$out/stage" --to "$BOX/in" </dev/null >"$out/push.log" 2>&1 || refuse "sandbox-failed push"
 boat exec "$id" --json --timeout 600 -- bash -c "$setup" </dev/null >"$out/setup.json" 2>&1 && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
 
-boat exec "$id" --json --timeout 600 -- "$command_text" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
+boat exec "$id" --json --timeout 600 -- bash -c "$script" </dev/null >"$out/exec.json" 2>&1 || say "the recording command did not end well; asking Boat"
 
 boat info "$id" --json </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
-boat history "$id" --limit 20 --json </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
+boat history "$id" --mode sync,detached --limit 100 --json </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
 command_id="$(jq -r --arg c "$command_text" '[.commands[] | select(.command == $c)][0].commandId // empty' "$out/history.json")" && [[ $command_id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "boat-unproven no-command-record"
 boat history "$id" "$command_id" --json </dev/null >"$out/output.json" || refuse "boat-unproven no-output"
 jq -n --slurpfile s "$out/info.json" --slurpfile h "$out/history.json" --slurpfile o "$out/output.json" '{sandbox: $s[0], history: $h[0], output: $o[0]}' >"$out/boat.json.unchecked" || refuse "boat-unproven no-output"
