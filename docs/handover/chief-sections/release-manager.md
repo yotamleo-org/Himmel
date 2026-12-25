@@ -161,8 +161,8 @@ release is declared (`jira release state <R>` prints a status other than
   elsewhere, and when a finished move could not be recorded. The first ends by itself,
   the last with its cause. For a ticket moved elsewhere, withdraw the request with
   `jira release withdraw` and file a new one from where the ticket is now;
-  `--chief-reason` works only on that new request, while the ticket is in both
-  versions. A version-repair request
+  `--chief-reason` works only on that new request, and places the ticket when Jira
+  shows no version besides the two the request names. A version-repair request
   is set aside as held and leaves the queue, and any other request stays claimed. A held repair
   shows in the repair's held list until an operator record answers it or the
   key's Fix Version changes again, and then a repair run withdraws it; you can
