@@ -150,8 +150,21 @@ JSON
 out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" \
       HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-all.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
-assert_contains "all-installed: clean message" "all 3 @himmel plugins installed" "$out"
-assert_contains "all-installed: says versions were not compared" "Versions not compared here" "$out"
+assert_contains "no readable version: says so with the number" "3/3 @himmel plugins installed, 3 not compared (no version to read): a b c." "$out"
+
+printf '{ "name": "himmel", "plugins": [ { "name": "a", "version": "1.0.0" }, { "name": "b", "version": "1.0.0" }, { "name": "c", "version": "2.0.0" } ] }\n' > "$PFIX/marketplace-versions.json"
+printf '{ "version": 2, "plugins": { "a@himmel": [ { "scope": "user", "version": "1.0.0" } ], "b@himmel": [ { "scope": "user", "version": "1.0.0" } ], "c@himmel": [ { "scope": "user", "version": "2.0.0" } ] } }\n' > "$PFIX/installed-current.json"
+printf '{ "version": 2, "plugins": { "a@himmel": [ { "scope": "user", "version": "1.0.0" } ], "b@himmel": [ { "scope": "user", "version": "1.0.0" } ], "c@himmel": [ { "scope": "user", "version": "1.0.0" } ] } }\n' > "$PFIX/installed-behind.json"
+plugins_line() {
+    HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace-versions.json" HIMMEL_INSTALLED_PLUGINS_JSON="$1" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${@:2}" 2>&1 || true
+}
+out=$(plugins_line "$PFIX/installed-current.json" --plugins-check)
+assert_contains "all current: says the versions match" "3/3 @himmel plugins installed, all at the checkout's versions." "$out"
+out=$(plugins_line "$PFIX/installed-behind.json" --plugins-check)
+assert_contains "one behind: installed and behind are two numbers" "3/3 @himmel plugins installed, 1 behind the checkout: c(1.0.0->2.0.0)." "$out"
+out=$(plugins_line "$PFIX/installed-behind.json" --only plugins)
+assert_contains "one behind: the status row says behind, not up-to-date" "plugins        behind" "$out"
 
 echo "Test 5: rewire_statusline → migrates only existing himmel statusLine wiring"
 REAL_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
@@ -364,6 +377,19 @@ if jq -e 'has("description")' "$CACHE_C/hooks.json" >/dev/null 2>&1; then
 else
     assert_fail "update_codex check: MUTATED cache in read-only mode"
 fi
+
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/telegram-himmel/0.0.1" \
+         "$CODEX_HOME_C/plugins/cache/himmel/luna-correlate/0.0.2" \
+         "$CODEX_HOME_C/plugins/cache/himmel/handover/0.0.3"
+tg_want=$(jq -r .version "$(dirname "$SCRIPT")/../marketplace/plugins/telegram-himmel/.claude-plugin/plugin.json")
+lc_want=$(jq -r .version "$(dirname "$SCRIPT")/../marketplace/plugins/luna-correlate/.claude-plugin/plugin.json")
+out=$(CODEX_BIN="$CODEX_STUB" CODEX_HOME="$CODEX_HOME_C" run_update_codex check 2>&1) || true
+assert_contains "codex outside the set: named with both versions" "outside the default set, not refreshed: telegram-himmel installed 0.0.1, checkout $tg_want" "$out"
+assert_contains "codex outside the set: the second one too" "outside the default set, not refreshed: luna-correlate installed 0.0.2, checkout $lc_want" "$out"
+case "$out" in
+    *"not refreshed: handover"*) assert_fail "codex default set: listed as outside" ;;
+    *) assert_pass "codex default set: not listed as outside" ;;
+esac
 
 echo "Test 7: dirty tree — .env HIMMEL_UPDATE_AUTOSTASH=1 flips refuse → autostash"
 make_repo_behind 1

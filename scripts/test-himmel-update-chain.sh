@@ -259,7 +259,26 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
+assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
+for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
+    "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner"; do
+    assert_contains "check: preview names $part" "    - $part" "$out"
+done
+
+stray=$(awk '
+    NR == FNR { if ($0 ~ /^[a-z_0-9]+\(\)/) { n = $0; sub(/\(.*/, "", n); fn[n] = 1 }; next }
+    /^[a-z_0-9]+\(\) *\{.*\}[ \t]*(#.*)?$/ { next }
+    /^[a-z_0-9]+\(\) *\{/ { body = 1; next }
+    body { if ($0 ~ /^}/) body = 0; next }
+    /^chain_rc=0$/ { run = 1; next }
+    run {
+        l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
+        if (l in fn && l !~ /^(is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+    }
+' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
+assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
+
+echo "Test 5:hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
 bare5="$TMP/bare5/NousResearch/hermes-agent.git"
