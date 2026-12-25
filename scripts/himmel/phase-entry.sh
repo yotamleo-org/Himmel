@@ -5,6 +5,10 @@
 # shellcheck disable=SC2329  # the functions are run by name, through start and the traps
 set -u
 
+since=''
+[ "${BASH_VERSINFO[0]}" -lt 5 ] || since=${EPOCHREALTIME:-}
+since=${since//[!0-9]/}
+
 event=${1:-} name=${2:-} limit=${3:-} today=${4:-}
 
 give_up() {
@@ -228,6 +232,22 @@ emit() {
     printf '%s' "$text"
 }
 
+time_left() {
+    local now
+    if [ -n "$since" ]; then
+        now=${EPOCHREALTIME//[!0-9]/}
+        left=$((share * 1000 - (now - since) / 1000))
+    else
+        left=$(((share - SECONDS - 1) * 1000))
+    fi
+}
+
+start_within() {
+    local nap
+    printf -v nap '%d.%03d' "$(((left - 500) / 1000))" "$(((left - 500) % 1000))"
+    start "$nap" "$1"
+}
+
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
@@ -235,14 +255,14 @@ share=$((10#$limit / 3))
 [ "$name" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
-left=$((share - SECONDS))
+time_left
 late='time'
 if pinned; then
     late='pin-time'
-    [ "$left" -le 3 ] || left=3
+    [ "$left" -le 3000 ] || left=3000
 fi
-[ "$left" -gt 0 ] || fall_back time -
-start "$((left - 1)).5" prepare
+[ "$left" -gt 500 ] || fall_back time -
+start_within prepare
 finish
 [ ! -e "$work.late" ] || fall_back "$late" -
 case "$rc" in
@@ -254,9 +274,9 @@ case "$rc" in
     *) run_today ;;
 esac
 
-left=$((share - SECONDS))
-[ "$left" -gt 0 ] || fall_back time -
-start "$((left - 1)).5" ask
+time_left
+[ "$left" -gt 500 ] || fall_back time -
+start_within ask
 finish
 status=-
 IFS= read -r status 2>/dev/null < "$work/status" || :
