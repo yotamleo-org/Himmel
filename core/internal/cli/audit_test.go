@@ -22,6 +22,8 @@ func TestBinaryAudit(t *testing.T) {
 		if out, err := exec.Command("go", "test", "-c", "-o", bin, "../../cmd/himmel").CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}
+	} else if err := exec.Command(bin, "-test.list", "^$").Run(); err != nil {
+		t.Fatalf("HIMMEL_CORE_BIN must be a test build of cmd/himmel; a release build would use the real login home: %v", err)
 	}
 	root := project(t)
 	home := t.TempDir()

@@ -157,6 +157,9 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 		killed, killErr = "ETIMEDOUT", killGroup(cmd.Process.Pid)
 	case killed == "" && errors.Is(waitErr, exec.ErrWaitDelay):
 		killed, killErr = "a descendant held its output open after it exited", killGroup(cmd.Process.Pid)
+	case killed == "" && waitErr != nil:
+		// A nonzero exit hides ErrWaitDelay, so a helper holding the pipe is not reported. https://pkg.go.dev/os/exec#Cmd.Wait
+		killErr = killGroup(cmd.Process.Pid)
 	}
 	if killed != "" {
 		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}

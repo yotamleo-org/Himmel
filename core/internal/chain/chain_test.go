@@ -87,6 +87,19 @@ func TestTimeoutKillsTheProcessGroup(t *testing.T) {
 	}
 }
 
+func TestFailedMemberLeavesNoHelperRunning(t *testing.T) {
+	b := bash(t)
+	marker := filepath.Join(t.TempDir(), "survived")
+	p := script(t, "fails.sh", "(sleep 1; touch '"+marker+"') &\nexit 1\n")
+	if r := Run(context.Background(), b, p, nil, os.Environ(), 5*time.Second); r.Kind != Error {
+		t.Fatalf("got %s %q", r.Kind, r.Reason)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a helper of the failed member kept running")
+	}
+}
+
 func TestOutputOverflow(t *testing.T) {
 	b := bash(t)
 	p := script(t, "loud.sh", "head -c 20000000 /dev/zero")
