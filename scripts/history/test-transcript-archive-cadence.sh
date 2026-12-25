@@ -135,7 +135,7 @@ chmod +x "$STUB/crontab-raced"
 HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-raced" bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 4 ] && [ ! -e "$HIMMEL_STATE_DIR/history-archive/armed" ] && [ "$(runners)" = 0 ] && pass "an entry that is gone again when arm ends exits 4 and leaves no record" || fail "raced arm rc=$rc, $(runners) runners"
 ARMED="$HIMMEL_STATE_DIR/history-archive/armed"
-other="15 05 * * * \"$WORK/other-runner\" # HIMMEL-HistoryArchive"
+other="15 05 * * * \"$WORK/runner/transcript-archive-cadence.other1\" # HIMMEL-HistoryArchive"
 printf 'armed_ts=1\nolder_than=7\ndest=/other\n' > "$ARMED"; cp "$ARMED" "$WORK/armed.other"
 cat > "$STUB/crontab-replaced" <<EOF
 #!/usr/bin/env bash
@@ -167,14 +167,57 @@ chmod +x "$STUB/crontab-unread"
 out="$(HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-unread" bash "$CAD" arm --dest "$DEST" 2>&1)"; rc=$?
 [ "$rc" -eq 4 ] && ! grep -q 'cadence ARMED' <<< "$out" && pass "an arm whose entry cannot be read back exits 4 and does not say ARMED" || fail "unread arm rc=$rc: $out"
 rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}"; rm -f "$ARMED"
-printf '# my jobs\n\n0 1 * * * /bin/true\n\n# note: see # HIMMEL-HistoryArchive\n' > "$WORK/tab"; cp "$WORK/tab" "$WORK/tab.mine"
+{
+    printf '# my jobs\n\n0 1 * * * /bin/true\n\n# note: see # HIMMEL-HistoryArchive\n'
+    printf '0 1 * * * /usr/local/bin/report # HIMMEL-HistoryArchive-report\n'
+    printf '0 2 * * * /bin/echo "# HIMMEL-HistoryArchive" >/dev/null\n'
+    printf '0 3 * * * /usr/bin/other # HIMMEL-HistoryArchive\n'
+    printf '0 4 * * * /usr/bin/wrap "%s/transcript-archive-cadence.abc123" # HIMMEL-HistoryArchive\n' "$WORK/runner"
+} > "$WORK/tab"; cp "$WORK/tab" "$WORK/tab.mine"
+grep -q '^not armed' <<< "$(bash "$CAD" status 2>&1)" && pass "another job's row with a tag like ours is not ours" || fail "status took another job for ours: $(bash "$CAD" status 2>&1)"
+bash "$CAD" disarm >/dev/null 2>&1
+cmp -s "$WORK/tab" "$WORK/tab.mine" && pass "disarm with nothing of ours leaves every other row" || fail "disarm removed another job: $(cat "$WORK/tab")"
+cp "$WORK/tab.mine" "$WORK/tab"
 bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1
-grep -v '^30 03 .*# HIMMEL-HistoryArchive$' "$WORK/tab" | cmp -s - "$WORK/tab.mine" && pass "arm keeps the blank lines and the comments of the user's crontab" || fail "arm changed other lines: $(cat "$WORK/tab")"
+grep -v '^30 03 .*# HIMMEL-HistoryArchive$' "$WORK/tab" | cmp -s - "$WORK/tab.mine" && pass "arm keeps the blank lines, the comments and the other jobs of the user's crontab" || fail "arm changed other lines: $(cat "$WORK/tab")"
+bash "$CAD" arm --force --dest "$DEST" >/dev/null 2>&1
+grep -v '^30 03 .*# HIMMEL-HistoryArchive$' "$WORK/tab" | cmp -s - "$WORK/tab.mine" && pass "arm --force keeps the other jobs" || fail "arm --force changed other lines: $(cat "$WORK/tab")"
 bash "$CAD" disarm >/dev/null 2>&1
 cmp -s "$WORK/tab" "$WORK/tab.mine" && pass "disarm gives the user's crontab back unchanged" || fail "disarm changed other lines: $(cat "$WORK/tab")"
 : > "$WORK/tab"; rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}" "${HIMMEL_STATE_DIR:?}/history-archive"
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && pass "an unknown verb exits 1" || fail "bogus verb rc=$rc"
+
+echo "== a change that is not confirmed is on record before the crontab changes"
+PENDING="$HIMMEL_STATE_DIR/history-archive/pending"
+pending_doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C149 --no-color --root "$REPO" 2>&1; }
+cat > "$STUB/crontab-lost" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = "-l" ]; then
+    [ ! -e "$WORK/lost" ] || { echo "permission denied" >&2; exit 1; }
+    [ -s "$WORK/tab" ] && { cat "$WORK/tab"; exit 0; }; echo "no crontab for test" >&2; exit 1
+fi
+[ ! -e "$PENDING" ] || : > "$WORK/pending-first"
+cat > "$WORK/tab"; : > "$WORK/lost"
+EOF
+chmod +x "$STUB/crontab-lost"
+lost() { rm -f "$WORK/lost" "$WORK/pending-first"; HISTORY_ARCHIVE_CRONTAB="$STUB/crontab-lost" bash "$CAD" "$@" >/dev/null 2>&1; }
+bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1; bash "$CAD" disarm >/dev/null 2>&1
+lost arm --dest "$DEST"; rc=$?
+[ "$rc" -eq 4 ] && [ -e "$WORK/pending-first" ] && pass "arm records the change as pending before the crontab changes" || fail "arm rc=$rc, no pending record before the install"
+out="$(pending_doctor)"
+case "$out" in *"WARN C149-history-copy-schedule"*"not confirmed"*) pass "after a switch-off, an unconfirmed arm is WARN, not switched off" ;; *) fail "unconfirmed arm: $out" ;; esac
+bash "$CAD" arm --force --dest "$DEST" >/dev/null 2>&1
+[ ! -e "$PENDING" ] && pass "a confirmed arm removes the pending record" || fail "pending record left after a confirmed arm"
+R1="$(runner_now)"
+lost arm --force --dest "$WORK/other"; rc=$?
+[ "$rc" -eq 4 ] && [ -x "$R1" ] && [ "$(runners)" = 2 ] && [ -e "$PENDING" ] && pass "a forced replacement that is not confirmed keeps the old runner and stays pending" || fail "unconfirmed replacement rc=$rc, $(runners) runners"
+lost disarm; rc=$?
+[ "$rc" -eq 4 ] && [ -e "$WORK/pending-first" ] && [ -e "$PENDING" ] && pass "an unconfirmed disarm stays pending" || fail "unconfirmed disarm rc=$rc"
+case "$(pending_doctor)" in *"WARN C149"*"not confirmed"*) pass "an unconfirmed disarm is WARN" ;; *) fail "unconfirmed disarm: $(pending_doctor)" ;; esac
+bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$PENDING" ] && pass "a confirmed disarm removes the pending record" || fail "disarm rc=$rc, pending record left"
+: > "$WORK/tab"; rm -rf "${HISTORY_ARCHIVE_RUNNER_DIR:?}" "${HIMMEL_STATE_DIR:?}/history-archive"
 
 echo "== two scheduled runs copy what aged in between, and the source never changes"
 rm -rf "$SRC" "$DEST" "${HIMMEL_JOBS_DIR:?}"/*
@@ -218,7 +261,12 @@ echo "== the doctor warns when the last good copy is older than retention minus 
 NOW=1800000000
 export HIMMEL_DOCTOR_NOW=$NOW
 doctor() { bash "$REPO/scripts/himmel-doctor.sh" --only C149 --no-color --root "$REPO" 2>&1; }
-status_file() { printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": %s, "exit_code": %s, "status": "%s", "error_code": ""}\n' "$1" "$2" "$3" "$4" > "$HIMMEL_JOBS_DIR/history-archive.json"; }
+job_file() { printf '{"job": "history-archive", "last_run_ts": %s, "last_success_ts": %s, "exit_code": %s, "status": "%s", "error_code": ""}\n' "$1" "$2" "$3" "$4" > "$HIMMEL_JOBS_DIR/history-archive.json"; }
+status_file() {
+    local c="$HIMMEL_STATE_DIR/history-archive/config"
+    job_file "$@"
+    [ ! -f "$c" ] || { grep -v '^ok_ts=' "$c" > "$c.new"; printf 'ok_ts=%s\n' "$2" >> "$c.new"; mv -f "$c.new" "$c"; }
+}
 days_ago() { echo $((NOW - $1 * 86400)); }
 config() { mkdir -p "$HIMMEL_STATE_DIR/history-archive"; printf 'older_than=%s\nsource=%s\ndest=%s\n' "$1" "$SRC" "$DEST" > "$HIMMEL_STATE_DIR/history-archive/config"; }
 retention() { printf '{"cleanupPeriodDays": %s}\n' "$1" > "$CLAUDE_CONFIG_DIR/settings.json"; }
@@ -338,6 +386,21 @@ has "the retention comes from the settings of the schedule's own account" "$(doc
 armed_since 5 25 "$OTHER"; config 25
 has "its advice to re-arm names that account" "$(doctor)" "CLAUDE_CONFIG_DIR=$OTHER bash"
 
+echo "== freshness comes from the one record of the last good copy"
+NOW="$(date +%s)"; export HIMMEL_DOCTOR_NOW="$NOW"
+rm -f "$HIMMEL_STATE_DIR/history-archive/"*; armed_since 20; config 20; status_file "$(days_ago 15)" "$(days_ago 15)" 0 ok
+job_file "$(days_ago 1)" "$(days_ago 1)" 0 ok
+has "a success in the status file alone, as another state folder's copy leaves it, does not count" "$(doctor)" "15 days ago"
+mkdir -p "$WORK/shim-mv"
+printf '#!/usr/bin/env bash\ncase "$*" in */history-archive/config) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mv)" > "$WORK/shim-mv/mv"; chmod +x "$WORK/shim-mv/mv"
+out="$(PATH="$WORK/shim-mv:$PATH" run --source "$SRC" --dest "$DEST" --older-than 20)"
+has "setup: the record of this copy could not be written" "$out" "could not record this copy"
+has "a success that could not be recorded does not make the copy look fresher" "$(doctor)" "15 days ago"
+out="$(run --source "$SRC" --dest "$DEST" --older-than 20)"
+has "a recorded success makes the copy fresh" "$(doctor)" "0 days ago"
+NOW="$FIXED_NOW"; export HIMMEL_DOCTOR_NOW="$NOW"
+config 20
+
 echo "== switched off on purpose"
 printf 'disarmed_ts=1799000000\n' > "$HIMMEL_STATE_DIR/history-archive/disarmed"
 rm -f "$HIMMEL_STATE_DIR/history-archive/armed"
@@ -345,7 +408,7 @@ status_file 1797000000 1797000000 0 ok
 out="$(doctor)"
 has "a schedule that was switched off is INFO with both dates" "$out" "INFO C149-history-copy-schedule: the scheduled history copy was switched off on 2027-01-03, last copy 2026-12-11"
 lacks "a schedule that was switched off is not a WARN" "$out" "WARN C149"
-rm -f "$HIMMEL_JOBS_DIR/history-archive.json"
+rm -f "$HIMMEL_JOBS_DIR/history-archive.json" "$HIMMEL_STATE_DIR/history-archive/config"
 has "switched off before any copy says that there is none" "$(doctor)" "last copy none"
 bash "$CAD" arm --dest "$DEST" >/dev/null 2>&1
 [ ! -e "$HIMMEL_STATE_DIR/history-archive/disarmed" ] && pass "arm forgets that the schedule was switched off" || fail "arm kept the record of the switch-off"
