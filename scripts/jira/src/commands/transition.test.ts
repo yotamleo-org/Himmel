@@ -1336,6 +1336,7 @@ describe('keep record gate', () => {
       const r = await close(dated, 'Done', '--done-by', ref);
       expect(r).toMatchObject({ code: 4, posts: 0 });
       expect(r.err).toContain(`--done-by ${ref}`);
+      expect(r.err).toContain('git fetch origin');
       expect(comments()).toHaveLength(0);
     });
 

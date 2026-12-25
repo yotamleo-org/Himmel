@@ -206,7 +206,7 @@ export async function doneCheck(
     try {
       return `Proof for a Done close: ${await findProof(key, doneBy, options.req)}.`;
     } catch (e) {
-      throw new KeepRecordRefused(`REFUSED ${key} → ${t.name}: --done-by ${doneBy} is no proof: ${why(e).split('\n')[0]}. ${NOT_SENT}`);
+      throw new KeepRecordRefused(`REFUSED ${key} → ${t.name}: --done-by ${doneBy} is no proof: ${why(e).split('\n')[0]}. A commit or file merged a moment ago needs git fetch origin first. ${NOT_SENT}`);
     }
   }
   const ledger = ledgerRecords(key, options.env, isExplicitKeep);
