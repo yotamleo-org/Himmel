@@ -627,7 +627,7 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
-PRF_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every kept_files call below  # prim-ok: ready-check sources no prim.sh
+PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every kept_files call below  # prim-ok: ready-check sources no prim.sh
 kept_files() {
     [ -n "$PRF_DIR" ] || return 1
     if [ ! -e "$PRF_DIR/rc" ]; then
