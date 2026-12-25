@@ -154,7 +154,7 @@ fixture_git() { HOME="$scratch" XDG_CONFIG_HOME="$scratch" GIT_CONFIG_NOSYSTEM=1
 commit_as_base() { fixture_git "$1" add -A && fixture_git "$1" commit -q -m base && fixture_git "$1" update-ref refs/remotes/origin/main HEAD; }
 based_tree() {
     local t
-    t=$(tree "$@") || return 1
+    t=$(tree "$@") || { printf '%s' "$scratch/no-tree"; return 1; }
     fixture_git "$t" init -q && commit_as_base "$t" || { printf '%s' "$scratch/no-tree"; return 1; }
     printf '%s' "$t"
 }
