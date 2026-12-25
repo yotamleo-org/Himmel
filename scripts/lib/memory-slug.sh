@@ -11,7 +11,7 @@ memory_resolve_memdir() {
     if [ -z "$gcd" ]; then
         gcd="$(git rev-parse --git-common-dir 2>/dev/null || true)"
         case "$gcd" in
-            ""|/*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
+            ""|/*) : ;;
             *) gcd="$(cd "$gcd" 2>/dev/null && pwd -P)" ;;
         esac
     fi
