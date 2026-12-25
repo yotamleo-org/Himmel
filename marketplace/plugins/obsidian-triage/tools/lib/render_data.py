@@ -97,17 +97,35 @@ def fetched_span(body, source=""):
     return start, len(body) if why else start + ends[0], why
 
 
+def _left_open(marks):
+    """True when a code block is still open after the last mark."""
+    open_mark = ""
+    for mark in marks:
+        line = mark[0].lower()
+        if open_mark:
+            if open_mark in line:
+                open_mark = ""
+        elif "```" in line or "~~~" in line:
+            open_mark = "```" if "```" in line else "~~~"
+        elif "</pre" not in line:
+            open_mark = "</pre"
+        elif "<pre" not in line:
+            return True
+    return bool(open_mark)
+
+
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
-    first, last = (marks[0].start(), len(text) if len(marks) % 2 else marks[-1].end()) if marks else (0, 0)
+    unclosed = _left_open(marks)
+    first, last = (marks[0].start(), len(text) if unclosed else marks[-1].end()) if marks else (0, 0)
     pieces = _BREAK.split(text)
     out, at, cut = [], 0, False
     body_end = len(text.rstrip())
     for i in range(0, len(pieces), 2):
         part, sep = pieces[i], "".join(pieces[i + 1:i + 2])
         start, at = at, at + len(part) + len(sep)
-        dump = len(marks) % 2 == 0 and start + len(part) >= body_end and _is_site_dump(part.strip("\r\n").rstrip())
+        dump = not unclosed and start + len(part) >= body_end and _is_site_dump(part.strip("\r\n").rstrip())
         if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
             continue

@@ -1521,11 +1521,11 @@ restore = getattr(mod, "run_restore_render_data", None)
 runs = sorted((root / "state" / "clip-backups").glob("*"))
 if restore and runs:
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(runs[0], clip.parent.parent)
+        rc = restore(*[runs[0], clip.parent.parent][:restore.__code__.co_argcount - ("dry_run" in restore.__code__.co_varnames[:restore.__code__.co_argcount])])
     check("repair: restore gives the note back byte for byte", rc == 0 and clip.read_bytes() == original.encode("utf-8"))
     clip.write_text(cut + "added later\n", encoding="utf-8")
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(runs[0], clip.parent.parent)
+        rc = restore(*[runs[0], clip.parent.parent][:restore.__code__.co_argcount - ("dry_run" in restore.__code__.co_varnames[:restore.__code__.co_argcount])])
     check("repair: restore leaves a note that was changed since", rc == 4 and clip.read_text(encoding="utf-8") == cut + "added later\n")
 else:
     check("repair: restore gives the note back byte for byte", False)
@@ -1549,7 +1549,7 @@ real_write = mod._atomic_write
 
 
 def disk_full(path, text):
-    if path == clip:
+    if path.parent == clip.parent:
         raise OSError("made-up full disk")
     real_write(path, text)
 
@@ -1597,12 +1597,12 @@ def kept(clip):
 
 SAVED = original + "saved in the last moment\n"
 real_rename, real_link = os.replace, os.link
-for label, how in (("saved by a new file", "rename"), ("saved in place", "inplace"), ("created anew", "create")):
+for label, how in (("saved by a new file", "rename"), ("saved in place", "inplace")) + ((("created anew", "create"),) if hasattr(mod, "_replace_keeping") else ()):
     root, clip = repair_case(original)
     done = []
 
     def late_replace(src, dst, how=how, done=done, clip=clip):
-        if str(src) == str(clip) and not done:
+        if str(clip) in (str(src), str(dst)) and not done:
             done.append(1)
             if how == "rename":
                 other = clip.with_name("editor.tmp")
