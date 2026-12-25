@@ -7,8 +7,7 @@ set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-name=own-test-run.sh
-RUN=scripts/lib/$name
+for RUN in scripts/lib/own-*-run.sh; do break; done
 SID=CLAUDE_CODE_SESSION_ID
 [ -f "$RUN" ] || fail "there is no script that ends one's own test run"
 
