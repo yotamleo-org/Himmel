@@ -12,13 +12,14 @@ command -v bun >/dev/null || { echo "setup: no bun"; exit 2; }
 . scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
 w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
+export HIMMEL_SECRETS_KEYRING=off
 
 js="$(cat <<'JS'
 import { randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 const { createAuth, SESSION_COOKIE } = await import(process.env.LOGIN);
 const w = process.env.W, login = `${w}/login`, file = `${w}/sessions`, HOUR = 3_600_000;
-const env = { PATH: process.env.PATH, HOME: w, HIMMEL_SECRETS_KEYRING: "off" };
+const env = { ...process.env, HOME: w };
 const set = (pw) => { const salt = randomBytes(16).toString("hex"); writeFileSync(login, JSON.stringify({ user: "me", salt, hash: scryptSync(pw, salt, 64).toString("hex") }), { mode: 0o600 }); };
 let t = 1_768_000_000_000;
 const server = () => createAuth(login, () => t, env, file);
