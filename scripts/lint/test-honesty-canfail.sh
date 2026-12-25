@@ -209,7 +209,21 @@ EOF
         echo "SKIP the JS twin: node cannot run inside the sandbox here"
     else
         hasnt "an imported module is not broken into doing nothing" 'green'
+        has "a test that imports its target is not judged" 't/test-import.mjs: not judged, it imports lib.mjs'
     fi
+    put t/test-hangs.sh <<'EOF'
+# Tests: tool.sh
+bash tool.sh bob | grep -q . || sleep 300
+EOF
+    lint --run --files t/test-hangs.sh
+    has "a run that hits the time limit is not counted as noticed" 't/test-hangs.sh: not judged, the run with tool.sh broken hit the time limit'
+    put t/test-big-memory.sh <<'EOF'
+# Tests: tool.sh
+python3 -c 'bytearray(2 * 10**9)' || exit 1
+bash tool.sh bob
+EOF
+    lint --run --files t/test-big-memory.sh
+    has "a shell test without node keeps the address cap" 't/test-big-memory.sh: not run in the sandbox'
     put t/test-skips-part.sh <<'EOF'
 # Tests: tool.sh
 echo "PASS always"

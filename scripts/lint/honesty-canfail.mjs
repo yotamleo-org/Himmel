@@ -150,7 +150,7 @@ function runner(root, test) {
   const ext = extname(test);
   if (ext === '.sh') return ['bash', test];
   if (ext === '.py') return /\bunittest\.main\b|__main__/.test(read(root, test)) ? ['python3', test] : ['python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', test];
-  if (/['"]bun:test['"]/.test(read(root, test)) || /\.[mc]?tsx?$/.test(test)) return ['bun', 'test', `./${test}`];
+  if (/['"](bun:test|vitest)['"]/.test(read(root, test)) || /\.[mc]?tsx?$/.test(test)) return ['bun', 'test', `./${test}`];
   return ['node', '--test', test];
 }
 
@@ -173,7 +173,7 @@ export function sandbox(root) {
       const found = which(name);
       if (!found) return { rc: 125, rows: 0, seconds: 0, out: `${name} not found` };
       const bin = realpathSync(found);
-      const opts = ['--no-address-cap'];
+      const opts = /^(node|bun)$/.test(name) || /\b(node|bun)\b/.test(read(root, test)) ? ['--no-address-cap'] : [];
       if (!gitDir.startsWith(`${root}${sep}`)) opts.push('--read-only', gitDir);
       if (!/^\/(usr|bin)\//.test(bin)) opts.push('--read-only', dirname(bin));
       for (const p of breaks) {
@@ -191,6 +191,12 @@ export function sandbox(root) {
       return { rc: r.status ?? 124, rows: (out.match(/^\s*(\[?PASS\]?|ok\b|✓)/gm) ?? []).length, seconds: (Date.now() - t0) / 1000, out };
     },
   };
+}
+
+function imports(source, target) {
+  const stem = basename(target, extname(target)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (extname(target) === '.py') return new RegExp(`^\\s*(from\\s+[\\w.]*\\b${stem}\\s+import|import\\s+[\\w.]*\\b${stem}\\b)`, 'm').test(source);
+  return new RegExp(`(\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*['"]\\.[^'"]*/${stem}(\\.[mc]?[jt]sx?)?['"]`).test(source);
 }
 
 export function runBroken(root, box, test, targets, limitS) {
@@ -295,6 +301,15 @@ function main(argv) {
       }
       if (r.fail.rc === 125) {
         console.log(`note: ${test}: not judged, the broken copy could not be put in place: ${r.fail.out.trim().split('\n').at(-1)}`);
+        continue;
+      }
+      if ([r.fail, r.silent].some((x) => x?.rc === 124 || x?.rc === 137)) {
+        console.log(`note: ${test}: not judged, the run with ${what} broken hit the time limit`);
+        continue;
+      }
+      const loaded = targets.filter((p) => kindOf(root, p) !== 'sh' && imports(read(root, test), p));
+      if (r.fail.rc !== 0 && loaded.length) {
+        console.log(`note: ${test}: not judged, it imports ${loaded.join(' ')}, so breaking that only stops the load`);
         continue;
       }
       const refuses = PROVEN_REFUSES && isNew;
