@@ -19,7 +19,7 @@ mkdir -p "$w/home" "$w/store" || fail "no scratch folder"
 export HOME="$w/home" MEMDIR="$w/store"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 git -C "$MEMDIR" init -q . || fail "no store repository"
-git -C "$MEMDIR" config user.email t@example.invalid || fail "no store repository"
+git -C "$MEMDIR" config user.email demo@invalid || fail "no store repository"
 git -C "$MEMDIR" config user.name t || fail "no store repository"
 
 printf 'before the pass\n' > "$MEMDIR/a.md" || fail "no fixture"
