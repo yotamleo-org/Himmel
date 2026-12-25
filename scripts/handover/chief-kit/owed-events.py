@@ -398,6 +398,15 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         row['closed'] = True
 
     closed_ids = {r['id'] for r in rows if r['closed']}
+    closed_epoch = {}
+    ledger_path = Path(bucket) / 'owed.jsonl'
+    if ledger_path.is_file():
+        for raw in ledger_path.read_text(encoding='utf-8').splitlines():
+            if not raw.strip():
+                continue
+            rec = json.loads(raw)
+            if rec.get('op') == 'close' and rec.get('ref') and isinstance(rec.get('epoch'), (int, float)):
+                closed_epoch[rec['ref']] = max(closed_epoch.get(rec['ref'], 0), rec['epoch'])
     for row in rows:
         if row.get('action') == 'notify' and not row['closed'] and row.get('source_id') in closed_ids:
             retire(row, 'source-closed:' + row['source_id'])
@@ -423,8 +432,11 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
                    '--metadata-stdin', metadata=metadata)
 
     def notify_staged(row, need, text):
-        waiting = [r for r in notices('proof-staged', row['id']) if not r['closed']]
+        all_staged = notices('proof-staged', row['id'])
+        waiting = [r for r in all_staged if not r['closed']]
         if not waiting:
+            if any(r['closed'] and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400 for r in all_staged):
+                return None
             return notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week])
         for older in waiting[:-1]:
             retire(older, 'replaced-by:' + waiting[-1]['id'])

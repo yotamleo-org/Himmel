@@ -654,6 +654,18 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual([r['id'] for r in self.open_notices('operator-digest')], [other])
         self.assertNotIn(stale, out['operator_digest'])
 
+    def test_staged_notice_closed_in_a_later_week_is_not_re_raised_within_seven_days(self):
+        mac = self.proof_row('ask Goomal to run it on the Mac station')
+        self.run_events()
+        first = self.notices('proof-staged')[0]['id']
+        w2 = self.now + 8 * 86400
+        self.run_events(now=w2)
+        self.owe('close', '--id', first, '--key', 'seen', now=w2)
+        self.run_events(now=w2 + 3600)
+        self.assertEqual(self.open_notices('proof-staged'), [], 'closing in W2 must not re-raise immediately on the next tick')
+        self.run_events(now=w2 + 7 * 86400)
+        self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'returns once 7 days have passed since close')
+
     def close_proof(self, rid):
         self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
