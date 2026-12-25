@@ -22,7 +22,7 @@ head_line="Done check for PR #$pr (warnings only)"
 bounded() { local secs="$1"; shift; "$_TIMEOUT_BIN" --foreground -k 5 "$secs" "$@"; }
 jira() { bounded 8 node "$jira_js" "$@"; }
 
-run_line() { printf 'Run proof: WARN no run row yet (run rows cannot be read here yet)'; }
+run_line() { printf 'Run proof: no run row yet (run rows cannot be read here yet)'; }
 
 chart_line() {
     local out rc=0 said
@@ -62,6 +62,8 @@ main_ci() {
             esac
         fi
     fi
+    local warn=""
+    [ -n "$holds" ] || warn="WARN "
     printf '%s' "$where"
     if [ -z "$run" ]; then printf '; check not done: unreadable'; return 0; fi
     if [ "$concl" = success ]; then
@@ -69,14 +71,14 @@ main_ci() {
         return 0
     fi
     if ! log="$(cd "$root" && bounded 10 gh run view "$run" --log-failed)" || [ -z "$log" ]; then
-        printf '; WARN %s %s at %s%s, its failed log is unreadable' "$label" "$concl" "${run_sha:0:12}" "$holds"
+        printf '; %s%s %s at %s%s, its failed log is unreadable' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"
         return 0
     fi
     while IFS= read -r s; do
         case "$log" in *"$s"*) red+=" $s" ;; esac
     done <<<"$suites"
-    if [ -n "$red" ]; then printf '; WARN red in %s at %s%s:%s' "$label" "${run_sha:0:12}" "$holds" "$red"
-    else printf '; WARN %s %s at %s%s, none of these suites is named in its failed log' "$label" "$concl" "${run_sha:0:12}" "$holds"; fi
+    if [ -n "$red" ]; then printf '; %sred in %s at %s%s:%s' "$warn" "$label" "${run_sha:0:12}" "$holds" "$red"
+    else printf '; %s%s %s at %s%s, none of these suites is named in its failed log' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"; fi
 }
 
 blast_line() {
