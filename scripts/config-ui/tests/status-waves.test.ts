@@ -85,3 +85,10 @@ test("a row that waits for a row which is not on the list is named", () => {
 test("the state of each open pull request comes with the list", () => {
   expect(listOf([piece("L1")], [{ number: 41, ticket: null, state: "draft" }]).prState).toEqual({ 41: "draft" });
 });
+
+test("a row that waits for nothing says nothing, and a merge after a time is still an arrow", () => {
+  const work = listOf([piece("L1", { wakes: "now" }), piece("L2", { wakes: "main:PROJ-9 after 2026-01-02 10:00" }), piece("L3", { wakes: "thread:abc" })]);
+  const tags = Object.fromEntries(work.waiting.map((r) => [r.ref, r.tags]));
+  expect(tags).toEqual({ L1: [], L2: [], L3: ["waits for a thread"] });
+  expect(arrows(cardsOf(work, [], {}).cards)).toEqual({ L2: ["PROJ-9"] });
+});

@@ -16,16 +16,17 @@ const numbersIn = (s: string) => [...s.matchAll(NUMBERS)].flatMap((m) => m[1].sp
 /** "main:PROJ-1 + person:Ann": what the row waits for, as arrows and as short words. */
 function wakesOf(s: string) {
   const after: After[] = [], tags: string[] = [];
-  for (const part of s.split(/\s+\+\s+/).map((p) => p.trim()).filter(Boolean)) {
+  for (const part of s.split(/\s+\+\s+/).map((p) => p.trim()).filter((p) => p && p !== "now")) {
     const [, kind = "", rest = ""] = part.match(/^(main|row|person|run|judge|date)\b:?\s*(.*)$/) ?? [];
-    const pr = kind === "main" ? rest.match(/^#(\d+)$/) : null;
+    const merge = kind === "main" ? rest.replace(/\s+after\s.*$/, "") : "", pr = merge.match(/^#(\d+)$/);
     if (pr) after.push({ pr: Number(pr[1]) });
-    else if (kind === "main" && KEY.exec(rest)?.[0] === rest) after.push({ key: rest });
+    else if (merge && KEY.exec(merge)?.[0] === merge) after.push({ key: merge });
     else if (kind === "row" && rest) after.push({ ref: rest });
     else if (kind === "person") tags.push(rest ? `waits for a person: ${rest}` : "waits for a person");
     else if (kind === "run") tags.push("waits for a test run");
     else if (kind === "judge") tags.push("waits for a judge");
     else if (kind === "date") tags.push(rest ? `waits until ${rest}` : "waits for a date");
+    else if (part.startsWith("thread:")) tags.push("waits for a thread");
     else tags.push(`ends when: ${part}`);
   }
   return { after, tags };
