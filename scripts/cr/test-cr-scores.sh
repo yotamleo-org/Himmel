@@ -528,4 +528,37 @@ sug-fixed 0"
 ( cd "$SG_DIR" && sg_la amend --branch fb --head "$SG_R" --id sug-1 --set verdict=fixed --reason "SG5 fixture" )
 check "SG5 amending the sug row fixed gives sug-fixed 1" "$(sg_run | tail -1)" "sug-fixed 1"
 
+if command -v zstd >/dev/null 2>&1; then
+  ARCH_DIR="$tmp/arch-scores"; mkdir -p "$ARCH_DIR"
+  ARCH_L="$ARCH_DIR/cr-critic-scores.jsonl"
+  ARCH_DUP='{"kind":"avail","ts":"2026-12-01T10:00:00Z","branch":"b-arch","head":"arch1111","model":"arch-model","status":"ok","responding_model":"arch-v1"}'
+  {
+    printf '%s\n' "$ARCH_DUP"
+    printf '{"kind":"finding","ts":"2026-12-01T10:00:01Z","branch":"b-arch","head":"arch1111","model":"arch-model","finding_id":"arch-1","severity":"imp","file":"scripts/a.sh","line":1,"verdict":""}\n'
+    printf '{"kind":"amend","ts":"2026-12-01T10:00:02Z","branch":"b-arch","target_head":"arch1111","finding_id":"arch-1","set":{"verdict":"agreed"},"reason":"ok"}\n'
+  } | zstd -cq > "$ARCH_DIR/cr-critic-scores.2026-12-10.jsonl.zst"
+  {
+    printf '%s\n' "$ARCH_DUP"
+    printf '{"kind":"avail","ts":"2026-12-12T10:00:00Z","branch":"b-live","head":"live2222","model":"live-model","status":"ok","responding_model":"live-v1"}\n'
+    printf '{"kind":"finding","ts":"2026-12-12T10:00:01Z","branch":"b-live","head":"live2222","model":"live-model","finding_id":"live-1","severity":"imp","file":"scripts/b.sh","line":2,"verdict":""}\n'
+    printf '{"kind":"amend","ts":"2026-12-12T10:00:02Z","branch":"b-live","target_head":"live2222","finding_id":"live-1","set":{"verdict":"disproved"},"reason":"no"}\n'
+  } > "$ARCH_L"
+  arch_out="$(CR_LEDGER="$ARCH_L" bash "$CS" --since 2026-11-01T00:00:00Z 2>&1)"
+  check "ARCH1 default scorecard includes archived model and live model" "$(grep -c -E '^arch-model |^live-model ' <<< "$arch_out")" "4"
+  arch_json="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
+  check "ARCH2 --json includes archived finding with deduplicated count" "$(python3 -I -c 'import json,sys
+d=json.loads(sys.argv[1])
+print(sorted((r["slug"], r["total"], r["agreed"], r["disproved"]) for r in d["rows"]))' "$arch_json")" "[('arch-model', 1, 1, 0), ('live-model', 1, 0, 1)]"
+  arch_bb="$(CR_LEDGER="$ARCH_L" bash "$CS" --by-branch 2>&1)"
+  check "ARCH3 --by-branch sees archived branch with 1 deduplicated call and live branch" "$(grep -c -E '^b-arch .* 1 |^b-live .* 1 ' <<< "$arch_bb")" "2"
+  rm -f "$ARCH_L"
+  arch_only="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
+  check "ARCH4 archive-only directory (missing live jsonl) still returns archived rows" "$(python3 -I -c 'import json,sys
+d=json.loads(sys.argv[1])
+print([(r["slug"], r["total"]) for r in d["rows"]])' "$arch_only")" "[('arch-model', 1)]"
+  printf 'not-valid-zstd' > "$ARCH_DIR/cr-critic-scores.2026-12-11.jsonl.zst"
+  CR_LEDGER="$ARCH_L" bash "$CS" --json >/dev/null 2>&1; arch_bad_rc=$?
+  check "ARCH5 corrupt .jsonl.zst archive fails closed with exit 2" "$arch_bad_rc" "2"
+fi
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

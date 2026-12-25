@@ -24,12 +24,60 @@ while [ $# -gt 0 ]; do
 done
 
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
-if [ ! -f "$ledger" ] || [ ! -s "$ledger" ]; then
+read_ledger="$ledger"
+merged_ledger=""
+trap '[ -z "$merged_ledger" ] || rm -f "$merged_ledger"' EXIT
+if [ -n "$ledger" ]; then
+  merged_ledger="$(mktemp -t cr-tune-merged.XXXXXX)" || { echo "cr-tune.sh: mktemp failed" >&2; exit 2; } # prim-ok: standalone script, the template form is portable
+  LEDGER="$ledger" MERGED="$merged_ledger" node -e '
+const fs = require("fs"), path = require("path"), cp = require("child_process");
+const lp = process.env.LEDGER, out = process.env.MERGED;
+const dir0 = path.dirname(lp), base = path.basename(lp);
+let dir = dir0, name = base;
+try {
+  if (fs.existsSync(lp)) { const r = fs.realpathSync(lp); dir = path.dirname(r); name = path.basename(r); }
+  else if (fs.existsSync(dir0)) { dir = fs.realpathSync(dir0); }
+} catch (_) {}
+const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
+let archives = [];
+try {
+  archives = fs.readdirSync(dir).filter(n => n.startsWith(prefix) && n.slice(prefix.length).endsWith(".jsonl.zst")).sort().map(n => path.join(dir, n));
+} catch (_) { archives = []; }
+if (!archives.length) process.exit(3);
+const seen = new Set(), lines = [];
+const push = (text) => {
+  for (const l of text.split("\n")) {
+    if (!l.trim() || seen.has(l)) continue;
+    seen.add(l); lines.push(l);
+  }
+};
+for (const a of archives) {
+  const r = cp.spawnSync("zstd", ["-dcq", "--", a], { encoding: "utf8", maxBuffer: 1 << 29 });
+  if (r.error || r.status !== 0) {
+    console.error("cr-tune.sh: cannot read ledger archive " + path.basename(a));
+    process.exit(2);
+  }
+  push(r.stdout || "");
+}
+if (fs.existsSync(lp)) push(fs.readFileSync(lp, "utf8"));
+fs.writeFileSync(out, lines.length ? lines.join("\n") + "\n" : "", "utf8");
+'
+  merge_rc=$?
+  if [ "$merge_rc" -eq 0 ]; then
+    read_ledger="$merged_ledger"
+  elif [ "$merge_rc" -eq 3 ]; then
+    rm -f "$merged_ledger"; merged_ledger=""
+  else
+    exit "$merge_rc"
+  fi
+fi
+
+if [ ! -f "$read_ledger" ] || [ ! -s "$read_ledger" ]; then
   echo "no critic scores recorded yet (ledger: $ledger)"
   exit 0
 fi
 
-WINDOW="$WINDOW" MIN_CITE="$MIN_CITE" JSON="$JSON" LEDGER="$ledger" node -e '
+WINDOW="$WINDOW" MIN_CITE="$MIN_CITE" JSON="$JSON" LEDGER="$read_ledger" node -e '
 const fs = require("fs");
 const WINDOW_N  = Number(process.env.WINDOW);
 const MIN_CITE  = Number(process.env.MIN_CITE);

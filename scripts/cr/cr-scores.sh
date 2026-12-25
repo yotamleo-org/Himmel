@@ -70,6 +70,54 @@ done
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AUTH="$here/ledger-amend-auth.js"
+read_ledger="$ledger"
+merged_ledger=""
+trap '[ -z "$merged_ledger" ] || rm -f "$merged_ledger"' EXIT
+if [ -n "$ledger" ]; then
+  merged_ledger="$(mktemp -t cr-scores-merged.XXXXXX)" || { echo "cr-scores.sh: mktemp failed" >&2; exit 2; } # prim-ok: standalone script, the template form is portable
+  # shellcheck disable=SC2016  # JS in single quotes
+  LEDGER="$ledger" MERGED="$merged_ledger" node -e '
+const fs = require("fs"), path = require("path"), cp = require("child_process");
+const lp = process.env.LEDGER, out = process.env.MERGED;
+const dir0 = path.dirname(lp), base = path.basename(lp);
+let dir = dir0, name = base;
+try {
+  if (fs.existsSync(lp)) { const r = fs.realpathSync(lp); dir = path.dirname(r); name = path.basename(r); }
+  else if (fs.existsSync(dir0)) { dir = fs.realpathSync(dir0); }
+} catch (_) {}
+const prefix = (name.endsWith(".jsonl") ? name.slice(0, -6) : name) + ".";
+let archives = [];
+try {
+  archives = fs.readdirSync(dir).filter(n => n.startsWith(prefix) && n.slice(prefix.length).endsWith(".jsonl.zst")).sort().map(n => path.join(dir, n));
+} catch (_) { archives = []; }
+if (!archives.length) process.exit(3);
+const seen = new Set(), lines = [];
+const push = (text) => {
+  for (const l of text.split("\n")) {
+    if (!l.trim() || seen.has(l)) continue;
+    seen.add(l); lines.push(l);
+  }
+};
+for (const a of archives) {
+  const r = cp.spawnSync("zstd", ["-dcq", "--", a], { encoding: "utf8", maxBuffer: 1 << 29 });
+  if (r.error || r.status !== 0) {
+    console.error("cr-scores.sh: cannot read ledger archive " + path.basename(a));
+    process.exit(2);
+  }
+  push(r.stdout || "");
+}
+if (fs.existsSync(lp)) push(fs.readFileSync(lp, "utf8"));
+fs.writeFileSync(out, lines.length ? lines.join("\n") + "\n" : "", "utf8");
+'
+  merge_rc=$?
+  if [ "$merge_rc" -eq 0 ]; then
+    read_ledger="$merged_ledger"
+  elif [ "$merge_rc" -eq 3 ]; then
+    rm -f "$merged_ledger"; merged_ledger=""
+  else
+    exit "$merge_rc"
+  fi
+fi
 # shellcheck disable=SC2016  # JS in single quotes; the scorecard programs below start with it
 INC_JS='
 function incStats(lines, authPath, art, per) {
@@ -105,7 +153,7 @@ function incStats(lines, authPath, art, per) {
 }
 '
 crl="$(dirname "${BASH_SOURCE[0]}")/../eval/cr-ledger/cr_ledger_eval.py"
-crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
+crl_args=(--summary --ledger "$read_ledger" --agreement-below "$CR_SCORES_DROP_BELOW")
 [ -n "$SINCE" ] && crl_args+=(--since "$SINCE")
 [ -n "$UNTIL" ] && crl_args+=(--until "$UNTIL")
 [ "$GATING" = 1 ] && crl_args+=(--gating)
@@ -113,7 +161,7 @@ crl_args=(--summary --ledger "$ledger" --agreement-below "$CR_SCORES_DROP_BELOW"
 [ -n "$FILTER_PERSPECTIVE" ] && crl_args+=(--perspective "$FILTER_PERSPECTIVE")
 
 if [ "$JSON" = 1 ]; then
-  if [ ! -f "$ledger" ]; then
+  if [ ! -f "$read_ledger" ]; then
     echo '{"rows": [], "advice": [], "exclusions": {}, "note": "no critic scores recorded yet"}'
     exit 0
   fi
@@ -123,7 +171,7 @@ if [ "$JSON" = 1 ]; then
   # shellcheck disable=SC2016  # JS in single quotes
   inc_win="$(printf '%s' "$qv_json" | python3 -I -c 'import json,sys
 d=json.load(sys.stdin); print((d.get("since") or "") + "|" + (d.get("until") or ""))')" || { echo "cr-scores.sh: cannot read the quality-view window" >&2; exit 2; }
-  inc_json="$(LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
+  inc_json="$(LEDGER="$read_ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" WIN_SINCE="${inc_win%%|*}" WIN_UNTIL="${inc_win#*|}" node -e "$INC_JS"'
 const lines = require("fs").readFileSync(process.env.LEDGER, "utf8").split("\n").filter(Boolean);
 const by = {}, lo = Date.parse(process.env.WIN_SINCE), hi = Date.parse(process.env.WIN_UNTIL);
 for (const x of incStats(lines, process.env.AUTH, process.env.FILTER_ARTIFACT, process.env.FILTER_PERSPECTIVE)) {
@@ -145,12 +193,12 @@ print(json.dumps(d, indent=2, sort_keys=True))' "$inc_json"
 fi
 
 if [ "$TOUCH" = 1 ]; then
-  if [ ! -s "$ledger" ]; then
+  if [ ! -s "$read_ledger" ]; then
     echo "no critic scores recorded yet (ledger: $ledger)"
     exit 0
   fi
   # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-  LEDGER="$ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
+  LEDGER="$read_ledger" AUTH="$AUTH" LA="$here/ledger-append.sh" SINCE="$SINCE" UNTIL="$UNTIL" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e '
 const fs = require("fs"), cp = require("child_process");
 const auth = require(process.env.AUTH);
 const since = Date.parse(process.env.SINCE || ""), until = Date.parse(process.env.UNTIL || "");
@@ -229,23 +277,23 @@ console.log("sug-fixed " + fixedSug);
   exit $?
 fi
 
-if [ -f "$ledger" ] && [ -s "$ledger" ]; then
-  _rows="$(grep -Evc '"kind":"(score|lineage)"' "$ledger" | tr -d ' ')"
-  _since="$(grep -Ev '"kind":"(score|lineage)"' "$ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
+if [ -f "$read_ledger" ] && [ -s "$read_ledger" ]; then
+  _rows="$(grep -Evc '"kind":"(score|lineage)"' "$read_ledger" | tr -d ' ')"
+  _since="$(grep -Ev '"kind":"(score|lineage)"' "$read_ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
   echo "NOTE: machine-local ledger, not backed up; other stations/clones and any pre-reclone history are NOT included."
   echo "      ledger: $ledger — ${_rows} row(s) since ${_since:-unknown}. Treat keep/drop calls from a short history as provisional."
 else
   echo "NOTE: machine-local ledger, not backed up; an empty scorecard may mean the history was lost, not that no review ran."
 fi
 
-if [ ! -f "$ledger" ] || [ ! -s "$ledger" ]; then
+if [ ! -f "$read_ledger" ] || [ ! -s "$read_ledger" ]; then
   echo "no critic scores recorded yet (ledger: $ledger)"
   exit 0
 fi
 
 if [ "$BY_BRANCH" = "1" ]; then
   # shellcheck disable=SC2016  # the $-refs below are JS inside a single-quoted node script, not shell
-  LEDGER="$ledger" BRANCH_FILTER="$BRANCH_FILTER" node -e '
+  LEDGER="$read_ledger" BRANCH_FILTER="$BRANCH_FILTER" node -e '
 const fs = require("fs");
 const ledger = process.env.LEDGER;
 const only   = process.env.BRANCH_FILTER || "";
@@ -391,7 +439,7 @@ else
 fi
 
 # shellcheck disable=SC2016  # $-refs below are inside the single-quoted node script (JS), not shell
-WINDOW="$WINDOW" LEDGER="$ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
+WINDOW="$WINDOW" LEDGER="$read_ledger" AUTH="$AUTH" FILTER_ARTIFACT="$FILTER_ARTIFACT" FILTER_PERSPECTIVE="$FILTER_PERSPECTIVE" node -e "$INC_JS"'
 const fs = require("fs");
 const WINDOW_N  = Number(process.env.WINDOW);
 const ledger     = process.env.LEDGER;
