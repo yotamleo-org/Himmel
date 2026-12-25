@@ -308,7 +308,8 @@ def _(w):
     check("a child's parent is told, and the chief about a manifest row and about a thread without a parent", ("person:woken", "person:woken", "person:woken"),
           tuple(w.verdicts().get(tid) for tid in ("kid", "leg", "stray")))
     check("both messages go to the chief, none to a waiting thread", ["boss", "boss", "boss"], [call.split()[-2] for call in w.calls()])
-    check("it names the thread and the run", True, any("thread kid waits for a person since" in m and "login" in m for m in w.messages()))
+    check("each message names its own thread and the run", True,
+          all(any(f"thread {tid} waits for a person since" in m and "login" in m for m in w.messages()) for tid in ("kid", "leg", "stray")))
     w.later(100)
     w.look(*options)
     check("the same wait is not told again", ("person:already-woken", 3), (w.verdicts().get("kid"), len(w.calls())))
@@ -334,6 +335,21 @@ def _(w):
     w.look("--wake")
     check("a chief with an open question gets nothing yet", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
     check("an approval alone gives no person row", None, w.verdicts().get("asks"))
+
+
+@case("person: a chief whose own sign-in run is gone")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.list("boss", {"taskId": "own-login", "awaited": True, "needsUserAction": True})
+    w.thread("kid", parent="boss")
+    w.turn("kid")
+    w.list("kid", {"taskId": "login", "awaited": True, "needsUserAction": True})
+    w.look("--wake")
+    w.list("boss")
+    w.later(100)
+    w.look("--wake")
+    check("the chief is still held, as it is for every other kind of message", ("person:chief-waits", []), (w.verdicts().get("kid"), w.calls()))
 
 
 @case("no loss")
