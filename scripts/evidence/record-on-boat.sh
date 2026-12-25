@@ -46,8 +46,8 @@ texts="$(gh pr view "$pr" --repo "$slug" --json headRefName,commits | jq -er '.h
 grep -qiE '(^|[^[:alnum:]])himmel-[0-9]+' <<<"$texts" || refuse "never-boat the-ticket-cannot-be-told"
 numbers="$(printf '%s\n%s\n' "$texts" "$ticket" | tr -c '0-9' '\n' | sed -n 's/^0*\([0-9]\)/\1/p')" || refuse "never-boat the-ticket-cannot-be-told"
 listed="$(printf '%s\n' "$listed" | sed 's/^0*\([0-9]\)/\1/')" || refuse "never-boat the-list-cannot-be-read"
-printf '%s\n' "$numbers" | grep -qxF -e "$listed"
-[ "$?" = 1 ] || refuse "never-boat this-change-may-not-go-there"
+hits="$(grep -cxF -e "$listed" <<<"$numbers")"
+[ "$hits" = 0 ] || refuse "never-boat this-change-may-not-go-there"
 
 default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
