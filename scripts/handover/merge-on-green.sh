@@ -76,8 +76,8 @@
 #                      A chief worker MUST pass it, so the merge command itself names
 #                      the review it relies on; it must be the file for THIS PR at
 #                      the certified head (else exit 17), and the verified evidence
-#                      (file, pr, head, trust id) is printed. Any other caller may
-#                      pass it, and then it is checked the same way.
+#                      (file, pr, head, trust id) is printed. The himmel clone needs
+#                      it from every caller; elsewhere any other caller may pass it.
 #   --worker-doc PATH     the worker's brief doc (else $HIMMEL_WORKER_SESSION_DOC); its
 #                      `> **Completes ticket:** yes|no` line above `## Results`
 #                      (any no wins; lines below Results are ignored) binds the merge:
@@ -169,7 +169,7 @@
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
 #   17  policy-refused by the chief-GO gate, in four cases: (1) HIMMEL_CONSOLE_LEG
-#       is truthy and the chief's GO file for this PR at the certified head is
+#       is truthy, or the target is (or may be) the himmel clone, and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
 #       passed --go and it fails the same checks; (2b) the GO is valid but a judge NO-GO for the PR at or after the
@@ -293,14 +293,13 @@
 #                          containing head=<that sha> and a verifying mac=
 #                         written by the chief via
 #                          chief-kit/go.sh. Unset/falsy =>
-#                          no GO gate.
+#                          no GO gate, except for the himmel clone.
 #   HANDOVER_DIR           Where go_resolve_root (scripts/lib/go-gate.sh)
 #                          resolves that GO file; empty or the harness repo's
 #                          own stub => the anchor .env's HANDOVER_DIR.
-#                         Read only under HIMMEL_CONSOLE_LEG.
+#                         Read only when the GO gate applies.
 #   HOME                   Locates the GO key (~/.config/himmel/go-hmac.key)
-#                          the mac is verified with; read only under
-#                          HIMMEL_CONSOLE_LEG.
+#                          the mac is verified with; read with the GO gate.
 #   HIMMEL_REPO            The anchor: every script
 #                          and lib this gate sources or runs resolves from
 #                          $HIMMEL_REPO/scripts/..., never as a sibling of this
@@ -953,6 +952,33 @@ if ! declare -F agy_lane_role >/dev/null 2>&1; then
     exit 17
 fi
 
+_anchor_origin_nwo() {
+    local url
+    case "$nwo" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || return 1
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://github.com/*) url=${url#https://github.com/} ;;
+        ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
+        git@github.com:*) url=${url#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+himmel_target_why() {
+    local o
+    if [ -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ]; then
+        printf 'the himmel clone merges only on a GO'
+        return 0
+    fi
+    [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
+    if o=$(_anchor_origin_nwo) && [ "$o" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
+        return 1
+    fi
+    printf 'the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than %s, so this is the himmel clone, which merges only on a GO' "$nwo"
+}
+
 SOLO_TAG=""
 solo_cfg=""
 solo_set=0
@@ -977,21 +1003,7 @@ if [ "$solo_set" = 1 ]; then
             || solo_refuse solo-chief-worker "the chief-worker marker cannot be read"
         ! chief_worker || solo_refuse solo-chief-worker "a chief worker merges only on its chief's GO"
     fi
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || solo_refuse solo-himmel-clone "the himmel clone merges only on a GO"
-    if [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ]; then
-        solo_origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || solo_origin=""
-        solo_origin=${solo_origin%/}; solo_origin=${solo_origin%.git}
-        case "$solo_origin" in
-            https://github.com/*) solo_origin=${solo_origin#https://github.com/} ;;
-            ssh://git@github.com/*) solo_origin=${solo_origin#ssh://git@github.com/} ;;
-            git@github.com:*) solo_origin=${solo_origin#git@github.com:} ;;
-            *) solo_origin="" ;;
-        esac
-        case "$solo_origin" in */*/*|*[!A-Za-z0-9._/-]*) solo_origin="" ;; ?*/?*) ;; *) solo_origin="" ;; esac
-        [ -n "$solo_origin" ] \
-            && [ "$(printf '%s' "$solo_origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ] \
-            || solo_refuse solo-himmel-clone "the anchor carries chief-kit/go.sh and its origin does not name a github.com repo other than $nwo, so this is the himmel clone, which merges only on a GO"
-    fi
+    ! solo_why=$(himmel_target_why) || solo_refuse solo-himmel-clone "$solo_why"
     SOLO_TAG=" mode=solo"
 fi
 
@@ -999,7 +1011,9 @@ GO_CONTRACT=""
 MOG_LEGACY_GO_SUNSET_EPOCH=1797120000
 is_worker=1
 nogo_scope=""
-if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
+target_himmel=0
+! himmel_target_why >/dev/null || target_himmel=1
+if [ "$target_himmel" -eq 1 ] || [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)" = worker ]; then
     unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
@@ -1012,7 +1026,7 @@ if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ -n "$GO_FLAG" ] || [ "$(agy_lane_role)"
 else
     is_worker=0
 fi
-if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
+if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ] || [ "$target_himmel" -eq 1 ]; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -1033,6 +1047,9 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
             go_reason="go_gate for PR #$pr_num at $sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
         echo "merge-on-green: $go_reason" >&2
+        if [ "$target_himmel" -eq 1 ] && [ "$is_worker" -eq 0 ]; then
+            echo "merge-on-green: every caller needs a GO here: $(himmel_target_why). Ask the chief for one, then pass --go $go_file" >&2
+        fi
         audit "REFUSED reason=policy-refused phase=chief-go repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
         exit 17
     fi
@@ -1055,7 +1072,7 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         if [ -n "$GO_FLAG" ]; then
             echo "merge-on-green: --go $GO_FLAG is not the GO for PR #$pr_num at $sha — pass --go $go_file" >&2
         else
-            echo "merge-on-green: a chief worker's merge needs --go $go_file (the GO file for PR #$pr_num at $sha); add it so the merge command names the review it relies on" >&2
+            echo "merge-on-green: $([ "$is_worker" -eq 1 ] && printf "a chief worker's merge" || printf 'a merge into the himmel clone') needs --go $go_file (the GO file for PR #$pr_num at $sha); add it so the merge command names the review it relies on" >&2
         fi
         audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
         exit 17
@@ -1387,20 +1404,6 @@ _restart_row() {
     status_event event=merge-restart key="$MERGE_INTENT_KEY" pr="$pr_num" head="$sha" result="$1" polls="$RESTART_POLLS_RUN" checks="$RESTART_NAMES" || true
 }
 
-_anchor_origin_nwo() {
-    local url
-    case "$nwo" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
-    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || return 1
-    url=${url%/}; url=${url%.git}
-    case "$url" in
-        https://github.com/*) url=${url#https://github.com/} ;;
-        ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
-        git@github.com:*) url=${url#git@github.com:} ;;
-        *) return 1 ;;
-    esac
-    case "$url" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
-    printf '%s' "$url" | LC_ALL=C tr '[:upper:]' '[:lower:]'
-}
 sr_other_repo() {
     local o
     o=$(_anchor_origin_nwo) || return 1
