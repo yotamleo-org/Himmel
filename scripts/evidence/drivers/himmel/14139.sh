@@ -13,7 +13,8 @@ src="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/update-preview.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HERMES_HOME="$w/no-hermes" HIMMEL_UPDATE_LOG_DIR="$w/logs" CODEX_HOME="$w/codex"
-export HIMMEL_UPDATE_CLAUDE_BIN="$w/no-claude" CLAUDE_USER_SETTINGS="$w/home/.claude/settings.json"
+export HIMMEL_UPDATE_CLAUDE_BIN="$w/no-claude"
+unset CLAUDE_USER_SETTINGS CLAUDE_CONFIG_DIR
 export HIMMEL_MARKETPLACE_JSON="$w/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$w/installed.json"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 repo="$w/repo"
