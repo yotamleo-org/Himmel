@@ -2,7 +2,7 @@
 # evidence: a fast-local run whose suite selector runs over its time limit or fails ends with exit 2 and names the step on stderr, for the time limit also the limit and the merge base.
 # verify: fix
 # mutate: scripts/cr/impacted-suites.sh::printf "FAST-LOCAL UNAVAILABLE (classifier: %s)\n" "$why"
-# not-shown: a selector that really runs for the whole limit (the stub ends with 124, the status GNU timeout reports: https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), and a signal before the lock, which still ends the run without a line
+# not-shown: a selector that really runs for the whole limit (the stub ends with 124, the status GNU timeout reports: https://www.gnu.org/software/coreutils/), and a signal before the lock, which still ends the run without a line
 # shellcheck disable=SC2016  # fixture bodies stay literal
 set -u
 
