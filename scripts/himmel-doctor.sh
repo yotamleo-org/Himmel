@@ -4345,7 +4345,7 @@ check_c63_claude_cli() {
         1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
-    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json
+    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
 }
 
 check_c64_vm_runner() {
