@@ -190,7 +190,7 @@ if [ "$CLAIM" -eq 1 ]; then
     GH=$(jq -c --argjson w "$want" 'map(select(.number | IN($w[])))' <<< "$GH")
     PRS=$(jq -c --argjson w "$want" 'map(select(.n | IN($w[])))' <<< "$PRS")
     for d in "$V"/*; do
-        case "${d##*/}" in j101 | j104 | j105 | j108 | j111 | j115 | j122 | j126? | j127 | j127b | j130 | j130b) ;; *) rm -rf "$d" ;; esac
+        case "${d##*/}" in j31 | j33 | j101 | j104 | j105 | j108 | j111 | j115 | j122 | j126? | j127 | j127b | j130 | j130b) ;; *) rm -rf "$d" ;; esac
     done
 fi
 printf '%s\n' "$GH" > "$STUB_GH_JSON"
@@ -241,6 +241,9 @@ finish() {
 if [ "$CLAIM" -eq 1 ]; then
     echo "== the rows of the evidence claim"
     board
+    same "exit code" "$RC" 0
+    same "GO at the tip" "$(branch_row fix/proj-31-tip)" "WAIT"$'\t'"no PR yet (fix/proj-31-tip)"
+    same "GO at an older head" "$(branch_row fix/proj-33-older | cut -f1)" NEW-HEAD
     row 101 'MERGE?' "not checked: ready-check, findings, predecessor, contract"
     row 104 WAIT "operator hold of operator"
     row 105 UNKNOWN "no valid mac"
@@ -261,6 +264,8 @@ if [ "$CLAIM" -eq 1 ]; then
     row 122 WAIT "open finding"
     STUB_PRED=open board --ready-check
     row 122 WAIT "PROJ-1 PROJ-99 open"
+    STUB_READY_TEXT='TRUST-PATH: yes\nREADY-CHECK PASS' board --ready-check
+    row 122 WAIT "trust path, the GO names no judge"
     STUB_READY_RC=1 STUB_READY_TEXT='[FAIL] 7. coverage' board --ready-check
     row 122 WAIT "[FAIL] 7. coverage"
     HIMMEL_STATE_NOW="$(ago -40)" board
@@ -270,7 +275,7 @@ if [ "$CLAIM" -eq 1 ]; then
     none_moves "no read for this repository"
     same "the missing read is named" "$(grep '^# MISSING' <<< "$OUT") $RC" "# MISSING: the state database holds no complete read 3"
     g remote set-url origin https://github.com/acme/himmel.git
-    same "no run changed, added or left a file" "$(diff <(printf '%s\n' "$BEFORE") <(listing))" ""
+    same "no run changed, added or left a file" "$(diff <(printf '%s\n' "$BEFORE") <(listing) 2>&1)" ""
     finish
 fi
 
