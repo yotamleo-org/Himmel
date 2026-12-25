@@ -8,6 +8,7 @@ on:
       - 'scripts/himmel/test-core-version.sh'
       - 'scripts/himmel/test-config-sdk-resolve.sh'
       - 'scripts/lib/policy.mjs'
+      - 'scripts/lib/policy-home.cjs'
       - 'scripts/guardrails/guards.json'
   push:
     tags: ['core/v*']
