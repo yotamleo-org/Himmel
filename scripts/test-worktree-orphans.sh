@@ -292,6 +292,7 @@ printf 'changed\n' >> "$WT_PARK_MOD/README"
 WT_PARK_DOC=$(mk_wt parkdoc fix/park-doc 1) || exit 1
 WT_PARK_DOC2=$(mk_wt parkdoc2 fix/park-doc-2 1) || exit 1
 push_branch fix/park-doc-2
+push_branch fix/park-doc
 printf -- '---\nresume_cwd: %s/elsewhere\n---\n\nbranch fix/park-doc\n' "$TMP_ROOT" > "$HANDOVER_ROOT/worker-live.md"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-live.md" "orphans-test-$$" >/dev/null 2>&1 \
     || { echo "setup: queue-lock acquire failed" >&2; exit 1; }
