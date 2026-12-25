@@ -62,8 +62,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 echo gh >> "$SUITE/ghcalls"
-printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","commits":[{"oid":"%s","messageHeadline":"%s"}]}\n' \
-    "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/last")" "$(cat "$SUITE/subject")"
+printf '{"number":7,"url":"https://github.com/%s/pull/7","state":"%s","isCrossRepository":%s,"baseRefOid":"%s","headRefOid":"%s","mergeCommit":null,"headRefName":"%s","title":"%s","commits":[{"oid":"%s","messageHeadline":"%s"}]}\n' \
+    "$slug" "$(cat "$SUITE/state")" "$(cat "$SUITE/fork")" "$(cat "$SUITE/base")" "$(cat "$SUITE/head")" "$(cat "$SUITE/branch")" "$(cat "$SUITE/title")" "$(cat "$SUITE/last")" "$(cat "$SUITE/subject")"
 SH
 cat > "$SUITE/bin/boat" <<'SH'
 #!/usr/bin/env bash
@@ -126,6 +126,7 @@ reset() {
     printf '%s' "${1:-ok}" > "$SUITE/mode"
     printf 'feat/himmel-%s-fixture' "$NUM" > "$SUITE/branch"
     printf 'feat: [HIMMEL-%s] fixture' "$NUM" > "$SUITE/subject"
+    cp "$SUITE/subject" "$SUITE/title"
     printf 'false' > "$SUITE/fork"
     printf '%s' "$BASE40" > "$SUITE/base"
     printf '%s' "$HEAD40" > "$SUITE/head"
@@ -146,8 +147,8 @@ grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setu
 ! grep -q 'git clone' "$SUITE/setup" && grep -qF "git fetch -q --no-tags origin $BASE40 $HEAD40 $BASE40" "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the named commits and no other branch" || bad "14032 S1 named commits"
 [ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
-[ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,url ] \
-    && pass "14032 S1 the data file holds the seven fields" || bad "14032 S1 data file"
+[ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,title,url ] \
+    && pass "14032 S1 the data file holds the eight fields" || bad "14032 S1 data file"
 reset; PINREF=refs/remotes/origin/main; run
 [ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 
@@ -165,6 +166,7 @@ LISTED=999
 reset; printf 'feat/himmel-%s' "$LISTED" > "$SUITE/branch"; printf 'feat: %s' "$(seq -s ' ' 1000 20000)" > "$SUITE/subject"
 trap '' PIPE; refused_before "14032 S3 a listed number with much text behind it is refused while SIGPIPE is ignored" never-boat; trap - PIPE
 reset; printf 'fix/something' > "$SUITE/branch"; printf 'fix: something' > "$SUITE/subject";refused_before "14032 S3 a ticket that can't be told is refused" never-boat
+reset; printf 'feat: [HIMMEL-%s] fixture' "$LISTED" > "$SUITE/title"; refused_before "14032 S3 a listed ticket that only the title names is refused" never-boat
 reset; rm -f "$HOME/never-boat"; refused_before "14032 S3 a missing list is refused" never-boat
 reset; printf 'true' > "$SUITE/fork"; refused_before "14032 S3 a fork is refused" fork-pr
 reset; printf 'CLOSED' > "$SUITE/state"; refused_before "14032 S3 a closed pull request is refused" pr-closed
