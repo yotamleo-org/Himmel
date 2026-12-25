@@ -1770,7 +1770,8 @@ T85_PS1S=(
     "scripts/Test-SalusOverlay.ps1"
     "scripts/lib/Salus-Overlay.ps1"
 )
-if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
+if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null \
+    && git -C "$T85_REPO" cat-file -e d82892d2d9:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
     T="$TMP/t85-tmpl"; V="$TMP/t85-vault"; make_template "$T" "1.0.0"
     mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
     for p in "${T85_PS1S[@]}"; do
@@ -1781,7 +1782,9 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
         || fail "T85 extract d82892d2d9:scripts/setup.ps1" "git show failed"
     "$PY" -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(p,"wb").write(d)' "$V/scripts/upgrade.ps1" \
         || fail "T85 convert upgrade.ps1 to CRLF" "python failed"
-    git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed
+    if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+        fail "T85 git fixture commit" "git setup failed"
+    fi
     out=$(run_upgrade --dry-run --plan-paths 2>&1); rc=$?
     assert_eq "T85 dry-run rc" "0" "$rc"
     for p in "${T85_PS1S[@]}"; do
@@ -1809,7 +1812,9 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
     ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
     printf 'custom script\n' > "$V/scripts/custom.ps1"
     t85_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
-    git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/upgrade.ps1 scripts/custom.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed
+    if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/upgrade.ps1 scripts/custom.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
+        fail "T85b git fixture setup" "git setup failed"
+    fi
     out=$(run_upgrade --yes 2>&1); rc=$?
     assert_eq "T85b mixed retired upgrade rc" "0" "$rc"
     if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T85b removes tracked unmodified retired script"; else fail "T85b removes tracked unmodified retired script" "still present"; fi
@@ -1824,10 +1829,12 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
     mkdir -p "$V" "$EXT"; stamp_vault "$V" "0.9.0"
     git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$EXT/setup.ps1" \
         || fail "T85c extract setup.ps1" "git show failed"
+    t85c_ext_sha="$(sha_of "$EXT/setup.ps1")"
     ln -s "$EXT" "$V/scripts"
     out=$(run_upgrade --yes 2>&1); rc=$?
     assert_eq "T85c symlinked scripts dir upgrade rc" "0" "$rc"
     if [ -f "$EXT/setup.ps1" ]; then pass "T85c symlinked scripts dir keeps external file intact"; else fail "T85c symlinked scripts dir keeps external file intact" "deleted"; fi
+    assert_eq "T85c external setup.ps1 byte-identical" "$t85c_ext_sha" "$(sha_of "$EXT/setup.ps1")"
     case "$out" in *"REPORT"*"scripts/setup.ps1"*"not a regular file — kept"*) pass "T85c reports symlinked parent dir as kept" ;; *) fail "T85c reports symlinked parent dir as kept" "got: $out" ;; esac
 
     if [ "$(id -u)" -ne 0 ]; then
@@ -1847,10 +1854,18 @@ if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts
     mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
     git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
         || fail "T85e extract setup.ps1" "git show failed"
-    git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed
-    printf 'not-a-git-index\n' > "$V/.git/index"
+    if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
+        fail "T85e git fixture setup" "git setup failed"
+    fi
+    if ! printf 'not-a-git-index\n' > "$V/.git/index"; then
+        fail "T85e corrupt git index write" "write failed"
+    fi
     out=$(run_upgrade --yes 2>&1); rc=$?
-    if [ "$rc" -ne 0 ] && [ -f "$V/scripts/setup.ps1" ]; then pass "T85e corrupt git index refuses untracked fallback and keeps script"; else fail "T85e corrupt git index refuses untracked fallback and keeps script" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"; fi
+    if [ "$rc" -ne 0 ] && [ -f "$V/scripts/setup.ps1" ] && [[ "$out" == *"could not read git index for retired file scripts/setup.ps1"* ]]; then
+        pass "T85e corrupt git index refuses untracked fallback and keeps script"
+    else
+        fail "T85e corrupt git index refuses untracked fallback and keeps script" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
+    fi
 elif [ "$(git -C "$T85_REPO" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
     echo "SKIP T85 — shallow checkout lacks historical commit cf569dc176"
 elif [ -d "$T85_REPO/templates/luna-second-brain" ]; then

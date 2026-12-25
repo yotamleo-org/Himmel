@@ -992,12 +992,12 @@ retired_has_symlink_component() {
     return 1
 }
 
-retired_matches_shipped() {
-    local rel="$1" dst="$2"
-    "$PYTHON" - "$rel" "$dst" <<'PY'
-import hashlib, sys
+retired_ps1_python() {
+    local mode="$1" rel="$2" target="$3"
+    "$PYTHON" - "$mode" "$VAULT_DIR" "$rel" "$target" <<'PY'
+import errno, hashlib, os, secrets, stat, sys
 
-rel, dst = sys.argv[1], sys.argv[2]
+mode, vault_dir, rel, target = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 SHIPPED = {
     "scripts/Test-SalusOverlay.ps1": {
         "5e2b74118ed8f170c9ea5668b0a3c974f3c29be8b755bcf505b9828c9a80490d",
@@ -1063,15 +1063,144 @@ SHIPPED = {
 allowed = SHIPPED.get(rel)
 if not allowed:
     sys.exit(1)
-try:
-    with open(dst, "rb") as fh:
-        raw = fh.read()
-except OSError:
-    sys.exit(2)
-h_raw = hashlib.sha256(raw).hexdigest()
-h_lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
-sys.exit(0 if (h_raw in allowed or h_lf in allowed) else 1)
+
+def matches_bytes(raw):
+    h_raw = hashlib.sha256(raw).hexdigest()
+    h_lf = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+    return h_raw in allowed or h_lf in allowed
+
+o_dir = getattr(os, "O_DIRECTORY", 0)
+o_nofol = getattr(os, "O_NOFOLLOW", 0)
+
+def open_parent_fd(vdir, dparts):
+    fd = os.open(vdir, os.O_RDONLY | o_dir)
+    try:
+        for dp in dparts:
+            nxt = os.open(dp, os.O_RDONLY | o_dir | o_nofol, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        return fd
+    except OSError:
+        os.close(fd)
+        raise
+
+parts = [p for p in rel.split("/") if p]
+if not parts:
+    sys.exit(1)
+dir_parts, leaf = parts[:-1], parts[-1]
+
+if mode == "check":
+    pfd = -1
+    fd = -1
+    try:
+        if o_dir and o_nofol and os.open in os.supports_dir_fd:
+            pfd = open_parent_fd(vault_dir, dir_parts)
+            fd = os.open(leaf, os.O_RDONLY | o_nofol, dir_fd=pfd)
+        else:
+            fd = os.open(target, os.O_RDONLY | o_nofol)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            sys.exit(1)
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            raw = fh.read()
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            sys.exit(1)
+        sys.exit(2)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if pfd >= 0:
+            os.close(pfd)
+    sys.exit(0 if matches_bytes(raw) else 1)
+
+if mode == "remove-untracked":
+    if not (o_dir and o_nofol and os.rename in os.supports_dir_fd and os.link in os.supports_dir_fd):
+        sys.stderr.write(f"  WARN: platform lacks dir_fd/O_NOFOLLOW for safe removal of {rel} (left as-is)\n")
+        sys.exit(1)
+    cur_fd = -1
+    stage_fd = -1
+    stage_name = ""
+    try:
+        cur_fd = open_parent_fd(vault_dir, dir_parts)
+        st = os.lstat(leaf, dir_fd=cur_fd)
+        if not stat.S_ISREG(st.st_mode):
+            sys.stderr.write(f"  WARN: retired file {rel} is not a regular in-vault file (left as-is)\n")
+            sys.exit(1)
+        for _ in range(32):
+            cand = f".retired-stage-{secrets.token_hex(8)}"
+            try:
+                os.mkdir(cand, 0o700, dir_fd=cur_fd)
+                stage_name = cand
+                break
+            except FileExistsError:
+                continue
+        if not stage_name:
+            sys.stderr.write(f"  WARN: could not create staging folder for {rel} (left as-is)\n")
+            sys.exit(1)
+        stage_fd = os.open(stage_name, os.O_RDONLY | o_dir | o_nofol, dir_fd=cur_fd)
+        try:
+            os.rename(leaf, leaf, src_dir_fd=cur_fd, dst_dir_fd=stage_fd)
+        except OSError:
+            os.close(stage_fd); stage_fd = -1
+            try:
+                os.rmdir(stage_name, dir_fd=cur_fd)
+            except OSError:
+                pass
+            sys.stderr.write(f"  WARN: could not stage untracked retired file {rel} for removal (left as-is)\n")
+            sys.exit(1)
+        raw = None
+        is_reg = False
+        try:
+            ffd = os.open(leaf, os.O_RDONLY | o_nofol, dir_fd=stage_fd)
+            try:
+                fst = os.fstat(ffd)
+                is_reg = stat.S_ISREG(fst.st_mode)
+                if is_reg:
+                    with os.fdopen(ffd, "rb") as fh:
+                        ffd = -1
+                        raw = fh.read()
+            finally:
+                if ffd >= 0:
+                    os.close(ffd)
+        except OSError:
+            is_reg = False
+        if is_reg and raw is not None and matches_bytes(raw):
+            os.unlink(leaf, dir_fd=stage_fd)
+            os.close(stage_fd); stage_fd = -1
+            os.rmdir(stage_name, dir_fd=cur_fd)
+            sys.exit(0)
+        try:
+            lkw = {"src_dir_fd": stage_fd, "dst_dir_fd": cur_fd}
+            if os.link in os.supports_follow_symlinks:
+                lkw["follow_symlinks"] = False
+            os.link(leaf, leaf, **lkw)
+            os.unlink(leaf, dir_fd=stage_fd)
+            os.close(stage_fd); stage_fd = -1
+            os.rmdir(stage_name, dir_fd=cur_fd)
+            sys.stderr.write(f"  WARN: retired file {rel} changed before removal (restored as-is)\n")
+        except OSError as exc:
+            kept_rel = "/".join(dir_parts + [stage_name, leaf])
+            if exc.errno == errno.EEXIST:
+                sys.stderr.write(f"  WARN: retired file {rel} changed while a newer file appeared (preserved at {kept_rel})\n")
+            else:
+                sys.stderr.write(f"  WARN: retired file {rel} changed before removal (preserved at {kept_rel})\n")
+        sys.exit(1)
+    except OSError:
+        sys.stderr.write(f"  WARN: retired file {rel} could not be safely removed (left as-is)\n")
+        sys.exit(1)
+    finally:
+        if stage_fd >= 0:
+            os.close(stage_fd)
+        if cur_fd >= 0:
+            os.close(cur_fd)
+sys.exit(1)
 PY
+}
+
+retired_matches_shipped() {
+    retired_ps1_python check "$1" "$2"
 }
 
 remove_retired_file() {
@@ -1080,7 +1209,9 @@ remove_retired_file() {
         echo "  WARN: retired file $rel is not a regular in-vault file (left as-is)" >&2
         return 1
     fi
-    if git -C "$VAULT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    local git_out="" git_rc=0
+    git_out="$(git -C "$VAULT_DIR" rev-parse --is-inside-work-tree 2>&1)" || git_rc=$?
+    if [ "$git_rc" -eq 0 ] && [ "$git_out" = "true" ]; then
         local ls_out ls_rc=0
         ls_out="$(git -C "$VAULT_DIR" ls-files -- "$rel" 2>/dev/null)" || ls_rc=$?
         if [ "$ls_rc" -ne 0 ]; then
@@ -1098,25 +1229,18 @@ remove_retired_file() {
             echo "  WARN: could not remove tracked retired file $rel (left as-is)" >&2
             return 1
         fi
-    fi
-    local staged="$dst.retired-removing.$$"
-    if ! mv -- "$dst" "$staged" 2>/dev/null; then
-        echo "  WARN: could not stage untracked retired file $rel for removal (left as-is)" >&2
-        return 1
-    fi
-    if retired_matches_shipped "$rel" "$staged"; then
-        if rm -f -- "$staged" 2>/dev/null && [ ! -e "$staged" ] && [ ! -L "$staged" ]; then
-            return 0
-        fi
-        echo "  WARN: could not remove staged retired file $rel (left at $staged)" >&2
-        return 1
-    fi
-    if [ ! -e "$dst" ] && [ ! -L "$dst" ] && mv -- "$staged" "$dst" 2>/dev/null; then
-        echo "  WARN: retired file $rel changed before removal (restored as-is)" >&2
+    elif [ "$git_rc" -eq 128 ] && [ ! -e "$VAULT_DIR/.git" ] && [ ! -L "$VAULT_DIR/.git" ]; then
+        case "$git_out" in
+            *"not a git repository"*) ;;
+            *)
+                echo "  WARN: could not verify git repository state for retired file $rel (left as-is)" >&2
+                return 1 ;;
+        esac
     else
-        echo "  WARN: retired file $rel changed before removal (saved at $staged)" >&2
+        echo "  WARN: could not verify git repository state for retired file $rel (left as-is)" >&2
+        return 1
     fi
-    return 1
+    retired_ps1_python remove-untracked "$rel" "$dst"
 }
 
 process 0
