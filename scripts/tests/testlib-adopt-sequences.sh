@@ -180,7 +180,7 @@ fixture_env() {
   export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" STUB_STATE="$X/state" STUB_TEMPLATE="$R/docs/setup/settings-template.json" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel"
   export HIMMEL_LUNA_CONFIG_PATH="$X/home/.himmel/config.json"
   export PATH="$X/bin"
-  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION
+  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION STUB_FAIL_INSTALL
 }
 
 status_unexpected_red() {

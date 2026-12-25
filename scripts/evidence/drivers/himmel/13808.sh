@@ -22,14 +22,14 @@ done
 cat > "$w/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-if [ "${1:-} ${2:-}" = "plugin install" ] && [ -n "${STAND_IN_FAIL:-}" ]; then exit 1; fi
+if [ "${1:-} ${2:-}" = "plugin install" ] && [ -n "${STAND_IN_FAIL:-}" ]; then : > "$STAND_IN_HIT"; exit 1; fi
 if [ "${1:-} ${2:-}" = "plugin list" ] && [ -z "${STAND_IN_FAIL:-}" ]; then
     jq -r '.enabledPlugins | keys[]' "$STAND_IN_TEMPLATE"
 fi
 exit 0
 STUB
 chmod +x "$w/bin/claude"
-export PATH="$w/bin:$PATH" STAND_IN_TEMPLATE="$src/docs/setup/settings-template.json"
+export STAND_IN_HIT="$w/failed-install" PATH="$w/bin:$PATH" STAND_IN_TEMPLATE="$src/docs/setup/settings-template.json"
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "cannot make the checkout a repository"
@@ -41,7 +41,7 @@ run() { (cd "$w/project" && bash "$src/scripts/adopt.sh" --profile core --scope 
 out="$(STAND_IN_FAIL=1 run)"
 rc=$?
 echo "first run: adopt.sh exit $rc"
-[ "$rc" != 0 ] || fail "the first run did not stop: $(tail -n 3 <<<"$out")"
+[ "$rc" != 0 ] && [ -e "$STAND_IN_HIT" ] || fail "the first run did not stop at the plugin step: $(tail -n 3 <<<"$out")"
 out="$(run)"
 rc=$?
 echo "second run: adopt.sh exit $rc, the text says: $(grep -E 'Commit it once with|already had uncommitted edits' <<<"$out" | head -n 1)"
