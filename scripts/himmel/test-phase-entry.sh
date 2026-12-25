@@ -54,6 +54,10 @@ case "${FAKE:-allow}" in
     refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
     child) sleep 287 & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
     stubborn) trap '' TERM; exec sleep 287 ;;
+    worker) sh -c 'trap "" TERM; exec sleep 287' & wait ;;
+    crash_before) ran 'fault a.sh' 'ran b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo 'refused: b' >&2; exit 42 ;;
+    fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
+    fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
 esac
 FAKE
     chmod 755 "$BIN"
@@ -67,7 +71,12 @@ sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{
 record_session() { printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$RECORDS/s-1.json"; }
 pin_program() {
     mkdir -p "${PIN%/*}" "$RECORDS"
-    printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$BIN")" > "$PIN"
+    write_pin "$(entry_line group-a)"
+}
+ZEROS=0000000000000000000000000000000000000000000000000000000000000000
+entry_line() { printf "PHASE_PIN_ENTRY='%s %s %s'" "$1" "$ZEROS" "$ZEROS"; }
+write_pin() {
+    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" "$@" > "$PIN"
     record_session
     rm -f "$NOTE"
 }
@@ -120,12 +129,15 @@ run refuse_quiet PreToolUse
 check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
-for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name; do
+for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name fault_in_allow fault_refuser; do
     run "$mode" PreToolUse 6
     today_ran "fault $mode"
     check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
     check "fault $mode: the line names entry, event and session" "$(grep -c ' entry=group-a event=PreToolUse .* session=s-1$' "$LOG" 2>/dev/null)" "1"
 done
+run crash_before PreToolUse
+today_not_run "a check that crashed before the refusing one"
+check "a check that crashed before the refusing one: the refusal counts" "$rc" "2"
 run hang PostToolUse 3
 check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "1"
 run status PostToolUse
@@ -181,6 +193,36 @@ printf '# other\n' >> "$BIN"
 run allow PreToolUse
 pinned_out "program that is not the pinned one" pin-changed
 install_fake
+form_fault() {
+    local what=$1
+    shift
+    install_fake
+    write_pin "$@"
+    run allow PreToolUse
+    pinned_out "$what"
+}
+form_fault "no line for this entry" "$(entry_line group-b)"
+form_fault "a comment line" "$(entry_line group-a)" '# note'
+form_fault "a blank line" "$(entry_line group-a)" ''
+form_fault "the old lines without a name" "PHASE_PIN_INDEX=$ZEROS" "PHASE_PIN_CHECKS=$ZEROS"
+form_fault "a name twice" "$(entry_line group-a)" "$(entry_line group-a)"
+form_fault "names out of order" "$(entry_line group-b)" "$(entry_line group-a)"
+form_fault "a name with a capital" "$(entry_line Group)" "$(entry_line group-a)"
+form_fault "a short digest" "PHASE_PIN_ENTRY='group-a 0 $ZEROS'"
+install_fake
+printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry_line group-a)" > "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "no wrapper line"
+install_fake
+write_pin "$(entry_line group-0)" "$(entry_line group-a)" "$(entry_line group-b)"
+run allow PreToolUse
+today_not_run "a pin file with more entries"
+install_fake
+run allow PreToolUse
+ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-b 30 'echo today' 2>/dev/null)
+check "another entry of the session without its line: today's command" "$ran" "today"
+install_fake
 mkdir -p "$tmp/swap"
 # shellcheck disable=SC2016  # expanded by the stand-in when it runs
 printf '#!/bin/sh\nsleep 0.1\nchmod 755 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
@@ -215,20 +257,21 @@ check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG"
 install_fake
 
 left_over() { pgrep -f "^sleep 2[789]7$" | wc -l | tr -d ' '; }
-for mode in child stubborn; do
+for mode in child stubborn worker; do
     install_fake
     started=$SECONDS
     run "$mode" PreToolUse 180
     today_ran "program past its time, $mode"
-    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 12 ] && echo yes || echo no)" "yes"
+    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no)" "yes"
     check "program past its time, $mode: no process is left" "$(left_over)" "0"
+    pkill -f '^sleep 287$'
 done
 mkdir -p "$tmp/after-jq"
 printf '#!/bin/sh\nsleep 297\n' > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
 install_fake
 started=$SECONDS
 out=$(printf '%s' "$PAYLOAD" | FAKE=allow_json PATH="$tmp/after-jq:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
-check "a hanging jq after the program: today's command starts by second ten" "$([ $((SECONDS - started)) -le 12 ] && echo yes || echo no) $out" "yes today"
+check "a hanging jq after the program: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
 check "a hanging jq after the program: no process is left" "$(left_over)" "0"
 for tool in git jq sha256sum; do
     mkdir -p "$tmp/hang-$tool"
@@ -239,7 +282,7 @@ for tool in git jq sha256sum; do
     PATH="$tmp/hang-$tool:$PATH" run allow PreToolUse 180
     took=$((SECONDS - started))
     today_ran "a hanging $tool before the program"
-    check "a hanging $tool: today's command starts by second ten" "$([ "$took" -le 11 ] && echo yes || echo "no, $took")" "yes"
+    check "a hanging $tool: today's command starts by second ten" "$([ "$took" -le 10 ] && echo yes || echo "no, $took")" "yes"
     check "a hanging $tool: the log says the pin check ran out of time" "$(grep -c ' cause=pin-time ' "$LOG" 2>/dev/null)" "1"
     check "a hanging $tool: no process is left" "$(left_over)" "0"
 done
@@ -247,12 +290,12 @@ mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277\n' > "$tmp/hang-wc/wc"; ch
 install_fake
 started=$SECONDS
 out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToolUse group-a 180 'echo today' 2>/dev/null)
-check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 11 ] && echo yes || echo no) $out" "yes today"
+check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
 check "a hanging step after a call: no process is left" "$(left_over)" "0"
 
 started=$SECONDS
 run hang PostToolUse 180
-check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -lt 25 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
+check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
 
 started=$SECONDS
 printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
@@ -284,19 +327,24 @@ for program in present absent; do
     install_fake
     rm -f "$RECORDS/s-1.json" "$TODAY_LOG"
     [ "$program" = present ] || rm -f "$BIN"
-    ends PreToolUse 'echo partly; exit 1'
+    ends PreToolUse 'echo allow-answer; exit 1'
     check "program $program, today's chain ends with 1 before a command: the command is not stopped" "$rc" "0"
-    check "program $program: today's output passes" "$out" "partly"
+    check "program $program: nothing it printed is an answer" "$out" ""
+    check "program $program: what it printed is on stderr" "$(grep -c '^allow-answer$' "$tmp/err")" "1"
     check "program $program: one line names the code" "$(grep -c 'ended with code 1' "$tmp/err")" "1"
     check "program $program: the code is recorded" "$(grep -c ' entry=group-a event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
     ends PreToolUse 'kill -9 $$'
     check "program $program, today's chain killed: the command is refused" "$rc" "2"
-    ends PreToolUse 'no-such-program-13011'
+    ends PreToolUse 'echo allow-answer; no-such-program-13011'
     check "program $program, today's chain cannot start: the command is refused" "$rc" "2"
+    check "program $program, refused: nothing on stdout" "$out" ""
+    check "program $program, refused: the line says what to restore" "$(grep -c 'restore the missing hook script' "$tmp/err")" "1"
+    ends PreToolUse 'cat; exit 2'
+    check "program $program, today's chain ends with 2: its stdout and its call pass" "$out $rc" "$PAYLOAD 2"
     ends PreToolUse 'exit 0'
     check "program $program, today's chain ends with 0: unchanged" "$rc" "0"
-    FAKE=status ends PostToolUse 'exit 1'
-    check "program $program, after a call the code is unchanged" "$rc" "1"
+    FAKE=status ends PostToolUse 'echo after; exit 1'
+    check "program $program, after a call the code and stdout are unchanged" "$out $rc" "after 1"
 done
 install_fake
 

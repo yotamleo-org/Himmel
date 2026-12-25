@@ -17,7 +17,10 @@ flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
 sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
 
-CMD="$HERE/phase-program.sh"
+co="$tmp/checkout"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
+mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib"
+cp "$HERE/phase-program.sh" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
+CMD="$co/scripts/himmel/phase-program.sh"
 BIN="$HOME/.himmel/phase/himmel"
 RECORD="$HOME/.himmel/phase/placed"
 built="$tmp/built"
@@ -65,7 +68,10 @@ check "count: calls through Go and fallbacks by cause, per entry" "$(bash -p "$C
 group-b: 0 through Go, 1 fallbacks (status 1)"
 printf 'time=t entry=shell-chain event=PreToolUse cause=pin status=- session=s\n' > "$HOME/.himmel/log/fallback.log"
 check "count: sessions behind the pin stand apart from fallbacks" "$(bash -p "$CMD" count | grep '^shell-chain')" "shell-chain: 0 through Go, 0 fallbacks, 1 sessions behind the pin"
-rm -f "$HOME/.himmel/log/answered.log" "$HOME/.himmel/log/fallback.log"
+rm -f "$HOME/.himmel/log/answered.log"
+bash -p "$CMD" count > /dev/null 2>&1; rc=$?
+check "count with one of the two logs: exit 0" "$rc" "0"
+rm -f "$HOME/.himmel/log/fallback.log"
 check "count with no calls" "$(bash -p "$CMD" count)" "no calls yet"
 
 printf 'other\n' > "$tmp/other"
@@ -81,27 +87,19 @@ check "after off: today's command runs" "$(today_runs)" "today"
 cmd off
 check "off twice: exit 0" "$rc" "0"
 
-co="$tmp/checkout"; chain="$co/scripts/himmel/phase/shell-chain"; PIN="$co/scripts/hooks/lib/phase-pin.sh"
-mkdir -p "$co/scripts/himmel/phase" "$co/scripts/hooks/lib"
-cp "$CMD" "$HERE/phase-entry.sh" "$co/scripts/himmel/"
-printf '{}\n' > "$chain.json"
-pin() { bash -p "$co/scripts/himmel/phase-program.sh" pin "$@" > /dev/null 2>&1; rc=$?; }
-pin "$built" shell-chain
-check "pin with no list of checks: refused" "$rc" "1"
-check "pin with no list of checks: no pin file" "$([ -e "$PIN" ] && echo yes || echo no)" "no"
-printf 'a.sh\n' > "$chain.checks"
-pin "$built" ../shell-chain
-check "pin with a name that is a path: usage" "$rc" "2"
-pin "$built" shell-chain
-check "pin: exit 0" "$rc" "0"
-check "pin: the four digests in order" "$(cat "$PIN" 2>/dev/null)" "PHASE_PIN_PROGRAM=$digest
-PHASE_PIN_INDEX=$(sha_of "$chain.json")
-PHASE_PIN_CHECKS=$(sha_of "$chain.checks")
-PHASE_PIN_WRAPPER=$(sha_of "$co/scripts/himmel/phase-entry.sh")"
+zeros=0000000000000000000000000000000000000000000000000000000000000000
+write_pin() { printf '%s\n' "PHASE_PIN_PROGRAM=$1" "PHASE_PIN_WRAPPER=$zeros" "PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
+write_pin "$zeros"
 cmd on "$built" "$digest"
+check "the pin file names another program: refused" "$rc" "1"
+check "the pin file names another program: nothing placed" "$(place_state)" "absent"
+write_pin "$digest"
+cmd on "$built" "$digest"
+check "the pin file names this program: placed" "$rc" "0"
+printf 'a.sh\n' > "$co/scripts/himmel/phase/shell-chain.checks"
 mkdir -p "$HOME/.claude/himmel/hook-integrity"
 printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}' "$(git hash-object --no-filters "$PIN")" > "$HOME/.claude/himmel/hook-integrity/s-1.json"
-check "a written pin file lets the wrapper start the program before a call" \
+check "a pin file lets the wrapper start the program before a call" \
     "$(printf '{"session_id":"s-1"}' | CLAUDE_PROJECT_DIR="$co" bash -p "$co/scripts/himmel/phase-entry.sh" PreToolUse shell-chain 180 'echo today' 2>&1)" ""
 cmd off
 

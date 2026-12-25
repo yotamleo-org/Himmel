@@ -36,12 +36,13 @@ start() {
 }
 end_job() {
     kill -TERM -- "-$job" 2>/dev/null
-    sleep 0.5 # kill-after-ok: the grace is bounded by the entry's deadline; a program still there is killed
+    sleep 0.3 # kill-after-ok: the grace is bounded by the entry's deadline; a program still there is killed
     kill -9 -- "-$job" 2>/dev/null
 }
 finish() {
     wait "$job" 2>/dev/null
     rc=$?
+    [ ! -e "$work.late" ] || kill -9 -- "-$job" 2>/dev/null
     kill -9 -- "-$dog" 2>/dev/null
     wait "$dog" 2>/dev/null
     job='' dog=''
@@ -60,9 +61,10 @@ today_ends() {
     local code=$1
     [ -z "$job" ] || finish
     pinned || exit "$code"
-    case "$code" in 0|2) exit "$code" ;; esac
+    case "$code" in 0|2) printf '%s' "$out"; exit "$code" ;; esac
+    printf '%s' "$out" >&2
     if [ "$code" -ge 126 ]; then
-        printf 'himmel phase entry: today'\''s command did not run to its end (code %s), the call is refused\n' "$code" >&2
+        printf 'himmel phase entry: today'\''s command did not run to its end (code %s), the call is refused. From your own terminal, check git status of this checkout and restore the missing hook script\n' "$code" >&2
         exit 2
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
@@ -71,11 +73,18 @@ today_ends() {
     exit 0
 }
 
+# Claude Code reads stdout as an answer on exit 0, so it is held until the code is known: https://docs.anthropic.com/en/docs/claude-code/hooks
+today_runs() {
+    local code
+    pinned || { sh -c "$today"; today_ends "$?"; }
+    out=$(sh -c "$today"; c=$?; printf x; exit "$c")
+    code=$?
+    out=${out%x}
+    today_ends "$code"
+}
+
 trap 'rm -rf "$work" "$work.late" < /dev/null > /dev/null 2>&1 &' EXIT
-if [ ! -e "$bin" ]; then
-    sh -c "$today"
-    today_ends "$?"
-fi
+[ -e "$bin" ] || today_runs
 LC_ALL=C IFS= read -r -d '' call || :
 trap 'stop; give_up "interrupted"' HUP INT TERM
 
@@ -90,8 +99,7 @@ log_fault() {
 
 run_today() {
     trap - HUP INT TERM
-    sh -c "$today" < <(printf '%s' "$call" 2>/dev/null)
-    today_ends "$?"
+    today_runs < <(printf '%s' "$call" 2>/dev/null)
 }
 
 fall_back() {
@@ -103,6 +111,22 @@ program_stat() {
     stat -L -c '%s %i %y %z' "$bin" 2>/dev/null || stat -L -f '%z %i %Fm %Fc' "$bin"
 }
 
+pin_program() {
+    LC_ALL=C awk -v name="$name" '
+        function no() { bad = 1; exit 1 }
+        function hex(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
+        NR == 1 { program = substr($0, 19); if (index($0, "PHASE_PIN_PROGRAM=") != 1 || !hex(program)) no(); next }
+        NR == 2 { if (index($0, "PHASE_PIN_WRAPPER=") != 1 || !hex(substr($0, 19))) no(); next }
+        { if (index($0, "PHASE_PIN_ENTRY=\047") != 1 || substr($0, length($0)) != "\047") no()
+          value = substr($0, 18, length($0) - 18)
+          if (split(value, part, " ") != 3 || value != part[1] " " part[2] " " part[3]) no()
+          if (part[1] ~ /[^a-z0-9-]/ || !hex(part[2]) || !hex(part[3]) || part[1] "" <= last "") no()
+          last = part[1]
+          if (last == name) found = 1 }
+        END { if (bad || NR < 2 || !found) exit 1; print program }
+    ' "$1"
+}
+
 pinned_ok() {
     local session dir pin blob now want got note
     session=$(jq -r '.session_id // empty' < "$work/in")
@@ -111,15 +135,15 @@ pinned_ok() {
     pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
     blob=$(git hash-object --no-filters -- "$pin") || return 7
     [ "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$dir/$session.json")" = "$blob" ] || return 7
+    want=$(pin_program "$pin") || return 7
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
     if [ -e "$note" ]; then
         [ "$(cat "$note")" = "$blob $now" ] || return 10 # read-sink-ok: this script's own note
         return 0
     fi
-    want=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$pin")
     if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum < "$bin"); else got=$(shasum -a 256 < "$bin"); fi
-    [ -n "$want" ] && [ "${got%% *}" = "$want" ] || return 10
+    [ "${got%% *}" = "$want" ] || return 10
     [ "$(program_stat)" = "$now" ] || return 10
     printf '%s\n' "$blob $now" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
@@ -153,12 +177,16 @@ report_fits() {
     if [ "$1" = allow ]; then
         echo allow >> "$work/want"
     else
-        ran=$(grep -c '^ran ' "$work/report")
+        ran=$(grep -cE '^(ran|fault) ' "$work/report")
         [ "$ran" -ge 1 ] || return 1
         head -n "$ran" "$work/want" > "$work/upto"
         check=$(tail -n 1 "$work/upto")
+        [ "$(tail -n 2 "$work/report" | head -n 1)" = "$check" ] || return 1
         printf 'deny %s\n' "${check#ran }" >> "$work/upto"
         mv -f "$work/upto" "$work/want"
+        sed 's/^fault /ran /' "$work/report" > "$work/as-ran"
+        cmp -s "$work/want" "$work/as-ran"
+        return
     fi
     cmp -s "$work/want" "$work/report"
 }
@@ -212,7 +240,7 @@ if pinned; then
     [ "$left" -le 3 ] || left=3
 fi
 [ "$left" -gt 0 ] || fall_back time -
-start "$left" prepare
+start "$((left - 1)).5" prepare
 finish
 [ ! -e "$work.late" ] || fall_back "$late" -
 case "$rc" in
@@ -226,7 +254,7 @@ esac
 
 left=$((share - SECONDS))
 [ "$left" -gt 0 ] || fall_back time -
-start "$left" ask
+start "$((left - 1)).5" ask
 finish
 status=-
 IFS= read -r status 2>/dev/null < "$work/status" || :
