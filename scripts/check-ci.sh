@@ -241,7 +241,7 @@ exit codes: 0 = checks green + all blocking review threads resolved
                 plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason fixed|followup|rejected, then re-run.
                 An unreadable read is 2.
             --max-wait below --settle is a usage error (64).
-            --no-wait: one fresh read, zero sleeps; pending is 7, never 5. With an explicit --settle: one settle and a second fresh read.
+            --no-wait: one fresh read, zero sleeps; pending is 7, never 5. With an explicit --settle above 0 and a green first read: one settle and a second fresh read.
 env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely (repos without CodeRabbit)
      CR_APP=1|0 forces that same read on/off, overriding the automatic probe (see scripts/lib/coderabbit-available.sh)
      CHECK_CI_SLEEP_CMD replaces the command every wall-clock wait runs (default sleep; hermetic suites set it to :)

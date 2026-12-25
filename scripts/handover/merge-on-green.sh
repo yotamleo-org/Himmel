@@ -904,7 +904,7 @@ if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
     CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
         bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle 5 || ci_rc=$?
     echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
-    [ "$ci_rc" -ne 6 ] || ci_rc=7
+    case "$ci_rc" in 2|6) ci_rc=7 ;; esac
 fi
 while [ "$ci_rc" -eq 7 ]; do
     ci_round=$((ci_round + 1))

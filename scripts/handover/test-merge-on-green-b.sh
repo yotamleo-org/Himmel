@@ -992,7 +992,11 @@ STUB_CI_RC=0 run_mog 0 "12948-a: a green look merges"
 if [ "$(mog12948_args)" = "--no-wait --settle 5" ]; then pass; else fail "12948-a: one look with its settle, no CI wait; calls were: $(mog12948_args)"; fi
 STUB_CI_RCS="7 0" run_mog 0 "12948-b: a pending look goes into the CI wait and merges"
 if [ "$(mog12948_args)" = "--no-wait --settle 5," ]; then pass; else fail "12948-b: the wait follows the look, calls were: $(mog12948_args)"; fi
-for mog12948_rc in 1 2 3; do
+STUB_CI_RCS="2 0" run_mog 0 "12948-g: an unreadable look goes into the CI wait, which decides"
+if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-g: exit 2 goes into the wait, check-ci ran $(mog4136_calls)"; fi
+STUB_CI_RCS="2 2" run_mog 14 "12948-h: still unreadable after the wait refuses (exit 14)"
+assert_gh_lacks "12948-h: still unreadable never merges" "pr merge"
+for mog12948_rc in 1 3; do
     STUB_CI_RCS="$mog12948_rc 0" run_mog 14 "12948-c: a look that exits $mog12948_rc refuses at once"
     if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-c: exit $mog12948_rc is never waited on, check-ci ran $(mog4136_calls)"; fi
     assert_gh_lacks "12948-c: exit $mog12948_rc never merges" "pr merge"
@@ -1002,7 +1006,7 @@ if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-e: exit 6 goes into t
 STUB_CI_RCS="6 6" run_mog 18 "12948-f: still blocked after the wait refuses (exit 18)"
 assert_gh_lacks "12948-f: still blocked never merges" "pr merge"
 MERGE_ON_GREEN_CI_LOOK=0 STUB_CI_RC=0 run_mog 0 "12948-d: the switch brings the CI wait back"
-if [ "$(mog12948_args)" = "" ]; then pass; else fail "12948-d: no look under the switch, calls were: $(mog12948_args)"; fi
+if [ "$(mog4136_calls)" = 1 ] && [ "$(mog12948_args)" = "" ]; then pass; else fail "12948-d: one call and no look under the switch, ran $(mog4136_calls): $(mog12948_args)"; fi
 
 export MERGE_ON_GREEN_CI_LOOK=0
 STUB_CI_RCS="7 0" run_mog 0 "4136-a: one DEADLINE-PENDING round, then green, merges"
