@@ -301,10 +301,10 @@ echo "ok: settings-key dot-path + verifyScript (wiring-statusline) — present/a
 sk1d_repo="$work/sk1d-repo"
 for sk1d_root in "$sk1d_repo" "$work/sk1d-old"; do
   mkdir -p "$sk1d_root/marketplace/plugins/claude-hud/dist" "$sk1d_root/scripts/statusline/bin"
-  : > "$sk1d_root/marketplace/plugins/claude-hud/dist/index.js"
-  : > "$sk1d_root/scripts/statusline/bin/statusline.sh"
+  printf '//\n' > "$sk1d_root/marketplace/plugins/claude-hud/dist/index.js"
+  printf '#\n' > "$sk1d_root/scripts/statusline/bin/statusline.sh"
 done
-: > "$work/sk1d-mine.js"
+printf '//\n' > "$work/sk1d-mine.js"
 sk1d_cfg="$work/sk1d-config"; mkdir -p "$sk1d_cfg"
 printf '{"display":{"customLineCommand":"true"}}' > "$sk1d_cfg/claude-hud.json"
 while read -r sk1d_name sk1d_interp sk1d_js sk1d_want; do
