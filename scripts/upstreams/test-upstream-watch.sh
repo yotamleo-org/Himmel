@@ -865,6 +865,45 @@ assert_not_has "$out" "no handover registry entry" "malformed registry entry: NO
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "malformed registry entry: state file untouched"
 
+echo "== test: empty registry and concatenated JSON objects fail closed as invalid JSON =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+: > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "empty registry: exit code"
+assert_has "$out" "not valid JSON" "empty registry: reported as invalid JSON, not unmatched"
+assert_not_has "$out" "no handover registry entry" "empty registry: not misreported as unmatched"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "empty registry: state untouched"
+jq -n --arg root "$state/empty-root" '{repos:{other:{path:"/no/such/path",user:"u",bucket_name:"b"}}}' > "$state/registry.json"
+jq -n --arg root "$state/empty-root" '{repos:{himmel:{path:$root,user:"testuser",bucket_name:"himmel"}}}' >> "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "concatenated registry: exit code"
+assert_has "$out" "not valid JSON" "concatenated registry: reported as invalid JSON"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "concatenated registry: state untouched"
+
+echo "== test: valid matching entry before a later malformed entry still writes report =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
+jq -n --arg root "$state/empty-root" '{repos: {"aaa-himmel": {path: $root, user: "testuser", bucket_name: "himmel"}, "zzz-broken": null}}' > "$state/registry.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "match before malformed entry: completes with exit 10"
+if [ -f "$(report_path "$state")" ]; then pass "match before malformed entry: report written"; else fail "match before malformed entry: report missing"; fi
+
+echo "== test: checkout path with newline survives jq registry lookup =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+nl_root="$state/dir"$'\n'"line2"
+mkdir -p "$nl_root"
+jq -n --arg root "$nl_root" '{repos: {"himmel": {path: $root, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
+out=$(UPSTREAM_WATCH_HIMMEL_ROOT="$nl_root" run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "newline path: completes with exit 10"
+if [ -f "$(report_path "$state")" ]; then pass "newline path: report written"; else fail "newline path: report missing"; fi
+
 echo "== test: registry bucket_name '..' is rejected as an unsafe path component =="
 state=$(new_scratch)
 base_world > "$state/world.json"

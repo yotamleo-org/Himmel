@@ -103,69 +103,85 @@ forward_applies() {
 }
 
 patch_id_reverted() {
-    local sha="$1"
-    [ -n "$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" ]
+    local sha="$1" inv_pid="$2"
+    shift 2
+    [ -n "$(git log "${sha}..${BASE}" --grep="This reverts commit ${sha}" --format=%H -1 2>/dev/null)" ] && return 0
+    if [ -n "$inv_pid" ] && git --literal-pathspecs log --no-merges -p "${sha}..${BASE}" -- "$@" 2>/dev/null \
+        | git patch-id --verbatim 2>/dev/null \
+        | awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}'; then
+        return 0
+    fi
+    if git rev-parse --verify -q "${sha}^" >/dev/null 2>&1 \
+        && [ -z "$(git --literal-pathspecs diff "${sha}^..${BASE}" -- "$@" 2>/dev/null)" ]; then
+        return 0
+    fi
+    return 1
 }
 
 patch_id_landed() {
-    local branch="$1" mb f branch_pid k pr_num h h_mb all_ok has_commit c cpid match_sha match_pr
-    local -a files=()
+    local branch="$1" mb f branch_pid inv_pid k pr_num h h_mb all_ok has_commit c cpid cinv match_sha match_pr pr_pid
+    local -a files=() c_files=()
     PATCH_ID_EVIDENCE=""
     mb="$(git merge-base "$BASE" "$branch" 2>/dev/null)" || return 1
-    while IFS= read -r f; do
+    git diff --numstat "${mb}..${branch}" 2>/dev/null | grep -q $'^-\t-\t' && return 1
+    while IFS= read -r -d '' f; do
         [ -n "$f" ] && files+=("$f")
-    done < <(git diff --name-only "${mb}..${branch}" 2>/dev/null)
+    done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
     [ "${#files[@]}" -gt 0 ] || return 1
 
     local main_pids="$work_dir/main_pids" pr_pids="$work_dir/pr_pids"
     : > "$main_pids"; : > "$pr_pids"
-    git log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --stable 2>/dev/null > "$main_pids" || true
+    git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
     if [ "$FORGE_OK" = 1 ] && [ "${#MH_OID[@]}" -gt 0 ]; then
         for k in "${!MH_OID[@]}"; do
             h="${MH_OID[$k]}"; pr_num="${MH_NUM[$k]}"
-            [ -n "$(git log -1 --format=%H "${BASE}..${h}" -- "${files[@]}" 2>/dev/null)" ] || continue
+            [ -n "$(git --literal-pathspecs log -1 --format=%H "${BASE}..${h}" -- "${files[@]}" 2>/dev/null)" ] || continue
             h_mb="$(git merge-base "$BASE" "$h" 2>/dev/null)" || continue
-            git log --no-merges -p "${h_mb}..${h}" -- "${files[@]}" 2>/dev/null | git patch-id --stable 2>/dev/null \
-                | awk -v n="$pr_num" '{print $1 " " n}' >> "$pr_pids" || true
+            git --literal-pathspecs diff --numstat "${h_mb}..${h}" -- "${files[@]}" 2>/dev/null | grep -q $'^-\t-\t' && continue
+            pr_pid="$(git --literal-pathspecs diff "${h_mb}..${h}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
+            [ -n "$pr_pid" ] && printf '%s %s\n' "$pr_pid" "$pr_num" >> "$pr_pids"
         done
     fi
 
-    branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --stable 2>/dev/null | awk '{print $1; exit}')"
+    branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
+    inv_pid="$(git diff -R "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
     if [ -n "$branch_pid" ]; then
         match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && ! patch_id_reverted "$match_sha"; then
+        if [ -n "$match_sha" ] && ! patch_id_reverted "$match_sha" "$inv_pid" "${files[@]}"; then
             PATCH_ID_EVIDENCE="patch-id matches commit ${match_sha:0:9} on $BASE_BARE"
             return 0
         fi
         match_pr="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$pr_pids")"
         if [ -n "$match_pr" ]; then
-            PATCH_ID_EVIDENCE="patch-id matches merged PR #${match_pr}"
-            return 0
+            if [ -z "$inv_pid" ] || ! awk -v p="$inv_pid" '$1==p {found=1; exit} END {exit !found}' "$main_pids"; then
+                PATCH_ID_EVIDENCE="patch-id matches merged PR #${match_pr}"
+                return 0
+            fi
         fi
     fi
 
-    all_ok=1; has_commit=0; match_pr=""
+    [ "$(git rev-list --merges --count "${mb}..${branch}" 2>/dev/null)" = "0" ] || return 1
+
+    all_ok=1; has_commit=0
     while IFS= read -r c; do
         [ -n "$c" ] || continue
-        cpid="$(git diff-tree -p --root "$c" 2>/dev/null | git patch-id --stable 2>/dev/null | awk '{print $1; exit}')"
+        git diff-tree --no-commit-id --numstat --root -r "$c" 2>/dev/null | grep -q $'^-\t-\t' && { all_ok=0; break; }
+        cpid="$(git diff-tree -p --root "$c" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
         [ -n "$cpid" ] || continue
         has_commit=1
+        c_files=()
+        while IFS= read -r -d '' f; do
+            [ -n "$f" ] && c_files+=("$f")
+        done < <(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r --root -z "$c" 2>/dev/null)
+        cinv="$(git diff-tree -p -R --root "$c" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
         match_sha="$(awk -v p="$cpid" '$1==p {print $2; exit}' "$main_pids")"
-        if [ -n "$match_sha" ] && ! patch_id_reverted "$match_sha"; then
-            continue
-        fi
-        match_pr="$(awk -v p="$cpid" '$1==p {print $2; exit}' "$pr_pids")"
-        if [ -n "$match_pr" ]; then
+        if [ -n "$match_sha" ] && [ "${#c_files[@]}" -gt 0 ] && ! patch_id_reverted "$match_sha" "$cinv" "${c_files[@]}"; then
             continue
         fi
         all_ok=0; break
     done < <(git rev-list --no-merges "${mb}..${branch}" 2>/dev/null)
     if [ "$has_commit" -eq 1 ] && [ "$all_ok" -eq 1 ]; then
-        if [ -n "$match_pr" ]; then
-            PATCH_ID_EVIDENCE="commit patch-ids match merged PR #${match_pr}"
-        else
-            PATCH_ID_EVIDENCE="commit patch-ids match landed work on $BASE_BARE"
-        fi
+        PATCH_ID_EVIDENCE="commit patch-ids match landed work on $BASE_BARE"
         return 0
     fi
     return 1
@@ -396,15 +412,15 @@ while IFS= read -r branch; do
         elif [ -z "$delta" ] || reverse_applies "$delta"; then
             class="LANDED-ELSEWHERE"
             evidence="content already on main"
-        elif patch_id_landed "$branch"; then
-            class="LANDED-ELSEWHERE"
-            evidence="$PATCH_ID_EVIDENCE"
         elif forward_applies "$delta"; then
             class="UNLANDED-LIVE"
             if [ -n "$key_sha" ]; then
                 evidence="partial: $key on main as $key_sha"
             fi
             [ "$age_hours" -gt "$AGE_THRESHOLD" ] && aged=1
+        elif patch_id_landed "$branch"; then
+            class="LANDED-ELSEWHERE"
+            evidence="$PATCH_ID_EVIDENCE"
         else
             if [ -n "$key_sha" ]; then
                 missing_files="$(comm -23 \

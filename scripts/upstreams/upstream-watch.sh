@@ -581,42 +581,56 @@ target_id="$(path_ident "$HIMMEL_ROOT_FOR_BUCKET" || true)"
 
 reg_rc=1
 REG_MATCH=""
+REPORT_USER=""
+REPORT_BUCKET=""
 # shellcheck disable=SC2016  # jq's own $vars
-if reg_entries=$(jq -r '
-    if type != "object" then error("registry root is not an object")
-    else (.repos // {})
-    | if type != "object" then error("registry repos is not an object")
-      else to_entries[]
-      | if (.value | type) != "object" then
-          error("registry entry " + (.key | tojson) + " is not an object")
-        else
-          .key as $k | .value as $v
-          | ($v.path // "" | tostring) as $p
-          | ($v.user // "" | tostring) as $u
-          | (if ($v.bucket_name // "") == "" then $k else ($v.bucket_name | tostring) end) as $b
-          | "\($p)\u001f\($u)\u001f\($b)"
+if jq -s -j '
+    if length != 1 then error("registry must contain exactly one JSON value")
+    else .[0]
+    | if type != "object" then error("registry root is not an object")
+      else (.repos // {})
+      | if type != "object" then error("registry repos is not an object")
+        else to_entries[]
+        | if (.value | type) != "object" then
+            "err\u0000registry entry \(.key | tojson) is not an object\u0000\u0000\u0000"
+          else
+            .key as $k | .value as $v
+            | ($v.path // "" | tostring) as $p
+            | ($v.user // "" | tostring) as $u
+            | (if ($v.bucket_name // "") == "" then $k else ($v.bucket_name | tostring) end) as $b
+            | "ok\u0000\($p)\u0000\($u)\u0000\($b)\u0000"
+          end
         end
       end
     end
-' "$REGISTRY_FILE" 2>"$TMP/reg.err"); then
-    while IFS=$'\x1f' read -r entry_path entry_user entry_bucket; do
+' "$REGISTRY_FILE" > "$TMP/reg.nul" 2>"$TMP/reg.err"; then
+    while IFS= read -r -d '' reg_kind && IFS= read -r -d '' entry_path && IFS= read -r -d '' entry_user && IFS= read -r -d '' entry_bucket; do
+        if [ "$reg_kind" = "err" ]; then
+            printf '%s\n' "$entry_path" > "$TMP/reg.err"
+            reg_rc=2
+            break
+        fi
         entry_norm="$entry_path"
         while [ -n "$entry_norm" ] && [ "${entry_norm%/}" != "$entry_norm" ]; do entry_norm="${entry_norm%/}"; done
         [ -n "$entry_norm" ] || continue
         if [ "$entry_norm" = "$target_norm" ]; then
-            REG_MATCH="${entry_user}"$'\t'"${entry_bucket}"
+            REPORT_USER="$entry_user"
+            REPORT_BUCKET="$entry_bucket"
+            REG_MATCH=1
             reg_rc=0
             break
         fi
         if [ -n "$target_id" ]; then
             entry_id="$(path_ident "$entry_path" || true)"
             if [ -n "$entry_id" ] && [ "$entry_id" = "$target_id" ]; then
-                REG_MATCH="${entry_user}"$'\t'"${entry_bucket}"
+                REPORT_USER="$entry_user"
+                REPORT_BUCKET="$entry_bucket"
+                REG_MATCH=1
                 reg_rc=0
                 break
             fi
         fi
-    done <<< "$reg_entries"
+    done < "$TMP/reg.nul"
 else
     reg_rc=2
 fi
@@ -630,9 +644,6 @@ if [ "$reg_rc" -ne 0 ] || [ -z "$REG_MATCH" ]; then
     echo "ERR upstream-watch: no handover registry entry in $REGISTRY_FILE matches this checkout ($HIMMEL_ROOT_FOR_BUCKET) — delta WAS found ($DELTA_COUNT item(s)) but the report bucket cannot be resolved. Register this checkout (/handover register) or set HANDOVER_REGISTRY. State left untouched so this delta is retried next run." >&2
     exit 2
 fi
-
-REPORT_USER="${REG_MATCH%%$'\t'*}"
-REPORT_BUCKET="${REG_MATCH#*$'\t'}"
 if [ -z "$REPORT_USER" ]; then
     if ! REPORT_USER=$(user_slug); then
         echo "ERR upstream-watch: registry entry for this checkout has no 'user' field, and user_slug could not resolve one either (set USER_SLUG or 'git config user.name') — delta WAS found ($DELTA_COUNT item(s)) but the report bucket cannot be resolved. State left untouched so this delta is retried next run." >&2

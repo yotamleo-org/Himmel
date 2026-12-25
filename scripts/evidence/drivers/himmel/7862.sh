@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: unlanded-work.sh classifies a rebased branch whose commit squash-merged onto main as LANDED-ELSEWHERE by patch-id even after later edits on main, while keeping unlanded work as UNLANDED-LIVE
 # verify: fix
-# mutate: scripts/unlanded-work.sh::git log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --stable 2>/dev/null > "$main_pids" || true
+# mutate: scripts/unlanded-work.sh::git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
 # not-shown: live GitHub GraphQL queries (https://cli.github.com/manual/gh_api); runs with --no-forge against a scratch git repository
 set -u
 

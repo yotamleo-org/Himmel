@@ -820,7 +820,7 @@ else
 fi
 rm -rf "$t"
 
-echo "== rebased branch merged via -r2 PR with follow-up edit on the same file -> LANDED-ELSEWHERE via merged PR patch-id =="
+echo "== rebased branch merged via -r2 PR with extra file -> LANDED-ELSEWHERE via merged PR net patch-id =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7650-rebase-pr"
 commit_dated "$t/repo" 50 part1.md "v1" "feat: part1 v1"
@@ -828,37 +828,95 @@ git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 40 other.md "main move" "chore: move"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7650-rebase-pr-r2"
 commit_dated "$t/repo" 35 part1.md "v1" "feat: part1 v1 (rebased)"
-commit_dated "$t/repo" 34 part1.md "v2" "fix: review edit on part1"
+commit_dated "$t/repo" 34 part2.md "extra review file" "fix: add review file"
 head750="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
-commit_dated "$t/repo" 30 part1.md "v2" "chore: squash merge (#750)"
+commit_dated "$t/repo" 30 part1.md $'v1\nlater main edit' "chore: squash merge (#750)"
 make_gh_stub "$t/stub" "feat/${kp}-7650-rebase-pr-r2:MERGED:750:$head750"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 row="$(tsv_row "$out" "feat/${kp}-7650-rebase-pr")"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id'; then
-    pass "rebased branch with review-edited -r2 PR -> LANDED-ELSEWHERE by merged PR patch-id"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'patch-id matches merged PR #750'; then
+    pass "rebased branch with matching -r2 PR net diff -> LANDED-ELSEWHERE by merged PR patch-id"
 else
-    fail "rebased branch with review-edited -r2 PR -> $row"
+    fail "rebased branch with matching -r2 PR net diff -> $row"
 fi
 rm -rf "$t"
 
-echo "== patch-id negative controls: partial landing and reverted squash are never LANDED-ELSEWHERE =="
+echo "== patch-id negative controls: partial, reverted, whitespace, discarded PR commit, merge conflict resolution, hand-made undo =="
 t="$(tmpdir)" || exit 1; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b "feat/${kp}-7651-partial"
 commit_dated "$t/repo" 50 p1.md "part one" "feat: part one"
 commit_dated "$t/repo" 49 p2.md "part two never landed" "feat: part two"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 40 p1.md "part one" "chore: land part one only"
+
 git -C "$t/repo" checkout -q -b "feat/${kp}-7652-reverted"
 commit_dated "$t/repo" 50 rev.md "reverted work" "feat: reverted work"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 40 rev.md "reverted work" "chore: land reverted work"
 git -C "$t/repo" revert --no-edit HEAD >/dev/null
-out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7653-discarded-in-pr"
+commit_dated "$t/repo" 50 disc.md "precious work" "feat: precious"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 45 other2.md "move" "chore: move"
+git -C "$t/repo" checkout -q -b "feat/${kp}-7653-discarded-in-pr-r2"
+commit_dated "$t/repo" 40 disc.md "precious work" "feat: precious"
+commit_dated "$t/repo" 39 disc.md "replaced completely" "fix: discard precious"
+head753="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 35 disc.md "replaced completely" "chore: squash (#753)"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7654-ws"
+commit_dated "$t/repo" 50 ws.md "A B" "feat: spaced"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 ws.md "AB" "chore: unspaced"
+commit_dated "$t/repo" 35 ws.md $'AB\nlater' "chore: later ws"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7655-merge"
+commit_dated "$t/repo" 50 m1.md "ordinary" "feat: ordinary"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 45 README.md "main readme" "chore: main readme"
+git -C "$t/repo" checkout -q "feat/${kp}-7655-merge"
+git -C "$t/repo" merge -q --no-commit --no-ff main >/dev/null 2>&1 || true
+printf 'hand-made conflict resolution\n' > "$t/repo/README.md"
+git -C "$t/repo" add README.md
+git -C "$t/repo" commit -q -m "merge main with custom resolution"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 m1.md "ordinary" "chore: land ordinary"
+commit_dated "$t/repo" 35 m1.md $'ordinary\nlater' "chore: edit ordinary"
+commit_dated "$t/repo" 34 README.md "diverged readme" "chore: diverge readme"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7656-hand-undo"
+commit_dated "$t/repo" 50 undo.md "work to undo" "feat: undo target"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 undo.md "work to undo" "chore: land undo target"
+git -C "$t/repo" revert --no-commit HEAD >/dev/null
+git -C "$t/repo" commit -q -m "chore: drop it without revert marker"
+commit_dated "$t/repo" 30 undo.md "unrelated replacement" "chore: reuse undo.md"
+
+git -C "$t/repo" checkout -q -b "feat/${kp}-7657-utf8"
+commit_dated "$t/repo" 50 "café.md" "utf8 content" "feat: utf8 path"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 40 "café.md" "utf8 content" "chore: land utf8 path"
+commit_dated "$t/repo" 30 "café.md" $'utf8 content\nlater' "chore: edit utf8 path"
+
+make_gh_stub "$t/stub" "feat/${kp}-7653-discarded-in-pr-r2:MERGED:753:$head753"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r_part="$(tsv_row "$out" "feat/${kp}-7651-partial")"
 r_rev="$(tsv_row "$out" "feat/${kp}-7652-reverted")"
+r_disc="$(tsv_row "$out" "feat/${kp}-7653-discarded-in-pr")"
+r_ws="$(tsv_row "$out" "feat/${kp}-7654-ws")"
+r_mrg="$(tsv_row "$out" "feat/${kp}-7655-merge")"
+r_undo="$(tsv_row "$out" "feat/${kp}-7656-hand-undo")"
+r_utf8="$(tsv_row "$out" "feat/${kp}-7657-utf8")"
 if grepq "$r_part" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_part" '^LANDED-ELSEWHERE'; then pass "control: partial landing stays unlanded/stale (no drop command)"; else fail "partial landing -> $r_part"; fi
 if grepq "$r_rev" '^UNLANDED-LIVE'; then pass "control: reverted squash stays UNLANDED-LIVE"; else fail "reverted squash -> $r_rev"; fi
+if grepq "$r_disc" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_disc" '^LANDED-ELSEWHERE'; then pass "control: discarded intermediate PR commit stays unlanded/stale"; else fail "discarded PR commit -> $r_disc"; fi
+if grepq "$r_ws" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_ws" '^LANDED-ELSEWHERE'; then pass "control: whitespace difference A B vs AB is not LANDED-ELSEWHERE"; else fail "whitespace diff -> $r_ws"; fi
+if grepq "$r_mrg" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_mrg" '^LANDED-ELSEWHERE'; then pass "control: branch with unlanded merge-conflict resolution stays unlanded/stale"; else fail "merge resolution -> $r_mrg"; fi
+if grepq "$r_undo" -E '^(UNLANDED-LIVE|STALE)' && ! grepq "$r_undo" '^LANDED-ELSEWHERE'; then pass "control: hand-made undo without revert marker stays unlanded/stale"; else fail "hand-made undo -> $r_undo"; fi
+if grepq "$r_utf8" '^LANDED-ELSEWHERE' && grepq "$r_utf8" -F 'patch-id'; then pass "non-ASCII path café.md -> LANDED-ELSEWHERE by patch-id"; else fail "utf8 path -> $r_utf8"; fi
 rm -rf "$t"
 
 echo

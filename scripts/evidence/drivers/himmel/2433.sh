@@ -65,7 +65,8 @@ exit 0
 FAKE
 chmod +x "$w/bin/gh"
 
-jq -n --arg path "$w/root" '{repos:{himmel:{path:$path,user:"testuser",bucket_name:"himmel"}}}' > "$w/registry.json"
+ln -s "$w/root" "$w/root-alias" || fail "symlink alias"
+jq -n --arg path "$w/root-alias" '{repos:{himmel:{path:$path,user:"testuser",bucket_name:"himmel"}}}' > "$w/registry.json"
 
 rc=0
 out=$(UPSTREAM_WATCH_GH="$w/bin/gh" UPSTREAM_WATCH_STATE_DIR="$w/state" UPSTREAM_WATCH_HIMMEL_ROOT="$w/root" \
