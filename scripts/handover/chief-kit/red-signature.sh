@@ -27,6 +27,7 @@ command -v python3 >/dev/null 2>&1 || { echo "unreadable: python3 is not install
 python3 -I - "${ids[@]}" <<'PY'
 import hashlib
 import itertools
+import json
 import os
 import re
 import subprocess
@@ -50,7 +51,8 @@ OUTSIDE = re.compile(r'\[LIVE-STATE\] (?!WARN )|home-canary: FAIL (?!runner exit
 NAMED = re.compile(r'home-canary: FAIL (?!runner exited).*?(?=\s+==>\s|$)')
 RANDOM = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
 LINK = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/(\d+)/job/(\d+)(?:[?#]\S*)?')
-LIMIT = re.compile(r'^##\[error\].*(?:exceeded the maximum execution time|has timed out after \d+ minutes)')
+OVER = r'(?:exceeded the maximum execution time|has timed out after \d+ minutes)'
+LIMIT = re.compile(r'^##\[error\].*' + OVER)
 
 
 def clean(line):
@@ -108,8 +110,8 @@ def block(log, i):
     return (body if end < len(log) else None), end
 
 
-def fetch(job):
-    url = 'repos/{owner}/{repo}/actions/jobs/%s/logs' % job
+def fetch(job, what='actions/jobs/%s/logs'):
+    url = 'repos/{owner}/{repo}/' + what % job
     try:
         got = subprocess.run(['gh', 'api', '--allow-escape-sequences', url],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -200,14 +202,22 @@ def first_difference(x, y):
     return ('case', 'line', 'detail')[min(n, 2)], clip(p, at), clip(q, at)
 
 
+def stopped_at_limit(job):
+    notes = fetch(job, 'check-runs/%s/annotations')
+    return notes is not None and any(re.search(OVER, note.get('message') or '') for note in json.loads(notes))
+
+
 def told_of(job, part):
-    text = fetch(job)
-    if text is None and not part.endswith('(cancelled)'):
-        return ['  test and line not read: the log could not be fetched'], False
-    log = [clean(STAMP.sub('', l, count=1)) for l in (text or '').split('\n')]
-    limit = any(LIMIT.match(l) for l in log)
-    if part.endswith('(cancelled)') and not limit:
+    cancelled = part.endswith('(cancelled)')
+    limit = cancelled and stopped_at_limit(job)
+    if cancelled and not limit:
         return None
+    text = fetch(job)
+    over = ['  out of time: the part reached its own limit']
+    if text is None:
+        return (over if limit else []) + ['  test and line not read: the log could not be fetched'], False
+    log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
+    limit = limit or any(LIMIT.match(l) for l in log)
     late = {m.group(2) for m in map(HEADER.match, log)
             if m and (m.group(1) == 'CAP EXCEEDED' or re.search(r'\brc=124\b', m.group(3)))}
     lines = ['  %s: %s%s' % (suite, 'out of time, ' if suite in late else '',
@@ -217,9 +227,7 @@ def told_of(job, part):
         rows = [l for l in log if ROW.match(l) and not COUNT.match(l)]
         errors = [l for l in log if l.startswith('##[error]') and 'Process completed with exit code' not in l]
         lines = ['  ' + clip(l.strip()) for l in rows[:3] or errors[:1]] or ['  test and line not read']
-    if limit:
-        lines.insert(0, '  out of time: the part reached its own limit')
-    return lines, True
+    return (over if limit else []) + lines, True
 
 
 def tell(argv):

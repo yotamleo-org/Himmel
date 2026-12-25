@@ -16,8 +16,10 @@ mkdir "$T/bin" "$T/jobs"
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 for a in "$@"; do url="$a"; done
-id="${url%/logs}"
-cat "$RS_JOBS/${id##*/}.log"
+kind="${url##*/}"
+id="${url%/*}"
+[ "$kind" = logs ] && kind=log
+cat "$RS_JOBS/${id##*/}.$kind"
 EOF
 chmod +x "$T/bin/gh" || exit 1
 
@@ -376,9 +378,21 @@ has "a suite killed by the clock is out of time" "  $suite: out of time, line no
 
 run --tell 'lint (cancelled)' "$(link 10 $bait)"
 quiet "a cancelled part brings no message"
-echo '2026-01-01T00:00:00.0Z ##[error]The job running on runner x has exceeded the maximum execution time of 15 minutes.' > "$T/jobs/92.log"
+stopped='2026-01-01T00:00:00.0Z ##[error]The operation was canceled.'
+echo "$stopped" > "$T/jobs/92.log"
+printf '[{"message":"%s"},{"message":"The operation was canceled."}]' 'The job has exceeded the maximum execution time of 15m0s' > "$T/jobs/92.annotations"
 run --tell 'lanes (cancelled)' "$(link 11 92)"
 has "a part stopped at its own limit is out of time" "  out of time: the part reached its own limit"
+echo "$stopped" > "$T/jobs/94.log"
+echo '[{"message":"The operation was canceled."}]' > "$T/jobs/94.annotations"
+run --tell 'lanes (cancelled)' "$(link 17 94)"
+quiet "a cancelled part that reached no limit stays quiet"
+cp "$T/jobs/92.annotations" "$T/jobs/996.annotations"
+run --tell 'lanes (cancelled)' "$(link 18 996)"
+has "a part at its limit with no log is still out of time" "  out of time: the part reached its own limit"
+echo "##[error]The action 'Run tests' has timed out after 5 minutes." > "$T/jobs/95.log"
+run --tell lanes "$(link 19 95)"
+has "a step stopped at its own limit is out of time" "  out of time: the part reached its own limit"
 
 printf '%s\n' 'ok 1 - reads' 'not ok 2 - writes the row' > "$T/jobs/93.log"
 run --tell jira-node "$(link 12 93)"

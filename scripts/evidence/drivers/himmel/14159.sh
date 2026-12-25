@@ -17,8 +17,10 @@ mkdir "$tmp/bin" "$tmp/jobs"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 for a in "$@"; do url="$a"; done
-id="${url%/logs}"
-cat "$RS_JOBS/${id##*/}.log"
+kind="${url##*/}"
+id="${url%/*}"
+[ "$kind" = logs ] && kind=log
+cat "$RS_JOBS/${id##*/}.$kind"
 EOF
 chmod +x "$tmp/bin/gh" || fail "no stand-in for gh"
 cp "$fix/job-158912563948.log" "$tmp/jobs/1.log" || fail "no saved log"
@@ -49,5 +51,11 @@ tell "the end of the run" --end 'shell-unit (3)' "$first" 'shell-unit (5)' "$lat
 grep -qF 'shell-unit (5)' <<< "$out" || fail "the later part is not named"
 
 tell "a cancelled part" 'lint (cancelled)' "https://github.com/o/r/actions/runs/8/job/1"
-[ "$rc" -eq 3 ] && [ -z "$out" ] || fail "a cancelled part brings a message"
+[ "$rc" -eq 3 ] || fail "a cancelled part brings a message"
+
+echo '##[error]The operation was canceled.' > "$tmp/jobs/3.log"
+echo '[{"message":"The job has exceeded the maximum execution time of 15m0s"}]' > "$tmp/jobs/3.annotations"
+tell "a part stopped at its own limit" 'lanes (cancelled)' "https://github.com/o/r/actions/runs/9/job/3"
+[ "$rc" -eq 0 ] || fail "a part that ran out of time brings no message"
+grep -qF 'out of time' <<< "$out" || fail "out of time is not named"
 echo "EVIDENCE-CLAIM holds"
