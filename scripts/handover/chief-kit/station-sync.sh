@@ -254,28 +254,42 @@ elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # s
     [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
     head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
-    rec=""; mono=""; awaited=""
-    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
+    rec=""; mono=""; awaited=""; wait_head=""
+    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; IFS= read -r wait_head; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
     [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
     [ -n "$rec" ] || mono=""
+    [ "$awaited" != unnamed ] || awaited=""
+    case "$wait_head" in ''|*[!0-9a-f]*) wait_head="" ;; esac
+    [ -z "$wait_head" ] || git -C "$PRIMARY" cat-file -e "$wait_head^{commit}" 2>/dev/null || wait_head=""
+    [ -z "$rec" ] || wait_head=""
     due=""; hold=""
     if [ -z "$head" ]; then hold="git-unanswered"
     elif [ -n "$rec" ]; then
         bridge_diff "$rec" "$head"; rc=$?
         case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
+    elif [ -n "$wait_head" ]; then
+        bridge_diff "$wait_head" "$head"; rc=$?
+        case "$rc" in 0) hold="merge-not-in-checkout" ;; 1) due=1; wait_head="" ;; *) hold="git-unanswered" ;; esac
     elif [ -n "$bridge$owed_before" ]; then due=1
     fi
-    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && ! bridge_here "${pr_oid:-unnamed}"; then
-        hold="merge-not-in-checkout"; awaited="${pr_oid:-unnamed}"
+    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && { [ -z "$pr_oid" ] || ! bridge_here "$pr_oid"; }; then
+        hold="merge-not-in-checkout"
+        if [ -n "$pr_oid" ]; then awaited="$pr_oid"
+        elif [ -z "$rec" ]; then wait_head="$head"
+        fi
     fi
     if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
         bridge_upstream "${rec:-$head}" "$head"; rc=$?
         case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
     fi
-    if [ -z "$head" ] || bridge_here "${awaited:-$head}"; then awaited=""; fi
-    if [ "$hold" = merge-not-in-checkout ]; then printf '%s\n%s\n%s\n' "${rec:-$head}" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"; fi
-    if [ -z "$hold" ] && [ -z "$due" ] && [ -n "$awaited" ]; then hold="merge-not-in-checkout"; fi
+    if [ -z "$head" ]; then awaited=""
+    elif [ -n "$awaited" ] && bridge_here "$awaited"; then awaited=""; [ -n "$rec" ] || due=1
+    fi
+    if [ "$hold" = merge-not-in-checkout ] && [ -n "$rec$awaited$wait_head" ]; then
+        printf '%s\n%s\n%s\n%s\n' "$rec" "$mono" "$awaited" "$wait_head" | atomic_write "$BRIDGE_REC"
+    fi
+    if [ -z "$hold" ] && [ -n "$awaited" ] && { [ -z "$due" ] || [ -z "$rec" ]; }; then hold="merge-not-in-checkout"; fi
     [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
     if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
     elif [ -z "$due" ]; then

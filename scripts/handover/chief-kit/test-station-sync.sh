@@ -393,6 +393,22 @@ sync_again
 check "a7 the merge has arrived: one restart" "$(restarts)" 1
 check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
 
+fresh_bridge; phead > "$REC"
+gh_merge main "" scripts/lib/unnamed.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 >/dev/null 2>&1
+check "a7b empty merge commit does not store unnamed" "$(sed -n 3p "$REC")" ""
+sync_again
+check "a7b without unnamed, a checkout already matching the record clears the marker" "$(cat "$SS_STATE")" "ok"
+check "a7b and does not restart on the same commit" "$(restarts)" 0
+
+fresh_bridge
+pahead scripts/lib/norec.sh
+sync_again scripts/lib/norec.sh
+check "a2b with no record yet, merge-not-in-checkout does not write HEAD as loaded" "$(remembered)" ""
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a2b and once merged it still restarts" "$(restarts)" 1
+
 fresh_bridge
 pcommit docs/before.md
 pahead scripts/lib/awaited.sh; oid="$(pgit rev-parse refs/remotes/origin/main)"
