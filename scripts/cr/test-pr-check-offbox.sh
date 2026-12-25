@@ -232,7 +232,7 @@ case "$asked" in *" $spool "*" -uid "*)
         [ -z "$jobs" ] || : >"$HOME/.machine/job-found"
         [ -z "$jobs" ] || [ -e "$HOME/.machine/job-stays" ] || xargs rm -f <<<"$jobs"
     elif [ -z "$jobs" ] && [ -e "$HOME/.machine/job-found" ] && [ -e "$HOME/.machine/late-job" ]; then
-        rm "$HOME/.machine/late-job" && echo : >"$spool/crontabs/late"
+        { if [ -e "$HOME/.machine/later-job" ]; then rm "$HOME/.machine/later-job"; else rm "$HOME/.machine/late-job"; fi; } && echo : >"$spool/crontabs/late"
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
@@ -1675,6 +1675,10 @@ case_timed_jobs() {
     ask google
     check "timed-jobs: control: a job came after the first clean look" test "$rc" = 0 -a ! -e "$M1/late-job"
     check "timed-jobs: it is gone when the checkout is measured" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
+    rm -f "$M1/job-found" && : >"$M1/later-job" && : >"$M1/late-job" || exit 1
+    ask google
+    check "timed-jobs: control: a second job came after the second removal" test "$rc" = 0 -a ! -e "$M1/later-job" -a ! -e "$M1/late-job"
+    check "timed-jobs: a removal starts the empty looks again" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
     rm -r "$M1/spool"
     jobs_are ok
     ask google

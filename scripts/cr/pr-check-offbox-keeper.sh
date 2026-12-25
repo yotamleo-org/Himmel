@@ -155,9 +155,11 @@ timed_jobs() {
     [ ! -e "$linger" ] || echo "$linger"
 }
 end_all() {
-    local found="" left clear=0
+    local found="" left clear=0 had
     for _ in 1 2 3 4 5 6 7 8 9 10; do
+        had=$found
         found+=$(timed_jobs -delete)
+        [ "$found" = "$had" ] || clear=0
         sudo -n rm -f "$linger"
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         if no_process && left=$(timed_jobs) && [ -z "$left" ]; then
