@@ -1198,11 +1198,13 @@ for t in lm ld; do
         esac
         if [ "$who" = entered ]; then
             out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_L" s3 prune --only "$WT_L")
-            pid=$(cat "$TMP_ROOT/fl.done" 2>/dev/null || echo 999999)
+            pid=$(cat "$TMP_ROOT/fl.done" 2>/dev/null)
+            [ "$pid" -gt 0 ] 2>/dev/null || pid=''
             expect "11433u $t: a process that enters during the lock wait keeps the tree" "$out" is_dir "$WT_L"
-            expect "11433u $t: the process is still alive" "$out" kill -0 "$pid"
+            expect "11433u $t: the process was recorded" "$out" test -n "$pid"
+            [ -z "$pid" ] || expect "11433u $t: the process is still alive" "$out" kill -0 "$pid"
             expect "11433u $t: the hold is reported" "$out" grepq "$out" -F "$said"
-            kill "$pid" 2>/dev/null
+            [ -z "$pid" ] || kill "$pid" 2>/dev/null
             git -C "$RK" worktree remove --force "$WT_L" >/dev/null 2>&1
         else
             out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_L")
