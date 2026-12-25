@@ -44,7 +44,11 @@ if (mode === 'record') {
     try { id = bodyKey ? JSON.parse(readFileSync(join(dir, 'bodies.json'), 'utf8'))[bodyKey] ?? '' : ''; } catch {}
     file = /^[a-f0-9]{64}$/.test(id) ? join(dir, `${id}.json`) : '';
   }
-  if (!file || !existsSync(file)) { console.error(`batch shim: the batch holds no answer for prompt ${sha}`); process.exit(1); }
+  if (!file || !existsSync(file)) {
+    appendFileSync(join(dir, 'replay-matches.log'), 'miss\n');
+    console.error(`batch shim: the batch holds no answer for prompt ${sha}`);
+    process.exit(1);
+  }
   appendFileSync(join(dir, 'replay-matches.log'), `${kind}\n`);
   process.stdout.write(readFileSync(file, 'utf8'));
 }

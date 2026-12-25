@@ -636,6 +636,8 @@ def cmd_merge(a):
         run["batch_id"], run["batch_requests"] = a.batch_id, a.batch_requests
     if a.account:
         run["account"] = a.account
+    if a.replay_body_matches is not None:
+        run["replay_body_matches"] = a.replay_body_matches
     with open(os.path.join(a.out, RUNS), "a", encoding="utf-8") as f:
         f.write(json.dumps(run) + "\n")
     print("merge: " + json.dumps(run))
@@ -702,6 +704,7 @@ def main():
     m.add_argument("--batch-id", default="")
     m.add_argument("--batch-requests", type=int, default=0)
     m.add_argument("--account", default="")
+    m.add_argument("--replay-body-matches", type=int, default=None)
     m.add_argument("--evict-cache", action="append", default=[])
     f = sub.add_parser("failrow")
     f.add_argument("--name", required=True)
