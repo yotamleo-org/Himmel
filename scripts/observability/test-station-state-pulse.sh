@@ -706,7 +706,9 @@ check "33 a finding is not a failed pulse" "$rc" 0
 check "33 no pull request result is written" "$([ -e "$D/pr_owners.txt" ] && echo yes || echo no)" no
 DRIFT_OUT="$WRONG" again
 lacks "33 the finding is sent once a day" "$calls" "alert fail"
-echo 2020-01-01 > "$D/ticket_drift.day"; again
+echo 2020-01-01 > "$D/ticket_drift.day"; ALERT_RC=1 again
+check "33 an alert that cannot be cleared keeps the result and the day open" "$rc:$([ -e "$D/ticket_drift.txt" ] && echo yes || echo no):$(cat "$D/ticket_drift.day")" "1:yes:2020-01-01"
+again
 check "33 the next clean day takes the result away" "$([ -e "$D/ticket_drift.txt" ] && echo yes || echo no)" no
 
 fresh; OWNERS_RC=1 OWNERS_OUT='UNOWNED 11 fix/a\nSHIP-LINE-ONLY 12 fix/b ship:t1' run_pulse

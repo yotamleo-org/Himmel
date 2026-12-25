@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: once a day the station pulse names a ticket with a wrong state and an open pull request nobody looks after, keeps a pull request that has a builder out of the list, and writes nothing to Jira or GitHub.
+# evidence: once a day the station pulse names a ticket with a wrong state and an open pull request nobody looks after, keeps a pull request that has a builder out of the list, and writes nothing to GitHub.
 # mutate: scripts/observability/station-state-pulse.sh::step_pr_owners "$repo"
 set -u
-# not-shown: the live T3 database, Jira and GitHub, replaced by a made-up database, a stub drift check and a stub gh (https://cli.github.com/manual/gh_pr_list)
+# not-shown: the live T3 database, Jira and GitHub, replaced by a made-up database, a stub drift check and a stub gh, so nothing is shown about what the real drift check does with Jira (https://cli.github.com/manual/gh_pr_list)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -16,7 +16,7 @@ p=ACME
 export HOME="$w/home" HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
 export HANDOVER_DIR="$w/handover" HIMMEL_CONFIG_DIR="$w/conf" JIRA_PROJECT_KEY="$p" HIMMEL_JIRA_MIRROR="$w/mirror"
 export PULSE_STATE_DIR="$w/state" PULSE_REPO="$ROOT" PULSE_UNIT_DIR="$w/units" REMOTE_LOG="$w/remote" T3_USERDATA="$w/t3"
-unset GH_TOKEN GITHUB_TOKEN HIMMEL_FOCUS_DRIFTTICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3CODE_HOME DRIFT_SUMMARY_KNOWN PULSE_PR_OWNERS
+unset GH_TOKEN GITHUB_TOKEN HIMMEL_FOCUS_DRIFT TICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3CODE_HOME DRIFT_SUMMARY_KNOWN PULSE_PR_OWNERS
 mkdir -p "$HOME" "$HANDOVER_DIR/me/himmel" "$HIMMEL_CONFIG_DIR" "$HIMMEL_JIRA_MIRROR" "$PULSE_STATE_DIR" "$T3_USERDATA" "$w/bin" "$w/ghroot"
 dot=.
 : > "$w/ghroot/${dot}env"; : > "$REMOTE_LOG"
@@ -39,7 +39,7 @@ pr() { printf '{"number":%s,"title":"fix: [ACME-%s] x","headRefName":"fix/acme-%
 case "$*" in
     "pr list --state open "*) printf '[%s,%s]\n' "$(pr 7)" "$(pr 8)" ;;
     "pr list --state merged "*) echo '[]' ;;
-    *mutation*|*" -X "*|*" --method "*|*" --input "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+    *mutation*|*" -X"*|*" --method"*|*" --input"*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
     "api graphql "*|"api -i graphql "*|"pr view "*) echo '{}' ;;
     "pr checks "*) echo '[]' ;;
     *" -f "*|*" -F "*|*" --field "*|*" --raw-field "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;

@@ -397,8 +397,8 @@ daily_close() {
 
 daily_clean() {
     if [ -e "$DAILY_DIR/$1.txt" ]; then
-        rm -f "$DAILY_DIR/$1.txt"
-        bash "$ALERT" clear "$1" >/dev/null
+        { bash "$ALERT" clear "$1" >/dev/null && rm -f "$DAILY_DIR/$1.txt"; } \
+            || { step_done "$1" 1 "the old result could not be taken away"; return 0; }
     fi
     daily_close "$1" "ok, $2"
 }
