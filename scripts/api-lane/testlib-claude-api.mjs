@@ -161,6 +161,10 @@ export async function closeWithin(child, done, ms = 20000) {
   return code;
 }
 
+export async function readyOrExit(child, ready) {
+  while (!ready() && child.exitCode === null && child.signalCode === null) await new Promise(r => setTimeout(r, 20));
+}
+
 export async function termMidCall(f, managed, extra = {}) {
   const hold = join(f.dir, 'call-hold');
   writeFileSync(hold, '');
@@ -169,13 +173,12 @@ export async function termMidCall(f, managed, extra = {}) {
   try {
     const up = extra.STUB_CHILD ? /^child_pid=\d+$/m : /^args=/m;
     const ready = () => existsSync(f.paths.env) && up.test(readFileSync(f.paths.env, 'utf8'));
-    const until = Date.now() + 15000;
-    while (!ready() && Date.now() < until) await new Promise(r => setTimeout(r, 20));
+    await readyOrExit(child, ready);
     assert.ok(ready(), 'the call started after commitment');
     assert.deepEqual(Object.values(controlOf(f).attempts).map(a => a.phase), ['committed'], 'the attempt is committed while the call runs');
     const seen = readFileSync(f.paths.env, 'utf8');
     child.kill('SIGTERM');
-    const code = await Promise.race([done, new Promise(r => setTimeout(() => r('hung'), 20000))]);
+    const code = await done;
     return { code, stub: Number(/^stub_pid=(\d+)$/m.exec(seen)[1]), sub: Number(/^child_pid=(\d+)$/m.exec(seen)?.[1] ?? 0) };
   } finally {
     rmSync(hold, { force: true });
