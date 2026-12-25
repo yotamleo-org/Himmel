@@ -474,7 +474,7 @@ _crg_pair() {
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
     if [ -n "$carried" ] && [ "$ask" = "$head" ] \
-        && ! grep -F "\"head\":\"$head\"" "$common/cr-critic-scores.jsonl" 2>/dev/null | grep -qF '"kind":"pair"'; then
+        && ! grep -qF "\"head\":\"$head\"" <(grep -F '"kind":"pair"' "$common/cr-critic-scores.jsonl" 2>/dev/null); then
         pair_head="$carried"
         _crg_pair_scope_line "$pair_head"
     fi

@@ -1458,7 +1458,7 @@ pair_check() {
     pair_scope_line "$tip"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     if [ "$review_head" != "$tip" ] \
-        && ! grep -F "\"head\":\"$tip\"" "$ledger" 2>/dev/null | grep -qF '"kind":"pair"'; then
+        && ! grep -qF "\"head\":\"$tip\"" <(grep -F '"kind":"pair"' "$ledger" 2>/dev/null); then
         pair_head=$(git rev-parse --verify -q "$review_head^{commit}") || pair_head="$tip"
         pair_scope_line "$pair_head"
     fi
