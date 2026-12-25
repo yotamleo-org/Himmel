@@ -176,10 +176,11 @@ fi
 cat > "$T/m8.mjs" <<EOF
 import reporter from '$REPORTER';
 async function* source() {
+  yield { type: 'test:enqueue', data: { file: '/x/a.test.mjs', name: '/x/a.test.mjs', nesting: 0 } };
+  yield { type: 'test:summary', data: { file: '/x/a.test.mjs' } };
   yield { type: 'test:pass', data: null };
   yield { type: 'test:unknown-kind', data: {} };
   yield 'not an event';
-  yield { type: 'test:fail', get data() { throw new Error('unreadable'); } };
   yield { type: 'test:pass', data: { file: '/x/a.test.mjs', name: 't', nesting: 0, details: { type: 'test' } } };
 }
 let out = '';
@@ -190,6 +191,37 @@ rc=0; node "$T/m8.mjs" > "$T/m8.out" 2>&1 || rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c . "$T/m8.out")" = 1 ] && grep -q '"file":"/x/a.test.mjs"' "$T/m8.out"; then
   ok "M8: malformed and unknown events write nothing, never throw, and the readable event keeps its line"
 else bad "M8: rc=$rc output: $(head -3 "$T/m8.out")"; fi
+sed "s/yield 'not an event';/yield { type: 'test:fail', get data() { throw new Error('unreadable'); } };/" "$T/m8.mjs" > "$T/m8b.mjs"
+rc=0; node "$T/m8b.mjs" > "$T/m8b.out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] && grep -q 'Error: unreadable' "$T/m8b.out"; then ok "M8: an event the reporter cannot read fails the run"
+else bad "M8: an unreadable event: rc=$rc output: $(head -3 "$T/m8b.out")"; fi
+grep -v 'test:enqueue' "$T/m8.mjs" > "$T/m8c.mjs"
+rc=0; node "$T/m8c.mjs" > "$T/m8c.out" 2>&1 || rc=$?
+if [ "$rc" = 1 ] && grep -qx 'node-suite-reporter: no test file reported its start' "$T/m8c.out"; then ok "M8: a run in which no file reported its start fails"
+else bad "M8: no file reported its start: rc=$rc output: $(head -3 "$T/m8c.out")"; fi
+
+put ends/whole.test.mjs "import test from 'node:test'; test('a', () => {}); test.skip('b', () => {});"
+put ends/skipped.test.mjs "import test from 'node:test'; test.skip('a', () => {});"
+put ends/top.test.mjs "import test from 'node:test'; test('a', () => {}); process.exit(0);"
+put ends/inside.test.mjs "import test from 'node:test'; test('a', () => {}); test('b', () => { process.exit(0); });"
+put ends/hook.test.mjs "import test, { after } from 'node:test'; after(() => { process.exit(0); }); test('a', () => {});"
+m13() {
+  local want="$1" name="$2" f rc=0 got files=()
+  shift 2
+  for f in "$@"; do files+=("ends/$f.test.mjs"); done
+  (cd "$REPO" && node --test --test-reporter="$REPORTER" --test-reporter-destination="$T/m13.jsonl" \
+     --test-reporter=spec --test-reporter-destination=stdout "${files[@]}") > "$T/m13.log" 2>&1 || rc=$?
+  got="$rc:$(sed -n 's#^node-suite-reporter: .*/ends/\([a-z]*\)\.test\.mjs did not report the end of its run$#\1#p' "$T/m13.log")"
+  if [ "$got" = "$want" ]; then ok "M13: $name"
+  else bad "M13: $name: exit code and files named: [$got], want [$want]"; fi
+}
+m13 '0:' "a file that reports its end passes" whole
+m13 '0:' "a file with only skipped tests passes" skipped
+m13 '0:' "several files that report their end pass" whole skipped
+m13 '1:top' "a file without its end record fails the run (1)" top
+m13 '1:inside' "a file without its end record fails the run (2)" inside
+m13 '1:hook' "a file without its end record fails the run (3)" hook
+m13 '1:inside' "one of several files without its end record fails the run and is the one named" whole inside skipped
 
 m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
 m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }
@@ -556,6 +588,12 @@ bus_lines=$(job_block node-suites | sed 's/^[[:space:]]*//' | grep -cxF "$bus_ru
 bus_if=$(m12_if "$(m12_step_exact "$bus_run")")
 if [ "$bus_lines" = 1 ] && [ "$bus_if" = "$(m12_gate himmel-bus)" ]; then ok "M12h: himmel-bus keeps its own bare npm test step, gated on himmel-bus alone"
 else bad "M12h: himmel-bus npm test step: $bus_lines line(s), if [$bus_if]"; fi
+want_opts='NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout'
+if [ "$(m12_step_exact "$bus_run" | sed 's/^[[:space:]]*//' | grep -cxF -- "$want_opts")" = 1 ]; then ok "W5: the himmel-bus test step runs with the node suite reporter"
+else bad "W5: the himmel-bus test step lacks the node suite reporter"; fi
+direct=$(grep -E '^[^#]* node --test( |$)' "$CI_YML")
+if [ -n "$direct" ] && ! grep -vq -- '--test-reporter=[^ ]*scripts/ci/node-suite-reporter\.mjs' <<< "$direct"; then ok "W5: every node --test line of ci.yml runs with the node suite reporter"
+else bad "W5: a node --test line of ci.yml runs without the node suite reporter"; fi
 
 trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/ci-trust-paths.txt")
 if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-suites.sh"; then

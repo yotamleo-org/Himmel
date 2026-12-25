@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -281,6 +281,13 @@ step_board() {
     esac
 }
 
+step_branch_list() {
+    local repo="$1" list
+    list=(python3 "$repo/scripts/handover/chief-kit/branch-owners.py")
+    [ -z "${PULSE_BRANCHES:-}" ] || list=("$PULSE_BRANCHES")
+    step_run branch_list 60 "${list[@]}" collect --background --repo "$repo"
+}
+
 cmd_run() {
     local rc
     run_body "$@"; rc=$?
@@ -323,6 +330,7 @@ run_body() {
     step_usage "$repo"
     step_chief_load "$repo" "$bucket"
     step_board "$repo" "$doc"
+    step_branch_list "$repo"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
         alert_fail "$FAILED"
