@@ -34,6 +34,7 @@ _muh_marker() {
 
 muh_new() {
     local base
+    [ "$BASH_SUBSHELL" -eq 0 ] || { echo "made-up-home: muh_new called in a subshell; call it in the test's own shell" >&2; exit 1; }
     base="$(fixture_mktemp_dir)" || exit 1
     _muh_roots+=("$base")
     trap _muh_cleanup EXIT

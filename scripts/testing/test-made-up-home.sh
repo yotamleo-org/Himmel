@@ -75,9 +75,13 @@ MUH_HOME="$inside"
 
 real="$MUH_TMP/realhome"
 mkdir -p "$real"
-rc=0; out="$(HOME="$real"; muh_new marked; muh_fenced 2>&1 && echo clean; echo x >>"$real/.gitconfig"; muh_fenced 2>&1)" || rc=$?
+rc=0; out="$(HOME="$real" bash -c '. "$1"; muh_new marked; muh_fenced 2>&1 && echo clean; echo x >>"$HOME/.gitconfig"; muh_fenced 2>&1' _ "$HERE/made-up-home.sh")" || rc=$?
 [ "$rc" -ne 0 ] && grep -qx clean <<<"$out" && grep -q 'the real home changed' <<<"$out" \
     && ok "fenced: a written real home is refused" || no "fenced: marker (rc=$rc): $out"
+
+rc=0; out="$(muh_new inner 2>&1; echo went-on)" || rc=$?
+[ "$rc" -ne 0 ] && [ "$out" = "made-up-home: muh_new called in a subshell; call it in the test's own shell" ] && [ -d "$MUH_ROOT" ] \
+    && ok "new: a call in a subshell is refused and the parent's root stays" || no "new: subshell (rc=$rc): $out"
 
 echo "made-up-home: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
