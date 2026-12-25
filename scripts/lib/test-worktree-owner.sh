@@ -135,7 +135,7 @@ record_is() {
     check "$name: the rest of the record" "$(printf 'path %s\nbranch %s\ncommit %s\nthread %s\nsession %s\nticket %s' "$tree" "$3" "$HEAD_AT" "$4" "$5" "$6")" "$(printf '%s\n' "$r" | sed 1d)"
     check "$name: the hook says nothing" "" "$(cat "$TMP/err")"
     check "$name: the tree stays clean" "" "$(git -C "$tree" status --porcelain)"
-    check "$name: the record is the only file the hook leaves" "himmel-owner" "$(find "$(admin_of "$tree")" -maxdepth 1 -name 'himmel-owner*' | sed 's|.*/||')"
+    check "$name: the record is the only file the hook leaves" "himmel-owner" "$(cd "$(admin_of "$tree")" && printf '%s\n' himmel-owner*)"
 }
 
 T3ID='thread:delegated-task:command%3Amcp%3A7-a_b.c'
