@@ -87,6 +87,7 @@ tests_github_yes() (
             if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then why="$entry carries no valid signature"
             elif [ "$(grep '^tests-by-github:' <<< "$header")" != 'tests-by-github: yes' ]; then why="$entry does not say in its header that GitHub may test this version"
             elif grep -Eq '^(lane-rubric|repo):|^delta: no-op' <<< "$header"; then why="$entry is no judge's own GO for this repository"
+            elif awk '/^base:/ && $0 != "base: main" {hit = 1} END {exit !hit}' <<< "$header"; then why="$entry judges only a part, it was read against another base than main"
             elif ! route=$(go_verdict_route_id "$snap") || [ "$route" = none ]; then why="$entry carries no route number"
             elif [ -n "$pr" ]; then
                 if ! grep -Fxq "pr: $pr" <<< "$header"; then why="$entry does not name pull request $pr"

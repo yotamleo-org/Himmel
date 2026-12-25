@@ -2249,6 +2249,10 @@ PLACE
     done
     pg_change pg8p && sy_yes pg8 "$head" topic - && sy_forge pg8 pg8p '1; END {print "delta-scope: test-only"}' && pg_no "judges only a part"
     wb_row "PG8 a judgement of only a part: refused"
+    pg_change pg8b && SY_BASE=feat/lower sy_yes pg8b "$head" topic - && grep -Fxq 'base: feat/lower' "$(sy_file pg8b)" && pg_no "read against another base than main"
+    wb_row "PG8 a yes for the upper part of a stacked branch: refused"
+    pg_change pg8m && SY_BASE=main sy_yes pg8m "$head" topic - && pg_ok
+    wb_row "PG8 a yes that names main as its base is taken"
     pg_change pg9 && sy_yes pg9 "$head" topic - && sy_sign pg9n NO-GO "$head" topic - && pg_no "says NO to this version"
     wb_row "PG9 a yes and another judge's NO, no pull request: refused"
     pg_change pg9b && sy_yes pg9b "$head" topic 7 && sy_sign pg9c NO-GO "$head" topic 7 && OPEN_PR=7 pg_no "a judge's NO is not ruled out"
