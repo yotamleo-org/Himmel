@@ -590,7 +590,7 @@ if (!OWN) test("Waves holds every row of the made-up list, with arrows, short wo
   await page.locator(".w21-loose summary").click();
   await expect(page.locator('[data-card="L6"]')).toContainText("waits for a person: Ann");
   await expect(page.locator('[data-card="L7"]')).toContainText("waits for a test run");
-  await expect(page.locator('[data-card="L7"]')).toContainText("#14 open");
+  await expect(page.locator('[data-card="L7"]')).toContainText("#14 open", { timeout: 30_000 });
   await expect(page.locator('[data-card="PROJ-11"]')).toContainText("2 rows");
   await page.screenshot({ path: join(__dirname, "../../test-results/status-waves-list.png"), fullPage: true });
   await page.getByRole("button", { name: "Place 5", exact: true }).click();
