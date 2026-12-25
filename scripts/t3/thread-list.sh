@@ -17,8 +17,8 @@
 # rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
 # rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
-# A process is attributed to a thread by its cwd matching exactly one thread's worktree, else by a provider registry record
-# whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
+# A process gets a thread by cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
+# (--session-id/--resume, or an agy --log-file) in statev2.sqlite or a provider log. Each also covers descendants.
 # Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
 # Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc),
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
@@ -410,11 +410,13 @@ if [ "$NOPROCS" != 1 ]; then
     }
     ROOTS=""
     TAGS=" "
+    SERVERS=" "
     for f in "$USERDATA"/provider-processes/*.json; do
         [ -f "$f" ] || continue
         owner="$(jq -r '"\(.owner.pid // "") \(.owner.startTime // "")"' "$f" 2>/dev/null)"
         case "${owner%% *}" in ""|*[!0-9]*) continue ;; esac
         same_process "${owner%% *}" "${owner#* }" || continue
+        SERVERS="$SERVERS${owner%% *} "
         ROOTS="$ROOTS $(jq -r '.processes[]? | select(.pid != null and .startTime != null) | "\(.pid):\(.startTime)"' "$f" 2>/dev/null | tr '\n' ' ')"
         while IFS="$(printf '\t')" read -r tpid tstart ttid; do
             case "$tpid" in ""|*[!0-9]*) continue ;; esac
@@ -425,17 +427,32 @@ $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threa
 EOF
     done
     PAIRS=""
+    AGYPROCS=""
     for d in "$PROC"/[0-9]*; do
         [ -r "$d/stat" ] || continue
         line="$(cat "$d/stat" 2>/dev/null)" || continue
         rest="${line##*) }"
         read -r _ ppid _ <<< "$rest"
         PAIRS="$PAIRS ${d##*/}:${ppid:-}"
+        case "$line" in *"(agy) "*) AGYPROCS="$AGYPROCS ${d##*/}" ;; esac
     done
+    ppid_of() { local q; for q in $PAIRS; do [ "${q%%:*}" = "$1" ] && { printf '%s' "${q##*:}"; return; }; done; }
     OWNED=" "
     for r in $ROOTS; do
         case "${r%%:*}" in ""|*[!0-9]*) continue ;; esac
         same_process "${r%%:*}" "${r#*:}" && OWNED="$OWNED${r%%:*} "
+    done
+    AGY=" "
+    for p in $AGYPROCS; do
+        cur="$(ppid_of "$p")"; n=0
+        while [ -n "$cur" ] && [ "$cur" != 0 ] && [ "$n" -lt 64 ]; do
+            case "$SERVERS" in *" $cur "*)
+                AGY="$AGY$p "
+                case "$OWNED" in *" $p "*) ;; *) OWNED="$OWNED$p " ;; esac
+                break ;;
+            esac
+            cur="$(ppid_of "$cur")"; n=$((n+1))
+        done
     done
     grew=1
     while [ "$grew" = 1 ]; do
@@ -447,7 +464,6 @@ EOF
         done
     done
 
-    ppid_of() { local q; for q in $PAIRS; do [ "${q%%:*}" = "$1" ] && { printf '%s' "${q##*:}"; return; }; done; }
     tag_of() {
         local cur="$1" n=0 rest
         while [ -n "$cur" ] && [ "$n" -lt 64 ]; do
@@ -456,14 +472,45 @@ EOF
         done
     }
 
+    flag_value() {
+        { tr '\0' '\n' < "$PROC/$1/cmdline" | awk -v a="$2" -v b="${3:-}" '
+            function keep(f, x) { if (!(f in v)) v[f] = x }
+            p != "" { f = p; p = ""; if ($0 !~ /^-/) { keep(f, $0); next } }
+            $0 == a || (b != "" && $0 == b) { p = $0; next }
+            { i = index($0, "="); if (i) { f = substr($0, 1, i - 1); if (f == a || f == b) keep(f, substr($0, i + 1)) } }
+            END { print (a in v) ? v[a] : v[b] }'; } 2>/dev/null
+    }
+
+    agy_thread() {
+        local log one
+        [ -s "$SHOWDIR/agy-ids" ] || return 0
+        log="$(flag_value "$1" --log-file)"
+        case "$log" in /*) [ -f "$log" ] || return 0 ;; *) return 0 ;; esac
+        one="$(grep -a -o -F -f "$SHOWDIR/agy-ids" "$log" 2>/dev/null | awk -F '\t' '
+            NR == FNR { t[$1] = t[$1] "\n" $2; next }
+            !($0 in seen) { seen[$0] = 1; k = split(t[$0], a, "\n")
+                for (i = 2; i <= k; i++) if (!(a[i] in got)) { got[a[i]] = 1; c++; one = a[i] }
+                if (c > 1) exit }
+            END { if (c == 1) print one }' "$SHOWDIR/native" -)"
+        [ -n "$one" ] && grep -q -x -F -e "$one" "$SHOWDIR/listed" && printf '%s' "$one"
+    }
+
     session_thread() {
         local cur="$1" n=0 sid="" f line enc tid
         while [ -n "$cur" ] && [ "$cur" != 0 ] && [ "$n" -lt 64 ]; do
-            sid="$( { tr '\0' '\n' < "$PROC/$cur/cmdline" | sed -n 's/^--session-id=\([0-9A-Za-z-]*\)$/\1/p' | head -n 1; } 2>/dev/null)"
+            case "$AGY" in *" $cur "*) agy_thread "$cur"; return ;; esac
+            sid="$(flag_value "$cur" --session-id --resume)"
+            case "$sid" in -*|*[!0-9A-Za-z-]*) sid="" ;; esac
             [ -n "$sid" ] && break
             cur="$(ppid_of "$cur")"; n=$((n+1))
         done
         [ -n "$sid" ] || return 0
+        tid="$(awk -F '\t' -v s="$sid" '$1 == s { print $2 }' "$SHOWDIR/native")"
+        if [ -n "$tid" ]; then
+            case "$tid" in *$'\n'*) return 0 ;; esac
+            grep -q -x -F -e "$tid" "$SHOWDIR/listed" && printf '%s' "$tid"
+            return 0
+        fi
         while read -r f; do
             line="$(grep -F -e "\"sessionId\":\"$sid\"" "$f" | grep -m 1 -F ':thread:')"
             [ -n "$line" ] || continue
@@ -477,6 +524,14 @@ EOF
 
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
+    : > "$SHOWDIR/native"
+    printf '%s' "$LIST" | jq -r '.[].threadId' > "$SHOWDIR/listed"
+    if [ -f "$USERDATA/statev2.sqlite" ] && command -v sqlite3 >/dev/null 2>&1; then
+        sqlite3 -readonly -cmd ".timeout 2000" -separator "$(printf '\t')" "$USERDATA/statev2.sqlite" \
+            "SELECT DISTINCT json_extract(payload_json, '\$.nativeThreadRef.nativeId') AS native, thread_id FROM orchestration_v2_projection_provider_threads WHERE native <> ''" \
+            > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
+    fi
+    cut -f1 "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
     WT=""
     SEEN=" "
     IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
