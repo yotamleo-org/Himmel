@@ -319,6 +319,11 @@ seed_claude_only_critics() {
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
     return 0
   fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/cr/critics.local.json (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/cr/critics.local.json")
+    return 0
+  fi
   local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
   (set -C; mkdir -p "$(dirname "$dest")" && cat > "$dest" <<JSON
 {
