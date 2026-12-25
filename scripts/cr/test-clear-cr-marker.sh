@@ -4541,7 +4541,7 @@ pair_merge() {
     mkdir -p "$tmp/mg"
     cat > "$tmp/mg/gh" <<'EOS'
 #!/usr/bin/env bash
-case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"}}' ;; *) echo '{}' ;; esac
+case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"},"baseRefOid":"'"${MG_BASE:-}"'"}' ;; *) echo '{}' ;; esac
 EOS
     chmod +x "$tmp/mg/gh"
     MERGE_RC=0
@@ -4591,6 +4591,61 @@ for qe3 in pair-fail finding-fail model-change avail-fail; do
     pair_merge_has "QE3 $qe3 merge gate" "NOTE: k=2 met (google,openai)"
     rm -rf "$tmp"
 done
+
+pair_reviewed() {
+    pair_repo "$REG_BOTH" || exit 1
+    pair_panel
+    pair_result "$1 fixture" "met -"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+}
+pair_merge_main() {
+    (
+        cd "$tmp" || exit 1
+        git checkout -q main && printf 'main moved\n' > docs/m.md && git add docs/m.md && git commit -qm moved \
+            && git push -q origin main && git update-ref refs/remotes/origin/main HEAD && git checkout -q feat/x \
+            && git merge -q --no-ff --no-edit main && git push -q origin feat/x
+    ) >/dev/null 2>&1 || { fail "pair_merge_main"; return 1; }
+    sha=$(git -C "$tmp" rev-parse HEAD)
+    MG_BASE=$(git -C "$tmp" rev-parse origin/main); export MG_BASE
+}
+pair_edit() {
+    (
+        cd "$tmp" || exit 1
+        awk 'NR == 50 { print "guard_step_50() { return 1; }"; next } { print }' scripts/hooks/guard.sh > g.tmp && mv g.tmp scripts/hooks/guard.sh \
+            && git commit -qam edit && git push -q origin feat/x
+    ) >/dev/null 2>&1 || { fail "pair_edit"; return 1; }
+    sha=$(git -C "$tmp" rev-parse HEAD)
+}
+
+pair_reviewed CM1
+pair_merge_main
+pair_merge_has "CM1 a met pair still counts on the merge gate after a clean merge of main" "NOTE: k=2 met (google,openai)"
+pair_clears "CM1 a met pair still clears after a clean merge of main" "pair=met:google,openai"
+pair_merge_has "CM1 the merge gate still counts the pair from the carry row" "NOTE: k=2 met (google,openai)"
+rm -rf "$tmp"
+
+pair_reviewed CM2
+pair_merge_main
+pair_edit
+pair_codex_only
+pair_merge_has "CM2 a real edit after the merge holds the merge" "HOLD: k=2 pair not met"
+pair_refuses "CM2 a real edit after the merge asks for two reviews again" "state=missing"
+rm -rf "$tmp"
+
+pair_reviewed CM3
+pair_edit
+stub_judge_go "$tmp"
+pair_clears "CM3 a judge GO after the two reviews keeps the pair" "pair=met:google,openai"
+pair_merge_has "CM3 the merge gate keeps the pair from the judge-GO carry row" "NOTE: k=2 met (google,openai)"
+rm -rf "$tmp"
+
+pair_reviewed CM4
+pair_merge_main
+printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"members-timeout"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
+pair_merge_has "CM4 a failed pair at the merged head is not replaced by the older one" "HOLD: k=2 pair not met"
+rm -rf "$tmp"
+unset MG_BASE
 
 CM_ANCHOR_SELF=1
 ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl"; }
