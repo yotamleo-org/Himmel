@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the command runner cleans a large output like a small one, within a bounded time (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/replace)
+# evidence: the command runner cleans a large output like a small one, within a bounded time (https://bun.sh)
 # verify: fix
 # mutate: scripts/himmel-run/src/redact.ts::out = out.replace(re, '[REDACTED]');
 # tools: bun
