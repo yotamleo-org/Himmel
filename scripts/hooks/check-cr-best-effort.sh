@@ -68,7 +68,7 @@ if [ $# -gt 0 ]; then
     for f in "$@"; do scan_file "$f" || exit 2; done
 else
     root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "check-cr-best-effort: not a git repo — cannot evaluate" >&2; exit 2; }
-    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
+    here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null && pwd) || exit 2
     cd "$root" || exit 2
     . "$here/../lib/prim.sh" || { echo "check-cr-best-effort: no prim.sh — cannot evaluate" >&2; exit 2; }
     tmp=$(tmpdir) || { echo "check-cr-best-effort: no scratch folder — cannot evaluate" >&2; exit 2; }

@@ -197,7 +197,9 @@ run_test "a leading-dash file is hashed; a name with a line break is reported mi
   expect_rc 0 bash "$SCRIPT" || exit 1;
   echo nl > "$HUD_REL/a
 b.js"; git add -f "$HUD_REL";
-  expect_rc 1 bash "$SCRIPT"
+  out=$(bash "$SCRIPT" 2>&1); rc=$?;
+  [ "$rc" -eq 1 ] || exit 1;
+  printf "%s" "$out" | grep -q "MISSING"
 '
 
 run_test "autocrlf stability: CRLF worktree and LF worktree record the SAME pin" '

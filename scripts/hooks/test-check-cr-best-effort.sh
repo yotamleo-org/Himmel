@@ -105,6 +105,16 @@ printf '%s\n' "$bad" > "$repo/docs/fixtures/old.md"
 out=$(gate </dev/null); rc=$?
 if [ "$rc" -eq 0 ]; then pass "case 9 -> excluded only exit 0"; else fail "case 9 -> expected 0 got $rc" "$out"; fi
 
+echo "== Case 10: a relative call with CDPATH set still loads its library -> exit 0 =="
+gate_repo cdpath
+mkdir -p "$repo/scripts/hooks" "$repo/scripts/lib"
+cp "$GUARD" "$repo/scripts/hooks/"
+cp "$(dirname "$GUARD")/../lib/prim.sh" "$repo/scripts/lib/"
+printf 'clean\n' > "$repo/docs/a.md"
+git -C "$repo" add -A
+out=$(cd "$repo/scripts" && CDPATH=. bash hooks/check-cr-best-effort.sh 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "case 10 -> exit 0"; else fail "case 10 -> expected 0 got $rc" "$out"; fi
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
