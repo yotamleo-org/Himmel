@@ -2020,6 +2020,7 @@ hg_stopped "M1c"
 HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="$GO_SHA" \
     run_mog 0 "M2: the himmel checkout with a valid GO → merged" -- --go "$HG_ROOT/.locks/go/77.$GO_SHA"
 assert_merge_has "M2: merge pins the certified head" "--match-head-commit $GO_SHA"
+: > "$SOLO_GLOBAL_CFG"
 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" HANDOVER_DIR="$HG_ROOT" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup STUB_SHA="$GO_SHA" \
     run_mog 17 "M3: the anchor's origin cannot be read → exit 17"
 hg_stopped "M3"
