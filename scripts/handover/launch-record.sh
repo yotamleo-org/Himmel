@@ -88,6 +88,17 @@ if [ -z "$cache" ]; then
     echo "launch-record: WARN no cache dir, launch record for $name NOT written (this session will read as unknown)" >&2
     exit 0
 fi
+if [ "$role" = judge ] && [ "$is_t3_lane" -eq 1 ]; then
+    for log in "$cache"/launch-logs/*.log; do
+        [ -f "$log" ] || continue
+        first="$(grep -E " role=judge session=[^ ]* session_id=t3:.* route_id=$route_id( |\$)" "$log")" || continue
+        first="${first%%$'\n'*}"
+        first_sid="${first##* session_id=}"
+        echo "launch-record: refused, route number $route_id already has a T3 judge record: $log (session_id=${first_sid%% *}). A second record voids both at the signature; nothing written." >&2
+        echo "launch-record: to give that judge's GO the number of its pull request: write-verdict.sh <qid> GO <head> --bind --pr <n>. For a real second look: ask the router again with --phase re-judge and record the number it gives." >&2
+        exit 2
+    done
+fi
 sid_part=""
 [ -z "$sid" ] || sid_part=" session_id=$sid"
 route_part=""
