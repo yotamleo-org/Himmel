@@ -387,12 +387,14 @@ echo "== wired: the hooks.json commands run from a desk cwd outside any checkout
 HOOKS_JSON="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
 wired_cmd() {
     node -e 'const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks[process.argv[2]] || [];
-const c = h.flatMap((g) => g.hooks).map((x) => x.command).filter((x) => x.includes("/" + process.argv[3] + "\""));
-if (c.length !== 1) process.exit(1); process.stdout.write(c[0]);' "$HOOKS_JSON" "$1" "$2"
+const tool = JSON.parse(process.argv[4]).tool_name;
+const on = (m) => !tool || !m || m === "*" || (/^[\w|]+$/.test(m) ? m.split("|").includes(tool) : new RegExp(m).test(tool));
+const c = h.filter((g) => on(g.matcher)).flatMap((g) => g.hooks).map((x) => x.command).filter((x) => x.includes("/" + process.argv[3] + "\""));
+if (c.length !== 1) process.exit(1); process.stdout.write(c[0]);' "$HOOKS_JSON" "$1" "$2" "$3"
 }
 run_wired() {
     local c
-    c=$(wired_cmd "$1" "$2") || { RC=99; OUT=""; ERR="no single wired command for $2 on $1"; return; }
+    c=$(wired_cmd "$1" "$2" "$3") || { RC=99; OUT=""; ERR="no single wired command for $2 on $1"; return; }
     OUT=$(cd "$DESK" && printf '%s' "$3" | env HOME="$H" CLAUDE_PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops" CLAUDE_PROJECT_DIR="$DESK" sh -c "$c" 2>"$tmp/err")
     RC=$?
     ERR=$(cat "$tmp/err")

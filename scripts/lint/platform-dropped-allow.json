@@ -4,7 +4,10 @@
     "lines": [
       "        \"matcher\": \"Bash|PowerShell\",",
       "        \"matcher\": \"Bash|PowerShell|mcp__.*\",",
-      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\","
+      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell\",",
+      "        \"matcher\": \"PowerShell\",",
+      "        \"matcher\": \".*Bash.+|.+Bash.*|PowerShell|mcp__.*\",",
+      "        \"matcher\": \"Edit|Write|MultiEdit|NotebookEdit|PowerShell\","
     ]
   },
   "scripts/ci/suite-durations.tsv": {

@@ -27,6 +27,17 @@ fi
 # shellcheck source=../../lib/proc-query.sh
 . "$HERE/../../lib/proc-query.sh" || exit 2
 JQ_W='def W: .workers;'
+# shellcheck disable=SC2016 # jq variables
+JQ_T3='
+def t3_fields:
+    {} + (if $th != "" then {t3_thread: $th} else {} end)
+       + (if $k != "" then {t3_kind: $k} else {} end)
+       + (if $n != "" then {t3_notice: $n} else {} end);
+def check_t3_thread:
+    if $th != "" and $th != "pending" and
+       (((.t3_tombstones // []) | any(.thread == $th)) or any(.workers[]; .t3_thread == $th and .doc != $d))
+    then error("thread \($th) is tombstoned or already bound to another row") else . end;
+'
 
 usage() {
     cat <<'USAGE'
@@ -49,12 +60,14 @@ usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pend
        fleet-manifest.sh census <doc>
 --lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a thread bound by scripts/t3/relay-bind.sh), ...
 add writes a pending row for a doc no session ever ran on (no marker bullet, free lock, no claude on it), with or without --pending
+add accepts --thread <threadId|pending>, --kind ask|task and --notice pending:0..3|sent|failed for one doc at a time
 USAGE
 }
 
 VALID="$JQ_W"'length == 1 and (.[0] | type == "object" and .schema == 1 and (W | type == "array")
     and all(W[]; type == "object" and (.doc | type == "string" and test("^/[^[:space:]*?\\[]+$"))))'
 
+# shellcheck disable=SC2030 # its own kind
 fleet_metadata() (
     [ "$#" -ge 3 ] || { usage >&2; exit 2; }
     local kind="$1" sub="$2" manifest="$3" doc="" target="" mode="" gen="" aid="" phase=""
@@ -191,6 +204,21 @@ fleet_metadata() (
     printf '%s\n' "$cur" | atomic_write "$manifest" || { echo 'fleet-manifest: cannot write manifest' >&2; exit 1; }
 )
 
+# shellcheck disable=SC2031 # fills thread, kind and notice of its caller
+t3_option() {
+    case "$1" in
+        --thread) [ -z "$thread" ] || return 2
+            { [[ $2 =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#2}" -le 256 ]; } || { echo "fleet-manifest: --thread must be pending or 1..256 of [A-Za-z0-9:_%-]" >&2; return 2; }
+            thread="$2" ;;
+        --kind) [ -z "$kind" ] || return 2
+            case "$2" in ask|task) kind="$2" ;; *) echo "fleet-manifest: --kind must be ask or task: $2" >&2; return 2 ;; esac ;;
+        --notice) [ -z "$notice" ] || return 2
+            [[ $2 =~ ^(pending:[0-3]|sent|failed)$ ]] || { echo "fleet-manifest: --notice must be pending:0..3, sent or failed: $2" >&2; return 2; }
+            notice="$2" ;;
+        *) usage >&2; return 2 ;;
+    esac
+}
+
 fleet_t3() (
     local sub="${2:-}" manifest="${3:-}" doc="" thread="" kind="" notice="" reason="" tid="" cur now result
     [ "$#" -ge 3 ] || { usage >&2; exit 2; }
@@ -203,17 +231,7 @@ fleet_t3() (
             case "$doc" in *[[:space:]]*|*'*'*|*'?'*|*'['*) echo "fleet-manifest: worker doc must not contain whitespace or a glob character: $doc" >&2; exit 2 ;; esac
             while [ "$#" -gt 0 ]; do
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
-                case "$1" in
-                    --thread) [ -z "$thread" ] || exit 2
-                        { [[ $2 =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#2}" -le 256 ]; } || { echo "fleet-manifest: --thread must be pending or 1..256 of [A-Za-z0-9:_%-]" >&2; exit 2; }
-                        thread="$2" ;;
-                    --kind) [ -z "$kind" ] || exit 2
-                        case "$2" in ask|task) kind="$2" ;; *) echo "fleet-manifest: --kind must be ask or task: $2" >&2; exit 2 ;; esac ;;
-                    --notice) [ -z "$notice" ] || exit 2
-                        [[ $2 =~ ^(pending:[0-3]|sent|failed)$ ]] || { echo "fleet-manifest: --notice must be pending:0..3, sent or failed: $2" >&2; exit 2; }
-                        notice="$2" ;;
-                    *) usage >&2; exit 2 ;;
-                esac
+                t3_option "$1" "$2" || exit 2
                 shift 2
             done
             [ -n "$thread$kind$notice" ] || { usage >&2; exit 2; } ;;
@@ -238,14 +256,8 @@ fleet_t3() (
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit 1
     if [ "$sub" = set ]; then
         printf '%s\n' "$cur" | jq -e --arg d "$doc" 'any(.workers[]; .doc == $d)' >/dev/null || { echo "fleet-manifest: not a listed worker doc: $doc" >&2; exit 1; }
-        if [ -n "$thread" ] && [ "$thread" != pending ]; then
-            printf '%s\n' "$cur" | jq -e --arg d "$doc" --arg th "$thread" \
-                '((.t3_tombstones // []) | any(.thread == $th)) or any(.workers[]; .t3_thread == $th and .doc != $d)' >/dev/null \
-                && { echo "fleet-manifest: thread $thread is tombstoned or already bound to another row" >&2; exit 1; }
-        fi
         result=$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg th "$thread" --arg k "$kind" --arg n "$notice" \
-            '.workers |= map(if .doc == $d then . + (if $th != "" then {t3_thread: $th} else {} end)
-                + (if $k != "" then {t3_kind: $k} else {} end) + (if $n != "" then {t3_notice: $n} else {} end) else . end)') || exit 1
+            "$JQ_T3"'check_t3_thread | .workers |= map(if .doc == $d then . + t3_fields else . end)') || exit 1
     else
         result=$(printf '%s\n' "$cur" | jq --arg id "$tid" --arg r "$reason" --arg t "$now" \
             '(.t3_tombstones // []) as $ts
@@ -529,6 +541,7 @@ case "$verb" in
 esac
 
 lane=unknown; lockless=false; lane_given=false; arm=""; pending=false
+thread=""; kind=""; notice=""
 if [ "$verb" = add ]; then
     docs_only=""
     while [ "$#" -gt 0 ]; do
@@ -541,6 +554,10 @@ if [ "$verb" = add ]; then
                 lane="$2"; lane_given=true; shift 2 ;;
             --lockless) lockless=true; shift ;;
             --pending) pending=true; shift ;;
+            --thread|--kind|--notice)
+                [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+                t3_option "$1" "$2" || exit 2
+                shift 2 ;;
             --arm)
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 case "$2" in
@@ -560,6 +577,10 @@ if [ "$verb" = add ]; then
 $docs_only
 EOD
     [ "$#" -ge 1 ] || { usage >&2; exit 2; }
+    if [ "$#" -ne 1 ] && [ -n "$thread$kind$notice" ]; then
+        echo "fleet-manifest: add with T3 fields requires exactly one worker doc" >&2
+        exit 2
+    fi
     if [ "$lane_given" != true ]; then
         echo "fleet-manifest: add requires --lane <lane> (the lane the worker was launched on: native, claudex, openrouter or deepseek); a row with no lane reads unknown and the handover refuses to relay it" >&2
         exit 2
@@ -629,7 +650,15 @@ for arg in "$@"; do
         row_pending=$pending
         case "$fresh_docs" in *$'\n'"$arg"$'\n'*) row_pending=true ;; esac
         cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg d "$arg" --arg l "$label" --arg t "$now" --arg ln "$lane" --argjson ll "$lockless" --arg ar "$arm" --argjson pending "$row_pending" \
-            'if any(.[$wk][]; .doc == $d) then .[$wk] |= map(if .doc == $d and $ar != "" and (.arm // "") == "" then . + {arm: $ar} else . end) else .[$wk] += [{doc: $d, label: $l, added: $t, lane: $ln} + (if $ll then {lockless: true} else {} end) + (if $ar != "" then {arm: $ar} else {} end) + (if $pending then {registration:"pending"} else {} end)] end')" || exit 1
+            --arg th "$thread" --arg k "$kind" --arg n "$notice" \
+            "$JQ_T3"'check_t3_thread
+            | if any(.[$wk][]; .doc == $d) then
+                .[$wk] |= map(if .doc == $d then . + t3_fields
+                    + (if $ar != "" and (.arm // "") == "" then {arm: $ar} else {} end) else . end)
+              else .[$wk] += [{doc: $d, label: $l, added: $t, lane: $ln} + t3_fields
+                  + (if $ll then {lockless: true} else {} end) + (if $ar != "" then {arm: $ar} else {} end)
+                  + (if $pending then {registration:"pending"} else {} end)]
+              end')" || exit 1
     else
         cur="$(printf '%s\n' "$cur" | jq --arg wk "$wk" --arg a "$arg" \
             '.[$wk] |= map(select(.doc != $a and .label != $a))')" || exit 1
