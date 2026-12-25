@@ -142,6 +142,7 @@ if [ -n "${STUB_ROWS:-}" ]; then
 fi
 [ -n "${FAKE_OUT:-}" ] && printf '%s\n' "$FAKE_OUT"
 [ -n "${FAKE_ERR:-}" ] && printf '%s\n' "$FAKE_ERR" >&2
+[ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"
 if [ -n "${FAKE_RC_RETRY:-}" ] && [ "$(wc -l < "$CALL_LOG")" -gt 1 ]; then exit "$FAKE_RC_RETRY"; fi
 exit "${FAKE_RC:-0}"
 STUBEOF
@@ -2067,6 +2068,7 @@ if (mode === 'hang') {
   if (mode === 'busy' || mode === 'timeout') Object.assign(out, { outcome: 'unavailable', reason: mode });
   if (mode === 'otherhead') out.head = '0'.repeat(40);
   if (mode === 'otherbase') out.base = '0'.repeat(40);
+  if (mode === 'slow') await new Promise((done) => setTimeout(done, 3000));
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 CRSTUB
@@ -2081,7 +2083,9 @@ cr_gone() {
     local p
     read -r cr_a cr_b < "$CR_STUB_PIDS" || return 1
     for p in "$cr_a" "$cr_b"; do
-        ! kill -0 "$p" 2>/dev/null || case "$(ps -o stat= -p "$p")" in Z*|'') ;; *) return 1 ;; esac
+        kill -0 "$p" 2>/dev/null || continue
+        case "$(ps -o stat= -p "$p")" in Z*) continue ;; esac
+        ! kill -0 "$p" 2>/dev/null || return 1
     done
 }
 
@@ -2106,6 +2110,8 @@ if [ -f "$CR_STUB_LOG" ]; then bad "CR started under CR_PROFILE=none"; else ok "
 cr_run CR_STUB_MODE=hang HIMMEL_CR_CODERABBIT_DEADLINE_SECS=3
 assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR deadline line"
 if cr_gone; then ok "CR deadline leaves neither process"; else bad "CR deadline left a process"; fi
+cr_run CR_STUB_MODE=slow HIMMEL_CR_CODERABBIT_DEADLINE_SECS=1 FAKE_SLEEP=6
+assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR a late answer behind a long panel is a timeout"
 
 rm -rf "$repo/.git/cr-review-rounds"
 rm -f "$CR_STUB_PIDS"

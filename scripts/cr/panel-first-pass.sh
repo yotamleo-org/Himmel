@@ -160,7 +160,6 @@ cr_stop() {
         kill -KILL -- "-$cr_pid" 2>/dev/null   # swallow-ok: the group ended on TERM
     fi
     wait "$cr_pid" 2>/dev/null   # swallow-ok: the tool's own status is not the round's
-    cr_status=$?
     cr_pid=""
 }
 cr_start() {
@@ -176,7 +175,21 @@ cr_start() {
     case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
     [ "$cr_limit" -le 600 ] || cr_limit=600
     set -m
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$cr_limit"} node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
+    (
+        node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
+        cr_node=$!
+        {
+            sleep "$cr_limit"
+            : >"$cr_dir/late"
+            kill -TERM "$cr_node"
+            cr_i=0
+            while kill -0 "$cr_node" && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
+            kill -KILL "$cr_node"
+        } </dev/null >/dev/null 2>&1 &
+        cr_dog=$!
+        wait "$cr_node"
+        kill "$cr_dog" 2>/dev/null   # swallow-ok: a watchdog that already ran needs no signal
+    ) &
     cr_pid=$!
     set +m
     cr_t0=$SECONDS
@@ -189,10 +202,7 @@ cr_collect() {
         sleep 1
     done
     cr_stop
-    case "$cr_status" in
-        124) cr_late=1 ;;
-        137) [ $((SECONDS - cr_t0)) -lt "$cr_limit" ] || cr_late=1 ;;
-    esac
+    [ ! -e "$cr_dir/late" ] || cr_late=1
     if [ "$cr_late" -eq 1 ]; then echo "coderabbit-local: not reviewed at $cr_head: timeout"; return 0; fi
     node - "$cr_dir/out" "$cr_head" "$cr_base" <<'CRJS' || echo "coderabbit-local: not reviewed at $cr_head: crash"
         const [file, head, base] = process.argv.slice(2);
@@ -204,7 +214,7 @@ cr_collect() {
         else if (out.outcome !== "completed") not(clean(out.reason));
         else if (out.head !== head) not("other head");
         else if (out.base !== base) not("other base");
-        else if (!Array.isArray(out.findings) || !out.findings.every((f) => f && typeof f === "object")) not("malformed findings");
+        else if (!Array.isArray(out.findings) || !out.findings.every((f) => f && typeof f.severity === "string")) not("malformed findings");
         else {
             const found = out.findings;
             console.log(`coderabbit-local: reviewed at ${head}: ${found.length} findings`);
