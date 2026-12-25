@@ -73,6 +73,10 @@ echo "ENOSPC: no space left on device"; exit 1
 ADOPT
 row "guest: a full disk is no verdict" test "$rc" -eq 3
 guest account-current <<'ADOPT'
+echo "ENOSPC: no space left on device"; ln -s /nowhere/log "$HOME/../run2.log"; exit 1
+ADOPT
+row "guest: a full disk is no verdict when the second log could not be made" test "$rc" -eq 3
+guest account-current <<'ADOPT'
 echo "fatal: unable to access the marketplace: Could not resolve host: github.com"; exit 1
 ADOPT
 row "guest: a failed network is no verdict" test "$rc" -eq 3

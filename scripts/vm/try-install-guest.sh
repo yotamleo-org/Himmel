@@ -69,7 +69,7 @@ written_since() {
 first_error() { grep -m 1 -E 'ERROR|error:' "$1"; }
 
 run_case() {
-    local rc ops written left dir="$WORK/$1" t failed=()
+    local rc ops written left dir="$WORK/$1" t log failed=()
     NAME="$1" SCOPE="${1%-*}" BAD=0
     CASE_HOME="$dir/home" HIMMEL="$dir/himmel" PROJECT="$dir/project"
     { mkdir -p "$CASE_HOME" "$PROJECT" && cp -a "$TREE" "$HIMMEL" && shorten_plugin_list "$HIMMEL"; } || return 3
@@ -103,9 +103,11 @@ run_case() {
         left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
-    if [ "$BAD" = 1 ] && [ ${#failed[@]} -gt 0 ] && grep -h -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "${failed[@]}"; then
-        echo "NO VERDICT $NAME: the disk of the machine is full, or the network failed"; return 3
-    fi
+    for log in ${failed[@]+"${failed[@]}"}; do
+        [ "$BAD" = 1 ] || [ ! -r "$log" ] || continue
+        grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$log"
+        [ $? -eq 1 ] || { echo "NO VERDICT $NAME: the disk of the machine is full, the network failed, or a log is missing"; return 3; }
+    done
     return "$BAD"
 }
 
