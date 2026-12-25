@@ -1445,13 +1445,23 @@ pair_check() {
         anchor="$SCRIPT_DIR/../.."
     fi
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    if [ -n "$anchor" ]; then
-        line=$(env "${scrub[@]}" bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$branch" --head "$tip" --default "$family_default" 2>/dev/null) || line=""
+    pair_scope_line() {
+        line=""
+        [ -n "$anchor" ] || return 0
+        line=$(env "${scrub[@]}" bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$branch" --head "$1" --default "$family_default" 2>/dev/null) || line=""
         case "$line" in *$'\n'*) line="" ;; esac
         grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<<"$line" || line=""
+    }
+    local pair_head="$tip"
+    pair_scope_line "$tip"
+    case "$line" in "single off"|"single base="*) return 0 ;; esac
+    if [ "$review_head" != "$tip" ] \
+        && ! grep -F "\"head\":\"$tip\"" "$ledger" 2>/dev/null | grep -qF '"kind":"pair"'; then
+        pair_head=$(git rev-parse --verify -q "$review_head^{commit}") || pair_head="$tip"
+        pair_scope_line "$pair_head"
     fi
     case "$line" in
-        "single off"|"single base="*) return 0 ;;
+        "single off"|"single base="*) pair_scope_word=refused ;;
         "pair blast "*) pair_scope_word=blast ;;
         "pair trust "*) pair_scope_word=trust ;;
         "pair refused "*) pair_scope_word=refused ;;
@@ -1465,7 +1475,7 @@ pair_check() {
     if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
     got=""
     if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
-        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
+        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$pair_head" \
             --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
         got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
             node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));

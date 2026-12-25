@@ -11,6 +11,7 @@
 const EXACT_FILES = [
   "scripts/lib/pair-scope.sh",
   "scripts/cr/critic-pair.cjs",
+  "scripts/cr/critics.json",
 ];
 
 const SCOPE = [

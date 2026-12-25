@@ -225,6 +225,8 @@ const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const carry = rowCarry ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
+const carried = carry ? resolve(carry) : null;
+if (carried) out.push("@carry\t" + carried);
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
     let rows = own(avail(slug, head));
@@ -486,7 +488,7 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" pair_head="$1" authors="${_CRG_PAIR_AUTHORS:-}"
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
         case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
@@ -495,23 +497,31 @@ _crg_pair() {
     fi
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
     printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || ask=0000000000000000000000000000000000000000
-    if [ -n "$anchor" ]; then
-        line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$ask" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
+    _crg_pair_scope_line() {
+        line=""
+        [ -n "$anchor" ] || return 0
+        line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$1" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
         case "$line" in *$'\n'*) line="" ;; esac
         printf '%s\n' "$line" | grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' || line=""
-    fi
+    }
+    _crg_pair_scope_line "$ask"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+    if [ -n "$carried" ] && [ "$ask" = "$head" ] \
+        && ! grep -F "\"head\":\"$head\"" "$common/cr-critic-scores.jsonl" 2>/dev/null | grep -qF '"kind":"pair"'; then
+        pair_head="$carried"
+        _crg_pair_scope_line "$pair_head"
+    fi
     state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
     if [ -n "$line" ]; then
         state=incomplete; why="config-error"
-        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
         slot_f=$(mktemp 2>/dev/null) || slot_f=""
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$pair_head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
             got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -569,7 +579,7 @@ _crg_eval() {
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
     if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
-        _crg_pair "$head"
+        _crg_pair "$head" "$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')"
         note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
     fi
     local fam_rows="$rows"
