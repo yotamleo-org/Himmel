@@ -141,6 +141,10 @@ check "changed program: it is not started" "$([ -e "$ARGS" ] && echo yes || echo
 install_fake
 
 started=$SECONDS
+run hang PostToolUse 180
+check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -lt 25 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
+
+started=$SECONDS
 printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
 check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
 

@@ -47,6 +47,7 @@ fall_back() {
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
+[ "$share" -le 10 ] || share=10
 [ "$name" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
