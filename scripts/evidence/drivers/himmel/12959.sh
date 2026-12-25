@@ -17,6 +17,7 @@ mkdir -p "$repo/scripts/t3" "$repo/scripts/handover" "$repo/scripts/telegram" "$
 cat > "$repo/scripts/t3/t3-send.sh" <<EOF
 #!/bin/sh
 echo "\$1 \$2" >> "$w/sent"
+if [ -e "$w/settled" ]; then exit 6; fi
 echo "sent \$2 (chief)"
 EOF
 cat > "$repo/scripts/handover/arm-resume.sh" <<EOF
@@ -35,6 +36,13 @@ echo "== chief-restart sends the chief thread a message"
 env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev1 --operator-user "$(id -un)" --session other \
     --chief chiefdemo --doc "$w/doc.md" --repo "$repo" >/dev/null 2>&1
 if one_message; then echo "   one message, nothing started"; else bad="$bad restart-not-sent"; fi
+
+echo "== a settled chief thread is reported, not sent"
+: > "$w/settled"
+out=$(env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev2 --operator-user "$(id -un)" --session other \
+    --chief chiefdemo --doc "$w/doc.md" --repo "$repo" 2>&1)
+if grep -qF 'is settled' <<<"$out"; then echo "   refused"; else bad="$bad settled-not-reported"; fi
+rm -f "$w/settled"
 
 echo "== the recovery after a computer restart sends the same kind of message"
 rm -f "$w/sent" "$w/armed"

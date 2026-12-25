@@ -61,8 +61,10 @@ IFS=$'\t' read -r thread registered <<< "$found"
 
 if [ $check -eq 1 ]; then
     note=''
-    registered=$(printf '%s' "$registered" | tr -cd 'A-Za-z0-9._/-' | cut -c1-200)
-    [ "$registered" = "$doc" ] || note="; the registered doc is ${registered:-empty}, not this one"
+    if [ "$registered" != "$doc" ]; then
+        registered=$(printf '%s' "$registered" | tr -cd 'A-Za-z0-9._/-' | cut -c1-200)
+        note="; the registered doc is ${registered:-empty}, not this one"
+    fi
     say would-change "will send a message to thread $thread of $chief to reload $doc; nothing is stopped$note"
     exit 0
 fi
