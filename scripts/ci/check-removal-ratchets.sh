@@ -36,6 +36,9 @@ fi
 bad=0
 flag() { printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); }
 
+picked="$(printf '%s\n' "$tracked" | grep -E "^$HELPERS|(^|/)test-no-[^/]*\.sh\$")"; rc=$?
+[ "$rc" -le 1 ] || { echo "check-removal-ratchets: cannot select paths in $root (grep rc=$rc)" >&2; exit 2; }
+
 helpers=""
 while IFS= read -r p; do
   [ -n "$p" ] || continue
@@ -52,7 +55,7 @@ while IFS= read -r p; do
     test-no-*.sh) flag "removal ratchet named as a suite (test-no-*.sh): $p; move it to $HELPERS under another name, or delete it" ;;
   esac
 done <<EOF
-$tracked
+$picked
 EOF
 
 tiers="$root/scripts/ci/suite-tiers.tsv"
