@@ -16,18 +16,15 @@ mkdir -p "$dir" "$w/empty" || setup "no fixture folders"
 printf 'stub' > "$dir/whisper-cli"
 chmod +x "$dir/whisper-cli"
 for m in ggml-small.bin typed.bin chosen.bin; do printf 'stub' > "$dir/$m"; done
-EV_LIB="$lib" node -e '
-const fs = require("fs"), path = require("path");
-const file = require(path.join(path.dirname(process.env.EV_LIB), "luna-config.js")).configPath();
-fs.mkdirSync(path.dirname(file), { recursive: true });
-fs.writeFileSync(file, JSON.stringify({ version: 1, bridge: { enabled: true, whisper: { cli: null, model: "typed.bin" } } }));
-' || setup "cannot write the installer config"
+cfg="$w/config.json"
+case "$cfg" in "$w"/*) ;; *) setup "the settings path lies outside the scratch folder" ;; esac
+printf '{"version":1,"bridge":{"enabled":true,"whisper":{"cli":null,"model":"typed.bin"}}}\n' > "$cfg" || setup "cannot write the installer config"
 
 ask() {
     EV_LIB="$lib" EV_W="$w" EV_MODEL="$1" node -e '
 const { runProbe } = require(process.env.EV_LIB);
 const w = process.env.EV_W;
-const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", WHISPER_MODEL: process.env.EV_MODEL };
+const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", HIMMEL_LUNA_CONFIG_PATH: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
 const r = runProbe({ id: "whisper-transcription", probe: { type: "cmd:whisper_ready" } },
   { repoRoot: w, targetPath: w, scope: "user", platform: "linux", env: env });
 console.log(r.actual + " " + String(r.detail).split("/").pop());
