@@ -2246,7 +2246,7 @@ test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api
 test("a secret stored after a Roadmap read is masked in the next one, and an edited ticket is read again", async () => {
   const s = station();
   const home = join(s.d, "home"), root = join(s.d, "root"); mkdirSync(home); mkdirSync(root);
-  const canary = "e2e-canary-" + randomBytes(12).toString("hex");
+  const canary = "e2e-canary-" + randomBytes(6).toString("hex");
   s.put(1, issue(1, "In Progress", "In Progress", ["v1.1.2"], `ticket names ${canary}`));
   const srv = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, root, projectRoot: root, legsScript: join(s.d, "no-workers.sh"),
