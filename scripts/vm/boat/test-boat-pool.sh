@@ -852,14 +852,28 @@ edit_state() { jq "$1" "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$
 write_no() { printf 'mv "%s" "%s" 2>/dev/null\n' "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; }
 prepared_no() { no_for oc6 && mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"; }
 
-set_a_during_the_grant() {
-    eval "real_$(declare -f boat_plan_limits)"
+after_the_yeses() {
+    eval "real_$(declare -f boat_start_gates_missing)"
     # shellcheck disable=SC2329
-    boat_plan_limits() {
-        real_boat_plan_limits "$@"
+    boat_start_gates_missing() {
+        local rc=0
+        real_boat_start_gates_missing "$@" || rc=$?
+        later_records
+        return "$rc"
+    }
+}
+set_a_during_the_grant() {
+    # shellcheck disable=SC2329
+    later_records() {
         record y-oc6 '.limits_set = "A" | .date = "2026-12-19T11:30:00Z"'
         record y-oc1 '.date = "2026-12-19T11:45:00Z"'
     }
+    after_the_yeses
+}
+newer_oc6_during_the_grant() {
+    # shellcheck disable=SC2329
+    later_records() { record y-oc6 '.date = "2026-12-19T11:30:00Z"'; }
+    after_the_yeses
 }
 grant_now() (
     . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
@@ -1060,6 +1074,20 @@ ROWS
     check "b5: the set changes during the grant: said" test "$row" = "gate oc6 changed during the grant"
     check "b5: the set changes during the grant: a gate's status" test "$change" = 5
     check "b5: the set changes during the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-newer
+    row="$(grant_now newer_oc6_during_the_grant)"
+    change=$?
+    check "b5: a newer oc6 of the same set during the grant: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: a newer oc6 of the same set during the grant: a gate's status" test "$change" = 5
+    check "b5: a newer oc6 of the same set during the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-withdrawn
+    rm "$CASE/evidence/gates/y-oc6.json"
+    row="$(grant_now :)"
+    change=$?
+    check "b5: an oc6 withdrawn right before the grant: said" test "$row" = "gate oc6 is not yes"
+    check "b5: an oc6 withdrawn right before the grant: a gate's status" test "$change" = 5
 }
 
 paid100_answers() {
