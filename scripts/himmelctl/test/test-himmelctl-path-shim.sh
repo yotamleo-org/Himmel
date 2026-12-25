@@ -356,8 +356,8 @@ set -e
 [ "$rc" -eq 1 ] || fail "caseI: install must propagate adopt.sh's non-zero rc unchanged (got rc=$rc): $out"
 [ -x "$binI/himmelctl" ] || fail "caseI: PATH shim must be applied even though adopt.sh failed: $out"
 [ -f "$binI/himmelctl.js" ] || fail "caseI: launcher loader must be written even though adopt.sh failed"
-grepq "$out" 'himmelctl install' || fail "caseI: failure message must tell the adopter to run himmelctl install again: $out"
 [ ! -e "$work/caseI-cache/install-profile.json" ] || fail "caseI: a failed install must not be recorded as installed"
+grepq "$out" 'himmelctl install' || fail "caseI: failure message must tell the adopter to run himmelctl install again: $out"
 SHIM_CALL_LOG="$(winpath "$work/caseI-shim-calls.log")" \
   PATH="$(winpath "$binI"):$PATH" "$binI/himmelctl" status
 [ "$(cat "$work/caseI-shim-calls.log")" = 'install:status' ] \
