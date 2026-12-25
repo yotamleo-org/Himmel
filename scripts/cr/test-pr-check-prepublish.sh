@@ -1015,6 +1015,8 @@ ox_case_station_row() {
     gx_receipts 'test-ok.sh 0 google'
     ox_receipts
     if grep -q '^SUITE .* = PASS' < <(grep -E 'test-flip|hub\.test' "$C/out"); then ox_fail "a suite left to GitHub counts as passed"; fi
+    ox_says 'SUITE scripts/t/test-flip.sh = SKIP left to github, a ruled skip with its run and sum is owed: it starts a tool the machines lack'
+    ox_says 'SUITE scripts/t/hub.test.mjs = SKIP left to github, a ruled skip with its run and sum is owed: it starts node itself'
     gx_ran 'google scripts/t/test-ok.sh' 'github scripts/t/test-flip.sh it starts a tool the machines lack' 'github scripts/t/hub.test.mjs it starts node itself' \
         'skip documented-commands no-docs-skills-hooks'
     gx_verify ok

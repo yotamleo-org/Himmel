@@ -131,5 +131,5 @@ station	scripts/lanes/tests/pstack-plugin.test.mjs	it starts node --test itself,
 station	scripts/handover/chief-kit/readiness-tools.test.mjs	it starts node --test itself, so the sign that the file came to its end is not clear there
 station	scripts/codex/test-install-codex-floor.sh	it starts codex, which the test machines do not get
 station	scripts/verify/test-t2-podman.sh	it starts podman, which the test machines do not get
-station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get
+station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get; cases H and H2 are skipped there
 station	marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	it needs Pillow, which the test machines do not get

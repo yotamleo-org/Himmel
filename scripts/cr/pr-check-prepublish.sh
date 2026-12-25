@@ -660,7 +660,7 @@ suites() {
         $0 in passed {print "SUITE " $0 " = PASS"; next}
         $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
         $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
-        $0 in left {print "SUITE " $0 " = SKIP left to github: " left[$0]; next}
+        $0 in left {print "SUITE " $0 " = SKIP left to github, a ruled skip with its run and sum is owed: " left[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
         "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/left" "$tmp/impacted" > "$tmp/verdicts" || return 1
     if [ "$trial" = 1 ]; then

@@ -444,6 +444,14 @@ s17_at "$S17_HGCORE"
 contains "19 WB the same with a core file: point 12 says no" "$out" "TRUST-PATH: no"
 contains "19 WB the same with a core file: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/pathfile/a.txt"; S17_LP="[]"; S17_RS="[]"
+s17_at "$S17_HGCORE"
+contains "19 WB the same with a bare SKIP recorded: refused by name" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
+scripts/pathfile/a.txt"; S17_LP="[]"; S17_RS="[\"$S17_A\"]"
+s17_at "$S17_HGCORE"
+contains "19 WB the same with the ruled SKIP: passes and names it" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 0 from CI run -, 0 local, 1 ruled SKIP: $S17_A"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; STUB_FILES="$S17_A
 scripts/moved.txt"
 s17_at "$S17_HGMOVE"
 contains "19 WB the same with a core file moved away: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
