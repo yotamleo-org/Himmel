@@ -102,7 +102,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 New unit suites: bug-fix regression, guard row, static scan (each failing-first, pasted) or pure-function
 table test; else its layer: `worker-sections/shell-and-tests.md` (restore, replay).
 One-off: a check only showing your change does what you wrote is run once, named in PR text, not committed.
-`scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each local or CI; run local as
+`bash scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each local or CI; run local as
 `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`. Destructive or load commands: test VM only.
 
 ## Shipping
