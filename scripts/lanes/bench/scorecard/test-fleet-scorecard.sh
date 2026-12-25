@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/bench/scorecard/test-fleet-scorecard.sh - RED/GREEN suite for
-# fleet-scorecard.sh over fixtures/fleet-scorecard/ (2 claudex workers, 2 native
-# workers). House check style, per test-scorecard.sh.
-#
-# Platform guard: POSIX bash 3.2+ and python3.
+# Tests: scripts/lanes/bench/scorecard/fleet-scorecard.sh
 KP=ACME
 set -u
 

@@ -1,61 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lanes/bench/scorecard/fleet-scorecard.sh - one per-worker scorecard for
-# real fleet workers, claudex and native side by side.
-#
-# Platform guard: POSIX bash 3.2+ and python3 (stdlib only).
-#
-# Usage:
-#   fleet-scorecard.sh (--manifest <x.fleet.json> | --doc <worker doc>)... [--since <ISO8601>]
-#       [--prs <file>] [--cr-ledger <p>] [--verdicts <dir>] [--chief-doc <md>]...
-#       [--denials <jsonl>] [--mirror <dir>] [--tz <zone>] [--out <local path>]
-#
-# Reads only the ledgers below and writes nothing but --out (default stdout).
-# It makes no network call: --prs is a file the operator fetched beforehand,
-#   gh pr list --state all --limit 5000 --json number,title,body,state,mergedAt,headRefName,headRefOid,mergeCommit
-# An --out that names a URL is refused; the report is never published.
-#
-# Sources and defaults:
-#   workers        each manifest's workers[] (doc, label, added, lane), a relative doc path read
-#               against the manifest's dir; a bare --doc has no launch time and no lane, and
-#               its label is scorecard-lib.sh's worker_label of the file name. --since keeps a
-#               manifest worker added at or after it, a bare doc dated on or after its day.
-#   chief docs  --chief-doc, else each manifest's sibling <stem>.md
-#   verdicts    --verdicts, else verdicts/ beside the first worker doc (judge_accuracy's reader)
-#   CR ledger   --cr-ledger, else cr_ledger_eval's default (findings folded by its fold)
-#   denials     --denials, else ~/.himmel/state/classifier-denials.jsonl, joined on the doc's
-#               resume_cwd worktree; a doc that resumes in the primary checkout has none
-#   mirror      --mirror, else judge_accuracy's Jira mirror (caused-by bugs)
-#   clock       a bullet's HH:MM is read in --tz (default the local zone) on the launch day,
-#               rolling to the next day when the clock goes backwards
-#
-# Per worker, output quality: judge GO / NO-GO records on the worker's PRs (chief GOs left out)
-# with Blocker and Major lines; CR findings by severity over the reviewed heads of the worker's
-# branch; /pr-check rounds to the first head every critic scored with no critical and no
-# important; pushes after the first READY (distinct heads named in later bullets); main reds
-# a chief doc's MAIN-RED line pins on the PR; escapes within 7 days of the merge, from
-# escapes.py's signals over the PRs and bugs dated up to that day.
-# Fleet management: launch (the manifest's added) to the first LIVE and the first READY;
-# chief interventions = FINDING asks + nudges + EXPANSION / REDIRECT requests + rulings
-# beyond the asks (a ruling that answers an ask is not a second intervention; a nudge,
-# request or prompt seen in both the worker doc and the chief doc counts once); protocol
-# misses (LIVE shape, READY shape, unmarked or coined bullets, a relay with no SUCCESSION
-# quote-back, a merge with no WRAPPED); delivery (a chief entry in the doc = inbox, a bus
-# record = bus, else message); stalls (BLOCKED / HALTED / parked bullets, chief-doc idle
-# ticks, prompt parks); guard denials; cost-eq per merged PR from its worker-burn line.
-# A source that is absent prints `n/a (<reason>)`, never 0. Per lane: totals and medians.
-#
-#
-#   fleet-scorecard.sh --exposure-screen SCREEN.json --out SCREEN-RESULT.json
-#       The free B1a screen: over a frozen, complete inventory of worker parents, the
-#       share of priced cost in the first five parent calls strictly after each compaction boundary.
-#       NO-OP below 3 %, QUALIFIED at 3 % or more, INCONCLUSIVE when coverage is incomplete. Reads
-#       only the files SCREEN names (each pinned by sha256), runs model-price.mjs's loader and
-#       validator and compaction-trigger-report.py --json --min-peak 0, and writes only --out.
-#       It makes no model call, no Jira write and no network call. Exit 0 NO-OP or QUALIFIED,
-#       3 INCONCLUSIVE, 2 malformed input or an unsupported lever (B2).
-#
-# Exit: 0 done; 2 refused input; 3 INCONCLUSIVE (--exposure-screen only).
-# Platform guard for --exposure-screen: also node, for model-price.mjs.
+# One scorecard row per fleet worker, from local files only.
+# Usage: fleet-scorecard.sh (--manifest <x.fleet.json> | --doc <worker doc>)... [--parent <session|transcript>]... [--out <path>]
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -177,7 +122,6 @@ def args():
 def zone(name):
     from zoneinfo import ZoneInfo
     if not name:
-        # a real zone, so a cohort that crosses a DST change keeps its local times
         try:
             if os.environ.get("TZ"):
                 return ZoneInfo(os.environ["TZ"])
@@ -250,7 +194,6 @@ def parse_doc(wk, tz):
         dt = None
         if prev is not None:
             dt = prev.replace(hour=int(b.group(1)), minute=int(b.group(2)), second=0, microsecond=0)
-            # sections interleave, so only a jump back of half a day is midnight
             if dt + timedelta(hours=12) < prev:
                 dt += timedelta(days=1)
             prev = max(prev, dt)
@@ -394,7 +337,6 @@ def score(wk, ctx):
     merged = [p for p in mine or [] if p.get("mergedAt")]
     wrapped = any(b["word"] == "WRAPPED" for b in worker)
 
-    # output quality
     if mine is None:
         q["PR"] = na("no --prs")
     else:
@@ -423,7 +365,6 @@ def score(wk, ctx):
                             if int(m.group(1)) in nums))
     q["escapes"] = nopr or (escapes_cell(merged, ctx["prs"], ctx["bugs"]) if merged else na("not merged"))
 
-    # fleet management
     live = next((b for b in worker if b["word"] == "LIVE"), None)
     ready = next((b for b in worker if b["word"] == "READY"), None)
     for key, b, what in (("live", live, "LIVE"), ("ready", ready, "READY")):
@@ -493,7 +434,6 @@ def score(wk, ctx):
     elif not wk.get("cwd"):
         f["denials"] = na("no resume_cwd")
     elif "/.claude/worktrees/" not in wk["cwd"]:
-        # the primary checkout is shared by the chief and every session in it
         f["denials"] = na("no worktree: %s" % wk["cwd"])
     else:
         wt = os.path.basename(wk["cwd"].rstrip("/"))
