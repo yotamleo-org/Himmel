@@ -54,7 +54,7 @@ $wrong"
 first=$(head -n 1 "$work/known")
 {
     grep -v -F "$first"$'\t' "$list"
-    printf 'scripts/ci/test-ci-main-cron.sh\trun\t0\n'
+    printf 'scripts/ci/test-final-check-scans.sh\trun\t1\n'
     printf 'scripts/t/test-gone.sh\trun\t1\n'
     printf 'scripts/t/slow.sh\trun\t6\n'
     printf 'scripts/t/unit.test.mjs\trun\t1\n'
@@ -62,7 +62,7 @@ first=$(head -n 1 "$work/known")
     printf 'scripts/t/odd.sh\tsometimes\t1\n'
 } > "$work/broken"
 got=$(faults "$work/broken")
-for want in "no row: $first" 'twice: scripts/ci/test-ci-main-cron.sh' 'no such suite: scripts/t/test-gone.sh' \
+for want in "no row: $first" 'twice: scripts/ci/test-final-check-scans.sh' 'no such suite: scripts/t/test-gone.sh' \
     'at most 5: scripts/t/slow.sh' 'only shell suites: scripts/t/unit.test.mjs' 'a reason: scripts/t/noreason.sh' \
     'unknown kind: scripts/t/odd.sh'; do
     grep -qF -- "$want" <<< "$got" || no "control, not reported: $want"
