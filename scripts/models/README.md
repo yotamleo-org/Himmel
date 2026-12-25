@@ -103,7 +103,7 @@ new model line needs a change to the pattern in the script.
 
 `prompt-targets.json` records, for each prompt written for a model guide, the
 model version its text is for. `scripts/lib/prompt-target.sh` is its one reader; the
-launchers that use it are in
+launchers that use it and the off switch `PROMPT_TARGET_OK=1` are in
 [docs/launchers.md](../../docs/launchers.md#prompt-targets).
 
 | Field | Meaning |
