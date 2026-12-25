@@ -37,6 +37,7 @@ DAY=2026-10-07
 STUB="$TMP/stub"; mkdir -p "$STUB"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/backfill-noop"; chmod +x "$STUB/backfill-noop"
 export FAILURE_REVIEW_BACKFILL="$STUB/backfill-noop"
+export FAILURE_REVIEW_SLOW_TESTS="$STUB/backfill-noop"
 export WORKER_SESSION_DIGEST_STATE_DIR="$TMP/never-digest-state"
 cat >"$STUB/jira" <<'EOF'
 #!/usr/bin/env bash
