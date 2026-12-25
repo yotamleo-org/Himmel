@@ -13,9 +13,21 @@ for _arg in "$@"; do
   esac
 done
 
+TEMPLATE_CLAUDE_BLOB=1f6f2b22ee7ac91998b27e26a446fb6d09ee3b90
+seed_template_base() {
+  [ -f _CLAUDE.md ] && [ ! -f .vault-template.base/_CLAUDE.md ] || return 0
+  if [ "$(git hash-object --no-filters _CLAUDE.md 2>/dev/null)" != "$TEMPLATE_CLAUDE_BLOB" ]; then
+    echo "[0/6] _CLAUDE.md differs from the template's: no merge base recorded, so an upgrade keeps your text."
+    return 0
+  fi
+  mkdir -p .vault-template.base
+  cp _CLAUDE.md .vault-template.base/_CLAUDE.md
+}
+
 if git rev-parse --show-toplevel >/dev/null 2>&1; then
   REPO_ROOT="$(git rev-parse --show-toplevel)"
   cd "$REPO_ROOT"
+  git rev-parse -q --verify HEAD >/dev/null 2>&1 || seed_template_base
   if [ -n "$(git remote)" ]; then
     :
   elif [ ! -f "$REPO_ROOT/.single-writer" ]; then
@@ -26,6 +38,7 @@ else
   REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   cd "$REPO_ROOT"
   git init -b main >/dev/null 2>&1 || { git init >/dev/null 2>&1 && git symbolic-ref HEAD refs/heads/main; }
+  seed_template_base
   git add .gitignore 2>/dev/null || true
   for _p in .env.example .gitattributes .pre-commit-config.yaml .vault-template.json \
             README.md _CLAUDE.md CLAUDE.md AGENTS.md index.md log.md scripts marketplace docs _Templates \
