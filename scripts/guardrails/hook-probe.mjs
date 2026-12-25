@@ -147,7 +147,7 @@ export function classify(result) {
 const LAUNCHERS = new Set(['run-hook-with-bash.js', 'run-node.sh']);
 function singleLabel(command) {
   const names = String(command).match(/[A-Za-z0-9_.-]+\.(?:sh|mjs|js|ts)/g) || [];
-  return names.find((n) => !LAUNCHERS.has(n)) || labelFor(command);
+  return (!/\s--each\s/.test(command) && names.find((n) => !LAUNCHERS.has(n))) || labelFor(command);
 }
 
 export function classifyMember(result, mustRun) {
