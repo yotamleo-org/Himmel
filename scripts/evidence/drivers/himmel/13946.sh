@@ -174,5 +174,26 @@ while IFS= read -r _; do ran=$((ran + 1)); done < "$work/qr.ran"
 echo "-- quiet-run: trees left and exit, green command $g1, red one $r1, commands run $ran"
 [ "$g1:$r1:$ran" = 0-rc0:1-rc1:2 ] || bad="$bad quiet-run-$g1:$r1:$ran"
 
+rc=0
+out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" HIMMEL_TEST_FIXTURE=1 \
+    bash "$work/kit/scripts/quiet-run.sh" --max-bytes 900 row -- sh -c 'i=0; while [ "$i" -lt 60 ]; do echo "FAIL line $i padding padding padding"; i=$((i + 1)); done; exit 1' 2>&1) || rc=$?
+bytes=$(printf '%s' "$out" | LC_ALL=C wc -c)
+kept=no
+case "$out" in *"stays: the run was red"*) kept=yes ;; esac
+echo "-- quiet-run cut to 900 bytes, the kept tree line included: exit $rc, line $kept, within the cap $([ "$bytes" -le 900 ] && echo yes || echo no)"
+[ "$rc:$kept" = 1:yes ] && [ "$bytes" -le 900 ] || bad="$bad cap-$rc-$kept-$((bytes))"
+
+mkdir -p "$work/repo/scripts" || fail "no suite folder"
+printf '#!/bin/sh\nexit 0\n' > "$work/repo/scripts/test-row.sh" || fail "no suite to list"
+{ g add scripts && g commit -q -m suite; } || fail "cannot add the suite"
+rc=0
+out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" TMPDIR="$work" \
+    GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" HIMMEL_TEST_FIXTURE=1 HIMMEL_SUITES_LOCAL=1 \
+    bash "$work/kit/scripts/cr/impacted-suites.sh" --check HEAD~1..HEAD 2>&1 < /dev/null) || rc=$?
+left=0
+for d in "$u/himmel_tmp"/impacted-suites.*; do [ ! -e "$d" ] || left=$((left + 1)); done
+echo "-- suite list --check with a verdict missing: exit $rc, work folders left $left"
+[ "$rc:$left" = 1:0 ] || bad="$bad check-$rc-left-$left"
+
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"

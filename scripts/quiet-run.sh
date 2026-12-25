@@ -326,6 +326,9 @@ if [ "$QR_UNCUT" -eq 1 ]; then
     exit "$RC"
 fi
 QR_BUDGET=$(( QR_MAX_BYTES - $(printf %s "$QR_ERR_LINE" | LC_ALL=C wc -c) - 2 ))
+if command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$QR_RUN_TMP"; then
+    QR_BUDGET=$(( QR_BUDGET - $(printf 'own-tree: %s stays: the run was red\n' "$QR_RUN_TMP" | LC_ALL=C wc -c) ))
+fi
 if [ "$QR_BUDGET" -gt 0 ]; then
     QR_EXCERPT="$QR_RUN_TMP/excerpt"
     {

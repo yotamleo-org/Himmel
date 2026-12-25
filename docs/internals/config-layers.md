@@ -460,7 +460,8 @@ direct child of its temp root and no process works in it or holds a file there
 open; `*.log` files and
 `evidence/` are copied to `tree-logs/` first, and so are the `evidence/` and
 `tree-logs/` of a run folder kept inside it. Otherwise the tree stays, with one
-line on stderr that says why.
+line on stderr that says why. The suite list's work folder holds only lists and
+copies, so it is removed however the command ends.
 
 Two keys an operator may have in `.env` are never read from it:
 

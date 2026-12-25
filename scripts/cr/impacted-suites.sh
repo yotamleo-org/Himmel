@@ -518,7 +518,6 @@ fast_local_gate_mode=0
 fl_gate_source=""
 fl_gate_mismatch=0
 fl_gate_emitted=0
-fl_end=0
 fl_state_dir=""
 fl_lock_dir=""
 n_args=$#
@@ -854,7 +853,7 @@ else
     own_tree_done() { rm -rf -- "$1"; }
 fi
 work=$(cd "$work" && pwd -P) || exit 2
-if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'own_tree_done "$work" $? "${work%/*}"' EXIT; fi
+if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT; fi
 pats="$work/patterns"
 lits="$work/literals"
 found="$work/found"
@@ -2454,14 +2453,14 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    trap 'fl_end=$?; fl_head_lock_release; own_tree_done "$work" "$fl_end" "${work%/*}"' EXIT
+    trap 'fl_head_lock_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
     rc=0
     fl_head_lock_acquire || rc=$?
     if [ "$rc" -ne 0 ]; then
-        trap 'own_tree_done "$work" $? "${work%/*}"' EXIT
+        trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM
         return "$rc"
     fi
@@ -2470,7 +2469,7 @@ fl_mutex_acquire() {
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fl_head_lock_release
-        trap 'own_tree_done "$work" $? "${work%/*}"' EXIT
+        trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM
     fi
     return "$rc"
@@ -2939,7 +2938,7 @@ fl_cleanup() {
     fi
     fl_mutex_release
     fl_lock_telemetry
-    own_tree_done "$work" "$end_rc" "${work%/*}"
+    own_tree_done "$work" 0 "${work%/*}"
 }
 
 fl_process_running() {
