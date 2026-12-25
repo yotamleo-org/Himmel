@@ -2,7 +2,7 @@
 // render, no republish); the page draws the kanban by version and theme, the release panels and the drift trend, the
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -2240,4 +2240,92 @@ test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api
   const r = await serveBoard(home, { JIRA_PROJECT_KEY: "ZED" })();
   expect(r.state).toBe("ok");
   expect(r.tickets.map((t: { id: string; project: string }) => [t.id, t.project])).toEqual([["ZED-1", "ZED"]]);
+});
+
+function acmeAndZed() {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-pair-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const home = join(d, "home"), root = join(home, ".himmel", "state", "jira-mirror");
+  for (const key of ["ACME", "ZED"]) {
+    mkdirSync(join(root, key), { recursive: true });
+    writeFileSync(join(root, key, `${key}-1.md`), issueOf(key, 1, ["v1.1.2"], `${key} work`));
+    writeFileSync(join(root, `${key}.versions.tsv`), "v1.1.2\tfalse\t\n");
+  }
+  const read = async (query = "") => {
+    const srv = startServer({ onIdle: () => {}, port: 0, token: TOKEN, legsScript: join(home, "no-workers.sh"),
+      env: { PATH: process.env.PATH, HOME: home, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000" } });
+    cleanups.push(() => srv.stop());
+    return (await fetch(`http://127.0.0.1:${srv.port}/api/roadmap${query}`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+  };
+  return { root, read };
+}
+const appSrc = () => readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+
+test("8964: the Project filter is a project name, so it means the same project on the No version tab", async () => {
+  const m = acmeAndZed();
+  writeFileSync(join(m.root, "ZED", "ZED-2.md"), issueOf("ZED", 2, [], "zed unversioned"));
+  const r = await m.read(), nv = await m.read("?nv=1");
+  const version = renderBoard(r, { v: "all", project: "ZED" }, {});
+  expect(version).toContain("<b>ZED-1</b>");
+  expect(version).not.toContain("<b>ACME-1</b>");
+  const noVersion = renderBoard(r, { tab: "nv", project: "ZED", nv }, {});
+  expect(noVersion).toContain("<b>ZED-2</b>");
+  expect(noVersion).toContain('<option value="ZED" selected>');
+  expect(renderBoard(r, { tab: "nv", project: "ACME", nv }, {})).toContain('<option value="ACME" selected>');
+  expect(appSrc()).toContain('f === "project" ? e.target.value : Number(e.target.value)');
+});
+
+test("8986 and 8850: the sync and librarian lists follow the Project filter, and a narrowed empty list says so", async () => {
+  const r = await acmeAndZed().read();
+  r.sync = [{ k: 1, id: "ACME-1", marker: "READY", why: "w", argv: ["transition", "ACME-1", "In Review"] }];
+  const tidyOf = (project: string | null) => renderBoard(r, { tab: "tidy", project }, {});
+  const lib = (html: string) => html.slice(html.indexOf('id="rm-librarian"'));
+  expect(lib(tidyOf(null))).toContain("ACME-1");
+  const zed = tidyOf("ZED");
+  expect(lib(zed)).toContain("ZED-1");
+  expect(zed).not.toContain("ACME-1");
+  expect(zed).toContain("project ZED");
+  expect(zed).toContain("No sync ops for this filter");
+  expect(zed).not.toContain("Jira already matches");
+  r.sync = [];
+  expect(tidyOf("ZED")).toContain("Jira already matches the workers");
+});
+
+test("8850: a Sector index past the list still draws the cards, and Chains and Tidy up offer no lane filter", async () => {
+  const r = await acmeAndZed().read();
+  expect(renderBoard(r, { v: "all", theme: 99 }, {})).toContain("<b>ZED-1</b>");
+  for (const tab of ["chains", "tidy"]) {
+    const html = renderBoard(r, { tab }, {});
+    for (const control of ["data-rm-filter", "data-rm-hide-done", "data-rm-chain"]) expect(html).not.toContain(control);
+  }
+});
+
+test("8850: a status write reads the Board's drift and chains again, not only the roadmap", () => {
+  const src = appSrc();
+  expect(src.slice(src.indexOf("async function writeRoadmap"), src.indexOf("const COLS_BY_ID"))).toContain("loadBoard()");
+});
+
+test("8954: a card offers a Sector that only an out-of-train ticket of its project uses", async () => {
+  const m = acmeAndZed();
+  writeFileSync(join(m.root, "ZED", "ZED-2.md"), issueOf("ZED", 2, ["v9.9.9"], "out of train").replace("labels:", 'sector: "Intake"\nlabels:'));
+  const r = await m.read();
+  expect(r.tickets.map((t: { id: string }) => t.id)).not.toContain("ZED-2");
+  const html = renderBoard(r, { v: "all", writes: true }, {});
+  expect(/aria-label="Sector of ZED-1">([\s\S]*?)<\/select>/.exec(html)![1]).toContain("Intake");
+});
+
+test("8955: himmelctl ui passes each --project on to the server, and refuses it with --service", () => {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-ctl-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const out = join(d, "argv");
+  writeFileSync(join(d, "bun"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGV_OUT"\n', { mode: 0o755 });
+  const bin = resolve(import.meta.dir, "../../himmelctl/bin.js");
+  const ctl = (...args: string[]) => spawnSync("node", [bin, "ui", "--allow-agent-session", ...args], { encoding: "utf8",
+    env: { ...process.env, HOME: d, PATH: `${d}:${process.env.PATH}`, ARGV_OUT: out } });
+  const run = ctl("--project", "ACME", "--project", "ZED");
+  expect(run.status).toBe(0);
+  expect(readFileSync(out, "utf8")).toContain("--project\nACME\n--project\nZED\n");
+  const service = ctl("--service", "status", "--project", "ZED");
+  expect(service.status).toBe(2);
+  expect(service.stderr).toContain("--project does not apply to --service");
 });
