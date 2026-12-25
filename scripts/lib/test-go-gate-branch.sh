@@ -135,9 +135,11 @@ old_listing() {
 }
 listing_calls() (
     : > "$tmp/calls"
+    # shellcheck disable=SC2329
     awk() { echo awk >> "$tmp/calls"; command awk "$@"; }
+    # shellcheck disable=SC2329
     grep() { echo grep >> "$tmp/calls"; command grep "$@"; }
-    go_branch_records "$1" > "$tmp/listed"
+    go_branch_records "$1" > "$tmp/listed" || exit 1
     wc -l < "$tmp/calls"
 )
 many() {
@@ -198,6 +200,7 @@ if [ "$(id -u)" != 0 ]; then
     chmod 700 "$tmp/two/q0"
 fi
 gone_after_search() (
+    # shellcheck disable=SC2329
     grep() {
         local r=0
         command grep "$@" || r=$?
@@ -208,6 +211,7 @@ gone_after_search() (
 )
 refuses gone_after_search
 gone_after_count() (
+    # shellcheck disable=SC2329
     awk() { rm -f "$tmp/two/q1/j.md"; command awk "$@"; }
     go_branch_records "$tmp/two"
 )
