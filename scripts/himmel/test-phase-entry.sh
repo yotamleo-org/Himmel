@@ -445,6 +445,12 @@ out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 9 2>/dev/n
 out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse shell-chain 9 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
 
 install_fake
+run allow PreToolUse
+check "the chain before a call is told its time" "$(grep -cE -- '--left-ms [0-9]+$' "$ARGS")" "1"
+run allow PostToolUse
+check "an entry after a call is told no time" "$(grep -c -- '--report ' "$ARGS") $(grep -c -- '--left-ms' "$ARGS")" "1 0"
+
+install_fake
 export PROBE="$tmp/probe.sh" PROBED="$tmp/probed"
 # shellcheck disable=SC2016
 printf '%s\n' 'echo "$PATH"; command -v bash; echo "$BASH_VERSION"' > "$PROBE"

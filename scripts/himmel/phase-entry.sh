@@ -354,7 +354,7 @@ check_path=$(node_path) || fall_back no-node -
 left=$((share - SECONDS))
 [ "$left" -gt 0 ] || fall_back time -
 left_ms=''
-! single || [ -z "$listed" ] || left_ms=$((left * 1000))
+! pinned || left_ms=$((left * 1000))
 start "$((left - 1)).5" ask
 finish
 status=-
