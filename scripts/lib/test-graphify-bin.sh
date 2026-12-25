@@ -95,7 +95,7 @@ assert "hint installs graphifyy[ollama] from the fork at a 40-hex commit sha, si
 fork_ref="$(env -u GRAPHIFY_FORK_REF bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_fork_ref')"
 assert "hint installs the resolver's own fork commit" grep -qF "yotamleo-org/graphify@$fork_ref'" <<<"$hint"
 assert "default fork ref is the fork build hand-rebased on upstream 0.9.131 with the mcp below-3 bound" \
-  test "$fork_ref" = "2ab0fe7d8df6a9825f077b8b7d43302ca935580c"
+  test "$fork_ref" = "194e1d01b70c783df2197461aa1a8d3ac0106148"
 assert "default version is the fork stamp 0.9.131+himmel.2" \
   test "$(env -u GRAPHIFY_VERSION bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_version')" = "0.9.131+himmel.2"
 assert "upstreams.json graphify synced_base is 0.9.131" \

@@ -5,7 +5,7 @@
 # `uv tool install --with 'mcp>=1.30.0,<3' 'graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>'`.
 
 _graphify_version() { printf '%s\n' "${GRAPHIFY_VERSION:-0.9.131+himmel.2}"; }
-_graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-2ab0fe7d8df6a9825f077b8b7d43302ca935580c}"; }
+_graphify_fork_ref() { printf '%s\n' "${GRAPHIFY_FORK_REF:-194e1d01b70c783df2197461aa1a8d3ac0106148}"; }
 _graphify_pypi_name() { printf '%s\n' "graphifyy"; }
 # `graphifyy[ollama] @ git+https://github.com/yotamleo-org/graphify@<sha>`. With
 _graphify_spec() {
