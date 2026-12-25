@@ -289,7 +289,7 @@ while IFS= read -r batch; do
     first=0
 done <<< "${batches// /,}"
 [ "$first" = 0 ] || jira_rows "$jql"
-awk -F'\t' '!seen[$1]++' "$snap/jira.all" > "$snap/jira.tsv" || unknown jira
+awk -F'\t' '!($1 in row) { order[++n] = $1 } { row[$1] = $0 } END { for (i = 1; i <= n; i++) print row[order[i]] }' "$snap/jira.all" > "$snap/jira.tsv" || unknown jira
 [ -z "$SNAP_OUT" ] || SNAP_OK=1
 
 ladder=$(awk -F'\t' '$3 == "In Progress" || $3 == "In Review" || $3 == "IN CI" { print $1 }' "$snap/jira.tsv" | sort -u)
