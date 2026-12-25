@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A message to somebody whose name only ends in the letters of "chief" is no report, so the idle worker gets its reminder; a message to the chief still counts.
-# not-shown: The rows for a command that only names the append script and for two reports in one command; the test file holds them.
+# verify: fix
+# not-shown: The rows for a command that only names the append script and for two reports in one command; the test file holds them (https://github.com/yotamleo-org/Himmel).
 # mutate: scripts/hooks/guard-worker-cache-ttl.sh::elif .name == "SendMessage" and
 set -uo pipefail
 
