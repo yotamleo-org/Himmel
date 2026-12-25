@@ -1,20 +1,16 @@
 #!/bin/bash
-# chief-restart v1: stop the operator's running chief session and re-arm it from its handover doc.
+# chief-restart v2: send the operator's registered T3 chief thread a message to reload its handover doc. It stops
+# nothing and starts no session.
 # Run by the afk-sudo helper as the OPERATOR USER (never root) after a Telegram approval, from the root-owned copy in
 # /usr/local/libexec/himmel/ops/.
 #
 #   chief-restart.sh [--check] --id ID --operator-user U --session S --chief NAME --doc DOC --repo REPO
 #
-# A chief cannot restart itself: when --session equals --chief the op fails with "self-restart" and touches nothing
-# (the helper refuses it first; this is the second guard). The running chief is the process of this user named claude whose argv
-# holds -n NAME or --name NAME; it gets SIGTERM, and SIGKILL after 15 s. Its queue lock is then stale (owner dead), so
-# the re-armed session takes it over when it acquires the lock. The re-arm is
-# `bash REPO/scripts/handover/arm-resume.sh --handover DOC --force --time <now+2 min>`.
-# Not idempotent by nature (a restart acts every time); --check reports result=would-change and acts on nothing.
+# A request whose session equals --chief or the chief's thread id fails with "self-restart" and sends nothing.
+# A settled thread is not revived (t3-send.sh --refuse-settled). --check reports result=would-change and sends nothing.
+# A failure says "nothing sent" or "may have been sent, look at the thread before you repeat".
 # Last stdout line: op=chief-restart id=ID result=changed|would-change|bad-param|failed [name=P] detail=...
 # Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_REARM_CMD (a program called as `CMD DOC REPO` instead of arm-resume.sh) is honoured only when
-# HIMMEL_OPS_ROOT is set, which the helper passes to an op only under its own test seam.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -50,59 +46,39 @@ done
 case "$doc" in *"/../"* | *"/./"* | *"//"*) bad doc "no .. . or // segments" ;; esac
 case "$repo/" in *"/../"* | *"/./"* | *"//"*) bad repo "no .. . or // segments" ;; esac
 
-if [ -n "$session" ] && [ "$session" = "$chief" ]; then
-    die "self-restart refused: the session $chief cannot restart itself; ask another session or the operator"
-fi
+self_refused() { die "self-restart refused: the session $session is the chief's own; ask another session or the operator"; }
+[ "$session" != "$chief" ] || self_refused
 [ -f "$doc" ] || die "no handover doc at $doc"
-if [ -z "${HIMMEL_OPS_ROOT:-}" ]; then
-    [ -f "$repo/scripts/handover/arm-resume.sh" ] || die "no arm-resume.sh under $repo"
-fi
+[ -f "$repo/scripts/t3/chief-thread.sh" ] || die "no chief-thread.sh under $repo"
+[ -f "$repo/scripts/t3/t3-send.sh" ] || die "no t3-send.sh under $repo"
 
-find_pids() {
-    local d pid prev arg
-    for d in /proc/[0-9]*; do
-        pid=${d#/proc/}
-        [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ] && continue
-        [ -O "$d" ] || continue
-        [ "$(cat "$d/comm" 2>/dev/null)" = claude ] || continue
-        prev=''
-        while IFS= read -r -d '' arg; do
-            if { [ "$prev" = -n ] || [ "$prev" = --name ]; } && [ "$arg" = "$chief" ]; then echo "$pid"; break; fi
-            prev=$arg
-        done < "$d/cmdline" 2>/dev/null
-    done
-}
-alive_pid() {
-    local st
-    st=$(sed -n 's/^[0-9]* (.*) \(.\) .*/\1/p' "/proc/$1/stat" 2>/dev/null)
-    [ -n "$st" ] && [ "$st" != Z ]
-}
-pids=$(find_pids)
-n=$(printf '%s' "$pids" | grep -c .)
+[ -n "${HIMMEL_OPS_ROOT:-}" ] && [ -n "${HIMMEL_OPS_CP_STATE_DIR:-}" ] && export CP_STATE_DIR="$HIMMEL_OPS_CP_STATE_DIR"
+found=$(bash "$repo/scripts/t3/chief-thread.sh" --name "$chief" --with-doc 2>/dev/null) \
+    || die "nothing sent: no active T3 chief registered as $chief in chief-target.json; register the chief thread first"
+IFS=$'\t' read -r thread registered <<< "$found"
+[[ $thread =~ ^[A-Za-z0-9%:._-]{1,512}$ ]] || die "nothing sent: the registered thread id for $chief is not a plain id"
+[ "$session" != "$thread" ] || self_refused
 
-when=$(date -d '+2 minutes' +%H:%M) || die "cannot compute the re-arm time" # gnu-ok: Linux only
 if [ $check -eq 1 ]; then
-    say would-change "will stop $n running session(s) named $chief and re-arm from $doc at $when"
+    note=''
+    registered=$(printf '%s' "$registered" | tr -cd 'A-Za-z0-9._/-' | cut -c1-200)
+    [ "$registered" = "$doc" ] || note="; the registered doc is ${registered:-empty}, not this one"
+    say would-change "will send a message to thread $thread of $chief to reload $doc; nothing is stopped$note"
     exit 0
 fi
 
-for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-left=75
-while [ $left -gt 0 ]; do
-    alive=''
-    for p in $pids; do alive_pid "$p" && alive="$alive $p"; done
-    [ -n "$alive" ] || break
-    sleep 0.2
-    left=$((left - 1))
-done
-for p in $alive; do kill -KILL "$p" 2>/dev/null; done
-sleep 0.2
-for p in $pids; do alive_pid "$p" && die "session $chief (pid $p) did not stop"; done
-
-if [ -n "${HIMMEL_OPS_ROOT:-}" ] && [ -n "${HIMMEL_OPS_REARM_CMD:-}" ]; then
-    "$HIMMEL_OPS_REARM_CMD" "$doc" "$repo" >/dev/null 2>&1 || die "the re-arm failed"
-else
-    out=$(bash "$repo/scripts/handover/arm-resume.sh" --handover "$doc" --force --time "$when" 2>&1) \
-        || die "arm-resume.sh failed: $(printf '%s' "$out" | tail -n 1 | cut -c1-200)"
-fi
-say changed "stopped $n session(s) named $chief and re-armed from $doc at $when; the stale queue lock passes to the re-armed session"
+msg=$(mktemp "${TMPDIR:-/tmp}/chief-restart.XXXXXX") || die "nothing sent: cannot create a message file"
+trap 'rm -f "$msg"' EXIT
+printf 'Operator restart (request %s): reload your handover doc %s and continue from it.\n' "$id" "$doc" > "$msg" \
+    || die "nothing sent: cannot write the message file"
+out=$(bash "$repo/scripts/t3/t3-send.sh" --refuse-settled "$thread" "$msg" 2>&1)
+rc=$?
+case $'\n'$out in
+    *$'\n'"sent $thread "*) say changed "sent a message to thread $thread of $chief to reload $doc; nothing was stopped"; exit 0 ;;
+esac
+[ "$rc" -ne 6 ] || die "nothing sent: thread $thread of $chief is settled; unsettle it in T3 Code, or open a new thread and register it as chief"
+case $out in
+    *'WRITE_STATE: unknown'* | *'ALREADY_SENT '*) rc=124 ;;
+esac
+[ "$rc" -lt 124 ] || die "may have been sent, look at the thread before you repeat: thread $thread of $chief"
+die "nothing sent to thread $thread of $chief: $(printf '%s' "$out" | tail -n 1 | cut -c1-200)"

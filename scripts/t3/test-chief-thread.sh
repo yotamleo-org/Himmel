@@ -26,6 +26,7 @@ run() { out="$(bash "$CT" "$@" 2>/dev/null)"; rc=$?; }
 run --name chief-b;           check "a name finds its thread" "$rc $out" "0 thr-b"
 run --doc /d/a.md;            check "a doc finds its thread" "$rc $out" "0 thr-a"
 run;                          check "no flag keeps the one primary chief" "$rc $out" "0 thr-a"
+run --name chief-b --with-doc; check "--with-doc adds the registered doc" "$rc $out" "0 thr-b$(printf '\t')/d/b.md"
 run --name chief-old;         check "a retired chief is not matched" "$rc" "3"
 run --name chief-native;      check "a native chief has no thread to name" "$rc" "3"
 run --name nobody;            check "an unknown name is no match" "$rc" "3"
