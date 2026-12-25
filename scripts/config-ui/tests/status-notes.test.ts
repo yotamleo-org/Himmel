@@ -132,6 +132,8 @@ test("pending questions deliver asks already received and keep them if a retry f
   const got = await loadNeeds("token", (x: unknown) => seenPartial.push(x));
   expect(seenPartial).toEqual([partial]);
   expect(got).toEqual(partial);
+  answer(async () => Response.json(partial));
+  await expect(loadNeeds("token", () => { throw new Error("callback boom"); })).rejects.toThrow("callback boom");
 });
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);

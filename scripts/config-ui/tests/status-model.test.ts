@@ -341,11 +341,13 @@ test("the page of one ticket works for any version", () => {
   expect(ticketMore(f, "PROJ-8")).toBeNull();
 });
 
-test("a new push on GitHub drops a signed GO for the old database head", () => {
-  const base = db({ prs: [dbPr(7, "PROJ-1", { head: OLD })], signed: [{ pr: 7, head: OLD }] });
+test("a new push drops a signed GO whether GitHub or the database saw it first", () => {
+  const oldDb = db({ prs: [dbPr(7, "PROJ-1", { head: OLD })], signed: [{ pr: 7, head: OLD }] });
+  const newDb = db({ prs: [dbPr(7, "PROJ-1", { head: HEAD })], signed: [{ pr: 7, head: OLD }] });
   const gh = (head: string) => new Map([[7, { ci: "green" as const, conflict: false, branch: "feat/proj-1-x", title: "x", bot: false, head }]]);
-  expect(find(world([{ k: 1 }], { db: base, github: gh(HEAD) }), "PROJ-1").step).toBe("go/green");
-  expect(find(world([{ k: 1 }], { db: base, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
+  expect(find(world([{ k: 1 }], { db: oldDb, github: gh(HEAD) }), "PROJ-1").step).toBe("go/green");
+  expect(find(world([{ k: 1 }], { db: newDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/green");
+  expect(find(world([{ k: 1 }], { db: oldDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
 });
 
 test("reaching the review-round limit shows built/limit even while a build session is still active", () => {

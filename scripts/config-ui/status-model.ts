@@ -141,7 +141,7 @@ function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : inQueue ? "go/queue" : word === "none" ? "review/open" : "checks/unknown";
     const ticket = [p.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
     const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
-    const head = live?.head || p.head, go = mine && !!head && signed.has(`${p.number}@${head}`);
+    const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const step: StepId = !REPLACEABLE.has(seen) || inQueue ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
     return {
       repo: p.repo, number: p.number, draft: p.draft, step, ci: word, ...(inQueue && step !== "go/queue" ? { note: "Also in the merge queue" } : {}),

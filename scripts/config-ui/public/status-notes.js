@@ -38,18 +38,19 @@ const validNeeds = (v) => !!v && [v.asks, v.notReady, v.notes].every(Array.isArr
 
 export async function loadNeeds(token, onPartial) {
   let good = null;
-  try {
-    for (let i = 0; ; i++) {
+  for (let i = 0; ; i++) {
+    let got;
+    try {
       const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
       if (!r.ok) break;
-      const got = await r.json();
-      if (!validNeeds(got)) break;
-      good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
-      if (!asking(good) || i === TRIES) break;
-      onPartial?.(good);
-      await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
-    }
-  } catch (_) {}
+      got = await r.json();
+    } catch (_) { break; }
+    if (!validNeeds(got)) break;
+    good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
+    if (!asking(good) || i === TRIES) break;
+    onPartial?.(good);
+    await new Promise((done) => setTimeout(done, AGAIN_MS)); // t13b-ok: at most TRIES waits of one read
+  }
   return good ?? unreadNeeds();
 }
 
