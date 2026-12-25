@@ -301,6 +301,7 @@ echo "Test 21: move() on two names of one file drops the inbox name and keeps th
 V="$TMP/v21"; mkdir -p "$V/_evidence"
 printf 'payload\n' > "$V/half.md"
 ln "$V/half.md" "$V/_evidence/half.md"
+assert "the link pair exists" "yes" "$([ "$V/half.md" -ef "$V/_evidence/half.md" ] && echo yes || echo no)"
 assert "interrupted link pair is finished" "None" "$(run_move "$V/half.md" "$V/_evidence/half.md")"
 assert "inbox name gone" "no" "$([ -e "$V/half.md" ] && echo yes || echo no)"
 assert "evidence copy keeps its content" "payload" "$(cat "$V/_evidence/half.md")"
@@ -311,7 +312,8 @@ echo "Test 22: move() never unlinks the clip behind a symlink at the destination
 V="$TMP/v22"; mkdir -p "$V/_evidence"
 printf 'realdata\n' > "$V/s.md"
 ln -s "$V/s.md" "$V/_evidence/s.md"
-assert "ln -s runs" "0" "$?"
+ln_rc=$?
+case "${OSTYPE:-}" in msys*|cygwin*) ;; *) assert "ln -s runs" "0" "$ln_rc" ;; esac
 if [ -L "$V/_evidence/s.md" ]; then
     assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
     assert "the real file is kept" "realdata" "$(cat "$V/s.md")"
