@@ -37,7 +37,7 @@
 ^scripts/hooks/test-block-jira-compound-write\.sh$	/tmp/(a\.md|c\.md|s|t)	command-string fixtures piped to the hook classifier
 ^scripts/hooks/test-block-primary-git-writes\.sh$	/tmp/acme-3(407|565)-outside-cfg|git archive read into /tmp is not a write	hook classifier test strings and section heading exercising outside-repo /tmp cases
 ^scripts/hooks/test-block-terminal-write-fence\.sh$	mktemp -d /tmp/acme-2526-fence-tmpmain\.XXXXXX	deliberately places a fixture repo inside /tmp to assert the /tmp root itself
-^scripts/hooks/fixtures/block-write-into-main-checkout-forms\.sh$	/tmp/acme-4213-|/tmp archive relief excludes a primary under /tmp|/tmp symlink into the primary	hook classifier test strings and section headings exercising /tmp exemptions
+^scripts/hooks/fixtures/block-write-into-main-checkout-forms\.sh$	/tmp/acme-4213-|_subst_row "\$1, cwd /tmp"|/tmp archive relief excludes a primary under /tmp|/tmp symlink into the primary	hook classifier test strings and section headings exercising /tmp exemptions
 ^scripts/hooks/test-block-write-into-main-checkout-wrappers\.sh$	/tmp/acme-(4329-f|9913\.bundle)	hook classifier test strings exercising wrapper and git-bundle /tmp cases
 ^scripts/hooks/test-crlf-boundary\.sh$	cat > /tmp/acme-2525-hd-out	command-string fixture piped to the hook classifier
 ^scripts/hooks/test-detect-dirty-primary\.sh$	echo "== row \(codex-6 CR round 3\): .*TMPDIR:-/tmp	test section heading describing the atomic-rename invariant
