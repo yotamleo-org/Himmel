@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: go.sh --trust-reviewed refuses a real GO recorded below the strong judge class when it is a first judge or its delta from the judged head touches a trust path, and still writes the same delta on a strong-class GO, a Fable first judge, and a Sonnet delta resting on another judge's strong GO, so a trust-class delta judge cannot run on Sonnet unnoticed.
 # not-shown: a live Sonnet judge dispatch; the fixture writes the signed verdicts a judge's write-verdict.sh would
-# mutate: scripts/handover/chief-kit/go.sh:677
+# mutate: scripts/handover/chief-kit/go.sh::if [ "$DELTA_OK" -ne 1 ]; then::+2
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
