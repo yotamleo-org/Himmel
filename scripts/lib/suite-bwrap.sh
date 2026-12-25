@@ -248,6 +248,23 @@ _sb_node_modules() {
   find "$1" -maxdepth 4 -name .git -prune -o -name node_modules -type d -prune -print 2>/dev/null | LC_ALL=C sort
 }
 
+_sb_user_owned_root_args() {
+  local _e _h
+  _h=$(_sb_sysdir home)
+  _SB_ROOT_ARGS=(--ro-bind / /)
+  for _e in "$_h" "$_h"/* "$_h"/.[!.]* "$_h"/..?*; do [ ! -L "$_e" ] || return 0; done
+  _SB_ROOT_ARGS=()
+  for _e in /* /.[!.]* /..?*; do
+    if [ -L "$_e" ]; then _SB_ROOT_ARGS+=(--symlink "$(readlink "$_e")" "$_e"); continue; fi
+    case "$_e" in "$_h"|/dev|/proc|/run|"$(_sb_sysdir tmp)") continue ;; esac
+    [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
+  done
+  _SB_ROOT_ARGS+=(--dir "$_h")
+  for _e in "$_h"/* "$_h"/.[!.]* "$_h"/..?*; do
+    [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
+  done
+}
+
 _sandbox_setup() {
   local _root="$1" _suite="$2" _tmp="$3" _home_rw="$4"
   local _d _r _common _primary _path _repo_env="" _prim_env="" _nm _sub _hit _hv
@@ -259,7 +276,8 @@ _sandbox_setup() {
   _sbx_head=("$_sb_bin" --die-with-parent --unshare-pid)
   if _sb_net_host_reason "$_suite" >/dev/null; then _hit=1; else _hit=0; fi
   [ "$_hit" -eq 1 ] || _sbx_head+=(--unshare-net)
-  _sbx_head+=(--ro-bind / / --dev /dev --proc /proc
+  _sb_user_owned_root_args
+  _sbx_head+=("${_SB_ROOT_ARGS[@]}" --dev /dev --proc /proc
     --new-session
     --tmpfs "$(_sb_sysdir tmp)" --tmpfs /run --ro-bind-data 3 "$(_sb_marker_path)")
   _sbx_base=() _sbx_mask=()
@@ -364,7 +382,9 @@ _sandbox_setup() {
   [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
   if [ -n "$_home_rw" ]; then _sbx+=(--bind "$_home_rw" "$HOME"); else _sbx+=(--bind "$_tmp/.home" "$HOME"); fi
   _sbx+=("${_sbx_base[@]}" --bind "$_tmp" "$_tmp"
-    ${_sbx_mask[@]+"${_sbx_mask[@]}"} bash -c "$_SBX_REAP" sbx)
+    ${_sbx_mask[@]+"${_sbx_mask[@]}"})
+  _sbx+=(--remount-ro /)
+  _sbx+=(bash -c "$_SBX_REAP" sbx)
 }
 
 _suite_bwrap_build() {
@@ -392,7 +412,9 @@ suite_bwrap_argv() {
 
 suite_bwrap_prepare_tmp() {
   local _t=$1 _nm _sub
-  mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp" || return 1
+  for _sub in .home .pwhome .vartmp; do
+    [ ! -L "$_t/$_sub" ] && mkdir -p "$_t/$_sub" && chmod go-w "$_t/$_sub" || return 1
+  done
   while IFS= read -r _nm; do
     [ -n "$_nm" ] || continue
     for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount

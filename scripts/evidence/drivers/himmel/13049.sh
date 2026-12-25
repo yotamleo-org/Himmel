@@ -14,7 +14,8 @@ skill="$plugin/skills/add-model/SKILL.md"
 command -v node >/dev/null 2>&1 || { echo "setup: node is required" >&2; exit 2; }
 
 version=$(node -p 'require("./marketplace/plugins/himmel-ops/.claude-plugin/plugin.json").version || ""') || fail "plugin.json does not load"
-[ "$version" = 0.4.287 ] || fail "himmel-ops version is '$version', not 0.4.287"
+node -e 'const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(process.argv[1]); process.exit(v && (v[1] - 0 || v[2] - 4 || v[3] - 287) >= 0 ? 0 : 1)' "$version" \
+    || fail "himmel-ops version is '$version', not 0.4.287 or later"
 echo "1. himmel-ops $version"
 
 sandbox=$(mktemp -d "${TMPDIR:-.}/add-model-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox

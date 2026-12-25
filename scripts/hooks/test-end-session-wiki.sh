@@ -107,6 +107,20 @@ test_harness_fixture Codex codex-rollout.jsonl Stop 'Codex fixture reply.'
 test_harness_fixture Antigravity antigravity-steps.jsonl Stop 'Antigravity fixture reply.'
 
 SB="$(make_sandbox)"
+{ cat "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl"; printf '{"type":"response_item","payload":"made-up text"}\n%.0s' 1 2; } > "$SB/transcript.jsonl"
+PARSER_ERR="$(
+    . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+    parse_session_transcript "$SB/transcript.jsonl" 2>&1 >/dev/null
+)"
+if [ "$(grep -c '^session-transcript: Codex command extraction: jq: error' <<< "$PARSER_ERR")" -eq 1 ] &&
+    ! grep -Fq 'made-up text' <<< "$PARSER_ERR"; then
+    pass "Codex parser says once that a command could not be read, without the record's text"
+else
+    fail "Codex parser hid a failed command extraction, repeated it or printed the record: $PARSER_ERR"
+fi
+rm -rf "$SB"
+
+SB="$(make_sandbox)"
 cp "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl" "$SB/transcript.jsonl"
 run_hook "$SB" Stop >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"

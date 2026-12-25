@@ -65,8 +65,22 @@ and no chief tick. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
 entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the
-`roadmap-plan` search index when it reads stale. `arm` installs both entries.
-It takes `run`, `run-hourly`,
+`roadmap-plan` search index when it reads stale. A third entry runs every 15
+minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
+requests, VirtualBox machines with no owner and Google machines running 45
+minutes or more. It only reads, and it deletes, stops, merges and closes
+nothing. Each finding goes once to the live chief (`chief_first_alert`; until
+that function is in `scripts/lib/merge-block-alert.sh`, findings are logged and
+kept), again only when it changes or comes back. A check that cannot be read
+three times in a row is a finding of its own. The Google check needs
+`GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
+machine in use from a forgotten one, so it names every long-running machine with
+its age and labels. It also reads the CI runner project (`GCP_RUNNERS_PROJECT`,
+default `himmel-ci`, through `GCP_RUNNERS_SA`) as a check of its own. The
+red-main postmortem looks at no more than 3 commits of a red range.
+`arm` installs all three entries; a station armed before the
+third one needs `arm --force`.
+It takes `run`, `run-hourly`, `run-checks`,
 `arm [--every-min 1-59] [--doc PATH] [--force] [--dry-run]`, `status` and
 `disarm`. It replaced the station's one-day `himmel-state-soak-8523` timer.
 

@@ -101,6 +101,23 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
+if command -v flock >/dev/null 2>&1; then
+  rm -rf "${tmp:?}/pinned-fleet-slots"
+  fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
+  for i in $(seq 1 40); do
+    mkdir -p "$fleet_live_slots/live-$i"
+    printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
+    printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
+  done
+  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+  check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
+  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
+else
+  echo "SKIP - fleet isolation: fake live fleet row (fleet-manifest.sh needs util-linux flock, absent here)"
+fi
 if [ "${1:-}" = --fleet-rows-only ]; then
   [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
   echo "FAIL - fleet rows ($fails failure(s))"; exit 1
