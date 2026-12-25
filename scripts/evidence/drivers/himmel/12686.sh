@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A himmel marketplace entry in a project's shared settings file is listed once by list mode and named by the given-scopes scan on an unlisted project, projects remove leaves the file as it was, and another marketplace key lists nothing.
-# not-shown: the line projects remove would print for the entry, which this change does not add; a real claude binary, a repo with a git remote, and macOS
+# not-shown: the line projects remove would print for the entry, which this change does not add; a real claude binary (https://docs.claude.com/en/docs/claude-code/plugin-marketplaces), a repo with a git remote, and macOS
+# verify: fix
 # mutate: scripts/himmelctl/lib/install-engine.js::add('claude-plugins-pluginSet', 'marketplace', 'himmel'
 set -u
 
