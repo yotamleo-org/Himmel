@@ -1986,13 +1986,15 @@ memo_open() {
     [ "$check" -eq 0 ] && [ "$record" -eq 0 ] && [ "$selector_miss" -eq 0 ] && [ -z "$paths_file" ] || return 1
     [ "$plan" -eq 0 ] || [ "$shell_only" -eq 0 ] || return 1
     local lid ah gc key
+    gc=$(git for-each-ref --count=1 --format=x "${GIT_REPLACE_REF_BASE:-refs/replace/}") || return 1
+    [ -z "$gc" ] || return 1
     case "$mb$head_sha" in *[!0-9a-f]*) return 1 ;; esac
     [ "${#mb}" -eq "${#head_sha}" ] || return 1
     lid=$(lister_id 2>/dev/null) || return 1  # swallow-ok: a lister id that cannot be computed bypasses the memo and the selection runs uncached
     [ -n "$lid" ] || return 1
     ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failed hash bypasses the memo
     [ -n "$ah" ] || return 1
-    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\nnoreplace=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" "${GIT_NO_REPLACE_OBJECTS+1}" | git hash-object --stdin) || return 1
+    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" | git hash-object --stdin) || return 1
     gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1  # swallow-ok: rc checked, no git dir bypasses the memo
     case "$gc" in /*) ;; *) gc="$top/$gc" ;; esac
     memo_dir="$gc/impacted-memo"
