@@ -114,3 +114,14 @@ test("the Incoming queue's real-page proof is present and drives the mounted wid
   expect(e2e).toContain(".bd-incoming-row");
   expect(e2e).toContain("#fleet-sec-finished");
 });
+
+test("the Fleet page passes board.sections_error to SectionsStrip and draws it as plain text only", () => {
+  const fleet = readFileSync(join(SRC, "Fleet.tsx"), "utf8");
+  expect(fleet).toContain("<SectionsStrip sections={board.sections} error={board.sections_error} />");
+  const board = readFileSync(join(SRC, "Board.tsx"), "utf8");
+  const strip = board.slice(board.indexOf("export function SectionsStrip"), board.indexOf("export function IncomingQueue"));
+  expect(strip).toContain("error?: string");
+  expect(strip).toContain('className="bd-notes-err quiet"');
+  expect(strip).toContain('role="status"');
+  expect(strip).not.toMatch(/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/);
+});
