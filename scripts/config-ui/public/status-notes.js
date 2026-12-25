@@ -212,6 +212,10 @@ function stepCard(ask, owed) {
   card.dataset.ask = ask.id;
   if (owed.state === "failed") card.dataset.old = "1";
   card.append(make("h3", "", `${ask.no}. ${ask.text}`));
+  if (ask.todo.includes("``")) {
+    card.append(...uncopied(ask.todo.replaceAll("\u2424", "\n"), "This line is written with double backticks, so no part of it can be copied here. The whole line is in your own list."));
+    return card;
+  }
   ask.todo.split("`").forEach((words, i, all) => {
     if (i % 2) {
       const command = words.replaceAll("\u2424", "\n");

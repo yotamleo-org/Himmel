@@ -397,12 +397,12 @@ export function ticketList(model, ui, go, label, tickets, board) {
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
   if (board) {
     const { gone, top, list: parts } = groups(model, ui, go, board, rows, opts);
-    f.append(cap(label, tickets.length, ...top, right));
+    f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, ...top, right));
     if (gone.length) f.style.setProperty("--tk", widths(gone));
     f.append(listHead(gone), ...parts);
     return f;
   }
-  f.append(cap(label, tickets.length, right));
+  f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
   f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
