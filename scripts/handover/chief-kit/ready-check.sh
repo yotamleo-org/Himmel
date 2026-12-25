@@ -1584,9 +1584,17 @@ cov_ledger_keys() {
                   | any($cleanrows[]; .ln > $last and (.head as $ch | any($seen[]; hm($ch; .)))));
         def replaced($f): any($rows[]; .kind == "finding" and .branch == $pb and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head) and ._ln > $f._ln);
         ([$rows[] | select(.kind == "finding" and $pb != "" and .branch == $pb and (.head | type == "string") and inchain(.head) and (replaced(.) | not) and (handled(.) | not))] | length > 0) as $raised
-        | def at_head($f; $e): hm($e.head; $h)
+        | def minor: (.severity // "" | tostring | ascii_downcase | IN("sug", "nit"));
+        def first_of($f): [$rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head))][0];
+        def judged($f): any($rows[]; .kind == "judge-go" and .status == "ok" and .branch == $pb and (.head | type == "string") and inchain(.head) and ._ln > $f._ln);
+        def carried($f; $e): judged($f)
+            and ($e | minor)
+            and (first_of($f) | minor)
+            and (any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($f) and ._ln > $f._ln) | not);
+        def at_head($f; $e): hm($e.head; $h)
             or ($pb != "" and $f.branch == $pb
                 and ((inchain($e.head) and (any($rows[]; .kind == "finding" and .branch == $pb and (.head | type == "string") and inchain(.head) and fk(.) == fk($f) and ._ln > $f._ln) | not))
+                    or carried($f; $e)
                     or (($raised | not) and any($clean[]; . > $f._ln)
                         and (any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($f) and ._ln > $f._ln) | not))));
         def keyok: type == "string" and test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$");

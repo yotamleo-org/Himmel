@@ -100,6 +100,40 @@ rc=0; out="$(run)" || rc=$?
 check "disposition: a suggestion finding is no disposition subject: exit 1" "$rc" "1"
 contains "disposition: suggestion: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
+for sev in sug nit; do
+    reset_stubs
+    STUB_BODY="$BODY50"
+    seed_imp_deferral $KP-50 "$REVHEAD" "$sev"; seed_judge_go "$SHA"
+    rc=0; out="$(run)" || rc=$?
+    check "judge-go: a judge GO at the head carries an older $sev deferral: exit 0" "$rc" "0"
+    contains "judge-go: $sev: check 7 passes" "$out" "[PASS] 7."
+done
+
+reset_stubs
+STUB_BODY="$BODY50"
+seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$DEADHEAD"
+rc=0; out="$(run)" || rc=$?
+contains "judge-go: a GO at another head carries nothing" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+
+reset_stubs
+STUB_BODY="$BODY50"
+seed_imp_deferral $KP-50 "$REVHEAD" sug
+SEED_BRANCH=feat/other seed_judge_go "$SHA"
+rc=0; out="$(run)" || rc=$?
+contains "judge-go: a GO on another branch carries nothing" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+
+reset_stubs
+STUB_BODY="$BODY50"
+seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$SHA"; seed_imp_deferral $KP-50 "$REVHEAD"
+rc=0; out="$(run)" || rc=$?
+contains "judge-go: a finding recorded again as imp after the GO is not carried" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+
+reset_stubs
+STUB_BODY="$BODY50"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$SHA"
+rc=0; out="$(run)" || rc=$?
+contains "judge-go: an imp finding recorded again as a suggestion is not carried" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+
 reset_stubs
 STUB_BODY="$BODY50"
 seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$DEADHEAD"
