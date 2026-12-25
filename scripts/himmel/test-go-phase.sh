@@ -29,7 +29,7 @@ unwrap() {
   # shellcheck disable=SC2016
   node -e '
 const fs = require("fs");
-const head = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ \x27([\s\S]*)\x27$/;
+const head = /^command -p sh -c \x27exec bash -p "\$0" "\$@"\x27 "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ \x27([\s\S]*)\x27$/;
 process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
   const m = JSON.parse(s).match(head);
   return m ? JSON.stringify(m[1].split("\x27\\\x27\x27").join("\x27")) : s;
@@ -74,7 +74,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
             (if $on | not then (if $x != $w then "\($key): not listed but changed" else empty end)
              else
                (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
-               (if ($x.h.command | startswith("bash -p \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($s[0]) \($w.h.timeout) \u0027") | not) then "\($key): the wrapper is called with other arguments" else empty end),
+               (if ($x.h.command | startswith("command -p sh -c \u0027exec bash -p \"$0\" \"$@\"\u0027 \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($s[0]) \($w.h.timeout) \u0027") | not) then "\($key): the wrapper is called with other arguments" else empty end),
                (if ($x.h | del(.command)) != ($w.h | del(.command)) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
              end)
           end
@@ -158,6 +158,13 @@ line=$(GEN="$HERE/go-phase.mjs" QUOTED="$quoted" node --input-type=module -e 'co
 # shellcheck disable=SC2016
 got=$(bash -c 'eval "set -- ${1#*phase-entry.sh\" }"; eval "$4"' _ "$line")
 if [ "$got" = "a b" ]; then ok "a wrapped command with a quote runs as before"; else bad "a wrapped command with a quote runs as before: '$got'"; fi
+
+mkdir -p "$TMP/proj/scripts/himmel"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' 'case :$SHELLOPTS: in *:posix:*) exit 9 ;; esac' 'read -r x < <(echo bash)' 'echo "$x"' > "$TMP/proj/scripts/himmel/phase-entry.sh"
+outer=$(command -v dash || command -v sh)
+got=$(CLAUDE_PROJECT_DIR="$TMP/proj" "$outer" -c "$line" 2>&1)
+if [ "$got" = "bash" ]; then ok "the wrapper runs under bash from any shell that reads the entry"; else bad "the wrapper does not run under bash: '$got'"; fi
 
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-phase.sh"

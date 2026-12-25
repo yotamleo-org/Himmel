@@ -11,13 +11,13 @@ const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
 const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
 const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;
 const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
-const WRAPPER = 'bash -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
+const WRAPPER = 'command -p sh -c \'exec bash -p "$0" "$@"\' "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
 
 export function wrap(event, name, timeout, today) {
   return `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
 }
 
-const WRAPPED = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'$/;
+const WRAPPED = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'$/;
 
 export function unwrap(text) {
   return text.replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
