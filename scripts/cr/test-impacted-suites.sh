@@ -2496,6 +2496,8 @@ printf 'fast_local_prepush_gate "$@"\n' > "$FLR/scripts/hooks/check-cr-before-pu
 printf '  - id: code-review-before-push\n' > "$FLR/.pre-commit-config.yaml"
 cat > "$FLR/scripts/ci/impacted-selection.sh" <<'EOS'
 #!/usr/bin/env bash
+# 124 is what `timeout` reports for a selector that ran over the limit.
+case "${FL_FIXTURE_SCENARIO:-}" in selector-slow) exit 124 ;; selector-fail) exit 1 ;; esac
 if [ "${FL_FIXTURE_SCENARIO:-}" = full ]; then
     printf 'mode full\nreason selector-error\n'
 else
@@ -2728,6 +2730,7 @@ flr_header() {
 flr_case reds
 flr_run
 if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
+if grepq "$out" -F 'at step: reading the results'; then pass 'FLW3 a red suite is named as a result, not as a failed step'; else fail "FLW3 out=$out"; fi
 flr_row a 'fail[[:space:]]+base-pass' 'FL3a first confirmed red'
 flr_row b 'fail[[:space:]]+base-pass' 'FL3a second confirmed red'
 flr_row c pass 'FL3a later suite still ran'
@@ -2735,6 +2738,10 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_case selector-slow; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
+flr_case selector-fail; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'classifier: suite selection, impacted-selection.sh)' && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW2 a failing selector names the step'; else fail "FLW2 rc=$rc out=$out"; fi
 flr_case flake; flr_run; flr_row a 'flaky[[:space:]]+in-pool-retry' 'FL3b in-pool flake'
 flr_case parallel; flr_run; flr_row a 'flaky[[:space:]]+parallel-only' 'FL3c isolated pass'
 flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap'
