@@ -1035,8 +1035,8 @@ for f in .claude/skills/s/SKILL.md SKILL.md docs/deep/page.md .claude/commands/c
   if grepq "$out" "$DCS"; then pass "WB a ${f##*/} change lists the documented-commands suite ($f)"; else fail "WB documented-commands suite not selected for $f: $out"; fi
 done
 change scripts/lib/dc-other.sh
-out="$(run_is "$range")"
-if grepq "$out" "$DCS"; then fail "WB documented-commands suite selected for a library file: $out"; else pass "WB a library file does not list the documented-commands suite"; fi
+out="$(run_is "$range")"; rc=$?
+if [ "$rc" -ne 0 ]; then fail "WB documented-commands control: the selection itself failed, rc=$rc: $out"; elif grepq "$out" "$DCS"; then fail "WB documented-commands suite selected for a library file: $out"; else pass "WB a library file does not list the documented-commands suite"; fi
 git -C "$FX" rm -q scripts/testing/test-documented-commands.sh SKILL.md .claude/skills/s/SKILL.md
 git -C "$FX" commit -q -m "chore: drop the documented-commands fixture"
 git -C "$FX" mv scripts/hooks/brand-new-guard.sh scripts/hooks/renamed-guard.sh

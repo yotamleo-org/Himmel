@@ -749,6 +749,11 @@ scan_range() {
     local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
     local -a drop=()
     mkdir -p "$scan/$texts" "$main" || die "no scratch directory"
+    out=$(git rev-list --min-parents=3 "$mb..$tip") || { fail secret-scan "the commits of the range cannot be read" "check the range"; return; }
+    if [ -n "$out" ]; then
+        fail secret-scan "the branch has a merge with more than two parents: ${out%%$'\n'*}" "make it again as merges of two branches each"
+        return
+    fi
     if ! { git archive "$base" scripts/guardrails scripts/lib scripts/handover/chief-kit/bucket-gitleaks.sh .gitleaks.toml .leak-classes-ignore |
         tar -xf - -C "$main" && git init -q "$scan" && git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads"; }; then
         fail secret-scan "the scan cannot be set up" "check that main holds the two scanners"

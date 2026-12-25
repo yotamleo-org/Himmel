@@ -2131,6 +2131,31 @@ fi
     }
     wb_no_scanner
     wb_row "WB a missing scanner is refused"
+    wb_merge_of() {
+        local b
+        local -a sides=()
+        for b in "$@"; do
+            git checkout -q -f -B "side-$b" main && echo "$b" > "docs/side-$b" && commit "side $b" && sides+=("side-$b") || return 1
+        done
+        wb_new && echo fine > docs/note && commit fine && git merge -q --no-edit "${sides[@]}" &&
+            [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq $(($# + 2)) ] && wb_check
+    }
+    wb_merge_of one && wb_certified
+    wb_row "WB a branch with an ordinary merge is certified"
+    wb_merge_of one two && wb_refused secret-scan 'a merge with more than two parents'
+    wb_row "WB a branch with a merge of three parents is refused"
+    wb_unread() {
+        local git
+        git=$(type -P git)
+        wb_new && echo fine > docs/note && commit fine || return 1
+        printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in *" --min-parents=3 "*) exit 128 ;; esac' "exec '$git' \"\$@\"" > "$tmp/bin/git"
+        chmod +x "$tmp/bin/git"
+        wb_check
+        rm -f "$tmp/bin/git"
+        wb_refused secret-scan 'the commits of the range cannot be read'
+    }
+    wb_unread
+    wb_row "WB commits that git cannot list are refused"
     wb_without() {
         wb_new && echo work >> scripts/sample/code && commit change || return 1
         wb_run check --title-file "$title" --body-file "$body"
