@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Three tests of the paid-call launcher pass when the call starts 8 seconds late, the stop takes 25 seconds longer or one ledger write stalls for 8 seconds, and still fail when what they guard is broken.
+# evidence: Three tests of the paid-call launcher pass when the call starts 8 seconds late, the stop takes 25 seconds longer or one reservation holds the ledger for 15 seconds, and still fail when what they guard is broken.
 # not-shown: a real busy computer, and the other tests of the file, which run under https://nodejs.org/api/test.html
 # verify: fix
 # mutate: scripts/api-lane/claude-api.test.mjs::await readyOrExit(child, f.called);
@@ -45,10 +45,10 @@ green "1. the call starts 8 seconds late" "$late"
 inject "$sh" "$d/sh" '  settle_dead; exit 143' before '  sleep 25'
 green "2. stopping the call takes 25 seconds longer" "$stop"
 IFS= read -r stall <<'JS'
-    takeLock(lock, env); held = true; if (!existsSync(`${statePath}.stalled`)) { writeFileSync(`${statePath}.stalled`, ""); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 8000); }
+    takeLock(lock, env); held = true; if (command === "reserve" && !existsSync(`${statePath}.stalled`)) { writeFileSync(`${statePath}.stalled`, ""); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000); }
 JS
 inject "$state" "$d/state" '    takeLock(lock, env); held = true;' instead "    ${stall#"${stall%%[![:space:]]*}"}"
-green "3. one ledger write stalls for 8 seconds" "$cap"
+green "3. the first reservation holds the ledger for 15 seconds" "$cap"
 [ "$red" -eq 0 ] || fail "$red of the three tests are red on a slow computer"
 
 broken() {
