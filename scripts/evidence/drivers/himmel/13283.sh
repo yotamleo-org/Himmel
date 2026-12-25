@@ -11,10 +11,10 @@ src="$(cd "${EVIDENCE_REPO:-.}" && pwd -P)" || broken "EVIDENCE_REPO unreadable"
 w="$(mktemp -d "${TMPDIR:?}/ev-13283.XXXXXX")" || broken "mktemp" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 w="$(cd "$w" && pwd -P)" || broken "scratch path"
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" GIT_CONFIG_NOSYSTEM=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/home/ledger"
+export HOME="$w/u" GIT_CONFIG_NOSYSTEM=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$w/u/ledger"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_FAST_LOCAL_CLOSURE HIMMEL_SUITES_LOCAL
 a="$w/anchor" r="$w/work"
-mkdir -p "$HOME/.himmel/state" "$a/scripts" "$a/bin" "$r/scripts/handover" "$r/scripts/hooks" "$w/in" || broken "mkdir"
+mkdir -p "$HOME" "$w/state" "$a/scripts" "$a/bin" "$r/scripts/handover" "$r/scripts/hooks" "$w/in" || broken "mkdir"
 
 set_always() {
     awk -v list="$2" '/^FAST_LOCAL_ALWAYS="$/ {print; n=split(list,p," "); for(i=1;i<=n;i++) print p[i]; skip=1; next} skip && /^"$/ {skip=0} !skip {print}' \
@@ -45,7 +45,8 @@ cat > "$r/scripts/ci/run-shell-tests.sh" <<'EOS'
 #!/usr/bin/env bash
 printf 'mode full\nreason fixture\n' > "$SUITE_MANIFEST"
 while IFS= read -r s; do printf 'ran 0 %s\n' "$s" >> "$SUITE_MANIFEST"; done < "$2"
-: > "$FAIL_LOG_DIR/.run-complete"
+d=$FAIL_LOG_DIR
+: > "$d/.run-complete"
 echo 'live-witness: on, 2 suites watched, 0 hard, 0 warn'
 EOS
 
@@ -83,7 +84,7 @@ commit_edit() {
     head="$(g rev-parse HEAD)"
 }
 fast_local() {
-    (cd "$r" && bash "$1/scripts/cr/impacted-suites.sh" --fast-local "$base..$head" --state-dir "$HOME/.himmel/state" --lock-dir "$w/lock") > "$w/run" 2>&1 ||
+    (cd "$r" && bash "$1/scripts/cr/impacted-suites.sh" --fast-local "$base..$head" --state-dir "$w/state" --lock-dir "$w/lock") > "$w/run" 2>&1 ||
         { cat "$w/run"; broken "--fast-local run"; }
 }
 run_list() {
