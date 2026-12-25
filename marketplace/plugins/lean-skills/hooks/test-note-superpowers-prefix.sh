@@ -118,8 +118,15 @@ if [ -L "$W/docs/current" ]; then
   linked_ws=$(workspace docs/current/../plan.md)
   [ -n "$docs_ws" ] || bad "sdd-workspace gave no folder for docs/plan.md"
   [ "$linked_ws" != "$docs_ws" ] || bad "a plan named through a link and .. got the workspace of docs/plan.md"
-  [ "$linked_ws" = "$(workspace archive/plan.md)" ] || bad "a plan named through a link and .. did not get the workspace of the file it opens (got '$linked_ws')"
+  archive_ws=$(workspace archive/plan.md)
+  [ -n "$archive_ws" ] || bad "sdd-workspace gave no folder for archive/plan.md"
+  [ "$linked_ws" = "$archive_ws" ] || bad "a plan named through a link and .. did not get the workspace of the file it opens (got '$linked_ws')"
   [ "$(workspace docs/nowhere/../plan.md)" = "$docs_ws" ] || bad "a plan path with .. behind a missing folder no longer resolves"
+  rm -r "$W/archive/v2"
+  gone_ws=$(workspace docs/current/../plan.md)
+  [ -z "$gone_ws" ] || bad "a plan named through a link with no target and .. got a workspace (got '$gone_ws')"
+else
+  echo "SKIP: this system makes no symlinks"
 fi
 
 [ "$fail" = "0" ] && echo "ALL PASS"; exit "$fail"

@@ -34,6 +34,7 @@ for marker in "$r"/.superpowers/sdd/*/plan-path; do
   echo "   $(basename "$(dirname "$marker")"): plan $(cat "$marker"), brief $(tail -n 1 "$(dirname "$marker")/task-1-brief.md")"
 done
 grep -q DOCS-TEXT "$r/.superpowers/sdd/plan/task-1-brief.md" || fail "the brief of docs/plan.md was overwritten with another plan's"
+grep -qs ARCHIVE-TEXT "$r"/.superpowers/sdd/*/task-1-brief.md || fail "the plan named through the link got no brief of its own"
 
 echo "2. VENDORED.md and the skills agree"
 rows=0

@@ -155,8 +155,9 @@ deviation=skills/subagent-driven-development/scripts/sdd-workspace marker=raw_di
 
 Deviation: upstream takes `..` out of a plan path before it follows links, so
 `docs/current/../plan.md` could name another plan and write into its workspace.
-Two lines now follow the links first, as the system does when it opens the
-file. Drop it when upstream does the same. A re-vendor copies upstream over it.
+The script now follows the links first, as the system does when it opens the
+file, and refuses a path whose last `..` follows a link with no target. Drop it
+when upstream does the same. A re-vendor copies upstream over it.
 
 ## Findings on obra/superpowers 7.1.0
 
