@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# standalone-cli: operator — armed manually via cron to publish weekly read-only backlog reconciliation reports
 set -uo pipefail
 
 TASK_NAME="HIMMEL-BacklogReconcile"
@@ -24,8 +25,8 @@ resolve_primary() {
 
 publish_report() {
     local tmp="$1" out="$2" latest="$3"
-    atomic_write "$out" <"$tmp" || return 2
-    atomic_write "$latest" <"$tmp" || return 2
+    atomic_write "$out" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in publish_report
+    atomic_write "$latest" <"$tmp" || return 2  # read-sink-ok: mktemp scratch file created in publish_report
 }
 
 cmd_run() {

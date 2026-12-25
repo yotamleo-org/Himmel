@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Tests: scripts/jira/reconcile-backlog-cadence.sh
+# Promise: weekly backlog reconciliation cadence runs reconcile-backlog.mjs read-only, publishes reports atomically, and arms or disarms safely without disturbing other cron entries.
 # shellcheck disable=SC2016,SC2034
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CAD="$HERE/reconcile-backlog-cadence.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-backlog-cadence-test.XXXXXX")" || { echo "test-reconcile-backlog-cadence: mktemp -d failed" >&2; exit 1; }
+TMP="$(mktemp -d "${TMPDIR:?}/reconcile-backlog-cadence-test.XXXXXX")" || { echo "test-reconcile-backlog-cadence: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0; FAIL=0
