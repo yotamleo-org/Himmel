@@ -91,11 +91,13 @@ run_u() {
 c1="$work/c1"; new_corpus "$c1"; : > "$work/batch.log"
 run_u --name ev1 --corpus-root "$c1" --corpus-class himmel-code --backend claude-api >/dev/null || fail "submit 1 failed"
 rc=0; out="$(EV_DROP=1 run_u --name ev1 --corpus-root "$c1" --corpus-class himmel-code --backend claude-api)" || rc=$?
-[ "$rc" -ne 0 ] || fail "total replay miss exited 0"
+[ "$rc" -eq 5 ] || fail "total replay miss expected exit 5, got $rc"
 [ ! -e "$c1/graphify-out/semantic-batch" ] || fail "pending batch remained after total replay miss"
 compgen -G "$c1/graphify-out/semantic-batch-retired-*" >/dev/null || fail "retired batch directory missing"
 [ "$(grep -c '^submit ' "$work/batch.log")" -eq 1 ] || fail "total replay miss triggered a new submit"
 [[ "$out" == *"missed every chunk"* ]] || fail "missing total-miss reason"
+fcost="$(tail -1 "$c1/graphify-out/semantic-runs.jsonl" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("cost_usd",""))')"
+[ "$fcost" = "0.001" ] || fail "expected retired failure row cost_usd=0.001, got '$fcost'"
 
 bound='Now extract the knowledge graph from the following source file(s) and output ONLY the JSON object described above.'
 body='<untrusted_source path="a.md">\nalpha\n</untrusted_source>'

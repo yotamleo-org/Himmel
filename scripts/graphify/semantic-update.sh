@@ -712,6 +712,8 @@ PY
   if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then REPLAY_TOTAL_MISS=1; fi
   if [ "$REPLAY_TOTAL_MISS" -eq 1 ]; then
     _bid="$(batch_field batch_id)"
+    _bcost="$(batch_field cost_usd)"
+    [ -z "$_bcost" ] || printf '%s\n' "$_bcost" >> "$WORK/spend.log"
     _retired="$OUT_DIR/semantic-batch-retired-${_bid:-unknown}-$(date -u +%Y%m%dT%H%M%SZ)"
     if [ -e "$_retired" ]; then _retired="${_retired}-$$"; fi
     mv "$PENDING" "$_retired"

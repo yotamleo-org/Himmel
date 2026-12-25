@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: graph-use-report.sh does not count foo.sh -c as a shell invocation, counts zsh -c, ignores unanswered mcp calls even beside unrelated tool results, and reports qmd wrapper_fail.
+# evidence: graph-use-report.sh does not count foo.sh -c or echo sh -c as shell invocations, counts zsh -c, ignores unanswered mcp calls even beside unrelated tool results, and reports qmd wrapper_fail.
 # verify: fix
-# mutate: scripts/eval/worker-digest/graph-use-report.sh::  def lead: "(^|[;&|(\n]|(?<![A-Za-z0-9_.-])(ba|z)?sh\\s+-l?c\\s+[\"'"'"'])\\s*((do|then|else)\\s+)?(\\w+=\\S*\\s+)*(timeout\\s+\\d+\\s+)?(rtk\\s+(proxy\\s+)?)?((ba)?sh\\s+)?(\\S*/)?";
+# mutate: scripts/eval/worker-digest/graph-use-report.sh::  def shc: "(^|[;&|(\n])\\s*((do|then|else)\\s+)?(\\w+=\\S*\\s+)*(timeout\\s+\\d+\\s+)?(rtk\\s+(proxy\\s+)?)?(\\S*/)?(ba|z)?sh\\s+-l?c\\s+";
 # not-shown: live session journals; synthetic fixture journals stand in here (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -u
@@ -9,31 +9,39 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 work="$(mktemp -d "${TMPDIR:?}/ev-8797.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$work"' EXIT
-p="$work/claude/projects/-x-himmel"
-mkdir -p "$p" || fail "no fixture dir"
+p1="$work/neg/claude/projects/-x-himmel"
+p2="$work/pos/claude/projects/-x-himmel"
+p3="$work/mcp/claude/projects/-x-himmel"
+mkdir -p "$p1" "$p2" "$p3" || fail "no fixture dirs"
 
-cat > "$p/j1.jsonl" <<'JSON'
-{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash","input":{"command":"foo.sh -c \"graphify query y\""}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"ok"}]}}
+cat > "$p1/j1.jsonl" <<'JSON'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash","input":{"command":"foo.sh -c \"graphify query y\""}},{"type":"tool_use","id":"a2","name":"Bash","input":{"command":"echo sh -c 'graphify query y'"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"ok"},{"type":"tool_result","tool_use_id":"a2","content":"ok"}]}}
 JSON
-cat > "$p/j2.jsonl" <<'JSON'
+cat > "$p2/j2.jsonl" <<'JSON'
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"zsh -c 'graphify query z'"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"ok"}]}}
 JSON
-cat > "$p/j3.jsonl" <<'JSON'
+cat > "$p3/j3.jsonl" <<'JSON'
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"c0","name":"Read","input":{"file_path":"x"}},{"type":"tool_use","id":"c1","name":"mcp__graphify__query_graph","input":{}},{"type":"tool_use","id":"c2","name":"mcp__qmd__query","input":{"searches":[]}},{"type":"tool_use","id":"c3","name":"Bash","input":{"command":"bash scripts/lib/qmd-bounded.sh search x"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c0","content":"ok"},{"type":"tool_result","tool_use_id":"c3","is_error":true,"content":"Exit code 1\nfailed"}]}}
 JSON
 
-out="$(bash scripts/eval/worker-digest/graph-use-report.sh --days 36500 --root "$work/claude/projects" 2>&1)" || fail "report exited nonzero: $out"
-cell() { printf '%s\n' "$out" | awk -F'\t' -v sec="$1" -v colname="$2" '
+cell() { printf '%s\n' "$1" | awk -F'\t' -v sec="$2" -v colname="$3" '
   /^== / { split($0, a, " "); cur = a[2]; next }
   cur == sec && $1 == "scope" { for (i = 1; i <= NF; i++) if ($i == colname) c = i }
   cur == sec && $1 == "all" && $2 == "claude" && $3 == "main" { print $c }'; }
 
-[ "$(cell graph calls)/$(cell graph query)/$(cell graph with_graph_ok)" = "2/1/1" ] || fail "unexpected graph counts: $(cell graph calls)/$(cell graph query)/$(cell graph with_graph_ok)"
-[ "$(cell qmd with_search)/$(cell qmd with_search_ok)/$(cell qmd wrapper_fail)" = "1/0/1" ] || fail "unexpected qmd counts: $(cell qmd with_search)/$(cell qmd with_search_ok)/$(cell qmd wrapper_fail)"
-grep -qF "a call with no tool_result, such as a session that ended mid-call, is not answered" <<<"$out" || fail "missing full no-result sentence"
-grep -qF "zsh -c" <<<"$out" || fail "missing zsh -c in counted line"
-grep -qF "bash -e -c" <<<"$out" || fail "missing bash -e -c in not counted line"
+out1="$(bash scripts/eval/worker-digest/graph-use-report.sh --days 36500 --root "$work/neg/claude/projects" 2>&1)" || fail "neg report exited nonzero: $out1"
+[ "$(cell "$out1" graph calls)/$(cell "$out1" graph query)" = "0/0" ] || fail "foo.sh -c or echo sh -c counted as graph call: $(cell "$out1" graph calls)/$(cell "$out1" graph query)"
+
+out2="$(bash scripts/eval/worker-digest/graph-use-report.sh --days 36500 --root "$work/pos/claude/projects" 2>&1)" || fail "pos report exited nonzero: $out2"
+[ "$(cell "$out2" graph calls)/$(cell "$out2" graph query)/$(cell "$out2" graph with_graph_ok)" = "1/1/1" ] || fail "zsh -c not counted: $(cell "$out2" graph calls)/$(cell "$out2" graph query)/$(cell "$out2" graph with_graph_ok)"
+
+out3="$(bash scripts/eval/worker-digest/graph-use-report.sh --days 36500 --root "$work/mcp/claude/projects" 2>&1)" || fail "mcp report exited nonzero: $out3"
+[ "$(cell "$out3" graph calls)/$(cell "$out3" graph with_graph_ok)" = "1/0" ] || fail "unexpected mcp graph counts: $(cell "$out3" graph calls)/$(cell "$out3" graph with_graph_ok)"
+[ "$(cell "$out3" qmd with_search)/$(cell "$out3" qmd with_search_ok)/$(cell "$out3" qmd wrapper_fail)" = "1/0/1" ] || fail "unexpected qmd counts: $(cell "$out3" qmd with_search)/$(cell "$out3" qmd with_search_ok)/$(cell "$out3" qmd wrapper_fail)"
+grep -qF "a call with no tool_result, such as a session that ended mid-call, is not answered" <<<"$out3" || fail "missing full no-result sentence"
+grep -qF "zsh -c" <<<"$out3" || fail "missing zsh -c in counted line"
+grep -qF "bash -e -c" <<<"$out3" || fail "missing bash -e -c in not counted line"
 echo "EVIDENCE-CLAIM holds"
