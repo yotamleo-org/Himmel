@@ -202,6 +202,9 @@ Antigravity outside Himmel stays vanilla. A plain `install-antigravity-backstop.
 (`antigravity_chief`, `antigravity_worker` and every other registry profile) are always wired: `--apply`
 passes `--home <home>` for exactly that home, and every plain run refreshes the profile homes that exist.
 
+A luna or medical vault and an adopted repo have no Antigravity hooks unless you ran `--enable-global` or
+work in a Himmel Antigravity profile. A medical vault needs one of the two before Antigravity opens it.
+
 | Command | Effect |
 |---|---|
 | `install-antigravity-backstop.sh --home <dir>` | wires `<dir>/config/hooks.json` only |

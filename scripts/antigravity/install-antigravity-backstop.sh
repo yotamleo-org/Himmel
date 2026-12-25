@@ -298,7 +298,7 @@ if [ "$GLOBAL" -eq 0 ]; then
         shopt -u nullglob
     fi
     report_still_wired "$HOME/.gemini/config/hooks.json"
-    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes\n'
+    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes; until then a luna or medical vault and an adopted repo have no Antigravity hooks outside a Himmel Antigravity profile\n'
     exit "$rc"
 fi
 
