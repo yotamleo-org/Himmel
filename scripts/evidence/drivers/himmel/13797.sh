@@ -11,7 +11,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev.XXXXXX")" || fail "no scratch directory" # prim-o
 trap 'rm -rf "$w"' EXIT
 null=/dev/null
 export HOME="$w" GIT_CONFIG_GLOBAL="$null" GIT_CONFIG_SYSTEM="$null"
-g() { git -C "$w/work" -c user.name=t -c user.email=t@t.invalid "$@"; }
+g() { git -C "$w/work" -c user.name=t -c user.email=t "$@"; }
 
 { git init -q --bare -b main "$w/origin" && git clone -q "$w/origin" "$w/work" 2>"$null"; } || fail "no fixture"
 { g commit -q --allow-empty -m base && g push -q origin main; } || fail "no base"
