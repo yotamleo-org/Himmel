@@ -1005,6 +1005,16 @@ check_both "11798 ctl bash -c 'FOO=1 cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'FOO=1 cp a $FIX/primary/b'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'time cp a primary/b' denies" block \
     "$(_j11798 "bash -c 'time cp a $FIX/primary/b'" "$FIX/wt")"
+for _o11884 in "bash -c -e" "bash -c --" "sh -c -x -e" "bash -c +e" "bash -c -o pipefail" "bash -co pipefail" "bash -c -eo pipefail"; do
+    check_both "11884 $_o11884 'touch <primary>/f' denies" block \
+        "$(_j11798 "$_o11884 'touch $FIX/primary/f'" "$FIX/wt")"
+    check_both "11884 ctl $_o11884 'echo hi' allows" allow \
+        "$(_j11798 "$_o11884 'echo hi'" "$FIX/wt")"
+done
+check_both "11884 ctl bash -c 'touch <primary>/f' denies" block \
+    "$(_j11798 "bash -c 'touch $FIX/primary/f'" "$FIX/wt")"
+check_both "11884 ctl bash -c 'echo hi' -e 'touch <primary>/f' allows (the later words are arguments)" allow \
+    "$(_j11798 "bash -c 'echo hi' -e 'touch $FIX/primary/f'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'FOO+=x test -e <primary>/git-b' from primary keeps the base value check" block \
     "$(_j11798 "bash -c 'FOO+=x test -e $FIX/primary/git-b'" "$FIX/primary")"
 check_both "11798 ctl bash -c 'TIMEFORMAT+=%R time sleep 0' from primary keeps the base value check" block \
