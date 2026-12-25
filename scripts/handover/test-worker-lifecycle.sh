@@ -531,6 +531,44 @@ out=$(LIVE_PIDS=1010 bash "$RECONCILE" --list-live 2>&1)
 assert_contains "T10 live row still surfaces via --list-live" "task=t10-live pid=1010" "$out"
 rm -rf "$T10_TERMINAL_DIR" "$T10_LIVE_DIR" "$T10_MALFORMED_DIR"
 
+SWAP_STUB="$TMP/pid-alive-swap"
+cat > "$SWAP_STUB" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "$SWAP_PID" ]; then printf '%s\n' "$SWAP_JSON" > "$SWAP_FILE"; fi
+exit 1
+EOF
+chmod +x "$SWAP_STUB"
+
+T11_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t11"
+mkdir -p "$T11_DIR"
+cat > "$T11_DIR/meta.json" <<EOF
+{"status":"running","pid":1101,"lane":"codex","task_name":"t11","shared_branch":"feat/new-owner","repo_dir":"$LOCK_REPO"}
+EOF
+SHARED_BRANCH_LOCK_HOLDER_PID=1102 bash "$LOCK" acquire "$LOCK_REPO" "feat/new-owner" codex >/dev/null 2>&1
+T11_LOCK=$(git -C "$LOCK_REPO" rev-parse --path-format=absolute --git-common-dir)/himmel-shared-branch/feat-new-owner.lock
+out=$(SWAP_PID=1102 SWAP_JSON='{"pid":1103}' SWAP_FILE="$T11_LOCK/owner.json" WORKER_PID_ALIVE_CMD="$SWAP_STUB" RECONCILE_GRACE_SECS=0 bash "$RECONCILE" 2>&1)
+assert_contains "T11 dead row is orphaned" "orphaned codex/t11 pid=1101" "$out"
+assert_file_contains "T11 lock took a new owner between the two reads" '"pid":1103' "$T11_LOCK/owner.json"
+rm -rf "$T11_DIR" "$T11_LOCK"
+
+T12_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t12"
+mkdir -p "$T12_DIR"
+printf '{"status":"running","pid":1201,"lane":"codex","task_name":"t12"}\n' > "$T12_DIR/meta.json"
+out=$(SWAP_PID=1201 SWAP_JSON='{"status":"running","pid":1202,"lane":"codex","task_name":"t12"}' SWAP_FILE="$T12_DIR/meta.json" WORKER_PID_ALIVE_CMD="$SWAP_STUB" RECONCILE_GRACE_SECS=0 bash "$RECONCILE" 2>&1)
+rc=$?
+assert_rc "T12 row that changed meanwhile is no error" 0 "$rc"
+assert_file_contains "T12 row with a new pid stays running" '"status":"running","pid":1202' "$T12_DIR/meta.json"
+rm -rf "$T12_DIR"
+
+T13_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t13"
+mkdir -p "$T13_DIR"
+printf '{"status":"running","pid":1301,"lane":"codex","task_name":"t13"}\n' > "$T13_DIR/meta.json"
+out=$(LIVE_PIDS='' RECONCILE_GRACE_SECS=0 bash "$RECONCILE" --list-live 2>&1)
+rc=$?
+assert_rc "T13 list-live on a dead row succeeds" 0 "$rc"
+assert_file_contains "T13 list-live leaves the dead row unchanged" '"status":"running"' "$T13_DIR/meta.json"
+rm -rf "$T13_DIR"
+
 echo "---"
 echo "PASSED=$PASSED FAILED=$FAILED"
 if [ "$FAILED" -eq 0 ]; then
