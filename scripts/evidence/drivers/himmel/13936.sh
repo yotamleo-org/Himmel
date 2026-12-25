@@ -6,7 +6,6 @@
 # not-shown: the spec-sign, go-answer and model-replay suites, and a really loaded computer; a late git stands in for its delay against the bun test limit (https://bun.sh/docs/cli/test)
 set -u
 
-SUITE=scripts/handover/chief-kit/critic-policy.test.ts
 w="$(mktemp -d "${TMPDIR:?}/ev-13936.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
@@ -19,8 +18,9 @@ exec "$real" "\$@"
 EOF
 chmod +x "$w/bin/git"
 
-echo "one row of $SUITE; the first git call answers after 65 s"
-PATH="$w/bin:$PATH" bun test "./$SUITE" -t '^requested_round_exact_next$' >"$w/out" 2>&1
+cd scripts/handover/chief-kit || { echo "EVIDENCE-CLAIM fails: no suite folder"; exit 1; }
+echo "one row of critic-policy.test.ts; the first git call answers after 65 s"
+PATH="$w/bin:$PATH" bun test ./critic-policy.test.ts -t '^requested_round_exact_next$' >"$w/out" 2>&1
 rc=$?
 grep -E '^\(pass\)|^\(fail\)|timed out| pass$| fail$' "$w/out" | sed -E 's/ \[[0-9.]+m?s\]$//'
 
