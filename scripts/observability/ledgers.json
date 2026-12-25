@@ -643,6 +643,27 @@
       "authoritative": true
     },
     {
+      "id": "phase-today",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/today.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "flow-runs",
       "class": "telemetry",
       "bound": "unbounded",
@@ -1133,6 +1154,52 @@
       ],
       "grandfathered": false,
       "_note": "One row a minute while the operator's sampler service runs: boot id, PSI, memory counters per cgroup with its inode, and T3 scope counts. A changed boot id or inode is missing data, never zero."
+    },
+    {
+      "id": "phase-answered",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/answered.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [
+        "scripts/himmel/phase-program.sh"
+      ],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "phase-fallback",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/fallback.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [
+        "scripts/himmel/phase-program.sh"
+      ],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
     },
     {
       "id": "tool-call-census",
