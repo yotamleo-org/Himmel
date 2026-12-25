@@ -178,6 +178,7 @@
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 FAST_LOCAL_MAX_SECS=15
@@ -1986,8 +1987,6 @@ memo_open() {
     [ "$check" -eq 0 ] && [ "$record" -eq 0 ] && [ "$selector_miss" -eq 0 ] && [ -z "$paths_file" ] || return 1
     [ "$plan" -eq 0 ] || [ "$shell_only" -eq 0 ] || return 1
     local lid ah gc key
-    gc=$(git for-each-ref --count=1 --format=x "${GIT_REPLACE_REF_BASE:-refs/replace/}") || return 1
-    [ -z "$gc" ] || return 1
     case "$mb$head_sha" in *[!0-9a-f]*) return 1 ;; esac
     [ "${#mb}" -eq "${#head_sha}" ] || return 1
     lid=$(lister_id 2>/dev/null) || return 1  # swallow-ok: a lister id that cannot be computed bypasses the memo and the selection runs uncached
