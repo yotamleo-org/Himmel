@@ -16,12 +16,14 @@ trap 'rm -rf "$w"' EXIT
 cat > "$w/check.mjs" <<'EOF'
 const repo = process.argv[2];
 const { renderHealth } = await import(`${repo}/scripts/config-ui/public/health.js`);
+const { docsHref } = await import(`${repo}/scripts/config-ui/public/nav.js`);
 const html = renderHealth(null, {
   bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" },
   mode: { state: "absent" }, rollup: { state: "absent", reason: "x", job: "unknown" },
 }, { fleetHref: "/agui/#t=tok123" });
 const hasTrendsLink = /<h2 id="h-trends"><a href="\/agui\/#t=tok123&amp;tab=trends"[^>]*>Trends<\/a><\/h2>/.test(html);
-const hasDocsLink = /<a href="https:\/\/yotamleo-org\.github\.io\/Himmel\/cadences\/"[^>]*>How to fill it<\/a>/.test(html);
+const wantDocs = `<a href="${docsHref("/cadences/")}"`;
+const hasDocsLink = html.includes(wantDocs) && html.includes(">How to fill it</a>");
 console.log(JSON.stringify({ hasTrendsLink, hasDocsLink }));
 if (!hasTrendsLink || !hasDocsLink) process.exit(1);
 EOF
