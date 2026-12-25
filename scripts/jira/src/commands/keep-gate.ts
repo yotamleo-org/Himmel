@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { request } from '../client.js';
@@ -20,6 +20,7 @@ const TOKEN = /\bO-v\d+(?:\.\d+)*-\d+\b/g;
 const NOT_SENT = 'The transition was not sent.';
 
 export const DROP_ONLY = '--ruling and --dry-run apply only to a wont do, wont fix or Closed close';
+export const DONE_BY_ONLY = '--done-by applies only to a Done close';
 export const openOnly = (key: string, status: string | undefined): string =>
   `--ruling applies only to an open ticket; ${key} is ${status ?? 'closed'}`;
 
@@ -37,6 +38,8 @@ interface Found { printed: string[]; ids: string[]; dated: Dated[]; unreadable: 
 
 const isKeepRow = (row: OperatorRow, key: string): boolean =>
   (row.kind === 'decision' || row.kind === 'out-of-version') && (row.keys?.includes(key) ?? false);
+type Counts = typeof isKeepRow;
+const isExplicitKeep: Counts = (row, key) => isKeepRow(row, key) && row.op === 'keep';
 
 const why = (e: unknown): string => (e as Error).message;
 
@@ -49,7 +52,7 @@ function listDir(dir: string): string[] {
   }
 }
 
-function ledgerRecords(key: string, env: Env): Found & { rows: Map<string, OperatorRow> } {
+function ledgerRecords(key: string, env: Env, counts: Counts = isKeepRow): Found & { rows: Map<string, OperatorRow> } {
   const found = { printed: [] as string[], ids: [] as string[], dated: [] as Dated[], unreadable: [] as string[], rows: new Map<string, OperatorRow>() };
   const keyDir = dirname(releaseKeyPath('any', env));
   let keyFiles: string[] = [];
@@ -91,7 +94,7 @@ function ledgerRecords(key: string, env: Env): Found & { rows: Map<string, Opera
     if (chain.bad.length > 0) found.unreadable.push(`${operator}: ${chain.bad[0]}`);
     for (const row of chain.verified) {
       found.rows.set(row.id, row);
-      if (!isKeepRow(row, key)) continue;
+      if (!counts(row, key)) continue;
       const op = row.op ? ` op ${row.op} ${row.from_v ?? 'none'}→${row.to_v ?? 'none'}` : '';
       const decision = row.decision ? `, decision ${row.decision}` : '';
       found.printed.push(`${row.id} (${release}, ${row.kind}${op}${decision}, ${row.ts.slice(0, 10)})`);
@@ -102,7 +105,7 @@ function ledgerRecords(key: string, env: Env): Found & { rows: Map<string, Opera
   return found;
 }
 
-async function commentRecords(key: string, req: typeof request, rows: Map<string, OperatorRow>): Promise<Found> {
+async function commentRecords(key: string, req: typeof request, rows: Map<string, OperatorRow>, counts: Counts = isKeepRow): Promise<Found> {
   const found: Found = { printed: [], ids: [], dated: [], unreadable: [] };
   try {
     for (const comment of await fetchAllComments(key, req)) {
@@ -110,7 +113,7 @@ async function commentRecords(key: string, req: typeof request, rows: Map<string
       if (body.startsWith('Operator disposition ') && body.includes('verbatim-disposition-')) continue;
       const cited = [...new Set(body.match(TOKEN) ?? [])].filter((id) => {
         const row = rows.get(id);
-        return !row || isKeepRow(row, key);
+        return !row || counts(row, key);
       });
       if (cited.length === 0) continue;
       found.printed.push(`comment ${comment.created} cites ${cited.join(', ')}`);
@@ -162,6 +165,61 @@ function resolveRuling(key: string, ref: string, newest: Dated | undefined): Res
   }
   if (newest && date < newest.date) return { ok: false, reason: `${ref} (${date}) is older than keep record ${newest.id} (${newest.date})` };
   return { ok: true, date, line: hit.slice(`${ref} ${date} ${status} `.length, hit.lastIndexOf(' (verbatim ')) };
+}
+
+const run = (cmd: string, args: string[]): string =>
+  execFileSync(cmd, args, { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
+
+async function findProof(key: string, ref: string, req: typeof request): Promise<string> {
+  if (/^(#?\d{1,6}|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+)$/.test(ref)) {
+    const pr = JSON.parse(run('gh', ['pr', 'view', ref.replace(/^#/, ''), '--json', 'state,baseRefName,url'])) as { state?: string; baseRefName?: string; url?: string };
+    if (pr.state !== 'MERGED' || pr.baseRefName !== 'main') throw new Error('that pull request is not merged into main');
+    return `merged pull request ${pr.url}`;
+  }
+  if (/^[0-9a-f]{7,40}$/i.test(ref)) {
+    run('git', ['merge-base', '--is-ancestor', ref, 'origin/main']);
+    return `commit ${ref} on main`;
+  }
+  if (/^[A-Z][A-Z0-9]*-\d+$/.test(ref)) {
+    const born = async (k: string) => Date.parse((await req<{ fields?: { created?: string } }>('GET', `/issue/${k}?fields=created`)).fields?.created ?? '');
+    if (!((await born(ref)) > (await born(key)))) throw new Error(`${ref} is not newer than ${key}`);
+    return `newer ticket ${ref}`;
+  }
+  if (ref.split('/').includes('..')) throw new Error('that path leaves the tree');
+  try {
+    run('git', ['cat-file', '-e', `origin/main:${ref}`]);
+    return `file ${ref} on main`;
+  } catch (e) {
+    if (!statSync(join(bucketDefault(), ref)).isFile()) throw e;
+    return `file ${ref} in the state repo`;
+  }
+}
+
+export async function doneCheck(
+  named: string,
+  t: DropMatch,
+  options: { doneBy?: string; merged: () => boolean; req: typeof request; env: Env },
+): Promise<string | undefined> {
+  const key = named.toUpperCase();
+  const { doneBy } = options;
+  if (doneBy !== undefined) {
+    try {
+      return `Closed as Done. Proof: ${await findProof(key, doneBy, options.req)}.`;
+    } catch (e) {
+      throw new KeepRecordRefused(`REFUSED ${key} → ${t.name}: --done-by ${doneBy} is no proof: ${why(e).split('\n')[0]}. ${NOT_SENT}`);
+    }
+  }
+  const ledger = ledgerRecords(key, options.env, isExplicitKeep);
+  const comments = await commentRecords(key, options.req, ledger.rows, isExplicitKeep);
+  const records = [...ledger.printed, ...comments.printed];
+  const unreadable = [...ledger.unreadable, ...comments.unreadable];
+  if ((records.length === 0 && unreadable.length === 0) || options.merged()) return undefined;
+  throw new KeepRecordRefused([
+    `REFUSED ${key} → ${t.name}: ${records.length > 0 ? 'the operator marked this ticket "keep"' : 'whether the ticket is marked "keep" cannot be read'}, and no merged pull request names it in its title.`,
+    ...records.map((r) => `  keep record: ${r}`),
+    ...unreadable.map((u) => `  keep record: unknown — ${u}`),
+    `It closes as Done with a proof: pass --done-by <a merged pull request, a commit on main, a file on main or in the state repo, or a newer ticket>. ${NOT_SENT}`,
+  ].join('\n'));
 }
 
 export async function keepCheck(

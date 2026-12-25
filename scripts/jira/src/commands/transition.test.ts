@@ -10,10 +10,23 @@ vi.mock('../client.js', async () => {
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 const ghPrs: Array<{ number: number; url: string; title: string }> = [];
+const ghViews = vi.hoisted(() => new Map<string, { state: string; baseRefName: string; url: string }>());
+const onMain = vi.hoisted(() => new Set<string>());
 vi.mock('node:child_process', async (orig) => {
   const actual = await orig<typeof import('node:child_process')>();
-  const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) =>
-    cmd === 'gh' ? JSON.stringify(ghPrs) : actual.execFileSync(cmd, args ?? [], opts ?? {})) as typeof actual.execFileSync;
+  const execFileSync = ((cmd: string, args: readonly string[] = [], opts?: object) => {
+    if (cmd === 'gh' && args[1] === 'view') {
+      const view = ghViews.get(String(args[2]));
+      if (!view) throw new Error('no such pull request');
+      return JSON.stringify(view);
+    }
+    if (cmd === 'gh') return JSON.stringify(ghPrs);
+    if (cmd === 'git' && (args.includes('merge-base') || args.includes('cat-file'))) {
+      if (!args.some((a) => onMain.has(a.replace('origin/main:', '')))) throw new Error('not on main');
+      return '';
+    }
+    return actual.execFileSync(cmd, args, opts ?? {});
+  }) as typeof actual.execFileSync;
   return { ...actual, execFileSync };
 });
 
@@ -912,7 +925,7 @@ describe('keep record gate', () => {
     return { root, state, keys, decisions, releaseJson, operator, keyFile, appendOp, dispositions, closedKeys };
   }
 
-  function wireKeep(o: { comments?: Note[]; transitions?: Listed[]; status?: string; commentThrows?: boolean } = {}) {
+  function wireKeep(o: { comments?: Note[]; transitions?: Listed[]; status?: string; commentThrows?: boolean; created?: Record<string, string> } = {}) {
     const list: Listed[] = o.transitions ?? LIVE;
     let status = o.status ?? 'To Do';
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
@@ -928,6 +941,11 @@ describe('keep record gate', () => {
         return { comments, total: comments.length };
       }
       if (method === 'GET' && path.endsWith('/versions')) return VERSIONS;
+      if (method === 'GET' && path.endsWith('?fields=created')) {
+        const created = o.created?.[path.split('/')[2]!.split('?')[0]!];
+        if (!created) throw new Error('HTTP 404');
+        return { fields: { created } };
+      }
       if (method === 'GET' && path.includes('/issue/')) {
         return { fields: { fixVersions: [{ name: 'v1.1.3' }], labels: [], status: { name: status, statusCategory: { key: CATEGORY[status] ?? 'done' } } } };
       }
@@ -1216,6 +1234,136 @@ describe('keep record gate', () => {
     expect(script).toContain('Operator disposition ');
     expect(script).toContain('verbatim-disposition-');
     expect(readFileSync(fileURLToPath(new URL('../release/engine-core.ts', import.meta.url)), 'utf8')).toContain('seq(`O-${ctx.release}`');
+  });
+
+  describe('a kept ticket closes as Done only with a proof', () => {
+    const PR_URL = 'https://github.com/o/r/pull/12';
+    const dated = {
+      created: {
+        'ACME-1': '2026-10-01T00:00:00.000+0100',
+        'ACME-2': '2026-09-01T00:00:00.000+0100',
+        'ACME-9': '2026-11-01T00:00:00.000+0100',
+      },
+    };
+    const comments = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && String(c[1]).endsWith('/comment')).map((c) => JSON.stringify(c[2]));
+    beforeEach(() => {
+      ghPrs.length = 0;
+      ghViews.clear();
+      onMain.clear();
+      ghViews.set('12', { state: 'MERGED', baseRefName: 'main', url: PR_URL });
+      ghViews.set('13', { state: 'OPEN', baseRefName: 'main', url: PR_URL });
+      ghViews.set('14', { state: 'MERGED', baseRefName: 'side', url: PR_URL });
+      onMain.add('abc1234');
+      onMain.add('docs/done.md');
+    });
+    const keptTicket = () => {
+      const fixture = keepFixture();
+      fixture.appendOp(placed);
+      return fixture;
+    };
+
+    it('P1: with no proof and no merged PR the close is refused and names the option', async () => {
+      keptTicket();
+      const r = await close(free, 'Done');
+      expect(r).toMatchObject({ code: 4, posts: 0 });
+      expect(r.err).toContain('REFUSED ACME-1 → Done');
+      expect(r.err).toContain('  keep record: O-v1.1.3-0001 (v1.1.3, ');
+      expect(r.err).toContain('--done-by');
+    });
+
+    it('P2: a merged PR that names the ticket in its title closes it as before', async () => {
+      keptTicket();
+      ghPrs.push({ number: 5, url: PR_URL, title: 'fix: [ACME-1] done' });
+      expect(await close(free, 'Done')).toMatchObject({ code: 0, posts: 1 });
+      expect(comments()).toHaveLength(0);
+    });
+
+    it.each(['add', 'move', 'remove', 'none'])('P3: a ticket whose only record is a %s decision closes unchanged', async (op) => {
+      const { appendOp } = keepFixture();
+      const id = appendOp({ ...placed, op });
+      expect(await close({ comments: [note(`see ${id}`)] }, 'Done')).toMatchObject({ code: 0, posts: 1 });
+    });
+
+    it('P3: an ordinary ticket closes unchanged', async () => {
+      keepFixture();
+      expect(await close(free, 'Done')).toMatchObject({ code: 0, posts: 1 });
+      expect(comments()).toHaveLength(0);
+    });
+
+    it.each([
+      ['a merged pull request', '#12', PR_URL],
+      ['a commit on main', 'abc1234', 'abc1234'],
+      ['a file on main', 'docs/done.md', 'docs/done.md'],
+      ['a newer ticket', 'ACME-9', 'ACME-9'],
+    ])('P4: %s lets the close through and is written on the ticket', async (_what, ref, written) => {
+      keptTicket();
+      expect(await close(dated, 'Done', '--done-by', ref)).toMatchObject({ code: 0, posts: 1 });
+      expect(comments()).toHaveLength(1);
+      expect(comments()[0]).toContain(written);
+    });
+
+    it('P4: a file in the state repo is a proof', async () => {
+      const { root } = keptTicket();
+      mkdirSync(join(root, 'specs', 'audits'), { recursive: true });
+      writeFileSync(join(root, 'specs', 'audits', 'ACME-1.md'), 'audit\n');
+      expect(await close(free, 'Done', '--done-by', 'specs/audits/ACME-1.md')).toMatchObject({ code: 0, posts: 1 });
+    });
+
+    it.each([
+      ['an open pull request', '13'],
+      ['a pull request merged elsewhere than main', '14'],
+      ['a pull request that does not exist', '#15'],
+      ['a commit that is not on main', 'def5678'],
+      ['a file that does not exist', 'docs/none.md'],
+      ['a path out of the tree', '../release/v1.1.3/release.json'],
+      ['an older ticket', 'ACME-2'],
+      ['a ticket that does not exist', 'ACME-77'],
+      ['the ticket itself', 'ACME-1'],
+    ])('P5: %s is no proof', async (_what, ref) => {
+      keptTicket();
+      const r = await close(dated, 'Done', '--done-by', ref);
+      expect(r).toMatchObject({ code: 4, posts: 0 });
+      expect(r.err).toContain(`--done-by ${ref}`);
+      expect(comments()).toHaveLength(0);
+    });
+
+    it('P6: --done-by is a usage error on a wont do, and the keep still refuses it without a ruling', async () => {
+      keptTicket();
+      expect(await close(free, 'wont do', '--done-by', '#12')).toMatchObject({ code: 2, posts: 0 });
+      expect(await close(free, 'wont do')).toMatchObject({ code: 4, posts: 0 });
+    });
+
+    it('P7: a comment citing a keep the ledger does not hold refuses Done', async () => {
+      keepFixture();
+      expect(await close(kept, 'Done')).toMatchObject({ code: 4, posts: 0 });
+    });
+
+    it('P8: unreadable comments refuse Done, and a proof still closes it', async () => {
+      keptTicket();
+      const r = await close({ commentThrows: true }, 'Done');
+      expect(r).toMatchObject({ code: 4, posts: 0 });
+      expect(r.err).toContain('keep record: unknown');
+      expect(await close({ commentThrows: true }, 'Done', '--done-by', '#12')).toMatchObject({ code: 0, posts: 1 });
+    });
+
+    it('P9: the source close of a move is not asked for a proof', async () => {
+      keptTicket();
+      wireKeep(free);
+      await transitionIssue('ACME-1', 'Done', { version: false, guarded: true });
+      expect(moves()).toHaveLength(1);
+    });
+
+    it('P10: a proof comment that cannot be posted leaves the ticket open', async () => {
+      keptTicket();
+      wireKeep(free);
+      const base = mockRequest.getMockImplementation()!;
+      mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+        if (method === 'POST' && path.endsWith('/comment')) throw new Error('HTTP 503 comment');
+        return base(method, path, body);
+      });
+      await expect(transitionIssue('ACME-1', 'Done', { version: false, doneBy: '#12' })).rejects.toThrow('HTTP 503 comment');
+      expect(moves()).toHaveLength(0);
+    });
   });
 });
 
