@@ -18,11 +18,17 @@ while [ "$#" -gt 0 ]; do
 done
 command -v jq >/dev/null 2>&1 || { echo "chief-thread: jq is required" >&2; exit 4; }
 [ -r "$FILE" ] || { echo "chief-thread: no registry at $FILE" >&2; exit 4; }
-ids="$(jq -rs --arg n "$name" --arg d "$doc" --arg w "$show" '
+ids="$(jq -rs --arg n "$name" --arg d "$doc" '
     if length != 1 then error("bad registry") else .[0] end | if (.chiefs | type) != "object" then error("bad registry") else
     [.chiefs | to_entries[] | select(.value.mode == "t3" and .value.state == "active" and ((.value.threadId // "") | type == "string" and . != ""))
-     | select(if $n != "" then .key == $n elif $d != "" then (.value.doc // "") == $d else (.value.primary // false) == true end)
-     | if $w == "" then .value.threadId else "\(.value.threadId)\t\(.value.doc // "")" end] | .[] end' "$FILE" 2>/dev/null)" || { echo "chief-thread: $FILE is unreadable" >&2; exit 4; }
+     | select(if $n != "" then .key == $n elif $d != "" then true else (.value.primary // false) == true end)
+     | "\(.value.threadId)\t\(.value.doc // "")"] | .[] end' "$FILE" 2>/dev/null)" || { echo "chief-thread: $FILE is unreadable" >&2; exit 4; }
+matched=""
+while IFS=$'\t' read -r thread registered; do
+    [ -n "$thread" ] || continue
+    if [ -n "$name" ] || [ -z "$doc" ] || [ "$registered" = "$doc" ] || [ "$registered" -ef "$doc" ]; then matched="$matched$thread${show:+$'\t'$registered}"$'\n'; fi
+done <<< "$ids"
+ids="${matched%$'\n'}"
 case "$(printf '%s\n' "$ids" | grep -c .)" in
     1) printf '%s\n' "$ids" ;;
     0) echo "chief-thread: no active T3 chief matches" >&2; exit 3 ;;

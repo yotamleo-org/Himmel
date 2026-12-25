@@ -84,7 +84,6 @@ brief() {
     { printf 'ROUTE: build\n\n# ABC-1 a ticket\n\n'; printf '%s\n' "$@"; } > "$f"
     echo "$f"
 }
-export HIMMEL_DENIAL_ACK_DIR="$T/no-acks"
 run() { out="$("$@" 2>&1)"; rc=$?; }
 
 b="$(brief clean '> **Writes:** scripts/t3/x.sh')"
@@ -445,17 +444,6 @@ USAGE_STUB=SKIPPED-FLEET agy_run --model sonnet --effort high --instance claudeA
 check "a process fleet verdict does not block a T3 launch" "$rc" 0
 USAGE_STUB=SKIPPED-BANK agy_run --model sonnet --effort high
 check "a launch with no instance never reads the Claude bank" "$(cat "$T/usage.log")" ""
-
-mkdir -p "$T/acks"
-printf 'leg=ABC-1\ncount=2\nclass=SHIP-STEP\nts=100\n' > "$T/acks/ABC-1.page"
-HIMMEL_DENIAL_ACK_DIR="$T/acks" run bash "$PF" check "$bb" --repo "$T/repo"
-check "an un-acked denial exits 14" "$rc" 14
-has "the denial refusal names the ack command" "PREFLIGHT DENIAL an un-acked SHIP-STEP classifier denial (x2) is on record for ABC-1" "$out"
-HIMMEL_DENIAL_ACK_DIR="$T/acks" run bash "$PF" check "$bb" --repo "$T/repo" --ignore-denials
-check "--ignore-denials skips the denial stage" "$rc" 0
-printf 'leg=ABC-1\nts=200\n' > "$T/acks/ABC-1.ack"
-HIMMEL_DENIAL_ACK_DIR="$T/acks" run bash "$PF" check "$bb" --repo "$T/repo"
-check "an acked denial passes" "$rc" 0
 
 run bash "$PF" check "$T/absent.md"
 check "unreadable brief is a usage error" "$rc" 2

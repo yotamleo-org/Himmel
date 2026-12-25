@@ -223,10 +223,17 @@ SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
 THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
 LOOKUP_ERR="$(mktemp "${TMPDIR:-/tmp}/auto-action-lookup.XXXXXX")" || exit 6
-if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>"$LOOKUP_ERR")"; then
+lookup_rc=0
+THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>"$LOOKUP_ERR")" || lookup_rc=$?
+if [ "$lookup_rc" -ne 0 ]; then
     if grep -q 'more than one' "$LOOKUP_ERR"; then
         rm -f "$LOOKUP_ERR"
         echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2
+        exit 6
+    fi
+    if [ "$lookup_rc" -ne 3 ]; then
+        rm -f "$LOOKUP_ERR"
+        echo "ERR auto-action: the chief registry is unreadable; nothing sent" >&2
         exit 6
     fi
     THREAD="$($THREAD_CMD 2>/dev/null)" || THREAD=""

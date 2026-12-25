@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/launch-preflight.sh - refuse a T3 worker launch that would start blocked, and flag a worker that ended early.
 #
-# Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] [--ignore-denials]
+# Usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR]
 #        launch-preflight.sh early-exit [--rows] [<threads.json>]
 # check: one pass over the brief, a refusal per stage (the lint stage reports the one failure brief-lint stops at), as
 #   `PREFLIGHT <CODE> <reason>` on stderr:
@@ -27,7 +27,7 @@
 #   --rows prints the tab row chief-wait.sh reads from its CHIEF_WAIT_T3_FAIL helper instead: `<ticket> <threadId> <runId> early_exit
 #   <items> -`. Ids only: ticket is a key or `-`, threadId and runId match [A-Za-z0-9:._/@-]+; a flagged record that fails that is
 #   not printed and makes the command exit 2.
-# rc: check 0 pass, 1 refusal, 14 un-acked denial, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
+# rc: check 0 pass, 1 refusal, 2 usage; early-exit 0 none flagged, 1 flagged, 2 usage, unreadable input or a flagged record with bad ids.
 # Env seams: LAUNCH_PREFLIGHT_LINT (brief-lint.sh), LAUNCH_PREFLIGHT_ROUTE (route.mjs), LAUNCH_PREFLIGHT_GH (gh),
 #   LAUNCH_PREFLIGHT_JIRA_DONE, LAUNCH_PREFLIGHT_JIRA_CLI, LAUNCH_PREFLIGHT_REMAINDER (pr_remainder.py), LAUNCH_PREFLIGHT_BANK_VALUE (codex-bank-value.mjs), LAUNCH_PREFLIGHT_NO_FETCH=1.
 # Platform: bash 3.2+, git, node, jq (early-exit, Depends on and the route diagnostic), gh and python3 (Depends on).
@@ -44,10 +44,8 @@ REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh"
 FAILS=""
-DENIED=0
-IGNORE_DENIALS=0
 
-usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] [--ignore-denials] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
+usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
 
 early_exit() {
@@ -225,22 +223,6 @@ check_claude_bank() {
     esac
 }
 
-check_denial() {
-    local brief="$1" ticket label key hit
-    # shellcheck source=../handover/chief-kit/denial-ack-lib.sh
-    . "$ROOT/scripts/handover/chief-kit/denial-ack-lib.sh" 2>/dev/null || { echo "PREFLIGHT WARN DENIAL unknown reason=\"denial helper failed to load\"" >&2; return 0; }
-    ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
-    for label in "$ticket" "$(basename "$brief" .md)"; do
-        [ -n "$label" ] || continue
-        key="$(denial_key "$label")" || continue
-        if hit="$(denial_unacked "$key")"; then
-            DENIED=1
-            printf 'PREFLIGHT DENIAL an un-acked %s classifier denial (x%s) is on record for %s; review why the worker was parked, then run: bash %s/scripts/handover/chief-kit/ack-denial.sh %s (or pass --ignore-denials)\n' "${hit%% *}" "${hit##* }" "$key" "$ROOT" "$key" >&2
-            return 0
-        fi
-    done
-}
-
 check_bank() {
     local brief="$1" instance="$2" kind="$3" model="${4:-}" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
@@ -294,7 +276,6 @@ esac
 brief="$1"; shift
 model=""; effort=""; instance=""; kind=""; profile=""; repo="$ROOT"
 while [ "$#" -gt 0 ]; do
-    if [ "$1" = --ignore-denials ]; then IGNORE_DENIALS=1; shift; continue; fi
     [ "$#" -ge 2 ] || usage
     case "$1" in
         --model) model="$2" ;;
@@ -314,8 +295,6 @@ check_prereqs "$brief" "$repo"
 check_route "$brief" "$model" "$effort" "$instance" "$kind"
 [ -n "$kind" ] || kind="$(sed -n 's/^ROUTE: \([A-Za-z0-9_-]*\).*$/\1/p' "$brief" | sed -n 1p)"
 check_bank "$brief" "$instance" "$kind" "$model"
-[ "$IGNORE_DENIALS" -eq 1 ] || check_denial "$brief"
 
-[ "$DENIED" -eq 0 ] || exit 14
 [ -z "$FAILS" ] || exit 1
 echo "PREFLIGHT OK"

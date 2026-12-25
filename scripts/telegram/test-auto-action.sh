@@ -72,6 +72,7 @@ cat > "$THREAD_STUB" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$THREAD_ARGS_FILE"
 [ -z "${THREAD_NONE:-}" ] || exit 3
+if [ -n "${THREAD_BROKEN:-}" ] && [ "${1:-}" = --doc ]; then exit 4; fi
 if [ -n "${THREAD_TWO:-}" ] && [ "${1:-}" = --doc ]; then echo "chief-thread: more than one active T3 chief matches" >&2; exit 3; fi
 echo thr-chief
 EOF
@@ -134,6 +135,10 @@ out=$(THREAD_TWO=1 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T10c two chiefs for one handover map to rc 6" 6 "$rc"
 assert_not_contains "T10d and the primary chief is not sent it instead" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
 
+: > "$ARM_ARGS_FILE"
+out=$(THREAD_BROKEN=1 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T10g an unreadable registry maps to rc 6" 6 "$rc"
+assert_not_contains "T10h and the primary chief is not sent it" "thread=" "$(cat "$ARM_ARGS_FILE" 2>/dev/null)"
 out=$(ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
 assert_rc "T10e a silent success of the sender is not reported as sent" 6 "$rc"
 out=$(ARM_STUB_RC=137 ARM_STUB_OUT="" run arm-resume ACME-777 smart); rc=$?
