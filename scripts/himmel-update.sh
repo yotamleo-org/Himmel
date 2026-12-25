@@ -4240,6 +4240,7 @@ if is_dirty_tracked "$ROOT"; then
 fi
 
 chain_rc=0
+SESSION_TABLE="$(_session_table | LC_ALL=C sort)"
 
 echo "==> [1/6] git pull --ff-only (branch: $branch)"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
@@ -4330,6 +4331,54 @@ check_codex_hook_trust() {
     echo "    WARNING: codex hook approval not checked: $why"
 }
 
+_session_table() {
+    local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" installed known rows spec path name mp src rel bin
+    bin="${HIMMEL_UPDATE_CLAUDE_BIN:-${CLAUDE_BIN:-claude}}"
+    printf 'claude\t%s\n' "$(_cli_bare_version "$("$bin" --version 2>/dev/null </dev/null || true)")"
+    installed="${HIMMEL_INSTALLED_PLUGINS_JSON:-$cfg/plugins/installed_plugins.json}"
+    known="$cfg/plugins/known_marketplaces.json"
+    [ -f "$installed" ] || return 0
+    rows="$(jq -r '.plugins // {} | to_entries[] | "\(.key)\t\([.value[]? | select(.scope == "user") | .installPath][0] // "")"' "$installed" 2>/dev/null)" \
+        || { printf 'unread\t%s\n' "$installed"; return 0; }
+    while IFS=$'\t' read -r spec path; do
+        [ -n "$spec" ] || continue
+        name="${spec%@*}"; mp="${spec##*@}"; src=""
+        [ ! -f "$known" ] || src="$(jq -r --arg m "$mp" '(.marketplaces // .)[$m] // {} | select(.source.source? == "directory") | .installLocation // .source.path // empty' "$known" 2>/dev/null)" || src=""
+        if [ -n "$src" ]; then
+            rel="$(jq -r --arg n "$name" '.plugins[]? | select(.name == $n) | .source | strings' "$src/.claude-plugin/marketplace.json" 2>/dev/null)" || rel=""
+            [ -z "$rel" ] || path="$src/$rel"
+        else
+            printf '%s\tfolder %s\n' "$spec" "$path"
+        fi
+        [ ! -f "$path/hooks/hooks.json" ] || jq -r --arg s "$spec" '(.hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | "\($s)\t\($e) \($m) \(.command // .prompt // "")"' "$path/hooks/hooks.json" 2>/dev/null \
+            || printf 'unread\t%s\n' "$path/hooks/hooks.json"
+    done <<EOF
+$rows
+EOF
+}
+
+report_running_sessions() {
+    local after plugins old new what=""
+    after="$(_session_table | LC_ALL=C sort)"
+    old="$(printf '%s\n' "$SESSION_TABLE" | awk -F'\t' '$1 == "claude" {print $2}')"
+    new="$(printf '%s\n' "$after" | awk -F'\t' '$1 == "claude" {print $2}')"
+    plugins="$(LC_ALL=C comm -3 <(printf '%s\n' "$SESSION_TABLE") <(printf '%s\n' "$after") \
+        | awk '{ sub(/^\t/, ""); split($0, f, "\t"); if (f[1] != "claude" && f[1] != "unread") print f[1] }' \
+        | LC_ALL=C sort -u | tr '\n' ' ')"
+    plugins="${plugins% }"
+    [ -z "$plugins" ] || what="reload: $plugins"
+    [ "$old" = "$new" ] || what="${what:+$what; }new session: Claude Code ${old:-?} -> ${new:-?}"
+    if ! command -v jq >/dev/null 2>&1 || printf '%s\n' "$SESSION_TABLE" "$after" | grep '^unread' >/dev/null; then
+        what="${what:+$what; }new session: the plugin tables could not be read"
+    fi
+    echo ""
+    if [ -z "$what" ]; then
+        echo "==> running sessions have it"
+    else
+        echo "==> these need a reload or a new session: $what"
+    fi
+}
+
 report_codex_hook_trust() {
     local primary
     [ "$CODEX_HOOKS_UNAPPROVED" -gt 0 ] || return 0
@@ -4405,6 +4454,7 @@ if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
     check_codex_hook_trust
     report_session_restart_required
+    report_running_sessions
     report_codex_hook_trust
     exit 1
 fi
@@ -4415,9 +4465,6 @@ else
     printf '\n==> himmel update not complete; the last line says what was skipped.\n'
 fi
 cat <<'EOF'
-    - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
-    - Plugins / slash commands / skills load at session start — RESTART any
-      running Claude session to pick them up.
     - hermes (if installed) was pulled + reinstalled; restart its gateway to
       pick up changes (docs/hermes-runbook.md).
 EOF
@@ -4438,6 +4485,7 @@ esac
 gap_audit_offer_safe
 check_codex_hook_trust
 report_session_restart_required
+report_running_sessions
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"
