@@ -50,14 +50,15 @@ g update-ref refs/remotes/origin/main "$base"
 
 pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","comments":{"nodes":[%s]}}' "$1" "$1" "$1" "$2"; }
 say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s"}}' "$1" "$2" "$3"; }
-printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(pr 11 '')" \
     "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
     "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
     "$(pr 14 "$(say 'an old review word' 2026-03-01T08:00:00Z User)")" \
     "$(pr 15 "$(say 'Superseded by #9' 2026-03-02T11:59:00Z User)")" \
     "$(pr 16 "$(say 'Closed without a merge: by an app' 2026-03-02T12:00:00Z Bot)")" \
-    "$(pr 17 "$(say 'a word much later' 2026-03-09T12:00:00Z User)")" > "$tmp/closed.json"
+    "$(pr 17 "$(say 'a word much later' 2026-03-09T12:00:00Z User)")" \
+    "$(pr 18 "$(say 'Closed without a merge: of an earlier close' 2026-02-20T12:00:00Z Bot)")" > "$tmp/closed.json"
 ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"open":{"totalCount":%s},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "${4:-0}" "$3"; }
 printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(ref main "$base" '')" \
@@ -82,6 +83,7 @@ lacks "an open pull request past the first page still counts" "$out" "| long-liv
 has "a pipe in a branch name keeps the columns" "$out" "| a/b | never opened |"
 lacks "the marker counts from an app too" "$out" "| #16 |"
 has "a comment from long after the close is no reason" "$out" "| #17 |"
+has "a reason from before a reopening does not count" "$out" "| #18 |"
 lacks "main is not left over" "$out" "| main |"
 
 : > "$tmp/fail"
