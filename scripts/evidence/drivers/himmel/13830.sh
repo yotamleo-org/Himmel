@@ -29,7 +29,7 @@ chmod +x "$work/bin/gh" "$work/anchor/scripts/cr/critic-panel.sh" || setup "no s
 
 export HOME="$work/scratch-user" PATH="$work/bin:$PATH" HIMMEL_REPO="$work/anchor" HIMMEL_CEILINGS_LEDGER="$work/ceilings.tsv"
 cd "$work/repo" || setup "no demo repository"
-export GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo@example.invalid GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo@example.invalid
+export GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo
 git init -q -b main || setup "no demo repository"
 echo base > f.txt || setup "no file"
 git add f.txt || setup "cannot stage"
