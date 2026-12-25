@@ -1964,6 +1964,24 @@ for knob in CR_CLAUDE_CRITIC_EFFORT CR_CLAUDE_CRITIC_MAX_USD CFP_CLAUDE_API_LAUN
   eq "lane_recorded: the claude-api setting $knob refuses the stamp" "$rc" "2"; has "lane_recorded: $knob is named" "$out" "$knob"
   rm -f "$MS/run-manifest.json"
 done
+out=$(HIMMEL_API_FALLBACK=off mstamp); rc=$?
+eq "fallback_off: a stamp with the fallback set to its default word off is accepted" "$rc" "0"
+eq "fallback_off: the manifest records off" \
+  "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["protocol"].get("api_fallback"))' "$MS/run-manifest.json" 2>&1)" "off"
+rm -f "$MS/run-manifest.json"
+fb_accepted() {
+  local v n=0
+  for v in on 0 false OFF ' ' '' 'off '; do
+    HIMMEL_API_FALLBACK="$v" python3 "$1" stamp "$MS" --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
+      --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex >/dev/null 2>&1 && n=$((n + 1))
+    rm -f "$MS/run-manifest.json"
+  done
+  echo "$n"
+}
+eq "fallback_off: every other value is still refused" "$(fb_accepted "$GSCORE")" "0"
+sed 's/os.environ\[k\] == "off"/True/' "$GSCORE" > "${GSCORE%.py}-planted.py"
+eq "fallback_off: a planted fault that accepts any value is caught by the row above" "$(fb_accepted "${GSCORE%.py}-planted.py")" "7"
+rm -f "${GSCORE%.py}-planted.py"
 out=$(HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=$'A\n' mstamp); rc=$?
 eq "lane_recorded: a trailing-newline account still stamps (exit 0)" "$rc" "0"
 eq "lane_recorded: an account with a trailing newline is not recorded" \
