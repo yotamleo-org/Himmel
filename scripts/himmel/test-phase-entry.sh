@@ -150,16 +150,18 @@ check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
 for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name fault_in_allow fault_refuser; do
-    run "$mode" PreToolUse 6
+    run "$mode" PreToolUse 15
     today_ran "fault $mode"
+    check "fault $mode: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
     check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
     check "fault $mode: the line names entry, event and session" "$(grep -c ' entry=shell-chain event=PreToolUse .* session=s-1$' "$LOG" 2>/dev/null)" "1"
 done
 run crash_before PreToolUse
 today_not_run "a check that crashed before the refusing one"
 check "a check that crashed before the refusing one: the refusal counts" "$rc" "2"
-run hang PostToolUse 3
+run hang PostToolUse 15
 check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "1"
+check "time over: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"
 run status PostToolUse
 check "status fault: the log has cause and status" "$(grep -c ' cause=status status=1 ' "$LOG" 2>/dev/null)" "1"
 
@@ -333,7 +335,7 @@ real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
 cat > "$tmp/at-limit/sleep" <<SHIM
 #!/bin/sh
 case "\$1" in
-    *.5) until [ -e "$tmp/check-begun" ]; do "$real_sleep" 0.02; done ;;
+    *.[0-9][0-9][0-9]) until [ -e "$tmp/check-begun" ]; do "$real_sleep" 0.02; done ;;
     0.3) : > "$tmp/limit-decided"; exec "$real_sleep" 5 ;;
     *) exec "$real_sleep" "\$@" ;;
 esac
@@ -348,7 +350,7 @@ chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/cmp"
 for mode in allow:0 refuse:2; do
     install_fake
     rm -f "$tmp/check-begun" "$tmp/limit-decided"
-    PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 6
+    PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 15
     today_not_run "answered, the report checked just past the limit, ${mode%:*}"
     check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
 done
@@ -358,9 +360,20 @@ run hang PostToolUse 180
 check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
 
 live PostToolUse record-subagent-state record-subagent-state
+mkdir -p "$tmp/held"
+cat > "$tmp/held/sleep" <<SHIM
+#!/bin/sh
+case "\$1" in
+    *.[0-9][0-9][0-9]) n=0; until [ -e "$HOME/.himmel/log/answered.log" ] || [ "\$n" -ge 500 ]; do "$real_sleep" 0.02; n=\$((n + 1)); done ;;
+    *) exec "$real_sleep" "\$@" ;;
+esac
+SHIM
+chmod 755 "$tmp/held/sleep"
 one_second() {
+    local path=$PATH
+    [ "$1" != allow ] || path="$tmp/held:$PATH"
     rm -f "$CALLS" "$ARGS" "$LOG" "$HOME/.himmel/log/answered.log"
-    printf '%s' "$PAYLOAD" | FAKE=$1 bash -p "$WRAP" PostToolUse record-subagent-state 60 "$TODAY" > /dev/null 2>&1
+    printf '%s' "$PAYLOAD" | FAKE=$1 PATH=$path bash -p -c 'unset EPOCHREALTIME; EPOCHREALTIME=1000000000.000000; . "$0" "$@"' "$WRAP" PostToolUse record-subagent-state 60 "$TODAY" > /dev/null 2>&1
 }
 program_started() { if [ -f "$ARGS" ]; then echo yes; else echo no; fi; }
 started=$SECONDS
@@ -520,8 +533,8 @@ check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
 stopped PostToolUse
 check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
 
-out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 9 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
-out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse shell-chain 9 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
+out=$(bash -p "$WRAP" PreToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
+out=$(bash -p "$WRAP" PostToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
 
 install_fake
 run allow PreToolUse
