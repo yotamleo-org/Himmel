@@ -16,7 +16,6 @@
 .w21-lnk,.w21-more,.w21-flow,.w21-pager button{color:var(--accent)}
 .w21-lnk:hover,.w21-more:hover,.w21-flow:hover{text-decoration:underline}
 
-/* the head */
 .w21-head{position:relative;padding:16px 20px 20px;border-bottom:1px solid var(--rule)}
 .w21-bar1{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px;min-height:30px}
 .w21-bar1 .w21-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:13px;color:var(--muted)}
@@ -36,7 +35,6 @@
 .w21-src .w21-stop{color:var(--crit)}
 .w21-src .w21-warn{color:var(--beta)}
 
-/* filters: every control is a labelled field of a set width, so the row keeps its shape at any width */
 .w21-filters{display:flex;gap:12px 16px;flex-wrap:wrap;align-items:flex-end;padding:14px 20px 10px}
 .w21-fld{display:flex;flex-direction:column;gap:4px;min-width:0}
 .w21-fld>.w21-lbl{font-size:11.5px;line-height:1.2}
@@ -54,7 +52,6 @@
 .w21-line2{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 20px 10px}
 .w21-back{border-style:dashed}
 
-/* the board: the workflow runs left to right in the header and is the filter */
 .w21-breakdown .w21-scroll,.w21-ticket .w21-scroll{overflow-x:auto}
 .w21-grid{display:grid;grid-template-columns:minmax(136px,1.35fr) repeat(var(--cols,7),minmax(76px,1fr));min-width:684px;padding:6px 12px 6px 0}
 .w21-gb{margin:0 2px;padding:6px 8px 5px;border-bottom:1px solid var(--line-2);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -89,7 +86,6 @@
 .w21-nmt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .w21-quiet .w21-rn{color:var(--muted)}
 
-/* how a number is drawn. Bars: the cell fills. Heat: the cell tints. Numbers: a thin bar under the number. Stacked: one bar per row. */
 .w21-c{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;min-height:36px;margin:5px 2px;padding:8px 9px;border-radius:6px;font-size:15px;font-weight:600;overflow:hidden}
 .w21-c i{display:block;height:4px;min-width:3px;border-radius:2px;background:var(--s)}
 .w21-c span{position:relative}
@@ -106,7 +102,6 @@
 .w21-sg.w21-of{min-width:78px}
 .w21-hint{margin:0;padding:2px 20px 10px;font-size:12.5px;color:var(--muted)}
 
-/* lists of tickets */
 .w21-cap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px 8px;font-size:13px;color:var(--muted)}
 .w21-cap b{font-size:14px;font-weight:600;color:var(--ink)}
 .w21-grp{border-top:1px solid var(--rule)}
@@ -154,7 +149,6 @@
 .w21-order li>span[data-state="being built"],.w21-order li>span[data-state="in review"]{color:var(--beta)}
 .w21-status>h1{padding:16px 20px 0}
 
-/* the peek behind a number, and the full text of a name that does not fit */
 .w21-pop,.w21-tip{position:absolute;z-index:6;pointer-events:none;border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);box-shadow:0 10px 30px color-mix(in srgb,var(--bg) 60%,transparent)}
 .w21-pop{width:290px;padding:10px 12px;border-radius:10px}
 .w21-tip{max-width:min(320px,calc(100% - 16px));padding:6px 9px;border-radius:7px;font-size:12.5px;line-height:1.35}
@@ -164,7 +158,6 @@
 .w21-pop-t{padding-top:5px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .w21-pop-f{padding-top:7px;font-size:12px;color:var(--muted)}
 
-/* one ticket, one subtask */
 .w21-ladder{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;min-width:684px;padding:16px 20px 6px}
 .w21-lad{display:flex;flex-direction:column;min-width:0;padding:8px 7px 7px;border:1px solid var(--rule);border-radius:8px}
 .w21-lad .w21-shl{margin-bottom:6px;padding:0}
@@ -198,7 +191,6 @@
 .w21-fact b{font-weight:500;text-align:right;color:var(--ink)}
 .w21-fact span{white-space:nowrap}
 
-/* Needs you: one card for each ready item */
 .w21-status[data-view="needs"]>div{display:grid;gap:14px;max-width:1000px;padding:16px 20px 20px}
 .w21-status[data-view="needs"]>div>p{margin:0;color:var(--muted)}
 .w21-status[data-view="needs"] article{min-width:0;padding:14px 18px 14px 16px;border:1px solid var(--rule);border-left:3px solid var(--c-amber);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
@@ -216,7 +208,6 @@
 .w21-written{margin:10px 0 0;color:var(--muted);font-size:13px}
 .w21-written.w21-warn{color:var(--beta)}
 
-/* Now: three answers, then the lists behind them */
 .w21-now{padding:0 20px 28px}
 .w21-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px 0 6px}
 .w21-answers section{padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}
@@ -241,7 +232,6 @@
 .w21-block>.w21-btn{margin-top:10px}
 @media (max-width:640px){.w21-block li{grid-template-columns:minmax(0,1fr)}.w21-block li>span{text-align:left}}
 
-/* Fleet health, under the heading of the four views */
 .w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}
 .w21-head details[data-health] summary{padding:9px 14px;color:var(--muted);cursor:pointer}
 .w21-head details[data-health] summary b{margin-right:8px;color:var(--ink);font-weight:600}

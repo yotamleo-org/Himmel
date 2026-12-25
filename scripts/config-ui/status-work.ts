@@ -8,12 +8,10 @@ const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const byPlace = (a: DbRow, b: DbRow) => Number(a.body.place) - Number(b.body.place);
 const last = (n: number) => n || Number.MAX_SAFE_INTEGER;
-/** Place first, then rank; a row without one comes after those that have it. */
 const byOrder = (a: WorkRow, b: WorkRow) => last(a.place) - last(b.place) || last(a.rank) - last(b.rank);
 const NUMBERS = /(?:#|\bPRs?\s+)(\d+(?:[\s,]+\d{3,})*)/g;
 const numbersIn = (s: string) => [...s.matchAll(NUMBERS)].flatMap((m) => m[1].split(/[\s,]+/).map(Number));
 
-/** "main:PROJ-1 + person:Ann": what the row waits for, as arrows and as short words. */
 function wakesOf(s: string) {
   const after: After[] = [], tags: string[] = [];
   for (const part of s.split(/\s+\+\s+/).map((p) => p.trim()).filter((p) => p && p !== "now")) {
@@ -34,7 +32,6 @@ function wakesOf(s: string) {
 
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
 export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null };
-/** A command keeps its paths and its keys: it has to run as it was written. */
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
 
 export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s: string) => string): Ask[] {

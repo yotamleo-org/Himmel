@@ -3,7 +3,6 @@ import { btn, fmt, link, make } from "./status.js";
 import { unreadList } from "./status-notes.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8;
-/** A list older than this is called old. */
 const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
 const NAMES = { ledger: "The list of open work", needs: "Your own list", order: "The order of work", merged: "The list of merged changes" };
 
@@ -47,7 +46,6 @@ export function totalLine(work, ui) {
 }
 
 const canRead = (m) => m.sources.git.state === "ok" && !!m.sources.git.at;
-/** Main was read today, so an empty list means that nothing was merged today. */
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
 
@@ -85,7 +83,6 @@ export function nowWords(m, now = Date.now()) {
   };
 }
 
-/** The rows whose "More" is open, so that a redraw does not close them. */
 const opened = new Set();
 function more(r) {
   const said = [r.waits && `Waits for: ${r.waits}`, r.wakes && `Ends when: ${r.wakes}`, r.next && `Next: ${r.next}`].filter(Boolean);

@@ -1,4 +1,5 @@
 // Promise: every row of the list stands on exactly one entry of Live and Waves, and no two cards of the chart share a place.
+// Tests: scripts/config-ui/public/status-items.js
 import { test, expect } from "bun:test";
 import { inView, kindOf, says, weigh, whose, withItems } from "../public/status-items.js";
 import { foldFans, layers, places } from "../public/status-waves.js";

@@ -27,7 +27,6 @@ const NOW = Date.parse("2026-01-15T12:00:00Z"), HEAD = "a".repeat(40);
 const TITLES = ["Draw the month", "Import events from a file", "Store times in one time zone", "Send the weekly report", "Show a week view", "Count events by month", "Keep reports for a year"];
 const issue = (k: number): Issue => ({ k, p: "PROJ", sn: "In Review", cat: "In Progress", res: "", fv: ["v0.9.1"], labels: [], sector: "Calendar", upd: "", title: TITLES[k - 1], blockedBy: [], type: "Story", priority: "High", parent: null, created: "" });
 const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
-/** The database rows of the same eight pull requests: it knows the branch, the author and the ticket in the branch name, and nothing about CI. */
 const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-import", "PROJ-2"], ["fix/proj-3-zone", "PROJ-3"], ["fix/proj-4-mail", "PROJ-4"], ["feat/week-view", null], ["dependabot/pip/tools/minor-and-patch-1a2b", "PATCH-1"], ["refactor/readers", null], ["refactor/writers", null]]
   .map(([branch, ticket], i) => ({ repo: "example/repo", number: 51 + i, ticket, branch: branch!, author: i === 5 ? "app/dependabot" : "human", head: HEAD, draft: false }));
 const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
@@ -100,7 +99,7 @@ const ruling = (id: string, x = {}) => ({ op: "add", id, kind: "ruling", actor: 
 const notice = (id: string, source: string) => ({ op: "add", id, kind: "ruling", actor: "operator", action: "notify", source_id: source, text: `Notice ${id}` });
 const outsideAsk = (source: string, key: string | null, title: string): OwedItem => ({ actor: "operator", source: source as OwedItem["source"], key, title, ctx: title, act: "answer" });
 
-test("13230: a card holds the step, the reason and what else is open on its ticket", () => {
+test("a card holds the step, the reason and what else is open on its ticket", () => {
   const rows = [ruling("o1"), step("o2", { key: "PROJ-7", answers: "o1" }), notice("o3", "o1"), notice("o4", "o2"), notice("o5", "PROJ-7"),
     { op: "add", id: "o6", kind: "proof", actor: "chief", key: "PROJ-3", text: "Prove the import" }, notice("o7", "o6"), notice("o8", "o6")];
   const finding = { ...FINDING, key: "PROJ-7" }, chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-4" };
@@ -117,13 +116,13 @@ test("13230: a card holds the step, the reason and what else is open on its tick
   expect(items(rows, null).notReady.map((n) => n.id)).toEqual(["o6"]);
 });
 
-test("13230: two ready rows on one ticket are two cards, and the earlier one takes the other ask", () => {
+test("two ready rows on one ticket are two cards, and the earlier one takes the other ask", () => {
   const got = items([step("o1", { key: "PROJ-1", due: "2027-03-01" }), step("o2", { key: "PROJ-1", due: "2027-02-01" })], [outsideAsk("handoff", "PROJ-1", "Answer the reader")]);
   expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["handoff: PROJ-1"]], ["o1", []]]);
   expect(got.notReady).toEqual([]);
 });
 
-test("13230: what a named row covered moves to the card of the row that names it", () => {
+test("what a named row covered moves to the card of the row that names it", () => {
   const got = items([step("o1", { key: "PROJ-1" }), step("o2", { answers: "o1" }), notice("o3", "PROJ-1")]);
   expect(got.ready.map((a) => [a.id, a.covers])).toEqual([["o2", ["o1", "PROJ-1"]]]);
 });
@@ -138,7 +137,7 @@ test("13824: a notice of a closed ticket is dropped, one of an open ticket stays
   expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
 });
 
-test("13230: a damaged line is counted, and a blank one is not", () => {
+test("a damaged line is counted, and a blank one is not", () => {
   const good = [step("o1"), { op: "correct", ref: "o1", text: "x" }, { op: "close", ref: "o9" }];
   for (const bad of ["[1]", '"o1"', "5", "null", "{}", '{"op":"edit","id":"o2"}', '{"op":"add","id":"o2"', "{} {}"]) {
     expect([bad, readLedger(written(good, `${bad}\n`)).damaged]).toEqual([bad, 1]);
@@ -149,7 +148,7 @@ test("13230: a damaged line is counted, and a blank one is not", () => {
   expect(openLedger(dir).map((r) => r.id)).toEqual(["o1"]);
 });
 
-test("13230: every operator item is in exactly one group", () => {
+test("every operator item is in exactly one group", () => {
   let seed = 13230;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
@@ -161,7 +160,7 @@ test("13230: every operator item is in exactly one group", () => {
   }
 });
 
-test("13230: the bell never counts more than Needs you", () => {
+test("the bell never counts more than Needs you", () => {
   let seed = 31;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];

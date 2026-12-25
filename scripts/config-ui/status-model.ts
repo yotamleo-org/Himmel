@@ -107,7 +107,6 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase
 
 const keysIn = (text: string, any = false) => (text.match(any ? /\b[a-z][a-z0-9]*-\d+/gi : /\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []).map((k) => k.toUpperCase());
 
-/** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
   if (!f.db) return [];
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
@@ -147,7 +146,6 @@ function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): 
 const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if (list) list.push(v); else of.set(k, [v]); };
 const holdNote = (kinds: string[]) => uiStep(kinds.some((k) => CHIEF_HOLDS.has(k)) ? "With the chief" : "Behind another change");
 
-/** Without a Jira copy the database decides: its ticket state, its subtasks and its pull requests. */
 function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: number, partial: boolean): StepId {
   if (prs.length) return furthest(prs);
   if (state === "wrapped" && !openSubtasks) return "done/merged";
@@ -157,7 +155,6 @@ function stepWithoutJira(state: string, prs: Pr[], held: boolean, openSubtasks: 
 }
 const STATE_NOTE: Record<string, string> = { idle: "Its agent is idle", parked: "Its agent is parked", "IDLE-HELD": "Its agent is idle and held" };
 
-/** 2026-01-15, where this machine is */
 const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
@@ -198,7 +195,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     else tickets.push({ ...b, jira, ...(note ? { note } : {}), blockedBy: rest.blockedBy, prs: prsOf.get(b.key) ?? [], sessions: sessions.get(b.key) ?? [], openSubtasks: rest.openSubtasks });
   };
   const isOpenKey = (key: string) => { const i = issues.get(key); return !!i && isOpen(bucketOf(i)); };
-  /** A ticket of any version; null = dropped, so it says nothing about its row. "waits" needs a known blocker or hold, never the mere lack of a sign of work. */
   const orderState = (key: string): OrderState | "unknown" | null => {
     const i = issues.get(key);
     if (!i) return "unknown";

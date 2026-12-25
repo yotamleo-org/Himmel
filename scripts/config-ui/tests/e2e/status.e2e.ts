@@ -52,7 +52,6 @@ function seedJira(dir: string): Record<string, string> {
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
 const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, tone: "warn", text, n: 1, refs: [ref] });
-/** What the route answers for the seeded sources. Used before the route exists. */
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
   const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
@@ -92,7 +91,6 @@ async function serve(page: Page, mode: Mode) {
     return route.fulfill({ status: part === "ticket" && !more ? 404 : 200, headers, body: JSON.stringify(body) });
   });
 }
-/** One more ticket in the source that decides: a Jira file where there is a copy, else a database row. */
 async function addTicket(mode: Mode) {
   const more: Spec = { key: "PROJ-9", title: "Find an event", status: "In Progress", category: "In Progress", step: "agent/building" };
   if (OWN) served = [...served, more];
@@ -333,7 +331,6 @@ test("two active queue documents: sibling wave sections, one bell count per pull
   expect(problems).toEqual([]);
 });
 
-/** The words that a line break cuts in two. */
 const brokenWords = (rows: Locator) => rows.evaluateAll((els) => els.flatMap((el) => {
   const cut: string[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -567,7 +564,6 @@ test("a reload keeps the version, and a ticket of another version gets its short
 });
 
 const placePick = (page: Page) => page.getByRole("combobox", { name: "Place", exact: true });
-/** Every card of main's size, none over another, nothing spilling out of one, and a page that does not scroll sideways. */
 async function cardsKeepTheirShape(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
   const seen = await page.evaluate(() => {

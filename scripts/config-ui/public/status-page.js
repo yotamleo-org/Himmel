@@ -33,7 +33,6 @@ const pathOf = (host, el) => {
   for (let e = el; e !== host; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
   return path;
 };
-/** Where the reader is: the scrolled boxes, the window and the focused control. */
 function remember(host) {
   const nth = new Map(), boxes = [], el = host.contains(document.activeElement) && document.activeElement !== host ? document.activeElement : null;
   for (const e of host.querySelectorAll("*")) {
@@ -77,7 +76,6 @@ export function statusPage(page) {
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
   const versionOf = (m) => m?.version?.name ?? "";
-  /** Without a view in the address the page opens on Now where there is work to show, else on Breakdown. */
   const land = () => { if (answer && (!ui.view || (ui.view === "now" && !answer.work))) ui.view = answer.work ? "now" : "breakdown"; };
   const adopt = () => {
     const now = readAddress();
@@ -222,7 +220,6 @@ export function statusPage(page) {
     else extras();
   }
 
-  /** What only some pages need: the chain file, its private notes, and the titles of one ticket's merged pull requests. */
   function extras() {
     const once = async (flag, get, put) => {
       if (asked[flag]) return;

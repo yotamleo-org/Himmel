@@ -98,7 +98,6 @@ export function inView(model, ui) {
 /** How much open work a list of entries stands for: the rows of each, and one for a ticket on no row. */
 export const weigh = (entries) => entries.reduce((n, t) => n + (t.rows?.length || 1), 0);
 
-/** Place first, then rank; what has none comes last. */
 const spot = (t) => Math.min(...(t.rows ?? []).filter((r) => r.place).map((r) => r.place * 1e6 + (r.rank || 999_999)), Number.MAX_SAFE_INTEGER);
 export const byPlace = (a, b) => spot(a) - spot(b);
 

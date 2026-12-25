@@ -18,7 +18,6 @@ export function dirs(scratch) {
 }
 
 const ghPr = (number, headRefName, title, x = {}) => ({ number, headRefName, title, author: { login: 'human', is_bot: false }, mergeable: 'MERGEABLE', statusCheckRollup: [], ...x });
-/** A gh that answers `pr list` from a file. By default no pull request has a check. */
 export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')]) {
   const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json');
   fs.writeFileSync(rows, JSON.stringify(prs));
@@ -27,7 +26,6 @@ export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PRO
 }
 export { ghPr };
 
-/** The work lists as the importer turns them into rows. */
 export function workRows(now = new Date(), waves = false) {
   const piece = (id, what, state, owner, hours, x = {}) => JSON.stringify({ id, what, kind: 'work', state, owner, waits: '', next: '', where: '', ts: Math.round(now.getTime() / 1000) - hours * 3600, ...x });
   const list = (text) => ({ src: `list:${text}`, type: 'list', state: 'open', data: { text, written: new Date(now.getTime() - 600_000).toISOString() } });
@@ -128,7 +126,6 @@ const THREADS = [
   ['t-review', 'Judge PR #12 (PROJ-2 count)', 'running'], ['t-idle', 'PROJ-3 Build repeat rules', 'completed'], ['t-lost', 'PROJ-777 Build nothing', 'running'],
 ];
 
-/** The other sources beside the database: a Jira copy, merged pull requests, T3 sessions, worker records, promises and a ledger. */
 export function seedSources(scratch, { now = new Date() } = {}) {
   const at = (name) => path.join(scratch, name), put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   const mirror = at('jira-copy'), repo = at('merged-repo'), t3 = at('t3-home'), state = at('ticket-state'), bucket = at('bucket');

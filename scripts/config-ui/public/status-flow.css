@@ -21,7 +21,6 @@
 .w21-fv .w21-none{padding:16px 20px 20px;color:var(--muted)}
 .w21-fv .w21-stop{color:var(--crit)}
 
-/* The header: the workflow runs left to right, and is the filter. */
 .w21-fv .w21-scroll{overflow-x:auto}
 .w21-fv .w21-grid{display:grid;min-width:684px;padding:6px 12px 6px 0}
 .w21-fv .w21-gb{font-size:12px;color:var(--muted);padding:6px 8px 5px;margin:0 2px;border-bottom:1px solid var(--line-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -50,7 +49,6 @@
 .w21-fv .w21-gt.w21-lead{color:var(--w21-faint);padding-left:20px}
 .w21-fv .w21-gt.w21-lead::before{display:none}
 
-/* Live: bands and tracks. */
 .w21-fv .w21-band{grid-column:1/-1;padding:14px 8px 8px 20px;border-top:1px solid var(--line-2);font-size:13px;color:var(--w21-faint);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .w21-fv .w21-band b{color:var(--ink);font-size:14px;font-weight:600}
 .w21-fv .w21-sorter{margin-left:auto;display:inline-flex;gap:6px;align-items:center}
@@ -87,7 +85,6 @@
 .w21-fv .w21-zh.w21-drag{opacity:.55}
 .w21-fv .w21-zh.w21-over{box-shadow:inset 0 0 0 2px var(--accent)}
 
-/* Waves: what must land before what. */
 .w21-fv .w21-cap{padding:16px 20px 8px;font-size:13px;color:var(--w21-faint);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .w21-fv .w21-cap b{color:var(--ink);font-weight:600;font-size:14px}
 .w21-fv .w21-cap .w21-stop{color:var(--crit)}
@@ -125,7 +122,6 @@
 .w21-fv .w21-flat{display:grid;grid-template-columns:repeat(auto-fill,224px);gap:20px;padding:4px 20px 20px}
 .w21-fv .w21-flat .w21-nd{position:static}
 
-/* Workflow: the short version, the looks, and a step opened. */
 .w21-fv.w21-workflow{padding:4px 20px 8px;display:flex;flex-direction:column;gap:10px}
 .w21-fv .w21-wfh{font-size:14px;font-weight:600;margin-top:12px}
 .w21-fv .w21-wfs{display:flex;flex-wrap:wrap;gap:8px 0;align-items:stretch}

@@ -37,7 +37,6 @@ export function ledgerRows(text) {
 export const BREAK = '\u2424';
 const POINT = /^(?:([0-9]+[a-z]?)\.\s+(.*)|\*\*([A-Z])\.\s+(.*))$/;
 
-/** The lines outside the Done section and the smaller headings in it. */
 function undone(text) {
   let level = 0;
   return text.split('\n').filter((line) => {
@@ -46,7 +45,6 @@ function undone(text) {
     return !level;
   });
 }
-/** Everything is done: outside Done there are only headings, and under the first one words that are no point. */
 function allDone(text) {
   let heads = 0;
   return /^#+\s+done\b/im.test(text) && undone(text).every((line) => {

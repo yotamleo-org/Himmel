@@ -49,10 +49,8 @@ const svgEl = (tag, attrs) => {
 const px = (el, at) => { for (const [k, v] of Object.entries(at)) el.style.setProperty(k, `${v}px`); return el; };
 const classes = (...list) => list.filter(Boolean).join(" ");
 const NW = 224, NH = 86, CW = 296, RH = 106, TOP = 40;
-/** Waiting cards drawn at one blocker, cards drawn in the chart, and cards of one group under it, before "Show more". */
 const FAN = 3, DRAWN = 60, FLAT = 20, MORE = 40;
 
-/** Groups of tied cards, the largest first. */
 function groupsOf(nodes, edges) {
   const next = new Map([...nodes].map((k) => [k, []])), seen = new Set(), groups = [];
   for (const [a, b] of edges) {
@@ -127,7 +125,6 @@ export function places(groups, edges, layer, folds, holds) {
   return { pos, last, width: last * CW + NW, height: top };
 }
 
-/** The box of one card, for the chart and for the groups under it. */
 function cardMaker(model, ui, go, here, by) {
   const unread = new Set(model.stages.filter((s) => s.unread).map((s) => s.id)), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
   return (k, dim = false) => {
@@ -195,7 +192,6 @@ function chart(ui, go, { layer, loops }, groups, edges, folds, holds, here, by, 
   return frame;
 }
 
-/** What is tied to nothing, by what it waits for. A short list is open, a long one shows its numbers first. */
 function looseGroups(loose, ui, go, card) {
   const box = make("div", "w21-free"), total = weigh(loose), said = KINDS.map(([id, name]) => [id, name, loose.filter((t) => kindOf(t) === id).sort(byPlace)]).filter(([, , list]) => list.length);
   const head = make("div", "w21-cap");

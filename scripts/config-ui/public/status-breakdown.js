@@ -11,7 +11,6 @@ const prioOf = (t) => t.priority || NO_PRIO;
 const jiraOf = (t) => t.jira || NO_STATUS;
 const rank = (p) => (PRIO.indexOf(p) + PRIO.length + 1) % (PRIO.length + 1);
 
-/** The parent when that is an epic, else the area. */
 const groupOf = (t, epics) => (t.parent && (!epics || epics.has(t.parent)) ? t.parent : `area:${areaOf(t)}`);
 
 /** Every filter off. A step filter and a hidden column are filters too. */
@@ -52,25 +51,21 @@ export const depth = (ui) => {
   const [first, second] = levels(ui);
   return has(ui[first]) ? (has(ui[second]) ? 2 : 1) : 0;
 };
-/** Its heading; its number and sentence when another promise has the same heading. */
 const promiseName = (model, n) => {
   if (String(n) === "0") return "Outside the promises";
   const p = model.promises.find((x) => String(x.n) === String(n));
   return !p ? `Promise ${n}` : model.promises.some((x) => x !== p && x.part === p.part) ? `${p.n}. ${p.text}` : p.part;
 };
 const promiseText = (model, n) => model.promises.find((p) => String(p.n) === String(n))?.text ?? "";
-/** A promise's sentence, when the name shown for it is only its short part. */
 const sentence = (model, n) => {
   const text = promiseText(model, n);
   return text && !promiseName(model, n).endsWith(text) ? text : "";
 };
-/** The same for a place line, when it starts with the promise. */
 const placeSentence = (model, t, place) => {
   const name = promiseName(model, t.promise);
   return place === name || place.startsWith(`${name} › `) ? sentence(model, t.promise) : "";
 };
 const explain = (el, long) => (long ? tip(el, long, true) : el);
-/** Heard once, after the name of what can be focused. */
 const describe = (el, ...long) => {
   if (long.some(Boolean)) el.setAttribute("aria-description", long.filter(Boolean).join(" "));
 };
@@ -228,13 +223,11 @@ export function emptyNote(model, ui, go) {
   return n;
 }
 
-/** What a step waits on; `said` when the step's own name already says it, so that a heading need not. */
 const WAITS = {
   "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
 };
-/** The open tickets that hold one up, else what it waits on in words; a note is the ticket's own words. */
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
@@ -265,14 +258,12 @@ const whereOf = (model, t, ui) => {
   return depth(ui) === 2 ? "" : byPrio(ui) ? promise : has(ui.promise) ? group : `${promise} › ${group}`;
 };
 
-/** The place line inside a group, without the group's own name. */
 function placeIn(model, t, ui, under) {
   const where = whereOf(model, t, ui);
   if (under === undefined || where !== under) return under !== undefined && where.startsWith(`${under} › `) ? where.slice(under.length + 3) : where;
   return "";
 }
 
-/** What a group's heading can say for its rows. Null is never the same: a link to a blocker stays in its row. */
 function factsOf(model, t, ui, under) {
   const { open, text, note, said } = waitOf(model, t);
   return {
@@ -281,13 +272,11 @@ function factsOf(model, t, ui, under) {
   };
 }
 const SAID = ["step", "jira", "won", "where"];
-/** The facts that every ticket of a group shares, over all of them and not only the lines shown. */
 function sharedBy(facts) {
   const [first] = facts;
   return Object.fromEntries(SAID.filter((k) => first[k] !== null && facts.every((f) => f[k] === first[k])).map((k) => [k, { text: first[k] }]));
 }
 
-/** Shared facts as short labels, each said once; nothing when there is none left to say. */
 function sameLine(said, heard, step, long) {
   const line = make("span", "w21-same");
   for (const k of SAID) {
@@ -332,7 +321,6 @@ export function listHead(gone = []) {
   for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text));
   return h;
 }
-/** The list's columns without the dropped ones, whose width goes to the title. */
 function widths(gone) {
   const spare = COLUMNS.reduce((n, [width, , key]) => n + (gone.includes(key) && !width.endsWith("px") ? Number(width) : 0), 0);
   return COLUMNS.filter(([, , key]) => !gone.includes(key)).map(([width, text]) => (width.endsWith("px") ? width : `minmax(0,${+(Number(width) + (text === "Ticket" ? spare : 0)).toFixed(2)}fr)`)).join(" ");
@@ -348,10 +336,6 @@ const SORTS = {
 const SORT_NAMES = [["step", "Furthest along"], ["changed", "Last changed"], ["created", "Newest ticket"], ["prio", "Jira priority"]];
 const FIRST = 14, NEXT = 100, GROUP_FIRST = 5;
 
-/**
- * The list split by the field of the board's rows, in their order. What a group has open sits in `ui.shown`, which
- * the page empties whenever the level, the step or a filter changes.
- */
 function groups(model, ui, go, board, tickets, opts) {
   const field = levels(ui)[depth(ui)], value = valueOf(field, ui.epics), split = new Map(), step = ui.prefs?.per || NEXT;
   for (const t of tickets) {

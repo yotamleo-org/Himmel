@@ -195,7 +195,6 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
 }
 
 let dragged = false;
-/** Inside one stage: its steps are the columns. Drag one to reorder, click it to keep only its tickets. */
 function zoomHead(grid, stage, cols, tickets, ui, go) {
   const lead = make("div", "w21-zl"), on = picked(ui);
   lead.append(btn("w21-goback", "← Whole workflow", () => go({ zoom: "", step: "" })), make("div", "w21-legend", "Drag a step to reorder, or focus it and press the arrow keys. Click one to keep only its tickets."));
