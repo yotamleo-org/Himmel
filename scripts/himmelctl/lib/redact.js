@@ -6,6 +6,15 @@ const path = require('path');
 const REDACTED = '‹redacted›';
 
 const TOKEN_SHAPES = [
+  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bsk-[A-Za-z0-9_-]{16,}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\b/g,
+  /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+];
+const LATE_SHAPES = [
   /(?:\bgh[pousr]_|gh[pousr]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20}))[A-Za-z0-9]{20,}/g,
   /(?:\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20}))[A-Za-z0-9_]{20,}/g,
   /xox[abprs]-[A-Za-z0-9-]{10,}/g,
