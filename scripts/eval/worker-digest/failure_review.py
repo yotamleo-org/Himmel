@@ -180,7 +180,10 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     if small:
         out.append("- under the bar, no ticket: %s" % ", ".join("%s (%d workers)" % (d["class"], d["workers"])
                                                              for d in small))
-    plain = [d for d in skipped if not d.get("reason") and d not in small]
+    later = [d["class"] for d in skipped if d["decision"] == "skipped:run-limit"]
+    if later:
+        out.append("- waiting for a later run: %s" % ", ".join(later))
+    plain = [d for d in skipped if not d.get("reason") and d not in small and d["class"] not in later]
     if plain:
         out.append("- skipped: %s" % ", ".join("%s (%s)" % (d["class"], d["decision"][8:]) for d in plain))
     if skipped:

@@ -11,7 +11,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-
 trap 'rm -rf "$TMP"' EXIT
 touch "$TMP/go"
 export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
-jq '.min_workers = 1' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+jq '.min_workers = 1 | del(.max_new, .stuck_workers)' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
 FRV="$TMP/frv.py"
 cat >"$FRV" <<EOF0
 import runpy, sys
@@ -83,7 +83,7 @@ row() {
     {v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
      leg:$worker, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
      class:$cls, failure:($cls | split("/")[0]), count:1, identical_retry:$ir, recovered:false,
-     first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$1"
+     first_ts:1, last_ts:2, tool_call_ids:["t"]} + (if ($cls | startswith("denied/")) then {stopped:true} else {} end)' >>"$1"
 }
 review() {
   local d="$1"; shift

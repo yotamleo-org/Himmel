@@ -75,8 +75,9 @@ python3 "$HERE/../lib/eval_runs.py" lane-quality "$TMP/run" --run-id t2 >/dev/nu
 check "a pre-4651 run dir still writes a row, its fields null" 'jq -s -e ".[-1].metrics | .red_before_green_rate == null and .identical_denied_retries == null" "$HIMMEL_EVAL_RUNS_LEDGER" >/dev/null'
 
 echo "5. score --denials: the per-denial list the worker digest joins by tool_call_id"
-check "denial-repeated lists each denial: recovered when the next call differs, identical = the retries it drew" 'python3 "$TR" score "$FX/denial-repeated.jsonl" --denials | jq -e -c ".denials == [{\"tool_call_id\":\"toolu_01\",\"recovered\":false,\"identical\":1},{\"tool_call_id\":\"toolu_02\",\"recovered\":false,\"identical\":1},{\"tool_call_id\":\"toolu_03\",\"recovered\":true,\"identical\":0}]" >/dev/null'
-check "a retry after an intervening call still counts against the denial it repeats" 'python3 "$TR" score "$FX/red-denied.jsonl" --denials | jq -e -c ".denials == [{\"tool_call_id\":\"toolu_02\",\"recovered\":true,\"identical\":1}]" >/dev/null'
+check "denial-repeated lists each denial: recovered when the next call differs, identical = the retries it drew" 'python3 "$TR" score "$FX/denial-repeated.jsonl" --denials | jq -e -c "[.denials[] | del(.got_past)] == [{\"tool_call_id\":\"toolu_01\",\"recovered\":false,\"identical\":1},{\"tool_call_id\":\"toolu_02\",\"recovered\":false,\"identical\":1},{\"tool_call_id\":\"toolu_03\",\"recovered\":true,\"identical\":0}]" >/dev/null'
+check "a retry after an intervening call still counts against the denial it repeats" 'python3 "$TR" score "$FX/red-denied.jsonl" --denials | jq -e -c "[.denials[] | del(.got_past)] == [{\"tool_call_id\":\"toolu_02\",\"recovered\":true,\"identical\":1}]" >/dev/null'
+check "got_past is true only when a later call with the same aim succeeded" 'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import trajectory as t; no = {\"is_error\": True, \"text\": \"Permission to use Bash has been denied.\"}; yes = {\"is_error\": False, \"text\": \"\"}; c = lambda i, cmd, r: {\"id\": str(i), \"name\": \"Bash\", \"input\": {\"command\": cmd}, \"pos\": i * 2, \"result\": dict(r, pos=i * 2 + 1)}; out = t.denial_list([c(1, \"cd /x && bash a.sh\", no), c(2, \"git stash\", no), c(3, \"bash a.sh --ok\", yes), c(4, \"ls\", yes)]); assert [d[\"got_past\"] for d in out] == [True, False]" "$HERE"'
 check "the per-denial identical counts sum to identical_denied_retries on every fixture" '(for f in "$FX"/*.jsonl; do python3 "$TR" score "$f" --denials | jq -e "([.denials[].identical] | add // 0) == .identical_denied_retries" >/dev/null || exit 1; done)'
 check "without --denials the output keeps exactly the four fields (run.sh merges it into runs.jsonl)" 'python3 "$TR" score "$FX/denial-repeated.jsonl" | jq -e "keys == [\"denial_recovery\",\"identical_denied_retries\",\"red_before_green\",\"verify_before_claim\"]" >/dev/null'
 check "a missing transcript lists no denials" 'python3 "$TR" score "$TMP/nope.jsonl" --denials | jq -e ".denials == []" >/dev/null'
@@ -98,10 +99,12 @@ ref() {
   python3 -c '
 import json, sys; sys.path.insert(0, sys.argv[1]); import trajectory as t
 calls, _ = t.parse(sys.argv[2]); den = [c for c in calls if t.denied(c)]
-out = {d["id"]: {"tool_call_id": d["id"], "recovered": True, "identical": 0} for d in den}
+out = {d["id"]: {"tool_call_id": d["id"], "recovered": True, "identical": 0, "got_past": False} for d in den}
 for d in den:
     nxt = next((c for c in calls if c["pos"] > d["result"]["pos"]), None)
     out[d["id"]]["recovered"] = nxt is None or t._canon(nxt) != t._canon(d)
+    out[d["id"]]["got_past"] = any(c["pos"] > d["result"]["pos"] and c["result"] and not c["result"]["is_error"]
+                                   and t._aim(c) == t._aim(d) for c in calls)
 for c in calls:
     prior = [d for d in den if d["result"]["pos"] < c["pos"] and t._canon(d) == t._canon(c)]
     if prior: out[prior[-1]["id"]]["identical"] += 1

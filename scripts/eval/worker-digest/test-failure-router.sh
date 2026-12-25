@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REAL="$HERE/failure_router.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-router-test.XXXXXX")" || { echo "test-failure-router: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-jq '.min_workers = 1' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+jq '.min_workers = 1 | del(.max_new, .stuck_workers)' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
 touch "$TMP/go"
 export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
 FR="$TMP/fr.py"
@@ -101,7 +101,8 @@ row() {
      leg:(if $worker == "null" then null else $worker end), console:$c, ticket:"ACME-4670", pr:1990,
      agent:{id:$id, role:$role, kind:$c, model:"claude-opus-5-5"}, class:$cls, failure:($cls | split("/")[0]),
      count:2, identical_retry:$ir, recovered:$rec, first_ts:1, last_ts:2, tool_call_ids:[$c]}
-    + (if $fr == "" then {} else {final_red:($fr == "true")} end)' >>"$LED"
+    + (if $fr == "" then {} else {final_red:($fr == "true")} end)
+    + (if ($cls | startswith("denied/")) then {stopped:true} else {} end)' >>"$LED"
 }
 
 echo "0. RED guard: the router exists"
@@ -475,7 +476,7 @@ echo "a class seen in over a thousand workers still files"
 F18="$TMP/f18"; mkdir -p "$F18"
 jq -nc --arg c "$CANARY" 'range(1; 1501) as $i | {v:1, ts:"2026-10-06T10:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure",
   session:("4670c1a5-0000-4000-8000-" + ($i | tostring | ("000000000000" + .)[-12:])), leg:("N" + ($i | tostring)), console:$c, ticket:"ACME-4670", pr:1990,
-  agent:{id:"main", role:"leg", kind:$c, model:"claude-opus-5-5"}, class:"denied/guard-wide", failure:"denied", count:2, identical_retry:1,
+  agent:{id:"main", role:"leg", kind:$c, model:"claude-opus-5-5"}, class:"denied/guard-wide", failure:"denied", stopped:true, count:2, identical_retry:1,
   recovered:false, first_ts:1, last_ts:2, tool_call_ids:[$c]}' >"$F18/l.jsonl"
 python3 "$FR" route --ledger "$F18/l.jsonl" --state "$F18/s.json" --log "$F18/log" --inbox "$F18/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F18/out" 2>&1
 check "the 1500-worker class files, not skipped:jira-error" '[ "$(decs "$F18/log" | jq -r "select(.class == \"denied/guard-wide\") | .decision")" = filed ]'
@@ -622,14 +623,35 @@ F32="$TMP/f32"; mkdir -p "$F32"
 SAVE="$LED"; LED="$F32/l.jsonl"
 row null denied/guard-two 1; row null denied/guard-two 1
 row null denied/classifier:one; row null denied/classifier:two; row null denied/classifier:three
+for _ in 1 2 3; do row null denied/guard-stuck; done
 for _ in 1 2 3; do row null denied/guard-named 1; row null suite/test-named.sh 0 false worker 2026-10-06T10:00:00Z true; done
 LED="$SAVE"
 printf 'ACME-9800\tTask\tTo Do\tQuality: workers retype past guard-named its refusal text\nACME-9801\tTask\tDone\tQuality: test-named sh left red at wrap in 2 workers\nACME-9802\tTask\tTo Do\tQuality: test-named-more sh left red at wrap\n' >"$STUB/list.failure-loop"
 n32="$(calls create)"
 python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F32/s.json" --log "$F32/log" --inbox "$F32/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F32/out" 2>&1
-check "two workers file nothing; three classifier categories are one ticket" '[ "$(calls create)" = "$((n32 + 1))" ] && grep -q "denied/guard-two workers=2 skipped:under-bar" "$F32/out" && grep -q "denied/classifier:all workers=3 filed" "$F32/out"'
+check "three workers a guard stopped file a ticket without a retry" 'grep -q "denied/guard-stuck workers=3 filed" "$F32/out"'
+check "two workers file nothing; three classifier categories are one ticket" '[ "$(calls create)" = "$((n32 + 2))" ] && grep -q "denied/guard-two workers=2 skipped:under-bar" "$F32/out" && grep -q "denied/classifier:all workers=3 filed" "$F32/out"'
 check "an open ticket naming the guard gets the comment" 'grep -q "denied/guard-named workers=3 commented ACME-9800" "$F32/out"'
 check "a closed ticket naming the suite is found, not the longer name" 'grep -q "suite/test-named.sh workers=3 recurred-after-done ACME-9801" "$F32/out"'
+
+echo "only workers that never got past count, ten new tickets a run, an open ticket on the script first"
+F34="$TMP/f34"; mkdir -p "$F34"
+SAVE="$LED"; LED="$F34/l.jsonl"
+for _ in 1 2 3 4; do row null denied/guard-passed 1; done
+jq -c 'if .class == "denied/guard-passed" then .stopped = false else . end' "$LED" >"$F34/l.tmp" && mv "$F34/l.tmp" "$LED"
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do for _ in 1 2 3; do row null "error/Lim$n"; done; done
+for _ in 1 2 3; do row null error/Bash:usage:named-script; done
+for _ in 1 2 3 4 5; do row null error/Biggest; done
+LED="$SAVE"
+printf 'ACME-9900\tTask\tTo Do\tQuality: named-script prints its usage\n' >"$STUB/list."
+n34="$(calls create)"
+python3 "$REAL" route --ledger "$F34/l.jsonl" --state "$F34/s.json" --log "$F34/log" --inbox "$F34/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F34/out" 2>&1
+check "one run files ten, the largest first, and leaves the rest for later" '[ "$(calls create)" = "$((n34 + 10))" ] && [ "$(grep -c " filed " "$F34/out")" = 10 ] && [ "$(grep -c skipped:run-limit "$F34/out")" = 3 ] && grep -m 1 " filed " "$F34/out" | grep -q error/Biggest'
+check "refusals that were all got past file nothing" 'grep -q "denied/guard-passed workers=4 skipped:under-bar" "$F34/out"'
+check "an open ticket that names the script gets the comment" 'grep -q "named-script workers=3 commented ACME-9900" "$F34/out"'
+python3 "$REAL" route --ledger "$F34/l.jsonl" --state "$F34/s.json" --log "$F34/log" --inbox "$F34/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F34/out2" 2>&1
+check "the next run files the three that waited" '[ "$(calls create)" = "$((n34 + 13))" ]'
+rm -f "$STUB/list."
 
 echo "before the yes: the list is written and Jira is only read"
 F33="$TMP/f33"; mkdir -p "$F33"
@@ -637,7 +659,7 @@ writes() { echo "$(( $(calls create) + $(calls comment) ))"; }
 w33="$(writes)"; : >"$STUB/notify.log"
 HIMMEL_FAILURE_ROUTES_GO="$F33/go" python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F33/s.json" --log "$F33/log" --inbox "$F33/inbox" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin /bin/false >"$F33/out" 2>&1; rc=$?
 check "no create, no comment, no state, log or inbox" '[ "$rc" = 0 ] && [ "$(writes)" = "$w33" ] && [ ! -e "$F33/s.json" ] && [ ! -e "$F33/log" ] && [ ! -e "$F33/inbox" ]'
-check "the plan lists would file, would comment, under the bar and would close" 'p="$F33/s.json.plan.md"; grep -q "^## Would file (1)\$" "$p" && grep -q "^## Would comment (1)\$" "$p" && grep -q "^## Under the bar, no ticket (1)\$" "$p" && grep -q "^## Would close" "$p"'
+check "the plan lists would file, would comment, under the bar and would close" 'p="$F33/s.json.plan.md"; grep -q "^## Would file (2)\$" "$p" && grep -q "^## Would comment (1)\$" "$p" && grep -q "^## Counted only, no ticket (1)\$" "$p" && grep -q "^## Would close" "$p"'
 check "the chief is told once, with the way to say yes" '[ "$(grep -c "^chief " "$STUB/notify.log")" = 1 ] && grep -q "touch $F33/go" "$STUB/notify.log"'
 rm -f "$STUB/list.failure-loop"
 

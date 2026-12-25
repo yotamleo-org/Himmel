@@ -20,7 +20,10 @@ worker_ledger.py validator are ignored.
 
 ONE TICKET PER CAUSE: all classifier categories are one kind, and a guard renamed from -leg- to -worker-
 is one kind. A new ticket needs the table's threshold and at least min_workers distinct workers, else
-skipped:under-bar. Before filing, the router looks for a ticket of the same kind, open or closed: by its
+skipped:under-bar. For denied/*
+kinds only workers that never got past a refusal (row key stopped) count toward a new ticket. One run files
+at most max_new tickets, the largest kinds first; the rest is skipped:run-limit and comes up again. Before a
+new ticket the router also looks for an open ticket that names the guard or script. Before filing, the router looks for a ticket of the same kind, open or closed: by its
 fl-<slug> label, by the tickets its state and log already name, and by the guard or suite name in a
 failure-loop ticket's title.
 
@@ -241,6 +244,11 @@ def read_ledger(path, cutoff, now):
 
 def firing(table, cls, rows):
     """(route row, sorted distinct workers, the counted rows) when the class fires, else None."""
+    if cls.startswith("denied/"):
+        row = next((t for t in table["routes"] if fits(t["match"], cls) and t["route"] == "ticket" and not t.get("when")), None)
+        stuck = [r for r in rows if r.get("stopped") and (r["agent"]["role"] == "leg" or r["agent"]["id"] == "main")]
+        if row and table.get("stuck_workers") and len(sessions(stuck)) >= table["stuck_workers"]:
+            return row, sessions(rows), rows
     for t in table["routes"]:
         if not fits(t["match"], cls):
             continue
@@ -475,6 +483,33 @@ def named(cls, every):
             if any(m in title.lower() for m in marks) and rx.search(plain_words(title))]
 
 
+def script_of(cls):
+    """The guard, script or suite a kind is about, when its name is specific enough to search a title for."""
+    family, _, sub_name = cls.partition("/")
+    if family == "error":
+        sub_name = sub_name[len("Bash:usage:"):] if sub_name.startswith("Bash:usage:") else ""
+    elif family not in ("denied", "suite"):
+        return ""
+    elif family == "denied":
+        sub_name = sub_name.partition(":")[0]
+    return sub_name if "-" in sub_name and sub_name != "permission-prompt" else ""
+
+
+def open_named(jbin, project, cls):
+    """[(key, status)] of the open tickets whose title names it; None when the list fails."""
+    name = script_of(cls)
+    if not name:
+        return []
+    out = jira(jbin, ["list", "--jql", 'project = %s AND statusCategory != Done AND summary ~ "\\"%s\\""'
+                      % (project, plain_words(name)), "--limit", "10"])
+    if out is None:
+        return None
+    rx = re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(plain_words(name)))
+    rows = [ln.split("\t") for ln in out.splitlines()]
+    return [(f[0], f[2].strip().lower()) for f in rows
+            if len(f) > 3 and TICKET.match(f[0]) and f[2].strip().lower() not in DONE and rx.search(plain_words(f[3]))]
+
+
 def ticket_kinds(state, ok, log):
     """ticket -> the classes the state file and the decision log name it for."""
     kinds = {}
@@ -538,14 +573,26 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     if collide and not c.get("ticket"):
         return "skipped:slug-collision", None
     bar = max(t["threshold"], table.get("min_workers", 1))
+    if cls.startswith("denied/") and table.get("stuck_workers"):
+        bar = table["stuck_workers"]
     if a.dry_run:
         if c.get("ticket"):
             return "would-comment", c["ticket"]
-        return ("would-file" if len(workers) >= bar else "skipped:under-bar"), None
+        if len(sessions([r for r in counted if r.get("stopped")]) if cls.startswith("denied/") else workers) < bar:
+            return "skipped:under-bar", None
+        if a.new_tickets >= table.get("max_new", a.new_tickets + 1):
+            return "skipped:run-limit", None
+        a.new_tickets += 1
+        return "would-file", None
     hits = search(jbin, project, cls)
     if hits is None or every is None:
         return "skipped:search-error", c.get("ticket")
     hits += [(k, every[k][0]) for k in known if k in every and k not in dict(hits)]
+    if not any(s not in DONE for _, s in hits) or (c.get("ticket") and c["ticket"] not in dict(hits)):
+        others = open_named(jbin, project, cls)
+        if others is None:
+            return "skipped:search-error", c.get("ticket")
+        hits += [(k, s) for k, s in others if k not in dict(hits)]
     keys = [k for k, _ in hits]
     if c.get("ticket") and c["ticket"] not in keys:
         return "skipped:ticket-unverified", c["ticket"]
@@ -581,8 +628,14 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         if reopen:
             c.pop("done_since", None)
         return "reopened" if reopen else "commented", key
+    if cls.startswith("denied/"):
+        counted = [r for r in counted if r.get("stopped")]
+        workers = sessions(counted)
     if len(workers) < bar:
         return "skipped:under-bar", None
+    if a.new_tickets >= table.get("max_new", len(workers) + a.new_tickets + 1):
+        return "skipped:run-limit", None
+    a.new_tickets += 1
     if a.preview:
         return "would-file", None
     sub = cls.partition("/")[2]
@@ -696,8 +749,8 @@ def closable(a, table, project, jbin):
         with open(os.path.join(worker_ledger.default_state_dir(), worker_ledger.STATUS_FILE), encoding="utf-8") as fh:
             last = json.load(fh)["attempt"]
         if last.get("state") != "ok":
-            lines.append("- caution: the last session digest ended %s with %s sessions not yet read, their failures "
-                         "are not counted" % (last.get("state"), last.get("deferred")))
+            lines.append("- close none of these yet: the last session digest ended %s with %s sessions not yet read"
+                         % (last.get("state"), last.get("deferred")))
     except (OSError, ValueError, KeyError, AttributeError):
         lines.append("- caution: the session digest status is unreadable")
     try:
@@ -743,7 +796,8 @@ def write_plan(a, table, project, jbin, go, planned):
     path = a.state + ".plan.md"
     out = ["# Failure router: nothing filed yet", "", "To say yes: touch %s" % go]
     for head, dec in (("Would file", "would-file"), ("Would comment", "would-comment"),
-                      ("Would reopen", "would-reopen"), ("Under the bar, no ticket", "skipped:under-bar")):
+                      ("Would reopen", "would-reopen"), ("Would file in a later run", "skipped:run-limit"),
+                      ("Counted only, no ticket", "skipped:under-bar")):
         rows = sorted((p for p in planned if p[2] == dec), key=lambda p: (-p[1], p[0]))
         out += ["", "## %s (%d)" % (head, len(rows)), ""]
         out += ["- %s: %d workers%s" % (cls, n, " " + key if key else "") for cls, n, _, key in rows]
@@ -805,6 +859,7 @@ def route(a):
             for k in classes:
                 known.setdefault(cause_of(k), []).append(key)
         planned = []
+        a.new_tickets = 0
         slugs = {}
         for k in set(by) | {cause_of(k) for k in (state["classes"] if state_ok else ())}:
             slugs.setdefault(slug(k), set()).add(k)
@@ -816,7 +871,8 @@ def route(a):
             fires = {cls: firing(table, cls, seen[cls]) for cls in sorted(pend)}
         else:
             fires = {cls: firing(table, cls, by[cls]) for cls in sorted(by)}
-        for cls in sorted(pend) if a.backfill else sorted(c for c in fires if fires[c]):
+        for cls in sorted(pend) if a.backfill else sorted((c for c in fires if fires[c]),
+                                                          key=lambda c: (-len(fires[c][1]), c)):
             special = None
             if fires[cls]:
                 t, workers, counted = fires[cls]

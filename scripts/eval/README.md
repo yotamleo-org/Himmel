@@ -879,8 +879,12 @@ kept arriving and, for a named test suite, whose newest main CI or daily timing
 run is green.
 
 There is one ticket per cause, and a new one only when at least three workers hit
-it in 14 days. An existing ticket of the same kind, open or closed, gets the new
-rows instead; a closed one goes back to the backlog, except a guard refusal
+it in 14 days. For a guard's refusals only workers that never got past one count:
+the digest marks a row `stopped` when a refused call was never followed by a
+successful call with the same aim (the script or first command word, or the
+file). One run files at most 10 new tickets, the largest first. An existing
+ticket of the same kind, open or closed, or an open one naming the guard or
+script, gets the new rows instead; a closed one goes back to the backlog, except a guard refusal
 (comment only) and a ticket ended as won't do (nothing).
 
 Until the file `~/.himmel/state/failure-routes.go` exists
