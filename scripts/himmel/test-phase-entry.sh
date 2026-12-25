@@ -451,6 +451,11 @@ printf '#!/bin/sh\nhead -c 10\nkill -9 $$\n' > "$tmp/cut-tee/tee"; chmod 755 "$t
 out=$(command cat "$tmp/long" | PATH="$tmp/cut-tee:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/cut-ran; cksum' 2>/dev/null); rc=$?
 check "the copy step is ended midway: refused" "$rc $out" "2 "
 check "the copy step is ended midway: today's command is not run" "$([ -e "$tmp/cut-ran" ] && echo ran || echo not)" "not"
+mkdir -p "$tmp/read-tee"
+printf '#!/bin/sh\nhead -c 100 | "%s" "$@"\nexit 1\n' "$(command -v tee)" > "$tmp/read-tee/tee"; chmod 755 "$tmp/read-tee/tee"
+out=$(command cat "$tmp/long" | PATH="$tmp/read-tee:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/read-ran; cksum' 2>/dev/null); rc=$?
+check "the copy step fails and the file copy is not short (a read error): refused" "$rc $out" "2 "
+check "the copy step fails and the file copy is not short (a read error): today's command is not run" "$([ -e "$tmp/read-ran" ] && echo ran || echo not)" "not"
 mkdir -p "$tmp/no-tee"
 for tool in bash sh mkdir rm cat cksum date stat awk sleep; do ln -s "$(command -v "$tool")" "$tmp/no-tee/$tool"; done
 out=$(command cat "$tmp/nul" | PATH="$tmp/no-tee" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
@@ -598,6 +603,10 @@ for shell in sh dash; do
     printf '%s' "$PAYLOAD" | FAKE=path "$shell" -c 'command -p sh -c '\''exec bash -p "$0" "$@"'\'' "$0" "$@"' "$WRAP" PreToolUse shell-chain 30 true > /dev/null 2>&1
     check "under $shell: a check sees today's PATH, bash and version through the program" "$(cat "$PROBED.new" 2>/dev/null)" "$today_sees"
     rm -f "$PROBED.new"
+done
+
+for script in "$WRAP" "$HERE/phase-program.sh"; do
+    check "/bin/bash reads ${script##*/} whole" "$(/bin/bash -n "$script" 2>&1; echo $?)" "0"
 done
 
 echo "passes=$passes fails=$fails"
