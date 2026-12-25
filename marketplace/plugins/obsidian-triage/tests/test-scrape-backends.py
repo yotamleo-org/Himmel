@@ -1352,6 +1352,11 @@ check("control: an article with a quoted code block and JSON in a fence is store
 check("render data: a fence stays while the same data below it goes", strip_text(FENCED + "\n" + TAIL) == FENCED + "\n")
 check("render data: a prose line between two minified rule runs stays",
       strip_text(CSS + "\nRead the next page.\n" + CSS + "\n") == "Read the next page.\n")
+check("render data: a pre tag quoted in a fence shields nothing below the fence",
+      strip_text("```\n<pre>\n```\n\n" + TAIL) == "```\n<pre>\n```\n")
+t0 = time.monotonic()
+strip_text("@import url(a.css);\n" * 20000)
+check("control: a long import listing is read in bounded time", time.monotonic() - t0 < 20)
 t0 = time.monotonic()
 strip_text('{"a":\n' * 20000 + "[[\n" * 20000 + "<script>\n" * 20000 + "window.__A__=(\n" * 5000)
 check("control: a hostile page is read in bounded time", time.monotonic() - t0 < 20)
@@ -1384,6 +1389,9 @@ CLIPS = {
     "own.md": "---\nsource: https://example.com/own\n---\n" + LONG + "\n" + TAIL + "\n",
     "only.md": old_clip(TAIL),
     "crlf.md": old_clip(LONG + "\r\n" + TAIL),
+    "u-allcrlf.md": old_clip(LONG + "\n" + TAIL).replace("\n", "\r\n"),
+    "u-nosource.md": old_clip(LONG + "\n" + TAIL, after="My own notes.\n\n" + SCRIPT + "\n"),
+    "u-twosource.md": old_clip(LONG + "\n" + TAIL, after="## Source\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
 }
 for name, text in CLIPS.items():
     (folder / name).write_bytes(text.encode())
@@ -1407,6 +1415,9 @@ WANT = dict(CLIPS, **{
 check("repair: --apply cuts the tail and nothing else", rc == 0 and on_disk() == WANT)
 check("repair: a clip with no text left is named and left for the next harvest",
       "SKIP only.md" in out and "mostly page rendering data" in out)
+check("repair: a clip whose fetched text has no certain end is named and kept",
+      "SKIP u-nosource.md" in out and "SKIP u-twosource.md" in out)
+check("repair: a clip with CRLF line ends is named and kept", "SKIP u-allcrlf.md" in out)
 out, rc = tool_run(folder, "--strip-render-data", "--apply")
 check("repair: a second run changes nothing", rc == 0 and on_disk() == WANT and " 0 changed" in out)
 out, rc = tool_run(folder, "--apply")
