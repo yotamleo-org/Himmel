@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the Go core builds as a static binary named himmel, and the version contract check rejects a binary that still calls itself himmel-core.
-# not-shown: the shell parser and the debug, hook and config commands, stubbed here because the sandbox has no module cache; go test, the release job and darwin signing run in the Core CI workflow. Requires Go from core/go.mod and jq.
-# mutate: scripts/himmel/test-core-version.sh:85
+# not-shown: the shell parser and the debug, hook and config commands, stubbed here because the sandbox has no module cache; go test, the release job and darwin signing run in the Core CI workflow. Requires Go from core/go.mod and jq. (https://github.com/yotamleo-org/Himmel)
+# verify: fix
+# mutate: scripts/himmel/test-core-version.sh::contains "no command: usage on stderr"
 # billed-exempt: local go build with the standard library only, and a shell check on shell stubs
 set -u
 

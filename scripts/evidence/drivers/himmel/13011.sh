@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, and finds the same helper files for every shell script as today's runner.
+# verify: feature
+# mutate: core/internal/integrity/testdata/closure.cjs::sourcedClosure(file, root)
+# billed-exempt: local Go tests with the standard library only
+# not-shown: the dispatcher, telemetry and other platforms, which run in Core CI. Requires Go from core/go.mod, Node and Git. (https://github.com/yotamleo-org/Himmel)
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+[ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
+for tool in go node git; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
+done
+sandbox=$(mktemp -d "${TMPDIR:-.}/core-ev.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$sandbox"' EXIT
+
+cp -R core scripts "$sandbox/" || fail "cannot copy core and scripts"
+git -C "$sandbox" init -q || fail "git init"
+git -C "$sandbox" add core scripts || fail "git add"
+
+out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
+    -run '^(TestCleanMemberPasses|TestTamperedGuardDenies|TestTamperedSourcedLibDenies|TestClosureParityWithNode)$' \
+    ./internal/integrity 2>&1)
+rc=$?
+printf '%s\n' "$out"
+[ "$rc" -eq 0 ] || fail "go test ended with $rc"
+for name in TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode; do
+    case "$out" in *"--- PASS: $name "*) ;; *) fail "no pass line for $name" ;; esac
+done
+case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+
+echo "EVIDENCE-CLAIM holds"
