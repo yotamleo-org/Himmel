@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -70,6 +71,8 @@ class Remarks(unittest.TestCase):
         listed = self.run_tool("list").stdout.splitlines()
         self.assertTrue(listed[0].startswith("NOT HANDLED m3 "), listed)
         self.assertTrue(listed[1].startswith("open i1 (m1) blue lamp"), listed)
+        shown = self.run_tool("brief").stdout.splitlines()
+        self.assertEqual(shown[-2:], ["Asks recorded as rows, in an agent's words and not his:", listed[1]], shown)
         done = self.run_tool("row", "--item", "i1", "--state", "done", "--where", "ACME-4")
         self.assertEqual(done.returncode, 0, done.stderr)
         found = self.run_tool("find", "kettle").stdout
@@ -105,6 +108,25 @@ class Remarks(unittest.TestCase):
         after = self.run_tool("collect")
         self.assertIn("WARN", after.stderr)
         self.assertIn("1 new; 6 remarks", after.stdout)
+        for name in ("one.png", "two.png"):
+            self.say(name, "", at="2030-01-02T16:00:00Z", attachments=[{"name": name}])
+        self.assertIn("2 new", self.run_tool("collect").stdout)
+        self.run_tool("row", "--msg", "m1", "--ask", "first", "--state", "open")
+        self.run_tool("row", "--msg", "m2", "--ask", "third", "--state", "open")
+        rows = self.work / "remarks" / "rows.jsonl"
+        rows.write_text(rows.read_text().replace('"item": "i1"', '"item": "i7"'))
+        self.assertEqual(self.run_tool("row", "--msg", "m3", "--ask", "next", "--state", "open").stdout, "i8\n")
+        (self.work / "notes").mkdir()
+        (self.work / "notes" / "lamp.md").write_text("made up")
+        placed = self.run_tool("row", "--msg", "m3", "--ask", "n", "--state", "done", "--where", "notes/lamp.md")
+        self.assertEqual(placed.returncode, 0, placed.stderr)
+        path.chmod(0o644)
+        self.run_tool("list")
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        (self.work / "statev2.sqlite").rename(self.work / "gone")
+        stale = self.run_tool("brief")
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn("collect failed", stale.stdout)
 
     def test_private_and_read_only(self):
         token = "gh" + "p_" + "a1" * 18
@@ -129,6 +151,29 @@ class Remarks(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertNotEqual(inside.returncode, 0)
         self.assertFalse((TOOL.parent / "remarks").exists())
+        spec_origin = tool.origin_of
+        with mock.patch.object(tool.subprocess, "run") as run:
+            found = []
+            for url in ("https://example.invalid/own/repo.git", "git@example.invalid:own/repo"):
+                run.return_value = mock.Mock(returncode=0, stdout=url)
+                found.append(spec_origin(self.work)[1])
+        self.assertEqual(found, ["own/repo", "own/repo"])
+        main, tree = self.work / "main", self.work / "tree"
+        (main / "scripts" / "lib").mkdir(parents=True)
+        (main / "scripts" / "handover" / "chief-kit").mkdir(parents=True)
+        (main / "scripts" / "handover" / "chief-kit" / "remarks.py").write_bytes(TOOL.read_bytes())
+        (main / "scripts" / "lib" / "git-clean.sh").write_bytes((TOOL.parents[2] / "lib" / "git-clean.sh").read_bytes())
+        for args in (("init", "-q"), ("add", "."),
+                     ("-c", "user.name=n", "-c", "user.email=n@example.invalid", "commit", "-qm", "made up"),
+                     ("worktree", "add", "-q", str(tree))):
+            subprocess.run(["bash", "-c", '. "$1" && shift && git_clean "$@"', "bash",
+                            str(TOOL.parents[2] / "lib" / "git-clean.sh"), "-C", str(main), *args],
+                           check=True, capture_output=True)
+        (main / "inbox").mkdir()
+        across = subprocess.run(
+            [sys.executable, str(tree / "scripts" / "handover" / "chief-kit" / "remarks.py"), "list",
+             "--bucket", str(main / "inbox")], capture_output=True, text=True)
+        self.assertIn("private", across.stderr)
         linked = self.work / "linked"
         linked.mkdir()
         (linked / "remarks").symlink_to(TOOL.parent)
@@ -174,7 +219,10 @@ class Remarks(unittest.TestCase):
         other = start("judge-session")
         self.assertEqual((other.returncode, other.stdout), (0, ""))
         gone = start("chief-session", T3_USERDATA=str(self.work / "none"))
-        self.assertEqual(gone.returncode, 0)
+        self.assertEqual((gone.returncode, gone.stdout), (0, ""))
+        unnamed = subprocess.run([sys.executable, str(TOOL), "hook"], input="{}", capture_output=True, text=True,
+                                 env={**os.environ, "T3_USERDATA": str(self.work)})
+        self.assertEqual((unnamed.returncode, unnamed.stdout), (0, ""))
         with (bucket / "remarks" / ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             held = start("chief-session")
@@ -185,6 +233,21 @@ class Remarks(unittest.TestCase):
         self.assertEqual(broken.returncode, 0)
         self.assertIn("WARN", broken.stderr)
         self.assertLess(len(broken.stdout.splitlines()), 14)
+        endless = "with recursive c(x) as (select 1 union all select x+1 from c) "
+        for table, columns, silent in (("messages", "'a' message_id, 't1' thread_id, 'user' role, '2031' created_at, '{}' payload_json", False),
+                                       ("provider_threads", "'t1' thread_id, '{}' payload_json", True)):
+            name = "orchestration_v2_projection_" + table
+            self.store.execute(f"drop table {name}")
+            self.store.execute(f"create view {name} as {endless}select {columns} from c where x < 0")
+            self.store.commit()
+            began = time.monotonic()
+            slow = start("chief-session")
+            self.assertLess(time.monotonic() - began, 15)
+            self.assertEqual(slow.returncode, 0)
+            if silent:
+                self.assertEqual(slow.stdout, "")
+            else:
+                self.assertIn("collect failed", slow.stdout)
 
 
 if __name__ == "__main__":
