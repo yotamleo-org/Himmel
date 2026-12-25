@@ -58,7 +58,7 @@ grant() {
     local out rc
     out="$(GRANT_ROUND_GH="$w/gh" GRANT_ROUND_PRIMARY="$w/prim" bash "$kit/grant-round.sh" "$@" 2>&1)"
     rc=$?
-    printf '%s\n' "${out//$w/<work>}"
+    printf '%s\n' "${out//$w/<work>}" | sed 's/\.bak-[0-9T-]*/.bak-<time>/'
     return "$rc"
 }
 bad=""
