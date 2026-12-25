@@ -1521,11 +1521,11 @@ restore = getattr(mod, "run_restore_render_data", None)
 runs = sorted((root / "state" / "clip-backups").glob("*"))
 if restore and runs:
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(*[runs[0], clip.parent.parent][:restore.__code__.co_argcount - ("dry_run" in restore.__code__.co_varnames[:restore.__code__.co_argcount])])
+        rc = restore(runs[0], clip.parent.parent)
     check("repair: restore gives the note back byte for byte", rc == 0 and clip.read_bytes() == original.encode("utf-8"))
     clip.write_text(cut + "added later\n", encoding="utf-8")
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(*[runs[0], clip.parent.parent][:restore.__code__.co_argcount - ("dry_run" in restore.__code__.co_varnames[:restore.__code__.co_argcount])])
+        rc = restore(runs[0], clip.parent.parent)
     check("repair: restore leaves a note that was changed since", rc == 4 and clip.read_text(encoding="utf-8") == cut + "added later\n")
 else:
     check("repair: restore gives the note back byte for byte", False)
@@ -1585,7 +1585,7 @@ cli(vault_dir, "--restore", run)
 check("restore: a manifest naming another folder changes nothing there", outside.read_bytes() == cut)
 manifest["folder"] = str(clip.parent)
 manifest["notes"][0]["path"] = "../../outside.md"
-(run / "outside.md").write_bytes(original.encode("utf-8"))
+(run.parent / "outside.md").write_bytes(original.encode("utf-8"))
 (run / "manifest.json").write_text(json.dumps(manifest))
 cli(vault_dir, "--restore", run)
 check("restore: a path that leaves the vault is not written", outside.read_bytes() == cut)
@@ -1627,7 +1627,7 @@ for label, how in (("saved by a new file", "rename"), ("saved in place", "inplac
         rc, out = repair(clip)
     finally:
         mod.os.replace, mod.os.link = real_rename, real_link
-    held = [clip.read_bytes() if clip.exists() else b""] + kept(clip)
+    held = [clip.read_bytes() if clip.exists() else b""] + kept(clip) + [p.read_bytes() for p in (root / "state").rglob("*") if p.is_file()]
     check(f"repair: a note {label} in the last moment is not lost", SAVED.encode("utf-8") in held)
 
 for label, fetched in (("a second fence left open after a closed one", "```\nx\n```\n\nwords\n\n```\n\n" + SCRIPT),):
@@ -1638,6 +1638,101 @@ own = repair_note(SCRIPT, after="my thoughts\n\n" + SCRIPT + "\n\n## Source\n\nb
 root, clip = repair_case(own)
 repair(clip)
 check("repair: an own Source heading is not taken for the generated one", clip.read_bytes() == own.encode("utf-8"))
+
+import pathlib
+
+
+def anywhere(root, wanted):
+    return any(wanted in p.read_bytes() for p in root.rglob("*") if p.is_file())
+
+
+root, clip = repair_case(original)
+handle = open(clip, "r+b")
+repair(clip)
+handle.write(SAVED.encode("utf-8"))
+handle.truncate()
+handle.close()
+check("repair: a save through a handle opened before the run is not lost", anywhere(root, SAVED.encode("utf-8")))
+
+
+def no_links(src, dst):
+    raise PermissionError("made-up filesystem without hard links")
+
+
+root, clip = repair_case(original)
+mod.os.link = no_links
+try:
+    rc, out = repair(clip)
+finally:
+    mod.os.link = real_link
+check("repair: a filesystem without hard links is still repaired", rc == 0 and SCRIPT not in clip.read_text(encoding="utf-8"))
+
+
+def recreated(src, dst):
+    if str(dst).endswith("n.md") and not os.path.exists(dst):
+        pathlib.Path(dst).write_text(SAVED, encoding="utf-8")
+    raise PermissionError("made-up filesystem without hard links")
+
+
+root, clip = repair_case(original)
+mod.os.link = recreated
+try:
+    repair(clip)
+finally:
+    mod.os.link = real_link
+check("repair: a note created while linking fails is not overwritten", clip.read_text(encoding="utf-8") == SAVED)
+
+root, clip = repair_case(original)
+real_read = mod.Path.read_bytes
+
+
+def unreadable_aside(path):
+    if ".kept-" in path.name:
+        raise OSError("made-up read error")
+    return real_read(path)
+
+
+mod.Path.read_bytes = unreadable_aside
+try:
+    repair(clip)
+finally:
+    mod.Path.read_bytes = real_read
+check("repair: a read error after the move leaves the note in place",
+      clip.exists() and clip.read_bytes() == original.encode("utf-8"))
+
+root, clip = repair_case(original)
+repair(clip)
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+clip.unlink()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a note that is missing comes back", clip.exists() and clip.read_bytes() == original.encode("utf-8"))
+
+root, clip = repair_case(original)
+repair(clip)
+cut = clip.read_bytes()
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+elsewhere = root / "elsewhere"
+clip.parent.rename(root / "moved-away")
+elsewhere.mkdir()
+(elsewhere / "n.md").write_bytes(cut)
+clip.parent.symlink_to(elsewhere)
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a clippings folder that now points elsewhere is not written", (elsewhere / "n.md").read_bytes() == cut)
+
+root, clip = repair_case(original.replace("https://example.com/a", "https://example.com/wiki/A_(b)"))
+repair(clip)
+check("repair: a source address with brackets is found", SCRIPT not in clip.read_text(encoding="utf-8"))
+
+two = repair_note(ARTICLE, after="## Source\n\nthe article\n\nmy examples:\n\n" + SCRIPT + "\n\n## Source\n[https://example.com/a](https://example.com/a)\n")
+root, clip = repair_case(two)
+repair(clip)
+check("repair: two Source headings after the text leave the note alone", clip.read_bytes() == two.encode("utf-8"))
+
+printed = ARTICLE + '\n\n```bash\necho "```"\n```\n\n' + SCRIPT
+check("strip: a printed fence marker inside a fence does not close it",
+      SCRIPT not in strip_text(printed) and 'echo "```"' in strip_text(printed))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
