@@ -327,9 +327,10 @@ service sends a digest item and closes it after a Telegram delivery receipt. Str
 mode is off, so send each digest item yourself. Save the row text to a file with an
 editor, never paste it into the command, because the shell runs backticks and `$(...)`
 in typed text. Then run
-`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`.
+`test -s "<text file>" && bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`,
+where `<chief>` is the chief's session name (its inbox file `consoles/<name>.md`). If an empty send already consumed `--owed <id>` with no receipt, retry under a fresh `--owed` id.
 It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
 `DELIVERED` bullet in the chief doc. Then run
-`owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
+`bash <kit>/owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.

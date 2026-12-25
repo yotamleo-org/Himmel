@@ -10,8 +10,9 @@ services pending READY/cleanup through worker-event between full ticks and
 continues while the chief is busy. It reconciles existing READY at startup;
 replay never authorizes a second GO. Ambiguous exact-head GO delivery requires
 chief reconciliation before any resend. The stream waiter does not yet send
-`WAKE worker-renudge` reminders. A start today prints
-`STREAM-REFUSED no-worker-wakes` and exits, so use the one-shot waiter. The
+`WAKE worker-doc-missing`, `worker-ready`, `worker-blocked` or `worker-finding`
+lines. A start today prints `STREAM-REFUSED no-worker-wakes` and exits, so use
+the one-shot waiter. The
 stream supervisor's watchdog is a separate, detached process.
 
 `WAKE#<seq>` names the saved block in `out=`; service continues while you

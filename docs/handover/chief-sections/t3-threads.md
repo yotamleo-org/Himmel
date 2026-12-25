@@ -164,6 +164,10 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   named by `--chief-thread` or `HIMMEL_CHIEF_THREAD_ID`. With neither,
   `scripts/t3/ready-wake.sh` refuses (rc 2, `READY-WAKE REFUSED`) before the PR is
   published. A send that fails after the PR is open exits 1 and names the thread and rc.
+- **Record a green READY row for the line.** Once CI is green on the open PR, a builder runs
+  `bash scripts/handover/chief-kit/row.sh ready <pr>` from its worktree to record the READY row
+  (at exit 9, send READY as a message). A new chief first runs
+  `bash scripts/handover/chief-kit/row.sh chief <threadId>` so `line-pass.sh` wakes its thread.
 - **An offline GitHub stop is named.** When `review-round.sh start --base-sha` cannot reach
   GitHub it still exits 8 and, after its refusal text, prints one more stderr line:
   `review-round: OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8 recovery='...'`.
