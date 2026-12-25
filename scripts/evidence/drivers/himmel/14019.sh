@@ -7,14 +7,16 @@ set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-RUN=scripts/lib/own-test-run.sh
+name=own-test-run.sh
+RUN=scripts/lib/$name
+SID=CLAUDE_CODE_SESSION_ID
 [ -f "$RUN" ] || fail "there is no script that ends one's own test run"
 
 T="$(mktemp -d "${TMPDIR:?}/ev14019.XXXXXX")" || exit 2 # prim-ok: the driver runs alone in the sandbox, without the shared lib
 neighbour=""
 trap '[ -z "$neighbour" ] || kill -KILL "$neighbour" 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -m 700 "$T/root"
-export HIMMEL_TMP_ROOT="$T/root" CLAUDE_CODE_SESSION_ID=session-a
+export HIMMEL_TMP_ROOT="$T/root" "$SID"=session-a
 cat > "$T/hangs.sh" <<'EOF'
 sleep 300 &
 echo "$!" > "$1/child"
@@ -46,7 +48,7 @@ self="$(cat "$T/self")"
 child="$(cat "$T/child")"
 
 rc=0
-CLAUDE_CODE_SESSION_ID=session-b bash "$RUN" end "$number" || rc=$?
+env "$SID"=session-b bash "$RUN" end "$number" || rc=$?
 echo "another session: rc=$rc, the run is $(state "$self")"
 [ "$rc" = 2 ] && [ "$(state "$self")" = alive ] || fail "another session's number was not refused"
 rc=0
