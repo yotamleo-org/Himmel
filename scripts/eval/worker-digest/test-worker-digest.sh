@@ -374,6 +374,7 @@ OJ="$TMP/out/out.json"
 check "the digest meaning versions moved" 'jq -e ".digest_v == 3 and .mapper_v == 2" "$OJ" >/dev/null'
 check "every tool row carries all seven outcome counts" 'jq -e "[.tool_health[] | .outcomes | keys] | all(. == [\"denied\",\"error\",\"interrupted\",\"no_verdict\",\"ok\",\"ok_blocked\",\"unknown\"])" "$OJ" >/dev/null'
 check "each row's outcomes sum to its calls" 'jq -e "[.tool_health[] | ([.outcomes[]] | add) == .calls] | all" "$OJ" >/dev/null'
+check "each row's call_ids buckets match its outcome counts" 'jq -e "[.tool_health[] | . as \$r | (.call_ids | to_entries | all(\$r.outcomes[.key] == (.value | length)))] | all" "$OJ" >/dev/null'
 check "the session partition is exact" '[ "$(jq -c ".metrics.outcomes" "$OJ")" = "{\"ok\":5,\"ok_blocked\":1,\"error\":6,\"denied\":1,\"no_verdict\":2,\"interrupted\":2,\"unknown\":1}" ]'
 check "the session partition sums to tool_calls" 'jq -e "([.metrics.outcomes[]] | add) == .metrics.tool_calls" "$OJ" >/dev/null'
 check "errors and denials are views of the partition (no_verdict and interrupted are neither)" 'jq -e "([.tool_health[].errors] | add) == .metrics.outcomes.error and ([.tool_health[].denials] | add) == .metrics.outcomes.denied" "$OJ" >/dev/null'

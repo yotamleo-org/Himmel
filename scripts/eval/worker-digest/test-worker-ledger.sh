@@ -982,5 +982,15 @@ check "tool-health (existing known rows) counts two distinct denied calls as two
 check "tool-health (existing known rows) keeps rows without tool_call_ids as they are" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/other\") | .count] | add // 0" "$DD/th-known.json")" = 2 ]'
 check "tool-health (known rows with count above five) subtracts all 12 copied failures and keeps only the 1 new failure" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/big\") | .count] | add // 0" "$DD/th-known.json")" = 13 ] && [ "$(jq ".tools[] | select(.tool == \"big\") | .failures" "$DD/th-known.json")" = 13 ]'
 
+{
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":3,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1},"call_ids":{"ok":["ok_1","ok_2","ok_3"],"error":["err_1"]}}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["err_1"]}]'
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":5,"failures":1,"errors":1,"denials":0,"outcomes":{"ok":4,"ok_blocked":0,"error":1,"denied":0,"no_verdict":0,"interrupted":0,"unknown":0},"classes":{"error/Read":1},"call_ids":{"ok":["ok_1","ok_2","ok_3","ok_4"],"error":["err_1"]}}]' \
+    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/Read","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["err_1"]}]'
+} >"$DD/th-rate-e.jsonl"
+HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-rate-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
+  bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$DD/th-rate.json" 2>"$DD/th-rate.err"
+check "tool-health computes failure rate and outcomes without copied calls across forked sessions (1 failure / 5 unique calls = 0.2)" 'jq -e ".tools[] | select(.tool == \"Read\") | .calls == 5 and .failures == 1 and .errors == 1 and .rate == 0.2 and .outcomes.ok == 4 and .outcomes.error == 1" "$DD/th-rate.json" >/dev/null'
+
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

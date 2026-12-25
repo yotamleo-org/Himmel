@@ -763,11 +763,14 @@ calls are deduplicated across forked sessions by failure class and
 `tool_call_id` (using `all_tool_call_ids` on new digests and `<failures>.call-ids.jsonl`
 when a row has more than five failures, and up to the five stored `tool_call_ids`
 on older historical rows; rows without `tool_call_ids` are kept as they are).
-Note: call totals (`calls`) and the `outcomes` breakdown still include copied
-calls from forked journals (so failure rates can read lower and `outcomes.error`
-can exceed the deduplicated failure count on forked populations), and because
-stored IDs carry no day, a multi-day fork whose window starts after the copied
-day can subtract copied IDs from the fork's later failures. Rates use summed
+On new digests (`tool_health[].call_ids`, up to 5,000 IDs per tool row), copied
+calls (succeeded and failed) are also removed from `calls`, `outcomes` and
+`bash_calls` per day cohort so failure rates and outcomes reflect unique calls
+and multi-day windows do not subtract an earlier day's copied failure from a
+later day's failures; on older rows recorded before `call_ids` existed, only the
+deduplicated failed calls are subtracted from `calls` and `outcomes` (so copied
+successful calls remain in older call totals, and a multi-day window starting
+after a copied day can still subtract an earlier copied ID). Rates use summed
 counts, never averages of session percentages. Deny-hook rates divide by
 Bash calls across the selected population. Recovery is count-weighted over
 known class outcomes (the ledger's boolean describes the entire class row);
