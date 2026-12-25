@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the review pair and floor critics and the eval runner defaults name the 5.6 models, and the judge accuracy tool reads a verdict's "opus" as Opus 5.5 before 21 December 2026 and as Opus 5.6 from that day on.
-# verify: feature
+# verify: fix
 # mutate: scripts/eval/judge-accuracy/judge_accuracy.py::"claude-opus-5-6" if at and at >= OPUS_56_SINCE
 # not-shown: a paid review or eval run on the 5.6 models (https://platform.claude.com/docs/en/models/sonnet-5-6/overview; the changed values are defaults handed to paid calls, which need a key and a network)
 set -u
