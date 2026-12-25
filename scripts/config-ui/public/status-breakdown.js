@@ -118,10 +118,10 @@ const field = (label, cls, ...kids) => {
   return f;
 };
 const TOP = 40;
-function options(tickets, valuesOf, chosen, name = (v) => v) {
+function options(tickets, valuesOf, chosen, name = (v) => v, most = TOP) {
   const n = new Map();
   for (const t of tickets) for (const v of valuesOf(t)) n.set(v, (n.get(v) ?? 0) + 1);
-  const top = [...n].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, TOP);
+  const top = [...n].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, most);
   if (has(chosen) && !top.some(([v]) => v === chosen)) top.push([chosen, n.get(chosen) ?? 0]);
   return top.map(([v, k]) => [v, `${name(v)} · ${fmt(k)}`]);
 }
@@ -154,7 +154,8 @@ function searchBox(ui, go) {
   return q;
 }
 
-export function filters(model, ui, go) {
+/** With the list of open work there are two more fields: the place of a row and who has it. */
+export function filters(model, ui, go, work = null) {
   const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), { all, epics } = indexOf(model);
   const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
@@ -188,7 +189,18 @@ export function filters(model, ui, go) {
     field("Its test", "w21-fld-sel w21-fld-sm", later("Its test", "Any")),
   );
   const on = filtersOn(model, ui);
-  if (on.length) bar.append(field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR }))));
+  if (work) {
+    const rows = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
+    const from = (key, none, name) => options(rows, (r) => [String(r[key] || "none")], ui[key], (v) => (v === "none" ? none : name(v)), rows.length);
+    const places = from("place", "No place", (v) => `Place ${v}`).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    bar.append(
+      field("Place", "w21-fld-sel w21-fld-sm", pick("Place", [["", "All places"], ...places], ui.place ?? "", unset("place"))),
+      field("Person", "w21-fld-sel", pick("Person", [["", "Everybody"], ...from("who", "Nobody has it", (v) => v)], ui.who ?? "", unset("who"))),
+    );
+    if (ui.place) on.push(ui.place === "none" ? "No place" : `Place ${ui.place}`);
+    if (ui.who) on.push(ui.who === "none" ? "Nobody has it" : `With ${ui.who}`);
+  }
+  if (on.length) bar.append(field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR, ...(work ? { place: "", who: "" } : {}) }))));
   box.append(bar);
   if (on.length) {
     const line = make("div", "w21-line2");

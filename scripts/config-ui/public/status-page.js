@@ -10,7 +10,7 @@ import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "wave", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {

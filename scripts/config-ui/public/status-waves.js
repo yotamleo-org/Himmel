@@ -1,8 +1,10 @@
-// The Waves view: open tickets by the depth of their blockers. Wave 0 runs or can start now; each wave waits for the one before it.
+// The Waves view: open work by the depth of its blockers. Wave 0 runs or can start now; each wave waits for the one before it.
 import { filters, match } from "./status-breakdown.js";
-import { link, unreadMark } from "./status.js";
-import { inPlace, placeChips } from "./status-now.js";
-import { btn, columns, flowHead, fmt, isOpen, jiraLink, kept, make, many, pick, prLink, stageOf, swatch, tip } from "./status-live.js";
+import { KINDS, byPlace, kindOf, says, weigh, whose, withItems } from "./status-items.js";
+import { btn, columns, flowHead, fmt, idLink, isOpen, kept, make, many, prLink, stageOf, swatch, tip } from "./status-live.js";
+import { chev, unreadMark } from "./status.js";
+
+export { cardsOf } from "./status-items.js";
 
 /**
  * layer: the wave of every open ticket and of every open blocker outside the version. loops: the links "blocker>ticket" that
@@ -47,14 +49,15 @@ const svgEl = (tag, attrs) => {
 const px = (el, at) => { for (const [k, v] of Object.entries(at)) el.style.setProperty(k, `${v}px`); return el; };
 const classes = (...list) => list.filter(Boolean).join(" ");
 const NW = 224, NH = 86, CW = 296, RH = 106, TOP = 40;
+/** Waiting cards drawn at one blocker, cards drawn in the chart, and cards of one group under it, before "Show more". */
+const FAN = 5, DRAWN = 60, FLAT = 20, MORE = 40;
 
-/** Groups of tied tickets, the largest first, each with its own rows. */
-function places(nodes, edges, layer, rh = RH) {
-  const next = new Map([...nodes].map((k) => [k, []])), up = new Map(), pos = new Map(), seen = new Set(), groups = [];
+/** Groups of tied cards, the largest first. */
+function groupsOf(nodes, edges) {
+  const next = new Map([...nodes].map((k) => [k, []])), seen = new Set(), groups = [];
   for (const [a, b] of edges) {
     next.get(a).push(b);
     next.get(b).push(a);
-    if (!up.has(b)) up.set(b, a);
   }
   for (const k of nodes) {
     if (seen.has(k)) continue;
@@ -67,49 +70,104 @@ function places(nodes, edges, layer, rh = RH) {
     }
     groups.push(group);
   }
+  return groups.sort((a, b) => b.length - a.length);
+}
+
+/**
+ * A blocker with many cards waiting on it keeps the first few, those that hold back the most themselves. Returns
+ * card -> the drawn blocker it is folded under; a card that another drawn card leads to stays.
+ */
+export function foldFans(nodes, edges, layer, loops, open = []) {
+  const loop = new Set(loops), after = new Map(), from = new Map(), cut = new Set(), under = new Map();
+  for (const [a, b] of edges) {
+    if (loop.has(`${a}>${b}`)) continue;
+    after.set(a, [...(after.get(a) ?? []), b]);
+    from.set(b, [...(from.get(b) ?? []), a]);
+  }
+  const holds = (k) => after.get(k)?.length ?? 0;
+  for (const [a, list] of after) {
+    if (list.length <= FAN + 1 || open.includes(a)) continue;
+    for (const b of [...list].sort((x, y) => holds(y) - holds(x)).slice(FAN)) cut.add(`${a}>${b}`);
+  }
+  for (const k of [...nodes].sort((a, b) => layer.get(a) - layer.get(b))) {
+    const ups = from.get(k) ?? [];
+    if (!ups.length || ups.some((a) => !under.has(a) && !cut.has(`${a}>${k}`))) continue;
+    under.set(k, ups.find((a) => !under.has(a)) ?? under.get(ups[0]));
+  }
+  return under;
+}
+
+/** Each group with its own rows. folds: the drawn blocker -> how many cards are folded under it; that line gets a place too. */
+function places(groups, edges, layer, folds) {
+  const up = new Map(), pos = new Map();
+  for (const [a, b] of edges) if (!up.has(b)) up.set(b, a);
   let top = TOP, last = 0;
-  for (const group of groups.sort((a, b) => b.length - a.length)) {
+  for (const group of groups) {
     const cols = new Map(), y = (k) => pos.get(up.get(k))?.y ?? 0;
-    for (const k of group) {
-      const l = layer.get(k);
+    const put = (k, l) => {
       if (!cols.has(l)) cols.set(l, []);
       cols.get(l).push(k);
-    }
+    };
+    for (const k of group) put(k, layer.get(k));
+    for (const k of group) if (folds.has(k)) { up.set(`+${k}`, k); put(`+${k}`, layer.get(k) + 1); }
     for (const l of [...cols.keys()].sort((a, b) => a - b)) {
-      cols.get(l).sort((a, b) => y(a) - y(b)).forEach((k, i) => pos.set(k, { x: l * CW, y: top + i * rh }));
+      cols.get(l).sort((a, b) => y(a) - y(b)).forEach((k, i) => pos.set(k, { x: l * CW, y: top + i * RH }));
       last = Math.max(last, l);
     }
-    top += Math.max(...[...cols.values()].map((c) => c.length)) * rh + 18;
+    top += Math.max(...[...cols.values()].map((c) => c.length)) * RH + 18;
   }
   return { pos, last, width: last * CW + NW, height: top };
 }
 
-/** The waves side by side: card(k) makes the box of k, look(a, b) the classes of the arrow from a to b. */
-function drawing(nodes, edges, layer, card, look, nh = NH) {
-  const { pos, last, width, height } = places(nodes, edges, layer, nh + RH - NH);
-  const dag = px(make("div", "w21-dag"), { width, height });
+/** The box of one card, for the chart and for the groups under it. */
+function cardMaker(model, ui, go, here, by) {
+  const unread = new Set(model.stages.filter((s) => s.unread).map((s) => s.id)), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
+  return (k, dim = false) => {
+    const t = here.get(k) ?? by.get(k), o = model.outside[k], ghost = !here.has(k), title = t?.title ?? o.title, step = t && says(t, labels.get(t.step) ?? t.step), own = t ? whose(t) : "";
+    const n = make("div", classes("w21-nd", ghost && "w21-out", dim && "w21-dim")), page = !(t?.bare || k.startsWith("#"));
+    const name = tip(page ? btn("w21-ndt", title, () => go({ t: k })) : make("span", "w21-ndt", title), [t?.full ?? title, own && step, own, own && t.note].filter(Boolean).join("\n")), small = make("small");
+    n.dataset.ticket = k;
+    if (!page) name.tabIndex = 0;
+    small.append(make("span", "", !ghost ? step : t ? `Outside these filters · ${step}` : o.version ? `Other version · ${o.version}` : o.unlisted ? "Not on the list" : "In no version"));
+    if (!k.startsWith("#")) small.append(idLink(model, t ?? { key: k }));
+    const prs = t?.prs ?? [];
+    for (const pr of own && prs.length > 1 ? prs.slice(0, 1) : prs) small.append(prLink(model, pr));
+    if (own && prs.length > 1) small.append(tip(make("span", "", `+${prs.length - 1}`), prs.slice(1).map((p) => `PR #${p.number}`).join(", ")));
+    if (own) small.append(make("span", "w21-own", own));
+    n.append(t && unread.has(stageOf(t)) ? unreadMark() : swatch(t ? stageOf(t) : "todo"), name, small);
+    return n;
+  };
+}
+
+function chart(ui, go, { layer, loops }, groups, edges, folds, here, by, card) {
+  const { pos, last, width, height } = places(groups, edges, layer, folds), loop = new Set(loops);
+  const dag = px(make("div", "w21-dag"), { width, height }), heads = make("div", "w21-wvs");
   for (let l = 0; l <= last; l++) {
     const h = px(make("div", "w21-wv"), { left: l * CW, width: NW });
     h.append(make("b", "", `Wave ${l}`), l ? `waits on wave ${l - 1}` : "runs or can start now");
-    dag.append(h);
+    heads.append(h);
   }
+  dag.append(heads);
   const svg = svgEl("svg", { width, height, "aria-hidden": "true" }), defs = svgEl("defs", {});
   const marker = svgEl("marker", { id: "w21-arrow", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" });
   marker.append(svgEl("path", { d: "M1 1l6 3-6 3", class: "w21-arrow" }));
   defs.append(marker);
   svg.append(defs);
-  const paths = [];
-  for (const [a, b] of edges) {
-    const x1 = pos.get(a).x + NW, y1 = pos.get(a).y + nh / 2, x2 = pos.get(b).x - 2, y2 = pos.get(b).y + nh / 2, dx = Math.max(14, (x2 - x1) / 2);
-    const p = svgEl("path", { d: `M${x1} ${y1}C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`, "marker-end": "url(#w21-arrow)", class: classes("w21-edge", look(a, b)) });
+  const dim = (k) => by.has(k) && !match(by.get(k), ui), paths = [];
+  for (const [a, b] of [...edges, ...[...folds.keys()].map((k) => [k, `+${k}`])]) {
+    const x1 = pos.get(a).x + NW, y1 = pos.get(a).y + NH / 2, x2 = pos.get(b).x - 2, y2 = pos.get(b).y + NH / 2, dx = Math.max(14, (x2 - x1) / 2);
+    const p = svgEl("path", {
+      d: `M${x1} ${y1}C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`, "marker-end": "url(#w21-arrow)",
+      class: classes("w21-edge", loop.has(`${a}>${b}`) ? "w21-loop" : !here.has(a) && "w21-out", dim(a) && (dim(b) || folds.has(a)) && "w21-dim"),
+    });
     svg.append(p);
     paths.push([a, b, p]);
   }
   dag.append(svg);
   const cards = new Map();
-  for (const k of nodes) {
-    const n = px(card(k), { left: pos.get(k).x, top: pos.get(k).y }), name = n.querySelector(".w21-ndt");
-    cards.set(k, n);
+  for (const [k, n] of folds) cards.set(`+${k}`, px(btn("w21-more w21-fan", `Show more · ${fmt(n)} left`, () => go({ wfans: [...(ui.wfans ?? []), k] })), { left: pos.get(`+${k}`).x, top: pos.get(`+${k}`).y }));
+  for (const k of groups.flat()) cards.set(k, px(card(k, dim(k)), { left: pos.get(k).x, top: pos.get(k).y }));
+  for (const [k, n] of cards) {
     dag.append(n);
     const hot = (on) => {
       dag.classList.toggle("w21-focus", on);
@@ -120,6 +178,7 @@ function drawing(nodes, edges, layer, card, look, nh = NH) {
         cards.get(a === k ? b : a).classList.toggle("w21-hot", on);
       }
     };
+    const name = n.querySelector(".w21-ndt") ?? n;
     n.onmouseenter = name.onfocus = () => hot(true);
     n.onmouseleave = name.onblur = () => hot(false);
   }
@@ -128,166 +187,88 @@ function drawing(nodes, edges, layer, card, look, nh = NH) {
   return frame;
 }
 
-function chart(model, ui, go, { layer, loops }, edges, nodes, here, by) {
-  const loop = new Set(loops), dim = (k) => by.has(k) && !match(by.get(k), ui);
-  const unread = new Set(model.stages.filter((s) => s.unread).map((s) => s.id)), labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label])));
-  const card = (k) => {
-    const t = by.get(k), o = model.outside[k], ghost = !here.has(k), title = t?.title ?? o.title, step = t && (labels.get(t.step) ?? t.step);
-    const n = make("div", classes("w21-nd", ghost && "w21-out", dim(k) && "w21-dim"));
-    const name = tip(btn("w21-ndt", title, () => go({ t: k })), title), small = make("small");
-    n.dataset.ticket = k;
-    small.append(make("span", "", !ghost ? step : t ? `Outside these filters · ${step}` : o.version ? `Other version · ${o.version}` : "In no version"), jiraLink(model, k));
-    for (const pr of t?.prs ?? []) small.append(prLink(model, pr));
-    n.append(t && unread.has(stageOf(t)) ? unreadMark() : swatch(t ? stageOf(t) : "todo"), name, small);
-    return n;
-  };
-  return drawing(nodes, edges, layer, card, (a, b) => classes(loop.has(`${a}>${b}`) ? "w21-loop" : !here.has(a) && "w21-out", dim(a) && dim(b) && "w21-dim"));
-}
-
-/**
- * One card for each ticket the list names, one for each row without a ticket, and one for each open ticket of the version. An
- * arrow comes from what a row or a ticket waits for. missing: rows a row waits for that are not on the list.
- */
-export function cardsOf(work, tickets, outside) {
-  const rows = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
-  const cards = new Map(), byRef = new Map(), owner = new Map(), missing = [], done = new Set(tickets.filter((t) => !isOpen(t)).map((t) => t.key));
-  for (const [k, o] of Object.entries(outside)) if (o.done) done.add(k);
-  const card = (id, key) => cards.get(id) ?? cards.set(id, { id, key, rows: [], prs: new Set(), after: new Set(), ticket: null }).get(id);
-  const own = (n, c) => { c.prs.add(n); if (!owner.has(n)) owner.set(n, c.id); };
-  for (const r of rows) {
-    const c = card(r.key ?? r.ref, r.key);
-    c.rows.push(r);
-    byRef.set(r.ref, c.id);
-    for (const n of [...r.named, ...r.prs]) own(n, c);
-  }
-  for (const t of tickets.filter(isOpen)) {
-    const c = card(t.key, t.key);
-    c.ticket = t;
-    for (const p of t.prs ?? []) own(p.number, c);
-  }
-  const open = work.offRows && new Set([...work.offRows, ...rows.flatMap((r) => r.prs)]);
-  const tie = (c, id, key) => { if (id !== c.id) c.after.add(card(id, key).id); };
-  for (const c of [...cards.values()]) {
-    for (const b of c.ticket?.blockedBy ?? []) if (!done.has(b) && (cards.has(b) || outside[b])) tie(c, b, b);
-    for (const r of c.rows) {
-      for (const a of r.after) {
-        if ("key" in a) { if (!done.has(a.key)) tie(c, a.key, a.key); }
-        else if ("pr" in a) { if (!open || open.has(a.pr)) tie(c, owner.get(a.pr) ?? `#${a.pr}`, null); }
-        else if (byRef.has(a.ref)) tie(c, byRef.get(a.ref), null);
-        else missing.push([r.ref, a.ref]);
-      }
+/** What is tied to nothing, by what it waits for. A short list is open, a long one shows its numbers first. */
+function looseGroups(loose, ui, go, card) {
+  const box = make("div", "w21-free"), total = weigh(loose), said = KINDS.map(([id, name]) => [id, name, loose.filter((t) => kindOf(t) === id).sort(byPlace)]).filter(([, , list]) => list.length);
+  const head = make("div", "w21-cap");
+  head.append(make("b", "", "Tied to nothing"), make("span", "w21-n", fmt(total)), "All of it is wave 0: no other card has to land first.");
+  box.append(head);
+  box.style.setProperty("--name", `${Math.max(...said.map(([, name]) => name.length))}ch`);
+  box.style.setProperty("--digits", `${fmt(total).length}ch`);
+  for (const [id, name, list] of said) {
+    const state = ui.wfree?.[id] ?? {}, open = state.open ?? loose.length <= FLAT, shown = state.rows ?? FLAT, n = weigh(list);
+    const keep = (patch) => go({ wfree: { ...ui.wfree, [id]: { open, ...state, ...patch } } });
+    const group = make("div", "w21-grp"), bar = make("div", "w21-cap"), fold = btn("w21-fold", "", () => keep({ open: !open })), share = make("span", "w21-share"), part = make("i");
+    group.dataset.free = id;
+    fold.setAttribute("aria-expanded", String(open));
+    share.setAttribute("aria-hidden", "true");
+    part.style.setProperty("width", `${Math.max(2, Math.round((100 * n) / total))}%`);
+    share.append(part);
+    fold.append(chev(), make("b", "", name), make("span", "w21-n", fmt(n)), share);
+    bar.append(fold);
+    group.append(bar);
+    if (open) {
+      const flat = make("div", "w21-flat");
+      flat.append(...list.slice(0, shown).map((t) => card(t.key)));
+      group.append(flat);
+      if (list.length > shown) group.append(btn("w21-more", `Show more · ${fmt(list.length - shown)} left`, () => keep({ rows: shown + MORE })));
     }
+    box.append(group);
   }
-  return { cards, missing };
+  return box;
 }
 
-/** Whether the group of cards tied to nothing is open, so that a redraw does not close it. */
-let looseOpen = false;
-/** The list of open work in waves, with the version's open tickets beside it. */
-function listWaves(model, ui, go) {
-  const { work } = model, root = make("div", "w21-waves w21-fv w21-lw");
-  const { cards, missing } = cardsOf(work, model.tickets, model.outside);
-  const found = layers([...cards.values()].map((c) => ({ key: c.id, blockedBy: [...c.after], step: "todo/waits" })), {});
-  const wave = (id) => found.layer.get(id), filtered = !!(ui.place || ui.who);
-  const fits = (r) => inPlace(ui)(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who));
-  const shown = new Map();
-  for (const c of cards.values()) {
-    const rows = c.rows.filter(fits);
-    if (ui.wave && String(wave(c.id)) !== ui.wave) continue;
-    if (rows.length || (!filtered && c.ticket)) shown.set(c.id, rows);
-  }
-  const edges = found.edges.filter(([, b]) => shown.has(b)), nodes = new Set(edges.flat()), loop = new Set(found.loops);
-  const total = [];
-  for (const [id, rows] of shown) total[wave(id)] = (total[wave(id)] ?? 0) + rows.length;
-  const count = total.reduce((n, x) => n + (x ?? 0), 0), onRows = [...shown.values()].filter((r) => r.length).length, bare = shown.size - onRows;
-
-  const bar = make("div", "w21-places"), everyone = [...new Set([...cards.values()].flatMap((c) => c.rows.map((r) => r.who)).filter(Boolean))].sort();
-  const depths = [...new Set([...cards.keys()].map(wave))].sort((a, b) => a - b);
-  bar.append(pick("Person", [["", "Everybody"], ["none", "Nobody has it"], ...everyone.map((w) => [w, w])], ui.who ?? "", (who) => go({ who })),
-    pick("Wave", [["", "All waves"], ...depths.map((l) => [String(l), `Wave ${l}`])], ui.wave ?? "", (w) => go({ wave: w })));
-
-  const cap = make("div", "w21-cap"), loops = edges.filter(([a, b]) => loop.has(`${a}>${b}`)).length;
-  cap.append(make("b", "", "Waves"), `${many(count, "row")} of open work on ${many(onRows, "card")} in ${many(total.filter((n) => n !== undefined).length, "wave")}`);
-  if (loops) cap.append(make("span", "w21-stop", `${many(loops, "loop")}: cards that wait on each other.`));
-  const strip = make("div", "w21-wstrip");
-  total.forEach((n, l) => {
-    const b = make("div", "w21-wb");
-    b.dataset.wave = l;
-    b.style.setProperty("flex", `${Math.max(n, count / 14)} 0 0`);
-    b.append(make("b", "", `Wave ${l}`), make("span", "", fmt(n)));
-    strip.append(b);
-  });
-  root.append(placeChips(ui, go), bar, cap, strip);
-  const note = (text) => root.append(make("div", "w21-hint", text));
-  if (bare) note(`${many(bare, "open ticket")} of this version on no row: with a card, and not in the number of rows.`);
-  if (work.lost) note(`${many(work.lost, "row")} of the list could not be taken in and got no card.`);
-  if (missing.length) note(`No arrow is drawn for ${many(missing.length, "wait")} on a row that is not on the list: ${missing.map(([a, b]) => `${a} waits for ${b}`).join(", ")}.`);
-
-  const card = (id) => {
-    const c = cards.get(id), rows = shown.get(id), all = rows?.length ? rows : c.rows, out = !rows;
-    const title = c.ticket?.title ?? all[0]?.text ?? model.outside[id]?.title ?? (id.startsWith("#") ? `Pull request ${id}` : id);
-    const n = make("div", classes("w21-nd", out && "w21-out")), small = make("small");
-    const name = tip(c.ticket ? btn("w21-ndt", title, () => go({ t: id })) : make("span", "w21-ndt", title), [title, ...all.slice(c.ticket ? 0 : 1).map((r) => r.text)].join(" / "));
-    name.tabIndex = 0;
-    n.dataset.card = id;
-    const say = (text) => text && small.append(make("span", "", text));
-    if (c.key) small.append(jiraLink(model, c.key));
-    else say(all[0]?.ref);
-    say(!c.rows.length ? (c.ticket ? "On no row" : "Not on the list") : out ? "Outside these filters" : "");
-    say([...new Set(all.map((r) => (r.place ? `Place ${r.place}` : "No place")))].join(", "));
-    say([...new Set(all.map((r) => (r.who ? `With ${r.who}` : "Nobody has it")))].join(", "));
-    say(all.length > 1 ? `${all.length} rows` : "");
-    for (const pr of c.prs) small.append(link(model.prBase && `${model.prBase}/pull/${pr}`, `#${pr} ${work.prState?.[pr] ?? (work.offRows ? "not open" : "state unknown")}`));
-    for (const tag of new Set(all.flatMap((r) => r.tags))) small.append(make("em", "", tag));
-    n.append(swatch(c.ticket ? stageOf(c.ticket) : "todo"), name, small);
-    return n;
-  };
-  const loose = [...shown.keys()].filter((id) => !nodes.has(id));
-  if (loose.length) {
-    const fold = make("details", "w21-loose"), list = make("div");
-    fold.append(make("summary", "", `Wave 0: ${many(loose.length, "card")} tied to nothing`), list);
-    const fill = () => { if (fold.open && !list.childElementCount) list.append(...loose.map(card)); };
-    fold.open = looseOpen;
-    fill();
-    fold.ontoggle = () => { looseOpen = fold.open; fill(); };
-    root.append(fold);
-  }
-  if (!nodes.size) root.append(make("div", "w21-none", "Nothing here waits on anything else."));
-  else root.append(drawing(nodes, edges, found.layer, card, (a, b) => (loop.has(`${a}>${b}`) ? "w21-loop" : !shown.has(a) && "w21-out"), 128));
-  return root;
-}
-
-export function waves(model, ui, go) {
-  if (model.work) return listWaves(model, ui, go);
+const FEW = 6;
+export function waves(given, ui, go) {
+  const model = withItems(given), { work } = given;
   const root = make("div", "w21-waves w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid"), stages = columns(model, ui);
-  const all = kept(model, ui), here = new Set(all.map((t) => t.key)), by = new Map(model.tickets.filter(isOpen).map((t) => [t.key, t]));
+  const all = kept(model, ui), here = new Map(all.map((t) => [t.key, t])), by = new Map(model.tickets.filter(isOpen).map((t) => [t.key, t]));
   grid.style.setProperty("grid-template-columns", `minmax(176px, 1.7fr)${stages.length ? ` repeat(${stages.length}, minmax(76px, 1fr))` : ""}`);
   flowHead(grid, model, ui, go, all);
   wrap.append(grid);
-  root.append(filters(model, ui, go), wrap);
+  root.append(filters(given, ui, go, work), wrap);
 
   const found = layers(model.tickets, model.outside), edges = found.edges.filter(([, b]) => here.has(b)), nodes = new Set(edges.flat());
   const total = [];
-  for (const t of all) total[found.layer.get(t.key)] = (total[found.layer.get(t.key)] ?? 0) + 1;
-  const cap = make("div", "w21-cap"), loops = edges.filter(([a, b]) => found.loops.includes(`${a}>${b}`)).length;
-  cap.append(make("b", "", "Waves"), `${many(all.length, "open ticket")} in ${many(total.length, "wave")}`);
-  if (loops) cap.append(make("span", "w21-stop", `${many(loops, "loop")}: tickets that wait on each other.`));
-  const strip = make("div", "w21-wstrip"), running = all.filter((t) => stageOf(t) !== "todo").length;
+  for (const t of all) total[found.layer.get(t.key)] = (total[found.layer.get(t.key)] ?? 0) + weigh([t]);
+  const cap = make("div", "w21-cap"), loops = edges.filter(([a, b]) => found.loops.includes(`${a}>${b}`)).length, bare = all.filter((t) => !t.rows).length;
+  cap.append(make("b", "", "Waves"), `${work ? `${many(weigh(all) - bare, "row")} of open work${bare ? ` and ${many(bare, "ticket")} on no row` : ""}` : many(all.length, "open ticket")} in ${many(total.length, "wave")}`);
+  if (loops) cap.append(make("span", "w21-stop", `${many(loops, "loop")}: ${work ? "cards" : "tickets"} that wait on each other.`));
+  const strip = make("div", "w21-wstrip"), whole = weigh(all), running = weigh(all.filter((t) => stageOf(t) !== "todo"));
   [...total].forEach((n = 0, l) => {
     const b = make("div", "w21-wb");
     b.dataset.wave = l;
-    b.style.setProperty("flex", `${Math.max(n, all.length / 14)} 0 0`);
+    b.style.setProperty("flex", `${Math.max(n, whole / 14)} 0 0`);
     b.append(make("b", "", `Wave ${l}`), make("span", "", fmt(n)));
     if (!l) b.append(btn("", `${fmt(running)} in flight · open Live`, () => go({ view: "live", zoom: "", step: "" })));
     strip.append(b);
   });
-  const tied = all.filter((t) => nodes.has(t.key)).length;
-  root.append(cap, strip, make("div", "w21-hint", `Wave 0 runs or can start now. It refills from wave 1 as work merges, and empties when the version is done. The chart below shows the ${many(tied, "ticket")} tied to another. ${fmt(all.length - tied)} more wait on nothing here.`));
+  const tied = weigh(all.filter((t) => nodes.has(t.key))), free = all.filter((t) => !nodes.has(t.key));
+  root.append(cap, strip, make("div", "w21-hint", `Wave 0 runs or can start now. It refills from wave 1 as work merges, and empties when the version is done. ${work
+    ? `The chart below shows the ${fmt(tied)} tied to another, the ones that hold back the most first. ${fmt(whole - tied)} more are tied to nothing and stand under it.`
+    : `The chart below shows the ${many(tied, "ticket")} tied to another. ${fmt(whole - tied)} more wait on nothing here.`}`));
   if (model.closed) {
-    const closed = new Set(model.closed.map((t) => t.key)), missing = new Set(all.flatMap((t) => t.blockedBy).filter((k) => !by.has(k) && !closed.has(k) && !model.outside[k]));
-    if (missing.size) root.append(make("div", "w21-hint", `Named as a blocker but not found, so it holds nothing: ${[...missing].join(", ")}`));
+    const closed = new Set(model.closed.map((t) => t.key)), missing = [...new Set(all.flatMap((t) => t.blockedBy).filter((k) => !by.has(k) && !closed.has(k) && !model.outside[k]))];
+    const more = missing.length - FEW;
+    if (missing.length) root.append(tip(make("div", "w21-hint", `Named as a blocker but not found, so it holds nothing: ${missing.slice(0, more > 1 ? FEW : undefined).join(", ")}${more > 1 ? ` and ${fmt(more)} more` : ""}`), missing.join(", ")));
   }
+  const card = cardMaker(model, ui, go, here, by);
   if (!nodes.size) root.append(make("div", "w21-none", "Nothing here waits on anything else."));
-  else root.append(chart(model, ui, go, found, edges, nodes, here, by), make("div", "w21-hint", "Dashed box: a blocker outside this version or these filters. Red line: a loop. A step picked in the header keeps its tickets bright and dims the rest."));
+  else {
+    const under = foldFans(nodes, edges, found.layer, found.loops, ui.wfans), groups = groupsOf(nodes, edges), room = ui.wdrawn ?? DRAWN, drawn = [], folds = new Map();
+    let seen = 0, left = 0;
+    for (const group of groups) {
+      if (seen >= room) { left += group.length; continue; }
+      const now = group.filter((k) => !under.has(k));
+      for (const k of group) if (under.has(k)) folds.set(under.get(k), (folds.get(under.get(k)) ?? 0) + 1);
+      drawn.push(now);
+      seen += now.length;
+    }
+    const shown = new Set(drawn.flat());
+    root.append(chart(ui, go, found, drawn, edges.filter(([a, b]) => shown.has(a) && shown.has(b)), folds, here, by, card));
+    if (left) root.append(btn("w21-more", `Show more · ${fmt(left)} left`, () => go({ wdrawn: room + MORE })));
+    root.append(make("div", "w21-hint", `Dashed box: a blocker outside this version${work ? ", this list" : ""} or these filters. Red line: a loop. A step picked in the header keeps its tickets bright and dims the rest.`));
+  }
+  if (work && free.length) root.append(looseGroups(free, ui, go, card));
   return root;
 }

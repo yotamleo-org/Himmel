@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: with made-up rows, every row of the list is on exactly one card of the Waves view, two rows of one ticket share it, what a row waits for is an arrow from a ticket, a pull request or another row, a person, a test run, a judge and a date are words on the card, and a wait on a row that is not on the list is named; run by Bun (https://bun.com/docs/test)
 # tools: bun
-# mutate: scripts/config-ui/public/status-waves.js::const tie = (c, id, key) =>
+# mutate: scripts/config-ui/public/status-items.js::const tie = (c, id, key) =>
 # not-shown: the live list and database, and the page drawn in a browser (the Playwright suite, https://playwright.dev, drives that with made-up rows)
 set -u
 

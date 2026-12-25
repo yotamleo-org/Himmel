@@ -566,39 +566,66 @@ test("a reload keeps the version, and a ticket of another version gets its short
   expect(problems).toEqual([]);
 });
 
-if (!OWN) test("Live counts the made-up list, and one place filter changes the total", async ({ page }) => {
+const placePick = (page: Page) => page.getByRole("combobox", { name: "Place", exact: true });
+/** Every card of main's size, none over another, nothing spilling out of one, and a page that does not scroll sideways. */
+async function cardsKeepTheirShape(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const seen = await page.evaluate(() => {
+    const sizes = new Set<string>(), bad: string[] = [];
+    for (const area of document.querySelectorAll(".w21-dag,.w21-flat")) {
+      const all = [...area.querySelectorAll<HTMLElement>(".w21-nd,.w21-fan")].map((e) => ({ e, r: e.getBoundingClientRect() }));
+      for (const { e, r } of all) {
+        if (e.matches(".w21-nd")) sizes.add(`${r.width}x${r.height}`);
+        if (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) bad.push(`${e.dataset.ticket} spills`);
+        for (const { e: other, r: b } of all) if (e !== other && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom) bad.push(`${e.dataset.ticket} lies over ${other.dataset.ticket}`);
+      }
+    }
+    return { sizes: [...sizes], bad, sideways: document.documentElement.scrollWidth - innerWidth };
+  });
+  expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
+}
+
+if (!OWN) test("Live draws the rows of the list as tracks between the tickets, and one place filter changes the total", async ({ page }) => {
   await open(page, "work");
   await view(page, "live");
   await expect(status(page)).toContainText("rows of open work");
-  await page.getByRole("button", { name: "Place 5", exact: true }).click();
+  await expect(page.locator(".w21-live [data-block]")).toHaveCount(0);
+  await expect(page.locator('.w21-rowg[data-ticket="L4"]')).toContainText("L4 · Place 5 · builder-3");
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
+  await placePick(page).selectOption("5");
   await expect(status(page)).toContainText("rows of open work in place 5");
-  await expect(page.locator('[data-block="running"] li[data-work]')).toHaveCount(2);
-  await expect(page.locator('[data-block="waiting"] li[data-work]')).toHaveCount(0);
+  await expect(page.locator(".w21-rowg")).toHaveCount(2);
+  await expect(page.locator('[data-band="queue"] .w21-n')).toHaveText("2");
   await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.locator('.w21-rowg[data-ticket="PROJ-1"]')).toHaveCount(1);
   expect(problems).toEqual([]);
 });
 
-if (!OWN) test("Waves holds every row of the made-up list, with arrows, short words and the same total as Now", async ({ page }) => {
+if (!OWN) test("Waves holds every row of the made-up list in main's cards, with the same total as Live and Now", async ({ page }) => {
   await open(page, "waves");
   await view(page, "waves");
-  await expect(page.locator(".w21-cap")).toContainText("11 rows of open work");
-  await expect(status(page)).toContainText("rows of open work");
-  const perWave = await page.locator("[data-wave] span").allInnerTexts();
-  expect(perWave.map(Number)).toEqual([5, 3, 2, 1]);
-  await expect(page.locator(".w21-lw")).toContainText("1 loop");
-  await expect(page.locator(".w21-lw")).toContainText("L11 waits for L99");
-  await page.locator(".w21-loose summary").click();
-  await expect(page.locator(".w21-loose .w21-nd").first()).toHaveCSS("position", "relative");
-  await expect(page.locator('[data-card="L6"]')).toContainText("waits for a person: Ann");
-  await expect(page.locator('[data-card="L7"]')).toContainText("waits for a test run");
-  await expect(page.locator('[data-card="L7"]')).toContainText("#14 open", { timeout: 30_000 });
-  await expect(page.locator('[data-card="PROJ-11"]')).toContainText("2 rows");
+  const cap = page.locator(".w21-cap").first(), card = (key: string) => page.locator(`.w21-nd[data-ticket="${key}"]`);
+  await expect(cap).toContainText("11 rows of open work and 6 tickets on no row in 4 waves");
+  await expect(cap).toContainText("1 loop");
+  await expect(card("L7")).toContainText("PR #14", { timeout: 30_000 });
+  const perWave = (await page.locator("[data-wave] span").allInnerTexts()).map(Number);
+  expect(perWave).toEqual([11, 3, 2, 1]);
+  await expect(page.locator(".w21-waves")).toContainText("not found, so it holds nothing: L99");
+  await expect(card("L6")).toContainText("Waits for a person: Ann");
+  await expect(card("L7")).toContainText("Waits for a test run");
+  await expect(card("PROJ-11")).toContainText("2 rows");
+  expect(await page.locator(".w21-nd").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.ticket).sort())).toEqual(
+    ["L10", "L11", "L2", "L3", "L4", "L5", "L6", "L7", "L9", "PROJ-1", "PROJ-11", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-6", "PROJ-7"]);
   await page.screenshot({ path: join(__dirname, "../../test-results/status-waves-list.png"), fullPage: true });
-  await page.getByRole("button", { name: "Place 5", exact: true }).click();
-  await expect(page.locator(".w21-cap")).toContainText("3 rows of open work");
+  for (const width of [1440, 390]) await cardsKeepTheirShape(page, width);
+  await placePick(page).selectOption("5");
+  await expect(cap).toContainText("3 rows of open work in");
   await view(page, "live");
   await expect(status(page)).toContainText("rows of open work in place 5");
-  await page.getByRole("button", { name: "All places", exact: true }).click();
+  await placePick(page).selectOption("");
+  const bands = (await page.locator("[data-band] .w21-n").allInnerTexts()).map((x) => Number(x) || 0), rest = Number.parseInt(await page.locator(".w21-rest").innerText(), 10);
+  expect(bands.reduce((a, b) => a + b, rest)).toBe(perWave.reduce((a, b) => a + b, 0));
   await view(page, "now");
   for (const [block, n] of [["dropped", "1"], ["unstarted", "2"], ["running", "2"], ["waiting", "6"]]) await expect(page.locator(`[data-block="${block}"] .w21-count`)).toHaveText(n);
   expect(problems).toEqual([]);
