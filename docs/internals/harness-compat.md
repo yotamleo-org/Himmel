@@ -1087,11 +1087,12 @@ prose. "The content isn't lacked, just rough around the edges."
 
 Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
 positive cheap-lane provenance markers; the other is the launch line
-`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. `lane_classify_record` in
-`scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
+`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane codex`, which names the worker's `branch=` and `repo=`. A Codex thread in T3 is marked by its
+signed author lineage, family `openai`. `lane_classify_record` in
+`scripts/cr/lane-classify.sh` reads the first two, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
 [`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
-neither marker is unmarked and rides the Claude chain unless manually
+none of these markers is unmarked and rides the Claude chain unless manually
 flagged into the cheap lane by the operator/validating session (recorded as the
 lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap-lane: an unmarked
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,

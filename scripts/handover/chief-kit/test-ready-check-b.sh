@@ -702,7 +702,7 @@ if [ "$(id -u)" = 0 ] || [ -r "$L_CACHE" ]; then
     echo "SKIP B-C5: a search-only cache dir is still readable here (e.g. root)"
 else
     STUB_PR_BRANCH=feat/x l_run
-    contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch feat/x"
+    contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no launch record of this repo and no signed lineage names who built branch feat/x"
 fi
 chmod 755 "$L_CACHE"
 l_reset; rm -rf "$L_CACHE"; : > "$L_CACHE"
@@ -724,7 +724,7 @@ check "B-R10 a Codex line and no classifier to load: exit 1" "$rc" "1"
 contains "B-R10 ...item 22 names the classifier" "$out" "[FAIL] 22. lane gate: cannot load the lane classifier"
 l_reset
 RUN_SCRIPT="$L_T/scripts/handover/chief-kit/ready-check.sh" l_run
-contains "B-C2 no launch record, in the tree with no classifier: not owed (nothing was loaded)" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch $L_BR, so it reads as Claude-built"
+contains "B-C2 no launch record, in the tree with no classifier: not owed (nothing was loaded)" "$out" "[PASS] 22. lane gate: not owed — no launch record of this repo and no signed lineage names who built branch $L_BR"
 
 l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
 L_SLUG='../x' l_run
@@ -756,6 +756,16 @@ l_c3 "a headed-arm: role=chief line" "headed-arm: profile=chief lane=claudex mod
 l_c3 "a repo=other line" "${L_CODEX/repo=tp-anchor/repo=other}"
 l_c3 "the prefix not at the line start" "note: $L_CODEX"
 
+for l in codex-t3 codex-t3-design; do
+    l_reset; l_line "$L_LOG" "${L_CODEX/lane=claudex/lane=$l}"
+    l_run
+    check "B-T1 a $l launch line and no lane verdict: exit 1" "$rc" "1"
+    contains "B-T1 ...item 22 names lane $l" "$out" "[FAIL] 22. lane gate: Codex-built (lane=$l in $L_LOG)"
+done
+l_reset; l_line "$L_LOG" "${L_CODEX/lane=claudex/lane=antigravity-t3-design}"
+l_run
+contains "B-T2 an Antigravity T3 launch line: not owed, and the lane is named" "$out" "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $L_BR name lane(s) antigravity-t3-design"
+
 l_reset
 python3 -I -c 'import os, sys
 d = sys.argv[1]
@@ -772,6 +782,23 @@ printf '{invalid-json\n' >> "$LEDGER" || exit 1
 l_run
 check "B-Q4a malformed lineage data refuses readiness (exit 1)" "$rc" "1"
 contains "B-Q4a ...refusal names unreadable lineage" "$out" "cannot read signed author lineage"
+l_reset
+git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
+HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gemini-4-carbon --source "t3:agy-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+l_run
+contains "B-T3 signed google lineage and no launch line: the family is named" "$out" "[PASS] 22. lane gate: not owed — signed lineage for branch $L_BR names family google"
+l_line "$L_LOG" "${L_CODEX/lane=claudex/lane=native}"
+l_run
+contains "B-T4 a native launch line and google lineage: both are named" "$out" "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $L_BR name lane(s) native; signed lineage names family google"
+l_reset
+git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
+for l in gemini-4-carbon gpt-6.2-sol; do
+    HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model "$l" --source "t3:$l" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+done
+l_run
+check "B-T5 google and openai lineage and no lane verdict: exit 1" "$rc" "1"
+contains "B-T5 ...item 22 names both families" "$out" "[FAIL] 22. lane gate: Codex-built (lineage=openai, also lineage=google)"
+
 l_reset
 git -C "$REPO" checkout -q -B "$L_BR" "$SHA"
 HOME="$DISP_HOME" bash "$REPO_ROOT/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:codex-w22" --actor launcher --worktree "$REPO" >/dev/null || exit 1
