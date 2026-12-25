@@ -1,7 +1,6 @@
 package dispatch
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -44,7 +43,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var fault error
 	for i := range members {
 		m := &members[i]
-		out, err := r.runCheck(m)
+		out, err := r.runCheck(m, i == len(members)-1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
 			e.Ran = append(e.Ran, m.base)
 		}
@@ -82,7 +81,7 @@ func newEntry(o Options, payload []byte) (*run, error) {
 		return nil, fmt.Errorf("unknown event %q", o.Event)
 	}
 	h := &Harness{ID: o.Harness}
-	r := &run{opts: o, event: o.Event, harness: h, dialect: dialects[harnessDialects[o.Harness]], loadRatio: -1, ctx: context.Background(), envNames: map[string]bool{}}
+	r := &run{opts: o, event: o.Event, harness: h, dialect: dialects[harnessDialects[o.Harness]], envNames: map[string]bool{}}
 	for _, kv := range o.Env {
 		k, _, _ := strings.Cut(kv, "=")
 		r.envNames[k] = true
@@ -183,17 +182,20 @@ func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (m
 	return m, nil
 }
 
-func (r *run) runCheck(m *member) (chain.Result, error) {
+func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 	v := r.verifyMember(m.script)
 	if !v.OK {
 		return chain.Result{}, fmt.Errorf("%s: the file check of %s failed: %s", m.base, v.RelPath, reason(v))
 	}
-	out := chain.Run(r.ctx, r.bash, m.script, r.call.Member, memberEnv(r.env, *m), m.window)
+	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), m.window)
+	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
+		return out, nil
+	}
 	if changed, ok := integrity.Unchanged(v.Files); !ok {
 		return out, fmt.Errorf("%s: %s changed while the check ran", m.base, changed)
 	}
 	switch out.Kind {
-	case chain.Allow, chain.Deny:
+	case chain.Allow:
 		return out, nil
 	case chain.Timeout:
 		return out, fmt.Errorf("%s: no answer within %d ms (%s)", m.base, m.window.Milliseconds(), out.Reason)

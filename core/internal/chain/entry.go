@@ -1,0 +1,108 @@
+package chain
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const lastText = 100 * time.Millisecond
+
+func RunEntry(bash, script string, input []byte, env []string, bound time.Duration) Result {
+	start := time.Now()
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	spawn := func(err error) Result {
+		return Result{Kind: Spawn, Reason: err.Error(), Elapsed: time.Since(start)}
+	}
+	cmd := exec.Command(bash, script) //nolint:gosec // G204: bash is ResolveBash's absolute interpreter and script a member the dispatcher verified.
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, inErr := cmd.StdinPipe()
+	stdout, outErr := cmd.StdoutPipe()
+	stderr, errErr := cmd.StderrPipe()
+	if err := errors.Join(inErr, outErr, errErr); err != nil {
+		return spawn(err)
+	}
+	if err := cmd.Start(); err != nil {
+		return spawn(err)
+	}
+	pid := cmd.Process.Pid
+	go func() {
+		_, _ = stdin.Write(input)
+		_ = stdin.Close()
+	}()
+	out := &outputs{overflow: make(chan struct{})}
+	var copies sync.WaitGroup
+	for i, from := range []io.Reader{stdout, stderr} {
+		copies.Add(1)
+		go func() {
+			defer copies.Done()
+			_, _ = io.Copy(stream{out, i}, from)
+		}()
+	}
+	written := make(chan struct{})
+	go func() {
+		copies.Wait()
+		close(written)
+	}()
+	ended := make(chan *os.ProcessState, 1)
+	go func() {
+		state, _ := cmd.Process.Wait()
+		ended <- state
+	}()
+
+	var state *os.ProcessState
+	stopped, killErr := "", ""
+	select {
+	case state = <-ended:
+	case <-timer.C:
+		stopped = "ETIMEDOUT"
+	case <-out.overflow:
+		stopped = "ENOBUFS"
+	}
+	if stopped != "" {
+		killErr = killGroup(pid)
+		state = <-ended
+	}
+	select {
+	case <-written:
+	case <-time.After(max(lastText, min(waitDelay, bound-time.Since(start)))):
+	}
+	for _, pipe := range []io.Closer{stdin, stdout, stderr} {
+		_ = pipe.Close()
+	}
+
+	r := Result{Status: -1}
+	var over bool
+	r.Stdout, r.Stderr, over = out.read()
+	r.Elapsed = time.Since(start)
+	switch ws, ok := state.Sys().(syscall.WaitStatus); {
+	case ok && ws.Exited():
+		r.Status = ws.ExitStatus()
+		classify(&r, filepath.Base(script))
+	case ok && ws.Signaled():
+		r.Signal = ws.Signal().String()
+		classify(&r, filepath.Base(script))
+	default:
+		r.Kind, r.Reason = Crash, "status "+strconv.Itoa(state.ExitCode())
+	}
+	if r.Kind == Deny || r.Kind == Allow && !over {
+		return r
+	}
+	if stopped == "" {
+		killErr = killGroup(pid)
+		if !over {
+			return r
+		}
+		stopped = "ENOBUFS"
+	}
+	r.Kind, r.Reason = Timeout, stopped+killErr
+	return r
+}

@@ -44,9 +44,7 @@ func runReported(o dispatch.Options, hio HookIO) (status int) {
 	if err != nil {
 		return fault(hio.Stderr, err)
 	}
-	if err := writeReport(o.ReportPath, e); err != nil {
-		return fault(hio.Stderr, err)
-	}
+	writeReport(o.ReportPath, e)
 	if n, err := hio.Stdout.Write(e.Stdout); (err != nil || n != len(e.Stdout)) && !e.Deny {
 		return fault(hio.Stderr, "the answer could not be written")
 	}
@@ -72,7 +70,7 @@ func clearReport(path string) error {
 	return os.Remove(f.Name())
 }
 
-func writeReport(path string, e dispatch.Entry) error {
+func writeReport(path string, e dispatch.Entry) {
 	var b strings.Builder
 	for _, name := range e.Ran {
 		b.WriteString("ran " + name + "\n")
@@ -82,9 +80,10 @@ func writeReport(path string, e dispatch.Entry) error {
 	} else {
 		b.WriteString("allow\n")
 	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("the report: %w", err)
+		return
 	}
 	_, err = f.WriteString(b.String())
 	if closeErr := f.Close(); err == nil {
@@ -95,7 +94,5 @@ func writeReport(path string, e dispatch.Entry) error {
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
-		return fmt.Errorf("the report: %w", err)
 	}
-	return nil
 }
