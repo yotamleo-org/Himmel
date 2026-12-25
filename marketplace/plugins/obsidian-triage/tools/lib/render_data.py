@@ -1,7 +1,8 @@
 """Cut a page's own rendering data out of its fetched text, whole paragraphs only.
 A paragraph goes when all of it is data: complete script or style elements, lines
 of serialized page state that carry a page mark, or a known page-state name given
-a JSON value. Nothing goes between the first and last code mark of the page (three
+a JSON value. A docs site's data dump goes too, when it is the page's last
+line: JSON objects only, the first with docsConfig and deployment. Nothing goes between the first and last code mark of the page (three
 backticks or tildes, a pre tag), nor from an indented paragraph."""
 import json
 import re
@@ -13,6 +14,7 @@ _ELEMENT = re.compile(r"\s*<(script|style)\b[^<>]*>(?:(?!<(?:script|style)\b)[\s
 _CODE_MARK = re.compile(r"(?m)^.*(?:`{3}|~{3}|</?pre\b).*$", re.IGNORECASE)
 _BREAK = re.compile(r"(\r?\n(?:[ \t\r]*\n)+)")
 _INDENTED = re.compile(r" {4}| {0,3}\t")
+_MARKDOWN_ESCAPE = re.compile(r"\\(.)")
 
 
 def _state_line(line):
@@ -43,6 +45,22 @@ def _is_data(part):
     return _elements(part) or all(_state_line(line) or _elements(line) for line in part.split("\n") if line.strip())
 
 
+def _is_site_dump(line):
+    if line[:1] != "{" or "\n" in line:
+        return False
+    plain = _MARKDOWN_ESCAPE.sub(lambda m: m[0] if m[1] in '"\\/bfnrtu' else m[1], line)
+    decoder, values, pos = json.JSONDecoder(strict=False), [], 0
+    while pos < len(plain):
+        if plain[pos] != "{":
+            return False
+        try:
+            value, pos = decoder.raw_decode(plain, pos)
+        except (ValueError, RecursionError):
+            return False
+        values.append(value)
+    return {"docsConfig", "deployment"} <= set(values[0])
+
+
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
@@ -52,7 +70,8 @@ def strip_render_data(text):
     for i in range(0, len(pieces), 2):
         part, sep = pieces[i], "".join(pieces[i + 1:i + 2])
         start, at = at, at + len(part) + len(sep)
-        if not (start < last and start + len(part) > first) and _is_data(part):
+        dump = len(marks) % 2 == 0 and not text[start + len(part):].strip() and _is_site_dump(part.strip("\r\n").rstrip())
+        if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
             if not sep and out:
                 out[-1] = "\n" if part.endswith("\n") else ""
