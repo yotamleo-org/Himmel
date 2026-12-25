@@ -143,7 +143,7 @@ for (const g of guards) {
   else assert.equal(g.tier, 'workflow');
   if (g.script) assert.equal(g.mustRun, runner.MUST_RUN_CHAIN_MEMBERS.has(g.script), g.id);
 }
-for (const script of [...EXPECTED_SCRIPT_ORDER, ...EXPECTED_HOOKS.map(h => h.script), ...runner.MUST_RUN_CHAIN_MEMBERS]) {
+for (const script of [...EXPECTED_SCRIPT_ORDER, ...EXPECTED_HOOKS.flatMap(h => h.each ?? [h]).map(h => h.script), ...runner.MUST_RUN_CHAIN_MEMBERS]) {
   assert.ok(guards.some(g => g.script === script), script);
 }
 for (const id of ['agy-native-orchestration', 'agy-manage-task-input', 'agy-git-containment', 't3-non-fresh-bound-interval']) assert.ok(ids.has(id), id);
