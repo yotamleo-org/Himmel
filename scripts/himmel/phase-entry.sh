@@ -137,24 +137,21 @@ if ! mkdir -m 700 "$work" 2>/dev/null || ! (printf '%65536s' '' > "$work/in") 2>
     start 1 log_fault no-room - 3< /dev/null
     today_runs
 fi
-if ! command -v tee >/dev/null 2>&1 || ! command -v tr >/dev/null 2>&1; then
+if ! command -v cat >/dev/null 2>&1; then
     start 1 log_fault no-room - 3< /dev/null
     today_runs
 fi
-{ call=$(trap '' XFSZ; tee "$work/in" | LC_ALL=C tr '\0' '\2'; ends="${PIPESTATUS[*]}"; printf x; case "$ends" in ('0 '*) exit 0 ;; ('1 0') exit 1 ;; esac; exit 3); kept=$?; } 2>/dev/null
-if [ "$kept" -ne 0 ]; then
-    start 1 log_fault no-room - 3< /dev/null
-    if [ "$kept" -ne 1 ] || [[ $call == *$'\002'* ]] || ! [ "$(wc -c < "$work/in")" -lt "$(printf '%s' "${call%x}" | wc -c)" ] 2>/dev/null; then
-        printf 'himmel phase entry: the call could not be kept whole, it is refused. Free disk space and run it again\n' >&2
-        exit 2
-    fi
-    today_runs < <(printf '%s' "${call%x}")
-fi
-call=''
 trap 'stop; give_up "interrupted"' HUP INT TERM
+{ command cat > "$work/in"; kept=$?; } 2>/dev/null
+if [ "$kept" -ne 0 ]; then
+    start 1 log_fault not-kept - 3< /dev/null
+    printf 'himmel phase entry: the call could not be kept whole (a full disk or a read error), it is refused. Run it again\n' >&2
+    exit 2
+fi
 
 run_today() {
     trap - HUP INT TERM
+    { true < "$work/in"; } 2>/dev/null || give_up "the kept call could not be read, run it again"
     today_runs < "$work/in"
 }
 

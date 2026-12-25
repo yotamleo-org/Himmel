@@ -65,6 +65,7 @@ case "${FAKE:-allow}" in
     one_silent) ran 'ran one.sh' allow; exit 0 ;;
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
+    gone) rm -f "${report%/*}/in"; exit 44 ;;
 esac
 FAKE
     chmod 755 "$BIN"
@@ -432,10 +433,19 @@ check "no file can be written: today's command gets the same call" "$out" "$PAYL
 check "no file can be written: its exit code is unchanged" "$rc" "7"
 
 head -c 300000 /dev/zero | tr '\0' a > "$tmp/long"
-out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
-check "a write that fails mid-call: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
-out=$(ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
-check "a write that fails mid-call, the signal as it came: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
+cksum_today=': > '"$tmp"'/ran; cksum'
+refused() {
+    check "$1: refused" "$rc $out" "2 "
+    check "$1: today's command is not run" "$([ -e "$tmp/ran" ] && echo ran || echo not)" "not"
+}
+rm -f "$tmp/ran" "$LOG"
+out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a write that fails mid-call"
+sleep 0.3
+check "a write that fails mid-call: the log has its own cause" "$(grep -c ' cause=not-kept ' "$LOG" 2>/dev/null)" "1"
+rm -f "$tmp/ran"
+out=$(ulimit -f 200; command cat "$tmp/long" | bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a write that fails mid-call, the signal as it came"
 out=$(trap '' XFSZ; ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
 check "a limit above the call, the signal ignored: today's command gets every byte" "$out" "$(cksum < "$tmp/long")"
 out=$(ulimit -f 1000; command cat "$tmp/long" | FAKE=usage bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
@@ -446,20 +456,32 @@ check "a raw NUL byte, the copy written: today's command gets the call byte for 
 out=$(ulimit -f 200; command cat "$tmp/nul" | bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/nul-ran; cksum' 2>/dev/null); rc=$?
 check "a raw NUL byte, the copy not written: refused" "$rc $out" "2 "
 check "a raw NUL byte, the copy not written: today's command is not run" "$([ -e "$tmp/nul-ran" ] && echo ran || echo not)" "not"
-mkdir -p "$tmp/cut-tee"
-printf '#!/bin/sh\nhead -c 10\nkill -9 $$\n' > "$tmp/cut-tee/tee"; chmod 755 "$tmp/cut-tee/tee"
-out=$(command cat "$tmp/long" | PATH="$tmp/cut-tee:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/cut-ran; cksum' 2>/dev/null); rc=$?
-check "the copy step is ended midway: refused" "$rc $out" "2 "
-check "the copy step is ended midway: today's command is not run" "$([ -e "$tmp/cut-ran" ] && echo ran || echo not)" "not"
-mkdir -p "$tmp/read-tee"
-printf '#!/bin/sh\nhead -c 100 | "%s" "$@"\nexit 1\n' "$(command -v tee)" > "$tmp/read-tee/tee"; chmod 755 "$tmp/read-tee/tee"
-out=$(command cat "$tmp/long" | PATH="$tmp/read-tee:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 ': > '"$tmp"'/read-ran; cksum' 2>/dev/null); rc=$?
-check "the copy step fails and the file copy is not short (a read error): refused" "$rc $out" "2 "
-check "the copy step fails and the file copy is not short (a read error): today's command is not run" "$([ -e "$tmp/read-ran" ] && echo ran || echo not)" "not"
-mkdir -p "$tmp/no-tee"
-for tool in bash sh mkdir rm cat cksum date stat awk sleep; do ln -s "$(command -v "$tool")" "$tmp/no-tee/$tool"; done
-out=$(command cat "$tmp/nul" | PATH="$tmp/no-tee" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
-check "no tee and no tr on the search path: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
+faulty() {
+    mkdir -p "$tmp/$1"
+    printf '#!/bin/sh\n%s\n' "$2" > "$tmp/$1/tee"
+    printf '#!/bin/sh\n%s\n' "$3" > "$tmp/$1/cat"
+    chmod 755 "$tmp/$1/tee" "$tmp/$1/cat"
+    rm -f "$tmp/ran"
+}
+real_tee=$(command -v tee)
+faulty cut 'head -c 10; kill -9 $$' 'head -c 10; kill -9 $$'
+out=$(command cat "$tmp/long" | PATH="$tmp/cut:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "the write step is ended midway"
+faulty read-error "head -c 100 | \"$real_tee\" \"\$@\"; exit 1" 'head -c 100; exit 1'
+out=$(command cat "$tmp/long" | PATH="$tmp/read-error:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "the write step ends with 1 after a read error"
+faulty both "head -c 250000 | \"$real_tee\" \"\$@\"; exit 1" 'head -c 250000; exit 1'
+out=$(trap '' XFSZ; ulimit -f 200; command cat "$tmp/long" | PATH="$tmp/both:$PATH" bash -p "$WRAP" PostToolUse shell-chain 9 "$cksum_today" 2>/dev/null); rc=$?
+refused "a failed write together with a read error"
+mkdir -p "$tmp/no-cat"
+for tool in bash sh mkdir rm cksum date stat awk sleep tee tr; do ln -s "$(command -v "$tool")" "$tmp/no-cat/$tool"; done
+out=$(command cat "$tmp/nul" | PATH="$tmp/no-cat" bash -p "$WRAP" PostToolUse shell-chain 9 'cksum' 2>/dev/null)
+check "no cat on the search path: today's command gets the call byte for byte" "$out" "$(cksum < "$tmp/nul")"
+install_fake
+run gone PreToolUse
+check "the kept call removed before today's command, before a call: refused" "$rc $(times_run) $(grep -c 'could not be read' "$tmp/err")" "2 0 1"
+run gone PostToolUse
+check "the kept call removed before today's command, after a call: ends with 0" "$rc $(times_run)" "0 0"
 
 ends() { out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" "$1" shell-chain 30 "$2" 2>"$tmp/err"); rc=$?; }
 TODAY_LOG="$HOME/.himmel/log/today.log"
