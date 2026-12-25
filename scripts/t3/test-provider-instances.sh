@@ -947,10 +947,14 @@ fresh_as "$(jq -n -c --arg ex "$EXEMPT" '
     chief_space_eq: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings=\u0027/h/Team Ops/chief.json\u0027"}},
     chief_tab: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings \"/h/chief.json\"\t--verbose"}},
     chief_escaped: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/Team\\ Ops/chief.json"}},
+    chief_bs_space: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/dir\\\\ --settings /h/chief.json"}},
     chief_last: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/worker-impl.json --settings /h/chief.json"}},
     worker_quote_in_name: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings \u0027/h/chi\"ef.json\u0027"}},
     worker_last: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/chief.json --settings /h/worker-impl.json"}},
     worker_prompt: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--append-system-prompt \"--settings /h/chief.json\" --settings /h/worker-impl.json"}},
+    worker_sysprompt: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/worker-impl.json --system-prompt \"--settings=/h/chief.json\""}},
+    worker_bs_space: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings /h/worker-impl.json\\\\ /h/chief.json"}},
+    worker_after_bool: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--verbose --settings /h/worker-impl.json"}},
     worker_space: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings \"/h/chief Ops/worker-impl.json\""}},
     worker_mixed: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings \"/h/chief\"/worker-impl.json"}},
     worker_open: {driver: "claudeAgent", enabled: true, config: {launchArgs: "--settings \"/h/worker-impl.json"}},
@@ -966,12 +970,12 @@ fresh_as "$(jq -n -c --arg ex "$EXEMPT" '
 out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
 expect_eq "marks: rc 0" "$rc" 0
 unmarked=""
-for id in claudeAgent_${EXEMPT// / claudeAgent_} claudeAgent codex codex_auditor mine other claudeAgent_claude_chief antigravity_chief codex_Auditor claudeAgent_ chief_top chief_eq chief_quoted chief_space chief_space_eq chief_tab chief_escaped chief_last codex_my_auditor; do
+for id in claudeAgent_${EXEMPT// / claudeAgent_} claudeAgent codex codex_auditor mine other claudeAgent_claude_chief antigravity_chief codex_Auditor claudeAgent_ chief_top chief_eq chief_quoted chief_space chief_space_eq chief_tab chief_escaped chief_bs_space chief_last codex_my_auditor; do
     [ -z "$(marks_of "$AS" "$id")" ] || unmarked="$unmarked $id"
 done
 expect_eq "marks: no exempt, built-in, foreign or chief instance carries one" "$unmarked" ""
 expect_eq "marks: the hand-made chief instances are still there" "$(jq -r '[.providerInstances | (.chief_top, .chief_eq, .chief_quoted, .chief_space, .chief_space_eq, .chief_tab, .chief_escaped, .chief_last) | objects] | length' "$AS")" 8
-for id in claudeAgent_worker-docs claudeAgent_worker-docs_relay claudeAgent_brand-new my_builder codex_design codex_worker-impl claudeAgent_worker-eval worker_eq worker_top worker_space worker_mixed worker_open worker_quote_in_name worker_last worker_prompt my_codex claudeAgent_worker-research codex_maintainer-other; do
+for id in claudeAgent_worker-docs claudeAgent_worker-docs_relay claudeAgent_brand-new my_builder codex_design codex_worker-impl claudeAgent_worker-eval worker_eq worker_top worker_space worker_mixed worker_open worker_quote_in_name worker_last worker_prompt worker_sysprompt worker_bs_space worker_after_bool my_codex claudeAgent_worker-research codex_maintainer-other; do
     expect_eq "marks: $id carries the mark and nothing else" "$(marks_of "$AS" "$id")" "$T3_MARK"
 done
 expect_eq "marks: an Antigravity worker keeps the value 1" "$(marks_of "$AS" antigravity_worker)" "$LEG_ENV_SET"
