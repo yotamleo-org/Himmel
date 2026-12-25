@@ -103,6 +103,7 @@ EOF
     has "H2 names the line" 't/test-bothpass.sh:3 every branch of this if passes'
     lint --files t/test-onefails.sh
     rc_is "H2 passes a branch that leaves non-zero" 0
+    hasnt "H2 says nothing about branches that can fail" 'every branch'
     put t/test-echopass.sh <<'EOF'
 # Tests: tool.sh
 if bash tool.sh x; then echo "PASS a"; else echo "PASS b"; fi
@@ -126,8 +127,10 @@ EOF
     ln -s nowhere "$REPO/t/test-dangling.sh"
     lint --files t/test-dangling.sh
     rc_is "a new test that is a link to nothing is refused" 1
+    has "the dead link refusal says why" 't/test-dangling.sh is a link'
     lint --files t/test-asserts.sh
     rc_is "H2 counts an assert helper as able to fail" 0
+    hasnt "H2 says nothing about an assert helper" 'every branch'
     OUT=$(cd "$REPO" && OXLINT_FAIL_CLOSED=1 HONESTY_BASE=HEAD node scripts/lint/honesty-canfail.mjs --files t/test-unparsable.sh 2>&1 </dev/null); RC=$?
     rc_is "H2 refuses in CI a script it cannot parse" 1
     has "H2 says it could not parse" 't/test-unparsable.sh could not be parsed'
@@ -196,9 +199,11 @@ EOF
     lint --run --files t/test-header.sh
     hasnt "H3 passes the twin that asserts on the output" 'green'
     hasnt "the asserting twin really ran" 'not run'
+    hasnt "the asserting twin was judged" 'not judged'
     lint --run --files t/test-sourced.sh
     hasnt "a sourced file does not end the test with 0" 'green'
     hasnt "the sourced twin really ran" 'not run'
+    hasnt "the sourced twin was judged" 'not judged'
     lint --run --files t/test-doc.sh
     hasnt "H3 passes a text check that goes red on an empty file" 'green'
     OUTSIDE=$(fixture_mktemp_dir) || exit 1
@@ -218,7 +223,9 @@ EOF
 
     sed -i.bak 's/^const PROVEN_REFUSES = false;/const PROVEN_REFUSES = true;/' "$REPO/scripts/lint/honesty-canfail.mjs" # gnu-ok: -i with a suffix works on BSD and GNU
     lint --run --files t/test-own-copy.sh
-    rc_is "one constant turns H2 and H3 into a refusal" 1
+    rc_is "one constant turns H3 into a refusal" 1
+    lint --files t/test-bothpass.sh
+    rc_is "the same constant turns H2 into a refusal" 1
 else
     echo "SKIP H3 and H4: needs Linux with bubblewrap"
 fi
