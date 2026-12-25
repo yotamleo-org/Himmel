@@ -16,11 +16,11 @@ while [ "$#" -gt 0 ]; do
 done
 command -v jq >/dev/null 2>&1 || { echo "chief-thread: jq is required" >&2; exit 4; }
 [ -r "$FILE" ] || { echo "chief-thread: no registry at $FILE" >&2; exit 4; }
-ids="$(jq -r --arg n "$name" --arg d "$doc" '
-    if (.chiefs | type) != "object" then error("bad registry") else
+ids="$(jq -rs --arg n "$name" --arg d "$doc" '
+    .[0] | if (.chiefs | type) != "object" then error("bad registry") else
     [.chiefs | to_entries[] | select(.value.mode == "t3" and .value.state == "active" and ((.value.threadId // "") | type == "string" and . != ""))
      | select(if $n != "" then .key == $n elif $d != "" then (.value.doc // "") == $d else (.value.primary // false) == true end)
-     | .value.threadId] | unique | .[] end' "$FILE" 2>/dev/null)" || { echo "chief-thread: $FILE is unreadable" >&2; exit 4; }
+     | .value.threadId] | .[] end' "$FILE" 2>/dev/null)" || { echo "chief-thread: $FILE is unreadable" >&2; exit 4; }
 case "$(printf '%s\n' "$ids" | grep -c .)" in
     1) printf '%s\n' "$ids" ;;
     0) echo "chief-thread: no active T3 chief matches" >&2; exit 3 ;;

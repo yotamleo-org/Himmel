@@ -35,6 +35,10 @@ jq '.chiefs["chief-b"].primary = true' "$CP_STATE_DIR/chief-target.json" > "$T/t
 CP_STATE_DIR="$T/two" run; check "an unreadable registry is rc 4" "$rc" "4"
 mkdir -p "$T/two"; cp "$T/two.json" "$T/two/chief-target.json"
 CP_STATE_DIR="$T/two" run; check "two primaries are not guessed between" "$rc" "3"
+jq '.chiefs["chief-b"].threadId = "thr-a"' "$T/two.json" > "$T/two/chief-target.json"
+CP_STATE_DIR="$T/two" run; check "two primaries on one thread are still two" "$rc" "3"
+: > "$CP_STATE_DIR/chief-target.json"
+run --name chief-a;           check "an empty registry is rc 4" "$rc" "4"
 echo '{not json' > "$CP_STATE_DIR/chief-target.json"
 run --name chief-a;           check "a garbled registry is rc 4" "$rc" "4"
 

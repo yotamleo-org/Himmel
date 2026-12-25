@@ -52,6 +52,7 @@ printf 'body\n' > "$w/docs/h.md"
 cat > "$w/send" <<EOF
 #!/bin/sh
 echo "\$1 \$2" >> "$w/sent"
+if [ -e "$w/settled" ]; then exit 6; fi
 EOF
 printf '#!/bin/sh\necho thr-chief\n' > "$w/thread"
 printf '#!/bin/sh\necho SKIPPED-BANK\n' > "$w/spent"
@@ -66,12 +67,16 @@ arm() {
 if arm smart && grep -qF -e '--refuse-settled thr-chief' "$w/sent"; then echo "   sent"; else bad="$bad arm-not-sent"; fi
 : > "$w/sent"
 if ! arm 02:00 && [ ! -s "$w/sent" ]; then echo "   clock time refused"; else bad="$bad arm-clock-time-accepted"; fi
+: > "$w/settled"
+if ! arm smart; then echo "   settled thread reported as not sent"; else bad="$bad arm-settled-accepted"; fi
+rm -f "$w/settled"
 
 echo "== a Claude launch on a spent budget is refused"
 printf '# ACME-1\nROUTE: build\n' > "$w/brief.md"
 out=$(env LAUNCH_PREFLIGHT_NO_FETCH=1 LAUNCH_PREFLIGHT_LINT="$w/lint" LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$w/spent" \
     bash scripts/t3/launch-preflight.sh check "$w/brief.md" --instance claudeAgent_x 2>&1)
-if grep -qF 'PREFLIGHT BANK defer lane=native' <<<"$out"; then echo "   refused"; else bad="$bad spent-budget-launched"; fi
+rc=$?
+if [ "$rc" -ne 0 ] && grep -qF 'PREFLIGHT BANK defer lane=native' <<<"$out"; then echo "   refused"; else bad="$bad spent-budget-launched"; fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
