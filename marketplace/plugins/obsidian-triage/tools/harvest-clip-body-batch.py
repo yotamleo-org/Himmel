@@ -2385,7 +2385,7 @@ def main():
             gh_bin=_os.environ.get("GH_BIN", "gh"),
         )
         print(_json.dumps(rep, indent=2, sort_keys=True))
-        sys.exit(0)
+        sys.exit(4 if rep.get("stamp_errors") else 0)
 
     import os
     chain = None
