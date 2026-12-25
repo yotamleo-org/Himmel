@@ -39,9 +39,9 @@ start() {
     local seconds=$1
     shift
     set -m
-    "$@" < /dev/null > /dev/null 2>&1 &
+    { "$@" < /dev/null > /dev/null 2>&1 & } 2>/dev/null
     job=$!
-    { sleep "$seconds"; ! answered || sleep 0.3; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 &
+    { { sleep "$seconds"; ! answered || sleep 0.3; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 & } 2>/dev/null
     dog=$!
     set +m
 }
