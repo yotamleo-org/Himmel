@@ -413,6 +413,7 @@ fi
 chmod 644 "$BIN"
 run allow PostToolUse
 today_ran "program that cannot be run"
+check "program that cannot be run: the log names the fault and its code" "$(grep -c ' cause=status status=126 ' "$LOG" 2>/dev/null)" "1"
 chmod 755 "$BIN"
 
 run hang PostToolUse 2
