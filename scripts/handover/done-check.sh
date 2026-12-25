@@ -12,68 +12,75 @@ key="${1:-}" pr="${2:-}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 # shellcheck source=../lib/timeout-bin.sh
-. "$root/scripts/lib/timeout-bin.sh" 2>/dev/null
+. "$root/scripts/lib/timeout-bin.sh"
 . "$root/scripts/lib/git-clean.sh" && git_env_scrub
-primary="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")" # swallow-ok: an empty primary ends as a missing map or ticket line
+. "$root/scripts/lib/himmel-tmp.sh"
+primary="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")"
 jira_js="$primary/scripts/jira/dist/index.js"
+head_line="Done check for PR #$pr (warnings only)"
 
-bounded() { local secs="$1"; shift; "$_TIMEOUT_BIN" -k 2 "$secs" "$@"; }
+bounded() { local secs="$1"; shift; "$_TIMEOUT_BIN" --foreground -k 5 "$secs" "$@"; }
 jira() { bounded 8 node "$jira_js" "$@"; }
 
-post() {
-    printf '%s\n' "$1"
-    [ "$dry" -eq 0 ] || return 0
-    jira comment "$key" "$1" >/dev/null 2>&1 || echo "check not done: the comment was not posted on $key"
-}
-
-if [ -z "${_TIMEOUT_BIN:-}" ]; then
-    echo "check not done: no timeout tool"
-    exit 0
-fi
-if [ -z "${DONE_CHECK_INNER:-}" ]; then
-    limit="${DONE_CHECK_LIMIT:-50}"
-    args=("$key" "$pr")
-    [ "$dry" -eq 0 ] || args=(--dry-run "${args[@]}")
-    rc=0
-    DONE_CHECK_INNER=1 "$_TIMEOUT_BIN" -k 2 "$limit" bash "${BASH_SOURCE[0]}" "${args[@]}" || rc=$?
-    case "$rc" in
-        0) ;;
-        124|137) post "Done check for PR #$pr: check not done: it took over $limit s" ;;
-        *) post "Done check for PR #$pr: check not done: it ended with exit $rc" ;;
-    esac
-    exit 0
-fi
-
-meta="$(cd "$root" && bounded 8 gh pr view "$pr" --json mergeCommit,files --jq '.mergeCommit.oid, .files[].path' 2>/dev/null)" # swallow-ok: an empty answer is said as an unread merge commit
-sha="${meta%%$'\n'*}"
-if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-    post "Done check for PR #$pr: check not done: the merge commit could not be read"
-    exit 0
-fi
-files="${meta#*$'\n'}"
-short="${sha:0:12}"
-head_line="Done check for PR #$pr at $short (warnings only)"
-if ! comments="$(jira comments "$key" 2>/dev/null)"; then # swallow-ok: the failure is said and nothing is posted
-    echo "check not done: the comments of $key could not be read"
-    exit 0
-fi
-case "$comments" in *"$head_line"*) echo "done-check: PR #$pr is already on $key"; exit 0 ;; esac
-git -C "$root" cat-file -e "$sha^{commit}" 2>/dev/null || bounded 8 git -C "$root" fetch -q origin main 2>/dev/null
-
-run_line="Run proof: WARN not proven: no run row yet"
+run_line() { printf 'Run proof: WARN no run row yet (run rows cannot be read here yet)'; }
 
 chart_line() {
     local out rc=0 said
-    out="$(cd "$root" && bounded 25 node "$root/scripts/qa/qa-model-replay.mjs" --base "$sha^" --head "$sha" --budget-s 20 --json 2>/dev/null)" || rc=$? # swallow-ok: no result is said as check not done
-    if ! said="$(printf '%s' "$out" | jq -r 'if (.models | length) == 0 then "no chart registered for the changed files"
-        else (if all(.models[]; .verdict == "CLEAR-BOUNDED") then "" else "WARN " end) + ([.models[] | "\(.id) \(.verdict)"] | join(", ")) end' 2>/dev/null)" || [ -z "$said" ]; then
-        said="check not done: the replay gave no result (exit $rc)"
+    out="$(cd "$root" && bounded 22 node "$root/scripts/qa/qa-model-replay.mjs" --base "$sha^" --head "$sha" --budget-s 18 --out "$work/replay" --json)" || rc=$?
+    printf '%s\n' "$out" >&2
+    if ! said="$(printf '%s' "$out" | jq -r '.models as $m
+        | def word: if any($m[]; .reason // "" | test("no planted control")) then "no control"
+            elif any($m[]; .reason // "" | test("time|budget"; "i")) then "time"
+            elif all($m[]; .verdict == "CLEAR-BOUNDED" or .verdict == "MODEL-ONLY") then "model only"
+            else "inconclusive" end;
+        if ($m | length) == 0 then "no chart registered for the changed files"
+        elif any($m[]; .verdict == "CONFIRMED") then "WARN a registered chart no longer matches, see the log"
+        elif all($m[]; .verdict == "CLEAR-BOUNDED") then "matches"
+        else "check not done: " + word end')" || [ -z "$said" ]; then
+        case "$rc" in 124|137) said="check not done: time" ;; *) said="check not done: failed" ;; esac
     fi
     printf 'Chart: %s' "$said"
 }
 
+newest_main_run() {
+    cd "$root" && bounded 8 gh run list --workflow CI --branch main "$@" --json databaseId,status,conclusion,headSha --jq '(map(select(.status == "completed"))[0] // .[0] // empty) | "\(.databaseId) \(.status) \(.headSha) \(.conclusion)"'
+}
+
+main_ci() {
+    local suites="$1" run state run_sha concl where="" holds="" label="main CI" rc=0 log red="" s
+    read -r run state run_sha concl <<<"$(newest_main_run --commit "$sha" --limit 5)"
+    if [ "$state" != completed ]; then
+        if [ -n "$state" ]; then where="; main CI running at this commit"; else where="; no main CI run at this commit"; fi
+        label="last finished main run"
+        read -r run state run_sha concl <<<"$(newest_main_run --status completed --limit 1)"
+        if [ -n "$run" ]; then
+            git -C "$root" merge-base --is-ancestor "$sha" "$run_sha" || rc=$?
+            case "$rc" in
+                0) ;;
+                1) holds=", this merge is not in it" ;;
+                *) holds=", whether it holds this merge is not known" ;;
+            esac
+        fi
+    fi
+    printf '%s' "$where"
+    if [ -z "$run" ]; then printf '; check not done: unreadable'; return 0; fi
+    if [ "$concl" = success ]; then
+        printf '; %s green at %s%s' "$label" "${run_sha:0:12}" "$holds"
+        return 0
+    fi
+    if ! log="$(cd "$root" && bounded 10 gh run view "$run" --log-failed)" || [ -z "$log" ]; then
+        printf '; WARN %s %s at %s%s, its failed log is unreadable' "$label" "$concl" "${run_sha:0:12}" "$holds"
+        return 0
+    fi
+    while IFS= read -r s; do
+        case "$log" in *"$s"*) red+=" $s" ;; esac
+    done <<<"$suites"
+    if [ -n "$red" ]; then printf '; WARN red in %s at %s%s:%s' "$label" "${run_sha:0:12}" "$holds" "$red"
+    else printf '; WARN %s %s at %s%s, none of these suites is named in its failed log' "$label" "$concl" "${run_sha:0:12}" "$holds"; fi
+}
+
 blast_line() {
-    local out callers suites done_n unknown n run run_sha concl log red="" s where=""
+    local out callers suites done_n unknown map_sha n
     if ! out="$(printf '%s\n' "$files" | bounded 12 python3 -I -c '
 import json, sys
 code = (".sh", ".mjs", ".cjs", ".js", ".ts", ".py")
@@ -84,15 +91,15 @@ src = {n["id"]: n.get("source_file") or "" for n in g["nodes"]}
 known = files & set(src.values())
 used = {"calls", "sources", "imports", "imports_from", "references", "shares_data_with"}
 callers = {src.get(l["source"], "") for l in g["links"] if l.get("relation") in used and src.get(l["target"]) in known}
-print(len(known), len(files - known))
+print(len(known), len(files - known), (g.get("built_at_commit") or "unknown")[:12])
 print("\n".join(sorted(c for c in callers - files if c and not c.endswith(".md"))))
-' "$primary/graphify-out/graph.json" 2>/dev/null)"; then
-        printf 'Blast radius: check not done: the code map could not be read'
+' "$primary/graphify-out/graph.json")"; then
+        printf 'Blast radius: check not done: unreadable'
         return 0
     fi
-    read -r done_n unknown <<<"${out%%$'\n'*}"
+    read -r done_n unknown map_sha <<<"${out%%$'\n'*}"
     if [ "$done_n" -eq 0 ]; then
-        if [ "$unknown" -gt 0 ]; then printf 'Blast radius: the code map does not know the %s changed code files, so no caller is listed' "$unknown"
+        if [ "$unknown" -gt 0 ]; then printf 'Blast radius: %s changed code files not in the map at %s, so no caller is listed' "$unknown" "$map_sha"
         else printf 'Blast radius: no code file changed'; fi
         return 0
     fi
@@ -100,51 +107,27 @@ print("\n".join(sorted(c for c in callers - files if c and not c.endswith(".md")
     [ "$out" = "${out#*$'\n'}" ] || callers="${out#*$'\n'}"
     n="$(printf '%s' "$callers" | grep -c .)"
     suites="$(printf '%s\n' "$callers" | sed 's|.*/||' | grep -E '^test-|\.test\.' | sort -u)"
-    printf 'Blast radius: %s callers of %s changed files' "$n" "$done_n"
+    printf 'Blast radius: %s callers of %s changed files, map at %s' "$n" "$done_n" "$map_sha"
     [ "$n" -eq 0 ] || printf ' (%s)' "$(printf '%s\n' "$callers" | head -n 6 | paste -sd ' ' -)"
-    [ "$unknown" -eq 0 ] || printf '; %s changed files not in the code map' "$unknown"
+    [ "$unknown" -eq 0 ] || printf '; %s changed files not in the map' "$unknown"
     [ -n "$suites" ] || { printf '; no suite among the callers'; return 0; }
-
-    local state label="main CI" fields='"\(.databaseId) \(.status) \(.headSha) \(.conclusion)"'
-    run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --commit "$sha" --limit 5 --json databaseId,status,conclusion,headSha --jq "(map(select(.status == \"completed\"))[0] // .[0] // empty) | $fields" 2>/dev/null)" # swallow-ok: no run is said as no run at this commit
-    read -r run state run_sha concl <<<"$run"
-    if [ "$state" != completed ]; then
-        if [ -n "$state" ]; then where="; main CI running at this commit"; else where="; no main CI run at this commit"; fi
-        label="last finished main run"
-        run="$(cd "$root" && bounded 8 gh run list --workflow CI --branch main --status completed --limit 1 --json databaseId,status,conclusion,headSha --jq ".[] | $fields" 2>/dev/null)" # swallow-ok: no run is said as check not done
-        read -r run state run_sha concl <<<"$run"
-    fi
-    printf '%s' "$where"
-    if [ -z "$run" ]; then printf '; check not done: no finished main CI run could be read'; return 0; fi
-    if [ "$concl" = success ]; then
-        printf '; %s green at %s' "$label" "${run_sha:0:12}"
-        return 0
-    fi
-    if ! log="$(cd "$root" && bounded 10 gh run view "$run" --log-failed 2>/dev/null)" || [ -z "$log" ]; then # swallow-ok: an unread log is said
-        printf '; WARN %s %s at %s, its failed log could not be read' "$label" "$concl" "${run_sha:0:12}"
-        return 0
-    fi
-    while IFS= read -r s; do
-        case "$log" in *"$s"*) red+=" $s" ;; esac
-    done <<<"$suites"
-    if [ -n "$red" ]; then printf '; WARN red in %s at %s:%s' "$label" "${run_sha:0:12}" "$red"
-    else printf '; WARN %s %s at %s, none of these suites is named in its failed log' "$label" "$concl" "${run_sha:0:12}"; fi
+    main_ci "$suites"
 }
 
 caller_line() {
-    local ticket text said gate="$primary/scripts/jira/dist/commands/runs-gate.js" t state
-    if ! ticket="$(jira get "$key" 2>/dev/null)"; then # swallow-ok: the failure is said
-        printf 'Caller: check not done: the ticket could not be read'
+    local ticket said gate="$primary/scripts/jira/dist/commands/runs-gate.js" t state comments
+    comments="$(cat "$work/comments")"
+    if ! ticket="$(jira get "$key")"; then
+        printf 'Caller: check not done: unreadable'
         return 0
     fi
-    text="$ticket"$'\n'"$comments"
     if ! printf '%s\n' "$ticket" | grep -qiE '^[[:space:]]*(([-*]|[0-9]+\.)[[:space:]]+)?Runs:'; then
         printf 'Caller: the ticket has no "Runs:" line, so it claims no caller'
     elif [ ! -f "$gate" ]; then
-        printf 'Caller: check not done: the "Runs:" reader is not built here'
+        printf 'Caller: check not done: not built here'
     elif ! said="$(DC_T="$ticket" DC_C="$comments" DC_K="$key" bounded 8 node --input-type=module -e \
-            'const { runsVerdict } = await import(process.argv[1]); const e = process.env; console.log(runsVerdict(e.DC_K, e.DC_T, [e.DC_C]).refuse ? "missing" : "there");' "$gate" 2>/dev/null)"; then
-        printf 'Caller: check not done: the "Runs:" reader failed'
+            'const { runsVerdict } = await import(process.argv[1]); const e = process.env; console.log(runsVerdict(e.DC_K, e.DC_T, [e.DC_C]).refuse ? "missing" : "there");' "$gate")"; then
+        printf 'Caller: check not done: failed'
     elif [ "$said" = there ]; then
         printf 'Caller: the "Runs:" line is answered ("Called by:" and "Real run:")'
     else
@@ -152,19 +135,57 @@ caller_line() {
     fi
     while IFS= read -r t; do
         [ -n "$t" ] || continue
-        if ! command -v systemctl >/dev/null 2>&1; then printf '; %s not checked (no systemctl)' "$t"; continue; fi
-        state="$(bounded 5 systemctl --user is-enabled "$t" 2>/dev/null)" # swallow-ok: anything but enabled warns
+        if ! command -v systemctl >/dev/null 2>&1; then printf '; %s check not done: no tool' "$t"; continue; fi
+        state="$(bounded 5 systemctl --user is-enabled "$t")"
         case "$state" in
             enabled*) printf '; %s is enabled' "$t" ;;
             *) printf '; WARN %s is not enabled on this machine' "$t" ;;
         esac
-    done <<<"$(printf '%s\n' "$text" | grep -iE '(Runs|Called by|Real run):' | grep -oE '[A-Za-z0-9_@][A-Za-z0-9_@.-]*\.timer\b' | sort -u)"
+    done <<<"$(printf '%s\n' "$ticket" "$comments" | grep -iE '(Runs|Called by|Real run):' | grep -oE '[A-Za-z0-9_@][A-Za-z0-9_@.-]*\.timer\b' | sort -u)"
 }
 
-post "$head_line
-1. $run_line
-2. $(chart_line)
-3. $(blast_line)
-4. $(caller_line)
-Row: missing, there is no rows table on main yet"
+if [ -n "${DONE_CHECK_WORK:-}" ]; then
+    work="$DONE_CHECK_WORK"
+    meta="$(cd "$root" && bounded 8 gh pr view "$pr" --json mergeCommit,files --jq '.mergeCommit.oid, .files[].path')"
+    sha="${meta%%$'\n'*}"
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 3
+    files="${meta#*$'\n'}"
+    printf '%s' "${sha:0:12}" > "$work/sha"
+    git -C "$root" cat-file -e "$sha^{commit}" || bounded 8 git -C "$root" fetch -q origin main
+    put() { mv "$work/part" "$work/$1"; }
+    run_line > "$work/part" && put 1
+    chart_line > "$work/part" && put 2
+    blast_line > "$work/part" && put 3
+    caller_line > "$work/part" && put 4
+    exit 0
+fi
+
+if [ -z "${_TIMEOUT_BIN:-}" ]; then echo "check not done: no tool"; exit 0; fi
+if ! work="$(himmel_tmp_mkdir done-check)"; then echo "check not done: no tool"; exit 0; fi
+trap 'rm -rf "$work"' EXIT
+if ! jira comments "$key" > "$work/comments"; then echo "check not done: unreadable, nothing posted on $key"; exit 0; fi
+if grep -qF "$head_line" "$work/comments"; then echo "done-check: PR #$pr is already on $key"; exit 0; fi
+
+rc=0
+DONE_CHECK_WORK="$work" "$_TIMEOUT_BIN" -k 5 "${DONE_CHECK_LIMIT:-38}" bash "${BASH_SOURCE[0]}" "$key" "$pr" || rc=$?
+case "$rc" in
+    124|137) why='time' ;;
+    3) why='unreadable' ;;
+    *) why='failed' ;;
+esac
+if [ -f "$work/sha" ]; then
+    body="$head_line, merge $(cat "$work/sha")"
+    n=0
+    for name in "Run proof" "Chart" "Blast radius" "Caller"; do
+        n=$((n + 1))
+        if [ -f "$work/$n" ]; then line="$(cat "$work/$n")"; else line="$name: check not done: $why"; fi
+        body+=$'\n'"$n. $line"
+    done
+    body+=$'\n'"Row: not written, this check writes none yet"
+else
+    body="$head_line"$'\n'"check not done: $why"
+fi
+printf '%s\n' "$body"
+[ "$dry" -eq 0 ] || exit 0
+jira comment "$key" "$body" >/dev/null || echo "check not done: the comment was not posted on $key"
 exit 0

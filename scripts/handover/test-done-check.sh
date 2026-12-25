@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the done check writes one comment with four lines, warns, never reads "passed" without a run row, and says "check not done" instead of failing.
+# Promise: the done check writes one comment with four lines, warns, never reads "passed" without a run row, and says "check not done" with a fixed word instead of failing.
 # Layer: shell CLI in a throwaway checkout with stub gh, node and systemctl on PATH; no network, no ticket is touched.
 # Nearest test: none covers what a merged ticket was shown to run.
 # shellcheck disable=SC2015,SC2016
@@ -20,18 +20,18 @@ SUITE="$(cd "$SUITE" && pwd -P)"
 trap 'rm -rf "$SUITE"' EXIT
 export TMPDIR="$SUITE" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HIMMEL_TMP_ROOT="$SUITE/scratch"
 
 W="$SUITE/repo" S="$SUITE/state"
-mkdir -p "$W/scripts/handover" "$W/scripts/lib" "$W/scripts/jira/dist/commands" "$SUITE/bin" "$S"
+mkdir -p "$W/scripts/handover" "$W/scripts/lib" "$W/scripts/jira/dist/commands" "$W/graphify-out" "$SUITE/bin" "$S"
 cp "$ROOT/scripts/handover/done-check.sh" "$W/scripts/handover/" 2>/dev/null
-cp "$ROOT/scripts/lib/timeout-bin.sh" "$ROOT/scripts/lib/git-clean.sh" "$W/scripts/lib/"
+cp "$ROOT/scripts/lib/timeout-bin.sh" "$ROOT/scripts/lib/git-clean.sh" "$ROOT/scripts/lib/himmel-tmp.sh" "$W/scripts/lib/"
 git -C "$W" init -q
 git -C "$W" commit -q --allow-empty -m base
 export S SHA="1111111111111111111111111111111111111111"
 
-mkdir -p "$W/graphify-out"
 map() {
-    printf '{"nodes":[{"id":"t","source_file":"%s"},{"id":"c","source_file":"scripts/caller.sh"},{"id":"s","source_file":"scripts/test-thing.sh"}],"links":[{"source":"c","target":"t","relation":"calls"},{"source":"s","target":"t","relation":"sources"}]}' "$1" > "$W/graphify-out/graph.json"
+    printf '{"built_at_commit":"abc","nodes":[{"id":"t","source_file":"%s"},{"id":"c","source_file":"scripts/caller.sh"},{"id":"s","source_file":"scripts/test-thing.sh"}],"links":[{"source":"c","target":"t","relation":"calls"},{"source":"s","target":"t","relation":"sources"}]}' "$1" > "$W/graphify-out/graph.json"
 }
 cat > "$SUITE/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -46,10 +46,10 @@ cat > "$SUITE/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
   --input-type=module*) cat "$S/runs-said" ;;
-  *qa-model-replay.mjs*) [ ! -f "$S/slow" ] || sleep 30; cat "$S/replay" ;;
+  *qa-model-replay.mjs*) cat "$S/replay" ;;
   *" comments "*) cat "$S/comments" 2>/dev/null; [ ! -f "$S/comments-fail" ] ;;
-  *" get "*) cat "$S/ticket" ;;
-  *" comment "*) printf '%s\n' "${@: -1}" >> "$S/comments"; echo posted >> "$S/posts" ;;
+  *" get "*) [ ! -f "$S/slow-get" ] || sleep 30; cat "$S/ticket" ;;
+  *" comment "*) printf '%s\n' "${@: -1}" >> "$S/comments"; echo posted >> "$S/posts"; [ ! -f "$S/slow-post" ] || sleep 30 ;;
 esac
 EOF
 printf '#!/bin/sh\ncat "$S/timer"\n' > "$SUITE/bin/systemctl"
@@ -63,17 +63,19 @@ reset() {
     printf '7 completed %s success\n' "$SHA" > "$S/run-at"
     map scripts/thing.sh
 }
-run() { OUT="$(bash "$W/scripts/handover/done-check.sh" "$@" ABC-1 5 2>&1)"; RC=$?; }
+run() { OUT="$(bash "$W/scripts/handover/done-check.sh" "$@" ABC-1 5 2>"$SUITE/err")"; RC=$?; }
 posts() { if [ -f "$S/posts" ]; then grep -c . "$S/posts"; else echo 0; fi; }
+left() { find "$HIMMEL_TMP_ROOT" -mindepth 1 2>/dev/null | head -n 1; }
 
 reset; run
-has "no run row reads not proven" "$OUT" "1. Run proof: WARN not proven: no run row yet"
+has "no run row warns" "$OUT" "1. Run proof: WARN no run row yet"
 lacks "no run row never reads passed" "$OUT" "passed"
 has "no chart is said" "$OUT" "no chart registered"
-has "callers and green main run" "$OUT" "2 callers of 1 changed files (scripts/caller.sh scripts/test-thing.sh); main CI green at 111111111111"
-has "the missing row is said" "$OUT" "Row: missing"
+has "callers and green main run" "$OUT" "2 callers of 1 changed files, map at abc (scripts/caller.sh scripts/test-thing.sh); main CI green at 111111111111"
+has "the missing row is said" "$OUT" "Row: not written"
 has "no Runs line" "$OUT" 'has no "Runs:" line'
 [ "$(posts)" = 1 ] && pass "one comment" || bad "one comment (got $(posts))"
+[ -z "$(left)" ] && pass "no scratch is left" || bad "scratch left: $(left)"
 run
 [ "$(posts)" = 1 ] && pass "a second run adds no comment" || bad "second run (got $(posts))"
 
@@ -81,7 +83,7 @@ reset; run --dry-run
 [ "$(posts)" = 0 ] && pass "dry run posts nothing" || bad "dry run posted"
 
 reset
-printf '{"models":[{"id":"lock","verdict":"CONFIRMED"}]}' > "$S/replay"
+printf '{"models":[{"id":"lock","verdict":"CONFIRMED","reason":"/home/x breaks"}]}' > "$S/replay"
 rm "$S/run-at"
 printf '9 completed 2222222222222222222222222222222222222222 failure\n' > "$S/run-newest"
 printf 'FAIL test-thing.sh\n' > "$S/failed-log"
@@ -90,33 +92,44 @@ printf 'export const x = 1;\n' > "$W/scripts/jira/dist/commands/runs-gate.js"
 echo missing > "$S/runs-said"
 echo disabled > "$S/timer"
 run
-has "broken chart warns" "$OUT" "2. Chart: WARN lock CONFIRMED"
-has "no run at the merge commit is said" "$OUT" "no main CI run at this commit; WARN red in last finished main run at 222222222222: test-thing.sh"
+has "a confirmed break warns" "$OUT" "2. Chart: WARN a registered chart no longer matches, see the log"
+lacks "the chart line carries no detail" "$OUT" "/home/x"
+has "an older red run is named as older" "$OUT" "no main CI run at this commit; WARN red in last finished main run at 222222222222, whether it holds this merge is not known: test-thing.sh"
 has "missing line warns" "$OUT" 'Caller: WARN the ticket says it runs'
 has "timer not enabled warns" "$OUT" "WARN x.timer is not enabled"
 
-reset; rm "$W/graphify-out/graph.json"; rm "$S/replay"; run
-has "replay failure is one line" "$OUT" "2. Chart: check not done:"
-has "code map failure is one line" "$OUT" "3. Blast radius: check not done:"
-has "the other lines still come" "$OUT" "4. Caller:"
+reset; printf '{"models":[{"id":"lock","verdict":"MODEL-ONLY","reason":"known witness"}]}' > "$S/replay"; run
+has "model only never warns" "$OUT" "2. Chart: check not done: model only"
 
 reset; printf '8 in_progress %s \n' "$SHA" > "$S/run-at"
 printf '9 completed 2222222222222222222222222222222222222222 success\n' > "$S/run-newest"; run
 has "a running main CI is said, never green" "$OUT" "main CI running at this commit; last finished main run green at 222222222222"
 
+reset; rm "$W/graphify-out/graph.json" "$S/replay"; run
+has "replay failure is one line" "$OUT" "2. Chart: check not done: failed"
+has "code map failure is one line" "$OUT" "3. Blast radius: check not done: unreadable"
+has "the other lines still come" "$OUT" "4. Caller:"
+
 reset; map scripts/other.sh; run
-has "a file the map does not know is said" "$OUT" "3. Blast radius: the code map does not know the 1 changed code files"
+has "a file the map does not know is said" "$OUT" "3. Blast radius: 1 changed code files not in the map at abc"
 
 reset; : > "$S/no-pr"; run
-has "unreadable PR" "$OUT" "check not done: the merge commit could not be read"
+has "unreadable PR" "$OUT" "check not done: unreadable"
 [ "$RC" = 0 ] && pass "a failure still exits 0" || bad "rc $RC"
 
 reset; : > "$S/comments-fail"; run
 [ "$(posts)" = 0 ] && pass "unreadable comments post nothing" || bad "posted blind"
 
-reset; : > "$S/slow"
-DONE_CHECK_LIMIT=2 run
-has "the time limit is said" "$OUT" "check not done: it took over 2 s"
+reset; : > "$S/slow-get"
+DONE_CHECK_LIMIT=4 run
+has "the finished lines survive the limit" "$OUT" "2. Chart: no chart registered"
+has "the unfinished line says time" "$OUT" "4. Caller: check not done: time"
+[ "$(posts)" = 1 ] && pass "one comment at the limit" || bad "posts at limit: $(posts)"
+[ -z "$(left)" ] && pass "no scratch is left after the limit" || bad "scratch left: $(left)"
+
+reset; : > "$S/slow-post"; run
+[ "$(posts)" = 1 ] && pass "a send that times out is not sent again" || bad "posts: $(posts)"
+has "the failed send is said" "$OUT" "the comment was not posted"
 
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ]
