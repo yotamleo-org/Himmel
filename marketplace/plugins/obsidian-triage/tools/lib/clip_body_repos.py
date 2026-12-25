@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -18,17 +19,28 @@ NON_REPO_OWNERS = frozenset({
     "team", "topics", "trending", "users",
 })
 
+TOOL_NOTE_DIRS = frozenset({"tech", "tools", "projects", "software"})
+TOOL_NOTE_TYPES = frozenset({"tech", "tool", "tools", "repo", "repository", "library", "project", "software"})
+
 GITHUB_URL_RE = re.compile(
-    r"https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:[/?#][^\s)\]>\"']*)?",
+    r"(?:https?://|(?:^|(?<=[\s(\[<>\"'`])))(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:[/?#][^\s)\]>\"'`]*)?",
     re.IGNORECASE,
 )
 FM_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 FM_EMPTY_RE = re.compile(r"\A---\r?\n---(?:\r?\n|\Z)")
+HARVESTED_AT_RE = re.compile(r"^harvested_at:[ \t]*\S", re.MULTILINE)
 VERDICT_WEIGHTS = {
     "promote": 3,
     "keep": 2,
     "ingest": 3,
+    "integrate": 3,
+    "take-parts": 2,
+    "inspire": 1,
     "reference": 1,
+    "evidence": 2,
+    "triaged": 1,
+    "done": 1,
+    "archived": 1,
     "skip": -1,
     "reject": -2,
 }
@@ -54,11 +66,46 @@ def parse_simple_fm(fm_raw: str) -> dict[str, str]:
     return out
 
 
+def parse_fm_list(fm_raw: str, key: str) -> list[str]:
+    target = key.lower()
+    items: list[str] = []
+    in_key = False
+    for line in fm_raw.splitlines():
+        if in_key:
+            if line.startswith((" ", "\t")):
+                s = line.strip()
+                if s.startswith("- "):
+                    v = s[2:].strip().strip('"').strip("'").lower()
+                    if v and "/" in v:
+                        items.append(v)
+                continue
+            in_key = False
+        if not line.startswith((" ", "\t")) and ":" in line:
+            k, rest = line.split(":", 1)
+            if k.strip().lower() == target:
+                rest_s = rest.strip()
+                if rest_s.startswith("[") and rest_s.endswith("]"):
+                    for part in rest_s[1:-1].split(","):
+                        v = part.strip().strip('"').strip("'").lower()
+                        if v and "/" in v:
+                            items.append(v)
+                elif not rest_s:
+                    in_key = True
+    return items
+
+
+def is_harvested(fm_raw: str) -> bool:
+    return bool(HARVESTED_AT_RE.search(fm_raw))
+
+
 def repo_slug_from_url(url: str) -> str | None:
     if not url:
         return None
+    raw = url.strip()
+    if raw.lower().startswith(("github.com/", "www.github.com/")):
+        raw = "https://" + raw
     try:
-        u = urlparse(url.strip())
+        u = urlparse(raw)
     except ValueError:
         return None
     if (u.hostname or "").lower() not in {"github.com", "www.github.com"}:
@@ -79,7 +126,7 @@ def extract_body_github_repos(body: str, source_url: str = "") -> list[str]:
     found: set[str] = set()
     for m in GITHUB_URL_RE.finditer(body):
         owner = m.group(1).lower()
-        repo = m.group(2).rstrip(".,;:!?\"'").lower()
+        repo = m.group(2).rstrip(".,;:!?\"'`").lower()
         if repo.endswith(".git"):
             repo = repo[:-4]
         if not owner or not repo or owner in NON_REPO_OWNERS:
@@ -89,6 +136,16 @@ def extract_body_github_repos(body: str, source_url: str = "") -> list[str]:
             continue
         found.add(slug)
     return sorted(found)
+
+
+def _is_tool_note(rel: Path, fm: dict[str, str]) -> bool:
+    dir_parts = {p.lower() for p in rel.parts[:-1]}
+    if dir_parts & TOOL_NOTE_DIRS:
+        return True
+    for key in ("type", "category"):
+        if fm.get(key, "").lower() in TOOL_NOTE_TYPES:
+            return True
+    return False
 
 
 def index_existing_vault_repos(vault: Path) -> tuple[dict[str, str], dict[str, str]]:
@@ -109,12 +166,12 @@ def index_existing_vault_repos(vault: Path) -> tuple[dict[str, str], dict[str, s
         slug = repo_slug_from_url(fm.get("source", ""))
         if slug:
             by_source.setdefault(slug, rel_s)
-        else:
+        elif _is_tool_note(rel, fm):
             by_slug.setdefault(stem, rel_s)
     return by_source, by_slug
 
 
-def resolve_github_repo(slug: str, gh_bin: str = "gh") -> dict | None:
+def resolve_github_repo(slug: str, gh_bin: str = "gh") -> dict:
     try:
         proc = subprocess.run(
             [gh_bin, "api", f"repos/{slug}", "--jq", "{full_name: .full_name, stars: .stargazers_count}"],
@@ -124,18 +181,24 @@ def resolve_github_repo(slug: str, gh_bin: str = "gh") -> dict | None:
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return None
+        return {"status": "error"}
+    if proc.returncode != 0:
+        combined = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+        if re.search(r"\b404\b|not found", combined, re.IGNORECASE):
+            return {"status": "not_found"}
+        return {"status": "error"}
+    if not proc.stdout.strip():
+        return {"status": "error"}
     try:
         data = json.loads(proc.stdout)
     except ValueError:
-        return None
+        return {"status": "error"}
     full_name = data.get("full_name")
     if not isinstance(full_name, str) or "/" not in full_name:
-        return None
+        return {"status": "error"}
     stars = data.get("stargazers_count", data.get("stars", 0))
     return {
+        "status": "ok",
         "full_name": full_name,
         "canonical": full_name.lower(),
         "stars": stars if isinstance(stars, int) else 0,
@@ -151,6 +214,19 @@ def _match_existing(slug: str, by_source: dict[str, str], by_slug: dict[str, str
         if key in by_slug:
             return by_slug[key]
     return None
+
+
+def _clip_verdict_score(rel: str, fm: dict[str, str]) -> int:
+    for key in ("harvest_verdict", "triage_verdict", "verdict", "disposition", "status"):
+        val = fm.get(key, "").lower()
+        if val in VERDICT_WEIGHTS:
+            return VERDICT_WEIGHTS[val]
+    parts = rel.split("/")
+    if "_evidence" in parts:
+        return 2
+    if "_done" in parts:
+        return 1
+    return 0
 
 
 def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
@@ -172,7 +248,7 @@ def _strip_existing_body_repo_keys(fm_raw: str) -> list[str]:
     return kept
 
 
-def _stamp_clip(path: Path, repos: list[str]) -> bool:
+def _stamp_clip(path: Path, repos: list[str], *, lock_fn=None) -> bool:
     st = path.stat()
     raw_bytes = path.read_bytes()
     text = raw_bytes.decode("utf-8", errors="replace")
@@ -197,19 +273,34 @@ def _stamp_clip(path: Path, repos: list[str]) -> bool:
         new_fm = nl.join(extra)
         new_text = f"---{nl}{new_fm}{nl}---{nl}{text}"
 
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(new_text.encode("utf-8"))
-        os.chmod(tmp_name, stat.S_IMODE(st.st_mode))
-        os.replace(tmp_name, path)
-    except BaseException:
+    ctx = lock_fn(path, expect=text) if lock_fn is not None else contextlib.nullcontext()
+    with ctx:
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
         try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(new_text.encode("utf-8"))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp_name, stat.S_IMODE(st.st_mode))
+            os.replace(tmp_name, path)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
     return True
+
+
+def _normalize_resolve(info) -> dict:
+    if info is None:
+        return {"status": "error"}
+    if isinstance(info, dict):
+        if "status" in info:
+            return info
+        if isinstance(info.get("canonical"), str):
+            return {"status": "ok", **info}
+    return {"status": "error"}
 
 
 def extract_and_rank_clip_body_repos(
@@ -219,15 +310,19 @@ def extract_and_rank_clip_body_repos(
     resolve: bool = False,
     api_budget: int = 20,
     limit: int = 25,
+    stamp_limit: int = 50,
     dry_run: bool = True,
     gh_bin: str = "gh",
     resolver=None,
+    lock_fn=None,
 ) -> dict:
     by_source, by_slug = index_existing_vault_repos(vault)
     raw_candidates: dict[str, dict] = {}
+    prior_mentions: dict[str, dict] = {}
     clip_verdicts: dict[str, int] = {}
     scanned = 0
     skipped_extracted = 0
+    skipped_unharvested = 0
     clip_records: list[tuple[Path, str, list[str]]] = []
 
     for clip in clips:
@@ -235,23 +330,31 @@ def extract_and_rank_clip_body_repos(
             text = clip.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        _, fm_raw, body = split_frontmatter(text)
-        fm = parse_simple_fm(fm_raw)
+        has_fm, fm_raw, body = split_frontmatter(text)
+        fm = parse_simple_fm(fm_raw) if has_fm else {}
+        rel = clip.relative_to(vault).as_posix()
+        v_score = _clip_verdict_score(rel, fm)
+        author = fm.get("author", "").strip().lower()
+
         if fm.get("body_repos_extracted", "").lower() == "true":
             skipped_extracted += 1
+            clip_verdicts[rel] = v_score
+            for slug in parse_fm_list(fm_raw, "body_repos"):
+                pe = prior_mentions.setdefault(slug, {"clips": set(), "authors": set()})
+                pe["clips"].add(rel)
+                if author:
+                    pe["authors"].add(author)
             continue
+
+        if not has_fm or not is_harvested(fm_raw):
+            skipped_unharvested += 1
+            continue
+
         scanned += 1
         repos = extract_body_github_repos(body, fm.get("source", ""))
-        rel = clip.relative_to(vault).as_posix()
-        verdict = fm.get("harvest_verdict") or fm.get("verdict") or fm.get("status") or ""
-        v_score = VERDICT_WEIGHTS.get(verdict.lower(), 0)
         clip_verdicts[rel] = v_score
-        author = fm.get("author", "")
         for slug in repos:
-            entry = raw_candidates.setdefault(slug, {
-                "clips": set(),
-                "authors": set(),
-            })
+            entry = raw_candidates.setdefault(slug, {"clips": set(), "authors": set()})
             entry["clips"].add(rel)
             if author:
                 entry["authors"].add(author)
@@ -260,22 +363,29 @@ def extract_and_rank_clip_body_repos(
     resolve_fn = resolver or (lambda s: resolve_github_repo(s, gh_bin=gh_bin))
     api_used = 0
     unresolved_slugs: set[str] = set()
+    not_found_slugs: set[str] = set()
     slug_to_canon: dict[str, str] = {}
     slug_display: dict[str, str] = {}
     slug_stars: dict[str, int] = {}
 
-    for slug in sorted(raw_candidates):
+    order_slugs = sorted(
+        raw_candidates,
+        key=lambda s: (-len(raw_candidates[s]["authors"]), -len(raw_candidates[s]["clips"]), s),
+    )
+    for slug in order_slugs:
         canonical = slug
         display_name = slug
         stars = 0
         if resolve and slug not in by_source:
             if api_used < api_budget:
-                info = resolve_fn(slug)
+                info = _normalize_resolve(resolve_fn(slug))
                 api_used += 1
-                if info:
+                if info["status"] == "ok":
                     canonical = info["canonical"]
                     display_name = info["full_name"]
                     stars = info.get("stars", 0)
+                elif info["status"] == "not_found":
+                    not_found_slugs.add(slug)
                 else:
                     unresolved_slugs.add(slug)
             else:
@@ -286,6 +396,8 @@ def extract_and_rank_clip_body_repos(
 
     merged: dict[str, dict] = {}
     for slug in sorted(raw_candidates):
+        if slug in not_found_slugs:
+            continue
         canon = slug_to_canon[slug]
         entry = raw_candidates[slug]
         bucket = merged.setdefault(canon, {
@@ -298,6 +410,10 @@ def extract_and_rank_clip_body_repos(
         bucket["aliases"].append(slug)
         bucket["clips"].update(entry["clips"])
         bucket["authors"].update(entry["authors"])
+        for prior_key in (slug, canon):
+            if prior_key in prior_mentions:
+                bucket["clips"].update(prior_mentions[prior_key]["clips"])
+                bucket["authors"].update(prior_mentions[prior_key]["authors"])
         if slug_stars[slug] >= bucket["stars"]:
             bucket["stars"] = slug_stars[slug]
         if slug_display[slug].lower() == canon and slug_display[slug] != canon:
@@ -309,6 +425,8 @@ def extract_and_rank_clip_body_repos(
     existing_canons: set[str] = set()
 
     for slug in sorted(raw_candidates):
+        if slug in not_found_slugs:
+            continue
         canon = slug_to_canon[slug]
         if canon != slug:
             note = _match_existing(canon, by_source, by_slug) or _match_existing(slug, by_source, by_slug)
@@ -353,35 +471,49 @@ def extract_and_rank_clip_body_repos(
             "clips": clips_sorted,
         })
 
-    missing_all.sort(key=lambda r: (-r["mentions"], -r["stars"], -r["verdict_score"], r["repo"]))
+    missing_all.sort(key=lambda r: (-r["distinct_authors"], -r["mentions"], -r["stars"], -r["verdict_score"], r["repo"]))
     capped = missing_all[:limit] if limit > 0 else missing_all
     emitted_canons = {r["repo"] for r in capped}
 
     stamped_clips = 0
     deferred_stamp_clips = 0
+    stamping_skipped_reason: str | None = None
     stamp_errors: list[dict] = []
     if not dry_run:
-        for clip, rel, repos in clip_records:
-            if any(s in unresolved_slugs for s in repos):
-                deferred_stamp_clips += 1
-                continue
-            canon_repos = sorted({slug_to_canon[s] for s in repos})
-            if any(c not in existing_canons and c not in emitted_canons for c in canon_repos):
-                deferred_stamp_clips += 1
-                continue
-            try:
-                if _stamp_clip(clip, canon_repos):
-                    stamped_clips += 1
-            except OSError as exc:
-                stamp_errors.append({"clip": rel, "error": str(exc)})
+        if not resolve:
+            stamping_skipped_reason = "resolve-redirects-off"
+            deferred_stamp_clips = sum(1 for _, _, repos in clip_records if repos)
+        else:
+            for clip, rel, repos in clip_records:
+                if not repos:
+                    continue
+                if any(s in unresolved_slugs for s in repos):
+                    deferred_stamp_clips += 1
+                    continue
+                live_repos = [s for s in repos if s not in not_found_slugs]
+                canon_repos = sorted({slug_to_canon[s] for s in live_repos})
+                if any(c not in existing_canons and c not in emitted_canons for c in canon_repos):
+                    deferred_stamp_clips += 1
+                    continue
+                if stamp_limit > 0 and stamped_clips >= stamp_limit:
+                    deferred_stamp_clips += 1
+                    continue
+                try:
+                    if _stamp_clip(clip, canon_repos, lock_fn=lock_fn):
+                        stamped_clips += 1
+                except (OSError, TimeoutError, Exception) as exc:
+                    stamp_errors.append({"clip": rel, "error": str(exc)})
 
     return {
         "scanned_clips": scanned,
         "skipped_already_extracted": skipped_extracted,
+        "skipped_unharvested": skipped_unharvested,
         "stamped_clips": stamped_clips,
         "deferred_stamp_clips": deferred_stamp_clips,
+        "stamping_skipped_reason": stamping_skipped_reason,
         "api_calls_used": api_used,
         "unresolved_slugs": sorted(unresolved_slugs),
+        "not_found": sorted(not_found_slugs),
         "existing": existing_out,
         "renamed": renamed_out,
         "missing": capped,

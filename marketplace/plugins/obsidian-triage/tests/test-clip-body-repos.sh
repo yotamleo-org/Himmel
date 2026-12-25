@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py
-# Promise: clip body GitHub repo extraction ranks missing repos, resolves redirects without false stem matches, defers truncated or unresolved stamps, and updates frontmatter cleanly.
+# Promise: clip body GitHub repo extraction scans Clippings including _done and _evidence for harvested clips only, resolves redirects and 404s without false non-tool stem matches, ranks by distinct authors/mentions/stars/verdict preserving prior mentions, stamps under clip lock only with --resolve-redirects up to --stamp-limit, and defers truncated or transiently failed clips.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +21,7 @@ check() {
 }
 
 VAULT="$TMP/vault"
-mkdir -p "$VAULT/Clippings" "$VAULT/Tech" "$TMP/bin"
+mkdir -p "$VAULT/Clippings/_done/2026-12" "$VAULT/Clippings/_evidence" "$VAULT/Clippings/_synthesis" "$VAULT/Tech" "$VAULT/Notes" "$TMP/bin"
 
 cat >"$VAULT/Tech/OpenHands.md" <<'EOF'
 ---
@@ -44,10 +44,18 @@ source: https://github.com/alice/dotfiles
 # Alice dotfiles
 EOF
 
+cat >"$VAULT/Notes/skills.md" <<'EOF'
+---
+type: note
+---
+# General note on skills (not a tool note)
+EOF
+
 cat >"$VAULT/Clippings/x-post-1.md" <<'EOF'
 ---
 source: https://x.com/alice/status/111
 author: alice
+harvested_at: 2026-12-01
 harvest_verdict: promote
 body_repos_extracted: false
 body_repos:
@@ -57,32 +65,74 @@ Check out https://github.com/acme/hot-tool and https://github.com/all-hands-ai/o
 Also see https://github.com/settings/profile and https://github.com/org/existing-by-slug.
 EOF
 
-cat >"$VAULT/Clippings/x-post-2.md" <<'EOF'
+cat >"$VAULT/Clippings/_done/2026-12/x-post-2.md" <<'EOF'
 ---
 source: https://x.com/bob/status/222
 author: bob
-harvest_verdict: keep
+harvested_at: 2026-12-02
 ---
-Another vote for https://github.com/old-acme/hot-tool.git and https://github.com/solo/one-mention.
+Another vote for github.com/old-acme/hot-tool.git and https://github.com/solo/one-mention.
 EOF
 
-cat >"$VAULT/Clippings/no-fm.md" <<'EOF'
-Plain clip without frontmatter linking https://github.com/bob/dotfiles.
+cat >"$VAULT/Clippings/_evidence/x-ev-1.md" <<'EOF'
+---
+source: https://x.com/dan/status/444
+author: dan
+harvested_at: 2026-12-03
+---
+Check out github.com/acme/skills and https://github.com/bob/dotfiles.
+EOF
+
+cat >"$VAULT/Clippings/_done/2026-12/dead-only.md" <<'EOF'
+---
+source: https://x.com/eve/status/555
+author: eve
+harvested_at: 2026-12-04
+---
+Dead repo https://github.com/ghost/vanished-repo should not block future runs.
+EOF
+
+cat >"$VAULT/Clippings/no-links.md" <<'EOF'
+---
+source: https://x.com/frank/status/666
+harvested_at: 2026-12-05
+---
+A harvested clip with no repository links at all.
+EOF
+
+cat >"$VAULT/Clippings/unharvested.md" <<'EOF'
+---
+source: https://x.com/grace/status/777
+---
+Unharvested stub mentioning https://github.com/unharvested/later-repo.
 EOF
 
 cat >"$VAULT/Clippings/direct-gh.md" <<'EOF'
 ---
 source: https://github.com/direct/own-repo
+harvested_at: 2026-12-06
 ---
 Own repo link https://github.com/direct/own-repo should not be re-proposed as body mention.
 EOF
 
-cat >"$VAULT/Clippings/already-done.md" <<'EOF'
+cat >"$VAULT/Clippings/_done/2026-12/already-done.md" <<'EOF'
 ---
 source: https://x.com/carol/status/333
+author: carol
+harvested_at: 2026-12-01
 body_repos_extracted: true
+body_repos:
+  - acme/hot-tool
+  - stale/ignored-repo
 ---
-Already extracted https://github.com/stale/ignored-repo.
+Already extracted https://github.com/stale/ignored-repo and https://github.com/acme/hot-tool.
+EOF
+
+cat >"$VAULT/Clippings/_synthesis/weekly.md" <<'EOF'
+---
+harvested_at: 2026-12-06
+---
+Synthesis page mentioning https://github.com/synth/excluded-repo must be ignored.
 EOF
 
 cat >"$TMP/bin/gh" <<'EOF'
@@ -94,64 +144,80 @@ case "$2" in
   repos/solo/one-mention)       echo '{"full_name":"solo/one-mention","stars":50}'; exit 0 ;;
   repos/org/existing-by-slug)   echo '{"full_name":"org/existing-by-slug","stars":10}'; exit 0 ;;
   repos/bob/dotfiles)           echo '{"full_name":"bob/dotfiles","stars":300}'; exit 0 ;;
-  *)                            exit 1 ;;
+  repos/acme/skills)            echo '{"full_name":"acme/skills","stars":400}'; exit 0 ;;
+  repos/ghost/vanished-repo)    echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  *)                            echo 'gh: HTTP 500 Internal Server Error' >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$TMP/bin/gh"
 
-out_dry="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 10 --limit 1 --dry-run 2>&1)"
+out_dry="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 1 --dry-run 2>&1)"
 rc_dry=$?
 check "dry-run exits 0" "$rc_dry" "0"
-check "skips already-extracted clip" "$(jq -r '.skipped_already_extracted' <<<"$out_dry")" "1"
-check "scans the 4 unextracted clips" "$(jq -r '.scanned_clips' <<<"$out_dry")" "4"
+check "skips already-extracted and unharvested clips, includes _done and _evidence, ignores _synthesis" \
+    "$(jq -r '"\(.scanned_clips)|\(.skipped_already_extracted)|\(.skipped_unharvested)"' <<<"$out_dry")" \
+    "6|1|1"
 check "reports rename all-hands-ai/openhands -> openhands/openhands matched to Tech/OpenHands.md" \
     "$(jq -r '.renamed[] | select(.mentioned == "all-hands-ai/openhands") | "\(.canonical)|\(.existing_note)"' <<<"$out_dry")" \
     "openhands/openhands|Tech/OpenHands.md"
-check "matches existing note by filename slug when note has no github source" \
+check "matches existing tool note by filename slug when note has no github source" \
     "$(jq -r '.existing[] | select(.mentioned == "org/existing-by-slug") | .existing_note' <<<"$out_dry")" \
     "Tech/existing-by-slug.md"
-check "merges redirected old-acme/hot-tool into acme/hot-tool before ranking and --limit 1" \
-    "$(jq -r '.missing | length' <<<"$out_dry")|$(jq -r '.missing[0].repo' <<<"$out_dry")|$(jq -r '.missing[0].mentions' <<<"$out_dry")|$(jq -r '.truncated_by_limit' <<<"$out_dry")" \
-    "1|acme/hot-tool|2|true"
+check "merges redirected bare github.com/old-acme/hot-tool with acme/hot-tool and preserves prior already-done author mention (3 authors/3 mentions)" \
+    "$(jq -r '.missing | length' <<<"$out_dry")|$(jq -r '.missing[0].repo' <<<"$out_dry")|$(jq -r '.missing[0].mentions' <<<"$out_dry")|$(jq -r '.missing[0].distinct_authors' <<<"$out_dry")|$(jq -r '.truncated_by_limit' <<<"$out_dry")" \
+    "1|acme/hot-tool|3|3|true"
+check "records 404 repo in not_found and never in unresolved_slugs" \
+    "$(jq -r '(.not_found | join(",")) + "|" + (.unresolved_slugs | join(","))' <<<"$out_dry")" \
+    "ghost/vanished-repo|"
 check "dry-run does not stamp frontmatter" "$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-1.md")" "0"
 
-out_cap="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 10 --limit 1 2>&1)"
+out_nores="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --limit 10 2>&1)"
+check "without --resolve-redirects no clips are stamped" \
+    "$(jq -r '"\(.stamped_clips)|\(.stamping_skipped_reason)"' <<<"$out_nores")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-1.md")" \
+    "0|resolve-redirects-off|0"
+
+out_cap="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 1 --stamp-limit 2 2>&1)"
 rc_cap=$?
-check "capped apply exits 0" "$rc_cap" "0"
-check "capped apply stamps fully-emitted clips and defers truncated clips" \
-    "$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-1.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-2.md")|$(jq -r '.deferred_stamp_clips' <<<"$out_cap")" \
-    "1|0|2"
+check "capped apply exits 0, stamps eligible clips up to --stamp-limit 2, defers --limit 1 truncated clips, leaves linkless untouched" \
+    "$rc_cap|$(jq -r '.stamped_clips' <<<"$out_cap")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-1.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/_done/2026-12/x-post-2.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/no-links.md")" \
+    "0|2|1|0|0"
 check "updating existing body_repos_extracted: false writes no duplicate key" \
     "$(grep -c '^body_repos_extracted:' "$VAULT/Clippings/x-post-1.md")|$(grep -c '^body_repos:' "$VAULT/Clippings/x-post-1.md")|$(grep -c 'old/placeholder' "$VAULT/Clippings/x-post-1.md")" \
     "1|1|0"
 
 cat >"$TMP/bin/gh-fail" <<'EOF'
 #!/usr/bin/env bash
+echo 'gh: HTTP 429 rate limit exceeded' >&2
 exit 1
 EOF
 chmod +x "$TMP/bin/gh-fail"
-out_fail="$(GH_BIN="$TMP/bin/gh-fail" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 10 --limit 10 2>&1)"
-check "failed gh api under --resolve-redirects leaves clips unstamped for retry" \
-    "$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/x-post-2.md")|$(jq -r '.unresolved_slugs | length > 0' <<<"$out_fail")" \
-    "0|true"
+out_fail="$(GH_BIN="$TMP/bin/gh-fail" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 2>&1)"
+check "transient gh api failure leaves clips unstamped for retry and records unresolved_slugs" \
+    "$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/_done/2026-12/x-post-2.md")|$(jq -r '.unresolved_slugs | length > 0' <<<"$out_fail")|$(jq -r '.not_found | length' <<<"$out_fail")" \
+    "0|true|0"
 
-out_apply="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 10 --limit 10 2>&1)"
+out_sl1="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 1 2>&1)"
+check "--stamp-limit 1 caps writes to 1 clip and defers the remaining clip" \
+    "$(jq -r '"\(.stamped_clips)|\(.deferred_stamp_clips)"' <<<"$out_sl1")" \
+    "1|1"
+
+out_apply="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --api-budget 20 --limit 10 --stamp-limit 50 2>&1)"
 rc_apply=$?
 check "uncapped apply exits 0" "$rc_apply" "0"
-check "does not falsely match bob/dotfiles to Tech/dotfiles.md (source alice/dotfiles)" \
-    "$(jq -r '[.missing[].repo] | index("bob/dotfiles") != null' <<<"$out_apply")|$(jq -r '[.existing[].mentioned] | index("bob/dotfiles") == null' <<<"$out_apply")" \
+check "does not falsely match bob/dotfiles to Tech/dotfiles.md (source alice/dotfiles) or acme/skills to Notes/skills.md (non-tool note)" \
+    "$(jq -r '[.missing[].repo] | (index("bob/dotfiles") != null) and (index("acme/skills") != null)' <<<"$out_apply")|$(jq -r '[.existing[].mentioned] | (index("bob/dotfiles") == null) and (index("acme/skills") == null)' <<<"$out_apply")" \
     "true|true"
-check "excludes non-repo github paths, own source repo, and already-extracted clips on uncapped run" \
-    "$(jq -r '[.missing[].repo, .existing[].mentioned] | map(select(. == "settings/profile" or . == "direct/own-repo" or . == "stale/ignored-repo")) | length' <<<"$out_apply")" \
+check "excludes non-repo github paths, own source repo, unharvested clips, synthesis, and stale-only extracted repos" \
+    "$(jq -r '[.missing[].repo, .existing[].mentioned] | map(select(. == "settings/profile" or . == "direct/own-repo" or . == "stale/ignored-repo" or . == "unharvested/later-repo" or . == "synth/excluded-repo")) | length' <<<"$out_apply")" \
     "0"
-check "stamps clip without frontmatter by prepending minimal frontmatter" \
-    "$(head -n 1 "$VAULT/Clippings/no-fm.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/no-fm.md")" \
-    "---|1"
+check "stamps dead-only clip so 404 repo never blocks future runs, leaves linkless and unharvested clips untouched" \
+    "$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/_done/2026-12/dead-only.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/no-links.md")|$(grep -c '^body_repos_extracted: true$' "$VAULT/Clippings/unharvested.md")" \
+    "1|0|0"
 
-out_rerun="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --dry-run 2>&1)"
-check "rerun skips all 5 clips and re-proposes nothing" \
-    "$(jq -r '"\(.scanned_clips)|\(.skipped_already_extracted)|\(.missing | length)"' <<<"$out_rerun")" \
-    "0|5|0"
+out_rerun="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$VAULT" --extract-body-repos --resolve-redirects --dry-run 2>&1)"
+check "rerun skips all 5 stamped clips, re-queries 0 api calls, and re-proposes nothing" \
+    "$(jq -r '"\(.skipped_already_extracted)|\(.api_calls_used)|\(.missing | length)|\(.not_found | length)"' <<<"$out_rerun")" \
+    "5|0|0|0"
 
 echo "test-clip-body-repos: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

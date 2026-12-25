@@ -19,6 +19,10 @@ Together: harvest â†’ **enrich** (X body-fill via `tools/fxtwitter-enrich.mjs` â
 
 The **enrich** stage runs `fxtwitter-enrich.mjs` (X) and `ig-embed-enrich.mjs` (Instagram) between harvest and triage. For X it fills a thin telegram bare-URL stub's `## The Idea` from the tweet text and de-anonymizes `author`/`title` (the `x.com/i/status/<id>` forwards), so triage tags a rich body on its first pass. The same enrich also fires **inline** at `telegram-clip` filing time (best-effort) so group links are usually born rich. Reddit has no dedicated enrich rung: its thin bodies take the Scrapling `local-headless` ladder in `harvest-clip-body-batch.py` (cookieless: every cookie media path was removed), and `scripts/web/fetch-url.sh` routes reddit hosts through the stealth fetch.
 
+### Extracting GitHub repositories from clip bodies
+
+`tools/harvest-clip-body-batch.py <vault> --extract-body-repos [--resolve-redirects] [--api-budget N] [--limit N] [--stamp-limit N] [--dry-run]` scans harvested clips across `Clippings/` (including `_done/` and `_evidence/`, excluding `_synthesis/`) for `github.com/<owner>/<repo>` links (with or without `https://`) in clip bodies, matches against existing vault notes by `source:` URL (all notes) and filename slug (tool notes only), optionally resolves canonical repo names, stars, and 404s via `gh api` (`--resolve-redirects`, bounded by `--api-budget`, default 20), and ranks missing candidates by distinct authors, mentions (including prior stamped clips), stars, and clip verdict/folder signal. Clips are stamped (`body_repos_extracted: true`, `body_repos: [...]`) under `_clip_lock` only when `--resolve-redirects` is active and `--dry-run` is off, up to `--stamp-limit` (default 50), and only for harvested clips with body links whose repos resolved or returned 404 and were not truncated by `--limit`. This command outputs ranked JSON proposals only; batch ingest dispatch is separate work.
+
 ### Cookie-backed media paths removed
 
 The Instagram, X, YouTube and Reddit cookie paths are gone, along with the
