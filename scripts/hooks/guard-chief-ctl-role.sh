@@ -889,7 +889,7 @@ main()
 PYEOF
 fi
 
-printf '%s' "$input" | python3 -I -c 'import sys; exec(open(sys.argv[1], encoding="utf-8").read().split("\nif false; then : <<\x27PYEOF\x27\n", 1)[1].split("\nPYEOF\n", 1)[0])' "${BASH_SOURCE[0]}"
+printf '%s' "$input" | python3 -I -c 'import sys; text, _ = open(sys.argv[1], encoding="utf-8").read().split("\nif false; then : <<\x27PYEOF\x27\n", 1)[1].split("\nPYEOF\n", 1); exec(text)' "${BASH_SOURCE[0]}"
 rc=$?
 [ "$rc" -eq 0 ] && exit 0
 [ "$rc" -eq 2 ] && exit 2
