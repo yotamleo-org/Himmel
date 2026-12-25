@@ -19,7 +19,7 @@ cp "$src/scripts/lanes/skill-cost.mjs" "$w/scripts/lanes/" || fail "no helper"
 printf 'greet() { echo "hello $1"; }\n' > "$w/tool.sh"
 git init -q "$w" || fail "git init"
 git -C "$w" add -A || fail "git add"
-git -C "$w" -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false commit -q -m base || fail "base commit"
+git -C "$w" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -q -m base || fail "base commit"
 printf 'echo "PASS x"\n' > "$w/t/test-useless.sh"
 # shellcheck disable=SC2016 # written into the fixture as it stands
 printf '# Tests: tool.sh\nout=$(bash tool.sh bob)\n[ -z "$out" ] || { echo "FAIL"; exit 1; }\n' > "$w/t/test-good.sh"
