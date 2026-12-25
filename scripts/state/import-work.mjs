@@ -31,7 +31,7 @@ export function needRows(text) {
   const close = () => {
     if (!item) return;
     const lines = item.lines.map(flat).filter(Boolean).join(BREAK), m = /^\*\*(.+?)\*\*(.*)$/.exec(lines);
-    const title = (m ? m[1] : lines).replace(/[.:]$/, ''), rest = m ? m[2].replace(/^[\s\u2424,.:;]+/, '') : '';
+    const title = (m ? m[1] : lines).replace(/[.:]$/, ''), rest = m ? m[2].replace(/^(?:[\s\u2424,:;]|\.(?=[\s\u2424]|$))+/, '') : '';
     let src = `need:${cut(title, 100)}`;
     while (seen.has(src)) src += '+';
     seen.add(src);
@@ -56,7 +56,7 @@ export function orderRows(text) {
     const head = /^#+\s+(.*)$/.exec(line);
     if (head) { part = /^(In front|Behind)\b/.test(head[1]); cols = null; continue; }
     if (!part || !line.startsWith('|')) continue;
-    const cells = line.split('|').slice(1, -1).map(flat);
+    const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => flat(c.replaceAll('\\|', '|')));
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
@@ -74,8 +74,8 @@ export function wanted(dir) {
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name]) continue;
     try {
-      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), got = rowsOf(fs.readFileSync(file, 'utf8'));
-      if (!got.length) throw new Error('no row was found in it');
+      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8'), got = rowsOf(text);
+      if (!got.length && !(name === 'needs' && /^#+\s+done\b/im.test(text))) throw new Error('no row was found in it');
       rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at } });
       read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }

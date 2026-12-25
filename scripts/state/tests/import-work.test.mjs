@@ -111,6 +111,17 @@ test('a list that cannot be read keeps its rows and fails the run', () => {
   }
 });
 
+test('a list of needs with everything done closes its rows, one that lost its shape keeps them', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
+  const open = () => s.rows('need').filter((r) => r.state === 'open').length;
+  s.cli('enable');
+  s.run();
+  s.put('needs.md', '# List\n\nnothing here\n');
+  assert.deepEqual([s.run().status, open()], [1, 4]);
+  s.put('needs.md', '# List\n\n## Now\n\n## Done\n1. **Swap the account**\n');
+  assert.deepEqual([s.run().status, open()], [0, 0]);
+});
+
 test('a row with a secret is left out by its number, the others are written', { skip: spawnSync('gitleaks', ['version']).error ? 'gitleaks is not installed' : false }, () => {
   const token = `ghp_${'a1B2c3D4e5F6'.repeat(3)}`;
   const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1'), piece('L2', { next: `use ${token}` }), piece('L3')] });
@@ -126,10 +137,11 @@ test('a point keeps its commands and its line breaks', () => {
   const [, two, , four] = needRows(NEEDS);
   assert.equal(two.data.todo, `In a terminal: \`cd ~/work\`, then type:${BREAK}\`echo probe > /nonexistent/file\``);
   assert.equal(four.data.todo, `Today everything starts again.${BREAK}Recommended: yes.`);
+  assert.deepEqual(needRows('## Now\n1. **Run it.** ./deploy\n2. **Look**. Then say so.\n').map((r) => r.data.todo), ['./deploy', 'Then say so.']);
 });
 
 test('the order of work gives its two tables, first things first', () => {
-  const rows = orderRows('### In front\n| # | What | Tickets | State, 02:59 | Owner | Since |\n|---|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | lead | 1 Jan |\n\n### Behind, in this order\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| Fewer messages | 14 | signed | beside |\n| One approval | 15 | ready | waits for line 1 |\n\n### Parked\n| What |\n|---|\n| Nothing |\n');
+  const rows = orderRows('### In front\n| # | What | Tickets | State, 02:59 | Owner | Since |\n|---|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | lead | 1 Jan |\n\n### Behind, in this order\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| Fewer messages | 14 | signed | beside |\n| One \\| approval | 15 | ready | waits for line 1 |\n\n### Parked\n| What |\n|---|\n| Nothing |\n');
   assert.deepEqual(rows.map((r) => [r.data.text, r.state, r.data.who, r.data.waits, r.data.next, r.data.place]), [
-    ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One approval', 'waiting', '', 'line 1', 'ready', '3']]);
+    ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One | approval', 'waiting', '', 'line 1', 'ready', '3']]);
 });
