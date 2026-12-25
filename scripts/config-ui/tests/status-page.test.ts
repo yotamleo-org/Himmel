@@ -276,6 +276,10 @@ test("13885: a database that can no longer be read gives no all-clear from what 
   expect(nowWords(busy, NOW).stuck).toStartWith(`${lost} Nobody works on 2 pieces of work yet.`);
 });
 
+test("13885: rows that were left out give no all-clear for every piece of work", () => {
+  expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
+});
+
 test("13885: each block has its count, its rows and the time its source was written, and an old source is called old", () => {
   const text = (work: object) => {
     const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;

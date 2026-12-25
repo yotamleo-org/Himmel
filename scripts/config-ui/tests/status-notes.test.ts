@@ -235,6 +235,7 @@ test("13885: a line whose end is missing, with hidden characters or with a maske
     ["Type `ok --one` then `back up --from a --to b…", "back up --from a --to b…", "The end of this line is missing here"],
     ["Type `ok --one` then `echo a \u202E;x mr\u202C \u200Bdone`", "echo a <U+202E>;x mr<U+202C> <U+200B>done", "This line has hidden characters"],
     ["Type `ok --one` then `rm -r a\u00a0b\u3000c`", "rm -r a<U+00A0>b<U+3000>c", "This line has hidden characters"],
+    ["Type `ok --one` then `echo a\u034Fb`", "echo a<U+034F>b", "This line has hidden characters"],
     [`Type \`ok --one\` then \`login ${REDACTED}\``, `login ${REDACTED}`, "A secret is hidden in this line"],
     ["Type `ok --one` then `echo \u001b[2K\rdone`", "echo <U+001B>[2K<U+000D>done", "This line has hidden characters"],
   ];
