@@ -40,7 +40,7 @@ EOF
 for side in sender receiver; do
   d="$w/$side"
   mkdir -p "$d" || fail "no directory"
-  out="$(env HOME="$w/home" TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w" HIMMEL_TELEMETRY_DB_DIR="$w/store" T3CODE_HOME="$w/t3" HIMMEL_LEDGER_REGISTRY="$w/registry.json" timeout 120 node "$w/read.mjs" "$src" "$d" "$side" 2>"$w/err")"
+  out="$(env HOME="$w/home" TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w" HIMMEL_TELEMETRY_DB_DIR="$w/store" T3CODE_HOME="$w/t3" HIMMEL_LEDGER_REGISTRY="$w/registry.json" timeout 120 node "$w/read.mjs" "$src" "$d" "$side" 2>"$w/err")" || out="exit $?"
   [ "$out" = "all rows" ] || fail "a late wake-up of the $side loses or corrupts rows"
   echo "ok   a late wake-up of the $side loses nothing"
 done
