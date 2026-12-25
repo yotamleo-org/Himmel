@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the Boat pool's watcher is started in a user scope of its own, and a stopped run leaves a watcher that deletes its idle sandbox.
 # verify: fix
-# mutate: scripts/vm/boat/boat-pool.sh::        scope=(systemd-run --user --scope --quiet --collect --)
+# mutate: scripts/vm/boat/boat-pool.sh::[ "$WATCHABLE" = 1 ]
 # not-shown: a real sandbox and a real session scope being stopped (https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): a fake Boat program and a stub stand in
 set -uo pipefail
 
