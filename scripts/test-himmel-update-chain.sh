@@ -658,6 +658,39 @@ run_12 --only statechart
 assert_contains "statechart --only on a matching install: current" "statechart  *current" "$out_12"
 assert_eq "statechart --only on a matching install: no npm call" "" "$calls_12"
 
+echo "Test 13: the end of a run says what an open session needs"
+make_mock_clone
+home_13="$TMP/fake-home-test13"; cfg_13="$home_13/.claude"; mp_13="$TMP/mp13"
+mkdir -p "$cfg_13/plugins" "$mp_13/.claude-plugin" "$mp_13/p/hooks"
+printf '{"plugins":[{"name":"p","source":"./p"}]}\n' > "$mp_13/.claude-plugin/marketplace.json"
+printf '{"local":{"source":{"source":"directory","path":"%s"},"installLocation":"%s"}}\n' "$mp_13" "$mp_13" > "$cfg_13/plugins/known_marketplaces.json"
+printf '{"version":2,"plugins":{"p@local":[{"scope":"user","installPath":"%s"}]}}\n' "$mp_13/p" > "$cfg_13/plugins/installed_plugins.json"
+table_13='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"one"}]}]}}'
+claude_13="$TMP/claude-test13"
+cat > "$claude_13" <<'EOF'
+#!/bin/sh
+here="$(dirname "$0")"
+[ "${1:-}" != --version ] || { cat "$here/version13"; exit 0; }
+[ ! -f "$here/during13" ] || sh "$here/during13"
+exit 0
+EOF
+chmod +x "$claude_13"
+run_13() {
+    printf '2.1.357 (Claude Code)\n' > "$TMP/version13"
+    printf '%s\n' "$table_13" > "$mp_13/p/hooks/hooks.json"
+    printf '%s\n' "$1" > "$TMP/during13"
+    out=$(USERPROFILE='' HOME="$home_13" HIMMEL_UPDATE_CLAUDE_BIN="$claude_13" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$cfg_13/settings.json" CLAUDE_CONFIG_DIR="$cfg_13" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
+}
+run_13 ':'
+assert_contains "nothing changed: running sessions have it" "running sessions have it" "$out"
+assert_not_contains "nothing changed: no reload is asked for" "need a reload" "$out"
+run_13 "printf '%s\n' '{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"one\"},{\"type\":\"command\",\"command\":\"two\"}]}]}}' > '$mp_13/p/hooks/hooks.json'"
+assert_contains "a new plugin entry: the plugin is named for a reload" "need a reload or a new session: reload: p@local" "$out"
+run_13 "printf '2.1.358 (Claude Code)\n' > '$TMP/version13'"
+assert_contains "a new Claude Code: both versions are named" "new session: Claude Code 2.1.357 -> 2.1.358" "$out"
+
 echo
 echo "RESULTS: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || exit 1
