@@ -105,7 +105,7 @@ For work that will need mid-flight decisions or will outlive one context window,
 
    The Mode B path collocates the plan with the per-ticket session notes (`<state-root>/<repo>/{epics,standalones}/<TICKET>/next-session-N.md`), so a reviewer auditing the work can grep one root for plan + decisions + outcomes. Mode A keeps plans inside the code repo for solo-operator no-env-var setups.
 2. **Worktree:** `/clean_garden feat/himmel-<N>-<slug>`.
-3. **Impl:** `lean-skills:subagent-driven-development`. Sequential per task: implementer subagent → spec-compliance reviewer → code-quality reviewer → fix-on-finding → next task. **Verifier cadence (periodic fresh-context check):** every 3 completed tasks, dispatch one fresh-context verifier subagent (`general-purpose` on `sonnet` at high effort, its prompt opening `ROUTE: review`) that re-checks the accumulated branch diff against the Phase-1 plan. Fresh-context verification beats self-critique, and the per-task reviewers see one task at a time; this is the layer that catches cross-task drift before Phase 4. **Stop-check:** before EACH subagent dispatch in this loop, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). When rc=0, finish the in-flight subagent if one is running, then halt the loop gracefully (write a `next-session-N.md` snapshot at the partial-completion point, file followup tickets for remaining tasks, and exit Phase 3). Operator-triggered via `/stop` (soft) or `/stop --hard` (also `TaskStop`s in-flight). `/stop --reset` clears the marker.
+3. **Impl:** `lean-skills:executing-plans`, inline in the running session, task by task; the review is Phase 4's `/pr-check`. **For a long or high-risk plan** use `lean-skills:subagent-driven-development` instead: per task an implementer subagent → one task review (spec and code quality) → fix-on-finding → next task. **Verifier cadence on that path (periodic fresh-context check):** every 3 completed tasks, dispatch one fresh-context verifier subagent (`general-purpose` on `sonnet` at high effort, its prompt opening `ROUTE: review`) that re-checks the accumulated branch diff against the Phase-1 plan. Fresh-context verification beats self-critique, and the per-task reviewers see one task at a time; this is the layer that catches cross-task drift before Phase 4. **Stop-check (both paths):** before EACH task, and before EACH subagent dispatch, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). When rc=0, finish the in-flight subagent if one is running, then halt the loop gracefully (write a `next-session-N.md` snapshot at the partial-completion point, file followup tickets for remaining tasks, and exit Phase 3). Operator-triggered via `/stop` (soft) or `/stop --hard` (also `TaskStop`s in-flight). `/stop --reset` clears the marker.
 4. **Final review:** one holistic pass over the full diff vs main, run as ONE `/pr-check`: the cross-model automated review matrix is the gate, not a hand-dispatched reviewer set. `/pr-check` runs the critic panel (default: the paid codex critic, as there is no free anchor; `CR_PROFILE=none` skips it) and **you, the orchestrating session, adjudicate its `[<slug>-N]` candidates inline** (`agreed|disproved|conflict|unaddressed`); no `pr-review-toolkit:*` Claude agents are dispatched. CodeRabbit is NOT part of the matrix: it is the GitHub App and reviews the PR once it exists (its threads are handled after the PR is open). **Optional, opt-in Claude pass:** only with `CR_CLAUDE_AGENTS=1` (launching shell / `.env`; default OFF) does `/pr-check` also dispatch the upstream `pr-review-toolkit:code-reviewer`. Keep that to ONE holistic `code-reviewer` for this phase; the full per-agent matrix is the same opt-in branch, never the default. **Never zero automated review:** a docs-only diff still gets the **docs-audit lane**: `/pr-check` applies the docs charter inline (or via ONE `code-reviewer` under `CR_CLAUDE_AGENTS=1`), scoped to repo-claim accuracy (hooks/gates/flags/paths/commands vs actual code), dead links, stale file/flag/ticket refs, example correctness, internal consistency; NOT prose nitpicks (`CLAUDE.md` → `/claude-md-audit`). Review is never skipped outright. Full semantics: [`.claude/commands/pr-check.md`](../../.claude/commands/pr-check.md) (steps 2.5, 3.0, 3.5).
 5. **Automated review gate (`/pr-check` clears the marker)** — aggregate the adjudicated findings into Critical/Important/Minor counts by file; `/pr-check` clears the pre-push review-owed marker only on a clean result, and without a clean run `gh pr create` is blocked by the PreToolUse hook. Cross-model floor behaviour (`CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK=claude-only`) and the park path when it is exhausted are in § Park protocol. **The parallel per-agent Claude heavy automated review is NOT the default** (it dispatched a Claude subagent per reviewer every round and was retired; an overnight run that followed the old text of this doc did exactly that). It exists only as the `CR_CLAUDE_AGENTS=1` branch of `/pr-check` step 3.5, where the applicable subset of `pr-review-toolkit` agents (`code-reviewer`, `pr-test-analyzer`, `comment-analyzer`, `silent-failure-hunter`, `type-design-analyzer`) runs in parallel and docs-only or test-free PRs skip the no-op reviewers. **`/code-review ultra` sits ABOVE the matrix (eval — ADOPT):** it is the MOST expensive lane — more than a default `/pr-check` run or the opt-in agent fan-out — so it is the top/last-resort escalation for the biggest/riskiest PRs, run AFTER `/pr-check` is clean, never as a cheaper first reach. It is operator-triggered + billed; the agent cannot launch it — record an `ultra` pass as a one-action operator step.
 6. **Fix batch:** dispatch fix subagent(s) for ALL Critical + Important findings. Run tests after each batch.
@@ -188,10 +188,8 @@ snippets stay as they are:
 > undefined references and ideas in line 1 that won't make sense until the
 > reader reaches line 12. Use plain words, and write in clear, understandable
 > full sentences. Do not use a term or abbreviation that you made up during
-> the work. Say what the thing is in a way any reader would understand. Write
-> mostly in the style of ASD-STE100 Simplified Technical English: short
-> sentences, one idea per sentence, active voice, and consistently using the
-> same word for the same thing. Use a paragraph of flowing prose where ideas
+> the work. Say what the thing is in a way any reader would understand. Use
+> the same word for the same thing. Use a paragraph of flowing prose where ideas
 > connect, and keep bullets for lists of separate items. Leave out
 > unnecessary details unless the reader asks and practice concision, but do
 > ensure that your messages have the key context. Aim to make your
@@ -459,9 +457,9 @@ review *surface* is batched.
 
 ## Budget (informational)
 
-- **Subagent dispatches:** ~50-60 per overnight run. Per phase 3, impl is ~3 subagents per task (implementer + 2 reviewers); a 16-task plan = ~48 just for impl. The default `/pr-check` automated review matrix adds ~0 Claude subagent dispatches (cross-model critic calls + inline adjudication); only the opt-in `CR_CLAUDE_AGENTS=1` fan-out adds ~6-12 over 1-2 rounds. Plus fix-batch dispatches (5-10).
+- **Subagent dispatches:** on the default inline path Phase 3 dispatches none. On the per-task path it is 2 per task (implementer + task reviewer); a 16-task plan = ~32 for impl, plus the verifiers. The default `/pr-check` automated review matrix adds ~0 Claude subagent dispatches (cross-model critic calls + inline adjudication); only the opt-in `CR_CLAUDE_AGENTS=1` fan-out adds ~6-12 over 1-2 rounds. Plus fix-batch dispatches (5-10).
 - **Wall time:** ~3-4 hours.
-- **Inference cost:** ~$10-20 on Sonnet. Bump to Opus for the planning / final-review phases if extra rigor is wanted; Sonnet is enough for impl + per-task reviews.
+- **Inference cost:** ~$10-20 on Sonnet. Bump to Opus for the planning / final-review phases if extra rigor is wanted; Sonnet is enough for impl and any per-task reviews.
 - **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
 
 These are estimates from the reference run. The operator decides when to stop; there are no auto-pause guardrails.
@@ -557,8 +555,7 @@ should check **after** a shift:
 
 1. **Voice blur:** sub-agents converge on the same style after enough shared
    context; the N PRs read cookie-cutter and reviewers stop noticing.
-   - *Mitigation:* **NONE.** Candidate: seed each ticket's implementer with a
-     per-ticket persona (different altitude/emphasis) so approaches diverge.
+   - *Mitigation:* **NONE.**
    - *Post-shift check:* skim the N PRs side by side. Do they vary in approach
      and commit cadence, or is every one structurally identical? Identical = blur.
 
@@ -573,9 +570,8 @@ should check **after** a shift:
 3. **Handoff drift:** context lost between agent A and agent B.
    - *Mitigation:* **ADDRESSED.** `next-session-N.md` snapshots carry decisions
      forward; `/handover-flush` consolidates across `handover/*`
-     branches; the Phase-3 implementer → spec-compliance reviewer →
-     code-quality reviewer → fix loop hands forward a reviewed diff, not raw
-     intent.
+     branches; the Phase-4 `/pr-check` → Phase-6 fix loop hands forward a
+     reviewed diff, not raw intent.
    - *Post-shift check:* read the resume snapshot cold. Can you reconstruct
      *why* each decision was made, or only *what* shipped? Only-what = drift.
 
