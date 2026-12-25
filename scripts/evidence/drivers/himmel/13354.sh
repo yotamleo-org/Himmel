@@ -20,5 +20,8 @@ node --test-name-pattern='managed API commitment is visible to pause' --test-rep
 rc=$?
 grep -E "^(not )?ok |^ +error: 'stub call started" "$d/out" | head -n 2
 grep -qE '^# (pass|fail) 1$' "$d/out" || fail "the test did not run"
-[ "$rc" -eq 0 ] || fail "the test is red when the call starts late"
+if [ "$rc" -ne 0 ]; then
+    grep -q 'stub call started only after commitment' "$d/out" || fail "the test is red for another reason"
+    fail "the test is red when the call starts late"
+fi
 echo "EVIDENCE-CLAIM holds"

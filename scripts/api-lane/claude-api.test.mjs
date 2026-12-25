@@ -168,7 +168,7 @@ test('a managed API call stopped by TERM with a process of its tree that stays i
   let stub = 0;
   try {
     const zombie = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('the zombie holder printed no pid within 15 s')), 15000);
+      const timer = setTimeout(() => reject(new Error('the zombie holder printed no pid')), HUNG_MS);
       holder.once('error', (e) => { clearTimeout(timer); reject(e); });
       holder.stdout.once('data', d => { clearTimeout(timer); resolve(Number(String(d).trim())); });
     });
@@ -916,33 +916,33 @@ test('the api lane has no concurrency cap of its own: the 11th and the 20th held
   const held = () => (existsSync(slots) ? readdirSync(slots).filter((n) => n.startsWith('claude-api:')) : []);
   const calls = () => (f.called() ? readFileSync(f.paths.log, 'utf8').split('\n').filter(Boolean).length : 0);
   const kids = [];
+  const until = Date.now() + 2 * HUNG_MS;
   try {
     for (let i = 1; i <= 20; i += 1) {
       const hold = join(f.dir, `hold-${i}`); writeFileSync(hold, '');
       const k = spawn('bash', [LAUNCH, ...f.good], { env: { ...f.env, HIMMEL_API_JOB_ID: `job-${i}`, STUB_HOLD: hold }, stdio: ['ignore', 'ignore', 'pipe'] });
       let err = ''; k.stderr.on('data', (b) => { err += b; });
       kids.push({ k, hold, err: () => err, done: new Promise((resolve) => k.on('close', resolve)) });
-      await readyOrExit(k, () => calls() === i);
+      await readyOrExit(k, () => calls() === i, until - Date.now());
       assert.equal(calls(), i, `call ${i} of 20 was not admitted: ${err}`);
       assert.equal(held().length, i, `only ${held().length} of ${i} calls are held`);
     }
-    const until = Date.now() + HUNG_MS;
-    for (const { k, hold, done, err } of kids) {
+    for (const [n, { k, hold, done, err }] of kids.entries()) {
       rmSync(hold);
-      assert.equal(await closeWithin(k, done, until - Date.now()), 0, err());
+      assert.equal(await closeWithin(k, done, until - Date.now()), 0, `call ${n + 1} of 20 did not end after its release: ${err()}`);
       assert.doesNotMatch(err(), /own cap|SKIPPED-FLEET/);
     }
   } finally {
     for (const { hold } of kids) rmSync(hold, { force: true });
-    const until = Date.now() + HUNG_MS;
-    await Promise.all(kids.map(({ k, done }) => closeWithin(k, done, until - Date.now())));
+    await Promise.all(kids.map(({ k, done }) => closeWithin(k, done, 60000)));
   }
   assert.deepEqual(held(), []);
   const g = fixture();
   g.snapshot.accounts.A.remaining_usd = '0';
   g.config.enforce_budget = true;
   g.save();
-  const refused = g.run(g.good, { HIMMEL_API_JOB_ID: 'job-nocredit' });
+  const refused = g.run(g.good, { HIMMEL_API_JOB_ID: 'job-nocredit' }, { timeout: HUNG_MS, killSignal: 'SIGKILL' });
+  assert.equal(refused.signal, null, 'the call with no credit did not end');
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /api bank gate said SKIPPED-BANK/);
   assert.equal(g.called(), false);

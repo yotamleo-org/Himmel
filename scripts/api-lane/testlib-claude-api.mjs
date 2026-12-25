@@ -159,12 +159,18 @@ export async function closeWithin(child, done, ms = 20000) {
   let timer;
   const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
   clearTimeout(timer);
-  if (code === 'hung') { child.kill('SIGKILL'); child.stderr?.destroy(); await done; }
+  if (code === 'hung') { killTree(child.pid); child.stderr?.destroy(); await done; }
   return code;
 }
 
-export async function readyOrExit(child, ready) {
-  const until = Date.now() + HUNG_MS;
+export function killTree(pid) {
+  const found = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout ?? '';
+  for (const kid of found.split('\n').filter(Boolean)) killTree(Number(kid));
+  try { process.kill(pid, 'SIGKILL'); } catch {}
+}
+
+export async function readyOrExit(child, ready, ms = HUNG_MS) {
+  const until = Date.now() + ms;
   while (!ready() && child.exitCode === null && child.signalCode === null && Date.now() < until) await new Promise(r => setTimeout(r, 20));
 }
 
@@ -185,7 +191,7 @@ export async function termMidCall(f, managed, extra = {}) {
     return { code, stub: Number(/^stub_pid=(\d+)$/m.exec(seen)[1]), sub: Number(/^child_pid=(\d+)$/m.exec(seen)?.[1] ?? 0) };
   } finally {
     rmSync(hold, { force: true });
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) killTree(child.pid);
   }
 }
 export const controlOf = (f) => JSON.parse(readFileSync(join(f.dir, 'fleet-control.json')));
