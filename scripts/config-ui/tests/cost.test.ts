@@ -345,6 +345,15 @@ test("cost: an unreadable T3 store on a day since the copies began flags the day
   expect(renderCost(readCost(env, day), { open: [] })).toContain(TOO_HIGH);
 });
 
+test("cost: a computer with no T3 database on a day since the copies began does not flag tooHigh", () => {
+  const day = "2026-12-15";
+  const { home, env } = makeT3Home([], {});
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 1, day, mark: "counted" })) + "\n");
+  rmSync(join(home, "userdata", "statev2.sqlite"), { force: true });
+  expect(readCost(env, day).tooHigh).toBeUndefined();
+  expect(renderCost(readCost(env, day), { open: [] })).not.toContain(TOO_HIGH);
+});
+
 test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
   const usage = use(100_000, 0, 0, 10_000);
   const { env } = makeT3Home([
