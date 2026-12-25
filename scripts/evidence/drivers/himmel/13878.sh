@@ -38,4 +38,4 @@ vsign brn "$f" || exit 2
 approve "$GO_TMP/refused" "a NO-GO recorded for the branch"
 [ "$rc" = 10 ] || { echo "EVIDENCE-CLAIM fails: wanted exit 10 for a refused branch, got $rc"; exit 1; }
 [ ! -e "$GO_TMP/refused/.locks/go/77.$SHA" ] || { echo "EVIDENCE-CLAIM fails: a GO file was written"; exit 1; }
-echo "a plain approval sees the branch refusal"
+echo "EVIDENCE-CLAIM holds"
