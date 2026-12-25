@@ -844,6 +844,12 @@ if { [ "$plan" -eq 1 ] || [ "$check" -eq 1 ] || [ "$fast_local_mode" -eq 1 ] || 
 fi
 # prim-ok: impacted-selection.sh extracts a BASE-commit copy of this script into a temp dir with no scripts/lib, so it cannot source prim.sh
 work=$(mktemp -d "$work_tmp/impacted-suites.XXXXXX") || { echo "impacted-suites.sh: mktemp failed" >&2; exit 2; }
+if [ -r "$is_dir/../lib/own-tree.sh" ]; then
+    # shellcheck source=scripts/lib/own-tree.sh
+    # shellcheck disable=SC1091
+    . "$is_dir/../lib/own-tree.sh"
+    own_tree_swap "$work" || { echo "impacted-suites.sh: lost the work folder $work" >&2; exit 2; }
+fi
 work=$(cd "$work" && pwd -P) || exit 2
 if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'rm -rf "$work"' EXIT; fi
 pats="$work/patterns"
@@ -1549,8 +1555,9 @@ grep_narrowed() {
         exit 2
     fi
     [ -s "$work/narrow.cand" ] || return 0
-    rm -rf "$narrow" "$src"
-    mkdir "$narrow" "$src" || io_fail "creating the ${what} scratch tree"
+    rm -rf "$narrow"
+    mkdir "$narrow" || io_fail "creating the ${what} scratch tree"
+    mkdir -p "$src" || io_fail "creating the ${what} scratch tree"
     while IFS= read -r -d '' p; do
         printf '%s\0' "${p#"${head_sha}:"}" || io_fail "reading the ${what} candidates"
     done < "$work/narrow.cand" > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
@@ -1559,9 +1566,14 @@ grep_narrowed() {
     if [ "$attr_slow" -eq 1 ]; then
         cp "$work/narrow.rel" "$work/narrow.irr" || io_fail "recording the ${what} candidates"
     else
-        # shellcheck disable=SC2016  # the child shell expands its own $1 $2 $@
-        xargs -0 sh -c 'h=$1; d=$2; shift 2; git -c core.autocrlf=false --literal-pathspecs archive --format=tar "$h" -- "$@" > "$d.tar" && tar -x -f "$d.tar" -C "$d"' sh "$head_sha" "$src" < "$work/narrow.rel" \
-            || io_fail "creating the ${what} scratch copy of the candidates"
+        while IFS= read -r -d '' p; do
+            [ -e "$src/$p" ] || [ -L "$src/$p" ] || printf '%s\0' "$p"
+        done < "$work/narrow.rel" > "$work/narrow.new" || io_fail "listing the ${what} candidates to unpack"
+        if [ -s "$work/narrow.new" ]; then
+            # shellcheck disable=SC2016  # the child shell expands its own $1 $2 $@
+            xargs -0 sh -c 'h=$1; d=$2; shift 2; git -c core.autocrlf=false --literal-pathspecs archive --format=tar "$h" -- "$@" > "$d.tar" && tar -x -f "$d.tar" -C "$d"' sh "$head_sha" "$src" < "$work/narrow.new" \
+                || io_fail "creating the ${what} scratch copy of the candidates"
+        fi
         while IFS= read -r -d '' p; do
             if [ -f "$src/$p" ] && [ ! -L "$src/$p" ]; then
                 printf '%s\0' "$p" >&3 || io_fail "recording a ${what} candidate"
@@ -3115,6 +3127,9 @@ fl_fast_local() {
         rm -rf -- "$fl_stale"
     done
     worktree_prune_under . "$fl_head_tmp"
+    if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "$fl_head_tmp"; then
+        own_tree_create "$fl_run_tmp" || :
+    fi
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then

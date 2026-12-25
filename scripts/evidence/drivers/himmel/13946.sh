@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# evidence: on btrfs a run folder and a new worktree are made as a subvolume of their own; on another filesystem, on macOS, without the btrfs program and when the create is refused they are the plain folder of before; an existing folder is never converted and more than 200 trees in one folder give one warning.
+# verify: feature
+# mutate: scripts/lib/own-tree.sh::btrfs subvolume create "$1"
+# not-shown: a real btrfs filesystem, where the create, the unprivileged removal and the speed were measured on the station (btrfs documents subvolumes at https://btrfs.readthedocs.io/en/latest/Subvolumes.html); stat and btrfs here are stand-ins on PATH, and the macOS row is a stat that rejects -c as BSD stat does
+# shellcheck disable=SC2016  # fixture bodies stay literal
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+src="$PWD/scripts"
+[ -r "$src/lib/own-tree.sh" ] || fail "no scripts/lib/own-tree.sh at this ref"
+work=$(mktemp -d "${TMPDIR:?}/ev-13946.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$work"' EXIT
+work=$(cd "$work" && pwd -P) || fail "no scratch directory"
+mkdir -p "$work/bin" "$work/nobtrfs" || fail "no stand-in folders"
+
+printf '%s\n' '#!/bin/sh' '[ "${FS:-}" = bsd ] && { echo "stat: illegal option -- c" >&2; exit 1; }' 'echo "${FS:-ext2/ext3}"' > "$work/bin/stat"
+printf '%s\n' '#!/bin/sh' '[ "${BT:-}" = refuse ] && { echo "ERROR: refused" >&2; exit 1; }' 'echo "$3" >> "$BTLOG"' 'mkdir "$3"' > "$work/bin/btrfs"
+chmod +x "$work/bin/stat" "$work/bin/btrfs" || fail "no stand-ins"
+for t in bash mkdir rmdir mktemp find wc stat; do
+    p=$(command -v "$t") || fail "no $t"
+    [ "$t" != stat ] || p="$work/bin/stat"
+    ln -s "$p" "$work/nobtrfs/$t" || fail "no PATH without btrfs"
+done
+
+bad=""
+row() {
+    local label=$1 path=$2 fs=$3 bt=$4 want=$5 root="$work/root-$1" out rc=0 made=0 mode
+    mkdir -p "$root" || fail "no root"
+    : > "$work/btlog"
+    out=$(PATH="$path" FS="$fs" BT="$bt" BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$root" HIMMEL_TEST_FIXTURE=1 bash -c '
+        . "$1/lib/himmel-tmp.sh" || exit 9
+        himmel_tmp_ram() { return 1; }
+        himmel_tmp_mkdir row' _ "$src" 2>&1) || rc=$?
+    while IFS= read -r _; do made=$((made + 1)); done < "$work/btlog"
+    mode=$(command -p stat -c %a "$out" 2>/dev/null || command -p stat -f %Lp "$out" 2>/dev/null)
+    echo "-- $label: exit $rc, btrfs creates $made, mode ${mode:-none}, printed ${out#"$work"/}"
+    case "$out" in "$root"/row.??????) ;; *) bad="$bad $label-name" ;; esac
+    [ "$rc" -eq 0 ] && [ -d "$out" ] && [ "$mode" = 700 ] || bad="$bad $label-folder"
+    [ "$made" -eq "$want" ] || bad="$bad $label-creates-$made"
+}
+with="$work/bin:$PATH"
+row btrfs "$with" btrfs "" 1
+row other-filesystem "$with" ext2/ext3 "" 0
+row macos "$with" bsd "" 0
+row no-btrfs-program "$work/nobtrfs" btrfs "" 0
+row create-refused "$with" btrfs refuse 0
+
+mkdir "$work/many" || fail "no warning folder"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" bash -c '
+    . "$1/lib/own-tree.sh" || exit 9
+    mkdir "$2/kept" && : > "$2/kept/file"
+    own_tree_create "$2/kept" && echo converted
+    [ -f "$2/kept/file" ] && echo kept
+    find() { n=0; while [ "$n" -lt 201 ]; do echo x; n=$((n + 1)); done; }
+    own_tree_create "$2/new" && echo made' _ "$src" "$work/many" 2>&1) || :
+echo "-- existing folder and 201 trees:"
+printf '%s\n' "$out" | while IFS= read -r l; do echo "   ${l//"$work"\//}"; done
+case "$out" in *converted*) bad="$bad existing-converted" ;; esac
+case "$out" in *kept*made*|*made*kept*) ;; *) bad="$bad existing-or-new" ;; esac
+case "$out" in *"201 file trees"*) ;; *) bad="$bad no-warning" ;; esac
+
+g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -c user.name=t -c user.email=t@t -C "$work/repo" "$@"; }
+mkdir -p "$work/repo" "$work/home" "$work/kit" || fail "no repo folder"
+cp -R "$src" "$work/kit/scripts" || fail "cannot copy the program"
+{ g init -q -b main && g commit -q --allow-empty -m seed; } || fail "cannot seed the repo"
+: > "$work/btlog"
+rc=0
+out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$work/home" \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HIMMEL_TEST_FIXTURE=1 \
+    bash "$work/kit/scripts/_new-worktree.sh" feat/row --no-install --no-fetch 2>&1) || rc=$?
+echo "-- new worktree: exit $rc, btrfs made $(while IFS= read -r l; do printf '%s ' "${l#"$work"/}"; done < "$work/btlog")"
+[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad worktree-exit-$rc"; }
+grep -qx "$work/repo/.claude/worktrees/feat+row" "$work/btlog" || bad="$bad worktree-not-a-tree"
+[ -e "$work/repo/.claude/worktrees/feat+row/.git" ] || bad="$bad worktree-not-checked-out"
+
+[ -z "$bad" ] || fail "$bad"
+echo "EVIDENCE-CLAIM holds"

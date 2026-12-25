@@ -38,6 +38,13 @@
 #
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
+case "${BASH_SOURCE[0]}" in */*) _ht_dir="${BASH_SOURCE[0]%/*}" ;; *) _ht_dir=. ;; esac
+if [ -r "$_ht_dir/own-tree.sh" ]; then
+    # shellcheck source=scripts/lib/own-tree.sh
+    . "$_ht_dir/own-tree.sh"
+fi
+unset _ht_dir
+
 himmel_tmp_home_root() {
     local home
     home="$(getent passwd "$(id -u 2>/dev/null)" 2>/dev/null | cut -d: -f6)" || home=""
@@ -122,6 +129,9 @@ himmel_tmp_mkdir() {
     real="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
     himmel_tmp_ram "$real" && return 1
     dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
+    if command -v own_tree_swap >/dev/null 2>&1; then
+        own_tree_swap "$dir" || return 1
+    fi
     printf '%s\n' "$dir"
 }
 

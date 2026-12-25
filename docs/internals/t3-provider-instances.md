@@ -76,7 +76,8 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   the form `<listed or current root>/session.t3-<some id>` counts as generated and is rewritten to the
   instance's own directory, so moving the root or restoring a backup needs no hand edit.
 - `--apply` creates the directories with mode 700, including missing ones when nothing else changes.
-  A dry run creates none.
+  A dry run creates none. On btrfs a directory it newly creates is a file tree of its own
+  (`scripts/lib/own-tree.sh`, see [config-layers](config-layers.md)).
 - The maintainer instance gets these entries only from a `--maintainer-hooks` run.
 - The script's own scratch folder, `<temp root>/t3pi.<random>`, sits under the same root and is removed
   when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when

@@ -445,6 +445,17 @@ not lift it. The config UI shows both values and the live count read-only beside
 the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
 numbers.
 
+On a btrfs disk with the `btrfs` program, `scripts/lib/own-tree.sh` gives each
+of these a file tree (subvolume) of its own, so making and removing its files
+does not wait on the lock of the tree every other folder shares: a
+`himmel_tmp_mkdir` run folder, the suite list's work folder, the fast step's
+run folder, a new T3 session `TMPDIR` and a new `_new-worktree.sh` worktree.
+On any other filesystem, on macOS, without the program or when the create is
+refused, each is the plain folder it was. An existing folder is never converted.
+`rm -rf` and `git worktree remove` remove such a tree without root. Hard links
+and renames do not cross trees, and `find -xdev` does not enter a tree nested
+below its start. A warning goes to stderr above 200 trees in one folder.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
