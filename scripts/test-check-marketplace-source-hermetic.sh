@@ -697,4 +697,34 @@ case "$out" in
 esac
 echo "ok: real settings-template.json never flags obsidian@obsidian-skills (disabled, not on-demand — never installed)"
 
+write_marketplace "$tmp/mkt_once" '
+    {"name": "p1", "source": "./plugins/p1"},
+    {"name": "p2", "source": "./plugins/p2"}
+'
+cat > "$tmp/tmpl_once.json" <<JSON
+{
+  "enabledPlugins": {
+    "p1@shared": true,
+    "p2@shared": true,
+    "p3@shared": true
+  },
+  "extraKnownMarketplaces": {
+    "shared": {"source": {"source": "directory", "path": "$tmp/mkt_once"}}
+  }
+}
+JSON
+mkdir -p "$tmp/jqspy"
+REAL_JQ="$(command -v jq)"
+printf '#!/usr/bin/env bash\ncase "$*" in *"%s/.claude-plugin/marketplace.json"*) echo x >> "%s/jq-mkt.hits" ;; esac\nexec "%s" "$@"\n' "$tmp/mkt_once" "$tmp" "$REAL_JQ" > "$tmp/jqspy/jq"
+chmod +x "$tmp/jqspy/jq"
+rm -f "$tmp/jq-mkt.hits"
+if ! PATH="$tmp/jqspy:$PATH" run_guard "$tmp/tmpl_once.json" >/dev/null 2>&1; then
+  echo "FAIL: clean shared marketplace failed with 3 plugins"; exit 1
+fi
+hits="$(wc -l < "$tmp/jq-mkt.hits" 2>/dev/null | tr -d '[:space:]')"
+if [ "$hits" != "2" ]; then
+  echo "FAIL: expected shared clean marketplace to be read once (2 jq calls: array check + extract), got $hits"; exit 1
+fi
+echo "ok: clean directory marketplace read once across multiple plugins"
+
 echo "ALL PASS"

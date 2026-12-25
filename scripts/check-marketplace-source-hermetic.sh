@@ -33,6 +33,7 @@ resolve_dir_path() {
 }
 
 bad=""
+clean_dirs=""
 
 check_marketplace_dir() {
   local dir="$1" depth="$2" label="$3" ancestors="$4" mpjson mp_extract mp_err jq_rc
@@ -160,7 +161,11 @@ while IFS= read -r spec; do
   case "$src_type" in
     directory)
       src_path="$(jq -r --arg m "$market" '(.extraKnownMarketplaces[$m].source.path // "MISSING")' "$TEMPLATE_JSON" | tr -d '\r')"
-      check_marketplace_dir "$(resolve_dir_path "$HIMMEL_PATH_ROOT" "$src_path")" 1 "$spec" ""
+      src_dir="$(resolve_dir_path "$HIMMEL_PATH_ROOT" "$src_path")"
+      grep -Fxq -- "$src_dir" <<<"$clean_dirs" && continue
+      bad_before="$bad"
+      check_marketplace_dir "$src_dir" 1 "$spec" ""
+      [ "$bad" != "$bad_before" ] || clean_dirs="$clean_dirs$src_dir"$'\n'
       ;;
     url)
       src_url="$(jq -r --arg m "$market" '(.extraKnownMarketplaces[$m].source.url // "MISSING")' "$TEMPLATE_JSON" | tr -d '\r')"
