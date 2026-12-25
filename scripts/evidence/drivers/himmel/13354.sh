@@ -24,7 +24,11 @@ inject() {
         { print } END { exit hit ? 0 : 1 }' "$original" > "$target" || fail "the line to change is gone: $3"
 }
 run() { node --test-name-pattern="$1" --test-reporter=tap "$suite" > "$d/out" 2>&1; }
-show() { grep -E '^(not )?ok |stub call started|hung|ledger-locked|of 20|held' "$d/out" | head -n 4; }
+show() {
+    grep -E "^(not )?ok |^ +error: 'stub call started|^ +actual: 'hung'" "$d/out" | head -n 3
+    grep -o -m1 'call [0-9]* of 20 was not admitted' "$d/out"
+    ! grep -q 'ledger-locked-or-unwritable' "$d/out" || echo "   refused: ledger-locked-or-unwritable"
+}
 
 late='managed API commitment is visible to pause'
 stop='stays in the table leaves the attempt unknown'
