@@ -2,6 +2,8 @@
 # Tests: scripts/pr-close.sh
 # Promise: a pull request closed through the command says why, and the list shows the ones that do not and the branches left behind
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-close.sh"
 tmp="$(mktemp -d -t pr-close.XXXXXX)" || exit 1
@@ -32,7 +34,7 @@ check "a refused close calls nothing" "$(calls)" ""
 bash "$SCRIPT" close 7 --reason 'made-up reason' >/dev/null 2>&1; check "close with a reason" "$?" 0
 check "the reason goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: made-up reason"
 : > "$tmp/calls"
-bash "$SCRIPT" close 7 --replaced-by 9 >/dev/null 2>&1
+bash "$SCRIPT" close 7 --replaced-by 9 >/dev/null 2>&1; check "close with a successor" "$?" 0
 check "the successor goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: replaced by #9"
 
 repo="$tmp/repo"
@@ -48,18 +50,22 @@ g update-ref refs/remotes/origin/main "$base"
 
 pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","comments":{"nodes":[%s]}}' "$1" "$1" "$1" "$2"; }
 say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s"}}' "$1" "$2" "$3"; }
-printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s]}}}}\n' \
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(pr 11 '')" \
     "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
     "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
     "$(pr 14 "$(say 'an old review word' 2026-03-01T08:00:00Z User)")" \
-    "$(pr 15 "$(say 'Superseded by #9' 2026-03-02T11:59:00Z User)")" > "$tmp/closed.json"
-ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "$3"; }
-printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s]}}}}\n' \
+    "$(pr 15 "$(say 'Superseded by #9' 2026-03-02T11:59:00Z User)")" \
+    "$(pr 16 "$(say 'Closed without a merge: by an app' 2026-03-02T12:00:00Z Bot)")" \
+    "$(pr 17 "$(say 'a word much later' 2026-03-09T12:00:00Z User)")" > "$tmp/closed.json"
+ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"open":{"totalCount":%s},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "${4:-0}" "$3"; }
+printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(ref main "$base" '')" \
     "$(ref squashed "$squashed" '{"number":3,"state":"MERGED"}')" \
     "$(ref lost "$lost" '')" \
-    "$(ref in-review "$lost" '{"number":4,"state":"OPEN"}')" \
+    "$(ref in-review "$lost" '{"number":4,"state":"OPEN"}' 1)" \
+    "$(ref long-lived "$lost" '{"number":2,"state":"MERGED"}' 1)" \
+    "$(ref 'a|b' "$lost" '')" \
     "$(ref away 0000000000000000000000000000000000000001 '{"number":5,"state":"CLOSED"}')" > "$tmp/refs.json"
 
 out="$(cd "$repo" && bash "$SCRIPT" list 2>&1)"; check "list" "$?" 0
@@ -72,6 +78,10 @@ has "squashed work reads as on main" "$out" "| squashed | merged #3 | Made | 202
 has "work that is not on main" "$out" "| lost | never opened | Made | 2026-03-01 ${lost:0:10} | no, 1 file(s) differ |"
 has "a commit that is not here is not guessed" "$out" "| away | closed #5 | Made | 2026-03-01 0000000000 | unknown, commit not fetched |"
 lacks "a branch with an open pull request is not left over" "$out" "| in-review |"
+lacks "an open pull request past the first page still counts" "$out" "| long-lived |"
+has "a pipe in a branch name keeps the columns" "$out" "| a/b | never opened |"
+lacks "the marker counts from an app too" "$out" "| #16 |"
+has "a comment from long after the close is no reason" "$out" "| #17 |"
 lacks "main is not left over" "$out" "| main |"
 
 : > "$tmp/fail"
