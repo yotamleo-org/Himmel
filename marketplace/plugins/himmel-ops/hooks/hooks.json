@@ -12,7 +12,18 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=400 --each --himmel-scope --optional --fail-closed-when \"HIMMEL_READINESS=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-readiness-tools.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" --window-s=60 --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-merged-pr-commit.sh\" --window-s=60 --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-unresolved-cr-merge.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_WORKER=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-rogue-codex-exec.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_LESSON_LOOP=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-kill.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-judge-writes.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh\" --window-s=10 \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-gate.sh\"",
+            "timeout": 400,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -22,7 +33,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -32,7 +43,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -42,7 +53,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -52,7 +63,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|mcp__.*",
+        "matcher": ".*Bash.+|.+Bash.*|PowerShell|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -62,7 +73,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -72,7 +83,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -82,7 +93,7 @@
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -122,27 +133,7 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_CONSOLE=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-foreground.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip HIMMEL_CONSOLE=1; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope --optional --fail-closed-when \"HIMMEL_CONSOLE=1\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-chief-kill.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*",
+        "matcher": ".*Bash.+|.+Bash.*|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*",
         "hooks": [
           {
             "type": "command",
@@ -152,7 +143,7 @@
         ]
       },
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "matcher": ".*Bash.+|.+Bash.*|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -162,7 +153,7 @@
         ]
       },
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "matcher": ".*Bash.+|.+Bash.*|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -172,17 +163,7 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh\" skip; then exit 0; fi; command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --himmel-scope \"${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Grep|mcp__.*qmd.*",
+        "matcher": ".*Bash.+|.+Bash.*|Grep|mcp__.*qmd.*",
         "hooks": [
           {
             "type": "command",
@@ -222,7 +203,7 @@
         ]
       },
       {
-        "matcher": "*",
+        "matcher": "^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$",
         "hooks": [
           {
             "type": "command",
@@ -232,7 +213,7 @@
         ]
       },
       {
-        "matcher": "*",
+        "matcher": "^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$",
         "hooks": [
           {
             "type": "command",
