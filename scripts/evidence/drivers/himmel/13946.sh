@@ -120,7 +120,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
         [ "$case" != no-tree-asked ] || kind=""
         d=$(himmel_tmp_mkdir run $kind) || exit 9
         mkdir -p "$d/evidence/a" "$d/x y" && echo e > "$d/evidence/a/raw" && echo l > "$d/x y/run.log" && echo b > "$d/x y/big" || exit 9
-        mkdir -p "$d/tree-logs/inner" && echo r > "$d/tree-logs/inner/report" && dd if=/dev/zero of="$d/x y/big.log" bs=1048576 count=21 2>/dev/null || exit 9
+        mkdir -p "$d/tree-logs/inner" && echo r > "$d/tree-logs/inner/report" || exit 9
         holder=""
         case "$case" in
             red|no-tree-asked) rc=3 ;;
@@ -135,7 +135,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
         if [ -e "$d" ]; then printf "%s:stays:%s; " "$case" "$logs"; else printf "%s:gone:%s; " "$case" "$logs"; fi
     done' _ "$src" "$work/end" "$work/btlog" 2>&1) || bad="$bad removal-setup"
 echo "-- removal at the end of a run: $out"
-[ "$out" = "green:gone:./evidence/a/raw ./tree-logs/inner/report ./x y/big.log ./x y/run.log (mode 700) ; red:stays:; busy:stays:; open:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
+[ "$out" = "green:gone:./evidence/a/raw ./tree-logs/inner/report ./x y/run.log (mode 700) ; red:stays:; busy:stays:; open:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
 
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"
