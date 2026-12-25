@@ -95,6 +95,13 @@ STUB
 chmod +x "$SC/base/gh"
 export PATH="$SC/base:$PATH"
 ready_pass_bin "$SC/bin"
+cat > "$SC/jira-bin/jira-get" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = get ] && [ "$2" = "$OWN_KEY" ] || exit 1
+printf '{"key":"%s","fields":{"status":{"name":"To Do"},"labels":[]}}\n' "$2"
+STUB
+chmod +x "$SC/jira-bin/jira-get"
+export OWN_KEY="$KP-1" READY_PASS_JIRA_NEXT="$SC/jira-bin/jira-get"
 export READY_STUB_HEAD="$SHA" READY_STUB_NWO=owner/repo READY_STUB_BRANCH="$BRANCH" READY_STUB_GQL_BRANCH="$BRANCH"
 export READY_STUB_COMMITS
 export READY_STUB_TITLE="feat(x): [$KP-1] chain fixture"
@@ -165,11 +172,12 @@ rc_run V_NOGO wv chain-nogo NO-GO "$EVD/no-go.md"
 check "judge: write-verdict.sh writes a NO-GO" "$V_NOGO_RC" "0"
 
 echo "-- independent refusals and the ready-check pass run side by side [${SECONDS}s]"
-SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n'
+SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n\nRED then GREEN: the new row failed before the change\n'
 TRUST_PATH=scripts/lib/env-alias.sh
 READY_STUB_HEAD="$SHA" bg H_RC ready 77 "$SHA"
 READY_STUB_HEAD="$NEWSHA" bg A_GO go 77 "$NEWSHA"
 READY_STUB_BODY="$SELF_BODY" bg D_GO go 77 "$SHA"
+READY_STUB_MSS=DIRTY bg F_GO go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_PLAIN go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NONE go --trust-reviewed chain-judge 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NOGO go --trust-reviewed chain-nogo 77 "$SHA"
@@ -204,6 +212,14 @@ echo "-- stop-gate d: self-deferral [${SECONDS}s]"
 check "d: go.sh refuses on the failed ready-check (exit 4)" "$D_GO_RC" "4"
 contains "d: ready-check.sh printed READY-CHECK FAIL for the self-deferral body" "$D_GO_OUT" "READY-CHECK FAIL"
 contains "d: the refusal names the ticket coverage check" "$D_GO_OUT" "[FAIL] 7."
+contains "d: the refusal is the self-deferral" "$D_GO_OUT" "is the PR's own ticket"
+check "d: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$D_GO_OUT")" "1"
+
+echo "-- stop-gate f: the merge state is not clean"
+check "f: go.sh refuses a head that is not clean (exit 4)" "$F_GO_RC" "4"
+contains "f: the refusal is the merge-state check" "$F_GO_OUT" "[FAIL] 1."
+contains "f: the refusal names the merge state" "$F_GO_OUT" "mergeStateStatus=DIRTY"
+check "f: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$F_GO_OUT")" "1"
 
 echo "-- stop-gate b: the judge verdict [${SECONDS}s]"
 check "b: a plain GO on a trust-path PR is refused (exit 8)" "$B_PLAIN_RC" "8"
