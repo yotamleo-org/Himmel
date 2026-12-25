@@ -1350,15 +1350,13 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     expect(readdirSync(heldAt(r))).toEqual([]);
   });
 
-  for (const further of [true, false]) {
-    test(`a copy whose successor has itself just retired ${further ? "goes to the next chief" : "is reported"}`, async () => {
-      const r = root(); const { cli } = fakeT3([thread(OLD, { said: ["RETIRED: handed over"] }), thread(NEW), ...(further ? [thread(NEXT, older)] : [])]);
-      const tried: string[] = [];
-      const out = await route(r, cli, async (to) => { tried.push(to); return { ok: true, detail: "", retired: to !== NEXT }; }, plain("go ahead", OLD, true), { message_id: 41 });
-      expect(tried).toEqual(further ? [OLD, NEW, NEXT] : [OLD, NEW]);
-      if (!further) expect(out.at(-1)!.text).toBe("⚠️ Chief 2 has retired and there is no successor yet — only the retired chief has the line.");
-    });
-  }
+  test("a copy whose successor has itself just retired is reported and not copied further", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD, { said: ["RETIRED: handed over"] }), thread(NEW), thread(NEXT, older)]);
+    const tried: string[] = [];
+    const out = await route(r, cli, async (to) => { tried.push(to); return { ok: true, detail: "", retired: true }; }, plain("go ahead", OLD, true), { message_id: 41 });
+    expect(tried).toEqual([OLD, NEW]);
+    expect(out.at(-1)!.text).toBe('⚠️ T3 chief "Chief 2" has retired as well — your line was not copied further. If no answer comes, send it again.');
+  });
 
   for (const how of ["retired", "settled"]) {
     test(`a plain line does not overtake an earlier reply to a ${how} chief`, async () => {

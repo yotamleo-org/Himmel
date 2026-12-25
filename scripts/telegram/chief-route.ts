@@ -699,7 +699,8 @@ async function arrived(w: Waiting, saidRetired: boolean, bound: { close: () => P
   try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
   await tell(c, chat, `→ T3 chief ${held.label}${held.was && !held.copy ? ` (${held.was} handed over)` : ""}`, thread);
   const gone = saidRetired || readRetired(c.root).has(thread);
-  if (!c.cli || !(gone || (!held.copy && w.pointed))) { await dropHeld(file); return leave(w); }
+  if (held.copy && gone) await tell(c, chat, `⚠️ T3 chief "${held.label}" has retired as well — your line was not copied further. If no answer comes, send it again.`);
+  if (!c.cli || held.copy || !(gone || w.pointed)) { await dropHeld(file); return leave(w); }
   const copy: Held = { msg: held.msg, key: held.key, body: held.body, at: w.since, project: held.project, ended: thread, was: held.label, copy: true };
   leave(w);
   if (gone && !checks.size) return hold(c, copy, file, false, w);
