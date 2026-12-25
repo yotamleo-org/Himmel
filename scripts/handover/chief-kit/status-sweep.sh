@@ -281,12 +281,13 @@ jira_rows() {
     cat "$snap/jira.part" >> "$snap/jira.all" || unknown jira
 }
 : > "$snap/jira.all"
+batches=$(printf '%s\n' "$seed" | xargs -n 100) || unknown jira
 first=1
 while IFS= read -r batch; do
     [ -n "$batch" ] || continue
     if [ "$first" = 1 ]; then jira_rows "key in ($batch) OR ($jql)"; else jira_rows "key in ($batch)"; fi
     first=0
-done < <(printf '%s\n' "$seed" | xargs -n 100 | tr ' ' ',')
+done <<< "${batches// /,}"
 [ "$first" = 0 ] || jira_rows "$jql"
 awk -F'\t' '!seen[$1]++' "$snap/jira.all" > "$snap/jira.tsv" || unknown jira
 [ -z "$SNAP_OUT" ] || SNAP_OK=1
