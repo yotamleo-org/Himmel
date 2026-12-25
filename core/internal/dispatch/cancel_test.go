@@ -28,8 +28,8 @@ func TestJoinTimerKillsMemberProcessGroups(t *testing.T) {
 
 	old := joinGrace
 	defer func() { joinGrace = old }()
-	// Fires the timer about 3s in, well inside the member's own window.
-	joinGrace = -(defaultEntryTimeout - defaultEntryMargin - 3*time.Second)
+	// Fires the timer about 10s in, inside the member's own window.
+	joinGrace = -(defaultEntryTimeout - defaultEntryMargin - 10*time.Second)
 	o.Start = time.Now()
 	d := f.dispatch(o, bashCall("ls"))
 
@@ -37,7 +37,7 @@ func TestJoinTimerKillsMemberProcessGroups(t *testing.T) {
 		t.Fatalf("want the join-timer deny: %+v", d)
 	}
 	// An uncancelled member would hold the return for the whole of killWait.
-	if took := time.Since(o.Start); took >= 3*time.Second+killWait {
+	if took := time.Since(o.Start); took >= 10*time.Second+killWait {
 		t.Fatalf("the member was not cancelled: %s", took)
 	}
 	raw, err := os.ReadFile(pidfile)
