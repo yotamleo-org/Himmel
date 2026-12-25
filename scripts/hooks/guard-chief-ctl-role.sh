@@ -38,10 +38,18 @@ if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2
 fi
-if ! plain=$(LC_ALL=C tr -d "'\"\\\\" <<< "$input"); then
-    echo "guard-chief-ctl-role: DENIED - tr failed, so the command text cannot be normalised (fail closed)" >&2
-    exit 2
-fi
+strip_quoting() {
+    # shellcheck disable=SC2141
+    local LC_ALL=C IFS="'\"\\" parts
+    set -f
+    # shellcheck disable=SC2206
+    parts=($input)
+    IFS=''
+    plain="${parts[*]-}"
+    set +f
+}
+plain=""
+strip_quoting
 case "$plain" in
     *chief-ctl*|*chief-target*|*chief.sh*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
     *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;

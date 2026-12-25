@@ -79,6 +79,8 @@ run "chief-ctl digest" allow "$W" "chief-ctl digest"
 run "chief-target confirm" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh confirm --inbox /x"
 run "chief.sh wrap" allow "$W" "bash scripts/handover/chief/chief.sh wrap"
 run "grep names the script only as data" allow "$W" "git add scripts/handover/chief/chief.sh"
+mkdir -p "$TMP/badtr" && printf '#!/bin/sh\nexit 1\n' > "$TMP/badtr/tr" && chmod +x "$TMP/badtr/tr" || exit 1
+run "a failing tr does not refuse a harmless command" allow "$W" "ls" PATH="$TMP/badtr:$PATH"
 
 echo "TEST 1/3: a worker's authority verb with no proof is denied"
 run "worker chief-ctl rule" deny "$W" "chief-ctl.sh rule x a"
