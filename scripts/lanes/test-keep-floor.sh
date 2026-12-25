@@ -195,7 +195,7 @@ kf_g1_router_banks() {
   kf_banks 10 10
   kf_route verify --brief "$KF_T/brief.md" --kind build --model claude-sonnet-5-5 --effort high --provider anthropic --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K1 GREEN verify with an open native bank passes" 0 '.ok == true and (.route.refusal // null) == null'
-  kf_banks 10 95
+  kf_banks 10 99
   kf_route ask --kind build --provider openai-codex --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K2 ask pinned to a spent provider answers bank-spent" 3 '.refusal == "bank-spent"'
   kf_banks 10 10
@@ -223,7 +223,7 @@ kf_case_k4() {
 }
 
 kf_case_k5() {
-  kf_banks 10 95
+  kf_banks 10 99
   kf_route verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class himmel-code --reason "REASON: $REASON_TEXT"
   kf_check "K5 a spent Codex bank is refused despite a valid reason" 1 '.ok == false and .route.refusal == "bank-spent"'
 }
@@ -265,7 +265,7 @@ kf_g1_launch_preflight() {
   printf '#!/usr/bin/env bash\nexit 0\n' > "$KF_T/lint-stub.sh"
   printf 'process.exit(64);\n' > "$KF_T/route-stub.mjs"
   mkdir -p "$KF_T/fakerepo"
-  kf_banks 10 95
+  kf_banks 10 99
   out="$(kf_preflight_check)"
   rc=$?
   if [ "$rc" -eq 1 ] && grep -q '^PREFLIGHT BANK' <<< "$out"; then kf_ok "K7 launch-preflight with the Codex bank over threshold prints PREFLIGHT BANK"; else kf_bad "K7 launch-preflight with the Codex bank over threshold prints PREFLIGHT BANK (rc=$rc out=$out)"; fi

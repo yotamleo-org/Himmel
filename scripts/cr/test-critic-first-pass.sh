@@ -1614,7 +1614,7 @@ check "T11 a prompt line repeated after the echo is dropped from the tail" \
 cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/warn.err" --
 check "T39 the codex-variant WARN is dropped" "$(n_of "$CX/err" 'WARN codex-variant'):$(cls "$CX/err")" "0:generic-rc-1"
 
-printf '%s\n' "ERROR: You've hit your usage limit. Try again later." > "$CX/dead.err"
+f5 | sed "s/^ERROR: stream disconnected\$/ERROR: You've hit your usage limit. Try again later./" > "$CX/dead.err"
 printf '%s\n' '## Critical Issues (0 found)' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/clean"
 cx STUB_RC=1 STUB_OUT="$CX/clean" STUB_ERR="$CX/dead.err" --
 check "T52 a run that dies on the empty quota is no result, not the clean review it had begun" \
