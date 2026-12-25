@@ -178,7 +178,8 @@ ask_case "off: without jq the call passes silently" off "rc 0, asked 1, silent" 
 echo 'if then' > "$TMP/nolib/scripts/lib/workflow-guards.sh"
 damaged_case() {
     local label="$1" want="$2" rc=0 text=silent
-    printf '%s' "$3" | "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-ask" 2>"$TMP/err-ask" || rc=$?
+    printf '%s' "$3" | LC_ALL=C "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-ask" 2>"$TMP/err-ask" || rc=$?
+    [ ! -s "$TMP/err-ask" ] || text="other: $(cat "$TMP/err-ask")"
     if grep -q "workflow-guards.sh: line 1: syntax error" "$TMP/err-ask"; then text="syntax error"; fi
     assert_rc "$label" "$want" "rc $rc, $text"
 }

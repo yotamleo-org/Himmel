@@ -136,7 +136,8 @@ ask_case "on: without jq every command is refused" on "rc 2, asked 1, no-jq" "$(
 ask_case "off: without jq the answer is asked first" off "rc 0, asked 1, silent" "$HIT" PATH="$STUB_BIN"
 damaged_case() {
     local label="$1" want="$2" input="$3" rc=0 text=silent
-    printf '%s' "$input" | bash "$NOLIB_HOOK" >"$WG_TMP/out" 2>"$WG_TMP/err" || rc=$?
+    printf '%s' "$input" | LC_ALL=C bash "$NOLIB_HOOK" >"$WG_TMP/out" 2>"$WG_TMP/err" || rc=$?
+    [ ! -s "$WG_TMP/err" ] || text="other: $(cat "$WG_TMP/err")"
     if grep -q "workflow-guards.sh: line 1: syntax error" "$WG_TMP/err"; then text="syntax error"; fi
     assert_rc "$label" "$want" "rc $rc, $text"
 }

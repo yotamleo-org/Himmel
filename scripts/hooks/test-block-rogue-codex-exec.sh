@@ -427,7 +427,7 @@ ask_case "off: without jq a harmless command passes" off "rc 0, asked 1, silent"
 echo 'if then' > "$SD/ask/scripts/lib/workflow-guards.sh"
 for row in '0|ls -la' '2|codex exec hi'; do
   RC=0
-  jq -cn --arg c "${row#*|}" '{tool_name:"Bash",tool_input:{command:$c}}' | bash "$SD/ask/scripts/hooks/block-rogue-codex-exec.sh" >/dev/null 2>"$ERR" || RC=$?
+  jq -cn --arg c "${row#*|}" '{tool_name:"Bash",tool_input:{command:$c}}' | LC_ALL=C bash "$SD/ask/scripts/hooks/block-rogue-codex-exec.sh" >/dev/null 2>"$ERR" || RC=$?
   [ "$RC" -eq "${row%%|*}" ] && grep -q "workflow-guards.sh: line 1: syntax error" "$ERR" && pass "workflow-guards.sh with a syntax error is reported: ${row#*|}" || fail "workflow-guards.sh with a syntax error, ${row#*|}: rc $RC, $(cat "$ERR")"
 done
 
