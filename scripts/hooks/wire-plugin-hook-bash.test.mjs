@@ -38,6 +38,7 @@ function unwire(text) {
     groups.flatMap((group) => group.hooks)
   )) {
     const command = commandHook.command;
+    if (command.includes(' --each ')) continue;
     if (command.includes('/hooks/inject-minerva-critic.sh')) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/inject-minerva-critic.sh"';
       continue;
@@ -101,7 +102,9 @@ function unwire(text) {
   return `${JSON.stringify(pluginHooks, null, 2)}\n`;
 }
 
-const LIVE_COUNT = commands(JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8'))).length;
+const LIVE_COMMANDS = commands(JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')));
+const LIVE_COUNT = LIVE_COMMANDS.length;
+const LONE_COUNT = LIVE_COMMANDS.filter((command) => !command.includes(' --each ')).length;
 
 function withFixture(run, { wired = false } = {}) {
   const dir = makeTmpDir('wire-plugin-hook-bash-');
@@ -126,7 +129,7 @@ test('rewrites the exact plugin inventory through the installed launcher', () =>
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
 
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, new RegExp(`rewrote ${LIVE_COUNT} hook command\\(s\\)`));
+    assert.match(result.stdout, new RegExp(`rewrote ${LONE_COUNT} hook command\\(s\\)`));
     assert.equal(commands(after).length, LIVE_COUNT);
     for (const command of commands(after)) {
       assert.ok(stripGate(command).startsWith(WIRED_PREFIX));
@@ -148,16 +151,16 @@ for (const token of LEGACY_LAUNCHER_TOKENS) {
   test(`migrates a superseded \`${token}\`-wired plugin command to the command -p sh form`, () => {
     withFixture((fixture) => {
       const pluginHooks = JSON.parse(readFileSync(fixture, 'utf8'));
-      const group = pluginHooks.hooks.PreToolUse[1];
+      const group = pluginHooks.hooks.PreToolUse[2];
       group.hooks[0].command = legacyDotWiredCommand('block-docker-privesc.sh', token);
       writeFileSync(fixture, `${JSON.stringify(pluginHooks, null, 2)}\n`);
 
       const result = invoke(fixture);
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, new RegExp(`rewrote ${LIVE_COUNT} hook command\\(s\\)`));
+      assert.match(result.stdout, new RegExp(`rewrote ${LONE_COUNT} hook command\\(s\\)`));
 
       const after = JSON.parse(readFileSync(fixture, 'utf8'));
-      const rewritten = after.hooks.PreToolUse[1].hooks[0].command;
+      const rewritten = after.hooks.PreToolUse[2].hooks[0].command;
       assert.ok(stripGate(rewritten).startsWith(WIRED_PREFIX), `\`${token}\`-wired plugin entry migrated to the command -p sh form`);
       assert.ok(rewritten.startsWith(gate('')), 'the migrated project entry carries the scope gate');
       assert.ok(rewritten.includes('block-docker-privesc.sh'));
@@ -206,7 +209,7 @@ test('refuses a command in the wrong inventory slot without writing', () => {
   withFixture((fixture) => {
     const pluginHooks = JSON.parse(readFileSync(fixture, 'utf8'));
     const hooks = pluginHooks.hooks.PreToolUse;
-    [hooks[1].hooks[0].command, hooks[2].hooks[0].command] = [hooks[2].hooks[0].command, hooks[1].hooks[0].command];
+    [hooks[2].hooks[0].command, hooks[3].hooks[0].command] = [hooks[3].hooks[0].command, hooks[2].hooks[0].command];
     writeFileSync(fixture, `${JSON.stringify(pluginHooks, null, 2)}\n`);
     const before = readFileSync(fixture, 'utf8');
 
@@ -226,22 +229,23 @@ test('--check validates the live plugin inventory and writes nothing', () => {
   assert.equal(readFileSync(PLUGIN_HOOKS, 'utf8'), before);
 });
 
-test('guard-rm-writes.sh is the 18th PreToolUse entry, plugin-sourced, right after guard-judge-writes.sh', () => {
+test('guard-rm-writes.sh keeps its own entry for every tool but Bash, plugin-sourced, right after guard-judge-writes.sh', () => {
   const pre = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks.PreToolUse;
   const scripts = pre.flatMap((g) => g.hooks.map((h) => h.command.match(/([A-Za-z0-9._-]+\.sh)"$/)[1]));
-  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 17);
+  assert.equal(scripts.indexOf('guard-rm-writes.sh'), 16);
   assert.equal(scripts.indexOf('guard-rm-writes.sh'), scripts.indexOf('guard-judge-writes.sh') + 1);
   const entry = pre.find((g) => g.hooks.some((h) => h.command.endsWith('/hooks/guard-rm-writes.sh"')));
-  assert.equal(entry.matcher, 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*');
+  assert.equal(entry.matcher, '.*Bash.+|.+Bash.*|Edit|Write|MultiEdit|NotebookEdit|mcp__.*');
   assert.equal(entry.hooks[0].command, `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/guard-rm-writes.sh"`);
 });
 
-test('block-busy-loop.sh is a plugin-sourced Bash entry, never a $CLAUDE_PROJECT_DIR one', () => {
+test('block-busy-loop.sh is a plugin-sourced member of the Bash chain, never a $CLAUDE_PROJECT_DIR one', () => {
   const pre = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks.PreToolUse;
   const entries = pre.filter((g) => g.hooks.some((h) => h.command.includes('block-busy-loop.sh')));
   assert.equal(entries.length, 1);
   assert.equal(entries[0].matcher, 'Bash');
-  assert.equal(entries[0].hooks[0].command, `${gate()}${SCOPED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"`);
+  assert.ok(entries[0].hooks[0].command.startsWith(`${WIRED_PREFIX}--chain --entry-timeout-s=400 --each `));
+  assert.ok(entries[0].hooks[0].command.includes(' --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh" '));
 });
 
 test('redirect-webfetch-walled-hosts.sh is a plugin-sourced WebFetch entry, never a $CLAUDE_PROJECT_DIR one', () => {
@@ -261,15 +265,18 @@ function groupsWith(event, script) {
   return JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks[event].filter((g) => g.hooks.some((h) => h.command.includes(`/${script}"`)));
 }
 
-test('the readiness guard is ONE PreToolUse entry: every tool matcher, project-delivered, fail-closed on exactly HIMMEL_READINESS=1, just before the last peer-taint group', () => {
-  const entries = groupsWith('PreToolUse', GUARD);
+test('the readiness guard is first in the Bash chain and has ONE more PreToolUse entry for every other tool: project-delivered, fail-closed on exactly HIMMEL_READINESS=1, just before the last peer-taint group', () => {
+  const [chain, ...entries] = groupsWith('PreToolUse', GUARD);
+  assert.equal(chain.matcher, 'Bash');
+  assert.ok(chain.hooks[0].command.startsWith(`${WIRED_PREFIX}--chain --entry-timeout-s=400 --each --himmel-scope --optional --fail-closed-when "HIMMEL_READINESS=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/${GUARD}" `));
   assert.equal(entries.length, 1);
-  assert.equal(entries[0].matcher, '*');
+  for (const tool of ['', 'B', 'Ba', 'Bas', 'BashOutput', 'Read', 'Monitor', 'mcp__x__y', 'Batch', 'Bart']) assert.match(tool, new RegExp(entries[0].matcher));
+  assert.doesNotMatch('Bash', new RegExp(entries[0].matcher));
   assert.equal(entries[0].hooks.length, 1);
   assert.equal(entries[0].hooks[0].command, GUARD_COMMAND);
   assert.equal(entries[0].hooks[0].timeout, 15);
   const pre = JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks.PreToolUse;
-  const index = pre.indexOf(pre.find((g) => g.hooks[0].command.includes(GUARD)));
+  const index = pre.indexOf(pre.findLast((g) => g.hooks[0].command.includes(GUARD)));
   assert.equal(pre[index + 1].hooks[0].command.includes('peer-taint-gate.sh'), true, 'the peer taint gate stays the last PreToolUse group');
   assert.equal(index, pre.length - 2);
   for (const event of Object.keys(JSON.parse(readFileSync(PLUGIN_HOOKS, 'utf8')).hooks)) {
@@ -288,7 +295,7 @@ test('no project-lane double registration, no second copy location, and the plug
 });
 
 function runGuard({ marker, project, payload, pluginRoot = PLUGIN_ROOT, himmelRepo }) {
-  const command = groupsWith('PreToolUse', GUARD)[0].hooks[0].command;
+  const command = groupsWith('PreToolUse', GUARD).at(JSON.parse(payload).tool_name === 'Bash' ? 0 : -1).hooks[0].command;
   const env = { PATH: process.env.PATH, HOME: project, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: project };
   if (himmelRepo !== undefined) env.HIMMEL_REPO = himmelRepo;
   if (marker !== undefined) env.HIMMEL_READINESS = marker;
@@ -410,10 +417,10 @@ test('the wirer refuses a guard entry that drops its marker flag, uses another m
     ['a guard with another marker', (c) => c.replace('HIMMEL_READINESS=1', 'HIMMEL_WORKER=1')],
     ['a guard registered from the plugin hooks directory', () => `${WIRED_PREFIX}"\${CLAUDE_PLUGIN_ROOT}/hooks/${GUARD}"`],
   ];
-  for (const [label, change] of mutations) {
+  for (const [label, change, which] of mutations.flatMap(([l, c]) => [[`${l}, in the chain`, c, 0], [`${l}, in its own entry`, c, -1]])) {
     withFixture((fixture) => {
       const doc = JSON.parse(readFileSync(fixture, 'utf8'));
-      const hook = Object.values(doc.hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).find((h) => h.command.includes(GUARD));
+      const hook = Object.values(doc.hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.command.includes(GUARD)).at(which);
       assert.ok(hook, label);
       hook.command = change(hook.command);
       writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
@@ -430,7 +437,30 @@ const wirer = await import(WIRER_URL);
 const PROJECT_HOOK = 'block-merged-pr-commit.sh';
 
 function entryOf(doc, script) {
-  return Object.values(doc.hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).find((h) => h.command.includes(`/${script}"`));
+  return Object.values(doc.hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).find((h) => h.command.includes(`/${script}"`) && !h.command.includes(' --each '));
+}
+
+for (const [label, change] of [
+  ['a member is dropped', (h) => { h.command = h.command.replace(' --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"', ''); }],
+  ['a member loses its scope flag', (h) => { h.command = h.command.replace(' --himmel-scope "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"', ' "${CLAUDE_PLUGIN_ROOT}/hooks/block-busy-loop.sh"'); }],
+  ['a member gets a shorter window', (h) => { h.command = h.command.replace('--window-s=60', '--window-s=15'); }],
+  ['the entry timeout is shorter', (h) => { h.timeout = 60; }],
+  ['a failed entry is not refused', (h) => { delete h.onFailure; }],
+  ['a failed entry lets the call run', (h) => { h.onFailure = 'continue'; }],
+]) {
+  test(`the Bash chain fails --check when ${label}`, () => {
+    withFixture((fixture) => {
+      const doc = JSON.parse(readFileSync(fixture, 'utf8'));
+      const [hook] = doc.hooks.PreToolUse.flatMap((g) => g.hooks).filter((h) => h.command.includes(' --each '));
+      const was = JSON.stringify(hook);
+      change(hook);
+      assert.notEqual(JSON.stringify(hook), was);
+      writeFileSync(fixture, `${JSON.stringify(doc, null, 2)}\n`);
+      const result = invoke('--check', fixture);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /command inventory mismatch|timeout must be 400|onFailure must be block/);
+    }, { wired: true });
+  });
 }
 
 test('W1: dropping --himmel-scope from a project-relative entry fails --check without writing', () => {
@@ -510,10 +540,12 @@ const SLICE_A_SCOPED = [
   'block-busy-loop.sh', 'block-token-shaped-web-query.sh',
 ];
 
+const INVENTORY = wirer.EXPECTED_HOOKS.flatMap((row) => row.each ?? [row]);
+
 test('the slice A inventory marks exactly the spec 2.5 slice A rows himmelScope true; the slice B rows stay false', () => {
-  const scoped = new Set(wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope === true).map((row) => row.script));
+  const scoped = new Set(INVENTORY.filter((row) => row.himmelScope === true).map((row) => row.script));
   assert.deepEqual([...scoped].sort(), [...new Set(SLICE_A_SCOPED)].sort());
-  const unscoped = wirer.EXPECTED_HOOKS.filter((row) => row.himmelScope !== true).map((row) => row.script);
+  const unscoped = INVENTORY.filter((row) => row.himmelScope !== true).map((row) => row.script);
   assert.deepEqual([...new Set(unscoped)].sort(), [
     'block-agent-native-egress.sh',
     'guard-judge-writes.sh', 'guard-rm-writes.sh',
@@ -525,6 +557,10 @@ test('the structural rule refuses a project-relative row without himmelScope and
   assert.doesNotThrow(() => wirer.assertInventoryStructure(wirer.EXPECTED_HOOKS));
   const mutated = wirer.EXPECTED_HOOKS.map((row) => (row.script === PROJECT_HOOK ? { ...row, himmelScope: false } : row));
   assert.throws(() => wirer.assertInventoryStructure(mutated), /project-relative.*himmelScope/);
+  const member = wirer.EXPECTED_HOOKS.map((row) => (row.each ? { ...row, each: row.each.map((m) => ({ ...m, himmelScope: false })) } : row));
+  assert.throws(() => wirer.assertInventoryStructure(member), /project-relative.*himmelScope/);
+  const tight = wirer.EXPECTED_HOOKS.map((row) => (row.each ? { ...row, entryTimeoutS: 370 } : row));
+  assert.throws(() => wirer.assertInventoryStructure(tight), /need an entry timeout/);
 });
 
 const GUARD_HOOKS_PATH = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-guard', 'hooks', 'hooks.json');
@@ -537,12 +573,12 @@ test('the live himmel-guard hooks.json matches GUARD_HOOKS: the five universal f
 test('himmel-guard matchers come from himmel-ops and an unreadable lookup fails closed', () => {
   const guard = readFileSync(GUARD_HOOKS_PATH, 'utf8');
   const ops = JSON.parse(readFileSync(join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'), 'utf8'));
-  const privesc = ops.hooks.PreToolUse.find((group) => group.hooks[0].command.includes('/block-docker-privesc.sh"'));
+  const privesc = ops.hooks.PreToolUse.findLast((group) => group.hooks[0].command.includes('/block-docker-privesc.sh"'));
   privesc.matcher = '';
-  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /no single matcher/);
+  assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /no plain matcher/);
   privesc.matcher = 'Bash';
   assert.throws(() => wirer.assertGuardHooks(guard, JSON.stringify(ops)), /inventory mismatch/);
-  assert.throws(() => wirer.assertGuardHooks(guard, '{"hooks":{}}'), /no single matcher/);
+  assert.throws(() => wirer.assertGuardHooks(guard, '{"hooks":{}}'), /no plain matcher/);
 });
 
 test('a drifted himmel-guard hooks.json fails --check without writing', () => {
