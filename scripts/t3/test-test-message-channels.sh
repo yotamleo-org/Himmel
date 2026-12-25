@@ -30,7 +30,7 @@ git -C "$R" init -q && git -C "$R" add -A
 out="$(cd "$R" && bash scripts/t3/test-message-channels.sh 2>&1)"; rc=$?
 hits="$(printf '%s\n' "$out" | grep '^HIT ' | sort | tr '\n' ' ')"
 if [ "$rc" = 1 ] && [ "$hits" = "HIT M1 live.sh:1 HIT M5a field.txt:1 " ]; then ok "only the live hits are reported, rc 1"; else bad "live hits (rc=$rc hits=$hits)"; fi
-if printf '%s\n' "$out" | grep -q 'tool.txt'; then bad "a thread_send tool name must not hit M5a"; else ok "a thread_send tool name does not hit M5a"; fi
+if grep -q 'tool.txt' <<<"$out"; then bad "a thread_send tool name must not hit M5a"; else ok "a thread_send tool name does not hit M5a"; fi
 
 count="$(cd "$R" && bash scripts/t3/test-message-channels.sh --count | grep -E '^(M1|M5a) ' | tr '\n' ' ')"
 if [ "$count" = "M1 1 M5a 1 " ]; then ok "--count prints one file per live hit"; else bad "--count ($count)"; fi
