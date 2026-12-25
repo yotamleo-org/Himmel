@@ -2,14 +2,15 @@
 # evidence: the adopt suites stay split and none of them runs alone, the fixed-port suite still does and each split-off suite sources the shared fixture, test-silent-go-merge.sh is recorded at 150 s or more, and with the repository variable unset ci.yml's plan step and its three fallbacks use 32 shard groups, at which the planner predicts a shorter longest shard than at 20.
 # verify: fix
 # mutate: scripts/ci/suite-durations.tsv::test-silent-go-merge.sh
-# not-shown: the real time of a full run at 32 groups, which only this pull request's own GitHub run shows, to compare with https://github.com/yotamleo-org/Himmel/actions/runs/51694507576
+# not-shown: the real time of a full run at 32 groups, which only this pull request's own GitHub run shows, to compare with run 51694507576 (https://docs.github.com/actions)
 set -u
 unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_IMPACTED_FROM_BASE SUITE_MANIFEST SUITE_DURATIONS SUITE_PARALLEL_DENY
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-ci=.github/workflows/ci.yml
+wf=.github/workflows
+ci=$wf/ci.yml
 deny=scripts/ci/parallel-deny.txt
 [ -f "$deny" ] || fail "no parallel-deny list at this ref"
 
