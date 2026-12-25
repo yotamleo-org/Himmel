@@ -1,6 +1,8 @@
 package dispatch
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -81,5 +83,38 @@ func TestLoneCheckHasTheEntryTime(t *testing.T) {
 	d = f.dispatch(o, []byte(`{"tool_name":"Write","tool_input":{"file_path":"x"}}`))
 	if !d.Deny || strings.Contains(d.Stderr, "trigger fired") || !strings.Contains(d.Stderr, "did not evaluate this call within its") {
 		t.Errorf("a chain member keeps its own window: %+v", d)
+	}
+}
+
+func TestPermissionAnswerSurvivesTheMerge(t *testing.T) {
+	const event = "PermissionRequest"
+	answer := func(behavior, message string) string {
+		b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": event, "decision": map[string]any{"behavior": behavior, "message": message}}})
+		return "echo '" + string(b) + "'\n"
+	}
+	allow, deny := answer("allow", "yes"), answer("deny", "no")
+	note := `echo '{"systemMessage":"note"}'` + "\n"
+	for _, c := range []struct {
+		name, first, second, behavior, message string
+	}{
+		{"deny first", deny, allow, "deny", "no"},
+		{"deny second", allow, deny, "deny", "no"},
+		{"allow with a note", allow, note, "allow", "yes"},
+	} {
+		f := newFixture(t)
+		f.write("scripts/hooks/ctx-a.sh", c.first)
+		f.write("scripts/hooks/ctx-b.sh", c.second)
+		payload := []byte(strings.Replace(string(bashCall("ls")), "PreToolUse", event, 1))
+		d := f.dispatch(f.opts("claude", event, "ctx-a.sh", "ctx-b.sh"), payload)
+		want := map[string]any{"hookEventName": event, "decision": map[string]any{"behavior": c.behavior, "message": c.message}}
+		if got := hso(t, d.Stdout); d.Deny || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, want)
+		}
+	}
+	f := newFixture(t)
+	f.write("scripts/hooks/ctx-a.sh", `echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","decision":{"behavior":"allow"}}}'`+"\n")
+	d := f.dispatch(f.opts("claude", "PreToolUse", "ctx-a.sh", "raw.sh"), bashCall("ls"))
+	if _, kept := hso(t, d.Stdout)["decision"]; kept || !strings.Contains(d.Stderr, "dropping unmergeable key hookSpecificOutput.decision") {
+		t.Errorf("another event drops the key as before: %s %s", d.Stdout, d.Stderr)
 	}
 }

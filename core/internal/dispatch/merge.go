@@ -15,10 +15,21 @@ type emitter struct {
 	output map[string]any
 }
 
+// permissionAnswer is the decision object a PermissionRequest hook prints.
+func permissionAnswer(spec map[string]any) (answer map[string]any, deny bool) {
+	d, _ := spec["decision"].(map[string]any)
+	if spec["hookEventName"] != "PermissionRequest" || (d["behavior"] != "allow" && d["behavior"] != "deny") {
+		return nil, false
+	}
+	return d, d["behavior"] == "deny"
+}
+
 func mergeOutputs(items []emitter, contexts []string, drop func(key, source string)) map[string]any {
 	hook := map[string]any{}
 	var reasons, ctx, messages []string
 	decision := ""
+	var answer map[string]any
+	denied := false
 	halted := false
 	stopReason := ""
 	hasStop := false
@@ -41,8 +52,12 @@ func mergeOutputs(items []emitter, contexts []string, drop func(key, source stri
 		if !ok {
 			continue
 		}
+		given, deny := permissionAnswer(spec)
+		if given != nil && (answer == nil || deny && !denied) {
+			answer, denied = given, deny
+		}
 		for k := range spec {
-			if !mergeableHook[k] {
+			if !mergeableHook[k] && (k != "decision" || given == nil) {
 				drop("hookSpecificOutput."+k, it.source)
 			}
 		}
@@ -69,6 +84,9 @@ func mergeOutputs(items []emitter, contexts []string, drop func(key, source stri
 	ctx = append(ctx, contexts...)
 	if decision != "" {
 		hook["permissionDecision"] = decision
+	}
+	if answer != nil {
+		hook["decision"] = answer
 	}
 	if len(reasons) > 0 {
 		hook["permissionDecisionReason"] = strings.Join(reasons, " | ")
