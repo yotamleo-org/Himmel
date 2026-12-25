@@ -37,7 +37,8 @@ node "$BIN" switches off cron:HIMMEL-Nope --reason proof
 cmp -s "$CT" "$w/orig" || fail "a refused call changed the table"
 echo "3. a listed-only switch"
 before="$(find "$HOME" | sort)"
-node "$BIN" switches off merge-stops --reason proof
+node "$BIN" switches off merge-stops --reason proof 2>/dev/null
 [ $? -eq 3 ] || fail "a listed-only switch was not refused"
+echo "refused with exit 3"
 [ "$(find "$HOME" | sort)" = "$before" ] || fail "a refused call wrote under the home"
 echo "EVIDENCE-CLAIM holds"
