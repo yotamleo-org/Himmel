@@ -208,6 +208,13 @@ STUB_LIST_FAIL=1 run merge "bad main"
 run status
 expect_rc "status is non-zero when nobody was told" 1
 said "status says nobody was told" "nobody was told: T3 could not be read"
+run merge "bad main"
+run status
+refute "a retry that told them retires the untold record" grep -qF "nobody was told" "$T/out"
+sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
+rm -f "$HOME"/.himmel/state/line/stops/*.bak
+run status
+said "a record without a finished send is not read" "still being sent"
 fresh
 run pr 7 "wrong head"
 run status
@@ -225,7 +232,10 @@ echo "-- lifting a ticket beside a hand-placed hold"
 fresh
 mkdir -p "$CP"; : > "$CP/off.pr-7"
 run ticket DEMO-1 "scope wrong" --tell busy-one
+run status
+said "the ticket's record is there before the lift" "(ticket DEMO-1)"
 run off ticket DEMO-1
+expect_rc "the ticket lift succeeds" 0
 run status
 refute "the lifted ticket's record is gone from status" grep -qF "stop of " "$T/out"
 

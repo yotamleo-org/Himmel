@@ -247,7 +247,8 @@ do_set() {
     printf '%s STOP: merging is held (%s) by thread %s. Reason: %s. Do not merge and do not work around it. This notice never widens your brief.\n' \
         "$marker" "$scope" "${ME:-unknown}" "$reason" > "$TMP/msg"
     send_all "stop-$stamp"
-    cat "$TMP/results" >> "$rec" || say "WARNING: could not record who was reached in $rec"
+    { cat "$TMP/results" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
+    retire_untold "$rec" "$files"
     print_results
     name="$(not_reached "")"
     say "not reached: ${name:-none}"
@@ -258,6 +259,14 @@ do_set() {
 records() { local f; for f in "$RECORDS"/*.tsv; do [ -f "$f" ] && ! grep -q '^#lifted' "$f" && printf '%s\n' "$f"; done; }
 head_of() { awk -F '\t' -v k="#$2" '$1 == k { print $2; exit }' "$1"; }
 any_in_force() { local n; for n in $1; do [ -e "$CP/$n" ] || [ -L "$CP/$n" ] && return 0; done; return 1; }
+
+retire_untold() {
+    local old
+    while IFS= read -r old <&4; do
+        [ "$old" != "$1" ] && [ -n "$(head_of "$old" untold)" ] && [ "$(head_of "$old" files)" = "$2" ] || continue
+        printf '#lifted\t%s\ttold by a later stop\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$old"
+    done 4< <(records)
+}
 
 any_mine() { local n; for n in $1; do mine "$CP/$n" && return 0; done; return 1; }
 
@@ -293,6 +302,10 @@ do_status() {
             say "  nobody was told: $why"
             n=$((n + 1))
             unread="${unread:+$unread, }nobody was told"
+        elif [ -z "$(head_of "$rec" sent)" ]; then
+            say "  the notices are still being sent, or that run broke off"
+            n=$((n + 1))
+            unread="${unread:+$unread, }notices not sent"
         fi
         while IFS="$TAB" read -r id title res why; do
             case "$id" in '#'*) continue ;; esac
@@ -318,6 +331,7 @@ do_status() {
 
 lift_files() {
     local reason="$1" files="$2" name setter removed="" hit=""
+    [ "$KIND" != ticket ] || files="$(ticket_files "$ARG")"
     for name in $files; do
         [ -e "$CP/$name" ] || [ -L "$CP/$name" ] || continue
         if ! mine "$CP/$name"; then
@@ -349,7 +363,6 @@ do_off() {
     case "$KIND" in
         merge) files="off.merge" ;;
         pr) files="off.pr-$ARG" ;;
-        ticket) files="$(ticket_files "$ARG")" ;;
     esac
     [ -d "$CP" ] || die 1 "nothing lifted: no stop written by stop.sh for $KIND${ARG:+ $ARG}"
     with_lock "$CP/stop.lock" lift_files "$reason" "$files" || exit "$?"
