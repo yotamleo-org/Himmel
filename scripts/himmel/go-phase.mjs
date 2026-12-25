@@ -2,6 +2,7 @@
 // Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
 // Every other byte of the table stays. Writes only where it is told to; it changes no live table.
 // CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain]; no arguments renew phase 1's stored files, --with-chain those of the chain.
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,16 +104,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     hooks: null,
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper' };
+  const usage = () => {
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--pin-out <file> --program-sha256 <64 hex> [--wrapper <file>]]\n');
+    process.exit(64);
+  };
   const withChain = process.argv.includes('--with-chain');
   const argv = process.argv.slice(2).filter((a) => a !== '--with-chain');
   for (let i = 0; i < argv.length; i += 2) {
-    if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) {
-      process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain]\n');
-      process.exit(64);
-    }
+    if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) usage();
     args[keys[argv[i]]] = argv[i + 1];
   }
+  if (Boolean(args.pin) !== Boolean(args.program) || (args.program && !/^[0-9a-f]{64}$/.test(args.program))) usage();
+  args.wrapper ??= join(here, 'phase-entry.sh');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')));
@@ -123,4 +127,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   writeFileSync(args.hooks, `${JSON.stringify({ hooks: JSON.parse(out.table).hooks }, null, 2)}\n`);
   if (args.table) writeFileSync(args.table, out.table);
+  if (args.pin) {
+    const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+    const entries = Object.entries(out.indexes).filter(([, index]) => index.groups[0].event === 'PreToolUse').map(([name]) => name).sort()
+      .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
+    writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\nPHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
+  }
 }

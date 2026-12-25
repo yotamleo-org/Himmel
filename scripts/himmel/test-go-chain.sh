@@ -110,6 +110,38 @@ else
 fi
 if ! jq -r '.hooks.PostToolUse[].hooks[].command' "$STORED" | grep -q 'is missing'; then ok "an entry after a command carries no refusal"; else bad "an entry after a command carries the refusal"; fi
 
+PIN="$ROOT/scripts/hooks/lib/phase-pin.sh"
+prog=$(printf '1%.0s' {1..64})
+printf 'exit 0\n' > "$TMP/wrapper.sh"
+sum() { node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
+pin() { gen "$TMP/pin" --with-chain --pin-out "$1" --program-sha256 "$2" --wrapper "$3"; }
+check_pin() {
+  local program_line_form_only
+  program_line_form_only=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
+  if pin "$TMP/pin.want" "$program_line_form_only" "$2" >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
+  echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
+  return 1
+}
+printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='shell-chain %s %s'\n" \
+  "$prog" "$(sum "$TMP/wrapper.sh")" "$(sum "$INDEX")" "$(sum "$CHECKS")" > "$TMP/pin.expected"
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected"; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.bad" short "$TMP/wrapper.sh" 2>/dev/null || [ -e "$TMP/pin.bad" ]; then bad "a program digest that is none is taken"; else ok "a program digest that is none is refused, nothing written"; fi
+printf 'exit 1\n' > "$TMP/wrapper2.sh"
+if said=$(check_pin "$TMP/pin.expected" "$TMP/wrapper2.sh"); then
+  bad "a changed wrapper is not seen"
+elif [[ $said == *"generate it again"*phase-entry.sh* ]]; then
+  ok "a changed wrapper fails the pin, and says to generate it again"
+else
+  bad "a changed wrapper: $said"
+fi
+if [ ! -e "$PIN" ]; then
+  ok "no pin file yet: nothing to compare"
+elif said=$(check_pin "$PIN" "$HERE/phase-entry.sh"); then
+  ok "the pin file is what the generator makes"
+else
+  bad "$said"
+fi
+
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-chain.sh"
 else
