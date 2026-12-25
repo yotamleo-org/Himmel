@@ -19,6 +19,7 @@ _JS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_TICK}|{_COMMENT}|//[^\n]*|[\"'`(){{}}\[\
 _CSS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_COMMENT}|[\"'(){{}}\[\]]")
 
 _FENCE = re.compile(r"[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})(.*)")
+_QUOTE = re.compile(r"[ \t>]*")
 _PRE_OPEN = re.compile(r"<pre\b", re.IGNORECASE)
 _PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
 _LINE_START = re.compile(r"(?m)^ {0,3}(?=\S)")
@@ -178,16 +179,17 @@ def _tag_block(text, pos):
 def code_spans(text):
     """The (start, end) of every fenced block and <pre> element, in order. Whichever
     opens first holds the other: a fence line in a <pre> and a <pre> in a fence are text."""
-    spans, fence, pre, start, pos = [], None, False, 0, 0
+    spans, fence, depth, pre, start, pos = [], None, 0, False, 0, 0
     for line in text.split("\n"):
         after = min(pos + len(line) + 1, len(text))
         m = None if pre else _FENCE.match(line)
         if fence:
-            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+            if (m and m.group(1).startswith(fence) and not m.group(2).strip()
+                    and _QUOTE.fullmatch(line, 0, m.start(1)) and line[:m.start(1)].count(">") == depth):
                 spans.append((start, after))
                 fence = None
         elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-            fence, start = m.group(1), pos
+            fence, start, depth = m.group(1), pos, line[:m.start(1)].count(">")
         else:
             at = 0
             while tag := (_PRE_CLOSE if pre else _PRE_OPEN).search(line, at):

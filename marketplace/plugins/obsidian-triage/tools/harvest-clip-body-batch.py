@@ -2301,7 +2301,7 @@ def fetched_span(body: str) -> tuple[int, int, bool] | None:
         return None
     rest = body[head.end():]
     code = code_spans(rest)
-    ends = [head.end() + m.start() for m in re.finditer(r"(?m)^## Source[ \t]*$", rest)
+    ends = [head.end() + m.start() for m in re.finditer(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$", rest)
             if not any(a <= m.start() < b for a, b in code)]
     return head.end(), ends[0] if len(ends) == 1 else len(body), len(ends) == 1
 
@@ -2330,16 +2330,15 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         kept = strip_render_data(fetched)
         if kept == fetched:
             continue
+        if not span[2]:
+            print(f"SKIP {relpath} -- left untouched (no single ## Source heading ends the fetched text)")
+            skipped += 1
+            continue
         if limit > 0 and found >= limit:
             break
         found += 1
         note = f"{len(fetched) - len(kept)} of {len(fetched)} fetched characters are page rendering data"
-        if "\r" in text:
-            reason = "CRLF"
-        elif not span[2]:
-            reason = "no single ## Source heading ends the fetched text"
-        else:
-            reason = unusable_fetch_reason(fetched)
+        reason = "CRLF" if "\r" in text else unusable_fetch_reason(fetched)
         if reason:
             print(f"SKIP {relpath} -- {note}; left untouched ({reason})")
             skipped += 1
