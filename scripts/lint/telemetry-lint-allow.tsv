@@ -380,6 +380,7 @@ gate-edge	scripts/lib/interaction-gate.sh	bash "$helper"	scripts/handover/chief-
 gate-edge	scripts/lib/jira-project.sh	. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/pair-scope.sh	"$node"	-	variable or substitution in command position
 gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/jira-cli-path.sh"	scripts/lib/jira-cli-path.sh	unresolved word
+gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/prim.sh"	scripts/lib/prim.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/qmd-bounded.sh	. "$(dirname "${BASH_SOURCE[0]}")/qmd-bin.sh"	scripts/lib/qmd-bin.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	python3 -I "$(dirname "${BASH_SOURCE[0]}")/../qmd/vocab-expand.py"	scripts/qmd/vocab-expand.py	unresolved word

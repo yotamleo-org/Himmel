@@ -20,9 +20,8 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
     - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
       `codeowner-review-gate` check.
     - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set (exported
-      by `headed-arm-worker.sh`)
-      or `--go` is passed. A T3 thread worker whose instance does not set `HIMMEL_CONSOLE_LEG` has
-      neither, so the chief merges its PR itself.
+      by `headed-arm-worker.sh`, and set on every T3 worker instance)
+      or `--go` is passed. The chief merges a T3 worker's PR itself.
     - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
       GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
       every caller.
@@ -148,17 +147,31 @@ it cannot run, records one row per thread in the route ledger, and is allowed wi
 Antigravity (`lane-parity.md`).
 [enforced: guard-t3-route]
 
-**The think chain falls back to Antigravity only on spent Claude usage (decision 1618, rule 7).**
-When Claude usage reads spent, a spec, design, audit or docs T3 thread may move
-to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
-ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-helium standard)
-whose own usage reads open. Builds stay on Claude; Codex stays by name only until it
-is measured. A Claude outage with usage left does not move the thread. The router
-(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the usage reading
-`scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
-runs only while Claude usage reads spent; all Gemini models draw one quota group, so
-one reading covers each of them. An unknown or empty Gemini usage keeps the thread on
-Claude: unknown usage is never chosen automatically.
+**Work may go to Antigravity or Codex while Claude still has quota (decision 2333; it replaces rule 7 of decision 1618).**
+This holds for a T3 thread of any kind except `judge`, on the provider's model of the
+same class (decision 1328 ranks the Gemini ones: gemini-4-neon and gemini-4-carbon
+deep, gemini-helium standard).
+
+- **Whoever launches chooses.** The router (`scripts/lanes/route.mjs`) keeps suggesting
+  Claude while Claude has quota. Pick Antigravity or Codex yourself, by the shares in
+  force; a launch that follows the suggestion every time leaves the other quotas unused.
+- **No reason line is needed** when the model and effort fit the task's class. A weaker
+  model or a lower effort still needs `REASON: <why>`.
+- **Core and protection files stay with Claude** (`scripts/ci/core-paths.txt`,
+  `scripts/ci/ci-trust-paths.txt`).
+- **Judges stay off the Antigravity subscription** as long as the router refuses them
+  there.
+- **Codex writes only in its own worktree**, and no Codex builder starts with full access
+  until its write limit is on `main` and installed.
+
+When Claude usage reads spent, the router itself moves a spec, design, audit or docs
+thread to the Antigravity T3 lane. A Claude outage with usage left does not make it
+move one. The Gemini model's own usage must read open. The router decides from the usage
+reading `scripts/lanes/resolve.mjs` takes from
+`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent;
+all Gemini models draw one quota group, so one reading covers each of them. An unknown
+or empty Gemini usage keeps the thread on Claude: unknown usage is never chosen
+automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 

@@ -15,11 +15,14 @@ export function baselineRows(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }
 
+const reaches = (matcher, tool) => (/^[A-Za-z0-9_\-, |]+$/.test(matcher)
+  ? matcher.split(/[|,]/).map((name) => name.trim()).includes(tool) : new RegExp(matcher).test(tool));
+
 export function fileWriteChainHooks(settings) {
   const ids = new Set();
   for (const entry of settings?.hooks?.PreToolUse ?? []) {
     const matcher = String(entry.matcher ?? '');
-    if (!['', '*', '.*'].includes(matcher) && !/\b(Edit|Write)\b/.test(matcher)) continue;
+    if (!['', '*'].includes(matcher) && !['Edit', 'Write'].some((tool) => reaches(matcher, tool))) continue;
     for (const h of entry.hooks ?? []) {
       for (const m of String(h.command ?? '').matchAll(/(scripts|\$\{CLAUDE_PLUGIN_ROOT\})\/hooks\/([A-Za-z0-9._-]+\.sh)/g)) {
         ids.add(m[1] === 'scripts' ? m[2] : `${PLUGIN}${m[2]}`);
@@ -86,10 +89,13 @@ const settingsWith = (matcher, ...cmds) => ({
 
 test('PreToolUse matchers naming Edit or Write, or matching every tool, are file-write chains', () => {
   assert.deepEqual(fileWriteChainHooks(settingsWith('Edit|Write|MultiEdit', 'a.sh', 'b.sh')), ['a.sh', 'b.sh']);
+  assert.deepEqual(fileWriteChainHooks(settingsWith('Edit, Write', 'a.sh')), ['a.sh']);
   assert.deepEqual(fileWriteChainHooks(settingsWith('Bash', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks(settingsWith('NotebookEdit', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks(settingsWith('(Edit|Write)', 'a.sh')), ['a.sh']);
   assert.deepEqual(fileWriteChainHooks(settingsWith('*', 'a.sh')), ['a.sh']);
+  assert.deepEqual(fileWriteChainHooks(settingsWith('^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$', 'a.sh')), ['a.sh']);
+  assert.deepEqual(fileWriteChainHooks(settingsWith('.*Bash.+|.+Bash.*|mcp__.*', 'a.sh')), []);
   assert.deepEqual(fileWriteChainHooks({ hooks: { PreToolUse: [{ hooks: [{ command: 'bash "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh"' }] }] } }), ['a.sh']);
   assert.deepEqual(
     fileWriteChainHooks({ hooks: { PreToolUse: [{ matcher: 'Bash|Edit', hooks: [{ command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/g.sh"' }] }] } }),

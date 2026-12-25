@@ -67,3 +67,5 @@ To merge a held PR, remove the hold, then press. Lift another chief's hold only 
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
 line in the CI manifests (`docs/internals/validation-gates.md`). Read each ruled SKIP the
 PASS line names before a hand GO (`auto-go.sh` does not stop on one). No row: run pr-check step 3.6 for that head yourself.
+A list that grew after the final check through a new `scripts/ci/tree-invariant-suites.txt` row
+is read live here, and a listed suite with neither local proof nor a CI run refuses the merge.

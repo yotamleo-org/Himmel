@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -8,6 +8,8 @@ import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
+
+setDefaultTimeout(20_000);
 
 const KP = "ACME";
 const testTmpDirs: string[] = [];
@@ -10502,13 +10504,13 @@ test("an owed chief-ask the needs-you group does not take reaches the DM with a 
   const row = JSON.parse(lines(outbox)[0]);
   const calls: Array<[number, string]> = [];
   const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
   expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
   expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);

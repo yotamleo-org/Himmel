@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — recheck the TLA+ models a change touches and replay them on the real code
-usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n>] [--json] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 preexisting, model-only, inconclusive or error */
+usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n> | --budget-s <n>] [--json] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 preexisting, model-only, inconclusive or error */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { REPO, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './qa-lib.mjs';
+import { REPO, atStop, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './qa-lib.mjs';
 import { locked } from './qa-ledger.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { selectInput } from './qa-select.mjs';
@@ -31,13 +31,14 @@ function decideReplay(tlc, broken) {
 const brokenOf = (steps) => steps.find(isConfirmed) ?? steps.find((s) => s.outcome === 'breach') ?? steps.find((s) => s.outcome !== 'pass');
 
 export function decide({ model, tlc, drift, steps }) {
+  const broken = brokenOf(steps);
+  if (broken && isConfirmed(broken)) return decideReplay(tlc, broken);
   if (tlc.status === 'infra') return { verdict: 'INCONCLUSIVE', reason: tlc.detail, infra: tlc.infra };
   const idle = tlc.controls.findIndex((c) => c.status !== 'witness');
   if (idle >= 0) {
     const c = tlc.controls[idle];
     return { verdict: 'INCONCLUSIVE', reason: `planted control ${idle + 1} no longer breaks, so the model proves nothing`, infra: c.infra };
   }
-  const broken = brokenOf(steps);
   if (broken) return decideReplay(tlc, broken);
   if (tlc.status === 'witness') {
     const known = tlc.rules.every((r) => model.violates.includes(r)) ? 'known' : 'NEW';
@@ -128,17 +129,18 @@ async function checkAll({ picked, registry, ctx, out, work }) {
   const checks = await mapLimit(picked, 2, async ({ model }) => {
     const started = new Date();
     const dir = join(work, 'tlc', model.id);
-    const direct = await checkModel({ model, bucket: ctx.bucket, root, tools, limits: registry.tlc, dir });
+    const direct = await checkModel({ model, bucket: ctx.bucket, root, tools, limits: registry.tlc, dir, until: ctx.until });
     if (ctx.pr === null || !model.report_target || direct.status === 'infra') return { started, tlc: direct };
     return { started, tlc: withReport(direct, await reportModel({ model, bucket: ctx.bucket, root, pr: ctx.pr, dir })) };
   });
-  const replay = replayer({ repo: ctx.repo, base: ctx.base, head: ctx.head, work, settings: registry.replay });
+  const replay = replayer({ repo: ctx.repo, base: ctx.base, head: ctx.head, work, settings: registry.replay, until: ctx.until });
   const bundles = [];
   for (const [i, { model, matched }] of picked.entries()) {
     const { started, tlc } = checks[i];
-    const steps = tlc.status === 'infra' ? [] : await replay(model);
+    const steps = await replay(model);
     const dir = join(out, model.id);
-    bundles.push(bundleFor({ model, matched, tlc, drift: driftOf(model, ctx.repo, ctx.head), steps, ctx, started, out: dir }));
+    const b = bundleFor({ model, matched, tlc, drift: driftOf(model, ctx.repo, ctx.head), steps, ctx, started, out: dir });
+    bundles.push({ id: model.id, verdict: b.verdict, reason: b.reason, infra: b.infra ?? steps.map((s) => s.infra ?? s.base?.infra).find(Boolean) ?? null, bundle: join(dir, 'bundle.json') });
   }
   return bundles;
 }
@@ -156,7 +158,9 @@ function context(o) {
   const repo = resolve(o.repo ?? process.cwd());
   const input = selectInput(o, repo);
   if (o.pr !== undefined && !/^[1-9][0-9]*$/.test(o.pr)) fail('--pr is a pull request number');
-  const ctx = { repo, base: input.base, head: input.head, paths: input.paths, pr: o.pr ? Number(o.pr) : null, bucket: o.bucket ? resolve(o.bucket) : handoverBucket() };
+  if (o['budget-s'] !== undefined && (o.pr !== undefined || !/^[1-9][0-9]*$/.test(o['budget-s']))) fail('--budget-s is a number of seconds and does not go with --pr');
+  const until = o['budget-s'] ? Date.now() + Number(o['budget-s']) * 1000 : Infinity;
+  const ctx = { until, repo, base: input.base, head: input.head, paths: input.paths, pr: o.pr ? Number(o.pr) : null, bucket: o.bucket ? resolve(o.bucket) : handoverBucket() };
   if (o.files) {
     if (o.files.length > 0 && git(repo, ['status', '--porcelain', '--', ...o.files.map((f) => `:(literal)${f}`)]) !== '') fail('commit the listed files first: the evidence is bound to a commit');
     ctx.head = commitOf(repo, 'HEAD');
@@ -173,6 +177,15 @@ function choose(registry, paths, wanted) {
   return registry.models.filter((m) => wanted.includes(m.id)).map((model) => hit.find((h) => h.model === model) ?? { model, matched: [] });
 }
 
+/** The caller's TMPDIR when it is on disk, else the station's disk scratch root, else the system's temp folder. */
+function scratchRoot() {
+  const ask = '. "$1" || exit; if [ -n "${TMPDIR:-}" ] && ! himmel_tmp_ram "$TMPDIR"; then printf "%s" "$TMPDIR"; else himmel_tmp_root; fi';
+  const r = spawnSync('bash', ['-c', ask, 'qa-model-replay', join(REPO, 'scripts/lib/himmel-tmp.sh')], { encoding: 'utf8' });
+  const root = r.status === 0 ? r.stdout.trim() : tmpdir();
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  return root;
+}
+
 function claim(dir) {
   try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
     if (e.code !== 'EEXIST') throw e;
@@ -181,20 +194,21 @@ function claim(dir) {
 }
 
 async function run(argv) {
-  const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'out', 'registry', 'pr'], list: ['files', 'model'], bool: ['json'] });
+  const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'out', 'registry', 'pr', 'budget-s'], list: ['files', 'model'], bool: ['json'] });
   const registry = loadRegistry(o.registry);
   const ctx = context(o);
   const picked = choose(registry, ctx.paths, o.model);
   const result = { v: 1, verdict: 'OUT', exit: 0, base: ctx.base, head: ctx.head, out: null, models: [] };
   if (picked.length > 0) {
-    const out = o.out ? resolve(o.out) : mkdtempSync(join(tmpdir(), 'qa-replay-'));
+    const scratch = scratchRoot();
+    const out = o.out ? resolve(o.out) : mkdtempSync(join(scratch, 'qa-replay-'));
     mkdirSync(out, { recursive: true, mode: 0o700 });
     for (const { model } of picked) claim(join(out, model.id));
-    const work = mkdtempSync(join(out, 'work-'));
+    const work = mkdtempSync(join(scratch, 'qa-work-'));
+    atStop.add(() => { for (const d of o.out ? [work] : [work, out]) rmSync(d, { recursive: true, force: true, maxRetries: 5 }); });
     try {
-      const bundles = await checkAll({ picked, registry, ctx, out, work });
-      result.models = bundles.map((b) => ({ id: b.model.id, verdict: b.verdict, reason: b.reason, infra: b.infra ?? null, bundle: join(out, b.model.id, 'bundle.json') }));
-      result.verdict = overall(bundles.map((b) => b.verdict));
+      result.models = await checkAll({ picked, registry, ctx, out, work });
+      result.verdict = overall(result.models.map((m) => m.verdict));
       result.exit = EXIT[result.verdict];
       result.out = out;
     } finally { rmSync(work, { recursive: true, force: true }); }
@@ -236,7 +250,8 @@ async function sync(argv) {
   if ((o.note ?? '').trim().length < 20) fail('--note says what was re-read and what still matches, in 20 characters or more');
   const repo = resolve(o.repo ?? process.cwd());
   const head = commitOf(repo, 'HEAD');
-  const work = mkdtempSync(join(tmpdir(), 'qa-sync-'));
+  const work = mkdtempSync(join(scratchRoot(), 'qa-sync-'));
+  atStop.add(() => rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
   try {
     const tools = await toolchain(registry.tlc, work);
     const root = modelsAt(repo, head, [model], join(work, 'head-models'));

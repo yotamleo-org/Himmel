@@ -46,7 +46,7 @@ const token = "e".repeat(64);
 const root = join(dir, "root");
 await Bun.write(join(root, ".keep"), "");
 const { PATH } = process["env"];
-const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", ...seed("seed.json"), ...seed("sources.json") } });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, NODE_ENV: "test", HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", ...seed("seed.json"), ...seed("sources.json") } });
 const site = `http://127.0.0.1:${s.port}/`, url = `${site}api/status`;
 const headers = { "X-Himmel-Token": token };
 let bad = "";
@@ -66,7 +66,8 @@ try {
   check("PROJ-8, dropped in Jira", step(closed.tickets, "PROJ-8"), "done/dropped");
   check("PROJ-2, a failing check on GitHub and a worker record that still says running", step(open.tickets, "PROJ-2"), "checks/failing");
   check("PROJ-3, a pull request that conflicts", step(open.tickets, "PROJ-3"), "review/conflict");
-  check("needs, from an open row, its receipt and the receipt of a closed row", open.asks.map((a: any) => [a.key, a.text, a.due]), [["PROJ-7", "The calendar prints on one page", "2026-01-02"]]);
+  check("needs that are ready, with none for a row that names no next step", open.asks.map((a: any) => a.key), []);
+  check("Fleet health, from an open row, its receipt and the receipt of a closed row", open.notReady.map((a: any) => [a.key, a.text]), [["PROJ-7", "The calendar prints on one page"]]);
   check("ownerless pull requests, with #14 naming PROJ-11 in its title alone", open.notes.filter((n: any) => n.id === "unowned-prs"), []);
   check("counts", [open.counts.total, open.counts.done, open.counts.open, open.counts.dropped], [9, 1, 8, 1]);
   let typed = /export type StatusModel = \{([\s\S]*?)\n\};/.exec(readFileSync(join(repo, "scripts/config-ui/status-types.ts"), "utf8"))![1];
