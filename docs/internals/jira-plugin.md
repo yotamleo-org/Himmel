@@ -47,7 +47,9 @@ paid-proof spend allowance is a signed `allowance` row in a release's
   declared release's chain and prints `{state, usd, proofs, base_id, topups,
   anchor, root, bucket, seam_moved}`. `state` is `absent`, `valid` or
   `unreadable`: a key that does not load or a row that does not verify gives
-  `unreadable` with a `why`. The last `allowance` row is the base; top-ups after it
+  `unreadable` with a `why`, and so does a release with a row for the version
+  whose `release.json` does not verify or does not declare that version, or a row
+  with no date. The last `allowance` row is the base; top-ups after it
   add to `usd` and their `proof` joins `proofs`. `anchor` counts every allowance row of
   the version and names the last. `seam_moved` is true when
   `HIMMEL_RELEASE_STATE_DIR` or `HIMMEL_RELEASE_KEY_DIR` is set, when `HOME` is not the
