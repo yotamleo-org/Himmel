@@ -1,4 +1,5 @@
 // The Live view: one track for each ticket, in three bands. Waves and Workflow share the small helpers and the header here.
+import { listBlocks } from "./status-now.js";
 import { filters, match } from "./status-breakdown.js";
 import { unreadMark } from "./status.js";
 
@@ -246,6 +247,11 @@ function zoomHead(grid, stage, cols, tickets, ui, go) {
 
 export function live(model, ui, go) {
   const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
+  if (model.work) {
+    const rows = make("div", "w21-now");
+    rows.append(...listBlocks(model, ui, go), make("h2", "w21-tickets", "Tickets"));
+    root.append(rows);
+  }
   root.append(filters(model, ui, go), wrap);
   wrap.append(grid);
   const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done");

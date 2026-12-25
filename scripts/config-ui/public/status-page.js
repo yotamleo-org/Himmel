@@ -4,13 +4,13 @@ import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-
 import { ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
-import { nowView, writtenLine } from "./status-now.js";
+import { nowView, totalLine, writtenLine } from "./status-now.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -69,7 +69,7 @@ function recall(host, was, moved) {
  *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
  */
 export function statusPage(page) {
-  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "" };
+  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null;
   const asked = { chain: false, notes: false, more: new Set() };
@@ -97,6 +97,7 @@ export function statusPage(page) {
     const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      if (m.work && (ui.view === "now" || ui.view === "live")) return { count: live, sub: totalLine(m.work, ui) };
       return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
