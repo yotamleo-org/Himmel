@@ -229,6 +229,20 @@ printf 'echo "edited"\n' >> "$WORK/relay-edit.sh"
 RELAY_COST_RELAY_BATCH="$WORK/relay-edit.sh" bash "$RUN" --out "$WORK/o-rel2" --fixtures "$FX" --arms script >"$WORK/o-rel2.log" 2>&1; rel2_rc=$?
 check "run: resume after in-place relay edit refuses with exit 2" "2 1" "$rel2_rc $(grep -ci 'fingerprint' "$WORK/o-rel2.log")"
 
+mkdir -p "$WORK/o-sym/path"
+ln -s "$WORK/o1/path/go-1.result.json" "$WORK/o-sym/path/go-1.result.json"
+bash "$RUN" --out "$WORK/o-sym" --fixtures "$FX" --arms path >"$WORK/o-sym.log" 2>&1; sym_rc=$?
+check "run: symlinked result file without fingerprint refuses resume with exit 2" "2 1" "$sym_rc $(grep -ci 'fingerprint' "$WORK/o-sym.log")"
+
+mkdir -p "$WORK/p1" "$WORK/p2"
+printf '#!/usr/bin/env bash\necho "SENDMESSAGE to=x :: p1"\n' > "$WORK/p1/bare-relay.sh"
+printf '#!/usr/bin/env bash\necho "SENDMESSAGE to=x :: p2"\n' > "$WORK/p2/bare-relay.sh"
+chmod -x "$WORK/p1/bare-relay.sh"; chmod +x "$WORK/p2/bare-relay.sh"
+PATH="$WORK/p1:$WORK/p2:$PATH" RELAY_COST_RELAY_BATCH="bare-relay.sh" bash "$RUN" --out "$WORK/o-bare" --fixtures "$FX" --arms script >/dev/null 2>&1
+printf 'echo "edited"\n' >> "$WORK/p1/bare-relay.sh"
+PATH="$WORK/p1:$WORK/p2:$PATH" RELAY_COST_RELAY_BATCH="bare-relay.sh" bash "$RUN" --out "$WORK/o-bare" --fixtures "$FX" --arms script >"$WORK/o-bare.log" 2>&1; bare_rc=$?
+check "run: bare relay edit on PATH copy that actually ran refuses resume with exit 2" "2 1" "$bare_rc $(grep -ci 'fingerprint' "$WORK/o-bare.log")"
+
 printf '%s\n' '{"type":"result","is_error":false,"total_cost_usd":0.005,"result":"ok"}' >"$WORK/no-usage.jsonl"
 check "price: result event with missing usage keeps known total_cost_usd and nulls token costs" "None None 0.005" "$(python3 -I "$PY" price "$WORK/no-usage.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])')"
 mkdir -p "$WORK/rep-usd/sonnet"
