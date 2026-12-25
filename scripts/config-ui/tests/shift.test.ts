@@ -1144,3 +1144,13 @@ test("13210 H8: asks folded into one ticket row keep the earliest known age", ()
   const ask = (title: string, since?: number) => ({ actor: "operator" as const, source: "owed ledger" as const, key: `${KP}-6`, title, ctx: "", act: "", since });
   expect(rowsOf([], [ask("a"), ask("b", 2000), ask("c", 1000)]).waiting[0].since).toBe(new Date(1_000_000).toISOString());
 });
+
+test("9361: a chief span with no end mark says so, one that only outlived the shift does not", () => {
+  const spans: Span[] = [
+    { name: "running", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: null, approx: false },
+    { name: "outlived", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T21:00+01:00"), approx: false },
+    { name: "marked", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T11:00+01:00"), approx: false },
+  ];
+  const c = chiefsOf(spans, [], T("2026-12-09T08:00+01:00"), T("2026-12-09T20:00+01:00"), T("2026-12-10T08:00+01:00"), OFF);
+  expect(c.chiefs.map((x) => [x.name, (x.span as { open?: boolean }).open ?? false])).toEqual([["running", true], ["outlived", false], ["marked", false]]);
+});

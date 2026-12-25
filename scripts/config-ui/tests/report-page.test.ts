@@ -320,8 +320,17 @@ test("a chief of a closed shift ends at the shift's close, and the backlog point
   const old = GEN.replace("## 💸 Spend per shift", "## 👥 Chiefs\n\n| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n| HK | 21:00 to open | 3 | night x |\n| HZ | 21:00 to open | 3 | gone y |\n\n## 💸 Spend per shift")
     .replace("| night | 20:00 to 08:00 |", "| night x | 10-26 20:00 to 10-27 08:00 |") + "\n## TL;DR\n\n**2** in-flight · Backlog: on the Board\n";
   const html = live([], old);
-  expect(html).toContain("<td>21:00 to 08:00</td><td>660 min</td>");
+  expect(html).toContain("<td>21:00 to 08:00 (no end mark)</td><td>660 min</td>");
   expect(html).toContain("<td>21:00 to open</td><td>open</td>");
   expect(html).toContain('Backlog: on <a href="#/status">Status</a>');
   expect(html).not.toContain("on the Board");
+});
+
+test("9361: a chief with no end mark is hatched on the chart, a marked one is not", () => {
+  const rows = GEN.replace("## 💸 Spend per shift", "## 👥 Chiefs\n\n| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n| OLD | 21:00 to open | 1 | night x |\n| NEW | 22:00 to 08:00 (no end mark) | 1 | night x |\n| DONE | 23:00 to 02:00 | 1 | night x |\n\n## 💸 Spend per shift")
+    .replace("| night | 20:00 to 08:00 |", "| night x | 10-26 20:00 to 10-27 08:00 |");
+  const html = live([], rows);
+  expect(html).toMatch(/<td class="cseg fut" colspan="\d+" title="OLD: /);
+  expect(html).toMatch(/<td class="cseg fut" colspan="\d+" title="NEW: /);
+  expect(html).toMatch(/<td class="cseg" colspan="\d+" title="DONE: /);
 });
