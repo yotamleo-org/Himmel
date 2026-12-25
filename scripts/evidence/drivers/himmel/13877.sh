@@ -22,6 +22,9 @@ for d in "$HOME" "$HANDOVER_DIR" "$logs" "$HIMMEL_TMP_ROOT" "$T3_FIXTURE_DIR" "$
     mkdir -p "$d" || fail "no made-up home"
 done
 
+mkdir -p "$HOME/.config/himmel" || fail "no made-up settings folder"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || fail "no made-up signing value"
+
 fx="$tmp/fx"
 mkdir -p "$fx"
 (
