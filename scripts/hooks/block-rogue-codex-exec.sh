@@ -22,15 +22,19 @@ set -uo pipefail
 
 INPUT="$(cat 2>/dev/null || true)"
 
-_WG_RAW_CHOKEPOINT=1
-if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
-    # shellcheck source=../lib/workflow-guards.sh
-    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
-    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec; then
-        _WG_RAW_CHOKEPOINT=0
+_WG_RAW_CHOKEPOINT=
+_ask_chokepoint() {
+    [ -z "$_WG_RAW_CHOKEPOINT" ] || return 0
+    _WG_RAW_CHOKEPOINT=1
+    if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+        # shellcheck source=../lib/workflow-guards.sh
+        . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" </dev/null
+        if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_codex_exec </dev/null; then
+            _WG_RAW_CHOKEPOINT=0
+        fi
     fi
-fi
-[ "${CODEX_EXEC_RAW_OK:-0}" = "1" ] && _WG_RAW_CHOKEPOINT=0
+    [ "${CODEX_EXEC_RAW_OK:-0}" != "1" ] || _WG_RAW_CHOKEPOINT=0
+}
 INPUT_LC="$(printf '%s' "$INPUT" | tr '[:upper:]' '[:lower:]')"
 HAVE_TOKENS=1
 case "$INPUT_LC" in
@@ -47,6 +51,7 @@ _block() {
     exit 2
 }
 
+if ! [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] || ! command -v jq >/dev/null 2>&1; then _ask_chokepoint; fi
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-rogue-codex-exec.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     [ "$HAVE_TOKENS" = "1" ] || exit 0
@@ -56,6 +61,7 @@ fi
 
 CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)" || {
     [ "$HAVE_TOKENS" = "1" ] || exit 0
+    _ask_chokepoint
     echo "block-rogue-codex-exec: hook stdin unparseable while carrying codex+exec tokens - failing closed" >&2
     exit 2
 }
@@ -154,6 +160,7 @@ _has_unsafe_codex_flags() {
     return 1
 }
 _judge() {
+    _ask_chokepoint
     # shellcheck source=../lib/codex-unsafe-flags.sh
     if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" && command -v codex_unsafe_bypass_flag >/dev/null; }; then
         echo "block-rogue-codex-exec: cannot load lib/codex-unsafe-flags.sh - refusing raw 'codex exec' (fail closed)" >&2

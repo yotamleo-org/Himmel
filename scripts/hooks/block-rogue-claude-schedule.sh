@@ -46,12 +46,18 @@
 # re-enable. Or comment the hook in .claude/settings.json.
 set -euo pipefail
 
-if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
-    # shellcheck source=../lib/workflow-guards.sh
-    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
-    if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_claude_schedule; then exit 0; fi
-fi
+asked=0
+exit_if_switched_off() {
+    [ "$asked" = 0 ] || return 0
+    asked=1
+    if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+        # shellcheck source=../lib/workflow-guards.sh
+        . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+        if command -v workflow_guard_enabled >/dev/null 2>&1 && ! workflow_guard_enabled rogue_claude_schedule; then exit 0; fi
+    fi
+}
 
+if ! [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] || ! command -v jq >/dev/null 2>&1 || ! command -v tr >/dev/null 2>&1; then exit_if_switched_off; fi
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-rogue-claude-schedule.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-rogue-claude-schedule: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
@@ -105,6 +111,7 @@ launches_claude() {
 }
 
 if is_scheduler_create "$cmd_lc" && launches_claude "$cmd_lc"; then
+    exit_if_switched_off
     [ "${ROGUE_SCHEDULE_OK:-0}" = "1" ] && exit 0
     {
         echo "⛔ block-rogue-claude-schedule: refusing a raw scheduler-arm of claude."

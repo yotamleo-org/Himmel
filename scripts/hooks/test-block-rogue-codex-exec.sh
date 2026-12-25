@@ -380,6 +380,51 @@ RC=$?
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
 [ "$?" -eq 0 ] && pass "payload without a command field allowed" || fail "command-less payload blocked"
 
+mkdir -p "$SD/ask/scripts/hooks" "$SD/ask-nojq"
+cp "$HOOK" "$SD/ask/scripts/hooks/"
+cp -R "$SCRIPT_DIR/lib" "$SD/ask/scripts/hooks/lib"
+cp -R "$SCRIPT_DIR/../lib" "$SD/ask/scripts/lib"
+cat > "$SD/ask/scripts/lib/workflow-guards.sh" <<'EOF'
+workflow_guard_enabled() {
+  cat >/dev/null
+  echo "asked $1" >> "$ASKED"
+  [ "$ANSWER" != warn ] || echo "reminder" >&2
+  [ "$ANSWER" = on ]
+}
+EOF
+for t in bash cat tr; do ln -s "$(command -v "$t")" "$SD/ask-nojq/$t"; done
+export ASKED="$SD/asked"
+ask_case() {
+  local label="$1" answer="$2" want="$3" cmd="$4" rc=0 asked=0 text input
+  shift 4
+  input="$(jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')"
+  [ "$cmd" != DAMAGED ] || input='codex exec {'
+  rm -f "$ASKED"
+  printf '%s' "$input" | env ANSWER="$answer" "$@" bash "$SD/ask/scripts/hooks/block-rogue-codex-exec.sh" >/dev/null 2>"$ERR" || rc=$?
+  [ ! -e "$ASKED" ] || asked=$(grep -c . "$ASKED")
+  text=
+  if grep -q reminder "$ERR"; then text=" reminder"; fi
+  if grep -q "through the chokepoint" "$ERR"; then text="$text raw"; fi
+  if grep -q "trust-widening" "$ERR"; then text="$text flag"; fi
+  if grep -q "failing closed" "$ERR"; then text="$text closed"; fi
+  [ -n "$text" ] || [ ! -s "$ERR" ] || text=" other: $(cat "$ERR")"
+  [ "rc $rc, asked $asked,${text:- silent}" = "$want" ] && pass "$label" || fail "$label: rc $rc, asked $asked,${text:- silent}; want $want"
+}
+for answer in on off warn; do
+  ask_case "$answer: a harmless command is not asked about" "$answer" "rc 0, asked 0, silent" 'ls -la'
+  ask_case "$answer: quoted words are not asked about" "$answer" "rc 0, asked 0, silent" 'git commit -m "codex exec"'
+  ask_case "$answer: a benign script is not asked about" "$answer" "rc 0, asked 0, silent" "bash $SD/benign.sh"
+done
+ask_case "on: a raw run is asked about and refused" on "rc 2, asked 1, raw" 'codex exec hi'
+ask_case "off: a raw run is asked about and passes" off "rc 0, asked 1, silent" 'codex exec hi'
+ask_case "warn: a raw run passes with the reminder" warn "rc 0, asked 1, reminder" 'codex exec hi'
+ask_case "on: the bypass still passes a raw run" on "rc 0, asked 1, silent" 'codex exec hi' CODEX_EXEC_RAW_OK=1
+ask_case "warn: a widening flag is refused after the reminder" warn "rc 2, asked 1, reminder flag" 'codex exec --yolo hi'
+ask_case "off: the question leaves the list of scripts intact and comes once" off "rc 2, asked 1, flag" "bash $SD/safe.sh; bash $SD/safe.sh; bash $SD/yolo.sh"
+ask_case "warn: damaged input with both words is refused after the reminder" warn "rc 2, asked 1, reminder closed" DAMAGED
+ask_case "off: without jq both words are refused" off "rc 2, asked 1, closed" 'codex exec hi' PATH="$SD/ask-nojq"
+ask_case "off: without jq a harmless command passes" off "rc 0, asked 1, silent" 'ls -la' PATH="$SD/ask-nojq"
+
 echo
 if [ "$fails" -ne 0 ]; then
   echo "FAILED: $fails test(s)"; exit 1

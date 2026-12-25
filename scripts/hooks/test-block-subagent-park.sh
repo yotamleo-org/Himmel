@@ -139,6 +139,43 @@ NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
 RC_NOLIB=$(printf '%s' "$SUBAGENT_BG" | env HIMMEL_CONFIG_DIR="$TMP/none" "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-nolib" 2>"$TMP/err-nolib"; echo $?)
 assert_rc "missing workflow-guards.sh still denies subagent parking" 2 "$RC_NOLIB"
 
+echo "=== the switch is asked only when a call would be denied ==="
+cp -R "$SCRIPT_DIR/../lib" "$TMP/nolib/scripts/lib"
+cat > "$TMP/nolib/scripts/lib/workflow-guards.sh" <<'EOF'
+workflow_guard_enabled() {
+    echo "asked $1" >> "$ASKED"
+    [ "$ANSWER" != warn ] || echo "reminder" >&2
+    [ "$ANSWER" = on ]
+}
+EOF
+export ASKED="$TMP/asked"
+ask_case() {
+    local label="$1" answer="$2" want="$3" input="$4" rc=0 asked=0 text
+    shift 4
+    rm -f "$ASKED"
+    printf '%s' "$input" | env ANSWER="$answer" "$@" "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-ask" 2>"$TMP/err-ask" || rc=$?
+    [ ! -e "$ASKED" ] || asked=$(grep -c . "$ASKED")
+    text=silent
+    if grep -q reminder "$TMP/err-ask"; then text=reminder; fi
+    if grep -q "is DENIED here" "$TMP/err-ask" && grep -q '"permissionDecision":"deny"' "$TMP/out-ask"; then text=denial; fi
+    if grep -q "jq not on PATH" "$TMP/err-ask"; then text=no-jq; fi
+    [ "$text" != silent ] || [ ! -s "$TMP/err-ask" ] || text="other: $(cat "$TMP/err-ask")"
+    [ "$text" = denial ] || [ ! -s "$TMP/out-ask" ] || text="$text and stdout"
+    assert_rc "$label" "$want" "rc $rc, asked $asked, $text"
+}
+for answer in on off warn; do
+    ask_case "$answer: a main session is not asked about" "$answer" "rc 0, asked 0, silent" "$MAIN_BG"
+    ask_case "$answer: a foreground call is not asked about" "$answer" "rc 0, asked 0, silent" "$SUBAGENT_FG"
+    ask_case "$answer: damaged input is not asked about" "$answer" "rc 0, asked 0, silent" "not json"
+done
+for call in "$SUBAGENT_BG" "$SUBAGENT_MONITOR"; do
+    ask_case "on: parking is asked about and denied" on "rc 2, asked 1, denial" "$call"
+    ask_case "off: parking is asked about and passes" off "rc 0, asked 1, silent" "$call"
+    ask_case "warn: parking passes with the reminder" warn "rc 0, asked 1, reminder" "$call"
+done
+ask_case "on: without jq the call passes with the note" on "rc 0, asked 1, no-jq" "$SUBAGENT_BG" PATH="$STUB_PATH_NO_JQ"
+ask_case "off: without jq the call passes silently" off "rc 0, asked 1, silent" "$SUBAGENT_BG" PATH="$STUB_PATH_NO_JQ"
+
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"
 if [ "$fail" -eq 0 ]; then
