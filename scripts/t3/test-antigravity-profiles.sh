@@ -1230,7 +1230,8 @@ ln -s "$T/missing-token" "$CLI_TOK"
 fresh
 mk_bare_tok
 out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
-expect_eq "D6 a dangling CLI link is replaced by the bare login" "$(readlink "$CLI_TOK")" "$(bare_tok)"
+expect_eq "D6 a dangling CLI link is kept" "$(readlink "$CLI_TOK")" "$T/missing-token"
+expect_ok "D6 and it is named" grep -q "^LOGIN-KEPT $CLI_TOK (a link to nothing" <<<"$out"
 rm -rf "$HOME/.gemini"
 
 rm -rf "$HOME/.gemini"
