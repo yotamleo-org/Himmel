@@ -181,7 +181,7 @@ m_opus() {
   printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
   vsign "$1" "$f"
 }
-m_go() { PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"; }
+m_go() { (cd "$N_CO" && PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"); }
 m_lock() { [ -e "$M_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
 m_opus mmed m13877-med medium || exit 1
 m_sonnet mcore "$M_C" || exit 1
@@ -193,6 +193,7 @@ check "13877: no GO written for the guard head" "$(m_lock "$M_C")" "none"
 rc=0; out=$(m_go mplain "$M_P" 2>&1) || rc=$?
 check "13877: the same medium GO counts for a head without the guard file" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/mmed.log"
 m_opus mhigh m13877-high high || exit 1
 rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
 check "13877: an earlier high GO counts for the head with a guard file" "$rc" 0
