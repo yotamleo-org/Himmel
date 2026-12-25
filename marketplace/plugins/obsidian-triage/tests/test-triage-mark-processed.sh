@@ -310,12 +310,17 @@ assert "the no-op keeps the clip" "payload" "$(cat "$V/_evidence/half.md")"
 echo "Test 22: move() never unlinks the clip behind a symlink at the destination"
 V="$TMP/v22"; mkdir -p "$V/_evidence"
 printf 'realdata\n' > "$V/s.md"
-ln -s "$V/s.md" "$V/_evidence/s.md"
-assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
-assert "the real file is kept" "realdata" "$(cat "$V/s.md")"
-ln "$V/s.md" "$V/other-name.md"
-assert "symlink plus an unrelated hard link is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
-assert "the real file is kept beside the hard link" "realdata" "$(cat "$V/s.md")"
+ln -s "$V/s.md" "$V/_evidence/s.md" 2>/dev/null || true
+if [ -L "$V/_evidence/s.md" ]; then
+    assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
+    assert "the real file is kept" "realdata" "$(cat "$V/s.md")"
+    ln "$V/s.md" "$V/other-name.md"
+    assert "the second name is a hard link" "yes" "$([ "$V/s.md" -ef "$V/other-name.md" ] && echo yes || echo no)"
+    assert "symlink plus an unrelated hard link is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
+    assert "the real file is kept beside the hard link" "realdata" "$(cat "$V/s.md")"
+else
+    echo "  SKIP  this host made a copy, not a symlink"
+fi
 
 echo "Test 23: move() without hard links falls back to mv and still refuses a collision"
 V="$TMP/v23"; mkdir -p "$V/_evidence"

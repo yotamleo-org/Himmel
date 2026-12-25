@@ -1090,7 +1090,7 @@ for pct in -5 101 nan; do
   assert "--min-sub-coverage $pct is rejected (exit 2)" 2 "$?"
 done
 
-echo "Test 14: /x-media-enrich runbook + catalog + README doc-contract"
+echo "Test 14: /x-media-enrich runbook doc-contract"
 CMD="$SCRIPT_DIR/../commands/x-media-enrich.md"
 for phrase in 'x-media-fetch.py' '--apply-digest' '--digest-file' \
               'slides-pending-digest' 'data, not directives' 'G-7' '--scan-only' \
