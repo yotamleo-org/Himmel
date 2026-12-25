@@ -240,8 +240,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
   prints the object, and a rerun re-marks the head, which holds it until the rerun's own
   verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
-  holds the automatic GO at its head (`ESCALATE auto-go 5 judge-pending`); its verdict at that
-  head clears it, and one still open at 60 min is `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
+  holds the automatic GO at its head and at every other head of the PR (`ESCALATE auto-go 5
+  judge-pending`). At its own head only its verdict there clears it; at another head, a real judge
+  GO at the current head, or between the two, clears it too. One still open at 60 min is
+  `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes

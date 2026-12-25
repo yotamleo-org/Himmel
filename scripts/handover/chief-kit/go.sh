@@ -129,11 +129,11 @@
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
 #      every hop of its chain as `none` (a trust-path or judged-finding delta) or a hop is no clean merge of main; or any
-#      read error on that path, or an unresolvable verdict scope: a real judge must rule;
-#      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
-#      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
-#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
-#      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
+#      read error on that path, or an unresolvable verdict scope: a real judge must rule; also, with --repo, a --checkout <dir>
+#      that is not a readable git checkout (the NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
+#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head> names in a supersedes: line
+#      (go_head_nogo, read after ready-check), or a failed read of it; or an uncovered NO-GO at another head of the PR
+#      (go_earlier_nogo, read just before it), or a NO-GO at a commit missing from the checkout: fetch that commit and run again
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
 #      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
@@ -333,11 +333,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
         || ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F chief_worker >/dev/null 2>&1 \
+        || ! declare -F go_covering_go >/dev/null 2>&1 || ! declare -F go_head_go >/dev/null 2>&1 \
+        || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
         || ! declare -F go_mac >/dev/null 2>&1 || ! declare -F go_resolve_root >/dev/null 2>&1 \
         || ! declare -F go_trust_id_ok >/dev/null 2>&1 || ! declare -F go_trust_verdict >/dev/null 2>&1 \
         || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F go_fixred_file >/dev/null 2>&1 \
@@ -748,7 +750,7 @@ if [ "$FIX_SET" -eq 0 ]; then
         echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
         exit 10
     fi
-    if ! WHY=$(go_head_nogo "$ROOT/$HSCOPE/verdicts" "$PR" "$GITDIR" "$SHA" "$HSCOPE"); then
+    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
         echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
         exit 10
     fi

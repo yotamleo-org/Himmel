@@ -1105,7 +1105,7 @@ case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fa
 H14="$ROOT/h14/verdicts"
 hn14() {
     local o r=0
-    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources this suite's own go-gate.sh and go-head-nogo.sh
+    o=$(HOME="$PINHOME" bash -c '. "$1"; shift; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources the go-gate.sh under test
     printf '%s|%s' "$r" "$o"
 }
 k14() {
@@ -1198,6 +1198,205 @@ else got=$(jp15); [ "${got%%|*}" = 2 ] || fail "15 P5: a scope dir that cannot b
 chmod 700 "$S15"
 rm -rf "$S15"; pend15 qp 94 "$A12"; pend15 qp 93 "$B12"; pend15 qp 93 "$A12" ".93.$A12.qp.x1y2"
 got=$(jp15); [ "$got" = "0|" ] || fail "15 P6: another PR's marker, another head's and a dot-prefixed temp file are never read: $got"
+
+(
+T="$ROOT/s16"
+# shellcheck disable=SC2030  # this subshell keeps its own HOME, root and slug
+export HOME="$T/home" HANDOVER_DIR="$T/root" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset HIMMEL_BUCKET_DIR HIMMEL_CONSOLE_LEG
+mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$T/fx/scripts/ci" "$T/fx/docs"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
+A="$T/fx"
+g() { git -C "$A" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+g init -q
+printf '^scripts/ci/\n' > "$A/scripts/ci/ci-trust-paths.txt"; g add -A; g commit -qm base
+g update-ref refs/remotes/origin/main HEAD
+c() { printf '%s\n' "$1" >> "$A/docs/$1.md"; g add -A; g commit -qm "$1"; g rev-parse HEAD; }
+J=$(c j); X=$(c x); Z=$(c z); Y=$(c y); W=$(c w)
+g checkout -q -b side "$J"; O=$(c o)
+: > "$A/.git/cr-critic-scores.jsonl"
+MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
+# shellcheck source=/dev/null
+. "$GO_GATE_SRC"
+SC=$(go_verdict_scope "$A") || { echo "no scope"; exit 2; }
+S="$HANDOVER_DIR/$SC"; V="$S/verdicts"
+EP=1800000000; AT=2027-01-15T08:00:00Z; NOW=1800000060
+fresh() { rm -rf "$S"; mkdir -p "$S"; }
+mark() { mkdir -p "$S/judge-pending"; printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: /s/%s.json\n' "$1" "${3:-77}" "$2" "$AT" "$EP" "$1" > "$S/judge-pending/${3:-77}.$2.$1"; }
+v() {
+    local f="$V/$1/${8:-judge-$1}.md"; mkdir -p "$V/$1"
+    # shellcheck disable=SC2016  # literal backticks in the verdict line
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n' "$1" "${4:-2027-01-15T08:01:00Z}" "$2" "$3" "${6:-77}" "${7:+$7$'\n'}" > "$f"
+    # read-sink-ok: this helper just wrote the verdict under the test root
+    [ "${5:-}" = nosign ] || printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "${8:-judge-$1}" < "$f")" >> "$f"
+}
+noop() { v "$1" GO "$3" "" "" 77 $'delta: no-op\ndelta-judged: '"$2"$'\ndelta-class: none' "delta-noop-$3"; }
+row() {
+    local n="$1" w="$2" t="$3" o r=0; shift 3
+    o=$("$@" 2>&1) || r=$?
+    [ "$r" = "$w" ] && { [ "$t" = - ] || [[ $o == *"$t"* ]]; } || fail "16 $n: rc $r want $w: $o"
+}
+pend() { go_judge_pending_holds "$HANDOVER_DIR" "$SC" 77 "$A" "${1:-$Y}" "$A" "$NOW"; }
+nogo() { go_earlier_nogo "$HANDOVER_DIR" "$SC" 77 "$A" "${1:-$Y}" "$A"; }
+
+tv() { go_trust_verdict "$HANDOVER_DIR" "$1" "$2" "$A" 77 "" "$A"; }
+cv() { go_noop_carry "$V" "$1" 77 "$A" "$2" "$HANDOVER_DIR" "$A" ""; }
+fresh; v qj GO "$J"; row "C0a control: the real GO is valid" 0 "" tv qj "$J"
+fresh; v qj GO "$J"; noop qj "$J" "$Z"; row "C0b control: the carry is valid" 0 "" cv qj "$Z"; row "C0c control: the carried GO is valid" 0 "" tv qj "$Z"
+fresh; row "L0 no marker" 0 "" pend
+fresh; mark qx "$X"; row "L1 ancestor marker, no GO holds" 1 "$X qx" pend
+fresh; mark qx "$X"; v qg GO "$Z"; row "L2 real GO between covers" 0 "" pend
+fresh; mark qx "$X"; v qg GO "$Y"; row "L3 real GO at the head covers" 0 "" pend
+fresh; mark qx "$X"; v qg GO "$J"; row "L4 GO before the marker head does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qg GO "$X"; row "L5 another qid's GO at the marker head does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qg GO "$W"; row "L6 GO at a head after Y does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qg GO "$Z" "" nosign; row "L7 unsigned GO does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Z"; row "L8 no-op carry from before X does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Y"; row "L8b no-op carry at the head does not cover" 1 "$X qx" pend
+fresh; mark qx "$X"; v qx GO "$X"; row "L9 own GO answers" 0 "" pend
+fresh; mark qx "$X"; v qx NO-GO "$X"; row "L10 own NO-GO answers" 0 "" pend
+fresh; mark qo "$O"; row "L11 orphaned marker holds" 1 "$O qo" pend
+fresh; mark qo "$O"; v qg GO "$Y"; row "L12 orphan: GO at the head clears" 0 "" pend
+fresh; mark qo "$O"; v qg GO "$Z"; row "L13 orphan: GO between does not clear" 1 "$O qo" pend
+fresh; mark qm "$MISS"; row "L14 marker at a missing commit holds" 1 "$MISS qm" pend
+fresh; mark qx "$X" 78; row "L15 another PR's marker" 0 "" pend
+fresh; mark qx "$X"; NOW=1800090000; row "L16 a day-old marker still holds" 1 "$X qx" pend; NOW=1800000060
+fresh; mark qx "$X"; : > "$S/judge-pending/77.$Z.qb"; row "L17 malformed marker at another head" 2 "does not parse" pend
+fresh; v K NO-GO "$X"; row "N1 ancestor NO-GO, no GO refuses" 1 "verdict K holds a NO-GO for the earlier head ${X:0:8}" nogo
+fresh; v K NO-GO "$X"; v qg GO "$Z"; row "N2 GO between covers" 0 "" nogo
+fresh; v K NO-GO "$X"; v qg GO "$Y"; row "N3 GO at the head covers" 0 "" nogo
+fresh; v K NO-GO "$X"; v qg GO "$J"; row "N4 GO before X does not cover" 1 "verdict K" nogo
+fresh; v K NO-GO "$X"; v qg GO "$X"; row "N5 GO at X does not cover" 1 "verdict K" nogo
+fresh; v K NO-GO "$O"; row "N6 orphan NO-GO refuses" 1 "verdict K" nogo
+fresh; v K NO-GO "$O"; v qg GO "$Y"; row "N7 orphan NO-GO, GO at the head" 0 "" nogo
+fresh; v K NO-GO "$X"; v qg GO "$Z" "" nosign; row "N8 unsigned GO does not cover" 1 "verdict K" nogo
+fresh; v K NO-GO "$O"; v qg GO "$X"; noop qg "$X" "$Y"; row "N9 valid carry at the head passes" 0 "" nogo
+fresh; v K NO-GO "$X"; v qj GO "$J"; noop qj "$J" "$Y"; row "N10 carry over the NO-GO refuses" 1 "verdict K" nogo
+fresh; v K NO-GO "$X" "" "" 78; row "N11 another PR's NO-GO" 0 "" nogo
+fresh; v K MAYBE "$X"; row "N12 unparsed verdict" 2 - nogo
+fresh; v K NO-GO "$X"; row "B1 base: go_nogo_after ignores the ancestor NO-GO" 0 "" go_nogo_after "$V" 77 "$A" "$Y"
+fresh; mark qx "$X"; row "B2 base: go_judge_pending ignores the ancestor marker" 0 "" go_judge_pending "$S" 77 "$Y" "$NOW"
+vb() {
+    local f="$V/$1/branch-$1.md"; mkdir -p "$V/$1"
+    # shellcheck disable=SC2016  # literal backticks in the verdict line
+    printf '# VERDICT %s - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: feat/x\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+    # read-sink-ok: this helper just wrote the verdict under the test root
+    printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "branch-$1" < "$f")" >> "$f"
+}
+vq() {
+    local q="${2:-K}"; local f="$V/$q/judge-$q.md"; mkdir -p "$V/$q"
+    # shellcheck disable=SC2016  # literal backticks in the verdict line
+    printf '# VERDICT K - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 78\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\npr: 77\n' "$1" > "$f"
+    # read-sink-ok: this helper just wrote the verdict under the test root
+    printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$q" "judge-$q" < "$f")" >> "$f"
+}
+both() {
+    nogo && go_head_nogo "$V" 77 "$A" "$Y" "$SC"
+}
+badreal() { grep() { [ "$*" != "-qE ^(delta: no-op|bound-from: )" ] || return 2; command grep "$@"; }; "$@"; }
+pair() { go_nogo_pair "$HANDOVER_DIR" "$SC" 77 "$A" "$Y" "$A"; }
+badgrep() { grep() { [ "$*" != "-qxF -e pr: 77" ] || return 2; command grep "$@"; }; "$@"; }
+envd() { local -x "$1=$2"; shift 2; "$@"; }
+LATE=2027-01-15T09:00:00Z
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Z"; row "C2 control: the carry verifier accepts it with that grep failing" 0 "" badreal tv qj "$Z"
+row "L8c L8 with the grep that sets carries aside failing" 2 "cannot tell whether the GO of qj for head ${Z:0:8}" badreal pend
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Y"; row "C3 control: the same at the head" 0 "" badreal tv qj "$Y"
+row "L8d L8b with that grep failing" 2 "cannot tell whether the GO of qj for head ${Y:0:8}" badreal pend
+badown() { grep() { [ "$*" != "-qx delta: no-op" ] || return 2; command grep "$@"; }; "$@"; }
+fresh; mark qj "$X"; v qj GO "$J"; noop qj "$J" "$X"; row "C4 control: the carry in the marker's own qid is valid" 0 "" tv qj "$X"
+row "L8e a carry in the marker's own qid does not answer it, own matcher failing" 1 "$X qj" badown pend
+row "L8g the same with no failure" 1 "$X qj" pend
+fresh; mark qj "$Y"; v qj GO "$J"; noop qj "$J" "$Y"; row "L8f the same at the head" 1 "$Y qj" badown pend
+fresh; mark qj "$X"; v qj GO "$X"; row "L8h a real later verdict still answers it" 0 "" badown pend
+fresh; mark qx "$X"; v qg GO "$Z"; row "L2b a real GO between still covers with that grep failing" 0 "" badreal pend
+fresh; mark qx "$X"; v qg GO "$Y"; row "L3b a real GO at the head still covers with that grep failing" 0 "" badreal pend
+fresh; v qj GO "$J"; noop qj "$J" "$Y"; vb qj "$Y"; row "C1 control: trust accepts carry + branch GO" 0 "" tv qj "$Y"
+mark qx "$X"; row "L18 carry + branch-only GO at the head holds" 1 "$X qx" pend
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Z"; vb qj "$Z"; row "L19 carry + branch-only GO between holds" 1 "$X qx" pend
+fresh; mark qx "$X"; v qj GO "$J"; noop qj "$J" "$Y"; vb qj "$Y"; v qj GO "$Y" "" "" 77 "" real-qj; row "L20 plus a real PR GO at the head clears" 0 "" pend
+fresh; vq "$X"; row "N13 another PR's NO-GO quoting this PR" 0 "" nogo
+fresh; v K NO-GO "$X"; row "N23 the header matcher fails" 2 "cannot read the verdict" badgrep nogo
+fresh; vq "$Y"; row "N14 exact-head veto still reads a quoted record" 1 "NO-GO" both
+fresh; v qg GO "$Z"; v K NO-GO "$X" "$LATE"; row "N15 NO-GO at X written after the covering GO" 0 "" both
+fresh; v qg GO "$Y"; v K NO-GO "$O" "$LATE"; row "N16 orphan NO-GO written after the head GO" 0 "" both
+SD="$T/side"; sg() { git -C "$SD" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+git clone -q "$A" "$SD"; sg checkout -q "$J"; echo q > "$SD/q"; sg add q; sg commit -qm q; Q=$(sg rev-parse HEAD)
+fresh; v qg GO "$Y"; v K NO-GO "$Q"; row "N17 NO-GO at a missing commit, GO at the head" 2 "cannot tell whether" both
+g fetch -q "$SD" "$Q"; row "N18 same records after the fetch" 0 "" both
+printf '%s %s %s\n' "$Z" "$X" "$O" > "$T/graft"; mkdir -p "$T/noobj"
+fresh; mark qo "$O"; v qg GO "$Z"; row "E1 graft file cannot make an orphan covered" 1 "$O qo" envd GIT_GRAFT_FILE "$T/graft" pend
+fresh; mark qx "$X"; v qg GO "$Z"; row "E2 foreign object directory cannot uncover" 0 "" envd GIT_OBJECT_DIRECTORY "$T/noobj" pend
+row "E3 foreign GIT_DIR cannot uncover" 0 "" envd GIT_DIR "$T/noobj" pend
+fresh; v K NO-GO "$O"; v qg GO "$Z"; row "E4 graft file, NO-GO rule" 1 "verdict K" envd GIT_GRAFT_FILE "$T/graft" nogo
+fresh; mark qy "$Y"; row "L21 marker at the current head holds" 1 "$Y qy" pend
+fresh; mark qy "$Y"; v qg GO "$Y"; row "L22 another qid's GO at the head does not clear it" 1 "$Y qy" pend
+fresh; v K NO-GO "$MISS"; v qg GO "$Y"; row "N19 earlier rule alone, missing commit, GO at the head" 2 "cannot tell whether" nogo
+fresh; v K NO-GO "$W"; v qg GO "$Y"; row "N20 earlier rule alone, NO-GO after the head" 1 "after the judged head" nogo
+mkdir -p "$T/shim"; RG=$(command -v git)
+printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") [ ! -d "%s" ] || { cp -R "%s"/. "%s"/; rm -rf "%s"; } ;; esac\nexec "%s" "$@"\n' "$Y" "$X" "$T/land" "$T/land" "$V" "$T/land" "$RG" > "$T/shim/git"; chmod +x "$T/shim/git"
+landing() {
+    fresh; v zz NO-GO "$1"; mv "$V" "$T/land"; v K NO-GO "$X"; v qg GO "${5:-$Y}"
+    row "$2" "$3" "$4" envd PATH "$T/shim:$PATH" "${6:-both}"
+    [ ! -d "$T/land" ] || { fail "16 $2: the record never landed"; rm -rf "$T/land"; }
+}
+landing "$Y" "N21 NO-GO at the head lands between the two rules" 1 "at or after"
+landing "$MISS" "N22 NO-GO at a missing commit lands between the two rules" 2 "cannot tell whether"
+landing "$Z" "N24 NO-GO at the covering head lands during the earlier rule" 1 "verdict zz holds a NO-GO for the earlier head ${Z:0:8}" "$Z" pair
+landing "$Y" "N21b N21 through the pair" 1 "at or after" "$Y" pair
+fresh; v K NO-GO "$X"; v qg GO "$Z"; row "N25 a covered NO-GO passes the pair" 0 "" pair
+mkdir -p "$T/shim2"
+# shellcheck disable=SC2016  # the stub expands these itself
+printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") printf "%%b" "$SHIM_ADD" >> "%s/K/judge-K.md"; echo ran >> "%s/shim2.ran" ;; esac\nexec "%s" "$@"\n' "$Y" "$X" "$V" "$T" "$RG" > "$T/shim2/git"; chmod +x "$T/shim2/git"
+unsettled() {
+    fresh; v K NO-GO "$X"; v "$2" GO "$Z"; rm -f "$T/shim2.ran"
+    SHIM_ADD=$3 row "$1" 2 "kept changing" envd PATH "$T/shim2:$PATH" pair
+    [ -s "$T/shim2.ran" ] || fail "16 $1: the stub never added to K"
+}
+export SHIM_ADD
+unsettled "N26 records that never settle, K not last" qg 'more evidence\n'
+unsettled "N26b the same, K last" J 'more evidence\n'
+unsettled "N26c only newlines are added, K last" J '\n'
+fresh; v K NO-GO "$X"; v J GO "$Z"; row "N25b stable records, K last" 0 "" pair
+fresh; mark qb "$X"; v qb GO "$X" "" "" 77 "bound-from: branch-qb.md"
+row "L23 a bound branch GO does not answer the marker, read at X" 1 "$X qb" pend "$X"
+row "L23b the same read from Y" 1 "$X qb" pend
+latebad() { eval "real_$(declare -f go_trust_verdict)"; go_trust_verdict() { local r=0; real_go_trust_verdict "$@" || r=$?; [ "$r$3" != "0$LH" ] || [ ! -f "$T/late.md" ] || mv "$T/late.md" "$V/qj/late.md"; return "$r"; }; "$@"; }
+late() { LH=$2; fresh; mark qx "$X"; v qj GO "$2" "" "" 77 "provider: openai" late; mv "$V/qj/late.md" "$T/late.md"; v qj GO "$J"; noop qj "$J" "$2"; row "$1" 1 "$X qx" latebad pend; [ -f "$V/qj/late.md" ] || fail "16 $1: the record never landed"; row "$1c" 1 "$X qx" pend; }; badprov() { grep() { [ "$*" != "-q ^provider:" ] || return 2; command grep "$@"; }; "$@"; }; prov() { fresh; mark qx "$X"; v qj GO "$2" "" "" 77 "provider: openai" late; row "$1" 1 "$X qx" badprov pend; }; veto() { LH=$2; fresh; mark qx "$X"; v qj NO-GO "$2" "" "" 77 "" late; mv "$V/qj/late.md" "$T/late.md"; v qj GO "$2"; row "$1" 2 "the verdicts of qj changed while they were read" latebad pend; [ -f "$V/qj/late.md" ] || fail "16 $1: the record never landed"; }
+away() { eval "real_$(declare -f go_trust_verdict)"; go_trust_verdict() { local r=0; mv "$V/qj/late.md" "$T/late.md" 2>/dev/null; real_go_trust_verdict "$@" || r=$?; mv "$T/late.md" "$V/qj/late.md" 2>/dev/null; return "$r"; }; "$@"; }; gone() { fresh; mark qx "$X"; v qj GO "$2" "" "" 77 "provider: openai" late; v qj GO "$J"; noop qj "$J" "$2"; row "$1" 1 "$X qx" away pend; [ -f "$V/qj/late.md" ] || fail "16 $1: the record is not back"; }; landtwo() { eval "real_$(declare -f go_trust_verdict)"; go_trust_verdict() { local r=0; real_go_trust_verdict "$@" || r=$?; [ "$r$3" != "0$LH" ] || [ ! -f "$T/late.md" ] || { mv "$T/late.md" "$V/qj/late.md"; mv "$T/yes.md" "$V/qj/yes.md"; }; return "$r"; }; "$@"; }; both2() { LH=$2; fresh; mark qx "$X"; v qj GO "$2" "" "" 77 "" yes; mv "$V/qj/yes.md" "$T/yes.md"; v qj NO-GO "$2" "" "" 77 "" late; mv "$V/qj/late.md" "$T/late.md"; v qj GO "$J"; noop qj "$J" "$2"; row "$1" 1 "$X qx" landtwo pend; [ -f "$V/qj/yes.md" ] || fail "16 $1: the records never landed"; }; nine() { local p=$J h; local Y=$2; fresh; mark qx "$N8"; v K NO-GO "$N8"; v qj GO "$J" "" "" 77 "delta-scope: src/a.txt" old; v qj GO "$J"; for h in $NCH; do noop qj "$p" "$h"; p=$h; done; v qj GO "$N9" "" "" 77 "" own; row "$1" 0 "" pend; row "$1b" 0 "" pair; }; g checkout -q -b nine "$J"; NCH=""; for h in 1 2 3 4 5 6 7 8 9; do N8=${N9:-}; N9=$(c "n$h"); NCH="$NCH $N9"; done; N10=$(c n10)
+mixed() { fresh; mark qx "$X"; v K NO-GO "$X"; v qj GO "$J" "" "" 77 "delta-scope: src/a.txt" old; v qj GO "$J"; noop qj "$J" "$2"; v qj GO "$2"; row "$1" 0 "" pend; row "$1b" 0 "" pair; }; ruled() { fresh; v K NO-GO "$X" "" "" 77 "nogo-cause: authority"; v qg GO "$X" 2027-01-15T08:02:00Z "" 77 "supersedes: K/judge-K:$(go_record_sha256 < "$V/K/judge-K.md")"$'\n'"ruling: 900"; noop qg "$X" "$Y"; mkdir -p "$S/specs/decisions"; printf '{"id": 900, "status": "%s", "tickets": ["T-1"], "replaces": []}\n' "$3" > "$S/specs/decisions/rulings-in-force.jsonl"; printf '#!/bin/sh\necho "[T-1] t"\n' > "$T/gh"; chmod +x "$T/gh"; row "$1" "$2" "$4" envd GH "$T/gh" pair; }; badtmp() { mktemp() { [ "$*" != "-d -t go-copy.XXXXXX" ] || return 1; command mktemp "$@"; }; "$@" 2>/dev/null; }
+gone L25 "$Y"
+gone L25b "$Z"
+late L24 "$Y"
+late L24b "$Z"
+prov L26 "$Y"
+prov L26b "$Z"
+veto L27 "$Y"
+veto L27b "$Z"
+both2 L28 "$Y"
+both2 L28b "$Z"
+mixed N28 "$Y"
+mixed N28c "$Z"
+ruled N30 0 in-force ""
+ruled N30b 1 withdrawn "verdict K holds a NO-GO for the earlier head"
+fresh; mark qx "$X"; v qg GO "$Z"; row L29 2 "cannot set up a private copy" badtmp pend
+nine N29 "$N9"
+nine N29c "$N10"
+badscope() { grep() { [ "$*" != "-qE ^delta-(scope|from): " ] || return 2; command grep "$@"; }; "$@"; }
+for h in "$Z" "$Y"; do
+    n=N27; [ "$h" = "$Z" ] || n=N27b
+    fresh; v K NO-GO "$X"; v J GO "$h" "" "" 77 "delta-scope: src/a.txt"
+    row "$n a scope-only GO covers nothing, its grep failing" 1 "verdict K holds a NO-GO for the earlier head ${X:0:8}" badscope pair
+done
+fresh; v K NO-GO "$O"; v qg GO "$X" "" "" 77 "delta-from: $J"; noop qg "$X" "$Y"
+row "N27c a carry resting on a scope-only GO, its grep failing" 1 "verdict K holds a NO-GO for the earlier head ${O:0:8}" badscope pair
+fresh; v K NO-GO "$X"; v J GO "$Z"; v J GO "$J" "" "" 77 "delta-scope: src/a.txt" old
+row "N27d a scope record at another head leaves the real GO alone" 0 "" pair
+printf '%s\n' "$X" > "$T/graft2"
+fresh; v K NO-GO "$X"; v qj GO "$J"; noop qj "$J" "$Y"; row "E5 N10 under a graft file that cuts X from J" 1 "verdict K" envd GIT_GRAFT_FILE "$T/graft2" nogo
+fresh; v K NO-GO "$O"; v qg GO "$X"; noop qg "$X" "$Y"; vq "$Z" K2; row "N9b quoted NO-GO between carry root and head voids the carry" 1 "verdict K " nogo
+v qr GO "$Y"; row "N9c N9b plus a real GO at the head" 0 "" nogo
+exit "$FAIL"
+) || FAIL=1
 
 CTH="$ROOT/ct-home"; mkdir -p "$CTH/.config/himmel" "$ROOT/ct-root/.locks/go"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$CTH/.config/himmel/go-hmac.key"
@@ -1384,6 +1583,7 @@ if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then printf '0 false null\n'; e
 exit 1
 GHEOF
 chmod +x "$D/bin/t3" "$D/bin/gh"
+# shellcheck disable=SC2031  # set here on purpose; section 16 changed only its own copy
 export HOME="$D/home" HANDOVER_DIR="$D/handover" HIMMELCTL_CACHE_DIR="$D/cache" HIMMEL_TMP_ROOT="$D/disktmp" \
     HIMMEL_ROUTE_LEDGER="$D/route-ledger.jsonl" USER_SLUG=tuser T3_SEND_BIN="$D/bin/t3" T3_FIXTURE_DIR="$D/t3" PATH="$D/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_OPEN_FAMILIES HIMMEL_TEST_FIXTURE HIMMEL_BANK_STATUS_FILE GO_DELTA_DEPTH
@@ -1797,12 +1997,12 @@ ng_reset() { rm -r "$LN_G"; mkdir -p "$LN_G/.locks/go"; ng_go 7 "$NH"; }
 FOREIGN=2222222222222222222222222222222222222222
 ng_run() {
     local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}" head="${NG_HEAD:-$NH}"
-    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
+    rc=0; out=$(cd "${NG_CWD:-$ROOT}" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
 }
 allowed() { ng_run; { [ "$rc" -eq 0 ] && [ -z "$out" ]; } || fail "$1 (rc=$rc): $out"; }
 refused() { ng_run; case "$rc:$out" in "2:"*"$2"*) ;; *) fail "$1 (rc=$rc): $out" ;; esac; }
 T1=2026-01-01T00:00:00Z; T2=2026-01-02T00:00:00Z
-NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE=''
+NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE='' NG_CWD=''
 
 ng_reset
 allowed "10b: a GO with no verdicts was not allowed with empty stdout"
@@ -1822,10 +2022,23 @@ allowed "10c: a NO-GO a newer signed GO names still refused"
 
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
-allowed "10d: a NO-GO at an older ancestor head refused (merge-on-green allows it)"
+refused "10d: an uncovered NO-GO at an earlier head did not refuse and name the verdict" "verdict K holds a NO-GO for the earlier head"
+ng_rec "$HSCOPE" K2 GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+allowed "10d: a later signed judge GO did not cover the earlier NO-GO"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
+ng_rec "$HSCOPE" K2 GO "$NEWER" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+refused "10d: a judge GO past the merged head covered the earlier NO-GO" "for the earlier head"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
+refused "10d: a NO-GO at a commit missing from the checkout did not refuse" "cannot tell whether the NO-GO of K"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
+mkdir "$LN_G/$HSCOPE/verdicts/K/judge-bad.md"
+refused "10d: an unreadable record beside an earlier NO-GO did not refuse" "cannot"
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NEWER" 7 "$T1" "nogo-cause: defect"
-refused "10d: a NO-GO at a descendant head did not refuse" "at or after"
+refused "10d: a NO-GO at a descendant head did not refuse" "after the judged head"
 
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NH" 8 "$T1" "nogo-cause: defect"
@@ -1896,6 +2109,21 @@ allowed "10g: himmel's NO-GO refused an adopted repository's merge"
 ng_rec u/acme--widget A NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
 refused "10g: an adopted repository's own NO-GO did not refuse" "verdict A holds a NO-GO"
 NG_NWO=''; NG_HEAD=''
+
+LN_A="$ROOT/ng-adopted"
+agit() { git -C "$LN_A" -c user.name=t -c user.email=t@t "$@"; }
+git init -q "$LN_A"
+agit commit -q --allow-empty -m a1; AX=$(agit rev-parse HEAD)
+agit commit -q --allow-empty -m a2; AY=$(agit rev-parse HEAD)
+ng_reset
+NG_NWO=acme/widget; NG_HEAD=$AY; NG_CWD=$LN_A; ng_go 7 "$AY" acme/widget
+ng_rec "$HSCOPE" K NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
+allowed "10p: himmel's earlier NO-GO refused an adopted repository's merge"
+ng_rec u/acme--widget A NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
+refused "10p: an adopted repository's own earlier NO-GO did not refuse" "verdict A holds a NO-GO for the earlier head"
+ng_rec u/acme--widget A2 GO "$AY" 7 "$T2" $'model: claude-opus-5-5\neffort: high\nrepo: acme/widget'
+allowed "10p: an adopted repository's own judge GO did not cover its earlier NO-GO"
+NG_NWO=''; NG_HEAD=''; NG_CWD=''
 
 ng_reset
 ngit remote set-url origin https://github.com/o/old-name.git
