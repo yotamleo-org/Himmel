@@ -14,7 +14,7 @@ Arguments are the repository, TTL in seconds (`0` forces refresh), and one or mo
 bash scripts/lib/gh-pr-snapshot.sh --files owner/repo 77 <head-sha>
 ```
 
-Prints the pull request's file list as JSON for exactly that head. It reads the head and changed-file count before and after the listing, and requires fewer than 3000 rows with as many unique names as the count. A failed read, a moved head, a changed count or a short list exits 1. It is never cached. `ready-check.sh` reads it once per run; with no head argument (`--only 7`) it reads the pull request's current head first.
+Prints the pull request's file list as JSON for exactly that head. It reads the head and changed-file count before the listing and the head again after it, and requires fewer than 3000 rows with as many unique names as that count. A failed read, a moved head or a short list exits 1. It is never cached. `ready-check.sh` reads it once per run; with no head argument (`--only 7`) it reads the pull request's current head first.
 
 ## Cache and freshness
 
