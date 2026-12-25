@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the AUR package's URL and source and the release check name the current upstream repo, and the static package check accepts the install hook's env-literal-ok comment while still refusing a non-echo statement.
-# not-shown: a real makepkg build or pacman install (needs an Arch host), a fetch from the live release, and the critic panel change in the same branch
+# verify: fix
 # mutate: scripts/lib/release-check.sh:37
+# not-shown: a real makepkg build or pacman install (needs an Arch host), a fetch from the live release, and the critic panel change in the same branch (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

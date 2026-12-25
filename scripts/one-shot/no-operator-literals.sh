@@ -14,7 +14,7 @@ scripts/handover/merge-on-green.sh
 '
 
 portable_files() {
-  awk '/^PORTABLE_FILES=\(/{on=1; next} on && /^\)/{exit} on{sub(/#.*/, ""); for (i = 1; i <= NF; i++) print $i}' "$1/scripts/adopt.sh"
+  awk '/^PORTABLE_FILES=\(/{on=1; next} on && /^\)/{exit} on{sub(/#.*/, ""); gsub(/["\047]/, ""); for (i = 1; i <= NF; i++) print $i}' "$1/scripts/adopt.sh"
 }
 
 is_residual() { case "$1" in *"
@@ -32,6 +32,7 @@ $(portable_files "$root")
   while IFS= read -r f; do
     n=$((n+1))
     [ -f "$root/$f" ] || continue
+    [ -r "$root/$f" ] || { echo "FAIL: $f cannot be read"; continue; }
     if grep -qi 'yotamleo-org' "$root/$f"; then
       is_residual "$residual" "$f" || echo "FAIL: $f names the operator's org slug"
     elif is_residual "$residual" "$f"; then

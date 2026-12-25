@@ -115,7 +115,8 @@ check_static() {
   n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
   [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
-  ! grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls" \
+  grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls"
+  [ "$?" = 1 ] \
     && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
 }
 
