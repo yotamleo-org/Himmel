@@ -6,7 +6,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ST="$HERE/slow_tests.py"
 CAD="$HERE/failure-review-cadence.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/slow-tests-test.XXXXXX")" || { echo "test-slow-tests: mktemp -d failed" >&2; exit 1; }
+TMP="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_mkdir slow-tests-test)" || { echo "test-slow-tests: no scratch dir" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME" "$TMP/disk"
 export HIMMEL_TMP_ROOT="$TMP/disk"
