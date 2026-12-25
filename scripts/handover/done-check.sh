@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# standalone-cli: chief — after a merge closed its ticket, say on the ticket what was shown to run; warns only
+# merge-on-green.sh starts it after a merge closed its ticket: it says on the ticket what was shown to run; warns only
 # usage: done-check.sh [--dry-run] <ticket-key> <pr-number>
 # Writes one comment per merge. Always exit 0 (2 on a usage error). Holds, closes and arms nothing.
 set -u
