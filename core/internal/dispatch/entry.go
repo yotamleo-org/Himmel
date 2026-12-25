@@ -15,9 +15,15 @@ import (
 	"himmel/core/internal/safefs"
 )
 
+// Ran is a check that was started; Fault says that it gave no answer.
+type Ran struct {
+	Name  string
+	Fault bool
+}
+
 type Entry struct {
 	Deny   bool
-	Ran    []string
+	Ran    []Ran
 	Stdout []byte
 	Stderr string
 }
@@ -47,7 +53,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	if len(members) > 1 {
+	if len(members) > 1 && r.call.Input["hook_event_name"] == "PreToolUse" {
 		r.unroll()
 	}
 	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
@@ -61,7 +67,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		}
 		out, err := r.runCheck(m, i == len(members)-1, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
-			e.Ran = append(e.Ran, m.base)
+			e.Ran = append(e.Ran, Ran{Name: m.base, Fault: err != nil})
 		}
 		switch {
 		case err != nil && out.Kind == chain.Timeout:
@@ -284,12 +290,16 @@ func (r *run) runCheck(m *member, last, chained bool) (chain.Result, error) {
 	if bound <= 0 {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
-	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
+	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound, chained)
 	if text := readinessRefusal(m.base, out); chained && text != "" {
 		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
 	}
 	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
 		return out, nil
+	}
+	if out.Held {
+		out.Kind = chain.Timeout
+		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())
 	}
 	if changed, ok := integrity.Unchanged(files); !ok {
 		return out, fmt.Errorf("%s: %s changed while the check ran", m.base, changed)

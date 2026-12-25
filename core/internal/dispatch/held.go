@@ -18,6 +18,7 @@ type answered struct {
 // is given out when the last check has ended.
 type held struct {
 	answers []answered
+	plain   string
 	stderr  strings.Builder
 }
 
@@ -33,10 +34,15 @@ func (h *held) add(base string, out chain.Result) {
 	h.stderr.WriteString(out.Stderr)
 }
 
-// addLone takes the output of an entry's only check. After these two events
-// plain text is context for the session.
+// addLone takes the output of an entry's only check: it stays on the check's
+// own channels. After these two events plain text is context for the session.
 func (h *held) addLone(event, base string, out chain.Result) {
-	if _, whole := jsvalue.ParseObject([]byte(out.Stdout)); !whole && chain.Trim(out.Stdout) != "" && (event == "SessionStart" || event == "UserPromptSubmit") {
+	_, whole := jsvalue.ParseObject([]byte(out.Stdout))
+	switch {
+	case whole:
+	case event != "SessionStart" && event != "UserPromptSubmit":
+		h.plain, out.Stdout = out.Stdout, ""
+	case chain.Trim(out.Stdout) != "":
 		specific, object := jsvalue.Object(), jsvalue.Object()
 		specific.Set("hookEventName", jsvalue.String(event))
 		specific.Set("additionalContext", jsvalue.String(strings.TrimSuffix(out.Stdout, "\n")))
@@ -49,7 +55,7 @@ func (h *held) addLone(event, base string, out chain.Result) {
 func (h *held) give() (stdout []byte, stderr string) {
 	switch len(h.answers) {
 	case 0:
-		return nil, h.stderr.String()
+		return []byte(h.plain), h.stderr.String()
 	case 1:
 		return []byte(h.answers[0].raw), h.stderr.String()
 	}

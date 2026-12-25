@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"himmel/core/internal/jsvalue"
 )
 
 type toolEntry struct {
@@ -222,20 +224,14 @@ func (h *Harness) Normalize(raw []byte, nativeEvent, event string) (Call, error)
 }
 
 func (c Call) withCommand(command string) (Call, error) {
-	var in map[string]any
-	if err := json.Unmarshal(c.Member, &in); err != nil {
-		return c, err
-	}
-	ti, ok := in["tool_input"].(map[string]any)
-	if !ok {
+	in, _ := jsvalue.ParseObject(c.Member)
+	input, _ := in.Get("tool_input")
+	if !input.IsObject() {
 		return c, errors.New("no tool_input")
 	}
-	ti["command"] = command
-	b, err := json.Marshal(in)
-	if err != nil {
-		return c, err
-	}
-	c.Member, c.Command = b, command
+	input.Set("command", jsvalue.String(command))
+	in.Set("tool_input", input)
+	c.Member, c.Command = []byte(in.String()), command
 	return c, nil
 }
 

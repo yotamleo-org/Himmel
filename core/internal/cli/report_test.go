@@ -224,7 +224,7 @@ func TestReportForm(t *testing.T) {
 		{"second of three is killed", pre, []string{check("quiet"), check("killed"), check("note")}, 44, nil, "", "killed.sh"},
 		{"second of three hangs", pre, []string{check("quiet"), check("slow", `,"timeout_s":1`), check("note")}, 44, nil, "", "slow.sh"},
 		{"second of three cannot start", pre, []string{check("quiet"), check("vanished"), check("note")}, 44, nil, "", "vanished.sh"},
-		{"a refusal wins over a fault", pre, []string{check("crash"), check("refuse")}, 42, []string{"ran crash.sh", "ran refuse.sh", "deny refuse.sh"}, "not this one", "not this one"},
+		{"a refusal wins over a fault", pre, []string{check("crash"), check("refuse")}, 42, []string{"fault crash.sh", "ran refuse.sh", "deny refuse.sh"}, "not this one", "not this one"},
 		{"file check", pre, []string{check("changed")}, 44, nil, "", "changed.sh"},
 		{"unknown check", pre, []string{check("quiet"), check("nobody")}, 44, nil, "", "nobody"},
 		{"another script than the index says", pre, []string{`{"guard":"quiet","script":"scripts/hooks/heard.sh"}`}, 44, nil, "", "quiet"},

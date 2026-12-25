@@ -24,6 +24,7 @@ type bothRow struct {
 	env    []string
 	denies bool
 	index  string
+	alone  bool
 }
 
 const (
@@ -95,6 +96,9 @@ func (tr *trial) today(row bothRow, seen string) (answer, error) {
 		return answer{}, err
 	}
 	args := []string{runner, "--chain"}
+	if row.alone {
+		args = args[:1]
+	}
 	for _, name := range row.names {
 		args = append(args, tr.script(name))
 	}
@@ -290,4 +294,126 @@ func TestReportSignalIsNoRefusalByTheReadinessCheck(t *testing.T) {
 	a := signalled(t, cmd, report, syscall.SIGTERM, func() bool { return len(lines(pids)) == 2 })
 	tr.want("the program is ended", a, 44)
 	gone(t, pids)
+}
+
+func TestBothRunnersAloneOnStdout(t *testing.T) {
+	scripts := allowing()
+	var rows []bothRow
+	for name := range scripts {
+		if name != "refuse" && name != "json" {
+			rows = append(rows, bothRow{label: name + " alone", event: "PostToolUse", names: []string{name}, alone: true})
+		}
+	}
+	bothRunners(t, scripts, rows)
+}
+
+// The check writes the call it was given to stderr, where it is compared.
+func TestBothRunnersGiveTheSameCall(t *testing.T) {
+	if _, err := exec.LookPath("shfmt"); err != nil {
+		t.Skip("today's runner needs shfmt")
+	}
+	call := func(more string) string {
+		return `{"session_id":"s1", "hook_event_name":"PreToolUse","z":1.0,"a":"\u003cb\u003e \u2028 \ud83d\ude00","10":0,"tool_name":"Bash",` + more + `}`
+	}
+	unrolled := map[string]string{
+		"and, append":  `for f in one two; do cat $f && grep -c x \"$f\" >>out; done`,
+		"in and out":   `ls > a; for f in one two; do grep \u0026 $f <$f 2>\u00261; done && echo '<é\u2028>'`,
+		"two loops":    `for f in a b; do cat $f; done; for g in c d; do head $g; done\n`,
+		"short of one": `for f in a; do echo \"\\\\$f\"; done`,
+	}
+	rows := []bothRow{
+		{label: "no loop", input: call(`"tool_input":{"command":"a && b >> c <d"}`)},
+		{label: "a loop that stays", input: call(`"tool_input":{"command":"for f in $(ls); do rm $f && b; done"}`)},
+		{label: "a loop and no event", input: `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"` + unrolled["and, append"] + `"}}`},
+		{label: "a tool of another harness", input: `{"tool_input":{"limit":1.50,"target_file":"/x <&> \u003c","offset":1},"b":2,"tool_name":"read_file","session_id":"s1","hook_event_name":"preToolUse","1":0}`},
+		{label: "a wrapped server's tool", input: `{"tool_name":"t3-code__task_status","session_id":"s1","tool_input":{"tool_name":"t3-code__task_status","tool_input":{"z":"&","a":1}},"hook_event_name":"PreToolUse"}`},
+	}
+	for name, command := range unrolled {
+		rows = append(rows, bothRow{label: name, input: call(`"tool_input":{"z":"&","command":"` + command + `","description":"a > b"},"last":[{"y":1,"x":2}]`)})
+	}
+	for i := range rows {
+		rows[i].names = []string{"shows", "quiet"}
+	}
+	bothRunners(t, map[string]string{"shows": "cat >&2\n", "quiet": "exit 0\n"}, rows)
+}
+
+func TestUnrolledCallIsWrittenAnew(t *testing.T) {
+	tr := newTrial(t, map[string]string{"shows": "cat >&2\n", "quiet": "exit 0\n"})
+	report := filepath.Join(t.TempDir(), "report")
+	cmd := tr.command("PreToolUse", tr.index("PreToolUse", check("shows"), check("quiet")), report)
+	cmd.Stdin = strings.NewReader(`{"session_id":"s1","tool_name":"Bash","hook_event_name":"PreToolUse","tool_input":{"command":"for f in one two; do cat $f && ls >>out; done"},"a":1}`)
+	a := tr.finish(cmd, report)
+	if want := `{"session_id":"s1","tool_name":"Bash","hook_event_name":"PreToolUse","tool_input":{"command":"cat one && >>out ls\ncat two && >>out ls\n"},"a":1}`; a.err != want {
+		t.Errorf("the check was given %s\nwant %s", a.err, want)
+	}
+}
+
+func alive(pid string) bool {
+	return exec.Command("kill", "-0", pid).Run() == nil
+}
+
+func TestBothRunnersLeaveAChild(t *testing.T) {
+	leaves := func(call string) string { return call + " &\necho $! >\"$SEEN.pid\"\n" }
+	tr := newTrial(t, map[string]string{
+		"apart":   leaves("sleep 30 >/dev/null 2>&1 </dev/null"),
+		"holds":   leaves("sleep 2"),
+		"hangs":   leaves("sleep 60"),
+		"refuses": leaves("sleep 60") + "echo no >&2\nexit 2\n",
+		"looks":   "kill -0 \"$(cat \"$SEEN.pid\")\" 2>/dev/null && echo alive >&2\nexit 0\n",
+		"quiet":   "exit 0\n",
+	})
+	dir := t.TempDir()
+	child := func(seen string) string {
+		if pid := lines(seen + ".pid"); len(pid) == 1 {
+			return pid[0]
+		}
+		t.Errorf("%s: no child", seen)
+		return ""
+	}
+	ended := func(label, seen string) {
+		t.Helper()
+		if pid := child(seen); pid != "" && alive(pid) {
+			t.Errorf("%s: the child is left", label)
+			_ = exec.Command("kill", "-9", pid).Run()
+		}
+	}
+	for _, c := range []struct {
+		name string
+		left bool
+	}{{"apart", true}, {"holds", false}} {
+		then, now := filepath.Join(dir, c.name+"-today"), filepath.Join(dir, c.name+"-program")
+		index := tr.index("PreToolUse", check(c.name), check("looks"))
+		want, err := tr.today(bothRow{names: []string{c.name, "looks"}, input: payload("PreToolUse")}, then)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := tr.run("PreToolUse", index, "SEEN="+now)
+		tr.want(c.name, got, 0, "ran "+c.name+".sh", "ran looks.sh", "allow")
+		if want.rc != 0 || got.err != want.err || (got.err == "alive\n") != c.left {
+			t.Errorf("%s: the next check sees %q, today %q", c.name, got.err, want.err)
+		}
+		for _, seen := range []string{then, now} {
+			pid := child(seen)
+			if alive(pid) != c.left {
+				t.Errorf("%s: the child is alive: %v", seen, !c.left)
+			}
+			_ = exec.Command("kill", "-9", pid).Run()
+		}
+	}
+	const limit = `,"timeout_ms":2000`
+	for _, c := range []struct {
+		label  string
+		names  []string
+		rc     int
+		report []string
+	}{
+		{"held in the middle", []string{"hangs", "quiet"}, 44, nil},
+		{"held by the last check", []string{"quiet", "hangs"}, 0, []string{"ran quiet.sh", "ran hangs.sh", "allow"}},
+		{"held by a refusal", []string{"refuses", "quiet"}, ExitDeny, []string{"ran refuses.sh", "deny refuses.sh"}},
+	} {
+		seen := filepath.Join(dir, strings.ReplaceAll(c.label, " ", "-"))
+		got := tr.run("PreToolUse", tr.index("PreToolUse", check(c.names[0], limit), check(c.names[1], limit)), "SEEN="+seen)
+		tr.want(c.label, got, c.rc, c.report...)
+		ended(c.label, seen)
+	}
 }

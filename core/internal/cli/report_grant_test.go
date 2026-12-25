@@ -41,7 +41,7 @@ func TestReportFaultAndTheGrant(t *testing.T) {
 		{"no fault", []string{"quiet", grantCheck}, "", 0, []string{"ran quiet.sh", "ran approval-grant-check.sh", "allow"}, false},
 		{"a crash before it", []string{"crash", grantCheck}, "", 44, nil, true},
 		{"a changed check before it", []string{"changed", "quiet", grantCheck}, "", 44, nil, true},
-		{"a crash before it and a refusal after it", []string{"crash", grantCheck, "refuse"}, "", 42, []string{"ran crash.sh", "ran refuse.sh", "deny refuse.sh"}, true},
+		{"a crash before it and a refusal after it", []string{"crash", grantCheck, "refuse"}, "", 42, []string{"fault crash.sh", "ran refuse.sh", "deny refuse.sh"}, true},
 		{"a crash after it", []string{"quiet", grantCheck, "crash"}, "", 44, nil, false},
 		{"a refusal after it", []string{grantCheck, "refuse"}, "", 42, []string{"ran approval-grant-check.sh", "ran refuse.sh", "deny refuse.sh"}, false},
 		{"it is killed", []string{"quiet", grantCheck}, "kill", 44, nil, false},

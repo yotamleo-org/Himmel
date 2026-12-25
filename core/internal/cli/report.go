@@ -97,11 +97,15 @@ func clearReport(path string) error {
 
 func writeReport(path string, e dispatch.Entry) {
 	var b strings.Builder
-	for _, name := range e.Ran {
-		b.WriteString("ran " + name + "\n")
+	for _, check := range e.Ran {
+		word := "ran "
+		if check.Fault {
+			word = "fault "
+		}
+		b.WriteString(word + check.Name + "\n")
 	}
 	if e.Deny {
-		b.WriteString("deny " + e.Ran[len(e.Ran)-1] + "\n")
+		b.WriteString("deny " + e.Ran[len(e.Ran)-1].Name + "\n")
 	} else {
 		b.WriteString("allow\n")
 	}

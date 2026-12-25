@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"himmel/core/internal/jsvalue"
 )
 
 //go:embed harness-tool-map.json
@@ -57,13 +59,15 @@ func (h *Harness) translate(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("harness tool table: %w", err)
 	}
 	input, isObject := in["tool_input"].(map[string]any)
+	call, _ := jsvalue.ParseObject(raw)
+	callInput, _ := call.Get("tool_input")
 	if tool, foreign := m.Tools[name]; foreign {
 		if !postTool {
 			if why := tool.refusal(in, input, isObject); why != nil {
 				return nil, fmt.Errorf("%s: %w; refusing the tool call", name, why)
 			}
 		}
-		in["tool_name"] = tool.Claude
+		call.Set("tool_name", jsvalue.String(tool.Claude))
 		for from, to := range tool.Keys {
 			value, has := input[from]
 			if !has {
@@ -72,24 +76,28 @@ func (h *Harness) translate(raw []byte) ([]byte, error) {
 			if other, clash := input[to]; !clash {
 				delete(input, from)
 				input[to] = value
+				callInput.Rename(from, to)
 			} else if !reflect.DeepEqual(value, other) {
 				return nil, fmt.Errorf("%s names two different paths under a native key and its Claude key; refusing the tool call", name)
 			}
+		}
+		if isObject {
+			call.Set("tool_input", callInput)
 		}
 	} else {
 		server, tool, found := strings.Cut(name, "__")
 		if !found || tool == "" || !slices.Contains(m.MCPServers, server) {
 			return raw, nil
 		}
-		if inner, wrapped := input["tool_input"].(map[string]any); wrapped && input["tool_name"] == name {
-			in["tool_input"] = inner
+		if inner, _ := callInput.Get("tool_input"); inner.IsObject() && input["tool_name"] == name {
+			call.Set("tool_input", inner)
 		}
-		in["tool_name"] = "mcp__" + name
+		call.Set("tool_name", jsvalue.String("mcp__"+name))
 	}
 	if event, isString := in["hook_event_name"].(string); isString && m.Events[event] != "" {
-		in["hook_event_name"] = m.Events[event]
+		call.Set("hook_event_name", jsvalue.String(m.Events[event]))
 	}
-	return json.Marshal(in)
+	return []byte(call.String()), nil
 }
 
 func (t foreignTool) refusal(payload, input map[string]any, isObject bool) error {

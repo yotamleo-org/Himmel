@@ -17,7 +17,10 @@ const (
 	lastBeat = 200 * time.Millisecond
 )
 
-func RunEntry(bash, script string, input []byte, env []string, bound time.Duration) Result {
+// RunEntry runs one check of an entry. With waits a child that holds the
+// check's output open is waited for, and ended when the time is over; any
+// other child that is left behind runs on.
+func RunEntry(bash, script string, input []byte, env []string, bound time.Duration, waits bool) Result {
 	start := time.Now()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
@@ -65,7 +68,7 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	}()
 
 	var state *os.ProcessState
-	stopped, killErr := "", ""
+	stopped, killErr, held := "", "", false
 	select {
 	case state = <-ended:
 	case <-timer.C:
@@ -88,14 +91,19 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 			case <-written:
 			case <-time.After(endedText):
 			}
-		case <-time.After(max(lastText, min(waitDelay, bound-time.Since(start)))):
+		case <-out.overflow:
+		case <-time.After(outputTime(bound-time.Since(start), waits)):
+			held = waits
+		}
+		if held {
+			killErr = killGroup(pid)
 		}
 	}
 	for _, pipe := range []io.Closer{stdin, stdout, stderr} {
 		_ = pipe.Close()
 	}
 
-	r := Result{Status: -1}
+	r := Result{Status: -1, Held: held}
 	var over bool
 	r.Stdout, r.Stderr, over = out.read()
 	r.Elapsed = time.Since(start)
@@ -125,4 +133,11 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	}
 	r.Kind, r.Reason = Timeout, stopped+killErr
 	return r
+}
+
+func outputTime(left time.Duration, waits bool) time.Duration {
+	if !waits {
+		left = min(waitDelay, left)
+	}
+	return max(lastText, left)
 }

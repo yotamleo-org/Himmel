@@ -45,11 +45,11 @@ func TestReportFaultAtEachPosition(t *testing.T) {
 	}
 	chain := func(at int, bad string, refuses bool) (names, ran []string) {
 		for i := range size {
-			name := fmt.Sprintf("quiet%d", i)
+			name, word := fmt.Sprintf("quiet%d", i), "ran "
 			if i == at {
-				name = bad
+				name, word = bad, "fault "
 			}
-			names, ran = append(names, name), append(ran, "ran "+name+".sh")
+			names, ran = append(names, name), append(ran, word+name+".sh")
 		}
 		if refuses {
 			names, ran = append(names, "refuse"), append(ran, "ran refuse.sh", "deny refuse.sh")
