@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
 # mutate: scripts/t3/thread-list.sh::OWNERS="$OWNERS${owner%% *} "
-# tools: jq
 # evidence: the thread list, over a made-up /proc (https://man7.org) and T3 userdata folder, names on stderr the process id of a running T3 server that has no provider registry record, keeps its JSON on stdout, and prints no line when the server has a record
 # not-shown: a station's live T3 Code server (https://github.com/pingdotgg/t3code) and its note, the files here being made up, and macOS, where the process half of the list is empty
 set -u
