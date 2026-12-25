@@ -334,11 +334,9 @@ for program in present absent; do
     check "program $program: one line names the code" "$(grep -c 'ended with code 1' "$tmp/err")" "1"
     check "program $program: the code is recorded" "$(grep -c ' entry=group-a event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
     ends PreToolUse 'kill -9 $$'
-    check "program $program, today's chain killed: the command is refused" "$rc" "2"
+    check "program $program, today's command ended by a signal: refused, and the line names it" "$rc $(grep -c 'signal 9 (KILL)' "$tmp/err")" "2 1"
     ends PreToolUse 'echo allow-answer; no-such-program-13011'
-    check "program $program, today's chain cannot start: the command is refused" "$rc" "2"
-    check "program $program, refused: nothing on stdout" "$out" ""
-    check "program $program, refused: the line says what to restore" "$(grep -c 'restore the missing hook script' "$tmp/err")" "1"
+    check "program $program, today's command ends with 127: not refused, line and record, no answer" "$rc [$out] $(grep -c 'ended with code 127' "$tmp/err") $(grep -c ' status=127$' "$TODAY_LOG" 2>/dev/null)" "0 [] 1 1"
     ends PreToolUse 'cat; exit 2'
     check "program $program, today's chain ends with 2: its stdout and its call pass" "$out $rc" "$PAYLOAD 2"
     ends PreToolUse 'exit 0'

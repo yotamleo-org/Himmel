@@ -63,8 +63,10 @@ today_ends() {
     pinned || exit "$code"
     case "$code" in 0|2) printf '%s' "$out"; exit "$code" ;; esac
     printf '%s' "$out" >&2
-    if [ "$code" -ge 126 ]; then
-        printf 'himmel phase entry: today'\''s command did not run to its end (code %s), the call is refused. From your own terminal, check git status of this checkout and restore the missing hook script\n' "$code" >&2
+    if [ "$code" -gt 128 ]; then
+        local signal
+        signal=$(kill -l "$code" 2>/dev/null) || signal=unknown
+        printf 'himmel phase entry: today'\''s command was ended by signal %s (%s), the call is refused. Run it again; if it is refused again, restart the session\n' "$((code - 128))" "$signal" >&2
         exit 2
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
