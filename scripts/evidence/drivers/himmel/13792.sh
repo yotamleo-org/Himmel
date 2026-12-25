@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: statusline.sh checks on/off without forking tr, statusline-rollup.sh counts done/total in one awk pass, worker-burn.sh splits summary via one read and searches newest transcripts first with a non-python3 fallback, and breadcrumb.sh skips git/Jira lookups on FRESH.
 # not-shown: 300-file live transcript corpus benchmark and macOS bash 3.2 run (covered on Mac)
-# mutate: scripts/handover/breadcrumb.sh::if [ "$status" = "FRESH" ] || [ "$no_jira" -eq 1 ]; then
+# mutate: scripts/where-are-we/statusline.sh::0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
 set -u
 
 SL="$PWD/scripts/where-are-we/statusline.sh"
@@ -18,7 +18,6 @@ mkdir -p "$HOME" "$w/spy"
 
 bad=""
 check() { echo "   $1: $3"; [ "$2" = "$3" ] || bad="$bad $1"; }
-count_lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d '[:space:]'; else echo 0; fi; }
 
 REAL_TR="$(command -v tr)"
 REAL_CUT="$(command -v cut)"
@@ -35,7 +34,8 @@ sl_off="$(PATH="$w/spy:$PATH" HIMMEL_STATUSLINE_BASE="$w/base.sh" HIMMEL_STATUSL
 sl_on="$(PATH="$w/spy:$PATH" HIMMEL_STATUSLINE_BASE="$w/base.sh" HIMMEL_STATUSLINE_SEGMENT="$w/seg.sh" HIMMEL_WHERE_ARE_WE="1" bash "$SL" </dev/null 2>/dev/null)"
 check statusline-off BASE "$sl_off"
 check statusline-on "$(printf 'BASE\nSEG')" "$sl_on"
-check statusline-tr-hits 0 "$(count_lines "$w/tr.hits")"
+if [ -s "$w/tr.hits" ]; then sl_tr=yes; else sl_tr=no; fi
+check statusline-tr-hits no "$sl_tr"
 
 echo "== 2. statusline-rollup.sh counts done/total in one awk without forking tr"
 cat > "$w/jira.sh" <<'EOF'
@@ -48,7 +48,8 @@ rm -f "$w/tr.hits"
 PATH="$w/spy:$PATH" bash "$RO" --key ACME-11 --out "$w/roll.json" --jira-cmd "bash $w/jira.sh" >/dev/null 2>&1
 check rollup-done 1 "$(jq -r '.done' "$w/roll.json" 2>/dev/null)"
 check rollup-total 2 "$(jq -r '.total' "$w/roll.json" 2>/dev/null)"
-check rollup-tr-hits 0 "$(count_lines "$w/tr.hits")"
+if [ -s "$w/tr.hits" ]; then ro_tr=yes; else ro_tr=no; fi
+check rollup-tr-hits no "$ro_tr"
 
 echo "== 3. worker-burn.sh splits without cut and picks newest-mtime transcript"
 mkdir -p "$w/proj/a"
@@ -62,7 +63,8 @@ check burn-rc 0 "$wb_rc"
 burn_newest=no
 case "$wb_out" in *older-name.jsonl*calls=1*) burn_newest=yes ;; esac
 check burn-newest yes "$burn_newest"
-check burn-cut-hits 0 "$(count_lines "$w/cut.hits")"
+if [ -s "$w/cut.hits" ]; then wb_cut=yes; else wb_cut=no; fi
+check burn-cut-hits no "$wb_cut"
 
 echo "== 4. breadcrumb.sh skips Jira lookup on FRESH and runs it on DEGRADED"
 r="$w/repo"
