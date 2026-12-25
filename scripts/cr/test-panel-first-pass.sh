@@ -2065,7 +2065,8 @@ if (mode === 'hang') {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 CRSTUB
-CR_STUB_LOG="$tmp/cr-stub.log"; CR_STUB_PIDS="$tmp/cr-stub.pids"
+CR_STUB_LOG="$tmp/cr-stub.log"
+CR_STUB_PIDS="$tmp/cr-stub.pids"
 export CR_STUB_LOG CR_STUB_PIDS
 unset FAKE_SLEEP HIMMEL_CR_CODERABBIT_DEADLINE_SECS
 cr_run() {
