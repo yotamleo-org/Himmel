@@ -76,5 +76,21 @@ echo "-- new worktree: exit $rc, btrfs made $(while IFS= read -r l; do printf '%
 grep -qx "$work/repo/.claude/worktrees/feat+row" "$work/btlog" || bad="$bad worktree-not-a-tree"
 [ -e "$work/repo/.claude/worktrees/feat+row/.git" ] || bad="$bad worktree-not-checked-out"
 
+mkdir -p "$work/home/himmel_tmp" "$work/home/station" || fail "no station folders"
+printf '%s\n' '#!/bin/sh' 'echo "u:x:1000:1000::$FAKE_HOME:/bin/sh"' > "$work/bin/getent" || fail "no getent stand-in"
+chmod +x "$work/bin/getent" || fail "no getent stand-in"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" FAKE_HOME="$work/home" HIMMEL_TMP_ROOT="$work/home/himmel_tmp" bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    run=$(himmel_tmp_mkdir run) || exit 9
+    own_tree_create "$2/himmel_tmp/session.t3-row" || exit 9
+    for d in "$run" "$2/himmel_tmp/session.t3-row" "$2/station"; do
+        rc=0
+        HIMMEL_TEST_FIXTURE=1 HIMMEL_REAL_STATE_ASSUME_STATION=1 TMPDIR="$run" bash "$1/lib/test-run-guard" check --quiet row "$d/state" || rc=$?
+        printf "%s:%s " "${d##*/}" "$rc"
+    done' _ "$src" "$work/home" 2>&1) || bad="$bad guard-setup"
+echo "-- test-run-guard on the two trees and on a folder outside them: $out"
+case "$out" in run.??????":0 session.t3-row:0 station:77 ") ;; *) bad="$bad guard" ;; esac
+
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
