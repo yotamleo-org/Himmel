@@ -2312,34 +2312,78 @@ def _free_name(clip: Path) -> Path:
     return Path(name)
 
 
-def _replace_keeping(clip: Path, expect: bytes, new_text: str) -> None:
-    """Write `new_text` over `clip` only if it still holds `expect`. A save that
-    lands at any moment stays, in the note or in a .kept file beside it."""
-    staged, aside = _free_name(clip), _free_name(clip)
+def _place(src: Path, dst: Path) -> None:
+    """Give `dst` the content of `src` without ever writing over a file."""
     try:
+        os.link(src, dst)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    data, mode = src.read_bytes(), stat.S_IMODE(src.stat().st_mode)
+    _create(dst, data)
+    os.chmod(dst, mode)
+
+
+def _create(dst: Path, data: bytes) -> None:
+    out = open(dst, "xb")
+    try:
+        with out:
+            out.write(data)
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
+
+
+def _put_by(aside: Path, keep: Path) -> Path:
+    """Move the replaced file out of the vault; it is never deleted, so a save
+    that still arrives through an open handle stays in it."""
+    try:
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(aside, keep)
+    except OSError:
+        return aside
+    return keep
+
+
+def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Path:
+    """Write `new_text` over `clip` only if it still holds `expect`. Returns
+    where the replaced file went."""
+    staged, aside = _free_name(clip), None
+    try:
+        aside = _free_name(clip)
         _atomic_write(staged, new_text)
         os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
         os.replace(clip, aside)
     except BaseException:
-        aside.unlink(missing_ok=True)
+        if aside is not None and clip.exists():
+            aside.unlink(missing_ok=True)
         staged.unlink(missing_ok=True)
         raise
-    taken = aside.read_bytes()
     try:
-        os.link(staged, clip) if taken == expect else os.link(aside, clip)
+        taken = aside.read_bytes()
+        _place(staged if taken == expect else aside, clip)
     except FileExistsError:
-        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {aside.name}")
-    except OSError:
-        os.replace(aside, clip)
+        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+    except BaseException:
+        try:
+            _place(aside, clip)
+            if clip.samefile(aside):
+                aside.unlink()
+        except OSError:
+            print(f"the note is kept in {aside}", file=sys.stderr)
         raise
     finally:
         staged.unlink(missing_ok=True)
     if taken != expect:
-        aside.unlink()
+        if clip.samefile(aside):
+            aside.unlink()
         raise ClipChanged("the clip changed since it was read")
-    if aside.read_bytes() != expect:
-        raise ClipKept(f"an editor saved during the write; that text is kept in {aside.name}")
-    aside.unlink()
+    held = _put_by(aside, keep)
+    if held.read_bytes() != expect:
+        raise ClipKept(f"an editor saved during the write; that text is kept in {held}")
+    return held
 
 
 def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
@@ -2396,7 +2440,9 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
                 _atomic_write(backup, text)
                 notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8"))})
                 _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
-                _replace_keeping(clip, data, new_text)
+                held = _replace_keeping(clip, data, new_text, run_dir / "replaced" / rel)
+                if held.parent == clip.parent:
+                    print(f"NOTE {rel} -- the replaced file stays beside the note as {held.name}")
         except ClipKept as e:
             print(f"FAIL {rel} -- {e}", file=sys.stderr)
             failed += 1
@@ -2430,6 +2476,9 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         return 2
     restored = left = 0
     clippings = (vault / "Clippings").resolve()
+    if Path(manifest.get("folder") or "").resolve() != clippings:
+        print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
+        return 2
     for note in manifest["notes"]:
         clip = clippings / note["path"]
         if clip.suffix != ".md" or clip.is_symlink() or not clip.resolve().is_relative_to(clippings):
@@ -2438,6 +2487,15 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
             continue
         try:
             original = (run_dir / "files" / note["path"]).read_bytes()
+            if not clip.exists() and _sha(original) == note["before"]:
+                if dry_run:
+                    print(f"WOULD BACK {note['path']} (missing)")
+                    continue
+                clip.parent.mkdir(parents=True, exist_ok=True)
+                _create(clip, original)
+                restored += 1
+                print(f"BACK {note['path']} (it was missing)")
+                continue
             current = clip.read_bytes()
             if current == original:
                 continue
@@ -2449,7 +2507,8 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                 print(f"WOULD BACK {note['path']}")
                 continue
             with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                _replace_keeping(clip, current, original.decode("utf-8"))
+                _replace_keeping(clip, current, original.decode("utf-8"),
+                                 run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1

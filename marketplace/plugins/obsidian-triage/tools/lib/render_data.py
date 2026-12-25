@@ -14,6 +14,7 @@ _PAGE_MARKS = ({"props", "page", "query"}, {"props", "buildId"})
 _ELEMENT = re.compile(r"\s*<(script|style)\b[^<>]*>(?:(?!<(?:script|style)\b)[\s\S])*?</\1\s*>", re.IGNORECASE)
 _CODE_MARK = re.compile(r"(?m)^.*(?:`{3}|~{3}|</?pre\b).*$", re.IGNORECASE)
 _BREAK = re.compile(r"(\r?\n(?:[ \t\r]*\n)+)")
+_FENCE_END = re.compile(r"^ {0,3}(?:> ?)*(`{3,}|~{3,})[ \t\r]*$")
 _INDENTED = re.compile(r" {4}| {0,3}\t")
 _MARKDOWN_ESCAPE = re.compile(r"\\(.)")
 
@@ -64,7 +65,7 @@ def _is_site_dump(line):
 
 _HARVESTED = re.compile(r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips [^\n]* via [^\n]* \(.*\) -->[ \t]*\n")
 _SOURCE = re.compile(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$")
-_FOOT_LINK = re.compile(r"\s*(?:\[[^\]\n]*\]\(<?([^)\s>]+)>?\)|<?(https?://[^\s>]+)>?)[ \t]*(?:\n|$)")
+_FOOT_LINK = re.compile(r"\s*(?:\[[^\]\n]*\]\(<?((?:[^()\s>]|\([^()\s>]*\))+)>?\)|<?(https?://[^\s>]+)>?)[ \t]*(?:\n|$)")
 _COMMENTED_MARK = re.compile(r"<!--(?:(?!-->)[\s\S])*?(?:`{3}|~{3}|</?pre\b)", re.IGNORECASE)
 
 
@@ -83,12 +84,12 @@ def fetched_span(body, source=""):
     start = heads[0].end()
     rest = body[start:]
     urls = [source] + re.findall(r"\((https?://.*)\) -->", heads[0].group())
-    ends = [m.start() for m in _SOURCE.finditer(rest)
-            if len(_CODE_MARK.findall(rest[:m.start()])) % 2 == 0 and _generated_foot(rest[m.end():], urls)]
+    feet = [m for m in _SOURCE.finditer(rest) if not _left_open(_CODE_MARK.finditer(rest[:m.start()]))]
+    ends = [m.start() for m in feet if len(feet) == 1 and _generated_foot(rest[m.end():], urls)]
     why = ""
     if len(heads) > 1:
         why = "more than one harvested heading"
-    elif len(_CODE_MARK.findall(body[:heads[0].start()])) % 2:
+    elif _left_open(_CODE_MARK.finditer(body[:heads[0].start()])):
         why = "a code block is open above the harvested heading"
     elif len(ends) != 1:
         why = "no single ## Source link to the clip's own address ends the fetched text"
@@ -103,7 +104,12 @@ def _left_open(marks):
     for mark in marks:
         line = mark[0].lower()
         if open_mark:
-            if open_mark in line:
+            if open_mark == "</pre":
+                closed = open_mark in line
+            else:
+                end = _FENCE_END.match(line)
+                closed = bool(end) and end[1].startswith(open_mark)
+            if closed:
                 open_mark = ""
         elif "```" in line or "~~~" in line:
             open_mark = "```" if "```" in line else "~~~"
