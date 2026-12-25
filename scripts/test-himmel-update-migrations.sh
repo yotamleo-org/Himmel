@@ -563,7 +563,7 @@ export STAND_CALL="\$1"
 resolve_hermes_py >/dev/null 2>&1 || true
 case "\$1" in
     status)
-        if [ -e "$REPAIRED" ]; then echo '{"items":[]}'; else
+        if [ -e "$REPAIRED" ]; then echo '{"items":[{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'; else
             echo '{"items":[{"id":"pre-commit-hooks","severity":"red","desired":true,"actual":"absent","detail":"x"},{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'
         fi ;;
     ensure) : > "$REPAIRED" ;;
