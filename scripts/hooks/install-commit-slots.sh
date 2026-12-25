@@ -3,7 +3,7 @@
 # Running it again changes nothing; a later `pre-commit install` removes the
 # line, so setup runs this after it.
 set -uo pipefail
-here="$(cd "$(dirname "$0")" && pwd)" || exit 1
+here="$(CDPATH='' cd -- "$(dirname -- "$0")" >/dev/null && pwd)" || exit 1
 # shellcheck source=/dev/null
 . "$here/../lib/git-clean.sh" || exit 1
 # shellcheck source=/dev/null
