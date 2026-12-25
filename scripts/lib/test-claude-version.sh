@@ -60,6 +60,19 @@ case "$msg" in *0.172.9*"$CHAIN_MIN_CODEX"*"--only clis"*) echo "ok - chain floo
 chain_at ce codex "codex-cli 0.173.0" 0
 chain_at cf codex "" 2
 rc=0; chain_floor_check claude "$tmp/absent" || rc=$?; check "chain floor: not installed has a code of its own" "$rc" "3"
+gate_at() {
+    mkdir -p "$tmp/$1"
+    mkstub "$1/claude" "$2"
+    rc=0; msg="$(PATH="$tmp/$1:$PATH"; chain_floor_install_gate some-installer.sh "$3" 2>&1)" || rc=$?
+}
+for v in "gate-old:2.1.294 (Claude Code)" "gate-junk:no version"; do
+    gate_at "${v%%:*}" "${v#*:}" 1
+    check "install gate, dry run, ${v#*:}: exit 0" "$rc" "0"
+    case "$msg" in "WARN some-installer.sh: "*"(dry run: continuing)") echo "ok - install gate, dry run, ${v#*:}: warns with the caller's name" ;; *) echo "FAIL - install gate dry-run text (${v#*:}): [$msg]"; fails=$((fails+1)) ;; esac
+    case "$msg" in *ERROR*) echo "FAIL - install gate dry run prints an ERROR line (${v#*:}): [$msg]"; fails=$((fails+1)) ;; *) echo "ok - install gate, dry run, ${v#*:}: no ERROR line" ;; esac
+    gate_at "${v%%:*}" "${v#*:}" 0
+    check "install gate, real run, ${v#*:}: exit 1" "$rc" "1"
+done
 msg="$(claude_floor_message 2.1.200)"
 case "$msg" in *2.1.200*"$CLAUDE_MIN_VERSION"*"claude update"*) echo "ok - message names versions and the remedy" ;; *) echo "FAIL - message: [$msg]"; fails=$((fails+1)) ;; esac
 
