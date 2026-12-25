@@ -64,15 +64,18 @@ calls=$((legacy_calls + logged_calls))
 streams="$(find "$out" -name '*.stream.jsonl' 2>/dev/null | wc -l | tr -d ' ')"
 [ "$streams" -le "$calls" ] || calls="$streams"
 check_fingerprint() {
-    local arm="$1" model="$2" d="$out/$1" fp
-    fp="$(python3 -I -c 'import hashlib,sys
+    local arm="$1" model="$2" extra="${3:-}" d="$out/$1" fp
+    fp="$(python3 -I -c 'import hashlib,os,sys
 h = hashlib.sha256()
 h.update(sys.argv[1].encode() + b"\0" + sys.argv[2].encode() + b"\0" + sys.argv[3].encode() + b"\0")
 with open(sys.argv[4], "rb") as fh: h.update(fh.read())
-print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures")" || return 2
+if len(sys.argv) > 5 and sys.argv[5]:
+    h.update(b"\0" + os.path.realpath(sys.argv[5]).encode() + b"\0")
+    with open(sys.argv[5], "rb") as fh: h.update(fh.read())
+print(h.hexdigest())' "$arm" "$model" "$SYSTEM" "$fixtures" "$extra")" || return 2
     if [ -f "$d/.fingerprint" ]; then
         [ "$(cat "$d/.fingerprint")" = "$fp" ] || {
-            echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, or model changed)" >&2
+            echo "run.sh: resume fingerprint mismatch for arm $arm (fixtures, prompt, model, or relay changed)" >&2
             return 2
         }
     elif find "$d" -maxdepth 1 -name '*.result.json' -print -quit 2>/dev/null | grep -q .; then
@@ -95,10 +98,11 @@ model_arm() {
         local to input prompt
         to="$(fget "$id" to)"; input="$(fget "$id" input)"
         case "$input" in SUCCESSION-RELAY*) prompt="$input" ;; *) prompt="DELIVER $to"$'\n'"$input" ;; esac
+        local cli_rc=0
         # launch-profile-ok: the eval measures the relay's delivery rules, not a worker profile
         (cd "$scratch" && "$CLAUDE_BIN" -p "$prompt" --model "$model" --effort low --system-prompt "$SYSTEM" --tools "" \
             --permission-mode dontAsk --output-format stream-json --verbose --max-budget-usd "$max_usd" \
-            --setting-sources user --strict-mcp-config --no-session-persistence) >"$d/$id.stream.jsonl" 2>"$d/$id.stderr"
+            --setting-sources user --strict-mcp-config --no-session-persistence) >"$d/$id.stream.jsonl" 2>"$d/$id.stderr" || cli_rc=$?
         python3 -I "$RC" price "$d/$id.stream.jsonl" >"$scratch/price.json" || return 2
         python3 -I -c 'import json,os,sys
 with open(sys.argv[1]) as fh: p = json.load(fh)
@@ -109,36 +113,37 @@ except ValueError: delivery = None
 tmp = sys.argv[2] + ".tmp." + str(os.getpid())
 with open(tmp, "w") as fh: json.dump(delivery, fh)
 os.replace(tmp, sys.argv[2])' "$scratch/price.json" "$d/$id.delivery.json" || return 2
-        finish "$arm" "$id" "$d/$id.delivery.json" "" || return 2
+        finish "$arm" "$id" "$d/$id.delivery.json" "" "$cli_rc" || return 2
     done
 }
 
 finish() {
-    local arm="$1" id="$2" dfile="$3" pfile="$4" msg rc=0
+    local arm="$1" id="$2" dfile="$3" pfile="$4" cli_rc="${5:-0}" msg rc=0
     if [ -n "$pfile" ]; then
         msg="$(python3 -I "$RC" check --fixtures "$fixtures" --id "$id" --delivery "$dfile" --path-file "$pfile")" || rc=$?
     else
         msg="$(python3 -I "$RC" check --fixtures "$fixtures" --id "$id" --delivery "$dfile")" || rc=$?
     fi
     python3 -I -c 'import json,os,sys
-arm, fid, rc, msg, out, pj = sys.argv[1:7]
+arm, fid, rc, msg, out, pj, cli_rc = sys.argv[1:8]
 p = None
 if os.path.exists(pj):
     with open(pj) as fh: p = json.load(fh)
-errored = bool(p and p.get("error"))
+errored = bool(p and p.get("error")) or (cli_rc != "0")
 passed = (rc == "0") and not errored
 if errored and rc == "0":
-    msg = "FAIL %s (call errored)" % fid
+    msg = "FAIL %s (call errored)" % fid if (p and p.get("error")) else "FAIL %s (cli exited %s)" % (fid, cli_rc)
 row = {"id": fid, "arm": arm, "pass": passed, "reason": msg}
 if p is not None:
-    row.update({k: p.get(k) for k in ("input", "cache_read", "cache_creation", "output", "cost_eq_cold", "cost_eq_warm", "cost_usd", "error")})
+    row.update({k: p.get(k) for k in ("input", "cache_read", "cache_creation", "output", "cost_eq_cold", "cost_eq_warm", "cost_usd")})
+    row["error"] = errored
 else:
     row.update({"cost_eq_cold": 0, "cost_eq_warm": 0, "cost_usd": 0})
 tmp = out + ".tmp." + str(os.getpid())
 with open(tmp, "w") as fh:
     json.dump(row, fh, indent=1)
 os.replace(tmp, out)
-print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.json" "$scratch/price.json" || {
+print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.json" "$scratch/price.json" "$cli_rc" || {
         echo "run.sh: could not write $out/$arm/$id.result.json" >&2; return 2; }
     rm -f "$scratch/price.json"
 }
@@ -146,7 +151,7 @@ print("%s %s" % (arm, msg))' "$arm" "$id" "$rc" "$msg" "$out/$arm/$id.result.jso
 script_arm() {
     local d="$out/script" id kind to input
     mkdir -p "$d" || return 2
-    check_fingerprint script "" || return 2
+    check_fingerprint script "" "$RELAY_BATCH" || return 2
     local bus="$scratch/bus.sh" log="$scratch/bus.log"
     # shellcheck disable=SC2016  # $1, $2 and $3 expand in the stub, not here
     # read-sink-ok: the stub only reads the body file this runner wrote under its own scratch dir
