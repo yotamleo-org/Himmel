@@ -53,6 +53,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	if len(members) == 1 && (o.Event == "PreToolUse" || o.Event == "PermissionRequest") {
+		if err := sameTable(payload, r.record.ToolTable); err != nil {
+			return Entry{}, fmt.Errorf("the tool names cannot be translated: %w", err)
+		}
+	}
 	if len(members) > 1 && r.call.Input["hook_event_name"] == "PreToolUse" {
 		r.unroll()
 	}

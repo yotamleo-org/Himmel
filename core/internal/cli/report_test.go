@@ -94,7 +94,14 @@ func newTrial(t *testing.T, scripts map[string]string, edit ...func(registry map
 		t.Fatal(err)
 	}
 	tr.write(filepath.Join(tr.dir, "scripts", "guardrails", "guards.json"), string(body))
+	// A checkout holds the table of tool names, as the program does.
+	table, err := os.ReadFile(filepath.Join("..", "dispatch", "harness-tool-map.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.write(filepath.Join(tr.dir, toolTablePath), string(table))
 	tr.git("init", "-q")
+	tr.git("config", "core.autocrlf", "false")
 	tr.git("add", ".")
 	tr.git("commit", "-qm", "fixture")
 	return tr

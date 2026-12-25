@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,88 @@ var foreignTools = sync.OnceValues(func() (toolMap, error) {
 })
 
 const maxSafeInteger = 1<<53 - 1
+
+// sameTable says whether translating with this program's table answers the call
+// as today's runner does with the checkout's. Equal bytes do. With other bytes,
+// only a name that neither table translates does: both pass it on unchanged.
+func sameTable(payload []byte, checkout func() ([]byte, error)) error {
+	var in map[string]any
+	if json.Unmarshal(payload, &in) != nil {
+		return nil
+	}
+	name, ok := in["tool_name"].(string)
+	if !ok {
+		return nil
+	}
+	raw, err := checkout()
+	if err != nil {
+		return fmt.Errorf("the checkout's tool table: %w", err)
+	}
+	if bytes.Equal(raw, toolMapRaw) {
+		return nil
+	}
+	if !usableTable(raw) {
+		return errors.New("the checkout's tool table is not one today's runner can use")
+	}
+	var theirs toolMap
+	if err := json.Unmarshal(raw, &theirs); err != nil {
+		return fmt.Errorf("the checkout's tool table: %w", err)
+	}
+	ours, err := foreignTools()
+	if err != nil {
+		return fmt.Errorf("harness tool table: %w", err)
+	}
+	server, tool, found := strings.Cut(name, "__")
+	for _, m := range []toolMap{ours, theirs} {
+		if _, named := m.Tools[name]; named || found && tool != "" && slices.Contains(m.MCPServers, server) {
+			return fmt.Errorf("%s: the checkout's tool table differs from this program's", name)
+		}
+	}
+	return nil
+}
+
+// usableTable is the form harness-tool-translate.js asks of its table; with any
+// other it refuses every call that names a tool.
+func usableTable(raw []byte) bool {
+	var table struct {
+		Tools   map[string]map[string]any `json:"tools"`
+		Servers []any                     `json:"mcp_servers"`
+		Events  map[string]any            `json:"events"`
+	}
+	if json.Unmarshal(raw, &table) != nil || table.Tools == nil || table.Servers == nil || table.Events == nil {
+		return false
+	}
+	isString := func(v any) bool { _, ok := v.(string); return ok }
+	strs := func(v any) bool {
+		list, ok := v.([]any)
+		return ok && !slices.ContainsFunc(list, func(e any) bool { return !isString(e) })
+	}
+	for _, t := range table.Tools {
+		if !isString(t["claude"]) || !strs(t["allow"]) {
+			return false
+		}
+		if v, has := t["empty"]; has && !strs(v) {
+			return false
+		}
+		if v, has := t["keys"]; has {
+			keys, ok := v.(map[string]any)
+			if !ok {
+				return false
+			}
+			for _, to := range keys {
+				if !isString(to) {
+					return false
+				}
+			}
+		}
+	}
+	for _, e := range table.Events {
+		if !isString(e) {
+			return false
+		}
+	}
+	return strs(table.Servers)
+}
 
 func (h *Harness) translate(raw []byte) ([]byte, error) {
 	var in map[string]any

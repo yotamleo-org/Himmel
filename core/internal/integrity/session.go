@@ -14,11 +14,13 @@ import (
 
 const recorderMaxLife = 60 * time.Second
 
+const toolTable = "scripts/hooks/lib/harness-tool-map.json"
+
 var (
 	runnerSession   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	runnerData      = regexp.MustCompile(`^scripts/(?:harnesses/(?:[^/]+\.json|registry\.jq)|himmelctl/lib/(?:bypass-flags|config-keys)\.json|guardrails/guards\.json|lib/(?:policy\.mjs|policy-home\.cjs|flags\.tsv))$`)
 	runnerDataDirs  = []string{"scripts/harnesses", "scripts/himmelctl/lib", "scripts/guardrails", "scripts/lib"}
-	runnerToolFiles = []string{"scripts/hooks/lib/harness-tool-translate.js", "scripts/hooks/lib/harness-tool-map.json"}
+	runnerToolFiles = []string{"scripts/hooks/lib/harness-tool-translate.js", toolTable}
 )
 
 type SessionRecord struct {
@@ -235,6 +237,16 @@ func (s *SessionRecord) VerifyToolFiles() error {
 		}
 	}
 	return nil
+}
+
+// ToolTable returns the checkout's table of tool names, the one today's runner
+// translates with. A record, where there is one, must vouch for it.
+func (s *SessionRecord) ToolTable() ([]byte, error) {
+	r, err := s.file(filepath.Join(s.project, toolTable), true)
+	if err != nil {
+		return nil, err
+	}
+	return r.body, nil
 }
 
 func (s *SessionRecord) guardData() ([]Identity, error) {
