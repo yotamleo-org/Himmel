@@ -1364,6 +1364,18 @@ check("control: a long import listing is read in bounded time", time.monotonic()
 t0 = time.monotonic()
 strip_text('{"a":\n' * 20000 + "[[\n" * 20000 + "<script>\n" * 20000 + "window.__A__=(\n" * 5000)
 check("control: a hostile page is read in bounded time", time.monotonic() - t0 < 20)
+t0 = time.monotonic()
+for head in (".a{", "window.__A__=("):
+    strip_text(head + "/* " * 80000)
+strip_text("/* \n" * 20000)
+check("control: comments that never close are read in bounded time", time.monotonic() - t0 < 20)
+EXAMPLE = "    .x{color:red}\n"
+check("render data: an indented example under a minified run stays",
+      strip_text(CSS + "\n\n" + EXAMPLE) == EXAMPLE)
+NESTED = ("## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/p) -->\n\n"
+          + (STATE + "\n") * 30 + "\n## Usage\n\n" + ARTICLE + "\n## Source\nx\n")
+check("retry: a clip whose later headings hold the article is not fetched again",
+      mod.junk_fetch_section({"harvest_skill": "jina", "harvest_status": "ok"}, NESTED) is None)
 
 
 def tool_run(*argv):
