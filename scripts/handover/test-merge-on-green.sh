@@ -3119,6 +3119,7 @@ no_merge_call "12089-a: no merge call"
 MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 17 "12089-b: the anchor's origin cannot be read, so himmel cannot be ruled out → exit 17"
 no_merge_call "12089-b: no merge call"
+assert_err_has "12089-b: stderr prints the repair" "remote set-url origin"
 MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com/Owner/Repo.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 17 "12089-c: the origin differs from the PR's repository in case only → exit 17"
 no_merge_call "12089-c: no merge call"
