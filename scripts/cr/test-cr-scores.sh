@@ -550,7 +550,7 @@ if command -v zstd >/dev/null 2>&1; then
 d=json.loads(sys.argv[1])
 print(sorted((r["slug"], r["total"], r["agreed"], r["disproved"]) for r in d["rows"]))' "$arch_json")" "[('arch-model', 1, 1, 0), ('live-model', 1, 0, 1)]"
   arch_bb="$(CR_LEDGER="$ARCH_L" bash "$CS" --by-branch 2>&1)"
-  check "ARCH3 --by-branch sees archived branch with 1 deduplicated call and live branch" "$(grep -c -F -- '1 critic call(s)' <<< "$arch_bb")" "2"
+  check "ARCH3 --by-branch sees archived branch with 1 deduplicated call and live branch" "$(grep -E '^[[:space:]]*(b-arch|b-live)[[:space:]]' <<< "$arch_bb" | grep -c -F -- '1 critic call(s)')" "2"
   rm -f "$ARCH_L"
   arch_only="$(CR_LEDGER="$ARCH_L" bash "$CS" --json --since 2026-11-01T00:00:00Z 2>/dev/null)"
   check "ARCH4 archive-only directory (missing live jsonl) still returns archived rows" "$(python3 -I -c 'import json,sys
