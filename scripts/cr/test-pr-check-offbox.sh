@@ -1563,6 +1563,7 @@ refused_programs() {
 }
 case_programs_modes() {
     real_places
+    no_boat
     own_git
     jobs_are modes
     echo 'chmod u+s "$run/bin/shfmt" && chmod g+s "$run/anchor/scripts" && chmod g+w "$run/node/bin/node" && chmod +t "$run/bin"' >"$M1/plant"
