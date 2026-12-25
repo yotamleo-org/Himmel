@@ -1446,5 +1446,114 @@ stub_urlopen(["Markdown Content:\n\n    indented example\n\nwords\n"])
 check("in doubt: the reader route keeps the indent of the first line",
       mod.JinaReaderClient().scrape("https://example.com/a").startswith("    indented"))
 
+def repair_note(fetched, before="", after="## Source\n\nmy own note\n"):
+    return ("---\ntitle: t\nsource: https://example.com/a\nharvest_status: ok\n---\n" + before
+            + "## Harvested content\n<!-- harvest-clips 2026-01-01 via jina (https://example.com/a) -->\n\n"
+            + fetched + "\n\n" + after)
+
+
+def repair_case(text):
+    root = Path(tempfile.mkdtemp())
+    os.environ["LUNA_STATE_DIR"] = str(root / "state")
+    clip = root / "vault" / "Clippings" / "n.md"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(text.encode("utf-8"))
+    return root, clip
+
+
+def repair(clip, apply=True):
+    fn = getattr(mod, "run_strip_render_data", None)
+    out = io.StringIO()
+    if fn is None:
+        return None, ""
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        rc = fn(clip.parent, apply)
+    return rc, out.getvalue()
+
+
+def originals(root):
+    return sorted((root / "state" / "clip-backups").glob("*/files/n.md"))
+
+
+PAGE = ARTICLE + "\n\n" + SCRIPT
+STYLE_THEN_CODE = ARTICLE + "\n\n<style>a{}</style>\n\n    <script>mine()</script>"
+for label, text in (
+        ("no Source heading, hand annotations after a script", repair_note(PAGE, after="mine\n\n" + SCRIPT + "\n")),
+        ("a pre element opened above the harvested heading", repair_note(SCRIPT + "\n\n</pre>", before="<pre>\n\n")),
+        ("a fence line indented inside a fence", repair_note("```\n    ```\n\n" + SCRIPT + "\n\n    ```\n```")),
+        ("a closing pre tag inside a comment", repair_note("<pre>\n\n<!-- </pre> -->\n\n" + SCRIPT)),
+        ("a closing pre tag split over two lines", repair_note("<pre>\n\n" + SCRIPT + "\n\n</pre\n>")),
+        ("a script that was never closed, then prose", repair_note("<script>var x=1;\n\nThe setup.")),
+        ("a data dump that a first cut would uncover", repair_note(PAGE, after="").replace(SCRIPT, DUMP + "\n\n" + SCRIPT))):
+    root, clip = repair_case(text)
+    rc, out = repair(clip)
+    check(f"repair: {label}: the note is not changed", rc is not None and clip.read_bytes() == text.encode("utf-8"))
+
+before = "## Source notes\n\n" + SCRIPT + "\n\n  ## Source\n\n"
+root, clip = repair_case(repair_note(PAGE, before=before))
+repair(clip)
+after = clip.read_text(encoding="utf-8")
+check("repair: personal Source headings before the harvested one: only the fetched data goes",
+      before in after and after.count(SCRIPT) == 1 and after.endswith("## Source\n\nmy own note\n"))
+root, clip = repair_case(repair_note(STYLE_THEN_CODE))
+repair(clip)
+after = clip.read_text(encoding="utf-8")
+check("repair: indented code after a style block stays", "<style>" not in after and "    <script>mine()</script>" in after)
+
+original = repair_note(PAGE)
+root, clip = repair_case(original)
+rc, out = repair(clip, apply=False)
+check("repair: the default run names the note and writes no file",
+      rc == 0 and "n.md" in out and clip.read_text(encoding="utf-8") == original and not (root / "state").exists())
+rc, out = repair(clip)
+cut = clip.read_text(encoding="utf-8")
+check("repair: data after the text is cut, the text and the own note stay",
+      rc == 0 and SCRIPT not in cut and ARTICLE.strip() in cut and cut.endswith("## Source\n\nmy own note\n"))
+check("repair: an original of the changed note is kept outside the vault",
+      [p.read_bytes() for p in originals(root)] == [original.encode("utf-8")])
+rc, out = repair(clip)
+check("repair: a second run changes nothing", rc == 0 and clip.read_text(encoding="utf-8") == cut and len(originals(root)) == 1)
+restore = getattr(mod, "run_restore_render_data", None)
+runs = sorted((root / "state" / "clip-backups").glob("*"))
+if restore and runs:
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = restore(runs[0])
+    check("repair: restore gives the note back byte for byte", rc == 0 and clip.read_bytes() == original.encode("utf-8"))
+    clip.write_text(cut + "added later\n", encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = restore(runs[0])
+    check("repair: restore leaves a note that was changed since", rc == 4 and clip.read_text(encoding="utf-8") == cut + "added later\n")
+else:
+    check("repair: restore gives the note back byte for byte", False)
+
+root, clip = repair_case(original)
+real_strip = mod.strip_render_data
+
+
+def save_meanwhile(text):
+    clip.write_text(original + "typed meanwhile\n", encoding="utf-8")
+    return real_strip(text)
+
+
+mod.strip_render_data = save_meanwhile
+repair(clip)
+mod.strip_render_data = real_strip
+check("repair: an editor saving the note meanwhile keeps its save", clip.read_text(encoding="utf-8") == original + "typed meanwhile\n")
+
+root, clip = repair_case(original)
+real_write = mod._atomic_write
+
+
+def disk_full(path, text):
+    if path == clip:
+        raise OSError("made-up full disk")
+    real_write(path, text)
+
+
+mod._atomic_write = disk_full
+rc, out = repair(clip)
+mod._atomic_write = real_write
+check("repair: a full disk leaves the note whole and is reported", rc == 4 and clip.read_bytes() == original.encode("utf-8"))
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
