@@ -147,6 +147,52 @@ rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
 check "9296-N2: and as the only prior it carries the descendant" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/nq.log" "$HIMMELCTL_CACHE_DIR/launch-logs/n1.log"
+
+M_ROOT="$GO_TMP/m-root"; mkdir -p "$M_ROOT"
+M_BLOB=$(printf 'core fixture\n' | n_git hash-object -w --stdin) || exit 1
+M_TREE=$(export GIT_INDEX_FILE="$GO_TMP/m-index"; n_git read-tree "$N_TREE" \
+  && n_git update-index --add --cacheinfo "100755,$M_BLOB,scripts/handover/queue-lock.sh" \
+  && n_git write-tree) || exit 1
+M_C=$(n_git commit-tree "$M_TREE" -p "$N_J" -m "feat(x): [$KP-1] ready-pass core") || exit 1
+M_P=$(n_commit p "$N_J") || exit 1
+ready_pass_ledger "$N_CO" "$M_C" "$M_P"
+for h in "$M_C" "$M_P"; do
+  jq -nc --arg h "$h" --argjson s "$N_SUITES" '{kind:"impacted",status:"ok",branch:"b",head:$h,rc:0,skip_n:0,local_pass:$s}' >> "$N_GD/cr-critic-scores.jsonl" || exit 1
+done
+m_sonnet() {
+  local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md"
+  mkdir -p "$(dirname "$f")"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+  vsign "$1" "$f"
+}
+m_opus() {
+  local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md" rid
+  rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$N_J" --no-lanes --record | jq -er .route_id) || return 1
+  bash "$HERE/../launch-record.sh" "$1" native native judge "$2" opus "$rid" "$3" || return 1
+  printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$HOME/.claude/projects/i6/$2.jsonl"
+  mkdir -p "$(dirname "$f")"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: opus\neffort: %s\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
+  vsign "$1" "$f"
+}
+m_go() { PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"; }
+m_lock() { [ -e "$M_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
+m_opus mmed 55555555-5555-4555-8555-555555555555 medium || exit 1
+m_sonnet mcore "$M_C" || exit 1
+m_sonnet mplain "$M_P" || exit 1
+rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
+check "13877: an earlier medium GO does not count for a head with a core file" "$rc" 10
+contains "13877: the refusal names the strength reason" "$out" "not from a strong-class"
+check "13877: no GO written for the core head" "$(m_lock "$M_C")" "none"
+rc=0; out=$(m_go mplain "$M_P" 2>&1) || rc=$?
+check "13877: the same medium GO counts for a head without the core file" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+m_opus mhigh 66666666-6666-4666-8666-666666666666 high || exit 1
+rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
+check "13877: an earlier high GO counts for the head with a core file" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/mmed.log" "$HIMMELCTL_CACHE_DIR/launch-logs/mhigh.log"
 I6_OTHER=22222222-2222-4222-8222-222222222222
 bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "$I6_ROUTE" high || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"

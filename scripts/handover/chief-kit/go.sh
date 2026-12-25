@@ -333,7 +333,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -350,7 +350,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-
         || ! declare -F go_supersede_from_snap >/dev/null 2>&1 || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
-        || ! declare -F go_supersede_entry_ok >/dev/null 2>&1; then
+        || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 || ! declare -F go_protected_word >/dev/null 2>&1; then
     echo "go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker marker check must fail closed, not silently no-op)" >&2
     exit 1
 fi
@@ -606,7 +606,7 @@ _go_strong_snapshot() {
     [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
     cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
     case "$cls" in deep|top) ;; *) return 1 ;; esac
-    go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor </dev/null >/dev/null 2>&1
+    go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor "$(go_protected_word "$GITDIR" "$ANCHOR" "$SHA")" </dev/null >/dev/null 2>&1
 }
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0 REAL_STRONG=0

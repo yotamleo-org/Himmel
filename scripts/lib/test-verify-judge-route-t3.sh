@@ -403,6 +403,11 @@ ask_row 0b0b0b0b0b0b deep first trust "$SHA_CLAUDE"
 
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
 check "DJ1. standard Sonnet/high T3 verdict of a Gemini-authored PR admitted with --delta-verified J" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J")"; rc=$?
+check "DJ1m. the same re-judge of an ordinary change at medium is admitted" "$rc" 0
+out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 medium claude-t3 feat/gemini-work 102 --delta-verified "$DJ_J" --trust-change true)"; rc=$?
+check "DJ1t. the same at medium on a protected change is refused" "$rc" 2
+has "DJ1t. refusal names the high floor" "$out" "below the required high effort"
 out="$(dj_verify aaaaaaaaaaa1 "$SHA_GEMINI" dj-sonnet-g claudeAgent claude-sonnet-5-5 high claude-t3 feat/gemini-work 102)"; rc=$?
 check "DJ6. the same standard verdict without the option is refused" "$rc" 2
 has "DJ6. refusal names the deep floor" "$out" "below the required deep"

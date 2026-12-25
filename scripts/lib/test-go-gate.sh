@@ -1913,6 +1913,10 @@ HCO=$(me_head carry-plain app2.sh "$HO")
 me_carry me-plain "$HO" "$HCO" || dfail "fixture: carry me-plain ordinary"
 out=$(gg go_trust_verdict "$HR" me-plain "$HCO" "$REAL" "$PRN" "" "$CHK"); rc=$?
 d_ok "ME-carry-plain: a medium verdict carried to an ordinary head passes" "$rc" "$out"
+out=$(gg go_covering_go "$HR" "$SC" "$PRN" "$CHK" "$J" "$HCM" "$REAL" "" ""); rc=$?
+d_no "ME-cover: a medium verdict covering a later head with a core file" "$rc" "$out"
+out=$(gg go_covering_go "$HR" "$SC" "$PRN" "$CHK" "$J" "$HCO" "$REAL" "" ""); rc=$?
+d_ok "ME-cover-plain: the same verdict covering an ordinary later head" "$rc" "$out"
 
 exit "$DAF"
 ) || FAIL=1
