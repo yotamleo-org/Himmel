@@ -473,10 +473,14 @@ _crg_pair() {
     _crg_pair_scope_line "$ask"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-    if [ -n "$carried" ] && [ "$ask" = "$head" ] \
-        && ! grep -qF "\"head\":\"$head\"" <(grep -F '"kind":"pair"' "$common/cr-critic-scores.jsonl" 2>/dev/null); then
-        pair_head="$carried"
-        _crg_pair_scope_line "$pair_head"
+    if [ -n "$carried" ] && [ "$ask" = "$head" ] && [[ "$line" =~ ^pair\ (blast|trust)\  ]]; then
+        local own_rc=0
+        node=$(_ccfg_node) || node=""
+        [ -z "$node" ] || "$node" -e 'const [f, b, h] = process.argv.slice(1); const found = require("fs").readFileSync(f, "utf8").split("\n").some((l) => { try { const o = JSON.parse(l); return o.kind === "pair" && o.branch === b && o.head === h; } catch { return false; } }); process.exit(found ? 3 : 4);' "$common/cr-critic-scores.jsonl" "$_CRG_PAIR_BRANCH" "$head" 2>/dev/null || own_rc=$?
+        if [ "$own_rc" -eq 4 ]; then
+            pair_head="$carried"
+            _crg_pair_scope_line "$pair_head"
+        fi
     fi
     state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
     if [ -n "$line" ]; then

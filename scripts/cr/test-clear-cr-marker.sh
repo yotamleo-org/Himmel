@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Tests for cr/clear-review-marker.sh — the CR-marker clearing
 # chokepoint. The script has NO env seams for the ledger / check-ci / gh (gate
-# integrity — a caller-pointed ledger would forge the very evidence the clear
+# integrity: a caller-pointed ledger would forge the evidence the clear reads).
 set -uo pipefail
 _TK='ACME-'
 
@@ -4628,6 +4628,7 @@ pair_codex_only
 pair_merge_has "CM2 a real edit after the merge holds the merge" "HOLD: k=2 pair not met"
 pair_refuses "CM2 a real edit after the merge asks for two reviews again" "state=missing"
 rm -rf "$tmp"
+unset MG_BASE
 
 pair_reviewed CM3
 pair_edit

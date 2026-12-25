@@ -1457,10 +1457,13 @@ pair_check() {
     local pair_head="$tip"
     pair_scope_line "$tip"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
-    if [ "$review_head" != "$tip" ] \
-        && ! grep -qF "\"head\":\"$tip\"" <(grep -F '"kind":"pair"' "$ledger" 2>/dev/null); then
-        pair_head=$(git rev-parse --verify -q "$review_head^{commit}") || pair_head="$tip"
-        pair_scope_line "$pair_head"
+    if [ "$review_head" != "$tip" ] && [[ "$line" =~ ^pair\ (blast|trust)\  ]]; then
+        local own_rc=0
+        node -e 'const [f, b, h] = process.argv.slice(1); const found = require("fs").readFileSync(f, "utf8").split("\n").some((l) => { try { const o = JSON.parse(l); return o.kind === "pair" && o.branch === b && o.head === h; } catch { return false; } }); process.exit(found ? 3 : 4);' "$ledger" "$branch" "$tip" 2>/dev/null || own_rc=$?
+        if [ "$own_rc" -eq 4 ]; then
+            pair_head=$(git rev-parse --verify -q "$review_head^{commit}") || pair_head="$tip"
+            pair_scope_line "$pair_head"
+        fi
     fi
     case "$line" in
         "single off"|"single base="*) pair_scope_word=refused ;;
