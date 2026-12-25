@@ -100,6 +100,7 @@ case "$op" in
     while [ $# -gt 0 ]; do case "$1" in --desc-file|--comment-file) cp "$2" "$S/body.$n"; shift 2 ;; *) shift ;; esac; done
     printf '%s\n' "$all" >>"$S/$op.log"
     if [ "$op" = create ]; then
+      [ ! -f "$S/answer.lost" ] || exit 1
       echo "Created ACME-$((9000 + n))"
       [ ! -f "$S/move.fail" ] || { echo "jira: --new-reason: stand-in" >&2; echo "jira: PARTIAL: Created ACME-$((9000 + n)) but transition to Backlog failed: HTTP 503" >&2; exit 1; }
     else echo "Comment added"; fi ;;
@@ -297,11 +298,21 @@ done
 collect 2026-10-07; rc=$?
 check "a ticket whose move fails still counts: five, not six" '[ "$rc" = 0 ] && [ "$(creates)" = 5 ]'
 check "intake hears of each with the step that failed" '[ "$(grep -c "^intake ACME-.*transition to Backlog failed" "$S/notify.log")" = 5 ]'
+check "the log names the step that failed, not the reason given for the new ticket" 'grep -q "PARTIAL" "$S/out.log" && ! grep -q "jira: --new-reason:" "$S/out.log"'
 rm -f "$S/move.fail"
+grep -o 'fl-slow-test-[a-z]*-sh' "$S/create.log" | while read -r lbl; do printf 'ACME-9001\tTask\tBacklog\tx\n' >"$S/list.$lbl"; done
 run 405 1 2026-10-07
 rec 405 1 1 'suite\tscripts/a/test-one.sh\t800\t600'; man 405 1 'ran 0 scripts/a/test-one.sh'
 collect 2026-10-08; rc=$?
-check "a filed one is not filed again while the search finds nothing" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ] && [ "$(lines "$S/comment.log")" = 1 ]'
+check "the next day files the sixth, none of the five again, and comments the one seen slow" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ] && [ "$(lines "$S/comment.log")" = 1 ]'
+new_case b4lost
+run 406 1 2026-10-06
+for n in one two three four five six; do
+    rec 406 1 1 "suite\\tscripts/a/test-$n.sh\\t700\\t600"; man 406 1 "ran 0 scripts/a/test-$n.sh"
+done
+: >"$S/answer.lost"
+collect 2026-10-07; rc=$?
+check "a create with no answer counts too: five tries, not six" '[ "$rc" != 0 ] && [ "$(creates)" = 5 ]'
 
 echo "the cadence runs the step before the usage check"
 new_case cad
