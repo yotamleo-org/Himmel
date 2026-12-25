@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # verify: feature
+# tools: bun
 # evidence: The sign-in of the web app, run by Bun (https://bun.com/docs/runtime) with a made-up clock and password, lasts while it is used, ends after 12 hours without use and 7 days after it began, is still known to a new server over the same file, and ends for good with a sign-out or a new password; the file holds no value that signs somebody in
 # mutate: scripts/config-ui/login.ts::s.used = t;
-# not-shown: the page in a browser, the operating system's key store, and a server process that really restarts (the sign-in suite starts one)
+# not-shown: the page in a browser (the Playwright suite, https://playwright.dev, drives that), the operating system's key store, and a server process that really restarts (the sign-in suite starts one)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
