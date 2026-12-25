@@ -164,11 +164,14 @@ func (h *Harness) Normalize(raw []byte, nativeEvent, event string) (Call, error)
 		in["tool_name"], in["tool_input"] = call["name"], call["args"]
 		changed = true
 	}
-	name, _, err := optionalString(in, "tool_name")
+	name, named, err := optionalString(in, "tool_name")
 	if err != nil {
 		return c, err
 	}
 	c.RawTool = name
+	if in["toolInputTruncated"] == true && named && event != "PostToolUse" && event != "PostToolUseFailure" {
+		return c, errors.New("the harness marked this tool input truncated")
+	}
 	ti, hasTI := in["tool_input"]
 	input, inputOK := ti.(map[string]any)
 	if toolEvents[event] {
