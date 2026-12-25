@@ -93,6 +93,17 @@ export async function answerCallbackQuery(token: string, callback_query_id: stri
   } catch {}
 }
 
+export async function setMessageReaction(token: string, chat_id: number, message_id: number, emoji: string, f: F = fetch): Promise<boolean> {
+  try {
+    const res = await f(API(token, "setMessageReaction"), { method: "POST", signal: AbortSignal.timeout(10_000),
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id, message_id, reaction: [{ type: "emoji", emoji }] }) });
+    const j: any = await res.json().catch(() => ({}));
+    if (res.ok && j?.ok === true) return true;
+    console.error(`[telegram] setMessageReaction ${res.status} chat=${redactChatId(chat_id)}: ${j?.description ?? ""}`);
+  } catch { console.error(`[telegram] setMessageReaction transport failure chat=${redactChatId(chat_id)}`); }
+  return false;
+}
+
 export const redactChatId = (chat_id: number): string => {
   const digits = String(chat_id).replace(/^-/, "");
   return digits.length > 2 ? `***${digits.slice(-2)}` : "***";

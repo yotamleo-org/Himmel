@@ -102,7 +102,7 @@ if ! mkdir -p "$FX/scripts/himmelctl/lib" || ! cp "$REPO/scripts/himmelctl/lib/c
 fi
 mkdir -p "$FX/scripts/guardrails" || fail "fixture mkdir of scripts/guardrails failed"
 if ! { cp "$REPO/scripts/himmelctl/lib/"{luna-config.js,provenance.js,operator-gate.js,helpers.js,graph-choices.js} "$FX/scripts/himmelctl/lib/" \
-    && cp "$REPO/scripts/lib/"{config-audit.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
+    && cp "$REPO/scripts/lib/"{config-audit.cjs,env-copy-scope.cjs,dir-lock.mjs,policy.mjs,policy-home.cjs,config-seam-gate.sh,flags.tsv} "$FX/scripts/lib/" \
     && cp "$REPO/scripts/guardrails/guards.json" "$FX/scripts/guardrails/" \
     && cp "$REPO/scripts/chokepoints.json" "$FX/scripts/"; }; then
     fail "fixture copy of the config writer failed"

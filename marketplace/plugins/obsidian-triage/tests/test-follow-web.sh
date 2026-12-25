@@ -220,14 +220,14 @@ console.log("NULL_EMPTY=" + (makeWebFn({}) === null));
 
 // fixture precedence beats every backend flag (hermetic seam wins).
 const fx = JSON.stringify({ "q": { found: true, url: "fixture" } });
-const w = makeWebFn({ FOLLOW_WEB_FIXTURE: fx, FOLLOW_WEB_QMD: "1", FOLLOW_WEB_CLI: "agy", FOLLOW_WEB_HERMES: "1", FIRECRAWL_API_KEY: "x" });
+const w = makeWebFn({ FOLLOW_WEB_FIXTURE: fx, FOLLOW_WEB_QMD: "1", FOLLOW_WEB_CLI: "agy", FIRECRAWL_API_KEY: "x" });
 const hit = await w("q");
 console.log("FIXTURE_WINS=" + (hit.url === "fixture"));
 
 // each backend flag independently activates the rung (returns a composed webFn).
 console.log("QMD_ENABLES=" + (typeof makeWebFn({ FOLLOW_WEB_QMD: "1" }) === "function"));
 console.log("CLI_ENABLES=" + (typeof makeWebFn({ FOLLOW_WEB_CLI: "bash" }) === "function"));
-console.log("HERMES_ENABLES=" + (typeof makeWebFn({ FOLLOW_WEB_HERMES: "1" }) === "function"));
+console.log("HERMES_GONE=" + (makeWebFn({ FOLLOW_WEB_HERMES: "1" }) === null));
 console.log("FIRECRAWL_ENABLES=" + (typeof makeWebFn({ FIRECRAWL_API_KEY: "key" }) === "function"));
 EOF
 out6="$(node "$tmpdir/chainfn.mjs" 2>&1)"
@@ -235,7 +235,7 @@ grep -q 'NULL_EMPTY=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: no bac
 grep -q 'FIXTURE_WINS=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_FIXTURE precedence beats backend flags" yes "$r"
 grep -q 'QMD_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_QMD activates the rung" yes "$r"
 grep -q 'CLI_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_CLI activates the rung" yes "$r"
-grep -q 'HERMES_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_HERMES activates the rung" yes "$r"
+grep -q 'HERMES_GONE=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_HERMES starts no hermes rung" yes "$r"
 grep -q 'FIRECRAWL_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FIRECRAWL_API_KEY activates the rung" yes "$r"
 
 echo "Test 7: makeCliWebFn — external prompt-in/JSON-out adapter"
@@ -284,20 +284,6 @@ grep -q 'GOOD_FOUND=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: JSO
 grep -q 'GARBAGE=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: garbage stub -> {found:false}" yes "$r"
 grep -q 'CAP_FIRST=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: budget allows the first call" yes "$r"
 grep -q 'CAP_SECOND=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: budget cap -> {found:false} past the limit" yes "$r"
-
-echo "Test 8: makeHermesWebFn — null-gate (no real hermes invoked)"
-
-cat > "$tmpdir/hermes.mjs" <<EOF
-import { makeHermesWebFn } from "$lib_url";
-
-// null when FOLLOW_WEB_HERMES unset (default OFF — never fans hermes calls).
-console.log("NULL_UNSET=" + (makeHermesWebFn({}) === null));
-// enabled -> a function (we do NOT invoke it — no real hermes in tests).
-console.log("ENABLED_FN=" + (typeof makeHermesWebFn({ FOLLOW_WEB_HERMES: "1" }) === "function"));
-EOF
-out8="$(node "$tmpdir/hermes.mjs" 2>&1)"
-grep -q 'NULL_UNSET=true' <<<"$out8" && r=yes || r=no; assert "makeHermesWebFn: null when FOLLOW_WEB_HERMES unset" yes "$r"
-grep -q 'ENABLED_FN=true' <<<"$out8" && r=yes || r=no; assert "makeHermesWebFn: enabled -> returns a webFn function" yes "$r"
 
 echo "Test 9: corroboration grounding"
 
@@ -481,14 +467,6 @@ for (const [label, key, bad] of [["PLUS", "HARVEST_FIRECRAWL_MAX_CREDITS", "+5"]
   catch (e) { console.log("STRICT_" + label + "=" + e.message.includes(key)); }
 }
 
-// (D) HARVEST_SCRAPE_DENY=all also drops the hermes rung; a named deny of another backend leaves it
-errs.length = 0;
-console.log("DENY_ALL_NO_HERMES=" + (makeWebFn({ FOLLOW_WEB_HERMES: "1", HARVEST_SCRAPE_DENY: "all" }) === null));
-console.log("DENY_ALL_HERMES_REPORTED=" + errs.some((e) => e.includes("hermes") && e.includes("HARVEST_SCRAPE_DENY")));
-console.log("DENY_JINA_KEEPS_HERMES=" + (typeof makeWebFn({ FOLLOW_WEB_HERMES: "1", HARVEST_SCRAPE_DENY: "jina" }) === "function"));
-errs.length = 0;
-console.log("DENY_ALL_QUIET_WITHOUT_HERMES=" + (makeWebFn({ HARVEST_SCRAPE_DENY: "all" }) === null && !errs.some((e) => e.includes("hermes"))));
-
 // (4368) a parse failure that trips the ceiling prints the same notice as the valid-JSON path
 errs.length = 0; fetches = 0;
 globalThis.fetch = async () => { fetches += 1; return { ok: true, json: async () => { throw new SyntaxError("bad json"); } }; };
@@ -497,7 +475,7 @@ await fn("q1"); await fn("q2");
 console.log("PARSE_FAIL_NOTICE=" + (fetches === 1 && errs.some((e) => e === "follow-web: search unavailable: a firecrawl search cost 1 credits (ceiling 0); firecrawl search disabled for the rest of this run")));
 EOF
 out11b="$(LEDGER_PATH="$tmpdir/ledger11b.jsonl" node "$tmpdir/harden.mjs" 2>&1)"
-for k in NONINT_STR NONINT_FLOAT NONINT_BOOL NONINT_NULL ABSENT_OK STRICT_PLUS STRICT_UNDERSCORE STRICT_FULLWIDTH DENY_ALL_NO_HERMES DENY_ALL_HERMES_REPORTED DENY_JINA_KEEPS_HERMES DENY_ALL_QUIET_WITHOUT_HERMES PARSE_FAIL_NOTICE; do
+for k in NONINT_STR NONINT_FLOAT NONINT_BOOL NONINT_NULL ABSENT_OK STRICT_PLUS STRICT_UNDERSCORE STRICT_FULLWIDTH PARSE_FAIL_NOTICE; do
     grep -q "^$k=true" <<<"$out11b" && r=yes || r=no
     assert "hardening: $k" yes "$r"
 done

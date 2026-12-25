@@ -35,7 +35,13 @@ under it. The runner prints only the last 100 lines of a failed suite inline,
 so a long suite's failing case is often cut off. The full log is in the run's
 `shell-unit-failed-logs-<os>-shard<n>` artifact
 (`gh run download <run> -n <artifact> -D <scratch>`). Write down the suite, the
-case, the pass/fail counts, and whether its own retry passed.
+case, the pass/fail counts, and whether its own retry passed. Before you call
+it the same fault as another red job, run
+`bash scripts/handover/chief-kit/red-signature.sh <job-id> --against <job-id>`:
+a matching case number does not make it the same.
+SAME: read the older fault's cause and check that it fits this one.
+DIFFERENT: it is a fault of its own, so do not take over the older cause.
+unknown: read the failed-logs artifact.
 
 **2. Reproduce where CI runs, not where you are.** Make a fresh worktree at the
 red sha (`git worktree add --detach <scratch>/red <sha>`) and run that one

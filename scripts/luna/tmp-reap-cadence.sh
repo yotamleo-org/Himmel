@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tmp-reap-cadence.sh arm|status|disarm [--dry-run]
-# Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab) or a path holding a %;
+# Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab), a path holding a %, or arm on a paused job;
 # 3 crontab unreadable; 4 crontab install failed (the rejected tab is left in the himmel temp root).
 set -uo pipefail
 
@@ -101,6 +101,8 @@ strip_row() {
 }
 
 row_now() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | head -n 1 || true; }
+row_live() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | grep -v '^[[:space:]]*#' | head -n 1 || true; }
+paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
@@ -113,6 +115,10 @@ cmd_arm() {
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
   entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $(printf '%q' "$bash_bin") $(printf '%q' "$HERE/tmp-reap-cadence.sh") lock -- ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP >$(printf '%q' "$LOG") 2>&1 # $TASK"
   cron_read
+  if paused; then
+    echo "tmp-reap-cadence: $TASK is paused in the crontab, left alone; to switch it on again: disarm, then arm"
+    return 2
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY tmp-reap-cadence: would install the cron row: $entry"
     echo "DRY tmp-reap-cadence: no changes made"
@@ -134,8 +140,10 @@ cmd_arm() {
 cmd_status() {
   local entry last
   cron_read
-  entry="$(row_now)"
-  if [ -n "$entry" ]; then
+  entry="$(row_live)"
+  if paused; then
+    echo "paused     $TASK (commented out in the crontab)"
+  elif [ -n "$entry" ]; then
     echo "ARMED      $TASK (cron: $(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
   else
     echo "not armed  $TASK"

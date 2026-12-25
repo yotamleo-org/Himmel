@@ -6,7 +6,7 @@
 > here (effort equivalences, quota posture) is not a fact about your own model.
 > Route only to what `/lanes` lists on this machine.
 
-When Claude usage reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own usage reads open; builds stay on Claude (decision 1618).
+A T3 thread of any kind except `judge` may start on Antigravity or Codex while Claude still has quota, on that provider's model of its class (decision 2333, which replaces that part of 1618). The router keeps suggesting Claude, so whoever launches picks the provider, by the shares in force. Core and protection files stay with Claude. The other limits are in [`claude-md-detail.md`](claude-md-detail.md).
 
 Reference detail for the delegation policy. The **directives** (name an explicit
 model, raise effort before tier, the env-capped spawn depth + concurrency,

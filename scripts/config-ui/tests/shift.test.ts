@@ -280,6 +280,12 @@ test("the Shift page escapes a persisted stamp and shipped count that carry mark
   expect(idleHtml).toContain("&lt;img");
 });
 
+test("Shift dates its update from the running agents' rows when they are older than the tick", () => {
+  expect(renderShift(pageView(), {})).toContain("updated 12:00");
+  expect(renderShift(pageView({ t3At: T("2026-10-27T11:58+01:00") }), {})).toContain("updated 11:58");
+  expect(renderShift(pageView({ t3At: T("2026-10-27T12:01+01:00") }), {})).toContain("updated 12:00");
+});
+
 test("the Shift page links nowhere that does not exist yet", () => {
   expect(renderShift(pageView(), {})).not.toContain("morning-report");
 });

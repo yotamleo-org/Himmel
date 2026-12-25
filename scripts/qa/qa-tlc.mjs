@@ -58,11 +58,11 @@ export async function runTlc({ tools, limits, spec, config, flags = [], dir, dea
   return { ...classifyTlc(r), log };
 }
 
-export async function checkModel({ model, bucket, root, tools, limits, dir }) {
+export async function checkModel({ model, bucket, root, tools, limits, dir, until = Infinity }) {
   if (tools.status !== 'ready') return { ...tools, controls: [] };
   const inputs = modelInputs(model, bucket, root);
   if (inputs.status !== 'ready') return { ...inputs, controls: [] };
-  const deadline = Date.now() + limits.total_timeout_s * 1000;
+  const deadline = Math.min(Date.now() + limits.total_timeout_s * 1000, until);
   const at = (p) => inputs.files[p] ?? fail(`${model.id}: ${p} has no registered sha256`);
   const main = await runTlc({ tools, limits, spec: at(model.spec), config: at(model.config), flags: model.flags, dir: join(dir, 'main'), deadline });
   const controls = [];

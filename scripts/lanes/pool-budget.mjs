@@ -327,7 +327,9 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
   const wg = isObj(policy.workflowGuards) ? policy.workflowGuards : null;
   const ceilingEnabled = wg !== null && wg.worktree_ceiling === true;
   let ceilingN = null;
-  if (ceiling !== undefined) {
+  if (ceiling === null) {
+    sources.worktree_ceiling = 'skipped';
+  } else if (ceiling !== undefined) {
     ceilingN = checkCap(ceiling, 'ceiling');
     sources.worktree_ceiling = 'flag';
   } else if (!ceilingEnabled && ceilingCmd === undefined) {
@@ -348,9 +350,25 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
   return { build_wip: buildWip, parked_pr: parkedPr, worktree_ceiling: ceilingN, sources };
 }
 
+const USAGE = 'usage: pool-budget.mjs plan --state <file> [--ceiling <n>] | room --build <n> --parked <n>';
+
+function room(rest, env) {
+  const used = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = { '--build': 'build', '--parked': 'parked' }[rest[i]];
+    if (name === undefined || name in used || !/^[0-9]{1,9}$/.test(rest[i + 1] ?? '')) fail(USAGE);
+    used[name] = Number(rest[i + 1]);
+  }
+  if (!('build' in used && 'parked' in used)) fail(USAGE);
+  const caps = resolveCaps({ env, ceiling: null });
+  const side = (n, field) => ({ used: n, cap: caps[field], room: Math.max(0, caps[field] - n), source: caps.sources[field] });
+  return { build: side(used.build, 'build_wip'), parked: side(used.parked, 'parked_pr') };
+}
+
 function cli(argv, env) {
   const [cmd, ...rest] = argv;
-  if (cmd !== 'plan') fail('usage: pool-budget.mjs plan --state <file> [--ceiling <n>]');
+  if (cmd === 'room') return room(rest, env);
+  if (cmd !== 'plan') fail(USAGE);
   let stateFile;
   let ceiling;
   for (let i = 0; i < rest.length; i += 2) {
@@ -359,7 +377,7 @@ function cli(argv, env) {
     else if (rest[i] === '--ceiling' && v !== undefined && ceiling === undefined) {
       if (!/^[0-9]{1,16}$/.test(v)) fail('--ceiling must be an integer');
       ceiling = Number(v);
-    } else fail('usage: pool-budget.mjs plan --state <file> [--ceiling <n>]');
+    } else fail(USAGE);
   }
   if (stateFile === undefined) fail('--state is required');
   let state;

@@ -166,6 +166,13 @@ not `chief` and does not end in `-chief`. A pre-rename `--name roadmap-console`
 is mapped to `roadmap-chief`, and `next` on a `…-console.md` predecessor launches a
 `…-chief.md` successor.
 
+**A long live state is read, not printed.** Claude Code cuts the output of a
+SessionStart hook over 10 KB to a 2 KB preview. When `## Live state` and
+`## Compact instructions` together are over 9,000 bytes, the hook prints neither. It
+names their lines in the chief's own doc, and the chief reads them before anything
+else. Unlike a worker, the chief is not refused other calls until it has read them:
+a check that failed by mistake would stop the whole fleet.
+
 It then acquires the queue lock on that document and prints the
 `release-token:` line. **That token belongs to the chief you are about to
 launch**. Record it in the chief's first Results bullet, because releasing

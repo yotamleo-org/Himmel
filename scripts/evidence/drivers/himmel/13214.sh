@@ -27,7 +27,7 @@ const { env, truth } = JSON.parse(readFileSync(built, "utf8"));
 Object.assign(process["env"], env);
 const { startServer } = await import(join(repo, "scripts/config-ui/server.ts"));
 const token = "e".repeat(64);
-const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, CONFIG_UI_IDLE_MS: "60000", GH_CMD: join(built, "..", "no-gh") }, env) });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, CONFIG_UI_IDLE_MS: "60000", GH_CMD: join(built, "..", "no-gh") }, env, { NODE_ENV: "test" }) });
 let bad = 0;
 const check = (name: string, got: unknown, want: unknown) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -79,7 +79,8 @@ const { blobOf } = await import(join(repo, 'scripts/qa/qa-lib.mjs'));
 const good = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
 let bad = 0;
 const cases = [['a harmless edit', 'echo good # same\n', {}, 0, 'CLEAR-BOUNDED'], ['a broken edit', 'echo bad\n', {}, 1, 'CONFIRMED'],
-  ['a model witness the code does not show', 'echo good # same\n', { main: 'breaks', expect: 'witness' }, 2, 'MODEL-ONLY'], ['the model checker dies', 'echo bad\n', { main: 'dies' }, 2, 'INCONCLUSIVE']];
+  ['a model witness the code does not show', 'echo good # same\n', { main: 'breaks', expect: 'witness' }, 2, 'MODEL-ONLY'], ['the model checker dies', 'echo good # same\n', { main: 'dies' }, 2, 'INCONCLUSIVE'],
+  ['a broken edit while the model checker dies', 'echo bad\n', { main: 'dies' }, 1, 'CONFIRMED']];
 for (const [i, [name, edit, options, exit, verdict]] of cases.entries()) {
   const dir = join(w, `case-${i}`);
   const [base, head] = repoWith(join(dir, 'repo'), [good, { 'thing.sh': edit }]);

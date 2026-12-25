@@ -640,6 +640,46 @@ exists "19. ... and reaps nothing" "$DK/run.macfree"
 out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap)"; rc=$?
 check "19. the same dry-run exits 0" "$rc" 0
 
+echo "== 19b. a session record with a macOS start time, and one that cannot be read =="
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$DST/ps"
+printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$DST/lsof"
+mac_records() {
+    rm -f "$SESS"/*.json
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$LIVE" > "$SESS/$$.json"
+    printf '{"pid":999999999,"sessionId":"%s","procStart":"Thu Dec 24 02:25:00 2026"}\n' "$DEAD" > "$SESS/999999999.json"
+}
+build_tree; mac_records
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin reap --apply)"; rc=$?
+check "19b. darwin apply rc 0" "$rc" 0
+exists "19b. darwin: a live session whose start time is a date is kept" "$CL/$LIVE"
+contains "19b. ... as a live session" "$out" "$CL/$LIVE (live session)"
+absent "19b. darwin: a dead session whose start time is a date is reaped" "$CL/$DEAD"
+build_tree; mac_records
+out="$(reap --apply)"; rc=$?
+check "19b. linux apply rc 0" "$rc" 0
+exists "19b. linux: a live session with an unreadable start time is kept" "$CL/$LIVE"
+contains "19b. ... with the reason" "$out" "$CL/$LIVE (session record cannot be read)"
+absent "19b. ... while an ended session with such a start time is reaped" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record, apply rc 0" "$rc" 0
+exists "19b. a broken record of a running process keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+contains "19b. ... and is named" "$out" "session record $SESS/$$.json cannot be read"
+build_tree
+printf '{"pid":%s,"sessionId":true,"procStart":"1"}\n' "$$" > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. a session id that is none, apply rc 0" "$rc" 0
+exists "19b. a running process's record with a session id that is none keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/999999999.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record of an ended process, apply rc 0" "$rc" 0
+exists "19b. a broken record of an ended process keeps a live session" "$CL/$LIVE"
+absent "19b. ... and a dead one is still reaped" "$CL/$DEAD"
+
 echo "== 20. a t3-* judge dir is kept while its T3 thread is unsettled =="
 t3h() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 fresh_disk

@@ -216,6 +216,27 @@ case "$1" in
 esac
 REQUIRED
 cp "$root/scripts/evidence/verify.py" "$root/scripts/evidence/secret-scan.mjs" "$HIMMEL_REPO/scripts/evidence/"
+mkdir -p "$HIMMEL_REPO/scripts/qa"
+echo '{}' > "$HIMMEL_REPO/scripts/qa/model-registry.json"
+cat > "$HIMMEL_REPO/scripts/qa/qa-model-replay.mjs" <<'REPLAY'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+const a = process.argv.slice(2);
+const of = (f) => a[a.indexOf(f) + 1];
+appendFileSync(process.env.LOG, `replay ${a.join(' ')}\n`);
+const kind = process.env.REPLAY ?? 'OUT';
+if (kind === 'crash') { console.error('registry is \x1b[31mbroken'); process.exit(1); }
+if (kind === 'silent') process.exit(7);
+if (kind === 'hang') { writeFileSync(process.env.REPLAY_PID, `${process.pid}\n`); setInterval(() => {}, 1000); await new Promise(() => {}); }
+const row = (id, verdict, infra = null) => {
+  mkdirSync(`${of('--out')}/${id}`, { recursive: true });
+  writeFileSync(`${of('--out')}/${id}/bundle.json`, '{}');
+  return { id, verdict, reason: `why\t\x1b[1m${id}`, infra, bundle: `${of('--out')}/${id}/bundle.json` };
+};
+const models = kind === 'OUT' ? [] : kind.split(',').map((k, i) => row(`m${i}`, ...k.split(':')));
+const exit = kind.includes('CONFIRMED') ? 1 : kind === 'OUT' || kind === 'CLEAR-BOUNDED' ? 0 : 2;
+console.log(JSON.stringify({ v: 1, verdict: models.find((m) => m.verdict === 'CONFIRMED')?.verdict ?? models[0]?.verdict ?? 'OUT', exit, base: of('--base'), head: of('--head'), out: null, models }));
+process.exit(exit);
+REPLAY
 mkdir -p "$HOME/.config/himmel"
 openssl rand -hex 32 > "$HOME/.config/himmel/go-hmac.key"
 export REAL_RECORD="$root/scripts/evidence/record.sh"
@@ -753,6 +774,83 @@ rm -rf .git/evidence
 DECIDE=required check 0
 has 'PASS evidence'
 grep -Fxq 'step evidence 0' "$cert"
+
+kept() { jq -r "$1" ".git/qa-replay/$(git rev-parse HEAD).json"; }
+next() { echo "$1" >> unrelated; commit "$1"; : > "$LOG"; rm -f "$cert"; }
+ran() { grep -q '^replay ' "$LOG"; }
+: > "$LOG"
+check 0
+has 'SKIP model-replay no-registered-model'
+[ "$(grep -c '^replay ' "$LOG")" = 1 ] && grep -q "^replay --base $(git merge-base origin/main HEAD) --head $(git rev-parse HEAD) .*--budget-s 900" "$LOG" || fail "R1 replay call: $(cat "$LOG")"
+[ ! -e .git/qa-replay ] || fail "R1 kept a result for a change no model covers"
+next confirmed
+REPLAY=MODEL-ONLY,CONFIRMED check 1
+has "FAIL model-replay: m1: why  [1mm1 -> fix the code; evidence in $(kept '.models[1].bundle')"
+[ -f "$(kept '.models[1].bundle')" ] || fail "R2 the evidence was not kept"
+[ ! -e "$cert" ] || fail "R2 a confirmed defect was certified"
+: > "$LOG"
+REPLAY=CLEAR-BOUNDED check 0
+ran || fail "R3 a confirmed result was reused"
+has 'PASS model-replay'
+: > "$LOG"
+REPLAY=CONFIRMED check 0
+if ran; then fail "R4 a finished result at the same head ran again"; fi
+has '[REUSED] model replay'
+record=$PWD/.git/qa-replay/$(git rev-parse HEAD).json
+jq '.models[0].verdict = "CONFIRMED"' "$record" > "$tmp/swapped.json"
+printf '#!/usr/bin/env bash\n"%s" "$@"\nrc=$?\ncase "$*" in *%s*) cp "%s" "%s" ;; esac\nexit "$rc"\n' \
+    "$(command -v jq)" "'.verdict != \"CONFIRMED\"'" "$tmp/swapped.json" "$record" > "$tmp/bin/jq"
+chmod +x "$tmp/bin/jq"
+REPLAY=CONFIRMED check 0
+rm "$tmp/bin/jq"
+echo '{"new":1}' > "$HIMMEL_REPO/scripts/qa/model-registry.json"
+REPLAY=CLEAR-BOUNDED check 0
+ran || fail "R5 a result outlived a registry change"
+main_was=$(git rev-parse origin/main)
+git push -q origin HEAD~1:main
+: > "$LOG"
+REPLAY=CLEAR-BOUNDED check 0
+ran || fail "R5 a result outlived a new merge base"
+git push -q -f origin "$main_was:main"
+git fetch -q origin
+next open
+REPLAY=MODEL-ONLY,INCONCLUSIVE:tlc-timeout,PREEXISTING check 0
+has 'NOTE model-replay: not a pass, not a product failure: MODEL-ONLY m0: why'
+has 'NOTE model-replay: not a pass, not a product failure: INCONCLUSIVE m1: why'
+has 'NOTE model-replay: not a pass: PREEXISTING m2: why'
+if [[ "$out" == *'PASS model-replay'* ]]; then fail "R6 an open result was printed as a pass"; fi
+if [[ "$out" == *$'\x1b'* ]]; then fail "R6 a control character reached the terminal"; fi
+[ -e "$cert" ] || fail "R6 an open result blocked the certificate"
+: > "$LOG"
+REPLAY=CLEAR-BOUNDED check 0
+ran || fail "R7 an infrastructure fault was reused"
+next crash
+REPLAY=crash check 0
+has 'NOTE model-replay: not a pass: the runner gave no result: registry is [31mbroken'
+if [[ "$out" == *'FAIL model-replay'* ]]; then fail "R8 a crash with exit 1 was read as a confirmed defect"; fi
+next silent
+REPLAY=silent check 0
+has 'NOTE model-replay: not a pass: the runner gave no result: exit 7'
+next stopped
+set -m
+REPLAY=hang REPLAY_PID=$tmp/replay.pid "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/replay.out" 2>&1 &
+pid=$!
+set +m
+for ((i = 0; i < 300; i++)); do [ ! -s "$tmp/replay.pid" ] || break; sleep 0.1; done
+[ -s "$tmp/replay.pid" ] || fail "R10 the replay never started: $(cat "$tmp/replay.out")"
+kill -s TERM "$pid"
+rc=0
+wait "$pid" || rc=$?
+[ "$rc" = 143 ] || fail "R10 a stopped check ended with $rc"
+if kill -0 "$(cat "$tmp/replay.pid")" 2>/dev/null; then kill -KILL "$(cat "$tmp/replay.pid")"; fail "R10 the runner outlived the check"; fi
+[ ! -e "$cert" ] || fail "R10 a stopped check was certified"
+next red
+echo rerun >> scripts/sample/code
+commit rerun
+RED=1 REPLAY=CONFIRMED check 1
+has 'SKIP model-replay earlier-failure'
+if ran; then fail "R9 the replay ran after a red suite"; fi
+check 0
 
 verdict() { grep -Fxq "SUITE scripts/sample/test-$1.sh = $2" "$LOG.verdicts" || fail "verdict $1 $2: $(cat "$LOG.verdicts")"; }
 echo skip >> scripts/sample/code

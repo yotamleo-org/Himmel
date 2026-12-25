@@ -72,13 +72,15 @@ count=$(
         (.is_error == true)
         and ((txt | sub("^\\s+"; "") | startswith("Exit code")) | not)
         and (txt | test("requires? approval|needs approval|hook error|PreToolUse|permission|denied|refus|blocked|can'"'"'t be checked before it runs|did not consume"; "i"));
-      [ split("\n")[] | (try fromjson catch empty) | .message.content? | arrays | .[] ] as $items
-      | reduce $items[] as $it ({ids: {}, n: 0};
+      [ split("\n")[] | (try fromjson catch empty) | (.type == "user") as $own | .message.content? | arrays | .[] | {$own, it: .} ] as $items
+      | reduce $items[] as {$own, $it} ({ids: {}, seen: {}, n: 0};
           if ($it.type? == "tool_use") and ($it.name? == "Bash") and (($it.input.command? // null) == $cmd)
              and ({b: ($it.input.run_in_background? // false), t: ($it.input.timeout? // null), s: ($it.input.dangerouslyDisableSandbox? // false)} == $params)
           then .ids[$it.id] = true
           elif ($it.type? == "tool_result") and (.ids[$it.tool_use_id? // ""] // false)
-          then (if ($it | noverdict) then .
+             and (.seen[$it.tool_use_id] | not)
+             and ($own or ($it | denied))
+          then .seen[$it.tool_use_id] = true | (if ($it | noverdict) then .
                 elif ($it | denied) then .n += 1 else .n = 0 end)
           else . end)
       | .n' 2>/dev/null

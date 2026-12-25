@@ -9,8 +9,10 @@ with Monitor `timeout_ms: 1800000`, `--workers-from <manifest>` and
 services pending READY/cleanup through worker-event between full ticks and
 continues while the chief is busy. It reconciles existing READY at startup;
 replay never authorizes a second GO. Ambiguous exact-head GO delivery requires
-chief reconciliation before any resend. Stream mode also needs `renudge_step`
-before it is switched on.
+chief reconciliation before any resend. The stream waiter does not yet send
+`WAKE worker-renudge` reminders. A start today prints
+`STREAM-REFUSED no-worker-wakes` and exits, so use the one-shot waiter. The
+stream supervisor's watchdog is a separate, detached process.
 
 `WAKE#<seq>` names the saved block in `out=`; service continues while you
 handle it. A WAKE may add an `absorbed since last wake:` wraps/merges line.
@@ -48,8 +50,9 @@ restart. A malformed wake row stays for reconciliation: its first supervisor fau
 emits REARM; a repeat within five minutes emits STOPPED reason=supervisor-repeat.
 Repair the persisted state before restarting after that stop; no row is discarded.
 
-Owed operator sends reuse a stable outbox identity for the chief, document,
-owed key and part number; conflicting content under that key is refused.
+An owed operator send is identified by the chat, the chief doc's folder (its real
+path, not the file name) and the owed key. Each part adds its number. Different text under the same
+identity is refused.
 The raw owed text binds its content hash; mirror titles cannot change the
 first enqueue's frozen parts. Only matching send receipts for every part
 permit `DELIVERED`; unrelated replies never count. Service passes enqueue or
@@ -58,6 +61,9 @@ pass (two-second helper timeout). Receipt-only checks run each pass even
 during send backoff. Ordinary in-flight delivery gets a 30-second grace
 (`CHIEF_WAIT_OPERATOR_GRACE_SEC`); after that, pending debt wakes/reminds on
 the existing notification cadence. Enqueueing alone never discharges debt.
+When every part has a receipt, the sender writes a `DELIVERED` bullet in the
+chief doc. The stream service then closes the operator row with
+`telegram-msg-<last part's message id>`.
 Part i waits for part i-1's receipt. Failed/corrupt requests retain their
 state for reconciliation while unrelated owed and ordinary replies proceed.
 Ordinary replies preserve their own order, with local completion markers
@@ -526,8 +532,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     call per pass, each up to 245 s. Third, the ticks that interleave between queued events: a due
     tick takes the next turn after a handler call, so a queue can meet a full sample after each
     handler. None of these is added up here, so 250 s is the sample's share of a wait, not the
-    whole path. Once the loop is back at its service pass an event waits one poll: 0.2 s while the
-    loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
+    whole path. Once the loop is back at its service pass an event waits one poll: 1 s, or
+    0.2 s in stream mode, while the loop is busy, and up to one idle interval (`CHIEF_WAIT_IDLE_POLL_SEC`, 5 s with `inotifywait` installed, else 1 s, never below the
     poll) after `CHIEF_WAIT_IDLE_PASSES` (10) passes in a row that offered nothing, attempted
     nothing and ran no tick. The first pass that offers an event, attempts a relay or runs a tick
     goes back to the poll at once; the backoff is in stream mode only and only paces the loop. What a real sample takes is the
@@ -645,8 +651,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
       for a full `READY <pr> <head40> GREEN`. For `t3=ask`, answer through `t3-send.sh`,
       then record the keyed hold below and close it at the thread's next marker.
     - **`answer-owed`:** send a message the worker records with `RESOLVED` or a new marker.
-    - **A relaunch** from its RESUME doc: the reminders stop once the new session writes a
-      marker that changes the item.
+      On a `BLOCKED go-wait:` bullet the worker has ended its turn: judge the head and, if it
+      passes, merge the PR yourself (`merges.md`, non-native lanes). Relaunch from the resume
+      brief it names only if work is left.
+    - **A relaunch** from its RESUME doc: end the old session first, because its window may
+      still be open and a message can wake it. The reminders stop once the new session writes a
+      marker that changes the item; if the RESUME doc is a new file, also run
+      `fleet-manifest.sh remove "<manifest>" <old worker doc>`.
     - **`fleet-manifest.sh remove`** when you take the work over.
     - **A hold on purpose**, for example while the item waits on the operator: run
       `owe.sh add --bucket <dir> --chief <you> --kind ruling --text "<what it waits for>" --metadata '{"source_label":"<label>","source_id":"<hold id>"}'`.
