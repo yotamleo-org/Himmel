@@ -18,8 +18,8 @@ if ! { mkdir -p "$w/src" "$w/ho" "$w/hm/.config/himmel"&& cp -R scripts "$w/src/
     exit 2
 fi
 export HOME="$w/hm" HANDOVER_DIR="$w/ho" USER_SLUG=tester HIMMEL_CONFIG_DIR="$w/hm" HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
-export HIMMEL_VERDICT_MODEL=fixture
-export HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL="fixture"
+export HIMMEL_VERDICT_EFFORT="high"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_JUDGE_NOVERDICT CLAUDE_CODE_SESSION_ID T3_THREAD_ID HIMMEL_REPO
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 
