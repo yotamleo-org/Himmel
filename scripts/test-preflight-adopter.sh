@@ -13,7 +13,7 @@ adopt="$repo_root/scripts/adopt.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-work=$(mktemp -d)
+work=$(cd "$(mktemp -d)" && pwd)
 trap 'rm -rf "$work"' EXIT
 
 tree="$work/tree"; mkdir -p "$tree/scripts/lib"
@@ -151,7 +151,7 @@ grepq "$out" 'HIMMEL_ROOT not set' || fail "F2: missing HIMMEL_ROOT-unset WARN t
 grepq "$out" 'rc=1' || fail "F2: preflight_check_jira_dist should return 1 when HIMMEL_ROOT unset (got: $out)"
 echo "ok: preflight_check_jira_dist WARNs + returns 1 when HIMMEL_ROOT is unset (F2)"
 
-if [ -z "${PREFLIGHT_SUITE_INNER:-}" ]; then
+if [ "${PREFLIGHT_SUITE_INNER:-}" != 1 ]; then
   # shellcheck source=lib/git-clean.sh
   # shellcheck disable=SC1091
   . "$repo_root/scripts/lib/git-clean.sh"
@@ -163,7 +163,7 @@ if [ -z "${PREFLIGHT_SUITE_INNER:-}" ]; then
   printf '[ -s "%s" ] && [ -s "%s" ] || : > "%s"\n' "$fake/scripts/jira/dist/index.js" \
     "$fake/scripts/jira/node_modules/keep" "$work/moved" >> "$fake/scripts/lib/preflight-adopter.sh"
   git_clean -C "$fake" init -q
-  ( cd "$fake" && git_env_scrub && PREFLIGHT_SUITE_INNER=1 bash scripts/test-preflight-adopter.sh ) > "$work/inner.log" 2>&1 \
+  ( cd "$fake" && git_env_scrub && PREFLIGHT_SUITE_INNER=1 TMPDIR="$work" bash scripts/test-preflight-adopter.sh ) > "$work/inner.log" 2>&1 \
     || fail "untouched folders: the inner run failed: $(cat "$work/inner.log")"
   [ ! -e "$work/moved" ] || fail "untouched folders: the checkout's jira folders were moved during the run"
   [ -s "$fake/scripts/jira/dist/index.js" ] && [ -s "$fake/scripts/jira/node_modules/keep" ] \
