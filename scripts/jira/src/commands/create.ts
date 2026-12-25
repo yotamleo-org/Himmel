@@ -340,7 +340,7 @@ interface PlacementOptions {
 /** The label a proposed version leaves on the ticket until the release manager confirms or moves it. */
 const proposedLabel = (v: string): string => `proposed-${labelSlug(v)}`;
 
-function assertBacklogDecision(o: PlacementOptions): void {
+export function assertBacklogDecision(o: PlacementOptions): void {
   if (o.decision !== undefined || !/^(bug|task|story)$/i.test(o.type)) return;
   const highBug = /^bug$/i.test(o.type) && /^(high|highest|critical|blocker)$/i.test(o.priority ?? '');
   const labels = (o.labels === undefined ? [] : parseLabels(o.labels)).map((l) => l.toLowerCase());

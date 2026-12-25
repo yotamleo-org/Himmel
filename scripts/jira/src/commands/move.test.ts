@@ -540,3 +540,90 @@ describe('K9: jira move and the keep record on its source', () => {
     });
   });
 });
+
+describe('jira move --backlog and the operator decision', () => {
+  let root: string;
+  let source: { priority: string; labels: string[] };
+  const mockRequest = vi.mocked(request);
+  const cli = async (register: (p: Command) => void, argv: string[]) => {
+    const p = new Command();
+    p.exitOverride();
+    register(p);
+    await p.parseAsync(['node', 'jira', ...argv]);
+  };
+  const move = (...a: string[]) => cli(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--sector', 'Ship loop', '--parent', 'ACME-9',
+    '--backlog', '--proposed-version', 'backlog', '--why', 'waits for a later release', '--dry-run', ...a]);
+  const writes = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
+  const errors = () => vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n');
+  const logs = () => vi.mocked(console.log).mock.calls.map((c) => String(c[0])).join('\n');
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'move-backlog-'));
+    source = { priority: 'Medium', labels: [] };
+    vi.stubEnv('TICK_TRACKER_MIRROR_DIR', join(root, 'mirror'));
+    vi.stubEnv('HOME', join(root, 'home'));
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'release'));
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
+    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+    vi.stubEnv('CLAUDECODE', '');
+    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    writeFileSync(join(root, 'verbatim.txt'), 'R1 = v1.1.3\n');
+    await cli(registerRelease, ['release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
+    mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"leave it for later"\n');
+    mockRequest.mockReset();
+    mockRequest.mockImplementation((async (method: string, path: string) => {
+      if (method === 'GET' && path.startsWith('/project/') && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
+      if (method === 'GET' && path.startsWith('/project/')) return {};
+      if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
+      if (method === 'GET' && path.startsWith('/issue/ACME-2?fields=summary')) {
+        const asked = new Set(path.split('fields=')[1]!.split(','));
+        return { fields: {
+          summary: 'the console loses a worker', issuetype: { name: 'Bug' },
+          description: markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled').replace('## Proof\n', '## Proof\nRepro: unverified — stand-in ticket\n')),
+          ...(asked.has('priority') ? { priority: { name: source.priority } } : {}),
+          ...(asked.has('labels') ? { labels: source.labels } : {}),
+        } };
+      }
+      if (method === 'GET' && path.startsWith('/issue/ACME-2/comment')) return { comments: [] };
+      if (method === 'GET' && path.includes('/transitions')) return { transitions: [{ id: '31', name: 'Done' }] };
+      if (method === 'GET' && path.includes('fields=status')) return { fields: { status: { name: 'Done' } } };
+      return {};
+    }) as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['a High Bug by the source priority', { priority: 'High', labels: [] as string[] }, [] as string[]],
+    ['a Highest Bug by the source priority', { priority: 'Highest', labels: [] as string[] }, [] as string[]],
+    ['a security Bug by the source label', { priority: 'Medium', labels: ['security'] }, [] as string[]],
+    ['a Medium Bug raised by --priority', { priority: 'Medium', labels: [] as string[] }, ['--priority', 'High']],
+  ])('refuses %s with no decision, before any write', async (_name, src, extra) => {
+    source = src;
+    await expect(move(...extra)).rejects.toThrow(/^exit /);
+    expect(vi.mocked(process.exit).mock.calls[0]?.[0]).toBe(1);
+    expect(errors()).toMatch(/High or security Bug enters the backlog only by an operator decision: pass --decision/);
+    expect(writes()).toEqual([]);
+  });
+
+  it('moves a Medium Bug as before', async () => {
+    await move();
+    expect(logs()).toContain('(checks passed)');
+  });
+
+  it('moves a High Bug with --decision and --words', async () => {
+    source.priority = 'High';
+    await move('--decision', '9', '--words', 'leave it for later');
+    expect(logs()).toContain('(checks passed)');
+  });
+});
