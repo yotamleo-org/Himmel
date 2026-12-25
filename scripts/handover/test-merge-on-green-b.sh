@@ -1995,9 +1995,9 @@ MERGE_STATIC_RECHECK=1 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_ANCHOR_GIT=1 MOG
     run_mog 24 "7390-e: anchor with no origin of its own, global origin names another repo → re-check runs, refuses (exit 24)"
 assert_audit_lacks "7390-e: the static re-check is not skipped as another repo" "STATIC-RECHECK skipped reason=other-repo"
 
-HG_PLAIN=$(mktemp -d "${TMPDIR:-/tmp}/mog-hg-plain.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+HG_PLAIN=$(mktemp -d -t mog-hg-plain.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 git init -q "$HG_PLAIN" || { echo "FAIL: cannot build the other repository" >&2; exit 1; }
-HG_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mog-hg-go.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+HG_ROOT=$(mktemp -d -t mog-hg-go.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 HG_ROOT=$(cd "$HG_ROOT" && pwd)
 hg_stopped() {
     assert_err_has "$1: names the command that writes the GO" "go.sh --contract yes|no 77 $GO_SHA"
