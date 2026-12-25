@@ -176,7 +176,7 @@ rm -rf "$sbnv"
 fi
 sbnf=$(mktemp -d "${TMPDIR:-.}/rst-casenf.XXXXXX") || { fail "NF: mktemp failed"; sbnf=""; }
 if [ -n "$sbnf" ]; then
-printf '#!/usr/bin/env bash\nif [ ! -e "$0.ran" ]; then : > "$0.ran"; exit 1; fi\necho "SKIP: NO VERDICT: the parser"\n' > "$sbnf/test-once.sh"
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\nif [ ! -e "$0.ran" ]; then : > "$0.ran"; exit 1; fi\n' > "$sbnf/test-once.sh"
 chmod +x "$sbnf/test-once.sh"
 outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" bash "$RUNNER" "$sbnf" 2>&1)
 if grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run rc=1, no verdict on retry' \
