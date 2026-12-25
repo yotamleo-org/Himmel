@@ -1393,8 +1393,8 @@ def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", 
             raise ValueError(why)
     if not recheck:
         loose = sorted(k for k in os.environ if UNRECORDABLE_SETTING.match(k)
-                       and k not in RECORDED_OVERRIDES and k not in RUN_SH_OWNED
-                       and not (k == "HIMMEL_API_FALLBACK" and os.environ[k] == "off"))
+                       and not (k == "HIMMEL_API_FALLBACK" and os.environ[k] == "off")
+                       and k not in RECORDED_OVERRIDES and k not in RUN_SH_OWNED)
         if loose:
             raise ValueError("the environment carries execution settings the run manifest cannot record: %s; "
                              "unset them for a gate sweep" % ", ".join(loose))
