@@ -253,8 +253,8 @@ func (c *Checker) verifyUnbypassed(script string) Verdict {
 		next := queue[0]
 		queue = queue[1:]
 		cl := sourcedClosure(next.body, next.path, root, isFile)
-		if len(cl.Unresolved) > 0 {
-			return deny(next.rel, sourcedDeny+"unresolved source statement `"+cl.Unresolved[0]+"`")
+		if line, ok := cl.undecided(); ok {
+			return deny(next.rel, sourcedDeny+"unresolved source statement `"+line+"`")
 		}
 		for _, lib := range cl.Libs {
 			if found, walk := add(lib); walk {

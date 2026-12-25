@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -29,6 +30,7 @@ var (
 	lastRef     = regexp.MustCompile(`(?s)^.*(?:\$\{[^}]*\}|\$` + varName + `|\))`)
 	bareVar     = regexp.MustCompile(`^\$\{?(` + varName + `)\}?$`)
 	sourceCmd   = js(`(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until))\s*(?:\.|source)\s+`)
+	ruleStart   = js(`(?:^|[;&|{(!]|\b(?:then|do|else|if|elif|while|until)\s)\s*(?:\.|source)\s+$`)
 	sourceAny   = js(`(?:^|[^A-Za-z0-9_./-])(?:\.|source)\s+`)
 	assign      = js(`(?:^|[` + jsWS + ` ;&|{(])(?:local\s+|export\s+|readonly\s+)?(` + varName + `)=`)
 	simpleRef   = regexp.MustCompile(`^\$(?:(` + varName + `)|\{(` + varName + `)(?:\[[0-9@*]+\])?(:?-(?:\$0|\$\{0\})?|%/\*)?\})$`)
@@ -41,7 +43,10 @@ var (
 	cdAbsolute  = js(`\bcd\s+(?:-P\s+)?["']?[/.~]`)
 	cdWord      = regexp.MustCompile(`\bcd\b`)
 	dirnameOrCd = regexp.MustCompile(`dirname|\bcd\b`)
+	leadingName = regexp.MustCompile(`^[A-Za-z0-9_./~+-]*`)
 )
+
+var noStatements = []string{"else", "end", "elif", "then", "as", "and", "or"}
 
 var selfDirRefs = map[string]bool{"BASH_SOURCE": true, "CLAUDE_PROJECT_DIR": true}
 
@@ -290,6 +295,19 @@ func (s *closureScan) resolveSourceArg(arg string) (hits []string, bad bool) {
 type Closure struct {
 	Libs       []string
 	Unresolved []string
+	// Further holds the statements the program leaves unresolved on top of
+	// today's runner, so that Unresolved stays comparable with it.
+	Further []string
+}
+
+// undecided gives the first statement the program does not resolve.
+func (c Closure) undecided() (string, bool) {
+	for _, lines := range [][]string{c.Unresolved, c.Further} {
+		if len(lines) > 0 {
+			return lines[0], true
+		}
+	}
+	return "", false
 }
 
 func SourcedClosure(file, root string) (Closure, error) {
@@ -342,6 +360,18 @@ func maySource(line string) bool {
 	return false
 }
 
+// isStatement says whether the word after "." or "source" can name a file: its
+// leading run of name characters holds a letter, a digit or _, and is no word
+// of the shell's or of a sentence.
+func isStatement(word string) bool {
+	lead := leadingName.FindString(word)
+	return strings.ContainsFunc(lead, isNameRune) && !slices.Contains(noStatements, lead)
+}
+
+func isNameRune(r rune) bool {
+	return r == '_' || '0' <= r && r <= '9' || 'A' <= r && r <= 'Z' || 'a' <= r && r <= 'z'
+}
+
 // scanSources with every asks each expression about every line. Only a test
 // does that, to compare.
 func scanSources(raw []byte, file, root string, isFile func(string) bool, every bool) Closure {
@@ -383,15 +413,28 @@ func scanSources(raw []byte, file, root string, isFile func(string) bool, every 
 			}
 			arg := firstShellWord(l[m[1]:])
 			word := unquoteWord(arg)
-			if !strings.Contains(word, "$") && !strings.HasSuffix(word, ".sh") {
+			// The rule for a statement, built from D2 of the page at sum
+			// 75200aab9d6b9d812e34753faa2135a4b7dc9571ffc8a2a6e5d59019eaf26f3f.
+			// (1) "." or "source" counts where a command can begin: at the line
+			// start, after ; & | { ( !, or after a shell keyword and white space.
+			// (2) A word with $, or an absolute one ending in .sh, is resolved; a
+			// relative one ending in .sh without $ is always unresolved.
+			// (3) Any other word is unresolved, unless it is no statement and no
+			// file of that name lies beside the check or in the project root.
+			variable := strings.Contains(word, "$")
+			if !variable && !strings.HasSuffix(word, ".sh") {
 				if isFile(resolvePath(s.fileDir, word)) || isFile(resolvePath(root, word)) {
 					out.Unresolved = append(out.Unresolved, jsTrim(l))
+				} else if isStatement(word) && ruleStart.MatchString(l[:m[1]]) {
+					out.Further = append(out.Further, jsTrim(l))
 				}
 				continue
 			}
 			hits, bad := s.resolveSourceArg(arg)
 			if bad || len(hits) == 0 {
 				out.Unresolved = append(out.Unresolved, jsTrim(l))
+			} else if !variable && !filepath.IsAbs(word) && ruleStart.MatchString(l[:m[1]]) {
+				out.Further = append(out.Further, jsTrim(l))
 			}
 			add(hits)
 		}

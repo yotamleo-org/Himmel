@@ -195,8 +195,8 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 		from := queue[0]
 		queue = queue[1:]
 		cl := from.sources(root)
-		if len(cl.Unresolved) > 0 {
-			return nil, fmt.Errorf("%s has an unresolved source statement: %s", from.Path, cl.Unresolved[0])
+		if line, ok := cl.undecided(); ok {
+			return nil, fmt.Errorf("%s has an unresolved source statement: %s", from.Path, line)
 		}
 		for _, lib := range cl.Libs {
 			resolved, err := realPath(lib)
