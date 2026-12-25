@@ -65,6 +65,12 @@ if a[0] == "api":
             with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as out:
                 for f in os.listdir(os.path.join(top, n)):
                     out.write(os.path.join(top, n, f), f)
+            if os.path.exists("%s/encrypt.%s" % (d, m.group(1))):
+                with open(z, "rb") as fh:
+                    raw = bytearray(fh.read())
+                raw[raw.find(b"PK\x01\x02") + 8] |= 1
+                with open(z, "wb") as fh:
+                    fh.write(raw)
             arts.append({"id": aid, "name": n, "expired": False, "size_in_bytes": os.path.getsize(z)})
         print(json.dumps([{"artifacts": arts}]))
         sys.exit(0)
@@ -83,6 +89,7 @@ op="$1"; shift
 case "$op" in
   list) lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"
     [ ! -f "$S/fail.$lbl" ] || { echo "HTTP 503" >&2; exit 1; }
+    [ ! -f "$S/kill.$lbl" ] || { kill -KILL "$PPID"; exit 1; }
     [ ! -f "$S/list.$lbl" ] || cat "$S/list.$lbl" ;;
   create|comment)
     n=$(( $(cat "$S/n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$S/n"
@@ -204,6 +211,43 @@ run 304 1 2026-10-06
 rec 304 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 304 1 'ran 0 scripts/a/test-one.sh'
 collect 2026-10-07 --live --budget-seconds 0; rc=$?
 check "out of time: the run waits for the next call, and that is no failure" '[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q "304/1" "$S/state.json"'
+new_case b3cut
+run 305 1 2026-10-06
+rec 305 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 305 1 'ran 0 scripts/a/test-one.sh'
+rec 305 1 1 'suite\tscripts/a/test-two.sh\t700\t600'; man 305 1 'ran 0 scripts/a/test-two.sh'
+: >"$S/kill.fl-slow-test-two-sh"
+collect 2026-10-07; rc=$?
+check "killed between two files: the first is filed" '[ "$rc" != 0 ] && [ "$(creates)" = 1 ]'
+rm -f "$S/kill.fl-slow-test-two-sh"
+printf 'ACME-9001\tTask\tBacklog\tx\n' >"$S/list.fl-slow-test-one-sh"
+collect 2026-10-08; rc=$?
+check "the next day files the second and says nothing more on the first" '[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && [ ! -f "$S/comment.log" ]'
+new_case b3zip
+run 306 1 2026-10-05; run 307 1 2026-10-06
+rec 306 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 306 1 'ran 0 scripts/a/test-one.sh'
+rec 307 1 1 'suite\tscripts/a/test-two.sh\t700\t600'; man 307 1 'ran 0 scripts/a/test-two.sh'
+: >"$S/encrypt.306"
+collect 2026-10-07; rc=$?
+check "an unreadable artifact stops its own run only" '[ "$rc" != 0 ] && [ "$(creates)" = 1 ] && ! grep -q "306/1" "$S/state.json" && grep -q "307/1" "$S/state.json"'
+new_case b3alert
+HERE="$HERE" python3 -I - >"$S/out.log" 2>&1 <<'EOF'
+import argparse, os, subprocess, sys
+sys.path.insert(0, os.environ["HERE"])
+import slow_tests as st
+def late(*a, **k):
+    raise subprocess.TimeoutExpired("cadence-alert", 1)
+st.subprocess.run = late
+st.alert(argparse.Namespace(), "fail", "x")
+EOF
+rc=$?
+check "an alert that hangs does not stop the step" '[ "$rc" = 0 ]'
+new_case b2members
+run 208 1 2026-10-06
+rec 208 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 208 1 'ran 0 scripts/a/test-one.sh'
+head -c 600000 /dev/zero | tr '\0' x >>"$S/dl/208/shell-unit-manifest-ubuntu-latest-shard1/manifest-shard1.txt"
+head -c 600000 /dev/zero | tr '\0' x >"$S/dl/208/shell-unit-manifest-ubuntu-latest-shard1/manifest-shard1a.txt"
+collect 2026-10-07; rc=$?
+check "files of one artifact are held to one limit together" '[ "$rc" = 0 ] && [ "$(creates)" = 0 ]'
 new_case b3gh
 : >"$S/gh.fail"
 collect 2026-10-07; rc=$?
