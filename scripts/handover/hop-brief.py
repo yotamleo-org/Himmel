@@ -366,6 +366,10 @@ def left_out_holds(lines, unknown, left):
     return not unknown or [l for l in lines if l.startswith("sender-unknown-left-out:")] == [left_out_line(left)]
 
 
+def warning_holds(lines, unknown):
+    return not unknown or "\n%s\n%s\n" % (UNKNOWN_HEAD, UNKNOWN_NOTE) in "\n%s\n" % "\n".join(lines)
+
+
 def tail_status(brief):
     r = subprocess.run(["bash", "-c", '. "$1" && worker_tail_status "$2"', "tail-status", TAIL_STATUS, brief],
                        capture_output=True, text=True)
@@ -406,6 +410,8 @@ def cmd_verify(a):
             return fail("item-mismatch", iid)
         if iid in sel["unknown"] and label != "sender-unknown":
             return fail("sender-unknown", iid)
+    if not warning_holds(lines, sel["unknown"]):
+        return fail("warning", "-")
     if not left_out_holds(lines, sel["unknown"], [iid for iid in sel["unknown"] if iid not in held]):
         return fail("left-out", "-")
     if tokened:
@@ -583,6 +589,8 @@ def cmd_verify_pack(a):
             return fail("item-mismatch", iid)
         if iid in unknown and label != "sender-unknown":
             return fail("sender-unknown", iid)
+    if not warning_holds(lines, unknown):
+        return fail("warning", "-")
     if not left_out_holds(lines, unknown, [iid for iid in unknown if iid not in listed]):
         return fail("left-out", "-")
     if tokened:

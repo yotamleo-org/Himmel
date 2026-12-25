@@ -535,6 +535,9 @@ check "a brief without the left-out line is refused" 'vb "$T/out/su-noline.md" |
 check "a brief with a wrong number on it is refused" 'vb "$T/out/su-wrong.md" | grep -q "verify failed: left-out"'
 check "a pack without the left-out line is refused" 'vp "$T/out/su-pk-noline.md" | grep -q "verify failed: left-out"'
 check "a pack with a wrong number on it is refused" 'vp "$T/out/su-pk-wrong.md" | grep -q "verify failed: left-out"'
+for f in su su-pk; do grep -v -x "Sender unknown:" "$T/out/$f.md" >"$T/out/$f-nohead.md"; done
+check "a brief without the heading over the unknown rows is refused" 'vb "$T/out/su-nohead.md" | grep -q "verify failed: warning"'
+check "a pack without the heading over the unknown rows is refused" 'vp "$T/out/su-pk-nohead.md" | grep -q "verify failed: warning"'
 check "control: the untouched brief and pack verify" 'vb "$T/out/su.md" | grep -qx "hop-brief: ok" && vp "$T/out/su-pk.md" | grep -qx "hop-brief: ok"'
 
 echo "line-breaks (every carried text has its line breaks written as one newline, so quoted text stays quoted)"
