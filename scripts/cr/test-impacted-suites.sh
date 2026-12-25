@@ -8,9 +8,18 @@
 #
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
 #
-# Usage: bash scripts/cr/test-impacted-suites.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
+# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
+impacted_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) impacted_part="$2" ;;
+        *) echo "test-impacted-suites.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$impacted_part" = "$1" ]; }
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 export HIMMEL_FAST_LOCAL_CLOSURE=1
 export HIMMEL_IMPACTED_MEMO=0
@@ -110,6 +119,16 @@ change() {
 }
 run_is() { ( cd "$FX" && bash "$IS" "$@" 2>/dev/null ); }
 
+TV="" TC="" LX="" LT="" LS=""
+TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
+lx_old() {
+    local days="$1" e st; shift
+    e=$(( $(date +%s) - days * 86400 ))
+    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
+    touch -h -t "$st" "$@"
+}
+
+if _part a; then
 change scripts/machine-setup/uninstall-plugins.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "uninstall-plugins.sh -> scripts/test-uninstall.sh (one dir up)"; else fail "test-uninstall.sh not listed: $out"; fi
@@ -628,11 +647,12 @@ out2="$( cd "$FX" && bash "$IS" --run pkg-npm/test-uses-dep.sh 2>&1 )"; rc2=$?
 if [ "$rc2" -eq 0 ] && ! grepq "$out2" 'installing deps'; then pass "--run is idempotent: no reinstall once node_modules exists"; else fail "--run second run: rc=$rc2 out=$out2"; fi
 
 mkdir -p "$FX/pkg-bun"
+cp "$FX/pkg-npm/picocolors.tgz" "$FX/pkg-bun/picocolors.tgz"
 cat > "$FX/pkg-bun/package.json" <<'JSON'
 {
   "name": "fixture-bun",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
@@ -643,12 +663,12 @@ cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
     "": {
       "name": "fixture-bun",
       "dependencies": {
-        "picocolors": "1.1.1",
+        "picocolors": "file:picocolors.tgz",
       },
     },
   },
   "packages": {
-    "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
+    "picocolors": ["picocolors@picocolors.tgz", {}],
   }
 }
 LOCK
@@ -666,7 +686,7 @@ chmod +x "$FX/pkg-bun/test-uses-dep.sh"
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: add bun fixture package"
 
-out="$( cd "$FX" && bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
+out="$( cd "$FX" && BUN_INSTALL_CACHE_DIR="$FX/.git/bun-cache" bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
 out_plain="$(printf '%s' "$out" | sed $'s/\x1b\\[[0-9;]*m//g')"
 if [ "$rc" -eq 0 ] && grepq "$out_plain" '^ok-bun$'; then pass "--run installs a bun.lock package via bun then runs the suite"; else fail "--run bun install+run: rc=$rc out=$out"; fi
 if [ -d "$FX/pkg-bun/node_modules/picocolors" ]; then pass "--run left node_modules installed from bun.lock"; else fail "--run did not install bun node_modules"; fi
@@ -1718,7 +1738,6 @@ else
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
-TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
 TV="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TV"' EXIT
 (
@@ -1745,6 +1764,11 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_LP=scripts/lanes/test-lane-parity-check.sh
+TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
+mkdir -p "$TV/scripts/lanes"
+cp "$REPO_ROOT/$TI_LP" "$TV/$TI_LP"
+for f in $TI_LP_IN; do tv_mk "$f"; done
 mkdir -p "$TV/scripts/ci"
 [ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$TV/scripts/ci/tree-invariant-suites.txt"
 git -C "$TV" add -A
@@ -1787,6 +1811,14 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in $TI_LP_IN; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_LP"; then pass "TI6d $f changed selects the shipped test-lane-parity-check.sh, which checks the real tree"; else fail "TI6d $f: $out"; fi
+done
+tv_change scripts/unrelated/foo.sh
+out="$(tv_is "$tv_range")"
+if ! grepq "$out" -Fx "$TI_LP"; then pass "TI6e negative control: an unrelated file does not select test-lane-parity-check.sh"; else fail "TI6e unrelated path: $out"; fi
 ti_re() { awk -F '\t' -v s="$1" '$1 == s { print $2 }' "$TI_MANIFEST" 2>/dev/null; }
 ti_ec_re="$(ti_re "$TI_EC")"
 ti_miss=""
@@ -1948,12 +1980,6 @@ lx_rec() {
 lx_row() { tail -n 1 "$LXL" 2>/dev/null; }
 lx_reset() { rm -rf "$LXD" "$LXL"; }
 lx_blob() { git hash-object --no-filters -- "$1" 2>/dev/null; }
-lx_old() {
-    local days="$1" e st; shift
-    e=$(( $(date +%s) - days * 86400 ))
-    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
-    touch -h -t "$st" "$@"
-}
 lx_fresh() { [ -n "$(find "$1" -prune -mtime -1 2>/dev/null)" ]; }
 H40=0123456789abcdef0123456789abcdef01234567
 H40B=fedcba9876543210fedcba9876543210fedcba98
@@ -2149,6 +2175,9 @@ else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
 
+fi
+
+if _part b; then
 echo "== fast-local classification =="
 FLX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX"' EXIT
@@ -3836,6 +3865,9 @@ fi
 
 if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
 
+fi
+
+if _part a; then
 dm_head="$(git -C "$FX" rev-parse HEAD)"
 dm_c="$FX/.git/dm-candidates"
 dm_t="$FX/.git/dm-targets"
@@ -3885,6 +3917,9 @@ if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention
 ( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
+fi
+
+if _part b; then
 esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
 esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
 esc_bad=""
@@ -4007,6 +4042,9 @@ else
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
+fi
+
+if _part a; then
 # shellcheck source=scripts/lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
@@ -4055,6 +4093,9 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+fi
+
+if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$PX"' EXIT
@@ -4239,6 +4280,80 @@ mt_change scripts/tools/other.sh
 out="$(mt_is "$mt_range")"
 if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
 rm -rf "$MT"
+fi
+
+if _part a; then
+BT="$(fixture_mktemp_dir)" || exit 1
+bt_git() { git -C "$BT" -c user.email=t@e -c user.name=t "$@"; }
+bt_mk() { mkdir -p "$BT/$(dirname "$1")"; printf '%s' "$2" > "$BT/$1"; }
+( fixture_enter_git_init_dir "$BT" && git init -q ) || exit 1
+bt_mk scripts/lib/target-lib.sh $'# t\n'
+bt_mk scripts/tools/bus $'# b\n'
+bt_users() {
+    local i
+    for ((i = $1; i <= $2; i++)); do
+        bt_mk "scripts/var/u $i.sh" $'T="$d/lib/target-lib.sh"\nsource "$T"\n'
+        bt_mk "scripts/var/test-u$i.sh" "bash \"\$d/u $i.sh\""$'\n'
+        bt_mk "scripts/var/s$i.sh" $'B="$d/tools/bus"\n. "$B"'
+        bt_mk "scripts/var/test-s$i.sh" "bash \"\$d/s$i.sh\""$'\n'
+    done
+}
+bt_users 1 3
+bt_mk scripts/var/prose.sh $'MSG="please run target-lib.sh before anything else"\necho "$MSG"\nsource "$other"\n'
+bt_mk scripts/var/test-prose.sh $'bash "$d/prose.sh"\n'
+bt_change() {
+    printf '# x\n' >> "$BT/scripts/lib/target-lib.sh"
+    printf '# x\n' >> "$BT/scripts/tools/bus"
+    bt_git add -A && bt_git commit -q -m c && bt_range="$(git -C "$BT" rev-parse HEAD~1)..$(git -C "$BT" rev-parse HEAD)"
+}
+bt_git add -A
+bt_git commit -q -m base
+bt_change
+BT_REAL_GIT="$(command -v git)"
+mkdir -p "$BT/.git/shim"
+cat > "$BT/.git/shim/git" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BT_LOG"
+if [ "$1 $2" = "cat-file --batch" ]; then
+    case "${BT_BREAK:-}" in
+        lacks) sed '$d' | "$BT_REAL_GIT" "$@"; exit ;;
+        missing) sed '$s/$/.gone/' | "$BT_REAL_GIT" "$@"; exit ;;
+        cut) "$BT_REAL_GIT" "$@" | head -c 70; exit 0 ;;
+        fails) "$BT_REAL_GIT" "$@"; exit 1 ;;
+    esac
+fi
+exec "$BT_REAL_GIT" "$@"
+SHIM
+chmod +x "$BT/.git/shim/git"
+bt_is() { ( cd "$BT" && BT_LOG="$BT/.git/shim/log" BT_REAL_GIT="$BT_REAL_GIT" BT_BREAK="${1:-}" PATH="$BT/.git/shim:$PATH" bash "$IS" "$bt_range" 2>"$BT/.git/shim/err" ); }
+bt_shows() { : > "$BT/.git/shim/log"; bt_is >/dev/null; grep -c '^show ' "$BT/.git/shim/log"; }
+bt_want() { local i; for ((i = 1; i <= $1; i++)); do printf 'scripts/var/test-s%s.sh\nscripts/var/test-u%s.sh\n' "$i" "$i"; done | LC_ALL=C sort; }
+bt_few="$(bt_shows)"
+if [ "$(bt_is | LC_ALL=C sort)" = "$(bt_want 3)" ]; then pass "batch: assigned and sourced scripts keep their suites, a prose assignment does not"; else fail "batch: 3 users: $(bt_is)"; fi
+bt_users 4 12
+bt_git add -A
+bt_git commit -q -m more
+bt_change
+bt_many="$(bt_shows)"
+if [ "$(bt_is | LC_ALL=C sort)" = "$(bt_want 12)" ]; then pass "batch: the same with 12 users of each kind"; else fail "batch: 12 users: $(bt_is)"; fi
+if [ "$bt_many" -eq "$bt_few" ]; then pass "batch: git show calls do not grow with the number of assignment files ($bt_few)"; else fail "batch: git show calls grew from $bt_few to $bt_many"; fi
+printf 'T="$d/lib/target-lib.sh" # caf\351\nsource "$T"\n' > "$BT/scripts/var/latin.sh"
+printf '# \0\nT="$d/lib/target-lib.sh"\nsource "$T"\n' > "$BT/scripts/var/nul.sh"
+for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_odd.sh\""$'\n'; done
+bt_git add -A
+bt_git commit -q -m odd
+bt_change
+bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
+for bt_odd in latin nul; do
+    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+done
+for bt_break in lacks missing cut fails; do
+    bt_rc=0
+    bt_is "$bt_break" >/dev/null || bt_rc=$?
+    if [ "$bt_rc" -eq 2 ] && grep -q 'failed — cannot trust' "$BT/.git/shim/err"; then pass "batch: a batch that $bt_break ends with an error"; else fail "batch: $bt_break: rc=$bt_rc $(cat "$BT/.git/shim/err")"; fi
+done
+rm -rf "$BT"
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi

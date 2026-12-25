@@ -634,12 +634,15 @@ if [ -f "$cost_reader" ]; then
     cost_tsv=$(COST_READER="$cost_reader" COST_DAYS="$cost_days" "${BRIEFING_BUN:-bun}" -e 'const { readCostAsync } = await import(process.env.COST_READER);
 for (const day of new Set(process.env.COST_DAYS.split(/\s+/).filter(Boolean))) {
   const m = await readCostAsync(process.env, day);
-  if (m.state === "ok" && m.usd !== null) console.log([day, m.usd.toFixed(2), m.mark === "unpriced" ? "at least " : ""].join("\t"));
+  if (m.state !== "ok" || m.usd === null) continue;
+  console.log(m.tooHigh ? day + "\tcopied" : [day, m.usd.toFixed(2), m.mark === "unpriced" ? "at least " : ""].join("\t"));
 }' 2>/dev/null) || cost_tsv=""
 fi
-cost_of() { awk -F'\t' -v d="$1" -v b="$2" '$1 == d { printf "%s%s$%s%s on %s", $3, b, $2, b, d }' <<<"$cost_tsv"; }
-cost_line=""
+copied_why="copied T3 Code sessions can be counted more than once"
+cost_of() { awk -F'\t' -v d="$1" -v b="$2" '$1 == d && $2 != "copied" { printf "%s%s$%s%s on %s", $3, b, $2, b, d }' <<<"$cost_tsv"; }
+cost_line=""; copied_days=""
 for _d in $prev_day $today; do
+    if grep -qxF "$_d"$'\t'copied <<<"$cost_tsv"; then copied_days="${copied_days:+$copied_days and }$_d"; fi
     _c=$(cost_of "$_d" '**')
     [ -n "$_c" ] && cost_line="${cost_line:+$cost_line · }$_c"
 done
@@ -660,6 +663,7 @@ if [ "$shifts_n" -gt 0 ]; then
         _day_cost=""
         while IFS= read -r _d; do
             _c=$(cost_of "$_d" '')
+            if [ -z "$_c" ] && grep -qxF "$_d"$'\t'copied <<<"$cost_tsv"; then _c="left out on $_d ($copied_why)"; fi
             [ -n "$_c" ] && _day_cost="${_day_cost:+$_day_cost · }$_c"
         done < <(jq -r '[.opened[0:10], (.closed | select(.[11:16] != "00:00") | .[0:10])] | unique[]' <<<"$_row")
         _cells="$na5"
@@ -942,7 +946,9 @@ EOF
         printf -- '- Claude usage of the shift: not available (the generator reads no usage input)\n'
     fi
     if [ -n "$cost_line" ]; then
-        printf -- '- Cost at list prices (the Cost page figure, as stored when this was written): %s\n' "$cost_line"
+        printf -- '- Cost at list prices (the Cost page figure, as stored when this was written): %s\n' "$cost_line${copied_days:+ · left out for $copied_days, because $copied_why}"
+    elif [ -n "$copied_days" ]; then
+        printf -- '- Cost at list prices: left out for %s, because %s\n' "$copied_days" "$copied_why"
     else
         printf -- '- Cost at list prices: not available (the usage store has no priced row for %s)\n' "${prev_day:+$prev_day or }$today"
     fi

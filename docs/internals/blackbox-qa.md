@@ -6,11 +6,11 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **By hand.** [`worker-sections/shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md) asks workers for the replay before a freeze, and `model-check-report.sh` runs it for a registered model id. The prepublish check and the Minerva skill do not call it | Exit 1 is a confirmed defect |
+| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source. `model-check-report.sh` runs it for a registered model id | `CONFIRMED` fails the prepublish check. Nothing else does |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
-These commands change no gate. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
+Only the replay can fail a check. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
 
 ## Which check a change needs
 
@@ -46,7 +46,7 @@ node scripts/qa/qa-verdict.mjs <bundle.json> [--json]    # 0 valid, 1 refused, 2
 | `OUT` | Nothing in the change is covered | 0 |
 | `NOT-REPRODUCED` | The command, the expected behaviour and the symptom, two finished runs from a clean checkout without the symptom, the full commit and a hashed log for each run. It names no root cause | 0 |
 
-A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure.
+A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure. The suites of a model that cannot run are still replayed, and a break that only the head shows is `CONFIRMED` on that evidence alone.
 
 A run that writes more than 16 MiB of log is stopped with its process group. It is an infrastructure fault, never a product failure, even when the captured part holds failure lines or a model witness.
 
@@ -86,7 +86,7 @@ node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
 For each model whose sources changed, the runner:
 
 1. checks the model files against their registered hashes;
-2. runs TLC, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
+2. runs TLC, when Java, the jar and the registered model files are there, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
 3. runs the registered suites on a private checkout of the head. A failure is run again, and the same assertion must break. Then it runs on the base with the head's tests, helpers and fixtures. The runner knows those by name (`test`, `testlib`, `fixture`, `testdata`, `mock`, `stub`, `assert`), so a changed helper with another name stays old on the base. Each run gets its own checkout, dependencies, home and scratch directory.
 
 The suites are code from the pull request. Where `bwrap` works, they run without network and see only the system directories, the tools on `PATH` and the repository's git objects, all read-only, plus their own run directory. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there.
@@ -94,6 +94,19 @@ The suites are code from the pull request. Where `bwrap` works, they run without
 `npm ci` runs in a sandbox of the same kind, before the suite, with no network of its own. Its one way out is a proxy outside the sandbox that tunnels only to `registry.npmjs.org` on port 443 and refuses a name that resolves to a private or loopback address. Only its own run directory is writable, with an empty npm cache in it. Install scripts and git dependencies are off, the checkout's own `.npmrc` is removed first, and no user or global npm configuration is read. A package that needs a git dependency, another host or a private registry cannot be replayed and gives `INCONCLUSIVE`, and so does an install that leaves `node_modules` as anything but a plain directory. Without `bwrap` the npm settings still apply, but nothing contains the install.
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
+
+### In the prepublish check
+
+After the suites pass, the check runs the replay with the registry of the primary checkout and 900 seconds for all models together (`--budget-s`).
+
+| Result | Printed | Blocks |
+|---|---|---|
+| `CONFIRMED` | `FAIL model-replay` with the evidence path | yes |
+| every model `CLEAR-BOUNDED` | `PASS model-replay` | no |
+| anything else, a timeout or a crash | `NOTE model-replay: not a pass` with the reason | no |
+| no registered source touched | `SKIP model-replay no-registered-model` | no |
+
+The result stays in the repository's common git folder as `qa-replay/<head>.json`, with its evidence beside it, for 30 days. A second check of the same head, merge base and registry uses it again, unless it was `CONFIRMED` or a run hit an infrastructure fault. The judge brief names each model and its verdict from that file.
 
 ### The registry
 
@@ -104,6 +117,30 @@ What to expect today:
 - **Most models are behind the code.** Every model except `api-credit-ledger` was last matched to older source, so a model that holds gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
 - **Eleven checks have a known witness.** They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
 - **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
+
+### Registering a model
+
+Do this in the pull request that adds or changes the model. The gate reads the registry of the primary checkout, so a new entry guards the pull requests after it. Run it on your own change by hand with `--registry scripts/qa/model-registry.json`.
+
+1. Put a new `.tla` and its `.cfg` files in `scripts/qa/models/`. Models already in the state repo stay there.
+2. Add the entry:
+
+| Field | What to write |
+|---|---|
+| `id` | A short name, lower case with hyphens |
+| `spec`, `config` | The model and the config that states the rule |
+| `sha256` | A list of `{"path", "sha256"}`, one for every model and config file the entry names |
+| `expect` | `holds`, or `witness` when the model shows a known open fault |
+| `violates` | The rule names a `witness` breaks, else `[]` |
+| `controls` | At least one `{"spec", "config"}` with a planted fault that must break. Without one the model cannot pass |
+| `replay` | At least one `{"cmd": [...]}` that drives the real code through the modelled steps and prints a failed assertion when the rule breaks |
+| `synced` | `{"commit", "blobs", "note"}`. `blobs` is a list of `{"path", "blob"}`: name each source file the model describes, no more, because every change to one of them runs the model. For a new entry write `git rev-parse HEAD:<path>` as the blob (commit a new source file first); `sync` replaces it |
+
+3. Commit, then run `sync --model <id> --note <what was re-read>`. It runs the model, the controls and the suites, and records the source versions only when all pass. Commit the registry it rewrote. A `witness` model cannot pass `sync`: write its `synced` values by hand and say so in `note`.
+
+`audit` looks for unregistered models in the state repo only, not in `scripts/qa/models/`. A draft, copy or chart there goes under `not_registered` with a reason.
+
+When you change a file a model describes, read the model against the new code, change it if the steps differ, then run `sync`. Until the entry is on main, the gate reports a changed model file as `model-mismatch`, and still runs the suites.
 
 ## The sandbox station
 
@@ -170,5 +207,4 @@ node scripts/qa/qa-scorecard.mjs [--since <utc time>] [--json]    # 1 when the b
 
 ## Left for Slice 2
 
-- Wire the replay into the prepublish check and the Minerva skill. Both are core files and wait for a signed spec.
 - Re-read and `sync` the models that are behind the code.

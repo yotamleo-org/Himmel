@@ -293,6 +293,17 @@ case_diff_fails() {
     check "diff-fails: no pack" nothing_packed
     check "diff-fails: no CLI call" no_calls
 }
+sourced_files() {
+    local s="$1" p d
+    awk '!/^[[:space:]]*#/ && /(^|[^[:alnum:]_.\/])(\.|source) "\$/ {
+        l = $0
+        while (match(l, /\/[A-Za-z0-9_.\/-]+\.sh/)) { print substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) }
+    }' "$REPO/$s" | sed -E 's,^/(\.\./)*,,' | sort -u | while IFS= read -r p; do
+        for d in "${s%/*}/" scripts/ scripts/lib/ ""; do
+            if [ -f "$REPO/$d$p" ]; then printf '%s\n' "$d$p"; break; fi
+        done
+    done
+}
 case_rows_are_sound() {
     local kind s files f bad="" n=0 table
     table="$(cat "$REPO/scripts/ci/suite-reasons.tsv")"
@@ -302,10 +313,34 @@ case_rows_are_sound() {
         n=$((n + 1))
         [ "${files%% *}" = "$s" ] || bad="$bad $s:first"
         for f in $files; do [ -f "$REPO/$f" ] || bad="$bad $f:missing"; done
+        for f in $(sourced_files "$s"); do
+            case " $files " in *" $f "*) ;; *) bad="$bad $s:does-not-name:$f" ;; esac
+        done
         ! grep -q "^skip	$s	" <<<"$table" || bad="$bad $s:skip"
         ! _sb_direct_reason "$s" >/dev/null || bad="$bad $s:direct"
     done <<<"$table"
     check "rows-are-sound: $n rows, bad:${bad:- none}" test "$n" -gt 0 -a -z "$bad"
+    s="$(sourced_files scripts/handover/chief-kit/test-go-gates.sh)"
+    check "rows-are-sound: a library sourced through bash -c is seen" grep -Fxq scripts/lib/go-gate.sh <<<"$s"
+    check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
+}
+case_shipped_rows_are_sent() {
+    local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
+    local one='[.none[] | select(. == "scripts/handover/chief-kit/test-ready-check.sh")] | length'
+    cp "$table" "$CASE/table" && cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
+    jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json" || exit 1
+    awk -F '\t' '$1 == "offbox" {print $2}' "$table" >"$CASE/shipped"
+    n="$(wc -l <"$CASE/shipped" | tr -d ' ')" OUT="$CASE/out-all"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
+    check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
+    check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
+    mkdir -p "$WT/${helper%/*}" && write "$helper" edited
+    OUT="$CASE/out-helper"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
+    check "shipped-rows-are-sent: a head that edits a shared helper keeps its suites" \
+        audit_is '.none[]' "$(awk -F '\t' -v f="$helper" '$1 == "offbox" && index(" " $3 " ", " " f " ") == 0 {print $2}' "$table")"
+    check "shipped-rows-are-sent: that head keeps test-ready-check.sh" audit_is "$one" 0
+    cp "$CASE/table" "$table" || exit 1
 }
 
 case_cold_guest() {
@@ -583,7 +618,7 @@ case_interrupted() {
 }
 
 STATION_CASES="off-is-silent env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound"
+empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
