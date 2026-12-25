@@ -81,6 +81,8 @@ if os.environ.get("STUB_MODE") == "noresult":
 is_err = os.environ.get("STUB_MODE") == "error"
 print(json.dumps({"type": "result", "is_error": is_err, "total_cost_usd": 0.001, "result": "```json\n" + json.dumps(d) + "\n```",
                   "usage": {"input_tokens": 10, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200, "output_tokens": 20}}))
+if os.environ.get("STUB_MODE") == "exit1":
+    sys.exit(1)
 EOF
 chmod +x "$CL"
 export RELAY_COST_CLAUDE="$CL" RELAY_COST_DIR="$HERE" STUB_LOG="$WORK/stub.log" STUB_ARGS="$WORK/stub.args"
@@ -202,17 +204,43 @@ mkdir -p "$WORK/o-leg/sonnet"
 bash "$RUN" --out "$WORK/o-leg" --fixtures "$FX" --arms sonnet --max-calls 3 >/dev/null 2>&1; leg_rc=$?
 check "cap: legacy streams baseline plus new retry enforces cap without undercounting" "3 1" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
 
-mkdir -p "$WORK/o-ro/path"
-chmod 555 "$WORK/o-ro/path"
+mkdir -p "$WORK/o-ro/path/succession-1.result.json"
 bash "$RUN" --out "$WORK/o-ro" --fixtures "$FX" --arms path >/dev/null 2>&1; ro_rc=$?
-chmod 755 "$WORK/o-ro/path"
 check "run: write failure with arm directory present exits 2" "2" "$ro_rc"
 
+STUB_MODE=exit1 bash "$RUN" --out "$WORK/o-exit1" --fixtures "$FX" --arms haiku --max-calls 1 >"$WORK/o-exit1.log" 2>&1
+check "run: nonzero CLI exit with matching reply is marked fail" "False 1" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["pass"])' "$WORK/o-exit1/haiku/succession-1.result.json") $(grep -c '^haiku FAIL' "$WORK/o-exit1.log")"
+
+cat >"$WORK/relay-a.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "SENDMESSAGE to=x :: a"
+EOF
+cat >"$WORK/relay-b.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "SENDMESSAGE to=x :: b"
+EOF
+chmod +x "$WORK/relay-a.sh" "$WORK/relay-b.sh"
+RELAY_COST_RELAY_BATCH="$WORK/relay-a.sh" bash "$RUN" --out "$WORK/o-rel" --fixtures "$FX" --arms script >/dev/null 2>&1
+RELAY_COST_RELAY_BATCH="$WORK/relay-b.sh" bash "$RUN" --out "$WORK/o-rel" --fixtures "$FX" --arms script >"$WORK/o-rel.log" 2>&1; rel_rc=$?
+check "run: resume after RELAY_COST_RELAY_BATCH change refuses with exit 2" "2 1" "$rel_rc $(grep -ci 'fingerprint' "$WORK/o-rel.log")"
+
 printf '%s\n' '{"type":"result","is_error":false,"total_cost_usd":0.005,"result":"ok"}' >"$WORK/no-usage.jsonl"
-check "price: result event with missing usage prices as null, not 0" "None None None" "$(python3 -I "$PY" price "$WORK/no-usage.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])')"
+check "price: result event with missing usage keeps known total_cost_usd and nulls token costs" "None None 0.005" "$(python3 -I "$PY" price "$WORK/no-usage.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])')"
+mkdir -p "$WORK/rep-usd/sonnet"
+python3 -I -c 'import json,sys; json.dump({"id": "go-1", "pass": True, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": 0.005}, open(sys.argv[1], "w"))' "$WORK/rep-usd/sonnet/go-1.result.json"
+check "report: row with known total_cost_usd and missing usage still reports USD/msg" "1" "$(python3 -I "$PY" report --runs "$WORK/rep-usd" --fixtures "$FX" | grep -cF '| sonnet | 1 | 100% | n/a | n/a | 0.00500 | n/a | 100% |')"
 
 mkdir -p "$WORK/tp--claude-worktrees-w1"
 printf '%s\n' '{"message":{"role":"assistant","id":"m1","usage":{"cache_read_input_tokens":5000}}}' '{"message":{"role":"assistant","id":"m2","usage":{"cache_read_input_tokens":9000}}}' >"$WORK/tp--claude-worktrees-w1/s1.jsonl"
 check "turn-price: computes median cache_read on scratch dir" "2 9000 900.0" "$(python3 -I "$PY" turn-price --dir "$WORK/tp" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["turns"], r["median_cache_read"], r["median_turn_cost_eq"])')"
+
+check "default_projects_dir: encodes dots as dashes and strips claude worktree suffix" "-srv-my-repo-himmel -srv-my-repo-himmel" "$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost
+a = os.path.basename(relay_cost.default_projects_dir("/srv/my.repo/himmel"))
+b = os.path.basename(relay_cost.default_projects_dir("/srv/my.repo/himmel/.claude/worktrees/w1"))
+print(a, b)' "$HERE")"
+mkdir -p "$WORK/main.repo/.git/worktrees/w2" "$WORK/wt2"
+printf '../..\n' >"$WORK/main.repo/.git/worktrees/w2/commondir"
+printf 'gitdir: %s\n' "$WORK/main.repo/.git/worktrees/w2" >"$WORK/wt2/.git"
+check "default_projects_dir: resolves git worktree to main checkout key" "$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost; print(os.path.basename(relay_cost.default_projects_dir(sys.argv[2])))' "$HERE" "$WORK/main.repo")" "$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import relay_cost; print(os.path.basename(relay_cost.default_projects_dir(sys.argv[2])))' "$HERE" "$WORK/wt2")"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
