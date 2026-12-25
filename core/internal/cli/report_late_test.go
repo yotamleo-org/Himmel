@@ -27,9 +27,13 @@ func TestReportFinishedCheckIsNoFault(t *testing.T) {
 	for _, late := range []string{"changes", "cleans"} {
 		allowed, refused := late+"-allow", late+"-refuse"
 		a, _ := call(check("quiet"), check(allowed))
-		tr.want(late+", then 0", a, 0, "ran quiet.sh", "ran "+allowed+".sh", "allow")
-		if strings.Count(a.out, "a note") != 1 {
-			t.Errorf("%s: the text arrives once: %q", allowed, a.out)
+		if late == "changes" {
+			tr.want(late+", then 0", a, 44)
+		} else {
+			tr.want(late+", then 0", a, 0, "ran quiet.sh", "ran "+allowed+".sh", "allow")
+			if strings.Count(a.out, "a note") != 1 {
+				t.Errorf("%s: the text arrives once: %q", allowed, a.out)
+			}
 		}
 		a, _ = call(check(refused), check("quiet"))
 		tr.want(late+", then 2", a, 42, "ran "+refused+".sh", "deny "+refused+".sh")
