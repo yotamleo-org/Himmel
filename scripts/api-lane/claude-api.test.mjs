@@ -859,6 +859,18 @@ test('an alert with no operator chat is never dropped silently: stderr, one unde
   assert.equal(failed.undelivered()[0].why, 'the sender exited 124');
 });
 
+test('a sender that is only under $HOME/.bun/bin is found from a timer job\'s short PATH', () => {
+  const op = routeFixture({ allowFrom: ['1234567'] });
+  const own = join(op.f.dir, '.bun', 'bin');
+  mkdirSync(own, { recursive: true });
+  const log = join(op.f.dir, 'own.log');
+  writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\n`, { mode: 0o700 });
+  const path = process.env.PATH.split(':').filter((d) => d && !existsSync(join(d, 'bun'))).join(':');
+  op.go({ PATH: path });
+  assert.deepEqual(op.undelivered(), []);
+  assert.match(readFileSync(log, 'utf8'), /chief-route\.ts reply --kind api-lane-alert 1234567 /);
+});
+
 const STDIN_ONLY = ['-p', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
 const PROMPT = 'the-secret-prompt-bytes\nsecond line\n';
 const promptFiles = (f) => readdirSync(f.dir).filter((n) => n.startsWith('claude-api-prompt.'));
