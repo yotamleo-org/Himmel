@@ -42,23 +42,26 @@ console.log(JSON.stringify({ key: 'PROJ-102', disposition: 'RESCOPE', reason: 'o
 console.log(JSON.stringify({ summary: true, mode: 'dry-run', total: 2, counts: { CLOSE: 1, RESCOPE: 1, 'STALE-PREMISE': 0, LEAVE: 0 }, acted: 2, failed: 0, closed: 0, maxClose: null }));
 EOF
 
-export RECONCILE_CRONTAB="$STUB/crontab" RECONCILE_RUNNER_DIR="$TMP/runner" RECONCILE_OUT_DIR="$TMP/out" RECONCILE_MJS="$STUB/reconcile-stub.mjs"
+export RECONCILE_CRONTAB="$STUB/crontab" RECONCILE_RUNNER_DIR="$TMP/runner" RECONCILE_OUT_DIR="$TMP/out" RECONCILE_MJS="$STUB/reconcile-stub.mjs" RECONCILE_ALLOW_MISSING_PRIMARY_SCRIPT=1
 export STUB_ARGS_LOG="$TMP/reconcile.args"
-unset JIRA_PROJECT_KEY
+unset JIRA_PROJECT_KEY STUB_RC
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
 check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-BacklogReconcile" "$TMP/st0.out"'
-bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1
+bash "$CAD" arm >/dev/null 2>&1; rc=$?
+check "arm without --project or JIRA_PROJECT_KEY exits 1" '[ "$rc" = 1 ]'
+bash "$CAD" arm --project PROJ --dry-run >"$TMP/dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner" ] && grep -q "DRY reconcile-backlog-cadence" "$TMP/dry.out"'
+printf '0 5 * * 0 /bin/true # HIMMEL-BacklogReconcile-Preview\n' >"$TMP/tab"
 bash "$CAD" arm --project PROJ >"$TMP/arm0.out" 2>&1
-check "arm defaults to Monday 07:00" '[ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ] && grep -q "^00 07 \* \* 1 " "$TMP/tab"'
-check "arm writes an executable runner that runs read-only with --project PROJ" '[ -x "$TMP/runner/reconcile-backlog-cadence.sh" ] && grep -q " run --project PROJ " "$TMP/runner/reconcile-backlog-cadence.sh" && grep -q "\[exit rc=" "$TMP/runner/reconcile-backlog-cadence.sh"'
+check "arm defaults to Monday 07:00 and preserves sibling prefix-tagged entries" '[ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ] && grep -q "^00 07 \* \* 1 " "$TMP/tab" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab"'
+check "arm writes an executable runner with RECONCILE_OUT_DIR and --project PROJ" '[ -x "$TMP/runner/reconcile-backlog-cadence.sh" ] && grep -q " run --project PROJ " "$TMP/runner/reconcile-backlog-cadence.sh" && grep -q "RECONCILE_OUT_DIR=" "$TMP/runner/reconcile-backlog-cadence.sh" && grep -q "\[exit rc=" "$TMP/runner/reconcile-backlog-cadence.sh"'
 bash "$CAD" status >"$TMP/st1.out" 2>&1
 check "status after arming reads ARMED with the cron fields" 'grep -q "^ARMED      HIMMEL-BacklogReconcile (00 07 \* \* 1)" "$TMP/st1.out"'
-bash "$CAD" arm >"$TMP/arm1.out" 2>&1; rc=$?
-check "a second arm exits 3 and leaves one entry" '[ "$rc" = 3 ] && [ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ]'
-bash "$CAD" arm --force --day 3 --time 08:30 >"$TMP/arm2.out" 2>&1
-check "arm --force replaces the entry on the chosen day and time" '[ "$(grep -c "# HIMMEL-BacklogReconcile" "$TMP/tab")" = 1 ] && grep -q "^30 08 \* \* 3 " "$TMP/tab"'
+bash "$CAD" arm --project PROJ >"$TMP/arm1.out" 2>&1; rc=$?
+check "a second arm exits 3 and leaves one entry" '[ "$rc" = 3 ] && [ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ]'
+bash "$CAD" arm --project PROJ --force --day 3 --time 08:30 >"$TMP/arm2.out" 2>&1
+check "arm --force replaces the entry on the chosen day and time" '[ "$(grep -cE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab")" = 1 ] && grep -q "^30 08 \* \* 3 " "$TMP/tab" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab"'
 bash "$CAD" arm --day 9 >/dev/null 2>&1; rc=$?
 check "arm --day 9 exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" arm --time 25:00 >/dev/null 2>&1; rc=$?
@@ -103,10 +106,14 @@ printf '[fired 2026-11-09 07:00:00]\nstub\n[exit rc=0]\n' >"$TMP/runner/reconcil
 bash "$CAD" status >"$TMP/st2.out" 2>&1
 check "status prints the run log line" 'grep -qE "^  run log    .*reconcile-backlog-cadence.log \(last write: [0-9-]+ [0-9:]+\)$" "$TMP/st2.out" && grep -q "^             last line: \[exit rc=0\]$" "$TMP/st2.out"'
 
-bash "$CAD" disarm --dry-run >/dev/null 2>&1
-check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-BacklogReconcile" "$TMP/tab"'
+bash "$CAD" disarm --dryrun >/dev/null 2>&1; rc=$?
+check "disarm with unknown flag exits 1 and keeps entry" '[ "$rc" = 1 ] && grep -qE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab"'
+bash "$CAD" disarm --dry-run >"$TMP/disdry.out" 2>&1; rc=$?
+check "disarm --dry-run exits 0, previews, and keeps the entry" '[ "$rc" = 0 ] && grep -q "DRY reconcile-backlog-cadence" "$TMP/disdry.out" && grep -qE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab"'
 bash "$CAD" disarm >"$TMP/dis0.out" 2>&1; rc=$?
-check "disarm removes the entry and the runner" '[ "$rc" = 0 ] && ! grep -q "# HIMMEL-BacklogReconcile" "$TMP/tab" && [ ! -e "$TMP/runner/reconcile-backlog-cadence.sh" ]'
+check "disarm removes only the exact-tagged entry and the runner" '[ "$rc" = 0 ] && ! grep -qE "[[:space:]]# HIMMEL-BacklogReconcile$" "$TMP/tab" && grep -q "# HIMMEL-BacklogReconcile-Preview$" "$TMP/tab" && [ ! -e "$TMP/runner/reconcile-backlog-cadence.sh" ]'
+RECONCILE_CRONTAB="$TMP/no-such-crontab" bash "$CAD" status >/dev/null 2>&1; rc=$?
+check "status with missing crontab binary exits 2" '[ "$rc" = 2 ]'
 bash "$CAD" disarm >"$TMP/dis1.out" 2>&1; rc=$?
 check "disarm with nothing armed is a no-op that exits 0" '[ "$rc" = 0 ] && grep -q "nothing armed" "$TMP/dis1.out"'
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?

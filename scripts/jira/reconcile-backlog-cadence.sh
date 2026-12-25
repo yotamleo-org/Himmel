@@ -22,6 +22,12 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
+publish_report() {
+    local tmp="$1" out="$2" latest="$3"
+    atomic_write "$out" <"$tmp" || return 2
+    atomic_write "$latest" <"$tmp" || return 2
+}
+
 cmd_run() {
     local project="${JIRA_PROJECT_KEY:-}" out_dir="$OUT_DIR_DEFAULT" limit="2000" day out rc summary tmp
     while [ $# -gt 0 ]; do
@@ -46,8 +52,11 @@ cmd_run() {
         echo "ERR reconcile-backlog-cadence: read-only backlog reconcile failed (exit $rc)" >&2
         return "$rc"
     fi
-    atomic_write "$out" <"$tmp" || { rm -f "$tmp"; echo "ERR reconcile-backlog-cadence: cannot write report $out" >&2; return 2; }
-    atomic_write "$out_dir/latest.jsonl" <"$tmp" || { rm -f "$tmp"; echo "ERR reconcile-backlog-cadence: cannot update $out_dir/latest.jsonl" >&2; return 2; }
+    if ! with_lock "$out_dir/.reconcile.lock" publish_report "$tmp" "$out" "$out_dir/latest.jsonl"; then
+        rm -f "$tmp"
+        echo "ERR reconcile-backlog-cadence: cannot publish report $out" >&2
+        return 2
+    fi
     rm -f "$tmp"
     summary="$(tail -n 1 "$out" 2>/dev/null || true)"
     echo "reconcile-backlog-cadence OK: report=$out summary=${summary:-none}"
@@ -57,7 +66,7 @@ cmd_run() {
 cron_read() {
     local err
     CRON_TAB=""
-    command -v "$CRONTAB_BIN" >/dev/null 2>&1 || return 0
+    command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR reconcile-backlog-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     if CRON_TAB="$(LC_ALL=C "$CRONTAB_BIN" -l 2>&1)"; then return 0; fi
     err="$CRON_TAB"; CRON_TAB=""
     case "$err" in
@@ -65,18 +74,82 @@ cron_read() {
         *) echo "ERR reconcile-backlog-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -E "[[:space:]]# ${TASK_NAME}$" || true; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
 arm_edit() {
+    local filtered
     [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$ARM_ENTRY"; }
+    filtered="$(printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" 'NF && !(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)')" || return 1
+    [ -z "$filtered" ] || printf '%s\n' "$filtered"
+    printf '%s\n' "$ARM_ENTRY"
 }
-disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
+disarm_edit() {
+    printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" '!(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)'
+}
+
+cron_single_quote() {
+    local q="${1//\'/\'\\\'\'}"
+    q="${q//%/\\%}"
+    printf "'%s'" "$q"
+}
+
+arm_locked() {
+    local runner="$1" root="$2" bash_bin="$3" project="$4" force="$5" entry="$6" was_armed=0 rc=0 had_bak=0
+    cron_read || return 4
+    if [ -n "$(cron_entry)" ]; then
+        was_armed=1
+        if [ "$force" -eq 0 ]; then
+            echo "ERR reconcile-backlog-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
+            return 3
+        fi
+    fi
+    ARM_FORCE="$force"; ARM_ENTRY="$entry"
+    mkdir -p "$RUNNER_DIR" || return 4
+    if [ -f "$runner" ]; then
+        cp -p "$runner" "$runner.bak" && had_bak=1
+    fi
+    # shellcheck disable=SC2016  # the runner's own $log and $rc must stay literal
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'PATH=%q\nexport PATH\n' "$PATH"
+        [ -z "${RECONCILE_OUT_DIR:-}" ] || printf 'RECONCILE_OUT_DIR=%q\nexport RECONCILE_OUT_DIR\n' "$RECONCILE_OUT_DIR"
+        printf 'log=%q\n' "$LOG"
+        printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
+        printf 'echo "[fired $(date "+%%F %%T")]" >> "$log"\n'
+        printf '%q %q run --project %q >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/jira/reconcile-backlog-cadence.sh" "$project"
+        printf 'rc=$?\necho "[exit rc=$rc]" >> "$log"\nexit "$rc"\n'
+    } > "$runner.new" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot write the runner $runner.new" >&2; return 4; }
+    chmod +x "$runner.new" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot chmod the runner $runner.new" >&2; return 4; }
+    mv -f "$runner.new" "$runner" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot install the runner $runner" >&2; return 4; }
+    if ! crontab_locked_rmw "$CRONTAB_BIN" arm_edit; then
+        rc=$?
+        if [ "$had_bak" -eq 1 ]; then
+            mv -f "$runner.bak" "$runner"
+        elif [ "$was_armed" -eq 0 ] && [ "$rc" -ne 3 ]; then
+            rm -f "$runner"
+        fi
+        case "$rc" in
+            3) echo "ERR reconcile-backlog-cadence: already armed: $TASK_NAME (use --force to replace)" >&2 ;;
+            *) echo "ERR reconcile-backlog-cadence: crontab install failed" >&2; rc=4 ;;
+        esac
+        return "$rc"
+    fi
+    rm -f "$runner.bak"
+    return 0
+}
+
+disarm_locked() {
+    cron_read || return 4
+    if [ -z "$(cron_entry)" ]; then echo "reconcile-backlog-cadence: nothing armed — disarm is a no-op"; return 0; fi
+    crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { echo "ERR reconcile-backlog-cadence: crontab write failed" >&2; return 4; }
+    rm -f "$RUNNER_DIR/reconcile-backlog-cadence.sh"
+    echo "reconcile-backlog-cadence: disarmed"
+}
 
 cmd_arm() {
-    local time="07:00" day=1 project="${JIRA_PROJECT_KEY:-}" force=0 dry=0 root runner bash_bin entry guard_rc=0 rc was_armed=0
+    local time="07:00" day=1 project="${JIRA_PROJECT_KEY:-}" force=0 dry=0 root runner bash_bin entry guard_rc=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --time|--day|--project)
@@ -90,60 +163,33 @@ cmd_arm() {
     done
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR reconcile-backlog-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR reconcile-backlog-cadence: --day must be 0-6, got: $day" >&2; return 1; }
-    if [ -n "$project" ]; then
-        case "$project" in *[!A-Za-z0-9_-]*) echo "ERR reconcile-backlog-cadence: invalid project key: $project" >&2; return 1 ;; esac
-    fi
+    [ -n "$project" ] || { echo "ERR reconcile-backlog-cadence: --project or JIRA_PROJECT_KEY is required to arm" >&2; return 1; }
+    case "$project" in *[!A-Za-z0-9_-]*) echo "ERR reconcile-backlog-cadence: invalid project key: $project" >&2; return 1 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR reconcile-backlog-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR reconcile-backlog-cadence: cannot resolve the primary checkout" >&2; return 2; }
+    [ -f "$root/scripts/jira/reconcile-backlog-cadence.sh" ] || [ -n "${RECONCILE_ALLOW_MISSING_PRIMARY_SCRIPT:-}" ] || { echo "ERR reconcile-backlog-cadence: primary checkout lacks scripts/jira/reconcile-backlog-cadence.sh" >&2; return 2; }
     bash_bin="$(command -v bash)"
-    cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then
-        was_armed=1
-        if [ "$force" -eq 0 ]; then
+    runner="$RUNNER_DIR/reconcile-backlog-cadence.sh"
+    entry="${time#*:} ${time%:*} * * $day $(cron_single_quote "$runner") # $TASK_NAME"
+    if [ "$dry" -eq 1 ]; then
+        cron_read || return 4
+        if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
             echo "ERR reconcile-backlog-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
             return 3
         fi
-    fi
-    runner="$RUNNER_DIR/reconcile-backlog-cadence.sh"
-    entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
-    ARM_FORCE="$force"; ARM_ENTRY="$entry"
-    if [ "$dry" -eq 1 ]; then
         echo "DRY reconcile-backlog-cadence: would write $runner and install: $entry"
         return 0
     fi
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" reconcile-backlog-cadence-arm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
+    [ "$guard_rc" -eq 0 ] || return "$guard_rc"
     mkdir -p "$RUNNER_DIR" || return 4
-    # shellcheck disable=SC2016  # the runner's own $log and $rc must stay literal
-    {
-        printf '#!/usr/bin/env bash\n'
-        printf 'PATH=%q\nexport PATH\n' "$PATH"
-        printf 'log=%q\n' "$LOG"
-        printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
-        printf 'echo "[fired $(date "+%%F %%T")]" >> "$log"\n'
-        if [ -n "$project" ]; then
-            printf '%q %q run --project %q >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/jira/reconcile-backlog-cadence.sh" "$project"
-        else
-            printf '%q %q run >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/jira/reconcile-backlog-cadence.sh"
-        fi
-        printf 'rc=$?\necho "[exit rc=$rc]" >> "$log"\nexit "$rc"\n'
-    } > "$runner.new" || { rm -f "$runner.new"; echo "ERR reconcile-backlog-cadence: cannot write the runner $runner.new" >&2; return 4; }
-    chmod +x "$runner.new" || { rm -f "$runner.new"; echo "ERR reconcile-backlog-cadence: cannot chmod the runner $runner.new" >&2; return 4; }
-    mv -f "$runner.new" "$runner" || { rm -f "$runner.new"; echo "ERR reconcile-backlog-cadence: cannot install the runner $runner" >&2; return 4; }
-    crontab_locked_rmw "$CRONTAB_BIN" arm_edit || {
-        rc=$?
-        [ "$was_armed" -eq 1 ] || [ "$rc" -eq 3 ] || rm -f "$runner"
-        case "$rc" in
-            3) echo "ERR reconcile-backlog-cadence: already armed: $TASK_NAME (use --force to replace)" >&2 ;;
-            *) echo "ERR reconcile-backlog-cadence: crontab install failed" >&2; rc=4 ;;
-        esac
-        return "$rc"
-    }
+    with_lock "$RUNNER_DIR/.arm.lock" arm_locked "$runner" "$root" "$bash_bin" "$project" "$force" "$entry" || return $?
     echo "reconcile-backlog-cadence ARMED: weekly day $day at $time — $runner"
 }
 
 cmd_status() {
-    cron_read || return 1
+    [ $# -eq 0 ] || { echo "ERR reconcile-backlog-cadence: status takes no arguments" >&2; return 1; }
+    cron_read || return $?
     if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     if [ -f "$LOG" ]; then
@@ -155,22 +201,30 @@ cmd_status() {
 
 cmd_disarm() {
     local dry=0 guard_rc=0
-    [ "${1:-}" = "--dry-run" ] && dry=1
-    cron_read || return 4
-    if [ -z "$(cron_entry)" ]; then echo "reconcile-backlog-cadence: nothing armed — disarm is a no-op"; return 0; fi
-    if [ "$dry" -eq 1 ]; then echo "DRY reconcile-backlog-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1; shift ;;
+            *) echo "ERR reconcile-backlog-cadence: unknown arg: $1" >&2; return 1 ;;
+        esac
+    done
+    command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR reconcile-backlog-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
+    if [ "$dry" -eq 1 ]; then
+        cron_read || return 4
+        if [ -z "$(cron_entry)" ]; then echo "reconcile-backlog-cadence: nothing armed — disarm is a no-op"; return 0; fi
+        echo "DRY reconcile-backlog-cadence: would remove the $TASK_NAME crontab entry"
+        return 0
+    fi
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" reconcile-backlog-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
-    crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { echo "ERR reconcile-backlog-cadence: crontab write failed" >&2; return 4; }
-    rm -f "$RUNNER_DIR/reconcile-backlog-cadence.sh"
-    echo "reconcile-backlog-cadence: disarmed"
+    [ "$guard_rc" -eq 0 ] || return "$guard_rc"
+    mkdir -p "$RUNNER_DIR" || return 4
+    with_lock "$RUNNER_DIR/.arm.lock" disarm_locked
 }
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
     run) cmd_run "$@" ;;
     arm) cmd_arm "$@" ;;
-    status) cmd_status ;;
+    status) cmd_status "$@" ;;
     disarm) cmd_disarm "$@" ;;
     *) echo "Usage: reconcile-backlog-cadence.sh <run|arm|status|disarm>" >&2; exit 1 ;;
 esac
