@@ -153,6 +153,14 @@ test("13445 Breakdown: an unread stage has a dash for its total, its steps and i
   expect((breakdown(marked, { step: empty }, go) as unknown as El).textContent).toContain("The checks are still being read.");
 });
 
+test("13445 Breakdown: with an unread step picked, a list that holds tickets gives no number", () => {
+  const read = marked.tickets.find((t) => !UNREAD.includes(t.step.split("/")[0]))!, unread = marked.stages.find((x) => x.unread)!.steps[0].id;
+  const el = breakdown(marked, { step: `${read.step},${unread}` }, go) as unknown as El;
+  const caps = el.cls("w21-cap");
+  expect(caps.length).toBeGreaterThan(0);
+  for (const c of caps) expect(c.children[1]).toBe("");
+});
+
 test("13445 Live: an unread stage has a dash, and its ticket spans the unread stages", () => {
   const el = live(marked, {}, go) as unknown as El;
   expect(dashed(el, "w21-sh")).toBe(3);

@@ -71,3 +71,8 @@ test("the operator's points come in their order, without ticket numbers, and a c
   expect(got[0]).toMatchObject({ key: null, text: "Merge the calendar", todo: "Type `run /some/path PROJ-12` and see a file of" });
   expect(got[1].todo).toBe("`login ***`");
 });
+
+test("an improvement that runs and was silent for hours is marked silent", () => {
+  const w = workOf([list("ledger", 1), row("quiet", "running", { kind: "improve", since: ago(4) }), row("lively", "running", { kind: "improve" }), row("order", "open", { kind: "improve", who: "" })], [], asIs, NOW)!;
+  expect(Object.fromEntries(w.faster.map((r) => [r.id, r.why]))).toEqual({ quiet: "silent", lively: undefined, order: undefined });
+});

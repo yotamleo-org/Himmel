@@ -224,6 +224,12 @@ const WORK = {
 };
 const withWork = (work: object, asks: object[] = []) => ({ ...model, asks, work: { ...WORK, ...work }, sources: { ...model.sources, git: { state: "ok", at: ago(1), stale: false } } });
 
+test("13885: a silent improvement is in the answer about what is stuck, and is counted once", () => {
+  const quiet = { ...WORK.faster[0], id: "quiet", why: "silent" };
+  expect(nowWords(withWork({ dropped: [], running: [quiet], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+  expect(nowWords(withWork({ dropped: [], running: [], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
+});
+
 test("13885: the first view answers three questions in sentences", () => {
   const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
   expect(nowWords(withWork({}, asks), NOW)).toEqual({
