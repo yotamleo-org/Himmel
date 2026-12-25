@@ -10,8 +10,8 @@ import (
 
 const toolTablePath = "scripts/hooks/lib/harness-tool-map.json"
 
-// The program's own copy of the tool table counts for a single check only when
-// it is the checkout's, else the call gets the same answer as today's runner.
+// The program's own copy of the tool table counts only when it is the checkout's,
+// else the call gets the same answer as today's runner.
 func TestToolNamesGetTheSameAnswerAsTodaysRunner(t *testing.T) {
 	own, err := os.ReadFile(filepath.Join("..", "dispatch", "harness-tool-map.json"))
 	if err != nil {
@@ -36,18 +36,25 @@ func TestToolNamesGetTheSameAnswerAsTodaysRunner(t *testing.T) {
 		{"unequal tables, a name neither has", more, "other_tool", 0},
 		{"a table today's runner can't use, Bash", []byte("{"), "Bash", 44},
 	} {
-		tr := newTrial(t, map[string]string{"quiet": "exit 0\n"})
+		tr := newTrial(t, map[string]string{"quiet": "exit 0\n", "still": "exit 0\n"})
 		tr.write(filepath.Join(tr.dir, toolTablePath), string(c.table))
 		tr.git("add", ".")
 		tr.git("commit", "-qm", "table", "--allow-empty")
 		recorded(tr)
-		report := filepath.Join(t.TempDir(), "report")
-		cmd := tr.command("PreToolUse", tr.index("PreToolUse", check("quiet")), report)
-		cmd.Stdin = strings.NewReader(strings.Replace(payload("PreToolUse"), `"tool_name":"Bash"`, `"tool_name":"`+c.tool+`"`, 1))
-		var want []string
-		if c.rc == 0 {
-			want = []string{"ran quiet.sh", "allow"}
+		for _, names := range [][]string{{"quiet"}, {"quiet", "still"}} {
+			var checks, want []string
+			for _, name := range names {
+				checks = append(checks, check(name))
+				want = append(want, "ran "+name+".sh")
+			}
+			want = append(want, "allow")
+			if c.rc != 0 {
+				want = nil
+			}
+			report := filepath.Join(t.TempDir(), "report")
+			cmd := tr.command("PreToolUse", tr.index("PreToolUse", checks...), report)
+			cmd.Stdin = strings.NewReader(strings.Replace(payload("PreToolUse"), `"tool_name":"Bash"`, `"tool_name":"`+c.tool+`"`, 1))
+			tr.want(c.label+", "+strings.Join(names, " and "), tr.finish(cmd, report), c.rc, want...)
 		}
-		tr.want(c.label, tr.finish(cmd, report), c.rc, want...)
 	}
 }

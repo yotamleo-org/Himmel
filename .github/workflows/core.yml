@@ -9,6 +9,7 @@ on:
       - 'scripts/himmel/test-config-sdk-resolve.sh'
       - 'scripts/lib/policy.mjs'
       - 'scripts/lib/policy-home.cjs'
+      - 'scripts/hooks/lib/harness-tool-map.json'
       - 'scripts/guardrails/guards.json'
   push:
     tags: ['core/v*']

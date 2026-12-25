@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, and its registry loader and schema refuse a guard of an unknown tier.
+# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier.
 # verify: feature
 # mutate: core/internal/dispatch/schema/registry.json::"tier":{"enum":["hard","workflow"]},
 # billed-exempt: local Go tests with the standard library only
@@ -34,7 +34,7 @@ gotests() {
     echo "passed: $# tests, ${pkg##*/}"
 }
 
-gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode
+gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
 
 (cd "$sandbox/core/internal/dispatch" && node -e '
