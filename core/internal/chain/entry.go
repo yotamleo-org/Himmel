@@ -17,10 +17,10 @@ const (
 	lastBeat = 200 * time.Millisecond
 )
 
-// RunEntry runs one check of an entry. With waits a child that holds the
-// check's output open is waited for, and ended when the time is over; any
-// other child that is left behind runs on.
-func RunEntry(bash, script string, input []byte, env []string, bound time.Duration, waits bool) Result {
+// RunEntry runs one check of an entry. A child that holds the check's output
+// open is waited for, and ended when the time is over: the result is then Held,
+// however the check itself ended. Any other child that is left behind runs on.
+func RunEntry(bash, script string, input []byte, env []string, bound time.Duration) Result {
 	start := time.Now()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
@@ -68,11 +68,16 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	}()
 
 	var state *os.ProcessState
-	stopped, killErr, held := "", "", false
+	stopped, killErr, open, held := "", "", false, false
 	select {
 	case state = <-ended:
 	case <-timer.C:
 		stopped = "ETIMEDOUT"
+		select {
+		case <-written:
+		default:
+			open = true
+		}
 	case <-out.overflow:
 		stopped = "ENOBUFS"
 	}
@@ -84,6 +89,7 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 		}
 	}
 	if state != nil && state.Exited() {
+		held = open
 		select {
 		case <-written:
 		case <-ending:
@@ -92,8 +98,8 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 			case <-time.After(endedText):
 			}
 		case <-out.overflow:
-		case <-time.After(outputTime(bound-time.Since(start), waits)):
-			held = waits
+		case <-time.After(max(lastText, bound-time.Since(start))):
+			held = true
 		}
 		if held {
 			killErr = killGroup(pid)
@@ -133,11 +139,4 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	}
 	r.Kind, r.Reason = Timeout, stopped+killErr
 	return r
-}
-
-func outputTime(left time.Duration, waits bool) time.Duration {
-	if !waits {
-		left = min(waitDelay, left)
-	}
-	return max(lastText, left)
 }

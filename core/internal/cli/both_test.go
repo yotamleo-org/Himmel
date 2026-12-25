@@ -353,12 +353,14 @@ func alive(pid string) bool {
 }
 
 func TestBothRunnersLeaveAChild(t *testing.T) {
+	const mustRun = "guard-memory-capture"
 	leaves := func(call string) string { return call + " &\necho $! >\"$SEEN.pid\"\n" }
 	tr := newTrial(t, map[string]string{
 		"apart":   leaves("sleep 30 >/dev/null 2>&1 </dev/null"),
 		"holds":   leaves("sleep 2"),
 		"hangs":   leaves("sleep 60"),
 		"refuses": leaves("sleep 60") + "echo no >&2\nexit 2\n",
+		mustRun:   leaves("sleep 60") + "exit \"$END\"\n",
 		"looks":   "kill -0 \"$(cat \"$SEEN.pid\")\" 2>/dev/null && echo alive >&2\nexit 0\n",
 		"quiet":   "exit 0\n",
 	})
@@ -400,20 +402,29 @@ func TestBothRunnersLeaveAChild(t *testing.T) {
 			_ = exec.Command("kill", "-9", pid).Run()
 		}
 	}
-	const limit = `,"timeout_ms":2000`
+	// A check whose output is still held at its limit has not answered in time.
 	for _, c := range []struct {
-		label  string
-		names  []string
-		rc     int
-		report []string
+		label string
+		names []string
+		end   string
 	}{
-		{"held in the middle", []string{"hangs", "quiet"}, 44, nil},
-		{"held by the last check", []string{"quiet", "hangs"}, 0, []string{"ran quiet.sh", "ran hangs.sh", "allow"}},
-		{"held by a refusal", []string{"refuses", "quiet"}, ExitDeny, []string{"ran refuses.sh", "deny refuses.sh"}},
+		{"held in the middle", []string{"hangs", "quiet"}, ""},
+		{"held by a refusal", []string{"refuses", "quiet"}, ""},
+		{"held by the last must-run check, 0", []string{"quiet", mustRun}, "0"},
+		{"held by the last must-run check, 2", []string{"quiet", mustRun}, "2"},
+		{"held by the only check, 0", []string{mustRun}, "0"},
+		{"held by the only check, 2", []string{mustRun}, "2"},
 	} {
 		seen := filepath.Join(dir, strings.ReplaceAll(c.label, " ", "-"))
-		got := tr.run("PreToolUse", tr.index("PreToolUse", check(c.names[0], limit), check(c.names[1], limit)), "SEEN="+seen)
-		tr.want(c.label, got, c.rc, c.report...)
+		checks := make([]string, len(c.names))
+		for i, name := range c.names {
+			checks[i] = check(name, `,"timeout_ms":2000`)
+		}
+		got := tr.run("PreToolUse", tr.index("PreToolUse", checks...), "SEEN="+seen, "END="+c.end)
+		tr.want(c.label, got, 44)
+		if !strings.Contains(got.err, "still held its output") {
+			t.Errorf("%s: %q does not name the held output", c.label, got.err)
+		}
 		ended(c.label, seen)
 	}
 }

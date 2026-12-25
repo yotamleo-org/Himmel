@@ -2,16 +2,13 @@ package cli
 
 import (
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 )
 
 func TestReportFinishedCheckIsNoFault(t *testing.T) {
 	const (
 		changes = "echo '# more' >>\"$0\"\n"
-		helper  = "sleep 30 &\necho $! >\"$HELPER\"\n"
 		cleans  = "rm -rf \"$REPORT_DIR\"\n"
 		allow   = "echo '" + note + "'\nexit 0\n"
 		refuse  = "echo 'no, because' >&2\nexit 2\n"
@@ -19,22 +16,15 @@ func TestReportFinishedCheckIsNoFault(t *testing.T) {
 	tr := newTrial(t, map[string]string{
 		"quiet":         "exit 0\n",
 		"changes-allow": changes + allow, "changes-refuse": changes + refuse, "changes-crash": changes + "exit 3\n",
-		"helper-allow": helper + allow, "helper-refuse": helper + refuse,
 		"cleans-allow": cleans + allow, "cleans-refuse": cleans + refuse,
 	})
 	call := func(checks ...string) (answer, string) {
 		report := filepath.Join(t.TempDir(), "reports", "report")
 		tr.write(report, "")
-		pid := filepath.Join(t.TempDir(), "helper")
-		a := tr.finish(tr.command("PostToolUse", tr.index("PostToolUse", checks...), report, "REPORT_DIR="+filepath.Dir(report), "HELPER="+pid), report)
-		if p := lines(pid); len(p) == 1 {
-			if n, err := strconv.Atoi(p[0]); err == nil {
-				_ = syscall.Kill(n, syscall.SIGKILL)
-			}
-		}
+		a := tr.finish(tr.command("PostToolUse", tr.index("PostToolUse", checks...), report, "REPORT_DIR="+filepath.Dir(report)), report)
 		return a, report
 	}
-	for _, late := range []string{"changes", "helper", "cleans"} {
+	for _, late := range []string{"changes", "cleans"} {
 		allowed, refused := late+"-allow", late+"-refuse"
 		a, _ := call(check("quiet"), check(allowed))
 		tr.want(late+", then 0", a, 0, "ran quiet.sh", "ran "+allowed+".sh", "allow")

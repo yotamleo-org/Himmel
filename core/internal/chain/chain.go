@@ -44,7 +44,7 @@ type Result struct {
 	Stderr     string
 	Reason     string
 	Elapsed    time.Duration
-	Held       bool // a child held the output open to the end of the time
+	Held       bool // the check had ended, but its output was open at the end of its time
 }
 
 // ResolveBash returns the first absolute bash on PATH, then /bin/bash and

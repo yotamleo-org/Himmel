@@ -290,16 +290,16 @@ func (r *run) runCheck(m *member, last, chained bool) (chain.Result, error) {
 	if bound <= 0 {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
-	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound, chained)
+	out := chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), bound)
+	if out.Held {
+		out.Kind = chain.Timeout
+		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())
+	}
 	if text := readinessRefusal(m.base, out); chained && text != "" {
 		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
 	}
 	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
 		return out, nil
-	}
-	if out.Held {
-		out.Kind = chain.Timeout
-		return out, fmt.Errorf("%s: a child still held its output after %d ms", m.base, bound.Milliseconds())
 	}
 	if changed, ok := integrity.Unchanged(files); !ok {
 		return out, fmt.Errorf("%s: %s changed while the check ran", m.base, changed)
