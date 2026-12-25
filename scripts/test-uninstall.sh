@@ -1106,6 +1106,23 @@ else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
 
+LINK_DIR=$(mktemp -d /tmp/uninstall-link-outside-real-home.XXXXXX) || { echo "FAIL could not create the link dir"; exit 1; }
+LINK_DIR=$(cd -P -- "$LINK_DIR" && pwd) || exit 1
+CACHE_LINK="$LINK_DIR/himmel-cache"
+ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$CACHE_LINK" PATH="$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "dangling symlink cache path is removed: exits 0" 0 "$rc"
+assert_has "dangling symlink cache path is unlinked and reported" "removed symlink (link only): $CACHE_LINK" "$out"
+assert_not_has "dangling symlink cache path is not reported absent" "absent, skipping: $CACHE_LINK" "$out"
+if [ -L "$CACHE_LINK" ]; then
+    echo "FAIL dangling symlink at the cache path survived uninstall"; FAILED=$((FAILED + 1))
+else
+    echo "PASS dangling symlink at the cache path is gone"
+fi
+rm -rf "$LINK_DIR"
+
 RH_CACHE="$RH_REAL/himmel-cache"
 mkdir -p "$RH_CACHE"
 printf '{"profile":"starter"}\n' > "$RH_CACHE/install-profile.json"
