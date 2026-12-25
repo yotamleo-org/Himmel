@@ -589,7 +589,7 @@ Claude session. The agent is never in the trust path:
 
 | Command | Op name | What it does |
 |---|---|---|
-| `/arm <ticket-or-path> [auto\|smart]` | `arm-resume` | sends the handover to the registered T3 chief thread at once (`t3-send.sh`); a clock time is refused |
+| `/arm <ticket-or-path> [auto\|smart]` | `arm-resume` | sends the handover to the registered T3 chief thread at once (`t3-send.sh`); a clock time or a settled thread is refused |
 | `/mergepub <pr> <sha12>` | `merge-public` | SHA-bound squash-merge of a PUBLIC propagation PR |
 | `/restart` | `restart` | bounces the POLLER, supervisor respawns it (rung 1) |
 | `/restart full` | `restart` | unsupported (rung 2): answers `restart-unsupported` (rc 20), restart the bridge by hand |

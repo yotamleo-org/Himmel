@@ -62,7 +62,8 @@ EOF
 ARM_STUB="$TMP/send-stub.sh"
 cat > "$ARM_STUB" <<'EOF'
 #!/usr/bin/env bash
-{ printf 'thread=%s\n' "$1"; cat "$2"; } > "$ARM_ARGS_FILE"
+flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
+{ printf 'thread=%s\nflag=%s\n' "$1" "$flag"; cat "$2"; } > "$ARM_ARGS_FILE"
 [ -z "${ARM_STUB_OUT:-}" ] || echo "$ARM_STUB_OUT"
 exit "${ARM_STUB_RC:-0}"
 EOF
@@ -93,6 +94,7 @@ assert_contains "T3 echoes resolved basename" "resolved=2026-06-20-acme-777-resu
 args=$(cat "$ARM_ARGS_FILE" 2>/dev/null)
 assert_contains "T3 the wake names the resolved handover" "2026-06-20-acme-777-resume.md" "$args"
 assert_contains "T3 the wake goes to the chief thread" "thread=thr-chief" "$args"
+assert_contains "T3 a settled thread is refused by the send" "flag=--refuse-settled" "$args"
 assert_contains "T3 the thread is looked up by the handover doc" "--doc" "$(cat "$THREAD_ARGS_FILE")"
 assert_not_contains "T3 nothing is scheduled" "--long-gap" "$args"
 
@@ -132,6 +134,11 @@ assert_rc "T11 send failure maps to rc 6" 6 "$rc"
 
 out=$(ARM_STUB_RC=9 run arm-resume ACME-777 smart); rc=$?
 assert_rc "T11b any other send failure maps to rc 6" 6 "$rc"
+out=$(ARM_STUB_RC=6 run arm-resume ACME-777 smart); rc=$?
+assert_rc "T11c a settled thread maps to rc 6" 6 "$rc"
+assert_contains "T11d and says so" "settled; nothing sent" "$(cat "$TMP/err")"
+out=$(ARM_STUB_RC=1 ARM_STUB_OUT="WRITE_STATE: unknown" run arm-resume ACME-777 smart); rc=$?
+assert_contains "T11e an unknown outcome is not called a failure to send" "may have been sent" "$(cat "$TMP/err")"
 
 MERGE_STUB="$TMP/merge-stub.sh"
 cat > "$MERGE_STUB" <<'EOF'

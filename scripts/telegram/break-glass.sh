@@ -284,15 +284,22 @@ have_detach() {
 chief_thread() {
     local cmd="${BREAK_GLASS_THREAD_CMD:-bash $PRIMARY/scripts/t3/chief-thread.sh}" t
     # shellcheck disable=SC2086 # the seam is a command line by design
-    t="$($cmd "$@" 2>/dev/null)" || t="$($cmd 2>/dev/null)" || return 1
+    t="$($cmd "$@" 2>/dev/null)" || return 1
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }
 
 chief_send() {
-    local cmd="${BREAK_GLASS_SEND_CMD:-bash $PRIMARY/scripts/t3/t3-send.sh}"
+    local cmd="${BREAK_GLASS_SEND_CMD:-bash $PRIMARY/scripts/t3/t3-send.sh}" out rc=0
     # shellcheck disable=SC2086 # the seam is a command line by design
-    $cmd "$1" "$2"
+    out="$($cmd --refuse-settled "$1" "$2" 2>&1)" || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    case "$rc:$out" in
+        6:*) echo "ERR break-glass: the chief thread is settled; nothing sent. Unsettle it in T3 Code or register a new chief thread, then send this again" >&2 ;;
+        *"WRITE_STATE: unknown"*) echo "ERR break-glass: the message to the chief thread may have been sent; look at the thread before you repeat" >&2 ;;
+        *) echo "ERR break-glass: nothing sent to the chief thread: $(printf '%s' "$out" | tail -n 1)" >&2 ;;
+    esac
+    return 1
 }
 
 valid_label() {
@@ -325,7 +332,7 @@ launch_from_launcher() {
 }
 
 op_launch_worker() {
-    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread wake_out
+    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread
     valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
     case "$bypass" in bypass|-) ;; *) echo "ERR break-glass: bad bypass flag: '$bypass'" >&2; return 1 ;; esac
     fleet="$(fleet_manifest)" || return 23
@@ -362,10 +369,7 @@ op_launch_worker() {
     thread="$(chief_thread --doc "${fleet%.fleet.json}.md")" || { echo "ERR break-glass: no active T3 chief thread for $(basename "$fleet")" >&2; return 23; }
     printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$state/wake-$label.msg"
     scrub_env
-    if ! wake_out="$(chief_send "$thread" "$state/wake-$label.msg" 2>&1)"; then
-        echo "ERR break-glass: the wake to the chief thread failed: $(printf '%s' "$wake_out" | tail -n 1)" >&2
-        return 23
-    fi
+    chief_send "$thread" "$state/wake-$label.msg" || return 23
     echo "asked chief thread $thread to launch $label in $wt (model $model)"
     return 0
 }
@@ -427,7 +431,7 @@ op_relaunch_chief() {
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
     printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$state/relaunch-$name.msg"
-    out="$(chief_send "$thread" "$state/relaunch-$name.msg" 2>&1)" || { echo "ERR break-glass: the wake to the chief thread failed: $(printf '%s' "$out" | tail -n 1)" >&2; return 23; }
+    chief_send "$thread" "$state/relaunch-$name.msg" || return 23
     echo "woke chief thread $thread onto $doc"
 }
 
