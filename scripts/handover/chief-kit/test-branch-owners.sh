@@ -284,6 +284,29 @@ check "11 b a number, and further down an inner commit: listed" "$(row feat/demo
 check "11 b a revert that was reverted on the PR page: not listed" "$(row feat/demo-101-r35)" ""
 check "11 b a commit that only speaks of a revert takes nothing back" "$(row feat/demo-101-r36)$(row feat/demo-101-r37)" ""
 
+mk "$tmp/w2"
+s remote add origin https://github.com/acme/app.git
+sb feat/demo-101-m50; s merge -q --no-ff -m 'Merge pull request #50' feat/demo-101-m50
+sb feat/demo-101-ff51; s merge -q --ff-only feat/demo-101-ff51; ff51="$(sha main)"
+sb feat/demo-101-keep52; s merge -q --squash feat/demo-101-keep52 >/dev/null; s commit -qm 'keep52 (#52)'; keep52="$(sha main)"
+echo later >> "$S/demo-101-keep52.txt"; s commit -qam 'edit keep52'
+sb feat/demo-101-conv53; s merge -q --squash feat/demo-101-conv53 >/dev/null; s commit -qm 'conv53 (#53)'; conv53="$(sha main)"
+inpr "$(sha feat/demo-101-ff51) merged 51 $ff51 main
+$(sha feat/demo-101-keep52) merged 52 $keep52 main
+$(sha feat/demo-101-conv53) merged 53 $conv53 main"
+taken demo-101-m50.txt 'chore: undo merge (#54)' 'Reverts #50'
+taken demo-101-ff51.txt 'chore: undo ff (#55)' 'Reverts #51'
+s commit -q --allow-empty -m 'chore: upstream note (#56)' -m 'Reverts other/lib#52'
+taken demo-101-conv53.txt 'Revert "conv53 (#53)" (#57)' 'Reverts acme/app#53'
+printf 'reapplied\n' > "$S/demo-101-conv53.txt"; s add demo-101-conv53.txt
+s commit -qm 'revert(app): take back #57 (#58)' -m 'Reverts acme/app#57'
+publish; scan
+check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-m50)" "NO-OWNER no"
+check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ff51)" "NO-OWNER no"
+check "11 c foreign owner/repo#n revert does not list our PR" "$(row feat/demo-101-keep52)" ""
+check "11 c conventional revert with own repo prefix voids earlier revert" "$(row feat/demo-101-conv53)" ""
+prs ''; : > "$FAKE_GH/commits"
+
 mk "$tmp/b"
 s checkout -q -b feat/demo-101-old main; printf 'x\n' > "$S/old.txt"; s add old.txt; GIT_COMMITTER_DATE='@1650000000 +0000' s commit -qm old
 s checkout -q -b feat/demo-101-setback main; sc newer; printf 'y\n' > "$S/back.txt"; s add back.txt; GIT_COMMITTER_DATE='@1000000000 +0000' s commit -qm setback; s checkout -q main
