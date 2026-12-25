@@ -172,7 +172,7 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
-    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null ;; esac
+    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u+w "$folder"; done
@@ -1597,10 +1597,20 @@ planted_link() {
     check "$1: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: .*/bin/extra' is a link that leads $3" "$CASE/err")"
     check "$1: the machine is clean" clean_machine "$M1"
 }
+keeper_places() { sed -n 's/^for folder in \(.*\) \/var\/spool\/cron; do .*/\1/p' "$HERE/pr-check-offbox-keeper.sh"; }
+outside_places() {
+    local place
+    for place in $(keeper_places); do
+        case "$(cd "$WORK" && pwd -P)/" in
+            "$place"/*) check "$1: control: the test folder lies under $place, which the keeper refuses" false; return 1 ;;
+        esac
+    done
+}
 case_programs_way() {
     local place up=/../../../../../../../../../../../../../../../.. places
-    read -ra places < <(sed -n 's/^for folder in \(.*\) \/var\/spool\/cron; do .*/\1/p' "$HERE/pr-check-offbox-keeper.sh")
+    read -ra places < <(keeper_places)
     check "programs-way: control: the keeper names its places" test "${#places[@]}" = 5
+    outside_places programs-way || return 0
     real_places
     no_boat
     own_git
@@ -1619,6 +1629,7 @@ case_programs_way() {
 }
 case_programs_links() {
     local label plant
+    outside_places programs-links || return 0
     real_places
     no_boat
     own_git
