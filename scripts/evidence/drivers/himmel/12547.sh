@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# evidence: the dispatcher no longer lists a ticket as merged but not closed when only another ticket's merge cites it, or an owed row is open; a subject key and a Closes line are still listed.
+# verify: fix
+# mutate: scripts/handover/chief-kit/next-dispatchable.sh::or names_own_work(body, k)
+# not-shown: the count on the live ticket mirror, and a GitHub or Jira answer; both are stand-ins here (https://github.com/yotamleo-org/Himmel)
+set -uo pipefail
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+kit="$PWD/scripts/handover/chief-kit"
+[ -f "$kit/next-dispatchable.sh" ] || fail "the dispatcher is absent"
+w="$(mktemp -d "${TMPDIR:?}/ev-12547.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+export HOME="$w/home" HANDOVER_DIR="$w/ho" USER_SLUG=tester
+export TICKET_STATUS_STATE_DIR="$w/ts-none" HIMMEL_ADMISSIONS_LEDGER="$w/ledger-none.jsonl"
+export NEXT_DISPATCH_BODY_CACHE=off HIMMEL_CORE_CHECK_BATCH=off NEXT_DISPATCH_NOW=1796000000
+P=ACME
+mirror="$w/jira-mirror/$P"
+mkdir -p "$HOME" "$HANDOVER_DIR" "$w/b" "$mirror" "$w/git" || fail "no fixture"
+
+cat > "$w/jira.js" <<'JS'
+const a = process.argv.slice(2);
+if (a[0] === 'release' && a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
+else process.exit(2);
+JS
+cat > "$w/gh" <<'SH'
+#!/usr/bin/env bash
+case "$1 $2" in "pr list") exit 0 ;; "pr view") exit 1 ;; esac
+exit 64
+SH
+cat > "$w/classify" <<'SH'
+#!/usr/bin/env bash
+for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
+SH
+chmod +x "$w/gh" "$w/classify"
+printf '{"schema":1,"workers":[]}\n' > "$w/b/fleet.json"
+printf 'v1.0.1\tfalse\t\n' > "$mirror.versions.tsv"
+
+gc() { git -C "$w/git" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git -C "$w/git" init -q -b main || fail "no fixture repository"
+gc commit -q --allow-empty -m init || fail "no fixture main"
+commit() { printf '%s\n' "$1" > "$w/msg"; gc commit -q --allow-empty -F "$w/msg" || fail "no fixture commit"; }
+for n in 30 70 72 73 75; do
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: cited on main\n\n## Description\n\nEdit scripts/lib/s%s.sh.\n\nDoD\n- the row is green\n\nProof\n- a row that fails before the change\n' \
+        "$P-$n" "$P-$n" "$n" > "$mirror/$P-$n.md"
+done
+other() {
+    commit "feat(x): [$P-999] $1 (#$2)
+
+## Ticket coverage
+
+- $3: done
+
+${4:-completes-ticket: yes}"
+}
+commit "fix(x): [$P-30] shipped whole (#100)"
+other slice 110 "one small part of $P-70"
+other handoff 112 "the follow-up now sits with $P-72"
+commit "fix(x): [$P-73] shipped, a step still owed (#113)"
+other closes 116 "the fix for $P-75" "Closes $P-75"
+bash "$kit/owe.sh" add --bucket "$w/b" --chief fx --kind step --key "$P-73" --text "run it on the other host" > /dev/null || fail "no owed row"
+
+out="$(NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_JIRA_CLI="$w/jira.js" \
+    NEXT_DISPATCH_MIRROR="$mirror" NEXT_DISPATCH_GH_CMD="$w/gh" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" \
+    bash "$kit/next-dispatchable.sh" --workers-from "$w/b/fleet.json" --owners "$P-999" --top 30 2>/dev/null)"
+listed="$(awk -F'\t' '$1 == "# close-track" && $2 == "MERGED-NOT-CLOSED" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
+echo "1. merged but not closed: ${listed:-none}"
+echo "   expected: $P-30 (subject) and $P-75 (Closes line); not 70 (another slice), 72 (hand-off), 73 (open owed row)"
+[ "$listed" = "$P-30 $P-75 " ] || fail "the listed tickets are not the two expected"
+echo "EVIDENCE-CLAIM holds"

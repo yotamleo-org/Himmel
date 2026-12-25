@@ -204,7 +204,7 @@ has "I16 a key-null row takes the first key in its text" "$out2" "# overdue-proo
 check "I16 the first open row is listed first" "owed:o1" "$(printf '%s\n' "$out2" | grep "^# overdue-proof${TAB}" | head -n 1 | cut -f4)"
 lacks "I16 the last proof is beyond the listing cap" "$out2" "${KP}-9099"
 check "I16 the header has the exact layout" "1" "$(printf '%s\n' "$out2" | grep -c '^# overdue-proof total=[0-9]* listed=[0-9]* cut=[0-9]*$')"
-has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=2 in-progress=1 partial-todo=1"
+has "I16 the close-track header names all six subs" "$out2" " lost-deferral=1 proof-failed-on-done=0 merged-proof-owed=1 merged-not-closed=1 in-progress=1 partial-todo=1"
 n_over="$(first_row_line "$out2")"
 n_last_section="$(printf '%s\n' "$out2" | grep -n -E "^# (overdue-proof|close-track)" | tail -n 1 | cut -d: -f1)"
 [ -n "$n_over" ] && [ -n "$n_last_section" ] && [ "$n_last_section" -lt "$n_over" ] && pass "I16 both sections print ahead of the first dispatchable row" || fail "I16 both sections print ahead of the first dispatchable row (last section line $n_last_section, first row line $n_over)"
@@ -294,6 +294,37 @@ done
 lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
+
+for n in 70 71 72 73 74 75 76; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
+
+## Ticket coverage
+
+- $3: done
+
+${4:-completes-ticket: yes}"; }
+other slice 110 "one small part of ${KP}-70"
+other sweep 111 "renamed the helpers of ${KP}-71"
+other handoff 112 "the follow-up now sits with ${KP}-72"
+commit owedrow "fix(x): [${KP}-73] shipped, a step still owed (#113)"
+bash "$HERE/owe.sh" add --bucket "$OWEB" --chief fx --kind step --key ${KP}-73 --text "run it on the other host" > /dev/null || fail "could not add the owed row"
+commit whole74 "fix(x): [${KP}-74] shipped (#114)"
+commit later74 "fix(x): [${KP}-999] later slice (#115)
+
+Remaining: ${KP}-74 needs its second half."
+other closes 116 "the fix for ${KP}-75" "Closes ${KP}-75"
+other named 117 "the fix for ${KP}-76" "Completes ticket: yes (${KP}-76)"
+own="$(run --top 30)" || fail "the own-work run failed"
+line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
+lacks "I26 a slice's coverage line for another key is not listed" "$own" "$(line ${KP}-70)"
+lacks "I26 a rename sweep that lists keys is not listed" "$own" "$(line ${KP}-71)"
+lacks "I26 a PR that hands work to a key is not listed" "$own" "$(line ${KP}-72)"
+lacks "I26 a key with an open owed row is not listed" "$own" "$(line ${KP}-73)"
+lacks "I26 a key a later Remaining: line names is not listed" "$own" "$(line ${KP}-74)"
+has "I26 a Closes KEY line is listed" "$own" "$(line ${KP}-75)"
+has "I26 a Completes ticket: yes line naming the key is listed" "$own" "$(line ${KP}-76)"
+has "I26 the subject key stays listed" "$own" "$(line ${KP}-30)"
+rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
