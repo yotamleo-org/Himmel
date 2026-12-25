@@ -36,6 +36,7 @@ for tail in API_KEY AUTH_TOKEN PROFILE FEDERATION_RULE_ID ORGANIZATION_ID ORG_A_
 done
 echo "child env: left:${left:- none}"
 [ -z "$left" ] || fail "the child still has:$left"
-env -i PATH="$PATH" ANTHROPIC_BASE_URL=made-up bash scripts/api-lane/strip-env.sh -- printenv ANTHROPIC_BASE_URL >/dev/null || fail "a setting that is no credential was removed"
+kept="ANTHROPIC_BASE_URL"
+env -i PATH="$PATH" "$kept=made-up" bash scripts/api-lane/strip-env.sh -- printenv "$kept" >/dev/null || fail "a setting that is no credential was removed"
 echo "EVIDENCE-CLAIM holds"
 exit 0
