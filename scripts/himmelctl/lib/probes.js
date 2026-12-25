@@ -1857,19 +1857,21 @@ function lastErrorLine(logPath) {
   try {
     fd = fs.openSync(logPath, 'r');
     const size = fs.fstatSync(fd).size;
-    const tail = Buffer.alloc(Math.min(size, 4096));
-    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
-    text = tail.toString('utf8');
+    const chunk = Buffer.alloc(Math.min(size, 4096));
+    fs.readSync(fd, chunk, 0, chunk.length, size - chunk.length);
+    text = chunk.toString('utf8');
   } catch {
     return undefined;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
   const runEnd = /^(?:\[(?:[a-z]+ )?exit rc=\d+\]|== \S+ run rc=\d+)$/;
-  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/.test(l));
-  if (runEnd.test(lines[lines.length - 1])) lines.pop();
-  const last = lines.pop();
-  return last && !runEnd.test(last) ? last : undefined;
+  const marker = /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/;
+  const afterEnd = /^\[PIPELINE-(?:WORKER|LEG)-FAILED (?:rc=\d+|no-completion-marker)\]$/;
+  const all = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const tail = afterEnd.test(all[all.length - 1]) ? all.length - 2 : all.length - 1;
+  const last = all.slice(0, runEnd.test(all[tail]) ? tail : all.length).filter((l) => !marker.test(l)).pop();
+  return last && !runEnd.test(last) && !/^== \S+ run start$/.test(last) ? last : undefined;
 }
 
 function intervalLabel(hours) {
