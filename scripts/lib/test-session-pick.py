@@ -572,6 +572,15 @@ class SecondLook(Case):
         self.assertIs(self.still(sid, files), False)
 
 
+    def test_record_root_became_a_link_to_a_copy(self):
+        sid, files = self.w.neighbour
+        copy = os.path.join(self.w.elsewhere, 'copy')
+        shutil.copytree(self.w.records, copy)
+        os.rename(self.w.records, self.w.records + '-moved')
+        os.symlink(copy, self.w.records)
+        self.assertIs(self.still(sid, files), False)
+
+
 class Dates(unittest.TestCase):
     def setUp(self):
         self.path = write(os.path.join(BASE, 'dates', 'file name.jsonl'), 'abc')

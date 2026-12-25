@@ -175,6 +175,24 @@ def existing(worktrees):
     return found, tuple(strangers), absent
 
 
+def linked_git(folder):
+    """Is a part of the folder's git data a link? Asked before git or this script reads any of it."""
+    dot = os.path.join(folder, '.git')
+    if os.path.islink(dot):
+        return True
+    admin = dot
+    if os.path.isfile(dot):
+        try:
+            with open(dot, encoding='utf-8') as f:
+                pointer = re.fullmatch(r'gitdir: (.+)\n?', f.read(5000))
+        except (OSError, UnicodeDecodeError):
+            return False
+        if not pointer:
+            return False
+        admin = os.path.join(folder, pointer[1])
+    return any(os.path.islink(path) for path in [admin, *(os.path.join(admin, n) for n in ('HEAD', 'commondir', 'gitdir'))])
+
+
 def is_worktree(folder, main):
     """Is it a real folder that git keeps as a worktree of the main checkout? A copy is none: git's entry names the original."""
     dot = os.path.join(folder, '.git')
@@ -231,6 +249,8 @@ def name_reason(name, beginnings, strangers, tickets, known):
 
 def place_reason(here, main, private):
     """Why the folders behind a name leave it out, or None. All of them have to be fine, because the name doesn't say which one it was."""
+    if any(linked_git(d) for d in here):
+        return 'foreign'
     why = {private(d) for d in here}
     if why - {None}:
         return 'rooted' if 'rooted' in why else 'holds'
