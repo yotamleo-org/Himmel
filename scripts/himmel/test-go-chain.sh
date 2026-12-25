@@ -106,11 +106,17 @@ PIN="$ROOT/scripts/hooks/lib/phase-pin.sh"
 prog=$(printf '1%.0s' {1..64})
 printf 'exit 0\n' > "$TMP/wrapper.sh"
 sum() { node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
-pin() { gen "$TMP/pin" --with-chain --pin-out "$1" --program-sha256 "$2" --wrapper "$3" "${@:4}"; }
+pin() {
+  local out=$1 program=$2 wrapper=$3
+  shift 3
+  gen "$TMP/pin" --with-chain --pin-out "$out" --program-sha256 "$program" --wrapper "$wrapper" "$@"
+}
 check_pin() {
-  local program_line_form_only
+  local program_line_form_only line more=()
   program_line_form_only=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
-  if pin "$TMP/pin.want" "$program_line_form_only" "$2" >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
+  while IFS= read -r line; do more+=(--program-line "${line#PHASE_PIN_PROGRAM_}"); done < <(grep '^PHASE_PIN_PROGRAM_' "$1")
+  if grep -q "^PHASE_PIN_ENTRY='[A-Za-z]*\." "$1"; then more+=(--single-from "$(printf '0%.0s' {1..40})"); fi
+  if pin "$TMP/pin.want" "$program_line_form_only" "$2" ${more[@]+"${more[@]}"} >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
   echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
   return 1
 }
@@ -131,13 +137,70 @@ reads() {
   [ "$got" = "$prog" ]
 }
 if reads shell-chain && reads PermissionRequest.afk-prompt-to-request; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
+if check_pin "$TMP/pin.sh" "$TMP/wrapper.sh" >/dev/null; then ok "a pin file with single checks' lines, freshly written, passes the exact compare"; else bad "a freshly written pin file with single checks' lines is refused"; fi
+wraps_before_call() {
+  local n
+  n=$(jq '[(.hooks.PreToolUse, .hooks.PermissionRequest) | .[]?.hooks[]?.command // "" | select(contains("phase-entry.sh"))] | length' "$1") || return 0
+  [ "$n" != 0 ]
+}
+pin_form() {
+  local h='[0-9a-f]{64}' rest
+  rest=$(awk -v per="^PHASE_PIN_PROGRAM_[a-z0-9]+_[a-z0-9_]+=[0-9a-f]+$" \
+    'NR > 1 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 1 { past = 1 } { print }' "$1")
+  sed -n 1p <<<"$rest" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
+    sed -n 2p <<<"$rest" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
+    ! sed 1,2d <<<"$rest" | grep -qvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$"
+}
+pin_row() {
+  if wraps_before_call "$2"; then check_pin "$1" "$HERE/phase-entry.sh"; return; fi
+  pin_form "$1" && return 0
+  echo "the pin file is not in the written form; generate it again with go-phase.mjs --pin-out"
+  return 1
+}
 if [ ! -e "$PIN" ]; then
   ok "no pin file yet: nothing to compare"
-elif said=$(check_pin "$PIN" "$HERE/phase-entry.sh"); then
-  ok "the pin file is what the generator makes"
+elif said=$(pin_row "$PIN" "$LIVE"); then
+  ok "the pin file passes against the project's table"
 else
   bad "$said"
 fi
+jq '(.hooks[][].hooks[] | select(has("command")) | .command) = "true"' "$STORED" > "$TMP/unwrapped.json"
+jq '.hooks.PostToolUse[0].hooks[0].command = "sh scripts/himmel/phase-entry.sh"' "$TMP/unwrapped.json" > "$TMP/after.json"
+printf 'PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=short\n' "$prog" > "$TMP/pin.broken"
+if pin_row "$TMP/pin.expected" "$STORED" >/dev/null; then bad "a stale pin file passes a table that wraps an entry before a call"; else ok "a stale pin file is refused when the table wraps an entry before a call"; fi
+if pin_row "$TMP/pin.expected" "$TMP/unwrapped.json" >/dev/null; then ok "a stale pin file passes while the table wraps nothing"; else bad "a stale pin file is refused while the table wraps nothing"; fi
+if pin_row "$TMP/pin.expected" "$TMP/after.json" >/dev/null; then ok "a stale pin file passes while only an entry after a call is wrapped"; else bad "a stale pin file is refused while only an entry after a call is wrapped"; fi
+if pin_row "$TMP/pin.broken" "$TMP/unwrapped.json" >/dev/null; then bad "a malformed pin file passes"; else ok "a malformed pin file is refused"; fi
+
+told() {
+  local name=$1 check=$2 p=$TMP/left h=$TMP/left-home
+  rm -rf "$p" "$h"
+  mkdir -p "$p" "$h/.himmel/phase" "$h/integrity"
+  cp -r "$ROOT/scripts" "$p/scripts"
+  mkdir -p "$p/scripts/hooks/lib"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/args"\ncat >/dev/null\nexit 44\n' > "$h/.himmel/phase/himmel"
+  chmod 755 "$h/.himmel/phase/himmel"
+  cp "$INDEX" "$p/scripts/himmel/phase/$name.json.new" && mv "$p/scripts/himmel/phase/$name.json.new" "$p/scripts/himmel/phase/$name.json"
+  [ -z "$check" ] || printf '%s\n' "$check" > "$p/scripts/himmel/phase/$name.checks"
+  local json=$p/scripts/himmel/phase/$name.json checks=$p/scripts/himmel/phase/$name.checks program
+  program=$(sum "$h/.himmel/phase/himmel")
+  printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='%s %s %s'\n" \
+    "$program" "$(sum "$p/scripts/himmel/phase-entry.sh")" "$name" "$(sum "$json")" "$(sum "$checks")" > "$p/scripts/hooks/lib/phase-pin.sh"
+  printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}\n' "$(git hash-object --no-filters "$p/scripts/hooks/lib/phase-pin.sh")" > "$h/integrity/s1.json"
+  if [ -n "$check" ]; then
+    printf 'PreToolUse %s %s %s %s\n' "${name#*.}" "$program" "$(sum "$json")" "$(git hash-object --no-filters "$p/scripts/hooks/$check")" > "$h/.himmel/phase/live"
+    chmod 600 "$h/.himmel/phase/live"
+  fi
+  printf '{"session_id":"s1"}' | env HOME="$h" HIMMEL_HOOK_INTEGRITY_DIR="$h/integrity" CLAUDE_PROJECT_DIR="$p" \
+    bash -p "$p/scripts/himmel/phase-entry.sh" PreToolUse "$name" 180 true > /dev/null 2>&1
+  if grep -qE -- '--left-ms [0-9]+' "$h/args" 2>/dev/null; then ok "$name: the wrapper tells the program the time left"
+  elif [ -s "$h/args" ]; then bad "$name: the wrapper starts the program without --left-ms"
+  else bad "$name: the program was not started, so nothing shows --left-ms: $(tail -n 1 "$h/.himmel/log/fallback.log" 2>/dev/null)"
+  fi
+}
+told shell-chain ''
+told PreToolUse.block-subagent-park block-subagent-park.sh
 
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-chain.sh"
