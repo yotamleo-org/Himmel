@@ -800,10 +800,13 @@ _interpreter_is_read_only() {
             bash|sh)
                 case "$t_lc" in -c|'<<'*) return 1 ;; esac
                 case "$t_lc" in
-                    -o|+o) i=$((i+1)) ;;
+                    --rcfile|--init-file) i=$((i+1)) ;;
                     --*) ;;
                     -*c*) [ "$script" = 1 ] || return 1 ;;
+                    -*o|+*o) i=$((i+1)) ;;
                     -*|+*) ;;
+                    *'>'|*'<') i=$((i+1)) ;;
+                    *'>'*|*'<'*) ;;
                     *) script=1 ;;
                 esac ;;
             pwsh)
