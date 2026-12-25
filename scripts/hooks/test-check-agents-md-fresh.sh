@@ -46,7 +46,7 @@ check 1 'a file without the markers'
 rules '# Portable rules' '' > AGENTS.md
 git add AGENTS.md || exit 1
 check 1 'an empty block'
-rules "$(head -c 1500 /dev/zero | tr '\0' x)" > AGENTS.md
+rules "$(head -c 1600 /dev/zero | tr '\0' x)" > AGENTS.md
 git add AGENTS.md || exit 1
 check 1 'too much outside the shared block'
 rules '# Portable rules' 'run /pr-check' > AGENTS.md

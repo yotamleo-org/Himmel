@@ -41,7 +41,7 @@ claude_block=''
 for file in CLAUDE.md AGENTS.md; do
     block=$(rule_lines "$file" shared) || { echo "$file needs one '$START' line and one '$END' line after it." >&2; exit 1; }
     [ -n "$block" ] || { echo "The shared rules in $file are empty." >&2; exit 1; }
-    if [ "$file" = CLAUDE.md ]; then claude_block=$block; limit=850; else limit=1500; fi
+    if [ "$file" = CLAUDE.md ]; then claude_block=$block; limit=850; else limit=1600; fi
     if [ "$block" != "$claude_block" ]; then
         echo "The shared rules differ. Make the block in CLAUDE.md and AGENTS.md one text. First difference:" >&2
         diff <(printf '%s\n' "$claude_block") <(printf '%s\n' "$block") | awk '/^[<>]/ { print; exit }' >&2

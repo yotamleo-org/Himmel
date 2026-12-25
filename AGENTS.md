@@ -70,6 +70,7 @@ Gate denial: the stuck-playbook skill. Full rules:
   with `bash scripts/quiet-run.sh suite -- bash <suite>`, a JS or TS suite with
   `bash scripts/cr/impacted-suites.sh --run <suite>`. Local tests and read-only
   checks need no approval. [prose]
+- Check your own change before you report it. [prose]
 - For code relationships, run the `explain` or `path` command of
   `scripts/graphify/worker-graph.sh` before the first grep or read. [prose]
 - With a brief you can write the named state-repo specs, plans, audits and
