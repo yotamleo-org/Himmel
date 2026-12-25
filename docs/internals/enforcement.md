@@ -4495,25 +4495,23 @@ REMOVE by the operator on 2026-09-29. Gate 3b no longer accepts a `codex-adv`
 availability row: a legacy row of that name is not cross-model evidence, so
 the panel's own non-Claude rows are the only source.
 
-### Main CI cadence — cron, not per merge
+### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` has no `push: branches: [main]` trigger: a merge starts no run (it was
-~52 runs/day, half cancelled as superseded). Main is swept by `schedule` cron
-`43 1,8,15,22 * * *` (UTC; nominal gaps 7/7/7/3 h — cron cannot express an
-exact 7 h period, so the worst cron-string gap is 7 h; GitHub schedule delays
-of 4–9 h are observed on this repo, so the real gap can reach ~11–12 h) on the
-ubuntu-only fast tier, by the nightly
-cron `17 7 * * *` (`SUITE_TIER_MODE=all`, guard-corpus-full;
-nightly-only gates key on `github.event.schedule`, not `event_name`), and by
+`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
+time and only the newest merge waits behind it; a running one is not cancelled.
+Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
+ubuntu-only fast tier, by the nightly cron `17 7 * * *`
+(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
+`github.event.schedule`, not `event_name`), and by
 `gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
 
-- **A break surfaces up to a nominal 7 h later (more when GitHub delays the
-  schedule) and spans several merges.** The cron run's
-  "Merge range since the previous main run" step summary lists
-  `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green.** The red
-  signal is the newest completed cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `schedule`/`workflow_dispatch`; the
+- **A break surfaces within about two run lengths and can span several
+  merges.** The run's "Merge range since the previous main run" step summary
+  lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
+- **A merge with no run at its sha is unknown, neither red nor green**; a merge
+  superseded while waiting has none. The red signal is the newest completed
+  push, cron or dispatch run on main
+  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
   nightly — recognised by a non-skipped guard-corpus-full (the script also
   still matches a `windows-latest` job, which no longer runs) —
   is skipped entirely, because its tier=all `shell-unit` has the same job name as
@@ -4522,7 +4520,7 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** therefore need a dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate
