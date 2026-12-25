@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: staging a new install profile refuses a stale profiles catalog until the regenerated page is staged.
 # not-shown: hosted CI timing, shard scheduling and the other generated pages.
-# mutate: scripts/hooks/check-tooling-catalog-drift.sh:69
+# mutate: scripts/hooks/check-tooling-catalog-drift.sh::"docs/profiles-catalog.md", "docs/setup/profiles/*.install-profile.json",
 set -Euo pipefail
 trap 'exit 2' ERR
 
