@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/worktree.sh::lib/flock.sh" || exit 2
 set -u
-# not-shown: the room check of a wave (test-gen-briefs.sh), the lock on each tree, --lock-wait, the prune inside `new`, and the perl fallback where flock (https://linux.die.net/man/1/flock) is missing.
+# not-shown: the room warning of a wave (test-gen-briefs.sh), the lock on each tree, --lock-wait, the prune inside `new`, and the perl fallback where flock (https://linux.die.net/man/1/flock) is missing.
 
 repo="${EVIDENCE_REPO:-$PWD}"
 

@@ -2875,20 +2875,13 @@ test_generator_wave_one_worktree_call
 
 # shellcheck disable=SC2012,SC2016  # stub bodies are literal text; ls counts fixed names
 test_generator_wave_room() {
-    local id="11433" rm="$WORK/room.sh" pr="$WORK/room-prune.sh" rr="$WORK/room-repo" rb="$WORK/room-bucket" f="$WORK/room.json" t rc
-    unset PRUNE_BUSY PRUNE_FREES PRUNE_RC PRUNE_CEIL PRUNE_DROPS
+    local id="11433" rm="$WORK/room.sh" rr="$WORK/room-repo" rb="$WORK/room-bucket" f="$WORK/room.json" t rc
+    local guard='#!/usr/bin/env bash\necho "${ROOM_GUARD:-enabled}"\nexit "${ROOM_GUARD_RC:-0}"\n'
+    unset ROOM_GUARD ROOM_GUARD_RC
     printf '#!/usr/bin/env bash\ncat "$ROOM_STATE"\n' > "$rm"
-    cat > "$pr" <<'EOF'
-#!/usr/bin/env bash
-echo call >> "$PRUNE_LOG"
-if [ "${PRUNE_BUSY:-0}" = 1 ]; then echo "clean-garden: another prune holds the lock — skipped"; exit 0; fi
-[ -z "${PRUNE_DROPS:-}" ] || rmdir "$PRUNE_DROPS"
-[ -z "${PRUNE_FREES:-}" ] || printf 'ROOM live=%s ceiling=%s\n' "$PRUNE_FREES" "${PRUNE_CEIL:-3}" > "$ROOM_STATE"
-echo "clean-garden: prune summary — 0 pruned, 0 partial, 0 skipped, 0 failed"
-exit "${PRUNE_RC:-0}"
-EOF
-    chmod +x "$rm" "$pr"
-    mkdir -p "$rr/scripts/handover/chief-kit"; : > "$rr/scripts/handover/chief-kit/headed-arm-worker.sh"
+    chmod +x "$rm"
+    mkdir -p "$rr/scripts/handover/chief-kit" "$rr/scripts/lib"; : > "$rr/scripts/handover/chief-kit/headed-arm-worker.sh"
+    printf '%b' "$guard" > "$rr/scripts/lib/worktree-ceiling.sh"
     python3 -I -c 'import json,sys
 w=json.load(open(sys.argv[1]))[0]
 rows=[]
@@ -2898,54 +2891,56 @@ for n in range(1, 4):
 json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$f" "$KP"
     roomgo() {
         local file="$1" live="$2"; shift 2
-        rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"; : > "$WORK/prune.log"
+        rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"
         printf 'ROOM live=%s ceiling=3\n' "$live" > "$WORK/room.state"
-        env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" "$@" python3 "$SUT" "$file" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+        env ROOM_STATE="$WORK/room.state" GEN_BRIEFS_ROOM_CMD="$rm" "$@" python3 "$SUT" "$file" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
     }
-    nothing_made() { [ ! -s "$WT_LOG" ] && ! ls "$rb"/*.md >/dev/null 2>&1 && ! ls "$rb"/launch-*.sh >/dev/null 2>&1; }
     launchers() { ls "$rb"/launch-N97*.sh 2>/dev/null | wc -l | tr -d ' '; }
-    calls() { wc -l < "$WORK/prune.log" | tr -d ' '; }
 
     t="$(roomgo "$f" 2)"; rc=$?
-    [ "$rc" = 1 ] && pass "$id R10 a wave larger than the room is refused" || fail "$id R10 rc=$rc: $t"
-    has "$id R10 it says how many fit" "$t" "wave needs 3 worktrees, 1 free under the ceiling 3 after a prune; nothing created"
-    [ "$(calls)" = 1 ] && pass "$id R10 it prunes once" || fail "$id R10 prune calls: $(calls)"
-    nothing_made && pass "$id R10 no worktree, brief or launcher" || fail "$id R10 wt=$(cat "$WT_LOG") bucket=$(ls "$rb" 2>/dev/null)"
-    t="$(roomgo "$f" 2 PRUNE_FREES=0)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10b a prune that frees room lets the whole wave through" || fail "$id R10b rc=$rc launchers=$(launchers): $t"
-    has "$id R10b the prune summary is shown" "$t" "worktree prune: clean-garden: prune summary"
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ -s "$WT_LOG" ] && pass "$id R10 a wave larger than the room starts" || fail "$id R10 rc=$rc launchers=$(launchers) wt=$(cat "$WT_LOG"): $t"
+    has "$id R10 it warns how many fit" "$t" "gen-briefs: warn: wave needs 3 worktrees, 1 free under the ceiling 3; the wave starts"
+    lacks "$id R10 no clean-up is started" "$t" "prune"
     t="$(roomgo "$f" 0)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10c a wave that fits exactly is not pruned" || fail "$id R10c rc=$rc calls=$(calls): $t"
-    t="$(roomgo "$f" 2 PRUNE_BUSY=1)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10d a busy prune lock is named" "$t" "1 free under the ceiling 3; no prune ran (another prune held the lock for 120 s); nothing created" || fail "$id R10d rc=$rc: $t"
-    lacks "$id R10d and no prune is claimed" "$t" "after a prune"
-    t="$(roomgo "$f" 2 PRUNE_RC=7)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10e a failed prune is named" "$t" "after a prune that failed (rc=7); nothing created" || fail "$id R10e rc=$rc: $t"
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10c a wave that fits exactly starts" || fail "$id R10c rc=$rc launchers=$(launchers): $t"
+    lacks "$id R10c and nothing is warned" "$t" "gen-briefs: warn: wave needs"
     t="$(roomgo "$f" 5)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10f a count over the ceiling does not stop the wave" || fail "$id R10f rc=$rc launchers=$(launchers): $t"
     has "$id R10f a count over the ceiling shows 0 free" "$t" "wave needs 3 worktrees, 0 free under the ceiling 3"
     printf 'not a room line\n' > "$WORK/room.bad"
     t="$(roomgo "$f" 0 ROOM_STATE="$WORK/room.bad")"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10g an unreadable room is refused" "$t" "cannot read the worktree room" && nothing_made && pass "$id R10g nothing created" || fail "$id R10g rc=$rc: $t"
-    mkdir -p "$rr/scripts/lib"; printf '#!/usr/bin/env bash\n[ "$1" != enabled ] || echo disabled\n' > "$rr/scripts/lib/worktree-ceiling.sh"
-    t="$(roomgo "$f" 5)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ "$(calls)" = 0 ] && pass "$id R10h a disabled ceiling guard does not stop the wave" || fail "$id R10h rc=$rc: $t"
-    t="$(roomgo "$f" 0 ROOM_STATE="$WORK/room.bad")"; rc=$?
-    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ "$(calls)" = 0 ] && pass "$id R10l guard file present and saying disabled: an unreadable room does not stop the wave, nothing is pruned" || fail "$id R10l rc=$rc calls=$(calls): $t"
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10g an unreadable room does not stop the wave" || fail "$id R10g rc=$rc launchers=$(launchers): $t"
+    has "$id R10g an unreadable room is warned" "$t" "gen-briefs: warn: cannot read the worktree room"
+    t="$(roomgo "$f" 5 ROOM_GUARD=disabled)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10h a disabled ceiling guard does not stop the wave" || fail "$id R10h rc=$rc: $t"
+    lacks "$id R10h and nothing is warned" "$t" "gen-briefs: warn: wave needs"
+    t="$(roomgo "$f" 0 ROOM_GUARD=disabled ROOM_STATE="$WORK/room.bad")"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10l guard saying disabled: an unreadable room does not stop the wave" || fail "$id R10l rc=$rc: $t"
+    lacks "$id R10l and the room is not read" "$t" "cannot read the worktree room"
+    t="$(roomgo "$f" 5 ROOM_GUARD=perhaps)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10q a guard state that is neither word does not stop the wave" || fail "$id R10q rc=$rc: $t"
+    has "$id R10q it is warned and counts as off" "$t" "gen-briefs: warn: cannot read the worktree ceiling guard (rc=0: perhaps); it counts as off"
+    lacks "$id R10q and the room is not counted" "$t" "wave needs"
+    t="$(roomgo "$f" 5 ROOM_GUARD_RC=3)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10r a guard script that fails does not stop the wave" || fail "$id R10r rc=$rc: $t"
+    has "$id R10r it is warned and counts as off" "$t" "cannot read the worktree ceiling guard (rc=3"
     rm -rf "$rr/scripts/lib"
+    t="$(roomgo "$f" 5)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10s a missing guard script does not stop the wave" || fail "$id R10s rc=$rc: $t"
+    has "$id R10s it is warned and counts as off" "$t" "cannot read the worktree ceiling guard"
+    mkdir -p "$rr/scripts/lib"; printf '%b' "$guard" > "$rr/scripts/lib/worktree-ceiling.sh"
     twothere() {
-        rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"; : > "$WORK/prune.log"
+        rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"
         mkdir -p "$rr/.claude/worktrees/fix+room-1" "$rr/.claude/worktrees/fix+room-2"
         printf 'ROOM live=%s ceiling=10\n' "$1" > "$WORK/room.state"
-        env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" "${@:2}" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
+        env ROOM_STATE="$WORK/room.state" GEN_BRIEFS_ROOM_CMD="$rm" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1
     }
     t="$(twothere 9)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10m two of three trees exist: the wave takes one place and is not pruned" || fail "$id R10m rc=$rc calls=$(calls): $t"
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10m two of three trees exist: the wave takes one place" || fail "$id R10m rc=$rc: $t"
+    lacks "$id R10m and nothing is warned" "$t" "gen-briefs: warn: wave needs"
     t="$(twothere 10)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10n two of three exist and the third does not fit" "$t" "wave needs 1 worktrees, 0 free under the ceiling 10 after a prune; nothing created" || fail "$id R10n rc=$rc: $t"
-    t="$(twothere 10 PRUNE_DROPS="$rr/.claude/worktrees/fix+room-1" PRUNE_FREES=9 PRUNE_CEIL=10)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10o a tree the prune removed needs a place again" "$t" "wave needs 2 worktrees, 1 free under the ceiling 10 after a prune; nothing created" || fail "$id R10o rc=$rc: $t"
-    t="$(twothere 10 PRUNE_DROPS="$rr/.claude/worktrees/fix+room-1" PRUNE_FREES=8 PRUNE_CEIL=10)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10p with room for both the wave runs after the prune removed a tree" || fail "$id R10p rc=$rc: $t"
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10n two of three exist and the third does not fit: the wave starts" || fail "$id R10n rc=$rc: $t"
+    has "$id R10n only the missing tree is counted" "$t" "wave needs 1 worktrees, 0 free under the ceiling 10; the wave starts"
     python3 -I -c 'import json,sys
 w=json.load(open(sys.argv[1]))[:2]; w[1]["worktree_mode"]="resume"; json.dump(w,open(sys.argv[2],"w"))' "$f" "$WORK/room-resume.json"
     mkdir -p "$WORK/room-wt"
@@ -2960,42 +2955,49 @@ if [ "${2:-}" = resume ]; then
 fi
 EOF
     chmod +x "$WORK/room-wt/wt.sh"
-    rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"; : > "$WORK/prune.log"
+    rm -rf "$rb" "$rr/.claude"; : > "$WT_LOG"
     mkdir -p "$rr/.claude/worktrees/fix+room-2"
     printf 'ROOM live=2 ceiling=3\n' > "$WORK/room.state"
-    t="$(env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" GEN_BRIEFS_WORKTREE_CMD="$WORK/room-wt/wt.sh" python3 "$SUT" "$WORK/room-resume.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && pass "$id R10i a resume worker whose tree exists takes no room" || fail "$id R10i rc=$rc calls=$(calls): $t"
+    t="$(env ROOM_STATE="$WORK/room.state" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_WORKTREE_CMD="$WORK/room-wt/wt.sh" python3 "$SUT" "$WORK/room-resume.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$rr" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
+    [ "$rc" = 0 ] && pass "$id R10i a wave with a resume worker whose tree exists starts" || fail "$id R10i rc=$rc: $t"
+    lacks "$id R10i the existing tree takes no room" "$t" "gen-briefs: warn: wave needs"
 
     local real="$WORK/room-real" wrap="$WORK/room-real.sh"
     git init -q "$real" && git -C "$real" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
     git -C "$real" worktree add -q "$real/.claude/worktrees/held" -b fix/held 2>/dev/null
-    mkdir -p "$real/scripts/handover/chief-kit"; : > "$real/scripts/handover/chief-kit/headed-arm-worker.sh"
+    mkdir -p "$real/scripts/handover/chief-kit" "$real/scripts/lib"; : > "$real/scripts/handover/chief-kit/headed-arm-worker.sh"
+    printf '%b' "$guard" > "$real/scripts/lib/worktree-ceiling.sh"
     printf '#!/usr/bin/env bash\nexec bash "%s" --room\n' "$HERE/../../_new-worktree.sh" > "$wrap"; chmod +x "$wrap"
     python3 -I -c 'import json,sys; json.dump(json.load(open(sys.argv[1]))[:1],open(sys.argv[2],"w"))' "$f" "$WORK/room-one.json"
-    rm -rf "$rb"; : > "$WT_LOG"; : > "$WORK/prune.log"
-    t="$(env PRUNE_LOG="$WORK/prune.log" ROOM_STATE="$WORK/room.state" HIMMEL_WORKTREE_CEILING=1 GEN_BRIEFS_ROOM_CMD="$wrap" GEN_BRIEFS_PRUNE_CMD="$pr" python3 "$SUT" "$WORK/room-one.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$real" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R17 the real --room refuses a wave with no room" "$t" "wave needs 1 worktrees, 0 free under the ceiling 1 after a prune; nothing created" || fail "$id R17 rc=$rc: $t"
-    nothing_made && pass "$id R17 nothing created" || fail "$id R17 wt=$(cat "$WT_LOG")"
+    rm -rf "$rb"; : > "$WT_LOG"
+    t="$(env ROOM_STATE="$WORK/room.state" HIMMEL_WORKTREE_CEILING=1 GEN_BRIEFS_ROOM_CMD="$wrap" python3 "$SUT" "$WORK/room-one.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$real" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
+    has "$id R17 the real --room is read and a wave with no room is warned" "$t" "gen-briefs: warn: wave needs 1 worktrees, 0 free under the ceiling 1; the wave starts"
+    [ -s "$WT_LOG" ] && pass "$id R17 the worktree is asked for all the same" || fail "$id R17 rc=$rc no worktree call: $t"
 
     local def="$WORK/room-def"
-    mkdir -p "$def/scripts/handover/chief-kit"; : > "$def/scripts/handover/chief-kit/headed-arm-worker.sh"
-    printf '#!/usr/bin/env bash\necho "room $*" >> "$PRUNE_LOG"\necho "ROOM live=3 ceiling=3"\n' > "$def/scripts/_new-worktree.sh"
-    printf '#!/usr/bin/env bash\necho "worktree $*" >> "$PRUNE_LOG"\necho "clean-garden: prune summary — 0 pruned"\n' > "$def/scripts/worktree.sh"
-    printf '#!/usr/bin/env bash\necho "parallel $*" >> "$PRUNE_LOG"\n' > "$def/scripts/handover/chief-kit/worktrees-parallel.sh"
-    rm -rf "$rb"; : > "$WORK/prune.log"
-    t="$(unset GEN_BRIEFS_WORKTREE_CMD; PRUNE_LOG="$WORK/prune.log" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$def" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$rc" = 1 ] && [ "$(cat "$WORK/prune.log")" = $'room --room\nworktree prune --lock-wait 120\nroom --room' ] && pass "$id R17b without seams: --room, one prune with a 120 s lock wait, --room, and no worktree call" || fail "$id R17b rc=$rc log=$(cat "$WORK/prune.log"): $t"
+    mkdir -p "$def/scripts/handover/chief-kit" "$def/scripts/lib"; : > "$def/scripts/handover/chief-kit/headed-arm-worker.sh"
+    printf '%b' "$guard" > "$def/scripts/lib/worktree-ceiling.sh"
+    printf '#!/usr/bin/env bash\necho "room $*" >> "$SEAM_LOG"\necho "ROOM live=3 ceiling=3"\n' > "$def/scripts/_new-worktree.sh"
+    printf '#!/usr/bin/env bash\necho "worktree $*" >> "$SEAM_LOG"\n' > "$def/scripts/worktree.sh"
+    printf '#!/usr/bin/env bash\necho "parallel $*" >> "$SEAM_LOG"\n' > "$def/scripts/handover/chief-kit/worktrees-parallel.sh"
+    rm -rf "$rb"; : > "$WORK/seam.log"
+    t="$(unset GEN_BRIEFS_WORKTREE_CMD; SEAM_LOG="$WORK/seam.log" python3 "$SUT" "$f" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$def" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
+    [ "$(head -n 1 "$WORK/seam.log")" = 'room --room' ] && [ "$(grep -c '^parallel --no-prune ' "$WORK/seam.log")" = 1 ] && pass "$id R17b without seams: --room is read once, then the one worktree call" || fail "$id R17b rc=$rc log=$(cat "$WORK/seam.log"): $t"
+    [ "$(grep -c '^worktree ' "$WORK/seam.log")" = 0 ] && [ "$(grep -c '^room ' "$WORK/seam.log")" = 1 ] && pass "$id R17b and no clean-up is started" || fail "$id R17b log=$(cat "$WORK/seam.log")"
+    has "$id R17b the full room is warned" "$t" "gen-briefs: warn: wave needs 3 worktrees, 0 free under the ceiling 3; the wave starts"
 
     local adp="$WORK/room-adp"
     git init -q "$adp" && git -C "$adp" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-    rm -rf "$rb"; : > "$WT_LOG"; : > "$WORK/prune.log"
+    rm -rf "$rb"; : > "$WT_LOG"
     printf 'ROOM live=3 ceiling=3\n' > "$WORK/room.state"
-    t="$(env ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" python3 "$SUT" "$f" --base "$(git -C "$adp" rev-parse HEAD)" --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$adp" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && [ "$(calls)" = 0 ] && pass "$id R10k with the ceiling guard off, the default, a full room stops nothing" || fail "$id R10k rc=$rc calls=$(calls): $t"
+    t="$(env ROOM_STATE="$WORK/room.state" GEN_BRIEFS_ROOM_CMD="$rm" python3 "$SUT" "$f" --base "$(git -C "$adp" rev-parse HEAD)" --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$adp" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10k with the ceiling guard off, the default, a full room stops nothing" || fail "$id R10k rc=$rc: $t"
+    lacks "$id R10k and nothing is warned" "$t" "gen-briefs: warn: wave needs"
     mkdir -p "$WORK/room-cfg"; printf '{"policy":{"workflowGuards":{"worktree_ceiling":true}}}\n' > "$WORK/room-cfg/config.json"
     rm -rf "$rb" "$adp/.claude"; : > "$WT_LOG"
-    t="$(env HIMMEL_CONFIG_DIR="$WORK/room-cfg" ROOM_STATE="$WORK/room.state" PRUNE_LOG="$WORK/prune.log" GEN_BRIEFS_ROOM_CMD="$rm" GEN_BRIEFS_PRUNE_CMD="$pr" python3 "$SUT" "$f" --base "$(git -C "$adp" rev-parse HEAD)" --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$adp" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
-    [ "$rc" = 1 ] && has "$id R10j an adopted repo is refused without a prune" "$t" "no prune ran (an adopted repo is not pruned); nothing created" && [ "$(calls)" = 0 ] && nothing_made && pass "$id R10j nothing run, nothing made" || fail "$id R10j rc=$rc calls=$(calls): $t"
+    t="$(env HIMMEL_CONFIG_DIR="$WORK/room-cfg" ROOM_STATE="$WORK/room.state" GEN_BRIEFS_ROOM_CMD="$rm" python3 "$SUT" "$f" --base "$(git -C "$adp" rev-parse HEAD)" --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$adp" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10j an adopted repo with the guard on and a full room starts its wave" || fail "$id R10j rc=$rc: $t"
+    has "$id R10j and the full room is warned" "$t" "gen-briefs: warn: wave needs 3 worktrees, 0 free under the ceiling 3; the wave starts"
 }
 test_generator_wave_room
 
