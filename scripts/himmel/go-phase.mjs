@@ -16,30 +16,50 @@ const WRAPPER = 'command -p sh -c \'exec bash -p "$0" "$@"\' "$CLAUDE_PROJECT_DI
 
 const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
 const CHAINS = { 'PreToolUse Bash': 'shell-chain' };
-const WRAPPED = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'(?: \|\| exit 2)?$/;
+const WRAPPED = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ ([\w.-]+) (\d+) '([\s\S]*)'(?: \|\| exit 2)?$/;
 export const REFUSE_UNKNOWN_END = ' || exit 2';
 export const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh" ] || { echo "himmel: scripts/himmel/phase-entry.sh is missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2; exit 2; }; `;
 
+const BEFORE_CALL = new Set(['PreToolUse', 'PermissionRequest']);
+const CHAIN_NAMES = new Set(Object.values(CHAINS));
+
+const isSingleBeforeCall = (event, name) => BEFORE_CALL.has(event) && !CHAIN_NAMES.has(name);
+
+export function entryKey(event, name) {
+  return isSingleBeforeCall(event, name) ? `${event}.${name}` : name;
+}
+
+export function shareSeconds(event, name, limit) {
+  if (name === 'record-subagent-state') return 1;
+  const third = Math.floor(limit / 3);
+  return isSingleBeforeCall(event, name) ? Math.max(1, Math.min(5, third)) : Math.min(10, Math.max(2, third));
+}
+
+export function declaredSeconds(event, name, limit) {
+  return isSingleBeforeCall(event, name) ? limit + shareSeconds(event, name, limit) + 2 : limit;
+}
+
 export function unwrap(text) {
-  return text.replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
+  return text.replace(/("(?:[^"\\\n]|\\.)*")(?:(,\s*"timeout": )(\d+))?/g, (all, s, key, declared) => {
     const command = JSON.parse(s);
     const m = (command.startsWith(MISSING_WRAPPER) ? command.slice(MISSING_WRAPPER.length) : command).match(WRAPPED);
-    return m ? JSON.stringify(m[1].replaceAll("'\\''", "'")) : s;
+    if (!m) return all;
+    const [, name, limit, body] = m;
+    return JSON.stringify(body.replaceAll("'\\''", "'")) + (key ? key + (name.includes('.') ? limit : declared) : '');
   });
 }
 
 export function wrap(event, name, timeout, today) {
   const call = `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
-  return event === 'PreToolUse' ? `${MISSING_WRAPPER}${call}${REFUSE_UNKNOWN_END}` : call;
+  return BEFORE_CALL.has(event) ? `${MISSING_WRAPPER}${call}${REFUSE_UNKNOWN_END}` : call;
 }
 
 export function parseList(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
 }
 
-export function checkTimeMs(name, limit) {
-  const share = name === 'record-subagent-state' ? 1 : Math.min(10, Math.max(2, Math.floor(limit / 3)));
-  return share * 1000 - 500;
+export function checkTimeMs(event, name, limit) {
+  return shareSeconds(event, name, limit) * 1000 - 500;
 }
 
 export function build(source, registry, list, later = []) {
@@ -66,7 +86,8 @@ export function build(source, registry, list, later = []) {
           cursor = at + raw.length;
           continue;
         }
-        if (indexes[name]) throw new Error(`go-phase: two entries are named ${name}`);
+        const key = entryKey(event, name);
+        if (indexes[key]) throw new Error(`go-phase: two entries are named ${key}`);
         const group = registry.groups.find((g) => g.id === id);
         const members = effective(registry, { harness: 'claude', event, table: 'claude' }).filter((r) => r.group === id)
           .map((r) => ({ guard: registry.guards.find((g) => g.id === r.guard), order: r.order }));
@@ -76,19 +97,27 @@ export function build(source, registry, list, later = []) {
           throw new Error(`go-phase: ${id} differs from the registry: table ${entry.matcher ?? '*'} [${inTable}], registry ${group?.matcher ?? '*'} [${listed}]`);
         }
         if (!Number.isInteger(hook.timeout)) throw new Error(`go-phase: ${id} has no time limit`);
-        indexes[name] = {
+        indexes[key] = {
           format: 1,
           groups: [{
             id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
-            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(name, hook.timeout) })),
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, hook.timeout) })),
           }],
         };
-        out += text.slice(cursor, at) + (wanted.has(`${event} ${name}`) ? JSON.stringify(wrap(event, name, hook.timeout, hook.command)) : raw);
+        const wrapped = wanted.has(`${event} ${name}`);
+        out += text.slice(cursor, at) + (wrapped ? JSON.stringify(wrap(event, key, hook.timeout, hook.command)) : raw);
         cursor = at + raw.length;
+        const declared = declaredSeconds(event, name, hook.timeout);
+        if (wrapped && declared !== hook.timeout) {
+          const limit = text.slice(cursor).match(/^,\s*"timeout": /);
+          if (!limit) throw new Error(`go-phase: ${id} does not state its time limit right after its command`);
+          out += `${limit[0]}${declared}`;
+          cursor += limit[0].length + String(hook.timeout).length;
+        }
       }
     }
   }
-  const missing = [...list, ...later].filter(([event, name]) => indexes[name]?.groups[0].event !== event);
+  const missing = [...list, ...later].filter(([event, name]) => indexes[entryKey(event, name)]?.groups[0].event !== event);
   if (missing.length) throw new Error(`go-phase: listed but not in the table: ${missing.map((m) => m.join(' ')).join(', ')}`);
   return { table: out + text.slice(cursor), indexes };
 }
@@ -104,9 +133,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     hooks: null,
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--live': 'live', '--live-out': 'liveOut' };
   const usage = () => {
-    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--pin-out <file> --program-sha256 <64 hex> [--wrapper <file>]]\n');
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>]] [--live-out <file> [--live <file>]]]\n');
     process.exit(64);
   };
   const withChain = process.argv.includes('--with-chain');
@@ -115,8 +144,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) usage();
     args[keys[argv[i]]] = argv[i + 1];
   }
-  if (Boolean(args.pin) !== Boolean(args.program) || (args.program && !/^[0-9a-f]{64}$/.test(args.program))) usage();
+  if (Boolean(args.pin || args.liveOut) !== Boolean(args.program) || (args.program && !/^[0-9a-f]{64}$/.test(args.program))) usage();
   args.wrapper ??= join(here, 'phase-entry.sh');
+  args.live ??= join(here, 'phase', 'live');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')));
@@ -127,9 +157,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   writeFileSync(args.hooks, `${JSON.stringify({ hooks: JSON.parse(out.table).hooks }, null, 2)}\n`);
   if (args.table) writeFileSync(args.table, out.table);
+  const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+  if (args.liveOut) {
+    const blob = (file) => {
+      const bytes = readFileSync(file);
+      return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    };
+    writeFileSync(args.liveOut, parseList(readFileSync(args.live, 'utf8')).map(([event, name]) =>
+      `${event} ${name} ${args.program} ${sha(join(args.indexDir, `${entryKey(event, name)}.json`))} ${blob(join(here, '..', 'hooks', `${name}.sh`))}\n`).join(''));
+  }
   if (args.pin) {
-    const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
-    const entries = Object.entries(out.indexes).filter(([, index]) => index.groups[0].event === 'PreToolUse').map(([name]) => name).sort()
+    const entries = Object.entries(out.indexes).filter(([, index]) => BEFORE_CALL.has(index.groups[0].event)).map(([name]) => name).sort()
       .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
     writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\nPHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
   }

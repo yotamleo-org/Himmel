@@ -114,11 +114,22 @@ check_pin() {
   echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
   return 1
 }
-printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='shell-chain %s %s'\n" \
-  "$prog" "$(sum "$TMP/wrapper.sh")" "$(sum "$INDEX")" "$(sum "$CHECKS")" > "$TMP/pin.expected"
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected"; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+{
+  printf 'PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\n' "$prog" "$(sum "$TMP/wrapper.sh")"
+  for f in "$HERE"/phase/*.json; do
+    jq -e '.groups[0].event != "PostToolUse"' "$f" >/dev/null && basename "$f" .json
+  done | LC_ALL=C sort | while read -r n; do
+    printf "PHASE_PIN_ENTRY='%s %s %s'\n" "$n" "$(sum "$HERE/phase/$n.json")" "$(sum "$HERE/phase/$n.checks")"
+  done
+} > "$TMP/pin.expected"
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
-if [ "$(name=shell-chain pin_program "$TMP/pin.sh")" = "$prog" ]; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
+reads() {
+  local got
+  read -r got _ <<<"$(name=$1 pin_program "$TMP/pin.sh")"
+  [ "$got" = "$prog" ]
+}
+if reads shell-chain && reads PermissionRequest.afk-prompt-to-request; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
 if [ ! -e "$PIN" ]; then
   ok "no pin file yet: nothing to compare"
 elif said=$(check_pin "$PIN" "$HERE/phase-entry.sh"); then

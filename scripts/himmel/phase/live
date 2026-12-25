@@ -1,0 +1,8 @@
+PostToolUse auto-arm-on-subagent-cap
+PostToolUse check-hook-file-parse
+PostToolUse detect-dirty-primary
+PostToolUse detect-token-in-output
+PostToolUse inject-search-tools-note
+PostToolUse memory-bash-line-check
+PostToolUse record-read-clamp
+PostToolUse record-subagent-state
