@@ -332,7 +332,7 @@ cadence() {
 }
 out="$(cadence arm --vault "$TMP/v1")"; rc=$?
 assert_eq "T12 arm exits 0" "0" "$rc"
-assert_has "T12 crontab row every 15 min, tagged" "*/15 * * * *" "$(cat "$TMP/cron.tab")"
+assert_has "T12 crontab row four times an hour, off the save's minutes" "5,20,35,50 * * * *" "$(cat "$TMP/cron.tab")"
 assert_has "T12 crontab row tag" "# HIMMEL-VaultStall" "$(cat "$TMP/cron.tab")"
 assert_has "T12 runner bakes the vault path" "$TMP/v1" "$(cat "$TMP/runner/vault-stall-cadence.sh")"
 assert_has "T12 registered for doctor C24" "HIMMEL-VaultStall" "$(cat "$TMP/obs.json" 2>/dev/null)"
@@ -587,7 +587,7 @@ out="$(HOME="$TMP/home" VAULT_STALL_CRONTAB="$TMP/crontab" VAULT_STALL_RUNNER_DI
     HIMMEL_OBSERVABILITY_CONFIG="$TMP/obs.json" bash "$SUT" arm --vault "$TMP/v1" 2>&1)"; rc=$?
 assert_eq "T27 arm exits 0" "0" "$rc"
 row="$(grep 'vault-stall' "$TMP/cron.tab")"
-cmd="${row#\*/15 \* \* \* \* }"
+cmd="${row#5,20,35,50 \* \* \* \* }"
 cmd="${cmd//\\%/%}"
 assert_eq "T27 cron's shell sees the literal runner path" "$odd/vault-stall-cadence.sh" "$(sh -c "printf '%s' $cmd")"
 HOME="$TMP/home" VAULT_STALL_CRONTAB="$TMP/crontab" VAULT_STALL_RUNNER_DIR="$odd" \
