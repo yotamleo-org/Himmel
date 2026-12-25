@@ -27,7 +27,7 @@ mkdir -p "$w/bin" || fail "no folder for the stand-in"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/python3" || fail "the stand-in cannot be written"
 chmod +x "$w/bin/python3" || fail "the stand-in cannot run"
 git init -q -b main "$main" || fail "git cannot make the made-up repository"
-git -C "$main" config user.email made-up@example.invalid
+git -C "$main" config user.email ev
 git -C "$main" config user.name made-up
 git -C "$main" add -A || fail "the made-up repository takes no files"
 git -C "$main" commit -q -m init || fail "the made-up repository has no first commit"
