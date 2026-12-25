@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:2",
+      "event": "PostToolUse",
+      "matcher": "Agent",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/record-subagent-state.sh",
+          "guard": "record-subagent-state",
+          "order": 0,
+          "timeout_s": 10
+        }
+      ]
+    }
+  ]
+}

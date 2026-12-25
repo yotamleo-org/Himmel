@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-go-phase.sh - a phase changes only its listed entries, and their indexes hold the same checks
+#
+# Platform guard: POSIX bash 3.2+, node, jq.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+. "$HERE/../lib/fixture-tempdir.sh" || exit 1
+TMP=$(fixture_mktemp_dir) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+TABLE="$ROOT/.claude/settings.json"
+REG="$ROOT/scripts/guardrails/guards.json"
+LIST="$HERE/phase/list"
+STORED="$HERE/fixtures/go-phase/hooks.expected.json"
+
+gen() {
+  rm -rf "$TMP/out" && mkdir -p "$TMP/out" &&
+    node "$HERE/go-phase.mjs" --settings "$1" --registry "$REG" --list "$2" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json" --table-out "$TMP/out/table.json"
+}
+
+unwrap() {
+  # shellcheck disable=SC2016
+  node -e '
+const fs = require("fs");
+const head = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ \x27([\s\S]*)\x27$/;
+process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
+  const m = JSON.parse(s).match(head);
+  return m ? JSON.stringify(m[1].split("\x27\\\x27\x27").join("\x27")) : s;
+}));' "$1"
+}
+
+if gen "$TABLE" "$LIST"; then
+  unwrap "$TMP/out/table.json" > "$TMP/back.json"
+  if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
+  if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
+  if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
+  if diff -r -x list "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+else
+  bad "the generator failed on the project table"
+fi
+
+# shellcheck disable=SC2016
+COMPARE='
+def rows($t): [ $t.hooks | to_entries[] | .key as $e | [ .value[] | .matcher as $m | .hooks[] | {m: $m, h: .} ] | to_entries[] | .value + {id: "claude:\($e):\(.key)", e: $e} ];
+def script: (.command | split("; else ")[0] | [scan("\"\\$CLAUDE_PROJECT_DIR/scripts/hooks/([^\"]+)\\.sh\"") | .[0]] | map(select(. != "run-hook-with-bash")));
+$idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | map(select(length > 0 and (startswith("#") | not)))) as $wanted
+| (if ($was | length) != ($now | length) then "the number of entries differs" else empty end),
+  ( range($was | length) as $n | $was[$n] as $w | $now[$n] as $x
+    | ($w.h | script) as $s
+    | (if ($s | length) == 1 then "\($w.e) \($s[0])" else "" end) as $key
+    | if ($wanted | index($key)) then
+        ($idx[$s[0]] // null) as $i
+        | if $i == null then "\($key): no index" else
+            (if ($i.groups | length) != 1 then "\($key): not exactly one group" else empty end),
+            ($i.groups[0]
+              | (if .id != $w.id or .event != $w.e then "\($key): the index names another entry" else empty end),
+                (if .matcher != $w.m then "\($key): matcher differs" else empty end),
+                (if [.members[].script] != ["scripts/hooks/\($s[0]).sh"] then "\($key): checks differ: \([.members[].script] | join(" "))" else empty end),
+                (.members[] | select(.timeout_s != $w.h.timeout) | "\($key): time limit differs")),
+            (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
+            (if ($x.h | del(.command)) != ($w.h | del(.command)) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
+          end
+      else
+        (if $x != $w then "\($w.id): an entry outside the list changed" else empty end)
+      end ),
+  ( $wanted[] as $k | select(any($was[]; . as $r | ($r.h | script) as $s | ($s | length) == 1 and "\($r.e) \($s[0])" == $k) | not) | "\($k): listed but not in the table" ),
+  ( $idx | keys[] as $k | select(any($wanted[]; endswith(" \($k)")) | not) | "\($k): an index for an entry that is not listed" )
+'
+
+indexes() {
+  local f
+  for f in "$1"/*.json; do jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
+}
+compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" "$COMPARE" "$1" 2>&1; }
+
+out=$(compare "$TABLE" "$STORED" "$HERE/phase" "$LIST")
+if [ -z "$out" ]; then ok "each listed index holds today's entry, and nothing else changed"; else bad "$out"; fi
+
+if ! grep -Eq 'trigger-cr-on-|PostToolUseFailure|^PreToolUse' "$LIST"; then ok "the list holds no outward trigger and no check before a call"; else bad "the list holds an entry phase 1 leaves alone"; fi
+
+red() {
+  local name=$1 want=$2 got
+  got=$(compare "$3" "$4" "$5" "$6")
+  case "$got" in
+    *"$want"*) ok "$name" ;;
+    *) bad "$name: got '$got'" ;;
+  esac
+}
+copy() { rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i"; }
+copy && jq '.groups[0].members = []' "$HERE/phase/detect-token-in-output.json" > "$TMP/i/detect-token-in-output.json"
+red "a check taken out of an index is named" "detect-token-in-output: checks differ" "$TABLE" "$STORED" "$TMP/i" "$LIST"
+copy && rm "$TMP/i/bus-deliver-hook.json"
+red "a missing index is named" "bus-deliver-hook: no index" "$TABLE" "$STORED" "$TMP/i" "$LIST"
+jq '.hooks.PostToolUse |= map(select(.matcher != "Read"))' "$TABLE" > "$TMP/t.json"
+red "an entry taken out of the table is named" "record-read-clamp: listed but not in the table" "$TMP/t.json" "$STORED" "$HERE/phase" "$LIST"
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
+red "a change outside the list is named" "claude:PreToolUse:0: an entry outside the list changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
+jq '.hooks.PostToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
+red "a changed time limit is named" "more than the command changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
+copy && jq '.groups[0].members[0].timeout_s = 1' "$HERE/phase/detect-dirty-primary.json" > "$TMP/i/detect-dirty-primary.json"
+red "an index with another time limit is named" "detect-dirty-primary: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
+
+printf 'PostToolUse no-such-check\n' > "$TMP/list"
+if gen "$TABLE" "$TMP/list" 2>/dev/null; then bad "a name the table lacks is refused"; else ok "a name the table lacks is refused"; fi
+
+quoted="printf %s 'a b'"
+# shellcheck disable=SC2016
+line=$(GEN="$HERE/go-phase.mjs" QUOTED="$quoted" node --input-type=module -e 'const { wrap } = await import(process.env.GEN); process.stdout.write(wrap("PostToolUse", "n", 5, process.env.QUOTED))')
+# shellcheck disable=SC2016
+got=$(bash -c 'eval "set -- ${1#*phase-entry.sh\" }"; eval "$4"' _ "$line")
+if [ "$got" = "a b" ]; then ok "a wrapped command with a quote runs as before"; else bad "a wrapped command with a quote runs as before: '$got'"; fi
+
+if [ "$fails" -eq 0 ]; then
+  echo "PASS - test-go-phase.sh"
+else
+  echo "FAIL - test-go-phase.sh ($fails failure(s))"
+  exit 1
+fi

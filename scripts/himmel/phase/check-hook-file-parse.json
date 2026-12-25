@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:9",
+      "event": "PostToolUse",
+      "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/check-hook-file-parse.sh",
+          "guard": "check-hook-file-parse",
+          "order": 0,
+          "timeout_s": 30
+        }
+      ]
+    }
+  ]
+}

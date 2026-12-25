@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
+// Every other byte of the table stays. Writes only where it is told to; it changes no live table.
+// CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]; no arguments renew the stored files.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { effective, loadRegistry, REGISTRY } from './registry-effective.mjs';
+
+const DIR = String.raw`\$CLAUDE_PROJECT_DIR/scripts`;
+const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
+const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;
+const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
+const WRAPPER = 'bash -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
+
+export function wrap(event, name, timeout, today) {
+  return `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
+}
+
+export function parseList(text) {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
+}
+
+export function build(text, registry, list) {
+  const settings = JSON.parse(text);
+  const indexes = {};
+  const wanted = new Set(list.map(([event, name]) => `${event} ${name}`));
+  let out = '';
+  let cursor = 0;
+  for (const [event, entries] of Object.entries(settings.hooks)) {
+    let n = 0;
+    for (const entry of entries) {
+      for (const hook of entry.hooks) {
+        const id = `claude:${event}:${n}`;
+        n += 1;
+        const raw = JSON.stringify(hook.command);
+        const at = text.indexOf(raw, cursor);
+        if (at < 0) throw new Error(`go-phase: ${id} is not written the way JSON writes it, so it cannot be replaced byte for byte`);
+        const name = (hook.command.match(SINGLE) ?? [])[1];
+        if (!name || !wanted.has(`${event} ${name}`)) {
+          out += text.slice(cursor, at + raw.length);
+          cursor = at + raw.length;
+          continue;
+        }
+        if (indexes[name]) throw new Error(`go-phase: two entries are named ${name}`);
+        const group = registry.groups.find((g) => g.id === id);
+        const members = effective(registry, { harness: 'claude', event, table: 'claude' }).filter((r) => r.group === id)
+          .map((r) => ({ guard: registry.guards.find((g) => g.id === r.guard), order: r.order }));
+        const listed = members.map((m) => basename(m.guard.script, '.sh'));
+        if (!group || group.matcher !== (entry.matcher ?? null) || listed.join() !== name) {
+          throw new Error(`go-phase: ${id} differs from the registry: table ${entry.matcher ?? '*'} [${name}], registry ${group?.matcher ?? '*'} [${listed}]`);
+        }
+        if (!Number.isInteger(hook.timeout)) throw new Error(`go-phase: ${id} has no time limit`);
+        indexes[name] = {
+          format: 1,
+          groups: [{
+            id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_s: hook.timeout })),
+          }],
+        };
+        out += text.slice(cursor, at) + JSON.stringify(wrap(event, name, hook.timeout, hook.command));
+        cursor = at + raw.length;
+      }
+    }
+  }
+  const missing = list.filter(([, name]) => !indexes[name]);
+  if (missing.length) throw new Error(`go-phase: listed but not in the table: ${missing.map((m) => m.join(' ')).join(', ')}`);
+  return { table: out + text.slice(cursor), indexes };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const args = {
+    settings: join(here, '..', '..', '.claude', 'settings.json'),
+    registry: REGISTRY,
+    list: join(here, 'phase', 'list'),
+    indexDir: join(here, 'phase'),
+    hooks: join(here, 'fixtures', 'go-phase', 'hooks.expected.json'),
+    table: null,
+  };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table' };
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) {
+      process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]\n');
+      process.exit(64);
+    }
+    args[keys[argv[i]]] = argv[i + 1];
+  }
+  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')));
+  mkdirSync(args.indexDir, { recursive: true });
+  for (const [name, index] of Object.entries(out.indexes)) writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
+  writeFileSync(args.hooks, `${JSON.stringify({ hooks: JSON.parse(out.table).hooks }, null, 2)}\n`);
+  if (args.table) writeFileSync(args.table, out.table);
+}

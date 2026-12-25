@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:12",
+      "event": "PostToolUse",
+      "matcher": "*",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/claudex-inbox-hook.sh",
+          "guard": "claudex-inbox-hook",
+          "order": 0,
+          "timeout_s": 30
+        }
+      ]
+    }
+  ]
+}
