@@ -1085,4 +1085,27 @@ SS_T_GHDOWN=1 ui --pr 30
 contains "71 a list that cannot be written is said so" "$out" "SKIP config_ui mark-not-written"
 rmdir "$CUI_OWED"
 
+ui_files() { printf '%s\n' scripts/config-ui/a > "$W/files"; ui --files "$W/files"; }
+ui_reset
+oid6="$(uahead scripts/config-ui/a)"
+ugit update-ref refs/remotes/origin/main "$oid6"
+ui_files
+check "72 changed paths before the pull: no restart, the mark" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit merge -q --ff-only "$oid6"
+SS_T_OID="$oid6" ui --pr 31
+ugit rev-parse HEAD:scripts/config-ui > "$HOME/.himmel/state/config-ui-built-tree"
+ui_files
+check "73 changed paths after the merge was built: no second restart" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+SS_T_OID="$oid6" ui --pr 31
+check "74 the same merge named again after the build: no restart" "$(builds)" 1
+
+ui_reset
+ugit rev-parse HEAD > "$CUI_OWED"
+chmod 000 "$CUI_OWED"
+if [ ! -r "$CUI_OWED" ]; then
+    ui_pulse
+    check "75 a list that cannot be read is kept and said" "$(mark) $(cat "$SS_STATE")" "yes BEHIND:config_ui-waiting"
+fi
+chmod 600 "$CUI_OWED"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

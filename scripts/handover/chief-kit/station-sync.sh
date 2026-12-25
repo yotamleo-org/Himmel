@@ -209,13 +209,25 @@ done <<EOF
 $paths
 EOF
 case "$pr_base" in ''|main) ;; *) bridge="" ;; esac
-if [ -n "$cui" ] && [ -n "$PR" ] && ! cui_held "$pr_oid"; then
-    case "$pr_base" in
-        ''|main) cui_owe "${pr_oid:-pr $PR}" || { cui_waiting=1; cui_why "mark-not-written"; } ;;
-    esac
-    cui=""
+if [ -n "$cui" ] && [ -n "$PR" ]; then
+    if ! cui_held "$pr_oid"; then
+        case "$pr_base" in
+            ''|main) cui_owe "${pr_oid:-pr $PR}" || { cui_waiting=1; cui_why "mark-not-written"; } ;;
+        esac
+        cui=""
+    elif cui_built; then cui=""
+    fi
+elif [ -n "$cui" ]; then
+    newest="$(git -C "$PRIMARY" log -1 --format=%H origin/main -- scripts/config-ui 2>/dev/null)" || newest="" # swallow-ok: no answer keeps the step due
+    if [ -n "$newest" ]; then
+        cui_owe "$newest" || { cui_waiting=1; cui_why "mark-not-written"; }
+        cui=""
+    fi
 fi
-if [ -f "$CUI_OWED" ]; then
+cui_unread=""
+if [ -f "$CUI_OWED" ] && [ ! -r "$CUI_OWED" ]; then
+    cui_unread=1; cui_waiting=1; cui_why "list-unreadable"
+elif [ -f "$CUI_OWED" ]; then
     while IFS= read -r owed_merge <&3; do
         [ -z "$owed_merge" ] || cui_check "$owed_merge"
     done 3< "$CUI_OWED"
@@ -285,7 +297,8 @@ EOF
 done
 
 case ",$failed," in *",config_ui-failed,"*) cui_keep+="$cui_ready" ;; esac
-if [ -n "$cui_keep" ]; then printf '%s' "$cui_keep" | atomic_write "$CUI_OWED"
+if [ -n "$cui_unread" ]; then :
+elif [ -n "$cui_keep" ]; then printf '%s' "$cui_keep" | atomic_write "$CUI_OWED"
 else rm -f "$CUI_OWED"; fi
 
 BRIDGE_UNIT="telegram-bridge.service"

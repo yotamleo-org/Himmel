@@ -1335,6 +1335,7 @@ describe('edit and the operator decision on a backlog Bug', () => {
   it.each([
     ['raising priority with --decision and --words', {}, ['--priority', 'High', '--decision', '9', '--words', 'leave it for later']],
     ['a Medium Bug', {}, ['--priority', 'Low']],
+    ['raising a Bug while taking off the legacy label', { status: 'To Do', labels: ['standalone', 'backlog'] }, ['--priority', 'High', '--remove-labels', 'backlog']],
     ['another label on a Medium Bug', {}, ['--add-labels', 'console']],
     ['the title of a High Bug already in the backlog', { priority: 'High' }, ['--title', 'new title']],
     ['another label on a High Bug already in the backlog', { priority: 'High' }, ['--add-labels', 'console']],

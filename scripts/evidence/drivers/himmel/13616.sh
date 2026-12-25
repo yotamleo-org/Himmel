@@ -64,4 +64,5 @@ echo "restarts after the checkout moved: $n, state: $(sed 's/:/: /g' "$d/state")
 [ "$(cat "$d/state")" = ok ] || fail "the marker stayed after the restart"
 sync_run --files "$d/files" >/dev/null
 [ "$(wc -l < "$d/restarts" | tr -d ' ')" = 1 ] || fail "a further sync restarted again"
+[ "$(cat "$d/state")" = ok ] || fail "the further sync left a marker"
 echo "EVIDENCE-CLAIM holds"

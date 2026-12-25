@@ -387,7 +387,7 @@ async function checkBacklogDecision(key: string, o: EditOptions & { decision?: s
   const priority = o.priority ?? f.priority?.name;
   const labels = labelsAfter(f.labels, o);
   const parks = dropsVersions && ['to do', 'backlog'].includes(status.toLowerCase());
-  const raises = isBacklog(status, f.labels) &&
+  const raises = isBacklog(status, labels) &&
     (rankOf(priority) > rankOf(f.priority?.name) || (hasSecurity(labels) && !hasSecurity(f.labels)));
   if (!parks && !raises) return;
   const verified = o.decision === undefined && o.words === undefined
