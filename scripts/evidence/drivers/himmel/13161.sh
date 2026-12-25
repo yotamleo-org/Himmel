@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it; the station checks send a red main and a long-running machine once each to the running chief, say when it is over, say so when a reading keeps failing, and keep an undelivered finding for the next run.
 # verify: feature
-# mutate: scripts/state/station-checks.sh::! deliver
+# mutate: scripts/state/station-checks.sh::! deliver "This is over
 # not-shown: the live state database, GitHub, the real crontab and the station systemd timer; stand-in commands answer, see https://github.com/yotamleo-org/Himmel
 # shellcheck disable=SC2016
 set -u
