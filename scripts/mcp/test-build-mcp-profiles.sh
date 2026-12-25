@@ -146,8 +146,28 @@ cat >"$T/raced.cjs" <<'EOF'
 const fs = require("fs"), look = fs.lstatSync, write = fs.writeFileSync;
 fs.lstatSync = (f, ...a) => { const r = look(f, ...a); if (!r && String(f).endsWith("OBSIDIAN_API_KEY")) write(f, process.env.RACED_KEY); return r; };
 EOF
-RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/raced.cjs\"" gen
-if [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/raced.cjs\"" gen; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
+
+fresh linked
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+gen
+S="$T/linked/shared"
+printf '%s' "$OURKEY" >"$S"; chmod 644 "$S"
+ln -sf "$S" "$D/OBSIDIAN_API_KEY"
+gen; rc=$?
+smode="$(stat -c %a "$S" 2>/dev/null || stat -f %Lp "$S" 2>/dev/null)" # gnu-ok: BSD stat -f fallback
+if [ "$rc" -eq 0 ] && [ "$smode" = "644" ]; then ok "a link put in place of our key file leaves its target's mode alone"; else bad "the target of a linked key file was changed (rc=$rc mode $smode)"; fi
+ours '"OBSIDIAN_HOST":"127.0.0.1"'
+gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$D/OBSIDIAN_API_KEY" ]; then ok "the link stays when our entry drops the variable"; else bad "the user's link was removed (rc=$rc)"; fi
+
+fresh loose
+userkey OBSIDIAN_API_KEY
+chmod 644 "$D/OBSIDIAN_API_KEY"
+ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
+gen; rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'OBSIDIAN_API_KEY.*chmod 600' "$L" && lacks "$USERKEY" "$L"; then ok "a kept key file that others can read is reported"; else bad "a kept key file the launcher refuses is not reported (rc=$rc)"; fi
 
 fresh cut
 ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""

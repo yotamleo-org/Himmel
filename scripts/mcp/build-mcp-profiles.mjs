@@ -35,6 +35,12 @@ function readText(file) {
   try { return fs.readFileSync(file, "utf8"); } catch { return null; }
 }
 
+function reportKept(id, line) {
+  if (reportedKept.has(id)) return;
+  console.log(line);
+  reportedKept.add(id);
+}
+
 function recordWritten(key, names) {
   const next = [...names].sort();
   if (JSON.stringify(writtenNames[key] || []) === JSON.stringify(next)) return;
@@ -50,7 +56,7 @@ function externalizeSecrets(key, spec) {
   const remote = spec.type === "http" || spec.type === "sse";
   const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
   const dir = path.join(secretsRoot, key);
-  const mine = new Set((writtenNames[key] || []).filter((n) => fs.existsSync(path.join(dir, n))));
+  const mine = new Set((writtenNames[key] || []).filter((n) => fs.lstatSync(path.join(dir, n), { throwIfNoEntry: false })?.isFile()));
   const unneeded = [...mine].filter((n) => !secretNames.includes(n));
   for (const n of unneeded) mine.delete(n);
   recordWritten(key, mine);
@@ -65,18 +71,27 @@ function externalizeSecrets(key, spec) {
     const f = path.join(dir, n);
     const value = String(v);
     const present = fs.lstatSync(f, { throwIfNoEntry: false });
+    const kept = `  kept the existing key file for server "${key}", variable ${n}`;
+    const unlisted = `${kept} (not on the generator's list; delete it and re-run to replace it)`;
     if (present && !mine.has(n)) {
-      const differs = readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
-      if (differs && !reportedKept.has(`${key}/${n}`)) {
-        console.log(`  kept the existing key file for server "${key}", variable ${n} (not on the generator's list; delete it and re-run to replace it)`);
-        reportedKept.add(`${key}/${n}`);
-      }
+      let target = null;
+      try { target = fs.statSync(f); } catch { target = null; }
+      const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
+      if (differs) reportKept(`${key}/${n}`, unlisted);
+      else if (target.mode & 0o077) reportKept(`${key}/${n}`, `${kept}, but others can read it and the server will not start: chmod 600 it`);
       continue;
     }
     mine.add(n);
     if (!present || readText(f) !== value) {
       if (present) fs.rmSync(f, { force: true });
-      fs.writeFileSync(f, value, { mode: 0o600, flag: "wx" });
+      try {
+        fs.writeFileSync(f, value, { mode: 0o600, flag: "wx" });
+      } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        mine.delete(n);
+        reportKept(`${key}/${n}`, unlisted);
+        continue;
+      }
     }
     fs.chmodSync(f, 0o600);
     recordWritten(key, mine);
