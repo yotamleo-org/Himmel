@@ -295,7 +295,7 @@ lacks "I24 the stale pass prints no fill-order line" "$stale" "# fill-order"
 lacks "I25 the stale pass withholds a To Do key cited on main" "$(rows "$stale")" "${KP}-30${TAB}"
 has "I25 the stale pass still offers the unbuilt ticket as a hint-only stale-gh row" "$(printf '%s\n' "$stale" | grep "${TAB}${KP}-31${TAB}")" "${TAB}stale-gh"
 
-for n in 70 71 72 73 74 75 76; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
+for n in 70 71 72 73 74 75 76 77 78 79; do mk ${KP}-$n "To Do" "cited on main" "Edit scripts/lib/s$n.sh."; done
 other() { commit "$1" "feat(x): [${KP}-999] $1 (#$2)
 
 ## Ticket coverage
@@ -314,14 +314,25 @@ commit later74 "fix(x): [${KP}-999] later slice (#115)
 Remaining: ${KP}-74 needs its second half."
 other closes 116 "the fix for ${KP}-75" "Closes ${KP}-75"
 other named 117 "the fix for ${KP}-76" "Completes ticket: yes (${KP}-76)"
+other two 118 "the fix for ${KP}-77, ${KP}-78 and ${KP}-79" "Closes ${KP}-77 and ${KP}-78, which ${KP}-79 found."
 own="$(run --top 30)" || fail "the own-work run failed"
 line() { printf '# close-track\tMERGED-NOT-CLOSED\t%s\t' "$1"; }
-lacks "I26 a slice's coverage line for another key is not listed" "$own" "$(line ${KP}-70)"
-lacks "I26 a rename sweep that lists keys is not listed" "$own" "$(line ${KP}-71)"
-lacks "I26 a PR that hands work to a key is not listed" "$own" "$(line ${KP}-72)"
+cited() { printf '# close-track\tCITED-DONE\t%s\t' "$1"; }
+lacks "I26 a slice's coverage line for another key is not merged-not-closed" "$own" "$(line ${KP}-70)"
+has "I26 a slice's coverage line for another key is cited-done" "$own" "$(cited ${KP}-70)"
+lacks "I26 a rename sweep that lists keys is not merged-not-closed" "$own" "$(line ${KP}-71)"
+has "I26 a rename sweep that lists keys is cited-done" "$own" "$(cited ${KP}-71)"
+lacks "I26 a PR that hands work to a key is not merged-not-closed" "$own" "$(line ${KP}-72)"
+has "I26 a PR that hands work to a key is cited-done" "$own" "$(cited ${KP}-72)"
+check "I26 the header counts the cited-done rows" "$(printf '%s\n' "$own" | grep -c "$(printf '# close-track\tCITED-DONE\t')")" "$(printf '%s\n' "$own" | sed -n 's/^# close-track total=.* cited-done=\([0-9]*\).*/\1/p')"
 lacks "I26 a key with an open owed row is not listed" "$own" "$(line ${KP}-73)"
+lacks "I26 a key with an open owed row is not cited-done" "$own" "$(cited ${KP}-73)"
 lacks "I26 a key a later Remaining: line names is not listed" "$own" "$(line ${KP}-74)"
+lacks "I26 a key a later Remaining: line names is not cited-done" "$own" "$(cited ${KP}-74)"
 has "I26 a Closes KEY line is listed" "$own" "$(line ${KP}-75)"
+has "I26 a Closes line naming two keys counts the first" "$own" "$(line ${KP}-77)"
+has "I26 a Closes line naming two keys counts the second" "$own" "$(line ${KP}-78)"
+lacks "I26 a key named later in the Closes sentence is not counted" "$own" "$(line ${KP}-79)"
 has "I26 a Completes ticket: yes line naming the key is listed" "$own" "$(line ${KP}-76)"
 has "I26 the subject key stays listed" "$own" "$(line ${KP}-30)"
 rm -f "$OWEB/owed.jsonl" "$OWEB/owed.jsonl.lock"

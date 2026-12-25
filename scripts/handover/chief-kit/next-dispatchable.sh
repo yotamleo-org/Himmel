@@ -1318,7 +1318,9 @@ def names_own_work(body, k):
     key = r'(?<![\w-])' + re.escape(k) + r'(?![\w-])'
     if any(m.group(1).lower() == 'yes' and re.search(key, body[m.end():].split('\n', 1)[0]) for m in COMPLETES_RE.finditer(body)):
         return True
-    return bool(re.search(r'^[ \t>*_-]*closes[*_]*:?[*_ \t]*\[?' + key + r'\]?[ \t]*\.?[ \t\r]*$', body, re.I | re.M))
+    return any(k in re.findall(r'[A-Z][A-Z0-9]*-\d+', m.group(1)) for m in CLOSES_RE.finditer(body))
+
+CLOSES_RE = re.compile(r'^[ \t>*_-]*closes[*_]*:?[*_ \t]*((?:\[?[A-Z][A-Z0-9]*-\d+\]?(?![\w\x27-])(?:[ \t]*(?:,[ \t]*and\b|,|&|\+|and\b)[ \t]*(?=\[?[A-Z][A-Z0-9]*-\d))?)+)[ \t]*(?=\r?$|[.,;:()\u2013\u2014]|-[ \t]|which\b)', re.I | re.M)
 
 def git_main_citations():
     if not git_citations_memo:
@@ -1336,16 +1338,17 @@ def git_main_citations():
             subject_keys = set(SUBJECT_KEY_RE.findall(subject))
             remaining = ' '.join(t for _, _, t in _reader._blocks(body) if _reader.REMAINING_RE.match(t))
             for k in set(CITED_KEY_RE.findall(remaining)) & cites.keys():
-                cites[k]['own'] = False
+                cites[k]['own'], cites[k]['remaining'] = False, True
             for k in (subject_keys | set(CITED_KEY_RE.findall(body))) & issues.keys():
                 done_cov = _reader.coverage_done(body, k)
                 if k not in subject_keys and not done_cov:
                     continue
                 completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
                 partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
-                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own': False})
+                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': '', 'own': False, 'remaining': False})
                 st['sha'], st['subject'] = sha, k in subject_keys
-                st['own'] = st['own'] or k in subject_keys or names_own_work(body, k)
+                mine = k in subject_keys or names_own_work(body, k)
+                st['own'], st['remaining'] = st['own'] or mine, st['remaining'] and not mine
                 if partial:
                     pr = SUBJECT_PR_RE.search(subject)
                     st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
@@ -3019,7 +3022,7 @@ for line in unknown_notes:
 
 OVERDUE_LISTED = 15
 OPEN_WORK = ('To Do', 'In Progress', 'In Review', 'IN CI')
-TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'IN-PROGRESS', 'PARTIAL-TODO')
+TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'CITED-DONE', 'IN-PROGRESS', 'PARTIAL-TODO')
 
 def tidy(text, width):
     return printable(' '.join(str(text).split())[:width])
@@ -3094,9 +3097,12 @@ def dispatch_truth():
         owed_keys = set(CITED_KEY_RE.findall(open_rows))
         for k in sorted(cites, key=key_order):
             i = issues[k]
-            if cites[k]['complete'] and cites[k]['own'] and k not in owed_keys and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
+            if cites[k]['complete'] and not cites[k]['remaining'] and k not in owed_keys and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
                     and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
-                track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
+                if cites[k]['own']:
+                    track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
+                else:
+                    track.append(('CITED-DONE', k, "named as done in another ticket's merge %s, check before closing" % cites[k]['sha'][:7]))
     if overdue:
         print('# overdue-proof total=%d listed=%d cut=%d' % (len(overdue), min(len(overdue), OVERDUE_LISTED), max(0, len(overdue) - OVERDUE_LISTED)))
         for due, key, src, text in overdue[:OVERDUE_LISTED]:

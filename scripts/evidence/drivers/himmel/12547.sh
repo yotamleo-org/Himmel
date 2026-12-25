@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the dispatcher no longer lists a ticket as merged but not closed when only another ticket's merge cites it, or an owed row is open; a subject key and a Closes line are still listed.
+# evidence: a ticket that only another ticket's merge names as done is listed apart, to be checked, not as merged but not closed; an open owed row takes it out of both lists.
 # verify: fix
 # mutate: scripts/handover/chief-kit/next-dispatchable.sh::or names_own_work(body, k)
 # not-shown: the count on the live ticket mirror, and a GitHub or Jira answer; both are stand-ins here (https://github.com/yotamleo-org/Himmel)
@@ -70,7 +70,11 @@ nd GH_CMD "$w/gh"
 nd CLASSIFY_CMD "$w/classify"
 out="$(bash "$kit/next-dispatchable.sh" --workers-from "$w/b/fleet.json" --owners "$P-999" --top 30 2>/dev/null)"
 listed="$(awk -F'\t' '$1 == "# close-track" && $2 == "MERGED-NOT-CLOSED" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
+cited="$(awk -F'\t' '$1 == "# close-track" && $2 == "CITED-DONE" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
 echo "1. merged but not closed: ${listed:-none}"
-echo "   expected: $P-30 (subject) and $P-75 (Closes line); not 70 (another slice), 72 (hand-off), 73 (open owed row)"
+echo "   expected: $P-30 (subject) and $P-75 (Closes line)"
 [ "$listed" = "$P-30 $P-75 " ] || fail "the listed tickets are not the two expected"
+echo "2. named as done elsewhere, check before closing: ${cited:-none}"
+echo "   expected: $P-70 (another slice) and $P-72 (hand-off); $P-73 (open owed row) in neither"
+[ "$cited" = "$P-70 $P-72 " ] || fail "the cited-only tickets are not listed apart"
 echo "EVIDENCE-CLAIM holds"
