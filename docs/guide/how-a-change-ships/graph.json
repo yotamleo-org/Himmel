@@ -58,7 +58,7 @@
       "what": "The chief, a long-running session you talk to, turns tickets into work. Tickets that touch different files start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.",
       "loop": [
         "Pick the next ticket",
-        "Check it collides with no running worker",
+        "See which files it shares with running workers",
         "Write the brief and the worktree",
         "Start the worker"
       ],

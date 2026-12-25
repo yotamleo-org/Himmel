@@ -446,11 +446,11 @@
       "lane": "console",
       "phase": "dispatch",
       "label": "Next dispatchable",
-      "summary": "Ranked, collision-checked To Do candidates. Read-only.",
+      "summary": "Ranked To Do candidates, shared files shown. Read-only.",
       "sources": [
         {
           "file": "scripts/handover/chief-kit/next-dispatchable.sh",
-          "anchor": "Ranked, collision-checked list of the next"
+          "anchor": "Ranked list, shared files shown, of the next"
         }
       ],
       "pos": {
@@ -466,11 +466,11 @@
         "name": "Pick the next tickets",
         "who": "chief",
         "place": "on the line",
-        "plain": "Ranks the open tickets and drops any that would touch the same files as a running worker. Only reads.",
-        "detail": "A ranked list, checked so that no two workers write the same file. A ticket without DoD or Proof is dropped. Tickets whose files collide with nothing start together as a parallel wave. A ticket blocked by an open one waits in its dependency chain.",
+        "plain": "Ranks the open tickets. A file shared with a running worker is shown, never a reason to wait. Only reads.",
+        "detail": "A ranked list; a file two workers would write is printed beside the ticket. A ticket without DoD or Proof is dropped. Tickets start together as a parallel wave. A ticket blocked by an open one waits in its dependency chain.",
         "changes": [
           {
-            "text": "Tickets that share files go to one worker as a stacked series instead of being held back.",
+            "text": "Tickets that share files can go to one worker as a stacked series.",
             "state": "in progress"
           },
           {
@@ -2889,7 +2889,7 @@
       "source": {
         "file": "scripts/handover/chief-kit/next-dispatchable.sh",
         "line": 2,
-        "text": "Ranked, collision-checked list of the next"
+        "text": "Ranked list, shared files shown, of the next"
       },
       "from": "p.plan",
       "to": "c.pick",
@@ -3075,8 +3075,8 @@
         },
         {
           "at": "c.pick",
-          "caption": "Ranked, collision-checked candidates",
-          "say": "A ranked list, no two on the same files"
+          "caption": "Ranked candidates, shared files shown",
+          "say": "A ranked list, shared files shown"
         },
         {
           "at": "c.brief",
@@ -3874,7 +3874,7 @@
           "gate": "DoD and Proof, or dropped"
         },
         {
-          "gate": "one writer per file"
+          "gate": "shared files shown"
         },
         {
           "step": "c.pick"
@@ -3912,7 +3912,7 @@
       ],
       "gates": [
         "DoD and Proof when picked: a ticket without them is dropped. This is printed, not recorded.",
-        "The collision check: one writer per file.",
+        "Shared files: shown, never a reason to wait.",
         "A dependency chain: a ticket blocked by an open one waits.",
         "Hold labels: waiting for you, design put off, held.",
         "Start checks: the fleet cap, usage, a refusal page waiting for you.",

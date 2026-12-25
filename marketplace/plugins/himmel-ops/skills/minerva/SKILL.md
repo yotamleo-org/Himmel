@@ -100,7 +100,8 @@ version's headroom) you look up yourself; only the choices go to the operator.
 5. **Is any unknown wide enough to span two steps?** Recommend splitting before
    committing when the size range is wider than one step.
 6. **Which open PRs or single-writer groups does it collide with?** Recommend
-   checking `gh pr list` against the scope files and serialising behind any hit.
+   checking `gh pr list` against the scope files, naming the shared files in the plan,
+   and going behind only a more important waiting change.
 7. **Which version does it land in, and does that version still pass P90 <= 0.8?**
    Recommend running `effort-assess version` with this ticket added.
 8. **Is each follow-up an escape, hardening or polish, and why?** Recommend
