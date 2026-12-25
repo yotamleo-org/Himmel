@@ -120,6 +120,11 @@ run allow PostToolUse
 today_ran "no program file"
 check "no program file: no log line" "$([ -e "$LOG" ] && echo yes || echo no)" "no"
 
+mkdir -p "$tmp/no-sh"
+ln -s "$(command -v bash)" "$tmp/no-sh/bash"
+printf '%s' "$PAYLOAD" | PATH="$tmp/no-sh" "$tmp/no-sh/bash" -p "$WRAP" PreToolUse shell-chain 30 'exit 2' > /dev/null 2>&1; rc=$?
+check "a PATH without sh: today's command still runs and refuses" "$rc" "2"
+
 install_fake
 
 run allow PostToolUse
@@ -272,12 +277,13 @@ check "behind the pin: one log line per session" "$(grep -c ' cause=pin ' "$LOG"
 install_fake
 
 left_over() { pgrep -f "^sleep 2[789]7[.]$MARK\$" | wc -l | tr -d ' '; }
+late=10; [ -n "${EPOCHREALTIME:-}" ] || late=11
 for mode in child stubborn worker; do
     install_fake
     started=$SECONDS
     run "$mode" PreToolUse 180
     today_ran "program past its time, $mode"
-    by=10; [ "$mode" != stubborn ] || by=12
+    by=$late; [ "$mode" != stubborn ] || by=12
     check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le "$by" ] && echo yes || echo no)" "yes"
     check "program past its time, $mode: no process is left" "$(left_over)" "0"
     pkill -f "^sleep 287[.]$MARK\$"
@@ -356,6 +362,27 @@ rm -f "$ARGS"
 live PostToolUse record-subagent-state record-subagent-state
 printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
 check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
+
+clocked() {
+    rm -f "$CALLS" "$ARGS" "$LOG"
+    from=${EPOCHREALTIME/[.,]/}
+    out=$(printf '%s' "$PAYLOAD" | FAKE=hang bash -p -c "$1"' . "$0" "$@"' "$WRAP" PostToolUse shell-chain 180 "$TODAY" 2>/dev/null)
+    took=$(((${EPOCHREALTIME/[.,]/} - from) / 1000))
+}
+install_fake
+if [ -n "${EPOCHREALTIME:-}" ]; then
+    # shellcheck disable=SC2016
+    clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
+    check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    mkdir -p "$tmp/slow-wc"; printf '#!/bin/sh\nsleep 3\nexec "%s" "$@"\n' "$(command -v wc)" > "$tmp/slow-wc/wc"; chmod 755 "$tmp/slow-wc/wc"
+    # shellcheck disable=SC2016
+    PATH="$tmp/slow-wc:$PATH" clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || { jumps=$((${jumps:-0} + 1)); [ "$jumps" -lt 2 ] || EPOCHREALTIME=1000000000.000000; }'\'' DEBUG;'
+    check "the clock steps back after a slow first wait: the two waits stay within one share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    clocked 'unset EPOCHREALTIME;'
+    check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+else
+    echo "SKIP the clock rows: this bash has no EPOCHREALTIME to time them"
+fi
 
 chmod 644 "$BIN"
 run allow PostToolUse

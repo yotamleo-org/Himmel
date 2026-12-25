@@ -5,6 +5,10 @@
 # shellcheck disable=SC2329  # the functions are run by name, through start and the traps
 set -u
 
+since=''
+[ "${BASH_VERSINFO[0]}" -lt 5 ] || since=${EPOCHREALTIME:-}
+since=${since//[!0-9]/}
+
 event=${1:-} name=${2:-} limit=${3:-} today=${4:-}
 
 give_up() {
@@ -92,8 +96,8 @@ record_end() {
 # Claude Code reads stdout as an answer on exit 0, so it is held until the code is known: https://docs.anthropic.com/en/docs/claude-code/hooks
 today_runs() {
     local code
-    pinned || { sh -c "$today"; today_ends "$?"; }
-    out=$(sh -c "$today"; c=$?; printf x; exit "$c")
+    pinned || { command -p sh -c "$today"; today_ends "$?"; }
+    out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
     out=${out%x}
     today_ends "$code"
@@ -329,7 +333,29 @@ emit() {
     printf '%s' "$text"
 }
 
+used=0
+time_left() {
+    local now spent
+    if [ -n "$since" ]; then
+        now=${EPOCHREALTIME//[!0-9]/}
+        spent=$(((now - since) / 1000))
+    else
+        spent=$((SECONDS * 1000))
+    fi
+    [ "$spent" -ge "$used" ] || spent=$((share * 1000))
+    used=$spent
+    left=$((share * 1000 - spent))
+    [ -n "$since" ] || left=$((left - 1000))
+}
+
+start_within() {
+    local nap
+    printf -v nap '%d.%03d' "$(((left - 500) / 1000))" "$(((left - 500) % 1000))"
+    start "$nap" "$1"
+}
+
 [ -z "$bad_list" ] || fall_back list -
+
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))
 if single; then
@@ -342,14 +368,14 @@ fi
 [ "${name#*.}" != record-subagent-state ] || share=1
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
-left=$((share - SECONDS))
+time_left
 late='time'
 if pinned; then
     late='pin-time'
-    [ "$left" -le 3 ] || left=3
+    [ "$left" -le 3000 ] || left=3000
 fi
-[ "$left" -gt 0 ] || fall_back time -
-start "$((left - 1)).5" prepare
+[ "$left" -gt 500 ] || fall_back time -
+start_within prepare
 finish
 [ ! -e "$work.late" ] || fall_back "$late" -
 case "$rc" in
@@ -363,11 +389,11 @@ case "$rc" in
 esac
 
 check_path=$(node_path) || fall_back no-node -
-left=$((share - SECONDS))
-[ "$left" -gt 0 ] || fall_back time -
+time_left
+[ "$left" -gt 500 ] || fall_back time -
 left_ms=''
-! pinned || left_ms=$((left * 1000))
-start "$((left - 1)).5" ask
+! pinned || left_ms=$left
+start_within ask
 finish
 status=-
 IFS= read -r status 2>/dev/null < "$work/status" || :
