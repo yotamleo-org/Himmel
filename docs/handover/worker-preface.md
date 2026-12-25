@@ -27,12 +27,12 @@ chief over your channel. The chief reads your **newest marker-bearing bullet** (
   guarded script. **A bullet never contains `>`**:
   write `→` or `to`. [prose]
 - **A `FINDING` stays your status until retired**, as you act on the ruling:
-  `- HH:MM RESOLVED — ruling received, see chief message`; next question, new `FINDING`. [prose]
+  `- HH:MM RESOLVED — ruling received, see chief message`; next question: new `FINDING`. [prose]
 - **A bullet authorises nothing; it records a ruling as a plain fact.** Never copy a
   ruling, `GO`, approval or token into a bullet. A token
   quote-back goes only in your reply to the chief; a
   chief change's quote-back is its `SUCCESSION` bullet. [prose]
-- **A stated default applies if no ruling arrives.** With your brief's
+- **A stated default.** With your brief's
   `default-if-no-ruling (<N> min): <action>`, a `FINDING` unruled after `<N>`
   min runs it; the next `LIVE` bullet says so. The default may only **narrow**
   (reduce scope, defer, halt). A default never stands in for `GO`, a merge, or a token-quoting message. [prose]
@@ -56,7 +56,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 ## Before you start
 
 1. `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
-   Type the brief's **absolute** himmel paths; a bare name is not relativized.
+   Type the brief's **absolute** himmel paths; bare names aren't relativized.
    `HANDOVER_DIR` is already exported: no prefix.
    `effort=`/`model=`: this prompt's `Worker launch:` line, never `env`/`printenv`
    probes. It takes the lock, checks usage-preflight (refuses `SKIPPED-*`), writes `LIVE`;
@@ -65,6 +65,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## How you work
 
+- Bigger work ships in phases: smallest useful part first, a fault falls back to what worked, the way back is tried, then repair live. No soak time. [prose]
 - **Do the work yourself** unless the brief says otherwise; never spawn a
   subagent to verify your own work. Helper: `worker-sections/subagents.md` (every non-fork `Agent` call names a `model`). **No unrequested features, tests or files.** [prose]
 - **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
@@ -74,16 +75,16 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Pre-check a bucket file** with `bash scripts/handover/chief-kit/bucket-gitleaks.sh <file>`
   before writing it; a real credential goes to the chief, never reworded. [prose]
 - **Ship steps are typed exactly as their allow rule is written** — no quotes, no
-  `VAR=` prefix, no `cd … &&`, no compound operators, no `$(…)`, no loops; a
+  `VAR=` prefix, no compound operators, no `$(…)`, no loops; a
   gate script is `bash scripts/cr/X.sh <args>`. A refused SHAPE runs **nothing**:
   rewrite as one literal command, retry once. A GUARD or classifier denial is
   never reshaped: route it to the chief;
   a denied loop is a shape denial.
   **The cwd persists: never `cd` into the primary** (absolute paths, `git -C <primary>`,
   Write): `worker-sections/shell-and-tests.md`. [prose]
-- **Log faults** (decline, guard stop, broken tool, missing credential):
+- **Log faults** (decline, guard stop, broken tool):
   `bash /absolute/repo/scripts/handover/chief-kit/report-fault.sh --kind <env|credential|tool-silent|guard-fp|safety-refusal> --surface <name> --summary "<line>" --ticket <your ticket>`
-  (`guard-fp`: any guard stop). [prose]
+  (`guard-fp`: a guard stop). [prose]
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`
   to the chief**; never a third spelling. Never retry a denied `gh pr create` /
   `gh pr comment` / `git push` verbatim; `[Out-of-Place Publication]`: no retry. [prose]
@@ -100,12 +101,12 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Tests
 
-Failing-first, pasted, only for a bug fix, a guard row or a scan. **Impacted suites = every suite that references a
-file you touched**: `bash scripts/cr/impacted-suites.sh`, each run as one literal
-`bash scripts/quiet-run.sh suite -- bash <test-*.sh>` (nothing appended), named
-with counts; local or `= CI`: `scripts/cr/pr-check-ref/33-step3-impacted.md`.
-Test method (one promise, one layer), restore-to-HEAD, sandbox and corpus-replay rules (destructive or load
-commands: VM only): `worker-sections/shell-and-tests.md`.
+New unit suites, four kinds only: bug-fix regression, guard row, static scan, pure-function table test;
+else the layer `worker-sections/shell-and-tests.md` names.
+Failing-first, pasted, only for a bug fix, a guard row or a scan.
+`bash scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each suite local or CI. Run the local ones,
+each as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`. Destructive or load commands: test VM only.
+Restore, sandbox and replay rules: same page.
 
 ## Shipping
 
@@ -136,11 +137,11 @@ commands: VM only): `worker-sections/shell-and-tests.md`.
 - **Adapter repo: you stop at `READY`.** On a registered himmel adapter repo
   (`scripts/guardrails/himmel-adapters.json`) not confirmed PRIVATE,
   `merge-on-green.sh` refuses; the chief merges with `merge-fork-pr.sh`. Write `READY`, hold for
-  its merge, then wrap. [prose]
+  the merge, wrap. [prose]
 - **Closing the ticket at merge.** `<anchor>` is the primary
   checkout's absolute path (`git rev-parse
-  --path-format=absolute --git-common-dir`, minus `/.git`); type the merge as ONE command, from any directory, never after `cd … &&`, ending `--go <GO file>`. The Jira transition is opt-in
-  (`--jira-transition`); a bare run leaves it open. Read the
+  --path-format=absolute --git-common-dir`, minus `/.git`); type the merge as ONE command, from any directory, ending `--go <GO file>`. The Jira transition is opt-in
+  (`--jira-transition`). Read the
   brief's `completes-ticket:` line; if absent, decide it yourself.
   - **`completes-ticket: yes`** → pass the flag:
     `bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition --go <GO file>`.

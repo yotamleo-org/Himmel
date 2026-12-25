@@ -182,7 +182,7 @@ for row in \
     "run_terminal_command Bash" "Shell Bash"; do
     native=${row%% *}; term=${row#* }
     matcher_row project "$PROJECT_SETTINGS" Bash "$native" "$term"
-    matcher_row plugin "$OPS/hooks/hooks.json" 'Bash|PowerShell' "$native" "$term"
+    matcher_row plugin "$OPS/hooks/hooks.json" Bash "$native" "$term"
     matcher_row guard "$GUARD/hooks/hooks.json" 'Bash|PowerShell' "$native" "$term"
 done
 matcher_row project "$PROJECT_SETTINGS" 'Read|Grep' read_file Read
@@ -211,7 +211,7 @@ for h in claude-grok grok claude-cursor cursor; do
     payload "$h" shell "for f in $CANARY; do cat \$f; done"
     run_group "$PROJECT_SETTINGS" Bash;            expect "project Bash: $h a for loop over <canary .env> is unrolled and denied" deny
     payload "$h" shell "$DOCKER_CMD"
-    run_group "$OPS/hooks/hooks.json" 'Bash|PowerShell'; expect "plugin Bash|PowerShell: $h docker run --privileged is denied" deny
+    run_group "$OPS/hooks/hooks.json" Bash; expect "plugin Bash: $h docker run --privileged is denied" deny
     payload "$h" shell 'rm -rf /'
     PROJECT_DIR=$NONHIMMEL PLUGIN_ROOT=$GUARD run_group "$GUARD/hooks/hooks.json" 'Bash|PowerShell'
     expect "guard Bash|PowerShell: $h rm -rf / is denied" deny
@@ -220,7 +220,7 @@ for h in claude-grok grok claude-cursor cursor; do
 
     payload "$h" shell "$ORDINARY_CMD"
     run_group "$PROJECT_SETTINGS" Bash;            expect_not "project Bash: $h ordinary shell passes" deny
-    run_group "$OPS/hooks/hooks.json" 'Bash|PowerShell'; expect_not "plugin Bash|PowerShell: $h ordinary shell passes" deny
+    run_group "$OPS/hooks/hooks.json" Bash; expect_not "plugin Bash: $h ordinary shell passes" deny
     PROJECT_DIR=$NONHIMMEL PLUGIN_ROOT=$GUARD run_group "$GUARD/hooks/hooks.json" 'Bash|PowerShell'
     expect_not "guard Bash|PowerShell: $h ordinary shell passes" deny
     run_user "$ROOT/scripts/hooks/block-read-secrets.sh"; expect "user block-read-secrets: $h ordinary shell passes" pass
@@ -502,29 +502,29 @@ for matcher in 'mcp__t3-code__.*' 'mcp__.*'; do
 $(reg_cmds "$PROJECT_SETTINGS" "$matcher")
 EOF
 done
-PLUGIN_SHELL_MATCHERS='Bash|PowerShell
-Bash|PowerShell|mcp__.*
-Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell
-Bash
-Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*
-Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*
-Bash|Grep|mcp__.*qmd.*
-*'
+PLUGIN_SHELL_MATCHERS=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[].command; contains(" --each ")))][0] as $chain
+    | [$chain.hooks[0].command | scan("[A-Za-z0-9_.-]+\\.sh")] as $members
+    | [.hooks.PreToolUse[] | select(any(.hooks[].command; . as $c | any($members[1:][]; . as $m | $c | contains("/" + $m + "\"")))) | .matcher] | unique[]' "$OPS/hooks/hooks.json")
+[ -n "$PLUGIN_SHELL_MATCHERS" ] || fail "plugin: no Bash chain in $OPS/hooks/hooks.json"
 while IFS= read -r matcher; do
     while IFS= read -r c; do
         [ -n "$c" ] || continue
         l="plugin:$matcher:$(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v -E '^run-node\.sh$' | tail -n 1)"
         each_shell_trigger "$l" run_cmd "$c"
         case "$matcher" in
-            *Edit*|'*')
+            *Edit*|'^'*)
                 parity "$l" run_cmd "$c" write "grok cursor" "$MAIN_FILE"
                 parity "$l" run_cmd "$c" edit "grok" "$WORK_FILE" ;;
         esac
         case "$matcher" in
-            *mcp__*|'*') parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}' ;;
+            *mcp__*|'^'*) parity "$l" run_cmd "$c" t3 "grok" t3_thread_list '{"limit":1}' ;;
         esac
         case "$matcher" in
-            *Edit*|'*') member_rules "$l" run_cmd "$c" "shell file" ;;
+            Bash)
+                for m in $(printf '%s' "$c" | grep -o -E '[A-Za-z0-9_.-]+\.sh' | grep -v -E '^run-node\.sh$'); do
+                    member_rules "plugin:$matcher:$m" run_cmd "$c" shell
+                done ;;
+            *Edit*|'^'*) member_rules "$l" run_cmd "$c" "shell file" ;;
             *) member_rules "$l" run_cmd "$c" shell ;;
         esac
         note_owed "$l"
@@ -547,7 +547,7 @@ mkdir -p "$SB/guard-dump"
 cp -R "$GUARD/." "$SB/guard-dump/"
 cp "$SB/dump.sh" "$SB/guard-dump/hooks/block-destructive-commands.sh"
 GUARD_CMD=$(reg_cmds "$GUARD/hooks/hooks.json" 'Bash|PowerShell' | head -n 1)
-OPS_CMD=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash|PowerShell") | .hooks[].command' "$OPS/hooks/hooks.json" | head -n 1 \
+OPS_CMD=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "PowerShell") | .hooks[].command' "$OPS/hooks/hooks.json" | head -n 1 \
     | sed -E 's#"\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9_.-]+\.sh"#"$DUMP"#')
 seen_by() {
     rm -f "$SB/seen.json"
