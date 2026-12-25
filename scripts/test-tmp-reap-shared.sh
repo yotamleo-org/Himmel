@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: tmp-reap.sh keeps a ticket's scratch folder while a branch, worktree or open PR has its number, or that cannot be read,
-# gives the entries of the temp folder T3 sessions share a day before they go, and warns when the pile it leaves grows.
+# gives the entries of the temp folder T3 sessions share a day before they go, warns when the pile it leaves grows,
+# and removes old test folders and dead codex shims from the himmel temp root.
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -212,6 +213,49 @@ fresh; mk run.1
 out="$(TMP_REAP_PILE_MAX=5k reap --apply)"; check "4. a limit that is no number: apply rc 0" "$?" 0
 check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
 check "4. ... and the status is written" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 1
+
+echo "== 5. old test folders right in the himmel temp root =="
+fresh
+mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dAy123 himmel-fixture.tReE12 cgroup-host-oPeN12 warden-eNv123 tmp.aB3xY9
+mk warden-review prim.backup quiet-run-20261225 release-engine-README prim.Old_v2 warden-Phase2Notes session.plain/prim.aB3xY9
+echo x > "$DK/quiet-run-hardening-ticket.md"; echo x > "$DK/gh-read.aB3xY9"
+mkdir -p "$T/elsewhere"; echo x > "$T/elsewhere/f"; ln -s "$T/elsewhere" "$DK/prim.lInK12"; ln -s "$T/elsewhere" "$DK/prim.aB3xY9/out"
+aged 4320 "$DK" "$T/elsewhere"
+aged 1380 "$DK/prim.dAy123"
+printf 'worktree %s/himmel-fixture.tReE12/wt\n' "$DK" >> "$T/worktrees"
+printf 'p1\nn%s/cgroup-host-oPeN12/f\n' "$DK" > "$T/lsof.txt"
+printf 'tool TMPDIR=%s/warden-eNv123\nclaude TMPDIR=%s/session.plain\n' "$DK" "$DK" > "$T/ps.txt"
+reap --apply > /dev/null; check "5. apply rc 0" "$?" 0
+for n in prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b; do absent "5. an old test folder goes: $n" "$DK/$n"; done
+exists "5. what a link in a removed folder leads to stays" "$T/elsewhere/f"
+exists "5. a test folder changed within a day stays" "$DK/prim.dAy123"
+exists "5. a test folder with a registered worktree stays" "$DK/himmel-fixture.tReE12"
+exists "5. a test folder with an open file stays" "$DK/cgroup-host-oPeN12"
+exists "5. a test folder named as TMPDIR stays" "$DK/warden-eNv123"
+exists "5. a link with a test folder's name stays" "$DK/prim.lInK12"
+for n in warden-review prim.backup quiet-run-20261225 release-engine-README prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9; do
+    exists "5. a file, or a name somebody wrote by hand, stays: $n" "$DK/$n"
+done
+exists "5. a folder with another name stays (control)" "$DK/tmp.aB3xY9"
+exists "5. an old entry of a shared folder stays while a session has the folder as TMPDIR" "$DK/session.plain/prim.aB3xY9"
+
+echo "== 6. codex shims =="
+fresh
+for n in 111 222 333 444 555 name; do mkdir -p "$DK/codex-shim-$n"; done
+: > "$T/shim.sh"
+ln -s "$T/shim.sh" "$DK/codex-shim-111/codex"
+for n in 222 444 555 name; do ln -s "$T/gone.sh" "$DK/codex-shim-$n/codex"; done
+echo x > "$DK/codex-shim-555/other"
+ln -s "$T/gone.sh" "$DK/codex-shim-666"
+aged 180 "$DK"; aged 10 "$DK/codex-shim-444"
+reap --apply > /dev/null; check "6. apply rc 0" "$?" 0
+absent "6. a shim whose link leads nowhere goes" "$DK/codex-shim-222"
+exists "6. a shim with a working link stays" "$DK/codex-shim-111/codex"
+exists "6. a shim folder without a link stays" "$DK/codex-shim-333"
+exists "6. a dead shim changed just now stays" "$DK/codex-shim-444"
+exists "6. a dead shim with another file in it stays" "$DK/codex-shim-555/other"
+exists "6. a shim folder without a number stays" "$DK/codex-shim-name"
+exists "6. a link with a shim's name stays" "$DK/codex-shim-666"
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
