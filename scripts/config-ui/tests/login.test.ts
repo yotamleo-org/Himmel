@@ -6,11 +6,11 @@
 import { test, expect, afterEach } from "bun:test";
 import { randomBytes, scryptSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
-import { readLogin, writeLogin } from "../login";
+import { SESSION_IDLE_MS, SESSION_MAX_MS, readLogin, writeLogin } from "../login";
 import { stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -45,8 +45,14 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   if (o.locked) env.KSTUB_LOCKED = "true";
   if (o.envLogin !== undefined) env[KEY] = o.envLogin;
   Object.assign(env, o.extra);
-  const s =startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env });
+  const start = (x: { readOnly?: boolean } = {}) => startServer({ port: 0, token: TOKEN, root, projectRoot: project, noIdle: o.noIdle, readOnly: o.readOnly, onIdle: () => {}, now: () => t, env, ...x });
+  const s = start(), sessionsFile = join(home, ".himmel", "state", "ui-sessions");
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
+  /** What a server that starts now says to the cookie. */
+  const afterRestart = async (cookie: string, x: { readOnly?: boolean } = {}) => {
+    const next = start(x);
+    try { return (await fetch(`http://127.0.0.1:${next.port}/api/feed`, { headers: { cookie } })).status; } finally { next.stop(); }
+  };
   const base = `http://127.0.0.1:${s.port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, {
     method: "POST", headers: { "content-type": "application/json", origin: base, ...headers }, body: JSON.stringify(body),
@@ -55,7 +61,7 @@ function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolea
   const logout = (cookie: string) => post("/api/logout", {}, { cookie });
   const feed = (headers: Record<string, string> = {}) => fetch(base + "/api/feed", { headers });
   const audit = () => { const f = join(home, ".himmel", "state", "config-ui", "actions.jsonl"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
-  return { s, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
+  return { s, afterRestart, sessionsFile, base, home, project, loginFile, k, env, password: password ?? "", post, login, logout, feed, audit, advance: (ms: number) => { t += ms; } };
 }
 
 const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
@@ -66,7 +72,7 @@ test("without a session or the token /api/ is 401, and a made-up cookie does not
   expect((await b.feed({ cookie: "himmel_session=" + "a".repeat(64) })).status).toBe(401);
 });
 
-test("the right password answers with an HttpOnly, SameSite=Strict, short-lived cookie that opens /api/", async () => {
+test("the right password answers with an HttpOnly, SameSite=Strict cookie of at most seven days that opens /api/", async () => {
   const b = boot();
   const r = await b.login(USER, b.password);
   expect(r.status).toBe(200);
@@ -77,7 +83,7 @@ test("the right password answers with an HttpOnly, SameSite=Strict, short-lived 
   expect(set).toContain("Path=/");
   const age = Number(/Max-Age=(\d+)/.exec(set)?.[1]);
   expect(age).toBeGreaterThan(0);
-  expect(age).toBeLessThanOrEqual(3600);
+  expect(age).toBeLessThanOrEqual(7 * 24 * 3600);
   expect(await r.text()).not.toContain(b.password);
   expect((await b.feed({ cookie: cookieOf(r) })).status).toBe(200);
 });
@@ -140,11 +146,107 @@ test("a logout that is not JSON is 415 and leaves the session alive", async () =
   expect((await b.feed({ cookie: c })).status).toBe(200);
 });
 
-test("a session expires after its TTL", async () => {
+test("a session ends after 12 hours without use, and use extends it", async () => {
+  expect([SESSION_IDLE_MS, SESSION_MAX_MS]).toEqual([12 * 3_600_000, 168 * 3_600_000]);
   const b = boot();
   const c = cookieOf(await b.login(USER, b.password));
-  b.advance(60 * 60 * 1000 + 1);
+  for (let i = 0; i < 3; i++) {
+    b.advance(SESSION_IDLE_MS - 1);
+    expect((await b.feed({ cookie: c })).status).toBe(200);
+  }
+  b.advance(SESSION_IDLE_MS);
   expect((await b.feed({ cookie: c })).status).toBe(401);
+  b.advance(-SESSION_IDLE_MS);
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+});
+
+test("a session ends seven days after the login, however much it is used", async () => {
+  const b = boot();
+  const c = cookieOf(await b.login(USER, b.password)), step = SESSION_MAX_MS / 28;
+  for (let i = 1; i < 28; i++) {
+    b.advance(step);
+    expect((await b.feed({ cookie: c })).status).toBe(200);
+  }
+  b.advance(step);
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+});
+
+test("the always-on service still knows a session after a restart, for as long as it would have lasted", async () => {
+  const b = boot({ noIdle: true });
+  const c = cookieOf(await b.login(USER, b.password));
+  expect(await b.afterRestart(c)).toBe(200);
+  b.advance(SESSION_IDLE_MS - 1);
+  expect((await b.feed({ cookie: c })).status).toBe(200);
+  b.advance(SESSION_IDLE_MS - 1);
+  expect(await b.afterRestart(c)).toBe(200);
+  b.advance(1 + SESSION_IDLE_MS);
+  expect(await b.afterRestart(c)).toBe(401);
+  expect(await b.afterRestart("himmel_session=" + "a".repeat(64))).toBe(401);
+});
+
+test("the session file is private and holds nothing that logs somebody in", async () => {
+  const b = boot({ noIdle: true });
+  const c = cookieOf(await b.login(USER, b.password)), raw = readFileSync(b.sessionsFile, "utf8");
+  expect(statSync(b.sessionsFile).mode & 0o777).toBe(0o600);
+  const [key] = Object.keys(JSON.parse(raw)), login = JSON.parse(b.k.get(KEY)!);
+  for (const value of [c.split("=")[1], b.password, login.hash, login.salt, TOKEN]) expect(raw).not.toContain(value);
+  expect(await b.afterRestart(`himmel_session=${key}`)).toBe(401);
+});
+
+test("a log out and a new password hold after a restart too", async () => {
+  const out = boot({ noIdle: true }), c = cookieOf(await out.login(USER, out.password));
+  await out.logout(c);
+  expect(await out.afterRestart(c)).toBe(401);
+  const b = boot({ noIdle: true }), old = cookieOf(await b.login(USER, b.password));
+  writeLogin(b.loginFile, USER, secret(), { env: b.env });
+  expect(await b.afterRestart(old)).toBe(401);
+});
+
+test("a log out holds after a restart even when the session file cannot be replaced", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  mkdirSync(`${b.sessionsFile}.${process.pid}.tmp`);
+  await b.logout(c);
+  expect(existsSync(b.sessionsFile)).toBe(false);
+  expect(await b.afterRestart(c)).toBe(401);
+});
+
+test("a session file that others can read, a link, a damaged one or one from the future logs nobody in, and a new login works", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password)), good = readFileSync(b.sessionsFile, "utf8"), elsewhere = join(b.home, "elsewhere");
+  const [[key, entry]] = Object.entries(JSON.parse(good)) as [string, { start: number; used: number; login: string }][];
+  const put = (text: string) => { rmSync(b.sessionsFile, { force: true }); writeFileSync(b.sessionsFile, text, { mode: 0o600 }); };
+  put(good);
+  expect(await b.afterRestart(c)).toBe(200);
+  for (const text of ["", "{", "null", "[1]", JSON.stringify({ [key]: { ...entry, used: "now" } }), JSON.stringify({ [key]: { ...entry, used: entry.used + 1e9 } }), JSON.stringify({ [key]: { ...entry, start: entry.start + 1 } })]) {
+    put(text);
+    expect([text, await b.afterRestart(c)]).toEqual([text, 401]);
+  }
+  put(good);
+  chmodSync(b.sessionsFile, 0o640);
+  expect(await b.afterRestart(c)).toBe(401);
+  writeFileSync(elsewhere, good, { mode: 0o600 });
+  rmSync(b.sessionsFile);
+  symlinkSync(elsewhere, b.sessionsFile);
+  expect(await b.afterRestart(c)).toBe(401);
+  expect(await b.afterRestart(cookieOf(await b.login(USER, b.password)))).toBe(200);
+  expect(lstatSync(b.sessionsFile).isFile()).toBe(true);
+  expect(readFileSync(elsewhere, "utf8")).toBe(good);
+});
+
+test("a locked keyring lets no session in, and the session works again once it is open", async () => {
+  const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password));
+  b.env.KSTUB_LOCKED = "true";
+  expect((await b.feed({ cookie: c })).status).toBe(401);
+  expect(await b.afterRestart(c)).toBe(401);
+  delete b.env.KSTUB_LOCKED;
+  expect((await b.feed({ cookie: c })).status).toBe(200);
+});
+
+test("only the always-on service keeps sessions: another server writes no file, and a read-only one lets nobody in by it", async () => {
+  const b = boot();
+  await b.login(USER, b.password);
+  expect(existsSync(b.sessionsFile)).toBe(false);
+  const service = boot({ noIdle: true }), c = cookieOf(await service.login(USER, service.password));
+  expect(await service.afterRestart(c, { readOnly: true })).toBe(401);
 });
 
 test("setting the login again ends the sessions opened under the old one", async () => {
@@ -573,7 +675,7 @@ test("a save refused with 401 (the session ended after the page loaded) offers L
   await onPage(b, "#/config", async (p) => {
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
-    s.advance(60 * 60 * 1000 + 1);
+    s.advance(SESSION_IDLE_MS);
     const ev = saveEvent("e2e-canary-" + randomBytes(8).toString("hex"));
     p.fire("submit", ev.target);
     await b.quiet();
@@ -774,7 +876,7 @@ test("a tab holding a stale launch token, with a login configured, still offers 
   await onPage(b, "#t=stale-token&page=config", async (p) => {
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
-    s.advance(60 * 60 * 1000 + 1);
+    s.advance(SESSION_IDLE_MS);
     p.fire("submit", saveEvent("a-value").target);
     await b.quiet();
     expect(p.main()).toMatch(/<a class="btn primary"[^>]* href="\/login\?next=[^"]*"[^>]*>Log in<\/a>/);

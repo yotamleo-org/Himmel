@@ -237,6 +237,7 @@ function sameToken(a: string | null, b: string): boolean {
 }
 
 export const loginPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-login");
+export const sessionsPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-sessions");
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
@@ -318,7 +319,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
-  const auth = createAuth(loginPath(env), now, env);
+  const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
   const table = buildTable({ root, cadenceRoot: env.HIMMEL_REPORT_CADENCE_ROOT ?? root, himmelctl, ...loadRegistries(root) });

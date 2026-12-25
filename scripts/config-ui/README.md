@@ -510,8 +510,12 @@ never the password. The process env never overrides it, and a locked keyring, or
 500, not 404. A login file
 from before the keyring, `~/.himmel/state/ui-login`, is read once with a deprecation notice, moved into the keyring
 and removed; a symlink or a file others can read is refused.
-`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie that lasts one
-hour. Sessions live in memory, so a restart logs you out. After five failed logins in 15 minutes every login
+`POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie. A session
+ends after 12 hours without use, and 7 days after the login at the latest. An open page reads the server by itself,
+and that counts as use. The always-on service keeps its sessions in `~/.himmel/state/ui-sessions` (mode 600), so a restart does not
+log you out. The file holds a hash of each cookie and never a value that logs somebody in; a symlink, a file others can
+read or a damaged file is refused, and everybody logs in again. Other servers hold sessions in memory. Setting the login again ends
+every session. After five failed logins in 15 minutes every login
 gets 429 with `Retry-After`, even one with the right password. The limit is global because every client
 reaches the loopback server from the same address. `POST /api/logout` ends the session. `/api/*` accepts
 either the session or the launch token. The token stays for automation and for the printed URL, but in

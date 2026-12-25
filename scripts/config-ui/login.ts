@@ -1,13 +1,17 @@
-// The UI login: one operator user whose password is kept as a scrypt hash in the OS keyring, sessions held in memory.
+// The UI login: one operator user whose password is kept as a scrypt hash in the OS keyring. The always-on service keeps its sessions in a file, as hashes.
 import { spawnSync } from "node:child_process";
 import { lstatSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { readPrivateFile } from "./token-file";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { readPrivateFile, writePrivateFile } from "./token-file";
 import { testKeyringOff } from "../lib/resolve-secrets.mjs";
 
 export const SESSION_COOKIE = "himmel_session";
-export const SESSION_TTL_MS = 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+export const SESSION_IDLE_MS = 12 * HOUR_MS;
+export const SESSION_MAX_MS = 7 * 24 * HOUR_MS;
+/** A restart may take a session for this much older than it is, never for younger. */
+const SAVE_EVERY_MS = HOUR_MS / 6;
 export const MAX_FAILS = 5;
 export const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const KEYLEN = 64;
@@ -129,8 +133,38 @@ function matches(l: Login, user: string, password: string): boolean {
 
 export type LoginResult = { status: 200; session: string } | { status: 401 | 404 | 500; error: string } | { status: 429; retryAfterS: number; error: string };
 
-export function createAuth(path: string, now: () => number, env: Env = process.env) {
-  const sessions = new Map<string, { exp: number; hash: string }>();
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+/** Times in ms. login is a hash of the stored login, so that a new password ends the session. */
+type Session = { start: number; used: number; login: string };
+const alive = (s: Session, t: number) => s.start <= t && t < s.start + SESSION_MAX_MS && t < s.used + SESSION_IDLE_MS;
+
+function loadSessions(file: string, t: number): Map<string, Session> {
+  try {
+    const raw = readPrivateFile(file, "session file", "delete it"), out = new Map<string, Session>();
+    if (raw === null) return out;
+    for (const [key, s] of Object.entries(JSON.parse(raw) as Record<string, Session>)) {
+      if (![s.start, s.used].every(Number.isFinite) || s.used > t || ![key, s.login].every((h) => /^[0-9a-f]{64}$/.test(h))) throw new Error(`session file ${file} is malformed; delete it`);
+      if (alive(s, t)) out.set(key, { start: s.start, used: s.used, login: s.login });
+    }
+    return out;
+  } catch (e) {
+    console.error(`himmelctl: ui: everybody has to log in again: ${e instanceof SyntaxError ? `session file ${file} is malformed; delete it` : (e as Error).message}`);
+    return new Map();
+  }
+}
+
+/** sessions: the file that keeps them over a restart, each under a hash of its cookie. Without it they are held in memory only. */
+export function createAuth(path: string, now: () => number, env: Env = process.env, file: string | null = null) {
+  const sessions = file ? loadSessions(file, now()) : new Map<string, Session>();
+  let saved = now();
+  const save = () => {
+    if (!file) return;
+    try { writePrivateFile(file, JSON.stringify(Object.fromEntries(sessions))); saved = now(); } catch (e) {
+      console.error(`himmelctl: ui: the sessions could not be kept: ${(e as Error).message}`);
+      try { unlinkSync(file); } catch { }
+    }
+  };
+  const end = (key: string) => { if (sessions.delete(key)) save(); };
   let fails: number[] = [];
   return {
     login(user: unknown, password: unknown): LoginResult {
@@ -145,24 +179,27 @@ export function createAuth(path: string, now: () => number, env: Env = process.e
         return { status: 401, error: "wrong user or password" };
       }
       fails = [];
-      for (const [k, s] of sessions) if (t >= s.exp) sessions.delete(k);
+      for (const [k, s] of sessions) if (!alive(s, t)) sessions.delete(k);
       const id = randomBytes(32).toString("hex");
-      sessions.set(id, { exp: t + SESSION_TTL_MS, hash: l.hash });
+      sessions.set(sha(id), { start: t, used: t, login: sha(l.hash) });
+      save();
       return { status: 200, session: id };
     },
     session(cookie: string | null): string | null {
       const id = sessionId(cookie);
       if (!id) return null;
-      const s = sessions.get(id);
+      const key = sha(id), s = sessions.get(key), t = now();
       if (s === undefined) return null;
-      let l: Login | null = null;
-      try { l = readLogin(path, env); } catch { }
-      if (now() >= s.exp || l?.hash !== s.hash) { sessions.delete(id); return null; }
+      let l: Login | null;
+      try { l = readLogin(path, env); } catch { return null; }
+      if (!alive(s, t) || !l || sha(l.hash) !== s.login) { end(key); return null; }
+      s.used = t;
+      if (t - saved >= SAVE_EVERY_MS) save();
       return id;
     },
     logout(cookie: string | null): void {
       const id = sessionId(cookie);
-      if (id) sessions.delete(id);
+      if (id) end(sha(id));
     },
   };
 }
@@ -175,5 +212,5 @@ function sessionId(cookie: string | null): string | null {
   return null;
 }
 
-export const sessionCookie = (id: string) => `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`;
+export const sessionCookie = (id: string) => `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_MS / 1000}`;
 export const clearedCookie = () => `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
