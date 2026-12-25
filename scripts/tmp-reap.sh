@@ -619,6 +619,21 @@ made_by_mktemp() {
     case "$r" in *[a-z0-9]*) return 0 ;; esac
     return 1
 }
+worktree_from_outside() {
+    local list f l d
+    list="$(find "$1" -maxdepth 4 -name .git -type f 2>/dev/null)" || return 0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        [ -r "$f" ] || return 0
+        l=""; IFS= read -r l < "$f"
+        case "$l" in 'gitdir: '*) ;; *) continue ;; esac
+        d="$(unset CDPATH; cd "${f%/*}" 2>/dev/null && cd "${l#gitdir: }" 2>/dev/null && pwd -P)" || return 0
+        case "$d" in "$1"/*) ;; *) return 0 ;; esac
+    done <<EOF
+$list
+EOF
+    return 1
+}
 DISK_FAMS=()
 set -f
 for fam in $FAMILIES; do DISK_FAMS+=(-o -name "$fam"); done
@@ -656,7 +671,11 @@ disk_sweep() {
                 else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
                 ;;
             chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
-            *) made_by_mktemp "$e" && disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
+            *)
+                made_by_mktemp "$e" || continue
+                if worktree_from_outside "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a linked worktree of a repository outside it, or that cannot be read)\n' "$e"; continue; fi
+                disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN"
+                ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \

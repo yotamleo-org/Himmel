@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; names written by hand, files, working shims and entries of a shared session folder in use stay.
 # verify: fix
-# mutate: scripts/tmp-reap.sh::*) made_by_mktemp "$e" && disk_family_entry
+# mutate: scripts/tmp-reap.sh::disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN"
 # not-shown: a run with --apply, and real process lists (https://man7.org/linux/man-pages/man5/proc.5.html); this one says it is macOS and has stand-ins for ps and lsof
 set -u
 

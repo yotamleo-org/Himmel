@@ -90,7 +90,8 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   open PR has that number, or when that cannot be read.
 - Directly in `<temp root>` it also removes a test folder (a name of the fixture families, ending in six letters and digits
   as `mktemp` ends it, with a capital among them) after a day without a change, and a numbered `codex-shim-<number>`
-  folder after two hours when all it holds is a `codex` link that leads nowhere. Files with such names stay.
+  folder after two hours when all it holds is a `codex` link that leads nowhere. Files with such names stay, and so does a
+  test folder with a linked worktree of a repository outside it (a `.git` file, at most three folders down).
 
 ## Worker mark
 
