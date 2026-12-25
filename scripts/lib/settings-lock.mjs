@@ -11,10 +11,8 @@
 // SCOPE. Local only — not a distributed lock. Atomic-create (openSync 'wx') is
 // the exclusion primitive: O_CREAT|O_EXCL fails with EEXIST if the file exists,
 // which is the test-and-set we need. A stale lock (holder crashed) is swept once
-// the holder's pid is confirmed dead. Works on Windows (the repo's primary
-// platform) and on POSIX: 'wx' and unlinkSync behave the same on both, and the
-// fd is closed after writing the pid so the lockfile is never held open (Windows
-// would otherwise refuse to unlink an open file).
+// the holder's pid is confirmed dead. The fd is closed after writing the pid so
+// the lockfile is never held open.
 
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 
