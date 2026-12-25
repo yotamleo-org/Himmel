@@ -28,7 +28,7 @@ export PATH="$T/bin:$PATH"
 echo '{"v":1,"chiefs":{"c":{"nwo":"owner/repo","mode":"t3","primary":true,"state":"active","threadId":"chief-thread"}}}' >"$CP_STATE_DIR/chief-target.json"
 
 A=$(printf 'a%.0s' $(seq 40)) B=$(printf 'b%.0s' $(seq 40))
-merged() { printf '[{"number":1,"headRefOid":"%s","mergedAt":"2026-01-01T00:00:00Z","changedFiles":1},{"number":2,"headRefOid":"%s","mergedAt":"2026-01-02T00:00:00Z","changedFiles":1}]\n' "$A" "$B" >"$T/list.json"; }
+merged() { printf '[{"number":1,"headRefOid":"%s","mergedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","changedFiles":1},{"number":2,"headRefOid":"%s","mergedAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z","changedFiles":1}]\n' "$A" "$B" >"$T/list.json"; }
 record() { printf 'pr=%s\nhead=%s\n%s' "$1" "$2" "${3:-}" >"$HANDOVER_DIR/.locks/go/$1.$2"; }
 fresh() { rm -f "$T/sent" "$T/listed" "$T/send.fail" "$T/files.fail" "$CP_STATE_DIR/unrecorded-merges.state" "$HANDOVER_DIR"/.locks/go/*; merged; printf 'docs/a.md\t\n' >"$T/files"; }
 FAIL=0
@@ -43,8 +43,9 @@ want 0 "all recorded"; sends 0 "all recorded"
 fresh; record 1 "$A"; record 2 "$A"; run
 want 1 "no record for the merged head"; sends 1 "one miss"
 has "$(cat "$T/sent")" "chief-thread Merge without a recorded approval: #2 in owner/repo" "one miss"
-run; want 0 "second run"; sends 1 "second run repeats nothing"
-has "$(tail -n 1 "$T/listed")" "merged:>=" "second run lists since the last one"
+run; want 1 "second run still counts it"; sends 1 "second run repeats nothing"
+has "$out" "1 without a recorded approval" "second run still counts it"
+grep -qE 'merged:>=[0-9]{4}-[0-9]{2}-[0-9]{2}T' <<<"$(tail -n 1 "$T/listed")" || { FAIL=1; echo "FAIL: the second run does not list since a time" >&2; }
 
 fresh; record 1 "$A"; record 2 "$B"; printf 'scripts/hooks/x.sh\t\n' >"$T/files"; run
 want 1 "protected file without a judge line"; sends 2 "protected file without a judge line"
@@ -67,6 +68,24 @@ want 1 "dry run"; sends 0 "dry run"
 
 fresh; echo 'not json' >"$T/list.json"; run
 want 2 "unreadable list"; has "$out" "NOT CHECKED" "unreadable list"
+
+fresh; record 1 "$A" $'trust-reviewed=  \n'; record 2 "$B" $'trust-reviewed=judge-1\n'; printf 'scripts/hooks/x.sh\t\n' >"$T/files"; run
+want 1 "a blank judge line"; sends 1 "a blank judge line"
+
+fresh; record 1 "$A"; record 2 "$B"; echo 'cursor 2025-12-01T00:00:00Z' >"$CP_STATE_DIR/unrecorded-merges.state"; run --last 1
+want 0 "a short --last"
+grep -qxF 'cursor 2025-12-01T00:00:00Z' "$CP_STATE_DIR/unrecorded-merges.state" || { FAIL=1; echo "FAIL: a --last short of the backlog moved the cursor" >&2; }
+
+fresh; printf '[%s]\n' "$(for i in 1 2 3 4; do printf '{"number":%s,"headRefOid":"%s","mergedAt":"2025-01-0%sT00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","changedFiles":1},' "$i" "$A" "$i"; done | sed 's/,$//')" >"$T/list.json"; run --last 1
+want 2 "old merges with fresh comments fill the list"; has "$out" "NOT CHECKED" "old merges with fresh comments fill the list"
+
+if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+    fresh; record 1 "$A"; record 2 "$B"
+    exec 8>"$CP_STATE_DIR/unrecorded-merges.state.lock"; flock -n 8 || { FAIL=1; echo "FAIL: cannot take the lock" >&2; }
+    out=$(timeout 5 bash "$T/tree/scripts/handover/unrecorded-merges.sh" 2>&1); rc=$?
+    want 124 "a second run waits while one holds the lock"; sends 0 "a second run waits"
+    exec 8>&-
+fi
 
 [ "$FAIL" -eq 0 ] && echo "PASS: unrecorded-merges"
 exit "$FAIL"

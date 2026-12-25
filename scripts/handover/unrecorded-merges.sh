@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # unrecorded-merges.sh [--last <n>] [--dry-run] - report merges without a recorded approval to the chief.
-# Exit: 0 all recorded, 1 at least one reported, 2 usage or something was not checked.
+# Exit: 0 all recorded, 1 at least one without a record, 2 usage or something was not checked.
+# The trust list read is today's, for older merges too.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
@@ -24,6 +25,8 @@ done
 . "$REPO/scripts/lib/load-dotenv.sh" && load_dotenv HANDOVER_DIR 2>/dev/null
 # shellcheck source=../lib/handover-path.sh
 . "$REPO/scripts/lib/handover-path.sh" || not_checked "cannot load scripts/lib/handover-path.sh"
+# shellcheck source=../lib/prim.sh
+. "$REPO/scripts/lib/prim.sh" || not_checked "cannot load scripts/lib/prim.sh"
 # shellcheck source=../lib/go-gate.sh
 . "$REPO/scripts/lib/go-gate.sh" || not_checked "cannot load scripts/lib/go-gate.sh"
 cd "$REPO" || not_checked "cannot enter $REPO"
@@ -37,6 +40,7 @@ meta=$("$GH_BIN" repo view --json nameWithOwner,defaultBranchRef --jq '.nameWith
 read -r nwo base <<<"$meta"
 [ -n "$nwo" ] && [ -n "$base" ] || not_checked "cannot read the repository"
 
+scan() {
 cursor="" reported=""
 if [ -e "$STATE" ]; then
     state=$(cat "$STATE") || not_checked "cannot read $STATE"
@@ -52,12 +56,16 @@ if [ -z "$last" ] && [ -n "$cursor" ]; then
 else
     last=${last:-50}
     [ "$last" -le 500 ] || not_checked "--last takes at most 500"
-    limit=$((last * 2))
+    limit=$((last * 4))
 fi
 list=$("$GH_BIN" pr list --state merged --base "$base" --limit "$limit" --search "$search" \
-    --json number,headRefOid,mergedAt,changedFiles) || not_checked "cannot list the merged pull requests"
+    --json number,headRefOid,mergedAt,updatedAt,changedFiles) || not_checked "cannot list the merged pull requests"
 if [ -z "$last" ]; then
     [ "$(jq length <<<"$list")" -lt "$limit" ] || not_checked "more than $limit merges since $cursor; run with --last"
+else
+    jq -e --argjson n "$last" --argjson l "$limit" 'length < $l
+        or (([.[].mergedAt] | sort | reverse | .[$n - 1]) >= ([.[].updatedAt] | min))' <<<"$list" >/dev/null \
+        || not_checked "$limit pull requests are not enough to tell the last $last merges; ask for more with --last"
 fi
 rows=$(jq -r --arg n "${last:-$limit}" 'sort_by(.mergedAt) | reverse | .[:($n | tonumber)] | reverse
     | .[] | "\(.number) \(.headRefOid) \(.mergedAt) \(.changedFiles)"' <<<"$list") \
@@ -86,13 +94,15 @@ while read -r pr head at changed <&3; do
         echo "not checked: #$pr: cannot read $go"; unchecked=$((unchecked + 1)); continue
     elif ! grep -qxF "head=$head" <<<"$body"; then
         why="the approval file does not name the merged head"
-    elif ! grep -q '^trust-reviewed=.' <<<"$body"; then
+    elif ! grep -q '^trust-reviewed=.*[^[:space:]]' <<<"$body"; then
         if ! files=$("$GH_BIN" api --paginate "repos/$nwo/pulls/$pr/files" --jq '.[] | [.filename, .previous_filename // ""] | @tsv') \
             || [ "$(grep -c . <<<"$files")" -ne "$changed" ]; then
             echo "not checked: #$pr: cannot read its changed files"; unchecked=$((unchecked + 1)); continue
         fi
-        hit=$(tr '\t' '\n' <<<"$files" | sed '/^$/d' | grep -m 1 -E -f <(printf '%s\n' "$patterns"))
+        names=$(tr '\t' '\n' <<<"$files" | sed '/^$/d')
+        hit=$(grep -E -f <(printf '%s\n' "$patterns") <<<"$names")
         rc=$?
+        hit=${hit%%$'\n'*}
         if [ "$rc" -gt 1 ]; then
             echo "not checked: #$pr: cannot match $TRUST_LIST"; unchecked=$((unchecked + 1)); continue
         fi
@@ -100,7 +110,7 @@ while read -r pr head at changed <&3; do
     fi
     checked=$((checked + 1))
     [ -n "$why" ] || continue
-    grep -qxF "reported $pr $head" <<<"$reported" && continue
+    if grep -qxF "reported $pr $head" <<<"$reported"; then missed=$((missed + 1)); continue; fi
     msg="Merge without a recorded approval: #$pr in $nwo (head ${head:0:12}, merged $at): $why."
     echo "$msg"
     if [ "$dry" -eq 0 ]; then
@@ -114,12 +124,23 @@ done 3<<<"$rows"
 
 echo "unrecorded-merges: $checked checked, $missed without a recorded approval, $unchecked not checked"
 if [ "$dry" -eq 0 ]; then
-    [ "$unchecked" -gt 0 ] || cursor=$started
-    if ! { mkdir -p "$CP_DIR" \
-        && { [ -z "$cursor" ] || echo "cursor $cursor"; grep '^reported ' <<<"$reported" || true; } >"$STATE.new" \
-        && mv "$STATE.new" "$STATE"; }; then
+    short=0
+    if [ -n "$last" ] && [ -n "$cursor" ]; then
+        read -r _ _ oldest _ <<<"$rows"
+        [ "$(grep -c . <<<"$rows")" -lt "$last" ] || [[ ! $oldest > $cursor ]] || short=1
+    fi
+    [ "$unchecked" -gt 0 ] || [ "$short" -eq 1 ] || cursor=$started
+    body=$(grep '^reported ' <<<"$reported")
+    [ -z "$cursor" ] || body="cursor $cursor"$'\n'"$body"
+    if ! { mkdir -p "$CP_DIR" && staged=$(mktemp "$STATE.XXXXXX") \
+        && printf '%s\n' "$body" >"$staged" && mv "$staged" "$STATE"; }; then
         not_checked "cannot write $STATE"
     fi
 fi
 [ "$unchecked" -eq 0 ] || exit 2
 [ "$missed" -eq 0 ] || exit 1
+}
+
+if [ "$dry" -eq 1 ]; then scan; exit; fi
+mkdir -p "$CP_DIR" || not_checked "cannot create $CP_DIR"
+with_lock "$STATE.lock" scan
