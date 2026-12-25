@@ -110,8 +110,8 @@ test("a Jira copy that stopped syncing is stale", async () => {
 test("with work rows in the database the answer has the work, today's merges, and exactly the operator's own list", async () => {
   const { model, ask } = boot({ db: { work: true } }), m = await model();
   expect(Object.keys(m.work!.lists)).toEqual(["ledger", "needs", "order"]);
-  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
-  expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Mail the weekly report", "silent"], ["Print the calendar", "nobody"]]);
+  expect([m.work!.running, m.work!.waiting, m.work!.faster].map((l) => l.map((r) => r.text))).toEqual([["Mail the weekly report", "Draw the month faster"], ["Import events from a phone"], ["Cheaper checks"]]);
+  expect(m.work!.dropped.map((r) => [r.text, r.why])).toEqual([["Print the calendar", "nobody"]]);
   expect(m.work!.merged.map((p) => p.number)).toEqual([102, 101]);
   expect(m.asks.map((a) => [a.no, a.text, a.now])).toEqual([["1", "Swap the account", true], ["2", "Try the new command", true], ["3", "Read the short text", false]]);
   const needs = await (await ask("?part=needs")).json() as StatusModel;
