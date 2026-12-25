@@ -39,7 +39,7 @@ reap() {
     for p in "$pan_pid" "$imp_pid"; do
         [ -z "$p" ] || { kill_tree "$p"; wait "$p" 2>/dev/null; }
     done
-    rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites" "$errf.pass" "$errf.rows"
+    rm -f "$errf" "$panf" "$impf" "$impf.err" "$errf.verdicts" "$errf.suites" "$errf.pass" "$errf.rows" "$errf.rec"
 }
 trap 'reap' EXIT
 trap 'exit 130' INT TERM HUP
@@ -188,11 +188,11 @@ if [ "$auto_finish" = 1 ]; then
     printf '@aggregate\n' > "$errf.verdicts"
     : > "$errf.pass"
     rec="$(git rev-parse --git-common-dir)/fast-local/$head.tsv"
-    if [ -f "$rec" ] && rec_mb=$(git merge-base "origin/$base" "$head") && list_id=$(bash "$list_cr/impacted-suites.sh" --lister-id); then
-        awk -F '\t' '$1 ~ /(^|\/)test-[^\/]+\.sh$/' "$rec" > "$errf.rows"
+    if [ -f "$rec" ] && cp "$rec" "$errf.rec" && rec_mb=$(git merge-base "origin/$base" "$head") && list_id=$(bash "$list_cr/impacted-suites.sh" --lister-id); then
+        awk -F '\t' '$1 ~ /(^|\/)test-[^\/]+\.sh$/' "$errf.rec" > "$errf.rows"
         names=$(cut -f1 "$errf.rows" | LC_ALL=C sort -u | git hash-object --stdin)
         want=$(printf 'head\t%s\nlister\t%s\nmb\t%s\nschema\t2\nstatus\tcomplete\nsuites_blob\t%s' "$head" "$list_id" "$rec_mb" "$names")
-        got=$(awk -F '\t' '$1 ~ /^(head|lister|mb|schema|status|suites_blob)$/ {if ($0=="status\tpartial") $0="status\tcomplete"; print}' "$rec" | LC_ALL=C sort)
+        got=$(awk -F '\t' '$1 ~ /^(head|lister|mb|schema|status|suites_blob)$/ {if ($0=="status\tpartial") $0="status\tcomplete"; print}' "$errf.rec" | LC_ALL=C sort)
         [ "$got" != "$want" ] || awk -F '\t' 'NF==6 && $2=="pass" {print $1}' "$errf.rows" > "$errf.pass"
     fi
     printf '%s\n' "$impacted_out" | grep -E '^[A-Za-z0-9._/+-]+$' \
