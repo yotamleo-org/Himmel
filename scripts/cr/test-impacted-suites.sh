@@ -466,7 +466,7 @@ for step in re.split(r"\n      - ", job):
         ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
 body = (root / "scripts/cr/impacted-suites.sh").read_text()
 body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
-arms = body[body.index("scripts/api-lane/*"):body.rindex("        *)\n")]
+arms = body[body.index("        scripts/api-lane/*"):body.rindex("        *)\n")]
 mapped = set()
 for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
