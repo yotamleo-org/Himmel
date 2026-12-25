@@ -87,7 +87,8 @@ exit 1
 STUB
 update_with_claude_exit() {
     : > "$PROOF_CALLS"
-    printf '#!/bin/sh\nexit %s\n' "$1" > "$TMP/proof-claude"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit %s\n' "$1" > "$TMP/proof-claude"
     chmod +x "$TMP/proof-claude"
     rc=0
     HIMMEL_UPDATE_CLAUDE_BIN="$TMP/proof-claude" HIMMEL_UPDATE_AUTOSTASH='' \
@@ -166,6 +167,7 @@ git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/de
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
 cat > "$TMP/t23-claude" <<'STUB'
 #!/bin/sh
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "api_key=hunter2secret99 ghp_abcdefghijklmnop1234"
 echo 'token="quoted secret77"'
 echo "password='two words99'"
@@ -258,7 +260,8 @@ chmod +x "$STUB_BIN/systemctl"
 make_repo_channel
 git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
-printf '#!/bin/sh\nexit 0\n' > "$TMP/t24-claude"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit 0\n' > "$TMP/t24-claude"
 chmod +x "$TMP/t24-claude"
 tg() {
     : > "$STUB_SYSTEMCTL_CALLS"
@@ -426,7 +429,8 @@ assert_eq "all approved: exits 0" "0" "$t27_rc"
 assert_lacks "all approved: says nothing about the approval" "codex hook approval\|approved in Codex" "$t27_out"
 t27_update t27-ok "$TMP/t27-no-such-codex"
 assert_contains "no codex: says it did not check" "codex hook approval not checked: cannot run" "$t27_out"
-printf '#!/bin/sh\nexit 3\n' > "$TMP/t27-claude-fail"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }\nexit 3\n' > "$TMP/t27-claude-fail"
 chmod +x "$TMP/t27-claude-fail"
 t27_update t27-stale "" "$TMP/t27-claude-fail"
 assert_eq "failed update: exits 1" "1" "$t27_rc"
