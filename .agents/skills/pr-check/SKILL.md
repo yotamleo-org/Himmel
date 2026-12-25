@@ -419,6 +419,7 @@ the bypass.
     # so run this block in the background.
     { { bash "<himmel_dir>/scripts/cr/panel-first-pass.sh" --branch '<branch>' 2>&1 1>&3; echo $? > "$rc_tmp"; } | tee "$panel_tmp" >&2; } 3>&1 | tee "$out_tmp"
     panel_rc=$(cat "$rc_tmp")
+    panel_rc=${panel_rc:-7}   # a status that could not be written counts as the STOP
     panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
     rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"

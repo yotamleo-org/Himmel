@@ -10,7 +10,7 @@ no() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup: $1"; exit 2; }
 work="$(mktemp -d "${TMPDIR:?}/ev-13830.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$work"' EXIT
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER CR_PROFILE HIMMEL_SESSION_LANE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER CR_PROFILE HIMMEL_SESSION_LANE HIMMEL_CR_CODERABBIT_DEADLINE_SECS
 
 mkdir -p "$work/anchor" "$work/bin" "$work/scratch-user" "$work/repo" || setup "no folders"
 cp -R "$ROOT/scripts" "$work/anchor/" || setup "cannot copy the scripts"

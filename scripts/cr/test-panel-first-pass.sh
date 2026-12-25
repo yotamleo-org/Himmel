@@ -2080,7 +2080,9 @@ cr_run() {
 cr_gone() {
     local p
     read -r cr_a cr_b < "$CR_STUB_PIDS" || return 1
-    for p in "$cr_a" "$cr_b"; do ! kill -0 "$p" 2>/dev/null || return 1; done
+    for p in "$cr_a" "$cr_b"; do
+        ! kill -0 "$p" 2>/dev/null || case "$(ps -o stat= -p "$p")" in Z*|'') ;; *) return 1 ;; esac
+    done
 }
 
 cr_run CR_STUB_MODE=ok
@@ -2091,7 +2093,7 @@ assert_has "${cr_out%%coderabbit-local:*}" "panel report line" "CR panel report 
 if [ "$(cat "$CR_STUB_LOG")" = "start $main_sha" ]; then ok "CR started once with the round's base"; else bad "CR starts: $(cat "$CR_STUB_LOG")"; fi
 if grep -qi coderabbit "$repo/.git/cr-critic-scores.jsonl"; then bad "CR wrote a ledger row"; else ok "CR writes no ledger row"; fi
 
-for cr_case in busy:busy timeout:timeout otherhead:"other head" otherbase:"other head" killed:crash nojson:crash; do
+for cr_case in busy:busy timeout:timeout otherhead:"other head" otherbase:"other base" killed:crash nojson:crash; do
     cr_run CR_STUB_MODE="${cr_case%%:*}"
     if [ "$cr_rc" -eq 0 ]; then ok "CR ${cr_case%%:*} keeps the round's exit"; else bad "CR ${cr_case%%:*} exit (got $cr_rc)"; fi
     assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: ${cr_case#*:}" "CR ${cr_case%%:*} line"

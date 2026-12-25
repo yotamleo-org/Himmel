@@ -160,6 +160,7 @@ cr_stop() {
         kill -KILL -- "-$cr_pid" 2>/dev/null   # swallow-ok: the group ended on TERM
     fi
     wait "$cr_pid" 2>/dev/null   # swallow-ok: the tool's own status is not the round's
+    cr_status=$?
     cr_pid=""
 }
 cr_start() {
@@ -171,23 +172,27 @@ cr_start() {
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/prim.sh"
     cr_dir="$(tmpdir)" || { cr_dir="";echo "coderabbit-local: not reviewed at $cr_head: no scratch folder" >&2; return 0; }
+    cr_limit="${HIMMEL_CR_CODERABBIT_DEADLINE_SECS:-600}"
+    case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
+    [ "$cr_limit" -le 600 ] || cr_limit=600
     set -m
-    node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$cr_limit"} node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
     cr_pid=$!
     set +m
     cr_t0=$SECONDS
 }
 cr_collect() {
     [ -n "$cr_pid" ] || return 0
-    cr_limit="${HIMMEL_CR_CODERABBIT_DEADLINE_SECS:-600}"
-    case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
-    [ "$cr_limit" -le 600 ] || cr_limit=600
     cr_late=0
     while kill -0 "$cr_pid" 2>/dev/null; do   # swallow-ok: a failed probe means the tool ended
         if [ $((SECONDS - cr_t0)) -ge "$cr_limit" ]; then cr_late=1; break; fi
         sleep 1
     done
     cr_stop
+    case "$cr_status" in
+        124) cr_late=1 ;;
+        137) [ $((SECONDS - cr_t0)) -lt "$cr_limit" ] || cr_late=1 ;;
+    esac
     if [ "$cr_late" -eq 1 ]; then echo "coderabbit-local: not reviewed at $cr_head: timeout"; return 0; fi
     node - "$cr_dir/out" "$cr_head" "$cr_base" <<'CRJS' || echo "coderabbit-local: not reviewed at $cr_head: crash"
         const [file, head, base] = process.argv.slice(2);
@@ -197,9 +202,11 @@ cr_collect() {
         const not = (why) => console.log(`coderabbit-local: not reviewed at ${head}: ${why}`);
         if (!out) not("crash");
         else if (out.outcome !== "completed") not(clean(out.reason));
-        else if (out.head !== head || out.base !== base) not("other head");
+        else if (out.head !== head) not("other head");
+        else if (out.base !== base) not("other base");
+        else if (!Array.isArray(out.findings) || !out.findings.every((f) => f && typeof f === "object")) not("malformed findings");
         else {
-            const found = out.findings || [];
+            const found = out.findings;
             console.log(`coderabbit-local: reviewed at ${head}: ${found.length} findings`);
             const serious = found.filter((f) => f.severity === "critical" || f.severity === "major");
             if (serious.length) console.log("## CodeRabbit (advice)");
