@@ -53,7 +53,13 @@ if ! { sed 's/^writer-session: .*/writer-session: t3:thread-2/' "$forged" > "$w/
     echo "setup: cannot change q-forged"
     exit 2
 fi
-grant() { GRANT_ROUND_GH="$w/gh" GRANT_ROUND_PRIMARY="$w/prim" bash "$kit/grant-round.sh" "$@" 2>&1; }
+grant() {
+    local out rc
+    out="$(GRANT_ROUND_GH="$w/gh" GRANT_ROUND_PRIMARY="$w/prim" bash "$kit/grant-round.sh" "$@" 2>&1)"
+    rc=$?
+    printf '%s\n' "${out//$w\/ho/<records>}"
+    return "$rc"
+}
 bad=""
 
 echo "== one more review round on a T3 record"
