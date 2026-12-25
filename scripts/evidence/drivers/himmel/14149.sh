@@ -2,6 +2,7 @@
 # evidence: the model registry refuses Sonnet 5.5 and Opus 5.5 for build, planning and chief work, and a verdict either one wrote still has its judge class.
 # verify: feature
 # mutate: scripts/lanes/lanes.json::"claude-opus-5-5", "model_class": "deep"
+# not-shown: a paid run that names one of the two models (https://platform.claude.com/docs/en/about-claude/models/overview; the script asks the registry, which needs no key and no network)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
