@@ -9,7 +9,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
@@ -589,7 +589,7 @@ test('record --bypass writes nothing and exits 0; explain prints a kind row', ()
   assert.equal(cli(['explain', 'nope']).status, 1);
 });
 
-const REAL = loadTable();
+const REAL = withSites(loadTable());
 const rsnap = (o = {}) => ({ trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {}, ...o });
 const route = (ask, o) => decide(REAL, rsnap(o), ask);
 
@@ -625,6 +625,21 @@ for (const [name, ask, [rule, alias, effort]] of STANDING) {
     assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, {}]);
   });
 }
+
+test('a site row answers only its own job: verify refuses the kind for a helper and for a thread, and the rows the hooks read do not hold it', () => {
+  const kinds = ['dependabot-judge', 'steering-cull', 'compound-distill', 'pipeline-harvest', 'pipeline-synthesize', 'pipeline-health', 'clip-relevance', 'graph-map', 'telegram-run', 'context-probe'];
+  const launchRows = JSON.parse(readFileSync(TABLE_PATH, 'utf8')).rows.flatMap((r) => r.kinds);
+  for (const kind of kinds) {
+    assert.ok(!launchRows.includes(kind), kind);
+    const { alias, effort } = JSON.parse(realCli(['ask', '--kind', kind, '--no-lanes']).stdout);
+    const given = ['--route-line', `ROUTE: ${kind}`, '--model', alias, ...(effort ? ['--effort', effort] : [])];
+    for (const role of [[], ['--role', 't3']]) {
+      const r = realCli(['verify', '--helper', ...role, ...given]);
+      assert.equal(r.status, 1, `${kind} ${role} ${r.stdout}`);
+    }
+    assert.equal(realCli(['explain', kind]).status, 1, kind);
+  }
+});
 
 test('a one-shot site keeps its Claude model when every bank is open and when the Claude banks are spent', () => {
   const lanesAt = (spent) => {

@@ -16,7 +16,7 @@ import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCal
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
-import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
+import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
@@ -1054,7 +1054,7 @@ export function withDeadline(p: Promise<RunResult>, ms: number): Promise<RunResu
 
 const RUN_DEADLINE_MS = Number(process.env.RUN_TIMEOUT_MS ?? 30 * 60 * 1000) + 60 * 1000;
 
-export type NotifyKind = "cap" | "transient" | "giveup" | "blocked" | "stopped";
+export type NotifyKind = "cap" | "transient" | "giveup" | "blocked" | "stopped" | "no-model";
 export type NotifyFn = (session: string, retryAt: string, kind: NotifyKind) => Promise<void>;
 export function noticeText(kind: NotifyKind, when: string, maxRetries: number): string {
   switch (kind) {
@@ -1063,6 +1063,7 @@ export function noticeText(kind: NotifyKind, when: string, maxRetries: number): 
     case "stopped":   return `🛑 stopped by operator — the queued work for this session was dropped.`;
     case "cap":       return `⏳ hit the usage cap — your message is queued, retrying ~${when}.`;
     case "transient": return `⏳ a run failed transiently (e.g. server overload) — your message is queued, retrying ~${when}. This is NOT a usage cap.`;
+    case "no-model":  return `⏳ the run did not start: the router named no model — your message is queued, retrying ~${when}. See run.log in the session dir.`;
     default:          return ((_: never) => { throw new Error(`unhandled notify kind: ${String(_)}`); })(kind);
   }
 }
@@ -1370,7 +1371,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       await writeMeta(root, session, { ...m, fail_count: fails });
       if (!noticed.has(session)) {
         noticed.add(session);
-        await safeNotify(session, m.retry_at ?? "", res.capped ? "cap" : "transient");
+        await safeNotify(session, m.retry_at ?? "", res.capped ? "cap" : res.tail === NO_MODEL ? "no-model" : "transient");
       }
     }
   };

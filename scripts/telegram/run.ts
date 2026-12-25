@@ -17,7 +17,7 @@ import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
 export type PermissionMode = "bypassPermissions" | "dontAsk";
 const ROUTE_KIND = "telegram-run";
 const ROUTE_TIMEOUT_MS = 20_000;
-const NO_MODEL = `telegram: route.mjs gave no model for kind ${ROUTE_KIND}, so no session started; fix the router, or set TELEGRAM_CLAUDE_MODEL`;
+export const NO_MODEL = `telegram: route.mjs gave no model for kind ${ROUTE_KIND}, so no session started; fix the router, or set TELEGRAM_CLAUDE_MODEL`;
 export type Route = { model: string; effort_sent?: string | null; route_id?: string };
 const callerModel = (modelOverride?: string): string | undefined => modelOverride ?? (process.env.TELEGRAM_CLAUDE_MODEL?.trim() || undefined);
 export type BridgeRun = { spawn: BridgeSpawn; cwd: string; seams?: EnvelopeSeams };
@@ -411,7 +411,7 @@ export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane
   const { cmd } = buildRunArgs(prompt, permissionMode, model, settings, mcpConfig, bridge);
   const effort = route?.model === model ? cliEffort(route.effort_sent) : laneEffort(model, registry);
   const env = sessionEnv(effort ? { CLAUDE_CODE_EFFORT_LEVEL: effort, ...(extraEnv ?? {}) } : extraEnv);
-  return { cmd, env, routeId: route?.route_id, effort: cliEffort(extraEnv?.CLAUDE_CODE_EFFORT_LEVEL) ?? effort };
+  return { cmd, env, routeId: route?.model === model ? route.route_id : undefined, effort: cliEffort(extraEnv?.CLAUDE_CODE_EFFORT_LEVEL) ?? effort };
 }
 
 export function withSessionId(cmd: string[], sid: string): string[] {

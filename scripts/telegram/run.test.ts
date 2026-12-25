@@ -175,7 +175,9 @@ test("the real row answers what the bridge ran before the row: Opus at medium, a
     const r = askRoute();
     expect([r?.model, r?.effort_sent]).toEqual([ROUTED_MODEL, "medium"]);
     expect(r?.route_id).toMatch(/^[0-9a-f]{12}$/);
-    expect(modelOf(spawnSpec("p", undefined, undefined, "haiku"))).toBe(ROUTING_TABLE.alias.haiku);
+    const named = spawnSpec("p", undefined, undefined, "haiku");
+    expect(modelOf(named)).toBe(ROUTING_TABLE.alias.haiku);
+    expect(named.routeId).toBeUndefined();
     const rows = readFileSync(process.env.HIMMEL_ROUTE_LEDGER as string, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(rows.map((l) => l.rule)).toEqual(["O8", "O8"]);
   } finally { put(saved); }
