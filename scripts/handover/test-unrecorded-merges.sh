@@ -85,6 +85,9 @@ has "$(tail -n 1 "$T/listed")" "merged:>=2025-12-01T09:00:00Z" "the list starts 
 fresh; record 1 "$A"; record 2 "$B"; echo 'cursor 2026-01-02T00:30:00Z' >"$CP_STATE_DIR/unrecorded-merges.state"; run --last 1
 grep -qxF 'cursor 2026-01-02T00:30:00Z' "$CP_STATE_DIR/unrecorded-merges.state" || { FAIL=1; echo "FAIL: a --last inside the overlap moved the cursor" >&2; }
 
+fresh; echo 'cursor broken' >"$CP_STATE_DIR/unrecorded-merges.state"; run --last 2
+want 2 "a broken cursor with --last"; sends 0 "a broken cursor sends nothing"
+
 fresh; run --last 251
 want 2 "--last over the search limit"; has "$out" "at most 250" "--last over the search limit"
 

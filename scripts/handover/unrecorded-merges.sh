@@ -41,17 +41,17 @@ read -r nwo base <<<"$meta"
 [ -n "$nwo" ] && [ -n "$base" ] || not_checked "cannot read the repository"
 
 scan() {
-cursor="" reported=""
+cursor="" reported="" since=""
 if [ -e "$STATE" ]; then
     state=$(cat "$STATE") || not_checked "cannot read $STATE"
     cursor=$(sed -n 's/^cursor //p' <<<"$state")
     reported=$(grep '^reported ' <<<"$state")
 fi
 started=$(jq -rn 'now | todate') || not_checked "jq failed"
+[ -z "$cursor" ] || since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
 
 search="sort:updated-desc" limit=200
 if [ -z "$last" ] && [ -n "$cursor" ]; then
-    since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
     search="merged:>=$since $search"
 else
     last=${last:-50}
@@ -127,7 +127,6 @@ if [ "$dry" -eq 0 ]; then
     short=0
     if [ -n "$last" ] && [ -n "$cursor" ]; then
         read -r _ _ oldest _ <<<"$rows"
-        since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
         [ "$(grep -c . <<<"$rows")" -lt "$last" ] || [[ ! $oldest > $since ]] || short=1
     fi
     [ "$unchecked" -gt 0 ] || [ "$short" -eq 1 ] || cursor=$started
