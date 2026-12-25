@@ -209,7 +209,7 @@ FL_P1_BUDGET=600
 FL_P2_BUDGET=180
 FL_P3_BUDGET=180
 FL_KILL_GRACE=30
-FL_SETUP=180
+FL_SETUP=600
 FL_DEADLINE=2880
 case "${SUITE_LOCK_WAIT:-}" in
     ''|*[!0-9]*) ;;
@@ -2118,23 +2118,31 @@ fast_local_class() {
     dir="$work/fl.class"
     mkdir -m 700 "$dir" || return 2
     (
-        trap 'rm -rf "$dir"' EXIT
+        why='extracting the merge base selector'
+        trap '[ "$?" -eq 0 ] || printf "FAST-LOCAL UNAVAILABLE (classifier: %s)\n" "$why" >&2; rm -rf "$dir"' EXIT
+        over() { [ "$1" -ne 124 ] || why="$why: over the time limit of ${FL_SETUP}s at merge base $mb"; exit 2; }
         git archive "$mb" -- scripts/ci/impacted-selection.sh scripts/handover/suite-coverage.sh scripts/ci/run-shell-tests.sh scripts/lib/timeout-bin.sh | tar -x -C "$dir" || exit 2
+        why='looking for GNU timeout'
         [ -r "$dir/scripts/lib/timeout-bin.sh" ] && . "$dir/scripts/lib/timeout-bin.sh" || exit 2
         [ -n "${_TIMEOUT_BIN:-}" ] || { echo "FAST-LOCAL UNAVAILABLE (bounded classifier needs GNU timeout)" >&2; exit 2; }
-        env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || exit 2
+        why='suite selection, impacted-selection.sh'
+        env -u IMPSEL_BASE_TOOLS -u SUITE_TIER_MODE IMPSEL_DEFAULT_REF="$fl_default_ref" TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/ci/impacted-selection.sh" "$mb" "$head_sha" > "$dir/selection" || over $?
+        why='reading the selection'
         sed -n 's/^mode //p' "$dir/selection" > "$work/fl.mode"
         sed -n 's/^reason //p' "$dir/selection" > "$work/fl.reason"
         case "$(cat "$work/fl.mode")" in
             impacted) sed -n 's/^suite //p' "$dir/selection" > "$dir/selected" ;;
             full)
+                why='extracting the merge base tree'
                 mkdir "$dir/tree" || exit 2
                 git archive "$mb" | tar -x -C "$dir/tree" || exit 2
-                (cd "$dir/tree" && env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_IMPACTED_FROM_BASE -u SUITE_MANIFEST -u SUITE_REPORT_PR TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/tree/scripts/ci/run-shell-tests.sh" --list .) > "$dir/list" || exit 2
+                why='listing the full plan, run-shell-tests.sh --list'
+                (cd "$dir/tree" && env -u SUITE_TIER_MODE -u SUITE_CHANGED_SINCE -u SUITE_IMPACTED_FROM_BASE -u SUITE_MANIFEST -u SUITE_REPORT_PR TMPDIR="$dir" "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/tree/scripts/ci/run-shell-tests.sh" --list .) > "$dir/list" || over $?
                 sed -n 's/^\[RUN \] //p' "$dir/list" > "$dir/selected"
                 ;;
-            *) exit 2 ;;
+            *) why='the selector named no mode'; exit 2 ;;
         esac
+        why='filtering the candidate suites'
         git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
         git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
@@ -2161,7 +2169,9 @@ fast_local_class() {
             case "${s##*/}" in test-*.sh) [ -n "$s" ] && args+=("$s") ;; esac
         done < "$dir/candidates"
         [ "${#args[@]}" -gt 0 ] || exit 0
-        "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/handover/suite-coverage.sh" --runner "$dir/scripts/ci/run-shell-tests.sh" --root "$dir" "${args[@]}" > "$dir/coverage" || exit 2
+        why='suite coverage, suite-coverage.sh'
+        "$_TIMEOUT_BIN" "$FL_SETUP" bash "$dir/scripts/handover/suite-coverage.sh" --runner "$dir/scripts/ci/run-shell-tests.sh" --root "$dir" "${args[@]}" > "$dir/coverage" || over $?
+        why='writing the fast-local list'
         sed -nE 's/^(.+): runs in PR CI \(cap [0-9]+s\)$/\1/p' "$dir/coverage" | LC_ALL=C sort -u > "$out"
     ) || rc=$?
     [ "$rc" -eq 0 ] || { : > "$out"; return 2; }
@@ -2966,6 +2976,7 @@ fl_interrupt_snapshot() {
 
 fl_interrupt() {
     trap '' INT TERM HUP
+    printf 'FAST-LOCAL NOT PASSED (interrupted) at step: %s\n' "${fl_step:-starting}" >&2
     if [ -n "$fl_child" ]; then
         local child identity i running start=$SECONDS deadline force_at marker_tmp
         local -a children=() identities=() parents=() sent=()
@@ -3018,15 +3029,20 @@ fl_fast_local() {
     local rc=0 s existing_run final_file="$work/fl.final" todo="$work/fl.todo"
     fl_start="$fl_invocation_start"
     fl_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    fl_step='resolving the home folder'
     fl_real_home=$(cd "$HOME" && pwd -P) || return 2
+    fl_step='checking for a clean tree at the head'
     fl_tree_clean || return 2
     fl_default_ref=refs/remotes/origin/main
+    fl_step='checking the merge base'
     if ! fl_trusted_base "$mb"; then
         printf 'FAST-LOCAL UNAVAILABLE (untrusted-base-ref: git fetch origin, or base the range on origin/%s)\n' "${fl_default_ref#refs/remotes/origin/}" >&2
         return 2
     fi
+    fl_step='choosing the fast suites'
     fast_local_class "$fl_class" || return 2
     if [ "$fl_selection_mode" = full ]; then printf 'FAST-LOCAL SELECTION FULL (%s)\n' "$fl_selection_reason"; fi
+    fl_step='preparing the record and run folders'
     fl_blob=$(git hash-object --no-filters "$fl_class") || return 2
     fl_record_location || return 2
     if [ -L "$fl_dir" ] || [ -L "$fl_rec" ] || [ -L "$fl_run_root" ] || { [ -e "$fl_dir" ] && [ ! -d "$fl_dir" ]; }; then return 2; fi
@@ -3049,10 +3065,12 @@ fl_fast_local() {
     fl_run_tmp="$fl_head_tmp/$fl_run_id"
     fl_tmp="$fl_run_tmp/tmp"
     fl_base_wt="$fl_run_tmp/base"
+    fl_step='loading the helper scripts'
     . "$is_dir/../lib/suite-semaphore.sh" || return 2
     . "$is_dir/../lib/worktree-prune-scoped.sh" || return 2
     . "$is_dir/../ci/suite-ledger.sh" || return 2
     fl_resolve_rank
+    fl_step='waiting for the fast-local lock'
     fl_mutex_acquire || rc=$?
     fl_lock_acquire_rc="$rc"
     if [ "$rc" -ne 0 ]; then
@@ -3065,6 +3083,7 @@ fl_fast_local() {
         return 2
     fi
     fl_lock_hold_start=$SECONDS
+    fl_step='looking for survivors of an interrupted run'
     if ! fl_interrupted_guard; then
         fl_status=invalid; fl_reason='interrupted-survivors'; fl_lock_outcome=survivors
         fl_unrun_rows "$todo" "$fl_reason" > "$fl_row_file" || { fl_mutex_release; fl_lock_telemetry; return 2; }
@@ -3076,6 +3095,7 @@ fl_fast_local() {
     fi
     trap fl_cleanup EXIT
     trap fl_interrupt INT TERM HUP
+    fl_step='checking the tree again under the lock'
     fl_prune
     if ! fl_tree_clean; then
         fl_record_written=1
@@ -3085,6 +3105,7 @@ fl_fast_local() {
         trap - EXIT
         return 2
     fi
+    fl_step='reading the earlier record'
     if fl_record_read; then
         existing_run=$(fl_header "$work/fl.record" run_id) || return 2
         awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
@@ -3105,6 +3126,7 @@ fl_fast_local() {
         cp "$final_file" "$fl_row_file" || return 2
         fl_unrun_rows "$todo" pending >> "$fl_row_file" || return 2
     fi
+    fl_step='preparing the temp folder'
     for fl_stale in "$fl_head_tmp"/*; do
         [ -e "$fl_stale" ] && [ "$fl_stale" != "$fl_run_tmp" ] || continue
         fl_stale_base="$fl_stale"
@@ -3118,6 +3140,7 @@ fl_fast_local() {
     mkdir -p "$fl_tmp" || return 2
     fl_remove_base
     if [ -s "$todo" ]; then
+        fl_step='P1, the suites in parallel'
         fl_run_phase P1 "$todo" "$fl_njobs" "$FL_P1_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
         fl_mark "$fl_phase_status" "$fl_phase_reason"
         rc="$fl_phase_rc"
@@ -3125,6 +3148,7 @@ fl_fast_local() {
         if [ "$fl_status" != invalid ]; then
             awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P1/rows" > "$work/fl.p2"
             if [ -s "$work/fl.p2" ]; then
+                fl_step='P2, the red suites one by one'
                 fl_run_phase P2 "$work/fl.p2" 1 "$FL_P2_BUDGET" "$top" "$top/scripts/ci/run-shell-tests.sh" || return 2
                 fl_mark "$fl_phase_status" "$fl_phase_reason"
                 [ "$fl_phase_rc" -eq 0 ] || rc="$fl_phase_rc"
@@ -3142,8 +3166,10 @@ fl_fast_local() {
                     done < <(awk -F '\t' '$2=="fail"{print $1}' "$fl_run_dir/P2/rows")
                     if [ -s "$work/fl.p3" ]; then
                         local refusal
+                        fl_step='preparing the merge base worktree for P3'
                         refusal=$(fl_base_refusal)
                         if [ -z "$refusal" ] && git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
+                            fl_step='P3, the red suites on the merge base'
                             fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
                             fl_p3_rows > "$work/fl.p3.rows"
                             fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
@@ -3157,9 +3183,11 @@ fl_fast_local() {
             fi
         fi
     fi
+    fl_step='writing the record'
     if ! fl_tree_clean; then fl_status=invalid; fl_reason="$fl_dirty_reason"; rc=2; fi
     fl_write_record || return 2
     fl_summary "$fl_rec"
+    fl_step='reading the results, the rows and summary above say why'
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
     fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
     fl_cleanup
@@ -3254,8 +3282,11 @@ if [ "$fast_local_gate_mode" -eq 1 ]; then
     exit "$fl_gate_rc"
 fi
 if [ "$fast_local_mode" -eq 1 ]; then
-    fl_fast_local
-    exit $?
+    fl_step=starting
+    fl_rc=0
+    fl_fast_local || fl_rc=$?
+    [ "$fl_rc" -eq 0 ] || printf 'FAST-LOCAL NOT PASSED (exit %s) at step: %s\n' "$fl_rc" "$fl_step" >&2
+    exit "$fl_rc"
 fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     fl_default_ref=refs/remotes/origin/main
