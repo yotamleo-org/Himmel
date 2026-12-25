@@ -124,7 +124,11 @@ for _d in $PATH; do
     PATH_NOCLAUDE="${PATH_NOCLAUDE:+$PATH_NOCLAUDE:}$_d"
 done
 IFS=$_oldifs
-PATH_NOCLAUDE="$GRAPHIFY_BIN_DIR_PATH:$PATH_NOCLAUDE"
+NODE_BIN_DIR="$TMP_ROOT/node-bin"
+mkdir -p "$NODE_BIN_DIR"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" > "$NODE_BIN_DIR/node"
+chmod +x "$NODE_BIN_DIR/node"
+PATH_NOCLAUDE="$GRAPHIFY_BIN_DIR_PATH:$NODE_BIN_DIR:$PATH_NOCLAUDE"
 
 export HOME="$TMP_ROOT/home"
 unset HIMMEL_CONFIG_DIR
