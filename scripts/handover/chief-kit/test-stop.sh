@@ -329,27 +329,39 @@ check "the record keeps more than the last line" grep -q "^#error$(printf '\t')i
 run status
 refute "status does not list the error line as a thread" grep -qF '#error' "$T/out"
 
-echo "-- two stops share one file"
+echo "-- two stops of one PR, an entry each"
 fresh
 run pr 7 "wrong head"
 T3_THREAD_ID=id-other run pr 7 "bad tests"
+check "both entries are there" test "$(grep -c '^setter=' "$CP/off.pr-7")" = 2
 run off pr 7
-expect_rc "the first setter needs a reason when another stop holds the file" 1
-check "the shared file stays" test -e "$CP/off.pr-7"
-said "it names the other setter" "off.pr-7 was also stopped by id-other"
-: > "$STUB_LOG"
-run off pr 7 "both fixed"
-expect_rc "with a reason it lifts" 0
-check "the other setter is told" grep -qx id-other "$STUB_LOG"
+expect_rc "the first setter lifts its own without a reason" 0
+check "merges stay stopped" held merge pr-7
+said "it names the stop that is left" "still stopped by id-other"
+run status
+refute "the lifted entry is not listed as in force" grep -qF "set by id-me" "$T/out"
+T3_THREAD_ID=id-other run off pr 7
+expect_rc "the second setter lifts the last" 0
+check "now it is open" test ! -e "$CP/off.pr-7"
 
-echo "-- one setter, two different stops on one file"
+echo "-- two stops set at the same moment"
+fresh
+bash "$STOP" pr 7 "one" >"$T/out" 2>&1 & one=$!
+T3_THREAD_ID=id-other bash "$STOP" pr 7 "two" >"$T/out2" 2>&1 & two=$!
+wait "$one"; wait "$two"
+check "both entries are there" test "$(grep -c '^setter=' "$CP/off.pr-7")" = 2
+check "one of each" test "$(grep '^setter=' "$CP/off.pr-7" | sort | tr '\n' ' ')" = "setter=id-me setter=id-other "
+
+echo "-- one setter, a PR stop and a ticket stop"
 fresh
 run pr 7 "wrong head"
 run ticket DEMO-1 "scope wrong"
 run off pr 7
-expect_rc "a second stop of another scope needs a reason" 1
-check "that file stays" test -e "$CP/off.pr-7"
-said "it names the other scope" "off.pr-7 was also stopped for ticket DEMO-1"
+expect_rc "the PR stop lifts" 0
+check "the ticket stop still holds the PR" held merge pr-7
+run off ticket DEMO-1
+expect_rc "the ticket lift opens it" 0
+check "both PRs open" test ! -e "$CP/off.pr-7" -a ! -e "$CP/off.pr-8"
 
 echo "-- a stop touched by hand"
 fresh
