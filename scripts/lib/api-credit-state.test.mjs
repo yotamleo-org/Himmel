@@ -1797,3 +1797,15 @@ test('expiry: an unreadable credit file says unknown, never nothing', () => {
   assert.deepEqual(f.text(), ['api-credit A: unknown (no grant reading)',
     'api-credit B: unknown (unreadable grant reading: invalid-money)']);
 });
+
+test('expiry: a path that cannot be looked at is unknown, not a missing file', () => {
+  for (const key of ['HIMMEL_API_CREDIT_CONFIG', 'HIMMEL_API_CREDIT_SNAPSHOT', 'ledger_path']) {
+    const f = expiring();
+    const blocked = join(f.paths.config, 'below-a-file');
+    const env = { ...f.env };
+    delete env.HIMMEL_API_ACCOUNT;
+    if (key === 'ledger_path') { f.config.ledger_path = blocked; f.save(); } else env[key] = blocked;
+    const r = spawnSync(process.execPath, [SUT, 'expiry', '--text'], { env, encoding: 'utf8' });
+    assert.equal(r.stdout.trim(), 'api-credit: unknown (unreadable-state)', key);
+  }
+});

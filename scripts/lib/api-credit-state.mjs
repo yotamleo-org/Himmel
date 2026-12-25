@@ -776,17 +776,23 @@ function expiryRow(c, s, a, account, now) {
     ...(age > ROUTE_MAX_AGE ? { reading_age_days: Math.floor(age / DAY) } : {}),
   };
 }
+function readIfPresent(path, absent) {
+  try { lstatSync(path); } catch (e) {
+    if (e.code === 'ENOENT') return absent;
+    refuse('unreadable-state');
+  }
+  return read(path);
+}
 export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 1000)) {
   try {
     const path = configPathFor(env);
-    if (!existsSync(path)) return { verdict: 'PROCEED', accounts: [] };
-    const config = read(path);
+    const config = readIfPresent(path, null);
+    if (config === null) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
-    const ledger = existsSync(config.ledger_path) ? read(config.ledger_path) : { version: 1, accounts: {} };
+    const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
     ledgerCheck(ledger);
-    const snapPath = env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json');
-    const snapshot = existsSync(snapPath) ? read(snapPath) : { version: 1, accounts: {} };
-    if (!object(snapshot) || !object(snapshot.accounts)) refuse('invalid-snapshot');
+    const snapshot = readIfPresent(env.HIMMEL_API_CREDIT_SNAPSHOT || join(stateRoot(), 'snapshot.json'), { version: 1, accounts: {} });
+    if (!object(snapshot) || snapshot.version !== 1 || !object(snapshot.accounts)) refuse('invalid-snapshot');
     return { verdict: 'PROCEED', accounts: Object.keys(config.accounts).sort().map((account) =>
       expiryRow(config.accounts[account], snapshot.accounts[account], ledger.accounts[account], account, now)) };
   } catch (e) {

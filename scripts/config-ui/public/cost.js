@@ -144,7 +144,7 @@ export function renderCost(model, view = {}) {
     : "";
   const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
   const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
-  return renderCostPhases(model, view) + renderCredit(model?.credit) + routes +(model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+  return renderCostPhases(model, view) + renderCredit(model?.credit) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
 }
 
 function gapNote(model) {
