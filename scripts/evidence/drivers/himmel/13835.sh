@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# evidence: Setup's list of keys to ask for holds neither the Perplexity nor the xAI key, both names stay known to the import, and a saved install answer that names them still loads.
+# verify: fix
+# mutate: scripts/himmelctl/bin.js::...SECRETS_MANIFEST.stationSecrets
+# not-shown: a real keyring import and the terminal walk; the suites test-himmel-secrets.sh and test-wizard-secrets-step.sh run those (https://github.com/yotamleo-org/Himmel)
+set -uo pipefail
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+repo="$PWD"
+w="$(mktemp -d "${TMPDIR:?}/ev-13835.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/home" "$w/cache" "$w/proj" || fail "no scratch folders"
+git init -q "$w/proj" || fail "no scratch repository"
+
+echo "1. the keys setup asks for"
+asked="$(node -p "require('$repo/scripts/himmelctl/lib/secrets-manifest.json').secrets.map((e) => e.name).join('\n')")" || fail "the list cannot be read"
+printf '%s\n' "$asked"
+grep -Fxq GEMINI_API_KEY <<<"$asked" || fail "control: the list lacks a key that setup does ask for"
+grep -Eq '^(PERPLEXITY|XAI)_API_KEY$' <<<"$asked" && fail "setup still asks for one of the two keys"
+
+echo "2. the names the import knows"
+known="$(HOME="$w/home" HIMMEL_SECRETS_KEYRING=off bash "$repo/scripts/lib/himmel-secrets" names --class secret)" || fail "the names cannot be listed"
+for k in PERPLEXITY_API_KEY XAI_API_KEY; do
+    grep -Fxq "$k" <<<"$known" || fail "the import no longer knows $k"
+    echo "$k"
+done
+
+load() {
+    printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","secrets":{%s}}\n' "$1" > "$w/saved.json"
+    out="$(cd "$w/proj" && env -u CLAUDECODE HOME="$w/home" USERPROFILE="$w/home" HIMMELCTL_CACHE_DIR="$w/cache" \
+        HIMMEL_LUNA_CONFIG_PATH="$w/cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$repo" \
+        node "$repo/scripts/himmelctl/bin.js" install --dry-run --from-profile "$w/saved.json" 2>&1 </dev/null)"
+    rc=$?
+    printf '%s\n' "$out" | tail -n 3
+    echo "exit $rc"
+}
+
+echo "3. a saved answer that names both keys"
+load '"PERPLEXITY_API_KEY":"card","XAI_API_KEY":"card"'
+[ "$rc" -eq 0 ] || fail "a saved answer with both names is refused"
+
+echo "4. a saved answer that names an unknown key"
+load '"NO_SUCH_KEY":"card"'
+[ "$rc" -ne 0 ] || fail "control: an unknown name is accepted"
+case "$out" in *"unknown secret 'NO_SUCH_KEY'"*) ;; *) fail "control: the refusal does not name the unknown key" ;; esac
+
+echo "EVIDENCE-CLAIM holds"

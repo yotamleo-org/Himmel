@@ -125,11 +125,28 @@ printf '%s' "$out" | grep -qF "secrets" || fail "loadProfile: refusal does not n
 echo "ok: loadProfile refuses anything but a status under secrets"
 manifest="$repo_root/scripts/himmelctl/lib/secrets-manifest.json"
 grep -qE '\.exe' "$manifest" && fail "manifest: a row still names an .exe"
-for k in GEMINI_API_KEY PERPLEXITY_API_KEY XAI_API_KEY; do
-  jq -e --arg k "$k" '.secrets[] | select(.name == $k and .collect == "card")' "$manifest" >/dev/null \
-    || fail "manifest: no card row for $k"
-  grep -qE "^  $k: \{ kind: 'process-env' \}," "$repo_root/scripts/himmelctl/lib/config-feed.js" \
-    || fail "config-feed: no presence source for $k"
+jq -e '.secrets[] | select(.name == "GEMINI_API_KEY" and .collect == "card")' "$manifest" >/dev/null \
+  || fail "manifest: no card row for GEMINI_API_KEY"
+grep -qE "^  GEMINI_API_KEY: \{ kind: 'process-env' \}," "$repo_root/scripts/himmelctl/lib/config-feed.js" \
+  || fail "config-feed: no presence source for GEMINI_API_KEY"
+echo "ok: manifest — card row present, no Windows wording"
+
+run_case unasked '[["walk through secrets", "run"],["Proceed\\?", "n"]]'
+[ "$rc" -eq 0 ] || fail "unasked: wizard exited $rc, want 0"
+grep -qF GEMINI_API_KEY "$c/transcript" || fail "unasked: control — the walk did not reach the cards"
+for k in PERPLEXITY_API_KEY XAI_API_KEY; do
+  grep -qF "$k" "$c/transcript" && fail "unasked: setup still names $k"
+  [ "$(answers ".secrets.$k")" = "null" ] || fail "unasked: the answers file records $k"
+  jq -e --arg k "$k" '.stationSecrets[] | select(.name == $k)' "$manifest" >/dev/null || fail "manifest: $k is no longer a known name"
 done
-echo "ok: manifest — plan 3.4 card rows present, no Windows wording"
+echo "ok: setup does not ask for the Perplexity and xAI keys, both names stay known"
+
+load_saved() {
+  jq "$1" "$t/j4/cache/install-profile.json" > "$t/saved-profile.json"
+  out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
+}
+load_saved '.secrets += {"PERPLEXITY_API_KEY": "card", "XAI_API_KEY": "card"}' || fail "loadProfile: a saved answer with both old names was refused: $out"
+load_saved '.secrets += {"NO_SUCH_KEY": "card"}' && fail "loadProfile: an unknown name was accepted"
+grep -qF "unknown secret 'NO_SUCH_KEY'" <<<"$out" || fail "loadProfile: the refusal does not name the unknown key"
+echo "ok: a saved answer with both old names loads, an unknown name is refused"
 echo "ALL PASS"

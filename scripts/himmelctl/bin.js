@@ -1859,7 +1859,7 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
     }
     for (const k of Object.keys(obj.secrets)) {
-      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
+      if (![...SECRETS_MANIFEST.secrets, ...SECRETS_MANIFEST.stationSecrets].some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
         profileError(p, `field 'secrets' names an unknown secret '${k}'`);
       }
       if (SECRET_STATUSES.indexOf(obj.secrets[k]) === -1) {
