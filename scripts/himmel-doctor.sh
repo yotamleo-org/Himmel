@@ -4802,7 +4802,7 @@ check_c81_hook_layers() {
         [ -r "$2" ] || return 0
         jq -r --arg layer "$1" '(.hooks // {}) | to_entries[] | .key as $ev | (.value // [])[]? | (.hooks // [])[]? | (.command // "")
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
-            | (if contains("--himmel-skip") then "skip:" + $layer else $layer end) as $l
+            | (if test("^bash \"[^\"]*translate-tool-call[.]sh\" --himmel-skip ") then "skip:" + $layer else $layer end) as $l
             | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$l, $ev, .] | @tsv' "$2" 2>/dev/null
     }
     local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
