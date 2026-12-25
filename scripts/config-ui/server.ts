@@ -1,10 +1,6 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-// P4 adds the two-step writes (spec A12-A14b): POST /api/preview runs an
-// action's dry-run and binds a single-use preview id; POST /api/run runs only
-// that bound argv under the machine-wide write lock, re-probes the row and
-// appends one audit line.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
