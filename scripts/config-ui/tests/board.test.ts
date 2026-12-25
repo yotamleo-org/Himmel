@@ -190,9 +190,11 @@ test("13824: a round answer of 1.2 MB is read, and a finding or unsigned spec is
   const big = join(s.d, "round.mjs");
   writeFileSync(big, `process.stdout.write(JSON.stringify({ cap: 3, classes: ["security"], keys: ${JSON.stringify({ [`${KP}-1`]: finding, [`${KP}-2`]: finding })}, pad: "x".repeat(1_200_000) }));\n`);
   const real = childProcess.execFileSync as (...x: unknown[]) => unknown;
-  mock.module("node:child_process", () => ({ ...childProcess, execFileSync: (file: string, args: string[], o: unknown) => real(file, args[0]?.endsWith("chief-route.ts") ? [big] : args, o) }));
+  let stubbed = true;
+  mock.module("node:child_process", () => ({ ...childProcess, execFileSync: (file: string, args: string[], o: unknown) => real(file, stubbed && args[0]?.endsWith("chief-route.ts") ? [big] : args, o) }));
   const fresh = await import("../board?big-round");
   const o = fresh.readOwed(env);
+  stubbed = false;
   if (o.state !== "ok") throw new Error(o.reason);
   expect(o.unread).not.toContain("round ledger");
   expect(o.items.filter((i) => i.source === "unsigned spec" || i.source === "operator-critical finding").map((i) => [i.source, i.key]))
