@@ -356,12 +356,13 @@ set -e
 [ "$rc" -eq 1 ] || fail "caseI: install must propagate adopt.sh's non-zero rc unchanged (got rc=$rc): $out"
 [ -x "$binI/himmelctl" ] || fail "caseI: PATH shim must be applied even though adopt.sh failed: $out"
 [ -f "$binI/himmelctl.js" ] || fail "caseI: launcher loader must be written even though adopt.sh failed"
-grepq "$out" 'himmelctl ensure' || fail "caseI: failure message must tell the adopter himmelctl ensure is on PATH to resume: $out"
+grepq "$out" 'himmelctl install' || fail "caseI: failure message must tell the adopter to run himmelctl install again: $out"
+[ ! -e "$work/caseI-cache/install-profile.json" ] || fail "caseI: a failed install must not be recorded as installed"
 SHIM_CALL_LOG="$(winpath "$work/caseI-shim-calls.log")" \
   PATH="$(winpath "$binI"):$PATH" "$binI/himmelctl" status
 [ "$(cat "$work/caseI-shim-calls.log")" = 'install:status' ] \
   || fail "caseI: shim written after a failed adopt.sh must still target this checkout"
-echo "ok: caseI failed adopt.sh still applies the PATH shim and points the adopter at himmelctl ensure"
+echo "ok: caseI failed adopt.sh still applies the PATH shim and records no install"
 
 fixtureJ="$work/caseJ-checkout"; binJ="$work/caseJ-bin"; mkdir -p "$binJ"
 build_update_fixture "$fixtureJ"

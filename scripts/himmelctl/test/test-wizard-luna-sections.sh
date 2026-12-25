@@ -2664,4 +2664,52 @@ set -e
   && fail "case2436d: interactive install --dry-run must NOT write the profile cache -- shouldPrompt ignores dryRun, so the same guard must cover this branch too (found $cache2436d_posix/install-profile.json)"
 echo "ok: case2436d an interactive install --dry-run leaves the profile cache absent (RETASK widening)"
 
+glmPV9="$work/glm-pv9"; mkdir -p "$glmPV9"
+vaultPV9="$(winpath "$work/personal-vault-pv9")"; mkdir -p "$work/personal-vault-pv9"
+printf '%s' '[["do you keep a personal/medical vault", "yes"],["personal/medical vault path", "'"$vaultPV9"'"],["\\.salus marker", "no"]]' > "$work/rules-pv9.json"
+set +e
+PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV9")" HIMMELCTL_INTERACTIVE=1 \
+  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
+  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv9")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/config-pv9.json")" \
+  python3 "$repo_root/scripts/himmelctl/test/pty-drive.py" "$work/transcript-pv9" "$work/rules-pv9.json" -- "$node_bin" "$wizard" install --dry-run >/dev/null 2>&1; rcPV9=$?
+set -e
+[ "$rcPV9" -eq 0 ] || fail "PV9: interactive vault=none --dry-run should succeed (got rc=$rcPV9): $(cat "$work/transcript-pv9")"
+grepq "$(cat "$work/transcript-pv9")" -F "DRY: phi-roots -> append $vaultPV9" \
+  || fail "PV9: an install without our vault must still ask for the private folder and plan its phi-roots entry: $(cat "$work/transcript-pv9")"
+echo "ok: PV9 an install without our vault is asked about the private folder"
+
+glmPV10="$work/glm-pv10"; mkdir -p "$glmPV10"
+configPV10="$(winpath "$work/config-pv10.json")"
+"$node_bin" -e "
+process.env.HIMMEL_LUNA_CONFIG_PATH = '$configPV10';
+const lc = require('$luna_config_lib_w');
+const d = lc.defaultConfig();
+d.luna.phi.declared = true;
+lc.save(d);
+"
+profilePV10="$work/profilePV10.json"
+cat > "$profilePV10" <<JSON
+{
+  "schemaVersion": 2, "profile": "custom", "devOverlay": false, "tier": "standard", "scope": "user",
+  "vault": { "mode": "none", "path": "" },
+  "handover": { "mode": "inline", "path": "" },
+  "pluginSet": "lean", "lanes": [], "lanesMeaningful": true, "alwaysOn": false,
+  "luna": { "phiVaultPath": "$vaultPV9", "createSalusMarker": false }
+}
+JSON
+set +e
+outPV10=$(PATH="$pathPV1" HOME="$homePV1" USERPROFILE="$(winpath "$homePV1")" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV10")" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" \
+  HIMMEL_LUNA_CONFIG_PATH="$configPV10" \
+  HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv10")" \
+  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv10")" \
+  "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV10")" </dev/null 2>&1); rcPV10=$?
+set -e
+[ "$rcPV10" -eq 0 ] || fail "PV10: replaying a vault=none profile with a private folder should succeed (got rc=$rcPV10): $outPV10"
+grepq "$(cat "$glmPV10/phi-roots" 2>/dev/null)" -F "$vaultPV9" \
+  || fail "PV10: the private folder must reach phi-roots without our vault: $outPV10"
+jq -e '.luna.phi.declared == true' "$configPV10" >/dev/null \
+  || fail "PV10: an earlier PHI declaration must stay untouched"
+echo "ok: PV10 a vault=none profile writes its private folder and leaves the PHI declaration alone"
+
 echo "PASS"
