@@ -885,6 +885,12 @@ rgj F9-fixed-finding-no-codex-row-at-carried-head-holds 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_amend "$FX_R")" "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","set":{"verdict":"agreed"}}' "$FX_R")" "$(fx_jg)"
 rgj F10-fixed-finding-reopened-by-later-amend-holds 1
 has "$TMP/out-F10-fixed-finding-reopened-by-later-amend-holds" '^HOLD: codex has open finding.*codex-1' "F10 HOLD names the reopened finding"
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_jg)"
+rgj P4a-control-own-branch-judge-go-carries 0
+GH_STUB_BRANCH=feat/other rgj P4-other-branch-judge-go-does-not-carry 1
+GH_STUB_BRANCH_RC=1 rgj P4c-unreadable-branch-does-not-carry 1
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")"
+rgj P4b-no-judge-go-does-not-carry 1
 mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
 mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }
 fx_commit checkout -qb mf-main
@@ -937,6 +943,16 @@ mf_rows "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"c
 rgj MF4-finding-row-at-tip-is-not-inherited 1
 led "$(av "$MF_R" claude ok)"
 rgj MF5-unreviewed-head-holds 1
+mf_stale=$(av "$MF_T" claude ok '' "trivial-descendant of reviewed head $MF_S")
+mf_other=$(printf '{"kind":"judge-go","branch":"feat/other","head":"%s","status":"ok","source":"judge:WQ-j9264-2/judge-ro"}' "$MF_T")
+mf_rows "$mf_stale" "$mf_other"
+rgj MF15-stale-carry-row-and-other-branch-go-use-the-proved-head 0
+mf_rows "$mf_stale"
+rgj MF15b-stale-carry-row-without-a-go-uses-the-proved-head 0
+led "$(av "$MF_R" claude ok)" "$mf_stale" "$mf_other"
+rgj MF15c-proved-head-without-a-codex-review-holds 1
+mf_rows "$mf_stale" "$mf_other" "$(av "$MF_S" codex ok)" "$(av "$MF_S" claude ok)" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","verdict":"agreed"}' "$MF_S")"
+rgj MF15d-open-finding-at-the-stale-head-does-not-decide 0
 mf_rows
 GH_STUB_HEAD=$MF_X rgj MF6-merge-plus-own-commit-holds 1
 if mf_rev "$MF_E^2" >/dev/null; then pass=$((pass+1)); echo "ok   MF7a the evil fixture is a merge"; else fail=$((fail+1)); echo "FAIL MF7a the evil fixture is not a merge"; fi

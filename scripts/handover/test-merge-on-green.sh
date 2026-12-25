@@ -953,6 +953,15 @@ _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 mog_nogate_setup() { rm -f "$1/scripts/lib/go-gate.sh"; }
 # shellcheck disable=SC2317,SC2329
 mog_stale_export() { agy_lane_role() { printf none; }; export -f agy_lane_role; }
+# shellcheck disable=SC2317,SC2329
+mog_judge_setup() {
+    local scope qid name vf
+    scope="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+    qid=$(basename "$(dirname "$MOG_JUDGE_RECORD")") name=$(basename "$MOG_JUDGE_RECORD" .md)
+    vf="$HANDOVER_DIR/$scope/verdicts/$qid/$name.md"
+    mkdir -p "$(dirname "$vf")" && sed '$d' "$MOG_JUDGE_RECORD" > "$vf" || return 1
+    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$scope" "$qid" "$name" < "$vf")" >> "$vf"
+}
 go_write() {
     local root="$1" head
     shift
@@ -2962,6 +2971,10 @@ assert_audit_has "13392 V11: audited as a policy refusal" "REFUSED reason=policy
 no_merge_call "13392 V11: no merge call"
 MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_carry_run 0 "13392 W3: the judge's own GO at the head beside that carry record → merged"
 assert_audit_has "13392 W3: MERGED recorded" "MERGED repo="
+MOG_NOGO="" mog_nogo_run 17 "13392 P2: a trust-reviewed GO whose judge has neither a GO nor a carry record at the head → exit 17"
+assert_err_has "13392 P2: stderr says why" 'rules **GO** for head'
+assert_audit_has "13392 P2: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
+no_merge_call "13392 P2: no merge call"
 mv "$GO_ROOT/plain-go" "$GO_ROOT/.locks/go/77.$GO_SHA"
 nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
@@ -3185,7 +3198,7 @@ assert_err_has "3895-a3: stderr asks for a trust-reviewed GO" "trust-reviewed"
 no_merge_call "3895-a3: no merge call"
 
 tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
-MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 tp_run 0 "3895-b: chief worker with a trust-reviewed GO → merged" -- --go "$TP_GO/77.$GO_SHA"
+MOG_ANCHOR_SETUP=mog_judge_setup MOG_JUDGE_RECORD="$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md" MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 tp_run 0 "3895-b: chief worker with a trust-reviewed GO → merged" -- --go "$TP_GO/77.$GO_SHA"
 assert_merge_has "3895-b: merge pins the certified head" "--match-head-commit $GO_SHA"
 assert_audit_has "3895-b: the trust review rides the audit" "trust=judge-N9"
 tp_run 0 "3895-b2: operator path with a trust-reviewed GO → merged"
