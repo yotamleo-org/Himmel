@@ -100,10 +100,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   no path of origin/main's trust list and no file under a hooks/ directory (operator ruling, 2026-11-28).
   A trust-path or hooks judge, a trust delta, a judge whose diff cannot be read, a finding delta and a spec
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
-  design question) run at high. The approval check accepts medium only for the first verdict of a change
-  classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or hooks file;
-  a finding re-judge of an ordinary change
-  is accepted at medium; everything else needs high, and so does every lane verdict. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
+  of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
+  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
+  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier
