@@ -32,8 +32,8 @@ export function workRows(now = new Date()) {
   const piece = (id, what, state, owner, hours, x = {}) => JSON.stringify({ id, what, kind: 'work', state, owner, waits: '', next: '', where: '', ts: Math.round(now.getTime() / 1000) - hours * 3600, ...x });
   const list = (text) => ({ src: `list:${text}`, type: 'list', state: 'open', data: { text, written: new Date(now.getTime() - 600_000).toISOString() } });
   return [
-    ...ledgerRows([piece('L1', 'Draw the month faster', 'running', 'builder-1', 1, { next: 'measure it', where: 'PROJ-11' }), piece('L2', 'Import events from a phone', 'waiting', 'builder-2', 2, { waits: 'the file reader' }),
-      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9)].join('\n')),
+    ...ledgerRows([piece('L1', 'Draw the month faster', 'running', 'builder-1', 1, { next: 'measure it', where: 'PROJ-11', place: 5, rank: 1 }), piece('L2', 'Import events from a phone', 'waiting', 'builder-2', 2, { waits: 'the file reader', wakes: 'main:PROJ-2', place: 2 }),
+      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9, { place: 5 })].join('\n')),
     ...needRows('## Now, when awake\n1. **Swap the account** on both computers.\n2. **Try the new command.** Type `calendar --month`, then say what you see.\n\n## Later\n3. **Read the short text.** Yes or no.\n'),
     ...orderRows('### In front\n| # | What | Tickets | State | Owner |\n|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | builder-1 |\n'),
     ...['ledger', 'needs', 'order'].map(list),

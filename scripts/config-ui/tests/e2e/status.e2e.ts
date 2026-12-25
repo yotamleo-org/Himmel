@@ -565,3 +565,15 @@ test("a reload keeps the version, and a ticket of another version gets its short
   expect(await page.evaluate(() => location.hash)).toContain("v=v1.9.2");
   expect(problems).toEqual([]);
 });
+
+if (!OWN) test("Live counts the made-up list, and one place filter changes the total", async ({ page }) => {
+  await open(page, "work");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work");
+  await page.getByRole("button", { name: "Place 5", exact: true }).click();
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await expect(page.locator('[data-block="running"] li[data-work]')).toHaveCount(2);
+  await expect(page.locator('[data-block="waiting"] li[data-work]')).toHaveCount(0);
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
