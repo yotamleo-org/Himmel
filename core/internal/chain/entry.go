@@ -54,7 +54,7 @@ func RunEntry(bash, script string, input []byte, env []string, bound time.Durati
 	if known {
 		defer p.collect()
 	}
-	if known && end.Exited() {
+	if known && (stopped == "" || end.Exited()) {
 		held = open
 		select {
 		case <-p.written:

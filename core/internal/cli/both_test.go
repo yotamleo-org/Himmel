@@ -266,6 +266,7 @@ func TestBothRunnersReadiness(t *testing.T) {
 		{"exit 1", "exit 1\n", true},
 		{"exit 3 with text", "echo out\nprintf ' why \\n\\n' >&2\nexit 3\n", true},
 		{"killed", "echo why >&2\nkill -9 $$\n", true},
+		{"killed, and a child still writes", "(sleep 0.3; echo why >&2) &\nkill -9 $$\n", true},
 		{"ended", "kill -TERM $$\nsleep 5\n", true},
 	} {
 		body += fmt.Sprintf("%d)\n%s;;\n", i, c.body)
