@@ -178,6 +178,26 @@ nightly CI run files or refreshes an issue when the extended tier goes red
 
 ---
 
+## Flow suites
+
+A flow suite goes through a whole path with real scripts and stand-ins only for
+outside services. These count, and none of them is a candidate for a test cut:
+
+| Suite | Path |
+|-------|------|
+| `scripts/handover/test-workflow-chain-e2e.sh` | ticket to merge; tier `flow`, runs on every pull request |
+| `scripts/test-adopt-sequences.sh`, `-b.sh` | install, doctor and uninstall chained |
+| `scripts/test-adopt-hooks-gates.sh` | commit and push through the hooks `adopt.sh` installs |
+| `scripts/hooks/test-check-commit-msg-precommit.sh` | commit-message check through `pre-commit` |
+| `scripts/hooks/test-fork-precommit-core.sh` | the fork's `pre-commit` template |
+| `scripts/testing/test-documented-commands.sh` | documented commands through the wired Bash hook chain |
+| `scripts/test-worktree-prune-unified.sh` | worktree clean-up |
+| `scripts/handover/chief-kit/test-chief-kit-e2e.sh`, `scripts/handover/test-worker-lifecycle.sh` | worker round trip |
+
+The faults a path suite must catch are listed in `scripts/ci/path-faults.tsv`.
+
+---
+
 ## Applying test cuts — `apply-test-cuts.py`
 
 A test cut is applied from a list by `scripts/ci/apply-test-cuts.py`, never by hand. The

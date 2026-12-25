@@ -408,7 +408,7 @@ scripts/handover/chief-kit/test-ci-guardrail.sh	local	behaviour suite, 0 catches
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	pr	trust-path
 scripts/handover/chief-kit/test-compacted-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-chief-budget.sh	pr	static-gate
-scripts/handover/chief-kit/test-chief-kit-e2e.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-chief-kit-e2e.sh	local	flow:worker-round-trip
 scripts/handover/chief-kit/test-chief-wait-b.sh	daily	timing suite, runs in the timing-daily job: main cap overrun 2026-11-25; was tier local
 scripts/handover/chief-kit/test-chief-wait-c.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
 scripts/handover/chief-kit/test-chief-wait-d.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
@@ -584,7 +584,8 @@ scripts/handover/test-succession-docs.sh	local	behaviour suite, 0 catches in the
 scripts/handover/test-suite-coverage.sh	pr	static-gate
 scripts/handover/test-template-operator-gated-clause.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-thread-resolve-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-worker-lifecycle.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/test-worker-lifecycle.sh	local	flow:worker-round-trip
+scripts/handover/test-workflow-chain-e2e.sh	flow	flow:ticket-to-merge
 scripts/handover/test-wrap-subtree-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hermes/test-agents-reach.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hermes/test-dispatch-trusted.sh	pr	guard
@@ -1120,8 +1121,8 @@ scripts/test-adopt-merge-gate.sh	pr	guard
 scripts/test-adopt-only-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-portable-libs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-provenance.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
-scripts/test-adopt-sequences-b.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
-scripts/test-adopt-sequences.sh	local	behaviour suite, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1205,7 +1206,7 @@ scripts/test-unlanded-work.sh	local	behaviour suite, 0 catches in the 400-PR aud
 scripts/test-user-slug-resolve.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-vm-e2e-mode-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-worktree-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-worktree-prune-unified.sh	local	behaviour suite, new since the audit
+scripts/test-worktree-prune-unified.sh	local	flow:worktree, new since the audit
 scripts/test-worktree-verbs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/testing/test-added-unwired-prepush.sh	pr	static-gate
 scripts/testing/test-check-added-unwired.sh	pr	static-gate
