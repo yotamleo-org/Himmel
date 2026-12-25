@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -632,6 +632,14 @@ fresh31
 rc=0; out=$(go31 77 "$SHA") || rc=$?
 check    "9479: both callees rc 0 -> exit 0" "$rc" "0"
 check    "9479: both callees rc 0 -> a GO" "$(gofiles31)" "1"
+
+seen31="$S31/scripts/handover/chief-kit/live.seen"
+fresh31; rm -f "$seen31"
+rc=0; out=$(unset READY_CHECK_LIVE_VERIFY; go31 77 "$SHA") || rc=$?
+check    "P26 an approval hands the ready check 0" "$(cat "$seen31" 2>/dev/null)" "0"
+fresh31; rm -f "$seen31"
+rc=0; out=$(READY_CHECK_LIVE_VERIFY=1 go31 77 "$SHA") || rc=$?
+check    "P26 a 1 in the caller's environment is not handed on" "$(cat "$seen31" 2>/dev/null)" "0"
 
 fresh31
 rc=0; out=$(STUB_GH_RL=1 go31 77 "$SHA") || rc=$?
