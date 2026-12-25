@@ -1,49 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook: page the operator the moment a GitHub or Google token
 # shows up in a tool call or its result.
-#
-# WHY: block-read-secrets.sh denies the shapes we know print a credential, but
-# the gh login token and the Codex fine-grained PAT still reached 33 and 29
-# transcripts through shapes it did not know, and the leak was found days late,
-# by accident. A transcript holds every tool result verbatim, so a token in one
-# is one Read away from any later session. This is the DETECTION half: it
-# cannot un-print anything, it makes the next leak an immediate rotation.
-#
-# What it matches (the gitleaks GitHub rules): ghp_ / gho_ / ghu_ / ghs_ / ghr_
-# followed by 36 alphanumerics, and github_pat_ followed by 82 word chars; plus
-# Google API keys (AIzaSy and 33 more chars) and OAuth access tokens (the ya29
-# dot prefix). A Google body carries no checksum we can test, so it pages only
-# with 20 or more chars, 8 or more distinct, and no 8-long alphabet run;
-# anything else is a PLACEHOLDER. The
-# whole hook input is scanned as text, so the tool_response shape (string,
-# array, Codex or Claude) does not matter, and a token in tool_input (a Write
-# body) counts too: it lands in the transcript all the same.
-#
-# FIXTURE PREFIX: a made-up test token starts `ghp_HIMMELFIXTURE`. A match that
-# starts with it is a PLACEHOLDER whatever its checksum or length, so it never
-# pages. Only at the start of a ghp_ body; all text after the prefix is scanned.
-#
-# On a LIVE hit it emits ONE JSON object on stdout: `systemMessage` for the
-# operator's screen and `additionalContext` telling the agent to report it, and
-# sends one Telegram DM to the operator through merge-block-alert.sh's bridge
-# sender (the same path vault-stall-alert.sh uses). A PLACEHOLDER hit (a test
-# fixture, see is_live_token) gets the `systemMessage` line only: no report, no
-# DM. Either names the tool, the token kind, its last four characters and the
-# variable it was assigned to when the text shows one (`NAME=token`,
-# `'NAME': 'token'`), NEVER more of the value. One DM per (session, token): the
-# sentinel is a sha256 of the token, never the token.
-#
-# Fail-OPEN: a detector must never break a tool call on its own bug, and a
-# PostToolUse hook cannot stop a call that already ran. Always exits 0.
-# The clean path forks nothing: the scan is a bash regex on stdin.
-#
-# Seams (hermetic suites):
-#   TOKEN_ALERT_DIR       sentinel directory (default ~/.himmel/state/token-in-output)
-#   MERGE_BLOCK_ALERT_CMD replaces the DM sender, `$CMD <chat_id> <text>` (merge-block-alert.sh)
-#   TELEGRAM_ACCESS_PATH  access.json with the operator chat id (merge-block-alert.sh)
-#
 
-# `read`, a builtin, so the clean path forks nothing (rc 1 at EOF is expected).
 IFS= read -r -d '' input 2>/dev/null || :
 
 tok_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
@@ -205,10 +163,24 @@ for token in "${tokens[@]}"; do
     hash="${hash%% *}"
     [ -n "$hash" ] || continue
     key="${session:-nosession}__${hash:0:32}"
-    if [ -f "$dir/$key" ] && [ ! -s "$dir/$key" ] && [ -n "$(find "$dir/$key" -mmin +2 2>/dev/null)" ]; then
-        rm -f "$dir/$key" 2>/dev/null
+    mark="$dir/$key"
+    if ! ( set -o noclobber; printf '%s\n' "$$" > "$mark" ) 2>/dev/null; then
+        holder=""
+        { IFS= read -r holder < "$mark"; } 2>/dev/null
+        [ "$holder" != sent ] || continue
+        if ! { [[ $holder =~ ^[0-9]+$ ]] && ! kill -0 "$holder" 2>/dev/null; }; then
+            old=$(find "$mark" -mmin +2) || continue
+            [ -n "$old" ] || continue
+        fi
+        guard="$dir/.after-${holder:-none}-$key"
+        if [ -e "$guard" ]; then
+            old=$(find "$guard" -mmin +2) || continue
+            [ -z "$old" ] || rm -f "$guard" 2>/dev/null
+        fi
+        ( set -o noclobber; : > "$guard" ) 2>/dev/null || continue
+        printf '%s\n' "$$" > "$mark" 2>/dev/null || continue
     fi
-    if ( set -o noclobber; : > "$dir/$key" ) 2>/dev/null; then claimed+=("$dir/$key"); fi
+    claimed+=("$mark")
 done
 [ "${#claimed[@]}" -gt 0 ] || exit 0
 
@@ -217,6 +189,7 @@ sent=0
 # shellcheck source=../lib/merge-block-alert.sh
 # shellcheck disable=SC1091
 if { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+    ! command -v timeout >/dev/null 2>&1 || trap '' HUP INT TERM
     chat=$(_mba_operator_chat) || chat=""
     if [ -n "$chat" ] && _mba_send "$chat" "$msg" token-in-output >/dev/null 2>&1 && [ "${_MBA_REFUSED:-0}" != 1 ]; then sent=1; fi
 fi

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/hooks/detect-token-in-output.sh.
-#
 # Usage: bash scripts/hooks/test-detect-token-in-output.sh
-#
-# Fixture tokens are BUILT at run time (prefix + a repeated character), so this
-# file holds no token-shaped literal: reading it trips neither gitleaks nor the
-# detector itself. The DM sender is the merge-block-alert seam
-# (MERGE_BLOCK_ALERT_CMD), a stub that records what it was asked to send.
 set -uo pipefail
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/detect-token-in-output.sh"
@@ -172,6 +166,59 @@ if [ "$(uname -s)" = Linux ]; then
     j_post Bash s-refused "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/refused-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
         TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
     if [ "$(sent_count)" = "$((before + 1))" ]; then pass "control: the next run with a working sender pages"; else fail "next run did not page (count=$(sent_count), before=$before)"; fi
+fi
+
+cat >"$TMP/start.sh" <<'EOF'
+echo "$$" >"$END_PID"
+exec bash "$1"
+EOF
+cat >"$TMP/end-send.sh" <<'EOF'
+#!/usr/bin/env bash
+kill -9 "$(cat "$END_PID")"
+EOF
+chmod +x "$TMP/end-send.sh"
+j_post Bash s-ended "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/ended-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/end-send.sh" \
+    END_PID="$TMP/end.pid" TELEGRAM_ACCESS_PATH="$TMP/access.json" \
+    bash "$TMP/start.sh" "$HOOK" >"$TMP/out" 2>"$TMP/err"
+rc=$?
+ended=$(find "$TMP/ended-alerts" -name 's-ended__*' 2>/dev/null)
+if [ "$rc" != 0 ] && [ -n "$ended" ]; then pass "control: the first run ended between its claim and its send"; else fail "first run was not ended (rc=$rc)"; fi
+next_run() {
+    j_post Bash s-ended "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/ended-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
+        TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+}
+before=$(sent_count)
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ] && [ "$(cat "$ended")" = sent ]; then pass "a claim whose sender is gone is taken over at once"; else fail "ended sender: nothing sent (count=$(sent_count), before=$before)"; fi
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "after the take-over the find is not sent again"; else fail "sent twice (count=$(sent_count), before=$before)"; fi
+printf '%s\n' "$$" >"$ended"
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "a claim whose sender still runs suppresses"; else fail "live claim re-paged"; fi
+cp "$TMP/end.pid" "$ended"
+guard_file="$TMP/ended-alerts/.after-$(cat "$TMP/end.pid")-${ended##*/}"
+: >"$guard_file"
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "a take-over under way is not taken a second time"; else fail "second take-over sent (count=$(sent_count), before=$before)"; fi
+touch -t 200001010000 "$guard_file"
+next_run
+if [ "$(sent_count)" = "$((before + 2))" ] && [ "$(cat "$ended")" = sent ]; then pass "a take-over that was itself cut off is taken again"; else fail "cut-off take-over: nothing sent (count=$(sent_count), before=$before)"; fi
+
+if command -v timeout >/dev/null 2>&1; then
+cat >"$TMP/int-send.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\t%s\n' "$1" "$2" >>"$SENT_LOG"
+kill "$(cat "$END_PID")"
+EOF
+chmod +x "$TMP/int-send.sh"
+before=$(sent_count)
+j_post Bash s-int "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/int-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/int-send.sh" \
+    END_PID="$TMP/int.pid" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" \
+    bash "$TMP/start.sh" "$HOOK" >"$TMP/out" 2>"$TMP/err"
+int_mark=$(find "$TMP/int-alerts" -name 's-int__*' 2>/dev/null)
+j_post Bash s-int "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/int-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
+    TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+if [ "$(sent_count)" = "$((before + 1))" ] && [ "$(cat "$int_mark" 2>/dev/null)" = sent ]; then pass "a stop signal during the send: confirmed, not sent twice"; else fail "stop signal during the send: sent twice or unconfirmed (count=$(sent_count), before=$before)"; fi
 fi
 
 cat >"$TMP/kind-send.sh" <<'EOF'
