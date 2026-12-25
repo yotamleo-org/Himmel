@@ -72,9 +72,13 @@ else
 fi
 printf 'exit 0\n' > "$TMP/proj/scripts/himmel/phase-entry.sh"
 mkdir -p "$TMP/nobash"
-CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$TMP/nobash" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>/dev/null
-rc=$?
-if [ "$rc" = 2 ]; then ok "no bash on the path: refused"; else bad "no bash on the path: rc=$rc"; fi
+if [ "$(uname -s)" = Linux ]; then
+  CLAUDE_PROJECT_DIR="$TMP/proj" PATH="$TMP/nobash" /bin/sh -c "$(cat "$TMP/cmd")" </dev/null 2>/dev/null
+  rc=$?
+  if [ "$rc" = 2 ]; then ok "no bash on the path: refused"; else bad "no bash on the path: rc=$rc"; fi
+else
+  echo "skip no bash on the path: this row runs on Linux only, elsewhere command -p finds the system bash"
+fi
 chmod 000 "$TMP/proj/scripts/himmel/phase-entry.sh"
 run
 rc=$?

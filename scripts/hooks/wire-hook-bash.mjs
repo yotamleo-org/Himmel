@@ -203,7 +203,7 @@ const LEGACY_WIRED_RE = new RegExp(
 );
 
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
-const PHASE_RE = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
+const PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 
 function phaseLines(file) {
   try {
