@@ -97,6 +97,14 @@ indexes() {
   for f in "$1"/*.json; do [ "${f##*/}" = shell-chain.json ] || jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
 compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
+red() {
+  local name=$1 want=$2 got
+  got=$(compare "$3" "$4" "$5" "$6")
+  case "$got" in
+    *"$want"*) ok "$name" ;;
+    *) bad "$name: got '$got'" ;;
+  esac
+}
 
 out=$(compare "$TABLE" "$STORED" "$HERE/phase" "$LIST")
 if [ -z "$out" ]; then ok "each listed index holds today's entry, and nothing else changed"; else bad "$out"; fi
@@ -145,14 +153,6 @@ for pair in "PostToolUse record-read-clamp record-read-clamp" "PreToolUse block-
 done > "$TMP/live.want"
 if node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/all/idx2" --hooks-out "$TMP/all/hooks2.json" --live "$TMP/live" --live-out "$TMP/live.out" --program-sha256 "$prog" && cmp -s "$TMP/live.out" "$TMP/live.want"; then ok "the placed live list carries the program, the index and the check's blob"; else bad "the placed live list differs"; fi
 
-red() {
-  local name=$1 want=$2 got
-  got=$(compare "$3" "$4" "$5" "$6")
-  case "$got" in
-    *"$want"*) ok "$name" ;;
-    *) bad "$name: got '$got'" ;;
-  esac
-}
 copy() { rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i"; }
 copy && jq '.groups[0].members = []' "$HERE/phase/detect-token-in-output.json" > "$TMP/i/detect-token-in-output.json"
 red "a check taken out of an index is named" "detect-token-in-output: checks differ" "$TABLE" "$STORED" "$TMP/i" "$LIST"
