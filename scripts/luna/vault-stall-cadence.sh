@@ -784,7 +784,7 @@ cmd_arm() {
     runner="$RUNNER_DIR/vault-stall-cadence.sh"
     local pct='%' q="'" quoted
     quoted="'${runner//"$q"/"'\\''"}'"
-    entry="*/15 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
+    entry="5,20,35,50 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY vault-stall: would write $runner and install: $entry"
         return 0
@@ -806,7 +806,7 @@ cmd_arm() {
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; } | "$CRONTAB_BIN" - \
         || { echo "ERR vault-stall: crontab install failed" >&2; return 4; }
     observability_register_cadence "$WORKER" 900 "$TASK_NAME"
-    echo "vault-stall ARMED: every 15 min — $runner (status: bash scripts/luna/vault-stall-cadence.sh status)"
+    echo "vault-stall ARMED: at minute 5, 20, 35 and 50 —$runner (status: bash scripts/luna/vault-stall-cadence.sh status)"
 }
 
 status_log() {
