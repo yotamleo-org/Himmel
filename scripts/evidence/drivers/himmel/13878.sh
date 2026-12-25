@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
 export KP=HIMMEL
-# shellcheck source=scripts/handover/chief-kit/testlib-go.sh
+# shellcheck source=/dev/null
 . "$PWD/scripts/handover/chief-kit/testlib-go.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
 
 mkdir -p "$GO_TMP/br-bin" || exit 2
@@ -26,11 +26,12 @@ approve() {
     printf '%s -> exit %s\n%s\n' "$2" "$rc" "$out"
 }
 
-mkdir -p "$GO_TMP/clean/$VSCOPE/verdicts" "$GO_TMP/refused/$VSCOPE/verdicts/brn"
+d="$GO_TMP/refused/$VSCOPE/verdicts/brn"
+mkdir -p "$GO_TMP/clean/$VSCOPE/verdicts" "$d"
 approve "$GO_TMP/clean" "no branch record"
 [ "$rc" = 0 ] || { echo "EVIDENCE-CLAIM fails: a branch without a record is not approved"; exit 1; }
 
-f="$GO_TMP/refused/$VSCOPE/verdicts/brn/judge.md"
+f="$d/judge.md"
 # shellcheck disable=SC2016
 printf '# VERDICT brn - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/refused\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$SHA" > "$f"
 vsign brn "$f" || exit 2
