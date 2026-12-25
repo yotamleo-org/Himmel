@@ -827,6 +827,7 @@ run_mog() {
 
     set -- ${@+"${@//@SHA@/${MOG_SETUP_SHA:-}}"}
     local -x HANDOVER_DIR="${HANDOVER_DIR-}"
+    [ "${STUB_NWO:-}" != yotamleo-org/Himmel ] || local -x USER_SLUG="${USER_SLUG:-u}"
     local himmel_auto=0
     if [ "${STUB_NWO:-}" = yotamleo-org/Himmel ] && [ -z "${MOG_NO_AUTOGO:-}" ] && [[ " $* " != *' --go '* ]]; then
         local go_sha="${MOG_SETUP_SHA:-${STUB_SHA-abc123def456}}"
