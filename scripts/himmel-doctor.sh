@@ -74,6 +74,13 @@ CLAUDE_DIR_R="${CLAUDE_DIR:-${HOME:-}/.claude}"
 SETTINGS="$CLAUDE_DIR_R/settings.json"
 REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
+for _tool in claude codex; do
+    command -v "$_tool" >/dev/null 2>&1 && continue
+    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin /usr/local/bin; do
+        if [ -x "$_dir/$_tool" ]; then PATH="$PATH:$_dir"; break; fi
+    done
+done
+
 DO_FIX=0; DO_FILE=0; DO_JSON=0; REPO_FLAG=""; USE_COLOR=1; ONLY=""
 [ -t 1 ] || USE_COLOR=0
 while [ $# -gt 0 ]; do

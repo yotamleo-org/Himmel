@@ -1839,6 +1839,10 @@ function parseCadenceStatus(stdout) {
     if (w) { inPrev = false; cur.lastWrite = new Date(+w[1], +w[2] - 1, +w[3], +w[4], +w[5]).getTime(); continue; }
     const l = /^\s+last line: (.*)$/.exec(line);
     if (l && !inPrev) cur.lastLine = l[1].trim();
+    const e = /^\s+last error: (.*)$/.exec(line);
+    if (e) cur.lastError = e[1].trim();
+    const p = /^\s+run log\s+(.+?)\s+\(last write:/.exec(line);
+    if (p) cur.logPath = p[1];
   }
   return tasks;
 }
@@ -1847,6 +1851,17 @@ function runLogFailed(lastLine, okRcs) {
   const m = /^\[(?:[a-z]+ )?exit rc=(\d+)\]$/.exec(lastLine);
   if (m) return !(okRcs || [0]).includes(Number(m[1]));
   return /^\[PIPELINE-(?:WORKER|LEG)-FAILED\b[^\]]*\]$/.test(lastLine);
+}
+
+function lastErrorLine(logPath) {
+  let text;
+  try {
+    text = fs.readFileSync(logPath, 'utf8');
+  } catch {
+    return undefined;
+  }
+  const lines = text.slice(-4096).split('\n').map((l) => l.trim());
+  return lines.filter((l) => l && !/^\[(?:[a-z]+ )?exit rc=\d+\]$/.test(l)).pop();
 }
 
 function intervalLabel(hours) {
@@ -1861,7 +1876,10 @@ function cadenceRunProblems(parsed, jobs, nowMs) {
     if (!t) continue;
     const before = problems.duplicate.length + problems.failing.length + problems.stale.length;
     if (t.duplicate) problems.duplicate.push(job.label);
-    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) problems.failing.push(`${job.label} (last run: ${t.lastLine})`);
+    if (t.lastLine && runLogFailed(t.lastLine, job.okRcs)) {
+      const why = t.lastError || (t.logPath && lastErrorLine(t.logPath));
+      problems.failing.push(`${job.label} (last run: ${t.lastLine}${why ? `; last error: ${why.slice(0, 200)}` : ''})`);
+    }
     if (t.lastWrite !== undefined && nowMs - t.lastWrite > 2 * job.intervalHours * 3600000) {
       problems.stale.push(`${job.label} (last run ${Math.floor((nowMs - t.lastWrite) / 3600000)}h ago, expected every ${intervalLabel(job.intervalHours)})`);
     }

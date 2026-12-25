@@ -877,10 +877,10 @@ cmd_status() {
             "$TASK_PUBLISH_HIMMEL") log="$BAT_DIR/graphmap-publish-himmel.log" ;;
             "$TASK_SEMANTIC_LUNA") log="$BAT_DIR/graphmap-semantic-luna.log" ;;
         esac
-        entry=$(printf '%s\n' "$CRON_TAB" | grep -E "# ${name}\$" | head -1 || true)
+        entry=$(printf '%s\n' "$CRON_TAB" | grep -E "^[[:space:]]*[^#[:space:]].*# ${name}\$" | head -1 || true)
         if [ -n "$entry" ]; then
             sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-            n_entries=$(printf '%s\n' "$CRON_TAB" | grep -cE "# ${name}\$" || true)
+            n_entries=$(printf '%s\n' "$CRON_TAB" | grep -cE "^[[:space:]]*[^#[:space:]].*# ${name}\$" || true)
             dup=""
             [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
             echo "ARMED      $name (cron: $sched)$dup$(task_summary "$name")"
@@ -892,7 +892,7 @@ cmd_status() {
             *) status_log "$log" ;;
         esac
     done
-    entry=$(printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK_POST_MERGE}\$" | head -1 || true)
+    entry=$(printf '%s\n' "$CRON_TAB" | grep -E "^[[:space:]]*[^#[:space:]].*# ${TASK_POST_MERGE}\$" | head -1 || true)
     if [ -n "$entry" ]; then
         sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
         echo "ARMED      $TASK_POST_MERGE (cron: $sched) -> post-merge-refresh tick (mode: $(post_merge_armed_mode "$CRON_RUNNER_POST_MERGE" 2>/dev/null || echo unknown))"

@@ -359,7 +359,14 @@ cmd_status() {
             last="$(grep -E '^== [^ ]+ run (start|rc=[0-9]+)$' "$LOG" 2>/dev/null | tail -n 1)"
             echo "  run log    $LOG (last write: $(fmt_ts "${mt:-0}"))"
             case "$last" in
-                *" run rc="*) echo "             last line: [exit rc=${last##*rc=}]" ;;
+                *" run rc=0") echo "             last line: [exit rc=0]" ;;
+                *" run rc="*)
+                    echo "             last line: [exit rc=${last##*rc=}]"
+                    for id in $STEPS; do
+                        f="$HEALTH_DIR/$id.json"
+                        if [ ! -r "$f" ] || ! grep -Eq '"last_rc":[1-9]' "$f"; then continue; fi
+                        echo "             last error: $id: $(sed -n 's/.*"note":"\([^"]*\)".*/\1/p' "$f")"
+                    done ;;
                 *" run start") echo "             last line: [no exit recorded]" ;;
                 *) echo "             last line: [no run recorded]" ;;
             esac
