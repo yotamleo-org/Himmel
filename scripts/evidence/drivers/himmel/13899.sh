@@ -13,14 +13,15 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 printed() { bash -c '. ./scripts/uninstall.sh --source-only "$@" || exit 9; rerun_command; rerun_command --skip-hooks' _ "$@" </dev/null; }
 
 with="$(printed --yes --purge-state --keep-backups)" || fail "cannot build the command"
-echo "1. asked with --keep-backups:"
-echo "$with"
-[ "$(grep -c -- ' --keep-backups' <<<"$with")" = 2 ] || fail "a printed command forgets --keep-backups"
+kept="$(grep -c -- ' --keep-backups' <<<"$with")"
+echo "1. asked with --keep-backups: printed commands that carry it: $kept"
+[ "$kept" = 2 ] || fail "a printed command forgets --keep-backups"
 
 without="$(printed --yes --purge-state)" || fail "cannot build the command"
-echo "2. asked without it:"
-echo "$without"
-[ "$(grep -c -- 'scripts/uninstall.sh ' <<<"$without")" = 2 ] || fail "two commands were not printed"
-[ "$(grep -c -- ' --keep-backups' <<<"$without")" = 0 ] || fail "a printed command adds --keep-backups by itself"
+commands="$(grep -c -- 'scripts/uninstall.sh ' <<<"$without")"
+added="$(grep -c -- ' --keep-backups' <<<"$without")"
+echo "2. asked without it: commands printed: $commands, of them with --keep-backups: $added"
+[ "$commands" = 2 ] || fail "two commands were not printed"
+[ "$added" = 0 ] || fail "a printed command adds --keep-backups by itself"
 
 echo "EVIDENCE-CLAIM holds"
