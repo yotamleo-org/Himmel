@@ -122,11 +122,15 @@ function listed(id, state, where, back, since = null) {
   return { id, state, since, reason: null, owner: 'operator', where, back };
 }
 
+function quote(text) {
+  return `'${text.replace(/'/g, "'\\''")}'`;
+}
+
 function stopRows(root) {
   const rows = data.stopFiles.map((stop) => {
     const file = path.join(home(), stop.file);
     const present = fileState(file);
-    const command = (present ? stop.off : stop.on).replace('<root>', root);
+    const command = (present ? stop.off : stop.on).replace('<root>', () => quote(root));
     return listed(stop.id, present ? 'off' : 'on', file, command, present && present.since);
   });
   const dir = path.join(home(), '.himmel', 'state', 'cp');
@@ -138,9 +142,9 @@ function stopRows(root) {
   }
   for (const name of stops) {
     const file = path.join(dir, name);
-    rows.push(listed(`merge-stop:${name.slice(4)}`, 'off', file, `rm ${file}`, fileState(file)?.since));
+    rows.push(listed(`merge-stop:${name.slice(4)}`, 'off', file, `rm ${quote(file)}`, fileState(file)?.since));
   }
-  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${dir} && touch ${path.join(dir, 'off.<class>')}`));
+  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${quote(dir)} && touch ${quote(path.join(dir, 'off.<class>'))}`));
   return rows;
 }
 
@@ -161,10 +165,10 @@ function hotRows() {
   try {
     loaded = JSON.parse(fs.readFileSync(path.join(home(), '.claude', 'plugins', 'known_marketplaces.json'), 'utf8')).himmel.installLocation;
   } catch (_e) {
-    return [listed(hot.id, 'unreadable', script, `bash ${script} status`)];
+    return [listed(hot.id, 'unreadable', script, `bash ${quote(script)} status`)];
   }
   const on = String(loaded).endsWith(hot.loadedFrom);
-  return [listed(hot.id, on ? 'on' : 'off', script, `bash ${script} ${on ? 'off' : 'on'}`)];
+  return [listed(hot.id, on ? 'on' : 'off', script, `bash ${quote(script)} ${on ? 'off' : 'on'}`)];
 }
 
 function policyRows(root) {

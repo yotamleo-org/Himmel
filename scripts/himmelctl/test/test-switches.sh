@@ -182,5 +182,11 @@ check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.ori
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
 
+export HOME="$W/home with space"
+mkdir -p "$HOME/.himmel/state/cp"
+: > "$HOME/.himmel/state/cp/off.pr-2"
+bash -c "$(json_get merge-stop:pr-2 back)"
+check "the shown command works in a home with a space" [ ! -e "$HOME/.himmel/state/cp/off.pr-2" ]
+
 [ "$FAILED" -eq 0 ] && echo "PASS: test-switches" || echo "FAIL: test-switches"
 exit "$FAILED"

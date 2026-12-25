@@ -208,7 +208,9 @@ listed as free in `lib/switches.json` counts as one. The old crontab is copied t
 `~/.himmel/state/switches/` before each write, and a crontab that cannot be read
 is never rewritten.
 
-Arming a cadence again can replace a paused line with a live one.
+Arming a cadence again can replace a paused line with a live one. `crontab` has
+no lock against its own editor, so do not switch a job while a `crontab -e`
+session is open.
 
 Exit: 0 done, 1 failed, 2 unknown id or bad usage, 3 refused.
 
