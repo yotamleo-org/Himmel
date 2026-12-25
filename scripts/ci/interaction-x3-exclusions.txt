@@ -6,3 +6,4 @@
 # An excluded suite still enters the floor through a shared path (X1) or a one-hop reference (X2).
 
 scripts/lint/test-check-swallowed-errors.sh	per-file scanner whose regex matches every shell file under hooks, cr, handover and ci
+scripts/testing/test-flow-commit-push.sh	its pattern matches every path, so it would end DISJOINT for every PR behind main

@@ -393,4 +393,10 @@ header full > "$d/sel.txt"
 manifest "$d" 1 1 "$d/sel.txt" 'ran 0 scripts/test-a.sh' 'skip scripts/test-q.sh'
 MV_TSV="$d/tiers.tsv" MV_TIER="pr" expect "MV40: pr, full: a skipped quarantine suite is refused" 1 "$d" 1 'scripts/test-q\.sh.*never ran'
 
+d=$(case_dir mv41); header impacted scripts/testing/test-flow.sh > "$d/sel.txt"
+disc "$d" RUN scripts/testing/test-flow.sh
+manifest "$d" 1 1 "$d/sel.txt"
+printf 'scripts/testing/test-flow.sh\tflow\tflow:x\n' > "$d/tiers.tsv"
+MV_TSV="$d/tiers.tsv" expect "MV41: impacted: a selected flow suite with no ran line is refused" 1 "$d" 1 'scripts/testing/test-flow\.sh.*never ran'
+
 rst_tally
