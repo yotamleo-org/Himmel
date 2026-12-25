@@ -43,8 +43,8 @@ const ts = (ctx: Ctx) => ctx.now().toISOString();
 
 const seq = (prefix: string, ids: Iterable<string>) => {
   const head = `${prefix}-`;
-  const tail = (id: string) => (id.startsWith(head) ? id.slice(head.length) : '');
-  const n = Math.max(0, ...[...ids].map((id) => (/^\d+$/.test(tail(id)) ? Number(tail(id)) : 0)));
+  const num = (tail: string) => (/^\d+$/.test(tail) ? Number(tail) : 0);
+  const n = Math.max(0, ...[...ids].map((id) => (id.startsWith(head) ? num(id.slice(head.length)) : 0)));
   return `${prefix}-${String(n + 1).padStart(4, '0')}`;
 };
 

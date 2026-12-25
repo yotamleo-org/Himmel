@@ -17,5 +17,6 @@ echo "   exit $rc"
 
 grep -q '^PASS a triaged id that moved to another file is untriaged and exits 1$' <<< "$out" || fail "a moved id was counted as triaged"
 grep -q '^PASS a triaged id that moved to another rule is untriaged and exits 1$' <<< "$out" || fail "a changed rule was counted as triaged"
+grep -q '^PASS the summary names the file the row holds$' <<< "$out" || fail "the summary did not name what the row holds"
 [ "$rc" -eq 0 ] || fail "the scan suite failed"
 echo "EVIDENCE-CLAIM holds"
