@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: on btrfs a run folder and a new worktree are made as a subvolume of their own; on another filesystem, on macOS, without the btrfs program and when the create is refused they are the plain folder of before; an existing folder is never converted and more than 200 trees in one folder give one warning; a run removes its own tree only after a green run with no process left in it, copying its logs out first.
-# verify: feature
+# verify: fix
 # mutate: scripts/lib/own-tree.sh::btrfs subvolume create "$1"
 # not-shown: a real btrfs filesystem, where the create, the unprivileged removal and the speed were measured on the station (btrfs documents subvolumes at https://btrfs.readthedocs.io/en/latest/Subvolumes.html); stat and btrfs here are stand-ins on PATH, and the macOS row is a stat that rejects -c as BSD stat does
 # shellcheck disable=SC2016  # fixture bodies stay literal
