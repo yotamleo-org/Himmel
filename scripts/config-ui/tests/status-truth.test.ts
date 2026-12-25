@@ -262,3 +262,14 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   expect(steps(after)).toEqual(steps(m));
   expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
 });
+
+test("a ticket a row of the list waits for comes with its title, its version and whether it is finished", () => {
+  const issues = new Map(facts().jira!.issues);
+  issues.set("PROJ-90", { ...issue(1), k: 90, fv: ["v0.9.0"], cat: "Done", sn: "Done", res: "Done", title: "Read an old file" });
+  const rows = [
+    { id: "l", type: "list", state: "open", owner: null, changed: "", body: { text: "ledger", written: new Date(NOW).toISOString() } },
+    { id: "w", type: "work", state: "waiting", owner: null, changed: "", body: { text: "Waits", who: "builder-1", kind: "work", wakes: "main:PROJ-90" } },
+  ];
+  const m = build({ jira: { ...facts().jira!, issues }, db: { ...facts().db!, rows } });
+  expect([m.outside["PROJ-90"]?.title, m.outside["PROJ-90"]?.done]).toEqual(["Read an old file", true]);
+});
