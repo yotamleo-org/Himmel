@@ -551,6 +551,7 @@ if [ -z "$existing_pr" ]; then
         body_contract_check || exit 1
         set_pr_size_body_line
     fi
+    warn_parked_cap
     holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
