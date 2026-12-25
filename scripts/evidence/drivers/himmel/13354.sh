@@ -2,12 +2,12 @@
 # evidence: Three tests of the paid-call launcher pass when the call starts 8 seconds late, the stop takes 25 seconds longer or one reservation holds the ledger for 15 seconds, and still fail when what they guard is broken.
 # not-shown: a real busy computer, and the other tests of the file, which run under https://nodejs.org/api/test.html
 # verify: fix
-# mutate: scripts/api-lane/claude-api.test.mjs::await readyOrExit(child, f.called);
+# mutate: scripts/api-lane/testlib-claude-api.mjs::while (!ready() && child.exitCode === null
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+cd "${EVIDENCE_REPO:?}" || fail "no checkout"
 suite=scripts/api-lane/claude-api.test.mjs
 sh=scripts/api-lane/claude-api.sh
 state=scripts/lib/api-credit-state.mjs

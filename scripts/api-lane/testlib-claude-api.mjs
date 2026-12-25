@@ -153,16 +153,19 @@ export function managedEvidence(f, name, extra = {}) {
   }, null, 2));
 }
 
+export const HUNG_MS = 300000;
+
 export async function closeWithin(child, done, ms = 20000) {
   let timer;
   const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
   clearTimeout(timer);
-  if (code === 'hung') { child.kill('SIGKILL'); await done; }
+  if (code === 'hung') { child.kill('SIGKILL'); child.stderr?.destroy(); await done; }
   return code;
 }
 
 export async function readyOrExit(child, ready) {
-  while (!ready() && child.exitCode === null && child.signalCode === null) await new Promise(r => setTimeout(r, 20));
+  const until = Date.now() + HUNG_MS;
+  while (!ready() && child.exitCode === null && child.signalCode === null && Date.now() < until) await new Promise(r => setTimeout(r, 20));
 }
 
 export async function termMidCall(f, managed, extra = {}) {
@@ -178,7 +181,7 @@ export async function termMidCall(f, managed, extra = {}) {
     assert.deepEqual(Object.values(controlOf(f).attempts).map(a => a.phase), ['committed'], 'the attempt is committed while the call runs');
     const seen = readFileSync(f.paths.env, 'utf8');
     child.kill('SIGTERM');
-    const code = await done;
+    const code = await closeWithin(child, done, HUNG_MS);
     return { code, stub: Number(/^stub_pid=(\d+)$/m.exec(seen)[1]), sub: Number(/^child_pid=(\d+)$/m.exec(seen)?.[1] ?? 0) };
   } finally {
     rmSync(hold, { force: true });

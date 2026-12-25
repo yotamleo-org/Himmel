@@ -14,7 +14,7 @@ import {
   closeWithin, termMidCall, controlOf, slotsOf, receiptsOf, pausedAck, FB_ON, FB_OK, CREDIT_LOW, CALL_FAIL,
   alerts, alertText, fbCalls, fbArgs, rows, native, keyNowhere, BUDGET_CAP, chiefBridge, inboxText, waitFile,
   routeFixture, STDIN_ONLY, PROMPT, promptFiles, seenStdin, seenModes, withStdin, promptNowhere, keyFiles,
-  launch, DEAD, alive, readyOrExit,
+  launch, DEAD, alive, readyOrExit, HUNG_MS,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
@@ -101,7 +101,7 @@ test('managed API commitment is visible to pause until its terminal call is reap
     assert.equal(JSON.parse(ack.stdout).in_flight.length, 1);
     managedEvidence(f, 'api-in-flight-ack', { acknowledgement: JSON.parse(ack.stdout) });
     rmSync(hold);
-    assert.equal(await done, 0);
+    assert.equal(await closeWithin(child, done, HUNG_MS), 0);
   } finally {
     rmSync(hold, { force: true });
     child.kill('SIGTERM');
@@ -926,14 +926,16 @@ test('the api lane has no concurrency cap of its own: the 11th and the 20th held
       assert.equal(calls(), i, `call ${i} of 20 was not admitted: ${err}`);
       assert.equal(held().length, i, `only ${held().length} of ${i} calls are held`);
     }
-    for (const { hold, done, err } of kids) {
+    const until = Date.now() + HUNG_MS;
+    for (const { k, hold, done, err } of kids) {
       rmSync(hold);
-      assert.equal(await done, 0, err());
+      assert.equal(await closeWithin(k, done, until - Date.now()), 0, err());
       assert.doesNotMatch(err(), /own cap|SKIPPED-FLEET/);
     }
   } finally {
     for (const { hold } of kids) rmSync(hold, { force: true });
-    await Promise.all(kids.map((c) => c.done));
+    const until = Date.now() + HUNG_MS;
+    await Promise.all(kids.map(({ k, done }) => closeWithin(k, done, until - Date.now())));
   }
   assert.deepEqual(held(), []);
   const g = fixture();
