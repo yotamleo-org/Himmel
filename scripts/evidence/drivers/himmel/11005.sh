@@ -1,51 +1,81 @@
 #!/usr/bin/env bash
-# evidence: A finished builder's command leaves one READY row for its PR head and the next line pass sends the chief one short wake naming it, once; a PR with a running check is refused and nothing is written.
+# evidence: after opening a pull request, worker-pr-open.sh prints the row.sh ready NUMBER and exit 9 fallback hint on stderr while leaving its PR stdout line byte-for-byte unchanged
 # verify: feature
-# mutate: scripts/handover/chief-kit/row.sh::go_step_record_title "$title" "$pr" "$head" ready
-# not-shown: a live GitHub read (https://cli.github.com/manual/gh_pr_view), a live T3 thread receiving the wake, and the five-minute feed calling the pass on a running station
+# mutate: scripts/lanes/worker-pr-open.sh::row.sh ready
+# not-shown: live GitHub PR creation and CI completion on a real remote (https://cli.github.com)
 set -u
 
-fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
-root="$(pwd -P)"
-kit="$root/scripts/handover/chief-kit"
-[ -f "$kit/row.sh" ] || fail "there is no row command in this tree"
-w="$(mktemp -d "${TMPDIR:?}/ev-11005.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-w="$(cd "$w" && pwd -P)"
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC GH_REPO GH_HOST HIMMEL_WORKER_SESSION_DOC WORKER_SESSION_DOC
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+sut="$PWD/scripts/lanes/worker-pr-open.sh"
+[ -f "$sut" ] || { echo "setup: missing $sut"; exit 2; }
+# shellcheck source=/dev/null
+. scripts/lib/prim.sh || fail "no scripts/lib/prim.sh"
+w="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$w"' EXIT
-unset HIMMEL_GO_STEP_OFF HIMMEL_STATE_NOW HIMMEL_STATE_MONO GIT_DIR GIT_WORK_TREE
-export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/db" ROW_GH="$w/gh" LINE_PASS_SEND="$w/send"
-mkdir -p "$HOME"
-printf 'cat "%s/pr.json"\n' "$w" > "$w/gh"
-cat > "$w/send" <<EOF
-echo "to \$3: \$(cat)" >> "$w/sends"
-EOF
 
-git init -q "$w/repo"
-GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" git -C "$w/repo" -c user.email=ev -c user.name=ev commit -q --allow-empty -m one
-head="$(git -C "$w/repo" rev-parse HEAD)"
-fx() { node --no-warnings "$kit/fixtures/test-line-db.mjs" "$@"; }
-pr_json() { printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","title":"feat: [DEMO-7] x","statusCheckRollup":[%s]}\n' "$head" "$1" > "$w/pr.json"; }
-ready() { (cd "$w/repo" && bash "$kit/row.sh" ready 7); }
+mkdir -p "$w/home" || fail "cannot create home"
+bare="$w/origin.git"
+repo="$w/repo"
+git init -q --bare "$bare" || fail "git init bare"
+git init -q -b main "$repo" 2>/dev/null || { git init -q "$repo" && git -C "$repo" checkout -q -b main; } || fail "git init repo"
+git -C "$repo" config user.email test@example.invalid
+git -C "$repo" config user.name test
+git -C "$repo" remote add origin "$bare"
+printf 'base\n' > "$repo/f"
+git -C "$repo" add f || fail "add base"
+git -C "$repo" commit -qm base || fail "base commit"
+git -C "$repo" push -q origin main || fail "push main"
+git -C "$repo" checkout -q -b feat/acme-3031-ready-hint || fail "branch"
+printf 'change\n' > "$repo/f"
+git -C "$repo" add f || fail "add change"
+git -C "$repo" commit -qm change || fail "change commit"
+git -C "$repo" push -q -u origin feat/acme-3031-ready-hint || fail "push branch"
+head_sha="$(git -C "$repo" rev-parse HEAD)" || fail "head sha"
 
-fx init || fail "the fixture database did not build"
-fx pr 7 "$head" || fail "the fixture PR was not written"
-bash "$kit/row.sh" chief chief-1 || fail "the chief thread was not recorded"
+printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/acme-3031-ready-hint","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' \
+    "$head_sha" > "$repo/.git/cr-critic-scores.jsonl"
 
-echo "== a check still running"
-pr_json '{"status":"IN_PROGRESS"}'
-ready; rc=$?
-[ "$rc" = 3 ] && [ "$(fx count)" = 0 ] || fail "a running check was not refused (rc=$rc)"
+printf 'feat(lanes): [ACME-3031] print row ready hint\n' > "$w/title.txt"
+printf '## User summary\nBuilders see the row.sh ready command after opening a PR.\n\n## Ticket coverage\n- the ask: done\n' > "$w/body.txt"
 
-echo "== the builder finishes"
-pr_json '{"status":"COMPLETED","conclusion":"SUCCESS"}'
-ready || fail "a green PR left no row"
-[ "$(fx count)" = 1 ] || fail "not exactly one row"
+cat > "$w/gh-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$* " in
+    *"pr list"*"--state open"*) ;;
+    *"pr create"*) echo "https://github.com/owner/repo/pull/9" ;;
+    *) echo "stub: unhandled gh args: $*" >&2; exit 99 ;;
+esac
+STUB
+chmod +x "$w/gh-stub.sh" || fail "chmod stub"
 
-echo "== two passes of the line"
-pass_line() { local out; out="$(bash "$kit/line-pass.sh")" || return 1; printf '%s\n' "$out" | sed 's/ms=[0-9]*/ms=N/'; }
-pass_line || fail "the first pass failed"
-pass_line || fail "the second pass failed"
-cat "$w/sends"
-[ "$(grep -c . "$w/sends")" = 1 ] || fail "not exactly one wake"
-grep -q "^to chief-1: LINE 1 READY unsigned: #7" "$w/sends" || fail "the wake does not name the PR"
+rc=0
+(
+    cd "$repo" || exit 99
+    HOME="$w/home" FORGE=github CR_APP=0 GH_CMD="$w/gh-stub.sh" \
+        JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 \
+        bash "$sut" "$w/title.txt" "$w/body.txt"
+) > "$w/out.txt" 2> "$w/err.txt" || rc=$?
+
+out="$(cat "$w/out.txt")"
+err="$(cat "$w/err.txt")"
+echo "exit: $rc"
+echo "stdout: $out"
+echo "stderr:"
+printf '%s\n' "$err"
+
+[ "$rc" -eq 0 ] || fail "worker-pr-open.sh exited $rc"
+want="PR 9 https://github.com/owner/repo/pull/9 $head_sha"
+[ "$out" = "$want" ] || fail "stdout changed: expected '$want', got '$out'"
+case "$err" in
+    *"row.sh ready 9"*) ;;
+    *) fail "stderr did not name row.sh ready 9" ;;
+esac
+case "$err" in
+    *"exit 9"*) ;;
+    *) fail "stderr did not name the exit 9 fallback" ;;
+esac
+
 echo "EVIDENCE-CLAIM holds"
