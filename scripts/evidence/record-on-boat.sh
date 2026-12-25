@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # record-on-boat.sh - records both sides of an open pull request on a rented Boat machine and keeps Boat's own record of the command.
 #   record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>]
+# standalone-cli: operator — run by hand where gh works, to record a pull request's proof on a rented Boat machine
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C BOAT_NO_UPDATE=1
