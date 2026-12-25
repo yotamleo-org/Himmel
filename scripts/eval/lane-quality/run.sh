@@ -44,7 +44,8 @@ into one run dir; a repeat's files carry a .r<n> suffix from the second on.
 and counts the rows with no judge score instead of dropping them.
 `calibration` (lq_stats.py) scores the judge against the hidden acceptance
 (AUC and point-biserial of each criterion against accept_ok) and, with
---judge2-model, grades every stored judge packet once with a second grader
+--judge2-model or --auto-graders (both billed: HIMMEL_BILLED_OK=1), grades
+every stored judge packet once with a second grader
 and reports quadratic weighted kappa per criterion, Cohen's kappa on the
 per-run verdict (pass = every correctness claim holds) and the stored
 --judge-twice flip rate. Grader 1 is the stored judge, or --judge1-model.

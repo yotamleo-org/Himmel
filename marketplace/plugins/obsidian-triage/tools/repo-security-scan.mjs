@@ -227,7 +227,7 @@ export function makeGhFn({ fixture = process.env.REPO_SCAN_GH_FIXTURE } = {}) {
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   const target = process.argv[2];
   if (!target || !REPO_RE.test(target)) {
     console.error("Usage: repo-security-scan.mjs <owner>/<repo>");

@@ -299,7 +299,7 @@ EOF
 chmod +x "$BIN_DIR/sudo"
 rm -f "$TMP_ROOT/sudo-invoked"
 out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_APT_TARGET="$RTK_FIXTURE" \
-      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 \
+      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM= \
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "dpkg-owned binary -> rc 0" 0 "$rc"
 if [ -e "$INSTALL_DIR/rtk_amd64.deb" ]; then

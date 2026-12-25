@@ -1245,30 +1245,10 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   });
 
   if (didBodyFill && res.glyph === "v") {
-    const flag = rescreenInjection(clipPath);
-    if (flag) {
-      const flagMarkers = { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail };
-      try {
-        const enrichedText = readFileSync(clipPath, "utf-8");
-        const ep = parseFrontmatter(enrichedText);
-        if (!ep.present) {
-          writeFileSync(clipPath, text, { encoding: "utf-8" });
-          return { glyph: "x", message: `${rel} -- failed (injection flag-write; reverted to stub, fail-closed): no parseable frontmatter on re-read` };
-        }
-        const flagRes = await writeEnrichment({
-          clipPath, rel, text: enrichedText, baselineSha: sha256(enrichedText),
-          fmRaw: ep.fmRaw, body: ep.body, markers: flagMarkers, section: null,
-          resetTriage: false, statusGlyph: "v",
-          statusMsg: `${res.message.replace(`${rel} -- `, "")} [injection-suspect: ${flag.detail}]`,
-        });
-        if (flagRes.glyph === "~") return { glyph: "x", message: `${rel} -- injection flag-write refused (${flagRes.message}); clip NOT reverted and NOT flagged, review it by hand` };
-        if (flagRes.glyph !== "v") throw new Error(flagRes.message);
-        return flagRes;
-      } catch (e) {
-        writeFileSync(clipPath, text, { encoding: "utf-8" });
-        return { glyph: "x", message: `${rel} -- failed (injection flag-write; reverted to stub, fail-closed): ${e.message}` };
-      }
-    }
+    let note = "";
+    const failure = await flagIfInjected(clipPath, rel, text, (detail) => { note = ` [injection-suspect: ${detail}]`; });
+    if (failure) return { glyph: "x", message: failure };
+    return { ...res, message: `${res.message}${note}` };
   }
   return res;
 }
@@ -1439,9 +1419,10 @@ function resolvedThreadMarkers(fmRaw) {
   return markers;
 }
 
-async function flagIfInjected(clipPath, rel, original) {
+async function flagIfInjected(clipPath, rel, original, onFlag = () => {}) {
   const flag = rescreenInjection(clipPath);
   if (!flag) return null;
+  onFlag(flag.detail);
   const revert = (why) => {
     writeFileSync(clipPath, original, { encoding: "utf-8" });
     return `${rel} -- injection flag-write failed (${why}); reverted`;
@@ -1456,8 +1437,13 @@ async function flagIfInjected(clipPath, rel, original) {
       section: null, resetTriage: false, statusGlyph: "v", statusMsg: "flagged",
     });
   };
-  let fw = await flagOnce();
-  if (fw.glyph === "~") fw = await flagOnce();
+  let fw;
+  try {
+    fw = await flagOnce();
+    if (fw.glyph === "~") fw = await flagOnce();
+  } catch (e) {
+    return revert(e.message);
+  }
   if (fw.glyph === "~") return `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand`;
   return fw.glyph === "v" ? null : revert(fw.message);
 }

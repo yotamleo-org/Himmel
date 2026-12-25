@@ -133,7 +133,7 @@ ENVIRONMENT:
   CODEX_JOBS_DIR   Override the job registry dir (tests; default
                    $HOME/.himmel/state/codex-exec-jobs).
 USAGE
-                exit 0 ;;
+                return 0 ;;
             *) echo "ERR: unknown argument: $1" >&2; return 1 ;;
         esac
     done

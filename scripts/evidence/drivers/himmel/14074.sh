@@ -22,7 +22,7 @@ row() {
 }
 
 got="$(bash -c '. scripts/codex/reap-mcp-fleet.sh; _reap_descendants "510 1 100
-511 510 -" 510 200')"
+511 510 -" 510 200')" || fail "the reaper cannot be sourced"
 r=no; [ -n "$got" ] || r=yes
 row "a process of unknown age is not listed for the reaper" "$r"
 
@@ -80,8 +80,9 @@ cat > "$w/bin/sudo" <<'STUB'
 STUB
 chmod +x "$w/bin/rtk" "$w/bin/curl" "$w/bin/sudo" || fail "cannot write the stubs"
 env HOME="$w/home" PATH="$w/bin:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_INSTALL_DIR="$w/inst" RTK_LATEST_TAG=v0.44.0 \
-    bash scripts/machine-setup/upgrade-rtk.sh >/dev/null 2>&1
-r=no; [ -e "$w/sudo-ran" ] || r=yes
+    bash scripts/machine-setup/upgrade-rtk.sh >"$w/rtk.out" 2>&1
+rc=$?
+r=no; [ -e "$w/sudo-ran" ] || [ "$rc" -ne 4 ] || ! grep -q 'does not match checksums.txt' "$w/rtk.out" || r=yes
 row "a package that does not match its checksum is not installed" "$r"
 
 [ -z "$bad" ] || fail "${bad# }"

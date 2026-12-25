@@ -363,7 +363,7 @@ sys.exit(1)
 EOF
 FXT_FIXTURE="$tmpdir/fixture-screenerr.json" FXT_SCREENER="$tmpdir/screen-breaks.py" \
   node "$SCRIPT" --vault "$vault_flagfail" >"$tmpdir/run8.out" 2>&1 || true
-cmp -s "$flagfail_clip" "$tmpdir/flagfail.orig" && r=yes || r=no
+grep -q 'injection flag-write failed' "$tmpdir/run8.out" && cmp -s "$flagfail_clip" "$tmpdir/flagfail.orig" && r=yes || r=no
 check "a failed injection flag write reverts the clip to its stub" "$r"
 
 if [ "$fail" -ne 0 ]; then
