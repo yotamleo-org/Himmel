@@ -9,7 +9,7 @@ cd "${EVIDENCE_REPO:-.}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; 
 export KP=HIMMEL
 export HIMMEL_TMP_ROOT="${TMPDIR:?}/himmel_tmp"
 # shellcheck source=/dev/null
-. "$PWD/scripts/handover/chief-kit/testlib-go.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
+. "$PWD/scripts/handover/chief-kit/testlib-go.sh" >/dev/null || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
 
 mkdir -p "$GO_TMP/br-bin" || exit 2
 cat > "$GO_TMP/br-bin/gh" <<'STUB'
@@ -25,7 +25,8 @@ export BR_NEXT="$GO_TMP/ready-bin/gh" PATH="$GO_TMP/br-bin:$PATH"
 approve() {
     rc=0
     out=$(HANDOVER_DIR="$1" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1) || rc=$?
-    printf '%s -> exit %s\n%s\n' "$2" "$rc" "$out"
+    shown=${out//"$SHA"/<head>}
+    printf '%s -> exit %s\n%s\n' "$2" "$rc" "${shown//"$GO_TMP"/<tmp>}"
 }
 
 d="$GO_TMP/refused/$VSCOPE/verdicts/brn"
