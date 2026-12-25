@@ -16,13 +16,11 @@ command -v bun >/dev/null || fail "bun is not installed"
 grep -Fq '<SectionsStrip sections={board.sections} error={board.sections_error} />' scripts/config-ui/agui-web/src/Fleet.tsx \
     || fail "Fleet.tsx does not pass board.sections_error to SectionsStrip"
 
-w="$(mktemp -d "${TMPDIR:?}/ev-9295.XXXXXX")" || fail "no scratch" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
-
-cat > "$w/check.mjs" <<'EOF'
+cd scripts/config-ui/agui-web || fail "no agui-web at this ref"
+NO_COLOR=1 bun --no-install - <<'JS' || fail "SectionsStrip check failed"
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SectionsStrip } from "./src/Board";
+import { SectionsStrip } from "./src/Board.tsx";
 
 const note = [{ id: "n1", title: "Note", body: "body", tone: "info" }];
 const errOnly = renderToStaticMarkup(createElement(SectionsStrip, { sections: [], error: "<img src=x onerror=1> bad json" }));
@@ -31,12 +29,10 @@ const empty = renderToStaticMarkup(createElement(SectionsStrip, { sections: [], 
 const notesOnly = renderToStaticMarkup(createElement(SectionsStrip, { sections: note, error: undefined }));
 
 console.log(JSON.stringify({ errOnly, withNotes, empty, notesOnly }));
-if (!errOnly.includes('role="status"') || errOnly.includes("<img") || !errOnly.includes("&lt;img src=x onerror=1&gt; bad json")) process.exit(1);
+if (!errOnly.includes("bd-notes-err") || !errOnly.includes('role="status"') || errOnly.includes("<img") || !errOnly.includes("&lt;img src=x onerror=1&gt; bad json")) process.exit(1);
 if (!withNotes.includes("Chief notes (1)") || !withNotes.includes("truncated")) process.exit(1);
 if (empty !== "") process.exit(1);
 if (!notesOnly.includes("Chief notes (1)") || notesOnly.includes("bd-notes-err")) process.exit(1);
-EOF
+JS
 
-out="$(cd scripts/config-ui/agui-web && bun "$w/check.mjs")" || fail "SectionsStrip check failed: $out"
-echo "$out"
 echo "EVIDENCE-CLAIM holds"
