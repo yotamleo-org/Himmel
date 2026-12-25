@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-worker-lifecycle.sh -- regression suite for the pre-arm
 # live-worker guard, stale-running reconciliation, and shared-lock cleanup.
-#
-# PID liveness is fully stubbed. No assertion depends on a real process or on
-# the host's MSYS/native pid namespace.
+# PID liveness is fully stubbed.
 
 set -uo pipefail
 KP=ACME
