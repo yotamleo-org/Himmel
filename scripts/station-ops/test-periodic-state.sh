@@ -207,6 +207,29 @@ contains "12 second disarm is a no-op" "$out" "nothing armed"
 out="$(env -i PATH="$PATH" HOME="$HOME" PS_UNIT_DIR=x bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "13 arm seam refused outside fixture mode rc" "$rc" 2
 
+MU="$W/mr-units"
+mr() { PS_UNIT_DIR="$MU" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" "$@" 2>&1; }
+mr arm >/dev/null
+: > "$CALLS"
+out="$(mr arm --unit merge-runner)"; rc=$?
+check "mr1 arm --unit merge-runner rc" "$rc" 0
+svc="$(cat "$MU/himmel-merge-runner.service")"
+contains "mr1 the service runs the scan from this checkout" "$svc" "ExecStart=/usr/bin/env bash $ROOT_REAL/scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log"
+contains "mr1 the service keeps the children of a finished pass" "$svc" "KillMode=process"
+contains "mr1 the service runs in the checkout" "$svc" "WorkingDirectory=$ROOT_REAL"
+lacks "mr1 no placeholder left" "$svc" "@HIMMEL_ROOT@"
+contains "mr1 the timer counts from the end of a pass" "$(cat "$MU/himmel-merge-runner.timer")" "OnUnitInactiveSec=60s"
+contains "mr1 the merge timer is enabled" "$(cat "$CALLS")" "systemctl --user enable --now himmel-merge-runner.timer"
+out="$(mr disarm --unit merge-runner)"; rc=$?
+check "mr2 disarm --unit merge-runner rc" "$rc" 0
+check "mr2 it removes only the merge units" "$(find "$MU" -type f | sed 's|.*/||' | sort | tr '\n' ' ')" "himmel-station-periodic.service himmel-station-periodic.timer "
+out="$(mr arm --unit other)"; rc=$?
+check "mr3 an unknown unit exits 1" "$rc" 1
+contains "mr3 it names the unit" "$out" "unknown unit: other"
+out="$(PS_UNIT_DIR="$MU" PS_PLIST_DIR="$W/mr-agents" PS_LAUNCHCTL=true PS_OS=Darwin bash "$SCRIPT" arm --unit merge-runner 2>&1)"; rc=$?
+check "mr4 macOS refuses the merge unit" "$rc" 2
+check "mr4 and writes no plist" "$(find "$W/mr-agents" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+
 UA=11111111-1111-1111-1111-111111111111
 UB=22222222-2222-2222-2222-222222222222
 UC=33333333-3333-3333-3333-333333333333

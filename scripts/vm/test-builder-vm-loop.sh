@@ -81,6 +81,7 @@ state_file() { echo "$STATE/$1.state"; }
 fwd_file() { echo "$STATE/$1.forwards"; }
 snap_file() { echo "$STATE/$1.snapshots"; }
 is_registered() { grep -qxF "$1" "$reg_file" 2>/dev/null; }
+parent_of() { cat "$STATE/$1.parent" 2>/dev/null; }
 case "${1:-}" in
     list)
         if [ "${2:-}" = "vms" ]; then
@@ -90,6 +91,8 @@ case "${1:-}" in
         vm="$2"
         is_registered "$vm" || { echo "VBoxManage: error: Could not find a registered machine named '$vm'" >&2; exit 1; }
         printf 'VMState="%s"\n' "$(cat "$(state_file "$vm")" 2>/dev/null || echo poweroff)"
+        printf '"SATA-0-0"="/vms/%s/now.vdi"\n"SATA-ImageUUID-0-0"="now:%s"\n' "$vm" "$vm"
+        printf '"IDE-0-0"="/iso/seed.iso"\n"IDE-ImageUUID-0-0"="iso:seed"\n'
         ff="$(fwd_file "$vm")"
         if [ -f "$ff" ]; then
             i=0
@@ -99,12 +102,24 @@ case "${1:-}" in
                 i=$((i + 1))
             done < "$ff"
         fi ;;
+    showmediuminfo)
+        [ -z "${FAKE_MEDIUM_FAIL:-}" ] && [ "$2" = disk ] || { echo "VBoxManage: error: Could not open the medium" >&2; exit 1; }
+        vm="${3#*:}"
+        case "$3" in
+            now:*) up="snap:$vm"; at="" ;;
+            snap:*) up="$(parent_of "$vm")"; up="${up:+snap:$up}"; at=" [suite-ready-v4 (UUID: $vm-snap-uuid)]" ;;
+            *) echo "VBoxManage: error: Could not find file for the medium '$3'" >&2; exit 1 ;;
+        esac
+        printf 'UUID:           %s\nParent UUID:    %s\nState:          created\n' "$3" "${up:-base}"
+        [ "$vm" = "${FAKE_ORPHAN:-}" ] || printf 'In use by VMs:  %s (UUID: %s-uuid)%s\n' "$vm" "$vm" "$at"
+        printf 'Child UUIDs:    child-uuid\n' ;;
     clonevm)
         source="$2"; shift 2; name=""; snap=""
         while [ $# -gt 0 ]; do
             case "$1" in --name) name="$2"; shift 2 ;; --snapshot) snap="$2"; shift 2 ;; *) shift ;; esac
         done
         is_registered "$source" || { echo "clonevm: source $source not registered" >&2; exit 1; }
+        echo "$source" > "$STATE/$name.parent"
         echo "$name" >> "$reg_file"; echo poweroff > "$(state_file "$name")"; : > "$(fwd_file "$name")"; : > "$(snap_file "$name")"
         [ -n "$snap" ] && echo "$snap" >> "$(snap_file "$name")"
         echo "Machine has been successfully cloned as \"$name\"" ;;
@@ -720,6 +735,44 @@ if [ "$rc" -eq 0 ]; then loop stop --session "$s" >/dev/null 2>&1; fi
 check "start: a clone made from another source is not reused (exit 3)" rc_is 3
 check "start: the reuse refusal names the source the clone was made from" grep -q altsrc "$WORK/src.err"
 check "start: a refused reuse leaves the slot free" test -z "$(slot_session himmel-bvl-2)"
+
+RECORD="$SLOTD/himmel-bvl-2/clone-source"
+default_start() {
+    : > "$BVL_LOG"
+    s=$(CLAUDE_PID="$HOLDER2" loop start --worktree "$WT" 2> "$WORK/src.err"); rc=$?
+    if [ "$rc" -eq 0 ]; then loop stop --session "$s" >/dev/null 2>&1; fi
+}
+rm -f "$RECORD"
+default_start
+check "start: an unrecorded clone made from another source is not reused (exit 3)" rc_is 3
+check "start: the unrecorded clone was neither restored nor booted nor leased" test "$(vbox_count 'snapshot himmel-bvl-2 restore')" = 0 -a "$(vbox_count startvm)" = 0 -a "$(count take)" = 0
+check "start: the unrecorded refusal names the real source" grep -q "made from 'altsrc'" "$WORK/src.err"
+check "start: the source read from the hypervisor is recorded" grep -qsx 'source=altsrc' "$RECORD"
+default_start
+check "start: a recorded source is not read from the hypervisor again" test "$rc" -eq 3 -a "$(vbox_count showmediuminfo)" = 0
+unregister himmel-bvl-2
+
+default_start
+rm -f "$RECORD"
+FAKE_MEDIUM_FAIL=1 default_start
+check "start: an unrecorded clone with an unreadable source is not reused (exit 3)" rc_is 3
+check "start: the unreadable-source refusal names the delete command" grep -qF 'VBoxManage unregistervm himmel-bvl-2 --delete' "$WORK/src.err"
+check "start: an unreadable source records nothing and frees the slot" test ! -s "$RECORD" -a -z "$(slot_session himmel-bvl-2)"
+mv "$FAKE_VBOX_STATE/himmel-bvl-2.parent" "$WORK/parent.keep"
+default_start
+check "start: an unrecorded clone with no parent machine is not reused (exit 3)" test "$rc" -eq 3 -a ! -s "$RECORD"
+mv "$WORK/parent.keep" "$FAKE_VBOX_STATE/himmel-bvl-2.parent"
+default_start
+check "start: an unrecorded clone made from ubuntu_new is reused" test "$rc" -eq 0 -a "$(vbox_count clonevm)" = 0 -a "$(vbox_count 'startvm himmel-bvl-2')" = 1
+check "start: the reused clone gets its source recorded" grep -qsx 'source=ubuntu_new' "$RECORD"
+default_start
+check "start: the next start of the reused clone reads no disk" test "$rc" -eq 0 -a "$(vbox_count showmediuminfo)" = 0
+rm -f "$RECORD"
+echo altsrc > "$FAKE_VBOX_STATE/himmel-bvl-2.parent"
+echo ubuntu_new > "$FAKE_VBOX_STATE/altsrc.parent"
+FAKE_ORPHAN=altsrc default_start
+check "start: an unrecorded clone over a disk no VM holds is not reused (exit 3)" test "$rc" -eq 3 -a ! -s "$RECORD"
+rm -f "$FAKE_VBOX_STATE/altsrc.parent"
 unregister himmel-bvl-2
 
 : > "$BVL_LOG"

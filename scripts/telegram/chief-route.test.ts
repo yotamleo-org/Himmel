@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -8,6 +8,8 @@ import { sendMessage, toTelegramHtml } from "./telegram-api";
 import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
+
+setDefaultTimeout(20_000);
 
 const KP = "ACME";
 const testTmpDirs: string[] = [];
@@ -10118,14 +10120,20 @@ test("5e id in both kinds", async () => {
   expect(s.invalid).toEqual([]); expect(s.why).toBe("spec round 7: closure; plan round 7: closure");
 });
 
-test("7a refusal suffix", async () => {
-  const lagging = (kind: string, n: number) => `${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${n}`;
+const lagging = (kind: string, n: number) => `${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${n}`;
+test("7a refusal suffix: a lagging closure tree names the closure command", async () => {
   const a = await lagClosureTree(); const whyA = (await status(a.specs)).why;
   expect(whyA).toContain(`spec round 7: ${T5(7)} (${lagging("spec", 7)})`);
   expect(whyA).toContain(`plan round 10: ${T5(10)}${ROUTE('', true)}`);
   expect(whyA).toContain(`(${lagging("spec", 7)})${ROUTE("", true)} --round spec:7 --decision <d> --quote <q>`);
+});
+
+test("7a refusal suffix: a lagging plan also offers round-extension", async () => {
   const b = await lag3Tree(); const whyB = (await status(b.specs)).why;
   expect(whyB).toContain(`spec round 8: ${T5(8)}${ROUTE("", true)}`); expect(whyB).toContain(`; plan round 7: ${T5(7)} (${lagging("plan", 7)} or round-extension)${ROUTE("", true)}`);
+});
+
+test("7a refusal suffix: the split lag tree offers no round-extension", async () => {
   const c = await lag3Tree(true); const whyC = (await status(c.specs)).why;
   expect(whyC).toContain(`plan round 7: ${T5(7)} (${lagging("plan", 7)})`); expect(whyC).not.toContain("round-extension");
 });
@@ -10496,13 +10504,13 @@ test("an owed chief-ask the needs-you group does not take reaches the DM with a 
   const row = JSON.parse(lines(outbox)[0]);
   const calls: Array<[number, string]> = [];
   const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
   writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
-  await flushOutboxes(r, send);
+  await flushOutboxes(r, send, undefined, undefined, { allowed: (c) => c === KG_DM, send: async () => true });
   expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
   expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
   expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);

@@ -53,7 +53,10 @@ export type Roadmap = {
 };
 type Opts = { mirrorDir: string; versionsFile?: string; projects?: { key: string; dir: string }[]; planDir?: string; driftLog?: string; workers: Section; github?: GhIssue[]; local?: LocalItem[]; none?: boolean;
   noVersion?: boolean };
-type M = { k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string; body: string; id?: string; epic?: string; blockedBy?: string[] };
+export type M = { k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string; body: string; id?: string; epic?: string; blockedBy?: string[];
+  type?: string; priority?: string; parent?: string | null; created?: string };
+export type Parsed = M & Required<Pick<M, "blockedBy" | "type" | "priority" | "parent" | "created">>;
+export type Ver = { n: string; rel: boolean; date: string };
 
 const text = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 const json = <T>(s: string | undefined, d: T): T => { try { return s === undefined ? d : JSON.parse(s); } catch { return d; } };
@@ -74,26 +77,30 @@ function verKey(v: string): [number, number, string] {
 }
 const verCmp = (a: string, b: string) => { const x = verKey(a), y = verKey(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
 
+const word = (s: string | undefined) => { const v = json<unknown>(s, ""); return typeof v === "string" ? v : ""; };
+export function parseIssue(text: string, project: string): Parsed | null {
+  const parts = text.split("---");
+  if (parts.length < 3) return null;
+  const fm: Record<string, string> = {};
+  for (const l of parts[1].split("\n")) { const i = l.indexOf(":"); if (i > 0 && !l.startsWith(" ")) fm[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
+  const key = keyNum(unq(fm.key));
+  if (key === null || key.p !== project) return null;
+  const body = parts.slice(2).join("---");
+  const category = json<unknown>(fm.statusCategory, fm.statusCategory ?? "");
+  const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []);
+  return { k: key.n, p: project, blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String) : [], sn: word(fm.status), cat: typeof category === "string" ? category.trim() : "", res: word(fm.resolution), fv: json<string[]>(fm.fixVersions, []).map(String), labels: json<string[]>(fm.labels, []).map(String),
+    sector: word(fm.sector).trim(), upd: unq(fm.updated), title: /^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? "", body,
+    type: word(fm.type), priority: word(fm.priority), parent: word(fm.parent) || null, created: unq(fm.created) };
+}
+
+export const mirrorFile = (name: string, project: string) => name.endsWith(".md") && keyNum(name.slice(0, -3))?.p === project;
 function readMirror(dir: string, project: string): M[] {
   let names: string[];
-  try { names = readdirSync(dir).filter((f) => f.endsWith(".md") && keyNum(f.slice(0, -3))?.p === project); } catch { return []; }
+  try { names = readdirSync(dir).filter((f) => mirrorFile(f, project)); } catch { return []; }
   const out: M[] = [];
   for (const f of names) {
-    const parts = text(join(dir, f)).split("---");
-    if (parts.length < 3) continue;
-    const fm: Record<string, string> = {};
-    for (const l of parts[1].split("\n")) { const i = l.indexOf(":"); if (i > 0 && !l.startsWith(" ")) fm[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
-    const key = keyNum(unq(fm.key));
-    if (key === null || key.p !== project) continue;
-    const k = key.n;
-    const body = parts.slice(2).join("---");
-    const sn = json<unknown>(fm.status, "");
-    const category = json<unknown>(fm.statusCategory, fm.statusCategory ?? "");
-    const res = json<unknown>(fm.resolution, "");
-    const sector = json<unknown>(fm.sector, "");
-    const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []);
-    out.push({ k, p: project, blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String) : [], sn: typeof sn === "string" ? sn : "", cat: typeof category === "string" ? category.trim() : "", res: typeof res === "string" ? res : "", fv: json<string[]>(fm.fixVersions, []).map(String), labels: json<string[]>(fm.labels, []).map(String),
-      sector: typeof sector === "string" ? sector.trim() : "", upd: unq(fm.updated), title: /^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? "", body });
+    const m = parseIssue(text(join(dir, f)), project);
+    if (m) out.push(m);
   }
   return out;
 }
@@ -130,15 +137,15 @@ function localVersions(items: LocalItem[]): { n: string; rel: boolean; date: str
   return names.map((n) => ({ n, rel: false, date: "" }));
 }
 
-const bucketOf = (m: M): Bucket => {
+export const bucketOf = (m: Pick<M, "sn" | "cat" | "res">): Bucket => {
   const name = m.sn.trim().toLowerCase().replace(/’/g, "'"), category = m.cat.trim().toLowerCase().replace(/’/g, "'");
   const states = [BUCKETS[name], BUCKETS[category]];
   const b = states.includes("wont") ? "wont" : states.includes("done") ? "done" : BUCKETS[name] ?? (category === "in progress" ? "prog" : "todo");
   return (b === "done" && !SHIPPED.has(m.res.trim().toLowerCase()) ? "wont" : b) as Bucket;
 };
-const isOpen = (b: Bucket) => b !== "done" && b !== "wont";
+export const isOpen = (b: Bucket) => b !== "done" && b !== "wont";
 
-function readVersions(file: string, mir: M[]): { list: { n: string; rel: boolean; date: string }[]; unknown: boolean } {
+function readVersions(file: string, mir: Pick<M, "fv">[]): { list: Ver[]; unknown: boolean } {
   const ok = (f: string[]) => f.length >= 2 && TRAIN_RE.test(f[0]) && f[0] !== "v1.0.0";
   const lines = rows(file).filter(ok);
   if (!lines.length) {
@@ -146,6 +153,20 @@ function readVersions(file: string, mir: M[]): { list: { n: string; rel: boolean
     return { list: names.map((n) => ({ n, rel: false, date: "" })), unknown: true };
   }
   return { list: lines.map((f) => ({ n: f[0], rel: f[1] === "true", date: f[2] ?? "" })), unknown: false };
+}
+
+const firstRunning = (list: { rel: boolean }[], open: Set<number>) => list.findIndex((v, i) => !v.rel && open.has(i));
+export function versionOf(m: Pick<M, "fv">, list: Ver[]): string | null {
+  const at = (n: string) => list.findIndex((v) => v.n === n);
+  const hit = m.fv.filter((n) => at(n) >= 0), un = hit.filter((n) => !list[at(n)].rel);
+  if (!hit.length) return null;
+  return un.length ? un.reduce((a, b) => (at(b) < at(a) ? b : a)) : hit.reduce((a, b) => (at(b) > at(a) ? b : a));
+}
+type Head = Omit<M, "body">;
+export function runningVersion(dir: string, project: string, mir: Iterable<Head> = readMirror(dir, project)): { current: string | null; list: Ver[] } {
+  const all = [...mir], { list } = readVersions(dir + ".versions.tsv", all);
+  const open = new Set(all.filter((m) => isOpen(bucketOf(m))).map((m) => { const n = versionOf(m, list); return list.findIndex((v) => v.n === n); }));
+  return { current: list[firstRunning(list, open)]?.n ?? null, list };
 }
 
 function table(f: string): Record<string, string>[] {
@@ -243,12 +264,11 @@ export function readRoadmap(o: Opts): Roadmap {
 
   const all: Ticket[] = [];
   const byKey = new Map(mir.map((x) => [planKey(x), x]));
+  const listOf = new Map<string, Ver[]>();
+  for (const v of list) listOf.set(v.p, [...(listOf.get(v.p) ?? []), { n: v.raw, rel: v.rel, date: v.date }]);
   for (const m of mir) {
-    const hit = m.fv.filter((v) => vix(m, v) !== undefined);
-    const nv = !m.fv.length;
-    if (!hit.length && !nv) continue;
-    const un = hit.filter((v) => !list[vix(m, v)!].rel);
-    const v = nv ? "" : un.length ? un.reduce((a, b) => (vix(m, b)! < vix(m, a)! ? b : a)) : hit.reduce((a, b) => (vix(m, b)! > vix(m, a)! ? b : a));
+    const nv = !m.fv.length, v = nv ? "" : versionOf(m, listOf.get(m.p) ?? []);
+    if (v === null) continue;
     const pk = planKey(m), b = bucketOf(m), pv = place?.get(pk) ?? null;
     const drift = nv || !place ? 0 : pv !== null ? (pv !== v ? 1 : 0) : isOpen(b) ? 2 : 0;
     const t: Ticket = { k: m.k, ...(gh ? { id: `#${m.k}` } : m.id ? { id: m.id } : m.p ? { id: pk, project: m.p } : {}), t: clip(m.title, 90), s: m.sn || m.cat, b, v: nv ? -1 : vix(m, v)!, theme: themes.indexOf(themeOf.get(pk) ?? NO_SECTOR),
@@ -275,7 +295,7 @@ export function readRoadmap(o: Opts): Roadmap {
     for (const t of mine) counts[t.b]++;
     return { n: v.n, ...(v.p ? { project: v.p } : {}), rel: v.rel, date: v.date, counts, open: v.rel ? mine.filter((t) => isOpen(t.b)).map((t) => t.k) : [] };
   });
-  const cur = versions.findIndex((v, i) => !v.rel && tickets.some((t) => t.v === i && isOpen(t.b)));
+  const cur = firstRunning(versions, new Set(tickets.filter((t) => isOpen(t.b)).map((t) => t.v)));
   const next = versions.findIndex((v, i) => i > cur && !v.rel && tickets.some((t) => t.v === i));
   const own = new Map<string, { cur: number; next: number }>();
   for (const p of new Set(list.map((v) => v.p))) {

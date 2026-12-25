@@ -205,6 +205,35 @@ reuse() {
     done < "$tmp/latest"
 }
 
+station_runner() {
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
+        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
+}
+offbox_batch() {
+    local client=$anchor/cr/pr-check-offbox.sh jobs suite verdict code rc=0
+    local -a caps=(--cap SUITE_RUN_BUDGET=3000)
+    bash "$client" enabled || return 0
+    : >> "$log" || return 1
+    awk -v tip="$tip" 'FILENAME==ARGV[1] {seen[$0];next} FILENAME==ARGV[2] {if ($1==tip) last[$2]=$3;next} /\.sh$/ && !($0 in seen) && !last[$0]' \
+        "$tmp/passed" "$log" "$1" > "$tmp/offbox-list" || return 1
+    [ -s "$tmp/offbox-list" ] || return 0
+    if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then echo "OFFBOX none: SUITE_PARALLEL_DENY is set" >&2; return 0; fi
+    if ! jobs=$(station_runner --print-jobs .); then echo "OFFBOX none: the runner gave no number of jobs" >&2; return 0; fi
+    [ -z "${SUITE_TIMEOUT:-}" ] || caps+=(--cap "SUITE_TIMEOUT=$SUITE_TIMEOUT")
+    bash "$client" run --mode batch --base "$mb" --head "$tip" --list "$tmp/offbox-list" --jobs "$jobs" --out "$tmp/offbox" "${caps[@]}" || return 0
+    while IFS=$'\t' read -r suite verdict code _; do
+        printf '%s %s %s\n' "$tip" "$suite" "$code" >> "$log" || return 1
+        if [ "$verdict" = pass ]; then
+            printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+            printf '[OFFBOX] %s\n' "$suite"
+        else
+            printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+            awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/offbox/canary.log"
+            rc=1
+        fi
+    done < "$tmp/offbox/verdicts" || return 1
+    return "$rc"
+}
 shell_batch() {
     local list=$1 suite reason rc=0
     shift
@@ -213,8 +242,7 @@ shell_batch() {
     while IFS= read -r suite; do
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
-        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
+    station_runner "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
     if [ "$rc" = 5 ] || [ "$rc" = 75 ]; then
         cat "$tmp/results"
         suite_deferred=1
@@ -409,7 +437,11 @@ suites() {
         fi
     fi
     fast_bad=$bad
-    shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    if offbox_batch "$tmp/local"; then
+        shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    else
+        bad=1
+    fi
     if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
     nonshell_batch "$tmp/local" || bad=1
@@ -557,6 +589,7 @@ check() {
     else
         fail suites "suite run or record failed" "fix and rerun the failing suites"
     fi
+    if [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
     ranges slow
     review
@@ -565,6 +598,64 @@ check() {
         write_certificate
     fi
     finish
+}
+
+note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
+replay_run() {
+    local rc=0
+    ns_sig=""
+    trap 'ns_note 130' INT
+    trap 'ns_note 143' TERM
+    trap 'ns_note 129' HUP
+    set -m
+    timeout -k 10 1020 node "$anchor/qa/qa-model-replay.mjs" --base "$mb" --head "$tip" --out "$tmp/replay" --budget-s 900 --json \
+        < /dev/null > "$tmp/replay.raw" 2> "$tmp/replay.err" &
+    ns_pids=("$!")
+    set +m
+    ns_traps
+    [ -z "$ns_sig" ] || exit "$ns_sig"
+    wait "${ns_pids[0]}" || rc=$?
+    ns_pids=()
+    trap - INT TERM HUP
+    return "$rc"
+}
+model_replay() {
+    local dir=$common/qa-replay res=$tmp/replay.json rc=0 kept=$common/qa-replay/$tip.$$.$RANDOM key why verdict id reason bundle
+    if ! key=$(git hash-object "$anchor/qa/model-registry.json"); then
+        note model-replay "not a pass: the model registry of the primary checkout cannot be read"
+        return
+    fi
+    if [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && cp -- "$dir/$tip.json" "$res" 2> "$tmp/usable" && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
+        '.key == $k and .base == $b and .head == $h and .verdict != "CONFIRMED" and all(.models[]; .infra == null)' "$res" > "$tmp/usable" 2>&1; then
+        echo "[REUSED] model replay for ${tip:0:12}"
+    else
+        replay_run || rc=$?
+        if ! jq -e --arg k "$key" --arg h "$tip" 'select(.v == 1 and .head == $h and (.models | type) == "array"
+            and all(.models[]; all(.verdict, .id, .reason, .bundle; type == "string" and . != ""))) | .key = $k' "$tmp/replay.raw" > "$res" 2> "$tmp/usable"; then
+            why=$({ grep -m 1 -i error "$tmp/replay.err" || tail -n 1 "$tmp/replay.err"; } | tr -d '[:cntrl:]' | cut -c 1-300)
+            note model-replay "not a pass: the runner gave no result: ${why:-exit $rc}"
+            return
+        fi
+    fi
+    if jq -e '.models == []' "$res" > "$tmp/usable"; then skip model-replay no-registered-model; return; fi
+    if [ -d "$tmp/replay" ]; then
+        if [ ! -L "$dir" ] && mkdir -p "$dir" && mkdir "$kept" && cp -R "$tmp/replay/." "$kept/" &&
+            jq --arg d "$kept" '.out = $d | .models |= map(.bundle = "\($d)/\(.id)/bundle.json")' "$res" > "$tmp/kept.json" && atomic_write "$dir/$tip.json" < "$tmp/kept.json"; then
+            res=$tmp/kept.json
+        else
+            note model-replay "the result was not kept, so the judge brief cannot show it"
+        fi
+        find "$dir" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} + 2> "$tmp/usable" || :
+    fi
+    while IFS=$'\x1f' read -r verdict id reason bundle; do
+        case "$verdict" in
+            CONFIRMED) fail model-replay "$id: $reason" "fix the code; evidence in $bundle" ;;
+            CLEAR-BOUNDED) ;;
+            PREEXISTING) note model-replay "not a pass: PREEXISTING $id: $reason; the base has this fault too, report it" ;;
+            *) note model-replay "not a pass, not a product failure: $verdict $id: $reason" ;;
+        esac
+    done < <(jq -r '.models[] | [.verdict, .id, .reason, .bundle] | map(gsub("[[:cntrl:]]"; " ")) | join("\u001f")' "$res")
+    if jq -e 'all(.models[]; .verdict == "CLEAR-BOUNDED")' "$res" > "$tmp/usable"; then pass model-replay; fi
 }
 
 record_path() {

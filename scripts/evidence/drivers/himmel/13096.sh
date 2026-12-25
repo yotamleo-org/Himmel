@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: sourcing scripts/lib/go-step-record.sh and calling go_step_record writes the go-signed then merged GO pipeline steps for a PR head into the state db, a repeat of a step collapses, and a missing ticket or an unknown step records nothing and still exits 0.
-# verify: feature
-# mutate: scripts/lib/go-step-record.sh::go-step set "$ticket" "$pr" "$head" "$step"
+# evidence: sourcing scripts/lib/go-step-record.sh and calling go_step_record writes the go-signed then merged GO pipeline steps for a PR head into the state db, a repeat of a step collapses, and a missing ticket or an unknown step records nothing and still exits 0; its HIMMEL_GO_STEP_OFF off-switch has a tier row, so the bypass tier check does not report it.
+# verify: fix
+# mutate: scripts/station-ops/bypass-flag-tiers.tsv::HIMMEL_GO_STEP_OFF
 # not-shown: the owed-proof reconciliation backfill, the auto-go and owe callers and the Jira close guard, which land in a later slice (https://nodejs.org/api/sqlite.html)
 set -uo pipefail
 
@@ -14,6 +14,10 @@ unset HIMMEL_GO_STEP_OFF
 HEAD40=$(printf 'b%.0s' $(seq 40))
 cli() { node scripts/state/himmel-state.mjs "$@"; }
 fail() { echo "$1"; echo "EVIDENCE-CLAIM fails: go_step_record did not record the GO steps as claimed"; exit 1; }
+
+eval "$(sed -n '/^TIER_SWITCH_RE=/p;/^tier_unrowed() {/,/^}/p' scripts/station-ops/test-bypass-launchd.sh)"
+unrowed=$(tier_unrowed "$PWD" "$PWD/scripts/station-ops/bypass-flag-tiers.tsv") || fail "the tier scan did not run"
+case "$unrowed" in *find-failed*|*HIMMEL_GO_STEP_OFF*) fail "tier scan: $unrowed" ;; esac
 
 [ -r scripts/lib/go-step-record.sh ] || fail "scripts/lib/go-step-record.sh is missing"
 # shellcheck source=scripts/lib/go-step-record.sh

@@ -643,6 +643,56 @@ STUB_OPEN_PR=42 REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1;
 assert_eq "update path without a record still exits 0" "0" "$rc_r4"
 contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 
+echo "TEST: in a repo whose opens need a certificate, an update gets the body check the certificate holds"
+BR_BODY="$TMP_ROOT/body-rules.txt"
+BR_RED='RED → GREEN: the new row failed before the change and passes after it'
+BR_REF="$REPO/.git/refs/remotes/origin/main"
+BR_MAIN=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
+BR_BLOB=$(echo certified | git -C "$REPO" hash-object -w --stdin) || exit 1
+BR_TREE=$(export GIT_INDEX_FILE="$TMP_ROOT/br-index"
+    git -C "$REPO" read-tree "$BR_MAIN" &&
+        git -C "$REPO" update-index --add --cacheinfo "100644,$BR_BLOB,scripts/cr/pr-check-prepublish.sh" &&
+        git -C "$REPO" write-tree) || exit 1
+BR_CERTIFIED=$(git -C "$REPO" commit-tree -p "$BR_MAIN" -m certified "$BR_TREE") || exit 1
+git -C "$REPO" update-ref refs/remotes/origin/main "$BR_CERTIFIED" || exit 1
+body_update() {
+    printf '%s## Ticket coverage\n%s\n\n%s\n' "$SUMMARY" "$1" "$2" > "$BR_BODY" || exit 1
+    : > "$ARGV_LOG"
+    err_br=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BR_BODY" 2>&1 >/dev/null); rc_br=$?
+}
+body_refused() {
+    assert_eq "$1: the update is refused (rc=1)" "1" "$rc_br"
+    contains "$1: the refusal names the fault" "$err_br" "$2"
+    contains "$1: the refusal lists the rules" "$err_br" "Remaining: is a line of its own"
+    not_contains "$1: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+}
+body_update '- the ask: done' "$BR_RED"
+assert_eq "a sound body: the update succeeds" "0" "$rc_br"
+contains "a sound body: the PR is edited" "$(cat "$ARGV_LOG")" "pr edit 42"
+body_update $'- the ask: done\n- the other ask' "$BR_RED"
+body_refused "no marker" "Invalid Ticket coverage line: - the other ask"
+body_update $'- the ask: done\n- Remaining: the live proof' "$BR_RED"
+body_refused "bulleted Remaining" "Invalid Ticket coverage line: - Remaining: the live proof"
+body_update $'- the ask: done\n- the live proof: owed → chief by 2099-01-01' "$BR_RED"
+body_refused "owed in the list" "Invalid Ticket coverage line: - the live proof: owed → chief by 2099-01-01"
+body_update '- the ask: done' ''
+body_refused "no RED line" "Code changes need nonempty RED -> GREEN proof"
+BR_ANCHOR="$HIMMEL_REPO"
+for BR_VALUE in "" "$TMP_ROOT"; do
+    if [ -n "$BR_VALUE" ]; then export HIMMEL_REPO="$BR_VALUE"; BR_NAME="HIMMEL_REPO without the check"; else unset HIMMEL_REPO; BR_NAME="HIMMEL_REPO unset"; fi
+    body_update '- the ask: done' "$BR_RED"
+    assert_eq "$BR_NAME, a sound body: the update succeeds" "0" "$rc_br"
+    body_update '- the other ask' "$BR_RED"
+    body_refused "$BR_NAME, no marker" "Invalid Ticket coverage line: - the other ask"
+done
+export HIMMEL_REPO="$BR_ANCHOR"
+echo broken > "$BR_REF"
+body_update '- the ask: done' "$BR_RED"
+assert_eq "an unanswered question about the repo refuses the update" "1" "$rc_br"
+contains "an unanswered question about the repo: the refusal says so" "$err_br" "cannot tell whether this repo certifies PR bodies (exit 2)"
+not_contains "an unanswered question about the repo: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+echo "$BR_MAIN" > "$BR_REF"
+
 echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger

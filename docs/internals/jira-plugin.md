@@ -97,7 +97,7 @@ paid-proof spend allowance is a signed `allowance` row in a release's
 | Roadmap     | `... roadmap fields [--json]` / `... roadmap set HIMMEL-N [--readiness 0-4] [--theme T] [--goals G1,G3] [--impact 1-5] [--alignment N] [--effort XS\|S\|M\|L\|XL [--guard]] [--audit-date D] [--audit-evidence URL] [--close-candidate yes\|no] [--no-roi]` / `... roadmap get HIMMEL-N` (prints `declared readiness N (source jira); evidence <state>`, the state one of declared, linked, verified, stale or unknown; verified only from a passing spec check, never from a score or a URL) / `... roadmap export --out F.json` / `... roadmap sync-sprints [--board N] [--dry-run]` (`--theme` is the retired Theme field: it is always refused, naming `edit --sector`; the config-ui Roadmap and Kanban group by Sector (the mirror's `sector:` line, the old `theme-*` label as the fallback, "no sector" for neither) and a card's select writes the Sector with `edit --sector`, never a theme label; fields resolved by name, ROI = impact × alignment × confidence ÷ effort recomputed after every set; `sync-sprints` gives each dated unreleased fixVersion a same-named sprint carrying its dates and moves its open issues in — an issue on several dated versions goes to the earliest-releasing one — and `--dry-run` exits 1 on drift) | (none) |
 | Rank        | `... rank HIMMEL-N --before\|--after HIMMEL-M` / `... rank --file order.txt` (Agile `PUT /issue/rank`, the file ranks top-down in chunks of 50) | (none) |
 | Resolution  | `... resolution HIMMEL-N` (re-runs the current status's self-transition so the workflow post-function sets or clears the resolution — resolution is not on the edit screen) | (none) |
-| Release     | `... release state <R> [--json]` (exit 3 when not OK) / `... release request <R> --verb INTAKE\|REVERSION\|DISCHARGE --key K --to <v\|backlog> --why ...` (refuses a placeholder why, an INTAKE for a closed key outside the release unless `--evidence '{"pr":N}'` names its merged PR, and a REVERSION/DISCHARGE from a version the mirror does not hold the key in) / `... release withdraw <R> --req Q --reason ... [--by O-id]` (retires a pending request; `--by` names the operator decision row covering its key; an operator decision also withdraws the pending requests it contradicts) / `... release rm-run <R>` (rules every request by the door's rules; `release claim` and `release rule` are parked and refuse) / `... release apply <R> <R-id>` (fixVersions write, readback, receipt comment; idempotent) / `... release lease acquire\|release <R>` / `... release operator declare\|freeze\|decision\|takeover <R> ...` (refused inside a spawned worker, the release manager or a Telegram bridge session, or any process they started: the fence reads its markers from each ancestor's start-up env and refuses until the poller has written `host-ns`; see `operatorFence` in `enforcement.md`). Signed, hash-chained state under `$HANDOVER_DIR/<user>/<repo>/release/<R>/`; the release manager's verbs: `himmel-ops:release-manager` | MCP tool `release` (`sub` = state, request, claim, rule, apply, lease-acquire, lease-release; the operator verbs are CLI-only) |
+| Release     | `... release state <R> [--json]` (exit 3 when not OK) / `... release request <R> --verb INTAKE\|REVERSION\|DISCHARGE --key K --to <v\|backlog> --why ...` (refuses a placeholder why, an INTAKE for a closed key outside the release unless `--evidence '{"pr":N}'` names its merged PR, and a REVERSION/DISCHARGE from a version the mirror does not hold the key in) / `... release withdraw <R> --req Q --reason ... [--by O-id]` (retires a pending request; `--by` names the operator decision row covering its key; an operator decision also withdraws the pending requests it contradicts) / `... release rm-run <R>` (rules every request by the door's rules; `release claim` and `release rule` are parked and refuse) / `... release apply <R> <R-id>` (fixVersions write, readback, receipt comment; idempotent) / `... release lease acquire\|release <R>` / `... release operator bridge-words <R> [--max N] [--dry-run]` (records the operator's checked Telegram line on each ticket the bridge filed; exit 3 on any refusal) / `... release operator declare\|freeze\|decision\|takeover <R> ...` (refused inside a spawned worker, the release manager or a Telegram bridge session, or any process they started: the fence reads its markers from each ancestor's start-up env and refuses until the poller has written `host-ns`; see `operatorFence` in `enforcement.md`). Signed, hash-chained state under `$HANDOVER_DIR/<user>/<repo>/release/<R>/`; the release manager's verbs: `himmel-ops:release-manager` | MCP tool `release` (`sub` = state, request, claim, rule, apply, lease-acquire, lease-release; the operator verbs are CLI-only) |
 
 **Mirror count check.** `JIRA_PROJECT_KEY=HIMMEL bash scripts/handover/chief-kit/version-counts-check.sh [<version>...]`
 prints, per unreleased version, the open count from `jira list --jql` beside the same count read from
@@ -301,6 +301,11 @@ template. The rules:
   only an `<angle hint>` never count, so the printed skeleton never files as is.
 - Fenced code never makes a heading, a list item, a `Metric:` line or an
   `Edges:` line.
+- A `Bug` carries one line in `## Proof`, outside code:
+  `Repro: reproduced — <command and observed failure>` or
+  `Repro: unverified — <why>` (a hyphen also separates). `create` refuses a Bug
+  without it, and two different verdicts are refused. `unverified` adds the label
+  `needs-repro`. `edit` never asks an existing Bug for the line.
 - A ticket labelled `ci`, `guard`, `guardrail`, `stability` or `flake` (or a
   `ci-`/`guard-` variant) needs a `Metric:` line. `create` checks the labels it
   will actually write, so an added label counts.
@@ -436,14 +441,14 @@ version-repair request is set aside as held, any other request stays claimed). A
 `placeByRules` (`scripts/jira/src/release/filing-rules.ts`, the function the door calls too), and writes the version in the
 create POST: an operator ask (the `operator-directed` label, the bridge pointer, or the operator's verified `--decision` and
 `--words`) goes to the version it names, else current; a `--remainder` follow-up goes to its parent's declared version;
-High and Highest go to current; anything else goes to the backlog (the label `backlog`, no INTAKE). In a frozen current a
+High and Highest go to current; anything else goes to the backlog (the status Backlog, no INTAKE). In a frozen current a
 filer-set label (`red-main`, `regression`, `update-item`, `user-facing` on a Bug), `--gate critical|regression` and an ordinary
 follow-up of a current parent only propose: the ticket is filed with no version, the label `proposed-<current>` and an INTAKE
 whose evidence carries the `rules:*` ground, and the chief or the operator's words place it. On a `--residual-of` a gate or
 label only proposes, frozen or not. `--proposed-version <v>` names a version only for an operator ask; on any other ticket it
 places nothing and create says so on stderr. Every placement prints `jira: placed <KEY> in <v|backlog> by <ground> (<reason>)`.
-Create's own explicit placements skip the rules: `--backlog` (with `--proposed-version backlog` and `--why`; the label
-`backlog` only), `--fix-version` with its gate or chief override, `--gate must:<ref>` and `--gate receipt` (the earliest
+Create's own explicit placements skip the rules: `--backlog` (with `--proposed-version backlog` and `--why`; the status
+Backlog only), `--fix-version` with its gate or chief override, `--gate must:<ref>` and `--gate receipt` (the earliest
 unreleased version, an admissions row with no kind), `--blocks`/`--split-from` inheritance, a Done parent in an unfrozen
 current (`create-followup`) and a test project. `--proposed-version` cannot be combined with `--fix-version` or `--gate`,
 applies to a Bug, Task or Story only, and a named version must exist and be unreleased.
@@ -473,7 +478,7 @@ caller's cwd. `edit`'s depth-2 drop only warns, and says so when no release is d
 No count of what a version holds refuses, labels, redirects or displaces a filing, and no resident is moved out to make
 room for it.
 `next-dispatchable.sh` counts the open versionless operator-directed, High+ Bug, `scope-<version>`, `proposed-<earliest version>`
-and worker-held tickets (a key labelled `backlog` is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
+and worker-held tickets (a key in Backlog, or in To Do with the legacy label, is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
 `# intake <m> for <version>: <keys>` line; the waiter's WAKE text names them and the INTAKE command.
 `create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed) and the release gate is the `v1-blocker` label and priority.
 

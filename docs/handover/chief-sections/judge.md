@@ -58,11 +58,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
   (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
-- **Lock/succession model-check evidence is optional, never a replacement judge**:
-  before judging a PR touching `queue-lock.sh` or
-  `chief-kit/succession-tracker.sh`, the chief assigns an isolated worker or
+- **Model-check evidence is optional, never a replacement judge**:
+  before judging a PR touching a source of a model in
+  `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
-  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <queue-lock|succession-tracker> <absolute-model.tla> <absolute-view.mjs>`.
+  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
   needed for fidelity review, not the compiler execution transcript. Keep
@@ -172,7 +174,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
   with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
   flips its own NO-GO). It works only when that NO-GO was written with `--cause ci`,
-  `--cause outside-code` or `--cause authority`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  `--cause outside-code`, `--cause authority` or `--cause thin-question` (the judge lacked material to rule); a `defect`
+  NO-GO, or one with no cause, stands until a new head, and the
   generator refuses the key. For an `authority` NO-GO (its only blocker was a ruling the operator has since given), the
   spec also carries `ruling`: the decision id, as a whole number, of a row `rulings-in-force.jsonl` holds; the generator
   renders it as `--ruling <id>` and the GO's evidence says why that ruling settles the blocker. A `ruling` with no
@@ -201,6 +204,24 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
   `run_in_background: false`; diagnostics on stderr). A branch with no PR yet (past the review-round cap) takes
   `branch` + `head` in the spec instead of `pr`: the judge's write line is a branch GO (`--branch`, no `--pr`).
+  Once the PR is open from that branch at that head, `write-verdict.sh <qid> GO <head> --bind --pr <n>` ties that
+  GO to it, for an API judge and for a T3 judge; a launch without `pr=` counts only there. It needs exactly one
+  judge under the route number. A second judge asked for in the same way at the same head gets the same number, and
+  then neither GO counts. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
+  launch it with `--pr` once the PR is open. A T3 judge launched without `pr=` counts only when it was asked with
+  `--phase first` and `--delta-class trust` or `non-trust`, both written out: a judge that reads the whole branch at a
+  new head is a first ask. The chief who launches a T3 judge asks the router by hand, so that chief writes both:
+  `node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class trust --head <sha> --record` (`non-trust`
+  when the diff touches no trust path and no hook). When a word was missing, ask again with both words and every other
+  option of the first ask, such as `--exclude-family`, and write the launch of the same judge thread under the new
+  route number; if that judge has read the whole branch, it signs again under a new qid, and `--bind` names that qid.
+  The writer refuses the old qid, because its GO holds the old route number. A T3 judge always signs with
+  `--thread-id`, `--provider` and `--route-id`.
+  A judge that read only a part says so on a line of its evidence that starts with `delta-scope:`,
+  `delta-from:`, `delta-judged:`, `bound-from:` or `reviewed-head:`. Capitals, spaces or tabs around the name and
+  carriage returns change nothing, and no GO with such a line binds. A T3 branch GO signs the repository it is
+  for as `origin:`. One without that line, signed before the line existed, does not bind for a judge instance of the
+  routing table: the same judge signs it again.
   Pass that object unchanged as the Agent
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec

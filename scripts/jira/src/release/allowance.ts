@@ -3,8 +3,8 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestry.js';
-import { appendOperator, locked, operatorFence, type Ctx } from './engine-core.js';
-import { loadKey, readChain, sha256 } from './ledger.js';
+import { appendOperator, loadOrThrow, locked, operatorFence, type Ctx, type Loaded } from './engine-core.js';
+import { loadKey, readChain, sha256, withLock } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
 import type { OperatorRow } from './types.js';
 
@@ -78,6 +78,11 @@ export function anchorOnly(ctx: Ctx, o: { version: string; carryUsd?: string }, 
   anchorLedger(ctx, o.version, { carryUsd: o.carryUsd }, '');
 }
 
+function lockedWithSiblings<T>(ctx: Ctx, fn: (l: Loaded) => T): T {
+  loadOrThrow(ctx);
+  return withLock(dirname(ctx.dir), () => locked(ctx, fn));
+}
+
 export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform; maxRows?: number } = {}): OperatorRow {
   operatorOnly(ctx, opts.platform ?? process.platform);
   const micros = toMicros(o.usd);
@@ -85,11 +90,12 @@ export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS
   const bad = o.proofs.find((k) => !TICKET.test(k));
   if (bad !== undefined) throw new Error(`release operator allowance: --proof ${bad} is not a ticket key`);
   if (!o.words.trim()) throw new Error('release operator allowance: --words carries the operator\'s words');
-  const row = locked(ctx, (l) => {
+  const row = lockedWithSiblings(ctx, (l) => {
     if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
     const held = readAllowance(o.version, ledgerEnv(ctx));
     const cap = opts.maxRows ?? MAX_ALLOWANCE_ROWS;
-    if (held.state === 'valid' && held.anchor.rows >= cap) throw new Error(`release operator allowance: ${o.version} already has ${held.anchor.rows} allowance rows, the most the proof anchor can carry (${cap})`);
+    if (held.state === 'unreadable') throw new Error(`release operator allowance: the allowance rows of ${o.version} cannot be counted (${held.why}); no row is written, fix that and rerun`);
+    if (held.anchor.rows >= cap) throw new Error(`release operator allowance: ${o.version} already has ${held.anchor.rows} allowance rows, the most the proof anchor can carry (${cap})`);
     return appendOperator(ctx, l.k, {
       kind: 'allowance', decision: o.decision, version: o.version, usd: fromMicros(micros), proofs: [...new Set(o.proofs)], verbatim: o.words.trim(),
     });

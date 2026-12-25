@@ -9,6 +9,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
@@ -20,7 +22,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
 import { acquireLock, runChild, type Lock } from "./lock";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth, readToolHealthAsync } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -33,11 +35,12 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readStatus } from "./status-db";
-import { readT3ToolRowsAsync } from "./t3-tool-health";
+import { UnknownVersion } from "./status-model";
+import { createStatusReader } from "./status-reader";
+import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
+import { readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
@@ -65,7 +68,7 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
-const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
+const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -96,6 +99,22 @@ const STATIC: Record<string, [string, string]> = {
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
+  "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
+  "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
+  "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
+  "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
+  "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
+  "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
+  "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status.css": ["status.css", "text/css; charset=utf-8"],
+  "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
+  "/chain-w21.json": ["chain-w21.json", "application/json; charset=utf-8"],
+  "/fonts/familjen-normal-400-700.woff2": ["fonts/familjen-normal-400-700.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-400.woff2": ["fonts/plexmono-normal-400.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-500.woff2": ["fonts/plexmono-normal-500.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-600.woff2": ["fonts/plexmono-normal-600.woff2", "font/woff2"],
+  "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
+  "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
   "/ui-names.json": ["ui-names.json", "application/json; charset=utf-8"],
   "/shift.js": ["shift.js", "application/javascript; charset=utf-8"],
   "/report.js": ["report.js", "application/javascript; charset=utf-8"],
@@ -134,7 +153,7 @@ function aguiStale(dist: string, web: string): { built: Date; changed: Date } | 
   const gone = aguiSourceGone(dist, web);
   try {
     const src = readdirSync(join(web, "src"), { recursive: true }).map((f) => join(web, "src", String(f)));
-    const shared = ["nav.js", "theme.css", "tokens.css"].map((f) => join(web, "..", "public", f)).filter((f) => existsSync(f));
+    const shared = ["nav.js", "theme.css", "tokens.css", "status-notes.js"].map((f) => join(web, "..", "public", f)).filter((f) => existsSync(f));
     const stats = [join(web, "index.html"), ...src, ...shared].map((f) => statSync(f));
     const newest = (sts: typeof stats) => sts.map((st) => st.mtime).reduce((a, b) => (b > a ? b : a));
     if (gone) return { built, changed: newest(stats) > built ? newest(stats) : new Date() };
@@ -271,6 +290,15 @@ function runFeed(env: Env, timeoutMs: number, onProgress: (p: Progress) => void,
   });
 }
 
+const gzipBody = promisify(gzip) as (b: ArrayBuffer) => Promise<Buffer>;
+/** The Status answers are the only large ones. This runs after the second mask, which reads the body as text. */
+async function zipped(req: Request, res: Response): Promise<Response> {
+  if (res.status !== 200 || new URL(req.url).pathname !== "/api/status" || !/\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")) return res;
+  const headers = new Headers(res.headers);
+  headers.set("content-encoding", "gzip");
+  headers.set("vary", "accept-encoding");
+  return new Response(await gzipBody(await res.arrayBuffer()), { status: 200, headers });
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export function startServer(opts: ServerOpts = {}): { server: import("bun").Server; port: number; token: string; stop: () => void } {
@@ -692,20 +720,26 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }));
     return paths.sort();
   };
-  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number };
+  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number; restUntil: number; asOf: number };
   let fleetSnap: FleetSnap | null = null;
   let fleetSnapRun: Promise<FleetSnap> | null = null;
   const readSnapshot = async (): Promise<FleetSnap> => {
     const held = fleetSnap, t = performance.now();
     if (held && t - held.checked < (opts.fleetTtlMs ?? FLEET_TTL_MS)) return held;
-    if (held && held.stamp && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS) && (await stampOf(held.paths)) === held.stamp) {
+    const checkedAt = now();
+    const same = !!held?.stamp && (await stampOf(held.paths)) === held.stamp;
+    if (held && same && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS)) {
       held.checked = t;
+      held.asOf = checkedAt;
       return held;
     }
+    if (held && !same && t < held.restUntil) return held;
     const started = Date.now() - 1;
     const fleet = await fleetOnce();
     const paths = await fleetPaths(fleet);
-    const snap = { fleet, paths, stamp: await stampOf(paths, started), at: t, checked: performance.now() };
+    const stamp = await stampOf(paths, started), done = performance.now();
+    const rest = Math.min(FLEET_REST_PER_BUILD * (done - t), FLEET_MAX_AGE_MS);
+    const snap = { fleet, paths, stamp, at: t, checked: done, restUntil: rest > FLEET_TTL_MS ? done + rest : 0, asOf: fleet.generatedAt };
     fleetSnap = fleet.census === "unavailable" ? null : snap;
     return snap;
   };
@@ -713,7 +747,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
     const url = new URL(req.url);
-    const { fleet } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
     let hit = fleetServed.get(key);
     if (!hit || hit.from !== from || hit.redaction !== redaction()) {
@@ -722,7 +756,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
-    return cached(req, etag, () => body);
+    const res = cached(req, etag, () => body);
+    if (part === "rows") res.headers.set("x-himmel-age-ms", String(now() - asOf));
+    return res;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
@@ -739,6 +775,42 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     const { etag, body } = hit;
     return cached(req, etag, () => body);
+  }
+  const STATUS_SETTINGS = ["HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "TICKET_STATUS_STATE_DIR", "JIRA_BASE_URL"];
+  let statusEnvHeld: { at: number; env: Env } | null = null;
+  const statusEnv = (): Env => {
+    const t = performance.now();
+    if (statusEnvHeld && t - statusEnvHeld.at < 5_000) return statusEnvHeld.env;
+    const merged = mergedSettings(stationRoot(trackerRoot), env);
+    statusEnvHeld = { at: t, env: { ...senv(), ...Object.fromEntries(STATUS_SETTINGS.filter((k) => merged[k]).map((k) => [k, merged[k]])) } };
+    return statusEnvHeld.env;
+  };
+  const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  const jiraBase = (): string | null => {
+    try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
+  };
+  async function statusRoute(req: Request): Promise<Response> {
+    const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
+    try {
+      if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "chain") return json(redactOut(status.chainNotes()));
+      if (part === "ticket") {
+        const more = await status.ticket(url.searchParams.get("t") ?? "");
+        return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
+      }
+      if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
+      if (part !== null) return json({ error: "no such part" }, 400);
+      const model = await status.read(version), { generatedAt, ...rest } = model;
+      const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
+      const res = cached(req, weakEtag(url, steady + base), () => JSON.stringify({ ...JSON.parse(steady), generatedAt, sources: model.sources, jiraBase: base }));
+      res.headers.set("x-himmel-sources-at", JSON.stringify(times));
+      return res;
+    } catch (e) {
+      if (e instanceof UnknownVersion) return json({ error: "no such version" }, 400);
+      throw e;
+    }
   }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -775,9 +847,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        const t3 = await readT3ToolRowsAsync(env, { stale: true });
-        return json(redactOut(await readToolHealthAsync(env, new URL(req.url).searchParams, now(), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now())), repoRoot: scanEnv.HIMMEL_REPO, t3 })));
+        const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
+        return json(redactOut(body), status);
       }
       if (path === "/api/agent-setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -818,13 +889,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mergedIn = (a: number, b: number) => { const k = `${a}:${b}`; if (!memo.has(k)) memo.set(k, readMerged(env, root, a, b)); return memo.get(k)!; };
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
-        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover) });
+        let t3At: number | undefined;
+        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
         const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
+        const t3 = id === null ? await t3Tree() : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined }), redactOut));
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3, t3At }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -866,7 +940,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStatus(now())));
+        return statusRoute(req);
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1017,6 +1091,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const epoch = literalsEpoch;
       try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
+      res = await zipped(req, res);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },
@@ -1119,7 +1194,7 @@ if (import.meta.main) {
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(AGUI_DIST, "index.html")), agui });
-  console.log(url);
+  console.log(service ? url.split("#")[0] : url);
   const stale = url.includes("/agui/") ? aguiStaleWarning() : null;
   if (stale) console.error(stale);
   process.on("SIGINT", () => process.exit(0));

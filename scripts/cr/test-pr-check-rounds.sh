@@ -3211,6 +3211,39 @@ assert_has "$js_out" "cr-review-rounds (grep rc 2) - the judge record is refused
 assert_lacks "$js_out" "for a consumed" "$row: the refusal is the probe, not a per-qid scan"
 assert_lacks "$js_out" "- the scope record is refused" "$row: the scope reader is not reached"
 
+row=judge-go-scan-count
+sflow jgsc
+judge_go jgsc-1 "$cap_fix_head" 1295
+count_shim "$tmp/jgsc-shim" mktemp openssl
+js_out=""; js_rc=0; js_out="$(cd "$repo" && GH_PR_NUMBER=1295 PATH="$tmp/jgsc-shim:$PATH" bash "$fx/scripts/cr/review-round.sh" judge-go --branch jgsc --head "$cap_fix_head" 2>"$tmp/jgsc.err")" || js_rc=$?
+js_n="$(count_of "$tmp/jgsc-shim/openssl.count")"
+js_s="$(snap_count "$tmp/jgsc-shim/mktemp.count")"
+rm -rf "$tmp/jgsc-shim" "$vscope/jgsc-1"
+echo "$row: $js_s snapshots, $js_n openssl calls over 200 filler records"
+js_rc_is "$js_rc" 0 "$row: the signed GO is accepted" "$js_out $(cat "$tmp/jgsc.err")"
+assert_has "$js_out" "jgsc-1/judge" "$row: the verb names the GO"
+js_under "$js_n" 20 "$row: unrelated records cost no mac check"
+js_under "$js_s" 20 "$row: unrelated records are not snapshotted"
+
+row=postcap-judge-scan-one-head-lookup
+jflow jslk
+for js_i in 1 2 3; do fill_record "fill-lk-$js_i" "**NO-GO** for head \`$cap_fix_head\`."; done
+mkdir -p "$tmp/jslk-shim"
+cat > "$tmp/jslk-shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-}" = cat-file ] && [ "\${2:-}" = --batch-check ]; then
+    tee -a "$tmp/jslk-shim/batch.in" | "$(command -v git)" "\$@"
+    exit \$?
+fi
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$tmp/jslk-shim/git"
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jslk-shim:$PATH" start_round "$cap_fix_head" clean jslk)" || js_rc=$?
+js_n="$(grep -cxF "$cap_fix_head" "$tmp/jslk-shim/batch.in" 2>/dev/null || true)"
+rm -rf "$tmp/jslk-shim" "$vscope"/fill-lk-* "$vscope/jslk-1"
+js_rc_is "$js_rc" 0 "$row: the judge NO-GO still buys the round" "$js_out"
+assert_eq "$js_n" "1" "$row: three records at one head feed it to cat-file once"
+
 cp "$tmp/js-evidence.bak" "$jev/judge-evidence.md"
 rm -rf "$vscope"/fill-* "$vscope"/VE-x-evidence.md
 fi

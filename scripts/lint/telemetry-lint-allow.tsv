@@ -242,6 +242,8 @@ gate-edge	scripts/lib/forge.sh	"$fn"	-	variable or substitution in command posit
 gate-edge	scripts/lib/gh-quota.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"}	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-quota.sh	"$sleep_cmd"	-	variable or substitution in command position
 gate-edge	scripts/lib/gh-read.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/lib/go-gate.sh	"$JIRA_CMD"	scripts/jira/src/index.ts	variable or substitution in command position
+gate-edge	scripts/lib/go-gate.sh	node "$(dirname "$common")/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/lib/go-gate.sh	"$gh_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	"$psc"	-	variable or substitution in command position
 gate-edge	scripts/lib/go-gate.sh	. "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
@@ -378,6 +380,7 @@ gate-edge	scripts/lib/interaction-gate.sh	bash "$helper"	scripts/handover/chief-
 gate-edge	scripts/lib/jira-project.sh	. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/pair-scope.sh	"$node"	-	variable or substitution in command position
 gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/jira-cli-path.sh"	scripts/lib/jira-cli-path.sh	unresolved word
+gate-edge	scripts/lib/proof-comment.sh	. "$(dirname "${BASH_SOURCE[0]}")/prim.sh"	scripts/lib/prim.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/qmd-bounded.sh	. "$(dirname "${BASH_SOURCE[0]}")/qmd-bin.sh"	scripts/lib/qmd-bin.sh	unresolved word
 gate-edge	scripts/lib/qmd-bounded.sh	python3 -I "$(dirname "${BASH_SOURCE[0]}")/../qmd/vocab-expand.py"	scripts/qmd/vocab-expand.py	unresolved word

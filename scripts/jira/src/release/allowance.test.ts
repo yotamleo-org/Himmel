@@ -1,6 +1,8 @@
 // Promise: an agent-run host writes an operator allowance row, or a forged or unsigned row reads as valid, and release spend is granted nobody authorised.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { declare } from './engine.js';
@@ -199,6 +201,65 @@ describe('the ledger anchor', () => {
     setL(c);
     expect(() => allowance(c, { version: VERSION, usd: '1', proofs: ['ACME-1'], words: 'again', decision: 'allowance' } as Parameters<typeof allowance>[1], { ...linux, maxRows: 1 })).toThrow(/already has 1 allowance rows/);
     expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
+  it.each([
+    ['its key does not load', () => rmSync(join(keyDir(), 'R2.key')), /release R2: its key does not load/],
+    ['its chain does not verify', () => appendFileSync(join(stateRoot(), 'R2', 'operator.jsonl'), '{"id":"O-R2-9999"}\n'), /release R2: operator\.jsonl does not verify/],
+  ])('a sibling release that cannot be read is refused before a row is signed: %s', (_name, breakSibling, why) => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY], 'R2');
+    breakSibling();
+    expect(() => setL(c)).toThrow(why);
+    expect(rows(c, 'allowance')).toHaveLength(0);
+    expect(existsSync(ledgerPath())).toBe(false);
+  });
+
+  it('(control) with a readable sibling and one row below the limit the row is written and anchored, and every lock is released', () => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY], 'R2');
+    const row = allowance(c, { version: VERSION, usd: '20', proofs: [KEY], decision: '1', words: 'twenty' }, { ...linux, maxRows: 2 });
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', usd: '20.000000', anchor: { rows: 2, last: row.id } });
+    expect(anchors().proof_anchors?.[VERSION]).toMatchObject({ rows: 2, last: row.id });
+    for (const dir of [stateRoot(), c.dir, join(stateRoot(), 'R2')]) expect(existsSync(join(dir, '.lock'))).toBe(false);
+  });
+
+  it('two releases writing one version at one row below the limit write one row, not two', async () => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY]);
+    const input = { version: VERSION, usd: '20', proofs: [KEY], decision: '1', words: 'twenty' };
+    const dist = new URL('../../dist/release/allowance.js', import.meta.url).href;
+    const arg = { dist, input, ready: join(root, 'ready'), done: join(root, 'done'), now: c.now().toISOString(), ctx: { ...ctx('R2'), ...tree() } };
+    const rival = `
+      import { writeFileSync } from 'node:fs';
+      const a = JSON.parse(process.argv[1]);
+      const { allowance } = await import(a.dist);
+      writeFileSync(a.ready, '');
+      let out = 'written';
+      try {
+        allowance({ ...a.ctx, now: () => new Date(a.now) }, a.input, { platform: 'linux', maxRows: 2 });
+      } catch (e) {
+        out = e.message;
+      }
+      writeFileSync(a.done, out);`;
+    const until = (path: string, ms: number) => {
+      for (const end = Date.now() + ms; !existsSync(path) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    };
+    let closed: Promise<unknown> | undefined;
+    const nowWithRivalBetweenCountAndAppend = () => {
+      closed = once(spawn(process.execPath, ['--input-type=module', '-e', rival, JSON.stringify(arg)], { stdio: 'ignore' }), 'close');
+      until(arg.ready, 3_000);
+      until(arg.done, 1_000);
+      return c.now();
+    };
+    allowance({ ...c, now: nowWithRivalBetweenCountAndAppend }, input, { ...linux, maxRows: 2 });
+    await closed;
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', anchor: { rows: 2 } });
+    expect(readFileSync(arg.done, 'utf8')).toMatch(/already has 2 allowance rows/);
+    expect(rows(c, 'allowance')).toHaveLength(2);
   });
 
   it('a row written after the anchor was raised keeps the larger anchor and raises it again', () => {

@@ -73,6 +73,10 @@ import type { IssueSnap, RequestRow, RulingRow } from './types.js';
 import { loadKey, readChain, writeSigned } from './ledger.js';
 
 class FakeJira implements JiraPort {
+  async placeBacklog(key: string, target: "Backlog" | "To Do") {
+    if ((await this.labels(key)).includes("backlog")) await this.removeLabels(key, ["backlog"]);
+    return target;
+  }
   fv = new Map<string, string[]>();
   live = new Map<string, IssueSnap>();
   async issue(key: string) { return this.live.get(key) ?? null; }
@@ -165,6 +169,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('release state admissions_today', () => {

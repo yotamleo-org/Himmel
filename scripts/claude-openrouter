@@ -121,9 +121,12 @@ OPENROUTER_AUTO_COMPACT="$(or_validate "$OPENROUTER_CATALOG" "$OPENROUTER_LANES"
   "OPENROUTER_SONNET=$OPENROUTER_SONNET" "OPENROUTER_OPUS=$OPENROUTER_OPUS")" || exit 2
 
 CFG="${HOME}/.config/claude-glm"
+# shellcheck source=guardrails/phi-egress-lib.sh
+. "$HERE/guardrails/phi-egress-lib.sh" || { echo "claude-openrouter: cannot load the PHI guard lib — failing closed." >&2; exit 3; }
 
 path_under_any() {
-  [ -e "$2" ] || return 1
+  _guard_phi_dir_provable "${2%/*}" || return 2
+  [ -e "$2" ] || [ -L "$2" ] || return 1
   { [ -f "$2" ] && [ -r "$2" ]; } || return 2
   while IFS= read -r root || [ -n "$root" ]; do
     root="${root%$'\r'}"
@@ -137,8 +140,54 @@ path_under_any() {
 CWD="$(pwd)"
 path_under_any "$CWD" "$CFG/phi-roots"; phi_rc=$?
 if [ "$phi_rc" -eq 2 ]; then
-  echo "claude-openrouter: guard config $CFG/phi-roots exists but is not a readable file — failing closed." >&2
+  echo "claude-openrouter: guard config $CFG/phi-roots is not a readable file, or its folder cannot be proven — failing closed." >&2
   exit 3
+fi
+in_salus() {
+  local d prev=""
+  [ -n "$1" ] || return 1
+  ! path_under_any "$1" "$CFG/phi-roots" || return 0
+  d="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 1
+  ! path_under_any "$d" "$CFG/phi-roots" || return 0
+  while [ "$d" != "$prev" ]; do
+    if [ -e "$d/.salus" ] || [ -e "$d/.salus-profile" ]; then return 0; fi
+    prev="$d"; d="$(dirname "$d")"
+  done
+  return 1
+}
+
+add_salus_models() {
+  local label="$1" rest="$2," m
+  while [ -n "$rest" ]; do
+    m="${rest%%,*}"; rest="${rest#*,}"; m="${m%%\[*}"
+    case "$m" in
+      ''|default|best|opusplan|opus|sonnet|haiku|fable) ;;
+      claude-*) salus_models+=("$label=anthropic/$m") ;;
+      *) salus_models+=("$label=$m") ;;
+    esac
+  done
+}
+
+salus_model_gate() {
+  local arg pending=""
+  salus_models=("OPENROUTER_MODEL=$OPENROUTER_MODEL" "OPENROUTER_HAIKU=$OPENROUTER_HAIKU" \
+    "OPENROUTER_SONNET=$OPENROUTER_SONNET" "OPENROUTER_OPUS=$OPENROUTER_OPUS")
+  add_salus_models CLAUDE_CODE_SUBAGENT_MODEL "${CLAUDE_CODE_SUBAGENT_MODEL:-}"
+  for arg in "$@"; do
+    if [ -n "$pending" ]; then add_salus_models "$pending" "$arg"; pending=""; continue; fi
+    case "$arg" in
+      --model|--fallback-model) pending="$arg" ;;
+      --model=*|--fallback-model=*) add_salus_models "${arg%%=*}" "${arg#*=}" ;;
+    esac
+  done
+  node "$HERE/lib/salus-model-blocklist.mjs" "${salus_models[@]}"
+}
+
+if in_salus "$CWD" || in_salus "${CLAUDE_OPENROUTER_CWD:-}"; then
+  salus_model_gate "$@" || {
+    echo "claude-openrouter: REFUSED - the salus model blocklist does not clear this launch (see above)." >&2
+    exit 3
+  }
 fi
 if [ -f "$CWD/.salus" ] || [ "$phi_rc" -eq 0 ]; then
   echo "claude-openrouter: REFUSED - this workspace is PHI-marked (.salus / phi-roots). No override exists; PHI never goes to a cloud OpenRouter backend." >&2
@@ -146,7 +195,7 @@ if [ -f "$CWD/.salus" ] || [ "$phi_rc" -eq 0 ]; then
 fi
 path_under_any "$CWD" "$CFG/egress-denylist"; deny_rc=$?
 if [ "$deny_rc" -eq 2 ]; then
-  echo "claude-openrouter: guard config $CFG/egress-denylist exists but is not a readable file — failing closed." >&2
+  echo "claude-openrouter: guard config $CFG/egress-denylist is not a readable file, or its folder cannot be proven — failing closed." >&2
   exit 3
 fi
 if [ "$deny_rc" -eq 0 ]; then

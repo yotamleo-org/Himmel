@@ -107,6 +107,8 @@ Environment overrides:
   SHIFTS_FILE                                The shift record (default $HANDOVER_DIR/shifts.jsonl).
   MORNING_SHIFT_CMD / MORNING_SHIFT_SPEND_CMD  The shift helper (run first) and the spend reader.
   MORNING_TODAY=YYYY-MM-DD                   Test override of the report day.
+  HIMMEL_USAGE_STORE                         The usage store the cost lines read (default ~/.himmel/state/usage).
+  HIMMEL_JIRA_MIRROR                         The Jira mirror release progress is counted from.
   CLIP_FUNNEL_VAULT                          The luna vault the Clip funnel block reads (empty = no block).
                                              Default: OBSIDIAN_VAULT_PATH, else ~/Documents/luna when it is a vault.
   STALE_BRANCH_DAYS=N                        Idle days before a remote branch is listed as stale. Default 7.
@@ -497,8 +499,22 @@ if [ "$briefing_forge" = "github" ] && command -v "${GH_CMD%% *}" >/dev/null 2>&
 fi
 
 release_parts=""; rel_cap=1000
+roadmap_reader="$SCRIPT_DIR/../config-ui/roadmap.ts"
+if [ "$no_tracker" -eq 0 ] && [ -f "$roadmap_reader" ] && { [ -n "${JIRA_PROJECT_KEY:-}" ] || [ "$himmel_checkout" -eq 1 ]; }; then
+    # shellcheck disable=SC2016  # a bun program: the template literals are its own
+    # swallow-ok: an unread mirror leaves release_parts empty, and the capped Jira query below is the fallback
+    release_parts=$(ROADMAP_READER="$roadmap_reader" "${BRIEFING_BUN:-bun}" -e 'const { dirname, join } = await import("node:path"), { readFileSync } = await import("node:fs");
+const reader = process.env.ROADMAP_READER, { readRoadmap } = await import(reader), { jiraMirrorDir } = await import(join(dirname(reader), "tracker-sources.ts"));
+const dir = jiraMirrorDir(process.env), key = process.env.JIRA_PROJECT_KEY || "HIMMEL";
+const r = readRoadmap({ mirrorDir: dir, projects: [{ key, dir }], workers: { state: "absent" } });
+let names = ""; try { names = readFileSync(dir + ".versions.tsv", "utf8"); } catch {}
+const archived = new Set(names.split(/\r?\n/).map((l) => l.split("\t")).filter((f) => f[3] === "true").map((f) => f[0]));
+const rows = (r.releaseUnknown ? [] : r.versions).map((v) => ({ v, total: Object.values(v.counts).reduce((a, b) => a + b, 0) }))
+  .filter(({ v, total }) => !v.rel && !archived.has(v.n) && total > 0).slice(0, 3);
+if (rows.length) console.log(rows.map(({ v, total }) => `${v.n} **${v.counts.done}**/${total} done`).join(" · ") + ` (Jira mirror${r.mirror.newest ? `, newest change ${r.mirror.newest.slice(0, 10)}` : ""})`);' 2>/dev/null) || release_parts=""
+fi
 # swallow-ok: a failed versions read leaves release_parts empty, so the line reads not available
-if [ -n "$JIRA_CMD" ] && [ "$jira_ok" -eq 1 ] && vers_raw=$("${JIRA_ARGV[@]}" versions 2>/dev/null); then
+if [ -z "$release_parts" ] && [ -n "$JIRA_CMD" ] && [ "$jira_ok" -eq 1 ] && vers_raw=$("${JIRA_ARGV[@]}" versions 2>/dev/null); then
     rel_versions=$(printf '%s\n' "$vers_raw" | awk -F'\t' '$2 == "false" && $4 == "false" && $1 != "" && $1 !~ /["\\]/ && n < 3 { print $1; n++ }')
     while IFS= read -r _ver; do
         [ -n "$_ver" ] || continue
@@ -594,8 +610,8 @@ fi
 
 chiefs_rows=""
 if [ "$shifts_n" -gt 0 ]; then
-    chiefs_rows=$(jq -r '.[] | .name as $sh | .id as $id | .chiefs[]? |
-        "| \(.name) | \(.span.start[11:16]) to \(if .span.end then .span.end[11:16] else "open" end)\(if .span.approx then " (approx)" else "" end) | \(.prs | length) | \($sh) \($id) |"' <<<"$shifts_json")
+    chiefs_rows=$(jq -r '.[] | .name as $sh | .id as $id | .closed as $closed | .chiefs[]? |
+        "| \(.name) | \(.span.start[11:16]) to \((.span.end // $closed)[11:16])\(if .span.approx then " (approx)" else "" end) | \(.prs | length) | \($sh) \($id) |"' <<<"$shifts_json")
 fi
 
 waiting_snap=""; waiting_snap_at=""
@@ -606,6 +622,30 @@ if [ "$shifts_n" -gt 0 ]; then
             "  - \(.kind) \(.ticket // "") \(.title) (\(.chief))"' <<<"$shifts_json")
     fi
 fi
+
+# swallow-ok: no previous-day form (GNU or BSD date) leaves only the report day in the cost line
+prev_day=$(date -d "$today - 1 day" +%F 2>/dev/null || date -j -v-1d -f %F "$today" +%F 2>/dev/null || echo "")
+cost_tsv=""
+cost_reader="$SCRIPT_DIR/../config-ui/cost.ts"
+if [ -f "$cost_reader" ]; then
+    # swallow-ok: without jq there are no shift rows, so only the report's own two days are read
+    cost_days="$prev_day $today $(jq -r '.[] | .opened[0:10], .closed[0:10]' <<<"$shifts_json" 2>/dev/null | sort -u | tr '\n' ' ')" || cost_days="$prev_day $today"
+    # swallow-ok: an unread cost store leaves no rows, and every cost figure reads not available
+    cost_tsv=$(COST_READER="$cost_reader" COST_DAYS="$cost_days" "${BRIEFING_BUN:-bun}" -e 'const { readCostAsync } = await import(process.env.COST_READER);
+for (const day of new Set(process.env.COST_DAYS.split(/\s+/).filter(Boolean))) {
+  const m = await readCostAsync(process.env, day);
+  if (m.state !== "ok" || m.usd === null) continue;
+  console.log(m.tooHigh ? day + "\tcopied" : [day, m.usd.toFixed(2), m.mark === "unpriced" ? "at least " : ""].join("\t"));
+}' 2>/dev/null) || cost_tsv=""
+fi
+copied_why="copied T3 Code sessions can be counted more than once"
+cost_of() { awk -F'\t' -v d="$1" -v b="$2" '$1 == d && $2 != "copied" { printf "%s%s$%s%s on %s", $3, b, $2, b, d }' <<<"$cost_tsv"; }
+cost_line=""; copied_days=""
+for _d in $prev_day $today; do
+    if grep -qxF "$_d"$'\t'copied <<<"$cost_tsv"; then copied_days="${copied_days:+$copied_days and }$_d"; fi
+    _c=$(cost_of "$_d" '**')
+    [ -n "$_c" ] && cost_line="${cost_line:+$cost_line · }$_c"
+done
 
 na5="not available | not available | not available | not available | not available"
 shift_rows=""
@@ -620,6 +660,12 @@ if [ "$shifts_n" -gt 0 ]; then
                 (if $prs == null then "not available" else ([ $prs[] | (.mergedAt | fromdateiso8601) | select(. >= $o and . < $c) ] | length | tostring) end),
                 ($o | todate), ($c | todate) ] | join("|")' <<<"$_row")
         IFS='|' read -r _sid _sname _sspan _schiefs _sprs _ssince _suntil <<<"$_meta"
+        _day_cost=""
+        while IFS= read -r _d; do
+            _c=$(cost_of "$_d" '')
+            if [ -z "$_c" ] && grep -qxF "$_d"$'\t'copied <<<"$cost_tsv"; then _c="left out on $_d ($copied_why)"; fi
+            [ -n "$_c" ] && _day_cost="${_day_cost:+$_day_cost · }$_c"
+        done < <(jq -r '[.opened[0:10], (.closed | select(.[11:16] != "00:00") | .[0:10])] | unique[]' <<<"$_row")
         _cells="$na5"
         if [ ${#spend_argv[@]} -gt 0 ]; then
             # swallow-ok: a failed reader leaves the cells at not available
@@ -645,7 +691,7 @@ if [ "$shifts_n" -gt 0 ]; then
                 fi
             fi
         fi
-        shift_rows="$shift_rows| $_sname $_sid | $_sspan | $_sprs | $_schiefs | $_cells |"$'\n'
+        shift_rows="$shift_rows| $_sname $_sid | $_sspan | $_sprs | $_schiefs | $_cells | ${_day_cost:-not available} |"$'\n'
     done
 fi
 
@@ -665,7 +711,7 @@ fi
 if [ "$no_tracker" -eq 1 ]; then
     tldr_default="${open_prs_shown} · ${stale_shown} · **${commit_count}** commits"
 else
-    tldr_default="**${inprog_count}** in-flight · ${stale_shown} · **${done_count}** Done · Backlog: on the Board"
+    tldr_default="**${inprog_count}** in-flight · ${stale_shown} · **${done_count}** Done · Backlog: on Status"
 fi
 
 needs_lines=""
@@ -679,6 +725,14 @@ if (o.state === "ok") for (const i of o.items) if (i.actor === "operator") conso
         || owed_tsv=$'UNREAD\tthe owed reader did not run'
     needs_lines=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="ITEM"{ printf "Needs you: %s%s (action: %s)\n", ($2 != "" ? $2 " " : ""), $3, $4 }')
     owed_unread=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="UNREAD"{ print $2; exit }')
+fi
+
+owed_line=""
+if [ -f "$owed_reader" ]; then
+    owed_n=$(awk 'NF { c++ } END { print c + 0 }' <<<"$needs_lines")
+    if [ -z "$owed_unread" ]; then owed_line="**$owed_n** item(s) need you"
+    elif [ "$owed_n" -gt 0 ]; then owed_line="at least **$owed_n** item(s) need you (not read: $owed_unread)"
+    else owed_line="Items that need you: not available ($owed_unread)"; fi
 fi
 
 owed_block=$(
@@ -816,6 +870,9 @@ clip_funnel_body() {
     fi
 }
 
+written_at=$(date +%Y-%m-%dT%H:%M:%S%z)
+written_at="${written_at%??}:${written_at: -2}"
+
 briefing=$(
     cat <<EOF
 # 🌅 Morning Report — $today
@@ -826,6 +883,7 @@ briefing=$(
 >
 > The tiles, Completed and Chiefs cover $today 00:00 to ${next_day:-the next midnight} 00:00. Spend per shift covers each shift over its own [opened, closed).
 > Day starts: $zone_label · change on Configure.
+> Written: $written_at
 
 EOF
     jira_down=0
@@ -845,6 +903,7 @@ EOF
     printf '%s PRs merged to main · **%s** commits · %s Done that day. Detail: Completed, below.\n\n' \
         "$pr_shown" "$commit_count" "$done_shown"
     printf '## ⏳ What waits on you\n\n'
+    [ -n "$owed_line" ] && printf -- '- %s\n' "$owed_line"
     if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ]; then
         printf -- '- **%s** open PR(s) to review/merge%s\n' "$open_prs" "$(cmd_hint pr-check)"
         printf -- '- **%s** stale branch(es) to prune%s\n' "$stale_count" "$(cmd_hint clean)"
@@ -886,6 +945,13 @@ EOF
     else
         printf -- '- Claude usage of the shift: not available (the generator reads no usage input)\n'
     fi
+    if [ -n "$cost_line" ]; then
+        printf -- '- Cost at list prices (the Cost page figure, as stored when this was written): %s\n' "$cost_line${copied_days:+ · left out for $copied_days, because $copied_why}"
+    elif [ -n "$copied_days" ]; then
+        printf -- '- Cost at list prices: left out for %s, because %s\n' "$copied_days" "$copied_why"
+    else
+        printf -- '- Cost at list prices: not available (the usage store has no priced row for %s)\n' "${prev_day:+$prev_day or }$today"
+    fi
     case "$llm_status" in
         (ok)         printf -- '- This report: one bounded %s turn (--llm)\n\n' "$LLM_MODEL" ;;
         (failed)     printf -- '- This report: one %s turn (--llm) failed; heuristic used\n\n' "$LLM_MODEL" ;;
@@ -916,8 +982,9 @@ EOF
     fi
     printf '## 💸 Spend per shift\n\n'
     if [ "$shifts_n" -gt 0 ]; then
-        printf '| Shift | Span | PRs merged | Chiefs | Claude usage | Codex tokens | Codex usage | API $ | OpenRouter $ |\n|---|---|---|---|---|---|---|---|---|\n%s\n' "$shift_rows"
+        printf '| Shift | Span | PRs merged | Chiefs | Claude usage | Codex tokens | Codex usage | API $ | OpenRouter $ | Cost of its days |\n|---|---|---|---|---|---|---|---|---|---|\n%s\n' "$shift_rows"
         printf 'Each cell names its source in brackets and no column is a sum of another. A source that gave no figure reads not available.\n'
+        printf 'Cost of its days is the Cost page figure for each whole day the shift touches, not the shift alone: the usage store keeps days, not hours.\n'
         if [ -n "$waiting_snap_at" ]; then
             printf '\nWaiting at the %s cut (the Shift page rows, snapshotted then):\n%s\n' "$waiting_snap_at" "${waiting_snap:-  - nothing}"
         fi

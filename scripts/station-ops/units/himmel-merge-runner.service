@@ -1,0 +1,15 @@
+[Unit]
+Description=himmel merge runner: merge a test-only PR that has a signed GO (one pass)
+
+[Service]
+Type=oneshot
+WorkingDirectory=@HIMMEL_ROOT@
+Environment=HOME=%h
+Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+Environment=HIMMEL_REPO=@HIMMEL_ROOT@
+UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log
+TimeoutStartSec=1800
+KillMode=process
+SuccessExitStatus=1

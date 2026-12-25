@@ -38,7 +38,15 @@ fi
 [ "$*" = "$(cat "$FIXTURE/$seam.argv")" ] || exit 97
 if [ -f "$FIXTURE/$seam.slow" ]; then
     if [ "$(cat "$FIXTURE/$seam.slow")" = escape ]; then
-        exec setsid --wait bash -c 'echo up > "$0.up"; sleep 12; :' "$FIXTURE/marker-child"
+        if command -v setsid >/dev/null 2>&1; then
+            exec setsid --wait bash -c 'echo up > "$0.up"; sleep 12; :' "$FIXTURE/marker-child"
+        fi
+        exec python3 -I -c 'import os,sys
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    os.execvp("bash", ["bash", "-c", "echo up > \"$0.up\"; sleep 12; :", sys.argv[1]])
+os.waitpid(pid, 0)' "$FIXTURE/marker-child"
     fi
     [ "$(cat "$FIXTURE/$seam.slow")" != trap ] || trap '' TERM
     ps -o pgid= $$ | tr -d ' ' > "$FIXTURE/$seam.pgid"

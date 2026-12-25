@@ -1183,8 +1183,275 @@ CHILD_FUNCTIONS = ("spawn", "spawnSync", "execFile", "execFileSync", "exec", "ex
 PY_CHILDREN = {("subprocess", n) for n in ("run", "Popen", "check_output", "call", "check_call", "getoutput", "getstatusoutput")} | {("os", "system"), ("os", "popen")}
 
 
+OS_EXEC = {"execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe"}
+PY_CHILDREN |= {("os", n) for n in OS_EXEC}
+
+
+def joined(here, parts):
+    """path.join over constant values: (text, anchored) or None. Anchored is repo-relative."""
+    if not parts:
+        return None
+    anchored, out = False, []
+    for n, part in enumerate(parts):
+        if part is not None and part[0] == "s":
+            if part[2] and n == 0:
+                anchored = True
+            elif part[2]:
+                return None
+            out.append(part[1])
+        elif n:
+            return None
+    if parts[0] is None:
+        # An unknown base followed by scripts/... names a repo file.
+        if not out or out[0].split("/")[0] != "scripts":
+            return None
+        anchored = True
+    return ("s", os.path.normpath(os.path.join(*out)) if out else here or ".", anchored)
+
+
+def telemetry_join(parts):
+    """A join whose literal segments spell a telemetry path."""
+    text = "/".join(p[1] if p is not None and p[0] == "s" else "?" for p in parts) + "/"
+    return GATE_RE.search(text) or GATE_RE.search(os.path.normpath(text) + "/")
+
+
+class JsValues:
+    def __init__(self, rel, tokens):
+        self.here = os.path.dirname(rel)
+        self.tokens = tokens
+        self.decls, self.options, self.busy = {}, set(), set()
+        for k, (tk, v, _) in enumerate(tokens):
+            if tk == "id" and v in ("const", "let", "var") and self.kind(k + 1) == "id":
+                j = k + 2
+                while j < len(tokens) and tokens[j][1] not in ("=", ";", "of", "in"):
+                    j += 1
+                if self.text(j) == "=":
+                    self.decls.setdefault(tokens[k + 1][1], []).append(j + 1)
+            elif tk == "id" and self.text(k + 1) == "." and self.text(k + 2) == "cwd" and self.text(k + 3) == "=" and self.text(k + 4) != "=":
+                self.options.add(v)
+
+    def kind(self, i):
+        return self.tokens[i][0] if 0 <= i < len(self.tokens) else ""
+
+    def text(self, i):
+        return self.tokens[i][1] if 0 <= i < len(self.tokens) else ""
+
+    def mark(self, i):
+        return self.text(i) if self.kind(i) == "punct" else ""
+
+    def group(self, i):
+        """Argument values of the bracket opening at i, and the index after it."""
+        depth, items, start, j = 0, [], i + 1, i
+        while j < len(self.tokens):
+            if self.mark(j) and self.mark(j) in "([{":
+                depth += 1
+            elif self.mark(j) and self.mark(j) in ")]}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif self.mark(j) == "," and depth == 1:
+                items.append(self.whole(start, j))
+                start = j + 1
+            j += 1
+        if j > start:
+            items.append(self.whole(start, j))
+        return items, j + 1
+
+    def whole(self, start, end):
+        value, j = self.expr(start)
+        return value if j == end else None
+
+    def expr(self, i):
+        value, i = self.primary(i)
+        while True:  # t13b-ok: each pass consumes tokens of a finite list
+            if self.mark(i) == "+":
+                right, i = self.primary(i + 1)
+                value = ("s", value[1] + right[1], value[2]) if value and right and value[0] == right[0] == "s" and not right[2] else None
+            elif self.mark(i) in ("|", "?") and self.mark(i + 1) == self.mark(i):
+                right, i = self.expr(i + 2)
+                value = value if value and value[1] else right
+            elif self.mark(i) in (".", "(", "[", "?"):
+                return None, i
+            else:
+                return value, i
+
+    def primary(self, i):
+        tk, v = self.kind(i), self.text(i)
+        if tk == "str":
+            return ("s", v, False), i + 1
+        if (tk, v) == ("punct", "["):
+            items, j = self.group(i)
+            return ("list", items), j
+        if tk != "id":
+            return None, i + 1
+        if v == "__dirname":
+            return ("s", self.here or ".", True), i + 1
+        if v == "process" and self.text(i + 2) == "execPath":
+            return ("s", "node", False), i + 3
+        if v == "import" and self.text(i + 2) == "meta" and self.text(i + 4) == "dirname":
+            return ("s", self.here or ".", True), i + 5
+        if v == "new" and self.text(i + 1) == "URL" and self.text(i + 2) == "(":
+            items, j = self.group(i + 2)
+            spec = items[0] if items else None
+            if spec and spec[0] == "s" and any(t[1] == "import" for t in self.tokens[i:j]):
+                return ("s", os.path.normpath(os.path.join(self.here, spec[1])), True), j
+            return None, j
+        if v == "path" and self.text(i + 1) == "." and self.text(i + 2) in ("join", "resolve", "dirname"):
+            i, v = i + 2, self.text(i + 2)
+        if self.text(i + 1) == "(" and v in ("join", "resolve", "dirname", "fileURLToPath", "String"):
+            if v == "fileURLToPath" and self.text(i + 2) == "import":
+                return ("s", os.path.join(self.here, "?"), True), self.group(i + 1)[1]
+            items, j = self.group(i + 1)
+            if v in ("join", "resolve"):
+                return joined(self.here, items), j
+            value = items[0] if len(items) == 1 else None
+            if v == "dirname" and value and value[0] == "s":
+                value = ("s", os.path.dirname(value[1]) or ".", value[2])
+            return value, j
+        return self.name(v), i + 1
+
+    def name(self, name):
+        if name in self.busy or name not in self.decls:
+            return None
+        self.busy.add(name)
+        found = [self.expr(i)[0] for i in self.decls[name]]
+        self.busy.discard(name)
+        return found[0] if all(f == found[0] for f in found) else None
+
+    def evaluate(self, toks):
+        """The constant value of one argument's own token list."""
+        saved, decls = self.tokens, self.decls
+        base = len(saved)
+        self.tokens = saved + [("punct", ";", 0)] + toks
+        try:
+            return self.whole(base + 1, base + 1 + len(toks))
+        finally:
+            self.tokens, self.decls = saved, decls
+
+    def object_name(self, name):
+        return name in self.decls and all(self.text(i) == "{" for i in self.decls[name])
+
+    def may_move(self, toks):
+        """Can this options argument set the child's working directory?"""
+        if not toks:
+            return False
+        texts = [t[1] for t in toks]
+        if texts[0] == "{":
+            for i, t in enumerate(texts):
+                if t == "cwd" and texts[i - 1] in ("{", ",") and texts[i + 1 : i + 2] in ([","], ["}"]):
+                    return True
+                if texts[i : i + 3] == [".", ".", "."] and i + 3 < len(texts) and toks[i + 3][0] == "id":
+                    if self.named_move(texts[i + 3]):
+                        return True
+            return False
+        return len(toks) == 1 and toks[0][0] == "id" and self.named_move(texts[0])
+
+    def named_move(self, name):
+        """True when a const object bound to this name, or name.cwd =, carries a cwd."""
+        if name in self.options:
+            return True
+        for i in self.decls.get(name, []):
+            if self.text(i) != "{":
+                continue
+            depth = 0
+            for j in range(i, len(self.tokens)):
+                mark = self.mark(j)
+                depth += 1 if mark in ("{", "(", "[") else -1 if mark in ("}", ")", "]") else 0
+                if depth == 0:
+                    break
+                if depth == 1 and self.text(j) == "cwd" and self.text(j - 1) in ("{", ","):
+                    return True
+        return False
+
+
+class PyValues:
+    def __init__(self, rel, tree):
+        self.here = os.path.dirname(rel)
+        self.decls, self.busy, self.cwd_names = {}, set(), set()
+        for node in ast.walk(tree):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) and node.value else []
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    self.decls.setdefault(target.id, []).append(node.value)
+                elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) and ast.unparse(target.slice) == "'cwd'":
+                    self.cwd_names.add(target.value.id)
+
+    def value(self, node):
+        if isinstance(node, ast.Constant):
+            return ("s", node.value, False) if isinstance(node.value, str) else None
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return ("list", [self.value(e) for e in node.elts])
+        if isinstance(node, ast.Name):
+            if node.id == "__file__":
+                return ("s", os.path.join(self.here, "?"), True)
+            if node.id in self.busy or node.id not in self.decls:
+                return None
+            self.busy.add(node.id)
+            found = [self.value(v) for v in self.decls[node.id]]
+            self.busy.discard(node.id)
+            return found[0] if all(f == found[0] for f in found) else None
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+            found = [self.value(v) for v in node.values]
+            return next((v for v in found if v and v[1]), found[-1])
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return joined(self.here, [self.value(node.left), self.value(node.right)])
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self.value(node.left), self.value(node.right)
+            if left and right and left[0] == right[0] == "list":
+                return ("list", left[1] + right[1])
+            if left and right and left[0] == right[0] == "s" and not right[2]:
+                return ("s", left[1] + right[1], left[2])
+            return None
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            return self.parent(self.value(node.value))
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
+            index = node.slice.value if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) else -1
+            found = self.value(node.value.value)
+            for _ in range(index + 1):
+                found = self.parent(found)
+            return found if index >= 0 else None
+        if isinstance(node, ast.Call):
+            func = ast.unparse(node.func)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute") and not node.args:
+                return self.value(node.func.value)
+            args = [self.value(a) for a in node.args]
+            if func in ("str", "Path", "pathlib.Path", "os.fspath", "os.path.abspath", "os.path.realpath") and len(args) == 1:
+                return args[0]
+            if func in ("os.path.join", "Path", "pathlib.Path"):
+                return joined(self.here, args)
+            if func == "os.path.dirname" and len(args) == 1:
+                return self.parent(args[0])
+        return None
+
+    def parent(self, value):
+        if not value or value[0] != "s":
+            return None
+        return ("s", os.path.dirname(value[1]) or ".", value[2])
+
+    def may_move(self, expr):
+        """Can **expr carry cwd=?"""
+        if isinstance(expr, ast.Dict):
+            return any(self.may_move(v) if k is None else isinstance(k, ast.Constant) and k.value == "cwd" for k, v in zip(expr.keys, expr.values))
+        if isinstance(expr, ast.Call) and ast.unparse(expr.func) == "dict":
+            return any(k.arg == "cwd" for k in expr.keywords)
+        if isinstance(expr, ast.Name):
+            if expr.id in self.cwd_names:
+                return True
+            if expr.id in self.busy:
+                return False
+            self.busy.add(expr.id)
+            found = any(self.may_move(v) for v in self.decls.get(expr.id, []))
+            self.busy.discard(expr.id)
+            return found
+        return False
+
+
 class Closure:
     def __init__(self):
+        # soft: reached only through a computed child. Such a file is checked for
+        # telemetry, but its own unresolved words are not required to be classified.
+        self.lenient = False
+        self.soft = set()
         self.dirs = {}
         self.queue = []
         self.entered = set()
@@ -1201,7 +1468,12 @@ class Closure:
             dirs |= set(self.cwd_dirs(parent))
         if parent is not None and (self.chdir == UNKNOWN_DIR or self.has_moved(parent)):
             self.enter_moved(rel)
-        if rel in self.dirs and dirs <= self.dirs[rel]:
+        upgrade = rel in self.soft and not self.lenient
+        if upgrade:
+            self.soft.discard(rel)
+        elif rel not in self.dirs and self.lenient:
+            self.soft.add(rel)
+        if rel in self.dirs and dirs <= self.dirs[rel] and not upgrade:
             return
         self.dirs.setdefault(rel, set()).update(dirs)
         self.chains[rel] = self.chains.get(parent, []) + [rel]
@@ -1212,6 +1484,8 @@ class Closure:
             self.queue.append(rel)
 
     def fail(self, rel, line, what):
+        if self.lenient:
+            return
         report("TELEMETRY-GATE-UNCLASSIFIED %s:%d %s (chain %s)" % (rel, line, what, " -> ".join(self.chains[rel])))
 
     def exception(self, rel, line, text, why):
@@ -1690,8 +1964,47 @@ class Closure:
         if re.search("telemetry", call, re.I):
             self.exception(rel, line, call, "non-literal subprocess command")
 
+    def segmented(self, rel, line, parts):
+        if telemetry_join(parts):
+            report("TELEMETRY-GATE-ISOLATION %s:%d (chain %s)" % (rel, line, " -> ".join(self.chains[rel])))
+
+    def constant_argv(self, rel, values):
+        """argv from constant values; repo-anchored script paths become edges."""
+        argv = []
+        for value in values:
+            if value is None or value[0] != "s":
+                argv.append(None)
+            elif value[2]:
+                if value[1].endswith(SCRIPT_SUFFIX) and exists(value[1]):
+                    outer, self.lenient = self.lenient, True
+                    self.add(value[1], rel)
+                    self.lenient = outer
+                argv.append(None)
+            else:
+                argv.append(value[1])
+        return argv
+
+    def body_edges(self, rel, line, argv, moved):
+        """Literal targets of a `bash -c` body whose later arguments are dynamic."""
+        for k, word in enumerate(argv):
+            if word is None:
+                return
+            if word.rsplit("/", 1)[-1] not in ("bash", "sh"):
+                continue
+            for j in range(k + 1, len(argv) - 1):
+                if argv[j] is None or not argv[j].startswith("-"):
+                    return
+                if re.match(r"^-[a-z]*c$", argv[j]) and argv[j + 1] is not None:
+                    outer, self.lenient = self.lenient, not moved
+                    try:
+                        self.child_command(rel, line, argv[j + 1], moved)
+                    finally:
+                        self.lenient = outer
+                    return
+
     def child_argv(self, rel, line, argv, call, as_shell=False, moved=False):
         if None in argv:
+            self.body_edges(rel, line, argv, moved)
             known = argv[: argv.index(None)]
             self.child_dynamic(rel, line, call)
             if not any(w.endswith(SCRIPT_SUFFIX) for w in known):
@@ -1712,6 +2025,18 @@ class Closure:
                 if bits[0] in CHILD_FUNCTIONS:
                     names[bits[-1]] = bits[0]
         tokens = plain_members(tokens)
+        values = JsValues(rel, tokens)
+        for name in list(modules):
+            for group in re.findall(r"\{([^}]*)\}\s*=\s*" + re.escape(name) + r"\b", source):
+                for part in group.split(","):
+                    bits = [b.strip() for b in part.split(":")]
+                    if bits[0] in CHILD_FUNCTIONS:
+                        names[bits[-1]] = bits[0]
+        for alias, qualifier, target in re.findall(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:(?:util\.)?promisify\(\s*)?(?:([\w$]+)\.)?([\w$]+)\b", source):
+            if qualifier in modules and target in CHILD_FUNCTIONS:
+                names[alias] = target
+            elif not qualifier and target in names:
+                names[alias] = names[target]
 
         def kind(i):
             return tokens[i][0] if 0 <= i < len(tokens) else ""
@@ -1789,21 +2114,37 @@ class Closure:
             if not args:
                 self.exception(rel, at, call, "subprocess without a command")
                 continue
+            moved = any(cwd_option(a) or values.may_move(a) for a in args[1:])
+
+            def evaluate(toks):
+                found = scalar(toks)
+                return ("s", found, False) if found is not None else values.evaluate(toks)
+
+            # The telemetry-text refusal reads the arguments as written. Folding guesses
+            # past unknown operands and reassignments, so it only adds child edges.
+            written = [args[0]]
+            if function not in ("exec", "execSync") and len(args) > 1 and args[1] and args[1][0][1] != "{":
+                written += split(args[1], 0) if args[1][0][1] == "[" else [args[1]]
+            if any(scalar(toks) is None for toks in written):
+                self.child_dynamic(rel, at, call)
+
             if function in ("exec", "execSync"):
-                code = scalar(args[0])
-                if code is None:
-                    self.child_dynamic(rel, at, call)
-                else:
-                    self.child_command(rel, at, code, any(cwd_option(a) for a in args[1:]))
+                code = self.constant_argv(rel, [evaluate(args[0])])[0]
+                if code is not None:
+                    self.child_command(rel, at, code, moved)
                 continue
-            command = scalar(args[0])
+            command = self.constant_argv(rel, [evaluate(args[0])])[0]
             items = []
             if len(args) > 1 and args[1] and args[1][0][1] == "[":
-                items = [scalar(e) for e in split(args[1], 0)]
+                items = self.constant_argv(rel, [evaluate(e) for e in split(args[1], 0)])
             elif len(args) > 1 and args[1] and args[1][0][1] != "{":
-                items = [None]
+                found = evaluate(args[1])
+                if found and found[0] == "list":
+                    items = self.constant_argv(rel, found[1])
+                elif not (len(args[1]) == 1 and values.object_name(args[1][0][1])):
+                    items = [None]
             argv = (["node", command] if function == "fork" else [command]) + items
-            self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork", any(cwd_option(a) for a in args[1:]))
+            self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork", moved)
 
     def python_children(self, rel, tree, line):
         modules, os_modules, names = {"subprocess"}, {"os"}, {}
@@ -1816,7 +2157,11 @@ class Closure:
                         os_modules.add(a.asname or a.name)
             elif isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "os"):
                 for a in node.names:
-                    names[a.asname or a.name] = (node.module, a.name)
+                    if a.name == "*":
+                        names.update({n: (m, n) for m, n in PY_CHILDREN if m == node.module})
+                    else:
+                        names[a.asname or a.name] = (node.module, a.name)
+        values = PyValues(rel, tree)
 
         def scalar(expr):
             if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
@@ -1825,12 +2170,31 @@ class Closure:
                 return "python3"
             return None
 
-        def sequence(expr):
+        def written(expr):
+            """Is the argument literal as written? PyValues ignores scope, so a name is not."""
             if isinstance(expr, (ast.List, ast.Tuple)):
-                return [scalar(e) for e in expr.elts]
+                return all(scalar(e) is not None for e in expr.elts)
             if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                return written(expr.left) and written(expr.right)
+            return scalar(expr) is not None
+
+        def sequence(expr):
+            if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                text = values.value(expr)
+                if text and text[0] == "s":
+                    return self.constant_argv(rel, [text])
                 return sequence(expr.left) + sequence(expr.right)
-            return [None]
+            if isinstance(expr, (ast.List, ast.Tuple)):
+                out = []
+                for e in expr.elts:
+                    text = scalar(e)
+                    out += [text] if text is not None else self.constant_argv(rel, [values.value(e)])
+                return out
+            text = scalar(expr)
+            if text is not None:
+                return [text]
+            found = values.value(expr)
+            return self.constant_argv(rel, found[1] if found and found[0] == "list" else [found])
 
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -1844,23 +2208,31 @@ class Closure:
             if (module, name) not in PY_CHILDREN:
                 continue
             at = line or node.lineno
+            moved = any(k.arg == "cwd" and not (isinstance(k.value, ast.Constant) and k.value.value is None)
+                        or k.arg is None and values.may_move(k.value) for k in node.keywords)
+            if name in OS_EXEC:
+                if len(node.args) < 2:
+                    self.child_dynamic(rel, at, ast.unparse(node))
+                    continue
+                items = sequence(node.args[1])[1:] if name.startswith("execv") else [sequence(a)[0] for a in node.args[2:]]
+                self.child_argv(rel, at, sequence(node.args[0])[:1] + items, ast.unparse(node), moved=moved)
+                continue
             first = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg in ("args", "cmd", "command")), None)
             if first is None:
                 self.exception(rel, at, ast.unparse(node), "subprocess without a command")
                 continue
             shell = module == "os" or name in ("getoutput", "getstatusoutput") or any(
                 k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords)
-            moved = any(k.arg == "cwd" and not (isinstance(k.value, ast.Constant) and k.value.value is None) for k in node.keywords)
+            # As in javascript_children: a folded value only adds a child edge.
+            if (scalar(first) is None) if shell else not written(first):
+                self.child_dynamic(rel, at, ast.unparse(node))
+            items = sequence(first)
             if shell:
-                code = scalar(first)
-                if code is None:
-                    self.child_dynamic(rel, at, ast.unparse(node))
-                else:
-                    self.child_command(rel, at, code, moved)
-            elif scalar(first) is not None:
-                self.child_argv(rel, at, [scalar(first)], ast.unparse(node), moved=moved)
+                # With shell=True the first element of a list is the command text.
+                if items and items[0] is not None:
+                    self.child_command(rel, at, items[0], moved)
             else:
-                self.child_argv(rel, at, sequence(first), ast.unparse(node), moved=moved)
+                self.child_argv(rel, at, items, ast.unparse(node), moved=moved)
 
     def inline(self, rel, line, code, kind):
         try:
@@ -1926,6 +2298,19 @@ class Closure:
                 for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
                     if here and exists(candidate) and candidate not in self.dirs:
                         self.fail(rel, line or node.lineno, "import resolves to a tracked file outside the search path: %s" % name)
+        values = PyValues(rel, tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                parts, left = [], node
+                while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
+                    parts.insert(0, values.value(left.right))
+                    left = left.left
+                parts.insert(0, values.value(left))
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) in ("os.path.join", "Path", "pathlib.Path"):
+                parts = [values.value(a) for a in node.args]
+            else:
+                continue
+            self.segmented(rel, line or node.lineno, parts)
         self.python_children(rel, tree, line)
 
     def javascript(self, rel, source, line=None):
@@ -1978,6 +2363,11 @@ class Closure:
             else:
                 for target in targets:
                     self.add(target, rel)
+        flat = plain_members(tokens)
+        values = JsValues(rel, flat)
+        for k, (tk, v, off) in enumerate(flat):
+            if tk == "id" and v in ("join", "resolve") and values.text(k + 1) == "(":
+                self.segmented(rel, line or line_of(source, off), values.group(k + 1)[0])
         self.javascript_children(rel, source, tokens, line)
         return comments
 
@@ -1992,6 +2382,7 @@ class Closure:
             self.moved = {m for m in self.moved if m[0] != rel}
             if rel in self.entered:
                 self.moved.add((rel, ()))
+            self.lenient = rel in self.soft
             try:
                 source = read(rel)
                 if rel.endswith(JS_EXT):

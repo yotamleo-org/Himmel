@@ -21,7 +21,7 @@
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
-unset SUITE_LOCK_WAIT
+unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 export SUITE_SLOTS=1 SUITE_SANDBOX=off
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

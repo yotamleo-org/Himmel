@@ -73,12 +73,15 @@ const READ_ONLY = [
   'scripts/jira/src/release/lines.ts',
   'scripts/jira/src/mcp.ts',
   'scripts/config-ui/' + 'roadmap.ts',
+  'scripts/evidence/drivers/' + 'himmel/13085.sh',
+  'scripts/evidence/drivers/' + 'himmel/13211.sh',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
   'scripts/handover/chief-kit/chain-add.sh',
   'scripts/handover/chief-kit/chain-render.py',
   'scripts/handover/chief-kit/chain-state.mjs',
   'scripts/handover/chief-kit/core-check-batch-cases/suite.sh',
+  'scripts/handover/chief-kit/fill_order.py',
   'scripts/handover/chief-kit/intake-backfill.sh',
   'scripts/handover/chief-kit/next-dispatchable.sh',
   'scripts/handover/chief-kit/priority-prune.sh',
@@ -122,6 +125,14 @@ function repoSources(): Record<string, string> {
 }
 
 const READ_CALLS: Record<string, string[]> = {
+  'scripts/jira/src/backlog.ts': [
+    "const read = () => request<{ fields: { status: { name: string; statusCategory?: { key: string } }; labels: string[]; fixVersions: unknown[] } }>(",
+    "'GET', `/issue/${key}?fields=status,labels,fixVersions`,",
+    "const backlog = !fields.fixVersions.length && (placement === 'filing' || placement === 'Backlog' || (placement === 'repair' && waiting));",
+    "if (placement === 'filing' && fields.fixVersions.length) throw new Error(`${key} already versioned`);",
+    "Boolean(fresh.fixVersions.length) !== Boolean(expected.fixVersions.length)) {",
+    "if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {",
+  ],
   'scripts/handover/chief-kit/readiness-tools.mjs': [
     "if (!Array.isArray(f.fixVersions) || f.fixVersions.some((v) => typeof v?.name !== 'string')) return null;",
     'fixVersions: f.fixVersions.map((v) => v.name).filter(Boolean),',

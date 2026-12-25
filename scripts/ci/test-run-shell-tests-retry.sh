@@ -94,6 +94,57 @@ fi
 rm -rf "$sb26e"
 fi
 
+sb26f=$(tmpdir) ||{ fail "26f: mktemp failed"; sb26f=""; }
+if [ -n "$sb26f" ]; then
+mkdir -p "$sb26f/outer" "$sb26f/inner"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26f/inner/test-x.sh"
+printf '#!/usr/bin/env bash\necho "$*" >> %q\n' "$sb26f/gh.log" > "$sb26f/gh"
+cat > "$sb26f/outer/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")/.."
+for v in SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL \
+         SUITE_REQUIRE_TOOL SUITE_TIERS_TSV; do
+  [ -z "${!v+x}" ] || printf '%s ' "$v"
+done > "$d/leaked"
+printf '%s|%s|%s|%s|%s|%s|%s' "${SUITE_TIMEOUT-}" "${KEEP_FLOOR_MANIFEST-}" "${SUITE_LOCK_WAIT-}" \
+  "${SUITE_LOCK_DIR%.fast}" "${SUITE_HOST_LOCK-}" "${SUITE_FLAKE_LEDGER-}" "${SUITE_FLAKE_REPO_ID-}" > "$d/kept"
+printf '%s' "${GUARD_CORPUS_TIER-unset}" > "$d/corpus"
+bash "$RST_RUNNER" --list "$d/inner" > "$d/inherit" 2>&1
+env -u SUITE_CHANGED_SINCE SUITE_TIER_MODE=daily bash "$RST_RUNNER" --list "$d/inner" > "$d/own" 2>&1
+exit 0
+SHEOF
+chmod +x "$sb26f/gh" "$sb26f"/*/*.sh
+run26f() {
+  rm -f "$sb26f/leaked" "$sb26f/kept" "$sb26f/corpus" "$sb26f/inherit" "$sb26f/own" "$sb26f/gh.log"
+  env -u GUARD_CORPUS_TIER RST_RUNNER="$RUNNER" GH_CMD="$sb26f/gh" SUITE_TIMEOUT=77 KEEP_FLOOR_MANIFEST=m \
+    SUITE_LOCK_WAIT=7 SUITE_FLAKE_LEDGER="$sb26f/ledger.jsonl" SUITE_FLAKE_REPO_ID=case26g \
+    SUITE_TIER='test-x.sh  extended' SUITE_TIERS_TSV="$RST_FIXTURE_DIR/suite-tiers.tsv" \
+    SUITE_CONDITIONAL='test-none.sh  ^none$' SUITE_REQUIRE_TOOL='test-none.sh  bash' \
+    "$@" bash "$RUNNER" "$sb26f/outer" > "$sb26f/out" 2>&1
+  rc26f=$?
+}
+run26f SUITE_TIER_MODE=pr SUITE_CHANGED_SINCE=HEAD SUITE_REPORT_PR=1
+if [ "$rc26f" -eq 0 ] && [ -f "$sb26f/leaked" ] && [ ! -s "$sb26f/leaked" ]; then
+  pass "26f: a suite the runner launches inherits no selection variable"
+else fail "26f: rc=$rc26f leaked=[$(cat "$sb26f/leaked" 2>&1)] out: $(tail -5 "$sb26f/out")"; fi
+want26g="77|m|7|$SUITE_LOCK_DIR|$SUITE_HOST_LOCK|$sb26f/ledger.jsonl|case26g"
+if [ "$(cat "$sb26f/kept" 2>&1)" = "$want26g" ] && [ "$(cat "$sb26f/corpus" 2>&1)" = unset ]; then
+  pass "26g: cap, keep-floor, lock and ledger settings still reach the suite"
+else fail "26g: corpus=[$(cat "$sb26f/corpus" 2>&1)] kept=[$(cat "$sb26f/kept" 2>&1)] want=[$want26g]"; fi
+if grepq "$(cat "$sb26f/own")" 'tier: not daily (SUITE_TIER_MODE=daily'; then
+  pass "26h: a mode the suite sets itself still reaches its nested runner"
+else fail "26h: $(cat "$sb26f/own")"; fi
+run26f SUITE_TIER_MODE=fast
+if [ "$rc26f" -eq 0 ] && grepq "$(cat "$sb26f/inherit" 2>&1)" '^\[RUN \] .*test-x\.sh' && [ "$(cat "$sb26f/corpus" 2>&1)" = fast ]; then
+  pass "26i: under an outer fast run a nested plan is unfiltered and the guard corpus stays fast"
+else fail "26i: rc=$rc26f corpus=[$(cat "$sb26f/corpus" 2>&1)] nested: $(grep -E 'RUN|SKIP' "$sb26f/inherit" 2>&1)"; fi
+run26f SUITE_TIER_MODE=all GUARD_CORPUS_TIER=fast
+if [ "$rc26f" -eq 0 ] && [ "$(cat "$sb26f/corpus" 2>&1)" = fast ]; then
+  pass "26j: an explicit GUARD_CORPUS_TIER=fast reaches the suite outside a fast run"
+else fail "26j: rc=$rc26f corpus=[$(cat "$sb26f/corpus" 2>&1)]"; fi
+rm -rf "$sb26f"
+fi
+
 # shellcheck source=../lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$RST_FIXTURE_DIR/../lib/fixture-tempdir.sh"

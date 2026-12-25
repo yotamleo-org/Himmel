@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { TOO_HIGH, buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
@@ -99,7 +99,7 @@ test("cost: the rendered table has every phase closed, and an open phase shows i
 test("cost: a click on a phase row opens it, a second click closes it", () => {
   const m = buildCostModel(ROWS, DAY);
   let click: (e: unknown) => void = () => {};
-  const root = { innerHTML: "", addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
+  const root = { innerHTML: "", querySelectorAll: () => [], addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
   mountCost(root, m);
   const on = (id: string) => click({ target: { closest: () => ({ getAttribute: () => id }) } });
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
@@ -107,6 +107,26 @@ test("cost: a click on a phase row opens it, a second click closes it", () => {
   expect(root.innerHTML).toContain("brief-drafter subagents");
   on("chief");
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
+});
+
+test("cost: a bar carries its share as data, and mounting the page gives it that width", () => {
+  const m = buildCostModel(ROWS, DAY);
+  const widths: Record<string, string>[] = [];
+  let bars: { dataset: { w: string }; style: { setProperty: (k: string, v: string) => void } }[] = [];
+  const root = {
+    html: "", addEventListener() {},
+    get innerHTML() { return this.html; },
+    set innerHTML(html: string) {
+      this.html = html;
+      bars = [...html.matchAll(/class="bar" data-w="([^"]+)"/g)].map((x) => ({ dataset: { w: x[1] }, style: { setProperty: (k, v) => widths.push({ [k]: v }) } }));
+    },
+    querySelectorAll: (q: string) => (q === ".bar[data-w]" ? bars : []),
+  };
+  mountCost(root, m);
+  expect(root.innerHTML).not.toContain("style=");
+  expect(bars.length).toBeGreaterThan(0);
+  expect(widths).toEqual(bars.map((b) => ({ width: `${b.dataset.w}%` })));
+  expect(widths).toContainEqual({ width: "100.0%" });
 });
 
 test("cost: a row with a script tag in its model is shown as text", () => {
@@ -296,6 +316,25 @@ const T3_TURNS: T3Turn[] = [
   { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+
+test("cost: a day with Claude work in T3 Code since the copies began says its sum can be too high; earlier days and Codex-only days do not", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const days = { copied: "2026-12-15", codexOnly: "2026-12-16", before: "2026-12-14" };
+  const { env } = makeT3Home([
+    { thread: "a", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${days.copied}T10:00:00.000Z`, usage },
+    { thread: "b", driver: "codex", model: "gpt-6.1-sol", at: `${days.codexOnly}T10:00:00.000Z`, usage },
+    { thread: "a", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${days.before}T10:00:00.000Z`, usage },
+  ], { a: "A", b: "B" });
+  const store = join(env.HIMMEL_USAGE_STORE!, "records.jsonl");
+  writeFileSync(store, Object.values(days).map((day) => JSON.stringify(row({ session: "p1", phase: "build", usd: 1, day, mark: "counted" }))).join("\n") + "\n");
+  const page = (day: string) => renderCost(readCost(env, day), { open: [] });
+  expect(readCost(env, days.copied).tooHigh).toBe(TOO_HIGH);
+  expect(page(days.copied)).toContain(TOO_HIGH);
+  for (const day of [days.codexOnly, days.before]) {
+    expect(readCost(env, day)).toMatchObject({ state: "ok", usd: 1 });
+    expect(page(day)).not.toContain(TOO_HIGH);
+  }
+});
 
 test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
   const usage = use(100_000, 0, 0, 10_000);

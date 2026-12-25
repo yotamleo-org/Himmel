@@ -234,8 +234,7 @@ it with a go-code clear or a `/clear` of the session.
 Two request kinds put a hook-edit worker, or a message to one, into T3 Code on the operator's go code. Both run on the
 `claudeAgent_maintainer-hooks` instance and need `scripts/hooks/t3-maintainer-lib.sh` committed at HEAD. The daemon reads
 the lib from its HEAD blob (a copy in its work dir), never from the working tree, so a change to it puts a running daemon
-on hold like the script and tier file. `.loaded` and `bypass-service.sh restart-if-changed` still compare the three older
-blob ids, so a lib-only change reaches the unit through the hold card and `himmelctl bypass restart`.
+on hold like the script and tier file, and a unit restarts itself onto it (see "Run it as a service").
 
 **When a chief files one.** The chief's direct route (`t3_thread_launch`, `delegate_task`, `t3_thread_send`) needs no go
 while `.t3.maintainer_hooks_require_telegram` is unset. File these kinds when the flag is `true` (or `config.json` is
@@ -471,8 +470,12 @@ To replace a running instance, `touch <bucket>/bypass-queue/stop`, wait for
 holds the loop it parsed, and the daemon holds the registry and tiers it read at
 start, so a new flag or tier reaches a running instance only after a restart.
 
-A merged change to the daemon script, the tier file or the flag registry puts a
-running daemon on hold. Telegram tells you at once with a `bypass-failed` card:
+A merged change to a file the daemon holds in memory puts a running daemon on
+hold. The `WATCHED` list in `bypass-launchd.sh` is the one list of those files:
+the daemon script, the tier file, the flag registry, `t3-maintainer-lib.sh`,
+the four secret-sync files and `portable-timeout.sh`. A daemon under the unit
+then restarts itself (see "Run it as a service"). The rest of this section is
+about one you started by hand. Telegram tells you at once with a `bypass-failed` card:
 "bypass-launchd runs older code than its checkout (<cause>). It reads no request
 until you restart it: touch <queue>/stop, wait for `stop file` in daemon.log,
 remove stop, start it again." Each waiting request gets one more card. Until you
@@ -480,12 +483,8 @@ restart it, no queued request is read or launched; the new instance removes
 `.hold` at start and asks each waiting request. A hold that begins while the
 daemon waits on a go is written and told when that wait ends, at most 6 h later.
 
-On a Linux chief station that card can still fire, within the daemon's poll interval of the pull, because the daemon
-cannot know the station sync is about to restart it, and the card's text says to restart by hand. When the merge was
-one the chief's waiter handled you can ignore it: the sync restarts the daemon, and a hand `himmelctl bypass restart`
-before it spends one of the unit's start-limit slots (five starts within 600 s use up the allowance, and the next start
-is refused). A merge the waiter never handled (the GitHub UI, Dependabot, by hand) runs no sync, so run
-`bash <primary checkout>/scripts/himmel-update.sh --only bypass_daemon` instead. Do not ignore the card when the tick's
+Under the unit no such card comes, whether or not a sync runs after the merge. A unit sends a card when the new
+code fails its start check, and says why; each request that waits then gets one more card. Act on that card, and act when the tick's
 `station=BEHIND:` list (comma-separated, other components may sit beside it) names `bypass_daemon-failed` or
 `bypass_daemon-inactive`, or `himmelctl bypass status` shows `active: no`. `-inactive` means the unit is enabled but not
 running. `-failed` means the step itself returned an error, so read its line in `~/.himmel/state/station-sync.out` and
@@ -535,20 +534,34 @@ macOS the daemon starts a small watcher (`bypass-launchd.sh --watch`) that kills
 goes stale. On macOS the agent loads at your login, so a reboot only brings it back once the station logs in; the plist
 and the watcher were tested on Linux and `launchctl` has not been run on a Mac.
 
-**An update restarts it.** himmel-update runs `bypass-service.sh restart-if-changed`: when the unit is enabled and
-running and the daemon's recorded code ids (`bypass-queue/.loaded`) differ from the checkout, it `try-restart`s it
+**It restarts itself onto changed code.** On every loop pass the daemon compares the blob ids of the `WATCHED` files at
+HEAD with the ones it started on. When one differs it stops reading requests, runs the new code's own start check
+(`--check`), and exits 75. Both managers restart it on that code. It does this only between requests: a request that
+waits for your go, or that is running after it, is finished first. A go that arrives after the change is not used; the
+request stays queued and the new daemon asks it again. It waits until it has been up for 150 s, so its own restarts stay
+under the unit's limit of five starts in 600 s. When the start check fails (an uncommitted edit, no operator id), it
+stays up, sends one card with the reason and tries again every 150 s. The files it runs fresh for each request (the
+launcher, the sender, the fleet manifest, the T3 preflight) need no restart and are not on the list.
+
+**An update restarts it too.** himmel-update runs `bypass-service.sh restart-if-changed`: when the unit is enabled and
+running and the daemon's recorded code ids (`bypass-queue/.loaded`) differ from what `bypass-launchd.sh --code-ids`
+prints for the checkout, it runs the new code's start check and `try-restart`s it. When that check fails it leaves the
+running daemon alone and reports `failed:` with the reason. It restarts it
 through the service manager and checks it came back on the new code. On Linux it only issues `is-enabled`,
 `is-active`, `show` and `try-restart`; on macOS it checks the job with `launchctl print` and restarts it with
 `launchctl kickstart -k`. It never writes a unit, never enables or starts one, never clears a failed state, so it is
 safe from a Claude-run update, and the manager starts the process with the unit's own environment, so the
 `CLAUDECODE` refusal in the script is untouched. An off or stopped unit is left alone and the update names the
 command to run (`himmelctl bypass on` or `himmelctl bypass restart`). A request that was waiting for your go when the
-daemon restarts is asked again with a new code; one that already carried your go is moved to `.failed` and not re-run.
+daemon restarts is asked again with a new code. While a request that carries your go is running, the update prints
+`deferred:` and restarts nothing; the daemon restarts itself when that request is done. If the daemon dies in the middle
+of one, the request is moved to `.failed` and not re-run. When the daemon has just exited to restart itself
+(`bypass-queue/.restarting`), the update waits up to 30 s for it instead of calling it inactive.
 On a Linux chief station the station sync runs the same step after each handled merge, and marks a unit that is enabled
 but not running `bypass_daemon-inactive` in the station state until it is up. A heal runs the step only when the state
 carries a `bypass_daemon-*` marker, and rewrites the marker from the step's fresh output, so it clears at the first
 heal after the launcher is up. That heal waits out the 30-minute heal back-off like any other. An unchanged launcher
-costs one `is-enabled`, one `is-active`, three `git rev-parse` and one file read per run of the step.
+costs one `is-enabled`, one `is-active`, two `git` calls and one file read per run of the step.
 
 **The manager's environment is not trusted.** Any process of your user can change the user manager's environment
 (`systemctl --user set-environment`, `launchctl setenv`) and a restart makes it live. So the unit starts bash as
@@ -573,7 +586,7 @@ can write (a forged heartbeat keeps a hung daemon alive, a forged `.loaded` only
 the daemon's own stale-code hold reads git, not the file); a name a worker needs later (`SSH_AUTH_SOCK`, proxy
 settings) is not on the allowlist, so a launched worker runs without it.
 
-Exit codes: 0 stopped or expired, 1 any other failure, 2 refused to start, 3 already running.
+Exit codes: 0 stopped or expired, 1 any other failure, 2 refused to start, 3 already running, 75 restarting onto changed code.
 
 ## Limits
 

@@ -430,6 +430,32 @@ for b in graphql core; do
     check "(floor) $b 500: quota is back" "back" "$(back_at "$b" 500)"
 done
 
+back_rows() {
+    (
+        unset GH_BUDGET_FLOOR GHQ_SCAN_FLOOR
+        . "$ROOT/scripts/lib/gh-quota.sh"
+        eval "$(sed -n '/^quota_field() {/,/^}/p; /^quota_back() {/,/^}/p' "$WAIT")"
+        b="$1" routes="$2"; shift 2
+        : > "$Q/quota.tsv"
+        for r in "$@"; do
+            IFS=: read -r tok rem st at <<< "$r"
+            printf '%s\t%s\t%s\t5000\t%s\t%s\t%s\n' "$tok" "$b" "$rem" "$(($(now) + 600))" "${at:-$(now)}" "$st" >> "$Q/quota.tsv"
+        done
+        quota_back "$(printf 'buckets=%s\nroutes=%s\n' "$b" "$routes")" 1000 && echo back || echo out
+    )
+}
+check "(route) graphql: a low read token beside a healthy main is not back, as the gate's probe answers for read" "out" "$(back_rows graphql main,read main:4000:ok read:300:ok)"
+check "(route) graphql: a refused read token is retried on main, so a healthy main is back" "back" "$(back_rows graphql main,read main:4000:ok read:0:refused)"
+check "(route) graphql: a refused read token passes the probe to read2, and a low read2 is not back" "out" "$(back_rows graphql main,read main:4000:ok read:0:refused read2:300:ok)"
+check "(route) graphql: a healthy read token is back with main at 0" "back" "$(back_rows graphql main,read main:0:refused read:4000:ok)"
+check "(route) graphql: a timed-out read token is not back, as it is never retried on main" "out" "$(back_rows graphql main,read main:4000:ok read:-:timed-out)"
+check "(route) graphql: with no read token configured main decides" "back" "$(back_rows graphql main,read main:4000:ok)"
+check "(route) graphql: a read reading older than the refusal is not back" "out" "$(back_rows graphql main,read main:4000:ok read:4000:ok:900)"
+check "(route) core: a healthy read2 is back with main and read refused" "back" "$(back_rows core main,read main:0:refused read:0:refused read2:4000:ok)"
+check "(route) core: a low read token is parked, so a healthy main is back" "back" "$(back_rows core main,read main:4000:ok read:300:ok)"
+check "(route) core: every token low is not back" "out" "$(back_rows core main,read main:300:ok read:300:ok read2:300:ok)"
+check "(route) a main-only caller is not back on a healthy read token" "out" "$(back_rows core main main:300:ok read:4000:ok read2:4000:ok)"
+
 check "no row reached the live quota dir" "no" "$([ -d "$WORK/home/.himmel/state/quota" ] && echo yes || echo no)"
 
 if [ "$fails" -eq 0 ]; then echo "test-chief-wait-quota: all passed"; else echo "test-chief-wait-quota: $fails failed"; exit 1; fi

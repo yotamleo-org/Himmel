@@ -381,6 +381,7 @@ if [ ! -x /usr/local/bin/bun ]; then
     install -m 755 "\$bun_dir/x/bun-linux-x64/bun" /usr/local/bin/bun
     rm -rf "\$bun_dir"
 fi
+ln -sfn bun /usr/local/bin/bunx
 if [ "\$(/usr/local/bin/node --version 2> /dev/null)" != v$NODE_VERSION ] || ! /usr/local/bin/node /usr/local/bin/npm --version > /dev/null 2>&1; then
     node_dir="\$(mktemp -d -t himmel-node.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
     curl -fsSL -o "\$node_dir/node.tar.xz" https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz
@@ -431,11 +432,19 @@ show_bootstrap() {
 retry_sa() {
     if [ "$DRY" -eq 1 ]; then run "$@"; return; fi
     local i o max="${GCP_WORKER_SA_RETRIES:-12}" pause="${GCP_WORKER_SA_SLEEP:-5}"
+    local why
     for ((i = 1; ; i++)); do
         o="$("$GCLOUD" "$@" 2>&1)" && { printf '%s\n' "$o"; return 0; }
         printf '%s\n' "$o" >&2
-        grep -Eq "of type 'serviceAccount' was not found|Service account [^ ]+ does not exist" <<< "$o" && [ "$i" -le "$max" ] || return 1
-        echo "gcp-worker: the service account has not propagated yet; retry $i of $max in ${pause}s" >&2
+        if grep -Eq "of type 'serviceAccount' was not found|Service account [^ ]+ does not exist" <<< "$o"; then
+            why="the service account has not propagated yet"
+        elif [ "$1" = secrets ] && grep -Eq 'HTTPError 409|ABORTED|concurrent policy changes' <<< "$o"; then
+            why="another launch changed the secret's policy"
+        else
+            return 1
+        fi
+        [ "$i" -le "$max" ] || return 1
+        echo "gcp-worker: $why; retry $i of $max in ${pause}s" >&2
         sleep "$pause"
     done
 }

@@ -150,7 +150,7 @@ reset_stub
 tl_line() {
     local inbox="$1" n=0 max; shift
     max="$(scaled_n 80)"
-    start "$inbox" "$WORK/tl.out" "$@"
+    CHIEF_WAIT_INTERVAL=3600 start "$inbox" "$WORK/tl.out" "$@"
     while [ "$n" -lt "$max" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
     stop_waiter "$WPID"
     head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true  # swallow-ok: no log file is the RED reading, shown by the row's check
@@ -963,7 +963,7 @@ wait_hb "$I" || fail "(dr5) no baseline heartbeat"
 check "(dr5) a day marker that cannot be claimed wakes nothing" "running" "$(dr_alive)"
 stop_waiter "$WPID"
 
-rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR" "$WORK/dr6/consoles"
+export TICK_STATE_DIR="$WORK/dr6-state"; mkdir -p "$TICK_STATE_DIR" "$WORK/dr6/consoles"
 : > "$WORK/dr6/consoles/chief-a.md"; : > "$WORK/dr6/consoles/chief-b.md"
 dr_tick 2
 start "$WORK/dr6/consoles/chief-a.md" "$WORK/dr6a.out"

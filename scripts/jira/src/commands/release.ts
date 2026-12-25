@@ -1,3 +1,5 @@
+import { ISSUE_KEY } from '../release/operator-acts.js';
+import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,7 @@ import { boundWriter, newestFixVersionEntry, type Getter } from '../release/vers
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
 import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
+import { bridgeWords } from '../release/bridge-words.js';
 import { verifyUpdate } from '../release/operator-words-spawn.js';
 import { readBodyFile } from './body-file.js';
 import { defaultRoot } from './mirror.js';
@@ -43,6 +46,7 @@ import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
 
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
+  placeBacklog,
   async fixVersions(key) {
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
@@ -523,12 +527,19 @@ async function driftOf(release: string, o: { version?: string; keys?: string; mi
 
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
+  rel.command('repair-backlog <keys...>')
+    .description('Preview legacy backlog label repairs for explicit issue keys')
+    .option('--apply', 'Perform the reported transitions and label removals')
+    .action(async (keys: string[], o: { apply?: boolean }) => {
+      if (keys.some((key) => !ISSUE_KEY.test(key))) throw new Error('Expected Jira issue keys');
+      for (const key of new Set(keys)) console.log(await placeBacklog(key, 'repair', !!o.apply));
+    });
   rel.hook('preAction', (_release, action) => {
     const verb = action.name();
     const postsToJira = action.parent === rel
-      && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
+      && ((verb === 'leaks' && Boolean(action.opts().comment)) || (verb === 'repair-backlog' && Boolean(action.opts().apply)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
+    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || ((verb === 'repair' || verb === 'repair-backlog') && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
 
@@ -1025,6 +1036,23 @@ export function registerRelease(program: Command): void {
       } catch (e) {
         console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
         process.exitCode = 2;
+      }
+    });
+  operator.command('bridge-words <release>')
+    .description('Record the operator\'s Telegram line on each ticket the bridge filed (exit 3 on any refusal)')
+    .option('--max <n>', 'Candidates per run', '3')
+    .option('--dry-run', 'Run every check and write nothing')
+    .action(async (release: string, o: { max: string; dryRun?: boolean }) => {
+      try {
+        if (!/^[1-9]\d*$/.test(o.max)) throw new Error('--max is a positive number');
+        const out = await bridgeWords(ctxFor(release), { max: Number(o.max), dryRun: o.dryRun }, {
+          verify: (id) => verifyUpdate(id), gitleaks: (file) => bucketGitleaks(file, process.env),
+        });
+        for (const l of out.lines) console.log(l);
+        if (out.refused) process.exitCode = 3;
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 3;
       }
     });
   operator.command('standing <release>')

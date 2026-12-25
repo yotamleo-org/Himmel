@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from '../commands/attach-helper.js';
 import { readBodyFile } from '../commands/body-file.js';
 import { parseLabels } from '../commands/labels.js';
-import { bodyDiagnostics, homeVerdict, plainBlockVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
+import { bodyDiagnostics, homeVerdict, plainBlockVerdict, reproVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
 import { sectorField, sectorOptions } from '../commands/sector.js';
 import { createIssueLink } from '../commands/link.js';
 import { appendAdmission, assertAdmissionsWritable } from '../commands/admissions-ledger.js';
@@ -24,7 +25,6 @@ import { specGateForSize } from '../release/core.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
-  BACKLOG_LABEL,
   holdsRemainderAndResidual,
   agentDetailOf,
   agentDetailOfAdf,
@@ -145,6 +145,10 @@ function checkBody(type: string, input: BodyInput, labels: readonly string[], wa
   if (verdict.action === 'warn' && warn) console.error(verdict.message);
 }
 
+function reproLabels(type: string, input: BodyInput): string[] {
+  return /^bug$/i.test(type.trim()) && reproVerdict(input) === 'unverified' ? ['needs-repro'] : [];
+}
+
 async function postIssue(fields: Record<string, unknown>, writer: string | undefined): Promise<CreateIssueResponse> {
   try {
     return await request<CreateIssueResponse>('POST', '/issue', { fields }, writer);
@@ -192,11 +196,10 @@ async function placement(
   detail: string,
   testProject: boolean,
 ): Promise<{ labels: string[] | undefined; inherited?: string; bugDefault: boolean; coreVerdict: ReturnType<typeof markCore>['verdict'] }> {
-  let labels = given;
+  const labels = given;
   if (residual) appendFuOverride(fields, options.fuOverride);
   const inherited = await residualInheritedVersion(options, residual);
   assertProposalNotInherited(options, inherited);
-  if (options.backlog) labels = [...new Set([...(labels ?? []), BACKLOG_LABEL])];
   const placed = placeAtFiling({ ...options, fixVersion: inherited ?? options.fixVersion }, labels, residual !== undefined, testProject);
   const core = markCore(detail, options.changeClass, placed.labels);
   return { labels: core.labels, inherited, bugDefault: placed.bugDefault, coreVerdict: core.verdict };
@@ -358,7 +361,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (options.needsModelCall !== undefined || options.proofTarget !== undefined) {
     fields['description'] = applyCreateProofMeta(body.adf, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
   }
-  const given = options.labels !== undefined ? parseLabels(options.labels) : undefined;
+  const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
 
   const sectorId = sectorField();
@@ -403,7 +406,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
 
   const { parentFacts, closedParent, explicitVersion, words, rules } = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
   if (closedParent?.priority !== undefined && options.priority === undefined) fields['priority'] = { name: closedParent.priority };
-  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels])];
+  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels, ...reproLabels(options.type, body.input)])];
   if (labels.length > 0) fields['labels'] = labels;
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });
@@ -520,6 +523,9 @@ function afterCreateSteps(
       });
       for (const line of lines) console.error(line);
     }]);
+  }
+  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
+    steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;
 }

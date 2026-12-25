@@ -32,6 +32,8 @@ check() {
 
 WORK="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/chief-duty-sweep-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/home"
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 
 NOW=1800000000
 H1=1111111111111111111111111111111111111111
@@ -1199,6 +1201,14 @@ world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(
 check "shard: a thread titled for sc1-east does not clear shard sc1" "1 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
 world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
 check "shard: a running successor for sc1 clears it beside sc1-east" "0 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+sc_reg() { printf '# chief\n\n## Live state\n\n%s\n\n## Results (newest at the bottom)\n%s\n' "$1" "$2" > "$CHIEF"; }
+SC_EAST="subchief: sc1-east slots=3 doc=$WORK/sc1-east.md"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a thread for a registered sc1-east with no shard bullet yet does not clear shard sc1" "1" "$(sh_rows sc1)"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a registered sc1-east is still cleared by its own thread" "0" "$(sh_rows sc1-east)"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a running successor for sc1 clears it beside a registered sc1-east" "0" "$(sh_rows sc1)"
 SH_U="$WORK/frühdienst.md"; printf 'h\n' > "$SH_U"; touch_at "$((NOW - 600))" "$SH_U"
 world; sc_chief "$(sh_ret a "$SH_U")"; sweep
 check "shard: a handoff path with non-ASCII letters still raises the row" "1" "$(sh_rows a)"

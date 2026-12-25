@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,8 @@ import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
 
-const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
+const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')
+  .replace('## Proof\nfilled', '## Proof\nfilled\nRepro: reproduced — a.sh exits 1');
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 
@@ -171,7 +173,7 @@ describe('create — Bug default fixVersion wiring', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function createFields(args: string[]) {
@@ -193,8 +195,8 @@ describe('create — Bug default fixVersion wiring', () => {
     { id: '3', name: 'v1.0.2', released: false },
   ];
   const withVersions = (versions: unknown) =>
-    mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? versions : { key: 'ACME-1' },
+    mockRequest.mockImplementation(async (method: string, path: string) =>
+      method === 'GET' && !path.startsWith('/search/jql') ? versions : { key: 'ACME-1', issues: [] },
     );
   const postedFields = () => {
     const call = mockRequest.mock.calls.find((c) => c[0] === 'POST');
@@ -236,9 +238,9 @@ describe('create — Bug default fixVersion wiring', () => {
   });
 
   it('files with no fixVersion and a warning when the versions cannot be read', async () => {
-    mockRequest.mockImplementation(async (method: string) => {
-      if (method === 'GET') throw new Error('boom');
-      return { key: 'ACME-1' };
+    mockRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET' && !path.startsWith('/search/jql')) throw new Error('boom');
+      return { key: 'ACME-1', issues: [] };
     });
     await createFields(['--type', 'Bug', '--gate', 'receipt']);
     expect(postedFields().fixVersions).toBeUndefined();
@@ -328,7 +330,7 @@ describe('create — plain block rule', () => {
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
       throw new Error(`exit ${c}`);
     }) as never);
-    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function run(args: string[]) {
@@ -748,7 +750,7 @@ describe('create --residual-of', () => {
     await file('--residual-of', 'ACME-50', '--fu-class', 'escape', '--area', 'cr scripts',
       '--desc', `${PLAIN}\nclass: unclassified`);
     const f = created()!;
-    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`, ...(depth === 0 ? [] : ['backlog'])]);
+    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`]);
     expect(f['versions']).toEqual([{ name: 'v1.1.3' }]);
     expect(f['fixVersions']).toEqual(depth === 0 ? [{ name: 'v1.1.3' }] : undefined);
     expect(JSON.stringify(f['description'])).toContain('class: unclassified');
@@ -1272,7 +1274,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({ status: 'Done', done: true, priority: 'High', versions: ['v1.0.0'] });
       await file('--follow-up-of', 'ACME-5');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
-      expect(issueBody().fields['labels']).toContain('backlog');
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1289,7 +1291,7 @@ describe('create — unplaced follow-up', () => {
       await file('--follow-up-of', 'ACME-5', '--backlog', '--proposed-version', 'backlog', '--why', 'waits in the backlog');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
       expect(issueBody().fields['priority']).toBeUndefined();
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1315,7 +1317,7 @@ describe('create — unplaced follow-up', () => {
       parentIs({});
       await file('--follow-up-of', 'ACME-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'low importance remainder, waits in the backlog');
       expect(queued()).toEqual([]);
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(parentRead()).toBe(false);
     });
 
@@ -1343,7 +1345,7 @@ describe('create — unplaced follow-up', () => {
     it('9002 ii: an open parent with no declared version is not a proposal: the follow-up goes to the backlog with no request', async () => {
       parentIs({ versions: ['v1.1.2'] });
       await file('--follow-up-of', 'ACME-5');
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
@@ -1365,6 +1367,20 @@ describe('create — unplaced follow-up', () => {
       expect(queued()).toHaveLength(1);
       expect(queued()[0]!.to_v).toBe('v1.1.3');
       expect(queued()[0]!.evidence).toMatchObject({ rule: 'rules:proposed:v1.1.3' });
+    });
+
+    it.each([
+      ['a follow-up of a frozen-version parent', ['--follow-up-of', 'ACME-5']],
+      ['a proposal for the frozen current version', ['--proposed-version', 'v1.1.3']],
+    ] as const)('13091: %s stays in To Do with its proposal, never moved to Backlog', async (_n, extra) => {
+      const { placeBacklog } = await import('../backlog.js');
+      vi.mocked(placeBacklog).mockClear();
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file(...extra);
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(queued()).toHaveLength(1);
+      expect(placeBacklog).not.toHaveBeenCalled();
     });
 
     it('12974 ii: a frozen proposal no release can queue is refused naming --chief-override and --gate must:<ref>', async () => {
@@ -1590,16 +1606,41 @@ describe('create — Bug placement', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('files a Bug with no placement flag into the backlog by rule M: the label backlog, no version', async () => {
-    await file();
-    expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toEqual(['backlog']);
+  it('labels an unverified Bug needs-repro', async () => {
+    await file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'Repro: unverified — no rig'));
+    expect(created()!['labels']).toContain('needs-repro');
   });
 
-  it('files a --backlog Bug with the backlog label and no fixVersion', async () => {
+  it('labels nothing on a reproduced Bug', async () => {
+    await file();
+    expect(created()!['labels'] ?? []).not.toContain('needs-repro');
+  });
+
+  it('refuses a Bug with no Repro line before any write', async () => {
+    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    await expect(file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'it looks broken'))).rejects.toThrow('exit');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/Repro: reproduced — .*Repro: unverified — /s));
+  });
+
+  it('--skeleton --type Bug shows the Repro line', async () => {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', '--type', 'Bug', '--skeleton']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Repro: reproduced — '));
+  });
+
+  it('files a Bug with no placement flag into the backlog by rule M: status Backlog, no version', async () => {
+    await file();
+    expect(created()!['fixVersions']).toBeUndefined();
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
+  });
+
+  it('files a --backlog Bug with status Backlog and no fixVersion', async () => {
     await file('--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
   });
 
   it('puts a Highest Bug in the earliest unreleased version', async () => {
@@ -1784,7 +1825,7 @@ describe('create — intake gate for a frozen version', () => {
   it('files a --backlog Bug on a frozen version with no gate and no row', async () => {
     await file('Bug', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
   });
 
@@ -1810,7 +1851,7 @@ describe('create — intake gate for a frozen version', () => {
     const residual = ['--residual-of', 'ACME-1', '--fu-class', 'escape', '--class', 'c'];
     await file('Task', ...residual);
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
     vi.clearAllMocks();
     play('Release train.\nfrozen: 2026-10-20');
@@ -1951,10 +1992,10 @@ describe('create — blocker version placement', () => {
     });
   });
 
-  it('allows --backlog explicitly, labelling the Task without stamping a version', async () => {
+  it('allows --backlog explicitly, placing the Task without stamping a version', async () => {
     await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('refuses an explicit version that omits the current dependent version', async () => {
@@ -1988,7 +2029,7 @@ describe('create — blocker version placement', () => {
     frozen = true;
     await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('RED c: an inherited placement into a version holding 15 open residuals files as is, with no label, warning or comment', async () => {
@@ -2094,10 +2135,10 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: the label backlog only, with no release declared', async (type) => {
+  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: status Backlog only, with no release declared', async (type) => {
     await file(type);
     expect(posted()).toBe(true);
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
   it.each([
@@ -2132,16 +2173,16 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     expect(posted()).toBe(false);
   });
 
-  it('files --backlog --proposed-version backlog --why with the backlog label only', async () => {
+  it('files --backlog --proposed-version backlog --why with status Backlog only', async () => {
     await declare();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
-  it('--proposed-version on a ticket that is not an operator ask places nothing: the backlog label, no version, and a line saying so', async () => {
+  it('--proposed-version on a ticket that is not an operator ask places nothing: status Backlog, no version, and a line saying so', async () => {
     await declare();
     await file('Task', '--proposed-version', 'v1.1.3');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
     const call = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     expect((call?.[2] as { fields: Record<string, unknown> }).fields['fixVersions']).toBeUndefined();
     expect(errs.join('\n')).toMatch(/--proposed-version v1\.1\.3 places nothing/);
@@ -2536,24 +2577,28 @@ describe('create — a test project is not work (I13)', () => {
 
   const postedLabels = () => (posts()[0]![2] as { fields: { labels?: string[] } }).fields.labels;
 
-  it('control: the same Task in ACME is placed by the rules (the backlog label), where the test project gets none', async () => {
+  it('control: the same Task in ACME is placed by the rules (status Backlog), where the test project gets none', async () => {
+    const { placeBacklog } = await import('../backlog.js');
+    vi.mocked(placeBacklog).mockClear();
     await file('HTEST', '--desc', PLAIN);
+    expect(placeBacklog).not.toHaveBeenCalled();
     expect(postedLabels()).toBeUndefined();
     mockRequest.mockClear();
     await file('ACME', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(placeBacklog).toHaveBeenCalledWith(expect.any(String), 'filing');
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('fail-closed: with no JIRA_TEST_PROJECT an HTEST Task is a work ticket the rules place', async () => {
     writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\n');
     await file('HTEST', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('fail-closed: a work project named as JIRA_TEST_PROJECT does not exempt a ACME Task from the rules', async () => {
     writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\nJIRA_TEST_PROJECT=ACME\n');
     await file('ACME', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('control: a test-project create with no body is still refused for the body shape', async () => {
@@ -2752,7 +2797,7 @@ describe('create --residual-of is placed by the door', () => {
   it('a Medium residual of a parent in v1.1.3 goes to the backlog by rule M, with no INTAKE', async () => {
     await file('ACME-50');
     expect(lands()).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(queued()).toEqual([]);
   });
 
@@ -2818,7 +2863,7 @@ describe('create --residual-of is placed by the door', () => {
 
 describe('create — duplicate gate', () => {
   type Open = { key: string; summary: string };
-  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: boolean };
+  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: { only: string; message: string } };
   const TITLE = 'Ship loop: refuse a duplicate ticket at filing';
   const NEAR = 'Ship loop: refuse a duplicate ticket when filing';
   let searches: string[];
@@ -2833,7 +2878,7 @@ describe('create — duplicate gate', () => {
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
+        if (o.searchFails && jql.includes(o.searchFails.only)) throw new Error(o.searchFails.message);
         const rows = jql.includes('linkedIssues') ? o.siblings : jql.includes('summary ~') ? o.titleHits : undefined;
         return { issues: (rows ?? []).map((r) => ({ key: r.key, fields: { summary: r.summary } })) };
       }
@@ -2959,11 +3004,25 @@ describe('create — duplicate gate', () => {
     expect(stderr()).toMatch(/extend ACME-60 with jira comment/);
   });
 
-  it('a search that fails files the ticket and says the check did not run', async () => {
-    play({ searchFails: true });
+  it.each([
+    ['open follow-up', 'linkedIssues', 'HTTP 400: bad JQL'],
+    ['open follow-up', 'linkedIssues', 'HTTP 500: server error'],
+    ['open follow-up', 'linkedIssues', 'fetch failed'],
+    ['close title', 'summary ~', 'HTTP 400: bad JQL'],
+    ['close title', 'summary ~', 'HTTP 500: server error'],
+    ['close title', 'summary ~', 'fetch failed'],
+  ])('a failed %s search (on %s: %s) refuses the create', async (_name, only, message) => {
+    play({ searchFails: { only, message } });
+    await expect(file(...FU)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
+  });
+
+  it('every duplicate search quotes the project key', async () => {
+    play();
     await file(...FU);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+    expect(searches.length).toBeGreaterThanOrEqual(2);
+    expect(searches.every((j) => j.includes('project = "ACME"'))).toBe(true);
   });
 });
 
@@ -3061,14 +3120,13 @@ describe('create — topic search over open tickets', () => {
       { type: 'paragraph', content: [{ type: 'text', text: 'because' }] },
     ],
   });
-  const play = (o: { searchFails?: boolean } = {}) => {
+  const play = () => {
     searches = [];
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
         const rows = jql.includes('text ~') ? held : [];
         return {
           issues: rows.map((r) => ({
@@ -3106,7 +3164,7 @@ describe('create — topic search over open tickets', () => {
     expect(stderr()).toMatch(/ACME-11001.*To Do.*extend ACME-11001 with jira comment, or pass --new-reason <why>/s);
     expect(stderr()).not.toMatch(/ACME-9000/);
     expect(created()).toBe(false);
-    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = ACME/.test(j))).toBe(true);
+    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = "ACME"/.test(j))).toBe(true);
   });
 
   it('the closest candidates are printed best first, with key, title and status', async () => {
@@ -3168,12 +3226,16 @@ describe('create — topic search over open tickets', () => {
     expect(searches).toEqual([]);
   });
 
-  it('a topic search that fails files the ticket and says the check did not run', async () => {
-    held = [HELD_11001];
-    play({ searchFails: true });
-    await fileTopic(NEW_TITLE, NEW_WHAT);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+  it.each(['HTTP 400: bad JQL', 'HTTP 500: server error', 'fetch failed'])('a topic search that fails (%s) refuses the create', async (message) => {
+    play();
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.startsWith('/search/jql') && decodeURIComponent(path).includes('text ~')) throw new Error(message);
+      return base(method, path, body);
+    });
+    await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
   });
 
   const CASE_1_TITLE = 'Safety & enforcement: the live-settings guard refuses a read-only command that names no settings file';
@@ -3408,11 +3470,11 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R3: a Medium Task with no flag goes to the backlog: the label backlog only, no version, no INTAKE', async () => {
+  it('R3: a Medium Task with no flag goes to the backlog: status Backlog only, no version, no INTAKE', async () => {
     await setup();
     await file('Task');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
     expect(filed()).toEqual([]);
   });
@@ -3569,12 +3631,12 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R24: valid words with --backlog on an operator ask file the backlog label, no version, and an operator record with op none', async () => {
+  it('R24: valid words with --backlog on an operator ask file status Backlog, no version, and an operator record with op none', async () => {
     await setup();
     decisionFile();
     await file('Task', '--labels', 'operator-directed', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass', '--decision', '9', '--words', WORDS);
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(expect.arrayContaining(['backlog']));
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(operatorRows()).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'none', to_v: null, verbatim: WORDS })]);
     expect(requests()).toEqual([]);
   });
@@ -3589,11 +3651,11 @@ describe('create — placed by the four rules (S2)', () => {
     expect(requests()[0]['evidence']).not.toHaveProperty('operator_record');
   });
 
-  it('R26: a Medium --residual-of is filed to the backlog: the label backlog, no version, no filed row', async () => {
+  it('R26: a Medium --residual-of is filed to the backlog: status Backlog, no version, no filed row', async () => {
     await setup();
     await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toContain('backlog');
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(filed()).toEqual([]);
     expect(requests()).toEqual([]);
   });
@@ -3645,10 +3707,10 @@ describe('create — placed by the four rules (S2)', () => {
     expect(posts()).toEqual([]);
   });
 
-  it('R38: a Medium Task filed with --backlog gets the label backlog, no proposed-backlog label, and no request', async () => {
+  it('R38: a Medium Task filed with --backlog gets status Backlog, no proposed-backlog label, and no request', async () => {
     await setup();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
   });
 
@@ -3660,7 +3722,7 @@ describe('create — placed by the four rules (S2)', () => {
       expect(filed()).toEqual([]);
       mockRequest.mockClear();
       await file('Task');
-      expect(issue().labels).toEqual(['backlog']);
+      expect(issue().labels ?? []).not.toContain('backlog');
     });
 
     it('refuses a proposal naming --fix-version --chief-override and --gate must:<ref>, and refuses words', async () => {

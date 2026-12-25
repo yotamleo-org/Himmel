@@ -223,12 +223,66 @@ clone_source_check() {
         || die "refusing source image '$src': it is not listed with a guest user in $VMS_JSON" 3
 }
 
+clone_source_read() {
+    vbox_py '
+import re, subprocess
+vm = sys.argv[1]
+
+def ask(*args):
+    try:
+        rc, out = vbox._run(*args)
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.exit("vbox: %s: %s" % (args[0], e))
+    if rc != 0:
+        sys.exit("vbox: %s failed: %s" % (args[0], out.strip()[-200:]))
+    return out
+
+def users(medium):
+    names, listed = set(), False
+    for line in medium.splitlines():
+        listed = line.startswith("In use by VMs:") or (listed and line.startswith(" " * 16))
+        if listed:
+            names.add(line[16:].split(" (UUID: ")[0])
+    return names
+
+def source_of(disk):
+    seen = set()
+    while disk not in seen:
+        seen.add(disk)
+        medium = ask("showmediuminfo", "disk", disk)
+        others = users(medium) - {vm}
+        if others:
+            return others
+        if not users(medium):
+            break
+        parent = re.search(r"^Parent UUID: +(\S+)", medium, re.M)
+        if not parent or parent[1] == "base":
+            break
+        disk = parent[1]
+    return {""}
+
+info = dict(re.findall(r"^\"(.+?)\"=\"(.*)\"$", ask("showvminfo", vm, "--machinereadable"), re.M))
+found = set()
+for key, disk in info.items():
+    slot = re.fullmatch(r"(.+)-ImageUUID-(\d+-\d+)", key)
+    if slot and not info.get(slot[1] + "-" + slot[2], "").lower().endswith((".iso", ".viso")):
+        found |= source_of(disk)
+if len(found) != 1 or "" in found:
+    sys.exit("vbox: the disks of %s name no single source VM" % vm)
+print(found.pop())
+' "$1"
+}
+
 clone_source_match() {
     local f made
     f="$(slot_dir "$1")/clone-source"
     if vm_ar_vm_exists "$1"; then
         made="$(kv "$f" source)"
-        [ -n "$made" ] || made=ubuntu_new
+        if [ -z "$made" ]; then
+            made="$(clone_source_read "$1")" || made=""
+            valid_name "$made" || die "refusing: cannot tell which image the clone $1 was made from; delete the clone (VBoxManage unregistervm $1 --delete) and start again" 3
+            printf 'source=%s\n' "$made" > "$f" || die "cannot record the source image of $1"
+        fi
         [ "$made" = "$SOURCE_VM" ] || die "refusing: the clone $1 was made from '$made', not '$SOURCE_VM'; set HIMMEL_VM_AR_SOURCE_VM=$made, or delete the clone (VBoxManage unregistervm $1 --delete)" 3
     else
         printf 'source=%s\n' "$SOURCE_VM" > "$f" || die "cannot record the source image of $1"

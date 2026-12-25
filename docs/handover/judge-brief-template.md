@@ -161,9 +161,9 @@ gathering, per the rule below.>
 > files, excluding `.git` and `.claude/worktrees`, or put the tree on disk
 > under `~/.cache/himmel/verdicts/<qid>/` (the one scratch path above) instead
 > of `/tmp`. Take the PR's HEAD content, not the primary checkout's `main`:
-> `git archive <head> scripts/ <changed files> | tar -x -C <scratch dir>`
-> (list only changed files that still exist at `<head>`; `git archive` rejects a deleted path)
-> (run in a checkout that has the head fetched).
+> `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix a-z] --head <head>`
+> makes the scratch dir and unpacks the head into its `tree/`. Never pipe
+> `git archive` from the primary checkout: the write guard refuses it.
 >
 > **Read the head by its full sha, never FETCH_HEAD.** Parallel judges share
 > a checkout and each `git fetch` overwrites `FETCH_HEAD`. Run

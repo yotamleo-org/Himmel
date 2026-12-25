@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/station-ops/periodic-state.sh - the station's periodic state run, one pass.
 # standalone-cli: operator — invoked by systemd user timer himmel-station-periodic.service and launchd plist com.himmel.station-periodic.plist
-# Usage: periodic-state.sh [run] | arm [--dry-run] | disarm [--dry-run]
+# Usage: periodic-state.sh [run] | arm [--unit merge-runner] [--dry-run] | disarm [--unit merge-runner] [--dry-run]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,10 +46,16 @@ render_unit() {
 }
 
 cmd_arm_disarm() {
-    local sub="$1" dry=0 root os sc lc dir f t
+    local sub="$1" dry=0 unit="" root os sc lc dir f t
     shift
     while [ $# -gt 0 ]; do
-        case "$1" in --dry-run) dry=1; shift ;; *) echo "periodic-state: unknown arg: $1" >&2; return 1 ;; esac
+        case "$1" in
+            --dry-run) dry=1; shift ;;
+            --unit)
+                [ "${2:-}" = merge-runner ] || { echo "periodic-state: unknown unit: ${2:-}" >&2; return 1; }
+                unit="$2" UNIT_BASE="himmel-$2"; shift 2 ;;
+            *) echo "periodic-state: unknown arg: $1" >&2; return 1 ;;
+        esac
     done
     root="$(cd "$HERE/../.." && pwd -P)" || return 2
     [[ "$root" =~ $PATH_RE ]] && [[ "${HOME:-}" =~ $PATH_RE ]] || { echo "periodic-state: the checkout or home path holds a character a unit cannot carry" >&2; return 2; }
@@ -77,6 +83,7 @@ cmd_arm_disarm() {
             "$sc" --user enable --now "$UNIT_BASE.timer" || { echo "periodic-state: enabling the timer failed" >&2; return 4; }
             echo "periodic-state ARMED: timer in $dir" ;;
         Darwin)
+            [ -z "$unit" ] || { echo "periodic-state: --unit $unit is Linux only" >&2; return 2; }
             dir="${PS_PLIST_DIR:-$HOME/Library/LaunchAgents}"
             if [ "$sub" = disarm ]; then
                 if [ ! -f "$dir/$PLIST_LABEL.plist" ]; then echo "periodic-state: nothing armed, disarm is a no-op"; return 0; fi

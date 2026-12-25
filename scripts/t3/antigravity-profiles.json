@@ -1,21 +1,55 @@
 {
-  "laneMcpServers": ["t3-code", "graphify"],
-  "deniedRoles": ["signer", "maintainer-hooks", "chief-relay", "t3-relay", "release-manager", "operator", "user", "console-judge"],
+  "laneMcpServers": [
+    "t3-code",
+    "graphify"
+  ],
+  "deniedRoles": [
+    "signer",
+    "maintainer-hooks",
+    "chief-relay",
+    "t3-relay",
+    "release-manager",
+    "operator",
+    "user",
+    "console-judge"
+  ],
   "profiles": {
     "design": {
       "purpose": "UI/UX, web, brand & visual design only — NOT Minerva specs",
       "uiProfile": true,
-      "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
-      "excludePlugins": ["archify@himmel", "builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
-      "excludeSkills": ["banner-design", "brand", "slides", "ui-styling", "higgsfield-marketplace-cards"],
+      "resolve": "addon",
+      "fromProfiles": [
+        "design",
+        "design-imagegen",
+        "design-diagram",
+        "design-slides"
+      ],
+      "excludePlugins": [
+        "archify@himmel",
+        "builder-visual@himmel",
+        "plannotator-effective-html@himmel",
+        "domain-modeling@himmel",
+        "higgsfield-prompting@himmel"
+      ],
+      "excludeSkills": [
+        "banner-design",
+        "brand",
+        "slides",
+        "ui-styling",
+        "higgsfield-marketplace-cards"
+      ],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
-          "include": ["gemini-prompting"]
+          "include": [
+            "gemini-prompting"
+          ]
         },
         {
           "path": "marketplace/plugins/higgsfield-prompting/skills",
-          "include": ["higgsfield-prompting"]
+          "include": [
+            "higgsfield-prompting"
+          ]
         }
       ],
       "mcpServers": {
@@ -24,10 +58,16 @@
         },
         "shadcn": {
           "command": "npx",
-          "args": ["-y", "shadcn@4.21.0", "mcp"]
+          "args": [
+            "-y",
+            "shadcn@4.21.0",
+            "mcp"
+          ]
         }
       },
-      "optionalMcpServers": ["playwright"],
+      "optionalMcpServers": [
+        "playwright"
+      ],
       "mcpEnv": {
         "playwright": {
           "TMPDIR": "@HIMMEL_TMP@/pw"
@@ -38,7 +78,9 @@
           "repo": "https://github.com/google-gemini/demolab.git",
           "commit": "cd0c1f8540c0186ec9592af972a0700fa20909d4",
           "path": "skills",
-          "include": ["gemini-frontend-design"],
+          "include": [
+            "gemini-frontend-design"
+          ],
           "license": "Apache-2.0"
         }
       ]
@@ -46,23 +88,53 @@
     "creative": {
       "purpose": "Art director: 3D, motion, Remotion video & slides — NOT Minerva specs",
       "uiProfile": true,
-      "fromProfiles": ["design", "design-imagegen", "design-motion", "design-3d", "design-diagram", "design-slides"],
-      "excludePlugins": ["archify@himmel", "builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel", "higgsfield-prompting@himmel"],
+      "resolve": "addon",
+      "fromProfiles": [
+        "design",
+        "design-imagegen",
+        "design-motion",
+        "design-3d",
+        "design-diagram",
+        "design-slides"
+      ],
+      "excludePlugins": [
+        "archify@himmel",
+        "builder-visual@himmel",
+        "plannotator-effective-html@himmel",
+        "domain-modeling@himmel",
+        "higgsfield-prompting@himmel"
+      ],
       "skillAllow": [
-        "taste-skill", "impeccable", "frontend-design", "unslop",
-        "higgsfield-generate", "higgsfield-faceless-video",
-        "motion-lexicon", "motion-design", "emil-design-eng", "gsap-core", "gsap-timeline",
-        "threejs-fundamentals", "threejs-react-three-fiber", "threejs-animation",
-        "diagram-design", "frontend-slides", "cook"
+        "taste-skill",
+        "impeccable",
+        "frontend-design",
+        "unslop",
+        "higgsfield-generate",
+        "higgsfield-faceless-video",
+        "motion-lexicon",
+        "motion-design",
+        "emil-design-eng",
+        "gsap-core",
+        "gsap-timeline",
+        "threejs-fundamentals",
+        "threejs-react-three-fiber",
+        "threejs-animation",
+        "diagram-design",
+        "frontend-slides",
+        "cook"
       ],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
-          "include": ["gemini-prompting"]
+          "include": [
+            "gemini-prompting"
+          ]
         },
         {
           "path": "marketplace/plugins/higgsfield-prompting/skills",
-          "include": ["higgsfield-prompting"]
+          "include": [
+            "higgsfield-prompting"
+          ]
         }
       ],
       "mcpServers": {
@@ -71,10 +143,16 @@
         },
         "shadcn": {
           "command": "npx",
-          "args": ["-y", "shadcn@4.21.0", "mcp"]
+          "args": [
+            "-y",
+            "shadcn@4.21.0",
+            "mcp"
+          ]
         }
       },
-      "optionalMcpServers": ["playwright"],
+      "optionalMcpServers": [
+        "playwright"
+      ],
       "mcpEnv": {
         "playwright": {
           "TMPDIR": "@HIMMEL_TMP@/pw"
@@ -85,14 +163,19 @@
           "repo": "https://github.com/google-gemini/demolab.git",
           "commit": "cd0c1f8540c0186ec9592af972a0700fa20909d4",
           "path": "skills",
-          "include": ["gemini-frontend-design"],
+          "include": [
+            "gemini-frontend-design"
+          ],
           "license": "Apache-2.0"
         },
         {
           "repo": "https://github.com/remotion-dev/skills.git",
           "commit": "10b5cd071dbddba63e0cf14f651a0dea529eae53",
           "path": "skills",
-          "include": ["remotion-create", "remotion-render"],
+          "include": [
+            "remotion-create",
+            "remotion-render"
+          ],
           "license": "none declared; Remotion itself is under the Remotion License"
         }
       ],
@@ -107,35 +190,465 @@
     },
     "worker": {
       "purpose": "Code builds, Minerva software specs/plans, critics & research",
-      "fromProfiles": ["worker-impl"],
+      "resolve": "role",
+      "fromProfiles": [
+        "worker-impl"
+      ],
       "skillAllow": [
-        "handover", "pr-check", "stuck-playbook", "qmd",
-        "executing-plans", "test-driven-development", "systematic-debugging",
-        "verification-before-completion", "receiving-code-review", "requesting-code-review",
-        "minerva", "effort-assess", "ticket-standard", "grilling", "brainstorming", "writing-plans"
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
       ],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
-          "include": ["gemini-prompting"]
+          "include": [
+            "gemini-prompting"
+          ]
         }
       ],
       "mcpServers": {}
     },
     "chief": {
       "purpose": "Fleet workflow chief (operator-started only)",
-      "fromProfiles": ["chief"],
+      "resolve": "role",
+      "fromProfiles": [
+        "chief"
+      ],
       "skillAllow": [
-        "handover", "pr-check", "stuck-playbook", "qmd",
-        "ticket-standard", "effort-assess", "minerva", "release-manager"
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "ticket-standard",
+        "effort-assess",
+        "minerva",
+        "release-manager"
       ],
       "localSkills": [
         {
           "path": "scripts/t3/agy-skills/skills",
-          "include": ["gemini-prompting"]
+          "include": [
+            "gemini-prompting"
+          ]
         }
       ],
-      "catalogMcpServers": ["himmel-bus"],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "mcpServers": {}
+    },
+    "design-a11y": {
+      "generated": true,
+      "purpose": "Platform accessibility & UI polish add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-a11y"
+      ],
+      "resolve": "addon",
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [],
+      "optionalMcpServers": [],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "design-reference": {
+      "generated": true,
+      "purpose": "UI reference & taste exploration add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-reference"
+      ],
+      "resolve": "addon",
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [],
+      "optionalMcpServers": [],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "design-trial": {
+      "generated": true,
+      "purpose": "Experimental UI hallmark trial add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-trial"
+      ],
+      "resolve": "addon",
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [],
+      "optionalMcpServers": [],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "code-ui": {
+      "generated": true,
+      "purpose": "Playwright browser MCP add-on",
+      "fromProfiles": [
+        "code-ui"
+      ],
+      "resolve": "addon",
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "playwright"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "lane-impl": {
+      "generated": true,
+      "purpose": "Dispatched lane implementation worker",
+      "fromProfiles": [
+        "lane-impl"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-eval": {
+      "generated": true,
+      "purpose": "Evaluation & benchmark runs",
+      "fromProfiles": [
+        "worker-eval"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-docs": {
+      "generated": true,
+      "purpose": "Minerva software specs, implementation plans & docs",
+      "fromProfiles": [
+        "worker-docs"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-bus": {
+      "generated": true,
+      "purpose": "Himmel-bus integration builds",
+      "fromProfiles": [
+        "worker-bus"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-vm": {
+      "generated": true,
+      "purpose": "Test-VM & infrastructure verification builds",
+      "fromProfiles": [
+        "worker-vm"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-e2e": {
+      "generated": true,
+      "purpose": "Headless browser & E2E verification builds",
+      "fromProfiles": [
+        "worker-e2e"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "playwright",
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "worker-gcp": {
+      "generated": true,
+      "purpose": "GCP live microVM & cloud-worker verification builds",
+      "fromProfiles": [
+        "worker-gcp"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [
+        "himmel-bus"
+      ],
+      "optionalMcpServers": [],
+      "mcpServers": {}
+    },
+    "lane-content": {
+      "generated": true,
+      "purpose": "Vault & content lane worker",
+      "fromProfiles": [
+        "lane-content"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [
+        "obsidian-triage@himmel"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": [
+            "gemini-prompting"
+          ]
+        }
+      ],
+      "catalogMcpServers": [],
+      "optionalMcpServers": [],
       "mcpServers": {}
     }
   }

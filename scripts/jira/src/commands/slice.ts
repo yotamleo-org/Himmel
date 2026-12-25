@@ -72,6 +72,34 @@ export async function listSlices(parent: string, req: Req = request): Promise<Sl
   }));
 }
 
+const STANDARD_SUBTASK = /^sub-?task$/i;
+
+/** The name the project gives its standard sub-task issue type: `Sub-task` or `Subtask`. */
+export async function subtaskTypeName(project: string, req: Req = request): Promise<string> {
+  const path = `/project/${encodeURIComponent(project)}`;
+  const unreadable = (why: string) =>
+    new Error(
+      `jira slice create: cannot read the issue types of project ${project}: ${why}. ` +
+        'Check that the Jira account has the Browse projects permission there, then re-run.',
+    );
+  let meta: { issueTypes?: { name: string; subtask?: boolean }[] } | undefined;
+  try {
+    meta = await req('GET', path);
+  } catch (e) {
+    throw unreadable((e as Error).message);
+  }
+  if (!Array.isArray(meta?.issueTypes)) throw unreadable(`GET ${path} returned no issueTypes`);
+  const names = meta.issueTypes.filter((t) => t.subtask === true).map((t) => t.name);
+  const name = names.find((n) => STANDARD_SUBTASK.test(n));
+  if (name === undefined) {
+    throw new Error(
+      `jira slice create: project ${project} has no Sub-task or Subtask issue type (its sub-task types: ${names.join(', ') || 'none'}); ` +
+        "add one to the project's issue type scheme, then re-run",
+    );
+  }
+  return name;
+}
+
 export interface SliceCreateInput {
   parent: string;
   slice: string;
@@ -89,7 +117,7 @@ export async function createSlice(i: SliceCreateInput, req: Req = request): Prom
   const parent = await req<{
     fields: { project: { key: string }; issuetype?: { name?: string; subtask?: boolean }; fixVersions?: { name: string }[] } & Record<string, unknown>;
   }>('GET', `/issue/${i.parent}?fields=${fields}`);
-  if (parent.fields.issuetype?.subtask === true || /^sub-?task$/i.test(parent.fields.issuetype?.name ?? '')) {
+  if (parent.fields.issuetype?.subtask === true || STANDARD_SUBTASK.test(parent.fields.issuetype?.name ?? '')) {
     throw new Error(`jira slice create: ${i.parent} is itself a Sub-task; slices hang off a ticket, not off a slice`);
   }
   const taken = (await listSlices(i.parent, req)).find((s) => s.slice?.toLowerCase() === id.toLowerCase());
@@ -98,7 +126,7 @@ export async function createSlice(i: SliceCreateInput, req: Req = request): Prom
   const payload: Record<string, unknown> = {
     project: { key: parent.fields.project.key },
     parent: { key: i.parent },
-    issuetype: { name: 'Sub-task' },
+    issuetype: { name: await subtaskTypeName(parent.fields.project.key, req) },
     summary: title,
     labels: [sliceLabel(id)],
   };

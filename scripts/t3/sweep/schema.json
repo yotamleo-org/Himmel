@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["r1", "r2", "r3", "r4", "skills", "mcp"],
+  "properties": {
+    "r1": { "type": "string" },
+    "r2": { "type": "string" },
+    "r3": { "type": "string" },
+    "r4": { "type": "string" },
+    "skills": { "type": "array", "items": { "type": "string" } },
+    "mcp": { "type": "array", "items": { "type": "string" } }
+  }
+}

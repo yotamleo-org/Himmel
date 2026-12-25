@@ -62,6 +62,13 @@ describe('walk: the one allow', () => {
     expect(walk(fakeProc(chain({ 200: { env: { HIMMEL_BRIDGE_SESSION: '0' } } }))).stop).toBe('allow');
   });
 
+  it('the mark of a T3 worker instance refuses, and t3 on another marker does not', () => {
+    const marked = walk(fakeProc(chain({ 200: { env: { HIMMEL_CONSOLE_LEG: 't3' } } })));
+    expect(marked).toMatchObject({ stop: 'refuse', marker: 'HIMMEL_CONSOLE_LEG', farthest: 200 });
+    expect(marked.why).toMatch(/HIMMEL_CONSOLE_LEG=t3 in the start-up env of ancestor 200/);
+    expect(walk(fakeProc(chain({ 200: { env: { HIMMEL_BRIDGE_SESSION: 't3' } } }))).stop).toBe('allow');
+  });
+
   it('the walker\'s own start-up env counts', () => {
     expect(walk(fakeProc(chain({ 300: { env: { HIMMEL_CONSOLE_LEG: '1' } } }))).marker).toBe('HIMMEL_CONSOLE_LEG');
   });

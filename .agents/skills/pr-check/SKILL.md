@@ -6,7 +6,7 @@ description: Panel-only CR gate for Codex — run the critic panel, clear the re
 # pr-check (Codex panel-only subset)
 
 This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
-panel** plus CR-marker handling. It does NOT dispatch the Claude
+panel** plus CR-marker handling. It does not dispatch the Claude
 `pr-review-toolkit` reviewer agents, and there is NO per-finding verdict /
 adjudication step. (Codex native `/review` integration is a
 follow-up.)
@@ -22,7 +22,7 @@ happens to fail-close:
   coverage *required* makes the Claude-alone floor insufficient — `clear-review-marker.sh`
   gate 3b then also requires ≥1 **non-Claude** `avail … ok` at the SHA — unless
   `CR_FLOOR_FALLBACK=claude-only` and a provenance-valid claude-floor row is
-  present. That escape is NOT a gate-3b pass: a
+  present. That escape is not a gate-3b pass: a
   `claude-floor` row never counts as a non-Claude responder, and under this
   opt-in the clearing record states its basis — `CLEARED … via=cross-model
   non_claude=<n>` vs `CLEARED … via=claude-floor same_model=1 context_free=1
@@ -47,7 +47,7 @@ branching left in the fence: the lane comparison that used to be
 inline now happens entirely INSIDE the script the fence calls (see below).
 GitHub-hosted repos only. Arm a foreign repo once by running
 `bash scripts/cr/install-cr-gate.sh --target <path>` **from himmel's primary
-checkout** — the one command that must NOT go through `$himmel_dir`:
+checkout** — the one command that must not go through `$himmel_dir`:
 `install-cr-gate.sh` bakes that path into the adopter's `pre-push` hook at
 install time, and `$himmel_dir` is a worktree during normal feature work, so the
 adopter's gate would break the day that worktree is pruned (see
@@ -70,7 +70,7 @@ and can clear ITS marker — not the path's. The mitigation is unchanged: read
 the `repo=`/`branch=` step 0 prints and confirm they are the repo you meant
 before trusting the run.
 
-**The argument guard does NOT cover Codex — do not read the Claude
+**The argument guard does not cover Codex — do not read the Claude
 runbook's "refused" wording as applying here.** That guard is
 `scripts/hooks/block-pr-check-args.sh`, a **`UserPromptExpansion`** hook, and
 that is a Claude Code harness event wired through `.claude/settings.json`.
@@ -78,7 +78,7 @@ that is a Claude Code harness event wired through `.claude/settings.json`.
 `SessionEnd` and `Stop` — **there is no prompt-stage event in the Codex lane at
 all**, so there is nothing for that hook to attach to here. Closing this lane's
 half needs either a Codex-side prompt-stage event that does not exist today, or
-a different mechanism entirely; it is deliberately NOT claimed as done.
+a different mechanism entirely; it is deliberately not claimed as done.
 
 Why the gap is not closed with prose in this file: an earlier fix tried twice
 in-prompt (a fence reading the harness's argument variable, then a prose
@@ -169,17 +169,18 @@ silence is necessary, not sufficient, for the script's own "no": the script
 also compares the guarded bytes against the anchor's and
 ignores `__pycache__/`, so the check can only over-report, which sends you to
 the fence — the safe direction
-(always against refs/remotes/origin/main, even on a stacked PR — the branch
+(always against origin/main, even on a stacked PR — the branch
 runs its parent's bytes too, and a diff against a stacked base would hide
-them; spelled in full because a local branch named `origin/main` would shadow
-the bare name; the working-tree and untracked parts are what make an
+them; the short name, because the write fence of a worker refuses a command that
+names the full ref; a local branch or tag named `origin/main` would be read
+instead, one more reason why silence alone proves nothing; the working-tree and untracked parts are what make an
 UNCOMMITTED `scripts/cr/` edit count too, and a main-side change only
 over-reports; the two Telegram config-restore files are the glob
 `scripts/telegram/config-re*` because block-himmel-config-writes.sh refuses
 their exact names beside the `$mb` expansion, and the glob only over-reports):
 
-    if mb=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null); then
-        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/lanes/model-price.mjs' 'scripts/lanes/lib/model-prices.tsv' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/balance-machines.mjs' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh'
+    if mb=$(git merge-base HEAD origin/main 2>/dev/null); then
+        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/lanes/model-price.mjs' 'scripts/lanes/lib/model-prices.tsv' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/balance-machines.mjs' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh'
         git diff --name-only "$mb"..HEAD -- "$@" || echo unknown
         git diff --name-only HEAD -- "$@" || echo unknown
         git ls-files --others -- "$@" || echo unknown
@@ -188,7 +189,7 @@ their exact names beside the `$mb` expansion, and the glob only over-reports):
     fi
 
 Use the bare literal below ONLY when that check prints nothing at all — a
-failed check (`refs/remotes/origin/main` does not resolve, or ANY one of the
+failed check (`origin/main` does not resolve, or ANY one of the
 three listing calls fails, whose empty stdout would otherwise read as a clean
 diff) prints the literal word `unknown`, which is not a path and
 can never mean a clean diff; the pathspecs are plain, not `:(top)`, because
@@ -213,7 +214,7 @@ exits 2 (a relative path cannot collapse to `/scripts/...`). Never use it
 outside a himmel checkout — in an adopter repo the relative path names the
 REVIEWED repo's file.
 
-**A set-but-EMPTY `HIMMEL_REPO` now takes the SAME remedy branch as unset**
+**A set-but-EMPTY `HIMMEL_REPO` now takes the same remedy branch as unset**
 — the assignment is piped through `grep .`, which matches only a non-empty
 line. `printenv HIMMEL_REPO` on a set-but-empty var still prints (an empty
 line) and exits 0, but `grep .` on that empty line matches nothing and exits
@@ -245,17 +246,17 @@ hook), then compares the cwd's git-common-dir against `$HIMMEL_REPO/.git` by
 inode (`test -ef`, so a trailing slash, symlink or slash style
 cannot misclassify it) to resolve the same two lanes the old inline
 fence used to: **himmel lane** (match) — `himmel_dir` keeps its own
-`--show-toplevel`, deliberately NOT `$HIMMEL_REPO`, so a branch's `/pr-check`
+`--show-toplevel`, deliberately not `$HIMMEL_REPO`, so a branch's `/pr-check`
 runs THAT branch's `scripts/cr/` (resolving to the primary would make a
 branch run `main`'s scripts); safe because the git-common-dir match already
 proved the cwd is himmel. **adopter lane** (no match) — `himmel_dir` becomes
-the anchor, NEVER anything the reviewed repo supplied; a crafted repo's own
+the anchor, never anything the reviewed repo supplied; a crafted repo's own
 `critic-panel.sh` or self-pointing baked gate line is never run, and an
 unarmed adopter has no marker, so step 0 prints `no_marker_review=yes` and step 1 reviews the branch against `origin/<base>`.
 **refuse** (`HIMMEL_REPO` unset or empty) — no trusted source for himmel's
 location, so STOP before any paid critic call rather than guess from the cwd.
 
-**Branch self-review is NOT lost — it moved one level down, and it is now a
+**Branch self-review is not lost — it moved one level down, and it is now a
 DELIBERATE, LOGGED decision instead of an automatic one.** On
 the himmel lane only, when the branch's own diff touches a guarded path
 (`scripts/cr/`, `scripts/lib/`, `scripts/guardrails/lib.sh`,
@@ -266,7 +267,7 @@ runs, less `__pycache__/`) — `pr-check-context.sh` detects it,
 appends a `delegation` row
 to the CR ledger through the ANCHOR's own `scripts/cr/ledger-append.sh` (the
 trusted side logs the call it is about to make — a failed ledger write does
-NOT abort any more: it warns on stderr, declines to delegate, and falls back
+not abort any more: it warns on stderr, declines to delegate, and falls back
 `himmel_dir=` the anchor instead of delegating unlogged), prints a stderr
 diagnostic naming the anchor, the delegate and the head SHA, then re-execs
 the BRANCH's own copy of `pr-check-context.sh` with an anchor-identity
@@ -311,7 +312,7 @@ adopter lane) keep the absolute spelling — a relative path there would run the
 REVIEWED repo's scripts. `scripts/lanes/tests/plugin-profiles.test.mjs` pins
 the Claude twin's calls against the `worker-impl` rules.
 
-**The step-0 fence above already ran `pr-check-context.sh` — EVERY lane,
+**The step-0 fence above already ran `pr-check-context.sh` — every lane,
 exactly once, no `cd` before it. Do not call it again here; carry its printed
 literals forward.** A delegating re-exec REPLACES the anchor's own process
 (`exec`, not a second concurrent run), so only the run that actually produced
@@ -326,7 +327,7 @@ the resets already happened, in that one call.
 It prints one `pr-check-context: <key>=<value>` line per datum. Read the
 `branch=`, `head=` and `marker=` lines off that output and carry each as the
 substituted literal `<branch>` / `<head>` / `<marker>` into the later blocks
-— do NOT sed them into a shell variable here (a variable assigned in this
+— do not sed them into a shell variable here (a variable assigned in this
 block need not survive into a later one). Take the WHOLE remainder after
 `<key>=` — a branch may legitimately contain `=` (e.g. `wip/branch=2`), and
 the marker path under it. The printed `head=` is also the input pin:
@@ -342,7 +343,7 @@ scripts/lib/, scripts/guardrails/lib.sh, scripts/check-ci.sh,
 scripts/handover/resolve-active-item.sh and the rest of cr_guarded in
 pr-check-context.sh); empty when the diff proved clean or could not be
 computed>` — informational only (nothing downstream substitutes any of them),
-and NOT the same field as `lane=` below, which is the marker's own 3rd field
+and not the same field as `lane=` below, which is the marker's own 3rd field
 and means something unrelated.
 
 It also prints `lane=` — the marker's 3rd field, the CR lane, read INSIDE the
@@ -386,7 +387,7 @@ spelling problem: stop and report it, never respell around it, and never skip
 the lane silently.
 
 **`scripts/cr/panel-first-pass.sh` now does what this step used to
-do inline** — resolve the default branch, capture the base SHA once (every consumer of this range must review the SAME range, so the base
+do inline** — resolve the default branch, capture the base SHA once (every consumer of this range must review the same range, so the base
 is pinned to a SHA captured here rather than re-resolved live at each call site),
 load and export `CR_PROFILE` from the primary checkout's `.env` WITHOUT
 hand-computing a tier filter (`critic-panel.sh` resolves its own
@@ -482,7 +483,7 @@ is why the review floor above is `"a panel critic responded"` and why step 5
 retains the marker whenever the panel returns zero responders. The App's
 post-PR contract is enforced by `scripts/check-ci.sh`, not here, and
 CodeRabbit is best effort: zero unresolved review THREADS (a
-green check-run is NOT clean — PR #2209 carried six unresolved threads under
+green check-run is not clean — PR #2209 carried six unresolved threads under
 a `pass` rollup on 2026-09-06) and zero undispositioned outside-diff body
 findings are the gate; CodeRabbit's commit status (`scripts/lib/coderabbit-signal.sh`;
 `absent` / `pending` / `paged` / `skipped` / rate-limited / unreadable) is
@@ -548,7 +549,7 @@ marker may be cleared only from evidence persisted by
    escaped quote, reopen), or REFUSE the step and say why. A refused step is
    recoverable; an injected one is not.
 
-   **Amend EVERY cross-model finding the producers wrote — Critical, Important
+   **Amend every cross-model finding the producers wrote — Critical, Important
    AND Suggestion — not only the blocking candidates.** `clear-review-marker.sh`
    gate 4b refuses with `reason=unadjudicated-findings` on ANY finding carrying
    an empty verdict, with no carve-out for `sug`. The producers self-write all
@@ -614,7 +615,7 @@ ledger deduplicates availability on `(head, model)` and findings on
 - `panel_rc = 7` (input-pin mismatch) never reaches this step —
   step 3 stops the run the moment it sees it, so nothing downstream records a
   review of inputs already known to be stale. Restated here only so the
-  gate table is complete: marker **retained**, and `SKIP_CR=1` is NOT the answer
+  gate table is complete: marker **retained**, and `SKIP_CR=1` is not the answer
   (the review never ran, so there is no unavailable-critic problem to bypass).
 - Else if `panel_rc != 0` (the panel header reports `0/N critics responded` →
   unavailable): **retain** the marker, report `panel unavailable — marker

@@ -90,13 +90,13 @@ function checkFileChild(p) {
 const FILE_CHILDREN = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'active', 'spool.lock', 'drain.lock', 'ingest.lock', 'ingest.err', 'ingest.err.1'];
 const DIR_CHILDREN = ['spool', 'snap', 'test-release'];
 
-export function resolveRoot({ create = false } = {}) {
+export function resolveRoot({ create = false, env = process.env } = {}) {
   const home = hooks.home();
-  const ov = process.env.HIMMEL_STATE_DB_DIR;
+  const ov = env.HIMMEL_STATE_DB_DIR;
   let root, override = false, srcHome = home, scratch = null, stateDir = null, mirror = null;
   if (ov) {
     if (!path.isAbsolute(ov)) throw contain('HIMMEL_STATE_DB_DIR is not absolute');
-    scratch = path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(home, 'himmel_tmp'));
+    scratch = path.resolve(env.HIMMEL_TMP_ROOT || path.join(home, 'himmel_tmp'));
     const rScratch = realLoose(scratch);
     if (rScratch !== scratch) throw contain(`the scratch root ${scratch} is a symlink or has one in its path`);
     checkChain(within(scratch, home) ? home : scratch, scratch);
@@ -107,11 +107,11 @@ export function resolveRoot({ create = false } = {}) {
     const hh = path.join(home, '.himmel');
     if (within(root, hh) || within(hh, root)) throw contain(`${root} overlaps ${hh}`);
     noGit(root);
-    const envHome = process.env.HOME;
+    const envHome = env.HOME;
     if (!envHome || !path.isAbsolute(envHome) || envHome === scratch || !within(realLoose(envHome), scratch)) throw contain('HOME is outside the scratch root');
     srcHome = realLoose(envHome);
     for (const k of ['TICKET_STATUS_STATE_DIR', 'HIMMEL_JIRA_MIRROR']) {
-      const v = process.env[k];
+      const v = env[k];
       if (!v) continue;
       const r = path.resolve(v);
       if (realLoose(r) !== r || r === scratch || !within(r, scratch)) throw contain(`${k} is outside the scratch root`);
@@ -121,7 +121,7 @@ export function resolveRoot({ create = false } = {}) {
     checkChain(scratch, root, { [root]: 0o700 });
     if (create) { mkdirs(scratch, root); checkChain(scratch, root, { [root]: 0o700 }); }
   } else {
-    if (process.env.HOME !== home) throw contain(`HOME (${process.env.HOME}) is not the passwd home`);
+    if (env.HOME !== home) throw contain(`HOME (${env.HOME}) is not the passwd home`);
     root = path.join(home, '.himmel', 'state', 'db');
     noGit(root);
     checkChain(home, root, { [root]: 0o700 });
@@ -131,7 +131,7 @@ export function resolveRoot({ create = false } = {}) {
   for (const f of FILE_CHILDREN) checkFileChild(path.join(root, f));
   for (const d of DIR_CHILDREN) checkChain(root, path.join(root, d), { [path.join(root, d)]: 0o700 });
   stateDir ??= path.join(srcHome, '.himmel', 'state');
-  mirror ??= path.join(stateDir, 'jira-mirror', process.env.JIRA_PROJECT_KEY || 'HIMMEL');
+  mirror ??= path.join(stateDir, 'jira-mirror', env.JIRA_PROJECT_KEY || 'HIMMEL');
   return {
     root, dbPath: path.join(root, DB_FILE), override, home,
     sources: { stateDir, statusLog: path.join(stateDir, 'status-events.jsonl'), workers: path.join(stateDir, 'workers'),

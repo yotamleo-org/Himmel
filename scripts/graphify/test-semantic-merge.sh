@@ -129,5 +129,71 @@ echo "T9: merge keeps same-label nodes of different source files"
 merge_case 9 otherfile
 [ "$(ids "$MROOT/graph.json")" = "doc,ghost,twin " ] && pass "T9 other-file node kept" || fail "T9 got: $(ids "$MROOT/graph.json")"
 
+plan_case() {
+  local d="$WS/p$1" rel
+  mkdir -p "$d/out" "$d/docs/internals" "$d/docs/gen/x"
+  for rel in top.md docs/secrets.md docs/internals/secrets.md docs/internals/other.md docs/gen/a.md docs/gen/x/b.md; do printf 'x\n' > "$d/$rel"; done
+  printf '%b' "$2" > "$d/.graphifyignore"
+  [ -z "${3:-}" ] || printf '%s' "$3" > "$d/out/semantic-manifest.json"
+  python3 "$MERGE" plan --root "$d" --out "$d/out" --max-files 20 --plan "$d/plan.json" >/dev/null || fail "plan $1 exited non-zero"
+  PLAN="$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print("|".join(" ".join(p[k]) for k in ("batch","deleted","backed_off")))' "$d/plan.json")"
+}
+
+echo "T11: a file path in .graphifyignore is not corpus; only that exact path is dropped"
+plan_case 11 '# note\ndocs/internals/secrets.md\n'
+[ "$PLAN" = "docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/secrets.md top.md||" ] && pass "T11 only the named path left the plan" || fail "T11 got: $PLAN"
+
+echo "T12: a glob file path matches inside one path segment, and a leading slash anchors at the root"
+plan_case 12 'docs/gen/*.md\n/top.md\n'
+[ "$PLAN" = "docs/gen/x/b.md docs/internals/other.md docs/internals/secrets.md docs/secrets.md||" ] && pass "T12 glob and anchored paths dropped, deeper files kept" || fail "T12 got: $PLAN"
+
+echo "T13: a bare name and a negated .graphifyignore exclude no file"
+ALL="docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/internals/secrets.md docs/secrets.md top.md||"
+plan_case 13a 'secrets.md\n'
+[ "$PLAN" = "$ALL" ] && pass "T13 a bare name keeps every file" || fail "T13 bare got: $PLAN"
+plan_case 13b 'docs/internals/secrets.md\n!docs/internals/secrets.md\n'
+[ "$PLAN" = "$ALL" ] && pass "T13 a negation keeps every file" || fail "T13 negation got: $PLAN"
+
+echo "T14: a backed-off file that becomes ignored is planned as deleted, so the merge clears its stuck record"
+STUCK="$(python3 -c 'import hashlib,json;print(json.dumps({"version":1,"files":{},"stuck":{"docs/internals/secrets.md":{"hash":hashlib.sha256(b"x\n").hexdigest(),"attempts":3,"reason":"not extracted: x"}}}))')"
+plan_case 14 'docs/internals/secrets.md\n' "$STUCK"
+[ "$PLAN" = "docs/gen/a.md docs/gen/x/b.md docs/internals/other.md docs/secrets.md top.md|docs/internals/secrets.md|" ] && pass "T14 deleted, no longer backed off" || fail "T14 got: $PLAN"
+
+echo "T15: the repo's own .graphifyignore drops docs/internals/secrets.md, which graphify never extracts"
+plan_case 15 "$(cat "$HERE/../../.graphifyignore")"
+[[ "$PLAN" != *docs/internals/secrets.md* && "$PLAN" == *docs/internals/other.md* ]] && pass "T15 secrets.md is not corpus, its neighbour is" || fail "T15 got: $PLAN"
+
+echo "T16: the repo's own .graphifyignore takes .agents/skills pages out of the plan, and the merge removes their nodes without a shrink refusal"
+D="$WS/p16"
+mkdir -p "$D/root/.agents/skills/check-ci" "$D/root/.agents/skills/drift-fix" "$D/root/.claude/commands" "$D/out" "$D/scratch/.claude/commands" "$D/scratch/graphify-out"
+for rel in .agents/skills/check-ci/SKILL.md .agents/skills/drift-fix/SKILL.md .claude/commands/check-ci.md; do printf 'x\n' > "$D/root/$rel"; done
+printf 'x\n' > "$D/scratch/.claude/commands/check-ci.md"
+cp "$HERE/../../.graphifyignore" "$D/root/.graphifyignore"
+python3 - "$D" <<'PY'
+import json, sys
+d = sys.argv[1]
+held, stuck, cmd = ".agents/skills/check-ci/SKILL.md", ".agents/skills/drift-fix/SKILL.md", ".claude/commands/check-ci.md"
+def node(i, sf):
+    return {"id": i, "label": i, "source_file": sf, "source_location": "L1", "_origin": "semantic"}
+def edge(s, t, sf):
+    return {"source": s, "target": t, "relation": "references", "source_file": sf, "_origin": "semantic"}
+json.dump({"version": 1, "files": {held: "old", cmd: "old"}, "stuck": {stuck: {"hash": "old", "attempts": 1, "reason": "not extracted: x"}}},
+          open(d + "/out/semantic-manifest.json", "w"))
+json.dump({"nodes": [node("h1", held), node("h2", held), node("h3", held), node("s1", stuck), node("s2", stuck), node("cmd", cmd)],
+           "edges": [edge("h1", "h2", held), edge("s1", "s2", stuck), edge("cmd", "h1", cmd)], "hyperedges": []},
+          open(d + "/out/graph.json", "w"))
+json.dump({"nodes": [node("cmd", cmd)], "edges": [], "hyperedges": []}, open(d + "/scratch/graphify-out/graph.json", "w"))
+PY
+python3 "$MERGE" plan --root "$D/root" --out "$D/out" --max-files 20 --plan "$D/plan.json" >/dev/null || fail "plan 16 exited non-zero"
+PLAN="$(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print("|".join(" ".join(p[k]) for k in ("batch","deleted","backed_off")))' "$D/plan.json")"
+[ "$PLAN" = ".claude/commands/check-ci.md|.agents/skills/check-ci/SKILL.md .agents/skills/drift-fix/SKILL.md|" ] \
+  && pass "T16 control: the changed command page is planned, the skill pages are planned as deleted" || fail "T16 plan got: $PLAN"
+python3 "$MERGE" merge --name t --out "$D/out" --scratch "$D/scratch" --plan "$D/plan.json" >/dev/null 2>&1 || fail "merge 16 exited non-zero"
+[ "$(python3 "$REPORT" "$D/out/graph.json")" = "cmd |  | " ] && pass "T16 only the command page's node is left" || fail "T16 graph got: $(python3 "$REPORT" "$D/out/graph.json")"
+got="$(python3 -c 'import json,sys
+r=json.loads(open(sys.argv[1]).readlines()[-1]); m=json.load(open(sys.argv[2]))
+print(r["shrink_refused"], r["failed"], r["nodes_removed"], sorted(m["files"]), sorted(m["stuck"]))' "$D/out/semantic-runs.jsonl" "$D/out/semantic-manifest.json")"
+[ "$got" = "0 0 6 ['.claude/commands/check-ci.md'] []" ] && pass "T16 no shrink refusal, and the skill records left the manifest" || fail "T16 run got: $got"
+
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

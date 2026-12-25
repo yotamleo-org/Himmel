@@ -21,8 +21,8 @@
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
 # body file, on a body whose first heading is not a passing `## User summary`
-# (scripts/lib/pr_user_summary.py, open and update alike), or when opening (not updating) a PR before /pr-check finished: a
-# cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
+# (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
+# scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
 # the marker hold: its CI, the chief's judge and the signed GO stand in).
 # No retry logic — a classifier denial of THIS invocation is
@@ -423,6 +423,27 @@ holds_register_park() {
         "LIVE — PR-OPEN-PARKED pr=$1 head=$head_sha" >&2
 }
 
+update_body_check() {
+    local rc=0 toplevel anchor
+    toplevel=$(git rev-parse --show-toplevel) || return 1
+    anchor=$(cd "$HERE/../.." && pwd) || return 1
+    # shellcheck disable=SC1091
+    . "$HERE/../lib/pr-head-reviewed.sh"
+    HIMMEL_REPO="$anchor" pr_prepublish_active "$toplevel" >/dev/null || rc=$?
+    [ "$rc" -ne 3 ] || return 0
+    if [ "$rc" -ne 0 ]; then
+        echo "ERR worker-pr-open: cannot tell whether this repo certifies PR bodies (exit $rc); the PR body is unchanged" >&2
+        return 1
+    fi
+    bash "$HERE/../ci/check-pr-body-local.sh" "$TITLE_FILE" "$PUBLISH_BODY_FILE" >&2 || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    printf '%s\n' "ERR worker-pr-open: the body breaks a rule or could not be checked (see above); the PR body is unchanged. The rules:" \
+        "  - each '## Ticket coverage' line reads '- the ask: done' or '- the ask: deferred -> KEY-123'" \
+        "  - Remaining: is a line of its own, never a list line; it names plain work that is left, without 'owed ->'" \
+        "  - a code change has a line 'RED -> GREEN: what failed before and passes now'" >&2
+    return 1
+}
+
 existing_pr=""
 find_open_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-find-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
 if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
@@ -515,6 +536,7 @@ else
             exit 1
         fi
     fi
+    update_body_check || exit 1
     holds_narrow_check
     holds_set_body_line
     measure_pr_size || echo "WARN worker-pr-open: $PR_SIZE_ERR; the body says unmeasured" >&2

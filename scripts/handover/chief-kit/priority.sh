@@ -24,7 +24,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 . "$REPO/scripts/lib/user-slug.sh"
 
 usage() {
-    echo 'usage: priority.sh path | show [--line] [--keys] [--fill-order PATH] | export-json [--tickets-json FILE] [--fill-order PATH] | propose --from FILE | apply --from FILE --confirm HEX --words-file FILE --yes-file FILE --decision N [--doc DOC] [--by SESSION]' >&2
+    echo 'usage: priority.sh path | show [--line] [--keys] [--fill-order PATH] | export-json [--tickets-json FILE] [--fill-order PATH] | check-tracks --version V [--fill-order PATH] | propose --from FILE | apply --from FILE --confirm HEX --words-file FILE --yes-file FILE --decision N [--doc DOC] [--by SESSION]' >&2
     exit 2
 }
 record_path() {
@@ -42,12 +42,13 @@ case "$verb" in
         [ "$#" -eq 0 ] || usage
         record_path || exit 2
         ;;
-    show|export-json)
+    show|export-json|check-tracks)
         rest=(); given=""
         while [ "$#" -gt 0 ]; do
             case "$1" in
                 --fill-order) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; given="$2"; shift 2 ;;
                 --tickets-json) [ "$#" -ge 2 ] || usage; rest+=("$1" "$2"); shift 2 ;;
+                --version) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; rest+=("$1" "$2"); shift 2 ;;
                 --line|--keys) rest+=("$1"); shift ;;
                 *) usage ;;
             esac
