@@ -3,6 +3,7 @@
 # not-shown: a real busy computer, the other two repaired tests, whose ends changed after fa2c903d where they were shown, and the rest of the file, which run under https://nodejs.org/api/test.html
 # verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::while (!ready() && child.exitCode === null
+# billed-exempt: runs the launcher's own test against a stub; no model call is made
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
