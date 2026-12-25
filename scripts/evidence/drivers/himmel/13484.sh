@@ -12,12 +12,11 @@ PULSE="$ROOT/scripts/observability/station-state-pulse.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13484.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 export HIMMEL_SECRETS_KEYRING=off
-unset GH_TOKEN GITHUB_TOKEN
 p=ACME
 export HOME="$w/home" HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" HIMMEL_TEST_FIXTURE=1
 export HANDOVER_DIR="$w/handover" HIMMEL_CONFIG_DIR="$w/conf" JIRA_PROJECT_KEY="$p" HIMMEL_JIRA_MIRROR="$w/mirror"
 export PULSE_STATE_DIR="$w/state" PULSE_REPO="$ROOT" PULSE_UNIT_DIR="$w/units" REMOTE_LOG="$w/remote" T3_USERDATA="$w/t3"
-unset HIMMEL_FOCUS_DRIFT TICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3CODE_HOME DRIFT_SUMMARY_KNOWN PULSE_PR_OWNERS
+unset GH_TOKEN GITHUB_TOKEN HIMMEL_FOCUS_DRIFTTICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3CODE_HOME DRIFT_SUMMARY_KNOWN PULSE_PR_OWNERS
 mkdir -p "$HOME" "$HANDOVER_DIR/me/himmel" "$HIMMEL_CONFIG_DIR" "$HIMMEL_JIRA_MIRROR" "$PULSE_STATE_DIR" "$T3_USERDATA" "$w/bin" "$w/ghroot"
 dot=.
 : > "$w/ghroot/${dot}env"; : > "$REMOTE_LOG"
