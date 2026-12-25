@@ -1,11 +1,10 @@
 import { journalPath, readVersionWrites, type VersionWriteRow, type WriteBinding } from './version-writes.js';
 import { appendChain, readChain, withLockAsync } from './ledger.js';
-import { byTime } from './record-time.js';
 import { SECTOR_OPT_OUT, sectorField } from '../commands/sector.js';
 import { appendAdmission, assertAdmissionsWritable, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
 import { baselineId, effectOn, recordOf, scopeOk, terminalOf } from './reducer.js';
 import type { Leave } from './leave.js';
-import type { Authority, Declaration, EventRow, IssueSnap, Op, OperatorRow, PlacementClass, RequestRow, RulingRow, Verb } from './types.js';
+import { byTime, type Authority, type Declaration, type EventRow, type IssueSnap, type Op, type OperatorRow, type PlacementClass, type RequestRow, type RulingRow, type Verb } from './types.js';
 import { appendWithdrawal, isRepair, ISSUE_KEY, placementOf } from './operator-acts.js';
 import { pointerOf, rmFence, voidedRequests } from './request-queue.js';
 import { FILER_GATES, ownProject, readinessLabel, runReadiness } from '../readiness.js';

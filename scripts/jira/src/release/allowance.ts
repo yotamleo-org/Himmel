@@ -6,8 +6,7 @@ import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestr
 import { appendOperator, loadOrThrow, locked, operatorFence, type Ctx, type Loaded } from './engine-core.js';
 import { loadKey, readChain, sha256, withLock } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
-import { byTime } from './record-time.js';
-import type { OperatorRow } from './types.js';
+import { byTime, type OperatorRow } from './types.js';
 
 type Env = Record<string, string | undefined>;
 

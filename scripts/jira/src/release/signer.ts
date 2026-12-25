@@ -1,5 +1,4 @@
-import { byTime } from './record-time.js';
-import type { IssueSnap, OperatorRow } from './types.js';
+import { byTime, type IssueSnap, type OperatorRow } from './types.js';
 
 /**
  * Every spec-signer record of every declared release, oldest first, and the mirror a parent

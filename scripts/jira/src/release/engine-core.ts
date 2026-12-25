@@ -7,10 +7,9 @@ import { FENCE_MARKERS, isMarked, walk } from './fence-ancestry.js';
 import { readAdmissions, type Admission } from '../commands/admissions-ledger.js';
 import { reduce, type ReleaseState } from './reducer.js';
 import { sealRowPins } from './pin-seal.js';
-import { byTime } from './record-time.js';
 import type { SignerState } from './signer.js';
 import type { WriteBinding } from './version-writes.js';
-import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
+import { byTime, type Baseline, type Declaration, type EventRow, type IssueSnap, type Lease, type Op, type OperatorKind, type OperatorRow, type RequestRow, type RulingRow } from './types.js';
 
 export interface JiraPort {
   placeBacklog?(key: string, target: 'Backlog' | 'To Do'): Promise<string>;
