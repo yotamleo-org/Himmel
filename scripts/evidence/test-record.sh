@@ -810,6 +810,13 @@ if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 two mutate lines are a
 printf '# verify: fix\n# mutate: a.sh::x\n# mutate: b.sh::y\n' > "$SUITE/r8.sh"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; then pass "R8 two mutate lines stay header-invalid for class fix"; else bad "R8 fix (rc=$RC; got: $OUT)"; fi
+printf '# verify: refactor\tx\n# mutate: a.sh::x\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "R8 class refactor followed by a tab and text is header-invalid"; else bad "R8 refactor with a tab (rc=$RC; got: $OUT)"; fi
+printf '# verify: fix\tx\n# mutate: a.sh::x\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+want="$(printf 'verify\tfix\tx\nmutate\ta.sh::x')"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then pass "R8 class fix followed by a tab and text prints as before"; else bad "R8 fix with a tab (rc=$RC; got: $OUT)"; fi
 if [ "$(uname -s)" = Linux ]; then
     build_fixture
     for row in "refactor|after" "fix|before"; do

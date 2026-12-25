@@ -611,6 +611,12 @@ git reset -q --hard; git checkout -q --detach "$C0"; git clean -fdq
 put scripts/x/two.sh "echo one
 echo two"
 put scripts/x/conf.json '{"a": 1}'
+put scripts/x/gen.mjs "/*
+ old words
+*/
+class A {
+  *old() { yield 1 }
+}"
 git add -A; git commit -q -m "chore: seed"; VB=$(git rev-parse HEAD)
 rdrv() {
     mkdir -p scripts/evidence/drivers/test
@@ -677,12 +683,43 @@ check "V7 the second mutant ran" "$(side_called mutant2)" "1"
 two_pr "$M1" '# mutate: scripts/x/two.sh::echo three'
 vcheck "V7 both mutants fail and the key passes" pass
 check "V7 the receipt carries both mutants" "$(jq -r '[.sides.mutant.claim != null, .sides.mutant2.claim != null] | join(",")' "$(receipt_file)")" "true,true"
+two_pr "$M1" '# mutate: scripts/x/two.sh::echo three'
+side after1 '{"opened": ["scripts/x/run.sh"]}'
+side after2 '{"opened": ["scripts/x/two.sh"]}'
+vcheck "V15 two After runs that open one changed file each fail" fail "was not opened by the After run"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "echo one
 # only a comment
 
 echo two"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
 opened_all '["scripts/x/run.sh", "scripts/x/two.sh"]'
 vcheck "V8 a file whose new lines are only comments needs no mutant" pass
+gen_pr() { pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/gen.mjs "$1"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/gen.mjs"]'; }
+gen_pr "/*
+ old words
+*/
+class A {
+  *new() { yield 1 }
+}"
+vcheck "V13 a changed generator method needs a mutant" fail "changed code file scripts/x/gen.mjs has no # mutate: target"
+gen_pr "/*
+ new words
+*/
+class A {
+  *old() { yield 1 }
+}"
+vcheck "V14 new text inside a block comment needs no mutant" pass
+gen_pr "/*
+ old words
+*/ let b = 2
+class A {
+  *old() { yield 1 }
+}"
+vcheck "V14 code behind the end of a block comment needs a mutant" fail "changed code file scripts/x/gen.mjs has no # mutate: target"
+gen_pr "/* old words
+class A {
+  *old() { yield 1 }
+}"
+vcheck "V14 a block comment that never ends hides no code" fail "changed code file scripts/x/gen.mjs has no # mutate: target"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/api.d.ts "export type A = string;"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
 opened_all '["scripts/x/run.sh", "scripts/x/api.d.ts"]'
 vcheck "V8 a declaration file needs no mutant" pass

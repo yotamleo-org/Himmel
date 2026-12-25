@@ -237,22 +237,35 @@ def code_line(path, text):
         body = body.split('#', 1)[0]
     elif body.startswith('//'):
         body = ''
-    elif body.startswith(('/*', '*')):
-        body = body.rsplit('*/', 1)[1] if '*/' in body else ''
     return body not in BARE_WORDS
 
 
+def without_block_comments(lines):
+    out, start = list(lines), None
+    for i, text in enumerate(lines):
+        rest = text.strip()
+        if start is None and rest.startswith('/*'):
+            start, rest = i, rest[2:]
+        if start is not None:
+            ended = '*/' in rest
+            out[i] = rest.split('*/', 1)[1] if ended else ''
+            start = None if ended else start
+    return out if start is None else out[:start] + lines[start:]
+
+
 def new_code(base, head, old, path):
-    if old is None:
-        r = run(['git', 'cat-file', 'blob', '%s:%s' % (head, path)])
-        added = r.stdout.decode('utf-8', 'surrogateescape').split('\n')
-    else:
+    r = run(['git', 'cat-file', 'blob', '%s:%s' % (head, path)])
+    lines = r.stdout.decode('utf-8', 'surrogateescape').split('\n')
+    added = range(len(lines))
+    if r.returncode == 0 and old is not None:
         r = run(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '%s:%s' % (base, old), '%s:%s' % (head, path)])
-        body = r.stdout.decode('utf-8', 'surrogateescape').split('\n@@', 1)
-        added = [x[1:] for x in body[1].split('\n') if x.startswith('+')] if len(body) == 2 else []
+        hunks = re.findall(rb'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', r.stdout, re.M)
+        added = [int(first) - 1 + i for first, count in hunks for i in range(int(count or 1))]
     if r.returncode != 0:
         raise Unreadable('decision-unreadable')
-    return any(code_line(path, x) for x in added)
+    if not path.endswith(('.sh', '.py')):
+        lines = without_block_comments(lines)
+    return any(code_line(path, lines[i]) for i in added)
 
 
 def not_shown_paths(driver):
@@ -758,7 +771,7 @@ class Verifier(object):
             for label, paths, ran in (('Before', p['runtime_modified'] + p['runtime_deleted'], [before] if has_before else []),
                                       ('After', p['runtime_present'], live)):
                 for f in paths if ran else []:
-                    if not any(f in s.opened for s in ran) and not (DATA_FILE.search(f) and f in not_shown):
+                    if not all(f in s.opened for s in ran) and not (DATA_FILE.search(f) and f in not_shown):
                         return 'changed file %s was not opened by the %s run' % (f, label)
         return None
 

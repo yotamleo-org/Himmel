@@ -31,6 +31,7 @@ print_header() {
             seen[key] = 1
             val = substr($0, RLENGTH + 1)
             gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
             if (key == "verify") cls = val
             out = out key "\t" val "\n"
         }
