@@ -149,6 +149,34 @@ EOF
 RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/raced.cjs\"" gen; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a key file made while the generator runs is not replaced"; else bad "a key file made while the generator ran was replaced"; fi
 
+fresh replaced
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+gen
+cat >"$T/replaced.cjs" <<'EOF'
+const fs = require("fs"), rm = fs.rmSync, write = fs.writeFileSync;
+fs.rmSync = (f, ...a) => { rm(f, ...a); if (String(f).endsWith("OBSIDIAN_API_KEY")) write(f, process.env.RACED_KEY, { mode: 0o600 }); };
+EOF
+ours "\"OBSIDIAN_API_KEY\":\"changed-$OURKEY\""
+RACED_KEY="$USERKEY" NODE_OPTIONS="--require \"$T/replaced.cjs\"" gen; rc=$?
+gen; rc2=$?
+if [ "$rc$rc2" = 00 ] && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$USERKEY" ]; then ok "a user's file put where ours was being rewritten stays theirs"; else bad "a user's replacement was overwritten on the next run (rc=$rc,$rc2)"; fi
+
+fresh swapped
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+gen
+printf '%s' "$USERKEY" >"$T/swapped/shared"; chmod 600 "$T/swapped/shared"
+cat >"$T/swapped.cjs" <<'EOF'
+const fs = require("fs"), look = fs.lstatSync;
+let swapped = false;
+fs.lstatSync = (f, ...a) => {
+  const r = look(f, ...a);
+  if (!swapped && String(f).endsWith("OBSIDIAN_API_KEY")) { swapped = true; fs.rmSync(f); fs.symlinkSync(process.env.SHARED_KEY, f); }
+  return r;
+};
+EOF
+SHARED_KEY="$T/swapped/shared" NODE_OPTIONS="--require \"$T/swapped.cjs\"" gen; rc=$?
+if [ "$rc" -eq 0 ] && [ -L "$D/OBSIDIAN_API_KEY" ]; then ok "a link swapped in during the run is kept"; else bad "a link swapped in during the run was replaced (rc=$rc)"; fi
+
 fresh linked
 ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
 gen
@@ -168,6 +196,12 @@ chmod 644 "$D/OBSIDIAN_API_KEY"
 ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
 gen; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'OBSIDIAN_API_KEY.*chmod 600' "$L" && lacks "$USERKEY" "$L"; then ok "a kept key file that others can read is reported"; else bad "a kept key file the launcher refuses is not reported (rc=$rc)"; fi
+
+userkey OBSIDIAN_API_KEY
+chmod 644 "$D/OBSIDIAN_API_KEY"
+ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+gen; rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'OBSIDIAN_API_KEY.*chmod 600' "$L"; then ok "an open mode is reported for a kept key with another value too"; else bad "a kept key with another value and an open mode is not reported (rc=$rc)"; fi
 
 fresh cut
 ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""

@@ -73,12 +73,13 @@ function externalizeSecrets(key, spec) {
     const present = fs.lstatSync(f, { throwIfNoEntry: false });
     const kept = `  kept the existing key file for server "${key}", variable ${n}`;
     const unlisted = `${kept} (not on the generator's list; delete it and re-run to replace it)`;
-    if (present && !mine.has(n)) {
+    if (present && (!mine.has(n) || !present.isFile())) {
+      if (mine.delete(n)) recordWritten(key, mine);
       let target = null;
       try { target = fs.statSync(f); } catch { target = null; }
       const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
       if (differs) reportKept(`${key}/${n}`, unlisted);
-      else if (target.mode & 0o077) reportKept(`${key}/${n}`, `${kept}, but others can read it and the server will not start: chmod 600 it`);
+      if (target?.isFile() && target.mode & 0o077) reportKept(`${key}/${n}/mode`, `${kept}, but its mode is open to group or others and the server will not start: chmod 600 it`);
       continue;
     }
     mine.add(n);
@@ -89,6 +90,7 @@ function externalizeSecrets(key, spec) {
       } catch (e) {
         if (e.code !== "EEXIST") throw e;
         mine.delete(n);
+        recordWritten(key, mine);
         reportKept(`${key}/${n}`, unlisted);
         continue;
       }
