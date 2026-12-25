@@ -92,6 +92,9 @@ case "$op" in
     [ ! -f "$S/kill.$lbl" ] || { kill -KILL "$PPID"; exit 1; }
     [ ! -f "$S/list.$lbl" ] || cat "$S/list.$lbl" ;;
   create|comment)
+    if [ "$op" = create ] && [ -s "$S/create.log" ] && [[ " $* " != *" --new-reason "* ]]; then
+      echo "jira create refused, nothing was filed: an open ticket already holds this topic; pass --new-reason <why>" >&2; exit 1
+    fi
     n=$(( $(cat "$S/n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$S/n"
     all="$op $*"
     while [ $# -gt 0 ]; do case "$1" in --desc-file|--comment-file) cp "$2" "$S/body.$n"; shift 2 ;; *) shift ;; esac; done
