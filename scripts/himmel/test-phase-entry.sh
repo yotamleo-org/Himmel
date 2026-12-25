@@ -311,18 +311,22 @@ mkdir -p "$tmp/at-limit"
 real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
 cat > "$tmp/at-limit/sleep" <<SHIM
 #!/bin/sh
-case "\$1" in *.5) "$real_sleep" "\$1"; : > "$tmp/limit-passed" ;; *) exec "$real_sleep" "\$@" ;; esac
+case "\$1" in
+    *.5) until [ -e "$tmp/check-begun" ]; do "$real_sleep" 0.02; done ;;
+    0.3) : > "$tmp/limit-decided"; exec "$real_sleep" 5 ;;
+    *) exec "$real_sleep" "\$@" ;;
+esac
 SHIM
 cat > "$tmp/at-limit/cmp" <<SHIM
 #!/bin/sh
-while [ ! -e "$tmp/limit-passed" ]; do "$real_sleep" 0.02; done
-"$real_sleep" 0.1
+: > "$tmp/check-begun"
+until [ -e "$tmp/limit-decided" ]; do "$real_sleep" 0.02; done
 exec "$real_cmp" "\$@"
 SHIM
 chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/cmp"
 for mode in allow:0 refuse:2; do
     install_fake
-    rm -f "$tmp/limit-passed"
+    rm -f "$tmp/check-begun" "$tmp/limit-decided"
     PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 6
     today_not_run "answered, the report checked just past the limit, ${mode%:*}"
     check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
