@@ -52,8 +52,15 @@ case "${FAKE:-allow}" in
     empty_report) : > "$report"; exit 0 ;;
     one_check_short) ran 'ran a.sh' allow; exit 0 ;;
     allow_says_deny) all 'deny b.sh'; exit 0 ;;
-    refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
-    refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
+    refusal_unreported) echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
+    refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
+    refuse_text) ran 'ran a.sh' 'deny a.sh'; echo 'refused: nope' >&2; exit 42 ;;
+    refuse_long) ran 'ran a.sh' 'deny a.sh'; { printf '%0300000d' 0; echo ' the way out'; } >&2; exit 42 ;;
+    refuse_blank) all 'deny b.sh'; echo ' ' >&2; exit 42 ;;
+    refuse_no_reason) all 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
+    refuse_plain) all 'deny b.sh'; echo plain; echo no >&2; exit 42 ;;
+    text_unreported) echo no >&2; exit 42 ;;
+    text_unnamed) all deny; echo no >&2; exit 42 ;;
     child) sleep 287.$MARK & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
     stubborn) trap '' TERM; exec sleep 287.$MARK ;;
     slow_end) exec bash -c 'set -m; command -p sleep 287.$MARK & kid=$!; set +m; trap "until [ -e \"$POLLED\" ]; do sleep 0.02; done; kill -9 -- -\$kid; exit 44" TERM; wait "$kid"' ;;
@@ -64,7 +71,7 @@ case "${FAKE:-allow}" in
     one_allow) ran 'ran one.sh' allow; echo plain; exit 0 ;;
     one_silent) ran 'ran one.sh' allow; exit 0 ;;
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
-    fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
+    fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo no >&2; exit 42 ;;
     gone) rm -f "${report%/*}/in"; exit 44 ;;
 esac
 FAKE
@@ -146,12 +153,19 @@ for ev in PreToolUse PostToolUse Stop PreCompact; do
     today_not_run "$ev clean refusal"
     check "$ev clean refusal: exit 2" "$rc" "2"
     check "$ev clean refusal: the reason is on stderr" "$err" "refused: nope"
+    check "$ev clean refusal: the check's own answer passes" "$out" '{"decision":"block","reason":"nope"}'
+    run refuse_text "$ev"
+    today_not_run "$ev refusal without an answer object"
+    check "$ev refusal without an answer object: the words, and nothing on stdout" "$rc [$out] $err" "2 [] refused: nope"
 done
+run refuse_long PostToolUse
+today_not_run "a very long refusal"
+check "a very long refusal: every byte arrives" "$rc [$out] $(wc -c < "$tmp/err" | tr -d ' ') $(tail -c 12 "$tmp/err")" "2 [] 300013 the way out"
 run refuse_quiet PreToolUse
 check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
-for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name fault_in_allow fault_refuser; do
+for mode in status usage killed hang half two bare42 no_report empty_report one_check_short allow_says_deny refusal_unreported refusal_wrong_name fault_in_allow fault_refuser refuse_blank refuse_no_reason refuse_plain text_unreported text_unnamed; do
     run "$mode" PreToolUse 15
     today_ran "fault $mode"
     check "fault $mode: the program was started" "$([ -e "$ARGS" ] && echo yes || echo no)" "yes"

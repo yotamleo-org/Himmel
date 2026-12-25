@@ -321,13 +321,14 @@ ask() {
             count_answer
             return 0 ;;
         42)
-            { single && [ ! -s "$work/out" ]; } || one_object "$work/out" || return 3
+            [ ! -s "$work/out" ] || one_object "$work/out" || return 3
+            if ! single && ! grep -q '[^[:space:]]' "$work/err"; then
+                reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
+                [ -n "$reason" ] || return 3
+                printf '%s\n' "$reason" > "$work/err"
+            fi
             report_fits deny || return 4
             count_answer
-            if ! single && [ ! -s "$work/err" ]; then
-                reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
-                printf '%s\n' "${reason:-refused by the himmel runtime}" > "$work/err"
-            fi
             return 2 ;;
         2|43|44) ;;
         *)
