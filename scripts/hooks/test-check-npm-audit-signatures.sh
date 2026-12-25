@@ -206,14 +206,36 @@ rm -rf "$du"
 if [ -z "${SIG_TEST_CHILD:-}" ]; then
     probe="$npm_stub/probe"
     mkdir "$probe" || exit 1
-    SIG_TEST_CHILD=1 GIT_INDEX_FILE="$probe/index" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" >/dev/null 2>&1
+    rc=0
+    SIG_TEST_CHILD=1 GIT_INDEX_FILE="$probe/index" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" >/dev/null 2>&1 || rc=$?
+    assert_eq "the child suite runs to its end" "0" "$rc"
     assert_eq "a caller's GIT_INDEX_FILE is not written" "no" "$([ -e "$probe/index" ] && echo yes || echo no)"
+    GIT_INDEX_FILE="$probe/driver-index" TMPDIR="$probe" EVIDENCE_REPO="$SCRIPT_DIR/../.." bash "$SCRIPT_DIR/../evidence/drivers/himmel/13987.sh" >/dev/null 2>&1
+    assert_eq "the proof script does not write a caller's GIT_INDEX_FILE" "no" "$([ -e "$probe/driver-index" ] && echo yes || echo no)"
+    mkdir "$probe/late" || exit 1
+    cat > "$probe/late/git" <<'STUB'
+#!/bin/sh
+case " $* " in
+    *" ls-files "*)
+        if [ -e "$LISTED" ]; then exit 128; fi
+        : > "$LISTED" ;;
+esac
+exec "$REAL_GIT" "$@"
+STUB
+    chmod +x "$probe/late/git"
+    dl=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
+    rc=0
+    ( cd "$dl" && REAL_GIT="$(command -v git)" LISTED="$probe/listed" PATH="$probe/late:$PATH" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+    assert_eq "a listing that would fail on a second read cannot pass the push" "1" "$rc"
+    rm -rf "$dl"
     mkdir "$probe/bin" "$probe/cwd"
-    printf '#!/bin/sh\nexit 1\n' > "$probe/bin/mktemp"
+    printf '#!/bin/sh\n: > "%s/mktemp-ran"\nexit 1\n' "$probe" > "$probe/bin/mktemp"
     printf '#!/bin/sh\nexit 1\n' > "$probe/bin/git"
     printf '#!/bin/sh\necho "$@" >> "%s/made"\n' "$probe" > "$probe/bin/mkdir"
     chmod +x "$probe/bin/mktemp" "$probe/bin/git" "$probe/bin/mkdir"
-    ( cd "$probe/cwd" && SIG_TEST_CHILD=1 PATH="$probe/bin:$PATH" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" ) >/dev/null 2>&1
+    rc=0
+    ( cd "$probe/cwd" && SIG_TEST_CHILD=1 PATH="$probe/bin:$PATH" bash "$SCRIPT_DIR/test-check-npm-audit-signatures.sh" ) >/dev/null 2>&1 || rc=$?
+    assert_eq "the fixture setup met the failing mktemp" "yes yes" "$([ -e "$probe/mktemp-ran" ] && echo yes || echo no) $([ "$rc" -ne 0 ] && echo yes || echo no)"
     assert_eq "a failed fixture setup stops the suite before it makes a folder" "no" "$([ -e "$probe/made" ] && echo yes || echo no)"
 fi
 rm -rf "$npm_stub"
