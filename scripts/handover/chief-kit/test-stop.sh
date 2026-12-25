@@ -202,6 +202,40 @@ run status
 expect_rc "T9 status cannot claim anybody read" 3
 said "T9 says so" "cannot read T3's run record"
 
+echo "-- a stop nobody heard is not read"
+fresh
+STUB_LIST_FAIL=1 run merge "bad main"
+run status
+expect_rc "status is non-zero when nobody was told" 1
+said "status says nobody was told" "nobody was told: T3 could not be read"
+fresh
+run pr 7 "wrong head"
+run status
+expect_rc "status is non-zero after a stop without --tell" 1
+
+echo "-- a linked hold is not ours"
+fresh
+run pr 8 "wrong head"
+ln -s "$CP/off.pr-8" "$CP/off.pr-7"
+run off pr 7 "done"
+expect_rc "a symlink to our file is not lifted" 1
+check "the symlink stays" test -L "$CP/off.pr-7"
+
+echo "-- lifting a ticket beside a hand-placed hold"
+fresh
+mkdir -p "$CP"; : > "$CP/off.pr-7"
+run ticket DEMO-1 "scope wrong" --tell busy-one
+run off ticket DEMO-1
+run status
+refute "the lifted ticket's record is gone from status" grep -qF "stop of " "$T/out"
+
+echo "-- a home folder with a space"
+fresh
+export HOME="$T/home/with space"; mkdir -p "$HOME"; CP="$HOME/.himmel/state/cp"
+run merge "bad main"
+run status
+said "status reads the record under a spaced HOME" "read         idle-one (id-idle)"
+
 echo "-- usage"
 fresh
 run merge
