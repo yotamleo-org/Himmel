@@ -32,7 +32,7 @@ install_files() { grep -E "$INSTALL_FILES" | grep -Ev "$NOT_INSTALLED"; }
 
 fingerprint() {
     local rows files
-    rows="$(git -C "$1" ls-tree -r "$2")" || return 1
+    rows="$(git -C "$1" ls-tree -r --full-tree "$2")" || return 1
     files="$(printf '%s\n' "$rows" | cut -f 2 | install_files)"
     printf '%s\n' "$rows" | awk -F '\t' 'NR==FNR {want[$0]; next} $2 in want' <(printf '%s\n' "$files") - | git -C "$1" hash-object --stdin
 }

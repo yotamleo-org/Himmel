@@ -5,7 +5,6 @@
 set -uo pipefail
 
 TREE="$PWD"
-WORK="$HOME/try-install"
 TOOLS="$HOME/try-install-tools"
 OLD_VERSION=2.1.263
 CASES=(account-current account-old account-silent project-current project-old project-silent)
@@ -57,31 +56,43 @@ install() {
 
 ops_state() {
     local list
-    list="$(with_claude current claude plugin list 2>/dev/null)"
+    list="$(cd "$PROJECT" && with_claude current claude plugin list 2>/dev/null)"
     if grep -qF himmel-ops@himmel <<<"$list"; then echo there; else echo missing; fi
 }
 
-written_since() {
-    find "$CASE_HOME" "$HIMMEL" "$PROJECT" \( -type f -o -type l \) -cnewer "$1" \
-        ! -path "$CASE_HOME/.claude.json*" ! -path "$CASE_HOME/.claude/backups/*" ! -path "$CASE_HOME/.npm/*" ! -path "$CASE_HOME/.cache/*" | sed "s|$WORK/$NAME/||"
+# shellcheck disable=SC2329  # run through check()
+project_enables() {
+    jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$PROJECT/.claude/settings.json" >/dev/null 2>&1
 }
+
+case_files() {
+    find "$CASE_HOME" "$HIMMEL" "$PROJECT" \( -type f -o -type l \) "$@" \
+        ! -path "$CASE_HOME/.claude.json*" ! -path "$CASE_HOME/.claude/backups/*" ! -path "$CASE_HOME/.npm/*" ! -path "$CASE_HOME/.cache/*"
+}
+
+written_since() { case_files -cnewer "$1" | sed "s|$WORK/$NAME/||"; }
+
+deleted_since() { case_files | LC_ALL=C sort | LC_ALL=C comm -23 "$1" - | sed "s|$WORK/$NAME/|deleted: |"; }
 
 first_error() { grep -m 1 -E 'ERROR|error:' "$1"; }
 
 run_case() {
-    local rc ops written left dir="$WORK/$1" t log failed=()
+    local rc ops written gone left dir="$WORK/$1" t log failed=()
     NAME="$1" SCOPE="${1%-*}" BAD=0
     CASE_HOME="$dir/home" HIMMEL="$dir/himmel" PROJECT="$dir/project"
     { mkdir -p "$CASE_HOME" "$PROJECT" && cp -a "$TREE" "$HIMMEL" && shorten_plugin_list "$HIMMEL"; } || return 3
     printf '[user]\n\tname = try\n\temail = try@example.invalid\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n' >"$CASE_HOME/.gitconfig"
     export HOME="$CASE_HOME"
     { git -C "$PROJECT" init -q && echo hello >"$PROJECT/README.md" && git -C "$PROJECT" add -A && git -C "$PROJECT" commit -qm first; } || return 3
+    case_files | LC_ALL=C sort >"$dir/before" || return 3
     touch "$dir/start" && sleep 0.1
 
     t=$SECONDS
     install "${1#*-}" "$dir/run1.log"; rc=$?
     [ "$rc" -eq 0 ] || failed+=("$dir/run1.log")
-    written="$(written_since "$dir/start")"
+    if ! written="$(written_since "$dir/start")" || ! gone="$(deleted_since "$dir/before")"; then
+        echo "NO VERDICT $NAME: the files of the case could not be listed"; return 3
+    fi
     ops="$(ops_state)"
     echo "INFO $NAME: first run exit $rc after $((SECONDS - t)) s, $(printf '%s\n' "$written" | grep -c .) files written, himmel-ops $ops"
     if [ "$rc" -eq 0 ]; then
@@ -89,8 +100,8 @@ run_case() {
     elif [ "${1#*-}" = current ]; then
         check "the first run succeeds" "$(first_error "$dir/run1.log")" false
     else
-        left="$(printf '%s\n' "$written" | head -n 3 | tr '\n' ' ')and himmel-ops $ops"
-        check "a first run that stops has changed nothing" "$left" [ -z "$written" ]
+        left="$(printf '%s\n' "$written" "$gone" | grep . | head -n 3 | tr '\n' ' ')and himmel-ops $ops"
+        check "a first run that stops has changed nothing" "$left" [ -z "$written$gone" ]
     fi
 
     t=$SECONDS
@@ -100,11 +111,11 @@ run_case() {
     check "the second run succeeds" "$(first_error "$dir/run2.log")" [ "$rc" -eq 0 ]
     check "himmel-ops is there after the second run" "" [ "$(ops_state)" = there ]
     if [ "$SCOPE" = project ]; then
+        check "the project itself enables himmel-ops" "" project_enables
         left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
     for log in ${failed[@]+"${failed[@]}"}; do
-        [ "$BAD" = 1 ] || [ ! -r "$log" ] || continue
         grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$log"
         [ $? -eq 1 ] || { echo "NO VERDICT $NAME: the disk of the machine is full, the network failed, or a log is missing"; return 3; }
     done
@@ -112,12 +123,15 @@ run_case() {
 }
 
 [ $# -gt 0 ] || set -- "${CASES[@]}"
+named=" "
 for c in "$@"; do
     case " ${CASES[*]} " in *" $c "*) ;; *) echo "unknown case $c; cases: ${CASES[*]}" >&2; exit 2 ;; esac
+    case "$named" in *" $c "*) echo "case named twice: $c" >&2; exit 2 ;; esac
+    named="$named$c "
 done
 [ -f "$TREE/scripts/adopt.sh" ] || no_verdict "$TREE is no himmel tree"
 for t in git jq node npm python3; do command -v "$t" >/dev/null 2>&1 || no_verdict "$t is missing"; done
-{ rm -rf "$WORK" && mkdir -p "$WORK"; } || no_verdict "cannot write $WORK"
+WORK="$(mktemp -d "$HOME/try-install.XXXXXX")" || no_verdict "cannot make a folder in $HOME" # prim-ok: the logs stay on the machine after the run
 NODE_BIN="$(dirname "$(command -v node)")"
 prepare_claudes
 echo "The plugin list is shortened to himmel's own floor and one on-demand plugin; third-party marketplaces are not tried."

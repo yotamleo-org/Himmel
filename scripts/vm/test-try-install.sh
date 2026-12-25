@@ -27,7 +27,7 @@ while [ $# -gt 1 ]; do [ "$1" != --prefix ] || dir="$2"; shift; done
 mkdir -p "$dir/node_modules/.bin"
 cat >"$dir/node_modules/.bin/claude" <<CLAUDE
 #!/usr/bin/env bash
-case "\$1" in --version) echo "${1##*@} (Claude Code)" ;; plugin) cat "\$HOME/.claude/plugins" 2>/dev/null ;; esac
+case "\$1" in --version) echo "${1##*@} (Claude Code)" ;; plugin) cat "\$HOME/.claude/plugins" "\$PWD/.claude/plugins" 2>/dev/null ;; esac
 CLAUDE
 chmod +x "$dir/node_modules/.bin/claude"
 STUB
@@ -46,6 +46,9 @@ guest account-current account-old account-silent project-old <<'ADOPT'
 v="$(claude --version)"
 case "$v" in stable*) ;; *) echo "ERROR: Claude Code is too old or unreadable" >&2; exit 1 ;; esac
 mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
+case "$*" in *--target*)
+    t="${*: -2:1}"; mkdir -p "$t/.claude" && echo '{"enabledPlugins":{"himmel-ops@himmel":true}}' >"$t/.claude/settings.json" && git -C "$t" add -A && git -C "$t" commit -qm install --allow-empty ;;
+esac
 ADOPT
 row "guest: an installer that refuses before it changes anything is green" test "$rc" -eq 0
 row "guest: the old Claude Code was used for the first run" has "INFO account-old: first run exit 1"
@@ -97,6 +100,34 @@ ADOPT
 row "guest: a project whose git no longer answers is red" has "FAIL project-current: the second run leaves nothing uncommitted in the project: git status failed"
 guest account-older <<<''
 row "guest: an unknown case is a usage error" test "$rc" -eq 2
+guest account-old account-old <<<''
+row "guest: a case named twice is a usage error" test "$rc" -eq 2
+row "guest: it names the case given twice" has "case named twice: account-old"
+
+mkdir -p "$HOME/try-install" && echo mine >"$HOME/try-install/keep"
+guest account-current <<'ADOPT'
+mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
+ADOPT
+row "guest: a folder it did not make is left alone" test -f "$HOME/try-install/keep"
+guest account-old <<'ADOPT'
+case "$(claude --version)" in stable*) mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) echo "Could not resolve host: github.com"; exit 1 ;; esac
+ADOPT
+row "guest: a failed network is no verdict when the retry works" test "$rc" -eq 3
+guest account-old <<'ADOPT'
+case "$(claude --version)" in stable*) mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) rm docs/setup/settings-template.json; exit 1 ;; esac
+ADOPT
+row "guest: a first run that deletes a file is red" test "$rc" -eq 1
+row "guest: it names the deleted file" has "deleted: himmel/docs/setup/settings-template.json"
+guest project-current <<'ADOPT'
+t="${*: -2:1}"
+mkdir -p "$t/.claude" && echo himmel-ops@himmel >"$t/.claude/plugins" && echo '{"enabledPlugins":{"himmel-ops@himmel":true}}' >"$t/.claude/settings.json" && git -C "$t" add -A && git -C "$t" commit -qm install --allow-empty
+ADOPT
+row "guest: a project's own plugin is looked for in the project" test "$rc" -eq 0
+guest project-current <<'ADOPT'
+mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins"
+ADOPT
+row "guest: an account install does not pass as a project install" test "$rc" -eq 1
+row "guest: it says that the project does not enable himmel-ops" has "FAIL project-current: the project itself enables himmel-ops"
 
 cat >"$WORK/pool" <<'STUB'
 #!/usr/bin/env bash
@@ -140,6 +171,8 @@ rm private.txt
 commit install
 check_head
 row "check: a run on the uncommitted edits counts for the commit of them" has "TRIED, green"
+cd docs && check_head && cd ..
+row "check: the same answer from a subfolder" has "TRIED, green"
 echo t >scripts/machine-setup/test-install-plugins.sh; echo t >scripts/uninstall.sh; commit "test and uninstaller"
 check_head
 row "check: a later commit of files the recipe does not run keeps it" has "TRIED, green"
