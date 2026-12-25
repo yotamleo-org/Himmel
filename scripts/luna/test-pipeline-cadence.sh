@@ -482,6 +482,7 @@ assert_contains "synth runner stamps every fire" '[fired' "$synth_sh"
 # shellcheck disable=SC2016
 assert_contains "synth runner captures output to log" '>> "$log" 2>&1' "$synth_sh"
 assert_contains "health runner runs vault-lint" "obsidian-triage:vault-lint" "$health_sh"
+assert_not_contains "health runner prompt does not say daily for weekly job" "scheduled daily pipeline cadence" "$health_sh"
 assert_contains "health runner bounded run"           "< /dev/null"      "$health_sh"
 for what in harvest synth health; do
     body=$(eval "printf '%s' \"\$${what}_sh\"")
