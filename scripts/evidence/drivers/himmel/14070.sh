@@ -17,7 +17,7 @@ printf 'ERR no room on the disk\n[exit rc=1]\n' >"$w/jobs/job.log"
 
 armed="$(HOME="$w/u" GRAPHMAP_CRONTAB="$w/crontab" GRAPHMAP_BAT_DIR="$w/jobs" bash scripts/luna/graphmap-cadence.sh status 2>&1 | grep 'HIMMEL-GraphMap-Himmel' | head -1 | cut -c1-9)"
 echo "1. the switched-off job reads: ${armed:-nothing}"
-found="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$w/u" PATH=/usr/bin:/bin bash scripts/himmel-doctor.sh --only C63 --no-color 2>&1 | grep C63-claude-cli | cut -c1-4)"
+found="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$w/u" PATH=/usr/bin:/bin bash scripts/himmel-doctor.sh --only C63 --no-color 2>&1 | grep C63-claude-cli | head -1 | cut -c1-200)"
 echo "2. the doctor on claude in the login folder: ${found:-nothing}"
 cat >"$w/warn.js" <<'JS'
 const fs = require('fs'), Module = require('module'), path = require('path');
@@ -34,7 +34,7 @@ echo "3. the warning: ${warning:-none}"
 
 bad=""
 [ "$armed" = "not armed" ] || bad="$bad armed"
-case "$found" in "OK"*) ;; *) bad="$bad login-folder" ;; esac
+case "$found" in "OK"*"999.0.0"*) ;; *) bad="$bad login-folder" ;; esac
 case "$warning" in "harvest "*"ERR no room on the disk"*) ;; *) bad="$bad warning" ;; esac
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
