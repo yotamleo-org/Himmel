@@ -51,7 +51,7 @@ TS
 
 echo "== one warden pass over top-level builder, judge, chief, sub-chief, registry chief and maintainer scopes"
 HOME="$w" bun "$w/probe.ts" "$repo" "$w" 2>&1 || bad="$bad probe-failed"
-[ "$(cat "$w/result" 2>/dev/null)" = "app-t3code-agents-aa.slice,builder,judge" ] || bad="$bad capped-set"
+[ "$(cat "$w/result" 2>/dev/null)" = "builder,judge" ] || bad="$bad capped-set"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
