@@ -96,7 +96,7 @@ async function cli(...args: string[]) {
   const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   const argv = process.argv;
   process.argv = ['node', entry, ...args];
-  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => { called.resolve(); return undefined as never; });
   const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
@@ -122,6 +122,12 @@ describe('the command line', () => {
   it('keeps a -- that belongs to the wrapped command', async () => {
     const { run } = await cli('tag', '--', 'git', 'diff', '--', 'x');
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['git', 'diff', '--', 'x'] }));
+  });
+
+  it('takes a -- that is the value of an option', async () => {
+    const { run, exits } = await cli('tag', '--redact-regex', '--', '--', 'true');
+    expect(exits).not.toContain(2);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['true'] }));
   });
 
   it('refuses a stray argument before --', async () => {
