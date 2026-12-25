@@ -523,6 +523,10 @@ assert_eq 'skip: preview succeeds' 0 "$rc"
 assert_not_started 'skip: the preview starts no env migration' "$ENVLOG"
 assert_left_out env_migration
 
+run_update --check --skip plugins,plugin-refresh
+assert_contains 'skip: the plugins row says plugins are still installed and updated' 'plugins  *left out  *report left out with --skip; plugins are still installed and updated' "$out"
+assert_contains 'skip: the plugin-refresh row says installed plugins are still updated' 'plugin-refresh  *left out  *refresh left out with --skip; installed plugins are still updated' "$out"
+
 run_update --skip hermes,env_migration
 assert_eq 'skip: full update succeeds' 0 "$rc"
 assert_eq 'skip: hermes is byte-identical' "$hbefore" "$(hermes_tree)"

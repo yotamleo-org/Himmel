@@ -2301,12 +2301,15 @@ qmd_fork
 hermes
 luna_template
 EOF
-    local left
+    local left why
     for left in $UPD_SKIP; do
         case "$left" in
-            pull|marketplace|jira_cli|qmd_fork|hermes|luna_template) ;;
-            *) printf '    %-14s %-14s %s\n' "$left" "left out" "asked for with --skip" ;;
+            pull|marketplace|jira_cli|qmd_fork|hermes|luna_template) continue ;;
+            plugins) why="report left out with --skip; plugins are still installed and updated" ;;
+            plugin-refresh) why="refresh left out with --skip; installed plugins are still updated" ;;
+            *) why="asked for with --skip" ;;
         esac
+        printf '    %-14s %-14s %s\n' "$left" "left out" "$why"
     done
     if [ -n "$STATUS_graphify" ]; then
         printf '    %-14s %-14s %s\n' "graphify" "$STATUS_graphify" "$DETAIL_graphify"

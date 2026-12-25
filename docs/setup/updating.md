@@ -862,7 +862,9 @@ with the command that applies the rest now.
 preview, under the same names, for example `--skip hermes,env_migration`. The
 status table shows each one as `left out`. An unknown name ends with exit 2
 before anything runs. With `hermes` on the list, the installer drift step also
-leaves Hermes out and says so. Steps without a name (among them the plugin install and
+leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
+their report and refresh; plugins are still installed and updated, and each row
+says so. Steps without a name (among them the plugin install and
 update pass, the codex sync and the cron runner migration) always run.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
