@@ -299,6 +299,7 @@ scripts/codex/test-reap-mcp-fleet.sh	0
 scripts/codex/test-sanitize-plugin-hooks.sh	0
 scripts/codex/test-startup-health.sh	2
 scripts/config-ui/tests/test-configure-controls.sh	0
+scripts/config-ui/tests/test-status-page-flow.sh	3
 scripts/config-ui/tests/test-workers.sh	1
 scripts/chief/test-base-status.sh	21
 scripts/chief/test-sweep-cr-threads.sh	0
