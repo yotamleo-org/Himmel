@@ -106,16 +106,23 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper' };
   const usage = () => {
-    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--pin-out <file> --program-sha256 <64 hex> [--wrapper <file>]]\n');
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--pin-out <file> --program-sha256 <64 hex> [--wrapper <file>] [--program-line <system>_<machine>=<64 hex>]...]\n');
     process.exit(64);
   };
   const withChain = process.argv.includes('--with-chain');
   const argv = process.argv.slice(2).filter((a) => a !== '--with-chain');
+  const perComputer = [];
   for (let i = 0; i < argv.length; i += 2) {
-    if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) usage();
+    if (argv[i + 1] === undefined) usage();
+    if (argv[i] === '--program-line') {
+      perComputer.push(argv[i + 1].match(/^([a-z0-9]+_[a-z0-9_]+)=([0-9a-f]{64})$/) ?? usage());
+      continue;
+    }
+    if (!Object.hasOwn(keys, argv[i])) usage();
     args[keys[argv[i]]] = argv[i + 1];
   }
   if (Boolean(args.pin) !== Boolean(args.program) || (args.program && !/^[0-9a-f]{64}$/.test(args.program))) usage();
+  if (perComputer.length && (!args.pin || new Set(perComputer.map((m) => m[1])).size !== perComputer.length || !perComputer.some((m) => m[2] === args.program))) usage();
   args.wrapper ??= join(here, 'phase-entry.sh');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
@@ -131,6 +138,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
     const entries = Object.entries(out.indexes).filter(([, index]) => index.groups[0].event === 'PreToolUse').map(([name]) => name).sort()
       .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
-    writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\nPHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
+    const computers = perComputer.map((m) => `PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
+    writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\n${computers}PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
   }
 }

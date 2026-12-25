@@ -106,11 +106,16 @@ PIN="$ROOT/scripts/hooks/lib/phase-pin.sh"
 prog=$(printf '1%.0s' {1..64})
 printf 'exit 0\n' > "$TMP/wrapper.sh"
 sum() { node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
-pin() { gen "$TMP/pin" --with-chain --pin-out "$1" --program-sha256 "$2" --wrapper "$3"; }
+pin() {
+  local out=$1 program=$2 wrapper=$3
+  shift 3
+  gen "$TMP/pin" --with-chain --pin-out "$out" --program-sha256 "$program" --wrapper "$wrapper" "$@"
+}
 check_pin() {
-  local program_line_form_only
+  local program_line_form_only line more=()
   program_line_form_only=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
-  if pin "$TMP/pin.want" "$program_line_form_only" "$2" >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
+  while IFS= read -r line; do more+=(--program-line "${line#PHASE_PIN_PROGRAM_}"); done < <(grep '^PHASE_PIN_PROGRAM_' "$1")
+  if pin "$TMP/pin.want" "$program_line_form_only" "$2" ${more[@]+"${more[@]}"} >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
   echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
   return 1
 }
@@ -130,10 +135,12 @@ wraps_before_call() {
   [ "$n" != 0 ]
 }
 pin_form() {
-  local h='[0-9a-f]{64}'
-  sed -n 1p "$1" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
-    sed -n 2p "$1" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
-    ! sed 1,2d "$1" | grep -qvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$"
+  local h='[0-9a-f]{64}' rest
+  rest=$(awk -v per="^PHASE_PIN_PROGRAM_[a-z0-9]+_[a-z0-9_]+=[0-9a-f]+$" \
+    'NR > 1 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 1 { past = 1 } { print }' "$1")
+  sed -n 1p <<<"$rest" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
+    sed -n 2p <<<"$rest" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
+    ! sed 1,2d <<<"$rest" | grep -qvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$"
 }
 pin_row() {
   if wraps_before_call "$2"; then check_pin "$1" "$HERE/phase-entry.sh"; return; fi
