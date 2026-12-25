@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Luna vault upgrade removes an unmodified retired Windows .ps1 script whose checksum matches a shipped template version, keeps and names a modified one, and docs/luna/end-session-wiki.md marks the vault MCP search as optional.
 # not-shown: a live user vault upgrade, all 44 historical revisions at once (exercised via two shipped blobs from git history), and bash 3.2
-# mutate: templates/luna-second-brain/scripts/upgrade.sh:1058
+# mutate: templates/luna-second-brain/scripts/upgrade.sh::[ "$execute" = 1 ] && { remove_retired_file "$rel" "$dst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
 set -u
 
 upgrade="$PWD/templates/luna-second-brain/scripts/upgrade.sh"
