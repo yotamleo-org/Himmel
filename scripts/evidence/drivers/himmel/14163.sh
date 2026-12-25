@@ -3,7 +3,7 @@
 # verify: fix
 # tools: bun
 # mutate: scripts/jira/src/release/ledger.ts::if (holder) return hasEnded(holder);
-# not-shown: the real log of a release, the command line of the fork repair, and the built copy of the tool (https://github.com/yotamleo-org/Himmel/tree/main/scripts/jira/src/release), each with rows in its own test file or none.
+# not-shown: the real log of a release, the check that the operator runs the repair (a made-up process list stands in), the command line of the fork repair, and the built copy of the tool (https://github.com/yotamleo-org/Himmel/tree/main/scripts/jira/src/release), each with rows in its own test file or none.
 set -u
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
@@ -41,7 +41,7 @@ console.log(`${seen.size} different numbers`);
 process.exit(chain.bad.length || seen.size !== 3 ? 1 : 0);
 EOF
 cat >"$w/fork.ts" <<'EOF'
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 const { chainLine, loadKey, readChain } = await import(process.env.LEDGER);
 const { repairFork } = await import(process.env.LEDGER.replace("ledger.ts", "fork-repair.ts"));
 const dir = process.env.DIR;
@@ -50,7 +50,21 @@ const key = loadKey(`${dir}/k.key`);
 const last = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1));
 appendFileSync(log, `${chainLine(last.prev, key, { req: "Q-9", from: "fork" })}\n`);
 console.log(readChain(log, key).bad.length ? "a forked row breaks the chain" : "the fork is not seen");
-repairFork({ dir, keyPath: `${dir}/k.key`, env: {}, now: () => new Date() }, { log: "requests", apply: true });
+const proc = `${dir}/proc`;
+const uid = process.getuid?.() ?? 0;
+for (const [pid, ppid, u] of [[300, 200, uid], [200, 100, uid], [100, 1, uid], [1, 0, 0]]) {
+  mkdirSync(`${proc}/${pid}`, { recursive: true });
+  writeFileSync(`${proc}/${pid}/status`, `Name:\tx\nPid:\t${pid}\nPPid:\t${ppid}\nUid:\t${u}\t${u}\t${u}\t${u}\nNSpid:\t${pid}\n`);
+  if (pid !== 1) writeFileSync(`${proc}/${pid}/environ`, "PATH=/usr/bin\0");
+  writeFileSync(`${proc}/${pid}/cmdline`, "bash\0-l\0");
+}
+mkdirSync(`${proc}/300/ns`);
+symlinkSync("pid:[4026531836]", `${proc}/300/ns/pid`);
+symlinkSync("user:[4026531837]", `${proc}/300/ns/user`);
+symlinkSync("300", `${proc}/self`);
+writeFileSync(`${proc}/host-ns`, "pid:[4026531836] user:[4026531837]\n");
+const ctx = { dir, keyPath: `${dir}/k.key`, env: {}, now: () => new Date(), procRoot: proc, hostNsPath: `${proc}/host-ns` };
+repairFork(ctx, { log: "requests", apply: true });
 const { bad, rows } = readChain(log, key);
 console.log(`after the repair: ${rows.length} rows, ${bad.length} faults`);
 process.exit(bad.length || rows.length !== 3 ? 1 : 0);
