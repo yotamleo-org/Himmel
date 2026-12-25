@@ -611,6 +611,18 @@ disk_entry() {
     disk_reap "$1" "unused $idle_min min"
 }
 disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
+shim_dead() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(ls -A "$1" 2>/dev/null)" = codex ] && [ -L "$1/codex" ] && [ ! -e "$1/codex" ]; }
+made_by_mktemp() {
+    local LC_ALL=C r="${1##*[.-]}"
+    [ "${#r}" -eq 6 ] || return 1
+    case "$r" in *[!A-Za-z0-9]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
+    case "$r" in *[a-z0-9]*) return 0 ;; esac
+    return 1
+}
+DISK_FAMS=()
+set -f
+for fam in $FAMILIES; do DISK_FAMS+=(-o -name "$fam"); done
+set +f
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     while IFS= read -r -d '' e; do
@@ -637,12 +649,19 @@ disk_sweep() {
                     if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
                 done
                 ;;
-            run.*|quiet-run-*) disk_entry "$e" ;;
-            *) disk_family_entry "$e" ;;
+            run.*|quiet-run-*.log) disk_entry "$e" ;;
+            codex-shim-*)
+                case "${e##*/codex-shim-}" in ''|*[!0-9]*) continue ;; esac
+                if shim_dead "$e"; then disk_family_entry "$e"
+                else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
+                ;;
+            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
+            *) made_by_mktemp "$e" && disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
+             -o -type d \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do

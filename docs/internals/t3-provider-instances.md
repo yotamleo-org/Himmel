@@ -88,6 +88,9 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   a file in it open or names it in its command line, and while the entry holds a registered worktree.
 - There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
   open PR has that number, or when that cannot be read.
+- Directly in `<temp root>` it also removes a test folder (a name of the fixture families, ending in six letters and digits
+  as `mktemp` ends it, with a capital among them) after a day without a change, and a numbered `codex-shim-<number>`
+  folder after two hours when all it holds is a `codex` link that leads nowhere. Files with such names stay.
 
 ## Worker mark
 
