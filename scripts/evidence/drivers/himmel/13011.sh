@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, and finds the same helper files for every shell script as today's runner.
+# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, and its registry schema refuses a guard of an unknown tier.
 # verify: feature
-# mutate: core/internal/integrity/testdata/closure.cjs::sourcedClosure(file, root)
+# mutate: core/internal/dispatch/schema/registry.json::"tier":{"enum":["hard","workflow"]},
 # billed-exempt: local Go tests with the standard library only
 # not-shown: the dispatcher, telemetry and other platforms, which run in Core CI. Requires Go from core/go.mod, Node and Git. (https://github.com/yotamleo-org/Himmel)
 set -u
@@ -30,5 +30,14 @@ for name in TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLib
     case "$out" in *"--- PASS: $name "*) ;; *) fail "no pass line for $name" ;; esac
 done
 case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+
+(cd "$sandbox/core/internal/dispatch" && node -e '
+const item = require("./schema/registry.json").properties.guards.items;
+const valid = (g) => item.required.every((k) => k in g) &&
+  Object.entries(item.properties).every(([k, p]) => !(k in g) || !p.enum || p.enum.includes(g[k]));
+const guard = { id: "a", tier: "hard", defaultMode: "enforce", allowedModes: ["enforce"] };
+if (!valid(guard)) throw new Error("a complete guard is refused");
+if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
+') || fail "the registry schema does not hold the guard tiers"
 
 echo "EVIDENCE-CLAIM holds"
