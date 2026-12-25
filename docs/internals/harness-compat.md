@@ -76,7 +76,7 @@ for them records what the harness does, not a tier.
    every harness** — the safety net.
 
 **Prioritization (operator, 2026-06-21).** **Codex is primary** (operator has
-Codex-primary users; free OAuth usage via hermes). **Cursor** is a reasonable
+Codex-primary users; free OAuth usage via hermes). **Grok Build** is a reasonable
 second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
