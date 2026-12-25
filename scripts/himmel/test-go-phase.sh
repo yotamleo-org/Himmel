@@ -193,6 +193,10 @@ line=$(GEN="$HERE/go-phase.mjs" QUOTED="$quoted" node --input-type=module -e 'co
 got=$(bash -c 'eval "set -- ${1#*phase-entry.sh\" }"; eval "$4"' _ "$line")
 if [ "$got" = "a b" ]; then ok "a wrapped command with a quote runs as before"; else bad "a wrapped command with a quote runs as before: '$got'"; fi
 
+# shellcheck disable=SC2016
+added=$(GEN="$HERE/go-phase.mjs" node --input-type=module -e 'const { wrap } = await import(process.env.GEN); const { readFileSync } = await import("node:fs"); const lines = readFileSync(process.argv[1], "utf8").trim().split("\n"); process.stdout.write(String(Math.max(...lines.map((l) => wrap(...l.split(" "), 30, "").length))))' "$LIVE_LIST")
+if [ "${added:-999}" -le 134 ]; then ok "a live entry's line is at most 134 characters longer than today's"; else bad "a live entry's line is ${added:-?} characters longer than today's, more than 134: a way out near the cut of a very long message gets lost"; fi
+
 mkdir -p "$TMP/proj/scripts/himmel"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' 'case :$SHELLOPTS: in *:posix:*) exit 9 ;; esac' 'read -r x < <(echo bash)' 'echo "$x"' > "$TMP/proj/scripts/himmel/phase-entry.sh"
