@@ -466,16 +466,19 @@ class VM:
 
     @staticmethod
     def _read_all(out, err, timeout):
-        chunks = []
-        try:
-            while chunk := out.channel.recv(65536):
-                chunks.append(chunk)
-            chunks.append(err.read())
-        except socket.timeout as e:
-            while err.channel.recv_stderr_ready():
-                chunks.append(err.channel.recv_stderr(65536))
-            raise GuestSilent(timeout, b"".join(chunks).decode(errors="replace")) from e
-        return b"".join(chunks).decode(errors="replace")
+        text, warnings = [], []
+        while True:
+            try:
+                while chunk := out.channel.recv(65536):
+                    text.append(chunk)
+                warnings.append(err.read())
+                break
+            except socket.timeout as e:
+                if not err.channel.recv_stderr_ready():
+                    raise GuestSilent(timeout, b"".join(text + warnings).decode(errors="replace")) from e
+                while err.channel.recv_stderr_ready():
+                    warnings.append(err.channel.recv_stderr(65536))
+        return b"".join(text + warnings).decode(errors="replace")
 
     def guest_usage_percent(self):
         """The guest account's usage percentage, or "unknown".

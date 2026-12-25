@@ -2807,14 +2807,15 @@ class TestGuestExec(unittest.TestCase):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
 
-    def test_cli_exec_cut_off_after_silence_keeps_the_output_and_says_so(self):
+    def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
         class _Silent:
             def __init__(self):
-                self.sent, self.warned = [b"suite 1 ok\n", b"suite 2 ok\n"], [b"a warning\n"]
+                self.sent, self.warned = [b"suite 1 ok\n", None, b"suite 2 ok\n"], [b"a warning\n"]
             def recv(self, size):
-                if self.sent:
-                    return self.sent.pop(0)
-                raise socket.timeout()
+                chunk = self.sent.pop(0) if self.sent else None
+                if chunk is None:
+                    raise socket.timeout()
+                return chunk
             def recv_stderr_ready(self):
                 return bool(self.warned)
             def recv_stderr(self, size):

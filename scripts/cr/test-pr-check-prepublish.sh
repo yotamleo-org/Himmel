@@ -778,6 +778,7 @@ grep -Fxq 'step evidence 0' "$cert"
 mkdir -p "$HIMMEL_REPO/scripts/vm"
 printf '%s\n' 'echo "recipe $*" >> "$LOG"' 'echo "NOT TRIED: no real install"' > "$HIMMEL_REPO/scripts/vm/try-install.sh"
 : > "$LOG"
+rm -f "$cert"
 check 0
 has 'NOTE install-recipe: NOT TRIED: no real install'
 grep -Fxq "recipe --check $(git merge-base origin/main HEAD) $(git rev-parse HEAD)" "$LOG" || fail "the install recipe was asked about the wrong commits: $(cat "$LOG")"

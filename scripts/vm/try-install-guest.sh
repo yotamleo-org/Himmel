@@ -62,7 +62,7 @@ ops_state() {
 }
 
 written_since() {
-    find "$CASE_HOME" "$HIMMEL" "$PROJECT" -type f -newer "$1" \
+    find "$CASE_HOME" "$HIMMEL" "$PROJECT" \( -type f -o -type l \) -cnewer "$1" \
         ! -path "$CASE_HOME/.claude.json*" ! -path "$CASE_HOME/.claude/backups/*" ! -path "$CASE_HOME/.npm/*" ! -path "$CASE_HOME/.cache/*" | sed "s|$WORK/$NAME/||"
 }
 
@@ -98,10 +98,12 @@ run_case() {
     check "the second run succeeds" "$(first_error "$dir/run2.log")" [ "$rc" -eq 0 ]
     check "himmel-ops is there after the second run" "" [ "$(ops_state)" = there ]
     if [ "$SCOPE" = project ]; then
-        left="$(git -C "$PROJECT" status --porcelain)"
+        left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
-    if grep -qE 'ENOSPC|No space left' "$dir"/run*.log; then echo "NO VERDICT $NAME: the disk of the machine is full"; return 3; fi
+    if [ "$BAD" = 1 ] && grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$dir"/run*.log; then
+        echo "NO VERDICT $NAME: the disk of the machine is full, or the network failed"; return 3
+    fi
     return "$BAD"
 }
 
