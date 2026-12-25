@@ -41,5 +41,14 @@ cp "$SUITE" "$R/shipped.sh"
 out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then ok "the shipped suite has no active rows and passes"; else bad "shipped suite rc=$rc ($out)"; fi
 
-echo "message-channels self-test: $PASS passed, $FAIL failed"
+(cd "$R" && bash scripts/t3/test-message-channels.sh --list M99 >/dev/null 2>&1); rc=$?
+if [ "$rc" = 2 ]; then ok "--list of an unknown row exits 2"; else bad "unknown row rc=$rc"; fi
+
+sed -e "s/^row M1 .*/row M1 '('/" -e 's/^ACTIVE_ROWS=""$/ACTIVE_ROWS="M1"/' "$SUITE" > "$R/broken.sh"
+for mode in "" --count --list; do
+    out="$(cd "$R" && bash broken.sh ${mode:+"$mode"} 2>/dev/null)"; rc=$?
+    if [ "$rc" = 2 ]; then ok "a failed search is no zero count (${mode:-check})"; else bad "failed search ${mode:-check} rc=$rc ($out)"; fi
+done
+
+echo "message-channels self-test:$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
