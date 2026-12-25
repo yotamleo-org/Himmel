@@ -2,7 +2,7 @@
 # evidence: The failure review counts a worker per session, so failure rows from sessions that carry no worker label are counted.
 # verify: fix
 # not-shown: the live Jira REST API (https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/), a stub with no tickets stands in; the closable list, the go file and the guard rules, which the suites cover
-# mutate: scripts/eval/worker-digest/failure_router.py::return sorted({r["session"] for r in rows})
+# mutate: scripts/eval/worker-digest/failure_router.py::counted = [r for r in rows if keep(r, when)::+2
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
