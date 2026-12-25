@@ -18,7 +18,7 @@ test("13420: a path is hidden whole when a folder or file name in it has a space
   each([
     ["Read /home/me/My Docs/a.pdf now", "Read (file) now"],
     ["Read ~/My Docs/Tax 2025/a b/c.pdf, then /api/status", "Read (file), then /api/status"],
-    ["Read /Users/me/My Old Docs/plan.md and /tmp/x y/z.txt", "Read (file) and (file)"],
+    ["Read /Users/me/My Old Docs/plan.md and /opt/x y/z.txt", "Read (file) and (file)"],
     ["Read /Volumes/Anna's SSD/Finance/payroll.pdf", "Read (file)"],
     ["Read /home/me/Zoé's files/a.pdf", "Read (file)"],
     ["Read /Volumes/Backup (2)/Finance/payroll.pdf", "Read (file)"],

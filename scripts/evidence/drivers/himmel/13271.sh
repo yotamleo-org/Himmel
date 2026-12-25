@@ -35,7 +35,7 @@ const blocked = { getItem: () => null, setItem: () => { throw new Error("storage
 const panel = bellPanel({ asks: [ask], notReady: [], notes: [], owed: { state: "ok" } }, blocked, () => {});
 panel.find("button").onclick();
 console.log(`unsaved said: ${panel.textContent.includes("could not save") ? "yes" : "no"}`);
-console.log(noPaths("Read /tmp/My Docs/a.pdf now"));
+console.log(noPaths("Read /opt/My Docs/a.pdf now"));
 process.exit(0);
 EOF
 seen="$(bun "$w/check.mjs" "$repo")" || fail "the panel or the reader did not load"
