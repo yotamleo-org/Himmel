@@ -48,7 +48,7 @@ const ago = (ms: number) => {
 const mins = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
 const since = (at: number | null, now: number) => (at === null ? "?" : mins(Math.max(0, Math.floor((now - at) / 60000))));
 
-export type FleetState = { fleet: Fleet | null; error: string | null; checkedAt?: number };
+export type FleetState = { fleet: Fleet | null; error: string | null; asOf?: number };
 
 export function useFleet(token: string | null): FleetState {
   const [st, setSt] = useState<FleetState>({ fleet: null, error: null });
@@ -56,8 +56,8 @@ export function useFleet(token: string | null): FleetState {
     if (!token) return;
     return startPoll<Fleet>({
       url: FLEET_URL, token,
-      onData: (f) => setSt({ fleet: f, error: null, checkedAt: Date.now() }),
-      onFresh: () => setSt((v) => ({ ...v, error: null, checkedAt: Date.now() })),
+      onData: (f, asOf) => setSt({ fleet: f, error: null, asOf }),
+      onFresh: (asOf) => setSt((v) => ({ ...v, error: null, asOf })),
       onError: (error) => setSt((v) => ({ ...v, error })),
       describe: (status) => status === 401 ? "the token was refused" : `the server answered ${status}`,
     });
@@ -100,8 +100,8 @@ function Section({ id, title, count, initial, force = false, className, children
 }
 
 export function FleetPage({ token, state, console: selected = null }: { token: string; state: FleetState; console?: string | null }) {
-  const { fleet, error, checkedAt } = state;
-  const readAt = checkedAt ?? fleet?.generatedAt ?? 0;
+  const { fleet, error, asOf } = state;
+  const readAt = asOf ?? fleet?.generatedAt ?? 0;
   const [now, setNow] = useState(Date.now());
   const [filters] = useFilters();
 
@@ -142,9 +142,9 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   return (
     <BoardContext.Provider value={ctx}>
       <header className="top">
-        {selected && <a className="fleet-back" href={`#t=${encodeURIComponent(token)}`}>← Back to Chief board</a>}
+        {selected && <a className="fleet-back" href={`#t=${encodeURIComponent(token)}`}>← Back to Fleet</a>}
         <span className="brand">himmel</span>
-        <span className="run">{selected ?? "Chief board"}</span>
+        <span className="run">{selected ?? "Fleet"}</span>
         <span className={`state ${error ? "error" : fleet ? "running" : "idle"}`} role="status">{error ? "stopped" : fleet ? "live" : "connecting"}</span>
         {fleet && !unavailable && <span className={`meta${error ? " stale" : ""}`}>
           <Jump to="running">{`${counts.running} running`}</Jump>
@@ -157,7 +157,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           {` · updated ${ago(now - readAt)}`}
         </span>}
       </header>
-      <main className="fleet" aria-label="Chief board">
+      <main className="fleet" aria-label="Fleet">
         {error && (fleet
           ? <p className="run-error fleet-stale" role="alert">The fleet view stopped: {error}. Showing the snapshot from {ago(now - readAt)}.</p>
           : <p className="run-error" role="alert">The fleet view stopped: {error}.</p>)}

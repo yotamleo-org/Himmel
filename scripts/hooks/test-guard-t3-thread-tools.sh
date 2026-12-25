@@ -92,6 +92,7 @@ write_t3_settings() {
   "noDriver":{"enabled":true},
   "fakeInst":{"driver":"fake","enabled":true},
   "claudeBypass":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"AGENTS_MD_OK","value":"1"}],"config":{}},
+  "claudeAgent_worker-gcp":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"GCLOUD","value":"/opt/gcloud"},{"name":"GCP_WORKER_PROJECT","value":"demo-proj-123"}],"config":{}},
   "skipArgs":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/y.json --dangerously-skip-permissions"}},
   "skipCr":{"driver":"codex","enabled":true,"config":{"env":{"SKIP_CR":"1"}}},
   "lowerBypass":{"driver":"codex","enabled":true,"config":{"environment":[{"name":"guard_bypass_x","value":"1"}]}},
@@ -278,6 +279,8 @@ run "launch with a built-in instance: allowed" 0 - "$LAUNCH_OK"
 run "launch with no instance key: allowed" 0 - "$LAUNCH_PLAIN"
 run "create_threads with one good and one bad providerInstanceId: refused" 2 '"claudeBypass"' "$CREATE_MIXED"
 run "delegate_task with a bad providerInstanceId: refused" 2 '"claudeBypass"' "$DELEGATE_BAD"
+run "delegate_task onto worker-gcp (GCLOUD and GCP_WORKER_PROJECT, no *_OK flag): allowed" 0 - \
+    '{"tool_name":"'$T'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"claudeAgent_worker-gcp"}}}'
 run "t3_thread_configure with a bad instance: refused" 2 '"claudeBypass"' "$CONFIGURE_BAD"
 run "an instance key in another spelling or depth: refused" 2 '"claudeBypass"' \
     '{"tool_name":"'$T'future_tool","tool_input":{"a":[{"b":{"provider_instance_id":"claudeBypass"}}]}}'

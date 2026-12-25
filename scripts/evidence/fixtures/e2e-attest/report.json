@@ -1,0 +1,501 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/repo/scripts/config-ui/tests/e2e/node_modules/.bin/playwright",
+      "test",
+      "--reporter=json",
+      "--retries=1"
+    ],
+    "configFile": "/repo/scripts/config-ui/tests/e2e/playwright.config.ts",
+    "rootDir": "/repo/scripts/config-ui/tests/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/repo/scripts/config-ui/tests/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "a",
+        "name": "a",
+        "testDir": "/repo/scripts/config-ui/tests/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "*.e2e.ts"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/repo/scripts/config-ui/tests/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "b",
+        "name": "b",
+        "testDir": "/repo/scripts/config-ui/tests/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "dup.e2e.ts"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/repo/scripts/config-ui/tests/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "a",
+        "testDir": "/repo/scripts/config-ui/tests/e2e",
+        "snapshotDir": "/repo/scripts/config-ui/tests/e2e",
+        "testIgnore": [],
+        "testMatch": "*.e2e.ts",
+        "timeout": 30000,
+        "use": {},
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "a"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/repo/scripts/config-ui/tests/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "b",
+        "testDir": "/repo/scripts/config-ui/tests/e2e",
+        "snapshotDir": "/repo/scripts/config-ui/tests/e2e",
+        "testIgnore": [],
+        "testMatch": "dup.e2e.ts",
+        "timeout": 30000,
+        "use": {},
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "b"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "basic.e2e.ts",
+      "file": "basic.e2e.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "passes",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "a",
+              "projectName": "a",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:30.806Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a7060a74f436b3850b62-82fb84f1160025f628ba",
+          "file": "basic.e2e.ts",
+          "line": 3,
+          "column": 1
+        },
+        {
+          "title": "is skipped",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "location": {
+                    "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                    "line": 4,
+                    "column": 33
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "a",
+              "projectName": "a",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:30.840Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "location": {
+                        "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                        "line": 4,
+                        "column": 33
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "a7060a74f436b3850b62-39e8e176959e3dd274c7",
+          "file": "basic.e2e.ts",
+          "line": 4,
+          "column": 1
+        },
+        {
+          "title": "fails as expected",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "fail",
+                  "location": {
+                    "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                    "line": 5,
+                    "column": 40
+                  }
+                }
+              ],
+              "expectedStatus": "failed",
+              "projectId": "a",
+              "projectName": "a",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n    at /repo/scripts/config-ui/tests/e2e/basic.e2e.ts:5:58",
+                    "location": {
+                      "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                      "column": 58,
+                      "line": 5
+                    },
+                    "snippet": "  3 | test(\"passes\", () => {});\n  4 | test(\"is skipped\", () => { test.skip(); });\n> 5 | test(\"fails as expected\", () => { test.fail(); expect(1).toBe(2); });\n    |                                                          ^\n  6 | test.describe(\"outer\", () => {\n  7 |   test.describe(\"inner\", () => {\n  8 |     test(\"nested passes\", () => {});"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                        "column": 58,
+                        "line": 5
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m2\u001b[39m\nReceived: \u001b[31m1\u001b[39m\n\n  3 | test(\"passes\", () => {});\n  4 | test(\"is skipped\", () => { test.skip(); });\n> 5 | test(\"fails as expected\", () => { test.fail(); expect(1).toBe(2); });\n    |                                                          ^\n  6 | test.describe(\"outer\", () => {\n  7 |   test.describe(\"inner\", () => {\n  8 |     test(\"nested passes\", () => {});\n    at /repo/scripts/config-ui/tests/e2e/basic.e2e.ts:5:58"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:30.857Z",
+                  "annotations": [
+                    {
+                      "type": "fail",
+                      "location": {
+                        "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                        "line": 5,
+                        "column": 40
+                      }
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/repo/scripts/config-ui/tests/e2e/test-results/basic.e2e.ts-fails-as-expected-a/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                    "column": 58,
+                    "line": 5
+                  }
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a7060a74f436b3850b62-209dc9d15be3ffb4d3c3",
+          "file": "basic.e2e.ts",
+          "line": 5,
+          "column": 1
+        },
+        {
+          "title": "fails then passes",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "a",
+              "projectName": "a",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 2,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\n    at /repo/scripts/config-ui/tests/e2e/basic.e2e.ts:11:62",
+                    "location": {
+                      "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                      "column": 62,
+                      "line": 11
+                    },
+                    "snippet": "   9 |   });\n  10 | });\n> 11 | test(\"fails then passes\", ({}, info) => { expect(info.retry).toBe(1); });\n     |                                                              ^\n  12 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                        "column": 62,
+                        "line": 11
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\n\n   9 |   });\n  10 | });\n> 11 | test(\"fails then passes\", ({}, info) => { expect(info.retry).toBe(1); });\n     |                                                              ^\n  12 |\n    at /repo/scripts/config-ui/tests/e2e/basic.e2e.ts:11:62"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:30.891Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/repo/scripts/config-ui/tests/e2e/test-results/basic.e2e.ts-fails-then-passes-a/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/repo/scripts/config-ui/tests/e2e/basic.e2e.ts",
+                    "column": 62,
+                    "line": 11
+                  }
+                },
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 1,
+                  "startTime": "2026-12-20T02:14:31.230Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "flaky"
+            }
+          ],
+          "id": "a7060a74f436b3850b62-6c9e11717516d94900d4",
+          "file": "basic.e2e.ts",
+          "line": 11,
+          "column": 1
+        }
+      ],
+      "suites": [
+        {
+          "title": "outer",
+          "file": "basic.e2e.ts",
+          "line": 6,
+          "column": 6,
+          "specs": [],
+          "suites": [
+            {
+              "title": "inner",
+              "file": "basic.e2e.ts",
+              "line": 7,
+              "column": 8,
+              "specs": [
+                {
+                  "title": "nested passes",
+                  "ok": true,
+                  "tags": [],
+                  "tests": [
+                    {
+                      "timeout": 30000,
+                      "annotations": [],
+                      "expectedStatus": "passed",
+                      "projectId": "a",
+                      "projectName": "a",
+                      "results": [
+                        {
+                          "workerIndex": 0,
+                          "parallelIndex": 0,
+                          "status": "passed",
+                          "duration": 1,
+                          "errors": [],
+                          "stdout": [],
+                          "stderr": [],
+                          "retry": 0,
+                          "startTime": "2026-12-20T02:14:30.880Z",
+                          "annotations": [],
+                          "attachments": []
+                        }
+                      ],
+                      "status": "expected"
+                    }
+                  ],
+                  "id": "a7060a74f436b3850b62-39f39af010f28c94d0eb",
+                  "file": "basic.e2e.ts",
+                  "line": 8,
+                  "column": 5
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "dup.e2e.ts",
+      "file": "dup.e2e.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "runs twice",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "a",
+              "projectName": "a",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:31.260Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "b",
+              "projectName": "b",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T02:14:31.550Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "68bbc7551acf707c9a11-0b1d817a8229aea17ad6",
+          "file": "dup.e2e.ts",
+          "line": 3,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-20T02:14:30.406Z",
+    "duration": 1184.446,
+    "expected": 5,
+    "skipped": 1,
+    "unexpected": 0,
+    "flaky": 1
+  }
+}

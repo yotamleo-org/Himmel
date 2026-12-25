@@ -3,7 +3,7 @@
 # cadence.
 #
 # The luna vault's runbooks table gives only loose guidance
-# (/synthesize-clips = "after a clip batch", /obsidian-health = "after
+# (/synthesize-clips = "after a clip batch", vault-lint = "after
 # big ingests") — but nothing was scheduled; every run was operator-
 # remembered. The pipeline is idempotent at every stage by design
 # (markers: harvested_at, processed, synthesis dedup window, _done/
@@ -13,12 +13,12 @@
 #
 #   HIMMEL-Pipeline-FetchHealth daily  (default 03:30, after the harvest, no LLM)
 #       python fetch-health.py
-#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: claude-sonnet-5-5)
-#       claude --model claude-sonnet-5-5 "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: claude-sonnet-5-5)
-#       claude --model claude-sonnet-5-5 "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      daily   (default 04:00, model: haiku)
-#       claude --model haiku "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
+#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
+#       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
+#   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
+#       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
+#   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
+#       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
 #
 # Three more steps make no model call and run inside those runners, each bounded
 # by a per-run limit and each printing exactly one `[nightly-...]` line to the log:
@@ -42,11 +42,10 @@
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
-# health DAILY at 04:00 (the weekly cadence meant vault
-# drift was only visible once a week, and the haiku pin makes nightly
-# affordable); machine assumed awake. Every worker
-# launches with an explicit --model pin (harvest/synth=claude-sonnet-5-5,
-# health=haiku) so the cadence never inherits the operator's saved
+# health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
+# week; --health-day daily runs it every night); machine assumed awake. Every worker
+# launches with an explicit --model from route.mjs (draft for harvest/synth,
+# extract for health) so the cadence never inherits the operator's saved
 # default (the scarcest tier) — the cheap pins are what make the higher
 # frequencies affordable. All overridable via flags.
 #
@@ -143,9 +142,9 @@ FEED_CAP="2"
 PROMOTE_LIMIT="5"
 ACTIONS_LIMIT="5"
 HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
-HARVEST_MODEL="claude-sonnet-5-5"
-SYNTH_MODEL="claude-sonnet-5-5"
-HEALTH_MODEL="haiku"
+HARVEST_MODEL="@route"
+SYNTH_MODEL="@route"
+HEALTH_MODEL="@route"
 
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
@@ -173,7 +172,7 @@ Arm the OS scheduler with the recurring clip-pipeline cadence:
 daily no-LLM source fetch-health probes,
 daily /harvest-clips (+ /triage-clips and
 /ig-media-enrich chained after in the same session), daily
-/synthesize-clips (+ /archive-clips chained after) and daily
+/synthesize-clips (+ /archive-clips chained after) and weekly
 vault-lint (obsidian-triage:vault-lint), run against the
 luna vault as interactive bounded claude sessions. Each worker launches
 with an explicit cheap --model pin so the cadence never
@@ -199,9 +198,9 @@ Flags (arm only, except --dry-run):
                          demoted from daily by the 2026-08-23 cadence
                          audit; the finding count barely moves week to
                          week and nobody reads a nightly report)
-  --harvest-model <m>    claude --model for the harvest worker (default claude-sonnet-5-5)
-  --synth-model <m>      claude --model for the synthesize worker (default claude-sonnet-5-5)
-  --health-model <m>     claude --model for the health worker (default haiku)
+  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind draft)
+  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind draft)
+  --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
   --promote-limit <N>    Subject pages created or extended per night after the
@@ -439,6 +438,16 @@ validate_model_name() {
     esac
 }
 
+route_model() {
+    local out model
+    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes)" \
+        || ! model="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)"; then
+        echo "ERR pipeline-cadence: route.mjs gave no model for kind $1; nothing armed" >&2
+        return 1
+    fi
+    printf '%s\n' "$model"
+}
+
 validate_arm_inputs() {
     if ! [[ "$FETCH_HEALTH_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR pipeline-cadence: --fetch-health-time must be HH:MM (24h), got: $FETCH_HEALTH_TIME" >&2
@@ -479,6 +488,9 @@ validate_arm_inputs() {
         echo "ERR pipeline-cadence: --health-time must be HH:MM (24h), got: $HEALTH_TIME" >&2
         exit 1
     fi
+    [ "$HARVEST_MODEL" != "@route" ] || HARVEST_MODEL="$(route_model draft)" || exit 1
+    [ "$SYNTH_MODEL" != "@route" ] || SYNTH_MODEL="$(route_model draft)" || exit 1
+    [ "$HEALTH_MODEL" != "@route" ] || HEALTH_MODEL="$(route_model extract)" || exit 1
     validate_model_name "--harvest-model" "$HARVEST_MODEL" || exit 1
     validate_model_name "--synth-model"  "$SYNTH_MODEL"  || exit 1
     validate_model_name "--health-model" "$HEALTH_MODEL" || exit 1

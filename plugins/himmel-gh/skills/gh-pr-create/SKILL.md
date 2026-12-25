@@ -8,9 +8,9 @@ description: Open a GitHub pull request. Use when asked to "open a PR" or "creat
 The user wants to open a new GitHub PR.
 
 Before running the block:
-1. Confirm the title and body with the user (PR creation is public/team-visible).
-2. Build a `--title "..." --body "..."` invocation — do NOT call without those flags (the runner will hang on interactive prompts).
-3. Run the block with `"$@"` replaced by the constructed args: `--title "..." --body "..." [--base BRANCH] [--head BRANCH]`.
+1. A PR is visible to the team. If the user asked for this PR or your brief grants it, go ahead; otherwise confirm the title and body with the user first.
+2. Build a `--title '...' --body '...'` invocation; without both flags the runner hangs on interactive prompts.
+3. Run the block with `"$@"` replaced by the constructed args: `--title '...' --body '...' [--base BRANCH] [--head BRANCH]`.
 
 ```bash
 ARGV_FILE=$(mktemp -t guard-argv.XXXXXX) || { echo "gh-pr-create: mktemp failed" >&2; exit 2; }

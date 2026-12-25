@@ -154,7 +154,7 @@
 #   SUITE_LOCK_WAIT_INTERVAL
 #                      seconds between those WAITING: lines (default 60)
 #   SUITE_QUEUE_TTL    seconds since a queued waiter's ticket was last SEEN
-#                      (refreshed on every poll) before it
+#                      (polls every 1s, refreshed at most every 15s) before it
 #                      is presumed abandoned — NOT since it first arrived, and
 #                      NOT overridden by a confirmed-alive pid: a waiter that
 #                      is alive but has stopped refreshing (stopped, wedged,
@@ -191,6 +191,7 @@
 # making a partial run look like a pass.
 #
 # bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
+readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -210,7 +211,7 @@ for _rst_a in "$@"; do
   if [ "$_rst_skip" -eq 1 ]; then _rst_skip=0; continue; fi
   case "$_rst_a" in
     --) break ;;
-    --list) _rst_list_mode=1; break ;;
+    --list|--print-jobs) _rst_list_mode=1; break ;;
     --skip-extra|--changed-since|--pr|--impacted|--only-list|--shard) _rst_skip=1 ;;
   esac
 done
@@ -292,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-f].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-f].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -569,6 +570,7 @@ scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool
 scripts/telegram/test-phi-egress-guard-parity.sh  bun
+scripts/telegram/test-control-foundation.sh  bun
 scripts/test-template-nostash-hooks.sh  pre-commit
 scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit
 scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit
@@ -979,7 +981,7 @@ suite_lock_queue_is_our_turn() {
   [ -n "$suite_lock_ticket_dir" ] || return 0
   suite_lock_queue_prune
 
-  local my_started_raw my_started
+  local my_started_raw my_started _bs
   my_started_raw=$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" started)
   case "$my_started_raw" in
     ''|*[!0-9]*)
@@ -999,8 +1001,8 @@ suite_lock_queue_is_our_turn() {
       esac
       ;;
     *)
-      _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" \
-        "$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"
+      [ "$SECONDS" -lt "${suite_lock_brand_due:-0}" ] || { _bs="$(_suite_lock_queue_resolve_stale_after "$(_suite_lock_owner_field "$suite_lock_ticket_dir/owner" stale_after)")"; suite_lock_brand_due=$(( SECONDS + (_bs / 3 < 15 ? _bs / 3 : 15) ))
+        _suite_lock_queue_brand "$suite_lock_ticket_dir" "$my_started_raw" "$_bs"; }
       ;;
   esac
   my_started=$(( 10#$(_suite_lock_ts_ns "$my_started_raw") ))
@@ -1397,7 +1399,7 @@ suite_lock_acquire_waiting() {
     return 2
   fi
 
-  local start now waited=0 deadline nap _slw_remaining
+  local start now waited=0 deadline nap _slw_remaining _slw_last=''
   start=$(date +%s)
   deadline=$(( start + SUITE_LOCK_WAIT ))
 
@@ -1420,8 +1422,8 @@ suite_lock_acquire_waiting() {
       break
     fi
     [ "$now" -ge "$deadline" ] && break
-    _suite_lock_report_wait "$waited"
-    nap="$SUITE_LOCK_WAIT_INTERVAL"
+    if [ -z "$_slw_last" ] || [ $(( now - _slw_last )) -ge "$SUITE_LOCK_WAIT_INTERVAL" ]; then _suite_lock_report_wait "$waited"; _slw_last="$now"; fi
+    nap=1
     _slw_remaining=$(( deadline - now ))
     [ "$nap" -gt "$_slw_remaining" ] && nap="$_slw_remaining"
     sleep "$nap"
@@ -1472,6 +1474,7 @@ suite_lock_release() {
 }
 
 list_only=0
+print_jobs=0
 classify=0
 scan_repo_of_script=0
 scan=""
@@ -1494,6 +1497,10 @@ while [ "$#" -gt 0 ]; do
     --classify)
       list_only=1
       classify=1
+      shift
+      ;;
+    --print-jobs)
+      print_jobs=1
       shift
       ;;
     --skip-extra)
@@ -1571,6 +1578,7 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+[ "$print_jobs" -eq 0 ] || exec 6>&1 1>&2
 
 if [ "$scan_repo_of_script" -eq 0 ] && [ -n "$caller_top" ]; then
   _script_top=$(cd "$REPO_ROOT" && pwd -P)
@@ -1757,6 +1765,25 @@ ${_sel_list}
       ;;
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
+  case "$manifest_hdr" in
+    *"
+tier pr"*)
+      if [ "$SUITE_TIER_MODE" = "impacted" ]; then
+        SUITE_TIER_MODE="pr"
+        if [ ! -r "${SUITE_TIERS_TSV:-}" ] \
+           || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV"); then
+          echo "run-shell-tests.sh: tier pr: cannot read the tier list — running every tier" >&2; impacted_active=0; impacted_range=""; impacted_nl=""; _sel_list=""; SUITE_TIER_MODE="all"
+          manifest_hdr="mode full
+reason tier-list-unreadable"
+        else
+          printf 'selection: tier pr\n'
+          tiers_local_nl="
+${tiers_local_nl}
+"
+        fi
+      fi
+      ;;
+  esac
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
@@ -2261,51 +2288,33 @@ ${_key#"$tier_repo_root"/}
   return 1
 }
 
-SUITE_DIRECT_DEFAULT="
-*/scripts/lib/test-afk-sudo.sh  checks real root ownership and file groups, which a user namespace does not map
-"
-SUITE_DIRECT="${SUITE_DIRECT-$SUITE_DIRECT_DEFAULT}"
-_suite_direct_reason() {
-  local _glob _reason
-  while read -r _glob _reason; do
-    [ -n "$_glob" ] || continue
-    # shellcheck disable=SC2254  # the list entries are patterns
-    case "/$1" in $_glob) printf '%s' "$_reason"; return 0 ;; esac
-  done <<< "$SUITE_DIRECT"
-  return 1
-}
-
-_sandbox_probe() {
-  command -v bwrap >/dev/null 2>&1 \
-    && bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1
-}
+[ -r "$REPO_ROOT/scripts/lib/suite-bwrap.sh" ] || { echo "run-shell-tests.sh: cannot load scripts/lib/suite-bwrap.sh — refusing" >&2; exit 2; }
+unset _SUITE_BWRAP_LOADED
+# shellcheck source=../lib/suite-bwrap.sh
+. "$REPO_ROOT/scripts/lib/suite-bwrap.sh"
+[ "${_SUITE_BWRAP_LOADED:-}" = 1 ] || { echo "run-shell-tests.sh: scripts/lib/suite-bwrap.sh did not load completely — refusing" >&2; exit 2; }
 
 SUITE_SANDBOX="${SUITE_SANDBOX:-auto}"
 sandbox_active=0 sandbox_why=""
-case "$SUITE_SANDBOX" in
-  off) sandbox_why="SUITE_SANDBOX=off" ;;
-  bwrap)
-    if ! _sandbox_probe; then
-      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but bwrap is missing or cannot create a namespace here — refusing" >&2
-      exit 2
-    fi
-    sandbox_active=1
-    ;;
-  auto)
-    if [ "$(uname -s)" != Linux ]; then sandbox_why="not Linux"
-    elif [ "${GITHUB_ACTIONS:-}" = true ]; then sandbox_why="CI runner"
-    elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then sandbox_why="inside a test fixture"
-    elif [ "$witness_on" -eq 1 ]; then sandbox_why="home-canary run: its witness must see HOME writes"
-    elif _s="$scan_resolved/"; [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then sandbox_why="scan root outside this runner's tree"
-    elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then sandbox_why="--list"
-    elif ! _sandbox_probe; then sandbox_why="bwrap missing or cannot create a namespace"
-    else sandbox_active=1
-    fi
-    ;;
-  *)
-    printf 'ERROR: SUITE_SANDBOX="%s" is invalid — must be auto, bwrap, or off.\n' "$SUITE_SANDBOX" >&2
-    exit 2
-    ;;
+_sb_why_arg="" _sb_why_setup=""
+_s="$scan_resolved/"
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ]; then _sb_why_arg="inside a test fixture"
+elif [ "$witness_on" -eq 1 ]; then _sb_why_arg="home-canary run: its witness must see HOME writes"
+elif [ "${_s#"$(pwd -P)"/}" = "$_s" ]; then _sb_why_arg="scan root outside this runner's tree"
+elif [ "$list_only" -eq 1 ] && [ "$classify" -eq 0 ]; then _sb_why_arg="--list"
+fi
+if [ -f "$REPO_ROOT/.git" ]; then
+  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
+  case "$_wt_common" in /?*) ;; *) _sb_why_setup="linked worktree's primary checkout cannot be discovered" ;; esac
+fi
+_sb_decide_args=()
+[ -z "$_sb_why_arg" ] || _sb_decide_args+=(--arg "$_sb_why_arg")
+[ -z "$_sb_why_setup" ] || _sb_decide_args+=(--setup "$_sb_why_setup")
+_sb_dec=$(suite_bwrap_decide ${_sb_decide_args[@]+"${_sb_decide_args[@]}"} /dev/null/run-shell-tests-probe) || exit 2
+case "$_sb_dec" in
+  bwrap) sandbox_active=1 ;;
+  "direct "*) _sb_dec=${_sb_dec#direct }; sandbox_why=${_sb_dec#* } ;;
+  *) echo "run-shell-tests.sh: unreadable sandbox decision [$_sb_dec]" >&2; exit 2 ;;
 esac
 _home_bad=0
 _home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
@@ -2324,187 +2333,115 @@ if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
   fi
   sandbox_active=0 sandbox_why="HOME cannot be made private"
 fi
-if [ "$sandbox_active" -eq 1 ] && [ -f "$REPO_ROOT/.git" ]; then
-  _wt_common=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir) || _wt_common=""
-  case "$_wt_common" in /?*) ;; *) _wt_common="" ;; esac
-  if [ -z "$_wt_common" ]; then
-    if [ "$SUITE_SANDBOX" = bwrap ]; then
-      echo "run-shell-tests.sh: SUITE_SANDBOX=bwrap, but this linked worktree's primary checkout cannot be discovered, so its .env cannot be masked — refusing" >&2
-      exit 2
-    fi
-    sandbox_active=0 sandbox_why="linked worktree's primary checkout cannot be discovered"
-  fi
-fi
-
 _ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
-suite_slots=1
-[ "$sandbox_active" -eq 0 ] || [ "$_ncpu" -lt 16 ] || suite_slots=2
-[ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
-
-# shellcheck disable=SC2016  # expands inside the sandbox
-_SBX_REAP='"$@" 9>&-; rc=$?
-IFS= read -r l </proc/$$/stat; set -- ${l##*) }; pg=$3; n=0
-while :; do
-  left=""
-  for s in /proc/[0-9]*/stat; do
-    p=${s#/proc/}; p=${p%/stat}
-    [ "$p" != 1 ] && [ "$p" != "$$" ] || continue
-    IFS= read -r l <"$s" 2>/dev/null || continue
-    set -- ${l##*) }
-    [ "$3" != "$pg" ] || [ "$1" = Z ] || left="$left $p"
-  done
-  [ -n "$left" ] && [ "$n" -lt 5 ] || break
-  sleep 0.2; n=$((n + 1))
+_suite_slot_default() {
+  if [ "$1" -ge 20 ] && [ "$2" -ge 25165824 ]; then echo 4
+  elif [ "$1" -ge 20 ] && [ "$2" -ge 16777216 ]; then echo 3
+  elif [ "$1" -ge 12 ] && [ "$2" -ge 12582912 ]; then echo 2
+  else echo 1
+  fi
+}
+_flock_bin=""
+for _fb in /usr/bin/flock /bin/flock; do
+  if [ -x "$_fb" ]; then _flock_bin=$_fb; break; fi
 done
-for p in $left; do
-  printf "process survived the suite: pid %s (%s)\n" "$p" "$(tr "\0" " " </proc/$p/cmdline | cut -c1-120)"
-done >&9
-exit "$rc"'
-
-_sbx_head=() _sbx_base=() _sbx_mask=() _sbx_pw=""
-_sbx_is_same_or_ancestor() {
-  local cand="$1" a
-  [ -n "$2" ] && [ -d "$2" ] || return 1
-  a=$(CDPATH='' cd -P -- "$2" && pwd -P && printf x) || return 1
-  a="${a%x}"; a="${a%$'\n'}"
-  case "$a" in /*) ;; *) return 1 ;; esac
-  while :; do
-    [ "$cand" -ef "$a" ] && return 0
-    [ "$a" = "/" ] && return 1
-    a="${a%/*}"; [ -n "$a" ] || a="/"
-  done
-}
-_sbx_no_submount() {
-  [ -r /proc/self/mountinfo ] || return 1
-  _SBX_P="$1" awk '
-    BEGIN { p = ENVIRON["_SBX_P"] "/" }
-    {
-      mp = $5
-      gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
-      if (index(mp, p) == 1) exit 1
-    }
-  ' /proc/self/mountinfo
-}
-_sbx_real_file() {
-  local f="$1" l n=0 d parent
-  _SBX_REAL_OUT=""
-  while [ -L "$f" ] && [ "$n" -lt 40 ]; do
-    l=$(readlink -- "$f" && printf x) || return 1
-    l="${l%x}"; l="${l%$'\n'}"
-    case "$l" in /*) f="$l" ;; *) f="${f%/*}/$l" ;; esac
-    n=$((n + 1))
-  done
-  [ ! -L "$f" ] || return 1
-  parent="${f%/*}"; parent="${parent:-/}"
-  d=$(CDPATH='' cd -P -- "$parent" && pwd -P && printf x) || return 1
-  d="${d%x}"; d="${d%$'\n'}"
-  _SBX_REAL_OUT="${d%/}/${f##*/}"
-  [ "$_SBX_REAL_OUT" -ef "$1" ] || { _SBX_REAL_OUT=""; return 1; }
-}
-_sbx_dir_contains_inode() {
-  local dir="$1" real="$2" hit
-  [ -n "$real" ] || return 1
-  hit=$(find -P "$dir" -samefile "$real" -print -quit) || return 0
-  [ -n "$hit" ]
-}
-_sandbox_setup() {
-  local _d _r _common _primary _path _repo_env="" _prim_env=""
-  _sbx_pw=$(himmel_tmp_home_root) && _sbx_pw="${_sbx_pw%/himmel_tmp}" || _sbx_pw="$HOME"
-  _sbx_head=(bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc
-    --new-session
-    --tmpfs /tmp --tmpfs /run)
-  _sbx_base=() _sbx_mask=()
-  IFS=: read -ra _path <<< "$PATH"
-  _common="${_wt_common:-}"
-  _primary=""
-  case "$_common/" in "$REPO_ROOT"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
-  if [ -f "$REPO_ROOT/.env" ]; then
-    _sbx_real_file "$REPO_ROOT/.env" || { echo "run-shell-tests.sh: cannot resolve $REPO_ROOT/.env to mask it — refusing" >&2; exit 2; }
-    _repo_env="$_SBX_REAL_OUT"
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${SUITE_HOST_LOCK_FLOCK:-}" ]; then
+  _flock_bin=""
+  [ ! -x "$SUITE_HOST_LOCK_FLOCK" ] || _flock_bin=$SUITE_HOST_LOCK_FLOCK
+fi
+_host_lock_ok=0
+if [ -n "$_flock_bin" ] && "$_flock_bin" -E 75 -n -s 9 9</dev/null 2>/dev/null; then _host_lock_ok=1; fi  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
+suite_slots=1
+if [ "$sandbox_active" -eq 1 ] && [ "$_host_lock_ok" -eq 1 ]; then
+  _mem_kib=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null) || _mem_kib=0  # swallow-ok: unknown RAM never earns a second slot
+  case "$_mem_kib" in ''|*[!0-9]*) _mem_kib=0 ;; esac
+  suite_slots=$(_suite_slot_default "$_ncpu" "$_mem_kib")
+fi
+[ -z "${SUITE_SLOTS:-}" ] || suite_slots=$(_suite_num SUITE_SLOTS "$SUITE_SLOTS" 1)
+_host_lock="" host_lock_waited=0 _host_lock_nested=0 _host_lock_parent_mode=""
+if [ "${SUITE_LOCK:-1}" != 0 ]; then
+  _hl_marker_path=""
+  if [ "${list_only:-0}" -eq 0 ] && [ -n "${HIMMEL_SUITE_HOST_LOCK_HELD:-}" ]; then
+    case "$HIMMEL_SUITE_HOST_LOCK_HELD" in
+      "$HIMMEL_SUITE_HOST_LOCK_PROTOCOL":[sx]:?*)
+        _hl_marker_path=${HIMMEL_SUITE_HOST_LOCK_HELD#*:*:}
+        _host_lock_parent_mode=${HIMMEL_SUITE_HOST_LOCK_HELD#*:}
+        _host_lock_parent_mode=${_host_lock_parent_mode%%:*} ;;
+      *) echo "run-shell-tests.sh: the parent runner holds a host suite lock of another protocol (HIMMEL_SUITE_HOST_LOCK_HELD is not version $HIMMEL_SUITE_HOST_LOCK_PROTOCOL) — refusing every suite" >&2
+         exit 2 ;;
+    esac
   fi
-  if [ -n "$_primary" ] && [ -f "$_primary/.env" ]; then
-    _sbx_real_file "$_primary/.env" || { echo "run-shell-tests.sh: cannot resolve $_primary/.env to mask it — refusing" >&2; exit 2; }
-    _prim_env="$_SBX_REAL_OUT"
-  fi
-  for _d in "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/opt" \
-    "$HOME/.local/share/claude" "$HOME/.local/share/uv" "$HOME/.bun/bin" \
-    "$HOME/.bun/install/global" "${_path[@]}"; do
-    while [ "${_d%/}" != "$_d" ]; do _d="${_d%/}"; done
-    case "$_d" in "$HOME"/*|"$_sbx_pw"/*) ;; *) continue ;; esac
-    case "/$_d/" in */./*|*/../*) continue ;; esac
-    [ -d "$_d" ] || continue
-    _r=$(CDPATH='' cd -P -- "$_d" && pwd -P && printf x) || continue
-    _r="${_r%x}"; _r="${_r%$'\n'}"
-    [ "$_r" -ef "$_d" ] || continue
-    [ "$_r" != "/" ] || continue
-    [ ! "$_r" -ef / ] || continue
-    case "$HOME/" in "$_r"/*) continue ;; esac
-    case "$_sbx_pw/" in "$_r"/*) continue ;; esac
-    case "$REPO_ROOT/" in "$_r"/*) continue ;; esac
-    [ -z "$_primary" ] || case "$_primary/" in "$_r"/*) continue ;; esac
-    ! _sbx_is_same_or_ancestor "$_r" "$HOME" || continue
-    ! _sbx_is_same_or_ancestor "$_r" "$_sbx_pw" || continue
-    ! _sbx_is_same_or_ancestor "$_r" "$REPO_ROOT" || continue
-    [ -z "$_primary" ] || ! _sbx_is_same_or_ancestor "$_r" "$_primary" || continue
-    [ -z "$_repo_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_repo_env%/*}" || continue
-    [ -z "$_prim_env" ] || ! _sbx_is_same_or_ancestor "$_r" "${_prim_env%/*}" || continue
-    [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$REPO_ROOT/.env" ] || continue
-    [ -z "$_primary" ] || [ ! -f "$_r/.env" ] || [ ! "$_r/.env" -ef "$_primary/.env" ] || continue
-    ! _sbx_dir_contains_inode "$_r" "$_repo_env" || continue
-    ! _sbx_dir_contains_inode "$_r" "$_prim_env" || continue
-    _sbx_no_submount "$_r" || continue
-    _sbx_base+=(--ro-bind "$_r" "$_d")
-  done
-  case "$_common/" in
-    "$REPO_ROOT"/*|/) ;;
-    *)
-      _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
-      ;;
-  esac
-  for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"} \
-    /run/systemd/resolve /run/NetworkManager /run/resolvconf; do
-    [ -z "$_d" ] || _sbx_base+=(--ro-bind-try "$_d" "$_d")
-  done
-  _sbx_base+=(--bind "$REPO_ROOT" "$REPO_ROOT")
-  _d="$scan_resolved/"
-  [ "${_d#"$REPO_ROOT"/}" != "$_d" ] || _sbx_base+=(--bind "$scan_resolved" "$scan_resolved")
-  _d="$_common"
-  [ -n "$_d" ] || [ ! -d "$REPO_ROOT/.git" ] || _d="$REPO_ROOT/.git"
-  if [ -n "$_d" ]; then
-    if "${_sbx_head[@]}" --overlay-src "$_d" --tmp-overlay "$_d" true >/dev/null 2>&1; then
-      _sbx_base+=(--overlay-src "$_d" --tmp-overlay "$_d")
+  if [ -z "$_flock_bin" ]; then
+    if [ "$suite_slots" -gt 1 ]; then
+      printf 'WARN: SUITE_SLOTS=%s needs the host suite lock for run-alone exclusion — using 1 slot\n' "$suite_slots" >&2
+      suite_slots=1
+    fi
+  elif [ "${list_only:-0}" -eq 0 ]; then
+    if [ -n "${SUITE_HOST_LOCK:-}" ]; then
+      _host_lock=$SUITE_HOST_LOCK
+    elif [ -n "$_hl_marker_path" ]; then
+      _host_lock=$_hl_marker_path
+    elif [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+      _host_lock="$TMPDIR/himmel-shell-suite-host"
     else
-      _sbx_base+=(--ro-bind "$_d" "$_d")
+      # shellcheck source=../lib/himmel-tmp.sh
+      # shellcheck disable=SC1091
+      if { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+        _host_lock=$(himmel_suite_host_lock) || _host_lock=""
+      fi
+    fi
+    case "$_host_lock" in ''|/*) ;; *) _host_lock="$PWD/$_host_lock" ;; esac
+    if [ "$_host_lock_ok" -ne 1 ] || [ -z "$_host_lock" ]; then
+      echo "run-shell-tests.sh: host suite lock indeterminate — refusing" >&2
+      exit 2
+    fi
+    if [ "$_host_lock" = "$_hl_marker_path" ]; then
+      _host_lock_nested=1
+    elif ! (umask 077 && mkdir -p "${_host_lock%/*}"); then
+      echo "run-shell-tests.sh: cannot create the directory of the host suite lock $_host_lock — refusing" >&2
+      exit 2
     fi
   fi
-  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
-  _sbx_base+=(--unsetenv XDG_CONFIG_HOME --unsetenv XDG_STATE_HOME
-    --unsetenv XDG_CACHE_HOME --unsetenv XDG_DATA_HOME
-    --unsetenv XDG_RUNTIME_DIR --unsetenv DBUS_SESSION_BUS_ADDRESS --chdir "$PWD")
+fi
+_host_lock_take() {
+  host_lock_waited=0
+  [ -n "$_host_lock" ] && [ "$_host_lock_nested" -eq 0 ] || return 0
+  exec 7>>"$_host_lock.gate" 8>>"$_host_lock.rw" || { echo "run-shell-tests.sh: cannot open the host suite lock $_host_lock — refusing" >&2; exit 2; }
+  _host_lock_flock -x 7
+  _host_lock_flock "$1" 8
+  exec 7>&-
 }
-_sandbox_argv() {
-  local _tmp="$1" _live="$2"
-  mkdir -p "$_tmp/.home" "$_tmp/.pwhome" "$_tmp/.vartmp" || return 1
-  _sbx=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" /var/tmp)
-  [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
-  _sbx+=(--bind "$_tmp/.home" "$HOME" "${_sbx_base[@]}"
-    --bind "$_tmp" "$_tmp" --bind "$_live" "$_live"
-    ${_sbx_mask[@]+"${_sbx_mask[@]}"} bash -c "$_SBX_REAP" sbx)
+_host_lock_flock() {
+  local _rc
+  while :; do
+    _rc=0
+    "$_flock_bin" -E 75 -w 1 "$1" "$2" || _rc=$?  # prim-ok: shared/exclusive lock, which with_lock cannot express; the kernel drops it when the holder dies
+    case "$_rc" in
+      0) return 0 ;;
+      75) host_lock_waited=$((host_lock_waited + 1))
+          [ $((host_lock_waited % 60)) -ne 1 ] || printf 'WAITING: host suite lock %s (run-alone exclusion across slots)\n' "$_host_lock" >&2 ;;
+      *) echo "run-shell-tests.sh: flock failed (rc=$_rc) on the host suite lock $_host_lock — refusing" >&2; exit 2 ;;  # prim-ok: error message naming the tool
+    esac
+  done
+}
+_host_lock_drop() {
+  [ -z "$_host_lock" ] || [ "$_host_lock_nested" -eq 1 ] || exec 8>&-
 }
 
 parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"
 parallel_deny=""
 _parallel_deny_load() {
   local _pd_glob _pd_reason
-  [ -r "$parallel_deny_file" ] || return 1
+  local _pd_text
+  [ -f "$parallel_deny_file" ] || return 1
+  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1  # swallow-ok: an unreadable deny list returns 1 and the caller refuses the run
   parallel_deny=""
   while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
     case "$_pd_glob" in ''|'#'*) continue ;; esac
     parallel_deny="${parallel_deny}${_pd_glob}
 "
-  done < "$parallel_deny_file"
+  done <<< "$_pd_text"
 }
 _suite_parallel_denied() {
   local _p
@@ -2515,6 +2452,33 @@ _suite_parallel_denied() {
   done <<< "$parallel_deny"
   return 1
 }
+_suite_jobs_decide() {
+  if [ -n "${SUITE_JOBS:-}" ]; then
+    suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
+  elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
+    suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
+    suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
+    [ "$suite_jobs" -le 4 ] || suite_jobs=4
+  elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
+    suite_jobs=2
+    [ "$_ncpu" -lt 16 ] || suite_jobs=4
+  else
+    suite_jobs=1
+  fi
+  _deny_unknown=0
+  if [ "$list_only" -eq 0 ] && ! _parallel_deny_load; then
+    _deny_unknown=1
+    if [ "$suite_jobs" -gt 1 ]; then
+      printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
+      suite_jobs=1
+    fi
+  fi
+}
+if [ "$print_jobs" -eq 1 ]; then
+  _suite_jobs_decide
+  printf '%s\n' "$suite_jobs" >&6
+  exit
+fi
 shard_assignment=""
 shard_binpack=0
 _shard_nl=$'\n'
@@ -2804,24 +2768,7 @@ if [ "$list_only" -eq 0 ]; then
   fi
 fi
 
-if [ -n "${SUITE_JOBS:-}" ]; then
-  suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
-elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && ! proc_tree_is_windows; then
-  suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
-  suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
-  [ "$suite_jobs" -le 4 ] || suite_jobs=4
-elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
-  suite_jobs=2
-  [ "$_ncpu" -lt 16 ] || suite_jobs=4
-else
-  suite_jobs=1
-fi
-if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
-  if ! _parallel_deny_load; then
-    printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
-    suite_jobs=1
-  fi
-fi
+_suite_jobs_decide
 _suites_longest_first() {
   [ -n "$1" ] || return 0
   local _sorted
@@ -2895,6 +2842,8 @@ _suite_attempts() {
   first_rc=""
   first_log=""
   _prior_secs=0
+  if [ "${suite_alone:-0}" -eq 1 ]; then _host_lock_take -x; else _host_lock_take -s; fi
+  run_start=$((run_start + host_lock_waited))
   while :; do
   suite_tmp='' log='' survfile=''
   if [ -n "${_lane_live:-}" ]; then
@@ -2923,9 +2872,17 @@ _suite_attempts() {
     suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
   fi
   [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
-  if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _suite_direct_reason "$suite_key" >/dev/null; then
-    _sandbox_argv "$suite_tmp" "$live_root" || suite_tmp=''
+  if [ "$sandbox_active" -eq 1 ] && [ -n "$suite_tmp" ] && ! _sb_direct_reason "$suite_key" >/dev/null; then
+    _sb_binds=(--bind "$live_root")
+    _s="$scan_resolved/"
+    [ "${_s#"$REPO_ROOT"/}" != "$_s" ] || _sb_binds+=(--bind "$scan_resolved")
+    if suite_bwrap_prepare_tmp "$suite_tmp" && suite_bwrap_argv "${_sb_binds[@]}" --tmp "$suite_tmp" "$suite_key"; then
+      _sbx=("${SUITE_BWRAP_ARGV[@]}")
+    else
+      suite_tmp=''
+    fi
   fi
+  [ -n "$suite_tmp" ] || printf '[NOT-STARTED] %s\n' "$suite"
   _lane_term_pending=0
   if [ -n "${_lane_live:-}" ]; then
     trap '_lane_term_pending=1' TERM
@@ -2934,13 +2891,28 @@ _suite_attempts() {
   { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
     export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     export HIMMEL_TEST_FIXTURE=1
-    unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX SUITE_DIRECT
+    unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
+    [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
-    ${_sbx[@]+"${_sbx[@]}"} bash "$suite" >"$log" 2>&1 </dev/null; printf '%s\n' "$?" > "$rcfile"; } &
+    if [ -n "$_host_lock" ]; then
+      _hl_mode=$_host_lock_parent_mode
+      if [ "$_host_lock_nested" -eq 0 ]; then
+        _hl_mode=s
+        [ "${suite_alone:-0}" -eq 0 ] || _hl_mode=x
+      fi
+      # shellcheck disable=SC2030
+      export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
+    fi
+    if [ "${#_sbx[@]}" -gt 0 ]; then
+      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+    else
+      bash "$suite" >"$log" 2>&1 </dev/null
+    fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$!
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
@@ -2950,7 +2922,7 @@ _suite_attempts() {
     else
       printf '[TIME] %s — exceeded %ss; WARNING: descendants survived termination\n' \
         "$suite" "$suite_timeout"
-    fi ) 9>&- &
+    fi ) 8>&- 9>&- &
   watch_pid=$!
   set +m
   exec 9>&-
@@ -3078,6 +3050,7 @@ WITNESSMSGS
   fi
   break
   done
+  _host_lock_drop
   suite_end=$SECONDS
 }
 
@@ -3203,6 +3176,9 @@ ${suite_key#"$manifest_root"/}
       failed_suites="${failed_suites}  ${suite} (rc=${rc})
 "
       printf '[FAIL] %s (rc=%s, %ss)\n' "$suite" "$rc" "$dur"
+      if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
+        printf '[RED-SKIP] %s\n' "$suite"
+      fi
       echo '----- last 100 lines -----'
     fi
     tail -n 100 "$log" | sed 's/^/    /'
@@ -3396,7 +3372,6 @@ if [ "$list_only" -eq 0 ]; then
   run_start=$((run_start + SECONDS - _lock_from))
   scan_root_abort_if_vanished
   if [ "$sandbox_active" -eq 1 ]; then
-    _sandbox_setup
     printf 'sandbox: bwrap (per suite; --classify lists the direct-host ones)\n'
   fi
   # shellcheck source=../lib/suite-semaphore.sh
@@ -3448,7 +3423,7 @@ while IFS= read -r suite <&3; do
     elif [ "$sandbox_active" -eq 0 ]; then
       n_direct=$((n_direct + 1))
       printf '[DIRECT] %s — sandbox off: %s\n' "$suite" "$sandbox_why"
-    elif _direct_why=$(_suite_direct_reason "$suite_key"); then
+    elif _direct_why=$(_sb_direct_reason "$suite_key"); then
       n_direct=$((n_direct + 1))
       printf '[DIRECT] %s — %s\n' "$suite" "$_direct_why"
     else
@@ -3459,13 +3434,11 @@ while IFS= read -r suite <&3; do
   fi
 
   suite_alone=0
+  if [ "$_deny_unknown" -eq 1 ] || _suite_parallel_denied "$suite_key"; then
+    suite_alone=1
+  fi
   if [ "$suite_jobs" -gt 1 ]; then
-    if _suite_parallel_denied "$suite_key"; then
-      suite_alone=1
-      _lanes_drain
-    else
-      _lane_free
-    fi
+    if [ "$suite_alone" -eq 1 ]; then _lanes_drain; else _lane_free; fi
   fi
 
   if [ "$stopped" -eq 1 ]; then
@@ -3485,6 +3458,11 @@ while IFS= read -r suite <&3; do
 "
     manifest_add "unrun ${mf_rel:-}"
     continue
+  fi
+
+  if [ "$suite_alone" -eq 1 ] && [ "$_host_lock_nested" -eq 1 ]; then
+    printf '[FAIL] %s — run-alone suite nested under a shared host lock\n' "$suite"
+    exit 2
   fi
 
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then

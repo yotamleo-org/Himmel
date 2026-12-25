@@ -1,6 +1,8 @@
 {
+  "pair_scope": "blast",
   "standby": [
-    { "slug": "gemini-api", "model": "gemini-4-neon", "provider": "gemini-api", "route_provider": "gemini-api", "max_budget_usd": 1.00, "origin_nwo": "yotamleo-org/himmel", "note": "env-literal-ok: origin_nwo names the one repo this standby may review" }
+    { "slug": "gemini-api", "model": "gemini-4-neon", "provider": "gemini-api", "route_provider": "gemini-api", "max_budget_usd": 1.00, "origin_nwo": "yotamleo-org/himmel", "roles": ["standby", "pair"], "standby_reserve_usd": 25.00, "note": "env-literal-ok: origin_nwo names the one repo this standby may review" },
+    { "slug": "claude-pair", "model": "claude-opus-5-5", "provider": "claude-subscription", "route_provider": "claude-subscription", "effort": "medium", "roles": ["pair"] }
   ],
   "advisory_precision_floor": 0.60,
   "coderabbit_outside_precision": 0.55,

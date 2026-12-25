@@ -1,0 +1,3 @@
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org

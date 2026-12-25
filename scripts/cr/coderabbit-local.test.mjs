@@ -536,7 +536,7 @@ test('the installed CLI without credentials is refused before any review', noCli
   }
 });
 
-function judged({ answer = 'GO', judge = 'claude-opus-5-5', provider = 'claudeAgent', lane = 'claude-t3' } = {}) {
+function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAgent', lane = 'claude-t3' } = {}) {
   const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
   const { top, repo } = f;
   const overrides = {

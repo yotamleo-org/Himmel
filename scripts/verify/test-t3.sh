@@ -210,6 +210,21 @@ check "a failed adopter seed is a setup failure, not a verdict" inlib '
     VERIFY_HOME="$1"; BE=linux-arch; seed_adopter() { false; }
     run_path fresh abc abc x y >/dev/null 2>&1; [ $? -eq 4 ]' "$TMP/setup"
 check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
+check "mac leftovers scan runs under bash, not the guest zsh" inlib 'vmux() { case "$1" in "bash -c "*) return 0;; *) return 1;; esac; }; mac_leftovers'
+if command -v jq >/dev/null 2>&1; then
+    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
+    echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
+    echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
+    check "settings compare fails when neither settings file is readable" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+fi
+if command -v zsh >/dev/null 2>&1; then
+    mkdir -p "$TMP/zhome"
+    check "mac leftovers scan survives zero glob matches under zsh" test -z "$(HOME="$TMP/zhome" inlib 'PATH=/usr/bin:/bin; vmux() { zsh -c "$1"; }; mac_leftovers' 2>&1)"
+fi
 
 SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","distro","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
 check "t3.json has exactly the frozen v1 keys" inlib '

@@ -11,7 +11,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const MJS = join(ROOT, 'scripts/lanes/plugin-profiles.mjs');
 const DOD = [
   'chief', 'worker-impl', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm',
-  'worker-e2e', 'console-judge', 'lane-impl', 'lane-review', 'maintainer-hooks',
+  'worker-e2e', 'worker-gcp', 'console-judge', 'lane-impl', 'lane-review', 'maintainer-hooks',
 ];
 const shipped = () => PP.loadRegistry();
 const withBlock = (block) => ({ ...shipped(), t3ClaudeAutocompact: block });

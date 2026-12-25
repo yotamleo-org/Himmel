@@ -102,6 +102,15 @@ check_eq  "exit 0" 0 "$RC"
 check_eq  "crontab bytes unchanged" "$before" "$(cksum < "$CSTATE/crontab")"
 check_has "status row reads up-to-date" "tmp_reap *up-to-date" "$OUT"
 
+echo "--only tmp_reap: a paused row is reported skipped and left alone"
+printf '#2520# 17 * * * * bash tmp-reap.sh --apply # HIMMEL-TmpReap\n' > "$CSTATE/crontab"
+before="$(cksum < "$CSTATE/crontab")"
+run --only tmp_reap
+check_eq  "exit 0" 0 "$RC"
+check_eq  "crontab bytes unchanged" "$before" "$(cksum < "$CSTATE/crontab")"
+check_has "status row reads skipped with the reason" "tmp_reap *skipped .*paused in the crontab, left alone; to switch it on again: disarm, then arm" "$OUT"
+if has "tmp_reap *updated" "$OUT"; then assert_fail "status row never reads updated: $OUT"; else assert_pass "status row never reads updated"; fi
+
 echo "--only tmp_reap: a linked worktree is not armed"
 printf '\n' > "$CSTATE/crontab"
 mv "$CLONE/.git" "$TMP/real-git" && printf 'gitdir: %s/elsewhere\n' "$TMP" > "$CLONE/.git"

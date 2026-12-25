@@ -15,6 +15,7 @@
 # SC2015: `|| bad` only reports; a failed commit still reaches the verdict check.
 # shellcheck disable=SC2016,SC2015
 set -uo pipefail
+export SHELLCHECK_RANGE_JOBS=2
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SPR="${1:-${SPR:-$ROOT/scripts/ci/shellcheck-pr-range.sh}}"
@@ -407,6 +408,62 @@ verdict merge_ref FILES scripts/zzpr.sh
 absent merge_ref scripts/zzmain.sh
 unset GITHUB_EVENT_NAME
 
+reset; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=1
+echo 1
+echo 2
+echo 3
+B=1
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=1
+'; commit_case mf_fork; MF_FORK=$(git rev-parse HEAD)
+w scripts/zzown.sh '#!/usr/bin/env bash
+x=1
+( x=2 )
+echo "$x"
+'; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=2
+echo 1
+echo 2
+echo 3
+B=1
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=2
+'; commit_case mf_branch; MF_BRANCH=$(git rev-parse HEAD)
+git checkout -q "$MF_FORK" || bad "mf: checkout of the fork point failed"
+w scripts/zzupstream.sh '#!/usr/bin/env bash
+echo upstream
+'; w scripts/zzboth.sh '#!/usr/bin/env bash
+A=1
+echo 1
+echo 2
+echo 3
+B=2
+'; w scripts/zzclash.sh '#!/usr/bin/env bash
+C=3
+'; commit_case mf_main; MF_MAIN=$(git rev-parse HEAD)
+git checkout -q "$MF_BRANCH" || bad "mf: checkout of the branch failed"
+git merge -q --no-ff -m mf "$MF_MAIN" > /dev/null 2>&1 && bad "mf: the fixture merge must conflict"
+w scripts/zzclash.sh '#!/usr/bin/env bash
+C=4
+'; commit_case mf_resolved; MF_HEAD=$(git rev-parse HEAD)
+git checkout -q "$MF_MAIN" || bad "mf: checkout of main failed"
+w scripts/zzj-revc.sh '#!/usr/bin/env bash
+echo later
+'; commit_case mf_main_later; MF_TIP=$(git rev-parse HEAD)
+git checkout -q "$MF_HEAD" || bad "mf: checkout of the merged branch failed"
+BASE=$MF_TIP verdict_exact merged_forward_own_changes_only scripts/zzboth.sh scripts/zzclash.sh scripts/zzown.sh
+BASE=0123456789012345678901234567890123456789 verdict merged_forward_base_not_found ALL
+git checkout -q "$MF_TIP" && git merge -q --no-ff -m mergeref "$MF_HEAD" || bad "mf: merge ref fixture failed"
+export GITHUB_EVENT_NAME=pull_request
+BASE=$MF_FORK verdict_exact merged_forward_pr_merge_ref scripts/zzboth.sh scripts/zzclash.sh scripts/zzown.sh
+unset GITHUB_EVENT_NAME
+
+cfg=$ROOT/.pre-commit-config.yaml
+sc_hook=$(awk '/^  - repo:/ { on = /shellcheck-py/ } on' "$cfg")
+grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && ! grep -q 'stages:' <<< "$sc_hook" \
+  && ok "push_has_no_shellcheck_hook: the pre-commit shellcheck hook runs at commit only, never over a push range" || bad "push_has_no_shellcheck_hook: a push would lint every file in its range, main's merged files included"
+
 mkdir -p "$T/gshim"
 RGIT=$(command -v git)
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/git.log"\nexec %s "$@"\n' "$T" "$RGIT" > "$T/gshim/git"
@@ -476,6 +533,22 @@ if mkdir -p "$T/nonproc" \
     && ok "sweep_nonproc: no nproc still shards through sysctl" || bad "sweep_nonproc: no nproc fell back to the serial sweep (rc $rc): $(head -3 "$T/sweep.out" | tr '\n' '|')"
 else
   bad "sweep_nonproc: the nproc and sysctl shims could not be set up"
+fi
+mkdir -p "$T/realsc"
+cat > "$T/realsc/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+while [ $# -gt 0 ] && [ "$1" != "--files" ]; do shift; done
+shift
+exec shellcheck "$@"
+STUB
+chmod +x "$T/realsc/pre-commit"
+if command -v shellcheck > /dev/null 2>&1; then
+  git checkout -q -f "$MF_HEAD" || bad "mf: checkout of the merged branch failed"
+  SHELLCHECK_OPTS=--exclude=SC2034 PATH="$T/realsc:$PATH" bash "$SPR" "$MF_TIP" > "$T/sweep.out" 2>&1; rc=$?
+  [ "$rc" -ne 0 ] && grep -q '^In scripts/zzown\.sh line ' "$T/sweep.out" && grep -q 'SC2031' "$T/sweep.out" \
+    && ok "merged_forward_own_error_fails: an SC2031 in a branch-changed file still fails the range lint" || bad "merged_forward_own_error_fails: rc $rc: $(head -c 400 "$T/sweep.out" | tr '\n' '|')"
+else
+  bad "no shellcheck on PATH; merged_forward_own_error_fails cannot run"
 fi
 reset; w .shellcheckrc 'external-sources=true
 # touched
@@ -1095,11 +1168,29 @@ awk 'NR == 1 { exit ($0 != "shellcheck-result-cache v1") } length($0) != 64 || $
 nbins() { local P="$T/plan.jobs"; rm -rf "$P"; SHELLCHECK_RANGE_KEEP_PLAN="$P" "$@" > /dev/null 2>&1 || :; local n=0 b; for b in "$P"/bin.[0-9]*; do case "$b" in *.out | *.rc) ;; *) [ -f "$b" ] && n=$((n + 1)) ;; esac; done; echo "$n"; }
 cache_fixture; git ls-files '*.sh' > "$T/clist"
 rm -rf "$CACHE"
+unset SHELLCHECK_RANGE_JOBS
+mkdir -p "$T/peak"; cat > "$T/peak/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+: > "$PEAK/in.$$"
+for ((i = 0; i < 20; i++)); do
+  set -- "$PEAK"/in.*
+  [ $# -lt 2 ] || { : > "$PEAK/overlap"; break; }
+  [ -e "$PEAK/overlap" ] && break
+  sleep 0.1
+done
+rm -f "$PEAK/in.$$"
+STUB
+chmod +x "$T/peak/pre-commit"
+peak() { rm -rf "$T/pk"; mkdir -p "$T/pk"; PEAK="$T/pk" PATH="$T/peak:$T/n4:$PATH" bash "$SPR" --sweep "$T/clist" > /dev/null 2>&1; if [ -e "$T/pk/overlap" ]; then echo 2; else echo 1; fi; }
 c_default=$(STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
+p_default=$(peak)
+p_one=$(SHELLCHECK_RANGE_JOBS=1 peak)
+p_junk=$(SHELLCHECK_RANGE_JOBS=bogus peak)
+p_ci=$(GITHUB_ACTIONS=true peak)
 c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
-c_junk=$(SHELLCHECK_RANGE_JOBS=bogus STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH" nbins bash "$SPR" --sweep "$T/clist")
-[ "$c_default" -le 2 ] && [ "$c_four" -gt "$c_default" ] && [ "$c_junk" -eq "$c_default" ] \
-  && ok "jobs_cap: SHELLCHECK_RANGE_JOBS raises the bin cap, a junk value keeps 2 ($c_default/$c_four/$c_junk)" || bad "jobs_cap: bins default=$c_default four=$c_four junk=$c_junk"
+[ "$c_default" -eq 2 ] && [ "$c_four" -gt 2 ] && [ "$p_default" = 1 ] && [ "$p_one" = 1 ] && [ "$p_junk" = 1 ] && [ "$p_ci" = 2 ] \
+  && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
+export SHELLCHECK_RANGE_JOBS=2
 
 step=$(awk '/^      - name: shellcheck \(PR range\)$/ { f = 1; print; next } f && /^      - / { exit } f' "$ROOT/.github/workflows/ci.yml")
 printf '%s\n' "$step" | grep -Fxq '          PREPUBLISH_SHELLCHECK_SCOPE: closure' && ! printf '%s\n' "$step" | grep -q -e '--touched' \

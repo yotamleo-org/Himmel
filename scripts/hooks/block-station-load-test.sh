@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # block-station-load-test.sh — PreToolUse Bash chain member: in a dispatched
-# worker session (HIMMEL_WORKER=1 or HIMMEL_CONSOLE_LEG=1) denies a command that would load the station.
+# worker session (HIMMEL_WORKER=1, or HIMMEL_CONSOLE_LEG=1 or t3) denies a command that would load the station.
 # The shapes it refuses, and no others:
 #
 #   xargs-fanout   xargs with -P / --max-procs above 2 (or 0, unlimited).
@@ -38,7 +38,7 @@
 # reason is shown to Claude. bash 3.2-safe.
 set -uo pipefail
 
-[ "${HIMMEL_WORKER:-0}" = "1" ] || [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
+[ "${HIMMEL_WORKER:-0}" = "1" ] || [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || [ "${HIMMEL_CONSOLE_LEG:-0}" = "t3" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 export LC_ALL=C
 

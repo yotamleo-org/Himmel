@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const {
   RUNNER_LIBS,
   denyIntegrityMismatch,
@@ -22,6 +22,8 @@ const {
   isProjectMember,
   isWatchdogMember,
   loadIntegrityRecord,
+  repairCommand,
+  repairSkip,
   takeUnvouchedNotice,
   takeWatchdogSkipNotice,
   verifyProjectHookIntegrity,
@@ -241,7 +243,42 @@ function declaredEntryTimeout(argv, index, current) {
   return seconds;
 }
 
+const EACH_WINDOW_OPTION = '--window-s';
+const DEFAULT_EACH_WINDOW_S = 15;
+
+function parseEachMembers(words) {
+  const members = [];
+  let options = [];
+  let windowS = null;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    if (!word.startsWith('--')) {
+      const { hookArgs: [script], optional, failClosedWhen, himmelScope } = parseHookArgs([...options, word]);
+      members.push({ script, optional, failClosedWhen, himmelScope, windowMs: (windowS || DEFAULT_EACH_WINDOW_S) * 1000 });
+      options = [];
+      windowS = null;
+    } else if (word.startsWith(`${EACH_WINDOW_OPTION}=`)) {
+      const text = word.slice(EACH_WINDOW_OPTION.length + 1);
+      if (!ENTRY_TIMEOUT_DIGITS.test(text) || windowS !== null) throw new Error(`${word}: one whole number of seconds per member`);
+      windowS = Number(text);
+    } else if (word === '--fail-closed-when') {
+      options.push(word, words[index += 1] || '');
+    } else if (word === '--himmel-scope' || word === '--optional') {
+      options.push(word);
+    } else {
+      throw new Error(`unknown member option: ${word}`);
+    }
+  }
+  if (options.length > 0 || windowS !== null) throw new Error('member options without a member');
+  if (members.length === 0) throw new Error('missing hook script path');
+  return members;
+}
+
 function parseHookArgs(argv) {
+  if (argv[0] === '--chain' && argv[2] === '--each') {
+    const entryTimeoutS = declaredEntryTimeout(argv, 1, null);
+    return { chain: true, each: parseEachMembers(argv.slice(3)), entryTimeoutS };
+  }
   let optional = false;
   let failClosedWhen = null;
   let chain = false;
@@ -310,10 +347,12 @@ const DEFAULT_CHAIN_BUDGET_MS = 50_000;
 
 const DEFAULT_ENTRY_TIMEOUT_MS = 60_000;
 const DEFAULT_ENTRY_SAFETY_MARGIN_MS = 5_000;
+const EACH_ENTRY_RESERVE_MS = 20_000;
 
 const MIN_MEMBER_TIMEOUT_MS = 500;
 
 const MEMBER_MAX_BUFFER = 16 * 1024 * 1024;
+const OVERFLOW_HEAD_CHARS = 10_000;
 
 const READINESS_GUARD = 'guard-readiness-tools.sh';
 
@@ -719,6 +758,75 @@ function spawnMember(bash, member, input, bound, env = hookChildEnv()) {
   return result;
 }
 
+let running = null;
+
+function stopMember(child) {
+  if (!killProcessGroup(child.pid)) child.kill('SIGKILL');
+}
+
+function startMember(bash, member, input, bound, env) {
+  return new Promise((resolve) => {
+    const out = { stdout: [], stderr: [] };
+    const bytes = { stdout: 0, stderr: 0 };
+    let child = null;
+    let ended = null;
+    let inputError = null;
+    let timer = null;
+    let settled = false;
+    const finish = (error = null) => {
+      if (settled) return;
+      settled = true;
+      running = null;
+      clearTimeout(timer);
+      const text = (name) => Buffer.concat(out[name]).subarray(0, MEMBER_MAX_BUFFER).toString('utf8');
+      resolve({ status: null, signal: null, ...ended, error: error || inputError, stdout: text('stdout'), stderr: text('stderr') });
+    };
+    const cut = (error) => {
+      if (settled) return;
+      stopMember(child);
+      finish(error);
+      for (const stream of child.stdio) stream.destroy();
+      child.unref();
+    };
+    const limit = (code) => Object.assign(new Error(`spawn ${bash} ${code}`), { code });
+    try {
+      child = spawn(bash, [member], { env, detached: true });
+    } catch (error) {
+      finish(error);
+      return;
+    }
+    running = child;
+    child.on('error', finish);
+    if (!child.stdout) return;
+    for (const name of ['stdout', 'stderr']) {
+      child[name].on('error', (error) => cut(Object.assign(new Error(`${name}: ${error.message}`), { code: 'EREAD' })));
+      child[name].on('data', (chunk) => {
+        out[name].push(chunk);
+        bytes[name] += chunk.length;
+        if (bytes[name] > MEMBER_MAX_BUFFER) cut(limit('ENOBUFS'));
+      });
+    }
+    child.stdin.on('error', (error) => { inputError = error; });
+    child.on('exit', (status, signal) => {
+      ended = { status, signal };
+      if (signal === null) return;
+      let read = -1;
+      const drain = () => {
+        const now = bytes.stdout + bytes.stderr;
+        if (now === read) return cut(null);
+        read = now;
+        return setImmediate(setImmediate, drain);
+      };
+      drain();
+    });
+    child.on('close', () => finish());
+    child.stdin.end(input);
+    timer = setTimeout(() => setImmediate(() => {
+      if (!ended || ended.signal === null) cut(limit('ETIMEDOUT'));
+    }), bound);
+  });
+}
+
 function skipLifecycleMember(result, member, bound, memberStart, sessionId, hookInput, identity) {
   const basename = path.basename(member);
   const elapsed = Date.now() - memberStart;
@@ -753,7 +861,7 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
     seen.set(member, occurrence);
     const integrity = verifyProjectHookIntegrity(member, sessionId, integrityCache);
     if (!integrity.ok) {
-      denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
+      denyIntegrityMismatch(member, integrity.relPath, integrity.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
       continue;
     }
     const bound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberTimeoutMs(), lifecycleDeadline - Date.now()));
@@ -771,11 +879,20 @@ function runLifecycleChain(members, bash, input, sessionId, hookInput, childEnv 
 }
 
 const NEXT_MEMBER = Symbol('next-member');
+const REPAIR_SKIP = Symbol('repair-skip');
+
+function repairLine(member, hookInput) {
+  return `himmel hook-integrity: REPAIR ${repairCommand(hookInput)} — ${path.basename(member)} drifted from its pin and was not run for this call`;
+}
 
 function gateMemberIntegrity(member, ctx, st) {
   const integrity = verifyProjectHookIntegrity(member, ctx.sessionId, ctx.integrityCache);
   if (!integrity.ok) {
-    denyIntegrityMismatch(member, integrity.relPath, integrity.reason);
+    if (repairSkip(member, integrity, ctx.hookInput, ctx.sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(member, ctx.hookInput)}\n`);
+      return REPAIR_SKIP;
+    }
+    denyIntegrityMismatch(member, integrity.relPath, integrity.reason, ctx.sessionId, ctx.hookInput, REPAIR_REFUSE_ENV);
     const notice = skipNotice(ctx.hookInput, member, integrity);
     if (notice === null) return 2;
     const output = { systemMessage: notice };
@@ -962,15 +1079,16 @@ function runChainMember(member, ctx, st) {
   st.occurrences.set(basename, st.occurrence);
   const gated = gateMemberIntegrity(member, ctx, st);
   if (gated !== undefined) {
+    const skipped = gated === NEXT_MEMBER || gated === REPAIR_SKIP;
     st.runs.push({
       member: basename,
       occurrence: st.occurrence,
-      outcome: gated === NEXT_MEMBER ? 'skip' : 'deny',
-      reason: 'INTEGRITY',
+      outcome: skipped ? 'skip' : 'deny',
+      reason: gated === REPAIR_SKIP ? 'INTEGRITY-REPAIR' : 'INTEGRITY',
       elapsed: 0,
-      ...(gated === NEXT_MEMBER ? {} : { denyLine: denyLine('hook script differs from its integrity record') }),
+      ...(skipped ? {} : { denyLine: denyLine('hook script differs from its integrity record') }),
     });
-    return gated === NEXT_MEMBER ? undefined : gated;
+    return skipped ? undefined : gated;
   }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
   const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
@@ -1242,7 +1360,7 @@ function guardPayload(input, hookInput) {
   return JSON.stringify({ ...hookInput, tool_input: { ...toolInput, command: unrolled } });
 }
 
-function translatedInput(input, sessionId, integrityCache, hookScript) {
+function translatedInput(input, sessionId, integrityCache, hookScript, hookInput) {
   let libs;
   try {
     libs = verifyRunnerLibs(__dirname, sessionId, integrityCache, hookScript !== undefined && isNeverBypassHook(hookScript));
@@ -1252,7 +1370,11 @@ function translatedInput(input, sessionId, integrityCache, hookScript) {
   if (!libs.ok) {
     const call = parseJsonObject(input);
     if (!(call && typeof call.tool_name === 'string')) return { text: input };
-    denyIntegrityMismatch(__filename, libs.relPath, libs.reason);
+    if (repairSkip(__filename, libs, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(libs.relPath, hookInput)}\n`);
+      return { text: input };
+    }
+    denyIntegrityMismatch(__filename, libs.relPath, libs.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
     return { refuse: `harness tool translation files failed their integrity check (${libs.relPath})` };
   }
   let result;
@@ -1282,7 +1404,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
   const integrityCache = new Map();
-  const translated = translatedInput(input, sessionId, integrityCache);
+  const translated = translatedInput(input, sessionId, integrityCache, undefined, hookInput);
   if (translated.refuse) return 2;
   const memberInput = translated.text;
   const memberCall = memberInput === input ? hookInput : parseJsonObject(memberInput);
@@ -1336,6 +1458,249 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
   return code;
 }
 
+function failClosedIsActive(when) {
+  return Boolean(when) && process.env[when.name] === when.value;
+}
+
+function resolveMember(spec, preRead) {
+  const active = failClosedIsActive(spec.failClosedWhen);
+  let input = preRead;
+  let untrusted = false;
+  if (spec.himmelScope) {
+    const gated = himmelScopeGate(spec.optional, active, preRead);
+    if (gated.out) return { exit: 0 };
+    ({ untrusted, input } = gated);
+  }
+  if (spec.optional && (untrusted || !fs.existsSync(spec.script))) {
+    return resolveMissingGuard(spec.script, spec.failClosedWhen, active, input, untrusted);
+  }
+  return { script: spec.script, input };
+}
+
+let scopeSkipAnswer = null;
+
+function scopeSkips(spec) {
+  if (!spec.himmelScope || failClosedIsActive(spec.failClosedWhen)) return false;
+  if (scopeSkipAnswer === null) {
+    const run = runScopeLib('skip');
+    scopeSkipAnswer = Boolean(run) && run.status === 0;
+  }
+  return scopeSkipAnswer;
+}
+
+function parseAnswer(stdout) {
+  return parseJsonObject(stdout.trim());
+}
+
+function says(text) {
+  return typeof text === 'string' && /[^\s\p{C}\uFFFD]/u.test(text);
+}
+
+function wellFormed(text) {
+  return text.replace(/\p{Cs}/gu, '\uFFFD');
+}
+
+function sound(text) {
+  return typeof text === 'string' && wellFormed(text) === text;
+}
+
+function plainRefusal(output) {
+  const { decision, reason, hookSpecificOutput: specific, systemMessage, ...rest } = output;
+  if (Object.keys(rest).length || !(systemMessage === undefined || sound(systemMessage))) return null;
+  const note = systemMessage === undefined ? {} : { systemMessage };
+  if (specific === undefined) return decision === 'block' && says(reason) && sound(reason) ? { decision, reason, ...note } : null;
+  if (decision !== undefined || reason !== undefined || !specific) return null;
+  const { hookEventName, permissionDecision, permissionDecisionReason, ...more } = specific;
+  if (Object.keys(more).length || hookEventName !== 'PreToolUse' || permissionDecision !== 'deny') return null;
+  if (!says(permissionDecisionReason) || !sound(permissionDecisionReason)) return null;
+  return { hookSpecificOutput: { hookEventName, permissionDecision, permissionDecisionReason }, ...note };
+}
+
+function denyReason(output) {
+  const specific = output.hookSpecificOutput || {};
+  return wellFormed([output.reason, specific.permissionDecisionReason].find(says) || '');
+}
+
+function refuseEach(member, { output = null, stderr = '', why = '' }) {
+  const name = path.basename(member);
+  const deny = isDeny(output);
+  const reason = deny ? denyReason(output) : '';
+  const texts = [reason, stderr.trim() === reason.trim() ? '' : stderr, why && `run-hook-with-bash: DENY ${name} (${why}) — failing closed.`]
+    .filter(says);
+  if (texts.length === 0) texts.push(`run-hook-with-bash: DENY ${name} — it refused without a text.`);
+  if (deny) {
+    const plain = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: texts[0].trim() } };
+    process.stdout.write(`${JSON.stringify(plainRefusal(output) || plain)}\n`);
+  }
+  process.stderr.write(texts.map((text) => (text.endsWith('\n') ? text : `${text}\n`)).join(''));
+  return 2;
+}
+
+function keysIn(json) {
+  return [...json.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?/g)].filter((m) => m[2]).map((m) => JSON.parse(m[1]));
+}
+
+function countKeys(value) {
+  if (!value || typeof value !== 'object') return 0;
+  return Object.values(value).reduce((n, part) => n + countKeys(part), Array.isArray(value) ? 0 : Object.keys(value).length);
+}
+
+function plainAllow(output, stdout) {
+  const { hookSpecificOutput: specific, systemMessage, ...rest } = output;
+  const { hookEventName, permissionDecision, permissionDecisionReason, additionalContext, ...more } = specific;
+  return permissionDecision === 'allow' && hookEventName === 'PreToolUse' && Object.keys({ ...rest, ...more }).length === 0
+    && [systemMessage, permissionDecisionReason, additionalContext].every((text) => text === undefined || sound(text))
+    && !/^\s*\uFEFF|\uFEFF\s*$|\uFFFD/.test(stdout);
+}
+
+function uncarried(output, stdout) {
+  if (!output) return '';
+  const specific = output.hookSpecificOutput || {};
+  if (specific.updatedInput !== undefined) return 'updatedInput';
+  if (specific.permissionDecision === 'defer') return 'permissionDecision "defer"';
+  const keys = keysIn(stdout.trim());
+  if (keys.length > countKeys(output) && keys.some((key) => key === 'decision' || key === 'permissionDecision')) return 'a decision in an answer that gives a key twice';
+  return specific.permissionDecision === 'allow' && !plainAllow(output, stdout) ? 'an "allow" that is not in the plain form' : '';
+}
+
+function withoutDecision(output) {
+  const specific = output.hookSpecificOutput;
+  if (!specific || typeof specific !== 'object') return output;
+  const { permissionDecision: _decision, permissionDecisionReason: _reason, ...hookSpecificOutput } = specific;
+  return { ...output, hookSpecificOutput };
+}
+
+function judgeEach(result, member, { mustRun, bound, bash }, st) {
+  const name = path.basename(member);
+  const { status, signal, error, stdout, stderr } = result;
+  const output = parseAnswer(stdout);
+  const late = Boolean(error) && error.code === 'ETIMEDOUT';
+  const refuse = (why) => refuseEach(member, { output, stderr: stderr.slice(0, OVERFLOW_HEAD_CHARS), why });
+  if (error && error.code === 'ENOBUFS') return refuse(`it wrote more than ${MEMBER_MAX_BUFFER} bytes, so its answer cannot be read`);
+  if (error && error.code === 'EREAD') return refuse(`its output could not be read: ${error.message}`);
+  if (error && !late && !isRecoverableEpipe(result)) return refuse(`failed to start ${bash}: ${error.message}`);
+  if (signal) return refuseEach(member, { output, stderr, why: mustRun || !stderr.trim() ? `signal ${signal}` : '' });
+  if (mustRun && status !== 2 && (late || status !== 0 || stdout)) {
+    return refuseEach(member, { output, stderr, why: late ? `no answer within ${bound} ms` : `exit ${status}${stdout ? ' with output' : ''}` });
+  }
+  if (status === 2 && !stdout.trim().startsWith('{') && says(stderr)) {
+    process.stdout.write(stdout);
+    process.stderr.write(stderr);
+    return 2;
+  }
+  const plain = status === 0 && isDeny(output) ? plainRefusal(output) : null;
+  if (plain) {
+    process.stdout.write(`${JSON.stringify(plain)}\n`);
+    process.stderr.write(stderr);
+    return 0;
+  }
+  if (status === 2 || isDeny(output)) return refuseEach(member, { output, stderr });
+  const odd = uncarried(output, stdout);
+  if (odd) return refuseEach(member, { stderr, why: `a chain cannot pass on ${odd}` });
+  if (late && status === null) {
+    st.held.push(`run-hook-with-bash: SKIP ${name} (budget=${bound}ms) — guard did not evaluate this call.\n`);
+    return undefined;
+  }
+  if (output) {
+    const keeps = status === 0 || (output.hookSpecificOutput && output.hookSpecificOutput.permissionDecision === 'ask');
+    st.emitters.push({ source: name, output: keeps ? output : withoutDecision(output) });
+  }
+  const brokenJson = !output && /^\s*\{[^]*\}\s*$/.test(stdout);
+  if (status === 0 && !brokenJson) {
+    st.asides.push(stderr);
+    return undefined;
+  }
+  st.held.push(stderr || `run-hook-with-bash: ${name} failed (${brokenJson ? 'its output is no valid JSON' : `rc=${status}`}).\n`);
+  return undefined;
+}
+
+function finishEach(st, sessionId) {
+  const { emitters, held, asides, unvouchedMember } = st;
+  const notice = unvouchedMember !== null ? takeUnvouchedNotice(sessionId, unvouchedMember) : null;
+  if (notice) {
+    asides.push(`${notice}\n`);
+    emitters.push({ source: 'hook-integrity', output: { systemMessage: notice } });
+  }
+  if (held.length) emitters.push({ source: 'failed members', output: { systemMessage: held.join('').trimEnd() } });
+  if (emitters.length === 0) {
+    if (asides.some(Boolean)) process.stderr.write(asides.join(''));
+    return 0;
+  }
+  const merged = mergeHookOutputs(emitters, (key, source) => {
+    process.stderr.write(`run-hook-with-bash: chain: dropping unmergeable key ${key} from ${source}\n`);
+  });
+  if (merged.hookSpecificOutput) merged.hookSpecificOutput.hookEventName = 'PreToolUse';
+  process.stdout.write(`${JSON.stringify(merged, (_key, value) => (typeof value === 'string' ? wellFormed(value) : value))}\n`);
+  if (asides.some(Boolean)) process.stderr.write(asides.join(''));
+  return 0;
+}
+
+async function runEachMember(spec, ctx, st) {
+  if (scopeSkips(spec)) return undefined;
+  const { exit, script } = resolveMember(spec, ctx.input);
+  if (exit === 0 && scopeFailed) return refuseEach(spec.script, { why: 'the question whether this is a himmel project failed' });
+  if (exit !== undefined) return exit || undefined;
+  const gated = gateMemberIntegrity(script, ctx, st);
+  if (gated !== undefined) return gated === NEXT_MEMBER || gated === REPAIR_SKIP ? undefined : gated;
+  const mustRun = MUST_RUN_CHAIN_MEMBERS.has(path.basename(script)) && (!spec.failClosedWhen || failClosedIsActive(spec.failClosedWhen));
+  const bound = spec.windowMs;
+  const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
+  if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
+  return judgeEach(await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv), script, { mustRun, bound, bash: ctx.bash }, st);
+}
+
+async function readCall() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+let eachEnded = false;
+
+async function runEach(members, entryTimeoutS) {
+  const code = await judgeCall(members, entryTimeoutS);
+  eachEnded = true;
+  return code;
+}
+
+async function judgeCall(members, entryTimeoutS) {
+  const bash = resolveBash();
+  if (!bash) {
+    process.stderr.write('run-hook-with-bash: no usable Bash interpreter found; refusing to run hook\n');
+    return 2;
+  }
+  const input = await readCall();
+  const hookInput = parseJsonObject(input);
+  if (!hookInput) {
+    process.stderr.write('run-hook-with-bash: no readable call on stdin; failing closed\n');
+    return 2;
+  }
+  const sessionId = typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
+  const integrityCache = new Map();
+  const translated = translatedInput(input, sessionId, integrityCache, undefined, hookInput);
+  if (translated.refuse) return 2;
+  const ctx = {
+    bash,
+    childEnv: hookChildEnv(),
+    integrityCache,
+    input: translated.text,
+    hookInput,
+    sessionId,
+    entryDeadline: entryTimeoutS * 1000 - EACH_ENTRY_RESERVE_MS,
+  };
+  const st = { emitters: [], unvouchedMember: null, held: [], asides: [] };
+  for (const spec of members) {
+    let code;
+    try {
+      code = await runEachMember(spec, ctx, st);
+    } catch (error) {
+      code = refuseEach(spec.script, { why: `the runner failed: ${error && error.message}` });
+    }
+    if (code !== undefined) return code;
+  }
+  return finishEach(st, sessionId);
+}
+
 const GIT_REDIRECT_VARS = [
   'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
   'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX',
@@ -1343,6 +1708,7 @@ const GIT_REDIRECT_VARS = [
   'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_CONFIG',
   'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
 ];
+const REPAIR_REFUSE_ENV = [...GIT_REDIRECT_VARS, 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH'];
 
 function scrubbedGitEnv() {
   const env = { ...process.env };
@@ -1391,15 +1757,25 @@ function himmelScopeLib() {
   return null;
 }
 
-function runScopeLib(verb, arg) {
+let scopeFailed = false;
+
+function runScopeLib(...args) {
   const lib = himmelScopeLib();
   if (!lib) return null;
-  const run = spawnSync('sh', [lib, verb, arg], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: scrubbedGitEnv() }); // git-env-ok: env from scrubbedGitEnv() drops every GIT_* redirect var
+  const run = spawnSync('sh', [lib, ...args], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: scrubbedGitEnv() }); // git-env-ok: env from scrubbedGitEnv() drops every GIT_* redirect var
+  if (run.error || run.signal || run.status > 1) scopeFailed = true;
   if (run.error) return null;
   return run;
 }
 
+const scopeAnswers = new Map();
+
 function himmelScopeOf(dir) {
+  if (!scopeAnswers.has(dir)) scopeAnswers.set(dir, readHimmelScope(dir));
+  return scopeAnswers.get(dir);
+}
+
+function readHimmelScope(dir) {
   try {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) return 'unknown';
     const run = runScopeLib('scope', dir);
@@ -1432,7 +1808,7 @@ function himmelRepoCopy(base) {
 }
 
 function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, preRead = null, untrusted = false) {
-  if (!failClosedActive) process.exit(0);
+  if (!failClosedActive) return { exit: 0 };
   const input = preRead === null ? readAllStdin() : preRead;
   const missingInput = parseJsonObject(input);
   const projectDir = resolveProjectDir(missingInput);
@@ -1444,13 +1820,13 @@ function resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, preRe
   if (local) return { script: local, input };
   if (!NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd)) {
     process.stderr.write(`${hookName}: not a himmel project (${projectDir}) - ${failClosedWhen.display} guard skipped\n`);
-    process.exit(0);
+    return { exit: 0 };
   }
   const adopted = himmelScopeOf(projectDir) === 'adopted' || himmelScopeOf(payloadCwd) === 'adopted';
   const repoCopy = NEVER_SKIP_OUTSIDE_HIMMEL.has(path.basename(hookScript)) || adopted ? himmelRepoCopy(path.basename(hookScript)) : null;
   if (repoCopy && (adopted || (himmelScopeOf(projectDir) !== 'himmel' && himmelScopeOf(payloadCwd) !== 'himmel'))) return { script: repoCopy, input };
   process.stderr.write(`${hookName}: hook script missing while ${failClosedWhen.display} (stale checkout?) - failing closed\n`);
-  process.exit(2);
+  return { exit: 2 };
 }
 
 function sameDir(left, right) {
@@ -1466,18 +1842,18 @@ function untrustedProject(dir, failClosedActive) {
   return failClosedActive ? scope !== 'himmel' : scope === 'out' || scope === 'unknown';
 }
 
-function himmelScopeGate(optional, failClosedActive) {
+function himmelScopeGate(optional, failClosedActive, preRead) {
   const projectEnv = process.env.CLAUDE_PROJECT_DIR || '';
   const mixedPair = Boolean(projectEnv) && optional && !sameDir(projectEnv, process.cwd());
   if (!failClosedActive && projectEnv && !mixedPair) {
-    return { untrusted: optional && untrustedProject(projectEnv, failClosedActive), input: null };
+    return { untrusted: optional && untrustedProject(projectEnv, failClosedActive), input: preRead };
   }
-  const input = readAllStdin();
+  const input = preRead === null ? readAllStdin() : preRead;
   const hookInput = parseJsonObject(input);
   const projectDir = resolveProjectDir(hookInput);
   const payloadCwd = hookInput && typeof hookInput.cwd === 'string' ? hookInput.cwd : '';
   let untrusted = false;
-  if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') process.exit(0);
+  if (!failClosedActive && !projectEnv && himmelScopeOf(payloadCwd) === 'out') return { out: true };
   if (optional && (failClosedActive || mixedPair)) untrusted = untrustedProject(projectDir, failClosedActive);
   else if (optional && !projectEnv) untrusted = himmelScopeOf(payloadCwd) === 'unknown';
   return { untrusted, input };
@@ -1492,32 +1868,47 @@ function main() {
     process.exit(2);
   }
 
-  const { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS, himmelScope } = parsed;
+  const { hookArgs, optional, failClosedWhen, chain, each, lifecycle, entryTimeoutS, himmelScope } = parsed;
+  if (each) {
+    process.exitCode = 2;
+    const verdict = process.env.RUN_NODE_VERDICT === '1' ? { 0: 90, 2: 92 } : { 0: 0, 2: 2 };
+    delete process.env.RUN_NODE_VERDICT;
+    const end = (why) => {
+      eachEnded = true;
+      const print = () => fs.writeSync(2, `run-hook-with-bash: the runner failed: ${why}; failing closed\n`);
+      for (const step of [() => running && stopMember(running), print]) {
+        try {
+          step();
+        } catch (_e) {
+          continue;
+        }
+      }
+      process.exit(verdict[2]);
+    };
+    process.on('uncaughtException', (error) => end(error && error.message));
+    for (const signal of ['TERM', 'INT', 'HUP', 'QUIT', 'ABRT', 'ALRM', 'USR1', 'USR2', 'XCPU', 'VTALRM'].map((s) => `SIG${s}`)) process.on(signal, () => end(`it got ${signal}`));
+    process.on('exit', () => {
+      if (!eachEnded) end('it ended without a verdict');
+    });
+    runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict[code]; });
+    return;
+  }
   if (chain) {
     process.exitCode = runChain(hookArgs, lifecycle, entryTimeoutS);
     return;
   }
 
-  let hookScript = hookArgs[0];
-  const failClosedActive = Boolean(failClosedWhen) && process.env[failClosedWhen.name] === failClosedWhen.value;
-  let input = null;
-  let untrusted = false;
-  if (himmelScope) {
-    const gated = himmelScopeGate(optional, failClosedActive);
-    untrusted = gated.untrusted;
-    input = gated.input;
-  }
-  if (optional && (untrusted || !fs.existsSync(hookScript))) {
-    const resolved = resolveMissingGuard(hookScript, failClosedWhen, failClosedActive, input, untrusted);
-    hookScript = resolved.script;
-    input = resolved.input;
-  }
+  const failClosedActive = failClosedIsActive(failClosedWhen);
+  const resolved = resolveMember({ script: hookArgs[0], optional, failClosedWhen, himmelScope }, null);
+  if (resolved.exit !== undefined) process.exit(resolved.exit);
+  const hookScript = resolved.script;
+  let input = resolved.input;
 
   hookArgs[0] = hookScript;
   if (input === null) input = readAllStdin();
   const hookInput = parseJsonObject(input);
   const sessionId = hookInput && typeof hookInput.session_id === 'string' ? hookInput.session_id : null;
-  const translated = translatedInput(input, sessionId, undefined, hookScript);
+  const translated = translatedInput(input, sessionId, undefined, hookScript, hookInput);
   if (translated.refuse) process.exit(2);
   const integrity = verifyProjectHookIntegrity(hookScript, sessionId);
   if (!integrity.ok) {
@@ -1535,7 +1926,12 @@ function main() {
       process.exitCode = 0;
       return;
     }
-    denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason);
+    if (repairSkip(hookScript, integrity, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
+      process.stderr.write(`${repairLine(hookScript, hookInput)}\n`);
+      process.exitCode = 0;
+      return;
+    }
+    denyIntegrityMismatch(hookScript, integrity.relPath, integrity.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
     process.exitCode = skipOnNonGatingEvent(hookInput, hookScript, integrity) ? 0 : 2;
     if (report) {
       try {
@@ -1601,6 +1997,7 @@ module.exports = {
   loneGuardTimeoutMs,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  parseHookArgs,
   claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,

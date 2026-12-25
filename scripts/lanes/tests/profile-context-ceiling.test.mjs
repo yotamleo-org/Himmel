@@ -124,7 +124,7 @@ test('decision 751: every worker profile carries the Opus numbers; design profil
     assert.equal(real.profiles[name].sonnetAutocompact, 400000, name);
   }
   const carrying = all.filter((name) => !design.includes(name));
-  assert.deepEqual(carrying, ['maintainer-hooks', 'worker-bus','worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
+  assert.deepEqual(carrying, ['maintainer-hooks', 'worker-bus','worker-docs', 'worker-e2e', 'worker-eval', 'worker-gcp', 'worker-impl', 'worker-vm']);
   for (const name of carrying) {
     assert.equal(real.profiles[name].opusAutocompact, 400000, name);
     assert.equal(real.profiles[name].opusContextShare, 70, name);

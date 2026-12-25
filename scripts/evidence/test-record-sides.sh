@@ -18,16 +18,18 @@ export TMP
 
 cat > "$TMP/record.sh" <<'STUB'
 #!/usr/bin/env bash
-side="" out="" expect=""
+side="" out="" expect="" mutate=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --side) side="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;;
         --expect) expect="$2"; shift 2 ;;
+        --mutate) mutate="$2"; shift 2 ;;
         *) shift ;;
     esac
 done
 mkdir -p "$out"
+[ -z "$mutate" ] || printf '%s' "$mutate" > "$TMP/mutate.got"
 if [ -n "${STUB_PEERS:-}" ]; then
     : > "$TMP/started.$side"
     seen=no
@@ -107,6 +109,16 @@ bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out4" --ticket TEST-1 
 assert_eq "duplicate side: exit 2" 2 "$?"
 assert_has "duplicate side: named" "$(cat "$TMP/dup.err")" "duplicate side 'before'"
 if [ ! -e "$TMP/out4/before" ]; then ok "duplicate side: nothing ran"; else bad "duplicate side: a side ran"; fi
+
+mutant_spec() {
+    rm -rf "$TMP/outm" "$TMP/mutate.got"
+    bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/outm" --ticket TEST-1 --driver-ref 0000000000000000000000000000000000000000 --jobs 1 "$1" >/dev/null 2>&1
+    cat "$TMP/mutate.got" 2>/dev/null
+}
+assert_eq "mutant spec with a comma and colon text" 'scripts/x.sh::if a, b: c' "$(mutant_spec 'mutant,fails,bbbb,cccc,scripts/x.sh::if a, b: c')"
+assert_eq "mutant spec with a trailing comma" 'scripts/x.sh::"foo",' "$(mutant_spec 'mutant,fails,bbbb,cccc,scripts/x.sh::"foo",')"
+assert_eq "mutant spec with an offset" 'scripts/x.sh::a, b::+3' "$(mutant_spec 'mutant,fails,bbbb,cccc,scripts/x.sh::a, b::+3')"
+assert_eq "mutant spec in the line form" 'scripts/x.sh:3' "$(mutant_spec 'mutant,fails,bbbb,cccc,scripts/x.sh:3')"
 
 bash "$SCRIPT" --record "$TMP/record.sh" >/dev/null 2>&1
 assert_eq "usage: missing arguments exit 2" 2 "$?"

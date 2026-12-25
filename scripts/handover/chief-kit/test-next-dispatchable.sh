@@ -1267,6 +1267,8 @@ mk HIMMEL-917 "To Do" Medium '["operator-directed","backlog","proposed-v1.2.0"]'
 mk HIMMEL-918 "To Do" Medium '["operator-directed","backlog"]' '[]' '[]' "operator work the operator sent to the backlog" "Edit scripts/lib/in18.sh only."
 mk HIMMEL-919 "To Do" High '["backlog"]' '[]' '[]' "a high bug the door ruled to the backlog" "Edit scripts/lib/in19.sh only."
 retype "$MI/HIMMEL-919.md" Bug
+mk "$KP-920" "Backlog" High '[]' '[]' '[]' "a high bug filed with --backlog" "Edit scripts/lib/in20.sh only."
+retype "$MI/$KP-920.md" Bug
 M="$M_SAVE"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror-intake/HIMMEL.versions.tsv"
 runi() { NEXT_DISPATCH_MIRROR="$MI" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" "$@" 2>/dev/null; }
@@ -1283,6 +1285,7 @@ has "(8170) the intake line names operator-directed, High+ Bug, scope-label and 
 lacks "(8170) a residual-depth-1 backlog ticket is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-903"
 lacks "(R16) a versionless operator-directed ticket labelled backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-918"
 lacks "(R16) a versionless High bug labelled backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-919"
+lacks "13091: a versionless High Bug in status Backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "$KP-920"
 lacks "(8170) a plain versionless backlog ticket is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-904"
 lacks "(8170) a ticket proposed to the backlog is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-914"
 lacks "(8170) a ticket proposed to a version other than the earliest open one is not an intake candidate" "$(printf '%s\n' "$oi" | grep '^# intake')" "HIMMEL-916"

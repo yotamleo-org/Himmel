@@ -206,6 +206,13 @@ if [ "$verb" = attach ]; then
     printf -- '---\nresume_cwd: %s\n---\n# %s - attach gate\n\n%s\n' "$PROJECT" "$akey" "$wline" > "$GATE_DIR/gate.md" || die 2 "cannot write the gate copy"
     launch_gate "$GATE_DIR/gate.md" "$akey" || exit 3
     fm t3 set "$manifest" "$doc" --thread "$thread" || die 2 "fleet-manifest t3 set failed (is the doc listed?)"
+    (
+        # shellcheck source=../lib/ticket-status.sh
+        # shellcheck disable=SC1091
+        . "$ROOT/scripts/lib/ticket-status.sh" \
+            && ts_record_read "$akey" \
+            && ts_record_write "$akey" "$(jq -c --arg k "$akey" --arg t "$thread" '.key = $k | .t3_thread = $t' <<<"$TS_REC")"
+    ) || echo "relay-bind: WARN cannot record t3_thread $thread on the $akey worker record (ticket-hold --park-worker will need --thread)" >&2
     exit 0
 fi
 if [ "$verb" = unbind ]; then
@@ -270,12 +277,11 @@ take_rows_from() {
             && jq -e --arg d "$d" --arg t "$th" '((.t3_tombstones // []) | any(.thread == $t)) or any(.workers[]; .t3_thread == $t and .doc != $d)' "$manifest" >/dev/null 2>&1; then
             continue
         fi
-        fm add "$manifest" "$d" --lane t3 --lockless || return 1
-        set -- "$manifest" "$d"
+        set -- "$manifest" "$d" --lane t3 --lockless
         [ -z "$th" ] || set -- "$@" --thread "$th"
         [ -z "$kd" ] || set -- "$@" --kind "$kd"
         [ -z "$nt" ] || set -- "$@" --notice "$nt"
-        [ "$#" -le 2 ] || fm t3 set "$@" || return 1
+        fm add "$@" || return 1
     done <<EOF1
 $(jq -r '.workers[] | select(.lane == "t3") | .doc' "$old")
 EOF1
@@ -505,11 +511,10 @@ bind_attempt() {
         ln "$dtmp" "$d" 2>/dev/null || { refuse "$id" exists; return 0; }
     fi
     room 6 || return 0
-    fm add "$manifest" "$d" --lane t3 --lockless || return 0
-    room 6 || return 0
-    fm t3 set "$manifest" "$d" --thread "$id" --kind ask --notice pending:0 || return 0
+    fm add "$manifest" "$d" --lane t3 --lockless --thread "$id" --kind ask --notice pending:0 || return 0
     lbl="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .label][0] // ""' "$manifest")"
     emit "BOUND $id $lbl"
+    room 6 || return 0
     send_notice "$id" "$d" 0
     return 0
 }

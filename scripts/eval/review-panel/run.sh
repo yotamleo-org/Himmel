@@ -38,7 +38,7 @@
 # Env: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh; the test seam),
 #      REVIEW_PANEL_SCRATCH (default a fresh mktemp -d), CRITIC_PARALLEL (default 1: the
 #      panel runs a case's critics at once; 0 runs them one by one; the manifest records it).
-# Exit: 0 scored; 2 usage, refused lint or bad dirs; else score.py's exit.
+# Exit: 0 scored; 2 usage, refused lint or bad dirs; 64 --subject refused (a named critic shares the subject's vendor, or no critic is vendor-disjoint); else score.py's exit.
 # Draws codex bank per fixture: the chief runs it, never a test (README).
 set -uo pipefail
 export CRITIC_PARALLEL="${CRITIC_PARALLEL:-1}"
@@ -50,15 +50,17 @@ out=""; tiers="paid"; critics=""; only=""; meta="{}"; ledger_args=(); model=""; 
 paired=""; head_rev=""; repeats=1; results="$HERE/results.jsonl"; inputs_given=0; fwd=(); paired_flags=""
 jobs_given=0; jobs=""; case_pids=""; ncase=0; admit_stop_file=""; pid_base=""; pid_head=""; _kill_tree_visited=""
 path_pins=()
+subjects=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs|--path)
+        --out|--subject|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs|--path)
             if [ $# -lt 2 ]; then echo "run.sh: $1 needs a value" >&2; exit 2; fi ;;
     esac
     case "$1" in
         --case-repo) case_repo="${2:-}"; shift 2 ;;
         --src) src="${2:-}"; shift 2 ;;
+        --subject) subjects+=("${2:-}"); fwd+=("$1" "${2:-}"); shift 2 ;;
         --out) out="${2:-}"; shift 2 ;;
         --fixtures) fixtures="${2:-}"; inputs_given=1; shift 2 ;;
         --key) key="${2:-}"; inputs_given=1; shift 2 ;;
@@ -296,6 +298,8 @@ if ! { . "$HERE/../../lib/critics-config.sh" &&
     exit 2
 fi
 
+critics_given=0
+[ -z "$critics" ] || critics_given=1
 if [ -z "$critics" ]; then
     critics="$(python3 -c 'import json,sys
 tiers=set(sys.argv[2].split(","))
@@ -320,6 +324,31 @@ fi
 if [ -z "$critics" ]; then
     echo "run.sh: no critic roster (--critics, or critics.json rows in --tiers) - no panel call made" >&2
     exit 2
+fi
+
+if [ "${#subjects[@]}" -gt 0 ]; then
+    # shellcheck source=../lib/disjoint-graders.sh
+    . "$HERE/../lib/disjoint-graders.sh" || { echo "run.sh: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 2; }
+    kept=""
+    for slug in $(printf '%s' "$critics" | tr ',' ' '); do
+        cid="$(python3 -c 'import json,sys
+rows = {r["slug"]: r for r in json.load(open(sys.argv[1]))["panel"]}
+r = rows.get(sys.argv[2], {})
+print(r.get("model") or sys.argv[2])' "$registry" "$slug")" || exit 2
+        if dg_refuse "critic" "$cid" "${subjects[@]}" 2>/dev/null; then
+            kept="${kept:+$kept,}$slug"
+        elif [ "$critics_given" = 1 ]; then
+            echo "run.sh: critic '$slug' is the same vendor as the subject (${subjects[*]}) - no panel call made" >&2
+            exit 64
+        else
+            echo "run.sh: dropping critic '$slug': same vendor as the subject (${subjects[*]})" >&2
+        fi
+    done
+    if [ -z "$kept" ]; then
+        echo "run.sh: no critic is vendor-disjoint from the subject (${subjects[*]}) - no panel call made" >&2
+        exit 64
+    fi
+    critics="$kept"
 fi
 
 mkdir -p "$out" || exit 2

@@ -186,7 +186,7 @@ _suite_sem_busy_report() {
         printf 'Retry, waiting up to 60s for a slot:\n'
         printf '  SUITE_LOCK_WAIT=60 %s\n' "$hint"
         printf 'Run it once; do not loop on rc 75.\n'
-        printf 'The budget is HIMMEL_SUITE_SLOTS (default 6), set in the LAUNCHING shell.\n'
+        printf 'The budget is HIMMEL_SUITE_SLOTS (default 3), set in the LAUNCHING shell.\n'
     } >&2
 }
 
@@ -291,7 +291,7 @@ _suite_sem_acquire_until() {
         return 0
     fi
     dir=$(suite_sem_dir)
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     poll=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_POLL:-}" 1)
     if ! mkdir -p "$dir" 2>/dev/null; then
         printf 'ERR suite-semaphore: cannot create %s\n' "$dir" >&2
@@ -518,6 +518,24 @@ _suite_sem_enqueue() {
     return 0
 }
 
+_suite_sem_sweep_dead() {
+    local name lr
+    while IFS= read -r -d '' name; do
+        name=${name##*/}
+        [[ $name =~ ^t\.[0-9]\.[0-9]{10}\.[A-Za-z0-9_-]+$ ]] || continue
+        [ "$name" != "$_SQ_NAME" ] || continue
+        if _suite_sem_read_ticket "$_SQ_QUEUE/$name"; then
+            lr=0
+            proc_tree_liveness_matches "$_SQ_TPID" "$_SQ_TID" || lr=$?
+            [ "$lr" -eq 1 ] || continue
+            _suite_sem_reap "$name" "$_SQ_TPID" "$_SQ_TID" || true
+        else
+            [ -f "$_SQ_QUEUE/$name" ] && rm -f "$_SQ_QUEUE/$name" 2>/dev/null
+        fi
+    done < <(find "$_SQ_QUEUE" -maxdepth 1 -mindepth 1 -type f -name 't.*' -mmin +1 -print0 2>/dev/null)  # gnu-ok: -maxdepth/-mindepth/-mmin/-print0 are BSD find too
+    return 0
+}
+
 _suite_sem_queue_fallback() {
     local rc
     [ -z "$_SQ_OWN" ] || rm -f "$_SQ_OWN" 2>/dev/null
@@ -736,7 +754,7 @@ suite_sem_acquire_ranked() {
         printf 'ERR suite-semaphore: the ranked acquire must be called from the waiting process, not a subshell\n' >&2
         return 2
     fi
-    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 6)
+    n=$(_suite_sem_uint "${HIMMEL_SUITE_SLOTS:-}" 3)
     _SQ_SLOTS="$n"
     if _suite_sem_held_ok; then
         _suite_sem_finish reentrant 0
@@ -752,6 +770,7 @@ suite_sem_acquire_ranked() {
         _suite_sem_queue_fallback "$_SQ_WHY"
         return $?
     fi
+    _suite_sem_sweep_dead
     _suite_sem_barrier enqueued
     if [ "$_SQ_BARRIER_ACTIVE" -eq 1 ] && [ "$(date +%s)" -ge "$_SQ_DEADLINE" ]; then
         _suite_sem_expire

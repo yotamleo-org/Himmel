@@ -20,9 +20,8 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
     - Outside and bot PRs (Dependabot included) do need a code-owner approval, through the required
       `codeowner-review-gate` check.
     - merge-on-green enforces the chief-worker GO only when `HIMMEL_CONSOLE_LEG` is set (exported
-      by `headed-arm-worker.sh`)
-      or `--go` is passed. A T3 thread worker whose instance does not set `HIMMEL_CONSOLE_LEG` has
-      neither, so the chief merges its PR itself.
+      by `headed-arm-worker.sh`, and set on every T3 worker instance)
+      or `--go` is passed. The chief merges a T3 worker's PR itself.
     - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` merges only on a trust-reviewed
       GO. merge-on-green and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) check this for
       every caller.
@@ -35,23 +34,23 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
-  belong in the **FIRST commit**, written after genuinely testing and reviewing
+  belong in the **first commit**, written after genuinely testing and reviewing
   (the pre-push gate fires too late to teach this). Never recover with a
   reactive `git commit --amend`; recovery:
   [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
-Invoke by ABSOLUTE path from the primary checkout —
+Invoke by absolute path from the primary checkout —
 `node <repo-root>/scripts/jira/dist/index.js <op>` — never relative from a
 worktree (`dist/` is an untracked build artifact; a worktree lacks it →
-MODULE_NOT_FOUND and SILENT create failures), never the global `jira` shim.
+MODULE_NOT_FOUND and silent create failures), never the global `jira` shim.
 `JIRA_PROJECT_KEY` is required. CLI-over-MCP routing is enforced by
 `block-backend-tier.sh` (registry `scripts/backends.json`); ops + op↔MCP
 mapping: [`docs/internals/jira-plugin.md`](jira-plugin.md). Ticket bodies carry
 the seven sections of that doc's "Ticket shape".
 
 ### Claude invocation billing
-Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
+Subscription-authenticated `claude -p`/`--print`/`--bg` draws the same 5-hour /
 weekly subscription usage budget as interactive use. Unattended
 sites preflight with `scripts/lib/usage-preflight.sh`, parse
 `--output-format json`, and declare an
@@ -80,13 +79,13 @@ skill content as its prompt, and that subagent does not see the conversation
 history (code.claude.com/docs/en/skills, "Run skills in a subagent"). For these
 rules it is a fresh child.
 
-**The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
-dispatch prompt, each with a real reason (not empty, not a placeholder such as
-`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
-`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
-model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
-dispatch at high effort or above is denied without `EFFORT: <reason>` or
-`ESCALATION: <reason>`. [enforced: guard-agent-model]
+**The reason line.** A helper call off its route, and a judge or closure agent
+off its recommended model, pass only with a line of their own `REASON: <why>`
+holding a real reason (not empty, not a placeholder such as `test` or `n/a`;
+decision 2074). A brief's `> **Reason:**`, `> **Tier:**` or
+`> **Effort exception:**` line still counts; `ESCALATION:` and `DELTA-JUDGE:`
+lines are retired and do not.
+[enforced: guard-subagent-model, guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
@@ -102,7 +101,7 @@ says the folded version scores worse (`lane-calibration.md` § Fold or delegate)
 A brief that is a specified edit list, comment or rename sweep, fixture regeneration or scoped extraction, ending in a named machine check (gate script, test, schema validator), names haiku at medium effort, not sonnet.
 
 **Escalation over top-down:** an Opus parent spawns a Fable child for the one
-hard call; using the top-tier lane AS parent is an operator choice, and it then
+hard call; using the top-tier lane as parent is an operator choice, and it then
 delegates every implementation chunk downward. Work above your tier? Return it. **Inline implementation on a
 top-tier parent is the anti-pattern** — exception and budget in [enforcement.md](enforcement.md#orchestrator-inline-guardsh--inline-implementation-by-a-chief). [enforced: orchestrator-inline-guard]
 
@@ -116,17 +115,14 @@ overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**
 session started any other way runs at the harness defaults unless its own
 environment sets the two variables. A `claude --cloud` session reads only its
 cloud environment's variables, so its caps are set there.
-**Haiku is a leaf and never spawns.** Haiku 5.5 is Anthropic's subagent tier
-under an Opus/Sonnet lead, not an orchestrator; orchestration is
-DEFER in the Haiku 5.5 eval; and the built-in Explore a child would call runs on
-the main conversation's model, so a Haiku spawn escalates cost upward. Fan out
-flat from the parent instead. `guard-subagent-model.sh` denies an Agent dispatch
-on model haiku whose type keeps the Agent tool (general-purpose, claude, untyped,
-or a project or user agent definition that leaves Agent available)
-and names `haiku-worker` (`.claude/agents/haiku-worker.md`, Agent disallowed); a
-launcher whose session model is Haiku passes `--disallowedTools Agent`.
-[enforced: guard-subagent-model] **Single-writer** — many readers,
-ONE writer, never fan parallel writes at one shared artifact. **salus dev/impl
+**Prefer a flat fan-out from the parent over a Haiku child that spawns.** Haiku
+5.5 is Anthropic's subagent tier under an Opus/Sonnet lead; orchestration is
+DEFER in the Haiku 5.5 eval, and the built-in Explore a child would call runs on
+the main conversation's model, so a Haiku spawn can raise cost. A Haiku helper
+that should not spawn uses `haiku-worker` (`.claude/agents/haiku-worker.md`,
+Agent disallowed). Decision 2074 lifted the old guard deny. [prose]
+**Single-writer** — many readers,
+one writer, never fan parallel writes at one shared artifact. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
@@ -142,7 +138,7 @@ refuses a launch from a leaf helper session, a launch with no ROUTE line, no mod
 an Antigravity orchestrator pair, a kind the routing table does not have, an active
 Claude/Codex/Gemini model with no effort option, or a model or effort that fails
 the role-capability bar in `route.mjs verify --helper` (including `chief*` kinds,
-GPT-6.1 Terra UI bounds, and Gemini 4 Hydrogen scoped bounds); a `delegate_task`
+GPT-6.1 Terra UI bounds, and Gemini Helium scoped bounds); a `delegate_task`
 whose role does not match the stated kind is refused too. An unranked external
 harness (grok, cursor) still checks that the stated kind exists in the routing table.
 When any thread of a call is refused the whole call is. The check fails open when
@@ -151,17 +147,31 @@ it cannot run, records one row per thread in the route ledger, and is allowed wi
 Antigravity (`lane-parity.md`).
 [enforced: guard-t3-route]
 
-**The think chain falls back to Antigravity only on spent Claude usage (decision 1618, rule 7).**
-When Claude usage reads spent, a spec, design, audit or docs T3 thread may move
-to the Antigravity T3 lane, on the Gemini model of the same class (decision 1328
-ranks them: gemini-4-neon and gemini-4-carbon deep, gemini-4-hydrogen standard)
-whose own usage reads open. Builds stay on Claude; Codex stays by name only until it
-is measured. A Claude outage with usage left does not move the thread. The router
-(`scripts/lanes/route.mjs`, chain `think`) makes the choice from the usage reading
-`scripts/lanes/resolve.mjs` takes from `scripts/lib/gemini-quota-probe.sh`, which it
-runs only while Claude usage reads spent; all Gemini models draw one quota group, so
-one reading covers each of them. An unknown or empty Gemini usage keeps the thread on
-Claude: unknown usage is never chosen automatically.
+**Work may go to Antigravity or Codex while Claude still has quota (decision 2333; it replaces rule 7 of decision 1618).**
+This holds for a T3 thread of any kind except `judge`, on the provider's model of the
+same class (decision 1328 ranks the Gemini ones: gemini-4-neon and gemini-4-carbon
+deep, gemini-helium standard).
+
+- **Whoever launches chooses.** The router (`scripts/lanes/route.mjs`) keeps suggesting
+  Claude while Claude has quota. Pick Antigravity or Codex yourself, by the shares in
+  force; a launch that follows the suggestion every time leaves the other quotas unused.
+- **No reason line is needed** when the model and effort fit the task's class. A weaker
+  model or a lower effort still needs `REASON: <why>`.
+- **Core and protection files stay with Claude** (`scripts/ci/core-paths.txt`,
+  `scripts/ci/ci-trust-paths.txt`).
+- **Judges stay off the Antigravity subscription** as long as the router refuses them
+  there.
+- **Codex writes only in its own worktree**, and no Codex builder starts with full access
+  until its write limit is on `main` and installed.
+
+When Claude usage reads spent, the router itself moves a spec, design, audit or docs
+thread to the Antigravity T3 lane. A Claude outage with usage left does not make it
+move one. The Gemini model's own usage must read open. The router decides from the usage
+reading `scripts/lanes/resolve.mjs` takes from
+`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent;
+all Gemini models draw one quota group, so one reading covers each of them. An unknown
+or empty Gemini usage keeps the thread on Claude: unknown usage is never chosen
+automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
@@ -236,12 +246,12 @@ surprising harness or tool symptom, read the theme topic file its keyword names
 before improvising; that read is the primary path. **qmd finds content** —
 second hop (cross-repo, historic), via
 `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a bare qmd call is
-refused; `--collections` is NOT a qmd flag — silently ignored, searching
-everything while looking scoped); a qmd miss is NOT evidence a fact is absent.
+refused; `--collections` is not a qmd flag — silently ignored, searching
+everything while looking scoped); a qmd miss is not evidence a fact is absent.
 **graphify explains structure**
 (`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
 sentence is noise, and the bare `graphify` form fails in a worktree; root
-`CLAUDE.md` carries this routing in Retrieval routing, outside the installer-owned
+`CLAUDE.md` carries this routing under `## WORKFLOWS`, outside the installer-owned
 `## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
 merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
 An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
@@ -275,8 +285,8 @@ same guardrails in `.codex/hooks.json`. Per-hook behaviour + guardrail matrix:
 [`docs/internals/enforcement.md`](enforcement.md).
 
 **Session-critical (kept inline — needed at a glance):** hook off switch = a session
-env var set in the LAUNCHING shell (e.g. `EDIT_ON_MAIN_OK=1 claude`); a per-call
-prefix does NOT work. Per-repo opt-out: a local gitignored `.single-writer` at a
+env var set in the launching shell (e.g. `EDIT_ON_MAIN_OK=1 claude`); a per-call
+prefix does not work. Per-repo opt-out: a local gitignored `.single-writer` at a
 repo root allows on-main edits there (single-writer repos — personal vaults,
 state repos — that commit straight to main by design); clones without the marker
 stay protected. Required environment:

@@ -1,0 +1,11 @@
+[
+  {"id":"antigravity","kind":"model","display":"Antigravity","family":"google","sign_in":true,"api_key":true},
+  {"id":"claude","kind":"model","display":"Claude","family":"anthropic","sign_in":true,"api_key":true},
+  {"id":"coderabbit","kind":"reviewer","display":"CodeRabbit","sign_in":true,"api_key":true},
+  {"id":"codex","kind":"model","display":"Codex","family":"openai","sign_in":true,"api_key":true},
+  {"id":"github","kind":"forge","display":"GitHub","sign_in":true,"api_key":false},
+  {"id":"grok","kind":"model","display":"Grok","family":"xai","sign_in":true,"api_key":true},
+  {"id":"grok-build","kind":"model","display":"Grok Build","family":"xai","sign_in":true,"api_key":false},
+  {"id":"openrouter","kind":"model","display":"OpenRouter","sign_in":false,"api_key":true},
+  {"id":"telegram","kind":"channel","display":"Telegram","sign_in":false,"api_key":true}
+]

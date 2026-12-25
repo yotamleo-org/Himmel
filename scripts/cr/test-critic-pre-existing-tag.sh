@@ -175,7 +175,8 @@ assert_lacks "$out" "[pre-existing]" "T4 no tag without the ledger field"
 assert_has "$err" "codex-2" "T4 the refusal names the finding on stderr"
 
 real="$tmp/real"
-mkdir -p "$real"
+mkdir -p "$real" "$tmp/lib"
+cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$tmp/lib/"
 cp "$HERE/ledger-append.sh" "$HERE/anchor-handoff.sh" "$HERE/known-findings.json" "$HERE/ledger-amend-auth.js" "$real/"
 led="$tmp/real-ledger.jsonl"
 CR_LEDGER="$led" bash "$real/ledger-append.sh" finding --branch feature --head "$p2" --model codex --id codex-2 --severity imp --file a.txt --line 8 --verdict "" >/dev/null 2>&1

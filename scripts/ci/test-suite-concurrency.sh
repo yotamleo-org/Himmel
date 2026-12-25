@@ -21,7 +21,7 @@
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
-unset SUITE_LOCK_WAIT
+unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 export SUITE_SLOTS=1 SUITE_SANDBOX=off
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -45,6 +45,7 @@ this_host() {
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+export SUITE_HOST_LOCK="$WORK/host"
 
 new_sandbox() {
   local d
@@ -155,7 +156,7 @@ fi
 fake1b="$sb1b/root"
 mkdir -p "$fake1b/scripts/ci" "$fake1b/scripts/lib"
 cp "$RUNNER" "$fake1b/scripts/ci/run-shell-tests.sh"
-for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard himmel-tmp; do
+for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard himmel-tmp suite-bwrap; do
   cp "$(dirname "$RUNNER")/../lib/$lib1b.sh" "$fake1b/scripts/lib/$lib1b.sh"
 done
 for tree1b in scripts templates marketplace packaging; do
@@ -3065,6 +3066,47 @@ if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ -d "$lockS2" ]; then
   pass "S2d: a queued run takes whichever slot frees first"
 else
   fail "S2d: expected rc 0 after a wait, got $rcS; output: $outS"
+fi
+
+hold_slot "$lockS2.2"
+( sleep 3; rm -rf "$lockS2.2" ) &
+rel_pid=$!
+startS=$(date +%s)
+outS=$(SUITE_SLOTS=2 SUITE_LOCK_DIR="$lockS2" SUITE_LOCK_WAIT=90 bash "$RUNNER" "$sbS2" 2>&1); rcS=$?
+elapsedS=$(( $(date +%s) - startS ))
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && [ "$elapsedS" -lt 30 ] \
+    && [ "$(printf '%s\n' "$outS" | grep -c '^WAITING:')" -eq 1 ]; then
+  pass "S2e: on the default 60s interval a freed lock is taken early, with one WAITING line"
+else
+  fail "S2e: rc=$rcS elapsed=${elapsedS}s (want <30s, one WAITING); output: $outS"
+fi
+
+echo "== Case S3: with no flock, S1 and S2 run at one slot and queue =="
+noflock() { SUITE_SLOTS=2 HIMMEL_TEST_FIXTURE=1 SUITE_HOST_LOCK_FLOCK=/nonexistent bash "$RUNNER" "$@" 2>&1; }
+clamp='WARN: SUITE_SLOTS=2 needs the host suite lock for run-alone exclusion — using 1 slot'
+lockS3="$sbS.noflock"
+hold_slot "$lockS3"
+outS=$(SUITE_LOCK_DIR="$lockS3" noflock "$sbS"); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F "$clamp" && [ ! -d "$lockS3.fast" ]; then
+  pass "S3a: a small run queues behind the one slot, with no fast lane"
+else
+  fail "S3a: rc=$rcS output: $outS"
+fi
+outS=$(SUITE_LOCK_DIR="$lockS3" noflock "$sbS2"); rcS=$?
+if [ "$rcS" -eq 2 ] && grepq "$outS" -F "$clamp" && [ ! -d "$lockS3.2" ]; then
+  pass "S3b: a full run takes no second slot"
+else
+  fail "S3b: rc=$rcS output: $outS"
+fi
+( sleep 2; rm -rf "$lockS3" ) &
+rel_pid=$!
+outS=$(SUITE_LOCK_DIR="$lockS3" SUITE_LOCK_WAIT=30 SUITE_LOCK_WAIT_INTERVAL=1 noflock "$sbS2"); rcS=$?
+wait "$rel_pid" 2>/dev/null
+if [ "$rcS" -eq 0 ] && grepq "$outS" -F 'ACQUIRED' && grepq "$outS" -F ' PASS: 6'; then
+  pass "S3c: a queued run takes the slot when it frees"
+else
+  fail "S3c: rc=$rcS output: $outS"
 fi
 
 if [ -n "${LEAKED_PIDS:-}" ]; then

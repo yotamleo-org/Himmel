@@ -132,6 +132,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
    ```
 
+   Add the flag for each opt-in you use: `--with-qmd` (qmd search),
+   `--with-jira` (the Jira CLI) and `--with-guard-plugin` (the `himmel-guard`
+   plugin, `--scope project` only). A re-run without them leaves what is
+   installed in place but does not re-run those steps; it prints a `NOTE` for
+   an existing qmd `himmel` collection or Jira CLI build. `himmelctl` picks the
+   flags from your answers and existing installs.
+
 6. Read the release notes for the version you landed on: a one-time
    migration or a moved config field is carried there, not here.
 
@@ -413,7 +420,7 @@ still applies but the step reports `failed` and your changes are preserved in
 `git stash list` for manual recovery. On a clean tree it runs a
 **dependency chain, in order**, each item
 reporting `updated` / `up-to-date` / `skipped` / `failed` / `not-attempted`
-in a closing status table:
+in a closing status table (`t3_providers` can also read `waiting`, see below):
 
 1. `git pull --ff-only` (fails loudly if your branch has diverged from upstream
    or local edits block the update. Reconcile manually; updates land on the
@@ -783,7 +790,8 @@ still need doing:
 
 - **Project-scope adopters must re-run `adopt.sh`.** A pull changes the files
   in this checkout; it does not re-wire a project that adopted himmel at an
-  earlier commit. Re-run the same adopt command you used originally so the
+  earlier commit. Re-run the same adopt command you used originally, opt-in
+  flags included (`--with-qmd`, `--with-jira`, `--with-guard-plugin`), so the
   project's `.claude/settings.json` and hooks pick up whatever this release
   changed.
 - **Read the release notes for the version you landed on.** Any upgrade step
@@ -845,7 +853,9 @@ unconditional rather than drift-driven:
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
-advisory step of a full update, and skips with one line when T3 is not installed.
+advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
+working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
+with the command that applies the rest now.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.

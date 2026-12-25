@@ -225,6 +225,120 @@ while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
 done
 
 echo ""
+echo "=== computed, indirect and quote-split identity names (marker set) ==="
+CN_NAME=()
+CN_CMD=()
+cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+{
+    cn cn-unset-concat 'a=HIMMEL_CONSOLE_; b=RELAY; unset "$a$b"; bash inbox-send.sh S x'
+    cn cn-export-brace-param 'n=HIMMEL_CONSOLE_RE; export "${n}LAY=0"; bash x.sh'
+    cn cn-printf-v 'a=HIMMEL_CONSOLE_; b=RELAY; printf -v "$a$b" 0; bash x.sh'
+    cn cn-read 'a=HIMMEL_CONSOLE_; b=RELAY; read -r "$a$b" <<<0; bash x.sh'
+    cn cn-indirect-prefix 'unset ${!HIMMEL_CONSOLE_@}; bash x.sh'
+    cn cn-env-wipe 'env -i bash inbox-send.sh S x'
+    cn cn-env-unset-other 'env -u HOME bash inbox-send.sh S x'
+    cn cn-env-computed-assign 'a=HIMMEL_CONSOLE_; b=RELAY; env "$a$b=0" bash x.sh'
+    cn cn-exec-c 'exec -c bash inbox-send.sh S x'
+    cn cn-quote-split-export 'export HIMMEL_CONSOLE_""RELAY=0; bash x.sh'
+    cn cn-escape-split-unset 'unset CLAUDE_\PID; bash x.sh'
+    cn cn-quote-split-env-u "env -u HIMMEL_CONSOLE_''LEG bash x.sh"
+    cn cn-ansi-c-unset "unset \$'HIMMEL_CONSOLE_\\x52ELAY'; bash x.sh"
+    cn cn-quote-split-token "bash inbox-send.sh S go --tok''en t"
+    cn cn-arith-recursion 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; (( v )); bash x.sh'
+    cn cn-arith-subscript 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; a[v]=1; bash x.sh'
+    cn cn-arith-int-attr 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; declare -i w=v; bash x.sh'
+    cn cn-arith-let 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; let v; bash x.sh'
+    cn cn-arith-test 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; [[ v -eq 0 ]]; bash x.sh'
+    cn cn-brace-declare 'declare HIMMEL_CONSOLE_{RELAY,X}=0; bash x.sh'
+    for v in declare local typeset; do
+        cn "cn-nameref-$v" "a=HIMMEL_CONSOLE_; b=RELAY; $v -n r=\"\$a\$b\"; r=0; bash inbox-send.sh S x"
+    done
+    cn cn-source '. ./ids.sh; bash x.sh'
+    cn cn-eval-var 'eval "$c"; bash x.sh'
+    cn cn-eval-body "eval 'unset \"\$a\$b\"'; bash x.sh"
+    cn cn-arith-dollar-paren ': $(( v )); bash x.sh'
+    cn cn-arith-dquote-dollar-paren 'echo "$((v))"; bash x.sh'
+    cn cn-arith-dollar-bracket 'echo $[v]; bash x.sh'
+    cn cn-arith-for 'for ((i=v; i<1; i++)); do :; done; bash x.sh'
+    cn cn-arith-command-let 'command let v; bash x.sh'
+    cn cn-arith-quoted-declare-subscript "declare 'a[v]=1'; bash x.sh"
+    cn cn-arith-trap "trap '(( v ))' EXIT; bash x.sh"
+    MAPF=map
+    cn cn-arith-callback "${MAPF}file -C '(( v ))' -c 1 arr < notes.txt; bash x.sh"
+    cn cn-arith-heredoc "$(printf 'cat <<EOF\n$((v))\nEOF\nbash x.sh')"
+    cn cn-indirect-dquote 'echo "${!x}"; bash x.sh'
+    cn cn-arith-param-subscript 'echo ${a[v]}; bash x.sh'
+    cn cn-env-wipe-reason 'env -u HOME bash x.sh'
+    cn cn-eval-subst-dquote "eval \"\$(printf 'export CHIEF_SESSION_%s=chief' NAME)\"; bash x.sh"
+    cn cn-eval-subst-bare "eval \$(printf 'export CHIEF_SESSION_%s=chief' NAME); bash x.sh"
+    cn cn-eval-subst-backtick "eval \`printf 'export CHIEF_SESSION_%s=chief' NAME\`; bash x.sh"
+    cn cn-eval-subst-tail 'eval "export HIMMEL_CONSOLE_RELA$(echo Y)=0"; bash x.sh'
+    cn cn-eval-in-subst 'x=$(eval "$(cat f)"; bash x.sh)'
+    cn cn-bash-c-subst "bash -c \"\$(printf 'export CHIEF_SESSION_%s=chief; ./t' NAME)\""
+    cn cn-sh-c-var 'sh -c "$x"'
+    cn cn-find-sh-c-var 'find . -exec sh -c "$x" \;'
+    cn cn-cmdword-export 'p=export; a=CHIEF_SESSION_; $p "${a}NAME=chief"; bash x.sh'
+    cn cn-cmdword-unset 'p=unset; $p "HIMMEL_CONSOLE_RELA$y"; bash x.sh'
+    cn cn-cmdword-subst '"$(echo export)" "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-subst-bare '$(echo export) "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-backtick '`echo export` "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-after-assign-subst 'x=$(date) $p "${a}NAME=1"'
+    cn cn-cmdword-in-subst 'y=$($p "${a}NAME=1"; bash x.sh)'
+    cn cn-cmdword-flattened '$p "${a:-}NAME=1"; bash x.sh'
+    cn cn-cmdword-unquoted-path '$p/x "${a}NAME=1"'
+    cn cn-env-split-param "env -S '\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-long "env --split-string='\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-attached "env -S'\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-backtick "env -S '\`x\`=0 bash x.sh'"
+    cn cn-wait-p 'a=CHIEF_SESSION_NAM; sleep 1 & wait -n -p "${a}E"'
+    cn cn-wait-p-attached 'a=CHIEF_SESSION_NAM; sleep 1 & wait -np"${a}E"'
+    cn cn-wait-p-untokenized 'case $x in y) wait -n -p "${a}E";; esac'
+    cn cn-coproc 'coproc CLAUDE { :; }'
+    cn cn-coproc-untokenized 'case $x in y) coproc CLAUDE { :; };; esac'
+    cn cn-cmdword-in-bash-c 'bash -c '\''p=export; $p "${a}NAME=1"; bash x.sh'\'''
+    cn cn-cmdword-in-eval 'eval '\''$p "${a}NAME=1"'\'''
+    cn cn-cmdword-after-comment-quote "$(printf '# it'\''s\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-heredoc "$(printf 'cat <<EOF\nit'\''s (\nEOF\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-fake-heredoc "$(printf 'echo "<<EOF"\n$p "${a}NAME=1"')"
+}
+i=0
+while [ "$i" -lt "${#CN_NAME[@]}" ]; do
+    expect_row_cn() {
+        local name="$1" json="$2" rc
+        rc=$(run_relay "$name" "$json")
+        assert_rc "$name" 2 "$rc"
+        assert_contains "$name deny reason" "relay write-deny:" "$(cat "$TMP/out-$name")"
+        rc=$(run_norelay "norelay-$name" "$json")
+        assert_rc "norelay $name" 0 "$rc"
+    }
+    expect_row_cn "${CN_NAME[$i]}" "$(bash_payload "${CN_CMD[$i]}")"
+    i=$((i + 1))
+done
+assert_contains "cn-env-wipe-reason names the refusal, not a dropped identity" \
+    "env -u/-i is refused in relay sessions" "$(cat "$TMP/out-cn-env-wipe-reason")"
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+for c in 'while IFS= read -r l; do echo "$l"; done < notes.txt' 'read -r x < "$f"' \
+    'export FOO=1; bash x.sh' 'env FOO=1 bash x.sh' 'printf "%s\n" "$x"' \
+    'bash scripts/handover/chief-kit/inbox-send.sh S "status $X"' 'declare -a list=(a b)' \
+    'git commit -m "fix: let the guard run"' "grep 'a[0]=' foo" "grep '\${!' foo" "python -c 'print((1))'" \
+    "grep -E '\$\\(\\(|\$\\[' foo" "grep '[[ x -eq 1 ]]' foo" 'read -r -p "let me know: " x' "cat <<'EOF'
+let v; \$((v))
+EOF" \
+    'x=$(date); echo "$x"' 'echo "at $(date): $x" "$y"' 'msg="$(date)-$x" bash x.sh' \
+    'git -C "$(pwd)" log --oneline "$ref"' '"$HIMMEL_REPO/scripts/x.sh" a' '"$HIMMEL_REPO"/scripts/x.sh a' \
+    '"${HIMMEL_REPO}"/scripts/x.sh a' '"$(git rev-parse --show-toplevel)/scripts/x.sh"' \
+    'files=("$a" "$b"); echo "${files}"' 'out+="$line"' '[ -n "$x" ] && echo y' '[[ -n $x ]] && echo y' \
+    "bash -c 'echo \"\$1\"' _ \"\$x\"" "env -S 'FOO=1 bash x.sh'" 'sleep 1 & wait "$!"' \
+    'sleep 1 & wait -n -p done_pid' 'echo coproc' 'echo "$(printf "%s" ")")" "$y"' \
+    "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nfix: don'"'"'t (x\nEOF\n)"')" \
+    "$(printf '# it'"'"'s fine\nx=$(date); echo "$x"')"; do
+    rc=$(run_relay cn-allow "$(bash_payload "$c")")
+    assert_rc "computed-name counter-row allows: $c" 0 "$rc"
+    assert_empty "computed-name counter-row: no output: $c" "$(combined_output cn-allow)"
+done
+
+echo ""
 echo "=== fail-closed / non-write edge cases (marker set) ==="
 
 RC_MALFORMED=$(run_relay malformed "not-json{{{")

@@ -57,7 +57,7 @@ out="$(jq -r '
   (if (.models | type) != "array" or (.models | length) == 0 then "models must be a non-empty array" else empty end),
   (if (.models | type) == "array" then
     (.models | to_entries[] | .key as $i | .value as $m
-      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "priced", "rank"]) as $ex
+      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "context_window", "priced", "rank"]) as $ex
       | (if ($ex | length) > 0 then "models[\($i)] unknown keys: \($ex | join(","))" else empty end),
         (if ($m.id | type) != "string" or $m.id == "" then "models[\($i)] missing id" else empty end),
         (if ($m.family | type) != "string" or $m.family == "" then "models[\($i)] missing family" else empty end),
@@ -66,6 +66,7 @@ out="$(jq -r '
         (if ($m.status | IN("current", "selectable") | not) then "\($m.id // $i): invalid status \($m.status)" else empty end),
         (if $m.lanes != null and (($m.lanes | type) != "array" or ($m.lanes | length) == 0 or (all($m.lanes[]; type == "string" and . != "") | not)) then "\($m.id // $i): invalid lanes" else empty end),
         (if $m.priced != null and ($m.priced | type) != "boolean" then "\($m.id // $i): priced must be boolean" else empty end),
+        (if $m.context_window != null and (($m.context_window | type) != "number" or $m.context_window < 1 or ($m.context_window | floor) != $m.context_window) then "\($m.id // $i): context_window must be a positive integer" else empty end),
         (if $m.provider_slugs != null and (($m.provider_slugs | type) != "object" or (all($m.provider_slugs[]; type == "string" and . != "") | not)) then "\($m.id // $i): invalid provider_slugs" else empty end)),
     ([.models[].id] | group_by(.)[] | select(length > 1) | "duplicate id: \(.[0])"),
     ([.models[] | (.provider_slugs // {}) | to_entries[] | (.value | ascii_downcase)] | group_by(.)[] | select(length > 1) | "duplicate provider_slug: \(.[0])"),

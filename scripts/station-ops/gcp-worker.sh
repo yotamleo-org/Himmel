@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gcp-worker.sh -- a persistent, systemd-daemonized GCP proofing worker VM whose only secret is one Secret Manager OpenRouter key, fetched at runtime into tmpfs.
-# Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] up|status|stop|down | --print-tailscale-cmd
+# Usage: bash scripts/station-ops/gcp-worker.sh [--dry-run] [--project P] [--zone Z] [--name N] [--secret S] [--machine T] [--idle-minutes M] [--max-ttl-hours H] [--repo-url U] [--repo-ref R] [--nested [--run-token T]] up|status|stop|down | --print-tailscale-cmd
 # Exit codes: 0 ok; 1 a gcloud step or the local startup-script write failed, or a VM without the worker label was left alone; 2 usage, or a raw credential or metadata injection refused (fail-closed); 3 rendered text held key-shaped content.
 set -uo pipefail
 
@@ -10,6 +10,8 @@ GCLOUD="${GCLOUD:-gcloud}"
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUN_VERSION=1.4.5
 BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+# shellcheck source=../machine-setup/installer-pins.sh
+. "$HERE/../machine-setup/installer-pins.sh" || { echo "gcp-worker: cannot load scripts/machine-setup/installer-pins.sh" >&2; exit 1; }
 
 PROJECT="${GCP_WORKER_PROJECT:-}"
 ZONE="${GCP_WORKER_ZONE:-us-central1-a}"
@@ -21,7 +23,7 @@ IDLE="${GCP_WORKER_IDLE_MINUTES:-30}"
 TTL="${GCP_WORKER_MAX_TTL_HOURS:-12}"
 REPO_URL="${GCP_WORKER_REPO_URL:-}"
 REPO_REF="${GCP_WORKER_REPO_REF:-main}"
-DRY=0 TS_ONLY=0 cmd=""
+DRY=0 TS_ONLY=0 NESTED=0 RUN_TOKEN="" cmd=""
 
 die() { echo "gcp-worker: $1" >&2; exit "${2:-1}"; }
 
@@ -47,6 +49,10 @@ parse() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) DRY=1; shift ;;
+            --nested) NESTED=1; shift ;;
+            --run-token)
+                [ $# -ge 2 ] || die "$1 needs a value" 2
+                RUN_TOKEN=$2; shift 2 ;;
             --print-tailscale-cmd) TS_ONLY=1; shift ;;
             --project|--zone|--name|--secret|--machine|--idle-minutes|--max-ttl-hours|--repo-url|--repo-ref)
                 [ $# -ge 2 ] || die "$1 needs a value" 2
@@ -87,6 +93,14 @@ validate() {
     [[ $TTL =~ ^[0-9]+$ ]] && [ "$TTL" -ge 1 ] && [ "$TTL" -le 72 ] || die "--max-ttl-hours must be 1..72" 2
     [[ $REPO_URL =~ ^(https://[A-Za-z0-9._~/-]+)?$ ]] || die "--repo-url must be a plain https URL with no userinfo or query" 2
     [[ $REPO_REF =~ ^[A-Za-z0-9._/-]+$ ]] || die "bad --repo-ref '$REPO_REF'" 2
+    if [ "$NESTED" -eq 1 ]; then
+        [ "$cmd" = up ] || die "--nested applies to up only" 2
+        [[ $MACHINE != e2-* ]] || die "nested needs an N2 or N4D machine" 2
+    fi
+    if [ -n "$RUN_TOKEN" ]; then
+        [ "$NESTED" -eq 1 ] || die "--run-token needs --nested" 2
+        [[ $RUN_TOKEN =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "bad run token (label-safe: a-z, 0-9, _ and -, 1..63)" 2
+    fi
     SA="$SA_ID@$PROJECT.iam.gserviceaccount.com"
     DISK_GB=$((10#$DISK_GB)) IDLE=$((10#$IDLE)) TTL=$((10#$TTL))
 }
@@ -133,11 +147,14 @@ umask 077
 dir="${RUNTIME_DIRECTORY:?}"
 meta=http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token
 tok="$(curl -fsS -H 'Metadata-Flavor: Google' "$meta" | jq -er .access_token)"
-tmp="$(mktemp "$dir/.key.XXXXXX")"
+stage="$dir-staging"
+install -d -m 0700 "$stage"
+tmp="$(mktemp "$stage/.key.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
+! id himmel > /dev/null 2>&1 || [ "$(id -u)" != 0 ] || chown himmel:himmel "$tmp"
 printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS --config - "https://secretmanager.googleapis.com/v1/projects/${WORKER_PROJECT:?}/secrets/${WORKER_SECRET_NAME:?}/versions/latest:access" | jq -er .payload.data | base64 -d > "$tmp"
 [ -s "$tmp" ]
-mv -f "$tmp" "$dir/openrouter-key" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+mv -fT "$tmp" "$dir/openrouter-key" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
 EOF
 }
 
@@ -146,15 +163,40 @@ body_run_loop() {
 #!/bin/bash
 set -u
 dir="${RUNTIME_DIRECTORY:?}"
-next=$((SECONDS + 1800))
 while :; do
     : > "$dir/heartbeat"
-    if [ "$SECONDS" -ge "$next" ]; then
-        /usr/local/libexec/himmel-worker/fetch-key.sh || echo "himmel-worker: key refresh failed, keeping the current key" >&2
-        next=$((SECONDS + 1800))
-    fi
     sleep 60 & wait $!
 done
+EOF
+}
+
+body_egress() {
+    cat <<'EOF'
+#!/bin/bash
+set -euo pipefail
+ips="$(getent ahostsv4 openrouter.ai | awk '$2 == "STREAM" { print $1 }' | sort -u)" || true
+[ -n "$ips" ] || { echo "himmel-egress: openrouter.ai did not resolve, keeping the current rules" >&2; exit 1; }
+iptables -C OUTPUT -d 169.254.169.254 -m owner --uid-owner himmel -j REJECT 2> /dev/null || iptables -A OUTPUT -d 169.254.169.254 -m owner --uid-owner himmel -j REJECT
+iptables-restore --noflush << RULES
+*filter
+:HIMMEL_EGRESS - [0:0]
+-A HIMMEL_EGRESS -o lo -j ACCEPT
+-A HIMMEL_EGRESS -o tailscale0 -j ACCEPT
+-A HIMMEL_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+$(for ip in $ips; do echo "-A HIMMEL_EGRESS -d $ip -p tcp --dport 443 -j ACCEPT"; done)
+-A HIMMEL_EGRESS -j REJECT
+COMMIT
+RULES
+iptables -C OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS 2> /dev/null || iptables -A OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS
+ip6tables-restore --noflush << RULES
+*filter
+:HIMMEL_EGRESS6 - [0:0]
+-A HIMMEL_EGRESS6 -o lo -j ACCEPT
+-A HIMMEL_EGRESS6 -o tailscale0 -j ACCEPT
+-A HIMMEL_EGRESS6 -j REJECT
+COMMIT
+RULES
+ip6tables -C OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS6 2> /dev/null || ip6tables -A OUTPUT -m owner --uid-owner himmel -j HIMMEL_EGRESS6
 EOF
 }
 
@@ -225,7 +267,8 @@ EnvironmentFile=/etc/himmel-worker/worker.env
 RuntimeDirectory=himmel-worker
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=restart
-ExecStartPre=/usr/local/libexec/himmel-worker/fetch-key.sh
+ExecStartPre=+/usr/local/libexec/himmel-worker/himmel-egress.sh
+ExecStartPre=+/usr/local/libexec/himmel-worker/fetch-key.sh
 ExecStart=/usr/local/libexec/himmel-worker/run-worker.sh
 Restart=on-failure
 RestartSec=30
@@ -237,6 +280,35 @@ ProtectHome=yes
 
 [Install]
 WantedBy=multi-user.target
+EOF
+}
+
+body_unit_refresh() {
+    cat <<'EOF'
+[Unit]
+Description=Himmel worker key refresh and egress rules (root)
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/himmel-worker/worker.env
+Environment=RUNTIME_DIRECTORY=/run/himmel-worker
+ExecStart=-/usr/local/libexec/himmel-worker/fetch-key.sh
+ExecStart=/usr/local/libexec/himmel-worker/himmel-egress.sh
+EOF
+}
+
+body_timer_refresh() {
+    cat <<'EOF'
+[Unit]
+Description=Himmel worker key refresh and egress rules, every 30 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target
 EOF
 }
 
@@ -266,6 +338,16 @@ WantedBy=timers.target
 EOF
 }
 
+body_apparmor_bwrap() {
+    cat <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+}
+
 emit_file() {
     printf "cat > %s <<'HIMMEL_EOF'\n" "$1"
     "$2"
@@ -289,7 +371,7 @@ EOF
     cat <<EOF
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git curl jq tmux shellcheck python3 python3-pip nodejs npm unzip ca-certificates
+apt-get install -y -qq iptables git curl jq tmux shellcheck python3 python3-pip unzip ca-certificates bubblewrap gh rsync socat zstd xz-utils build-essential dbus-user-session
 id himmel > /dev/null 2>&1 || useradd --create-home --shell /bin/bash himmel
 if [ ! -x /usr/local/bin/bun ]; then
     bun_dir="\$(mktemp -d -t himmel-bun.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
@@ -299,20 +381,45 @@ if [ ! -x /usr/local/bin/bun ]; then
     install -m 755 "\$bun_dir/x/bun-linux-x64/bun" /usr/local/bin/bun
     rm -rf "\$bun_dir"
 fi
+ln -sfn bun /usr/local/bin/bunx
+if [ "\$(/usr/local/bin/node --version 2> /dev/null)" != v$NODE_VERSION ] || ! /usr/local/bin/node /usr/local/bin/npm --version > /dev/null 2>&1; then
+    node_dir="\$(mktemp -d -t himmel-node.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+    curl -fsSL -o "\$node_dir/node.tar.xz" https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz
+    echo "$NODE_TARBALL_SHA256  \$node_dir/node.tar.xz" | sha256sum -c -
+    rm -rf /usr/local/lib/node_modules/npm
+    tar -xJf "\$node_dir/node.tar.xz" -C /usr/local --strip-components=1 --no-same-owner --exclude='*/README.md' --exclude='*/LICENSE' --exclude='*/CHANGELOG.md'
+    rm -rf "\$node_dir"
+fi
+if ! echo "$CLAUDE_LINUX_X64_SHA256  /usr/local/bin/claude" | sha256sum -c --status - 2> /dev/null; then
+    claude_dir="\$(mktemp -d -t himmel-claude.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+    curl -fsSL -o "\$claude_dir/claude" https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude
+    echo "$CLAUDE_LINUX_X64_SHA256  \$claude_dir/claude" | sha256sum -c -
+    install -m 755 "\$claude_dir/claude" /usr/local/bin/claude
+    rm -rf "\$claude_dir"
+fi
 command -v tailscale > /dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh
 EOF
+    emit_file /etc/apparmor.d/bwrap body_apparmor_bwrap 0644
+    echo 'apparmor_parser -r /etc/apparmor.d/bwrap'
+    if [ -n "$REPO_URL" ]; then
+        printf "[ -d ~himmel/himmel/.git ] || runuser -u himmel -- git clone --branch '%s' '%s' ~himmel/himmel\n" "$REPO_REF" "$REPO_URL"
+    fi
     emit_file /usr/local/libexec/himmel-worker/fetch-key.sh body_fetch_key 0755
     emit_file /usr/local/libexec/himmel-worker/run-worker.sh body_run_loop 0755
     emit_file /usr/local/bin/himmel-proof body_proof_wrapper 0755
     emit_file /etc/systemd/system/himmel-proofing-worker.service body_unit_worker 0644
+    emit_file /usr/local/libexec/himmel-worker/himmel-egress.sh body_egress 0755
+    emit_file /etc/systemd/system/himmel-worker-refresh.service body_unit_refresh 0644
+    emit_file /etc/systemd/system/himmel-worker-refresh.timer body_timer_refresh 0644
     cat <<'EOF'
 systemctl daemon-reload
 systemctl enable himmel-proofing-worker.service # t13b-ok: operator-armed on the GCP worker VM only, never on a station
 systemctl restart himmel-proofing-worker.service
 EOF
-    if [ -n "$REPO_URL" ]; then
-        printf "[ -d ~himmel/himmel/.git ] || runuser -u himmel -- git clone --branch '%s' '%s' ~himmel/himmel\n" "$REPO_REF" "$REPO_URL"
-    fi
+    cat <<'EOF'
+systemctl enable --now himmel-worker-refresh.timer # t13b-ok: operator-armed on the GCP worker VM only, never on a station
+/usr/local/libexec/himmel-worker/himmel-egress.sh
+EOF
 }
 
 show_bootstrap() {
@@ -322,17 +429,46 @@ show_bootstrap() {
     tailscale_cmd
 }
 
+retry_sa() {
+    if [ "$DRY" -eq 1 ]; then run "$@"; return; fi
+    local i o max="${GCP_WORKER_SA_RETRIES:-12}" pause="${GCP_WORKER_SA_SLEEP:-5}"
+    local why
+    for ((i = 1; ; i++)); do
+        o="$("$GCLOUD" "$@" 2>&1)" && { printf '%s\n' "$o"; return 0; }
+        printf '%s\n' "$o" >&2
+        if grep -Eq "of type 'serviceAccount' was not found|Service account [^ ]+ does not exist" <<< "$o"; then
+            why="the service account has not propagated yet"
+        elif [ "$1" = secrets ] && grep -Eq 'HTTPError 409|ABORTED|concurrent policy changes' <<< "$o"; then
+            why="another launch changed the secret's policy"
+        else
+            return 1
+        fi
+        [ "$i" -le "$max" ] || return 1
+        echo "gcp-worker: $why; retry $i of $max in ${pause}s" >&2
+        sleep "$pause"
+    done
+}
+
 bind_secret() {
-    run secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+    retry_sa secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+}
+
+create_sa() {
+    local own=()
+    [ -z "$RUN_TOKEN" ] || own=(--description="himmel-run=$RUN_TOKEN")
+    run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker ${own[@]+"${own[@]}"}
 }
 
 create_vm() {
-    run compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
+    local labels=himmel-worker=proofing extra=()
+    [ -z "$RUN_TOKEN" ] || labels="$labels,himmel-run=$RUN_TOKEN"
+    [ "$NESTED" -eq 0 ] || extra=(--enable-nested-virtualization --max-run-duration=12h --instance-termination-action=DELETE)
+    retry_sa compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
         --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
         --boot-disk-size="${DISK_GB}GB" --boot-disk-type=pd-balanced \
         --service-account="$SA" --scopes=https://www.googleapis.com/auth/cloud-platform \
         --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
-        --labels=himmel-worker=proofing \
+        --labels="$labels" ${extra[@]+"${extra[@]}"} \
         --metadata=enable-oslogin=TRUE \
         --metadata-from-file="startup-script=$1"
 }
@@ -347,7 +483,7 @@ cmd_up() {
     boot="$(render_bootstrap)" || die "render failed"
     assert_clean "$boot" "startup script"
     if [ "$DRY" -eq 1 ]; then
-        run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker
+        create_sa
         bind_secret
         create_vm startup-script.sh
         show_bootstrap "$boot"
@@ -360,9 +496,18 @@ cmd_up() {
         vm_found=1
         status="$LOOKUP"
         require_worker_label
+        [ -z "$RUN_TOKEN" ] || die "existing instance: --run-token needs a fresh VM, run down first" 2
+        if [ "$NESTED" -eq 1 ]; then
+            exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(advancedMachineFeatures.enableNestedVirtualization)' \
+                && [ "$LOOKUP" = True ] || die "existing instance has no nested virtualization: run down first" 2
+        fi
     fi
-    exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
-        || run iam service-accounts create "$SA_ID" --project="$PROJECT" --display-name=himmel-proofing-worker || die "service account create failed"
+    if [ -n "$RUN_TOKEN" ]; then
+        create_sa || die "service account create failed"
+    else
+        exists iam service-accounts describe "$SA" --project="$PROJECT" --format='value(email)' \
+            || create_sa || die "service account create failed"
+    fi
     bind_secret || die "secret binding failed"
     # shellcheck source=../lib/prim.sh
     . "$HERE/../lib/prim.sh" || die "cannot load scripts/lib/prim.sh"

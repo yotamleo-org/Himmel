@@ -52,6 +52,10 @@ check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
+# shellcheck source=lib/doctor-cgroup-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-cgroup-checks.sh"
+check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -121,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -512,16 +516,14 @@ EOF_PINS
         emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
-    local missing="" cmd rel target
+    local missing="" rel target
     for hooks_json in "${hooks_files[@]}"; do
-        while IFS= read -r cmd; do
-            [ -n "$cmd" ] || continue
-            rel="$(printf '%s\n' "$cmd" | sed -n 's#.*CLAUDE_PROJECT_DIR/\([^"]*\)".*#\1#p')"
+        while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             target="$REPO_ROOT/$rel"
             [ -f "$target" ] || missing="$missing $rel"
         done <<EOF_CMDS
-$(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // empty | select(contains("CLAUDE_PROJECT_DIR/"))' "$hooks_json" 2>/dev/null)
+$(jq -r '[(.hooks // {})[][]? | .hooks[]? | .command // empty | scan("CLAUDE_PROJECT_DIR/([^\"]*)\"")[0]] | unique[]' "$hooks_json" 2>/dev/null)
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
@@ -1713,37 +1715,6 @@ check_c124_vm_orphan() {
     fi
 }
 
-check_c125_pr_poll() {
-    local dir="${PR_POLL_STATE_DIR:-${HOME:-}/.himmel/state/pr-poll}" hb ts cad now age timer_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
-    if [ ! -f "$dir/enabled" ]; then
-        emit INFO C125-pr-poll "the station PR poller is not enabled (shadow or dark)"
-        return 0
-    fi
-    hb="$dir/heartbeat.json"
-    ts="$(jq -r 'if (.ts | type) == "number" then .ts else empty end' "$hb" 2>/dev/null)" || ts=""
-    cad="$(jq -r 'if (.cadence_s | type) == "number" and .cadence_s > 0 then .cadence_s else empty end' "$hb" 2>/dev/null)" || cad=""
-    now="$(date +%s)"
-    if ! command -v jq >/dev/null 2>&1; then
-        emit INFO C125-pr-poll "jq not on PATH — the PR poller heartbeat at $hb was not read"
-    elif [ -z "$ts" ] || [ -z "$cad" ]; then
-        emit WARN C125-pr-poll "the PR poller is enabled but its heartbeat at $hb is missing or unreadable" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-    else
-        age=$((now - ts))
-        if [ "$age" -ge $((3 * cad)) ]; then
-            emit WARN C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s): chiefs have fallen back to their own PR watches" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-        else
-            emit OK C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s)"
-        fi
-    fi
-    if ! command -v "$timer_bin" >/dev/null 2>&1; then
-        emit INFO C125-pr-poll-watchdog "no systemctl: the watchdog timer was not checked"
-    elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
-        emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
-    else
-        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
-    fi
-}
-
 check_c126_worktree_ceiling() {
     local lib="$REPO_ROOT/scripts/lib/worktree-ceiling.sh" ceiling alarm live
     [ -f "$lib" ] || return 0
@@ -2823,7 +2794,7 @@ check_c84_release_queue() {
         emit OK C84-release-queue "the chief doc names a declared release with a verified state, so the tick can wake the release manager"
     fi
     if [ "$unp" -gt 0 ]; then
-        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and no backlog label, so the door has not placed them" \
+        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and are not in Backlog, so the door has not placed them" \
             "bash scripts/handover/chief-kit/intake-backfill.sh --unplaced --list --since-door --state <state.json>   # state.json is jira release state <R> --json; names each key, then request its placement with jira release request"
     fi
 }
@@ -4305,12 +4276,25 @@ check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and ask
     esac
 }
 
+_chain_on_old_harness() {
+    local id="$1" harness="$2" bin="$3" f rc=0
+    shift 3
+    chain_floor_check "$harness" "$bin" || rc=$?
+    case "$rc" in 1|2) ;; *) return 0 ;; esac
+    for f in "$@"; do
+        grep -qs -e ' --each ' "$f" || continue
+        emit FAIL "$id" "$(chain_floor_message "$harness")" "update it, restart it, then run /himmel-ops:himmel-update"
+        return 0
+    done
+}
+
 check_c61_codex_cli() {
     local bin="${DOCTOR_CODEX_BIN:-codex}" cur latest older timeout_bin="" t
     if ! command -v "$bin" >/dev/null 2>&1; then
         emit INFO C61-codex-cli "codex CLI not installed — version not checked"
         return
     fi
+    _chain_on_old_harness C61-codex-cli codex "$bin" "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json
     cur="$("$bin" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
     latest="${DOCTOR_CODEX_LATEST:-}"
     if [ -z "$latest" ] && command -v npm >/dev/null 2>&1; then
@@ -4361,6 +4345,7 @@ check_c63_claude_cli() {
         1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
+    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
 }
 
 check_c64_vm_runner() {
@@ -4509,6 +4494,23 @@ check_c77_bridge_stale() {
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
     [ -n "$started" ] || return 0
+    local fix_owed="" rec="" rec_mono="" mono rc
+    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in # swallow-ok: no state means nothing is known to be owed
+        *bridge_restart-*) fix_owed="a restart is owed (station-sync: bridge_restart marker) and the next station sync retries it; " ;;
+    esac
+    { IFS= read -r rec; IFS= read -r rec_mono; } 2>/dev/null < "$HOME/.himmel/state/bridge-restart.sha"
+    mono="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono=""
+    if [ -n "$rec" ] && [ -n "$rec_mono" ] && [ "$rec_mono" != 0 ] && [ "$mono" = "$rec_mono" ]; then
+        git -C "$REPO_ROOT" diff --quiet "$rec" HEAD -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; rc=$?
+        case "$rc" in
+            0)  emit OK C77-bridge-stale "$unit runs the checkout's scripts/telegram, scripts/lanes and scripts/lib (started by station-sync on ${rec:0:9})"
+                return 0 ;;
+            1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
+                emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                return 0 ;;
+        esac
+    fi
     case "$started" in
         @[0-9]*) started_ts="${started#@}" ;;
         *) started_ts="$(date -d "$started" +%s 2>/dev/null)" ;;  # gnu-ok: systemd on Linux prints a local-time stamp; BSD date cannot parse it, so the unreadable branch below covers it
@@ -4529,7 +4531,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
@@ -5337,6 +5339,226 @@ check_c139_memory_structure() {
     fi
 }
 
+c141_human_kb() {
+    awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1fG", k / 1048576; else if (k >= 1024) printf "%.1fM", k / 1024; else printf "%dK", k }'
+}
+
+c141_cwds() {
+    local proc="${HIMMEL_DOCTOR_PROC:-/proc}" l
+    if [ -r "$proc/self/cwd" ]; then
+        for l in "$proc"/[0-9]*/cwd; do readlink "$l" 2>/dev/null; done
+    elif command -v lsof >/dev/null 2>&1; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} lsof -nP -a -d cwd -Fn 2>/dev/null </dev/null | sed -n 's/^n//p'
+    fi
+    return 0
+}
+
+check_c141_unlisted_t3_worktrees() {
+    local base="${HOME:-}/.t3/worktrees" common primary name dir dirp shown list line p q e n out kb left
+    local budget="${HIMMEL_DOCTOR_T3_SCAN_BUDGET:-20}" t0="$SECONDS" listed="" names="" sizes="" count=0 sized=0 total=0 capped=0
+    local top="" live="" nlive=0 tab=$'\t' lead msg
+    case "$budget" in ''|*[!0-9]*) budget=20 ;; esac
+    budget=$((10#$budget))
+    [ -n "${HOME:-}" ] || return 0
+    common="$(cd "$REPO_ROOT" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
+    if [ -z "$common" ] || ! list="$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null)"; then
+        emit INFO C141-unlisted-t3-worktrees "the T3 worktree folders were not checked: git cannot list this checkout's worktrees" "git -C $REPO_ROOT worktree list --porcelain"
+        return 0
+    fi
+    case "${common##*/}" in .git) primary="${common%/*}" ;; *) primary="$common" ;; esac
+    name="${primary##*/}"; name="${name%.git}"
+    dir="$base/$name"
+    # shellcheck disable=SC2088  # the display form, never expanded
+    shown="~/.t3/worktrees/$name"
+    if [ ! -d "$dir" ]; then
+        emit OK C141-unlisted-t3-worktrees "no T3 worktrees folder for $name ($shown)"
+        return 0
+    fi
+    dirp="$(cd "$dir" 2>/dev/null && pwd -P)" || dirp="$dir"
+    while IFS= read -r line; do
+        case "$line" in
+            "worktree "*)
+                p="${line#worktree }"
+                listed="$listed$p"$'\n'
+                q="$(cd "$p" 2>/dev/null && pwd -P)" && listed="$listed$q"$'\n'
+                ;;
+        esac
+    done <<< "$list"
+    for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -L "$e" ] && continue
+        [ -d "$e" ] || continue
+        n="${e##*/}"
+        grep -Fxq -- "$dir/$n" <<< "$listed" && continue
+        grep -Fxq -- "$dirp/$n" <<< "$listed" && continue
+        case $'\n'"$listed" in *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
+        count=$((count+1))
+        names="$names$n"$'\n'
+        left=$((budget - (SECONDS - t0)))
+        if [ "$left" -le 0 ]; then capped=1; continue; fi
+        out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 "$left"} du -sk -- "$e" 2>/dev/null </dev/null)" || true
+        kb="${out%%[[:space:]]*}"
+        case "$kb" in ''|*[!0-9]*) capped=1; continue ;; esac
+        sized=$((sized+1)); total=$((total+kb))
+        sizes="$sizes$kb$tab$n"$'\n'
+    done
+    if [ "$count" -eq 0 ]; then
+        emit OK C141-unlisted-t3-worktrees "every folder under $shown is a worktree git lists"
+        return 0
+    fi
+    if [ -n "$sizes" ]; then
+        while IFS="$tab" read -r kb n; do
+            [ -n "$n" ] || continue
+            top="$top${top:+, }$n ($(c141_human_kb "$kb"))"
+        done <<< "$(printf '%s' "$sizes" | LC_ALL=C sort -t "$tab" -k1,1nr | sed -n 1,5p)"
+        lead="largest: $top"
+    else
+        lead="first: $(printf '%s' "$names" | LC_ALL=C sort | sed -n 1,5p | paste -sd, - | sed 's/,/, /g')"
+    fi
+    out="$(c141_cwds | awk -v a="$dir/" -v b="$dirp/" '
+        index($0, a) == 1 { r = substr($0, length(a) + 1) }
+        index($0, b) == 1 { r = substr($0, length(b) + 1) }
+        r != "" { sub(/\/.*/, "", r); print r; r = "" }' | LC_ALL=C sort -u)"
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        grep -Fxq -- "$n" <<< "$names" || continue
+        nlive=$((nlive+1)); live="$live${live:+, }$n"
+    done <<< "$out"
+    msg="$count folders under $shown are not listed by git worktree: $(c141_human_kb "$total") in total; $lead"
+    [ "$capped" -eq 0 ] || msg="$msg; size scan capped at ${budget}s, $sized of $count sized, so the total is a lower bound"
+    [ "$nlive" -eq 0 ] || msg="$msg; live process inside: $live"
+    emit WARN C141-unlisted-t3-worktrees "$msg" "compare each folder with its branch (git branch -a, then git -C <folder> status) before removing it: git cannot say whether one holds unsaved work, so do not delete blindly"
+}
+
+c143_scan() {
+    local out="$1" deadline="$2" pid
+    shift 2
+    : > "$out"
+    find "$@" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            pkill -P "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 1
+        fi
+        sleep 0.1
+    done
+    wait "$pid" 2>/dev/null || return 2
+    return 0
+}
+
+c143_real() { (cd -P "$1" >/dev/null 2>&1 && pwd) || printf '%s\n' "$1"; }
+
+check_c143_agent_store_sizes() {
+    local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
+    local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
+    local over="" parts="" absent="" partial="" unread="" rc roots
+    case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
+    budget=$((10#$budget))
+    local deadline=$((SECONDS + budget))
+    [ -n "${HOME:-}" ] || return 0
+    [ -n "$codex" ] || codex="$HOME/.codex"
+    [ -n "$t3" ] || t3="$HOME/.t3"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh" && scratch="$(tmpdir)"
+    if [ -z "$scratch" ]; then
+        emit INFO C143-agent-store-sizes "the store sizes were not checked: no scratch folder"
+        return 0
+    fi
+    for row in \
+        "Codex sessions|$codex/sessions|${HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB:-5120}" \
+        "Codex archived sessions|$codex/archived_sessions|${HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB:-5120}" \
+        "Codex thread database|$codex|${HIMMEL_DOCTOR_CODEX_DB_MAX_MB:-1024}" \
+        "Antigravity provider homes|$t3/userdata/providers/antigravity|${HIMMEL_DOCTOR_AGY_MAX_MB:-10240}"; do
+        label="${row%%|*}"; dir="${row#*|}"; lim="${dir##*|}"; dir="${dir%|*}"
+        case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+        lim=$((10#$lim))
+        n=""; state=""
+        if [ "$label" = "Codex thread database" ]; then
+            f=""
+            for db in "$dir"/state_*.sqlite "$dir"/state_*.sqlite-wal "$dir"/state_*.sqlite-shm; do
+                if [ -f "$db" ]; then f="$f$db"$'\n'; fi
+            done
+            if [ -z "$f" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            kb=0
+            while IFS= read -r db; do
+                [ -n "$db" ] || continue
+                n="$(du -kL "$db" 2>/dev/null | awk '{print $1; exit}')"
+                [ -n "$n" ] || state="incomplete"
+                kb=$((kb + ${n:-0}))
+            done <<< "$f"
+            n=""
+        else
+            if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            roots=("$(c143_real "$dir")/")
+            n_homes=0
+            if [ "$label" = "Antigravity provider homes" ]; then
+                for home in "$dir"/*/; do
+                    [ -d "$home" ] || continue
+                    n_homes=$((n_homes+1))
+                    if [ -L "${home%/}" ]; then roots+=("$(c143_real "$home")/"); fi
+                done
+            fi
+            rc=0
+            c143_scan "$scratch/out" "$deadline" "${roots[@]}" || rc=$?
+            case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
+            kb="$(awk '{ k = $1; sub(/^[^\t]*\t/, "") } !seen[$0]++ { s += k; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
+            n="${kb#* } files"; kb="${kb% *}"
+            if [ "$label" = "Antigravity provider homes" ]; then n="$n_homes homes, $n"; fi
+        fi
+        parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
+        case "$state" in
+            partial) partial="$partial${partial:+, }$label" ;;
+            incomplete) unread="$unread${unread:+, }$label" ;;
+        esac
+        if [ "$lim" -gt 0 ] && [ "$kb" -gt $((lim * 1024)) ]; then
+            over="$over${over:+, }$label $(c141_human_kb "$kb") is over its $(c141_human_kb $((lim * 1024))) limit"
+        fi
+    done
+    rm -rf "$scratch"
+    [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
+    [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
+    [ -z "$unread" ] || parts="$parts; some files could not be read for: $unread"
+    if [ -n "$over" ]; then
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the session files elsewhere and check the copy, leaving out credential files (auth.json, OAuth tokens), with Codex stopped for its database (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+    elif [ -n "$partial$unread" ]; then
+        emit INFO C143-agent-store-sizes "$parts; a short size is a lower bound, so its limit was not judged"
+    else
+        emit OK C143-agent-store-sizes "$parts"
+    fi
+}
+
+check_c146_cronie_compat() {
+    local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
+    if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below; read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
+    elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
+        emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
+        return 0
+    else
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
+    fi
+    load="$(sed -n 's/^LoadState=//p' <<< "$show")"
+    mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
+    ptmp="$(sed -n 's/^PrivateTmp=//p' <<< "$show")"
+    pproc="$(sed -n 's/^ProtectProc=//p' <<< "$show")"
+    if [ -n "$load" ] && [ "$load" != loaded ]; then
+        emit OK C146-cronie-compat "cronie.service is not loaded on this host (LoadState=$load)"
+        return 0
+    fi
+    fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+    case "$mdwe:$ptmp:$pproc" in
+        yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
+        no:no:default) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default)" ;;
+        no:yes:* | no:no:?*)
+            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get a private temporary folder and share no file there with your sessions"
+            [ -n "$pproc" ] && [ "$pproc" != default ] && why="${why:+$why; and with }ProtectProc=$pproc, so cron jobs cannot see or read other users' processes and himmel's process-ancestry check refuses them"
+            emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
+        *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc" ;;
+    esac
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5750,6 +5972,33 @@ $HEAVY_JOBS
 EOF_JOBS
 }
 
+# shellcheck source=lib/doctor-statechart-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh"
+check_c147_statechart_renderer() { statechart_check_renderer; }
+check_c148_codex_hook_trust() {
+    local id=C148-codex-hook-trust node_bin out rc=0 kind a b c d e rows=0
+    local fix="open codex in ${STATION_ROOT:-$REPO_ROOT} (the primary checkout), run /hooks, review and approve; then: bash scripts/himmel-doctor.sh --only C148"
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "not checked: node not found" "install node, then re-run himmel-doctor"; return; }
+    out="$(HIMMEL_CODEX_BIN="${DOCTOR_CODEX_BIN:-codex}" "$node_bin" "$REPO_ROOT/scripts/codex/hook-trust-probe.mjs" "$REPO_ROOT" 2>/dev/null)" || rc=$?
+    case "$rc" in 0|3|10) ;; *) out="" ;; esac
+    while IFS=$'\t' read -r kind a b c d e; do
+        case "$kind" in
+            off)
+                if [ "$a" = project ]; then
+                    emit FAIL "$id" "Codex skips project guard entry $c ($b, matcher $d): $e" "$fix"
+                else
+                    emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
+                fi ;;
+            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
+            *) continue ;;
+        esac
+        rows=$((rows+1))
+    done <<< "$out"
+    [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -5856,7 +6105,6 @@ run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
-run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
@@ -5872,6 +6120,12 @@ run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
 run_check C140 check_c140_profile_e2e
+run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
+run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
+run_check C144 check_c144_cgroup_thrash_and_semaphore
+run_check C146 check_c146_cronie_compat
+run_check C147 check_c147_statechart_renderer
+run_check C148 check_c148_codex_hook_trust
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

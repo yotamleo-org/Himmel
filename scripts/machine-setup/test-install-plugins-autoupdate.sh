@@ -13,6 +13,7 @@ FAILED=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
+unset STUB_EDIT_NAME
 
 fail() { echo "FAIL: $1"; FAILED=$((FAILED + 1)); }
 
@@ -42,9 +43,12 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "add"
   f="$PWD/.claude/settings.local.json" n="${4##*/}"
   case "$n" in flagged|unflagged) ;; *) exit 0 ;; esac
   [ -f "$f" ] || exit 0
-  jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] //= {source: {source: "github", repo: $r}}' "$f" >"$f.stub" 2>/dev/null \
+  jq --arg n "$n" --arg r "$4" '.extraKnownMarketplaces[$n] = {source: {source: "github", repo: $r}}' "$f" >"$f.stub" 2>/dev/null \
     && mv "$f.stub" "$f"
   rm -f "$f.stub"
+  if [ "$n" = "${STUB_EDIT_NAME:-}" ]; then
+    jq --arg n "$n" '.extraKnownMarketplaces[$n].autoUpdate = false' "$f" >"$f.stub" && mv "$f.stub" "$f"
+  fi
 fi
 exit 0
 STUB
@@ -108,7 +112,8 @@ rm -f "$SF"
 cat > "$SF" <<'JSON'
 {
   "extraKnownMarketplaces": {
-    "flagged": { "source": { "source": "github", "repo": "a/flagged" }, "autoUpdate": false }
+    "flagged": { "source": { "source": "github", "repo": "a/flagged" }, "autoUpdate": false },
+    "unflagged": { "source": { "source": "github", "repo": "a/unflagged" }, "autoUpdate": true }
   }
 }
 JSON
@@ -117,9 +122,38 @@ PRE_OP="$(jq -c '.extraKnownMarketplaces.flagged' "$SF")"
   >/dev/null 2>&1 || fail "operator-entry run exited non-zero"
 [ "$(jq -c '.extraKnownMarketplaces.flagged' "$SF")" = "$PRE_OP" ] \
   || fail "the operator's pre-existing flagged entry was changed"
-[ "$(jq -r '.extraKnownMarketplaces.unflagged.source.repo' "$SF")" = "a/unflagged" ] \
-  || fail "the run did not register unflagged beside the operator entry"
+[ "$(jq -c '.extraKnownMarketplaces.unflagged | [.source.repo, .autoUpdate]' "$SF")" = '["a/unflagged",true]' ] \
+  || fail "the operator's value on an entry the template does not flag was lost"
 [ "$FAILED" -eq 0 ] && echo "ok: an operator's pre-existing entry is left as it was"
+
+( cd "$WORK" && STUB_EDIT_NAME=unflagged PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
+  >/dev/null 2>&1 || fail "edit-during-run exited non-zero"
+[ "$(jq -r '.extraKnownMarketplaces.unflagged.autoUpdate' "$SF")" = "false" ] \
+  || fail "a value set while the installer ran was overwritten with the earlier one"
+[ "$FAILED" -eq 0 ] && echo "ok: a value set while the installer runs is kept"
+
+LATE_DIR="$TMP/late-bin"
+mkdir -p "$LATE_DIR"
+cat > "$LATE_DIR/mktemp" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  *.autoupdate.*)
+    f="${1%.autoupdate.*}"
+    if [ ! -e "$LATE_LOG" ]; then
+      jq '.extraKnownMarketplaces.flagged.autoUpdate = true' "$f" >"$f.late" && mv "$f.late" "$f"
+      echo late >"$LATE_LOG"
+    fi ;;
+esac
+exec "$REAL_MKTEMP" "$@"
+STUB
+chmod +x "$LATE_DIR/mktemp"
+jq '.extraKnownMarketplaces.flagged.autoUpdate = false' "$SF" >"$SF.seed" && mv "$SF.seed" "$SF"
+( cd "$WORK" && LATE_LOG="$TMP/late.log" REAL_MKTEMP="$(command -v mktemp)" PATH="$LATE_DIR:$STUB_DIR:$PATH" \
+    bash "$script" --scope local --template "$TEMPLATE" ) >/dev/null 2>&1 || fail "late-edit run exited non-zero"
+[ -s "$TMP/late.log" ] || fail "the late edit never ran, so the case proves nothing"
+[ "$(jq -r '.extraKnownMarketplaces.flagged.autoUpdate' "$SF")" = "true" ] \
+  || fail "a value set between the check and the write was overwritten"
+[ "$FAILED" -eq 0 ] && echo "ok: a value set between the check and the write is kept"
 
 cat > "$SF" <<'JSON'
 {}

@@ -23,9 +23,11 @@ operator decision.
 subscription was cancelled and the `glm` row removed from the panel. The
 authorization itself is not revoked. Re-adding the row is how it resumes,
 together with a Z.ai key load in `critic-panel.sh` (the panel no longer loads
-one). Consequence: the only cross-model critic is codex, restoring the single
-point of failure this exception was accepted to avoid. A codex outage still
-blocks a `CR_REQUIRE_CROSS_MODEL` gate.
+one). Consequence: outside review-family mode (see the K=2 pair below; there
+`gemini-api` also reviews when codex wrote the change or is out) the only
+cross-model critic is codex, restoring the single point of failure this
+exception was accepted to avoid. A codex outage still blocks a
+`CR_REQUIRE_CROSS_MODEL` gate.
 
 ## Claude floor (operator decisions 1084 and 1085)
 
@@ -49,8 +51,8 @@ An adopter may re-add a `claude` row in `critics.local.json` (provider
 `claude-api` or `claude-subscription`): it then runs as a panel member as
 configured, and the floor stays off. The gate treats the literal slug `claude`
 as claude, never as cross-model evidence, so neither the floor nor an overlay
-row satisfies `CR_REQUIRE_CROSS_MODEL`. A codex-exhausted head still holds on the
-hard codex row.
+row satisfies `CR_REQUIRE_CROSS_MODEL`. Outside review-family mode a
+codex-exhausted head still holds on the hard codex row.
 
 ## Effort
 
@@ -82,5 +84,15 @@ has the table.
 
 The standby slot ships one row, `gemini-api` (provider `gemini-api`, the Gemini
 API launcher, with a per-call `max_budget_usd` and an `origin_nwo` that confines
-it to the himmel repository). It runs only when every hard member is out.
-Adding another reviewer requires operator approval.
+it to the himmel repository). As a standby it runs only when every hard member
+is out (in the pair it runs beside them). Adding another reviewer requires
+operator approval.
+
+## K=2 pair (decision 1997)
+
+In review-family mode (`CR_IMPL_FAMILY_SINCE` set), a head whose diff touches
+the blast scope (`pair_scope`) needs two reviewers from two non-author
+families. `gemini-api` also takes the `pair` role and keeps
+`standby_reserve_usd` out of pair spend (R1a). `claude-pair`, a subscription row
+with the `pair` role only, is the second reviewer when no other family can be
+(R1b).

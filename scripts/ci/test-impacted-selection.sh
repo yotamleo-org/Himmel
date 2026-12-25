@@ -337,9 +337,11 @@ scripts/handover/test-breadcrumb.sh|fixture root, not the repo tree
 scripts/handover/test-queue-lock.sh|fixture root, not the repo tree
 scripts/handover/test-move-renamed-dirs.sh|fixture root, not the repo tree
 scripts/lanes/bench/scorecard/test-agg-burn.sh|fixture root, not the repo tree
+scripts/lib/test-verify-judge-route-t3.sh|fixture root, not the repo tree
 scripts/release/test-tarball-vs-clone.sh|fixture root, not the repo tree
 scripts/test-tmp-reap.sh|fixture root, not the repo tree
-scripts/test-uninstall-b.sh|fixture root, not the repo tree'
+scripts/test-uninstall-b.sh|fixture root, not the repo tree
+scripts/verify/test-live-receipt.sh|fixture root, not the repo tree'
 
 is15_suites() {
   git -C "$1" ls-files -- 'scripts/**/test-*.sh' 'scripts/test-*.sh' \
@@ -438,7 +440,7 @@ tsel() {
   fi
 }
 
-for m in - fast all impacted; do
+for m in - fast all; do
   out=$(tsel "$m" hook); rc=$?
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' \
      && grepq "$out" -x "reason trust-path: $HOOK"; then
@@ -457,6 +459,32 @@ for m in - fast pr impacted; do
   if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && ! grepq "$out" '^suite '; then
     pass "IS25: a run-shell-tests.sh PR is full under tier mode $m"
   else fail "IS25: tier mode $m: rc=$rc out: $out"; fi
+done
+
+out=$(tsel impacted hook); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode impacted' && grepq "$out" -x "reason trust-path-pr-tier: $HOOK" \
+   && grepq "$out" -x 'tier pr' && grepq "$out" -x "suite $HOOK_T"; then
+  pass "IS32: a non-selector trust-path PR under impacted is impacted plus tier pr, not full"
+else fail "IS32: rc=$rc out: $out"; fi
+
+out=$(tsel pr hook)
+if ! grepq "$out" -x 'tier pr'; then pass "IS32b: pr mode prints no tier line (it is already the pr floor)"
+else fail "IS32b: out: $out"; fi
+
+(
+  cd "$TP" && for f in plan-shards.sh suite-tiers.tsv ci-trust-paths.txt; do
+         git checkout -q -b "sel-$f" refs/remotes/origin/main \
+           && printf '# y\n' >> "scripts/ci/$f" && git add -A && git commit -q -m "edit $f" || exit 1
+       done \
+    && git checkout -q -b sel-ci refs/remotes/origin/main \
+    && mkdir -p .github/workflows && printf '# y\n' > .github/workflows/ci.yml \
+    && git add -A && git commit -q -m "edit ci.yml"
+) || exit 1
+for b in sel-plan-shards.sh sel-suite-tiers.tsv sel-ci-trust-paths.txt sel-ci; do
+  out=$(tsel impacted "$b"); rc=$?
+  if [ "$rc" -eq 0 ] && grepq "$out" -x 'mode full' && grepq "$out" '^reason selector-path: ' && ! grepq "$out" -x 'tier pr'; then
+    pass "IS33: a $b edit (planner, tier list, trust list or workflow) stays FULL under impacted"
+  else fail "IS33: $b: rc=$rc out: $out"; fi
 done
 rm -rf "$TP"
 

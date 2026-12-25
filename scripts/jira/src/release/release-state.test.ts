@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ack, apply, claim, declare, freeze, leaseAcquire, operatorDecision, recordRequestDecision, request, requestWithWords, reviewed, rule, state, withdraw,
-  readMirrorFilesUnverified, rmRun,
+  readMirrorFilesUnverified, requiredParentOf, rmRun,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
 import { doorJudge } from './door.js';
@@ -73,6 +73,10 @@ import type { IssueSnap, RequestRow, RulingRow } from './types.js';
 import { loadKey, readChain, writeSigned } from './ledger.js';
 
 class FakeJira implements JiraPort {
+  async placeBacklog(key: string, target: "Backlog" | "To Do") {
+    if ((await this.labels(key)).includes("backlog")) await this.removeLabels(key, ["backlog"]);
+    return target;
+  }
   fv = new Map<string, string[]>();
   live = new Map<string, IssueSnap>();
   async issue(key: string) { return this.live.get(key) ?? null; }
@@ -165,6 +169,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('release state admissions_today', () => {
@@ -528,6 +533,71 @@ describe('a ruled-away operator ask wakes the chief', () => {
     });
 
     const conflictsOf = () => state(ctx()).remainder_conflicts.map((c) => `${c.parent}>${c.child}:${c.phase}`);
+
+    const intakeWith = (key: string) => request(at(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'w', evidence: REQ_EVIDENCE, from: 'console' });
+    let decisionNo = 700;
+    const removeFrom = async (key: string, o: { by?: 'operator' | 'rm'; to?: string | null } = {}) => {
+      const to = o.to === undefined ? null : o.to;
+      const kind = to === null ? 'remove' : 'move';
+      const q = request(at(), { verb: 'REVERSION', key, from_v: 'v1', to_v: to, why: 'operator removal', evidence: {}, from: 'console' });
+      const dec = (o.by ?? 'operator') === 'operator'
+        ? operatorDecision(at(), { decision: String(decisionNo++), keys: [key], op: kind, from_v: 'v1', to_v: to, verbatim: 'x' })
+        : null;
+      claim(at(rmEnv));
+      const r = rule(at(rmEnv), {
+        req: q.req, outcome: 'MOVE', op: { kind, from_v: 'v1', to_v: to }, sector: 'Planning & tracking', ground: 'defer',
+        reason: `removed ${key}`, supersedes: state(ctx()).records.filter((x) => x.key === key && x.version === 'v1' && x.ruling).map((x) => x.ruling as string), authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
+      });
+      jira.fv.set(key, ['v1']);
+      await apply(at(rmEnv), r.id);
+    };
+    const parents = () => requiredParentOf(readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified,
+      readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified);
+
+    it('a later applied operator removal drops the required parent and the conflict', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+      const q0 = intakeWith('C-1');
+      expect(conflictsOf()).toEqual(['P-1>C-1:open']);
+      claim(at(rmEnv));
+      const a0 = rule(at(rmEnv), { req: q0.req, outcome: 'ADMIT', op: { kind: 'add', from_v: null, to_v: 'v1' }, sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [], authority: { kind: 'rm', ref: null } });
+      await apply(at(rmEnv), a0.id);
+      expect(conflictsOf()).toEqual(['P-1>C-1:ruled']);
+      expect(parents()).toEqual({ 'C-1': 'P-1' });
+      await removeFrom('C-1');
+      expect(conflictsOf()).toEqual([]);
+      expect(parents()).toEqual({});
+    });
+
+    it.each([
+      ['an rm removal', { by: 'rm' as const, to: null }],
+      ['an rm move out of the version', { by: 'rm' as const, to: 'v2' }],
+    ])('%s without an operator record keeps the required parent and the conflict', async (_n, o) => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+      intakeWith('C-1');
+      await removeFrom('C-1', o);
+      expect(conflictsOf()).toEqual(['P-1>C-1:claimed']);
+      expect(parents()).toEqual({ 'C-1': 'P-1' });
+    });
+
+    it('with no later removal the conflict still fires', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }, { key: 'C-2', fixVersions: [] }]);
+      intakeWith('C-1');
+      await removeFrom('C-2');
+      expect(conflictsOf()).toEqual(['P-1>C-1:claimed']);
+      expect(parents()).toEqual({ 'C-1': 'P-1' });
+    });
+
+    it('a removal before a newer re-intake with a required parent leaves the newer intake in force', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }]);
+      await removeFrom('C-1');
+      intakeWith('C-1');
+      expect(conflictsOf()).toEqual(['P-1>C-1:open']);
+      expect(parents()).toEqual({ 'C-1': 'P-1' });
+    });
 
     it('A2: --required-by on an already-open request updates its evidence by a signed append of the same request, once', async () => {
       await setup();

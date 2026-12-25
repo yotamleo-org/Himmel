@@ -1,0 +1,987 @@
+{
+  "harnesses": {
+    "antigravity": {
+      "emit": true,
+      "version": "1.5.32",
+      "sweepModel": "gemini-4-hydrogen",
+      "lane": "antigravity-t3",
+      "wiringFiles": [
+        "scripts/hooks/antigravity-hook-adapter.sh"
+      ],
+      "baseMcp": [],
+      "restrictionMap": {
+        "denyTools": {
+          "claudeOnly": "absence",
+          "subagent": "none",
+          "web": "none"
+        },
+        "disallowedTools": {
+          "write": "none"
+        }
+      }
+    },
+    "codex": {
+      "emit": true,
+      "version": "0.178.0",
+      "sweepModel": "gpt-6-luna",
+      "lane": "codex-t3",
+      "wiringFiles": [
+        ".codex/hooks.json",
+        ".codex/run-hook.sh",
+        ".codex/codex-hook-adapter.sh"
+      ],
+      "baseMcp": [
+        "qmd"
+      ],
+      "restrictionMap": {
+        "denyTools": {
+          "claudeOnly": "absence",
+          "subagent": "none",
+          "web": "none"
+        },
+        "disallowedTools": {
+          "write": "sandbox-read-only"
+        }
+      }
+    }
+  },
+  "decisions": {
+    "design": {
+      "antigravity": {
+        "state": "hand",
+        "via": "design"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "design"
+      }
+    },
+    "creative": {
+      "antigravity": {
+        "state": "hand",
+        "via": "creative"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "creative"
+      }
+    },
+    "design-motion": {
+      "antigravity": {
+        "state": "hand",
+        "via": "creative"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "creative"
+      }
+    },
+    "design-3d": {
+      "antigravity": {
+        "state": "hand",
+        "via": "creative"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "creative"
+      }
+    },
+    "design-imagegen": {
+      "antigravity": {
+        "state": "hand",
+        "via": "design"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "design"
+      }
+    },
+    "design-a11y": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "addon"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "addon"
+      }
+    },
+    "design-diagram": {
+      "antigravity": {
+        "state": "hand",
+        "via": "design"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "design"
+      }
+    },
+    "design-slides": {
+      "antigravity": {
+        "state": "hand",
+        "via": "design"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "design"
+      }
+    },
+    "design-reference": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "addon"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "addon"
+      }
+    },
+    "design-trial": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "addon"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "addon"
+      }
+    },
+    "code": {
+      "antigravity": {
+        "state": "not-applicable",
+        "reason": "its plugins (typescript-lsp, pyright-lsp, code-simplifier) carry only Claude LSP servers and a subagent, and none ships a skill"
+      },
+      "codex": {
+        "state": "not-applicable",
+        "reason": "its plugins (typescript-lsp, pyright-lsp, code-simplifier) carry only Claude LSP servers and a subagent, and none ships a skill"
+      }
+    },
+    "code-ui": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "addon"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "addon"
+      }
+    },
+    "lane-impl": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-impl": {
+      "antigravity": {
+        "state": "hand",
+        "via": "worker"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-eval": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-docs": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-bus": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-vm": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-gcp": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "worker-e2e": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "lane-review": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "auditor": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "lane-content": {
+      "antigravity": {
+        "state": "generate",
+        "resolve": "role"
+      },
+      "codex": {
+        "state": "generate",
+        "resolve": "role"
+      }
+    },
+    "telegram": {
+      "antigravity": {
+        "state": "not-applicable",
+        "reason": "bound to the one Telegram poller and its token"
+      },
+      "codex": {
+        "state": "not-applicable",
+        "reason": "bound to the one Telegram poller and its token"
+      }
+    },
+    "bare": {
+      "antigravity": {
+        "state": "hand",
+        "via": "antigravity"
+      },
+      "codex": {
+        "state": "hand",
+        "via": "codex"
+      }
+    },
+    "readiness": {
+      "antigravity": {
+        "state": "not-applicable",
+        "reason": "a Claude readiness probe, not a launch profile"
+      },
+      "codex": {
+        "state": "not-applicable",
+        "reason": "a Claude readiness probe, not a launch profile"
+      }
+    },
+    "chief": {
+      "antigravity": {
+        "state": "hand",
+        "via": "chief"
+      },
+      "codex": {
+        "state": "missing",
+        "reason": "the ARMAUTOMERGE grant is not givable on codex ids (provider-instances.sh refuses it) and codex-profiles.sh refuses the name chief; tracked by the hand-cell restriction and parent proof hash ticket"
+      }
+    }
+  },
+  "pluginPortability": {
+    "ai-image-prompts@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "ai-image-prompts-skill"
+      ],
+      "mcp": [],
+      "source": "installed db76a5f77768"
+    },
+    "animejs-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "animejs"
+      ],
+      "mcp": [],
+      "source": "installed cf2bed8d6654"
+    },
+    "archify@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "archify"
+      ],
+      "mcp": [],
+      "source": "installed fdca69ddb124"
+    },
+    "anthropic-design-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "academy-guide",
+        "algorithmic-art",
+        "brand-guidelines",
+        "canvas-design",
+        "claude-api",
+        "discernment-nudge",
+        "doc-coauthoring",
+        "docx",
+        "frontend-design",
+        "internal-comms",
+        "mcp-builder",
+        "pdf",
+        "pptx",
+        "skill-creator",
+        "slack-gif-creator",
+        "theme-factory",
+        "web-artifacts-builder",
+        "webapp-testing",
+        "xlsx"
+      ],
+      "mcp": [],
+      "source": "installed c82f95bc9d46"
+    },
+    "anydesign@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "anydesign"
+      ],
+      "mcp": [],
+      "source": "installed d81bd8957a21"
+    },
+    "builder-visual@himmel": {
+      "portable": [
+        "skills",
+        "mcp"
+      ],
+      "claudeOnly": [
+        "commands"
+      ],
+      "skills": [
+        "agent-watchdog",
+        "an",
+        "efficient-fable",
+        "efficient-frontier",
+        "efficient-orchestrator",
+        "factory",
+        "factory-babysit-pr",
+        "factory-collect",
+        "factory-human-digest",
+        "factory-lookback",
+        "factory-recover",
+        "factory-review-prs",
+        "factory-ship",
+        "factory-watchdog",
+        "plan-arbiter",
+        "plow-ahead",
+        "quick-recap",
+        "read-the-damn-docs",
+        "remix",
+        "rewind",
+        "stay-within-limits",
+        "turn-into-app",
+        "visual-edit",
+        "visual-plan",
+        "visual-recap",
+        "webmcp"
+      ],
+      "mcp": [
+        "agent-native-dispatch"
+      ],
+      "source": "installed 19f45ceeab04"
+    },
+    "code-simplifier@claude-plugins-official": {
+      "portable": [],
+      "claudeOnly": [
+        "agents"
+      ],
+      "skills": [],
+      "mcp": [],
+      "source": "claude-plugins-official marketplace checkout"
+    },
+    "context7@claude-plugins-official": {
+      "portable": [
+        "mcp"
+      ],
+      "claudeOnly": [],
+      "skills": [],
+      "mcp": [
+        "context7"
+      ],
+      "source": "installed 03ee161f621d"
+    },
+    "cook@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "cook"
+      ],
+      "mcp": [],
+      "source": "installed b23cac6fd943"
+    },
+    "design-dna@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "design-dna"
+      ],
+      "mcp": [],
+      "source": "installed 593e39bc9e36"
+    },
+    "design-md@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "design-md"
+      ],
+      "mcp": [],
+      "source": "installed f97608f178d1-fade6229"
+    },
+    "diagram-design@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "commands"
+      ],
+      "skills": [
+        "diagram-design"
+      ],
+      "mcp": [],
+      "source": "installed 2.6.193"
+    },
+    "domain-modeling@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "domain-modeling"
+      ],
+      "mcp": [],
+      "source": "installed 0.1.3"
+    },
+    "emilkowalski-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "animate",
+        "animate-expo",
+        "animation-performance",
+        "animation-vocabulary",
+        "apple-design",
+        "ask-emil",
+        "ask-sonner",
+        "break-ui",
+        "choreograph",
+        "emil-design-eng",
+        "find-animation-opportunities",
+        "fix-layout-shift",
+        "gestures",
+        "improve-animations",
+        "learn-taste",
+        "mobile-native",
+        "pick-ui-library",
+        "prototype",
+        "remove-animations",
+        "review-animations",
+        "write-swift"
+      ],
+      "mcp": [],
+      "source": "installed f2a50de0df80"
+    },
+    "find-docs@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "find-docs"
+      ],
+      "mcp": [],
+      "source": "installed 1a77754d9e40-8e15aabd"
+    },
+    "frontend-design@claude-plugins-official": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "frontend-design"
+      ],
+      "mcp": [],
+      "source": "claude-plugins-official marketplace checkout"
+    },
+    "frontend-slides@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "frontend-slides"
+      ],
+      "mcp": [],
+      "source": "installed 2.1.0"
+    },
+    "graphify@himmel": {
+      "portable": [],
+      "claudeOnly": [],
+      "skills": [],
+      "mcp": [],
+      "source": "installed 0.1.1"
+    },
+    "gsap-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "gsap-core",
+        "gsap-frameworks",
+        "gsap-performance",
+        "gsap-plugins",
+        "gsap-react",
+        "gsap-scrolltrigger",
+        "gsap-timeline",
+        "gsap-utils"
+      ],
+      "mcp": [],
+      "source": "installed 1.0.0"
+    },
+    "hallmark@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "hallmark"
+      ],
+      "mcp": [],
+      "source": "installed 2.0.0"
+    },
+    "handover@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "commands"
+      ],
+      "skills": [
+        "handover"
+      ],
+      "mcp": [],
+      "source": "installed 2.0.25"
+    },
+    "hermes-artifact-design@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "claude-design"
+      ],
+      "mcp": [],
+      "source": "installed f97608f178d1-3e2eaa78"
+    },
+    "higgsfield-prompting@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "higgsfield-prompting"
+      ],
+      "mcp": [],
+      "source": "installed 0.1.1"
+    },
+    "higgsfield-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "higgsfield-generate",
+        "higgsfield-soul-id",
+        "higgsfield-product-photoshoot",
+        "higgsfield-brandkit",
+        "higgsfield-marketplace-cards",
+        "higgsfield-faceless-video",
+        "higgsfield-video-explainer",
+        "higgsfield-youtube-thumbnail"
+      ],
+      "mcp": [],
+      "source": "installed 0.14.0"
+    },
+    "himmel-ops@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "agents",
+        "hooks",
+        "commands"
+      ],
+      "skills": [
+        "docs-reviewer",
+        "effort-assess",
+        "memory-compound",
+        "minerva",
+        "pr-check",
+        "release-manager",
+        "stuck-playbook",
+        "ticket-standard",
+        "vm"
+      ],
+      "mcp": [],
+      "source": "installed 0.4.283"
+    },
+    "i-have-adhd@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "hooks"
+      ],
+      "skills": [
+        "i-have-adhd"
+      ],
+      "mcp": [],
+      "source": "installed 0.4.5"
+    },
+    "impeccable@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "agents",
+        "hooks"
+      ],
+      "skills": [
+        "impeccable"
+      ],
+      "mcp": [],
+      "source": "installed 4.13.2"
+    },
+    "lean-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "hooks"
+      ],
+      "skills": [
+        "brainstorming",
+        "context7-mcp",
+        "executing-plans",
+        "finishing-a-development-branch",
+        "grilling",
+        "receiving-code-review",
+        "requesting-code-review",
+        "subagent-driven-development",
+        "systematic-debugging",
+        "test-driven-development",
+        "using-git-worktrees",
+        "verification-before-completion",
+        "writing-plans",
+        "writing-skills"
+      ],
+      "mcp": [],
+      "source": "installed 0.2.17"
+    },
+    "lottie-motion-design@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "motion-design"
+      ],
+      "mcp": [],
+      "source": "installed d77a9fc8cb37"
+    },
+    "motion-lexicon@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "motion-lexicon"
+      ],
+      "mcp": [],
+      "source": "installed 88f979ab6cd8"
+    },
+    "obsidian-triage@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [
+        "hooks",
+        "commands"
+      ],
+      "skills": [
+        "contra",
+        "grow-feed-log",
+        "luna-ingest",
+        "luna-upgrade",
+        "luna-upgrade-all",
+        "luna-vitals-extract",
+        "roadmap-clips",
+        "telegram-clip",
+        "vault-lint"
+      ],
+      "mcp": [],
+      "source": "installed 0.2.220"
+    },
+    "plannotator-effective-html@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "html",
+        "big-pics-little-words",
+        "one-pager",
+        "design-artifact",
+        "html-wireframe",
+        "html-prototype",
+        "html-diagram",
+        "html-plan"
+      ],
+      "mcp": [],
+      "source": "installed 7aa4900cb2ca"
+    },
+    "platform-design-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "android",
+        "ios",
+        "ipados",
+        "macos",
+        "tvos",
+        "visionos",
+        "watchos",
+        "web"
+      ],
+      "mcp": [],
+      "source": "installed 38dad6e1e3c7"
+    },
+    "playground@claude-plugins-official": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "playground"
+      ],
+      "mcp": [],
+      "source": "claude-plugins-official marketplace checkout"
+    },
+    "playwright@claude-plugins-official": {
+      "portable": [
+        "mcp"
+      ],
+      "claudeOnly": [],
+      "skills": [],
+      "mcp": [
+        "playwright"
+      ],
+      "source": "installed 03ee161f621d"
+    },
+    "popular-web-designs@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "popular-web-designs"
+      ],
+      "mcp": [],
+      "source": "installed f97608f178d1-f4f4555c"
+    },
+    "pstack@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "benchmark-checklist",
+        "blast-radius",
+        "correct",
+        "create-formal-verification-skill",
+        "create-verification-skill",
+        "in-your-own-words",
+        "maintain-formal-verification-skill",
+        "maintain-verification-skill",
+        "principle-explain-the-number",
+        "reframe",
+        "sharpen",
+        "statechart"
+      ],
+      "mcp": [],
+      "source": "installed 0.2.1"
+    },
+    "pyright-lsp@claude-plugins-official": {
+      "portable": [],
+      "claudeOnly": [
+        "lsp"
+      ],
+      "skills": [],
+      "mcp": [],
+      "source": "claude-plugins-official marketplace checkout"
+    },
+    "qmd@himmel": {
+      "portable": [
+        "skills",
+        "mcp"
+      ],
+      "claudeOnly": [
+        "hooks"
+      ],
+      "skills": [
+        "qmd"
+      ],
+      "mcp": [
+        "qmd"
+      ],
+      "source": "installed 0.1.64"
+    },
+    "shadcn-mcp@himmel": {
+      "portable": [
+        "skills",
+        "mcp"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "motion-budget"
+      ],
+      "mcp": [
+        "shadcn"
+      ],
+      "source": "installed 0.2.3"
+    },
+    "taste-skill-core@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "taste-skill"
+      ],
+      "mcp": [],
+      "source": "installed 952435f63ace"
+    },
+    "threejs-skills@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "threejs-animation",
+        "threejs-asset-pipeline",
+        "threejs-fundamentals",
+        "threejs-geometry",
+        "threejs-interaction",
+        "threejs-lighting",
+        "threejs-loaders",
+        "threejs-materials",
+        "threejs-performance",
+        "threejs-postprocessing",
+        "threejs-react-three-fiber",
+        "threejs-shaders",
+        "threejs-textures"
+      ],
+      "mcp": [],
+      "source": "installed 0e181866f095"
+    },
+    "typescript-lsp@claude-plugins-official": {
+      "portable": [],
+      "claudeOnly": [
+        "lsp"
+      ],
+      "skills": [],
+      "mcp": [],
+      "source": "installed 1.0.0"
+    },
+    "ui-ux-pro-max@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "banner-design",
+        "brand",
+        "design",
+        "design-system",
+        "slides",
+        "ui-styling",
+        "ui-ux-pro-max"
+      ],
+      "mcp": [],
+      "source": "installed 2.13.0"
+    },
+    "unslop-ui@himmel": {
+      "portable": [
+        "skills"
+      ],
+      "claudeOnly": [],
+      "skills": [
+        "unslop"
+      ],
+      "mcp": [],
+      "source": "installed 8091f22aaf30"
+    }
+  }
+}

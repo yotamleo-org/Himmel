@@ -1,0 +1,21 @@
+{
+  "names": {
+    "anthropic": "claude",
+    "coderabbit": "coderabbit",
+    "google-antigravity": "antigravity",
+    "openai-api": "codex",
+    "openai-codex": "codex",
+    "openrouter": "openrouter"
+  },
+  "lanes": {
+    "antigravity-t3": {"id": "antigravity", "access": "sign_in"},
+    "api": {"id": "claude", "access": "api_key"},
+    "coderabbit": {"id": "coderabbit", "access": "sign_in"},
+    "codex-t3": {"id": "codex", "access": "sign_in"},
+    "floor": {"id": "claude", "access": "sign_in"},
+    "grok-t3": {"id": "grok", "access": "sign_in"},
+    "native": {"id": "claude", "access": "sign_in"},
+    "openai-api": {"id": "codex", "access": "api_key"},
+    "openrouter": {"id": "openrouter", "access": "api_key"}
+  }
+}

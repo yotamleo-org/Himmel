@@ -293,6 +293,38 @@ roles_for_kind() {
     esac
 }
 
+profile_map=$(jq -c '{map: (.claude_instances // empty), kinds: [.rows[].kinds[]]}' "$repo/scripts/lanes/routing-table.json" 2>/dev/null) || profile_map=""  # swallow-ok: an unreadable map refuses the bare instance below
+
+check_profile() {
+    local named="${raw_inst%_relay}" bare=0 allowed need
+    profile_hard="" profile_soft=""
+    case "$pfam" in
+        claude) ;;
+        '') ;;
+        *) return 0 ;;
+    esac
+    case "$(printf '%s' "$named" | tr '[:upper:]' '[:lower:]')" in '' | claudeagent | claude | anthropic | native) bare=1 ;; esac
+    if [ -z "$profile_map" ]; then
+        [ "$bare" = 0 ] || profile_hard="cannot be checked: claude_instances in scripts/lanes/routing-table.json cannot be read, so the bare or unnamed claudeAgent instance is refused."
+        return 0
+    fi
+    allowed=$(printf '%s' "$profile_map" | jq -r --arg k "$kind" '.kinds as $all | if .map[$k] then .map[$k] | join(" ") elif ($all | index($k)) then "any" else "" end' 2>/dev/null)  # swallow-ok: no answer refuses the bare instance
+    case "$allowed" in
+        any) return 0 ;;
+        '')
+            [ "$bare" = 0 ] || profile_hard="names no kind the routing table has, so the bare or unnamed claudeAgent instance is refused: open the first message with ROUTE: <kind> and name that kind's worker profile."
+            return 0
+            ;;
+    esac
+    case " $allowed " in *" $named "*) return 0 ;; esac
+    need="states kind $kind, which runs on the worker profile ${allowed// / or }, not on ${raw_inst:-an unnamed (inherited) instance}. Set modelSelection.instanceId (or target.providerInstanceId) to ${allowed%% *}."
+    if [ "$bare" = 1 ]; then
+        profile_hard="$need A REASON line does not lift this for the bare or unnamed claudeAgent instance."
+    else
+        profile_soft="$need"
+    fi
+}
+
 while IFS=$'\037' read -r route_line model effort instance role knob pfam verify_inst conflict raw_inst raw_prov reason_text; do
     n=$((n + 1))
     key="${tool_use_id:-none}:$n"
@@ -358,6 +390,12 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" provider-model-mismatch
         continue
     fi
+    check_profile
+    if [ -n "$profile_hard" ]; then
+        denials="$denials- $label $profile_hard"$'\n'
+        record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" wrong-profile
+        continue
+    fi
     gap="" gap_code="" unranked=0 known=0
     routes_hint='node scripts/lanes/route.mjs routes'
     if [ -n "$model" ] && ! is_routed_target "$model_lc" "$pfam"; then unranked=1; fi
@@ -386,6 +424,11 @@ while IFS=$'\037' read -r route_line model effort instance role knob pfam verify
     elif [ -z "$effort" ]; then
         gap="names model $model with no effort: name its effort option ({\"id\":\"$knob\",\"value\":\"<effort>\"}) as the route for kind $kind gives it ($routes_hint)."
         gap_code="no-effort"
+    fi
+
+    if [ -z "$gap" ] && [ -n "$profile_soft" ]; then
+        gap="$profile_soft"
+        gap_code="wrong-profile"
     fi
 
     if ! command -v node >/dev/null 2>&1 || [ ! -f "$route_js" ]; then

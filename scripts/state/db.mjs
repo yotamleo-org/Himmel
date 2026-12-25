@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, sortKeys } from './reducers.mjs';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
 export const SCHEMA_MAX = 1;
@@ -90,13 +90,13 @@ function checkFileChild(p) {
 const FILE_CHILDREN = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'active', 'spool.lock', 'drain.lock', 'ingest.lock', 'ingest.err', 'ingest.err.1'];
 const DIR_CHILDREN = ['spool', 'snap', 'test-release'];
 
-export function resolveRoot({ create = false } = {}) {
+export function resolveRoot({ create = false, env = process.env } = {}) {
   const home = hooks.home();
-  const ov = process.env.HIMMEL_STATE_DB_DIR;
+  const ov = env.HIMMEL_STATE_DB_DIR;
   let root, override = false, srcHome = home, scratch = null, stateDir = null, mirror = null;
   if (ov) {
     if (!path.isAbsolute(ov)) throw contain('HIMMEL_STATE_DB_DIR is not absolute');
-    scratch = path.resolve(process.env.HIMMEL_TMP_ROOT || path.join(home, 'himmel_tmp'));
+    scratch = path.resolve(env.HIMMEL_TMP_ROOT || path.join(home, 'himmel_tmp'));
     const rScratch = realLoose(scratch);
     if (rScratch !== scratch) throw contain(`the scratch root ${scratch} is a symlink or has one in its path`);
     checkChain(within(scratch, home) ? home : scratch, scratch);
@@ -107,11 +107,11 @@ export function resolveRoot({ create = false } = {}) {
     const hh = path.join(home, '.himmel');
     if (within(root, hh) || within(hh, root)) throw contain(`${root} overlaps ${hh}`);
     noGit(root);
-    const envHome = process.env.HOME;
+    const envHome = env.HOME;
     if (!envHome || !path.isAbsolute(envHome) || envHome === scratch || !within(realLoose(envHome), scratch)) throw contain('HOME is outside the scratch root');
     srcHome = realLoose(envHome);
     for (const k of ['TICKET_STATUS_STATE_DIR', 'HIMMEL_JIRA_MIRROR']) {
-      const v = process.env[k];
+      const v = env[k];
       if (!v) continue;
       const r = path.resolve(v);
       if (realLoose(r) !== r || r === scratch || !within(r, scratch)) throw contain(`${k} is outside the scratch root`);
@@ -121,7 +121,7 @@ export function resolveRoot({ create = false } = {}) {
     checkChain(scratch, root, { [root]: 0o700 });
     if (create) { mkdirs(scratch, root); checkChain(scratch, root, { [root]: 0o700 }); }
   } else {
-    if (process.env.HOME !== home) throw contain(`HOME (${process.env.HOME}) is not the passwd home`);
+    if (env.HOME !== home) throw contain(`HOME (${env.HOME}) is not the passwd home`);
     root = path.join(home, '.himmel', 'state', 'db');
     noGit(root);
     checkChain(home, root, { [root]: 0o700 });
@@ -131,7 +131,7 @@ export function resolveRoot({ create = false } = {}) {
   for (const f of FILE_CHILDREN) checkFileChild(path.join(root, f));
   for (const d of DIR_CHILDREN) checkChain(root, path.join(root, d), { [path.join(root, d)]: 0o700 });
   stateDir ??= path.join(srcHome, '.himmel', 'state');
-  mirror ??= path.join(stateDir, 'jira-mirror', process.env.JIRA_PROJECT_KEY || 'HIMMEL');
+  mirror ??= path.join(stateDir, 'jira-mirror', env.JIRA_PROJECT_KEY || 'HIMMEL');
   return {
     root, dbPath: path.join(root, DB_FILE), override, home,
     sources: { stateDir, statusLog: path.join(stateDir, 'status-events.jsonl'), workers: path.join(stateDir, 'workers'),
@@ -410,6 +410,7 @@ function makeTx(db, registry) {
       const reducer = registry[event.kind];
       if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
+      if (event.kind === 'ticket.proof_meta.set' || event.kind === 'pr.go_step') checkProofTicket(event.subject, 'bad-body');
       const body = validateBody(event.kind, event.body);
       const sourceKey = event.source_key ?? null;
       if (sourceKey !== null && typeof sourceKey !== 'string') throw new StateDbError('bad-body', 'event.source_key must be a string');
@@ -476,6 +477,12 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
           : state.lease?.run !== fence.run ? 'fenced' : null;
       if (skipped) { db.exec('ROLLBACK'); const t = performance.now(); return { ids: [], txnMs: t - t0, lockMs: t1 - t0, bodyMs: t - t1, commitMs: 0, skipped }; }
     }
+    db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
+      ('ticket.proof_meta.set', 1, 'state', 'live model requirement and proof execution target')`);
+    db.exec(`INSERT OR IGNORE INTO event_kinds(kind, since_schema, owner, doc) VALUES
+      ('pr.go_step', 1, 'state', 'GO pipeline step reached by one PR head')`);
+    if (!state.meta.proof_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('proof_kind_registered','1')");
+    if (!state.meta.go_step_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('go_step_kind_registered','1')");
     const { tx, ids, life } = makeTx(db, reducers);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
@@ -497,6 +504,63 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
 
 export function write(db, events, opts = {}) {
   return transact(db, (tx) => { for (const e of events) tx.append(e); }, opts);
+}
+
+function checkProofTicket(ticket, code) {
+  if (typeof ticket !== 'string' || !/^[A-Z][A-Z0-9]*-[0-9]+$/.test(ticket)) throw new StateDbError(code, 'invalid ticket key');
+}
+
+export function setTicketProofMeta(dbOrTx, { ticket, ...body }, { fence, actor, actor_role, trust, source }) {
+  const event = { kind: 'ticket.proof_meta.set', subject: ticket, body, actor, actor_role, trust, source };
+  if (typeof dbOrTx.append === 'function') return dbOrTx.append(event);
+  return write(dbOrTx, [event], { fence });
+}
+
+export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_target = null } = {}) {
+  if (ticket !== null) checkProofTicket(ticket, 'bad-call');
+  if (needs_model_call !== undefined && typeof needs_model_call !== 'boolean') throw new StateDbError('bad-call', 'needs_model_call must be boolean');
+  if (proof_target !== null && !PROOF_TARGETS.includes(proof_target)) throw new StateDbError('bad-call', 'invalid proof_target');
+  const need = needs_model_call === undefined ? null : Number(needs_model_call);
+  const latest = ticket === null
+    ? "SELECT max(id) FROM events WHERE kind='ticket.proof_meta.set' GROUP BY subject"
+    : "SELECT id FROM events INDEXED BY events_subject WHERE subject=? AND kind='ticket.proof_meta.set' ORDER BY id DESC LIMIT 1";
+  const args = ticket === null ? [] : [ticket];
+  return db.prepare(`WITH latest(event_id) AS (${latest})
+    SELECT subject AS ticket, json_extract(body, '$.needs_model_call') AS needs_model_call,
+      json_extract(body, '$.proof_target') AS proof_target, ts AS updated_at, event_id
+    FROM latest JOIN events ON id=event_id
+    WHERE (? IS NULL OR needs_model_call=?) AND (? IS NULL OR proof_target=?)
+    ORDER BY ticket`).all(...args, need, need, proof_target, proof_target);
+}
+
+export function setGoStep(dbOrTx, { ticket, number, head_sha, step, note }, { fence, actor, actor_role, trust, source, source_key }) {
+  const event = { kind: 'pr.go_step', subject: ticket, body: { number, head_sha, step, note }, actor, actor_role, trust, source, source_key };
+  if (typeof dbOrTx.append === 'function') return dbOrTx.append(event);
+  return write(dbOrTx, [event], { fence });
+}
+
+export function goSteps(db, { ticket = null, number = null } = {}) {
+  if (ticket !== null) checkProofTicket(ticket, 'bad-call');
+  if (number !== null && !(Number.isSafeInteger(number) && number > 0)) throw new StateDbError('bad-call', 'invalid pr number');
+  const ownSnapshot = !db.isTransaction;
+  if (ownSnapshot) db.exec('BEGIN');
+  try { return readGoSteps(db, ticket, number); } finally { if (ownSnapshot) rollback(db); }
+}
+
+function readGoSteps(db, ticket, number) {
+  const latest = db.prepare(`SELECT max(id) AS id FROM events WHERE kind='pr.go_step' AND (? IS NULL OR subject=?)
+      AND (? IS NULL OR json_extract(body,'$.number')=?) GROUP BY subject, json_extract(body,'$.number')`)
+    .all(ticket, ticket, number, number);
+  const pick = db.prepare('SELECT id, subject, actor, ts, body FROM events WHERE id=?');
+  const seen = db.prepare(`SELECT json_extract(body,'$.step') AS step FROM events WHERE kind='pr.go_step' AND subject=?
+      AND json_extract(body,'$.number')=? AND json_extract(body,'$.head_sha')=? ORDER BY id`);
+  return latest.map(({ id }) => {
+    const e = pick.get(id);
+    const b = JSON.parse(e.body);
+    const done = new Set(seen.all(e.subject, b.number, b.head_sha).map(r => r.step));
+    return { ticket: e.subject, pr: b.number, head_sha: b.head_sha, step: b.step, actor: e.actor, note: b.note ?? null,
+      steps: GO_STEPS.filter(s => done.has(s)), updated_at: e.ts, event_id: e.id };
+  }).sort((a, b) => a.ticket < b.ticket ? -1 : a.ticket > b.ticket ? 1 : a.pr - b.pr);
 }
 
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {

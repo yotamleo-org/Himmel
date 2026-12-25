@@ -1,0 +1,146 @@
+{
+  "_comment": "Ledger registry, rendered from registry.d/*.json by render-ledgers.mjs; edit a fragment, then run render-ledgers.mjs --write. One row per append-only ledger himmel writes. class is queue, audit, telemetry or state; bound is unbounded, max_bytes:N, days:N, drain, last-run or upsert. Linted by scripts/observability/test-ledgers-registry.sh: writer/readers must exist and reference the ledger, every ~/.himmel ledger a script spells out must have a row, and a non-grandfathered row must carry min_envelope. 'envelope' lists which min_envelope fields the rows carry today; rows predating the registry are grandfathered.",
+  "v": 1,
+  "min_envelope": [
+    "v",
+    "ts",
+    "host",
+    "source",
+    "kind"
+  ],
+  "ledgers": [
+    {
+      "id": "t3-queue",
+      "class": "queue",
+      "bound": "drain",
+      "default_path": "~/.himmel/verify/t3-queue.jsonl",
+      "override_env": "HIMMEL_VERIFY_HOME",
+      "writer": "scripts/verify/t3-batch.sh",
+      "readers": [
+        "scripts/verify/t3-batch.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "a row is removed once its head is flushed",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "ci-queue",
+      "class": "queue",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/ci-queue.jsonl",
+      "override_env": "HIMMEL_CI_QUEUE_LEDGER",
+      "writer": "scripts/ci-orchestrator/src/ledger.ts",
+      "readers": [
+        "scripts/lib/ci-queue-ledger-path.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "ts"
+      ],
+      "grandfathered": true
+    },
+    {
+      "id": "firecrawl-parked",
+      "class": "queue",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/firecrawl-parked.jsonl",
+      "override_env": "HIMMEL_FIRECRAWL_PARKED",
+      "writer": "marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py",
+      "readers": [
+        "marketplace/plugins/obsidian-triage/tools/lib/follow-web.mjs",
+        "scripts/himmel-doctor.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "guest-exec",
+      "class": "queue",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/vm/guest-exec.log",
+      "override_env": "HIMMEL_GUEST_EXEC_LOG",
+      "writer": "scripts/lib/vmsdk.py",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "upkeep-requests",
+      "class": "queue",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/upkeep-requests.jsonl",
+      "override_env": "",
+      "writer": "scripts/hooks/block-worker-write-fence.sh",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One row per honoured hook-integrity bypass: source maintainer-use, kind hook-bypass, class (the action, hook-edit), reason (pinned-hook, pin-dir or anchor), outcome honoured, via (the maintainer action when the session carries one, else launching-shell). Also written by scripts/hooks/hook-integrity.js and its plugin twin. The fence writes a row only for a command it would have refused. No reader yet: the request log and weekly digest are a later slice. There is no path override."
+    },
+    {
+      "id": "route-grants",
+      "class": "queue",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/state/bypass-service/route-grants.log",
+      "override_env": "HIMMEL_ROUTE_GRANTS",
+      "writer": "scripts/station-ops/bypass-launchd.sh",
+      "readers": [
+        "scripts/station-ops/bypass-launchd.sh"
+      ],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
+    }
+  ]
+}

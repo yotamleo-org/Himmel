@@ -13,6 +13,8 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 . "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/state-health.sh
 . "$HERE/../../lib/state-health.sh"
+# shellcheck source=scripts/lib/redact.sh
+. "$HERE/../../lib/redact.sh" || exit 2
 git_env_scrub
 usage() { echo "usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>" >&2; exit 2; }
 
@@ -52,6 +54,11 @@ exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
 if [ -z "$HEAL" ]; then himmel_flock 9; elif ! himmel_flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
 found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
+owed_before=""
+case ",${found#BEHIND:}," in
+    *,bridge_restart-failed,*) owed_before="bridge_restart-failed" ;;
+    *,bridge_restart-waiting,*) owed_before="bridge_restart-waiting" ;;
+esac
 stale_final() {
     local f="$1" s i
     while IFS=' ' read -r s i _; do
@@ -131,15 +138,16 @@ bypass_step() {
 if [ -n "$HEAL" ]; then paths=""
 elif [ -n "$PR" ]; then
     GH="${SS_GH:-$GH_READ_BIN}"
-    paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json files -q '.files[].path' 2>/dev/null)" \
+    paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json baseRefName,files,mergeCommit -q '"PR-MERGE \(.baseRefName) \(.mergeCommit.oid // "")", .files[].path' 2>/dev/null)" \
         || { bypass_step
-             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}" > "$STATE" 2>/dev/null
+             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
 fi
 
-want=""; bridge=""
+want=""; bridge=""; pr_base=""; pr_oid=""
+case "$paths" in "PR-MERGE "*) read -r _ pr_base pr_oid <<< "${paths%%$'\n'*}"; paths="${paths#*$'\n'}" ;; esac
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 [ ! -f "$CUI_PENDING" ] || add config_ui
@@ -160,6 +168,7 @@ while IFS= read -r p; do
 done <<EOF
 $paths
 EOF
+case "$pr_base" in ''|main) ;; *) bridge="" ;; esac
 
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
@@ -225,21 +234,71 @@ done
 
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
+BRIDGE_REC="$(dirname "$STATE")/bridge-restart.sha"
 SC="${SS_SYSTEMCTL:-systemctl}"
-if [ -z "$bridge" ]; then echo "SKIP bridge_restart no-bridge-path"
-elif ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
-elif ! "$SC" --user is-enabled "$BRIDGE_UNIT" >/dev/null 2>&1; then echo "SKIP bridge_restart unit-not-enabled"
+bridge_diff() { git -C "$PRIMARY" diff --quiet "$1" "$2" -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; }
+bridge_upstream() {
+    local om rc
+    om="$(git -C "$PRIMARY" rev-parse -q --verify 'origin/main^{commit}' 2>/dev/null)" || return 2 # swallow-ok: rc 2 is reported as git-unanswered and keeps the restart owed
+    git -C "$PRIMARY" merge-base --is-ancestor "$om" "$2" 2>/dev/null; rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
+    bridge_diff "$1" "$om"; rc=$?
+    [ "$rc" != 1 ] || awaited="$om"
+    case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
+bridge_here() { git -C "$PRIMARY" merge-base --is-ancestor "$1" "$head" 2>/dev/null; }
+bridge_owed=""
+if ! command -v "$SC" >/dev/null 2>&1; then echo "SKIP bridge_restart no-systemctl"
+elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # swallow-ok: no answer at all (no user bus) keeps an owed restart owed
+    echo "SKIP bridge_restart unit-not-enabled"
+    [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
-    now="$(date +%s)"
-    last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"  # swallow-ok: no stamp yet means never restarted; the case below reads empty as 0
-    case "$last" in ''|*[!0-9]*) last=0 ;; esac
-    if [ $((now - last)) -lt 600 ]; then echo "SKIP bridge_restart debounce"
-    else
-        "$SC" --user restart "$BRIDGE_UNIT" >/dev/null 2>&1; rc=$?
-        echo "STEP bridge_restart rc=$rc"
-        if [ "$rc" -eq 0 ]; then echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
-        else failed="${failed:+$failed,}bridge_restart-failed"; fi
+    head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
+    rec=""; mono=""; awaited=""
+    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
+    case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
+    [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
+    [ -n "$rec" ] || mono=""
+    due=""; hold=""
+    if [ -z "$head" ]; then hold="git-unanswered"
+    elif [ -n "$rec" ]; then
+        bridge_diff "$rec" "$head"; rc=$?
+        case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
+    elif [ -n "$bridge$owed_before" ]; then due=1
     fi
+    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && ! bridge_here "${pr_oid:-unnamed}"; then
+        hold="merge-not-in-checkout"; awaited="${pr_oid:-unnamed}"
+    fi
+    if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
+        bridge_upstream "${rec:-$head}" "$head"; rc=$?
+        case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
+    fi
+    if [ -z "$head" ] || bridge_here "${awaited:-$head}"; then awaited=""; fi
+    if [ "$hold" = merge-not-in-checkout ]; then printf '%s\n%s\n%s\n' "${rec:-$head}" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"; fi
+    if [ -z "$hold" ] && [ -z "$due" ] && [ -n "$awaited" ]; then hold="merge-not-in-checkout"; fi
+    [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
+    if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
+    elif [ -z "$due" ]; then
+        if [ -n "$rec" ]; then echo "SKIP bridge_restart no-bridge-change"; else echo "SKIP bridge_restart no-bridge-path"; fi
+    else
+        now="$(date +%s)"
+        last="$(cat "$BRIDGE_STAMP" 2>/dev/null)"  # swallow-ok: no stamp yet means never restarted; the case below reads empty as 0
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        if [ $((now - 10#$last)) -lt 600 ]; then echo "SKIP bridge_restart debounce"; bridge_owed="bridge_restart-waiting"
+        else
+            "$SC" --user restart "$BRIDGE_UNIT" >/dev/null 2>&1; rc=$?
+            echo "STEP bridge_restart rc=$rc"
+            if [ "$rc" -eq 0 ]; then
+                echo "$now" > "$BRIDGE_STAMP" 2>/dev/null
+                mono="$("$SC" --user show "$BRIDGE_UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono="" # swallow-ok: without it the doctor judges by time
+                [ "$awaited" != unnamed ] || awaited=""
+                bridge_upstream "$head" "$head" || bridge_owed="bridge_restart-waiting"
+                [ -z "$awaited" ] || bridge_owed="bridge_restart-waiting"
+                printf '%s\n%s\n%s\n' "$head" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"
+            else failed="${failed:+$failed,}bridge_restart-failed"; fi
+        fi
+    fi
+    if [ -n "$HEAL" ] && [ -n "$owed_before" ]; then bridge_owed="$owed_before"; fi
 fi
 
 clone="${SS_QMD_CLONE:-$HOME/.himmel/qmd-fork}"
@@ -257,6 +316,7 @@ fi
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
 [ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"
+[ -z "$bridge_owed" ] || case ",$behind," in *",$bridge_owed,"*) ;; *) behind="${behind:+$behind,}$bridge_owed" ;; esac
 [ -z "$refused" ] || case ",$behind," in *",$refused,"*) ;; *) behind="${behind:+$behind,}$refused" ;; esac
 
 if [ -n "$HEAL" ] && [ -n "$failed" ]; then
@@ -281,6 +341,32 @@ USAGE_TERM_TIMEOUT_SECONDS=180
 USAGE_BUDGET_SECONDS=120
 release_sync_lock
 USAGE_STORE="${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}"
+USAGE_DIAG="${SS_USAGE_DIAG_DIR:-$USAGE_STORE}"
+usage_alert() {
+    local rc="$1" err="$2" n=0 stale="" now mt lw yday
+    now="${SS_USAGE_NOW:-$(date +%s)}"
+    mkdir -p "$USAGE_DIAG" 2>/dev/null || { echo "WARN usage_store diagnostics dir not writable"; return 0; }
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$USAGE_DIAG/sync-failures" "$USAGE_DIAG/last-failure.txt"
+    else
+        [ ! -f "$USAGE_DIAG/sync-failures" ] || n="$(cat "$USAGE_DIAG/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts the count at one
+        case "$n" in ''|*[!0-9]*) n=0 ;; esac
+        n=$((n + 1))
+        printf '%s\n' "$n" > "$USAGE_DIAG/sync-failures"
+        { printf 'ts=%s rc=%s\n' "$now" "$rc"
+          redact "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
+        } > "$USAGE_DIAG/last-failure.txt" 2>/dev/null
+    fi
+    mt="$(_sh_mtime "$USAGE_STORE/records.jsonl")"
+    if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
+    if [ -f "$USAGE_STORE/build-checkpoint.json" ]; then
+        lw="$(jq -r '.last_window // empty' "$USAGE_STORE/build-checkpoint.json" 2>/dev/null)" || lw="" # swallow-ok: an unreadable checkpoint is judged by records age alone
+        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback; swallow-ok: GNU date failing selects the BSD form
+        case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
+    fi
+    [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
+    echo "ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$USAGE_DIAG/last-failure.txt"
+}
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
 if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
@@ -289,6 +375,7 @@ else
     usage_err="$( (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null) 2>&1 )"; rc=$?
     echo "STEP usage_compute rc=$rc"
     state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
+    usage_alert "$rc" "$usage_err"
 fi
 health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
 while IFS=' ' read -r h_sev h_id h_why; do

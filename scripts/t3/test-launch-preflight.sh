@@ -200,20 +200,20 @@ check "unreadable gh warns, does not refuse" "$rc" 0
 has "unreadable gh warned" "WARN PREREQ" "$out"
 
 b="$(brief route '> **Writes:** scripts/t3/x.sh')"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "matching route passes" "$rc" 0
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
 check "mismatched route refuses" "$rc" 1
 has "route named" "PREFLIGHT ROUTE build" "$out"
 b="$(brief noroute)"
 sed -i.bak '1d' "$b" && rm -f "$b.bak"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "route without kind refuses" "$rc" 1
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high --kind build
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium --kind build
 check "route with --kind passes" "$rc" 0
 b="$(brief noroutereason '> **Reason:** the brief needs the deeper model for this diff')"
 sed -i.bak '1d' "$b" && rm -f "$b.bak"
-run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort high
+run bash "$PF" check "$b" --repo "$T/repo" --model sonnet --effort medium
 check "a reason covers a missing ROUTE line" "$rc" 0
 b="$(brief reasoned '> **Reason:** the brief needs the deeper model for this diff')"
 run bash "$PF" check "$b" --repo "$T/repo" --model opus --effort low
@@ -328,8 +328,43 @@ check "a missing cache prints one BANK line" "$(bank_lines)" 1
 has "an unknown bank still passes" "PREFLIGHT OK" "$out"
 echo '{not json' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
-check "an unparseable cache does not block" "$rc" 0
-has "an unparseable cache warns with its reason" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache unparseable" "$out"
+check "an unparseable cache refuses (fail closed)" "$rc" 1
+has "an unparseable cache is a BANK unreadable refusal naming the repair" "PREFLIGHT BANK unreadable file=$T/bank.json reason=\"codex bank cache unparseable" "$out"
+has "the refusal names the repair" "delete it so the next probe rewrites it" "$out"
+has "the refusal names the cache file (unparseable)" "file=$T/bank.json" "$out"
+echo '{}' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache with no limits array refuses" "$rc" 1
+has "the refusal names the cache file (no limits array)" "file=$T/bank.json" "$out"
+printf '{"limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache with no capturedAt refuses" "$rc" 1
+has "the refusal names the cache file (no capturedAt)" "file=$T/bank.json" "$out"
+printf '{"capturedAt":"yesterday","limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "a cache whose capturedAt is not a date refuses" "$rc" 1
+has "the refusal names the cache file (capturedAt not a date)" "file=$T/bank.json" "$out"
+: > "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+check "an empty cache file refuses" "$rc" 1
+has "the refusal names the cache file (empty)" "file=$T/bank.json" "$out"
+mkdir -p "$T/home/.himmel/cache"
+echo '{not json' > "$T/home/.himmel/cache/codex-bank.json"
+run env -u CODEX_USAGE_CACHE HOME="$T/home" LAUNCH_PREFLIGHT_ROUTE="$T/route-stub.mjs" bash "$PF" check "$bb" --repo "$T/repo" "${CODEX_FLAGS[@]}"
+check "a broken cache at the default path refuses" "$rc" 1
+has "the refusal names the default cache path" "file=$T/home/.himmel/cache/codex-bank.json" "$out"
+bank_cache 10
+chmod 000 "$T/bank.json"
+bank_run "${CODEX_FLAGS[@]}"
+chmod 600 "$T/bank.json"
+if [ "$(id -u)" = 0 ]; then echo "skip - chmod 000 cache (running as root)"; else
+check "an unreadable (chmod 000) cache refuses (fail closed)" "$rc" 1
+has "an unreadable cache is a BANK unreadable refusal" "PREFLIGHT BANK unreadable file=$T/bank.json reason=\"codex bank cache unreadable" "$out"
+has "the refusal names the cache file (chmod 000)" "file=$T/bank.json" "$out"
+fi
+bank_cache 10
+bank_run "${CODEX_FLAGS[@]}"
+check "a valid low-use cache still passes (negative control)" "$rc" 0
 printf '{"capturedAt":"2020-01-01T00:00:00Z","limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 check "a stale cache does not block" "$rc" 0

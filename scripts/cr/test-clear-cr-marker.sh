@@ -70,6 +70,8 @@ build_repo_template() {
         || { echo "FAIL: cp clear-review-marker.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/../lib/chokepoint-seam-guard.sh" "$REPO_TEMPLATE/scripts/lib/chokepoint-seam-guard.sh" \
         || { echo "FAIL: cp chokepoint-seam-guard.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$SCRIPT_DIR/../lib/station-id.cjs" "$SCRIPT_DIR/../lib/policy-home.cjs" "$SCRIPT_DIR/../lib/config-seam-gate.sh" "$REPO_TEMPLATE/scripts/lib/" \
+        || { echo "FAIL: cp station resolver into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$LEDGER_APPEND" "$REPO_TEMPLATE/scripts/cr/ledger-append.sh" \
         || { echo "FAIL: cp ledger-append.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/blast-scope.cjs" "$REPO_TEMPLATE/scripts/cr/blast-scope.cjs" \
@@ -3157,7 +3159,7 @@ GHB_LIB_SRC="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 stub_budget() {
     local tmp="$1"
     mkdir -p "$tmp/scripts/lib"
-    cp "$GHB_LIB_SRC" "$tmp/scripts/lib/gh-graphql-budget.sh"
+    cp "$GHB_LIB_SRC" "${GHB_LIB_SRC%/*}/gh-quota.sh" "${GHB_LIB_SRC%/*}/prim.sh" "$tmp/scripts/lib/"
     [ -n "${2:-}" ] && echo "$(( $(date +%s) + $2 ))" > "$tmp/exhausted"
     cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -3204,6 +3206,17 @@ CLEAR_REVIEW_MARKER_BUDGET_WAIT=30 run_clear "$tmp" 16 "9b reset beyond the boun
 if marker_exists "$tmp"; then pass; else fail "9b: marker must REMAIN"; fi
 if [ ! -s "$tmp/sleeps.log" ]; then pass; else fail "9b: must not sleep past the bound"; fi
 if grep -q 'reason=graphql-budget-exhausted' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "9b: audit line names graphql-budget-exhausted"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'under the floor of 500 points'; then pass; else fail "9b: the refusal names the floor of 500 gates stop at: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"; write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
+stub_check_ci "$tmp" 0; stub_budget "$tmp" ""
+rm -f "$tmp/scripts/lib/gh-quota.sh"
+run_clear "$tmp" 16 "9d the budget library does not load -> exit 16"
+if marker_exists "$tmp"; then pass; else fail "9d: marker must REMAIN"; fi
+if grep -q 'reason=graphql-budget-lib-unloadable' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "9d: audit line names graphql-budget-lib-unloadable"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'cannot load' && ! grepq "$LAST_CLEAR_OUT" -E 'budget exhausted|under the floor'; then pass; else fail "9d: the refusal names the library that did not load, not a spent budget: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -3718,6 +3731,7 @@ mfc_case() {
     case "$1" in
         next) sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk" ;;
         own) sed 's/^l2$/L2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: the PR's own change" ;;
+        clash) sed 's/^l2$/M2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: a clashing change" ;;
         rename) git -C "$tmp" mv c.txt d.txt && git -C "$tmp" commit -qm "main: rename" ;;
         pick) printf 'fix\n' > "$tmp/fix.txt" && git -C "$tmp" add fix.txt && git -C "$tmp" commit -qm "main: fix" ;;
         keep) git -C "$tmp" rm -q c.txt && git -C "$tmp" commit -qm "main: delete c" ;;
@@ -3725,8 +3739,9 @@ mfc_case() {
     mfc_main=$(git -C "$tmp" rev-parse main)
     git -C "$tmp" checkout -q feat/x
     [ "$1" != pick ] || git -C "$tmp" cherry-pick "$mfc_main" >/dev/null 2>&1 || fail "mfc_case: cherry-pick"
-    if [ "$1" = keep ]; then
+    if [ "$1" = keep ] || [ "$1" = clash ]; then
         git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1
+        [ "$1" != clash ] || git -C "$tmp" checkout -q --ours c.txt || fail "mfc_case: clash ours"
         { git -C "$tmp" add c.txt && git -C "$tmp" commit -q --no-edit >/dev/null 2>&1; } || fail "mfc_case: keep ours"
     else
         git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "mfc_case $1: merge"
@@ -3745,6 +3760,28 @@ for mfc_kind in next own rename pick keep; do
     case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "10578 merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
+
+pre_push_unpublished() {
+    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "13148: push main"
+    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "13148: publish only the reviewed head"
+}
+for mfc_kind in next own rename pick keep; do
+    mfc_case "$mfc_kind"; pre_push_unpublished
+    run_clear "$tmp" 0 "13148 pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "13148 pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    rm -rf "$tmp"
+done
+mfc_case clash; pre_push_unpublished
+run_clear "$tmp" 14 "13148 pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
+rm -rf "$tmp"
+mf_case 'echo b\n'; pre_push_unpublished
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 14 "13148 pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
+rm -rf "$tmp"
+mf_case; pre_push_unpublished
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 0 "13148 pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
+rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
 legacy_gate_text() {
@@ -4038,6 +4075,39 @@ family_stamp t3:x gpt-6.2-sol
 family_stamp t3:x gemini-4-neon
 family_void t3:x gemini-4-neon
 family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+for d1_flag in 1 ""; do
+    family_repo 2020-01-01 "$d1_flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:antigravity gemini-4-neon
+    if [ "$d1_flag" = 1 ]; then
+        family_refuses "$tmp" "D1 antigravity-authored gemini branch, gemini critic (flag=1)" "reason=no-cross-model author=google"
+    else
+        family_clear "$tmp" 14 "D1 antigravity-authored gemini branch, gemini critic (flag unset) must not clear"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity claude-opus-5-5
+family_clears "$tmp" "D2 antigravity branch authored on a claude model clears via a gemini critic" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:codex gpt-6.2-sol
+d3_rows="$(grep -cF claude "$tmp/.git/cr-critic-scores.jsonl")"; d3_rc=$?
+if [ -s "$tmp/.git/cr-critic-scores.jsonl" ] && [ "$d3_rc" -eq 1 ] && [ "$d3_rows" = 0 ]; then pass; else fail "D3 fixture must be readable and hold no claude row"; fi
+family_clears "$tmp" "D3 codex-authored branch clears via a gemini critic with claude absent" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity gemini-4-neon
+family_stamp t3:codex gpt-6.2-sol
+family_refuses "$tmp" "D4 an antigravity google author stays a blocking author beside a codex author" "reason=no-cross-model author=google,openai"
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1
@@ -4786,6 +4856,67 @@ single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
 single_artifact "$tmp" "$sha" claude-floor claude
 write_ledger "$tmp" "$(single_row codex)" "$(single_row claude-floor)" "$(avail_reason "${sha:0:8}" claude-floor unavailable record-failed)"
 single_clear "$tmp" 14 "sf-floor-record-failed declared claude, claude-floor ok row invalidated by record-failed -> exit 14"
+rm -rf "$tmp"
+
+make_repo || exit 1
+st_home() { mkdir -p "$tmp/home/.himmel" && printf '{"station":{"id":"%s"}}\n' "$1" > "$tmp/home/.himmel/config.json"; }
+floor_tool() { (cd "$tmp" && HOME="$tmp/home" CR_FLOOR_KEY_DIR="$tmp/keys-$1" node "$tmp/scripts/cr/claude-floor.mjs" "${@:2}"); }
+st_home mac-mini; floor_tool mac init-key >/dev/null || fail "torn-import: foreign key"
+st_home overlord; mkdir -p "$tmp/keys-ov/trusted" && cp "$tmp/keys-mac/signing.pub" "$tmp/keys-ov/trusted/mac-mini.pub"
+for _m in codex glm qwen; do
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"%s","status":"ok","station_id":"mac-mini"}\n' "$sha" "$_m"
+done > "$tmp/mac-ledger.jsonl"
+st_home mac-mini; floor_tool mac bundle-export "$sha" feat/x "$tmp/mac-ledger.jsonl" "$tmp/three.bundle" >/dev/null 2>&1 || fail "torn-import: export"
+st_home overlord
+_real="$tmp/.git/cr-critic-scores.jsonl"
+_row1=$(jq -r '.rows[0]' "$tmp/three.bundle"); _cut=$(( ${#_row1} + 10 ))
+import_at() { LAST_IMPORT_RC=0; ( export HIMMEL_TEST_FIXTURE=1 CR_IMPORT_FAULT="$1"; unset CR_LEDGER; floor_tool ov bundle-import "$tmp/three.bundle" ) >/dev/null 2>&1 || LAST_IMPORT_RC=$?; }
+expect_import() { import_at "$1"; if [ "$LAST_IMPORT_RC" -eq "$2" ]; then pass; else fail "torn-import: $3 (expected rc=$2, got $LAST_IMPORT_RC)"; fi; }
+findings_check() { HOME="$tmp/home" run_clear "$tmp" "$1" "torn-import: $2" --check-findings --tip "$sha" feat/x; }
+strict_parse() { node -e 'require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).forEach(JSON.parse)' "$1" 2>/dev/null; }
+reset_import() { rm -rf "$tmp/.git/cr-station" "$_real"; : > "$_real"; }
+reset_import
+expect_import "append:$_cut" 6 "a cut inside row two"
+findings_check 14 "a torn row blocks the reader"
+if strict_parse "$_real"; then fail "torn-import: the torn ledger must not parse"; else pass; fi
+expect_import "" 0 "simple recovery"
+findings_check 0 "the recovered ledger reads"
+if strict_parse "$_real"; then pass; else fail "torn-import: simple recovery must parse"; fi
+reset_import
+expect_import "append:$_cut" 6 "a second cut"
+expect_import "append:5" 6 "first short recovery"
+expect_import "append:5" 6 "second short recovery"
+expect_import "" 0 "full recovery"
+findings_check 0 "the twice-cut ledger reads"
+if strict_parse "$_real"; then pass; else fail "torn-import: full recovery must parse"; fi
+rm -rf "$tmp"
+
+pushback_row() { printf '{"kind":"finding","branch":"feat/x","head":"%s","model":"codex","finding_id":"codex-pb","severity":"%s","file":"a.sh","line":1,"verdict":"pushback","reason_code":"wrong","reason":"%s"}' "$1" "$2" "$3"; }
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" imp 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "evidence-backed pushback on an imp finding still refuses → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then pass; else fail "imp pushback: refusal must route to a judge: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then fail "imp pushback with evidence must not be called unsubstantiated: $LAST_CLEAR_OUT"; else pass; fi
+if marker_exists "$tmp"; then pass; else fail "imp pushback: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" crit 'this is just wrong')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 15 "pushback with no counter-proof on a crit finding → exit 15"
+if grepq "$LAST_CLEAR_OUT" -F 'PUSHBACK without evidence'; then pass; else fail "unsubstantiated pushback: refusal must say so: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'awaits a judge'; then fail "unsubstantiated pushback must not route to a judge: $LAST_CLEAR_OUT"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
 rm -rf "$tmp"
 
 echo

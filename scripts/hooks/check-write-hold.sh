@@ -78,7 +78,7 @@ holds_real() {
 clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }
 
 event() {
-    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3" >> "$ROOT/events.log"
+    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3${4:+$'\t'$4}" >> "$ROOT/events.log"
 }
 
 warn_once() {
@@ -180,7 +180,13 @@ slug=${slug//\//%2F}
 name=${rel//\%/%25}
 name=${name//\//%2F}
 dir="$ROOT/$slug"
-row="$dir/$name"
+base="$dir/$name"
+tag=""
+if [ "$top" != "$primary" ]; then
+    tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T${tree:0:12}"
+fi
+[ "$((${#name} + ${#tag}))" -le 255 ] || tag=""
+row="$base$tag"
 
 if [ "${#name}" -gt 255 ]; then
     event fault "$rel" 'path name over 255 bytes'
@@ -199,23 +205,34 @@ free_route=""
 free_deny() {
     case "$1" in
         chief)
-            deny "$rel is a trust path outside your brief Writes, held by no one: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a trust path outside your brief Writes, held by $holder: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
         operator)
-            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by no one. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by $holder. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
     esac
 }
 
-if [ ! -e "$row" ]; then
-    if [ ! -e "$row.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
+seeded=""
+[ "$row" = "$base" ] || IFS= read -r seeded < "$base" || seeded=""
+[[ "$seeded" != "$KEY"$'\t'* ]] || free_route=""
+
+holder="no one"
+[ -z "${seeded:-}" ] || [[ "$seeded" == "$KEY"$'\t'* ]] || holder="no one in this worktree (${seeded%%$'\t'*} holds it in the primary register)"
+
+any_tree=""
+claim_row=$'^[^\t]+\t[^\t]*\t[^\t]*\tclaim\t'
+[[ "$seeded" == "$KEY"$'\t'* ]] || [ -e "$base.grant.$KEY" ] || [[ ! "$seeded" =~ $claim_row ]] || any_tree=1
+
+if [ ! -e "$row" ] && [ -z "$any_tree" ]; then
+    if [ ! -e "$base.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-$HOME}/himmel-hold.XXXXXX"); then
         route=any
         if bounded 2 "$scratch" /dev/null python3 -I "$HOLDS" grant-route --repo "$primary" -- "$rel"; then
             IFS= read -r route < "$scratch" || route=any
         fi
         case "$route" in
             chief|operator)
-                event deny "$rel" nobody
+                event deny "$rel" nobody "$tag"
                 free_deny "$route"
                 ;;
         esac
@@ -240,13 +257,13 @@ held=""
 if IFS= read -r held < "$row"; then
     case "$held" in "$KEY"$'\t'*) exit 0 ;; esac
 fi
-[ ! -e "$row.grant.$KEY" ] || exit 0
+[ ! -e "$base.grant.$KEY" ] || exit 0
 
 if [ -z "$scratch" ] && ! scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
     event fault "$rel" 'mktemp failed'
     exit 0
 fi
-bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --source claim ${free_route:+"$free_route"} -- "$rel"
+bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --tree "$top" --source claim ${free_route:+"$free_route"} -- "$rel"
 rc=$?
 if [ "$rc" -eq 124 ]; then
     event fault "$rel" 'holds.py over the bound'
@@ -272,6 +289,7 @@ if [ "$refused" != 1 ]; then
 fi
 
 IFS= read -r now < "$row" && held=$now
+[ -n "$held" ] || held=$seeded
 h_key=${held%%$'\t'*}
 h_rest=${held#*$'\t'}
 h_label=${h_rest%%$'\t'*}
