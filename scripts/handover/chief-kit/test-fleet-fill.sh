@@ -520,7 +520,7 @@ printf '{"policy":{"HIMMEL_PARKED_PR_CAP":4}}\n' > "$WORK/pb-parked/config.json"
 ff_reset_state; ff_fleet 10
 ff_plan
 check "P-pool-budget: the built-in build cap cuts no fill the operator's target allows" "10" "$(ff_picks)"
-has "P-pool-budget: it warns with the count" "$FF_OUT" "WARN build-wip-cap build=30/20 source=default not-enforced"
+lacks "P-pool-budget: there is no built-in build cap to warn about" "$FF_OUT" "build-wip-cap"
 ff_env "HIMMEL_CONFIG_DIR=$WORK/pb-build"
 ff_plan
 check "P-pool-budget: a configured build cap of 33 with 30 building gives 3 picks" "3" "$(ff_picks)"
