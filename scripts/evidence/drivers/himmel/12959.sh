@@ -48,7 +48,7 @@ fi
 
 echo "== /arm sends to the chief thread and refuses a clock time"
 mkdir -p "$w/handovers"
-printf 'body\n' > "$w/handovers/note.md"
+printf 'body\n' > "$w/handovers/h.md"
 cat > "$w/send" <<EOF
 #!/bin/sh
 echo "\$1 \$2" >> "$w/sent"
@@ -60,7 +60,7 @@ printf '#!/bin/sh\nexit 3\n' > "$w/no-arm"
 chmod +x "$w/send" "$w/thread" "$w/spent" "$w/lint" "$w/no-arm"
 arm() {
     env HANDOVER_DIR="$w/handovers" AUTO_ACTION_SEND_CMD="$w/send" AUTO_ACTION_THREAD_CMD="$w/thread" AUTO_ACTION_ARM_CMD="$w/no-arm" \
-        bash scripts/telegram/auto-action.sh arm-resume "$w/handovers/note.md" "$1" >/dev/null 2>&1
+        bash scripts/telegram/auto-action.sh arm-resume "$w/handovers/h.md" "$1" >/dev/null 2>&1
 }
 : > "$w/sent"
 if arm smart && grep -qF -e '--refuse-settled thr-chief' "$w/sent"; then echo "   sent"; else bad="$bad arm-not-sent"; fi
