@@ -21,16 +21,16 @@ cp "$clips/open.md" "$w/open.before"
 bad=""
 
 echo "1. the default run"
-python3 "$tool" "$w/vault" --strip-render-data 2>&1 | grep -E '^(DATA|SKIP)'
+python3 "$tool" "$w/vault" --strip-render-data 2>&1 | grep -E '^(DATA|SKIP)' | sed "s|$w|<scratch>|g"
 cmp -s "$clips/certain.md" "$w/certain.before" && [ ! -e "$w/state" ] || bad="$bad default-wrote"
 echo "2. with --apply"
-python3 "$tool" "$w/vault" --strip-render-data --apply 2>&1 | grep -E '^(DATA|SKIP)'
+python3 "$tool" "$w/vault" --strip-render-data --apply 2>&1 | grep -E '^(DATA|SKIP)' | sed "s|$w|<scratch>|g"
 grep -q '<script>' "$clips/certain.md" && bad="$bad not-cut"
 grep -q '^my own note$' "$clips/certain.md" || bad="$bad own-note-lost"
 cmp -s "$clips/open.md" "$w/open.before" || bad="$bad uncertain-changed"
 echo "3. restore"
 run="$(find "$w/state/clip-backups" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)"
-python3 "$tool" --restore "${run:-$w/none}" 2>&1 | grep -E '^(BACK|SKIP|FAIL)'
+python3 "$tool" --restore "${run:-$w/none}" 2>&1 | grep -E '^(BACK|SKIP|FAIL)' | sed "s|$w|<scratch>|g"
 cmp -s "$clips/certain.md" "$w/certain.before" || bad="$bad not-restored"
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
