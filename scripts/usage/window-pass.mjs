@@ -128,7 +128,10 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
     const [unit, rel, key, schema, saved] = line.split('\t');
     const path = join(projects, rel);
     const stat = held.has(unit) ? undefined : statSync(path, { throwIfNoEntry: false });
-    if (!stat?.isFile()) continue;
+    if (!stat?.isFile()) {
+      if (!held.has(unit) && schema === '2') keys.push(`${key}\n`);
+      continue;
+    }
     keys.push(`${key}\n`);
     const { size } = stat;
     const replay = schema === '0' || schema === '1' || (schema === '2' && size < Number(saved));
