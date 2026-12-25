@@ -202,6 +202,40 @@ core() {
 }
 core default
 
+echo "== the closed file =="
+new_case closed
+jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+: >"$CASE/closed"
+run -- true
+check "closed: exit 2" rc_is 2
+check "closed: named" said "gate closed is not yes"
+check "closed: no machine is made" calls_are new 0
+rm "$CASE/closed" && mkdir "$CASE/closed"
+run -- true
+check "a closed file that cannot be read: exit 2" rc_is 2
+check "a closed file that cannot be read: no machine is made" calls_are new 0
+rmdir "$CASE/closed" && echo "trial-run: trial-1" >"$CASE/closed"
+EXTRA_ENV="BOAT_TRIAL_NAME=trial-2" run -- true
+check "closed, a run with another name: exit 2" rc_is 2
+check "closed, a run with another name: no machine is made" calls_are new 0
+EXTRA_ENV="BOAT_TRIAL_NAME=trial-1" run -- true
+check "closed, the named trial run: exit 0" rc_is 0
+check "closed, the named trial run: one machine" calls_are new 1
+pool drain
+check "closed: drain still deletes: exit 0" rc_is 0
+check "closed: drain still deletes: gone" gone bx_fake1
+rm "$CASE/closed"
+run -- true
+check "no closed file: the start goes on" rc_is 0
+new_case closed-late
+jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+mv "$CASE/bin/boat" "$CASE/bin/boat.real"
+printf '#!/usr/bin/env bash\n[ "${1:-}" != limits ] || : >"%s"\nexec "%s" "$@"\n' "$CASE/closed" "$CASE/bin/boat.real" >"$CASE/bin/boat" && chmod +x "$CASE/bin/boat"
+pool acquire --billed
+check "closed after the run began: exit 4" rc_is 4
+check "closed after the run began: named" said "admission refused: closed"
+check "closed after the run began: no machine is made" calls_are new 0
+
 echo "== admission fails closed =="
 new_case admit
 fake '.keepGoing.mode = "wallet"'
