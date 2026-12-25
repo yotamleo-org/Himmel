@@ -672,7 +672,7 @@ check    "11402 F2: in the waiter's relay go.sh ends 30 s before it" "$rc $([ "$
 fresh31
 rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 34))" STUB_RC_SLEEP=12 go31 77 "$SHA") || rc=$?
 check    "11402 F2: no GO is written in the last 30 s of a relay" "$rc $(gofiles31)" "11 0"
-contains "11402 F2: and nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written"
+contains "11402 F2: and nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged, no GO written"
 fresh31
 relay31=$(($(date +%s) + 60))
 rc=0; out=$(_CHIEF_RELAY_UNTIL="$relay31" STUB_WV_SLEEP=70 go31 77 "$SHA") || rc=$?

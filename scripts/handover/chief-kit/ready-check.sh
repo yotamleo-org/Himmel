@@ -417,7 +417,7 @@ _rcd_child() {
     return "$rc"
 }
 _rcd_cut_line() {
-    echo "ready-check: no verdict within the ${rcd_s} s ${rcd_lim}; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged; run it again when the station is quieter" >&2
+    echo "ready-check: no verdict within the ${rcd_s} s ${rcd_lim}; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged; run it again when the station is quieter" >&2
 }
 # shellcheck disable=SC2329  # reached only through _rcd_term, which the TERM trap invokes
 _rcd_descendants() {
@@ -4129,7 +4129,7 @@ check_interaction() {
         . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary skips the base read; the call library judges its own tool
         base=""
         opt_reads_start
-        [ -z "$_TIMEOUT_BIN" ] || base=$(env GH_READ_REFUSED_FILE="$rc_opt_reads" "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
+        [ -z "$_TIMEOUT_BIN" ] || base=$(env GH_READ_REFUSED_FILE="$rc_opt_reads" GH_READ_TIMEOUT=12 "$_TIMEOUT_BIN" -k 5 15 "$GH" pr view "$PR" --repo "$nwo" --json baseRefName --jq '.baseRefName' 2>/dev/null) || base=""  # swallow-ok: an unreadable base is passed empty and the call library answers target-unknown
         bound=$(s17_bound 15)
         root=$( { . "$SELF_DIR/../../lib/handover-path.sh" && . "$SELF_DIR/../../lib/go-gate.sh" && go_resolve_root "$anchor"; } 2>/dev/null ) || root="$anchor/.no-handover-root"  # swallow-ok: an unresolved root is a path no directory sits at, so the call library writes no gate log and still answers or skips as it would
         HANDOVER_DIR="$root" HIMMEL_INTERACTION_ANCHOR="$anchor" interaction_call ready-check "$(date +%s).$$" call "$nwo" "$PR" "$SHA" "$base" "$bound" || true  # swallow-ok: the verdict is IC_RESULT, read below

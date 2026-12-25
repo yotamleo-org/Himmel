@@ -196,7 +196,7 @@ check "11402 F3 a cancelled run leaves no process behind" "$(pgrep -f "$wr" | wc
 st_t0=$SECONDS
 rc=0; out="$(wr_run hold _CHIEF_RELAY_UNTIL="$(($(date +%s) + 46))")" || rc=$?
 check "11402 F2 in the waiter's relay the check ends 40 s before the relay" "$rc $([ $((SECONDS - st_t0)) -lt 25 ] && echo soon || echo late)" "2 soon"
-contains "11402 F2 and says that nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged"
+contains "11402 F2 and says that nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged"
 rc=0; out="$(wr_run quick _CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))")" || rc=$?
 check "11402 F2 a relay with no time left judges nothing" "$rc $(grep -c 'Nothing was judged' <<< "$out")" "2 1"
 rc=0; out="$(wr_run quick _CHIEF_RELAY_UNTIL="$(($(date +%s) - 600))")" || rc=$?
@@ -658,7 +658,7 @@ cat > "$tmp/bin/gh19" <<'STUB'
 case " $* " in
     *" --json baseRefName "*)
         [ "${STUB_BASE19:-main}" != fail ] || exit 1
-        [ "${STUB_BASE19:-main}" != stall ] || { [ -z "${GH_READ_REFUSED_FILE:-}" ] || printf 'read graphql stall\n' >> "$GH_READ_REFUSED_FILE"; exit 124; }
+        [ "${STUB_BASE19:-main}" != stall ] || { [ -z "${GH_READ_REFUSED_FILE:-}" ] || [ "${GH_READ_TIMEOUT:-120}" -ge 15 ] || printf 'read graphql stall\n' >> "$GH_READ_REFUSED_FILE"; exit 124; }
         printf '%s\n' "${STUB_BASE19:-main}"; exit 0 ;;
 esac
 exec "$STUB_REAL_GH19" "$@"

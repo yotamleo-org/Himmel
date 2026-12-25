@@ -464,7 +464,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
                         exit 0
                     fi
                     rm -f "$gd_sent"
-                    echo "go: no verdict within the ${gd_s} s ${gd_lim}; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written; run it again when the station is quieter." >&2
+                    echo "go: no verdict within the ${gd_s} s ${gd_lim}; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged, no GO written; run it again when the station is quieter." >&2
                     exit 11 ;;
             esac
             rm -f "$gd_sent"
