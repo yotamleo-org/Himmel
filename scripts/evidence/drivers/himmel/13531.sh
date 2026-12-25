@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with true copies of the three Codex hook scripts in the plugin test-vendor-copies.sh passes, and one changed byte in any of them makes it fail and name that file (https://developers.openai.com/codex/hooks).
 # verify: fix
-# mutate: scripts/lint/test-vendor-copies.sh::return "$rc"
+# mutate: scripts/lint/ticket-ref-allow.tsv::byte-identical copy of scripts/hooks/hook-integrity-lock.sh
 # not-shown: the copies themselves, which arrive in a later pull request (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
