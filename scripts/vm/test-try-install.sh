@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: try-install.sh is red on an install that stops halfway, green on one that refuses cleanly, and --check says whether the install files of a head were tried; no test machine is started.
+# Promise: try-install.sh is red on an install that stops halfway, green on one that refuses cleanly, and --check says whether the install files of a head were tried; no sandbox is started.
 # Usage: bash scripts/vm/test-try-install.sh
 set -uo pipefail
 
@@ -74,21 +74,25 @@ row "guest: a full disk is no verdict" test "$rc" -eq 3
 guest account-older <<<''
 row "guest: an unknown case is a usage error" test "$rc" -eq 2
 
-cat >"$WORK/loop" <<'STUB'
+cat >"$WORK/pool" <<'STUB'
 #!/usr/bin/env bash
-echo "$1" >>"$TI_LOG"
-case "$1" in start) echo "noise"; echo bvl-1 ;; run) echo "case output"; exit "$(cat "$TI_RC")" ;; esac
+printf '%s\n' "$@" >"$TI_LOG"
+echo '{"type":"stdout","data":"case output\n"}'
+[ ! -f "$TI_EDIT" ] || cat "$TI_EDIT" >scripts/adopt.sh
+exit "$(cat "$TI_RC")"
 STUB
-export TRY_INSTALL_LOOP="$WORK/loop" TI_LOG="$WORK/log" TI_RC="$WORK/rc"
+export TRY_INSTALL_POOL="$WORK/pool" TI_LOG="$WORK/log" TI_RC="$WORK/rc" TI_EDIT="$WORK/edit"
 REPO="$WORK/repo"
 git init -q "$REPO" && mkdir -p "$REPO/scripts/machine-setup" "$REPO/docs"
 echo a >"$REPO/scripts/adopt.sh"
+echo a >"$REPO/scripts/machine-setup/install-plugins.sh"
 echo a >"$REPO/docs/x.md"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm base
 git -C "$REPO" worktree add -q -b feat/x "$WORK/wt"
 cd "$WORK/wt" || exit 1
 
-host() { : >"$TI_LOG"; out="$(bash "$HERE/try-install.sh" "$@" 2>&1)"; rc=$?; calls="$(tr '\n' ' ' <"$TI_LOG")"; }
+host() { : >"$TI_LOG"; out="$(bash "$HERE/try-install.sh" "$@" 2>&1)"; rc=$?; }
+sent() { grep -qxF -- "$1" "$TI_LOG"; }
 commit() { git add -A && git commit -qm "$1"; }
 check_head() { out="$(bash "$HERE/try-install.sh" --check main HEAD 2>&1)"; rc=$?; }
 
@@ -98,9 +102,10 @@ row "check: silent when no install file changed" test -z "$out"
 
 echo b >scripts/adopt.sh
 echo 0 >"$TI_RC"
-host
+host --billed
 row "host: green exits 0 and says how long it took" has "try-install: GREEN after 0.0 min"
-row "host: the machine is started, used and put away" test "$calls" = "start run stop "
+row "host: the sandbox gets the caller's worktree and consent" test "$(sed -n '1,8p' "$TI_LOG" | tr '\n' ' ')" = "run --billed --type default --wait-secs 600 --worktree $WORK/wt "
+row "host: the sandbox output is shown as plain text" grep -qxF "case output" <<<"$out"
 row "host: the worktree's own index is left alone" test -z "$(git diff --cached --name-only)"
 commit install
 check_head
@@ -108,30 +113,33 @@ row "check: a run on the uncommitted edits counts for the commit of them" has "T
 echo t >scripts/machine-setup/test-install-plugins.sh; echo t >scripts/uninstall.sh; commit "test and uninstaller"
 check_head
 row "check: a later commit of files the recipe does not run keeps it" has "TRIED, green"
-echo c >scripts/adopt.sh; commit "install again"
+echo c >scripts/machine-setup/install-plugins.sh; commit "install again"
 check_head
 row "check: a later install edit is not tried" has "NOT TRIED"
-row "check: it names the file and what to type" has "first scripts/adopt.sh). Run: bash scripts/vm/try-install.sh"
+row "check: it names the file and what to type" has "first scripts/adopt.sh). Run: bash scripts/vm/try-install.sh --billed"
 row "check: it never fails the caller" test "$rc" -eq 0
 
-echo 3 >"$TI_RC"; host
-row "host: no verdict exits 3" test "$rc" -eq 3
-row "host: the machine is put away after no verdict" test "$calls" = "start run stop "
+echo 125 >"$TI_RC"; host --billed
+row "host: a sandbox that could not run it is no verdict" test "$rc" -eq 3
 check_head
 row "check: no verdict is not a try" has "NOT TRIED"
-echo 1 >"$TI_RC"; host project-old
+echo 1 >"$TI_RC"; host --billed project-old
 row "host: some cases only are not recorded" has "not recorded"
-host --keep
+row "host: the named case is sent" sent project-old
+host --billed
 row "host: red exits 1" test "$rc" -eq 1
-row "host: --keep leaves the machine on" test "$calls" = "start run "
-row "host: --keep prints the next line to type" has "--session bvl-1"
 check_head
 row "check: a red run is told as red" has "TRIED, RED"
-echo 0 >"$TI_RC"; host --session bvl-1
-row "host: --session copies the edits and runs again on the same machine" test "$calls" = "sync run "
+echo 0 >"$TI_RC"; host --billed
 check_head
 row "check: the last run counts" has "TRIED, green"
 row "check: green is not also red" lacks "RED"
+echo d >"$TI_EDIT"; host --billed
+row "host: an install file edited during the run is not recorded" has "not recorded: the install files changed"
+host
+sent --billed; row "host: without --billed no consent is sent" test $? -ne 0
+host --keep
+row "host: an unknown option is a usage error" test "$rc" -eq 2
 
 echo "try-install: $passes passed, $fails failed"
 [ "$fails" -eq 0 ]

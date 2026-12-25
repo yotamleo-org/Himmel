@@ -44,7 +44,7 @@ check() {
 }
 
 with_claude() {
-    env -i HOME="$CASE_HOME" PATH="$TOOLS/bin-$1:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 TERM=dumb DISABLE_AUTOUPDATER=1 "${@:2}"
+    env -i HOME="$CASE_HOME" PATH="$TOOLS/bin-$1:$NODE_BIN:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 TERM=dumb DISABLE_AUTOUPDATER=1 "${@:2}"
 }
 
 install() {
@@ -100,7 +100,7 @@ run_case() {
         left="$(git -C "$PROJECT" status --porcelain)"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
-    if grep -qE 'ENOSPC|No space left' "$dir"/run*.log; then echo "NO VERDICT $NAME: the disk of the test machine is full"; return 3; fi
+    if grep -qE 'ENOSPC|No space left' "$dir"/run*.log; then echo "NO VERDICT $NAME: the disk of the machine is full"; return 3; fi
     return "$BAD"
 }
 
@@ -111,6 +111,7 @@ done
 [ -f "$TREE/scripts/adopt.sh" ] || no_verdict "$TREE is no himmel tree"
 for t in git jq node npm python3; do command -v "$t" >/dev/null 2>&1 || no_verdict "$t is missing"; done
 { rm -rf "$WORK" && mkdir -p "$WORK"; } || no_verdict "cannot write $WORK"
+NODE_BIN="$(dirname "$(command -v node)")"
 prepare_claudes
 echo "The plugin list is shortened to himmel's own floor and one on-demand plugin; third-party marketplaces are not tried."
 pids=()
