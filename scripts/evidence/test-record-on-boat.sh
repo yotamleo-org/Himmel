@@ -95,7 +95,7 @@ case "$verb" in
         rc=0; [ "$mode" != rc ] || rc=1
         case "${2:-}" in
             cmd_*) jq -cn --rawfile d "$SUITE/out" '{commandId: "cmd_t1", data: $d, done: true, offset: 0, nextOffset: ($d | length), size: ($d | length), stream: "stdout"}' ;;
-            *) jq -cn --rawfile c "$SUITE/command" --argjson rc "$rc" '{commands: [{commandId: "cmd_t1", sandboxId: "bx_t1", status: "exited", exitCode: $rc, outputTruncated: false, command: $c}]}' ;;
+            *) jq -cn --rawfile c "$SUITE/command" --argjson rc "$rc" '{commands: [{commandId: "cmd_t1", sandboxId: "bx_t1", status: "exited", startedAt: "2026-12-25T10:00:00Z", finishedAt: "2026-12-25T10:01:00Z", exitCode: $rc,outputTruncated: false, command: $c}]}' ;;
         esac ;;
     scp)
         echo fetch >> "$SUITE/calls"
