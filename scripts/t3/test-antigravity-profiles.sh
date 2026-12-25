@@ -1233,6 +1233,18 @@ out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
 expect_eq "D6 a dangling CLI link is replaced by the bare login" "$(readlink "$CLI_TOK")" "$(bare_tok)"
 rm -rf "$HOME/.gemini"
 
+rm -rf "$HOME/.gemini"
+fresh
+mk_bare_tok
+mkdir -p "$T/race-bin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n%s "$@" || exit\nfor a in "$@"; do case "$a" in */.gemini/antigravity-acp) printf "cli-new-stub\\n" > "$a/antigravity-oauth-token" ;; esac; done\n' "$(command -v mkdir)" > "$T/race-bin/mkdir"
+chmod +x "$T/race-bin/mkdir"
+out="$(PATH="$T/race-bin:$PATH" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "D7 a CLI token that appears while applying is not replaced" "$(cat "$CLI_TOK")" cli-new-stub
+expect_eq "D7 and the refusal exits 2" "$rc" 2
+rm -rf "$HOME/.gemini"
+
 write_installed
 printf '%s\n' '{"base":["c@mp","b@mp"],"floor":["g@mp"],"profiles":{"worker-docs":{"drop":["b@mp"],"enable":["d@mp"]},"signer":{}}}' > "$T/pp-resolve.json"
 res() { env T3_AP_REGISTRY="$1" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile "$2" 2>/dev/null | cut -f2 | LC_ALL=C sort | tr '\n' ' '; }

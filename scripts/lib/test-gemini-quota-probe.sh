@@ -89,6 +89,11 @@ check "agy exits non-zero → exit 2" 2 "$RC"
 sed 's/"status":"SUCCESS"/"status":"ERROR"/' "$W/full.json" > "$W/errfull.json"; stub_json agy-errfull "$W/errfull.json"
 probe "$W/agy-errfull"
 check "status ERROR with full Gemini buckets → exit 2" 2 "$RC"
+for bad in null false; do
+  sed "s/\"status\":\"SUCCESS\"/\"status\":$bad/" "$W/full.json" > "$W/st$bad.json"; stub_json "agy-st$bad" "$W/st$bad.json"
+  probe "$W/agy-st$bad"
+  check "status $bad with full Gemini buckets → exit 2" 2 "$RC"
+done
 printf '#!/bin/sh\ncat "%s"\nexit 2\n' "$W/full.json" > "$W/agy-rc2full"; chmod +x "$W/agy-rc2full"
 probe "$W/agy-rc2full"
 check "agy exits non-zero while printing a full SUCCESS payload → exit 2" 2 "$RC"
