@@ -24,7 +24,7 @@ function isMcpToolName(run) {
 }
 function isPlainToolSegment(tool) {
   let ids = 0;
-  return tool.split('_').every((s) => (s.length <= 15 && WORD_SEGMENT.test(s)) || (SHORT_ID.test(s) && ++ids <= 2));
+  return tool.split('_').every((s) => /^[A-Za-z][a-z]{0,14}$/.test(s) || (SHORT_ID.test(s) && ++ids <= 2));
 }
 
 const WORD_SEGMENT =/^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;

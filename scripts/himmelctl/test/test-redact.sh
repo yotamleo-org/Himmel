@@ -96,6 +96,8 @@ const LONG_NEAR_MISSES = {
   'plain words behind a random server part': 'mcp__' + MIXED40.slice(0, 20) + '__list_environment_preference_vals',
   'plain words behind a random part after the server': 'mcp__t3-code__' + MIXED40.slice(0, 16) + '__list_environment_preference_vals',
   'a 65-char name of plain words (name limit is 64)': 'mcp__t3-code__list_all_environment_preference_values_for_the_user',
+  'groups of digits': 'mcp__srv__get_values_123456789012_210987654321_555555',
+  'runs of capitals': 'mcp__srv__get_values_ABCDEFGHIJKL_MNOPQRSTUVWX_ZYXWVU',
 };
 for (const [what, run] of Object.entries(LONG_NEAR_MISSES)) {
   row('near miss: a long MCP tool segment with ' + what + ' masks', () => eq(redact(run), REDACTED));

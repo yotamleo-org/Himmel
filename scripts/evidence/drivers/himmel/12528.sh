@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A T3 tool name whose tool part is 32 characters or longer stays readable after redaction, and the random and key-shaped parts listed below stay masked behind an mcp__ prefix.
+# evidence: A T3 tool name of at most 64 characters, made of plain words and at most two short ids, stays readable after redaction when its tool part is 32 characters or longer, and the random and key-shaped parts listed below stay masked behind an mcp__ prefix.
 # verify: fix
 # mutate: scripts/himmelctl/lib/redact.js::isPlainToolSegment(m[2])
 set -u
