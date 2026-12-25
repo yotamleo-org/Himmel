@@ -350,6 +350,20 @@ out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE
 if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
 rm -rf "$t"
 
+echo "== C33: an undelivered station finding -> WARN naming why; no mark -> silent =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
+printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+rm -f "$t/home/.himmel/state/station-checks/undelivered"
+out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && ! grepq "$out2" -F 'station-mark-why'; then
+    pass "C33 undelivered station finding -> WARN, gone with the mark"
+else
+    fail "C33 station -> $(printf '%s' "$out$out2" | grep C33)"
+fi
+rm -rf "$t"
+
 echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
