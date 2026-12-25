@@ -2086,11 +2086,14 @@ cr_run() {
     cr_out="$( (cd "$repo" && env FAKE_OUT="panel report line" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; cr_rc=$?
 }
 cr_gone() {
-    local p
+    local p _
     read -r cr_a cr_b < "$CR_STUB_PIDS" || return 1
     for p in "$cr_a" "$cr_b"; do
-        kill -0 "$p" 2>/dev/null || continue
-        case "$(ps -o stat= -p "$p")" in Z*) continue ;; esac
+        for _ in $(seq 1 20); do
+            kill -0 "$p" 2>/dev/null || continue 2
+            case "$(ps -o stat= -p "$p")" in Z*) continue 2 ;; esac
+            sleep 0.1
+        done
         ! kill -0 "$p" 2>/dev/null || return 1
     done
 }
@@ -2119,8 +2122,8 @@ assert_has "$cr_out" "- major f.txt:2 planted" "CR unfinished review still lists
 
 printf '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}\n' > "$sf_home/.himmel/config.json"
 cr_run CR_STUB_MODE=ok HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home"
-assert_has "$(cat "$tmp/err")$cr_out" "single-family mode=declared family=gemini" "CR declared family row reached declared mode"
-if [ -f "$CR_STUB_LOG" ]; then bad "CR started for a declared gemini family"; else ok "CR not started for a declared gemini family"; fi
+assert_has "$(cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" bash "$fx/scripts/cr/single-family.sh")" "mode=declared family=gemini" "CR declared family row reached declared mode"
+if [ -f "$CALL_LOG" ] && [ ! -f "$CR_STUB_LOG" ]; then ok "CR not started for a declared gemini family"; else bad "CR started for a declared gemini family, or the round did not reach the panel"; fi
 rm -f "$sf_home/.himmel/config.json"
 
 cr_run CR_STUB_MODE=hang FAKE_SLEEP=3 FAKE_RC=7
@@ -2161,6 +2164,18 @@ assert_has "$(cat "$tmp/cr.out")" "panel report line" "CR panel report is out wh
 kill -TERM "$cr_runner"
 wait "$cr_runner"
 if cr_gone; then ok "CR an ended runner leaves neither process"; else bad "CR an ended runner left a process"; fi
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+set -m
+(cd "$repo" && CR_STUB_MODE=hang FAKE_OUT="panel report line" exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+set +m
+for _ in $(seq 1 300); do [ -s "$CR_STUB_PIDS" ] && grep -q "panel report line" "$tmp/cr.out" && break; sleep 0.1; done
+assert_has "$(cat "$tmp/cr.out")" "panel report line" "CR hang-up row reached the wait for the tool"
+kill -HUP -- "-$cr_runner"
+wait "$cr_runner"
+if cr_gone; then ok "CR a hang-up of the whole group leaves neither process"; else bad "CR a hang-up left a process"; fi
 rm -f "$fx/scripts/cr/coderabbit-local.mjs"
 
 _post_tmp="$(_list_panel_avail_tmp)"

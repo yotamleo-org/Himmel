@@ -156,7 +156,7 @@ cr_own() {
     node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
     cr_node=$!
     set +m
-    trap '' TERM
+    trap '' TERM HUP
     cr_t0=$SECONDS
     while [ -d "$cr_dir" ] && kill -0 "$cr_node" && [ $((SECONDS - cr_t0)) -lt "$cr_limit" ]; do sleep 1; done
     cr_late=0
