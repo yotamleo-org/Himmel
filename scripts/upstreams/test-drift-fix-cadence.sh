@@ -431,7 +431,7 @@ assert_has "$(cat "$CADENCE")" "run --sync only with --dry-run" "the resync prom
 
 
 echo "[test-drift-fix-cadence] the runner finds the user's own programs under cron's PATH"
-root=$(make_root); state=$(mktemp -d "${TMPDIR:-/tmp}/drift-path.XXXXXX") || exit 1; fake_cron=$(make_fake_crontab "$state")
+root=$(make_root); state=$(mktemp -d -t drift-path.XXXXXX) || exit 1; fake_cron=$(make_fake_crontab "$state")
 mkdir -p "$root/scripts/lib" "$state/home/.local/bin" "$state/home/.bun/bin" "$state/nodebin"
 cp "$SCRIPT_DIR/../lib/resolve-bun.sh" "$root/scripts/lib/resolve-bun.sh"
 for prog in "$state/home/.local/bin/codex" "$state/home/.local/bin/rtk" "$state/home/.bun/bin/bun" \
