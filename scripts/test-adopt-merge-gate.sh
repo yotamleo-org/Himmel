@@ -60,7 +60,7 @@ test_adopt_merge_gate() (
   settings="$target/.claude/settings.json"
   chmod 600 "$settings"
   printf 'outside\n' > "$work/merge-gate-outside"
-  ln -s "$work/merge-gate-outside" "$settings.mergegate.tmp"
+  ln -s "$work/merge-gate-outside" "$settings.mergegate.tmp" || fail "fixture: no link at the old temp name"
   HOME="$home" bash "$adopt" --profile core --scope project --target "$target" >/dev/null || exit 1
   [ "$(stat -c %a "$settings" 2>/dev/null || stat -f %Lp "$settings")" = 600 ] || fail "the merge-gate write changed the settings file mode"
   [ "$(cat "$work/merge-gate-outside")" = outside ] && [ ! -L "$settings" ] || fail "the merge-gate write followed a link at its old temp name"

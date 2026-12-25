@@ -315,9 +315,11 @@ if command -v setfacl >/dev/null 2>&1; then
   printf '{"a":1}\n' > "$d/t.json"
   if setfacl -m u:nobody:r "$d/t.json" 2>/dev/null; then
     put '{"a":2}' "$d/t.json"
-    check "writer: an access list survives the write" "$(getfacl -cp "$d/t.json" | grep -c '^user:nobody:r--$')" "1"
+    check "writer: an access list survives the write" "$(getfacl -cp "$d/t.json" | grep -c '^user:nobody:r--$'):$(left)" '1:[{"a":2}]'
   fi
 fi
+printf '{"a":1}\n' > "$d/t.json"; chmod 444 "$d/t.json"; put '{"a":2}' "$d/t.json"; rc=$?
+check "writer: a read-only target is replaced and stays read-only" "$rc:$(left):$(stat -c %a "$d/t.json" 2>/dev/null || stat -f %Lp "$d/t.json")" '0:[{"a":2}]:444'
 check "writer: no temp file is left" "$(find "$d" -maxdepth 1 -name '.settings-write.*' | wc -l | tr -d ' ')" "0"
 
 rm -rf "$td"

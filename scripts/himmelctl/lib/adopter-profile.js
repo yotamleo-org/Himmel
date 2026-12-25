@@ -666,6 +666,14 @@ function applyBehaviourConfig(values, opts = {}) {
 
 const SESSION_END_HOOK_RUN = /(?:^\s*|[;&|(]\s*|\b(?:then|else|do|exec)\s+)(?:\w+=[^\s;&|]*\s+)*(?:command\s+(?:-p\s+)?)?(?:(?:[\w./-]*\/)?(?:bash|sh|node)\s+(?:(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|"']+)\s+)*?)?("(?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh"|'[^']*scripts\/hooks\/end-session-wiki\.sh'|[^\s"';&|]*scripts\/hooks\/end-session-wiki\.sh)(?=$|[\s;&|)])/m;
 
+function isReachableFile(script) {
+  try {
+    return fs.statSync(script).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function sessionEndScriptPath(token, projectDir, env) {
   let known = true;
   const value = (name) => {
@@ -712,7 +720,7 @@ function sessionEndHookState(files, opts) {
       .filter(Boolean);
     for (const match of commands) {
       const script = sessionEndScriptPath(match[1], projectDir, env);
-      if (!script || fs.statSync(script, { throwIfNoEntry: false })?.isFile()) return { wired: true, file };
+      if (!script || isReachableFile(script)) return { wired: true, file };
       missing = missing || { wired: false, file, reason: 'script-missing', script };
     }
   }

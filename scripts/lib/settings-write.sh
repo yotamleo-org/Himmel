@@ -42,7 +42,7 @@ atomic_settings_write() {
   fi
   # prim-ok: the mode is set on the staged file before the rename, which atomic_write cannot do
   tmp="$(mktemp "$(dirname "$target")/.settings-write.XXXXXX")" || return 1
-  if ! { { [ ! -e "$target" ] || cp -p -- "$target" "$tmp"; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$target"; }; then
+  if ! { { [ ! -e "$target" ] || { cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$target"; }; then
     rm -f -- "$tmp"
     echo "settings-write: $target could not be written; the file is unchanged" >&2
     return 1

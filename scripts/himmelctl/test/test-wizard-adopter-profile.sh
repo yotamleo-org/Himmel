@@ -1928,6 +1928,9 @@ hookcfg 'bash "$AW_UNSET_VAR/scripts/hooks/end-session-wiki.sh"' > "$hookdir/uns
 hookcfg "  bash \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/indented.json"
 mkdir -p "$hookdir/asdir/scripts/hooks/end-session-wiki.sh"
 hookcfg "bash \"$hookjs/asdir/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/asdir.json"
+mkdir -p "$hookdir/shut/scripts/hooks"; : > "$hookdir/shut/scripts/hooks/end-session-wiki.sh"
+hookcfg "bash \"$hookjs/shut/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/shut.json"
+chmod 000 "$hookdir/shut"
 printf 'not json {\n' > "$hookdir/broken.json"
 # shellcheck disable=SC2016
 "$node_bin" -e '
@@ -1947,6 +1950,8 @@ if (state("broken.json").wired !== false) fail("an unparseable file must read as
 if (state("indented.json").wired !== true) fail("a command with leading space must read as wired, got " + JSON.stringify(state("indented.json")));
 for (const name of ["bak.json", "mention.json", "unset.json", "asdir.json"])
   if (state(name).wired !== false) fail(name + " must read as not wired, got " + JSON.stringify(state(name)));
+const root = process.getuid && process.getuid() === 0;
+if (!root && process.platform !== "win32" && state("shut.json").wired !== false) fail("a script that cannot be reached must read as not wired");
 if (state("fromenv.json").wired !== true) fail("a variable set in the settings env must expand, got " + JSON.stringify(state("fromenv.json")));
 if (state("wired.json").wired !== true) fail("a wired file must read as wired, got " + JSON.stringify(state("wired.json")));
 if (state("array.json", "wired.json").wired !== true) fail("wired in either listed file is wired");
@@ -1986,6 +1991,7 @@ const dry = a.buildSummary(mk({ mode:"existing", path:"/v" }), [], { derived:"x"
 if (!/would wire the session end hook/.test(vaultRows(dry))) fail("a dry run still says it would wire the hook, got: " + vaultRows(dry));
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" "$(winpath "$hookdir")" \
   || fail "caseAW: the summary reports the session end hook from the wire's real result"
+chmod 700 "$hookdir/shut"
 rm -rf "$hookdir"
 echo "ok: caseAW the session end hook line follows the settings file, never a hardcoded claim ({\"hooks\":[]} reads as not wired)"
 
