@@ -121,7 +121,7 @@
 .w21-fv .w21-wvs{position:sticky;top:0;z-index:1;height:32px;background:var(--bg);box-shadow:0 -4px 0 var(--bg)}
 @media (max-width:640px){.w21-fv .w21-wstrip{flex-wrap:wrap}.w21-fv .w21-wb{min-width:54px;padding:8px 5px}}
 .w21-fv .w21-nd small>.w21-own{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.w21-fv .w21-fan{position:absolute;width:224px;height:86px;padding:0 0 0 10px}
+.w21-fv .w21-fan{position:absolute;width:224px;height:86px;padding:0 0 0 10px;background:var(--bg)}
 .w21-fv .w21-flat{display:grid;grid-template-columns:repeat(auto-fill,224px);gap:20px;padding:4px 20px 20px}
 .w21-fv .w21-flat .w21-nd{position:static}
 
