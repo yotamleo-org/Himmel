@@ -70,11 +70,8 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 				fault = err
 			}
 		case out.Kind == chain.Deny:
-			reason := out.Reason
-			if reason == "" {
-				reason = "himmel: " + m.base + " denied"
-			}
-			e.Deny, e.Stdout, e.Stderr = true, encode(r.dialect.deny(r.event, reason)), reason+"\n"
+			e.Deny = true
+			e.Stdout, e.Stderr = r.refusal(m.base, out, len(members) > 1)
 			return e, nil
 		default:
 			r.collect(m.base, out, len(members) == 1, &res)
@@ -86,6 +83,26 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	d := r.merge([]groupResult{res})
 	e.Stdout, e.Stderr = d.Stdout, d.Stderr
 	return e, nil
+}
+
+// refusal passes a check's own answer on as today's runner does. Where the
+// check gave no whole object, the program writes one with the reason.
+func (r *run) refusal(base string, out chain.Result, chained bool) (stdout []byte, stderr string) {
+	reason := out.Reason
+	if reason == "" {
+		reason = "himmel: " + base + " denied"
+	}
+	stdout, stderr = []byte(out.Stdout), reason+"\n"
+	if out.Output == nil {
+		stdout = encode(r.dialect.deny(r.event, reason))
+	}
+	if chained {
+		stderr = out.Stderr
+		if said := chain.BlockReason(out.Output); chain.Trim(said) != "" && chain.Trim(stderr) == "" {
+			stderr = said + "\n" + stderr
+		}
+	}
+	return stdout, stderr
 }
 
 func newEntry(o Options, payload []byte) (*run, error) {

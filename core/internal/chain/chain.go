@@ -188,15 +188,24 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 }
 
 func parseObject(s string) map[string]any {
-	if strings.TrimSpace(s) == "" {
+	if !json.Valid([]byte(s)) {
 		return nil
 	}
 	var v any
-	if json.Unmarshal([]byte(s), &v) != nil {
+	in := json.NewDecoder(strings.NewReader(s))
+	in.UseNumber() // a number no float64 holds must not hide the object around it
+	if in.Decode(&v) != nil {
 		return nil
 	}
 	m, _ := v.(map[string]any)
 	return m
+}
+
+// Trim cuts the white space that JavaScript's trim cuts.
+func Trim(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		return strings.ContainsRune("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff", r) || r >= 0x2000 && r <= 0x200a
+	})
 }
 
 func IsDeny(out map[string]any) bool {
@@ -210,7 +219,7 @@ func IsDeny(out map[string]any) bool {
 	return h != nil && h["permissionDecision"] == "deny"
 }
 
-func blockReason(out map[string]any) string {
+func BlockReason(out map[string]any) string {
 	if out == nil {
 		return ""
 	}
@@ -245,7 +254,7 @@ func classify(r *Result, base string) {
 		r.Kind = Deny
 		r.Reason = strings.TrimSpace(r.Stderr)
 		if r.Reason == "" {
-			r.Reason = strings.TrimSpace(blockReason(r.Output))
+			r.Reason = strings.TrimSpace(BlockReason(r.Output))
 		}
 	case r.Status == 0:
 		r.Kind = Allow
