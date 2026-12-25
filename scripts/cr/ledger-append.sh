@@ -839,7 +839,7 @@ FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" LINES="${_kf_default%/*}/ledger-lines.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan,concrete}=new Function(e.DISPROVAL_JS+"; return {measured,scan,concrete};")();
@@ -934,8 +934,23 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   // the shell block): a ticket key like ABC-1234 matches no pattern, so it
   // passes through byte-identical.
   const cleanFree=(s)=>scrubSecrets(String(s).replace(/[\r\n]/g," "));
-  let ledgerText="";
-  try{ ledgerText=fs.readFileSync(led,"utf8"); }
+  const pickFor=()=>{
+    const rowless=["attempt","score","ci-red-unlock","preflight","blast","comments","round-scope","impacted","security-audit","loop-stop","delegation"];
+    if(e.KIND==="suggestion-check") return {values:[e.BRANCH],branchless:true,cutover:true};
+    if(["avail","usage","dependabot-go"].includes(e.KIND)) return {values:[e.HEAD_]};
+    if(["amend","disposition"].includes(e.KIND)||(e.KIND==="finding"&&!e.BATCH_FILE)) return {values:[e.ID]};
+    if(rowless.includes(e.KIND)) return {values:[]};
+    if(e.KIND!=="finding") return {values:null};
+    try{
+      const specs=fs.readFileSync(e.BATCH_FILE,"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));
+      const inherits=(s)=>s.disposition_round&&s.text&&s.verdict&&!s.reason_code;
+      return {values:specs.some(inherits)?null:specs.map(s=>s.id)};
+    }catch{ return {values:null}; }
+  };
+  let pick=(file)=>fs.readFileSync(file,"utf8").split("\n").filter(Boolean);
+  try{ pick=require(e.LINES); }catch(err){ if(err.code!=="MODULE_NOT_FOUND") throw err; }
+  let existing=[];
+  try{ existing=pick(led,pickFor()); }
   catch(err){
     if(err.code!=="ENOENT"){
       if(e.KIND!=="suggestion-check") throw err;
@@ -943,7 +958,6 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       process.exit(2);
     }
   }
-  const existing=ledgerText.split("\n").filter(Boolean);
   const parsed=existing.map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
   // Resolve-then-compare head matching -
   // the SAME posture clear-review-marker.sh already takes on READ (its atHead()

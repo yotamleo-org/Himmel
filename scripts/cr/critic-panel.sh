@@ -1469,13 +1469,14 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         _fm_default="$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$REVIEW_ROOT")" || _fm_default=""
         _fm_state="$(cd "$REVIEW_ROOT" && FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_KEY="$_fm_key" FM_DEFAULT="$_fm_default" \
             FM_TIP="$REVIEW_HEAD" FM_BRANCH="$REVIEW_BRANCH" FM_LEDGER="$PANEL_LEDGER" \
-            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" node -e '
+            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
           const fs = require("fs"), e = process.env;
           try {
             const mf = require(e.FM_LIB);
-            let txt = "";
-            try { txt = fs.readFileSync(e.FM_LEDGER, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
-            const rows = txt.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+            let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+            try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+            try { lines = pick(e.FM_LEDGER, { values: [e.FM_BRANCH] }); } catch (err) { if (err.code !== "ENOENT") throw err; }
+            const rows = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } });
             const cut = mf.mode({ key: e.FM_KEY.slice(0, -1), defaultBranch: e.FM_DEFAULT, tip: e.FM_TIP, branch: e.FM_BRANCH, rows });
             if (cut.mode === "legacy") { console.log("legacy"); process.exit(0); }
             if (cut.mode !== "family") { console.log("refuse\t" + cut.reason); process.exit(0); }
@@ -1496,7 +1497,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                 fi
                 _pair_resolve_anchor
                 _fm_plan="$(FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_REG="$REG" FM_SLOT="$_fm_slot" FM_LEDGER="$PANEL_LEDGER" \
-                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
+                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
                   const fs = require("fs"), e = process.env, mf = require(e.FM_LIB);
                   const pairOnly = new Set();
                   try {
@@ -1512,7 +1513,9 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
                   const slugs = slot.map((s) => s[0]);
                   let sticky = "";
                   try {
-                    for (const l of fs.readFileSync(e.FM_LEDGER, "utf8").split("\n")) {
+                    let pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+                    try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+                    for (const l of pick(e.FM_LEDGER, { values: [e.FM_BRANCH] })) {
                       let r; try { r = JSON.parse(l); } catch { continue; }
                       if (r && r.branch === e.FM_BRANCH && mf.accepted(r, fams, slugs)) sticky = r.model;
                     }

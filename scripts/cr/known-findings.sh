@@ -468,7 +468,9 @@ if (MODE === "diff") {
     // THIS HEAD closed its class (a new commit voids earlier waivers) as waived or checked; a class that pass recorded as fixed
     // and that no longer hits counts as fixed.
     let last = null;
-    try { for (const l of fs.readFileSync(process.env.LEDGER, "utf8").split("\n")) { if (!l) continue; let r; try { r = JSON.parse(l); } catch { continue; } if (r.kind === "preflight" && r.branch === process.env.BRANCH) last = r.head === process.env.HEADSHA ? r : null; } } catch { /* no ledger: every hit is open */ }
+    let pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+    try { pick = require(path.join(process.env.SCRIPT_DIR, "ledger-lines.js")); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+    try { for (const l of pick(process.env.LEDGER, { values: [process.env.BRANCH] })) { let r; try { r = JSON.parse(l); } catch { continue; } if (r.kind === "preflight" && r.branch === process.env.BRANCH) last = r.head === process.env.HEADSHA ? r : null; } } catch { /* no ledger: every hit is open */ }
     const prior = {}; for (const h of (last && last.hits) || []) prior[h.class] = h;
     for (const h of hits) { const p = prior[h.id]; h.state = p && (p.state === "waived" || p.state === "checked") ? p.state : "open"; if (h.state === "waived" && p.ref) h.ref = p.ref; }
     const fixedN = Object.values(prior).filter(p => p.state === "fixed" && !hits.some(h => h.id === p.class)).length;

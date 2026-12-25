@@ -846,11 +846,12 @@ ledger_query() {
             _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
             case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
     esac
-    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
-const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: e.MATCH_ANY_BRANCH === "1" ? null : [e.BRANCH], cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+const at = (h) =>{ h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
 const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
 const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
 let reviewed = false, rowed = false, seen = false, floorLive = false;
@@ -895,10 +896,11 @@ repeat_keys() {
     _rk_floor=""
     _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
     case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
-    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
 const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+let lines = [], pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try { lines = pick(e.LEDGER, { values: [e.BRANCH], branchless: true, cutover: true }); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const rows = [];
 for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
@@ -2788,8 +2790,9 @@ if (lines !== null) {
 const kinds = new Set(["avail", "finding", "round-scope", "judge-go", "attempt"]);
 for (let s = P; s < L0; ) {
   const n = buf.indexOf(0x0a, s), end = n < 0 ? L0 : n + 1;
+  const line = buf.subarray(s, n < 0 ? L0 : n);
   let o = null;
-  try { o = JSON.parse(buf.subarray(s, n < 0 ? L0 : n).toString("utf8")); } catch (err) {}
+  if ([JSON.stringify(e.BRANCH), "\\u", "\\/"].some((t) => line.includes(t))) try { o = JSON.parse(line.toString("utf8")); } catch (err) {}
   if (o && o.branch === e.BRANCH && kinds.has(o.kind)) out(["mismatch a newer round-bearing row of the branch (" + o.kind + ") at byte " + s]);
   s = end;
 }
