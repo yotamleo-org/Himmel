@@ -118,3 +118,22 @@ func TestPermissionAnswerSurvivesTheMerge(t *testing.T) {
 		t.Errorf("another event drops the key as before: %s %s", d.Stdout, d.Stderr)
 	}
 }
+
+func TestPreCompactBlocks(t *testing.T) {
+	f := newFixture(t)
+	f.write("scripts/hooks/wf-deny.sh", `echo '{"decision":"block","reason":"checkpoint first"}'; echo 'checkpoint first' >&2; exit 2`+"\n")
+	payload := []byte(`{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto"}`)
+	d, err := Dispatch(f.opts("claude", "PreCompact", "wf-deny.sh"), payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (map[string]any{"decision": "block", "reason": "checkpoint first"}); !d.Deny || !reflect.DeepEqual(decode(t, d.Stdout), want) {
+		t.Errorf("a check that says no stops the compaction: %+v %s", d, d.Stdout)
+	}
+	if d := f.dispatch(f.opts("claude", "PreCompact", "allow.sh"), payload); d.Deny || len(d.Stdout) != 0 {
+		t.Errorf("a check that passes lets the compaction go on: %+v", d)
+	}
+	if _, err := Dispatch(f.opts("codex", "PreCompact", "allow.sh"), []byte(`{"session_id":"s"}`)); err == nil {
+		t.Error("a harness without the event still refuses it")
+	}
+}

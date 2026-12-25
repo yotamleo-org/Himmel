@@ -55,7 +55,7 @@ var mustRunMembers = map[string]bool{
 var neverSkip = map[string]bool{chain.ReadinessGuard: true, "guard-chief-kill.sh": true}
 
 var blockingEvents = map[string]bool{
-	"PreToolUse": true, "PermissionRequest": true, "UserPromptSubmit": true,
+	"PreToolUse": true, "PermissionRequest": true, "UserPromptSubmit": true, "PreCompact": true,
 	"pre-commit": true, "commit-msg": true, "pre-push": true,
 }
 

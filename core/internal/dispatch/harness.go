@@ -41,7 +41,7 @@ func DecodeHarness(id string, raw []byte) (*Harness, error) {
 }
 
 func (h *Harness) CanonicalEvent(event string) (string, error) {
-	if event == "pre-commit" || event == "commit-msg" || event == "pre-push" || event == "PermissionRequest" && h.ID == "claude" {
+	if event == "pre-commit" || event == "commit-msg" || event == "pre-push" || (event == "PermissionRequest" || event == "PreCompact") && h.ID == "claude" {
 		return event, nil
 	}
 	if _, ok := h.EventMap[event]; ok {
