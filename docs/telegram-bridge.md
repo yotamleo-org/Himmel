@@ -164,8 +164,9 @@ A line that arrives more than a minute after you wrote it also carries
   otherwise you get one notice and the line is not sent. The lines of one thread
   arrive in the order you wrote them. While T3 cannot say who the live chief is,
   later lines wait behind a line that needs that answer. A send that hangs holds
-  back only the lines of its own thread. A line is not sent if the bridge works
-  for another project by then.
+  back the lines of its own thread, and also later lines to the current chief in
+  another thread, so that a line handed to a successor keeps its place. A line is
+  not sent if the bridge works for another project by then.
 - **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
   queued if the chief is busy). With no live chief you get one line saying
   nothing was sent, and an open ask stays open. A send that times out says it may

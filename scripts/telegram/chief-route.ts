@@ -467,7 +467,7 @@ export async function chiefDeliveriesIdle(): Promise<void> {
 }
 
 type Msg = { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string };
-type Held = { msg: Msg; key: string; body: string; at?: number; project?: string; want?: string; ended?: string; was?: string; tried?: boolean; triedAt?: string; text?: string; chosen?: boolean; waits?: boolean; why?: string; check?: boolean; thread?: string; label?: string; alias?: string; copy?: boolean };
+type Held = { msg: Msg; key: string; body: string; at?: number; project?: string; want?: string; ended?: string; was?: string; tried?: boolean; triedAt?: string; text?: string; chosen?: boolean; waits?: boolean; why?: string; check?: boolean; say?: string; thread?: string; label?: string; alias?: string; copy?: boolean };
 type Courier = { root: string; cli: T3Cli | null; send: T3Send; reply: ConsoleReplyFn };
 type Waiting = { c: Courier; held: Held; file: string | null; busy: boolean; nextAt: number; pointed: boolean; chosen?: boolean; since: number; turn: number; over: () => void };
 type Place = { since: number; turn: number };
@@ -529,12 +529,14 @@ function leave(w: Waiting, instead: Waiting[] = []): void {
   const q = queues.get(w.c.root) ?? [];
   const i = q.indexOf(w);
   if (i >= 0) q.splice(i, 1, ...instead);
+  q.sort((a, b) => a.turn - b.turn);
   if (!q.length) queues.delete(w.c.root);
   w.over();
 }
 
 async function finish(w: Waiting, text: string): Promise<void> {
   if (await tell(w.c, w.held.msg.chat_id, text)) await dropHeld(w.file);
+  else if (w.file) await writeHeld(w.file, { ...w.held, say: text });
   leave(w);
 }
 
@@ -762,6 +764,10 @@ async function loadOne(root: string, file: string, deps: ReplayDeps, loaded: Wai
   }
   const c = replayCourier(root, deps, held.msg.message_id);
   const since = held.at ?? (held.msg.ts ?? 0) * 1000;
+  if (held.say) {
+    if (await tell(c, held.msg.chat_id, held.say)) await dropHeld(file);
+    return;
+  }
   if (held.check) {
     const { check: _check, ...copy } = held;
     checkInTurn(root, copy.ended!, turn, () => copyIfRetired(c, copy, false, file, { since, turn }, true));
@@ -1099,9 +1105,10 @@ export function makeChiefTap(deps: ChiefTapDeps): ((tap: ChiefTap) => boolean) &
       try { chief = cli ? await currentChief(deps.root, cli) : null; }
       catch (e) { console.error(`[chief-route] live chief not found: ${e instanceof Error ? e.message : e}`); await answer(tap.callback_id, "T3 did not answer."); return; }
       if (!chief) { await answer(tap.callback_id, "No live chief."); return; }
-      if (m[1] === "send") { await ask(tap, chief.thread, chief.name); return; }
+      const pinned = `to:${sha256(Buffer.from(chief.thread)).slice(0, 16)}`;
+      if (m[1] === "send" || m[1] === pinned) { await ask(tap, chief.thread, chief.name); return; }
       if (m[1].startsWith("to:")) { await answer(tap.callback_id, "That chief is no longer live."); return; }
-      const ok = await deps.picker(tap.chat_id, "Which chief?", { inline_keyboard: [[{ text: chief.name, callback_data: "chief:send" }]] });
+      const ok = await deps.picker(tap.chat_id, "Which chief?", { inline_keyboard: [[{ text: chief.name, callback_data: `chief:${pinned}` }]] });
       await answer(tap.callback_id, ok ? "Pick a chief" : "Could not list the chiefs");
       return;
     }
