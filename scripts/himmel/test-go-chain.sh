@@ -150,7 +150,7 @@ pin_form() {
     'NR > 1 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 1 { past = 1 } { print }' "$1")
   sed -n 1p <<<"$rest" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
     sed -n 2p <<<"$rest" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
-    ! sed 1,2d <<<"$rest" | grep -qvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$"
+    [ "$(sed 1,2d <<<"$rest" | grep -cvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$")" = 0 ]
 }
 pin_row() {
   if wraps_before_call "$2"; then check_pin "$1" "$HERE/phase-entry.sh"; return; fi
@@ -172,6 +172,12 @@ if pin_row "$TMP/pin.expected" "$STORED" >/dev/null; then bad "a stale pin file 
 if pin_row "$TMP/pin.expected" "$TMP/unwrapped.json" >/dev/null; then ok "a stale pin file passes while the table wraps nothing"; else bad "a stale pin file is refused while the table wraps nothing"; fi
 if pin_row "$TMP/pin.expected" "$TMP/after.json" >/dev/null; then ok "a stale pin file passes while only an entry after a call is wrapped"; else bad "a stale pin file is refused while only an entry after a call is wrapped"; fi
 if pin_row "$TMP/pin.broken" "$TMP/unwrapped.json" >/dev/null; then bad "a malformed pin file passes"; else ok "a malformed pin file is refused"; fi
+{
+  sed -n 1,2p "$TMP/pin.expected"
+  echo bad
+  for _ in {1..2000}; do printf "PHASE_PIN_ENTRY='x %s %s'\n" "$prog" "$prog"; done
+} > "$TMP/pin.long"
+if pin_form "$TMP/pin.long"; then bad "a bad line with much text behind it reads as the written form"; else ok "a bad line with much text behind it is refused"; fi
 
 told() {
   local name=$1 check=$2 p=$TMP/left h=$TMP/left-home
