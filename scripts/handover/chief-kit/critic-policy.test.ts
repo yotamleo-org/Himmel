@@ -93,7 +93,7 @@ test("round_owner_parity", async () => {
   const r5 = route.returnSha(readFileSync(`${c.spec}.critic-spec-r5.md`, "utf8")).slice(0, 12);
   put(`${c.spec}.critic-spec-r6.md`, `CLOSURE-CHECK ${KEY} spec r5 ${r5}\nRound six.\nNAMED-FIXED spec-r5-U1 ${r5}\nSPEC CLEAN\n`);
   await route.refuseRoundPastCap(`${c.spec}.critic-spec-r6.md`, c.spec);
-}, T);
+});
 
 test("requested_round_exact_next", async () => {
   const none = fixture();
@@ -110,7 +110,7 @@ test("requested_round_exact_next", async () => {
   expect(check(capped, request(capped, { requested_round: 6 })).code).toBe(3);
   for (const r of [5, 7]) expect(check(capped, request(capped, { requested_round: r })).code).toBe(4);
   for (const bad of [0, -1, 1.5, "6", true, null]) expect(check(capped, request(capped, { requested_round: bad })).code).toBe(2);
-}, T);
+});
 
 test("blocking_round_five_opens_exactly_round_six", async () => {
   const fx = fixture({ spec: 5, blocking: true });
@@ -127,7 +127,7 @@ test("blocking_round_five_opens_exactly_round_six", async () => {
   const bare = fixture({ spec: 5 });
   operatorRecord(bare, 6);
   expect(check(bare, request(bare, { requested_round: 6 })).code).toBe(3);
-}, T);
+});
 
 test("source_and_artifact_hash_bound", async () => {
   const fx = fixture({ spec: 1 });
@@ -150,7 +150,7 @@ test("source_and_artifact_hash_bound", async () => {
   symlinkSync(fx.spec, link);
   expect(check(fx, request(fx, { requested_round: 2, spec_path: link, artifacts: [{ path: link, sha256: sha(fx.spec) }] })).code).toBe(4);
   expect(check(fx, request(fx, { requested_round: 2, spec_path: "specs/design/subject.md", artifacts: [{ path: "specs/design/subject.md", sha256: sha(fx.spec) }] })).code).toBe(2);
-}, T);
+});
 
 test("unknown_source_not_eligible", async () => {
   const fx = fixture();
@@ -171,7 +171,7 @@ test("unknown_source_not_eligible", async () => {
   }
   expect(cases[0][1].json).toMatchObject({ action: "refused", reasons: ["source-unavailable"] });
   expect(cases[2][1].code).toBe(2);
-}, T);
+});
 
 test("unreadable_round_not_zero", async () => {
   const fx = fixture({ spec: 1 });
@@ -190,7 +190,7 @@ test("unreadable_round_not_zero", async () => {
   const d = check(gone, request(gone, { requested_round: 2 }));
   expect(d.code).toBe(4);
   expect(d.json).toMatchObject({ action: "refused", reasons: ["round-unavailable"], round: { observed_count: null, rounds: null } });
-}, T);
+});
 
 test("request_parser_guards", async () => {
   const fx = fixture(); const p = planRequest(fx);
@@ -217,7 +217,7 @@ test("request_parser_guards", async () => {
     expect(r.json, name).toMatchObject({ action: "malformed", reasons: ["invalid"] });
   }
   expect(check(fx, good).code).toBe(0);
-}, T);
+});
 
 test("ledger_rounds_from_same_pass", async () => {
   const fx = fixture({ spec: 2, plan: 1 });
@@ -234,7 +234,7 @@ test("ledger_rounds_from_same_pass", async () => {
   const out = check(fx, planRequest(fx, { requested_round: 2 })).json;
   expect(out.round.rounds).toEqual(plan.rounds);
   expect(out.round.observed_count).toBe(plan.count);
-}, T);
+});
 
 test("check_exit_json", async () => {
   const fx = fixture({ spec: 5 });
@@ -264,7 +264,7 @@ test("check_exit_json", async () => {
   const inProcess = await checkCriticSnapshot(request(eligible));
   expect(inProcess.exit).toBe(0);
   expect(inProcess.output).toEqual(branches[0][2].json);
-}, T);
+});
 
 test("no_route_or_dispatch_fields", async () => {
   const fx = fixture({ spec: 5 });
@@ -279,7 +279,7 @@ test("no_route_or_dispatch_fields", async () => {
   for (const o of outputs) expect(keys(o).filter(k => FORBIDDEN.test(k))).toEqual([]);
   const mod = await policy();
   expect(Object.keys(mod).filter(k => /route|dispatch|recommend|select/i.test(k) && k !== "routingDiffViolations")).toEqual([]);
-}, T);
+});
 
 const SKILL = "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md";
 const PANEL = "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md";
@@ -419,7 +419,7 @@ test("routing_diff_fixtures", async () => {
   await expect(routingDiffViolations(tmp("not-a-repo-"), inv.base)).rejects.toMatchObject({ reason: "invalid-repo" });
   const unborn = tmp("unborn-"); git(unborn, "init", "-q");
   await expect(routingDiffViolations(unborn, inv.base)).rejects.toMatchObject({ reason: "invalid-repo" });
-}, T);
+});
 
 test("routing_diff_cli_parity", async () => {
   const { routingDiffViolations } = await policy();
@@ -457,7 +457,7 @@ test("routing_diff_cli_parity", async () => {
     expect(Object.keys(r.json).sort(), name).toEqual(KEYS);
   }
   expect(invalid[5][1].json).toMatchObject({ repo: null, head: null });
-}, T);
+});
 
 test("no_model_or_approval_calls", async () => {
   const shims = tmp("shims-"); const log = join(shims, "calls.log");
@@ -490,7 +490,7 @@ test("no_model_or_approval_calls", async () => {
   expect(run(dirty.repo, ["routing-diff"], env).code).toBe(2);
   expect(calls()).toBe("");
   expect([treeHash(three.root), treeHash(none.root)], "snapshot fixture files unchanged by every exit branch").toEqual(fixtureHashes);
-}, T);
+});
 
 test("routing_diff_runs_no_external_program", async () => {
   const { routingDiffViolations } = await policy();
@@ -512,7 +512,7 @@ test("routing_diff_runs_no_external_program", async () => {
   expect(cli.code).toBe(1);
   expect(existsSync(marks), "no textconv or external diff program ran").toBe(false);
   void base;
-}, T);
+});
 
 test("routing_diff_unexpected_error_is_invalid_exit_2", async () => {
   const { routingDiffCli } = await policy();
@@ -520,7 +520,7 @@ test("routing_diff_unexpected_error_is_invalid_exit_2", async () => {
   const r = await routingDiffCli(["routing-diff", "--base", base], repo, async () => { throw new TypeError("not a RoutingDiffError"); });
   expect(r.exit).toBe(2);
   expect(r.output).toEqual({ schema: 1, kind: "critic-routing-diff", state: "invalid", repo, base, head: base, violations: [], reasons: ["git-failure"] });
-}, T);
+});
 
 test("retired_options_rejected", async () => {
   const fx = fixture();
@@ -543,4 +543,4 @@ test("retired_options_rejected", async () => {
     expect(r.json.action ?? r.json.state, args.join(" ")).toMatch(/^(malformed|invalid)$/);
   }
   expect(check(fx, request(fx)).code).toBe(0);
-}, T);
+});
