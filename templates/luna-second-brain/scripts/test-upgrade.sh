@@ -1801,6 +1801,13 @@ for variant in copy init; do
     case "$out" in *"could not be merged into your _CLAUDE.md"*) pass "T85-edited-$variant the run says the changes were not merged" ;; *) fail "T85-edited-$variant the run says the changes were not merged" "got: $out" ;; esac
 done
 
+setup_fixture t85-raced
+printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
+chmod +x "$TMP/t85-raced-bin/cp"
+setup_run t85-raced; rc=$?
+assert_eq "T85-raced setup rc" "0" "$rc"
+assert_eq "T85-raced a save during setup never becomes the base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
 nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
 nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
 T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"

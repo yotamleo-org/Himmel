@@ -62,7 +62,7 @@ def fence_end(lines, i):
     """The index of the line closing the fence opened at lines[i], or len(lines)."""
     svg = lines[i] == FENCE_SVG
     i += 1
-    while i < len(lines) and (lines[i] if svg else lines[i].rstrip()) != FENCE_END:
+    while i < len(lines) and not (lines[i] == FENCE_END if svg else re.fullmatch(r"`{3,}\s*", lines[i])):
         i += 1
     return i
 

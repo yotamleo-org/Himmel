@@ -436,7 +436,9 @@ function decideBridgePersistence(fileExists, unitState) {
 }
 
 function captureBridge(configDir) {
-  const envFile = join(configDir, 'channels', 'telegram', '.env');
+  const envFile = process.env.TELEGRAM_ENV
+    ? process.env.TELEGRAM_ENV.replace(/^~(?=\/|$)/, homedir())
+    : join(configDir, 'channels', 'telegram', '.env');
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');

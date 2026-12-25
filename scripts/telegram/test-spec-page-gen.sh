@@ -257,6 +257,10 @@ pre_is "t: an unclosed fence keeps everything to the end" "$T/open.html" 1 "$OPE
 printf '# Fence\n\n## Diagrams\n\n```text\n```svg\n%s\n```\n' "$DIAG" > "$T/nested.md"
 out="$(gen "$T/nested.md" "$T/nested.html")"; rc=$?
 [ "$rc" -ne 0 ] && [ ! -e "$T/nested.html" ] && pass "u: an svg line inside another fence is not the diagram" || fail "u: an svg line inside another fence is not the diagram" "$out"
+printf '# Fence\n\n```sh\none\n````\nafter\n%s' "$DSECT" > "$T/long.md"
+out="$(gen "$T/long.md" "$T/long.html")"; rc=$?
+[ "$rc" -eq 0 ] && pass "v: a longer run of backticks closes a fence" || fail "v: a longer run of backticks closes a fence" "$out"
+pre_is "v: the text after it is not in the block" "$T/long.html" 1 "one"
 
 echo
 printf 'passed=%d failed=%d\n' "$PASS" "$FAIL"

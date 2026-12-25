@@ -157,6 +157,7 @@ HIMMEL_CAPTURE_REPO_ROOT="$FIX_REPO"
 export HIMMEL_CAPTURE_REPO_ROOT
 CLAUDE_CONFIG_DIR="$FIX_CONFIG"
 export CLAUDE_CONFIG_DIR
+unset TELEGRAM_ENV
 HIMMEL_OBSERVABILITY_CONFIG="$work/observability.json"
 export HIMMEL_OBSERVABILITY_CONFIG
 LANES_REGISTRY="$work/lanes.json"
@@ -822,6 +823,17 @@ if [ -z "$qNonemptyCheck" ]; then
   pass "case ff: a quoted-nonempty TELEGRAM_BOT_TOKEN reads bridge.enabled=true"
 else
   fail "case ff: quoted-nonempty token" "$qNonemptyCheck"
+fi
+
+envOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" run_json)
+envCheck=$("$node_bin" -e "
+const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(j.profile.bridge.enabled === true ? '' : 'bridge.enabled should be true for the token in the file TELEGRAM_ENV names');
+" <<< "$envOut")
+if [ -z "$envCheck" ]; then
+  pass "case ff: the .env file TELEGRAM_ENV names is the one read"
+else
+  fail "case ff: TELEGRAM_ENV file" "$envCheck"
 fi
 
 WHISPER_TEST_MODEL="$work/whisper/ggml-large-v3-turbo.bin"

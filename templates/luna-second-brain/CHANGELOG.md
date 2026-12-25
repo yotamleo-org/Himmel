@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.159] — 2026-12-25
+
+### Fixed
+- A save of `_CLAUDE.md` made while `setup.sh` runs no longer becomes the merge base.
+
 ## [0.4.158] — 2026-12-25
 
 ### Fixed
