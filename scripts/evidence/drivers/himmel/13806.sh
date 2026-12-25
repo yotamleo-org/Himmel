@@ -61,7 +61,8 @@ done
 : > "$w/asked"
 
 echo "2. one status sweep over 250 live ticket keys"
-out="$(PATH="$w/bin:$PATH" JIRA_PROJECT_KEY=ACME TICKET_STATUS_STATE_DIR="$w/sweepstate" WORKER_SESSION_JIRA_CLI="$w/jira.sh" \
+export JIRA_PROJECT_KEY="ACME"
+out="$(PATH="$w/bin:$PATH" TICKET_STATUS_STATE_DIR="$w/sweepstate" WORKER_SESSION_JIRA_CLI="$w/jira.sh" \
     GH_READ_ENV_ROOT="$w/home" bash scripts/handover/chief-kit/status-sweep.sh --repo acme/demo 2>&1)"
 asked="$(sort -u "$w/asked" | wc -l | tr -d ' ')"
 printf '%s\n' "$out" | grep '^status-sweep:'
