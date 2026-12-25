@@ -30,7 +30,7 @@ publish_report() {
 }
 
 cmd_run() {
-    local project="${JIRA_PROJECT_KEY:-}" out_dir="$OUT_DIR_DEFAULT" limit="2000" day out rc summary tmp
+    local project="${JIRA_PROJECT_KEY:-}" out_dir="$OUT_DIR_DEFAULT" limit="10000" day out rc summary tmp total="" trunc=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --project) [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: --project needs a value" >&2; return 1; }; project="$2"; shift 2 ;;
@@ -60,7 +60,18 @@ cmd_run() {
     fi
     rm -f "$tmp"
     summary="$(tail -n 1 "$out" 2>/dev/null || true)"
-    echo "reconcile-backlog-cadence OK: report=$out summary=${summary:-none}"
+    if command -v jq >/dev/null 2>&1 && [ -n "$summary" ]; then
+        total="$(printf '%s\n' "$summary" | jq -r 'select(.summary == true) | .total // empty' 2>/dev/null || true)"
+    fi
+    case "$total" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$total" -ge "$limit" ]; then
+                echo "WARN reconcile-backlog-cadence: read $total tickets == limit $limit; newest tickets may be truncated — raise --limit" >&2
+                trunc=" truncated=true"
+            fi ;;
+    esac
+    echo "reconcile-backlog-cadence OK: report=$out${trunc} summary=${summary:-none}"
     return 0
 }
 
@@ -82,7 +93,7 @@ ARM_ENTRY=""
 arm_edit() {
     local filtered
     [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
-    filtered="$(printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" 'NF && !(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)')" || return 1
+    filtered="$(printf '%s\n' "$CRON_TAB" | awk -v m="# $TASK_NAME" '!(length($0) >= length(m) + 1 && substr($0, length($0) - length(m) + 1) == m && substr($0, length($0) - length(m), 1) ~ /[[:space:]]/)')" || return 1
     [ -z "$filtered" ] || printf '%s\n' "$filtered"
     printf '%s\n' "$ARM_ENTRY"
 }
@@ -97,7 +108,7 @@ cron_single_quote() {
 }
 
 arm_locked() {
-    local runner="$1" root="$2" bash_bin="$3" project="$4" force="$5" entry="$6" was_armed=0 rc=0 had_bak=0
+    local runner="$1" root="$2" bash_bin="$3" project="$4" force="$5" entry="$6" limit="$7" was_armed=0 rc=0 had_bak=0
     cron_read || return 4
     if [ -n "$(cron_entry)" ]; then
         was_armed=1
@@ -119,13 +130,14 @@ arm_locked() {
         printf 'log=%q\n' "$LOG"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
         printf 'echo "[fired $(date "+%%F %%T")]" >> "$log"\n'
-        printf '%q %q run --project %q >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/jira/reconcile-backlog-cadence.sh" "$project"
+        printf '%q %q run --project %q --limit %q >> "$log" 2>&1\n' "$bash_bin" "$root/scripts/jira/reconcile-backlog-cadence.sh" "$project" "$limit"
         printf 'rc=$?\necho "[exit rc=$rc]" >> "$log"\nexit "$rc"\n'
     } > "$runner.new" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot write the runner $runner.new" >&2; return 4; }
     chmod +x "$runner.new" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot chmod the runner $runner.new" >&2; return 4; }
     mv -f "$runner.new" "$runner" || { rm -f "$runner.new" "$runner.bak"; echo "ERR reconcile-backlog-cadence: cannot install the runner $runner" >&2; return 4; }
-    if ! crontab_locked_rmw "$CRONTAB_BIN" arm_edit; then
-        rc=$?
+    rc=0
+    crontab_locked_rmw "$CRONTAB_BIN" arm_edit || rc=$?
+    if [ "$rc" -ne 0 ]; then
         if [ "$had_bak" -eq 1 ]; then
             mv -f "$runner.bak" "$runner"
         elif [ "$was_armed" -eq 0 ] && [ "$rc" -ne 3 ]; then
@@ -150,12 +162,12 @@ disarm_locked() {
 }
 
 cmd_arm() {
-    local time="07:00" day=1 project="${JIRA_PROJECT_KEY:-}" force=0 dry=0 root runner bash_bin entry guard_rc=0
+    local time="07:00" day=1 project="${JIRA_PROJECT_KEY:-}" limit="10000" force=0 dry=0 root runner bash_bin entry guard_rc=0
     while [ $# -gt 0 ]; do
         case "$1" in
-            --time|--day|--project)
+            --time|--day|--project|--limit)
                 [ $# -ge 2 ] || { echo "ERR reconcile-backlog-cadence: $1 needs a value" >&2; return 1; }
-                case "$1" in --time) time="$2" ;; --day) day="$2" ;; --project) project="$2" ;; esac
+                case "$1" in --time) time="$2" ;; --day) day="$2" ;; --project) project="$2" ;; --limit) limit="$2" ;; esac
                 shift 2 ;;
             --force) force=1; shift ;;
             --dry-run) dry=1; shift ;;
@@ -166,6 +178,7 @@ cmd_arm() {
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR reconcile-backlog-cadence: --day must be 0-6, got: $day" >&2; return 1; }
     [ -n "$project" ] || { echo "ERR reconcile-backlog-cadence: --project or JIRA_PROJECT_KEY is required to arm" >&2; return 1; }
     case "$project" in *[!A-Za-z0-9_-]*) echo "ERR reconcile-backlog-cadence: invalid project key: $project" >&2; return 1 ;; esac
+    case "$limit" in ''|0*|*[!0-9]*) echo "ERR reconcile-backlog-cadence: --limit must be a positive integer" >&2; return 1 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR reconcile-backlog-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR reconcile-backlog-cadence: cannot resolve the primary checkout" >&2; return 2; }
     [ -f "$root/scripts/jira/reconcile-backlog-cadence.sh" ] || [ -n "${RECONCILE_ALLOW_MISSING_PRIMARY_SCRIPT:-}" ] || { echo "ERR reconcile-backlog-cadence: primary checkout lacks scripts/jira/reconcile-backlog-cadence.sh" >&2; return 2; }
@@ -184,7 +197,7 @@ cmd_arm() {
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" reconcile-backlog-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -eq 0 ] || return "$guard_rc"
     mkdir -p "$RUNNER_DIR" || return 4
-    with_lock "$RUNNER_DIR/.arm.lock" arm_locked "$runner" "$root" "$bash_bin" "$project" "$force" "$entry" || return $?
+    with_lock "$RUNNER_DIR/.arm.lock" arm_locked "$runner" "$root" "$bash_bin" "$project" "$force" "$entry" "$limit" || return $?
     echo "reconcile-backlog-cadence ARMED: weekly day $day at $time — $runner"
 }
 
