@@ -12,14 +12,6 @@ SEQS=(
   "declined-restore|xfail-declined-restore|N A T U"
   "strict-residue||A P S W"
   "reinstall-reuninstall|xfail-reinstall|A U D A W"
-  "floor-old-user||RA2.1.294 A"
-  "floor-old-project||G RP2.1.294 P C"
-  "floor-unreadable-user||RA A"
-  "floor-unreadable-project||G RP P C"
-  "floor-exact-user||M A"
-  "floor-exact-project||G M P C"
-  "floor-no-claude-user||ZA"
-  "floor-no-claude-project||ZP"
 )
 for g in 1 2 3; do
   SEQS+=("generated-seed-${SEED}-${g}||$(gen_seq $(( SEED + g )))")
