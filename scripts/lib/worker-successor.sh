@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# One read-only derivation of a worker's explicitly named hand-off successor.
-# Only the worker's Results markers count (every Results heading, as append-results writes them),
-# including its own EOF appends below ruling headings. A fenced quote or a filename in Notes proves nothing.
-# bash 3.2-safe. Source this library; it performs no close or message action.
+# One read-only derivation of a worker's explicitly named hand-off successor, from its Results markers only.
+# Source this library; it performs no close or message action.
 _WS_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/worker-identity.sh
 . "$_WS_HERE/worker-identity.sh"
