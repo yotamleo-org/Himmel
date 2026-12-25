@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the PR-tier shell-suite plan skips the legacy headed, waiter and tick suites that now carry a local row, and still runs a trust-path suite; the emergency-brake script, brake gate and Telegram brake route are gone.
-# mutate: scripts/cr/pr-check-context.sh::':(top)scripts/telegram/peer-notify-route.ts'
-# not-shown: the suites themselves; the runner prints its run/skip plan with --list and runs nothing
+# evidence: /arm sends the handover to the registered T3 chief thread, refusing a settled one and a clock time, and a T3 Claude launch on a spent budget is refused; the legacy suites and the emergency brake stay retired.
+# verify: feature
+# mutate: scripts/t3/launch-preflight.sh::check_claude_bank "$brief" "$model"; return 0
+# not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the break-glass sends, and the suites the --list plan names
 set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12959.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -44,6 +45,33 @@ if grep -qF 'brake-route' scripts/cr/pr-check-context.sh; then
 elif ! grep -qF "':(top)scripts/telegram/peer-notify-route.ts'" scripts/cr/pr-check-context.sh; then
     bad="$bad cr-pathspec-lost-peer-notify-route"
 fi
+
+echo "== /arm sends to the chief thread and refuses a clock time"
+mkdir -p "$w/handovers"
+printf 'body\n' > "$w/handovers/note.md"
+cat > "$w/send" <<EOF
+#!/bin/sh
+echo "\$1 \$2" >> "$w/sent"
+EOF
+printf '#!/bin/sh\necho thr-chief\n' > "$w/thread"
+printf '#!/bin/sh\necho SKIPPED-BANK\n' > "$w/spent"
+printf '#!/bin/sh\nexit 0\n' > "$w/lint"
+printf '#!/bin/sh\nexit 3\n' > "$w/no-arm"
+chmod +x "$w/send" "$w/thread" "$w/spent" "$w/lint" "$w/no-arm"
+arm() {
+    env HANDOVER_DIR="$w/handovers" AUTO_ACTION_SEND_CMD="$w/send" AUTO_ACTION_THREAD_CMD="$w/thread" AUTO_ACTION_ARM_CMD="$w/no-arm" \
+        bash scripts/telegram/auto-action.sh arm-resume "$w/handovers/note.md" "$1" >/dev/null 2>&1
+}
+: > "$w/sent"
+if arm smart && grep -qF -e '--refuse-settled thr-chief' "$w/sent"; then echo "   sent"; else bad="$bad arm-not-sent"; fi
+: > "$w/sent"
+if ! arm 02:00 && [ ! -s "$w/sent" ]; then echo "   clock time refused"; else bad="$bad arm-clock-time-accepted"; fi
+
+echo "== a Claude launch on a spent budget is refused"
+printf '# ACME-1\nROUTE: build\n' > "$w/brief.md"
+out=$(env LAUNCH_PREFLIGHT_NO_FETCH=1 LAUNCH_PREFLIGHT_LINT="$w/lint" LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$w/spent" \
+    bash scripts/t3/launch-preflight.sh check "$w/brief.md" --instance claudeAgent_x 2>&1)
+if grep -qF 'PREFLIGHT BANK defer lane=native' <<<"$out"; then echo "   refused"; else bad="$bad spent-budget-launched"; fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
