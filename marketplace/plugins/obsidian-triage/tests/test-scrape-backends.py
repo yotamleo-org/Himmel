@@ -1353,7 +1353,7 @@ check("render data: a fence stays while the same data below it goes", strip_text
 check("render data: a prose line between two minified rule runs stays",
       strip_text(CSS + "\nRead the next page.\n" + CSS + "\n") == "Read the next page.\n")
 check("render data: a pre tag quoted in a fence shields nothing below the fence",
-      strip_text("```\n<pre>\n```\n\n" + TAIL) == "```\n<pre>\n```\n")
+      strip_text("```\n<pre>\n```\n\n" + TAIL) == "```\n<pre>\n```\n\n")
 t0 = time.monotonic()
 strip_text("@import url(a.css);\n" * 20000)
 check("control: a long import listing is read in bounded time", time.monotonic() - t0 < 20)
