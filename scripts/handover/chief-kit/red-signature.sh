@@ -232,7 +232,7 @@ def tell(argv):
     for part, link in zip(argv[::2], argv[1::2]):
         found = LINK.fullmatch(link)
         if found:
-            runs.setdefault(found.group(1), {})[found.group(2)] = (clean(part), link)
+            runs.setdefault(found.group(1), {})[found.group(2)] = (clean(part), clean(link))
         else:
             print('not read, not a part of a run: %s' % clean(link))
             code = 0
@@ -251,7 +251,7 @@ def tell(argv):
             told = None if job in known else told_of(job, part)
             if told is not None:
                 out += ['%s  %s' % (part, link)] + told[0]
-                done += [job] if told[1] else []
+                done += [job] if told[1] or end else []
         if out:
             print('RED on GitHub, run %s%s:' % (run, ', further parts' if before else ''))
             print('\n'.join(out))
