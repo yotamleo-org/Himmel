@@ -131,8 +131,8 @@ The audit lists over-cap and unreachable topic files, dead links and wikilinks, 
 the load-limit and staleness warnings. The truth
 check lists note lines naming a repo path missing on main (`dead-path`),
 "wait on" / "sync with" tickets the Jira mirror shows Done (`closed-wait`),
-returned corrected lines (`known-wrong`, [format](references/known-wrong-ledger.md))
-and retired model ids (`stale-model`); it only reports. Doctor
+and returned corrected lines (`known-wrong`, [format](references/known-wrong-ledger.md));
+it only reports. Doctor
 `C105-memory-truth` counts the same. Hand each listed note to its reader batch.
 Then read
 `<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`),
