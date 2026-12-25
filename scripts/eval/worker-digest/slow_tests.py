@@ -230,7 +230,8 @@ def file_one(a, state, name, entry, today, project, jbin):
     out = fr.with_file(body, lambda f: fr.jira(jbin, [
         "create", "--type", "Task", "--title", title, "--desc-file", f,
         "--labels", "failure-loop,fl-%s,standalone" % fr.slug(cls), "--sector", SECTOR, "--backlog",
-        "--proposed-version", "backlog", "--why", "filed for a slow test file, awaiting triage", "--project", project]))
+        "--proposed-version", "backlog", "--why", "filed for a slow test file, awaiting triage", "--project", project,
+        "--new-reason", "one ticket per slow test file; no ticket carries this file's label"]))
     m = re.search(r"^Created ([A-Z][A-Z0-9]+-\d+)$", out or "", re.M)
     if not m:
         say("%s: create failed: %s" % (cls, fr.JIRA_ERR or fr.excerpt(out)))

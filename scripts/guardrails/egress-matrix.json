@@ -877,7 +877,7 @@
       "corpus": "slow-test-metadata", "provider": "jira", "purpose": "ticketing",
       "verdict": "conditional",
       "condition": "only the fixed summary and body slow_tests.py builds and validates, holding a test file name from origin/main and numbers, through the himmel Jira CLI by absolute path",
-      "why": "A slow test file files its own speed ticket.The alphabet is closed, so nothing a CI record says beyond a known file name and numbers can leave"
+      "why": "A slow test file files its own speed ticket. The alphabet is closed, so nothing a CI record says beyond a known file name and numbers can leave"
     },
     {
       "corpus": "mcp-tool-catalog", "provider": "atlassian-mcp", "purpose": "catalog-fetch",
