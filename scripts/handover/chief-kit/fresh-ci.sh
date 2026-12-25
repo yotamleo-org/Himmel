@@ -108,7 +108,7 @@ reopen_until_open() {
             exit 1
         fi
         n=$((n + 1))
-        delay=$((n * WAIT))
+        delay=$((n * 10#$WAIT))
         [ "$delay" -le 60 ] || delay=60
         echo "fresh-ci: PR $CLOSED: not open yet (${now:-unreadable}), reopen try $n failed; retrying (by hand: gh pr reopen $CLOSED)" >&2
         sleep "$delay"
