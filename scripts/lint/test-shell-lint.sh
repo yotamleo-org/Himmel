@@ -128,9 +128,13 @@ if echo "flock unavailable"; then :; fi
 while printf '%s\n' "flock unavailable"; do break; done
 until echo "flock unavailable"; do break; done
 msg="$(echo "flock unavailable")"
+echo $'couldn\'t open lock'; flock -x 9
+echo "$(case "$mode" in shared) flock -s 9 ;; esac)"
+echo "$(printf '%s' "text # prim-ok: example")"; flock -x 9
+echo ${prefix} 'realpath unavailable'
 PRIMEOF
     out="$(bash "$LINT" "$fixture" 2>&1)"
-    for line in 4 9 11 13 14 18 25 30 33 36 38 39; do
+    for line in 4 9 11 13 14 18 25 30 33 36 38 39 50 51 52; do
         assert_contains "probe filter keeps raw flock on line $line" "[prim-lock] line $line:" "$out"
     done
     for line in 5 19 22 29 40; do
@@ -140,7 +144,7 @@ PRIMEOF
         assert_not_contains "probe filter ignores probes, messages and reasoned exemptions on line $line" "[prim-lock] line $line:" "$out"
     done
     assert_not_contains "probe filter honors prim-ok on closing line of quoted block" "[prim-atomic] line 44:" "$out"
-    for line in 8 21 23 24 25 27; do
+    for line in 8 21 23 24 25 27 53; do
         assert_not_contains "probe filter ignores realpath probes and messages on line $line" "[prim-canon] line $line:" "$out"
     done
 }

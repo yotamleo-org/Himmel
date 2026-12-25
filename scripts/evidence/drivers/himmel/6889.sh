@@ -35,22 +35,29 @@ fix="$work/probe-quoting.sh"
     printf '%s\n' 'while printf '\''%s\n'\'' "flock unavailable"; do break; done'
     printf '%s\n' 'until echo "flock unavailable"; do break; done'
     printf '%s\n' 'msg="$(echo "flock unavailable")"'
+    printf 'echo $\047couldn\\\047t open lock\047; flock -x 9\n'
+    printf 'echo "\044(case "\044mode" in shared) flock -s 9 ;; esac)"\n'
+    printf '%s\n' 'echo "$(printf '\''%s'\'' "text # prim-ok: example")"; flock -x 9'
+    printf '%s\n' 'echo ${prefix} '\''realpath unavailable'\'''
 } > "$fix"
 
 out="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$fix" 2>&1)"
 rc=$?
 printf '%s\n' "${out:-(no output)}" | sed 's/^/  /'
 
+not_found() { local rc=0; grep -qF "$1" <<< "$2" || rc=$?; [ "$rc" -eq 1 ]; }
+
 bad=""
 [ "$rc" -eq 1 ] || bad="$bad exit-$rc"
-for ln in 5 8 10; do
+for ln in 5 8 10 21 22 23; do
     grep -qF "[prim-lock] line $ln:" <<< "$out" || bad="$bad missed-lock-$ln"
 done
 grep -qF "[prim-canon] line 11:" <<< "$out" || bad="$bad missed-canon-11"
 for ln in 3 4 6 7 11 12 16 17 18 19 20; do
-    ! grep -qF "[prim-lock] line $ln:" <<< "$out" || bad="$bad false-lock-$ln"
+    not_found "[prim-lock] line $ln:" "$out" || bad="$bad false-lock-$ln"
 done
-! grep -qF "[prim-atomic] line 15:" <<< "$out" || bad="$bad false-atomic-15"
+not_found "[prim-atomic] line 15:" "$out" || bad="$bad false-atomic-15"
+not_found "[prim-canon] line 24:" "$out" || bad="$bad false-canon-24"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
