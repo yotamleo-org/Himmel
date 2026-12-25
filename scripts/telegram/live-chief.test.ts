@@ -529,8 +529,8 @@ describe("routing follows the live chief", () => {
     });
     tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:pick" });
     await tap.idle();
-    expect(pickers[0].inline_keyboard).toEqual([[{ text: "Mcp chief", callback_data: "chief:send" }]]);
-    tap({ callback_id: "b", from: 7, chat_id: 7, data: "chief:send" });
+    expect(pickers[0].inline_keyboard).toEqual([[{ text: "Mcp chief", callback_data: expect.stringMatching(/^chief:to:[0-9a-f]{16}$/) }]]);
+    tap({ callback_id: "b", from: 7, chat_id: 7, data: pickers[0].inline_keyboard[0][0].callback_data });
     await tap.idle();
     expect(prompts).toEqual(["Message for chief Mcp chief:"]);
     expect(await consoleReplyTarget(r, 7, 900)).toBe(`mcp:${OLD}`);
@@ -1269,6 +1269,50 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41, ts: now() - 60 }, plain("yes", OLD, true), async () => {}, send, { t3: cli });
     await chiefDeliveriesIdle();
     expect(sent.map((s) => s.text.includes("answers="))).toEqual([false]);
+  });
+
+  test("a notice that could not be queued is told at the next start, and its line is not sent", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => { throw new Error("no room"); }, async () => ({ ok: false, detail: "timed out" }), { t3: cli });
+    await chiefDeliveriesIdle();
+    await start(r, cli, send);
+    expect(sent).toEqual([]);
+    expect(texts(r)).toEqual([expect.stringContaining("did not take the message (timed out)")]);
+    expect(readdirSync(heldAt(r))).toEqual([]);
+  });
+
+  test("a copy queued while a restart still loads later lines is sent before them", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD, { said: ["RETIRED: handed over"] }), thread(NEW, older)]);
+    const { sent, send } = sender(); const rest = gate(); let asked = 0;
+    put(r, line({ ended: OLD, was: "Chief 1", copy: true, check: true, body: "first" }));
+    mkdirSync(heldAt(r), { recursive: true });
+    writeFileSync(join(heldAt(r), "002.json"), "not json");
+    put(r, line({ thread: NEW, label: "Chief 2", body: "second", key: "tg:7:42" }), "003.json");
+    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => { if (++asked === 2) await rest.shut; return 7; } });
+    await until(() => !JSON.parse(readFileSync(join(heldAt(r), "001.json"), "utf8")).check);
+    rest.open();
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.text.split("] ")[1])).toEqual(["first", "second"]);
+  });
+
+  test("a picked button whose chief has since changed opens no prompt", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+    const prompts: string[] = []; const pickers: any[] = []; const answers: string[] = [];
+    const tap = makeChiefTap({
+      root: r, t3: cli, authorize: () => true,
+      prompt: async (_c, text) => { prompts.push(text); return 900; },
+      picker: async (_c, _t, markup) => { pickers.push(markup); return true; },
+      answer: async (_i, text) => { answers.push(text); },
+    });
+    tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:pick" });
+    await tap.idle();
+    threads[0].settled = true;
+    threads.push(thread(NEW));
+    rmSync(liveChiefPath(r));
+    tap({ callback_id: "b", from: 7, chat_id: 7, data: pickers[0].inline_keyboard[0][0].callback_data });
+    await tap.idle();
+    expect(prompts).toEqual([]);
+    expect(answers.at(-1)).toBe("That chief is no longer live.");
   });
 
   test("a line that cannot be stored before its send waits and goes out once", async () => {
