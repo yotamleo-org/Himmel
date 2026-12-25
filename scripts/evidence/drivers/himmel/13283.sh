@@ -75,7 +75,10 @@ g init -q -b feat/x || broken "git init"
 g add -A || broken "git add"
 g commit -qm 'chore: old main' || broken "base commit"
 base="$(g rev-parse HEAD)"
-g update-ref refs/remotes/origin/main "$base" || broken "origin/main"
+cp "$a/scripts/cr/impacted-suites.sh" "$r/scripts/cr/impacted-suites.sh" || broken "main's list"
+g commit -qam 'chore: newer main' || broken "newer main commit"
+newer="$(g rev-parse HEAD)"
+g update-ref refs/remotes/origin/main "$newer" || broken "origin/main"
 
 commit_edit() {
     g reset -q --hard "$base" || broken "reset"
@@ -139,6 +142,14 @@ finish PASS "$r"; want "own list, main's copy ran: finish still wants the branch
 run_list "$r"
 finish CI "$r"; want "own list, own copy ran: finish accepts" 0 "$rc"
 gate; want "own list, own copy ran: the fast-local gate still wants main's record" 1 "$grc"
+
+echo "The checkout is behind: its list is one, main's is one, two. The branch is built on main."
+set_always "$a" "$one"
+base="$newer"
+commit_edit scripts/cr/orphan-check.sh
+run_list "$a"
+finish PASS "$r"; want "checkout behind, its copy ran: the finish script refuses" 21 "$rc"
+says "that refusal names the branch's copy and the command" "run: bash \"$r/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$head" "$w/fin"
 
 if [ -z "$bad" ]; then echo 'EVIDENCE-CLAIM holds'; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"

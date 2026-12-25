@@ -347,6 +347,22 @@ hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scri
 check "$hd14d" "$anchor14d" "T14d no merge base: himmel_dir is the anchor"
 check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d no merge base: main's suite list counts"
 
+anchor14e="$tmp/fake-himmel-behind"
+build_fake_himmel "$anchor14e"
+cp "$DIR/impacted-suites.sh" "$anchor14e/scripts/cr/"
+cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14e/scripts/lib/"
+wt14e="$tmp/fake-himmel-behind-wt"
+(cd "$anchor14e" && mkdir -p scripts/ci && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "list" && git checkout -q -b newer && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git commit -q -am "main changes the list" && git update-ref refs/remotes/origin/main newer && git checkout -q main && git worktree add -q -b t14e-behind "$wt14e" newer) || { echo "FAIL: T14e setup"; fail=1; }
+(cd "$wt14e" && printf '# branch touch\n' >> scripts/cr/critic-panel.sh && git commit -q -am "edit a review script") || { echo "FAIL: T14e branch commit"; fail=1; }
+list14e() {
+    (cd "$wt14e" || exit 1
+     hd=$(get_kv "$(HIMMEL_REPO="$anchor14e" bash "$anchor14e/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)
+     . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14e" "$hd" origin/main "$(git rev-parse HEAD)")
+}
+check "$(list14e)" "$wt14e/scripts/cr" "T14e the checkout's list is behind: the copy of today counts"
+git -C "$anchor14e" merge -q --ff-only origin/main || { echo "FAIL: T14e update the checkout"; fail=1; }
+check "$(list14e)" "$anchor14e/scripts/cr" "T14e the checkout is updated: its list counts"
+
 repo15="$tmp/adopter-repo"
 mkdir -p "$repo15/scripts/cr"
 (

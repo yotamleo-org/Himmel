@@ -308,6 +308,15 @@ new_repo
 run_finish
 assert_has "non-prepublish still looks the PR up" "$CALLS" "gh pr list"
 
+cat > "$TMP/list-twin.sh" <<'LIST'
+#!/usr/bin/env bash
+case "$0" in */anchor/scripts/cr/*) n=impacted-suites ;; *) n=branch-list ;; esac
+echo "$n $*" >> "$LOG"
+exit "${STUB_RC_impacted_suites:-0}"
+LIST
+mkdir -p "$ANCHOR/scripts/lib"
+cp "$TMP/list-twin.sh" "$ANCHOR/scripts/cr/impacted-suites.sh"
+echo a > "$ANCHOR/scripts/lib/review-default-base.sh"
 stub_tree() {
     local n
     mkdir -p "$TMP/work/scripts/cr" "$TMP/work/scripts/lib" "$TMP/work/scripts/ci"
@@ -315,14 +324,16 @@ stub_tree() {
         cp "$ANCHOR/stub.sh" "$TMP/work/scripts/cr/$n.sh"
     done
     cp "$ANCHOR/stub.sh" "$TMP/work/scripts/check-ci.sh"
-    cat > "$TMP/work/scripts/cr/impacted-suites.sh" <<'LIST'
-#!/usr/bin/env bash
-echo "branch-list $*" >> "$LOG"
-LIST
+    cp "$TMP/list-twin.sh" "$TMP/work/scripts/cr/impacted-suites.sh"
     echo a > "$TMP/work/scripts/lib/review-default-base.sh"
     echo a > "$TMP/work/scripts/ci/tree-invariant-suites.txt"
     git -C "$TMP/work" add scripts
     git -C "$TMP/work" commit -q -m old-main
+    git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+}
+main_edit() {
+    echo "# newer" >> "$TMP/work/$1"
+    git -C "$TMP/work" commit -q -m newer-main "$1"
     git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
 }
 list_edit() {
@@ -354,6 +365,24 @@ STUB_HIMMEL_DIR="$TMP/work" STUB_RC_impacted_suites=1 run_finish
 assert_eq "L3 main's copy refuses: exit 21" 21 "$RC"
 assert_has "L3 the refusal names the copy and the command" "$(cat "$TMP/err")" "run: bash \"$ANCHOR/scripts/cr/impacted-suites.sh\" --fast-local origin/main..$HEAD_SHA"
 assert_lacks "L3 main's copy refuses: marker held" "$CALLS" "clear-review-marker"
+
+for f in scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh; do
+new_repo; stub_tree; main_edit "$f"; list_edit scripts/cr/orphan-check.sh
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L7 the checkout's $f is behind: the branch's copy checks" "$CALLS" "branch-list --check"
+assert_lacks "L7 the checkout's $f is behind: the checkout's copy stays out" "$CALLS" "impacted-suites --check"
+done
+
+new_repo; stub_tree; list_edit scripts/cr/orphan-check.sh
+mv "$ANCHOR/scripts/lib/review-default-base.sh" "$TMP/held-default-base"
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L8 the checkout lacks a list file: the branch's copy checks" "$CALLS" "branch-list --check"
+assert_lacks "L8 the checkout lacks a list file: its copy stays out" "$CALLS" "impacted-suites --check"
+mv "$TMP/held-default-base" "$ANCHOR/scripts/lib/review-default-base.sh"
+
+new_repo; stub_tree; main_edit scripts/ci/tree-invariant-suites.txt; list_edit scripts/cr/orphan-check.sh
+STUB_HIMMEL_DIR="$TMP/work" run_finish
+assert_has "L9 main changed only tree-invariant-suites.txt since the checkout: its copy checks" "$CALLS" "impacted-suites --check"
 
 new_repo; stub_tree; list_edit scripts/cr/impacted-suites.sh
 rule() { (cd "$TMP/work" && . "$DIR/suite-list-dir.sh" && suite_list_dir "$ANCHOR" "$TMP/work" origin/main "$HEAD_SHA"); }

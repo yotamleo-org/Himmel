@@ -327,7 +327,11 @@ rm -f "$MARKER"
 STUB_PANEL_CLEAN=1 STUB_RC_impacted_suites=4 run_collect --prepublish --auto-finish-clean
 assert_eq "auto-finish skip: first nonzero rc relayed" 4 "$RC"
 
-for edited in scripts/cr/orphan-check.sh scripts/ci/tree-invariant-suites.txt scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh; do
+mkdir -p "$ANCHOR/scripts/lib"
+echo a > "$ANCHOR/scripts/lib/review-default-base.sh"
+for case_id in scripts/cr/orphan-check.sh scripts/ci/tree-invariant-suites.txt scripts/cr/impacted-suites.sh scripts/lib/review-default-base.sh behind; do
+    edited=$case_id
+    [ "$case_id" != behind ] || edited=scripts/cr/orphan-check.sh
     new_repo
     mkdir -p "$TMP/work/scripts/cr" "$TMP/work/scripts/lib" "$TMP/work/scripts/ci"
     echo a > "$TMP/work/scripts/lib/review-default-base.sh"
@@ -342,6 +346,14 @@ LIST
     git -C "$TMP/work" add scripts
     git -C "$TMP/work" commit -q -m old-main
     git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+    if [ "$case_id" != behind ]; then
+        git -C "$TMP/work" checkout -q -b newer-main
+        cp "$ANCHOR/scripts/cr/impacted-suites.sh" "$TMP/work/scripts/cr/impacted-suites.sh"
+        cp "$ANCHOR/scripts/lib/review-default-base.sh" "$TMP/work/scripts/lib/review-default-base.sh"
+        git -C "$TMP/work" commit -q -am checkout-list
+        git -C "$TMP/work" update-ref refs/remotes/origin/main HEAD
+        git -C "$TMP/work" checkout -q feat/x
+    fi
     echo "# edit" >> "$TMP/work/$edited"
     git -C "$TMP/work" commit -q -am edit
     git -C "$TMP/work" push -q origin feat/x
@@ -349,7 +361,10 @@ LIST
         : > "$LOG"
         STUB_HIMMEL_DIR="$TMP/work" run_collect $mode
         calls=$(cat "$LOG")
-        case "$edited" in scripts/cr/orphan-check.sh | scripts/ci/*)
+        case "$case_id" in behind)
+            assert_has "C5 the checkout's list is behind${mode:+ ($mode)}: the branch's copy lists" "$calls" "branch-list origin/main.."
+            assert_lacks "C5 the checkout's list is behind${mode:+ ($mode)}: the checkout's copy stays out" "$calls" "impacted-suites origin/main.." ;;
+        scripts/cr/orphan-check.sh | scripts/ci/*)
             assert_has "C1 the branch changes $edited${mode:+ ($mode)}: main's copy lists" "$calls" "impacted-suites origin/main.."
             assert_lacks "C1 the branch changes $edited${mode:+ ($mode)}: the branch's copy stays out" "$calls" "branch-list" ;;
         *)
