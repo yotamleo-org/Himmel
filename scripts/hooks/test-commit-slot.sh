@@ -53,6 +53,7 @@ else
     echo "SKIP: flock is missing"
 fi
 
+mkdir -p .git/hooks
 printf '%s\n' '#!/usr/bin/env bash' 'echo checks' >.git/hooks/pre-commit
 chmod +x .git/hooks/pre-commit
 bash "$here/install-commit-slots.sh" || bad "install failed"
