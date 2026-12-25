@@ -124,7 +124,8 @@ echo b >scripts/adopt.sh
 echo "not for git" >private.txt
 echo 0 >"$TI_RC"
 host --billed
-row "host: green exits 0 and says how long it took" has "try-install: GREEN after 0."
+row "host: green says how long it took" grep -qE "^try-install: GREEN after [0-9]+\.[0-9] min$" <<<"$out"
+row "host: green exits 0" test "$rc" -eq 0
 row "host: the sandbox gets the caller's worktree and consent" test "$(sed -n '1,8p' "$TI_LOG" | tr '\n' ' ')" = "run --billed --type default --wait-secs 600 --worktree $WORK/wt "
 row "host: the sandbox output is shown as plain text" grep -qxF "case output" <<<"$out"
 row "host: the worktree's own index is left alone" test -z "$(git diff --cached --name-only)"

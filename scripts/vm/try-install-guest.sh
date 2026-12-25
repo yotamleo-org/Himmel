@@ -69,7 +69,7 @@ written_since() {
 first_error() { grep -m 1 -E 'ERROR|error:' "$1"; }
 
 run_case() {
-    local rc ops written left dir="$WORK/$1" t
+    local rc ops written left dir="$WORK/$1" t failed=()
     NAME="$1" SCOPE="${1%-*}" BAD=0
     CASE_HOME="$dir/home" HIMMEL="$dir/himmel" PROJECT="$dir/project"
     { mkdir -p "$CASE_HOME" "$PROJECT" && cp -a "$TREE" "$HIMMEL" && shorten_plugin_list "$HIMMEL"; } || return 3
@@ -80,7 +80,7 @@ run_case() {
 
     t=$SECONDS
     install "${1#*-}" "$dir/run1.log"; rc=$?
-    [ "$rc" -eq 0 ] || cat "$dir/run1.log" >>"$dir/failed.log"
+    [ "$rc" -eq 0 ] || failed+=("$dir/run1.log")
     written="$(written_since "$dir/start")"
     ops="$(ops_state)"
     echo "INFO $NAME: first run exit $rc after $((SECONDS - t)) s, $(printf '%s\n' "$written" | grep -c .) files written, himmel-ops $ops"
@@ -95,7 +95,7 @@ run_case() {
 
     t=$SECONDS
     install current "$dir/run2.log"; rc=$?
-    [ "$rc" -eq 0 ] || cat "$dir/run2.log" >>"$dir/failed.log"
+    [ "$rc" -eq 0 ] || failed+=("$dir/run2.log")
     echo "INFO $NAME: second run exit $rc after $((SECONDS - t)) s"
     check "the second run succeeds" "$(first_error "$dir/run2.log")" [ "$rc" -eq 0 ]
     check "himmel-ops is there after the second run" "" [ "$(ops_state)" = there ]
@@ -103,7 +103,7 @@ run_case() {
         left="$(git -C "$PROJECT" status --porcelain 2>&1)" || left="git status failed: $left"
         check "the second run leaves nothing uncommitted in the project" "$(printf '%s' "$left" | tr '\n' ' ') $(grep -m 1 -o 'Commit your edits first' "$dir/run2.log")" [ -z "$left" ]
     fi
-    if [ "$BAD" = 1 ] && [ -f "$dir/failed.log" ] && grep -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "$dir/failed.log"; then
+    if [ "$BAD" = 1 ] && [ ${#failed[@]} -gt 0 ] && grep -h -m 1 -E 'ENOSPC|No space left|ENOTFOUND|EAI_AGAIN|ECONNRE(SET|FUSED)|ETIMEDOUT|Could not resolve host|Connection (reset|timed out)' "${failed[@]}"; then
         echo "NO VERDICT $NAME: the disk of the machine is full, or the network failed"; return 3
     fi
     return "$BAD"
