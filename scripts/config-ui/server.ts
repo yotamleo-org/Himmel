@@ -560,7 +560,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
     if (path === "/api/logout") {
       const ended = auth.logout(req.headers.get("cookie"));
-      const r = ended ? json({ ok: true }) : json({ error: "you are logged out here, but a restart would accept the old session: ~/.himmel/state/ui-sessions can be neither written nor removed" }, 500);
+      const r = ended ? json({ ok: true }) : json({ error: "you are logged out here, but a restart may accept the old session: ~/.himmel/state/ui-sessions can be neither written nor removed" }, 500);
       r.headers.set("set-cookie", clearedCookie());
       return r;
     }

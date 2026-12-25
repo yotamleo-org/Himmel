@@ -157,15 +157,16 @@ function loadSessions(file: string, t: number): Map<string, Session> {
 export function createAuth(path: string, now: () => number, env: Env = process.env, file: string | null = null) {
   const sessions = file ? loadSessions(file, now()) : new Map<string, Session>();
   let saved = now();
-  /** False when the old file is still there, so that a restart would bring back a session that ended. */
+  let kept = true;
+  /** False when the old file is still there, so that a restart may bring back a session that ended. */
   const save = (): boolean => {
     if (!file) return true;
-    try { writePrivateFile(file, JSON.stringify(Object.fromEntries(sessions))); saved = now(); return true; } catch (e) {
+    try { writePrivateFile(file, JSON.stringify(Object.fromEntries(sessions))); saved = now(); return (kept = true); } catch (e) {
       console.error(`himmelctl: ui: the sessions could not be kept: ${(e as Error).message}`);
-      try { unlinkSync(file); return true; } catch (gone) { return (gone as NodeJS.ErrnoException).code === "ENOENT"; }
+      try { unlinkSync(file); return (kept = true); } catch (gone) { return (kept = (gone as NodeJS.ErrnoException).code === "ENOENT"); }
     }
   };
-  const end = (key: string) => !sessions.delete(key) || save();
+  const end = (key: string) => (sessions.delete(key) || !kept ? save() : true);
   let fails: number[] = [];
   return {
     login(user: unknown, password: unknown): LoginResult {
