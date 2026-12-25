@@ -1394,6 +1394,20 @@ f="$(mcp_of claudeAgent_worker-impl)"
 expect_eq "nobus: the list folder is 700" "$(mode_of "$(dirname "$f")")" 700
 expect_eq "nobus: the list file is 600" "$(mode_of "$f")" 600
 
+NB_L="$NB/later.json"; printf '{"providerInstances":{}}' > "$NB_L"
+printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
+nb_apply() { env T3_PI_RESOLVER= T3_PI_PROFILES="$1" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" bash "$GEN" --apply --settings-file "$NB_L" >/dev/null 2>&1; }
+later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')" 2>/dev/null; }
+nb_apply worker-impl,t3-relay
+nb_apply t3-relay
+expect_eq "nobus: an apply without the role exits 0" "$?" 0
+expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
+jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+nb_apply t3-relay
+expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+rm -f "$CFG"
+
 mkdir -p "$NB/t3home/userdata"
 guard() {
     cp "$1" "$NB/t3home/userdata/settings.json"

@@ -467,6 +467,18 @@ while IFS=$'\t' read -r kind rid; do
 done <<EOF
 $RELAY_PLAN
 EOF
+for rid in $(printf '%s' "$COPIES" | jq -r --argjson full "$FULL" '.[] | select($full[.] == null)'); do
+    lean="$(printf '%s' "$NEW" | jq -r --arg i "$rid" '.providerInstances[$i] | objects | .config.launchArgs // ""')" || die 2 "jq failed"
+    slim="$(sed -n 's/.*--mcp-config \([^ ]*\/mcp-[0-9a-f]\{12\}\/[^ /]*\.mcp\.json\) --strict-mcp-config.*/\1/p' <<<"$lean")"
+    [ -n "$slim" ] || continue
+    p="${slim##*/}"; p="${p%.mcp.json}"
+    if ! mp="$("$RESOLVER" "$p" --mcp-config 2>/dev/null)" || [ -z "$mp" ]; then
+        echo "provider-instances: warning: ${rid}_relay keeps the list without the message bus: profile '$p' mcp-config did not resolve" >&2
+        continue
+    fi
+    case "$mp" in *[[:space:]]*) die 2 "profile '$p' resolved to a path with whitespace; launchArgs would split it" ;; esac
+    FULL="$(printf '%s' "$FULL" | jq --arg i "$rid" --arg lean "$lean" --arg full "${lean/"$slim"/"$mp"}" '.[$i] = {lean: $lean, full: $full}')" || die 2 "jq failed"
+done
 NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" --argjson full "$FULL" '
   reduce $ids[] as $id (.;
     .providerInstances[$id + "_relay"] =
