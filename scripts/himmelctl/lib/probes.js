@@ -1835,14 +1835,12 @@ function parseCadenceStatus(stdout) {
     }
     if (!cur) continue;
     if (/^\s+prev log\b/.test(line)) { inPrev = true; continue; }
-    const w = /^\s+run log\s.*\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
-    if (w) { inPrev = false; cur.lastWrite = new Date(+w[1], +w[2] - 1, +w[3], +w[4], +w[5]).getTime(); continue; }
+    const w = /^\s+run log\s+(.+?)\s+\(last write: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)\)/.exec(line);
+    if (w) { inPrev = false; cur.logPath = w[1]; cur.lastWrite = new Date(+w[2], +w[3] - 1, +w[4], +w[5], +w[6]).getTime(); continue; }
     const l = /^\s+last line: (.*)$/.exec(line);
     if (l && !inPrev) cur.lastLine = l[1].trim();
     const e = /^\s+last error: (.*)$/.exec(line);
     if (e) cur.lastError = e[1].trim();
-    const p = /^\s+run log\s+(.+?)\s+\(last write:/.exec(line);
-    if (p) cur.logPath = p[1];
   }
   return tasks;
 }

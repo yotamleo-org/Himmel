@@ -3412,7 +3412,7 @@ t="$(mktemp -d -t c63-login.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1;
 mkdir -p "$t/.local/bin"
 printf '#!/usr/bin/env bash\necho "999.0.0 (Claude Code)"\n' > "$t/.local/bin/claude"
 chmod 755 "$t/.local/bin/claude"
-out="$(HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
+out="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
 if grepq "$out" 'OK   C63-claude-cli'; then
     pass "C63 claude in ~/.local/bin is found without it on PATH"
 else

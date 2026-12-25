@@ -76,7 +76,7 @@ REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
 for _tool in claude codex; do
     command -v "$_tool" >/dev/null 2>&1 && continue
-    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin /usr/local/bin; do
+    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin; do
         if [ -x "$_dir/$_tool" ]; then PATH="$PATH:$_dir"; break; fi
     done
 done
