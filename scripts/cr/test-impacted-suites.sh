@@ -2496,6 +2496,8 @@ printf 'fast_local_prepush_gate "$@"\n' > "$FLR/scripts/hooks/check-cr-before-pu
 printf '  - id: code-review-before-push\n' > "$FLR/.pre-commit-config.yaml"
 cat > "$FLR/scripts/ci/impacted-selection.sh" <<'EOS'
 #!/usr/bin/env bash
+# 124 is what `timeout` reports for a selector that ran over the limit.
+case "${FL_FIXTURE_SCENARIO:-}" in selector-slow) exit 124 ;; selector-fail) exit 1 ;; esac
 if [ "${FL_FIXTURE_SCENARIO:-}" = full ]; then
     printf 'mode full\nreason selector-error\n'
 else
@@ -2728,6 +2730,7 @@ flr_header() {
 flr_case reds
 flr_run
 if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
+if grepq "$out" -F 'at step: reading the results'; then pass 'FLW3 a red suite is named as a result, not as a failed step'; else fail "FLW3 out=$out"; fi
 flr_row a 'fail[[:space:]]+base-pass' 'FL3a first confirmed red'
 flr_row b 'fail[[:space:]]+base-pass' 'FL3a second confirmed red'
 flr_row c pass 'FL3a later suite still ran'
@@ -2735,6 +2738,10 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_case selector-slow; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
+flr_case selector-fail; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'classifier: suite selection, impacted-selection.sh)' && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW2 a failing selector names the step'; else fail "FLW2 rc=$rc out=$out"; fi
 flr_case flake; flr_run; flr_row a 'flaky[[:space:]]+in-pool-retry' 'FL3b in-pool flake'
 flr_case parallel; flr_run; flr_row a 'flaky[[:space:]]+parallel-only' 'FL3c isolated pass'
 flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap'
@@ -2952,6 +2959,72 @@ flr_run
 if [ "$rc" -eq 2 ] && [ ! -e "$FLH/target-dir" ]; then pass 'FL3p directory symlink refused'; else fail "FL3p directory symlink rc=$rc"; fi
 rm "$FLR/.git/fast-local"
 mv "$FLR/.git/fast-local-old" "$FLR/.git/fast-local"
+flr_finished() {
+    local run file far
+    rm -rf "$FLH/finished"
+    run=$(sed -n 's/^run_id[[:space:]]*//p' "$flr_rec") && [ -n "$run" ] && far="$FLH/himmel_tmp/fast-local/${flr_head:0:12}/$run" && mv "$FLR/.git/fast-local/$flr_head.d/$run" "$FLH/finished" && mv "$flr_rec" "$FLH/finished/record" || return 1
+    find "$FLH/finished" -type f | while IFS= read -r file; do
+        sed -e "s#$far/base#/there/base#g" -e "s#$far/tmp#/there/tmp#g" -e "s#$FLR#/there/tree#g" -e "s#$FLH#/there/home#g" "$file" > "$FLH/far-file" && mv "$FLH/far-file" "$file"
+    done
+    printf 'top\t/there/tree\nbase\t/there/base\ntmp\t/there/tmp\nhome\t/there/home\n' > "$FLH/finished/roots"
+}
+flr_from_run() {
+    : > "$flr_runs.suites"
+    : > "$flr_runs"
+    rm -f "$flr_runs.mutex"
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 HIMMEL_SUITE_LEDGER="$FLH/ledger" FL_FIXTURE_SCENARIO="$flr_scenario" FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" --state-dir "$FLH/state" --lock-dir "$FLH/mutex" --from-run "$FLH/finished" "$@" 2>&1)
+    rc=$?
+    record=""
+    [ ! -f "$flr_rec" ] || record=$(cat "$flr_rec")
+}
+flr_nothing_ran() { [ ! -s "$flr_runs.suites" ] && [ ! -s "$flr_runs" ] && [ ! -e "$flr_runs.mutex" ]; }
+flr_result() {
+    awk -F '\t' '$1=="run_id" {run="/" $2 "/"}
+        /^scripts\// {at=index($3,run); if (run!="" && at) $3=substr($3,1,at) "<run>" substr($3,at+length(run)-1); print $1,$2,$3}
+        /^(status|reason|P[123]_status|P[123]_runner_rc)\t/ {print $1,$2}' "$flr_rec"
+}
+flr_invalid() {
+    local out rc
+    grepq "$record" -E '^status[[:space:]]+invalid$' || return 1
+    out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 FL_FIXTURE_SCENARIO="$flr_scenario" bash "$FLI" --fast-local-gate "$flr_base..$flr_head" --gate-source anchor 2>&1); rc=$?
+    [ "$rc" -eq 1 ] && grepq "$out" '^verdict invalid'
+}
+for scenario in clean reds compare budget flake cap capkill; do
+    flr_case "$scenario"; flr_run
+    here_rc=$rc here=$(flr_result)
+    flr_finished || fail "FL9 $scenario: the finished run could not be taken"
+    flr_from_run
+    if [ "$rc" = "$here_rc" ] && [ -n "$here" ] && [ "$(flr_result)" = "$here" ]; then pass "FL9 $scenario: a finished run gives the result of a run here"; else fail "FL9 $scenario: rc=$rc want=$here_rc result=$(flr_result) want=$here out=$out"; fi
+    if flr_nothing_ran; then pass "FL9 $scenario: nothing starts here"; else fail "FL9 $scenario: something started here: $(cat "$flr_runs.suites")"; fi
+done
+flr_case reds; flr_run
+flr_finished || fail 'FL9 the finished run could not be taken'
+flr_from_run --into "$FLH/trial-records"
+if [ "$rc" -eq 1 ] && [ ! -e "$flr_rec" ] && [ -f "$FLH/trial-records/$flr_head.tsv" ]; then pass 'FL9 --into keeps the record out of the repository'; else fail "FL9 --into: rc=$rc out=$out"; fi
+flr_from_run
+flr_from_run
+if [ "$rc" -eq 1 ] && flr_nothing_ran; then pass 'FL9 a red record stays red'; else fail "FL9 a red record: rc=$rc out=$out"; fi
+flr_other=0123456789abcdef0123456789abcdef01234567
+for edit in record:status:invalid record:status: P1/header:P1_canary_exit:x "record:tree:$flr_other" record:tree: record:tree:- "record:mb:$flr_other" record:mb: record:mb:-; do
+    flr_case clean; flr_run
+    flr_finished || fail 'FL9 the finished run could not be taken'
+    file=${edit%%:*} edit=${edit#*:}
+    awk -F '\t' -v OFS='\t' -v key="${edit%%:*}" -v value="${edit#*:}" '$1==key && value=="-" {next} $1==key {$2=value} {print}' "$FLH/finished/$file" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/$file"
+    flr_from_run
+    left=1
+    if [ "$file" = record ]; then [ -e "$flr_rec" ] || left=0; elif flr_invalid; then left=0; fi
+    if [ "$rc" -eq 2 ] && [ "$left" -eq 0 ] && flr_nothing_ran; then pass "FL9 refused: $file with $edit"; else fail "FL9 $file with $edit: rc=$rc out=$out record=$record"; fi
+done
+flr_case clean; flr_run
+flr_finished || fail 'FL9 the finished run could not be taken'
+sed '$d' "$FLH/finished/P1/list" > "$FLH/far-file" && mv "$FLH/far-file" "$FLH/finished/P1/list"
+flr_from_run
+if [ "$rc" -eq 2 ] && flr_nothing_ran && grepq "$out" 'another list for P1'; then pass 'FL9 refused: another list of suites'; else fail "FL9 another list: rc=$rc out=$out"; fi
+for words in "--from-run finished --fast-local $flr_base..$flr_head" "--check $flr_base..$flr_head --from-run $FLH/finished" "--fast-local $flr_base..$flr_head --into $FLH/none" "--check $flr_base..$flr_head --record --into $FLH/none"; do
+    # shellcheck disable=SC2086
+    out=$(cd "$FLR" && env HOME="$FLH" bash "$FLI" $words 2>&1); rc=$?
+    if [ "$rc" -eq 2 ] && [ ! -e "$FLH/none" ]; then pass "FL9 refused: ${words%% *}"; else fail "FL9 $words: rc=$rc out=$out"; fi
+done
 flr_case real-home
 out=$(cd "$FLR" && env HOME="$FLH" HIMMEL_TEST_FIXTURE=1 HIMMEL_WORKER=1 FL_FIXTURE_SCENARIO=clean FL_FIXTURE_RUNS="$flr_runs" bash "$FLI" --fast-local "$flr_base..$flr_head" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ -d "$FLH/.himmel/locks/fast-local.sem" ]; then pass 'FL3n mutex under real HOME'; else fail "FL3n real HOME mutex rc=$rc out=$out"; fi

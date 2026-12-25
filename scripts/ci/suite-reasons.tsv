@@ -126,3 +126,10 @@ offbox	scripts/lint/test-check-state-db-writes.sh	scripts/lint/test-check-state-
 offbox	scripts/handover/chief-kit/test-ready-check-25e.sh	scripts/handover/chief-kit/test-ready-check-25e.sh scripts/handover/chief-kit/tests/testlib-ready-check.sh scripts/verify/t2.sh scripts/verify/t3-lifecycle-vm.sh scripts/lib/go-gate.sh scripts/lib/git-clean.sh scripts/lib/load-dotenv.sh scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh scripts/lib/forge-bitbucket.sh scripts/lib/project-mode.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/coderabbit-available.sh scripts/lib/nwo.sh scripts/lib/coderabbit-signal.sh scripts/lib/gh-read.sh scripts/lib/timeout-bin.sh scripts/lib/gh-quota.sh scripts/lib/prim.sh scripts/lib/gh-graphql-budget.sh
 offbox	scripts/hooks/test-block-chokepoint-env-prefix.sh	scripts/hooks/test-block-chokepoint-env-prefix.sh scripts/lib/himmel-tmp.sh
 offbox	scripts/himmelctl/test/test-adopt-guard-optin.sh	scripts/himmelctl/test/test-adopt-guard-optin.sh scripts/himmelctl/test/_hermetic-home.sh scripts/lib/adopt-test-fixture.sh scripts/lib/hermetic-path.sh scripts/lib/git-clean.sh
+station	scripts/cr/coderabbit-local.test.mjs	its program is not on the test machines; without it two cases are skipped there that run here
+station	scripts/lanes/tests/pstack-plugin.test.mjs	it starts node --test itself, so the sign that the file came to its end is not clear there
+station	scripts/handover/chief-kit/readiness-tools.test.mjs	it starts node --test itself, so the sign that the file came to its end is not clear there
+station	scripts/codex/test-install-codex-floor.sh	it starts codex, which the test machines do not get
+station	scripts/verify/test-t2-podman.sh	it starts podman, which the test machines do not get
+station	scripts/ci/test-check-claude-md-budget.sh	it starts graphify, which the test machines do not get
+station	marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	it needs Pillow, which the test machines do not get
