@@ -144,7 +144,7 @@ patch_id_landed() {
     fi
 
     branch_pid="$(git diff "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
-    inv_pid="$(git diff -R "${mb}..${branch}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
+    inv_pid="$(git diff "${branch}..${mb}" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
     if [ -n "$branch_pid" ]; then
         match_sha="$(awk -v p="$branch_pid" '$1==p {print $2; exit}' "$main_pids")"
         if [ -n "$match_sha" ] && ! patch_id_reverted "$match_sha" "$inv_pid" "${files[@]}"; then
@@ -173,7 +173,7 @@ patch_id_landed() {
         while IFS= read -r -d '' f; do
             [ -n "$f" ] && c_files+=("$f")
         done < <(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r --root -z "$c" 2>/dev/null)
-        cinv="$(git diff-tree -p -R --root "$c" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
+        cinv="$(git diff "${c}" "${c}^" 2>/dev/null | git patch-id --verbatim 2>/dev/null | awk '{print $1; exit}')"
         match_sha="$(awk -v p="$cpid" '$1==p {print $2; exit}' "$main_pids")"
         if [ -n "$match_sha" ] && [ "${#c_files[@]}" -gt 0 ] && ! patch_id_reverted "$match_sha" "$cinv" "${c_files[@]}"; then
             continue

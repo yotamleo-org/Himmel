@@ -292,7 +292,7 @@ run_watch() {
   local state="$1"; shift
   UPSTREAM_WATCH_GH="$state/gh" \
     UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-    UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+    UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
     HANDOVER_DIR="$state/handover" \
     HANDOVER_REGISTRY="$state/registry.json" \
     HOME="$state/home" \
@@ -697,7 +697,7 @@ if [ -n "$missing_tool" ]; then
 else
   out=$(UPSTREAM_WATCH_GH="$state/gh" \
       UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
       HOME="$state/home" \
@@ -734,7 +734,7 @@ if [ -n "$jq_missing" ]; then
 else
   out=$(UPSTREAM_WATCH_GH="$state/gh" \
       UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-      UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+      UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
       HANDOVER_DIR="$state/handover" \
       HANDOVER_REGISTRY="$state/registry.json" \
       PATH="$jq_free_bin" \
@@ -751,7 +751,7 @@ before=$(cat "$state/himmel-state/last_seen.json")
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 out=$(UPSTREAM_WATCH_GH="$state/gh" \
     UPSTREAM_WATCH_STATE_DIR="$state/himmel-state" \
-    UPSTREAM_WATCH_HIMMEL_ROOT="$state/empty-root" \
+    UPSTREAM_WATCH_HIMMEL_ROOT="${UPSTREAM_WATCH_HIMMEL_ROOT:-$state/empty-root}" \
     HANDOVER_DIR="$state/nonexistent-handover-dir" \
     bash "$WATCH" 2>&1); rc=$?
 assert_eq 2 "$rc" "report-write failure: exit code"
