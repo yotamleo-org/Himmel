@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
 #
-# Usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
-# The title must match one thread exactly (after trimming). Sends with
-# `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
+# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
+# A threadId of this project is read alone, with no `thread list`; else the id or title must match one listed thread of it
+# (after trimming). Sends with `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
 # rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
 # rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
 # rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 96 seam guard.
+# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
 # One send per thread runs at a time (a per-thread lock held across check, send and verify).
 # Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
 # same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
@@ -27,8 +27,8 @@
 # Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
 # ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
 # T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
-# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (cap on the lookup and the send, whole seconds, default 20).
-# Platform: POSIX bash 3.2+, jq, sqlite3 (only to verify a failed send), sha256sum or shasum.
+# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (cap on the lookup and the send, whole seconds, default 20; 5 for the read-back).
+# Platform: POSIX bash 3.2+, jq, sqlite3 (project check, else the list is read; failed-send verify), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -57,6 +57,8 @@ SEND_TIMEOUT="${T3_SEND_TIMEOUT:-20}"
 case "$SEND_TIMEOUT" in ''|*[!0-9]*) SEND_TIMEOUT=20 ;; *) SEND_TIMEOUT=$((10#$SEND_TIMEOUT)) ;; esac
 [ "$SEND_TIMEOUT" -gt 0 ] || SEND_TIMEOUT=20
 WINDOW=600
+CAP=""
+LISTED=0
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
 # shellcheck source=../lib/prim.sh
@@ -70,16 +72,24 @@ say() { printf '%s\n' "$(redact_high "$1")"; }
 warn() { printf '%s\n' "$(redact_high "$1")" >&2; }
 die() { warn "t3-send: $2"; exit "$1"; }
 
-IDEM=""
+IDEM=""; FB_STATE=""; FB_CALLER=""; FB_HARNESS=""; FB_TOUCHES=""
+REFUSE_SETTLED=0
 ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --idempotency-key) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--idempotency-key needs a non-empty value"; IDEM="$2"; shift 2 ;;
+        --refuse-settled) REFUSE_SETTLED=1; shift ;;
+        --mcp-fallback) case "${2:-}" in none|unknown) FB_STATE="$2"; shift 2 ;; *) die 2 "--mcp-fallback needs none or unknown" ;; esac ;;
+        --caller) [ $# -ge 2 ] || die 2 "--caller needs a value"; FB_CALLER="$2"; shift 2 ;;
+        --harness) [ $# -ge 2 ] || die 2 "--harness needs a value"; FB_HARNESS="$2"; shift 2 ;;
+        --touches) [ $# -ge 2 ] || die 2 "--touches needs a value"; FB_TOUCHES="$2"; shift 2 ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done
 set -- ${ARGS[@]+"${ARGS[@]}"}
-[ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] <title|threadId> <msg-file|->"
+[ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file|->"
+[ -n "$FB_STATE" ] || [ -z "$FB_CALLER$FB_HARNESS$FB_TOUCHES" ] || die 2 "--caller, --harness and --touches need --mcp-fallback"
+[ -z "$FB_STATE" ] || { [ -n "$FB_CALLER" ] && [ -n "$FB_HARNESS" ]; } || die 7 "--mcp-fallback needs --caller and --harness; nothing sent"
 KEY="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 MSG="$2"
 [ -n "$KEY" ] || die 2 "empty thread title"
@@ -94,15 +104,15 @@ trap 'rm -rf "$TMP"' EXIT
 if [ "$MSG" = "-" ]; then cat > "$TMP/msg" || die 2 "cannot read the message"; else cp "$MSG" "$TMP/msg" || die 2 "cannot read the message"; fi
 
 capped() {
-    local pid ticks=0
+    local pid ticks=0 secs="${CAP:-$SEND_TIMEOUT}"
     if [ -n "$_TIMEOUT_BIN" ]; then
-        "$_TIMEOUT_BIN" -k 5 "$SEND_TIMEOUT" "$@"
+        "$_TIMEOUT_BIN" -k 5 "$secs" "$@"
         return
     fi
     "$@" <&0 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
-        if [ "$ticks" -ge $((SEND_TIMEOUT * 5)) ]; then
+        if [ "$ticks" -ge $((secs * 5)) ]; then
             kill "$pid" 2>/dev/null
             ticks=0
             while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 25 ]; do sleep 0.2; ticks=$((ticks + 1)); done
@@ -114,14 +124,39 @@ capped() {
     wait "$pid"
 }
 
-capped "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
-    || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
-jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
+read_thread() {
+    capped "${T3CMD[@]}" thread show "$ID" --messages 10 --json > "$TMP/show" 2> "$TMP/show-err" || {
+        grep -q 'no longer available' "$TMP/show-err" && return 3
+        return 1
+    }
+    jq -e --arg k "$ID" '.thread.threadId == $k' "$TMP/show" >/dev/null 2>&1 || return 1
+}
 
-ID="$(jq -r --arg k "$KEY" '[.[] | select(.threadId == $k)] | first | .threadId // empty' "$TMP/list")" || die 1 "could not read the thread list"
-if [ -n "$ID" ]; then
-    TITLE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .title // ""' "$TMP/list")" || die 1 "could not read the thread list"
-else
+parse_run_only() { RUN="$(jq -r '.thread.latestRunId // "none"' "$TMP/show" 2>/dev/null)"; }
+
+parse_thread() {
+    parse_run_only || return 1
+    ACTIVE="$(jq -r '(.thread.status // "") | test("^(running|starting|active)$")' "$TMP/show" 2>/dev/null)" || return 1
+    SETTLED="$(jq -r '.thread.settled == true' "$TMP/show" 2>/dev/null)" || return 1
+    TITLE="$(jq -r '.thread.title // ""' "$TMP/show" 2>/dev/null)" || return 1
+}
+
+same_project() {
+    local here theirs esc
+    [ -f "$DB" ] && command -v sqlite3 >/dev/null 2>&1 || return 1
+    esc="$(printf '%s' "$PROJECT" | sed "s/'/''/g")"
+    here="$(sqlite3 -readonly -cmd ".timeout 2000" "$DB" \
+        "SELECT project_id FROM projection_projects WHERE deleted_at IS NULL AND (workspace_root = '$esc' OR project_id = '$esc')" 2>/dev/null)" || return 1
+    theirs="$(jq -r '.thread.projectId // ""' "$TMP/show" 2>/dev/null)" || return 1
+    [ -n "$here" ] && [ "$here" = "$theirs" ]
+}
+
+resolve_key() {
+    capped "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list" 2> "$TMP/err" \
+        || { warn "$(cat "$TMP/err")"; die 1 "thread list failed"; }
+    jq -e 'type == "array"' "$TMP/list" >/dev/null 2>&1 || die 1 "thread list did not print a JSON array"
+    ID="$(jq -r --arg k "$KEY" '[.[] | select(.threadId == $k)] | first | .threadId // empty' "$TMP/list")" || die 1 "could not read the thread list"
+    [ -z "$ID" ] || return 0
     jq -r --arg k "$KEY" '.[] | select((.title // "") | gsub("^\\s+|\\s+$"; "") == $k)
         | [.threadId, .status, .title] | @tsv' "$TMP/list" > "$TMP/matches" || die 1 "could not read the thread list"
     N="$(grep -c . "$TMP/matches")"
@@ -132,34 +167,29 @@ else
         exit 3
     fi
     ID="$(cut -f1 "$TMP/matches")"
-    TITLE="$(cut -f3 "$TMP/matches")"
-fi
+}
 
-_t3m_lib="$HERE/../hooks/t3-maintainer-lib.sh"
-# shellcheck source=../hooks/t3-maintainer-lib.sh
-# shellcheck disable=SC1091
-{ [ -r "$_t3m_lib" ] && . "$_t3m_lib"; } 2>/dev/null || die 5 "t3-maintainer-lib missing"
-# shellcheck disable=SC2034 # read by the sourced lib
-T3M_DB="$DB"
-if inst="$(t3m_thread_instance "$ID")"; then
-    t3m_instance_is_maintainer "$inst"
-    case $? in
-        0) die 5 "target thread runs on a maintainer instance" ;;
-        1) ;;
-        *) die 5 "target thread instance unknown" ;;
-    esac
-else
-    t3m_any_maintainer
-    [ $? -eq 1 ] || die 5 "target thread instance unknown"
-fi
+maintainer_gate() {
+    _t3m_lib="$HERE/../hooks/t3-maintainer-lib.sh"
+    # shellcheck source=../hooks/t3-maintainer-lib.sh
+    # shellcheck disable=SC1091
+    { [ -r "$_t3m_lib" ] && . "$_t3m_lib"; } 2>/dev/null || die 5 "t3-maintainer-lib missing"
+    # shellcheck disable=SC2034 # read by the sourced lib
+    T3M_DB="$DB"
+    if inst="$(t3m_thread_instance "$ID")"; then
+        t3m_instance_is_maintainer "$inst"
+        case $? in
+            0) die 5 "target thread runs on a maintainer instance" ;;
+            1) ;;
+            *) die 5 "target thread instance unknown" ;;
+        esac
+    else
+        t3m_any_maintainer
+        [ $? -eq 1 ] || die 5 "target thread instance unknown"
+    fi
+}
 
 MSGSHA="$(printf '%s' "$(cat "$TMP/msg")" | sha256_stdin)"
-
-read_run() {
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "${T3CMD[@]}" thread list --json --project "$PROJECT" > "$TMP/list2" 2>/dev/null || return 1
-    RUN="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | .latestRunId // "none"' "$TMP/list2" 2>/dev/null)" || return 1
-    ACTIVE="$(jq -r --arg k "$ID" '[.[] | select(.threadId == $k)] | first | ((.status // "") | test("^(running|starting|active)$"))' "$TMP/list2" 2>/dev/null)" || return 1
-}
 
 ledger_match() {
     [ -f "$LEDGER" ] || return 1
@@ -181,9 +211,9 @@ ledger_row() {
 }
 
 ledger_add() {
-    local started=""
-    if read_run && [ "$RUN" != "$PRE_RUN" ]; then started="$RUN"; fi
-    ledger_row "$PRE_RUN" "$started"
+    ledger_row "$PRE_RUN" ""
+    say "sent $ID ($TITLE)"
+    if CAP=5 read_thread && parse_run_only && [ "$RUN" != "$PRE_RUN" ]; then ledger_row "$PRE_RUN" "$RUN"; fi
 }
 
 user_messages() {
@@ -195,9 +225,8 @@ user_messages() {
 }
 
 warn_if_retired() {
-    local show reply
-    show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 15} "${T3CMD[@]}" thread show "$ID" --json 2>/dev/null)" || return 0
-    reply="$(printf '%s' "$show" | jq -r '[.messages[]? | select(.role == "assistant")] | last | .text // ""' 2>/dev/null)" || return 0
+    local reply
+    reply="$(jq -r '[.messages[]? | select(.role == "assistant")] | last | .text // ""' "$TMP/show" 2>/dev/null)" || return 0
     case "$reply" in
         RETIRED*) echo "t3-send: WARNING: RETIRED - thread $ID's latest reply starts with RETIRED; it has handed off, so this message may sit unread (the chief owes a successor)" >&2 ;;
     esac
@@ -205,7 +234,7 @@ warn_if_retired() {
 
 write_state() {
     local rows n i text hit=0 post
-    if read_run; then post="$RUN"; else post="?"; fi
+    if read_thread && parse_run_only; then post="$RUN"; else post="?"; fi
     if [ "$PRE_OK" != 1 ]; then echo "WRITE_STATE: unknown" >&2; return 1; fi
     rows="$(user_messages)" || { echo "WRITE_STATE: unknown" >&2; return 1; }
     [ -n "$rows" ] || rows="[]"
@@ -224,9 +253,29 @@ write_state() {
     return 1
 }
 
+fallback_allowed() {
+    local rc verdict
+    jq -n --arg id "$ID" --arg title "$TITLE" --arg caller "$FB_CALLER" --arg harness "$FB_HARNESS" --arg ws "$FB_STATE" --arg touches "$FB_TOUCHES" \
+        '{threadId: $id, ticket: ([$title | match("[A-Z][A-Z0-9]*-[0-9]+").string] | first), caller: $caller, harness: $harness,
+          trigger: "mcp-fallback", from: "mcp", to: "t3-send.sh", writeState: $ws, touches: ($touches | split(",") | map(select(. != "")))}' \
+        > "$TMP/escalation.json" || die 7 "cannot build the escalation request; nothing sent"
+    node "$HERE/../lanes/escalation-policy.mjs" "$TMP/escalation.json" > "$TMP/verdict.json"
+    rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    verdict="$(jq -r '"\(.action) \(.ruleId): \(.reason)"' "$TMP/verdict.json" 2>/dev/null)"
+    [ "$rc" -ne 3 ] || die 8 "escalation policy: ${verdict:-ask}; nothing sent"
+    die 7 "escalation policy: ${verdict:-could not run (rc $rc)}; nothing sent"
+}
+
 locked_send() {
     local rc
-    read_run || die 1 "thread list failed"
+    read_thread
+    rc=$?
+    [ "$rc" != 3 ] || return 44
+    if [ "$rc" != 0 ]; then warn "$(cat "$TMP/show-err")"; die 1 "thread show failed"; fi
+    parse_thread || die 1 "could not read the thread"
+    [ "$LISTED" = 1 ] || same_project || return 44
+    maintainer_gate
     PRE_RUN="$RUN"; PRE_ACTIVE="$ACTIVE"
     PRE_TS="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
     : > "$TMP/pre-ids"
@@ -239,25 +288,42 @@ locked_send() {
         say "ALREADY_SENT $ID ($TITLE)"
         return 0
     fi
+    if [ "$REFUSE_SETTLED" = 1 ] && [ "$SETTLED" = true ]; then
+        die 6 "thread $ID ($TITLE) is settled; nothing sent"
+    fi
+    [ -z "$FB_STATE" ] || fallback_allowed
     warn_if_retired
     capped "${T3CMD[@]}" thread send "$ID" - < "$TMP/msg" 2> "$TMP/err" >/dev/null
     rc=$?
     if [ "$rc" -eq 0 ]; then
         ledger_add
-        say "sent $ID ($TITLE)"
         return 0
     fi
     warn "$(cat "$TMP/err")"
     if write_state; then
         ledger_add
-        say "sent $ID ($TITLE)"
         return 0
     fi
     echo "t3-send: thread send failed for $ID" >&2
     return 1
 }
 
+t3_id_shaped() { [[ "$1" =~ ^[A-Za-z0-9:%_.-]+$ ]] && [ "${1#-}" = "$1" ] && [ "${#1}" -le 512 ]; }
+
+send_locked() {
+    with_lock "$LOCKDIR/$(printf '%s' "$ID" | sha256_stdin).lock" locked_send
+}
+
 mkdir -p "$LOCKDIR" 2>/dev/null || die 1 "cannot create $LOCKDIR"
-LOCKNAME="$LOCKDIR/$(printf '%s' "$ID" | sha256_stdin).lock"
-with_lock "$LOCKNAME" locked_send
-exit $?
+if t3_id_shaped "$KEY"; then
+    ID="$KEY"
+    send_locked
+    rc=$?
+    [ "$rc" = 44 ] || exit "$rc"
+fi
+resolve_key
+LISTED=1
+send_locked
+rc=$?
+[ "$rc" != 44 ] || die 1 "thread $ID cannot be read"
+exit "$rc"

@@ -80,13 +80,27 @@ proc_start() {
     echo "$1"
 }
 
-LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""
+LIVE_IDS=""; LIVE_PIDS=""; DEAD_START_MIN=""; UNREAD_IDS=""; UNREAD_ALL=0
 if [ -d "$SESSIONS" ]; then
     for f in "$SESSIONS"/*.json; do
         [ -f "$f" ] || continue
-        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || continue
-        set -f; set -- $row; set +f
-        [ "$#" -eq 3 ] || continue
+        row="$(jq -r '[.sessionId // "", (.pid // "" | tostring), (.procStart // "" | tostring)] | join(" ")' "$f" 2>/dev/null)" || row=""
+        sid="${row%% *}"; row="${row#* }"; spid="${row%% *}"; sstart="${row#* }"
+        [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || sid=""
+        case "$spid" in *[!0-9]*) spid="" ;; esac
+        [ "$DARWIN" = 1 ] || case "$sstart" in *[!0-9]*) sstart="" ;; esac
+        if [ -z "$sid" ]; then
+            fpid="${f##*/}"; fpid="${fpid%.json}"
+            case "$fpid" in *[!0-9]*) ;; *) kill -0 "$fpid" 2>/dev/null || continue ;; esac
+            UNREAD_ALL=1
+            echo "tmp-reap: session record $f cannot be read, every session folder is kept"
+            continue
+        fi
+        if [ -z "$spid" ] || { [ "$DARWIN" = 0 ] && [ -z "$sstart" ] && [ -d "/proc/$spid" ]; }; then
+            UNREAD_IDS="$UNREAD_IDS
+$sid"; continue
+        fi
+        set -- "$sid" "$spid" "$sstart"
         if { [ "$DARWIN" = 1 ] && kill -0 "$2" 2>/dev/null; } || { [ "$DARWIN" = 0 ] && [ -d "/proc/$2" ] && [ "$(proc_start "$2")" = "$3" ]; }; then
             LIVE_IDS="$LIVE_IDS
 $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
@@ -97,6 +111,10 @@ $1"; LIVE_PIDS="$LIVE_PIDS $2"; continue
     done
 fi
 session_live() { case "$LIVE_IDS
+" in *"
+$1
+"*) return 0 ;; esac; return 1; }
+session_unread() { [ "$UNREAD_ALL" = 0 ] || return 0; case "$UNREAD_IDS
 " in *"
 $1
 "*) return 0 ;; esac; return 1; }
@@ -304,7 +322,10 @@ wt_protected() {
     if [ "$WT_READ" = 0 ]; then
         WT_READ=1
         if out="$(git -C "$REPO" worktree list --porcelain 2>/dev/null)"; then
-            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p')"
+            WT_PATHS="$(printf '%s\n' "$out" | sed -n 's/^worktree //p' | while IFS= read -r w; do
+                printf '%s\n' "$w"
+                (cd "$w" 2>/dev/null && pwd -P) || :
+            done)"
         else
             WT_UNKNOWN=1
         fi
@@ -387,6 +408,7 @@ consider() {
         return 0
     fi
     if [ "$live" = 2 ]; then note_keep "$kind" "$path" "unsettled T3 thread"; return 0; fi
+    if [ "$live" = 3 ]; then note_keep "$kind" "$path" "session record cannot be read"; return 0; fi
     if in_use "$path"; then note_keep "$kind" "$path" "process cwd/fd under it"; return 0; fi
     age=$((NOW - $(mtime "$path")))
     if [ "$age" -lt "$min_age" ]; then note_keep "$kind" "$path" "younger than ${min_age}s"; return 0; fi
@@ -399,7 +421,8 @@ if [ -d "$CLAUDE_ROOT" ]; then
         id="${d##*/}"
         printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
-        live=0; session_live "$id" && live=1
+        live=0
+        if session_live "$id"; then live=1; elif session_unread "$id"; then live=3; fi
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
 fi
