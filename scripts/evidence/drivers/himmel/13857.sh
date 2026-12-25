@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; names written by hand, files, working shims and entries of a shared session folder in use stay.
+# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, files, working shims and entries of a shared session folder in use stay.
 # verify: fix
 # mutate: scripts/tmp-reap.sh::disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN"
 # not-shown: a run with --apply, and real process lists (https://man7.org/linux/man-pages/man5/proc.5.html); this one says it is macOS and has stand-ins for ps and lsof
@@ -21,7 +21,7 @@ git init -q "$tmp/main" || fail "the fixture repository could not be made"
 printf '#!/bin/sh\necho "session TMPDIR=%s"\n' "$shared" > "$tmp/bin/ps"
 printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$tmp/bin/lsof"
 chmod +x "$tmp/bin/ps" "$tmp/bin/lsof"
-find "$disk" -mindepth 1 -exec touch -h -t 200001010000 {} +
+find "$disk" -mindepth 1 -exec touch -h -t 200001010000 {} + || fail "the fixtures could not be aged"
 
 out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$disk" TMP_REAP_PLATFORM=darwin TMP_REAP_REPO="$tmp/main" \
     TMP_REAP_TMP_ROOT="$tmp/empty" TMP_REAP_ARCHIVE_ROOT="$tmp/archive" TMP_REAP_STATUS_FILE="$tmp/status.json" TMP_REAP_T3_BIN="$tmp/none" \

@@ -621,7 +621,7 @@ made_by_mktemp() {
 }
 worktree_from_outside() {
     local list f l d
-    list="$(find "$1" -maxdepth 4 -name .git -type f 2>/dev/null)" || return 0
+    list="$(find "$1" -name .git -type f 2>/dev/null)" || return 0
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         [ -r "$f" ] || return 0
