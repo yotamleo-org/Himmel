@@ -94,6 +94,14 @@ printf '%s\n' "${CR_REVIEW_ROUND:-<absent>}" >> "$PANEL_ROUNDS"
 # pin-abort: the checkout or base moved, so nothing is reviewed or recorded.
 [ "${PANEL_MODE:-clean}" = "pin-abort" ] && exit 7
 ledger="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
+if [ "${PANEL_MODE:-clean}" = floor-only ]; then
+    CR_LEDGER="$ledger" bash "$(dirname "$0")/ledger-append.sh" avail \
+        --branch "$branch" --head "$head_sha" --model claude --status ok || exit $?
+    CR_LEDGER="$ledger" bash "$(dirname "$0")/ledger-append.sh" avail \
+        --branch "$branch" --head "$head_sha" --model codex --status unavailable --reason other || exit $?
+    printf '# Critic Panel Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
+    exit 0
+fi
 CR_LEDGER="$ledger" bash "$(dirname "$0")/ledger-append.sh" avail \
     --branch "$branch" --head "$head_sha" --model stub --status ok || exit $?
 case "${PANEL_MODE:-clean}" in
@@ -4705,6 +4713,41 @@ three_rounds fsbb clean
 mkdir -p "$repo/tests"; printf 'a\000b' > "$repo/tests/fsbb.bin"; git -C "$repo" add tests/fsbb.bin; git -C "$repo" commit -q -m "fsbb binary"
 fsbb_out="$(start_round "$(git -C "$repo" rev-parse fsbb)" clean fsbb)"; fsbb_rc=$?
 assert_eq "$fsbb_rc" "8" "10578 free-size-bound: a binary tests change is work, refused ($fsbb_out)"
+
+rp_setup() {
+    three_rounds "$1" important
+    printf 'echo t\n' > "$repo/test-$1.sh"; git -C "$repo" add "test-$1.sh"; git -C "$repo" commit -q -m "$1 test"
+    rp_h="$(git -C "$repo" rev-parse "$1")"
+    start_round "$rp_h" floor-only "$1" >/dev/null || fail "$1 fixture free round"
+}
+rp_setup rpok
+rp_out="$(start_round "$rp_h" clean rpok)"; rp_rc=$?
+assert_eq "$rp_rc" "0" "13820 repeat: the unanswered head of a free round starts again ($rp_out)"
+assert_has "$rp_out" "(from $cap_r3_head)" "13820 repeat: it reviews from the same reviewed head"
+assert_eq "$(rr_file rpok free)" "$cap_r3_head $rp_h tests
+$cap_r3_head $rp_h tests" "13820 repeat: it is one more free round"
+assert_eq "$(rr_file rpok round)" "3" "13820 repeat: .round stays 3"
+rp_out="$(start_round "$rp_h" clean rpok)"; rp_rc=$?
+assert_eq "$rp_rc" "8" "13820 repeat: an outside answer at the head ends the repeats ($rp_out)"
+
+rp_setup rpcap
+printf '%s %s tests\n' "$cap_r3_head" "$rp_h" "$cap_r3_head" "$rp_h" "$cap_r3_head" "$rp_h" \
+    "$cap_r3_head" "$rp_h" "$cap_r3_head" "$rp_h" > "$git_dir/cr-review-rounds/rpcap.free"
+rp_out="$(start_round "$rp_h" clean rpcap)"; rp_rc=$?
+assert_eq "$rp_rc" "8" "13820 free-cap: no sixth free round and no counted round ($rp_out)"
+assert_eq "$(rr_file rpcap round)" "3" "13820 free-cap: .round stays 3"
+assert_eq "$(rr_file rpcap delta)" "absent" "13820 free-cap: no delta round is started"
+
+sn_branch rpbig
+start_round "$sn_h2" important rpbig >/dev/null || fail "rpbig fixture round 2"
+rp_i=0; while [ "$rp_i" -lt 90 ]; do echo "line $rp_i" >> "$repo/rpbig.txt"; rp_i=$((rp_i + 1)); done
+git -C "$repo" commit -q -am "rpbig 90 lines"
+rp_h="$(git -C "$repo" rev-parse rpbig)"
+start_round "$rp_h" floor-only rpbig >/dev/null || fail "rpbig fixture round 3"
+rp_out="$(start_round "$rp_h" clean rpbig)"; rp_rc=$?
+assert_eq "$rp_rc" "8" "13820 size-cap: an increment over 80 lines starts no counted round ($rp_out)"
+assert_eq "$(rr_file rpbig round)" "3" "13820 size-cap: .round stays 3"
+assert_eq "$(rr_file rpbig delta)" "absent" "13820 size-cap: no delta round is started"
 
 three_rounds iem suggestion
 git -C "$repo" push -q -u origin iem

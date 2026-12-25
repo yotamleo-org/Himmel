@@ -143,7 +143,7 @@ writer_session_line_ok() {
 }
 
 usage() {
-    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
+    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; past the cap a head with no outside answer can be started again as a free round only; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
     echo "       review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (a writing run exits 4 unless the review head, default --head, has a usable critic row and no open Critical or Important; --check: the same per-finding verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; after a REPEAT-STOP it needs a repeat-ruling: (simplify|cut|defer) <why> line, at any round; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
@@ -2169,6 +2169,15 @@ EOF
             delta_from="$used_base"
         fi
     fi
+    delta_repeat=0
+    if [ "$delta_from" = "$delta_to" ] && ! head_reviewed "$delta_from"; then
+        # swallow-ok: a missing or unreadable .head.prev is no candidate
+        repeat_prev="$(state_sha "$prev_state")" || repeat_prev=""
+        if repeat_from="$(anchor_of "$delta_to" "$delta_used" "$repeat_prev")"; then
+            delta_from="$repeat_from"
+            delta_repeat=1
+        fi
+    fi
     if [ -z "$delta_from" ] || ! head_reviewed "$delta_from"; then
         delta_refuse "review-round: no critic-reviewed head of the last counted round on $branch to scope a delta round from (${last_reviewed:-none} has no critic avail row) - $full_note"
         return 8
@@ -2194,6 +2203,10 @@ EOF
     case "$delta_class" in
         carried|tests|comments|merge-resolution|fix) delta_verdict=""; return 0 ;;
     esac
+    if [ "$delta_repeat" -eq 1 ]; then
+        delta_refuse "review-round: $delta_to has no outside answer and can only be started again as a free round, which this increment no longer is - $full_note"
+        return 8
+    fi
     if [ "$inc_empty" -eq 1 ]; then
         delta_refuse "review-round: the increment $delta_from..$delta_to changes nothing - no delta round to run"
         return 8

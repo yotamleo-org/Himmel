@@ -579,7 +579,12 @@ A round whose panel aborted before it ran is given back (`abort`). A round whose
 panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
 reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
 ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
-that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before. A refusal past the cap (exit 8)
+that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before.
+
+A round past the cap that was not given back and got no outside answer at its head (for example, only the Claude floor
+answered) can be started again at that head, as a free round only. Fix why the outside critic failed first: each try
+uses one of the five free rounds. Start again before committing anything else. When the increment is no longer free,
+or the five are used, the start is refused. A refusal past the cap (exit 8)
 names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 
