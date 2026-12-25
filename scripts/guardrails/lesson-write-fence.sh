@@ -789,7 +789,7 @@ _normalize_scan_text() {
 _interpreter_is_read_only() {
     local verb="$1"; shift
     local -a tok=("$@")
-    local n=${#tok[@]} i=1 t_lc
+    local n=${#tok[@]} i=1 t_lc script=0
     while [ "$i" -lt "$n" ]; do
         t_lc="$(_lc "${tok[$i]}")"
         case "$verb" in
@@ -798,7 +798,14 @@ _interpreter_is_read_only() {
             python|python3)
                 case "$t_lc" in -c) return 1 ;; esac ;;
             bash|sh)
-                case "$t_lc" in -c) return 1 ;; esac ;;
+                case "$t_lc" in -c|'<<'*) return 1 ;; esac
+                case "$t_lc" in
+                    -o|+o) i=$((i+1)) ;;
+                    --*) ;;
+                    -*c*) [ "$script" = 1 ] || return 1 ;;
+                    -*|+*) ;;
+                    *) script=1 ;;
+                esac ;;
             pwsh)
                 case "$t_lc" in -command|-c|-encodedcommand) return 1 ;; esac ;;
         esac
@@ -923,8 +930,36 @@ _verb_is_read_only() {
     local n=${#tok[@]} i t_lc
 
     case "$verb" in
-        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|awk|cut|sort|uniq|od|xxd|hexdump|column|jq|yq|echo|printf|true|:|test|\[|get-content|gc|type|get-childitem|gci|select-string|sls|measure-object|write-output|write-host|format-*)
+        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|cut|od|xxd|hexdump|column|jq|echo|printf|true|:|test|\[|get-content|gc|type|get-childitem|gci|select-string|sls|measure-object|write-output|write-host|format-*)
             return 0 ;;
+        sort)
+            for t_lc in "${tok[@]:1}"; do
+                case "$t_lc" in --o*) return 1 ;; --*) ;; -*o*) return 1 ;; esac
+            done
+            return 0 ;;
+        awk)
+            for t_lc in "${tok[@]:1}"; do
+                case "$t_lc" in -i*|--inc*) return 1 ;; esac
+            done
+            return 0 ;;
+        yq)
+            for t_lc in "${tok[@]:1}"; do
+                t_lc="${t_lc%%=*}"
+                case "$t_lc" in --inplace*|--in-place*) return 1 ;; --*) ;; -*i*) return 1 ;; esac
+            done
+            return 0 ;;
+        uniq)
+            i=1
+            local operands=0
+            while [ "$i" -lt "$n" ]; do
+                case "${tok[$i]}" in
+                    -f|-s|-w|*'>'|*'<') i=$((i+1)) ;;
+                    -*|*'>'*|*'<'*) ;;
+                    *) operands=$((operands+1)) ;;
+                esac
+                i=$((i+1))
+            done
+            [ "$operands" -lt 2 ] ;;
         sed)
             i=0
             while [ "$i" -lt "$n" ]; do
@@ -1065,10 +1100,34 @@ _check_git_hook_routing() {
     deny "git hook-routing config (core.hooksPath/include.path/includeif) can disable or reroute every pre-commit/pre-push gate (fail-closed): $clause"
 }
 
+_pipes_into_shell() {
+    local rest="${1//||/;}" seg word
+    case "$rest" in *'|'*) ;; *) return 1 ;; esac
+    rest="${rest#*|}|"
+    while [ -n "$rest" ]; do
+        seg="${rest%%|*}"
+        rest="${rest#*|}"
+        seg="${seg#&}"
+        seg="${seg%%[;&$'\n']*}"
+        # shellcheck disable=SC2086 # intentional word split for tokenisation
+        set -- $seg
+        case "${1:-}" in bash|sh|*/bash|*/sh) shift ;; *) continue ;; esac
+        word=""
+        for word in "$@"; do
+            case "$word" in -s) return 0 ;; -*) word="" ;; *'>'*|*'<'*) word=""; break ;; *) break ;; esac
+        done
+        [ -n "$word" ] || return 0
+    done
+    return 1
+}
+
 MAX_EVAL_SECONDS=8
 evaluate_command() {
     local cmd="$1" cwd="$2" tmp clause
     SECONDS=0
+    if _pipes_into_shell "$cmd" && _clause_has_enforcement_signal "$cmd"; then
+        _deny_inline_eval "$cmd"
+    fi
     tmp="$cmd"
     tmp="${tmp//>|/> }"
     tmp="${tmp//>&/> }"
