@@ -566,24 +566,56 @@ suspicious_rm_path() {
   return 1
 }
 
-index_path_inside() {
-  local dir="$1" idx="${INDEX_PATH:-}" hops=0 d to
-  [ -n "$idx" ] || return 1
-  case "$idx" in /*) ;; *) idx="$PWD/$idx" ;; esac
-  while :; do
-    d=$(dirname -- "$idx")
-    while [ ! -d "$d" ]; do d=$(dirname -- "$d"); done
-    d=$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P) || return 2
-    while [ "$d" != / ]; do
-      [ ! "$d" -ef "$dir" ] || return 0
-      d=$(dirname -- "$d")
-    done
-    [ -L "$idx" ] || return 1
-    [ "$hops" -lt 40 ] || return 2
-    hops=$((hops + 1))
-    to=$(readlink -- "$idx") || return 2
-    case "$to" in /*) idx="$to" ;; *) idx="$(dirname -- "$idx")/$to" ;; esac
+index_path_dirs() {
+  local rest="$1" cur=/ part to hops=0
+  case "$rest" in /*) ;; *) rest="$PWD/$rest" ;; esac
+  rest="${rest#/}"
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
+    case "$part" in
+      ""|.) continue ;;
+      ..) cur=$(dirname -- "$cur"); continue ;;
+    esac
+    to="${cur%/}/$part"
+    if [ -L "$to" ]; then
+      printf '%s\n' "$cur"
+      [ "$hops" -lt 40 ] || return 2
+      hops=$((hops + 1))
+      to=$(readlink -- "$to") || return 2
+      case "$to" in /*) cur=/; to="${to#/}" ;; esac
+      rest="$to${rest:+/$rest}"
+    elif [ -d "$to" ]; then
+      [ -x "$to" ] || return 2
+      cur="$to"
+    else
+      break
+    fi
   done
+  printf '%s\n' "$cur"
+}
+
+dir_holds() {
+  local d
+  d=$(CDPATH='' cd -P -- "$2" 2>/dev/null && pwd -P) || return 1
+  while :; do
+    [ ! "$d" -ef "$1" ] || return 0
+    [ "$d" != / ] || return 1
+    d=$(dirname -- "$d")
+  done
+}
+
+_INDEX_START=""
+index_path_inside() {
+  local dir="$1" d dirs="" rc=0
+  [ -z "${INDEX_PATH:-}" ] || dirs=$(index_path_dirs "$INDEX_PATH") || rc=2
+  while IFS= read -r d; do
+    [ -z "$d" ] || ! dir_holds "$dir" "$d" || return 0
+  done <<EOD
+$dirs
+$_INDEX_START
+EOD
+  return "$rc"
 }
 
 _INDEX_KEPT=""
@@ -1119,6 +1151,8 @@ fi
 if [ "$DRY_RUN" -eq 0 ] && ! real_home_check; then
   exit 3
 fi
+
+[ -z "${INDEX_PATH:-}" ] || _INDEX_START=$(index_path_dirs "$INDEX_PATH") || _INDEX_START=""
 
 LEDGER_OK=0
 _LEDGER_PROTECTED=""
@@ -3222,7 +3256,9 @@ qmd_fork_kept_hint() {
   local fork_dir
   fork_dir="$(dirname -- "$(printf '%s' "$1" | jq -r '.path // empty')")"
   [ -d "$fork_dir" ] || return 0
-  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state"
+  local keep=""
+  [ "$KEEP_BACKUPS" -ne 1 ] || keep=" --keep-backups"
+  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
 }
 
 qmd_fork_server_pids() {

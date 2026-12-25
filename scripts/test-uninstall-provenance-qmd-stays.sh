@@ -125,6 +125,14 @@ check "RED42 INDEX_PATH is a link loop: the folder stays" "$([ -d "$HOME/.claude
 check "RED42 INDEX_PATH is a link loop: the reason is the true one" \
   "$(_has42 "$out42" "kept: $HOME/.claude/himmel (could not be searched for an index")" "1"
 
+new_case linked-folder
+mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence"
+_index42 "$HOME/.claude/himmel/search.db"
+ln -s "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence/data"
+out42=$(INDEX_PATH="$HOME/.claude/qmd-cadence/data/search.db" run_uninstall --yes --skip-plugins --skip-hooks); rc42=$?
+check "RED42 index behind a folder link: exit status" "$rc42" "0"
+check "RED42 index behind a folder link: still reached by its path" "$(_same42 "$HOME/.claude/qmd-cadence/data/search.db")" "same"
+
 echo "==== RED42: a moved pin is himmel's, a stamp the user changed is not ===="
 _seed42 pin
 _commit42 two

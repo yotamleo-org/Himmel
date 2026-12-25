@@ -185,6 +185,10 @@ out39=$(run_ctl39 --purge-state); rc39=$?
 check "RED39c no terminal, no --yes: refused" "$rc39" "2"
 check "RED39c no terminal, no --yes: nothing removed" "$(_red38_there)$(_link39)" "yesyes"
 
+_red39_seed red39d-backups
+out39=$(run_uninstall --yes --keep-backups); rc39=$?
+check "RED39d --keep-backups: the hinted command keeps them too" "$(_has39 "$out39" "--purge-state --keep-backups")" "1"
+
 _red39_seed red39d
 ASK39=('Proceed? [y/N]' y)
 out39=$(run_ctl39); rc39=$?
