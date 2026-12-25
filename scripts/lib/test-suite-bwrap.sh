@@ -202,7 +202,7 @@ has "git-overlay-refused-stays-ro" "$NO" "--ro-bind
 $FAKE/.git
 $FAKE/.git"
 lacks "git-overlay-refused-no-overlay" "$NO" "--tmp-overlay"
-printf '#!/usr/bin/env bash\necho "bubblewrap 0.9.0"\n' > "$SCRATCH/bwrap-old" && chmod +x "$SCRATCH/bwrap-old"
+printf '#!/usr/bin/env bash\n[ "$*" = --version ] && echo "bubblewrap 0.9.0"\n' > "$SCRATCH/bwrap-old" && chmod +x "$SCRATCH/bwrap-old"
 eq "git-overlay-refused-says-why" "$(_sb_bwrap_bin() { echo "$SCRATCH/bwrap-old"; }; _sb_overlay_ok() { return 1; }; said "$FAKE/test-overlay.sh" | grep -c 'cannot mount a writable git copy.*(installed: bubblewrap 0\.9\.0)')" "1"
 lacks "git-overlay-refused-silent-without-header" "$(_sb_overlay_ok() { return 1; }; said "$FAKE/test-plain.sh")" "writable git copy"
 lacks "git-overlay-mounted-silent" "$(said "$FAKE/test-overlay.sh")" "writable git copy"

@@ -15,9 +15,9 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13404.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 fx="$w/repo"
 mkdir -p "$fx/.git" || fail "fixture folders"
-printf '#!/usr/bin/env bash\necho "bubblewrap 0.9.0"\n' > "$w/bwrap" && chmod +x "$w/bwrap" || fail "no stand-in"
-printf '#!/usr/bin/env bash\n# suite-sandbox: git-overlay\n' > "$fx/test-asks.sh"
-printf '#!/usr/bin/env bash\necho plain\n' > "$fx/test-plain.sh"
+printf '#!/usr/bin/env bash\n[ "$*" = --version ] && echo "bubblewrap 0.9.0"\n' > "$w/bwrap" && chmod +x "$w/bwrap" || fail "no stand-in"
+printf '#!/usr/bin/env bash\n# suite-sandbox: git-overlay\n' > "$fx/test-asks.sh" || fail "no suite that asks"
+printf '#!/usr/bin/env bash\necho plain\n' > "$fx/test-plain.sh" || fail "no plain suite"
 
 build() {
     REPO_ROOT="$fx" bash -c '
@@ -35,14 +35,19 @@ said="$(grep -c 'cannot mount a writable git copy.*(installed: bubblewrap 0\.9\.
 echo "asks, no overlay: $said line(s): $(cat "$w/err")"
 [ "$said" -eq 1 ] || fail "no line with the reason and the installed version"
 grep -qx -- --tmp-overlay "$w/argv" && fail "an overlay was asked for although it cannot be mounted"
-bound="$(grep -A2 -x -- --ro-bind "$w/argv")"
-grep -qxF "$fx/.git" <<< "$bound" || fail "the git folder is not bound read-only"
+argv=$'\n'"$(cat "$w/argv")"$'\n'
+[[ $argv == *$'\n--ro-bind\n'"$fx/.git"$'\n'"$fx/.git"$'\n'* ]] || fail "the git folder is not bound read-only"
+
+silent() {
+    grep -q 'writable git copy' "$w/err"
+    [ "$?" -eq 1 ] || fail "$1"
+}
 
 build test-plain.sh
-grep -q 'writable git copy' "$w/err" && fail "a suite that asks for nothing got the line"
+silent "a suite that asks for nothing got the line, or its messages cannot be read"
 
 ANSWER=0
 build test-asks.sh
 grep -qx -- --tmp-overlay "$w/argv" || fail "no overlay although it can be mounted"
-grep -q 'writable git copy' "$w/err" && fail "the line appeared although the copy is mounted"
+silent "the line appeared although the copy is mounted, or the messages cannot be read"
 echo "EVIDENCE-CLAIM holds"
