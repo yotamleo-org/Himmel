@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: on btrfs a run folder and a new worktree are made as a subvolume of their own; on another filesystem, on macOS, without the btrfs program and when the create is refused they are the plain folder of before; an existing folder is never converted and more than 200 trees in one folder give one warning.
+# evidence: on btrfs a run folder and a new worktree are made as a subvolume of their own; on another filesystem, on macOS, without the btrfs program and when the create is refused they are the plain folder of before; an existing folder is never converted and more than 200 trees in one folder give one warning; a run removes its own tree only after a green run with no process left in it, copying its logs out first.
 # verify: feature
 # mutate: scripts/lib/own-tree.sh::btrfs subvolume create "$1"
 # not-shown: a real btrfs filesystem, where the create, the unprivileged removal and the speed were measured on the station (btrfs documents subvolumes at https://btrfs.readthedocs.io/en/latest/Subvolumes.html); stat and btrfs here are stand-ins on PATH, and the macOS row is a stat that rejects -c as BSD stat does
@@ -16,7 +16,8 @@ mkdir -p "$work/bin" "$work/nobtrfs" || fail "no stand-in folders"
 
 printf '%s\n' '#!/bin/sh' '[ "${FS:-}" = bsd ] && { echo "stat: illegal option -- c" >&2; exit 1; }' 'echo "${FS:-ext2/ext3}"' > "$work/bin/stat"
 printf '%s\n' '#!/bin/sh' '[ "${BT:-}" = refuse ] && { echo "ERROR: refused" >&2; exit 1; }' 'echo "$3" >> "$BTLOG"' 'mkdir "$3"' > "$work/bin/btrfs"
-chmod +x "$work/bin/stat" "$work/bin/btrfs" || fail "no stand-ins"
+printf '%s\n' '#!/bin/sh' '[ "$1" = -di ] || { command -p ls "$@"; exit; }' 'if grep -qxF "$2" "$BTLOG" 2>/dev/null; then echo "256 $2"; else echo "1 $2"; fi' > "$work/bin/ls"
+chmod +x "$work/bin/stat" "$work/bin/btrfs" "$work/bin/ls" || fail "no stand-ins"
 for t in bash mkdir rmdir mktemp find wc stat; do
     p=$(command -v "$t") || fail "no $t"
     [ "$t" != stat ] || p="$work/bin/stat"
@@ -31,7 +32,7 @@ row() {
     out=$(PATH="$path" FS="$fs" BT="$bt" BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$root" HIMMEL_TEST_FIXTURE=1 bash -c '
         . "$1/lib/himmel-tmp.sh" || exit 9
         himmel_tmp_ram() { return 1; }
-        himmel_tmp_mkdir row' _ "$src" 2>&1) || rc=$?
+        himmel_tmp_mkdir row tree' _ "$src" 2>&1) || rc=$?
     while IFS= read -r _; do made=$((made + 1)); done < "$work/btlog"
     mode=$(command -p stat -c %a "$out" 2>/dev/null || command -p stat -f %Lp "$out" 2>/dev/null)
     echo "-- $label: exit $rc, btrfs creates $made, mode ${mode:-none}, printed ${out#"$work"/}"
@@ -90,12 +91,13 @@ while IFS= read -r l; do made="$made ${l#"$work"/}"; done < "$work/btlog"
 echo "-- suite list --plan: exit $rc, work folder made by btrfs:$made"
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad plan-exit-$rc"; }
 case "$made" in " u/himmel_tmp/impacted-suites."??????) ;; *) bad="$bad plan-work-not-a-tree" ;; esac
+[ ! -e "$work/${made# }" ] || bad="$bad plan-work-left"
 printf '%s\n' '#!/bin/sh' 'echo "u:x:1000:1000::$FAKE_HOME:/bin/sh"' > "$work/bin/getent" || fail "no getent stand-in"
 chmod +x "$work/bin/getent" || fail "no getent stand-in"
 : > "$work/btlog"
 out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" FAKE_HOME="$u" HIMMEL_TMP_ROOT="$u/himmel_tmp" bash -c '
     . "$1/lib/himmel-tmp.sh" || exit 9
-    run=$(himmel_tmp_mkdir run) || exit 9
+    run=$(himmel_tmp_mkdir run tree) || exit 9
     own_tree_create "$2/himmel_tmp/session.t3-row" || exit 9
     for d in "$run" "$2/himmel_tmp/session.t3-row" "$2/station"; do
         rc=0
@@ -104,6 +106,45 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" FAKE_HOME="$u" HIMMEL_TMP_ROOT="
     done' _ "$src" "$u" 2>&1) || bad="$bad guard-setup"
 echo "-- test-run-guard on the two trees and on a folder outside them: $out"
 case "$out" in run.??????":0 session.t3-row:0 station:77 ") ;; *) bad="$bad guard" ;; esac
+
+mkdir "$work/end" || fail "no removal folder"
+: > "$work/btlog"
+out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMMEL_TEST_FIXTURE=1 bash -c '
+    . "$1/lib/himmel-tmp.sh" || exit 9
+    himmel_tmp_ram() { return 1; }
+    sleep() { :; }
+    root=$2
+    for case in green red busy plain-red no-tree-asked; do
+        kind=tree rc=0
+        [ "$case" != no-tree-asked ] || kind=""
+        d=$(himmel_tmp_mkdir run $kind) || exit 9
+        mkdir -p "$d/evidence/a" "$d/x y" && echo e > "$d/evidence/a/raw" && echo l > "$d/x y/run.log" && echo b > "$d/x y/big" || exit 9
+        holder=""
+        case "$case" in
+            red|no-tree-asked) rc=3 ;;
+            busy) (cd "$d" && exec "$(command -v -p sleep)" 60) >/dev/null 2>&1 & holder=$! ; command sleep 1 ;;
+            plain-red) rc=3; : > "$3" ;;
+        esac
+        own_tree_done "$d" "$rc" "$root" 2>/dev/null
+        [ -z "$holder" ] || kill "$holder"
+        logs=$(cd "$root/tree-logs/${d##*/}" 2>/dev/null && find . -type f | LC_ALL=C sort | tr "\n" " ")
+        if [ -e "$d" ]; then printf "%s:stays:%s; " "$case" "$logs"; else printf "%s:gone:%s; " "$case" "$logs"; fi
+    done' _ "$src" "$work/end" "$work/btlog" 2>&1) || bad="$bad removal-setup"
+echo "-- removal at the end of a run: $out"
+[ "$out" = "green:gone:./evidence/a/raw ./x y/run.log ; red:stays:; busy:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
+
+mkdir "$work/qr" || fail "no quiet-run folder"
+: > "$work/btlog"
+qr() {
+    (cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" HIMMEL_TMP_ROOT="$work/qr" TMPDIR="$work" \
+        HIMMEL_TEST_FIXTURE=1 bash "$work/kit/scripts/quiet-run.sh" row -- "$1" >/dev/null 2>&1) || :
+    set -- "$work/qr"/run.*
+    [ -e "$1" ] && echo "$#" || echo 0
+}
+g1=$(qr true)
+r1=$(qr false)
+echo "-- quiet-run: run trees left after a green command $g1, after a red one $r1"
+[ "$g1:$r1" = 0:1 ] || bad="$bad quiet-run-$g1:$r1"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"

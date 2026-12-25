@@ -3660,10 +3660,18 @@ else
     fail "FLS10 ready=$fls_term_ready sent=$fls_term_sent rc=$fls_term_rc leftover=$(ls "$FLH/mutex")"
 fi
 
-if compgen -G "$FLH/himmel_tmp/impacted-suites.*" >/dev/null; then
+# shellcheck source=scripts/lib/own-tree.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/own-tree.sh"
+fls_left=""
+for fls_work in "$FLH"/himmel_tmp/impacted-suites.*; do
+    [ -e "$fls_work" ] || continue
+    own_tree_is "$fls_work" || fls_left="$fls_left $fls_work"
+done
+if [ -n "$fls_left" ]; then
     fail "FLS11 work dir leaked after TERM during the slot wait: $(ls -d "$FLH"/himmel_tmp/impacted-suites.* 2>&1)"
 else
-    pass 'FLS11 work dir removed after TERM during the slot wait'
+    pass 'FLS11 after TERM during the slot wait the work dir is removed, or stays as a file tree'
 fi
 rm -rf -- "$FLH/mutex"
 echo "== fast-local slot count =="
@@ -4064,7 +4072,9 @@ rs_probe() {
         esac
     done
     if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
-    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+    if [ "$want" -ne 0 ] && command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$a"; then
+        pass "--run scratch ($label): a red run's file tree stays"; rm -rf "$a"
+    elif [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
 }
 if [ -z "$rs_root" ]; then
     fail "--run scratch: no disk temp root on this host"

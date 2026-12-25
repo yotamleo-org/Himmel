@@ -28,3 +28,53 @@ own_tree_swap() {
     (umask 077 && own_tree_create "$1") && return 0
     mkdir -m 700 "$1" 2>/dev/null
 }
+
+own_tree_is() {
+    local ino
+    own_tree_ok "$1" && [ ! -L "$1" ] || return 1
+    ino=$(ls -di "$1" 2>/dev/null) || return 1
+    ino=${ino%%/*}
+    [ "${ino//[!0-9]/}" = 256 ]
+}
+
+own_tree_busy() {
+    pgrep -f -- "$1" >/dev/null 2>&1 && return 0
+    find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l/\n' 2>/dev/null | grep -F -- "$1/" >/dev/null
+}
+
+own_tree_copy_out() {
+    local f
+    if [ -d "$1/evidence" ]; then
+        mkdir -p "$2" && cp -R -p "$1/evidence" "$2/" || return 1
+    fi
+    (cd "$1" && find . -path ./evidence -prune -o -type f -name '*.log' -size -20M -print) | while IFS= read -r f; do
+        mkdir -p "$2/${f%/*}" && cp -p "$1/$f" "$2/$f" || exit 1
+    done
+}
+
+own_tree_done() {
+    local dir=$1 rc=$2 parent=$3 why="" n=0
+    if ! own_tree_is "$dir"; then
+        rm -rf -- "$dir"
+        return 0
+    fi
+    if [ "$rc" != 0 ]; then
+        why="the run was red"
+    elif [ "${dir%/*}" != "$parent" ] || [ ! -O "$dir" ]; then
+        why="it is not the folder this run made"
+    else
+        while own_tree_busy "$dir"; do
+            n=$((n + 1))
+            if [ "$n" -ge 6 ]; then why="a process still works in it"; break; fi
+            sleep 5
+        done
+    fi
+    if [ -z "$why" ]; then
+        own_tree_copy_out "$dir" "${4:-$parent}/tree-logs/${dir##*/}" || why="its logs could not be copied"
+    fi
+    if [ -n "$why" ]; then
+        echo "own-tree: $dir stays: $why" >&2
+        return 0
+    fi
+    rm -rf -- "$dir"
+}

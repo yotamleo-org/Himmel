@@ -42,6 +42,8 @@ _ht_dir="${BASH_SOURCE[0]%/*}"
 if [ -r "$_ht_dir/own-tree.sh" ]; then
     # shellcheck source=scripts/lib/own-tree.sh
     . "$_ht_dir/own-tree.sh"
+else
+    own_tree_done() { rm -rf -- "$1"; }
 fi
 unset _ht_dir
 
@@ -129,7 +131,7 @@ himmel_tmp_mkdir() {
     real="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
     himmel_tmp_ram "$real" && return 1
     dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
-    if command -v own_tree_swap >/dev/null 2>&1; then
+    if [ "${2:-}" = tree ] && command -v own_tree_swap >/dev/null 2>&1; then
         own_tree_swap "$dir" || return 1
     fi
     printf '%s\n' "$dir"

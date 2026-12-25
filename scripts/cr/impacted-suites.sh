@@ -518,6 +518,7 @@ fast_local_gate_mode=0
 fl_gate_source=""
 fl_gate_mismatch=0
 fl_gate_emitted=0
+fl_end=0
 fl_state_dir=""
 fl_lock_dir=""
 n_args=$#
@@ -716,11 +717,11 @@ if [ -n "$run_path" ]; then
     esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run tree)"; }; then
         echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
-    trap 'rm -rf "$run_tmp"' EXIT
+    trap 'own_tree_done "$run_tmp" $? "$run_log_root"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -849,9 +850,11 @@ if [ -r "$is_dir/../lib/own-tree.sh" ]; then
     # shellcheck disable=SC1091
     . "$is_dir/../lib/own-tree.sh"
     own_tree_swap "$work" || { echo "impacted-suites.sh: lost the work folder $work" >&2; exit 2; }
+else
+    own_tree_done() { rm -rf -- "$1"; }
 fi
 work=$(cd "$work" && pwd -P) || exit 2
-if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'rm -rf "$work"' EXIT; fi
+if [ "$fast_local_gate_mode" -eq 0 ]; then trap 'own_tree_done "$work" $? "${work%/*}"' EXIT; fi
 pats="$work/patterns"
 lits="$work/literals"
 found="$work/found"
@@ -2441,14 +2444,14 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    trap 'fl_head_lock_release; rm -rf "$work"' EXIT
+    trap 'fl_end=$?; fl_head_lock_release; own_tree_done "$work" "$fl_end" "${work%/*}"' EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
     rc=0
     fl_head_lock_acquire || rc=$?
     if [ "$rc" -ne 0 ]; then
-        trap 'rm -rf "$work"' EXIT
+        trap 'own_tree_done "$work" $? "${work%/*}"' EXIT
         trap - HUP INT TERM
         return "$rc"
     fi
@@ -2457,7 +2460,7 @@ fl_mutex_acquire() {
     suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fl_head_lock_release
-        trap 'rm -rf "$work"' EXIT
+        trap 'own_tree_done "$work" $? "${work%/*}"' EXIT
         trap - HUP INT TERM
     fi
     return "$rc"
@@ -2915,17 +2918,18 @@ fl_prune() {
 }
 
 fl_cleanup() {
+    local end_rc=${1:-$?}
     if [ "$fl_record_written" -eq 0 ]; then
         fl_status=invalid; fl_reason=setup-error
         fl_write_record || :
     fi
     if [ "${fl_interrupt_surviving:-0}" -eq 0 ]; then
         fl_remove_base
-        [ ! -d "$fl_run_tmp" ] || rm -rf -- "$fl_run_tmp"
+        [ ! -d "$fl_run_tmp" ] || own_tree_done "$fl_run_tmp" "$end_rc" "$fl_head_tmp" "$fl_real_home/himmel_tmp"
     fi
     fl_mutex_release
     fl_lock_telemetry
-    rm -rf -- "$work"
+    own_tree_done "$work" "$end_rc" "${work%/*}"
 }
 
 fl_process_running() {
@@ -3093,7 +3097,7 @@ fl_fast_local() {
         fl_record_written=1
         fl_lock_outcome=dirty
         rmdir "$fl_run_dir" || :
-        fl_cleanup
+        fl_cleanup 2
         trap - EXIT
         return 2
     fi
@@ -3110,7 +3114,7 @@ fl_fast_local() {
             rc=0
             fl_result_rc "$work/fl.cached" || rc=$?
             rmdir "$fl_run_dir" || :
-            fl_cleanup
+            fl_cleanup "$rc"
             trap - EXIT
             return "$rc"
         fi
@@ -3124,7 +3128,7 @@ fl_fast_local() {
         if git worktree list --porcelain | grep -Fx "worktree $fl_stale_base" >/dev/null; then
             git worktree remove --force "$fl_stale_base" 2>/dev/null || :
         fi
-        rm -rf -- "$fl_stale"
+        if ! command -v own_tree_is >/dev/null 2>&1 || ! own_tree_is "$fl_stale"; then rm -rf -- "$fl_stale"; fi
     done
     worktree_prune_under . "$fl_head_tmp"
     if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "$fl_head_tmp"; then
@@ -3177,7 +3181,7 @@ fl_fast_local() {
     fl_summary "$fl_rec"
     if [ "$rc" -eq 0 ]; then fl_result_rc "$fl_rec" || rc=$?; fi
     fl_lock_outcome=run; fl_lock_run_status="$fl_status"; fl_lock_run_reason="$fl_reason"
-    fl_cleanup
+    fl_cleanup "$rc"
     trap - EXIT
     return "$rc"
 }

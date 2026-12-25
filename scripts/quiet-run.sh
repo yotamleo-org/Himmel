@@ -210,10 +210,11 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
 fi
 
 QR_RUN_TMP=""
+qr_end=0
 # shellcheck source=lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$_csg_dir/lib/himmel-tmp.sh" ] && . "$_csg_dir/lib/himmel-tmp.sh" \
-    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run)"; }; then
+    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run tree)"; }; then
     echo "ERR quiet-run: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
     exit 2
 fi
@@ -222,7 +223,7 @@ case "${TMPDIR:-}" in
     *) QR_LOG_DIR="$QR_ROOT" ;;
 esac
 export TMPDIR="$QR_RUN_TMP" HIMMEL_TMP_ROOT="$QR_RUN_TMP"
-trap 'rm -rf "$QR_RUN_TMP"' EXIT
+trap 'own_tree_done "$QR_RUN_TMP" $? "$QR_ROOT"' EXIT
 
 if [ "$LABEL" = "suite" ]; then
     SEM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-semaphore.sh"
@@ -243,7 +244,7 @@ if [ "$LABEL" = "suite" ]; then
         suite_sem_acquire suite "$SEM_HINT" || SEM_RC=$?
     fi
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
-    trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
+    trap 'qr_end=$?; suite_sem_release; own_tree_done "$QR_RUN_TMP" "$qr_end" "$QR_ROOT"' EXIT
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     if [ -z "${HIMMEL_QUOTA_DIR:-}" ]; then
@@ -252,7 +253,7 @@ if [ "$LABEL" = "suite" ]; then
             exit 2
         }
         export HIMMEL_QUOTA_DIR="$QR_QUOTA_DIR"
-        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR" "$QR_RUN_TMP"' EXIT
+        trap 'qr_end=$?; suite_sem_release; rm -rf "$QR_QUOTA_DIR"; own_tree_done "$QR_RUN_TMP" "$qr_end" "$QR_ROOT"' EXIT
     fi
 fi
 
