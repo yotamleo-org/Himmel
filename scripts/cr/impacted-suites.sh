@@ -1992,7 +1992,7 @@ memo_open() {
     [ -n "$lid" ] || return 1
     ah=$(git hash-object --no-filters -- "$is_dir/anchor-handoff.sh" 2>/dev/null) || return 1  # swallow-ok: rc checked, a failed hash bypasses the memo
     [ -n "$ah" ] || return 1
-    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" | git hash-object --stdin) || return 1
+    key=$(printf 'mb=%s\nhead=%s\nlister=%s\nanchor=%s\npaths=-\nshell=%s\nnoreplace=%s\n' "$mb" "$head_sha" "$lid" "$ah" "$shell_only" "${GIT_NO_REPLACE_OBJECTS+1}" | git hash-object --stdin) || return 1
     gc=$(git rev-parse --git-common-dir 2>/dev/null) || return 1  # swallow-ok: rc checked, no git dir bypasses the memo
     case "$gc" in /*) ;; *) gc="$top/$gc" ;; esac
     memo_dir="$gc/impacted-memo"

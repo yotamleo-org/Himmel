@@ -6,7 +6,9 @@
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-out=$(bash scripts/cr/test-impacted-suites.sh 2>&1) || true
+rc=0
+out=$(bash scripts/cr/test-impacted-suites.sh 2>&1) || rc=$?
 grep -F 'FLW' <<< "$out" || fail "the suite printed no FLW row"
 grep -qF 'FLW4 a red suite read from the earlier record is named as a result' <<< "$out" || fail "FLW4 did not pass"
+[ "$rc" -eq 0 ] || fail "the suite ended with $rc"
 echo "EVIDENCE-CLAIM holds"
