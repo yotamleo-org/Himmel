@@ -68,8 +68,7 @@ doctor() { bash scripts/himmel-doctor.sh --only C149 --no-color --root "$tree" 2
 age() {
     local t
     t=$((HIMMEL_DOCTOR_NOW - $1 * 86400))
-    local c="$HIMMEL_STATE_DIR/history-archive/config"
-    { grep -v '^ok_ts=' "$c"; printf 'ok_ts=%s\n' "$t"; } > "$c.next" && mv -f "$c.next" "$c"
+    (cd "$HIMMEL_STATE_DIR" && cd history-archive && { grep -v '^ok_ts=' config; printf 'ok_ts=%s\n' "$t"; } > next && mv -f next config)
 }
 
 echo "-- doctor, last good copy 15 days ago (retention 30 by default, copy age 20)"
