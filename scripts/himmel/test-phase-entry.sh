@@ -295,7 +295,7 @@ for program in present absent; do
     check "program $program, today's chain cannot start: the command is refused" "$rc" "2"
     ends PreToolUse 'exit 0'
     check "program $program, today's chain ends with 0: unchanged" "$rc" "0"
-    ends PostToolUse 'exit 1'
+    FAKE=status ends PostToolUse 'exit 1'
     check "program $program, after a call the code is unchanged" "$rc" "1"
 done
 install_fake
