@@ -3,7 +3,7 @@
 # No model call: `claude` is a stub (RELAY_COST_CLAUDE) and bank-preflight a stub (RELAY_COST_PREFLIGHT).
 # Run: bash scripts/eval/relay-cost/test-relay-cost.sh
 set -u
-unset HIMMEL_BILLED_OK WORKER_SESSION_BURN_W_INPUT WORKER_SESSION_BURN_W_CACHE_READ WORKER_SESSION_BURN_W_CACHE_CREATE WORKER_SESSION_BURN_W_OUTPUT
+unset HIMMEL_BILLED_OK STUB_MODE WORKER_SESSION_BURN_W_INPUT WORKER_SESSION_BURN_W_CACHE_READ WORKER_SESSION_BURN_W_CACHE_CREATE WORKER_SESSION_BURN_W_OUTPUT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/relay_cost.py"
 RUN="$HERE/run.sh"
@@ -78,7 +78,8 @@ if os.environ.get("STUB_MODE") == "paraphrase":
 open(os.environ["STUB_LOG"], "a").write(sys.argv[sys.argv.index("--model") + 1] + "\n")
 if os.environ.get("STUB_MODE") == "noresult":
     print(json.dumps({"type": "system"})); sys.exit(0)
-print(json.dumps({"type": "result", "is_error": False, "total_cost_usd": 0.001, "result": "```json\n" + json.dumps(d) + "\n```",
+is_err = os.environ.get("STUB_MODE") == "error"
+print(json.dumps({"type": "result", "is_error": is_err, "total_cost_usd": 0.001, "result": "```json\n" + json.dumps(d) + "\n```",
                   "usage": {"input_tokens": 10, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200, "output_tokens": 20}}))
 EOF
 chmod +x "$CL"
@@ -158,8 +159,60 @@ mkdir -p "$WORK/rep3/sonnet"
 mkrow "$WORK/rep3/sonnet/go-1.result.json" go-1 1 400 200 0.02
 python3 -I -c 'import json,sys; json.dump({"id": "go-2", "pass": False, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": None}, open(sys.argv[1], "w"))' "$WORK/rep3/sonnet/go-2.result.json"
 rep3="$(python3 -I "$PY" report --runs "$WORK/rep3" --fixtures "$FX")"
-check "report: a mixed arm averages the priced rows and marks the figures" "1" "$(printf '%s\n' "$rep3" | grep -cF '| sonnet | 2 | 50% | 400* | 200* | 0.02000* | 100% | 100% |')"
+check "report: a mixed arm averages the priced rows and marks the figures" "1" "$(printf '%s\n' "$rep3" | grep -cF '| sonnet | 2 | 50% | 400* | 200* | 0.02000* | 100%* | 100%* |')"
 check "report: the footnote names how many rows had no cost" "1" "$(printf '%s\n' "$rep3" | grep -cF '1 of 2 sonnet rows had no cost')"
 check "report: with no Sonnet arm the percentages read n/a" "1" "$(python3 -I "$PY" report --runs "$WORK/rep2" --fixtures "$FX" | grep -cF '| script | 1 | 100% | 0 | 0 | 0.00000 | n/a | n/a |')"
+
+check "gen: three succession fixtures have three distinct message lengths" "3" "$(python3 -I -c 'import json,sys; d = json.load(open(sys.argv[1])); print(len({f["chars"] for f in d["fixtures"] if f["kind"] == "succession"}))' "$FX")"
+
+STUB_MODE=error bash "$RUN" --out "$WORK/o-err" --fixtures "$FX" --arms haiku --max-calls 1 >"$WORK/o-err.log" 2>&1
+check "run: an errored call with a matching reply is marked fail" "False 1" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["pass"])' "$WORK/o-err/haiku/succession-1.result.json") $(grep -c '^haiku FAIL' "$WORK/o-err.log")"
+
+cp "$FX" "$WORK/fx-edit.json"
+bash "$RUN" --out "$WORK/o-fp" --fixtures "$WORK/fx-edit.json" --arms path >/dev/null 2>&1
+python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["fixtures"][0]["expected"]+=" edited"; json.dump(d, open(sys.argv[1],"w"))' "$WORK/fx-edit.json"
+bash "$RUN" --out "$WORK/o-fp" --fixtures "$WORK/fx-edit.json" --arms path >"$WORK/o-fp.log" 2>&1; fp_rc=$?
+check "run: resume after changed fixture refuses with exit 2 and named reason" "2 1" "$fp_rc $(grep -ci 'fingerprint' "$WORK/o-fp.log")"
+
+(
+  cd "$WORK" || exit 1
+  : > "$WORK/sonnet"
+  : > "$STUB_LOG"
+  HIMMEL_BILLED_OK='' bash "$RUN" --out "$WORK/o-glob" --fixtures "$FX" --arms 'sonne?' >/dev/null 2>&1
+  printf '%s %s' "$?" "$(wc -l <"$STUB_LOG" | tr -d ' ')"
+) > "$WORK/glob.out"
+check "run: quoted glob in --arms is rejected with exit 2 and makes no call" "2 0" "$(cat "$WORK/glob.out")"
+check "run: space after comma in --arms is rejected before opt-in" "2 0" "$(: >"$STUB_LOG"; HIMMEL_BILLED_OK='' bash "$RUN" --out "$WORK/o-sp" --fixtures "$FX" --arms 'script, sonnet' >/dev/null 2>&1; printf '%s %s' "$?" "$(wc -l <"$STUB_LOG" | tr -d ' ')")"
+
+cat >"$WORK/bad-relay.sh" <<'EOF'
+#!/usr/bin/env bash
+bash "$RELAY_BATCH_BUS" delete target "$1" 2>/dev/null; rc1=$?
+bash "$RELAY_BATCH_BUS" send onlytwo 2>/dev/null; rc2=$?
+printf '%s %s\n' "$rc1" "$rc2" > "$WORK_BUS_RC"
+echo "SENDMESSAGE to=x :: y"
+EOF
+chmod +x "$WORK/bad-relay.sh"
+WORK_BUS_RC="$WORK/bus.rc" RELAY_COST_RELAY_BATCH="$WORK/bad-relay.sh" bash "$RUN" --out "$WORK/o-bus" --fixtures "$FX" --arms script >/dev/null 2>&1
+check "script arm: generated bus stub exits 1 on wrong verb or arg count" "1 1" "$(cat "$WORK/bus.rc" 2>/dev/null)"
+
+mkdir -p "$WORK/o-leg/sonnet"
+: > "$WORK/o-leg/sonnet/succession-1.stream.jsonl"
+: > "$WORK/o-leg/sonnet/succession-2.stream.jsonl"
+: > "$STUB_LOG"
+bash "$RUN" --out "$WORK/o-leg" --fixtures "$FX" --arms sonnet --max-calls 3 >/dev/null 2>&1; leg_rc=$?
+check "cap: legacy streams baseline plus new retry enforces cap without undercounting" "3 1" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
+
+mkdir -p "$WORK/o-ro/path"
+chmod 555 "$WORK/o-ro/path"
+bash "$RUN" --out "$WORK/o-ro" --fixtures "$FX" --arms path >/dev/null 2>&1; ro_rc=$?
+chmod 755 "$WORK/o-ro/path"
+check "run: write failure with arm directory present exits 2" "2" "$ro_rc"
+
+printf '%s\n' '{"type":"result","is_error":false,"total_cost_usd":0.005,"result":"ok"}' >"$WORK/no-usage.jsonl"
+check "price: result event with missing usage prices as null, not 0" "None None None" "$(python3 -I "$PY" price "$WORK/no-usage.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])')"
+
+mkdir -p "$WORK/tp--claude-worktrees-w1"
+printf '%s\n' '{"message":{"role":"assistant","id":"m1","usage":{"cache_read_input_tokens":5000}}}' '{"message":{"role":"assistant","id":"m2","usage":{"cache_read_input_tokens":9000}}}' >"$WORK/tp--claude-worktrees-w1/s1.jsonl"
+check "turn-price: computes median cache_read on scratch dir" "2 9000 900.0" "$(python3 -I "$PY" turn-price --dir "$WORK/tp" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["turns"], r["median_cache_read"], r["median_turn_cost_eq"])')"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

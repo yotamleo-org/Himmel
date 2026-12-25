@@ -513,6 +513,8 @@ eq "failed_route_counted: the failed qmd call is one failure on each routed row,
 eq "the route record counts the arm in the ledger row" "6 6 3 6" "$(python3 -I -c 'import json,sys
 m = json.loads(open(sys.argv[1]).readline())["metrics"]
 print(m["hybrid-rerank.qmd_calls"], m["fused-cached.qmd_calls"], m["hybrid-rerank.route_failed"], m["fused-cached.graph_calls"])' "$W/ledger-route.jsonl")"
+rtt() { awk -F'\t' -v a="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{print $h[c]}' "$W/out-route/table.tsv"; }
+eq "table carries per-arm route_failed: 0 for clean vanilla, 3 for each failing routed arm" "0 3 3 3" "$(rtt vanilla route_failed) $(rtt bm25-rerank route_failed) $(rtt hybrid-rerank route_failed) $(rtt fused-cached route_failed)"
 eq "an arm whose every session called the route is tested" "1.0 0 None" "$(python3 -I -c 'import json,sys
 m = json.loads(open(sys.argv[1]).readline())["metrics"]
 print(m["hybrid-rerank.route_use"], m["hybrid-rerank.not_tested"], m.get("vanilla.route_use"))' "$W/ledger-route.jsonl")"

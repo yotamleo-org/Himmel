@@ -86,9 +86,18 @@ for (const scheme of ["light", "dark"] as const) {
     h = await boot();
     seedRun(h);
     const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 900 } });
+    if (scheme === "light") await ctx.addInitScript(() => { localStorage.setItem("himmel-theme", "light"); });
     const page = await ctx.newPage();
     const bad: string[] = [];
     await page.goto(`${h.url}&page=${PAGES[0]}`);
+    await show(page, PAGES[0]);
+    if (scheme === "light") {
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "")).toBe("light");
+      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(243, 246, 248)");
+    } else {
+      expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "")).toBe("");
+      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(10, 13, 18)");
+    }
     for (const id of PAGES) {
       await show(page, id);
       if (process.env.E2E_BREAK === "colour") await plant(page);
