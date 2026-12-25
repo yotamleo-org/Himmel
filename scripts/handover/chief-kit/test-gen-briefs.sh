@@ -430,7 +430,12 @@ else
 fi
 mkdir -p "$WORK/b3s" "$WORK/b3s-elsewhere"; ln -s "$WORK/b3s-elsewhere" "$WORK/b3s/launch"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3s" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/ln.err"; rc=$?
-[ "$rc" = 1 ] && grep -q 'is a symlink' "$WORK/ln.err" && [ -z "$(ls "$WORK/b3s-elsewhere")" ] && ! ls "$WORK/b3s"/*.md >/dev/null 2>&1 && pass "a symlinked launch folder is refused and nothing is written through it" || fail "symlinked launch folder rc=$rc: $(cat "$WORK/ln.err")"
+[ "$rc" = 1 ] && grep -q 'is a symlink' "$WORK/ln.err" && left="$(ls "$WORK/b3s-elsewhere")" && [ -z "$left" ] && ! ls "$WORK/b3s"/*.md >/dev/null 2>&1 && pass "a symlinked launch folder is refused and nothing is written through it" || fail "symlinked launch folder rc=$rc: $(cat "$WORK/ln.err")"
+mkdir -p "$WORK/b3r" "$WORK/b3r-elsewhere"; echo keep > "$WORK/b3r-elsewhere/launch-N901.sh"
+printf '#!/usr/bin/env bash\nrmdir "%s" && ln -s "%s" "%s"\n' "$WORK/b3r/launch" "$WORK/b3r-elsewhere" "$WORK/b3r/launch" > "$WORK/wt-swap.sh"; chmod +x "$WORK/wt-swap.sh"
+GEN_BRIEFS_WORKTREE_CMD="$WORK/wt-swap.sh" python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b3r" --repo "$REPO" --handover-root "$WORK/h" >/dev/null 2>"$WORK/swap.err"; rc=$?
+kept="$(cat "$WORK/b3r-elsewhere/launch-N901.sh")"
+[ "$rc" = 1 ] && [ -L "$WORK/b3r/launch" ] && [ "$kept" = keep ] && grep -q 'cannot be written' "$WORK/swap.err" && pass "a launch folder swapped for a link after the check is not written through" || fail "swapped launch folder rc=$rc kept=$kept: $(cat "$WORK/swap.err")"
 
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); d=dict(l[0]); d["label"]="N999"; d["keys"]=["'"$KP"'-9999"]; l.append(d); json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/dupbr.json"
 python3 "$SUT" "$WORK/dupbr.json" --base 4ccb59d --chief BZ --bucket "$WORK/b4" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/dupbr.err"; rc=$?
