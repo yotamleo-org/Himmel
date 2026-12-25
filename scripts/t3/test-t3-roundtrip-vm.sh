@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Promise: the round-trip harness reports ok, mismatch, no-run and sender failure, settles its thread, and calls T3 only when told to.
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+RT="$HERE/t3-roundtrip-vm.sh"
+T="$(mktemp -d -t t3rt-test.XXXXXX)" || exit 1
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
+
+cat > "$T/t3" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/calls"
+case "$1 $2" in
+  "thread start") echo "thr-1" ;;
+  "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
+  "thread show")
+      if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"; else cat "$STUB_DIR/show-before.json"; fi ;;
+esac
+STUB
+chmod +x "$T/t3"
+printf 'hello wake\n' > "$T/msg"
+SHA="$(printf %s "hello wake" | sha256sum | cut -d' ' -f1)"
+export STUB_DIR="$T" T3_SEND_BIN="$T/t3" T3_RT_WAIT=0
+echo '{"thread":{"latestRunId":"run-1"},"messages":[{"role":"user","text":"probe"}]}' > "$T/show-before.json"
+
+run_case() {
+    local name="$1" after="$2" wantrc="$3" wantout="$4" out rc
+    rm -f "$T/sent"
+    echo "$after" > "$T/show-after.json"
+    : > "$T/calls"
+    out="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+    [ "$rc" = "$wantrc" ] && [ "${out#"$wantout"}" != "$out" ] && grep -qx 'thread settle thr-1' "$T/calls" && { ok "$name"; return; }
+    bad "$name (rc=$rc out=$out calls=$(tr '\n' ';' < "$T/calls"))"
+}
+
+run_case "ok: the newest user message matches and a run started" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"probe"},{"role":"assistant","text":"x"},{"role":"user","text":"hello wake"}]}' \
+    0 "ROUNDTRIP ok sha=$SHA"
+run_case "mismatch: a different newest user message fails" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"other text"}]}' \
+    1 "ROUNDTRIP fail newest user message differs"
+run_case "no run: a matching message with no new run fails" \
+    '{"thread":{"latestRunId":"run-1"},"messages":[{"role":"user","text":"hello wake"}]}' \
+    1 "ROUNDTRIP fail no run started"
+
+: > "$T/calls"
+out="$(bash "$RT" --send-real "exit 7" "$T/msg" 2>/dev/null)"; rc=$?
+if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail sender exited 7" ] && grep -qx 'thread settle thr-1' "$T/calls"; then ok "a failing sender fails the round trip"; else bad "failing sender (rc=$rc out=$out)"; fi
+
+touch "$T/no-settle"
+rm -f "$T/sent"
+echo '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake"}]}' > "$T/show-after.json"
+err="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>&1 >/dev/null)"; rc=$?
+if [ "$rc" = 0 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported"; else bad "failed settle (rc=$rc err=$err)"; fi
+rm -f "$T/no-settle"
+
+: > "$T/calls"
+bash "$RT" "true" "$T/msg" >/dev/null 2>&1; rc=$?
+if [ "$rc" = 2 ] && [ ! -s "$T/calls" ]; then ok "without --send-real no T3 command runs"; else bad "no switch (rc=$rc calls=$(cat "$T/calls"))"; fi
+
+bash "$RT" --send-real "true" 2>/dev/null; rc=$?
+if [ "$rc" = 2 ]; then ok "a missing message file is a usage error"; else bad "usage rc=$rc"; fi
+
+echo "t3-roundtrip-vm: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
