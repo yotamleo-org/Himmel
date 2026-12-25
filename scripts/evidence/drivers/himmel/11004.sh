@@ -29,19 +29,22 @@ step "ask" row open "$ask"
 first="$out"
 [ "$rc" = 0 ] || fail "there is no row to hold a question"
 step "ask again" row open "$ask"
-case "$out" in *'"existing":true'*) ;; *) fail "the same question asked twice made a second row" ;; esac
 id="${first#*\"id\":\"}"; id="${id%%\"*}"
+[ "$out" = "{\"id\":\"$id\",\"existing\":true}" ] || fail "the same question asked twice made a second row"
 step "claim" row claim "{\"id\":\"$id\",\"actor\":\"first-thread\",\"role\":\"worker\"}"
+[ "$rc" = 0 ] || fail "the first claim was refused"
 step "second claim" row claim "{\"id\":\"$id\",\"actor\":\"second-thread\",\"role\":\"worker\"}"
 [ "$rc" = 4 ] || fail "a second claim was not refused"
+case "$out" in *"held by first-thread"*) ;; *) fail "the refusal does not name the holder" ;; esac
 step "answer" row answer "{\"id\":\"$id\",\"actor\":\"first-thread\",\"role\":\"worker\",\"data\":{\"answer\":\"keep it\"}}"
 [ "$rc" = 0 ] || fail "the answer was not stored"
 token="ghp_$(printf 'a1B2c3D4e5F6%.0s' 1 2 3)"
 step "secret" row open "{\"type\":\"question\",\"actor\":\"asker-thread\",\"role\":\"worker\",\"level\":1,\"data\":{\"text\":\"token $token\"}}"
-[ "$rc" != 0 ] || fail "a secret was accepted"
+[ "$rc" = 1 ] || fail "a secret was accepted"
+case "$out" in *"looks like it holds a secret"*) ;; *) fail "the token was not refused as a secret" ;; esac
 rows="$(state row list '{"type":"question"}' 2>&1)"
 printf '%s' "$rows" | node -e 'for (const r of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log("  row", r.id, r.state, "asker", r.body.asker, "answer", JSON.stringify(r.body.answer), "by", r.body.answered_by)'|| fail "the rows could not be listed"
 case "$rows" in *"$token"*) fail "the refused secret is in a row" ;; esac
-case "$rows" in *'"answered_by":"first-thread"'*) ;; *) fail "the answer does not name who gave it" ;; esac
+case "$rows" in *'"answer":"keep it","answered_by":"first-thread"'*) ;; *) fail "the row does not keep the answer and who gave it" ;; esac
 echo "EVIDENCE-CLAIM holds"
 exit 0
