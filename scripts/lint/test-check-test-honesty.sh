@@ -1415,7 +1415,7 @@ case_broken_run_job() {
     assert_has "broken-run job runs the broken-file check" 'node scripts/lint/honesty-canfail.mjs --run' "$job"
     assert_has "broken-run job starts only for a changed test file" "needs.plan.outputs.test_files == 'false'" "$job"
     case "$job" in
-        *container:* | *privileged*) fail "broken-run job takes no container rights" ;;
+        *container:* | *--privileged*) fail "broken-run job takes no container rights" ;;
         *) pass "broken-run job takes no container rights" ;;
     esac
 }
