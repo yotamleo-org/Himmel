@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
-# mutate: scripts/himmel-update.sh::_update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
+# mutate: scripts/himmel-update.sh::uninstall of $name@himmel failed; it stays installed
 # not-shown: live CLI behavior, test-VM provisioning and macOS
 set -uo pipefail
 
@@ -12,6 +12,7 @@ unset CLAUDE_USER_SETTINGS
 repo="$w/repo"
 mkdir -p "$HOME" "$repo/scripts/codex" "$repo/marketplace/.claude-plugin" "$repo/marketplace/plugins/sample/.claude-plugin" || exit 2
 cp scripts/himmel-update.sh "$repo/scripts/" || exit 2
+mkdir -p "$repo/scripts/setup" && cp scripts/setup/dedupe-plugin-installs.sh "$repo/scripts/setup/" || exit 2
 ln -s "$PWD/scripts/lib" "$PWD/scripts/guardrails" "$repo/scripts/" || exit 2
 cp scripts/codex/{install-himmel-codex.sh,himmel-plugin-set.conf} "$repo/scripts/codex/" || exit 2
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"sample","source":"./plugins/sample"}]}' > "$repo/marketplace/.claude-plugin/marketplace.json" || exit 2

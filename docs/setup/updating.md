@@ -471,6 +471,34 @@ sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
 
+### Which plugins an update calls
+
+`claude plugin update` starts the Claude CLI once per call, so the update step
+calls it only for a plugin that is behind or due:
+
+- A plugin whose installed version (or sha, or a recorded `ref` pin) equals what
+  its marketplace manifest offers is current and is never called. A plugin
+  installed ahead of the offered version is current too. A matching `ref` pin
+  is checked again after the retry wait below, since a `ref` can move.
+- A plugin the manifest cannot answer for (no version, project-scope only, an
+  unreadable clone) is an external item. Each external item, and each manual-tier
+  marketplace, has one row in `~/.himmel/state/external-refresh.tsv` and is
+  retried at most once per `HIMMEL_UPDATE_EXTERNAL_TTL_HOURS` (default 24, `0`
+  means every run). `--refresh-external` retries every item now, and
+  `--only marketplaces` always does for marketplaces. A failure marks only that
+  item, and each run prints `<item>: last attempt failed <h>h ago`.
+- After a call the registry is read again. A plugin counts as updated only when
+  the registry shows the offered value; a recorded install directory must also
+  exist. One installed at
+  user scope that did not move gets one `uninstall --keep-data` plus `install`
+  (a failed install is tried twice). If that moves it, it counts as updated; if
+  both installs fail it counts as failed; otherwise it is reported `still behind`.
+  A plugin that failed or is still behind is retried only after the TTL. The step ends with one line:
+  `<c> current, <u> updated, <b> still behind, <f> failed, <d> deferred (TTL)`.
+- The update chain also prunes `@himmel` registry entries for deleted paths and for
+  linked worktrees of a plugin that keeps a user-scope install, and keeps the newest
+  10 `installed_plugins.json.bak-*` backups.
+
 ### Output, colour and the install log
 
 `himmel-update.sh` takes three options, in any position. `himmelctl update`
@@ -840,8 +868,10 @@ unconditional rather than drift-driven:
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs; prints the `nvm`/`fnm` fix instead) and
-  self-upgrades npm/bun in place via their own built-in updaters. If `bun` is
+  current node the instant this runs; prints the `nvm`/`fnm` fix instead). It
+  never self-upgrades npm or bun: npm moves with node, and bun is compared with
+  `.bun-version`. A bun older than the pin gets an install command; a newer bun
+  is reported as such and left alone. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.

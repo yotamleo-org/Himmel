@@ -124,6 +124,8 @@ make_repo_behind 0
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0

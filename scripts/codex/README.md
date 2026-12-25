@@ -62,6 +62,16 @@ machine that already has the plugin enabled, set `enabled = false` under
 Codex. Himmel updates preserve that setting. The standalone Telegram bridge
 uses its own service.
 
+## Retired entries (`scripts/machine-setup/clear-retired-harness-entries.sh`)
+
+`himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file first.
+- Codex `config.toml`: hook records and project trust under a retired script folder of a himmel checkout.
+- Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path.
+- Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
+  links into `.agents/skills/`, and a `.gemini/settings.json` holding only Windows graphify hooks.
+- Approval rules (`rules/default.rules`), backup copies and your other entries are never touched; what stays
+  and still names a retired tool is listed as kept.
+
 ## Usage
 
 ```sh

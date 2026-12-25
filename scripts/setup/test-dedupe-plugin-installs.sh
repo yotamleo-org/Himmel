@@ -362,9 +362,12 @@ jq -n --arg w1 "$T/wts/wt-1" --arg w2 "$T/wts/wt-2" --arg lone "$T/wts/lone" --a
   "d@himmel":[{scope:"local",projectPath:$prim,installPath:"x"},{scope:"project",projectPath:$w1,installPath:"x"}]}}' > "$T/ipw.json"
 sumw="$(cksum < "$T/ipw.json")"
 gitfile_sum="$(cksum < "$T/wts/wt-1/.git")"
-out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees 2>&1)"; rc=$?
+out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-worktrees --list-file "$T/wk.list" 2>&1)"; rc=$?
 NAME="--prune-worktrees dry run counts a user-covered worktree entry and a gone path, leaves the file alone"
 if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"prunable 5 of 16"* && "$out" != *"c@himmel"* && "$out" != *"d@himmel"* && "$out" == *"redundant-worktree"* ]] && [ "$(cksum < "$T/ipw.json")" = "$sumw" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+NAME="--prune-worktrees --list-file marks each line gone or linked-worktree in its fourth field"
+if [ "$(cut -f4 "$T/wk.list" | sort -u | tr '\n' ' ')" = "gone linked-worktree " ]; then _pass "$NAME"; else _fail "$NAME" "list=[$(cat "$T/wk.list")]"; fi
+
 
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipw.json" bash "$DEDUPE" --prune-gone 2>&1)"
 NAME="plain --prune-gone still counts only the gone path, not the live worktree entries"
@@ -401,6 +404,47 @@ if [ "$rc" -eq 1 ] && [[ "$out" == *"FAIL  local"* && "$out" == *"failed 2, stal
 
 NAME="an unknown argument is refused"
 if ! bash "$DEDUPE" --nope >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=0"; fi
+
+cat > "$T/ipo.json" <<EOF
+{"version":2,"plugins":{
+ "keep@himmel":[{"scope":"user","installPath":"x"},{"scope":"project","projectPath":"$T/gone/o1","installPath":"x"}],
+ "lone@himmel":[{"scope":"project","projectPath":"$T/gone/o2","installPath":"x"}],
+ "empty@himmel":[],
+ "other@elsewhere":[{"scope":"project","projectPath":"$T/gone/o3","installPath":"x"}],
+ "none@elsewhere":[]}}
+EOF
+NAME="--marketplace himmel limits the prune to @himmel keys (dry run counts only them)"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipo.json" bash "$DEDUPE" --prune-gone --marketplace himmel --list-file "$T/o.list" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(wc -l < "$T/o.list" | tr -d ' ')" = 2 ] && ! grep -q 'other@elsewhere' "$T/o.list" && [[ "$out" == *"2 gone-path"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] list=[$(cat "$T/o.list" 2>&1)]"; fi
+
+NAME="--list-file lines carry the kind as a fourth field (gone)"
+if [ "$(cut -f4 "$T/o.list" | sort -u)" = "gone" ]; then _pass "$NAME"; else _fail "$NAME" "list=[$(cat "$T/o.list")]"; fi
+
+NAME="--marketplace without a prune mode is refused"
+bash "$DEDUPE" --marketplace himmel >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc"; fi
+
+NAME="--marketplace himmel --apply leaves other@elsewhere, drops a key it emptied and keeps an already-empty key"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ipo.json" bash "$DEDUPE" --prune-gone --marketplace himmel --apply 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] \
+   && [ "$(jq -c '.plugins["other@elsewhere"] | length' "$T/ipo.json")" = 1 ] \
+   && [ "$(jq -c '.plugins | has("lone@himmel")' "$T/ipo.json")" = false ] \
+   && [ "$(jq -c '.plugins["empty@himmel"]' "$T/ipo.json")" = "[]" ] \
+   && [ "$(jq -c '.plugins["none@elsewhere"]' "$T/ipo.json")" = "[]" ] \
+   && [ "$(jq -c '.plugins["keep@himmel"] | length' "$T/ipo.json")" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ipo.json")]"; fi
+
+NAME="an apply keeps the newest 10 helper-format backups and deletes the older ones"
+mkdir -p "$T/bk"
+for i in $(seq 1 12); do
+    f="$(printf '%s/bk/ip.json.bak-20260101-0000%02d-%d' "$T" "$i" "$i")"
+    printf 'old %s\n' "$i" > "$f"
+done
+printf 'keepme\n' > "$T/bk/ip.json.bak-notmine"
+printf '%s\n' "{\"version\":2,\"plugins\":{\"z@himmel\":[{\"scope\":\"user\",\"installPath\":\"x\"},{\"scope\":\"project\",\"projectPath\":\"$T/gone/q1\",\"installPath\":\"x\"}]}}" > "$T/bk/ip.json"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/bk/ip.json" bash "$DEDUPE" --prune-gone --marketplace himmel --apply 2>&1)"; rc=$?
+nbak="$(find "$T/bk" -name 'ip.json.bak-[0-9]*-[0-9]*-*' | wc -l | tr -d ' ')"
+if [ "$rc" -eq 0 ] && [ "$nbak" = 10 ] && [ ! -e "$T/bk/ip.json.bak-20260101-000001-1" ] && [ ! -e "$T/bk/ip.json.bak-20260101-000003-3" ] \
+   && [ -e "$T/bk/ip.json.bak-20260101-000012-12" ] && [ -e "$T/bk/ip.json.bak-notmine" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc nbak=$nbak out=[$out] ls=[$(ls "$T/bk")]"; fi
 
 echo ""
 printf 'Results: %d passed, %d failed\n' "$PASS" "$FAIL"

@@ -348,7 +348,10 @@ rm -f "$STUBS/pacman"
 
 echo "bun: report only — a version off the .bun-version pin is never self-upgraded"
 reset_state
+printf '#!/bin/sh\nexit 0\n' > "$STUBS/apt-get"
+chmod +x "$STUBS/apt-get"
 run_only toolchain
+rm -f "$STUBS/apt-get"
 if has 'bun 1\.2\.3 differs from the \.bun-version pin \(1\.4\.4\) — NOT self-upgrading' \
     && has 'fix: bash scripts/machine-setup/ubuntu\.sh' && has '^    bun +skipped' \
     && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
