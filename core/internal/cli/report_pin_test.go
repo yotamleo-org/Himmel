@@ -125,7 +125,9 @@ func TestReportPinFile(t *testing.T) {
 		"a quoted digest":     strings.Replace(whole, "WRAPPER="+digest(t, p.wrapper), `WRAPPER="`+digest(t, p.wrapper)+`"`, 1),
 		"an export":           strings.Replace(whole, "PHASE_PIN_ENTRY", "export PHASE_PIN_ENTRY", 1),
 		"63 digits":           strings.Replace(whole, digest(t, p.index), digest(t, p.index)[1:], 1),
-		"a name in capitals":  strings.Replace(whole, "'chain ", "'Chain ", 1),
+		"two dots in a name":  strings.Replace(whole, "'chain ", "'a.b.chain ", 1),
+		"a dot first":         strings.Replace(whole, "'chain ", "'.chain ", 1),
+		"a dot last":          strings.Replace(whole, "'chain ", "'chain. ", 1),
 		"the old form": fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_INDEX=%s\nPHASE_PIN_CHECKS=%s\nPHASE_PIN_WRAPPER=%s\n", 0,
 			digest(t, p.index), digest(t, p.list), digest(t, p.wrapper)),
 		"another order":        strings.SplitAfter(whole, "\n")[1] + strings.SplitAfter(whole, "\n")[0] + strings.SplitAfter(whole, "\n")[2],
@@ -140,6 +142,10 @@ func TestReportPinFile(t *testing.T) {
 		p.record()
 		p.undecided("a recorded pin file with "+label, "another form")
 	}
+
+	p.write(p.pin, strings.Replace(whole, "'chain ", "'Chain ", 1))
+	p.record()
+	p.undecided("a name in capitals", "no line for the index chain.json")
 
 	p.write(p.pin, whole)
 	p.record()
@@ -210,6 +216,77 @@ func TestReportPinFileWithMoreEntries(t *testing.T) {
 	pin(head + a)
 	p.want("an entry with its line", p.run("PreToolUse", second), 0, "ran two.sh", "allow")
 	p.undecided("another entry without a line", "no line for the index")
+}
+
+// The names of the chain and the single entries, in the order in which the pin
+// file's writer puts them.
+var pinnedNames = strings.Fields(`
+	PermissionRequest.afk-prompt-to-request PermissionRequest.permission-allow-gate-shapes
+	PreToolUse.auto-arm-on-cap PreToolUse.block-backend-tier PreToolUse.block-subagent-park
+	PreToolUse.block-t3code-unwatch-open-pr PreToolUse.block-worker-askuserquestion PreToolUse.guard-agent-model
+	PreToolUse.guard-t3-route PreToolUse.guard-t3-thread-tools PreToolUse.guard-worker-context-handoff
+	PreToolUse.guard-worker-milestone-message PreToolUse.guard-worker-wakeup PreToolUse.mcp-policy
+	PreToolUse.orchestrator-inline-guard PreToolUse.record-subagent-state PreToolUse.redirect-webfetch-walled-hosts
+	shell-chain`)
+
+func TestReportPinFileNamesEventAndCheck(t *testing.T) {
+	p := newPinned(t, map[string]string{"one": "exit 0\n", "two": "exit 0\n"}, []string{"one", "two"})
+	path := func(name string) string { return filepath.Join(filepath.Dir(p.index), name+".json") }
+	entry := func(name string) string {
+		t.Helper()
+		body, list := pinnedIndex([]string{"one"}), "one.sh\n"
+		if name == "shell-chain" {
+			body, list = pinnedIndex([]string{"one", "two"}), "one.sh\ntwo.sh\n"
+		}
+		if strings.HasPrefix(name, "PermissionRequest.") {
+			body = strings.Replace(body, "PreToolUse", "PermissionRequest", 1)
+		}
+		p.write(path(name), body)
+		p.write(strings.TrimSuffix(path(name), ".json")+".checks", list)
+		return pinLine(t, path(name))
+	}
+	pin := func(names ...string) {
+		t.Helper()
+		body := pinHead(t, p.wrapper)
+		for _, name := range names {
+			body += entry(name)
+		}
+		p.write(p.pin, body)
+		p.vouch(pinPath)
+	}
+	runs := func(label, event, name string, ran ...string) {
+		t.Helper()
+		p.want(label+": "+name, p.run(event, path(name)), 0, append(ran, "allow")...)
+	}
+	fails := func(label, event, name, cause string) {
+		t.Helper()
+		a := p.run(event, path(name))
+		p.want(label+": "+name, a, 44)
+		if !strings.Contains(a.err, cause) {
+			t.Errorf("%s: %q does not name %q", label, a.err, cause)
+		}
+	}
+	pin(pinnedNames...)
+	runs("all", "PreToolUse", "shell-chain", "ran one.sh", "ran two.sh")
+	runs("all", "PreToolUse", "PreToolUse.block-subagent-park", "ran one.sh")
+	runs("all", "PermissionRequest", "PermissionRequest.afk-prompt-to-request", "ran one.sh")
+	entry("PreToolUse.nobody")
+	fails("all", "PreToolUse", "PreToolUse.nobody", "no line for the index PreToolUse.nobody.json")
+
+	pin("PermissionRequest.same", "PreToolUse.same")
+	runs("one name on two events", "PermissionRequest", "PermissionRequest.same", "ran one.sh")
+	runs("one name on two events", "PreToolUse", "PreToolUse.same", "ran one.sh")
+
+	for label, names := range map[string][]string{
+		"the chain first":         {"shell-chain", "PreToolUse.x"},
+		"a name twice":            {"PreToolUse.x", "PreToolUse.x", "shell-chain"},
+		"capitals, folded order":  {"PreToolUse.x", "PreToolUse.X", "shell-chain"},
+		"capitals, folded, plain": {"PreToolUse.x", "shell-chain", "Shell-chain"},
+	} {
+		pin(names...)
+		fails(label, "PreToolUse", "shell-chain", "another form")
+		fails(label, "PreToolUse", "PreToolUse.x", "another form")
+	}
 }
 
 func TestReportNoPinIsAFault(t *testing.T) {

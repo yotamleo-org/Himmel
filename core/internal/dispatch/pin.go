@@ -22,7 +22,7 @@ const (
 var (
 	pinProgram = regexp.MustCompile(`\APHASE_PIN_PROGRAM=[0-9a-f]{64}\z`)
 	pinWrapper = regexp.MustCompile(`\APHASE_PIN_WRAPPER=([0-9a-f]{64})\z`)
-	pinEntry   = regexp.MustCompile(`\APHASE_PIN_ENTRY='([a-z0-9-]+) ([0-9a-f]{64}) ([0-9a-f]{64})'\z`)
+	pinEntry   = regexp.MustCompile(`\APHASE_PIN_ENTRY='([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)?) ([0-9a-f]{64}) ([0-9a-f]{64})'\z`)
 )
 
 type pinnedEntry struct{ index, checks string }
