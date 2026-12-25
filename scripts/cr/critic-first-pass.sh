@@ -740,7 +740,7 @@ $fence_close
 <output_format>
 $structure
 </output_format>
-Report every finding you can anchor to a citation, minor ones as Suggestions. A review with zero findings is a correct and complete answer, so write (0 found) rather than inventing one. If the evidence for a finding is weak, report it as a Suggestion that names what is unconfirmed. Do not explain your reasoning. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences." ;;
+Report every finding you can anchor to a citation, minor ones as Suggestions. A review with zero findings is a correct and complete answer, so write (0 found) rather than inventing one. If the evidence for a finding is weak, report it as a Suggestion that names what is unconfirmed, unless the rules above keep its severity (security, data loss, a removed or weakened guard). Do not explain your reasoning. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences." ;;
     grok)
         if [ "$artifact_mode" -eq 1 ]; then
             grok_read="the content in $fence_open$fence_close"
