@@ -11,7 +11,7 @@ suite=scripts/handover/chief-kit/test-line-board.sh
 [ -f "$suite" ] || fail "no command shows what the open PRs wait for"
 out="$(bash "$suite" --claim 2>&1)"
 rc=$?
-grep -E '^(ok|FAIL) - (#101|#104|#105|#108|#111|#115|#122|#126|#127|#130|#131|no run|old database|the missing read)' <<< "$out"
+grep -E '^(ok|FAIL) - (#101|#104|#105|#108|#111|#115|#122|#126|#127|#130|#131|exit code|GO at|no run|old database|the missing read)' <<< "$out"
 tail -n 1 <<< "$out"
 [ "$rc" -eq 0 ] || fail "a row of the board says something else than its sources"
 grep -qxF 'test-line-board: all passed' <<< "$out" || { echo "setup: the suite did not run"; exit 2; }
