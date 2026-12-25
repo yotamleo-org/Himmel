@@ -29,12 +29,14 @@ echo '$ go.sh --no-deliver --doc <chief doc> --contract yes 77 <head>'
 rc=0
 out="$(HANDOVER_DIR="$R" bash "$SCRIPT" --no-deliver --doc "$R/chief.md" --contract yes 77 "$SHA" 2>&1)" || rc=$?
 note="$(printf '%s\n' "$out" | grep '^go: brief')"
-printf '%s\n' "${note:-(go.sh printed no brief note)}"
+shown="${note//"$R"/<root>}"
+shown="${shown//"$SHA"/<head>}"
+printf '%s\n' "${shown:-(go.sh printed no brief note)}"
 line="$(grep '^brief=' "$R/.locks/go/77.$SHA" 2>/dev/null)"
 echo "exit $rc, GO file line: ${line:-none}"
 bad=""
 [ "$rc" = 0 ] || bad="$bad exit=$rc"
-case "$note" in *"$R/worker.md"*) ;; *) bad="$bad note-does-not-name-the-brief" ;; esac
+case "$note" in *"$R/worker.md says Completes ticket: no"*) ;; *) bad="$bad note-does-not-name-the-brief" ;; esac
 [ "$line" = brief=says-no ] || bad="$bad file=${line:-none}"
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
