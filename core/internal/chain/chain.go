@@ -162,6 +162,10 @@ func Run(ctx context.Context, bash, script string, input []byte, env []string, b
 		killErr = killGroup(cmd.Process.Pid)
 	}
 	if killed != "" {
+		if r, no := completeNo(cmd.ProcessState, filepath.Base(script), stdout, stderr); no && !over {
+			r.Elapsed = elapsed
+			return r
+		}
 		return Result{Kind: Timeout, Reason: killed + killErr, Stdout: stdout, Stderr: stderr, Elapsed: elapsed}
 	}
 	r := Result{Stdout: stdout, Stderr: stderr, Elapsed: elapsed, Status: -1}
