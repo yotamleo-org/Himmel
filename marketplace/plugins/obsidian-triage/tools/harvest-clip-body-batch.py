@@ -73,7 +73,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
-from render_data import strip_render_data  # noqa: E402
+from render_data import code_spans, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -2299,8 +2299,11 @@ def fetched_span(body: str) -> tuple[int, int, bool] | None:
     head = _FETCHED_SECTION_RE.search(body)
     if head is None:
         return None
-    ends = [m.start() for m in re.finditer(r"(?m)^## Source\b", body) if m.start() >= head.end()]
-    return head.end(), ends[0] if ends else len(body), len(ends) == 1
+    rest = body[head.end():]
+    code = code_spans(rest)
+    ends = [head.end() + m.start() for m in re.finditer(r"(?m)^## Source[ \t]*$", rest)
+            if not any(a <= m.start() < b for a, b in code)]
+    return head.end(), ends[0] if len(ends) == 1 else len(body), len(ends) == 1
 
 
 def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:

@@ -175,41 +175,36 @@ def _tag_block(text, pos):
                              and _AFTER_TAG.match(text, close.end()))
 
 
-def _code_spans(text):
-    spans, fence, start, pos = [], None, 0, 0
+def code_spans(text):
+    """The (start, end) of every fenced block and <pre> element, in order. Whichever
+    opens first holds the other: a fence line in a <pre> and a <pre> in a fence are text."""
+    spans, fence, pre, start, pos = [], None, False, 0, 0
     for line in text.split("\n"):
         after = min(pos + len(line) + 1, len(text))
-        m = _FENCE.match(line)
-        if m and fence is None and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+        m = None if pre else _FENCE.match(line)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                spans.append((start, after))
+                fence = None
+        elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
             fence, start = m.group(1), pos
-        elif m and fence and m.group(1).startswith(fence) and not m.group(2).strip():
-            spans.append((start, after))
-            fence = None
-        pos = after
-    if fence:
-        spans.append((start, len(text)))
-    fence_starts = [a for a, _ in spans]
-    pre, at = [], 0
-    while opened := _PRE_OPEN.search(text, at):
-        i = bisect.bisect_right(fence_starts, opened.start())
-        if i and spans[i - 1][1] > opened.start():
-            at = spans[i - 1][1]
-            continue
-        closed = _PRE_CLOSE.search(text, opened.end())
-        at = closed.end() if closed else len(text)
-        pre.append((opened.start(), at))
-    merged = []
-    for a, b in sorted(spans + pre):
-        if merged and a < merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
         else:
-            merged.append((a, b))
-    return merged
+            at = 0
+            while tag := (_PRE_CLOSE if pre else _PRE_OPEN).search(line, at):
+                if pre:
+                    spans.append((start, pos + tag.end()))
+                else:
+                    start = pos + tag.start()
+                pre, at = not pre, tag.end()
+        pos = after
+    if fence or pre:
+        spans.append((start, len(text)))
+    return spans
 
 
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
-    spans = _code_spans(text)
+    spans = code_spans(text)
     starts = [a for a, _ in spans]
     budget = SCAN_FACTOR * len(text)
 

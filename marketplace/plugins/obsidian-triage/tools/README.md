@@ -254,8 +254,8 @@ clips under `<folder>` whose fetched text holds the page's own rendering data, a
 no file. With `--apply` it cuts those blocks and nothing else. It reads only the
 `## Harvested content` section that a scrape rung wrote. Code in a fence, an indented
 block or a `<pre>` element is never cut. A clip with no usable text left, a CRLF clip,
-and a clip where not exactly one `## Source` heading follows the fetched section are
-listed as `SKIP` and left alone.
+and a clip where not exactly one `## Source` heading, outside any code block, follows the
+fetched section are listed as `SKIP` and left alone.
 
 ### Re-flagging historical silent partials (`harvest-clip-body-batch.py --reflag-silent-partials`)
 
