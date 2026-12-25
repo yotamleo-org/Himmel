@@ -12,6 +12,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -1446,7 +1447,10 @@ stub_urlopen(["Markdown Content:\n\n    indented example\n\nwords\n"])
 check("in doubt: the reader route keeps the indent of the first line",
       mod.JinaReaderClient().scrape("https://example.com/a").startswith("    indented"))
 
-def repair_note(fetched, before="", after="## Source\n\nmy own note\n"):
+FOOT = "## Source\n[https://example.com/a](https://example.com/a)\n\nmy own note\n"
+
+
+def repair_note(fetched, before="", after=FOOT):
     return ("---\ntitle: t\nsource: https://example.com/a\nharvest_status: ok\n---\n" + before
             + "## Harvested content\n<!-- harvest-clips 2026-01-01 via jina (https://example.com/a) -->\n\n"
             + fetched + "\n\n" + after)
@@ -1494,7 +1498,7 @@ root, clip = repair_case(repair_note(PAGE, before=before))
 repair(clip)
 after = clip.read_text(encoding="utf-8")
 check("repair: personal Source headings before the harvested one: only the fetched data goes",
-      before in after and after.count(SCRIPT) == 1 and after.endswith("## Source\n\nmy own note\n"))
+      before in after and after.count(SCRIPT) == 1 and after.endswith(FOOT))
 root, clip = repair_case(repair_note(STYLE_THEN_CODE))
 repair(clip)
 after = clip.read_text(encoding="utf-8")
@@ -1508,7 +1512,7 @@ check("repair: the default run names the note and writes no file",
 rc, out = repair(clip)
 cut = clip.read_text(encoding="utf-8")
 check("repair: data after the text is cut, the text and the own note stay",
-      rc == 0 and SCRIPT not in cut and ARTICLE.strip() in cut and cut.endswith("## Source\n\nmy own note\n"))
+      rc == 0 and SCRIPT not in cut and ARTICLE.strip() in cut and cut.endswith(FOOT))
 check("repair: an original of the changed note is kept outside the vault",
       [p.read_bytes() for p in originals(root)] == [original.encode("utf-8")])
 rc, out = repair(clip)
@@ -1517,11 +1521,11 @@ restore = getattr(mod, "run_restore_render_data", None)
 runs = sorted((root / "state" / "clip-backups").glob("*"))
 if restore and runs:
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(runs[0])
+        rc = restore(runs[0], clip.parent.parent)
     check("repair: restore gives the note back byte for byte", rc == 0 and clip.read_bytes() == original.encode("utf-8"))
     clip.write_text(cut + "added later\n", encoding="utf-8")
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = restore(runs[0])
+        rc = restore(runs[0], clip.parent.parent)
     check("repair: restore leaves a note that was changed since", rc == 4 and clip.read_text(encoding="utf-8") == cut + "added later\n")
 else:
     check("repair: restore gives the note back byte for byte", False)
@@ -1554,6 +1558,86 @@ mod._atomic_write = disk_full
 rc, out = repair(clip)
 mod._atomic_write = real_write
 check("repair: a full disk leaves the note whole and is reported", rc == 4 and clip.read_bytes() == original.encode("utf-8"))
+
+root, clip = repair_case(original)
+repair(clip)
+cut = clip.read_bytes()
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+vault_dir = clip.parent.parent
+
+
+def cli(*argv):
+    p = subprocess.run([sys.executable, mod.__file__, *map(str, argv)], capture_output=True, text=True, env=dict(os.environ))
+    return p.returncode, p.stdout + p.stderr
+
+
+rc, out = cli(vault_dir, "--restore", run, "--dry-run")
+check("restore: a dry run names the note and writes nothing", rc == 0 and "n.md" in out and clip.read_bytes() == cut)
+
+outside = root / "outside.md"
+outside.write_bytes(cut)
+manifest = json.loads((run / "manifest.json").read_text())
+manifest["folder"] = str(root)
+manifest["notes"][0]["path"] = "outside.md"
+(run / "files" / "outside.md").write_bytes(original.encode("utf-8"))
+(run / "manifest.json").write_text(json.dumps(manifest))
+cli(vault_dir, "--restore", run)
+check("restore: a manifest naming another folder changes nothing there", outside.read_bytes() == cut)
+manifest["folder"] = str(clip.parent)
+manifest["notes"][0]["path"] = "../../outside.md"
+(run / "outside.md").write_bytes(original.encode("utf-8"))
+(run / "manifest.json").write_text(json.dumps(manifest))
+cli(vault_dir, "--restore", run)
+check("restore: a path that leaves the vault is not written", outside.read_bytes() == cut)
+
+
+def kept(clip):
+    return [p.read_bytes() for p in clip.parent.glob("n.md.kept-*")]
+
+
+SAVED = original + "saved in the last moment\n"
+real_rename, real_link = os.replace, os.link
+for label, how in (("saved by a new file", "rename"), ("saved in place", "inplace"), ("created anew", "create")):
+    root, clip = repair_case(original)
+    done = []
+
+    def late_replace(src, dst, how=how, done=done, clip=clip):
+        if str(src) == str(clip) and not done:
+            done.append(1)
+            if how == "rename":
+                other = clip.with_name("editor.tmp")
+                other.write_text(SAVED, encoding="utf-8")
+                real_rename(other, clip)
+            elif how == "inplace":
+                handle = open(clip, "r+b")
+                real_rename(src, dst)
+                handle.write(SAVED.encode("utf-8"))
+                handle.truncate()
+                handle.close()
+                return
+        real_rename(src, dst)
+
+    def late_link(src, dst, how=how, clip=clip):
+        if how == "create" and str(dst) == str(clip) and not clip.exists():
+            clip.write_text(SAVED, encoding="utf-8")
+        real_link(src, dst)
+
+    mod.os.replace, mod.os.link = late_replace, late_link
+    try:
+        rc, out = repair(clip)
+    finally:
+        mod.os.replace, mod.os.link = real_rename, real_link
+    held = [clip.read_bytes() if clip.exists() else b""] + kept(clip)
+    check(f"repair: a note {label} in the last moment is not lost", SAVED.encode("utf-8") in held)
+
+for label, fetched in (("a second fence left open after a closed one", "```\nx\n```\n\nwords\n\n```\n\n" + SCRIPT),):
+    text = repair_note(fetched)
+    check(f"in doubt: {label} stays", strip_text(fetched) == fetched)
+
+own = repair_note(SCRIPT, after="my thoughts\n\n" + SCRIPT + "\n\n## Source\n\nbooks I read\n")
+root, clip = repair_case(own)
+repair(clip)
+check("repair: an own Source heading is not taken for the generated one", clip.read_bytes() == own.encode("utf-8"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
