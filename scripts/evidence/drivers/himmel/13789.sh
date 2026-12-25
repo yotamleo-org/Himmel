@@ -27,7 +27,7 @@ printf '#!/bin/sh\ncase "$1" in -n) echo zzmachine ;; *) exec /usr/bin/uname "$@
 chmod +x "$w"/bin/*
 export PATH="$w/bin:$PATH"
 
-g() { git -C "$fx" -c user.name=t -c user.email=t@t.invalid "$@"; }
+g() { git -C "$fx" -c user.name=t -c user.email=t "$@"; }
 commit() { g add -A && g commit -q -m "$1" && g rev-parse HEAD; }
 g init -q -b main || fail "no fixture repository"
 printf 'v1\n' >"$fx/app.txt"
