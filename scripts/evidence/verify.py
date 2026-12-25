@@ -235,10 +235,12 @@ def code_line(path, text):
     body = re.sub(r'\s', '', text)
     if path.endswith(('.sh', '.py')):
         body = body.split('#', 1)[0]
+    elif body.startswith('//'):
+        body = ''
     return body not in BARE_WORDS
 
 
-def without_comments(lines):
+def without_block_comments(lines):
     out, start, backtick_seen = list(lines), None, False
     for i, text in enumerate(lines):
         rest = text.strip()
@@ -249,8 +251,6 @@ def without_comments(lines):
             out[i] = rest.split('*/', 1)[1] if ended else ''
             start = None if ended else start
         if start is None:
-            if not backtick_seen and out[i].strip().startswith('//'):
-                out[i] = ''
             backtick_seen = backtick_seen or '`' in out[i]
     return out if start is None else out[:start] + lines[start:]
 
@@ -266,7 +266,7 @@ def new_code(base, head, old, path):
     if r.returncode != 0:
         raise Unreadable('decision-unreadable')
     if not path.endswith(('.sh', '.py')):
-        lines = without_comments(lines)
+        lines = without_block_comments(lines)
     return any(code_line(path, lines[i]) for i in added)
 
 
