@@ -59,6 +59,12 @@ func TestReportUsesTheSessionRecord(t *testing.T) {
 	quiet, sourcing := tr.index("PreToolUse", check("quiet")), tr.index("PostToolUse", check("sources"))
 	registry := filepath.Join(tr.dir, "scripts", "guardrails", "guards.json")
 	before := contents(t, dir)
+	untouched := func() {
+		t.Helper()
+		if after := contents(t, dir); !reflect.DeepEqual(before, after) {
+			t.Errorf("the program writes nothing beside the record: %v", after)
+		}
+	}
 	allow := func(label string) {
 		t.Helper()
 		tr.want(label, tr.run("PreToolUse", quiet), 0, "ran quiet.sh", "allow")
@@ -99,26 +105,33 @@ func TestReportUsesTheSessionRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.write(tr.script("quiet"), "exit 0 # changed\n")
-	tr.want("a refusal wins over a failed file check", tr.run("PreToolUse", tr.index("PreToolUse", check("quiet"), check("refuse"))), 42, "ran refuse.sh", "deny refuse.sh")
-	if after := contents(t, dir); !reflect.DeepEqual(before, after) {
-		t.Errorf("the program writes nothing beside the record: %v", after)
-	}
+	untouched()
+	both := tr.index("PreToolUse", check("quiet"), check("refuse"))
+	before = contents(t, dir)
+	tr.want("a refusal wins over a failed file check", tr.run("PreToolUse", both), 42, "ran refuse.sh", "deny refuse.sh")
+	untouched()
 
-	quiet = tr.index("PreToolUse", check("quiet"))
+	quiet = tr.index("PostToolUse", check("quiet"))
+	blocking := tr.index("PreToolUse", check("quiet"))
+	allow = func(label string) {
+		t.Helper()
+		tr.want(label, tr.run("PostToolUse", quiet), 0, "ran quiet.sh", "allow")
+		undecided(label+", before a call", "no record to compare", "PreToolUse", blocking)
+	}
 	record, marker := filepath.Join(dir, "s1.json"), filepath.Join(dir, "s1.recorder")
 	if err := os.Remove(record); err != nil {
 		t.Fatal(err)
 	}
-	undecided("a record that was made and is gone", "record", "PreToolUse", quiet)
+	undecided("a record that was made and is gone", "record", "PostToolUse", quiet)
 	tr.write(marker, "failed\n")
-	undecided("a record that failed, not told yet", "record", "PreToolUse", quiet)
+	undecided("a record that failed, not told yet", "record", "PostToolUse", quiet)
 	tr.write(marker, "started\n")
 	allow("a record in the making")
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(marker, old, old); err != nil {
 		t.Fatal(err)
 	}
-	undecided("a record that was never finished, not told yet", "record", "PreToolUse", quiet)
+	undecided("a record that was never finished, not told yet", "record", "PostToolUse", quiet)
 	tr.write(filepath.Join(dir, "s1.recorder-notified"), "notified\n")
 	allow("a record that failed, and the session knows")
 	if err := os.RemoveAll(dir); err != nil {

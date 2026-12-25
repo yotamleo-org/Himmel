@@ -25,8 +25,7 @@ func digest(t *testing.T, path string) string {
 
 func (p *pinnedTrial) pinBody() string {
 	p.t.Helper()
-	return fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_INDEX=%s\nPHASE_PIN_CHECKS=%s\nPHASE_PIN_WRAPPER=%s\n", 0,
-		digest(p.t, p.index), digest(p.t, p.list), digest(p.t, p.wrapper))
+	return pinHead(p.t, p.wrapper) + pinLine(p.t, p.index)
 }
 
 func pinnedIndex(names []string, more ...string) string {
@@ -116,11 +115,20 @@ func TestReportPinFile(t *testing.T) {
 
 	for label, body := range map[string]string{
 		"empty":                "",
-		"a missing line":       whole[:strings.Index(whole, "PHASE_PIN_WRAPPER")],
 		"a comment":            "# pin\n" + whole,
-		"a quoted digest":      strings.Replace(whole, "INDEX="+digest(t, p.index), `INDEX="`+digest(t, p.index)+`"`, 1),
-		"an export":            strings.Replace(whole, "PHASE_PIN_INDEX", "export PHASE_PIN_INDEX", 1),
-		"another order":        strings.SplitAfter(whole, "\n")[1] + strings.SplitAfter(whole, "\n")[0] + strings.Join(strings.SplitAfter(whole, "\n")[2:], ""),
+		"no program line":      strings.SplitAfterN(whole, "\n", 2)[1],
+		"no wrapper line":      strings.SplitAfter(whole, "\n")[0] + strings.SplitAfter(whole, "\n")[2],
+		"a blank line":         strings.Replace(whole, "PHASE_PIN_ENTRY", "\nPHASE_PIN_ENTRY", 1),
+		"a blank line at end":  whole + "\n",
+		"two spaces":           strings.Replace(whole, "'chain ", "'chain  ", 1),
+		"double quotes":        strings.ReplaceAll(whole, "'", `"`),
+		"a quoted digest":      strings.Replace(whole, "WRAPPER="+digest(t, p.wrapper), `WRAPPER="`+digest(t, p.wrapper)+`"`, 1),
+		"an export":            strings.Replace(whole, "PHASE_PIN_ENTRY", "export PHASE_PIN_ENTRY", 1),
+		"63 digits":            strings.Replace(whole, digest(t, p.index), digest(t, p.index)[1:], 1),
+		"a name in capitals":   strings.Replace(whole, "'chain ", "'Chain ", 1),
+		"the old form": fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_INDEX=%s\nPHASE_PIN_CHECKS=%s\nPHASE_PIN_WRAPPER=%s\n", 0,
+			digest(t, p.index), digest(t, p.list), digest(t, p.wrapper)),
+		"another order": strings.SplitAfter(whole, "\n")[1] + strings.SplitAfter(whole, "\n")[0] + strings.SplitAfter(whole, "\n")[2],
 		"capitals":             strings.Replace(whole, digest(t, p.index), strings.ToUpper(digest(t, p.index)), 1),
 		"a short digest":       strings.Replace(whole, "PROGRAM=0", "PROGRAM=", 1),
 		"one line too many":    whole + "PHASE_PIN_MORE=1\n",
@@ -147,6 +155,88 @@ func TestReportPinFile(t *testing.T) {
 	p.undecided("a list and no pin file", "phase-pin.sh")
 	p.write(p.pin, whole)
 	p.undecided("a pin file with no entry in the record", "not in the session record")
+}
+
+// Two entries before a call and one after it, each with its own line.
+func TestReportPinFileWithMoreEntries(t *testing.T) {
+	names := []string{"one", "two"}
+	p := newPinned(t, map[string]string{"one": "exit 0\n", "two": "exit 0\n"}, names)
+	second := filepath.Join(filepath.Dir(p.index), "alone.json")
+	p.write(second, pinnedIndex(names[1:]))
+	p.write(strings.TrimSuffix(second, ".json")+".checks", "two.sh\n")
+	after := filepath.Join(filepath.Dir(p.index), "after-2.json")
+	p.write(after, strings.Replace(pinnedIndex(names[:1]), "PreToolUse", "PostToolUse", 1))
+	p.write(strings.TrimSuffix(after, ".json")+".checks", "one.sh\n")
+	p.record()
+	head, a, b, c := pinHead(t, p.wrapper), pinLine(t, second), pinLine(t, p.index), pinLine(t, after)
+	both := func(label string) {
+		t.Helper()
+		p.want(label+": the first", p.run("PreToolUse", second), 0, "ran two.sh", "allow")
+		p.want(label+": the second", p.run("PreToolUse", p.index), 0, "ran one.sh", "ran two.sh", "allow")
+	}
+	neither := func(label, cause string) {
+		t.Helper()
+		for _, index := range []string{second, p.index} {
+			got := p.run("PreToolUse", index)
+			p.want(label, got, 44)
+			if !strings.Contains(got.err, cause) {
+				t.Errorf("%s: %q does not name %q", label, got.err, cause)
+			}
+		}
+	}
+	pin := func(body string) {
+		t.Helper()
+		p.write(p.pin, body)
+		p.vouch(pinPath)
+	}
+	pin(head + a + b)
+	both("two entries")
+	p.want("an entry after a call with no line", p.run("PostToolUse", after), 0, "ran one.sh", "allow")
+	pin(head + c + a + b)
+	both("three entries")
+	p.want("an entry after a call with its line", p.run("PostToolUse", after), 0, "ran one.sh", "allow")
+	pin(head + strings.Replace(c, digest(t, after), digest(t, second), 1) + a + b)
+	both("a wrong line of another entry")
+	p.want("an entry after a call with a wrong line", p.run("PostToolUse", after), 44)
+	pin(head)
+	neither("no entry", "no line for the index")
+	for label, lines := range map[string]string{"a name twice": a + b + b, "names not sorted": b + a} {
+		pin(head + lines)
+		neither(label, "another form")
+	}
+	sums := func(line string) string { return line[strings.Index(line, " "):] }
+	pin(head + strings.Replace(a, sums(a), sums(b), 1) + strings.Replace(b, sums(b), sums(a), 1))
+	neither("two entries with their sums swapped", "differs from the pin file")
+	pin(head + a)
+	p.want("an entry with its line", p.run("PreToolUse", second), 0, "ran two.sh", "allow")
+	p.undecided("another entry without a line", "no line for the index")
+}
+
+func TestReportNoPinIsAFault(t *testing.T) {
+	tr := newTrial(t, map[string]string{"quiet": "exit 0\n", "two": "exit 0\n"})
+	index := func(event string, checks ...string) string {
+		path := filepath.Join(tr.home, "plain.json")
+		tr.write(path, fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":%q,"members":[%s]}]}`, event, strings.Join(checks, ",")))
+		return path
+	}
+	calls := func(label string) {
+		t.Helper()
+		for _, event := range []string{"PreToolUse", "PermissionRequest", "UserPromptSubmit", "PreCompact"} {
+			for _, checks := range [][]string{{check("quiet")}, {check("quiet"), check("two")}} {
+				a := tr.run(event, index(event, checks...))
+				tr.want(label+", "+event, a, 44)
+				if !strings.Contains(a.err, "the pin file") {
+					t.Errorf("%s, %s: %q does not name the pin file", label, event, a.err)
+				}
+			}
+		}
+		for _, event := range []string{"PostToolUse", "Stop"} {
+			tr.want(label+", "+event, tr.run(event, index(event, check("quiet"))), 0, "ran quiet.sh", "allow")
+		}
+	}
+	calls("no pin and no record")
+	recorded(tr)
+	calls("no pin and a record without one")
 }
 
 func TestReportListOfChecks(t *testing.T) {

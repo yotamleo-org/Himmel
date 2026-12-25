@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"himmel/core/internal/dispatch"
 )
 
 var programDir string
@@ -43,6 +45,7 @@ type trial struct {
 	dir      string
 	home     string
 	registry map[string]map[string]any
+	pinned   []string
 }
 
 type answer struct {
@@ -107,8 +110,15 @@ func check(name string, more ...string) string {
 
 func (tr *trial) index(event string, checks ...string) string {
 	tr.t.Helper()
+	blocking := dispatch.IsBlocking(event)
 	path := filepath.Join(tr.home, "index-"+event+".json")
+	if blocking {
+		path = filepath.Join(tr.home, "index-"+strings.ToLower(event)+".json")
+	}
 	tr.write(path, fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":%q,"members":[%s]}]}`, event, strings.Join(checks, ",")))
+	if blocking {
+		tr.pin(path, checks)
+	}
 	return path
 }
 
