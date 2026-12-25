@@ -73,10 +73,10 @@ benign          ^scripts/(clean-garden|worktree|quiet-run)\.sh$
 benign          ^\.claude/
 benign          ^\.bun-version$
 
-# lanes-and-trust-suites is UNGATED (trust judge j2543e, second reader-allowlist
-# NO-GO): check-hook-lib-suites.sh globs scripts/(hooks|lib)/*.test.mjs and those
+# lanes-and-trust-suites, hook-lib-suites and observability-and-himmelctl-suites are UNGATED
+# (trust judge j2543e, second reader-allowlist NO-GO): check-hook-lib-suites.sh globs scripts/(hooks|lib)/*.test.mjs and those
 # suites read files (scripts/install/manifest.json, himmel-ops hooks.json) no
-# group enumerates. It runs on every PR, so these paths are harmless to the
+# group enumerates. All run on every PR, so these paths are harmless to the
 # gates (same reasoning as the benign block at the end of this file).
 benign          ^scripts/(lanes|trust|where-are-we|lessons|observability|hooks|lib)/
 benign          ^scripts/op-env-parity
