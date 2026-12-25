@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# verify: fix
+# mutate: scripts/handover/chief-kit/go.sh::0) BMINE="$BMINE$bf"$'\n' ;;
+# evidence: a plain chief approval of a pull request (https://docs.github.com/en/pull-requests) is refused when a signed judge NO-GO was recorded for its branch, and is written when no such record exists
+# not-shown: a live pull request and the merge after it (https://cli.github.com/manual/gh_pr_merge), and macOS
+set -uo pipefail
+cd "${EVIDENCE_REPO:-.}" || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
+export KP=HIMMEL
+# shellcheck source=scripts/handover/chief-kit/testlib-go.sh
+. "$PWD/scripts/handover/chief-kit/testlib-go.sh" || { echo "EVIDENCE-CLAIM fails: no fixture"; exit 1; }
+
+mkdir -p "$GO_TMP/br-bin" || exit 2
+cat > "$GO_TMP/br-bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "pr view "*"--json headRefName,isCrossRepository") printf '{"headRefName":"feat/refused","isCrossRepository":false}\n'; exit 0 ;;
+esac
+exec "$BR_NEXT" "$@"
+STUB
+chmod +x "$GO_TMP/br-bin/gh" || exit 2
+export BR_NEXT="$GO_TMP/ready-bin/gh" PATH="$GO_TMP/br-bin:$PATH"
+
+approve() {
+    rc=0
+    out=$(HANDOVER_DIR="$1" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1) || rc=$?
+    printf '%s -> exit %s\n%s\n' "$2" "$rc" "$out"
+}
+
+mkdir -p "$GO_TMP/clean/$VSCOPE/verdicts" "$GO_TMP/refused/$VSCOPE/verdicts/brn"
+approve "$GO_TMP/clean" "no branch record"
+[ "$rc" = 0 ] || { echo "EVIDENCE-CLAIM fails: a branch without a record is not approved"; exit 1; }
+
+f="$GO_TMP/refused/$VSCOPE/verdicts/brn/judge.md"
+# shellcheck disable=SC2016
+printf '# VERDICT brn - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/refused\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$SHA" > "$f"
+vsign brn "$f" || exit 2
+approve "$GO_TMP/refused" "a NO-GO recorded for the branch"
+[ "$rc" = 10 ] || { echo "EVIDENCE-CLAIM fails: wanted exit 10 for a refused branch, got $rc"; exit 1; }
+[ ! -e "$GO_TMP/refused/.locks/go/77.$SHA" ] || { echo "EVIDENCE-CLAIM fails: a GO file was written"; exit 1; }
+echo "a plain approval sees the branch refusal"
