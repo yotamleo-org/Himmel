@@ -357,7 +357,7 @@ _suite_timeout_for() {
       printf '1700' ;;
     scripts/handover/test-arm-resume-queue-lock.sh|*/scripts/handover/test-arm-resume-queue-lock.sh)
       printf '650' ;;
-    scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
+    scripts/hooks/test-block-write-into-main-checkout.sh|scripts/hooks/test-block-write-into-main-checkout-forms.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout-forms.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
@@ -425,12 +425,9 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/test-himmel-update-hermes.sh
 scripts/hermes/test-invoke.sh
 scripts/cr/test-hermes-critic.sh
-scripts/handover/test-hop.sh
 scripts/handover/test-arm-resume.sh
-scripts/luna/test-pipeline-cadence.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
@@ -438,7 +435,6 @@ scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
-scripts/hooks/test-block-write-into-main-checkout-forms.sh
 "
 
 SKIP_LIST_NON_LINUX="
