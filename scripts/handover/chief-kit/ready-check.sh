@@ -252,8 +252,8 @@
 #      library is loaded. Not part of `--only 7`.
 #
 # 23. Core on the real PR (runs after check 7): every path the PR touches, the new names from
-#      the files list checks 5 and 9 read plus the old names of renamed files from a call of its
-#      own, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
+#      the files list checks 5 and 9 read plus the old names of renamed files from the same
+#      reading, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
 #      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
 #      script's tree and the project's mirror (jira_mirror_dir); a CORE answer then needs
 #      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
@@ -631,7 +631,9 @@ PRF_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ready-check-files.XXXXXX" 2>/dev/null) || P
 kept_files() {
     [ -n "$PRF_DIR" ] || return 1
     if [ ! -e "$PRF_DIR/rc" ]; then
-        if GH_CMD="$GH" bash "$SELF_DIR/../../lib/gh-pr-snapshot.sh" --files "$nwo" "$PR" "$SHA" > "$PRF_DIR/files"; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
+        local head="$SHA"
+        [ -n "$head" ] || head=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid') || head=""
+        if [ -n "$head" ] && GH_CMD="$GH" bash "$SELF_DIR/../../lib/gh-pr-snapshot.sh" --files "$nwo" "$PR" "$head" > "$PRF_DIR/files"; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
     fi
     [ "$(cat "$PRF_DIR/rc" 2>/dev/null)" = 0 ] || return 1  # swallow-ok: an unreadable marker reads as failed
     jq -r "$1" "$PRF_DIR/files"
