@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/evidence/record-sides.sh::record-sides: not a commit::+1
 set -u
+# not-shown: the real recorder (https://git-scm.com/docs/git-cat-file is the commit check); a stub stands in for record.sh
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -13,7 +14,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13845.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 git -C "$w" init -q || fail "no scratch repository"
 tree="$(git -C "$w" mktree </dev/null)" || fail "no tree"
-sha="$(git -C "$w" -c user.name=t -c user.email=t@example.invalid commit-tree "$tree" -m a)" || fail "no commit"
+sha="$(git -C "$w" -c user.name=t -c user.email=t commit-tree "$tree" -m a)" || fail "no commit"
 cat > "$w/record.sh" <<'STUB'
 while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done
 mkdir -p "$out"
