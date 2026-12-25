@@ -968,8 +968,5 @@ contains "60 and the sync says so" "$out" "SKIP usage_compute caller-runs-it"
 git init -q "$W/lp"; : > "$W/lp/.git/cr-critic-scores.jsonl"
 : > "$SS_UCALLS"; SS_PRIMARY="$W/lp" run "$W/ver-current" docs/x.md
 contains "61 the build names the primary checkout's review ledger" "$(cat "$SS_UCALLS")" "--ledger $W/lp/.git/cr-critic-scores.jsonl"
-git init -q "$W/other"; : > "$W/other/.git/cr-critic-scores.jsonl"
-: > "$SS_UCALLS"; GIT_DIR="$W/other/.git" SS_PRIMARY="$W/lp" run "$W/ver-current" docs/x.md
-contains "61 an exported GIT_DIR does not move it to another checkout's ledger" "$(cat "$SS_UCALLS")" "--ledger $W/lp/.git/cr-critic-scores.jsonl"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

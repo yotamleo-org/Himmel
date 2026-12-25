@@ -133,7 +133,7 @@ behind_reason() {
         *pending*) ;;
         BEHIND:*) why="$(printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | paste -sd, -)" ;;
     esac
-    [ -z "$why" ] || printf '%s%s\n' "$why" "${2:+ chief}"
+    [ -z "$why" ] || printf '%s%s\n' "$why" "${2:+ chief $2}"
 }
 
 retry_held() {

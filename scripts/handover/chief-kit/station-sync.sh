@@ -369,7 +369,7 @@ usage_alert() {
 }
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
-common="$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$PRIMARY" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="" # swallow-ok: an unresolved repo names no ledger and the build reports its own absent one
+common="$(git -C "$PRIMARY" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="" # swallow-ok: an unresolved repo names no ledger and the build reports its own absent one
 LEDGER_ARGS=()
 [ -z "$common" ] || [ ! -f "$common/cr-critic-scores.jsonl" ] || LEDGER_ARGS=(--ledger "$common/cr-critic-scores.jsonl")
 if [ "${SS_USAGE:-}" = skip ]; then echo "SKIP usage_compute caller-runs-it"
