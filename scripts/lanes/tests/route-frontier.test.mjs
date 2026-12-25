@@ -19,9 +19,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const ROUTE = join(HERE, '..', 'route.mjs');
 const LIVE = JSON.parse(readFileSync(join(HERE, '..', 'lanes.json'), 'utf8'));
-const DISPATCHED = ['impl', 'think', 'chief', 'helper', 'api'];
 const REGISTRY = { ...LIVE, lanes: LIVE.lanes.map((l) => (l.class === 'claude-tier'
-  ? { ...l, models: l.models.map((m) => (m.id.endsWith('-5-5') ? { ...m, chains: DISPATCHED } : m)) } : l)) };
+  ? { ...l, models: l.models.map((m) => (m.id.endsWith('-5-5') ? { ...m, allowed_kinds: undefined } : m)) } : l)) };
 const TABLE = loadTable();
 const { frontier: SEED, data: MODELS } = loadFrontier({ overlayPath: '' });
 const rowOf = (id) => TABLE.rows.find((r) => r.id === id);
