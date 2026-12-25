@@ -19,7 +19,8 @@ for n in 1 2 3; do
 done > "$w/ledger.jsonl"
 
 echo "1. three made-up sessions without a worker label hit the same failure; route them, sending nothing"
-out="$(HOME="$w" JIRA_PROJECT_KEY=ACME python3 "$repo/scripts/eval/worker-digest/failure_router.py" route --dry-run \
+export JIRA_PROJECT_KEY="ACME"
+out="$(HOME="$w" python3 "$repo/scripts/eval/worker-digest/failure_router.py" route --dry-run \
     --ledger "$w/ledger.jsonl" --state "$w/state.json" --log "$w/log.jsonl" --inbox "$w/inbox.md" \
     --now 2026-10-07T12:00:00Z --jira-bin "$w/jira" 2>&1)" || fail "the router did not run"
 echo "   ${out:-no kind of failure reached the bar}"
