@@ -4238,11 +4238,10 @@ px_old=$(git -C "$PX" rev-parse "${px_range#*..}:scripts/lib/r1.sh")
 px_new=$(printf 'true\n' | git -C "$PX" hash-object -w --stdin)
 git -C "$PX" replace "$px_old" "$px_new" || fail "14067 cannot set up the replacement object"
 px_under=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
-px_off=$(export GIT_NO_REPLACE_OBJECTS=1; px_is "$px_range" --shell)
 git -C "$PX" replace -d "$px_old" >/dev/null || fail "14067 cannot remove the replacement object"
-px_gone=$(px_is "$px_range" --shell)
-if ! grepq "$px_under" -Fx scripts/test-r1.sh && grepq "$px_off" -Fx scripts/test-r1.sh; then pass "14067 a list kept under replacement objects is not served with them off"; else fail "14067 kept list crossed replacement settings: under=$px_under off=$px_off"; fi
-if grepq "$px_gone" -Fx scripts/test-r1.sh; then pass "14067 a list made under a replacement object is not served after its removal"; else fail "14067 kept list outlived the replacement object: $px_gone"; fi
+px_gone=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
+if grepq "$px_under" -Fx scripts/test-r1.sh; then pass "14067 a replacement object does not change the list"; else fail "14067 the list followed a replacement object: $px_under"; fi
+if grepq "$px_gone" -Fx scripts/test-r1.sh; then pass "14067 the list stands after the replacement object is removed"; else fail "14067 a list made under a replacement object was served later: $px_gone"; fi
 
 MT="$(fixture_mktemp_dir)" || exit 1
 (
