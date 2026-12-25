@@ -137,11 +137,11 @@ stub_files_json() {
         | .[] | {filename: ., previous_filename: $old[.], status: ($st[.] // (if $old[.] then "renamed" else "modified" end)), patch: (if $p == "" then null else $p end)}'
 }
 case "$args" in
-    "api repos/"*"/pulls/"*' --jq "\(.head.sha) \(.changed_files)"')
+    "api repos/"*"/pulls/"*' --jq "\(.head.sha)|\(.changed_files)"')
         h="${STUB_HEAD:-}"
         [ -z "${STUB_HEAD_AFTER:-}" ] || [ "$(grep -c 'changed_files)"$' "$GH_LOG")" -lt 2 ] || h="$STUB_HEAD_AFTER"
         n=$(stub_files_json | wc -l | tr -d ' ')
-        printf '%s %s\n' "$h" "$n"; exit 0 ;;
+        printf '%s|%s\n' "$h" "$n"; exit 0 ;;
     "api --paginate repos/"*"/pulls/"*"/files --jq .[] | {filename"*)
         [ -z "${STUB_FILES_FAIL:-}${STUB_RENAMES_FAIL:-}${STUB_FILES16_FAIL:-}" ] || exit 1
         [ -n "${STUB_FILES16_EMPTY:-}" ] || stub_files_json | stub_short
