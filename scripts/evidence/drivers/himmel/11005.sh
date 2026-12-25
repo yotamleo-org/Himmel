@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # evidence: A finished builder's command leaves one READY row for its PR head and the next line pass sends the chief one short wake naming it, once; a PR with a running check is refused and nothing is written.
-# not-shown: a live GitHub read, a live T3 thread receiving the wake, and the five-minute feed calling the pass on a running station
+# verify: feature
+# mutate: scripts/handover/chief-kit/row.sh::go_step_record_title "$title" "$pr" "$head" ready
+# not-shown: a live GitHub read (https://cli.github.com/manual/gh_pr_view), a live T3 thread receiving the wake, and the five-minute feed calling the pass on a running station
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
