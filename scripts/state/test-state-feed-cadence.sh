@@ -58,6 +58,8 @@ case "\$1" in
     --refresh) exit "\${STUB_PLAN_REFRESH_RC:-0}" ;;
 esac
 EOF
+printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-0}"\n' "$TMP" >"$STUB/line-pass"
+export STATE_FEED_LINE_PASS="$STUB/line-pass"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -103,6 +105,9 @@ check "a failing feed does not stop the hold release" '[ "$(wc -l <"$TMP/hold.ca
 : >"$TMP/hold.calls"
 STUB_WORK_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
 check "work lists that were not imported whole fail the run, and the hold release still runs" '[ "$rc" = 1 ] && grep -q "the work lists were not imported whole" "$TMP/run3.out" && [ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/pass.calls"
+STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
+check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
