@@ -20,11 +20,16 @@ CMD="$HERE/phase-program.sh"
 BIN="$HOME/.himmel/phase/himmel"
 RECORD="$HOME/.himmel/phase/placed"
 built="$tmp/built"
-printf '#!/bin/sh\nexit 0\n' > "$built"
+cat > "$built" <<'BUILT'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" != --report ] || printf 'ran a.sh\nallow\n' > "$2"; shift; done
+BUILT
+export CLAUDE_PROJECT_DIR="$tmp/proj"; mkdir -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+printf 'a.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks"
 digest=$(sha_of "$built")
 cmd() { bash -p "$CMD" "$@" > /dev/null 2>&1; rc=$?; }
 place_state() { if [ -e "$BIN" ]; then echo placed; else echo absent; fi; }
-today_runs() { printf '{}' | CLAUDE_PROJECT_DIR=/proj bash -p "$HERE/phase-entry.sh" PostToolUse group-a 9 'echo today' 2>&1; }
+today_runs() { printf '{}' | bash -p "$HERE/phase-entry.sh" PostToolUse group-a 9 'echo today' 2>&1; }
 
 cmd on "$built" 0000000000000000000000000000000000000000000000000000000000000000
 check "wrong digest: refused" "$rc" "1"

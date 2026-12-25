@@ -9,7 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/prim.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" CLAUDE_PROJECT_DIR=/proj; mkdir -p "$HOME"
+export HOME="$tmp/home" CLAUDE_PROJECT_DIR="$tmp/proj"; mkdir -p "$HOME" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
+printf 'a.sh\nb.sh\n' > "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks"
 export CALLS="$tmp/calls" SEEN="$tmp/seen" ARGS="$tmp/args"
 fails=0; passes=0
 pass()  { echo "ok - $1"; passes=$((passes+1)); }
@@ -29,19 +30,27 @@ install_fake() {
 #!/bin/sh
 echo "$*" > "$ARGS"
 cat > /dev/null
+while [ $# -gt 1 ]; do [ "$1" != --report ] || report=$2; shift; done
+ran() { printf '%s\n' "$@" > "$report"; }
+all() { ran 'ran a.sh' 'ran b.sh' "$1"; }
 case "${FAKE:-allow}" in
-    allow) exit 0 ;;
-    allow_json) echo '{"hookSpecificOutput":{"additionalContext":"hi"}}'; echo note >&2; exit 0 ;;
-    refuse) echo '{"decision":"block","reason":"nope"}'; echo 'refused: nope' >&2; exit 42 ;;
-    refuse_quiet) echo '{"hookSpecificOutput":{"permissionDecisionReason":"quiet nope"}}'; exit 42 ;;
-    status) echo '{}'; exit 1 ;;
+    allow) all allow; exit 0 ;;
+    allow_json) all allow; echo '{"hookSpecificOutput":{"additionalContext":"hi"}}'; echo note >&2; exit 0 ;;
+    refuse) ran 'ran a.sh' 'deny a.sh'; echo '{"decision":"block","reason":"nope"}'; echo 'refused: nope' >&2; exit 42 ;;
+    refuse_quiet) all 'deny b.sh'; echo '{"hookSpecificOutput":{"permissionDecisionReason":"quiet nope"}}'; exit 42 ;;
+    status) all allow; echo '{}'; exit 1 ;;
     usage) exit 2 ;;
-    killed) kill -9 $$ ;;
+    killed) all allow; kill -9 $$ ;;
     hang) exec sleep 30 ;;
-    half) printf '{"decision":"al'; exit 0 ;;
-    two) echo '{}'; echo '{}'; exit 0 ;;
-    bare42) exit 42 ;;
-    skipped) echo 'himmel: not installed on this machine; guards are inactive here' >&2; exit 0 ;;
+    half) all allow; printf '{"decision":"al'; exit 0 ;;
+    two) all allow; echo '{}'; echo '{}'; exit 0 ;;
+    bare42) all 'deny b.sh'; exit 42 ;;
+    no_install_stamp) echo 'himmel: no install stamp' >&2; exit 0 ;;
+    not_activated) : > "$report"; exit 0 ;;
+    one_check_short) ran 'ran a.sh' allow; exit 0 ;;
+    allow_says_deny) all 'deny b.sh'; exit 0 ;;
+    refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
+    refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
     stop_wrapper) kill -TERM "$PPID"; exec sleep 3 ;;
 esac
 FAKE
@@ -74,7 +83,7 @@ run allow PostToolUse
 today_not_run "clean allow, no output"
 check "clean allow, no output: exit 0" "$rc" "0"
 check "clean allow, no output: nothing printed" "$out$err" ""
-check "the program gets this entry's checks only" "$(cat "$ARGS")" "hook --harness claude --event PostToolUse --index /proj/scripts/himmel/phase/group-a.json"
+check "the program gets this entry's checks only, and a report file" "$(sed 's/ --report .*/ --report/' "$ARGS")" "hook --harness claude --event PostToolUse --index $CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.json --report"
 
 run allow_json PostToolUse
 today_not_run "clean allow with an answer"
@@ -92,7 +101,7 @@ run refuse_quiet PreToolUse
 check "refusal with the reason only in the answer: exit 2" "$rc" "2"
 check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
 
-for mode in status usage killed hang half two bare42 skipped; do
+for mode in status usage killed hang half two bare42 no_install_stamp not_activated one_check_short allow_says_deny refusal_unreported refusal_wrong_name; do
     run "$mode" PreToolUse 6
     today_ran "fault $mode"
     check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
@@ -102,6 +111,11 @@ run hang PostToolUse 3
 check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "1"
 run status PostToolUse
 check "status fault: the log has cause and status" "$(grep -c ' cause=status status=1 ' "$LOG" 2>/dev/null)" "1"
+
+mv "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks" "$tmp/checks"
+run allow PostToolUse
+today_ran "no list of the entry's checks"
+mv "$tmp/checks" "$CLAUDE_PROJECT_DIR/scripts/himmel/phase/group-a.checks"
 
 chmod 644 "$BIN"
 run allow PostToolUse

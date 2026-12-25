@@ -20,6 +20,7 @@ for row in \
     "fault hang: today's command ran once" \
     "fault half: today's command ran once" \
     "clean allow, no output: today's command did not run" \
+    "fault one_check_short: today's command ran once" \
     "PreToolUse clean refusal: exit 2" \
     "time over: the log says so"; do
     if grep -qxF "ok - $row" "$w/out"; then echo "   ok: $row"; else bad="$bad row"; echo "   MISSING: $row"; fi

@@ -52,7 +52,27 @@ share=$((10#$limit / 3))
 [ "$share" -ge 2 ] || share=2
 [ "$share" -lt "$((10#$limit))" ] || fall_back short-limit -
 
-"$bin" hook --harness claude --event "$event" --index "${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name.json" < "$work/in" > "$work/out" 2> "$work/err" &
+entry="${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name"
+
+report_fits() {
+    local check ran
+    : > "$work/want"
+    while IFS= read -r check || [ -n "$check" ]; do printf 'ran %s\n' "$check" >> "$work/want"; done 2>/dev/null < "$entry.checks"
+    [ -s "$work/want" ] && [ -f "$work/report" ] || return 1
+    if [ "$1" = allow ]; then
+        echo allow >> "$work/want"
+    else
+        ran=$(grep -c '^ran ' "$work/report")
+        [ "$ran" -ge 1 ] || return 1
+        head -n "$ran" "$work/want" > "$work/upto"
+        check=$(tail -n 1 "$work/upto")
+        printf 'deny %s\n' "${check#ran }" >> "$work/upto"
+        mv -f "$work/upto" "$work/want"
+    fi
+    cmp -s "$work/want" "$work/report"
+}
+
+"$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" < "$work/in" > "$work/out" 2> "$work/err" &
 pid=$!
 (
     sleep "$share" &
@@ -71,12 +91,13 @@ pid='' dog=''
 [ ! -e "$work/late" ] || fall_back time "$rc"
 case "$rc" in
     0)
-        ! grep -q '^himmel: ' "$work/err" || fall_back not-run "$rc"
         [ ! -s "$work/out" ] || one_object "$work/out" || fall_back broken-answer "$rc"
+        report_fits allow || fall_back report "$rc"
         cat "$work/out"; cat "$work/err" >&2
         exit 0 ;;
     42)
         one_object "$work/out" || fall_back broken-answer "$rc"
+        report_fits deny || fall_back report "$rc"
         cat "$work/out"
         if [ -s "$work/err" ]; then cat "$work/err" >&2
         else
