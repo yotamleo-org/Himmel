@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: a fetched page is stored with its text and without its page state, style and script blocks; a page of only such blocks stays a retryable partial with a reason; a quoted code block is kept; the repair lists old clips without a change and cuts only the blocks with --apply.
+# evidence: a fetched page is stored with its text and without its page state, style and script blocks; a page of only such blocks stays a retryable partial with a reason; a quoted code block is kept; a clip stored before is left byte for byte.
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py::            md = strip_render_data(md)
 # not-shown: a live fetch by the reader service (https://jina.ai/reader) or the local headless browser: made-up reader answers stand in; the operator's vault and macOS
-set -u
+set -uo pipefail
 
 tool="$PWD/marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
 w="$(mktemp -d "${TMPDIR:?}/ev-10458.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -74,21 +74,36 @@ fetch quoted
 section "$w/clips/quoted.md" >"$w/got.md"
 if cmp -s "$w/got.md" "$w/pages/quoted.md"; then echo "   stored unchanged"; else echo "   CHANGED"; bad="$bad quote-changed"; fi
 
-echo "4. the repair of a clip stored before"
-old() {
+echo "4. a clip stored before, whose section is mostly such blocks"
+{
     printf -- '---\nsource: https://example.com/old\nharvested_at: 2026-10-01\nharvest_skill: jina\nharvest_status: ok\n---\n## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/old) -->\n\n'
-    cat "$1"
+    cat "$w/data.md" "$w/data.md" "$w/data.md"
     printf '\n## Source\nx\n'
-}
-old "$w/pages/tail.md" >"$w/old/a.md"
-old "$w/text.md" >"$w/want.md"
-cp "$w/old/a.md" "$w/before.md"
-python3 "$tool" "$w/old" --strip-render-data >"$w/list.txt" 2>&1
-grep '^DATA' "$w/list.txt" | sed 's/^/   /'
-grep -q '^DATA a.md' "$w/list.txt" || bad="$bad not-listed"
-if cmp -s "$w/old/a.md" "$w/before.md"; then echo "   the list changed no file"; else bad="$bad list-changed-file"; fi
-python3 "$tool" "$w/old" --strip-render-data --apply >"$w/apply.txt" 2>&1
-if cmp -s "$w/old/a.md" "$w/want.md"; then echo "   --apply left the text and nothing else"; else echo "   --apply did not give the text only"; bad="$bad repair"; fi
+} >"$w/clips/old.md"
+cp "$w/clips/old.md" "$w/before.md"
+cp "$w/text.md" "$w/pages/old.md"
+cat >"$w/again.py" <<'EOF'
+import importlib.util
+import sys
+from pathlib import Path
+
+tool, clip = sys.argv[1], Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("harvest_batch", tool)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+class Refuses:
+    remaining = 5
+
+    def scrape(self, url):
+        return "# New\n\n" + "word " * 100
+
+
+mod.process_clip(clip, False, Refuses(), mod.UrlRules())
+EOF
+python3 "$w/again.py" "$tool" "$w/clips/old.md" >/dev/null 2>&1 || bad="$bad old-run"
+if cmp -s "$w/clips/old.md" "$w/before.md"; then echo "   left byte for byte"; else echo "   CHANGED"; bad="$bad old-changed"; fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

@@ -21,7 +21,8 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   needs `FIRECRAWL_API_KEY`, opt. `FIRECRAWL_BASE_URL`). Re-screens fetched text
   for injection. A fetched page is stored without its own rendering data (script and
   style elements, serialized page state, minified style rules; `lib/render_data.py`);
-  a page that is mostly such data is a retryable partial.
+  a page that is mostly such data is a retryable partial. Clips already stored are not
+  changed.
   Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
   `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**
@@ -246,16 +247,6 @@ unchanged, and is never in the synthesis batch. `_done/` and `_deferred.md` are 
 planned, as synthesis never takes them. Pass `--kept-file` to get the kept list and
 the one batched synthesis command over it (no command is printed without it). The run
 ends with `summary: seen=N kept=K skipped=S fresh=F triage-skipped=T to-synthesise=K`. These counts are a plan: this tool runs no synthesis, and the printed command is paid and held by the ticket that owns the paid rerun. If a file or directory was unreadable the run exits 3, adds `unreadable=` / `unreadable-dirs=` to the summary and withholds the command.
-
-### Cutting rendering data out of stored clips (`harvest-clip-body-batch.py --strip-render-data`)
-
-`python3 harvest-clip-body-batch.py <folder> --strip-render-data [--limit N]` lists the
-clips under `<folder>` whose fetched text holds the page's own rendering data, and changes
-no file. With `--apply` it cuts those blocks and nothing else. It reads only the
-`## Harvested content` section that a scrape rung wrote. Code in a fence, an indented
-block or a `<pre>` element is never cut. A clip with no usable text left, a CRLF clip,
-and a clip where not exactly one `## Source` heading, outside any code block, follows the
-fetched section are listed as `SKIP` and left alone.
 
 ### Re-flagging historical silent partials (`harvest-clip-body-batch.py --reflag-silent-partials`)
 

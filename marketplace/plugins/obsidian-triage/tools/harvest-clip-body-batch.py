@@ -47,10 +47,6 @@ Usage:
         One-time backfill: scan already-harvested clips (from before the injection screen
         harvests bypassed the screen); on hits add ONLY the harvest_flag +
         harvest_flag_detail keys.
-    python harvest-clip-body-batch.py <folder> --strip-render-data [--apply] [--limit N]
-        List the clips in <folder> (subfolders included) whose fetched text holds
-        page rendering data (scripts, styles, serialized page state). Changes no
-        file; --apply cuts those blocks out of the fetched text and nothing else.
 
 Cross-platform paths via pathlib. Windows / Git Bash / macOS / Linux all work.
 
@@ -73,7 +69,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
-from render_data import code_spans, strip_render_data  # noqa: E402
+from render_data import strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -312,9 +308,13 @@ FETCH_MIN_WORDS = 20
 BOT_CHECK_MAX_WORDS = 80
 
 
-def unusable_fetch_reason(text: str) -> str | None:
+def _trim_blank_lines(md: str) -> str:
+    return re.sub(r"\A(?:[ \t]*\n)+", "", md).rstrip() + "\n"
+
+
+def unusable_fetch_reason(text: str, cut: bool = True) -> str | None:
     fetched = len(text)
-    text = strip_render_data(text)
+    text = strip_render_data(text) if cut else text
     words = sum(1 for _ in itertools.islice(re.finditer(r"\w+", text), BOT_CHECK_MAX_WORDS + 1))
     if words <= BOT_CHECK_MAX_WORDS and _BOT_CHECK_RE.search(re.sub(r"\s+", " ", text)):
         return "fetched text is a bot-check or error notice"
@@ -332,7 +332,7 @@ def junk_fetch_section(fm: dict, body: str):
     if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
         return None
     m = _HARVESTED_SECTION_RE.search(body)
-    return m if m and unusable_fetch_reason(m.group(1)) else None
+    return m if m and unusable_fetch_reason(m.group(1), cut=False) else None
 
 
 def _source_text(body: str) -> str:
@@ -1015,7 +1015,7 @@ class JinaReaderClient:
         md = text[idx + len(marker):] if idx >= 0 else text
         if not md.strip():
             raise RuntimeError("jina returned empty markdown")
-        return md.strip() + "\n"
+        return _trim_blank_lines(md)
 
 
 def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
@@ -1185,10 +1185,10 @@ class LocalHeadlessClient:
         status = getattr(page, "status", 200)
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
-        md = to_markdown(page).strip()
-        if not md:
+        md = to_markdown(page)
+        if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
-        return md + "\n"
+        return _trim_blank_lines(md)
 
 
 class FirecrawlClient:
@@ -2290,86 +2290,6 @@ def run_reflag_silent_partials(vault: Path, dry_run: bool, limit: int = 0) -> in
     return 4 if failed else 0
 
 
-_FETCHED_SECTION_RE = re.compile(
-    r"(?m)^## Harvested content[ \t]*\r?\n<!-- harvest-clips .* via (?:%s) \(.*\) -->[ \t]*\r?\n"
-    % "|".join(map(re.escape, BACKEND_REGISTRY)))
-
-
-def fetched_span(body: str) -> tuple[int, int, bool] | None:
-    head = _FETCHED_SECTION_RE.search(body)
-    if head is None:
-        return None
-    rest = body[head.end():]
-    code = code_spans(rest)
-    ends = [head.end() + m.start() for m in re.finditer(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$", rest)
-            if not any(a <= m.start() < b for a, b in code)]
-    return head.end(), ends[0] if len(ends) == 1 else len(body), len(ends) == 1
-
-
-def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
-    """--strip-render-data: cut rendering data out of the fetched text of the
-    clips under `folder`. A clip with no usable text left is listed and left
-    alone: only a new fetch can repair it."""
-    found = changed = failed = skipped = 0
-    clips = sorted(p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink())
-    for clip in clips:
-        relpath = clip.relative_to(folder).as_posix()
-        try:
-            text = clip.read_bytes().decode("utf-8")
-        except Exception as e:
-            print(f"FAIL {relpath} -- failed (read): {e}", file=sys.stderr)
-            failed += 1
-            continue
-        lf = text.replace("\r\n", "\n")
-        _fm, _fm_raw, body, fm_present = parse_frontmatter(lf)
-        span = fetched_span(body) if fm_present else None
-        if span is None:
-            continue
-        start, end = (len(lf) - len(body) + n for n in span[:2])
-        fetched = lf[start:end]
-        kept = strip_render_data(fetched)
-        if kept == fetched:
-            continue
-        if not span[2]:
-            print(f"SKIP {relpath} -- left untouched (no single ## Source heading ends the fetched text)")
-            skipped += 1
-            continue
-        if limit > 0 and found >= limit:
-            break
-        found += 1
-        note = f"{len(fetched) - len(kept)} of {len(fetched)} fetched characters are page rendering data"
-        reason = "CRLF" if "\r" in text else unusable_fetch_reason(fetched)
-        if reason:
-            print(f"SKIP {relpath} -- {note}; left untouched ({reason})")
-            skipped += 1
-            continue
-        if not apply:
-            print(f"DATA {relpath} -- {note} [dry-run]")
-            continue
-        new_text = text[:start] + kept + text[end:]
-        try:
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
-                _atomic_write(clip, new_text)
-                if clip.read_bytes() != new_text.encode("utf-8"):
-                    _revert(clip, text)
-                    raise OSError("post-write mismatch; reverted")
-        except (ClipChanged, TimeoutError) as e:
-            print(f"SKIP {relpath} -- {e}; left untouched")
-            skipped += 1
-            continue
-        except OSError as e:
-            print(f"FAIL {relpath} -- failed (write): {e}", file=sys.stderr)
-            failed += 1
-            continue
-        changed += 1
-        print(f"DATA {relpath} -- {note}; cut")
-    print(f"\nharvest-clip-body-batch --strip-render-data: {found} found, {changed} changed, "
-          f"{failed} failed, {skipped} skipped. (dry_run={not apply})")
-    if not apply:
-        print("  (DRY-RUN — no files modified; --apply cuts the blocks)")
-    return 4 if failed else 0
-
-
 def evidence_retry_host(canonical: str) -> bool:
     return firecrawl_eligible(canonical) or bool(YT_WATCH_RE.match(canonical))
 
@@ -2417,11 +2337,6 @@ def main():
                          "template-only body, an unavailable transcript, an "
                          "uncaptured thread or a fetched bot-check notice as partial. "
                          "Frontmatter only; --limit N caps the clips changed.")
-    ap.add_argument("--strip-render-data", action="store_true",
-                    help="List the clips under the given folder whose fetched text holds page "
-                         "rendering data. Changes no file without --apply; --limit N caps the clips.")
-    ap.add_argument("--apply", action="store_true",
-                    help="With --strip-render-data: cut the listed blocks.")
     ap.add_argument("--fetch-budget", type=int, default=None,
                     help="Max clips fetched per default run (one unit per clip, whatever "
                          "the number of rungs tried). "
@@ -2439,12 +2354,6 @@ def main():
         sys.exit(run_scan_only(args.scan_only))
     if args.vault is None:
         ap.error("vault path is required (unless --scan-only)")
-    if args.apply and (args.dry_run or not args.strip_render_data):
-        ap.error("--apply goes with --strip-render-data and without --dry-run")
-    if args.strip_render_data:
-        if not args.vault.is_dir():
-            ap.error(f"no folder at {args.vault}")
-        sys.exit(run_strip_render_data(args.vault, args.apply, args.limit))
     import datetime
     TODAY = args.date or datetime.date.today().isoformat()
 

@@ -1311,7 +1311,6 @@ for label, block in (("page state", STATE), ("a style element", STYLE), ("a scri
                      ("a state assignment", "window.__STATE__ = " + STATE + ";"),
                      ("a keyed state assignment", 'window["__STATE__"]=' + STATE),
                      ("a minified rule run", CSS), ("a minified script", IIFE),
-                     ("a long one-line list", json.dumps([{"id": n, "name": "x"} for n in range(80)])),
                      ("a tagged state block", '<script id="s" type="application/json">' + STATE + "</script>" + SCRIPT)):
     check(f"render data: {label} after the text is cut", strip_text(ARTICLE + "\n" + block + "\n") == ARTICLE + "\n")
     check(f"render data: {label} between two paragraphs leaves both",
@@ -1378,76 +1377,47 @@ check("retry: a clip whose later headings hold the article is not fetched again"
       mod.junk_fetch_section({"harvest_skill": "jina", "harvest_status": "ok"}, NESTED) is None)
 
 
-def tool_run(*argv):
-    sys.argv = ["h", *map(str, argv)]
-    out, err, rc = io.StringIO(), io.StringIO(), None
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            mod.main()
-        except SystemExit as e:
-            rc = e.code
-    return out.getvalue() + err.getvalue(), rc
-
-
-def old_clip(section, before="", after="## Source\n[l](https://example.com/post)\n"):
+def old_clip(section, after="## Source\n[l](https://example.com/post)\n"):
     return ("---\nsource: https://example.com/post\nharvested_at: 2026-10-01\nharvest_skill: jina\nharvest_status: ok\n---\n"
-            + before + "## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/post) -->\n\n"
+            "## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/post) -->\n\n"
             + section.strip() + "\n\n" + after)
 
 
-folder = Path(tempfile.mkdtemp(dir=str(SCRATCH)))
-(folder / "sub").mkdir()
-LONG = ARTICLE + "\n## Usage\n\nMore words.\n"
-CLIPS = {
-    "tail.md": old_clip(LONG + "\n" + TAIL, before=STATE + "\n\n", after="## Source\nx\n\n" + STATE + "\n"),
-    "sub/tail2.md": old_clip(LONG + "\n" + TAIL),
-    "clean.md": old_clip(LONG + "\n" + FENCED),
-    "own.md": "---\nsource: https://example.com/own\n---\n" + LONG + "\n" + TAIL + "\n",
-    "only.md": old_clip(TAIL),
-    "crlf.md": old_clip(LONG + "\r\n" + TAIL),
-    "u-allcrlf.md": old_clip(LONG + "\n" + TAIL).replace("\n", "\r\n"),
-    "u-nosource.md": old_clip(LONG + "\n" + TAIL, after="My own notes.\n\n" + SCRIPT + "\n"),
-    "u-twosource.md": old_clip(LONG + "\n" + TAIL, after="## Source\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
-    "u-notesheading.md": old_clip(LONG, after="My own notes.\n\n" + SCRIPT + "\n\n## Source notes\ny\n"),
-    "v-fencedsource.md": old_clip(LONG + "\n```\n## Source\n```\n\n" + TAIL),
-    "u-hashsource.md": old_clip(LONG, after="## Source ##\nx\n\n" + SCRIPT + "\n\n## Source\ny\n"),
+vault = Path(tempfile.mkdtemp(dir=str(SCRATCH)))
+(vault / "Clippings").mkdir()
+NOTES = {
+    "later-headings.md": old_clip((STATE + "\n") * 30 + "\n## Usage\n\n" + ARTICLE),
+    "all-data.md": old_clip((TAIL + "\n\n") * 3),
+    "own-words.md": old_clip("<script>\n" + "run();\n" * 50 + "</script>\nMy unique hand annotation.", after=""),
 }
-for name, text in CLIPS.items():
-    (folder / name).write_bytes(text.encode())
+for name, text in NOTES.items():
+    (vault / "Clippings" / name).write_bytes(text.encode())
 
 
-def on_disk():
-    return {n: (folder / n).read_bytes().decode() for n in CLIPS}
+def notes_unchanged():
+    return all((vault / "Clippings" / n).read_bytes() == t.encode() for n, t in NOTES.items())
 
 
-out, rc = tool_run(folder, "--strip-render-data")
-check("repair: the default run lists the clips that hold a tail",
-      rc == 0 and "DATA tail.md" in out and "DATA sub/tail2.md" in out and "clean.md" not in out and "own.md" not in out)
-check("repair: the default run changes no file and adds none",
-      rc == 0 and on_disk() == CLIPS and len(list(folder.rglob("*"))) == len(CLIPS) + 1)
-out, rc = tool_run(folder, "--strip-render-data", "--apply", "--limit", "3")
-check("repair: --limit bounds the clips it handles", rc == 0 and sum(on_disk()[n] != CLIPS[n] for n in CLIPS) == 1)
-out, rc = tool_run(folder, "--strip-render-data", "--apply")
-WANT = dict(CLIPS, **{
-    "tail.md": old_clip(LONG, before=STATE + "\n\n", after="## Source\nx\n\n" + STATE + "\n"),
-    "sub/tail2.md": old_clip(LONG),
-    "v-fencedsource.md": old_clip(LONG + "\n```\n## Source\n```\n")})
-check("repair: --apply cuts the tail and nothing else", rc == 0 and on_disk() == WANT)
-check("repair: a clip with no text left is named and left for the next harvest",
-      "SKIP only.md" in out and "mostly page rendering data" in out)
-check("repair: a clip whose fetched text has no certain end is named and kept",
-      "SKIP u-nosource.md" in out and "SKIP u-twosource.md" in out)
-check("repair: a clip with CRLF line ends is named and kept", "SKIP u-allcrlf.md" in out)
-out, rc = tool_run(folder, "--strip-render-data", "--apply")
-check("repair: a second run changes nothing", rc == 0 and on_disk() == WANT and " 0 changed" in out)
-capped = Path(tempfile.mkdtemp(dir=str(SCRATCH)))
-(capped / "a.md").write_bytes(CLIPS["u-twosource.md"].encode())
-(capped / "b.md").write_bytes(CLIPS["sub/tail2.md"].encode())
-out, rc = tool_run(capped, "--strip-render-data", "--apply", "--limit", "1")
-check("repair: a clip with no certain end takes no place under --limit",
-      rc == 0 and (capped / "b.md").read_bytes().decode() == WANT["sub/tail2.md"])
-out, rc = tool_run(folder, "--apply")
-check("repair: --apply without the repair flag is refused", rc == 2 and "--apply goes with" in out)
+reset()
+stub_urlopen(["Markdown Content:\n" + ARTICLE] * 9)
+run_main(vault)
+check("stored notes: an ordinary harvest changes none of them", notes_unchanged())
+for name in NOTES:
+    mod.process_clip(vault / "Clippings" / name, False, TextChain(ARTICLE), mod.UrlRules())
+check("stored notes: a run with a fetch to hand refetches and changes none of them", notes_unchanged())
+
+for label, block in (("a long example reply with no page mark", json.dumps({"reply": "Hello world. " * 100})),
+                     ("a long link label", '["' + "word " * 250 + '"](https://example.com/a)'),
+                     ("a fence line indented inside a fence", "```\n    ```\n" + SCRIPT + "\n    ```\n```"),
+                     ("a closing pre tag inside a comment", "<pre>\n<!-- </pre> -->\n" + SCRIPT + "\n</pre>")):
+    text = ARTICLE + "\n" + block + "\n"
+    check(f"in doubt: {label} stays", strip_text(text) == text)
+BROKEN = "<script>var x=1;\n\nThe next part explains the whole setup.\n\n" + SCRIPT + "\n"
+check("in doubt: a script that never closed takes no paragraph with it",
+      "The next part explains the whole setup." in strip_text(BROKEN))
+stub_urlopen(["Markdown Content:\n\n    indented example\n\nwords\n"])
+check("in doubt: the reader route keeps the indent of the first line",
+      mod.JinaReaderClient().scrape("https://example.com/a").startswith("    indented"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

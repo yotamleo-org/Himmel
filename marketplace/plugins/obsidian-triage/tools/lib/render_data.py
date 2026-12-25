@@ -13,7 +13,7 @@ _CLOSER = {"(": ")", "[": "]", "{": "}"}
 _DQ = r'"[^"\\\n]*(?:\\.[^"\\\n]*)*"'
 _SQ = r"'[^'\\\n]*(?:\\.[^'\\\n]*)*'"
 _TICK = r"`[^`\\]*(?:\\[\s\S][^`\\]*)*`"
-_COMMENT = r"/\*[\s\S]*?\*/"
+_COMMENT = r"/\*(?:[\s\S]*?\*/|[\s\S]*\Z)"
 _JSON_TOKEN = re.compile(rf'{_DQ}|["(){{}}\[\]]')
 _JS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_TICK}|{_COMMENT}|//[^\n]*|[\"'`(){{}}\[\]]")
 _CSS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_COMMENT}|[\"'(){{}}\[\]]")
@@ -21,15 +21,17 @@ _CSS_TOKEN = re.compile(rf"{_DQ}|{_SQ}|{_COMMENT}|[\"'(){{}}\[\]]")
 _FENCE = re.compile(r"[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})(.*)")
 _QUOTE = re.compile(r"[ \t>]*")
 _PRE_OPEN = re.compile(r"<pre\b", re.IGNORECASE)
-_PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
+_PRE_END = re.compile(r"<!--|-->|</pre\s*>", re.IGNORECASE)
 _LINE_START = re.compile(r"(?m)^ {0,3}(?=\S)")
 _SPACES = re.compile(r"[ \t]*")
 _LINE_REST = re.compile(r"[ \t]*(?:\n|\Z)")
+_INDENTED = re.compile(r"\n[ \t]*\n(?: {4}| {0,3}\t)[ \t]*\Z")
 _BLANK_LINES = re.compile(r"(?:[ \t]*\n)*")
 
 _TAG = re.compile(r"\\?<(script|style)\b[^<>]*>", re.IGNORECASE)
 _AFTER_TAG = re.compile(r"[ \t]*(?:\n|\Z|\\?<[/a-zA-Z]|\{\s*\")")
 _PROSE = re.compile(r"\s*(?:[A-Za-z',]+[ \t]+){4}")
+_BROKEN = re.compile(r"<(?:script|style)\b|\n[ \t]*\n[ \t]*(?:[A-Za-z',]+[ \t]+){4}", re.IGNORECASE)
 _CODE_IN = {"script": re.compile(r"[{}=]|\w\("), "style": re.compile(r"\{[^{}]*:")}
 
 _JSON_START = re.compile(r'\{\s*"|\\?\[\s*\\?[\[{"\d]')
@@ -97,7 +99,7 @@ def _json_state(text, pos):
     except (ValueError, RecursionError):
         return end, False
     keys = set(value) if isinstance(value, dict) else set()
-    return end, long_line or {"props", "page", "query"} <= keys or {"props", "buildId"} <= keys
+    return end, {"props", "page", "query"} <= keys or {"props", "buildId"} <= keys
 
 
 def _statement_end(text, pos):
@@ -148,6 +150,8 @@ def _css_run(text, pos):
     end, minified = pos, 0
     while True:
         start = _CSS_SKIP.match(text, end).end()
+        if end > pos and _INDENTED.search(text, end, start):
+            break
         head = _CSS_HEAD.match(text, start)
         if not head or not _css_selector(head.group().strip(), end > pos and start == end):
             break
@@ -172,32 +176,37 @@ def _tag_block(text, pos):
     if not close:
         return len(text), False
     inner = text[m.end():close.start()]
-    return close.end(), bool(_CODE_IN[name].search(inner) and not _PROSE.match(inner)
+    return close.end(), bool(_CODE_IN[name].search(inner) and not _PROSE.match(inner) and not _BROKEN.search(inner)
                              and _AFTER_TAG.match(text, close.end()))
 
 
 def code_spans(text):
     """The (start, end) of every fenced block and <pre> element, in order. Whichever
     opens first holds the other: a fence line in a <pre> and a <pre> in a fence are text."""
-    spans, fence, depth, pre, start, pos = [], None, 0, False, 0, 0
+    spans, fence, depth, indent, pre, comment, start, pos = [], None, 0, 0, False, False, 0, 0
     for line in text.split("\n"):
         after = min(pos + len(line) + 1, len(text))
         m = None if pre else _FENCE.match(line)
         if fence:
             if (m and m.group(1).startswith(fence) and not m.group(2).strip()
-                    and _QUOTE.fullmatch(line, 0, m.start(1)) and line[:m.start(1)].count(">") == depth):
+                    and _QUOTE.fullmatch(line, 0, m.start(1)) and line[:m.start(1)].count(">") == depth
+                    and m.start(1) <= indent + 3):
                 spans.append((start, after))
                 fence = None
         elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-            fence, start, depth = m.group(1), pos, line[:m.start(1)].count(">")
+            fence, start, depth, indent = m.group(1), pos, line[:m.start(1)].count(">"), m.start(1)
         else:
             at = 0
-            while tag := (_PRE_CLOSE if pre else _PRE_OPEN).search(line, at):
-                if pre:
-                    spans.append((start, pos + tag.end()))
-                else:
-                    start = pos + tag.start()
-                pre, at = not pre, tag.end()
+            while tag := (_PRE_END if pre else _PRE_OPEN).search(line, at):
+                at = tag.end()
+                if pre and (comment or tag.group() == "<!--"):
+                    comment = tag.group() != "-->"
+                elif tag.group() != "-->":
+                    if pre:
+                        spans.append((start, pos + tag.end()))
+                    else:
+                        start = pos + tag.start()
+                    pre = not pre
         pos = after
     if fence or pre:
         spans.append((start, len(text)))
