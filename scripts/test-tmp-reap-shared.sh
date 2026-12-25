@@ -221,52 +221,53 @@ check "4. ... and the status is written" "$(jq -r .left "$TMP_REAP_STATUS_FILE")
 
 echo "== 5. old test folders right in the himmel temp root =="
 fresh
-mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dAy123 himmel-fixture.tReE12 cgroup-host-oPeN12 warden-eNv123 tmp.aB3xY9
-mk warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes session.plain/prim.aB3xY9
+mk prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.dA1y23 himmel-fixture.tReE12 cgroup-host-oPeN12 warden-eN1v23 tmp.aB3xY9
+mk warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes session.plain/prim.aB3xY9 warden-Test42 release-engine-myTest prim.sG1d23
 echo x > "$DK/quiet-run-hardening-ticket.md"; echo x > "$DK/gh-read.aB3xY9"
 chmod 700 "$DK"/*/
+chmod 2700 "$DK/prim.sG1d23"
 mk warden-Phase2 release-engine-Docker; chmod 755 "$DK/warden-Phase2" "$DK/release-engine-Docker"
 mkdir -p "$T/elsewhere"; echo x > "$T/elsewhere/f"; ln -s "$T/elsewhere" "$DK/prim.lInK12"; ln -s "$T/elsewhere" "$DK/prim.aB3xY9/out"
 aged 4320 "$DK" "$T/elsewhere"
-aged 1380 "$DK/prim.dAy123"
+aged 1380 "$DK/prim.dA1y23"
 printf 'worktree %s/himmel-fixture.tReE12/wt\n' "$DK" >> "$T/worktrees"
 printf 'p1\nn%s/cgroup-host-oPeN12/f\n' "$DK" > "$T/lsof.txt"
-printf 'tool TMPDIR=%s/warden-eNv123\nclaude TMPDIR=%s/session.plain\n' "$DK" "$DK" > "$T/ps.txt"
+printf 'tool TMPDIR=%s/warden-eN1v23\nclaude TMPDIR=%s/session.plain\n' "$DK" "$DK" > "$T/ps.txt"
 reap --apply > /dev/null; check "5. apply rc 0" "$?" 0
-for n in prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b; do absent "5. an old test folder goes: $n" "$DK/$n"; done
+for n in prim.aB3xY9 release-engine-Q1w2E3 quiet-run-Zz9a8b prim.sG1d23; do absent "5. an old test folder goes: $n" "$DK/$n"; done
 exists "5. what a link in a removed folder leads to stays" "$T/elsewhere/f"
-exists "5. a test folder changed within a day stays" "$DK/prim.dAy123"
+exists "5. a test folder changed within a day stays" "$DK/prim.dA1y23"
 exists "5. a test folder with a registered worktree stays" "$DK/himmel-fixture.tReE12"
 exists "5. a test folder with an open file stays" "$DK/cgroup-host-oPeN12"
-exists "5. a test folder named as TMPDIR stays" "$DK/warden-eNv123"
+exists "5. a test folder named as TMPDIR stays" "$DK/warden-eN1v23"
 exists "5. a link with a test folder's name stays" "$DK/prim.lInK12"
-for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9 warden-Phase2 release-engine-Docker; do
+for n in warden-review prim.backup quiet-run-20261225 release-engine-README release-engine-PR1234 prim.Old_v2 warden-Phase2Notes quiet-run-hardening-ticket.md gh-read.aB3xY9 warden-Phase2 release-engine-Docker warden-Test42 release-engine-myTest; do
     exists "5. a file, or a name somebody wrote by hand, stays: $n" "$DK/$n"
 done
 exists "5. a folder with another name stays (control)" "$DK/tmp.aB3xY9"
 exists "5. an old entry of a shared folder stays while a session has the folder as TMPDIR" "$DK/session.plain/prim.aB3xY9"
 
 fresh
-mk prim.oTh123 prim.rEl123 prim.dEp123 prim.dPr123 prim.gOn123 prim.oWn123 prim.sYm123
-echo "gitdir: $T/other/.git/worktrees/w" > "$T/gitfile"; ln -s "$T/gitfile" "$DK/prim.sYm123/.git"
+mk prim.oT1h23 prim.rE1l23 prim.dE1p23 prim.dP1r23 prim.gO1n23 prim.oW1n23 prim.sY1m23
+echo "gitdir: $T/other/.git/worktrees/w" > "$T/gitfile"; ln -s "$T/gitfile" "$DK/prim.sY1m23/.git"
 G="$T/other/.git/worktrees/w"; mkdir -p "$G"
 linked() { mkdir -p "$DK/$1"; echo "gitdir: $2" > "$DK/$1/.git"; }
-linked prim.oTh123/wt "$G"
-linked prim.rEl123 ../../other/.git/worktrees/w
-linked prim.dEp123/a/b/wt "$G"
-linked prim.dPr123/a/b/c/d/e/wt "$G"
-linked prim.gOn123/wt "$T/nowhere/.git/worktrees/w"
-mkdir -p "$DK/prim.oWn123/repo/.git/worktrees/w"; linked prim.oWn123/wt ../repo/.git/worktrees/w
+linked prim.oT1h23/wt "$G"
+linked prim.rE1l23 ../../other/.git/worktrees/w
+linked prim.dE1p23/a/b/wt "$G"
+linked prim.dP1r23/a/b/c/d/e/wt "$G"
+linked prim.gO1n23/wt "$T/nowhere/.git/worktrees/w"
+mkdir -p "$DK/prim.oW1n23/repo/.git/worktrees/w"; linked prim.oW1n23/wt ../repo/.git/worktrees/w
 chmod 700 "$DK"/*/
 aged 4320 "$DK"
 reap --apply > /dev/null; check "5. linked worktrees: apply rc 0" "$?" 0
-exists "5. a test folder with another repository's worktree stays" "$DK/prim.oTh123/wt/.git"
-exists "5. a test folder that is such a worktree, by a relative path, stays" "$DK/prim.rEl123/f"
-exists "5. such a worktree three folders down stays" "$DK/prim.dEp123/a/b/wt/.git"
-exists "5. such a worktree six folders down stays" "$DK/prim.dPr123/a/b/c/d/e/wt/.git"
-exists "5. a test folder whose .git is a link stays" "$DK/prim.sYm123/f"
-exists "5. a worktree whose repository cannot be reached stays" "$DK/prim.gOn123/wt/.git"
-absent "5. a worktree of a repository inside the folder goes with it (control)" "$DK/prim.oWn123"
+exists "5. a test folder with another repository's worktree stays" "$DK/prim.oT1h23/wt/.git"
+exists "5. a test folder that is such a worktree, by a relative path, stays" "$DK/prim.rE1l23/f"
+exists "5. such a worktree three folders down stays" "$DK/prim.dE1p23/a/b/wt/.git"
+exists "5. such a worktree six folders down stays" "$DK/prim.dP1r23/a/b/c/d/e/wt/.git"
+exists "5. a test folder whose .git is a link stays" "$DK/prim.sY1m23/f"
+exists "5. a worktree whose repository cannot be reached stays" "$DK/prim.gO1n23/wt/.git"
+absent "5. a worktree of a repository inside the folder goes with it (control)" "$DK/prim.oW1n23"
 
 echo "== 6. codex shims =="
 fresh

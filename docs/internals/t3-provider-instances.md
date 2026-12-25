@@ -89,7 +89,7 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
 - There and directly in `<temp root>`, an entry named `HIMMEL-<number>...` stays as long as a branch, a registered worktree or an
   open PR has that number, or when that cannot be read.
 - Directly in `<temp root>` it also removes a test folder (a name of the fixture families, ending in six letters and digits
-  as `mktemp` ends it, with a capital and a small letter among them, and mode 700 as `mktemp -d` makes it) after a day without a change, and a numbered `codex-shim-<number>`
+  as `mktemp` ends it, with a capital and a small letter among them and not reading as a word such as `Phase2` or `Docker`, and mode 700 as `mktemp -d` makes it) after a day without a change, and a numbered `codex-shim-<number>`
   folder after two hours when all it holds is a `codex` link that leads nowhere. Files with such names stay, and so does a
   test folder with a linked worktree of a repository outside it (a `.git` file, however deep; a `.git` that is a link or cannot be read keeps it too).
 

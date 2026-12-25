@@ -616,6 +616,8 @@ made_by_mktemp() {
     local LC_ALL=C r="${1##*[.-]}"
     [ "${#r}" -eq 6 ] || return 1
     case "$r" in *[!A-Za-z0-9]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
+    local word='^[A-Z]?[a-z]+([A-Z][a-z]+)?[0-9]*$'
+    if [[ "$r" =~ $word ]]; then return 1; fi
     case "$r" in *[a-z]*) return 0 ;; esac
     return 1
 }
@@ -681,7 +683,7 @@ disk_sweep() {
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
              -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
-             -o -type d -perm 700 \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
+             -o -type d \( -perm 700 -o -perm 2700 \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do
