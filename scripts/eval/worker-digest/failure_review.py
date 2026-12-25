@@ -79,6 +79,15 @@ def worker_key(worker):
     return (int(m.group(1)) if m else 0, worker)
 
 
+def names_of(rows):
+    """One name per session, in worker order."""
+    return sorted({r["session"]: failure_router.label_of(r) for r in rows}.values(), key=worker_key)
+
+
+def session_count(by_class):
+    return len({r["session"] for rs in by_class.values() for r in rs})
+
+
 def run_router(a):
     """(rc, decisions, inbox classes). Decisions are dicts {class, workers, decision, ticket}."""
     argv = ["route", "--now", failure_router.iso(a.now)]
@@ -137,17 +146,17 @@ def build(a, rows, seen_before, rc, decisions, boxed):
     if not n:
         out.append("- no failures in the last 24 h")
     else:
-        workers = {r["leg"] for rs in fails.values() for r in rs if r.get("leg")}
-        out.append("- failures: %d rows, %d classes, %d workers" % (n, len(fails), len(workers)))
+        out.append("- failures: %d rows, %d classes, %d workers" % (n, len(fails), session_count(fails)))
     if rc != 0:
         out.append("- router: failed (rc %d), see the cadence log" % rc)
 
     classes = sorted((c for c in fails if not c.startswith("traj/")), key=lambda c: (-len(fails[c]), c))
     out += ["", "### Top classes", ""]
     for c in classes[:TOP]:
-        workers = sorted({r["leg"] for r in fails[c] if r.get("leg")}, key=worker_key)
-        out.append("- %s: %d rows, workers %s (%s)" % (c, len(fails[c]), ", ".join(workers) or "none",
-                                                   "new" if c in new else "recurring"))
+        names = names_of(fails[c])
+        more = " and %d more" % (len(names) - SAMPLE) if len(names) > SAMPLE else ""
+        out.append("- %s: %d rows, workers %s%s (%s)" % (c, len(fails[c]), ", ".join(names[:SAMPLE]), more,
+                                                     "new" if c in new else "recurring"))
     if len(classes) > TOP:
         out.append("- and %d more classes" % (len(classes) - TOP))
     if not classes:
@@ -186,12 +195,12 @@ def build(a, rows, seen_before, rc, decisions, boxed):
         route.setdefault(d["class"], d["decision"])
     rows_json = []
     for c in classes:
-        names = sorted({r["leg"] for r in fails[c] if r.get("leg")}, key=worker_key)
+        names = names_of(fails[c])
         rows_json.append({"class": c, "kind": c.split("/")[0], "rows": len(fails[c]), "workers": len(names),
                           "workers_sample": names[:SAMPLE], "recurring": c not in new, "route": route.get(c)})
     data = {"window": {"start": failure_router.iso(since), "end": failure_router.iso(a.now)}, "mode": mode,
             "totals": {"rows": n, "classes": len(fails),
-                       "workers": len({r["leg"] for rs in fails.values() for r in rs if r.get("leg")})},
+                       "workers": session_count(fails)},
             "classes": rows_json,
             "routing": [{"decision": d["decision"], "class": d["class"], "ticket": d.get("ticket"),
                          "workers": d.get("workers")} for d in decisions]}
@@ -261,6 +270,23 @@ def feedback_part(a):
         return "\n### Eval feedback\n\n- unavailable: %s\n" % type(e).__name__
     lines = ["- %s" % eval_feedback.describe(r) for r in recs] or ["- no change and nothing to re-measure"]
     return "\n### Eval feedback\n\n" + "\n".join(lines) + "\n"
+
+
+def closable_part(a):
+    """The tickets a person can close, on a live run only: a dry run makes no Jira call."""
+    project = os.environ.get("JIRA_PROJECT_KEY", "")
+    if not a.live or not failure_router.PROJECT.match(project):
+        return ""
+    ask = argparse.Namespace(now=failure_router.iso(a.now), ledger=a.ledger, state=state_file(a),
+                             log=a.log or os.environ.get(failure_router.LOG_ENV)
+                             or os.path.expanduser("~/.himmel/state/failure-routes.log.jsonl"),
+                             gh_bin=os.environ.get("FAILURE_REVIEW_GH") or "gh")
+    try:
+        lines = failure_router.closable(ask, failure_router.load_table(a.table or failure_router.TABLE), project,
+                                        [a.jira_bin] if a.jira_bin else failure_router.default_jira())
+    except (OSError, ValueError, KeyError) as e:
+        lines = ["- unavailable: %s" % type(e).__name__]
+    return "\n### Can close (a person closes these; this review closes none)\n\n" + "\n".join(lines) + "\n"
 
 
 def state_file(a):
@@ -364,6 +390,7 @@ def main(argv=None):
     a.ledger = ledger
     rc, decisions, boxed = run_router(a)
     section, new, n, k, routed, boxed, data = build(a, rows, set(older), rc, decisions, boxed)
+    section += closable_part(a)
     section += friction_part(a)
     section += feedback_part(a)
     npath = notify_path(a)

@@ -872,6 +872,13 @@ session already digested is skipped. The whole pass is cut at 1800 s
 or `egress-denylist`). Every ledger and the state directory take a flag, so a
 trial backfill can write to scratch copies.
 
+The router counts a worker as one session, however it was started. It closes no
+ticket. `failure_router.py closable` (and the live review's "Can close" section)
+lists the open tickets whose failure has had no row for 14 days while other rows
+kept arriving and, for a named test suite, whose newest main CI or daily timing
+run is green. A closed one whose failure comes back gets a new ticket, except a
+guard refusal and a ticket ended as won't do.
+
 ## pdd_share: the proof-first share of merged PRs
 
 `worker-digest/pdd_share.py` reads the last merged PRs and writes one eval-runs
