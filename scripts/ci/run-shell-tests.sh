@@ -357,7 +357,7 @@ _suite_timeout_for() {
       printf '1700' ;;
     scripts/handover/test-arm-resume-queue-lock.sh|*/scripts/handover/test-arm-resume-queue-lock.sh)
       printf '650' ;;
-    scripts/hooks/test-block-write-into-main-checkout.sh|scripts/hooks/test-block-write-into-main-checkout-forms.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout-forms.sh)
+    scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;

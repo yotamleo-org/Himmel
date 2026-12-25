@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Tests: scripts/hooks/block-write-into-main-checkout.sh
+# shellcheck disable=SC2154  # pass/fail are defined by the sourced lib
+# shellcheck source=lib-test-write-fence.sh
+. "$(dirname "$0")/lib-test-write-fence.sh"
+# shellcheck source=fixtures/block-write-into-main-checkout-forms.sh
+. "$(dirname "$0")/fixtures/block-write-into-main-checkout-forms.sh"
+
+_forms_prefix
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
