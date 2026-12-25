@@ -13,7 +13,7 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-TABLE="$ROOT/.claude/settings.json"
+TABLE="$TMP/today.json"
 REG="$ROOT/scripts/guardrails/guards.json"
 LIST="$HERE/phase/list"
 LATER="$HERE/phase/later"
@@ -36,13 +36,15 @@ process.stdout.write(fs.readFileSync(process.argv[1], "utf8").replace(/"(?:[^"\\
 }));' "$1"
 }
 
+unwrap "$ROOT/.claude/settings.json" > "$TABLE"
+
 if gen "$TABLE" "$LIST"; then
   unwrap "$TMP/out/table.json" > "$TMP/back.json"
   if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list -x later "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later -x chain -x 'shell-chain.*'"$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
@@ -83,7 +85,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
 
 indexes() {
   local f
-  for f in "$1"/*.json; do jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
+  for f in "$1"/*.json; do [ "${f##*/}" = shell-chain.json ] || jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
 compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
 

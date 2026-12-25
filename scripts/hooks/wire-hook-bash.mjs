@@ -202,14 +202,14 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
-const PHASE_LIST = join(HERE, '..', 'himmel', 'phase', 'list');
+const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
 const PHASE_RE = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
 
-function phaseList() {
+function phaseLines(file) {
   try {
-    return new Set(readFileSync(PHASE_LIST, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+    return readFileSync(join(PHASE_DIR, file), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   } catch (error) {
-    if (error.code === 'ENOENT') return new Set();
+    if (error.code === 'ENOENT') return [];
     throw error;
   }
 }
@@ -219,10 +219,11 @@ export function readPhaseEntry(command) {
   if (!m) return null;
   const [, event, name, limit, body] = m;
   const parts = body.split("'\\''");
-  if (!phaseList().has(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
+  if (![...phaseLines('list'), ...phaseLines('chain')].includes(`${event} ${name}`) || parts.some((p) => p.includes("'"))) return null;
   const today = parts.join("'");
   const wired = today.match(WIRED_RE);
-  if (!wired || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== `${name}.sh`) return null;
+  const checks = phaseLines(`${name}.checks`).join();
+  if (!wired || !checks || launcherSuffixScripts(wired[1].slice(1))?.scripts.join() !== checks) return null;
   return { event, name, limit: Number(limit), today };
 }
 

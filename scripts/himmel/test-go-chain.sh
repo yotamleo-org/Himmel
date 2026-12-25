@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-go-chain.sh - the chain before a shell command: one wrapped entry, its index and list hold every check of it
+#
+# Platform guard: POSIX bash 3.2+, node, jq.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+. "$HERE/../lib/fixture-tempdir.sh" || exit 1
+TMP=$(fixture_mktemp_dir) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+LIVE="$ROOT/.claude/settings.json"
+STORED="$HERE/fixtures/go-phase/hooks.chain.expected.json"
+INDEX="$HERE/phase/shell-chain.json"
+CHECKS="$HERE/phase/shell-chain.checks"
+
+gen() {
+  local out=$1
+  shift
+  mkdir -p "$out" &&
+    node "$HERE/go-phase.mjs" --index-dir "$out/idx" --hooks-out "$out/hooks.json" --table-out "$out/table.json" "$@"
+}
+
+if gen "$TMP/chain" --with-chain && gen "$TMP/one"; then
+  if cmp -s "$TMP/chain/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs --with-chain"; fi
+  if cmp -s "$TMP/chain/idx/shell-chain.json" "$INDEX" && cmp -s "$TMP/chain/idx/shell-chain.checks" "$CHECKS"; then ok "the stored index and list are what the generator makes"; else bad "the stored index or list is stale"; fi
+  if [ ! -e "$TMP/one/idx/shell-chain.json" ]; then ok "without --with-chain the chain is left alone"; else bad "phase 1 made a chain index"; fi
+  changed=$(jq -rn --slurpfile a "$TMP/one/table.json" --slurpfile b "$TMP/chain/table.json" \
+    '[$a[0], $b[0] | [.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, $m, .]]] as [$x, $y]
+     | if ($x | length) != ($y | length) then "count" else [range($x | length) | select($x[.] != $y[.]) | $x[.] | "\(.[0]) \(.[1])"] | join(",") end')
+  if [ "$changed" = "PreToolUse Bash" ]; then ok "on top of phase 1 only the chain's entry changes"; else bad "changed entries: $changed"; fi
+  if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
+  if gen "$TMP/again" --with-chain --settings "$TMP/chain/table.json" && cmp -s "$TMP/again/table.json" "$TMP/chain/table.json"; then ok "a table already wrapped gives the same table"; else bad "a table already wrapped gives the same table"; fi
+else
+  bad "the generator failed on the project table"
+fi
+
+entry='.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0]'
+jq -r "$entry | .command" "$LIVE" > "$TMP/live"
+jq -r "$entry | .command" "$STORED" > "$TMP/new"
+# shellcheck disable=SC2016
+if node --input-type=module -e '
+const [live, next, gen] = process.argv.slice(1);
+const { wrap, unwrap } = await import(gen);
+const { readFileSync } = await import("node:fs");
+const today = JSON.parse(unwrap(JSON.stringify(readFileSync(live, "utf8").replace(/\n$/, ""))));
+process.exit(wrap("PreToolUse", "shell-chain", 180, today) === readFileSync(next, "utf8").replace(/\n$/, "") ? 0 : 1);
+' "$TMP/live" "$TMP/new" "$HERE/go-phase.mjs"; then ok "the new command carries today's chain word for word, with its time limit"; else bad "the new command does not carry today's chain"; fi
+
+sed 's/; else .*//' "$TMP/new" | grep -o 'scripts/hooks/[A-Za-z0-9._-]*\.sh' | grep -v '/run-hook' > "$TMP/want"
+jq -r '.groups[0].members[].script' "$INDEX" > "$TMP/got"
+if [ -s "$TMP/want" ] && cmp -s "$TMP/want" "$TMP/got"; then ok "the index holds every check of the chain, in today's order"; else bad "the index and the chain differ"; fi
+if sed 's|.*/||' "$TMP/got" | cmp -s - "$CHECKS"; then ok "the list beside the index names the same checks"; else bad "the list and the index differ"; fi
+if jq -e '.groups | length == 1 and .[0].id == "claude:PreToolUse:0" and .[0].matcher == "Bash" and all(.[0].members[]; .timeout_ms == 9500 and (has("timeout_s") | not))' "$INDEX" >/dev/null; then ok "each check's time is below the 10 second share"; else bad "a check's time or the group differs"; fi
+
+jq '(.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command) |= sub(" \"\\$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh\""; ""; "g")' "$STORED" > "$TMP/short.json"
+if cmp -s "$TMP/short.json" "$STORED"; then
+  bad "the short chain was not made"
+elif node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/short.json" >/dev/null 2>&1; then
+  bad "the wirer accepts a wrapped chain without one of its checks"
+else
+  ok "the wirer refuses a wrapped chain without one of its checks"
+fi
+
+if [ "$fails" -eq 0 ]; then
+  echo "PASS - test-go-chain.sh"
+else
+  echo "FAIL - test-go-chain.sh ($fails failure(s))"
+  exit 1
+fi

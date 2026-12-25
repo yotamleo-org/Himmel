@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes the project's hook table with the entries of a phase list wrapped, and one index per listed entry.
 // Every other byte of the table stays. Writes only where it is told to; it changes no live table.
-// CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]; no arguments renew the stored files.
+// CLI: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain]; no arguments renew phase 1's stored files, --with-chain those of the chain.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,17 @@ const RUNNER = String.raw`"${DIR}/hooks/run-hook-with-bash\.js"`;
 const NODE_SH = String.raw`"${DIR}/lib/run-node\.sh"`;
 const SINGLE = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER} "${DIR}/hooks/([\\w.-]+)\\.sh"; else node ${RUNNER} "${DIR}/hooks/\\1\\.sh"; fi$`);
 const WRAPPER = 'bash -p "$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh"';
+
+const CHAIN = new RegExp(`^if \\[ -f ${NODE_SH} \\]; then command -p sh ${NODE_SH} ${RUNNER}( --chain --entry-timeout-s=\\d+(?: "${DIR}/hooks/[\\w.-]+\\.sh")+); else node ${RUNNER}\\1; fi$`);
+const CHAINS = { 'PreToolUse Bash': 'shell-chain' };
+const WRAPPED = /^bash -p "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" \w+ [\w-]+ \d+ '([\s\S]*)'$/;
+
+export function unwrap(text) {
+  return text.replace(/"(?:[^"\\\n]|\\.)*"/g, (s) => {
+    const m = JSON.parse(s).match(WRAPPED);
+    return m ? JSON.stringify(m[1].replaceAll("'\\''", "'")) : s;
+  });
+}
 
 export function wrap(event, name, timeout, today) {
   return `${WRAPPER} ${event} ${name} ${timeout} '${today.replaceAll("'", "'\\''")}'`;
@@ -26,7 +37,8 @@ export function checkTimeMs(name, limit) {
   return share * 1000 - 500;
 }
 
-export function build(text, registry, list, later = []) {
+export function build(source, registry, list, later = []) {
+  const text = unwrap(source);
   const settings = JSON.parse(text);
   const indexes = {};
   const wanted = new Set(list.map(([event, name]) => `${event} ${name}`));
@@ -43,7 +55,7 @@ export function build(text, registry, list, later = []) {
         const raw = JSON.stringify(hook.command);
         const at = text.indexOf(raw, cursor);
         if (at < 0) throw new Error(`go-phase: ${id} is not written the way JSON writes it, so it cannot be replaced byte for byte`);
-        const name = (hook.command.match(SINGLE) ?? [])[1];
+        const name = (hook.command.match(SINGLE) ?? [])[1] ?? (CHAIN.test(hook.command) ? CHAINS[`${event} ${entry.matcher}`] : undefined);
         if (!name || !indexed.has(`${event} ${name}`)) {
           out += text.slice(cursor, at + raw.length);
           cursor = at + raw.length;
@@ -54,8 +66,9 @@ export function build(text, registry, list, later = []) {
         const members = effective(registry, { harness: 'claude', event, table: 'claude' }).filter((r) => r.group === id)
           .map((r) => ({ guard: registry.guards.find((g) => g.id === r.guard), order: r.order }));
         const listed = members.map((m) => basename(m.guard.script, '.sh'));
-        if (!group || group.matcher !== (entry.matcher ?? null) || listed.join() !== name) {
-          throw new Error(`go-phase: ${id} differs from the registry: table ${entry.matcher ?? '*'} [${name}], registry ${group?.matcher ?? '*'} [${listed}]`);
+        const inTable = [...hook.command.split('; else ')[0].matchAll(/\/scripts\/hooks\/([\w.-]+)\.sh"/g)].map((m) => m[1]);
+        if (!group || group.matcher !== (entry.matcher ?? null) || listed.join() !== inTable.join()) {
+          throw new Error(`go-phase: ${id} differs from the registry: table ${entry.matcher ?? '*'} [${inTable}], registry ${group?.matcher ?? '*'} [${listed}]`);
         }
         if (!Number.isInteger(hook.timeout)) throw new Error(`go-phase: ${id} has no time limit`);
         indexes[name] = {
@@ -83,19 +96,22 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     list: join(here, 'phase', 'list'),
     later: join(here, 'phase', 'later'),
     indexDir: join(here, 'phase'),
-    hooks: join(here, 'fixtures', 'go-phase', 'hooks.expected.json'),
+    hooks: null,
     table: null,
   };
   const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table' };
-  const argv = process.argv.slice(2);
+  const withChain = process.argv.includes('--with-chain');
+  const argv = process.argv.slice(2).filter((a) => a !== '--with-chain');
   for (let i = 0; i < argv.length; i += 2) {
     if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) {
-      process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>]\n');
+      process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain]\n');
       process.exit(64);
     }
     args[keys[argv[i]]] = argv[i + 1];
   }
-  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')), parseList(readFileSync(args.later, 'utf8')));
+  args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
+  const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
+  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')));
   mkdirSync(args.indexDir, { recursive: true });
   for (const [name, index] of Object.entries(out.indexes)) {
     writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
