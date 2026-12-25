@@ -1,28 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/handover/breadcrumb.sh.
-#
-# Hermetic: every test pins HANDOVER_DIR to a temp root and operates on a temp
-# git repo — never touches real handover state or the live repo (standing rule).
-#
-# Covers:
-#   write
-#     1.  auto-detect branch/head/base from git → breadcrumb JSON written.
-#     2.  explicit flags + --completed (multi) → fields round-trip.
-#     3.  --out override path.
-#     4.  missing --ticket → exit 1.
-#   resolve
-#     5.  FRESH: head_sha == current HEAD → exit 0, deterministic NEXT STEP.
-#     6.  MISSING breadcrumb → exit 3, DEGRADED, reconstruct from git + jira.
-#     7.  STALE: repo advanced (HEAD moved) → exit 3, DEGRADED, head-mismatch.
-#     8.  STALE: branch diverged → exit 3, DEGRADED, branch-mismatch.
-#     9.  CORRUPT breadcrumb → exit 3, DEGRADED corrupt.
-#    10.  ticket derived from branch when --ticket omitted.
-#    11.  --jira-cmd stub enriches; --no-jira skips; jira failure → git-only.
-#    12.  never silently degrades to raw repo state (degraded ALWAYS flags + exit 3).
-#   epic-done resume self-test
-#    13.  deleted breadcrumb → flagged recovery; valid breadcrumb → deterministic.
-#   usage
-#    14.  missing/unknown subcommand → exit 1.
+# Tests for scripts/handover/breadcrumb.sh using a temp HANDOVER_DIR and temp git repo.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

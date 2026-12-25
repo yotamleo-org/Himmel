@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# scripts/where-are-we/statusline-rollup.sh — detached epic-rollup refresh for the
-# status line. NETWORK-TOUCHING; never run on the status
-# line render path — the segment spawns this DETACHED + lock-gated.
-#
-# Resolves the ticket's parent epic (jira get --json → fields.parent.key) and
-# counts Done / total children (jira list --jql passthrough — the passthrough
-# OVERRIDES the default "To Do,In Progress" status filter so Done IS included).
-# Writes {epic,done,total,refreshed_at} atomically to --out. A burst of renders
-# triggers at most ONE refresh per key: the mkdir lock is the gate.
-#
-# `jira list` emits TSV (KEY \t TYPE \t STATUS-NAME \t TITLE), no --json and no
-# statusCategory — so Done is matched on the literal status NAME in column 3.
-# HIMMEL uses only To Do/In Progress/Done, so the literal match is exact here;
-# other projects with differently-named done states would undercount (documented).
-#
+# scripts/where-are-we/statusline-rollup.sh — detached, lock-gated epic-rollup cache refresh for the status line.
 # CLI: statusline-rollup.sh --key KEY --out CACHE_FILE [--jira-cmd "CMD"]
-# Env:  HIMMEL_WHERE_ARE_WE_ROLLUP_TTL   reaper threshold base (s, default 900)
-#       HIMMEL_WHERE_ARE_WE_JIRA_TIMEOUT per-jira-call timeout (s, default 8)
-# Test seam: --jira-cmd overrides the jira CLI (default the primary-checkout CLI).
 set -uo pipefail
 
 # shellcheck source=../lib/prim.sh

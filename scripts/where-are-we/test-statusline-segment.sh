@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Test for scripts/where-are-we/statusline-segment.sh.
-# Hermetic: real provision.mjs (tracked, in-tree) against a FIXTURE ledger;
-# HANDOVER_DIR / rollup-cache-dir / rollup-cmd are temp seams. No git/jira network.
-# Exit: 0 = all pass, 1 = at least one failed.
+# Test for scripts/where-are-we/statusline-segment.sh using fixture handover and rollup seams.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

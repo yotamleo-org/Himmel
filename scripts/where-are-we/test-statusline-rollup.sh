@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Test for scripts/where-are-we/statusline-rollup.sh.
-# Hermetic: the jira CLI is a STUB via --jira-cmd; an isolated temp --out dir;
-# no real jira/gh/git network.
-# Exit: 0 = all pass, 1 = at least one failed.
+# Test for scripts/where-are-we/statusline-rollup.sh using a stubbed jira CLI and temp --out dir.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -23,7 +20,6 @@ make_stub() {
     cat > "$path" <<'STUB'
 #!/usr/bin/env bash
 verb="$1"
-# STUB_FAIL=1 → every jira call fails (simulate a transient outage/timeout).
 if [ -n "${STUB_FAIL:-}" ]; then exit 1; fi
 if [ "$verb" = "get" ]; then
     if [ -n "${STUB_NOPARENT:-}" ]; then
@@ -34,7 +30,6 @@ if [ "$verb" = "get" ]; then
     exit 0
 fi
 if [ "$verb" = "list" ]; then
-    # Record the invocation args for assertion.
     [ -n "${STUB_ARGLOG:-}" ] && printf '%s\n' "$*" > "$STUB_ARGLOG"
     printf 'ACME-515\tStory\tDone\tL1a contract\n'
     printf 'ACME-516\tStory\tDone\tL2 view\n'

@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/tests/test-worker-burn.sh - suite for scripts/lanes/worker-burn.sh.
-# Drives the real script against the checked-in 20-line
-# transcript fixture, whose expected numbers are hand-computable from the file
-# itself - see fixtures/leg-burn-sample.jsonl:
-#   msg_A  text row + tool_use row, usage 3 + 1000 + 200 = 1203 ctx, 50 out
-#   msg_B  text only,               usage 1 + 2000 +   0 = 2001 ctx, 100 out
-#   msg_C  two tool_use rows,       usage 0 +  500 +  50 =  550 ctx, 25 out
-#   msg_D  text only,               usage 0 +  100 +   0 =  100 ctx, 10 out
-#   => calls 4, ctx 3854, avg 963, first 1203, out 185, compactions 2,
-#      text-only 2 (B and D; A is NOT text-only - its tool_use is in a
-#      SECOND row under the same message id, which is exactly the trap this
-#      suite exists to pin).
-#
-#   price-weighted fields (weights: cache-read 0.1, cache-create
-#   1.25, input 1, output 5):
-#     cache-read sum  = 1000+2000+500+100 = 3600 -> "3.6k"
-#     cache-create sum = 200+0+50+0       =  250 -> "250"
-#     input sum         = 3+1+0+0         =    4 -> "4"
-#     cost-eq = 4*1 + 3600*0.1 + 250*1.25 + 185*5
-#             = 4 + 360 + 312.5 + 925 = 1601.5 -> "1.6k"
-#     floor-share = first-turn(1203) * calls(4) / cache-read(3600) * 100
-#                 = 133.7%
-#     cache-health = cache-read(3600) / (input(4) + cache-read(3600)) * 100
-#                  = 99.88901...% -> 99.9%
-#     compaction-rewarm: 2 compact_boundary markers; the first NEW message
-#     after each is msg_C (ctx 550) then msg_D (ctx 100), mean 325 * 2 = 650
-#
-# Platform guard: it drives worker-burn.sh; see that script's header.
+# scripts/lanes/tests/test-worker-burn.sh — suite for scripts/lanes/worker-burn.sh against checked-in and temp transcript fixtures.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
