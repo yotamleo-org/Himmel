@@ -173,7 +173,7 @@ git -C "$REPO" worktree unlock -- "$TMP/trees/t3"; check "T3 can take its lock o
 git -C "$REPO" worktree remove -- "$TMP/trees/t3"; check "T3 can remove its tree without force" 0 $?
 
 add --no-checkout --detach "$TMP/trees/fast" main
-check "a tree made without a checkout has no record" "" "$(record_of "$TMP/trees/fast")"
+holds "a tree made without a checkout has no record" test ! -e "$(admin_of "$TMP/trees/fast")/himmel-owner"
 (cd "$TMP/trees/fast" && /bin/sh "$HOOK" "$NULL" "$HEAD_AT" 1 2>"$TMP/err"); check "the hook run later, as T3 does after its fast copy, succeeds" 0 $?
 has "the hook run later writes the record" "$(record_of "$TMP/trees/fast")" "branch detached"
 
@@ -245,7 +245,7 @@ if [ "$(id -u)" != 0 ]; then
     chmod u+w "$dir"
     check "a record that cannot be written: the hook still succeeds" 0 "$rc"
     has "a record that cannot be written: one line says so" "$err" "no owner was written down"
-    check "a record that cannot be written: the tree has no record" "" "$(record_of "$TMP/trees/soft-missing")"
+    holds "a record that cannot be written: the tree has no record" test ! -e "$(admin_of "$TMP/trees/soft-missing")/himmel-owner"
 else
     fail "this suite must not run as root: the unwritable record cannot be made"
 fi
