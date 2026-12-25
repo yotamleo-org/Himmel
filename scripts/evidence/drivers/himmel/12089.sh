@@ -77,4 +77,22 @@ gate
 case "$out" in *"Codex-built (lane=claudex in w.log)"*) ;; *) fail "the older Codex marker is not named: $out" ;; esac
 echo "control, the older Codex marker: $out"
 
+m="$root/scripts/handover/merge-on-green.sh"
+eval "$(sed -n '/^_anchor_origin_nwo() {/,/^}/p; /^himmel_target_why() {/,/^}/p' "$m")"
+if ! declare -F himmel_target_why >/dev/null || ! declare -F _anchor_origin_nwo >/dev/null; then
+    fail "the merge script has no rule for the target repository"
+fi
+mkdir -p "$w/anchor/scripts/handover/chief-kit" "$w/other" || setup "no merge fixture"
+: > "$w/anchor/scripts/handover/chief-kit/go.sh"
+git init -q "$w/anchor" || setup "no anchor repository"
+git -C "$w/anchor" remote add origin https://github.com/acme/harness.git || setup "no anchor origin"
+ask() { export pr_repo_root="$1" himmel_repo="$2" nwo="$3"; himmel_target_why > /dev/null; }
+ask "$w/anchor" "$w/other" acme/x || fail "a checkout with the GO writer was not taken for Himmel"
+ask "$w/other" "$w/anchor" acme/Harness || fail "the anchor's own repository was not taken for Himmel"
+if ask "$w/other" "$w/anchor" acme/widgets; then fail "another repository was taken for Himmel"; fi
+git -C "$w/anchor" remote remove origin || setup "no origin to remove"
+ask "$w/other" "$w/anchor" acme/widgets || fail "a target that cannot be told was let through"
+grep -q '|| \[ "[$]target_himmel" -eq 1 \]; then$' "$m" || fail "the approval check does not use the rule"
+echo "merge: a Himmel target, or one that cannot be told, asks every caller for the approval; another repository does not"
+
 echo "EVIDENCE-CLAIM holds"
