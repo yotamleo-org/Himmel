@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the orphan process report and the vault archive helper are gone, and no tracked file outside recorded fixtures names them.
 # verify: fix
-# not-shown: the other programs for leftover processes and the two vault folders, which this change does not touch
+# mutate: scripts/ci/suite-tiers.tsv::scripts/cleanup/test-batch-runners.sh
+# not-shown: the other programs for leftover processes and the two vault folders, which this change does not touch (https://github.com/yotamleo-org/Himmel)
 set -u
 
 [ -f scripts/ci/suite-tiers.tsv ] || { echo "setup: scripts/ci/suite-tiers.tsv is absent"; exit 2; }
