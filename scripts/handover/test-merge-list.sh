@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-merge-list.sh: merge-list.sh against stand-ins for merge-on-green.sh and gh; nothing real is merged or signed.
+# Promise: the pull requests are merged in the given order, each with its own GO, and nothing starts after a refusal.
 # Run: bash scripts/handover/test-merge-list.sh
 # shellcheck disable=SC2016  # the stubs' bodies are single-quoted on purpose: they expand when the stub runs
 set -u
@@ -11,7 +12,8 @@ check() {
     else printf 'FAIL: %s\n--- want\n%s\n--- got\n%s\n' "$1" "$2" "$3"; fails=$((fails + 1)); fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/merge-list-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+. "$HERE/../lib/prim.sh" || exit 1
+WORK="$(tmpdir)" || { echo "no scratch directory" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 T="$WORK/tree"
 export STUB="$WORK/stub"
