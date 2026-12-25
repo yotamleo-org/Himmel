@@ -56,13 +56,10 @@ if [ $# -gt 0 ]; then
     if [ -n "${CI_FAIL_RECORD_IMPACTED:-}" ]; then
         sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
     else
-        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null > "$d/raw" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
+        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null > "$d/raw" 2>/dev/null &&
+            sed '/^$/d' "$d/raw" | sort -u > "$d/imp" && selected=1  # swallow-ok: an unreadable list records no row
     fi
-    if [ "$selected" = 1 ]; then
-        if [ -z "${CI_FAIL_RECORD_IMPACTED:-}" ]; then sed '/^$/d' "$d/raw" | sort -u > "$d/imp" || selected=0; fi
-    else
-        : > "$d/imp"
-    fi
+    [ "$selected" = 1 ] || : > "$d/imp"
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
     if [ -n "$common" ]; then
@@ -102,8 +99,8 @@ if [ $# -gt 0 ]; then
                         printf '%s\n' "$s" >> "$d/add"
                     fi ;;
             esac
-            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" '
-                fromjson? | select(type == "object" and (.kind == "fail" or .kind == "unselected") and.repo == $r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
+            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --arg k "$kind" '
+                fromjson? | select(type == "object" and .kind == $k and .repo ==$r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
                 continue
             fi
             add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --argjson c "$rc" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$kind" --argjson secs "$secs" --argjson left "$left" \

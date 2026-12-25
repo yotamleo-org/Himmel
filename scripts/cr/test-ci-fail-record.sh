@@ -61,7 +61,9 @@ record "short:3"
 row short '.kind == "unselected"' || no "with an empty selection a red was not recorded: $out"
 printf '%s\n' scripts/t/test-short.sh > "$work/imp"
 record "short:3" keep
-[ "$(jq -s 'map(select(.suite == "scripts/t/test-short.sh")) | length' "$work/ledger")" = 1 ] || no "one red of one run has two rows: $(cat "$work/ledger")"
+row short '.kind == "fail"' || no "a replay with a corrected selection lost the fail row: $(cat "$work/ledger")"
+record "short:3" keep
+[ "$(jq -s 'map(select(.suite == "scripts/t/test-short.sh")) | length' "$work/ledger")" = 2 ] || no "a second replay added a row again: $(cat "$work/ledger")"
 rm "$work/imp"
 record "short:3"
 if row short 'true'; then no "a red was recorded though the selection could not be read"; fi
