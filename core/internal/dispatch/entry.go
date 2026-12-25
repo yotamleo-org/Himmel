@@ -65,7 +65,7 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		if fault != nil && m.base == grantCheck {
 			continue
 		}
-		out, err := r.runCheck(m, i == len(members)-1, len(members) > 1)
+		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
 			e.Ran = append(e.Ran, Ran{Name: m.base, Fault: err != nil})
 		}
@@ -281,7 +281,7 @@ func (r *run) entryMember(im IndexMember, group string, reg *config.Registry) (m
 	return m, nil
 }
 
-func (r *run) runCheck(m *member, last, chained bool) (chain.Result, error) {
+func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	files, err := r.record.VerifyCheck(m.script)
 	if err != nil {
 		return chain.Result{}, fmt.Errorf("%s: the file check failed: %w", m.base, err)
@@ -298,7 +298,8 @@ func (r *run) runCheck(m *member, last, chained bool) (chain.Result, error) {
 	if text := readinessRefusal(m.base, out); chained && text != "" {
 		return chain.Result{Kind: chain.Deny, Reason: chain.Trim(text), Stderr: text, Elapsed: out.Elapsed}, nil
 	}
-	if out.Kind == chain.Deny || last && out.Kind == chain.Allow {
+	// Only a refusal is given before the files are compared again.
+	if out.Kind == chain.Deny {
 		return out, nil
 	}
 	if changed, ok := integrity.Unchanged(files); !ok {
