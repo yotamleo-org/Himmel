@@ -1195,7 +1195,8 @@ def execution_manifest(outputs, repo, fixtures, key, roster, protocol, requests=
                              overrides={k: os.environ[k] for k in RECORDED_OVERRIDES if k in os.environ},
                              api_lane="on" if os.environ.get("HIMMEL_API_LANE") == "on" else None,
                              api_account=(os.environ.get("HIMMEL_API_ACCOUNT")
-                                          if API_ACCOUNT_NAME.fullmatch(os.environ.get("HIMMEL_API_ACCOUNT", "")) else None)),
+                                          if API_ACCOUNT_NAME.fullmatch(os.environ.get("HIMMEL_API_ACCOUNT", "")) else None),
+                             api_fallback="off" if os.environ.get("HIMMEL_API_FALLBACK") == "off" else None),
             "inputs": inputs, "cases": {}, "provenance": {
                 "status": "recorded", "evidence": ["score.py stamp"],
                 "unknown": [] if rows else ["effective_roster"]}}
@@ -1392,7 +1393,8 @@ def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", 
             raise ValueError(why)
     if not recheck:
         loose = sorted(k for k in os.environ if UNRECORDABLE_SETTING.match(k)
-                       and k not in RECORDED_OVERRIDES and k not in RUN_SH_OWNED)
+                       and k not in RECORDED_OVERRIDES and k not in RUN_SH_OWNED
+                       and not (k == "HIMMEL_API_FALLBACK" and os.environ[k] == "off"))
         if loose:
             raise ValueError("the environment carries execution settings the run manifest cannot record: %s; "
                              "unset them for a gate sweep" % ", ".join(loose))
