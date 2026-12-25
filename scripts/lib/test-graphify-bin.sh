@@ -242,7 +242,7 @@ funiv_path="$stub_dir/bin:$base_path"
 out=$(HOME="$funiv_home" GRAPHIFY_PLUGIN_DIR="$funiv_home/gplug" PATH="$funiv_path" UV_TOOL_DIR="$funiv_tools" UV_LIST_FILE="$funiv_list" \
       UV_BIN_DIR="$tmpdir/foreignuv-bin" UV_LOG="$funiv_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "foreign(uv-list, unresolvable): rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "foreign(uv-list, unresolvable): rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "foreign(uv-list, unresolvable): WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 assert "foreign(uv-list, unresolvable): names source=foreign" grep -q 'source=foreign' <<<"$out"
 # shellcheck disable=SC2016
@@ -300,7 +300,7 @@ pin_log="$tmpdir/pindirect-uvlog"; : > "$pin_log"
 out=$(HOME="$pin_home" GRAPHIFY_PLUGIN_DIR="$pin_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$pin_tools" UV_LIST_FILE="$pin_list" \
       UV_BIN_DIR="$tmpdir/pindirect-bin" UV_LOG="$pin_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "himmel-pin metadata, unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "himmel-pin metadata, unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 # shellcheck disable=SC2016
 assert "himmel-pin metadata, unresolvable: no install call" bash -c '! grep -q "tool install" "$1"' _ "$pin_log"
@@ -328,7 +328,7 @@ ufail_log="$tmpdir/ufail-uvlog"; : > "$ufail_log"
 out=$(HOME="$ufail_home" GRAPHIFY_PLUGIN_DIR="$ufail_home/gplug" PATH="$stub_dir/bin:$base_path" UV_TOOL_DIR="$ufail_tools" UV_LIST_FILE="$ufail_list" \
       UV_BIN_DIR="$tmpdir/ufail-bin" UV_LOG="$ufail_log" STUB_UV_INSTALL_RC=1 \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
-assert "install-fail: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "install-fail: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "install-fail: ERROR reported" grep -qi 'graphify install failed' <<<"$out"
 
 echo "[test-graphify-bin] install succeeds but shim NOT on PATH -> WARN + honest nonzero rc (CR-4)"
@@ -341,7 +341,7 @@ out=$(HOME="$nopath_home" GRAPHIFY_PLUGIN_DIR="$nopath_home/gplug" PATH="$stub_d
       UV_LIST_FILE="$nopath_list" UV_BIN_DIR="$nopath_bin" UV_LOG="$nopath_log" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_install; echo "RC=$?"' 2>&1)
 assert "unresolvable: install WAS attempted (one uv call)" test "$(grep -c 'UV tool install' "$nopath_log")" -eq 1
-assert "unresolvable: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "unresolvable: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "unresolvable: WARNs 'not resolvable on PATH'" grep -qi 'not resolvable on PATH' <<<"$out"
 
 echo "[test-graphify-bin] graphify_update: uv graphifyy AT the pin -> up to date, no install"

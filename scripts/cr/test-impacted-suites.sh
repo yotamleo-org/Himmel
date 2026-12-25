@@ -1943,6 +1943,7 @@ if grepq "$out" -Fx scripts/test-tg-two.sh && ! grepq "$out" -Fx scripts/test-tg
 LX="$(fixture_mktemp_dir)" || exit 1
 LT="$(fixture_mktemp_dir)" || exit 1
 LS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TG"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS"' EXIT
 (
     fixture_enter_git_init_dir "$LX" || exit 1
@@ -2434,6 +2435,7 @@ FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FFL" "$FFH"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
@@ -3937,6 +3939,7 @@ if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equal
 
 NH="$(fixture_mktemp_dir)" || exit 1
 NHS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLN"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
 (
     fixture_enter_git_init_dir "$NH" || exit 1
@@ -4098,6 +4101,7 @@ fi
 if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"
 trap 'rm -rf "$FX" "$PX"' EXIT
 pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
 (

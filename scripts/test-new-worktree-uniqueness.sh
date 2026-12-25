@@ -83,8 +83,10 @@ NAME="Case 1: merged branch → exit 1 + maps-to-a-merged-PR error"
 if ! _has_timeout; then
     _skip "$NAME" "neither 'timeout' nor 'gtimeout' found — cannot exercise timeout wrapper"
 else
+    git -C "$REPO" remote remove origin
     _run "$BRANCH_MERGED" "GH_CMD=$GH_MERGED"
-    if [ "$_LAST_RC" -eq 1 ] && grepq "$_LAST_STDERR" "maps to a merged PR"; then
+    git -C "$REPO" remote add origin "$TMPBASE/no-such-origin.git"
+    if [ "$_LAST_RC" -eq 1 ] && grepq "$_LAST_STDERR" "maps to a merged PR" && [ ! -e "$REPO/.claude/worktrees/${BRANCH_MERGED//\//+}" ]; then
         _pass "$NAME"
     else
         _fail "$NAME" "rc=$_LAST_RC stderr=[$_LAST_STDERR]"
@@ -105,7 +107,7 @@ else
     if grepq "$combined" -i "fetch\|remote\|network\|connect\|not found"; then
         reaches_fetch=1
     fi
-    if [ "$no_uniqueness_err" -eq 1 ]; then
+    if [ "$no_uniqueness_err" -eq 1 ] && grepq "$_LAST_STDERR" "git fetch"; then
         _pass "$NAME"
     else
         _fail "$NAME" "rc=$_LAST_RC stderr=[$_LAST_STDERR] reaches_fetch=$reaches_fetch"
@@ -126,7 +128,7 @@ else
     if grepq "$combined" -i "fetch\|remote\|network\|connect\|not found"; then
         reaches_fetch=1
     fi
-    if [ "$no_uniqueness_err" -eq 1 ]; then
+    if [ "$no_uniqueness_err" -eq 1 ] && grepq "$_LAST_STDERR" "git fetch"; then
         _pass "$NAME"
     else
         _fail "$NAME" "rc=$_LAST_RC stderr=[$_LAST_STDERR]"
@@ -146,7 +148,7 @@ else
     if ! grepq "$_LAST_STDERR" "maps to a merged PR"; then
         no_uniqueness_err=1
     fi
-    if [ "$has_warn" -eq 1 ] && [ "$no_uniqueness_err" -eq 1 ]; then
+    if [ "$has_warn" -eq 1 ] && [ "$no_uniqueness_err" -eq 1 ] && grepq "$_LAST_STDERR" "git fetch"; then
         _pass "$NAME"
     else
         _fail "$NAME" "rc=$_LAST_RC has_warn=$has_warn no_uniqueness_err=$no_uniqueness_err stderr=[$_LAST_STDERR]"
