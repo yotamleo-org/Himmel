@@ -505,6 +505,7 @@ run_path=""
 run_uncut=0
 run_err=2
 from_file=""
+ci_rest_into=""
 selector_miss=0
 red_file=""
 paths_file=""
@@ -571,6 +572,9 @@ while [ "$#" -gt 0 ]; do
         --head)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --head requires a SHA" >&2; exit 2; }
             rec_head="$2"; shift 2 ;;
+        --ci-rest-into)
+            case "${2:-}" in /*) ;; *) echo "impacted-suites.sh: --ci-rest-into requires an absolute path" >&2; exit 2 ;; esac
+            ci_rest_into="$2"; shift 2 ;;
         --shell) shell_only=1; shift ;;
         --from-file)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --from-file requires a path" >&2; exit 2; }
@@ -670,6 +674,9 @@ if [ -n "$from_file" ] && [ "$check" -eq 0 ]; then
 fi
 if [ "$tests_github" -eq 1 ] && [ "$check" -eq 0 ]; then
     echo "impacted-suites.sh: --tests-github requires --check" >&2; exit 2
+fi
+if [ -n "$ci_rest_into" ] && [ "$tests_github" -eq 0 ]; then
+    echo "impacted-suites.sh: --ci-rest-into requires --tests-github" >&2; exit 2
 fi
 if [ "$selector_miss" -eq 1 ] && [ "$check" -eq 1 ]; then
     echo "impacted-suites.sh: --selector-miss and --check are separate modes" >&2; exit 2
@@ -3427,6 +3434,7 @@ if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
     exit 0
 fi
+[ -z "$ci_rest_into" ] || cat "$impacted" > "$ci_rest_into" || io_fail "writing the judged list"
 
 have="$work/have"
 blocked_raw="$work/blocked.raw"
@@ -3466,6 +3474,7 @@ awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$
         }
     }
 ' | sort -u > "$have.local" || io_fail "reading the verdicts"
+[ -z "$ci_rest_into" ] || comm -23 "$impacted" "$have.local" >> "$ci_raw" || io_fail "ruling the other suites CI"
 ci_list="$work/ci"
 ci_ok="$work/ci.ok"
 ci_cand="$work/ci.cand"

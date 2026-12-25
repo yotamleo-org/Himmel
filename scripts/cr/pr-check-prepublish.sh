@@ -793,17 +793,16 @@ scan_range() {
 suites_github() {
     local impact=$anchor/cr/impacted-suites.sh
     local log=$cert.suites rc=0
-    : > "$tmp/local" && : > "$tmp/where" || return 1
-    bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
-    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
+    : > "$tmp/local" && : > "$tmp/where" && : > "$tmp/impacted" || return 1
     suites_github_row > "$tmp/row" 2>&1 || rc=$?
     cat "$tmp/row"
+    suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     if [ "$rc" = 0 ] || [ -z "$gh_yes" ]; then return "$rc"; fi
     awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/local" && [ -s "$tmp/local" ] && suites_left_out && suites_github_row
 }
 suites_github_row() {
-    awk 'FILENAME==ARGV[1] {left[$0]; next} {print "SUITE " $0 " = " ($0 in left ? "PASS" : "CI")}' "$tmp/local" "$tmp/impacted" > "$tmp/verdicts" || return 1
-    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github
+    awk '{print "SUITE " $0 " = PASS"}' "$tmp/local" > "$tmp/verdicts" || return 1
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github --ci-rest-into "$tmp/impacted"
 }
 suites_left_out() {
     local cert=$cert order suite bad=0

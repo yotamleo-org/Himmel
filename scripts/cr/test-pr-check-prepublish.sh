@@ -194,16 +194,24 @@ case "$1" in
         echo "$*" >> "$LOG"
         echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
         cp "$4" "$LOG.verdicts"
+        judged=$4
+        case " $* " in *' --ci-rest-into '*)
+            into=${*##*--ci-rest-into }
+            STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
+            while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
+            judged=$LOG.verdicts ;;
+        esac
         for s in ${GH_LEAVES:-}; do
-            ! grep -Fxq "SUITE $s = CI" "$4" || { echo "impacted-suites: CI NOT ACCEPTED $s (fixture)" >&2; exit 1; }
+            ! grep -Fxq "SUITE $s = CI" "$judged" || { echo "impacted-suites: CI NOT ACCEPTED $s (fixture)" >&2; exit 1; }
         done
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
             taken='PASS|SKIP .+'
             case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
-            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$4" || exit 1
+            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$judged" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
-    *) list=${PAR:-}
+    *) [ -n "${STUB_INNER:-}" ] || echo "$*" >> "$LOG.listed"
+        list=${PAR:-}
         [ -z "${RANGE_RED:-}" ] || [ "${1%..*}" = "$(git merge-base origin/main HEAD)" ] || exit 1
         if [ -n "${PAR_RANGE_FULL:-}" ]; then
             list=$PAR_RANGE_DELTA
@@ -2230,8 +2238,8 @@ PLACE
     pg_verified() { pg_verify; [ "$rc" = 0 ]; }
     pg_unverified() { pg_verify; [ "$rc" != 0 ] && [[ "$out" == *"$1"* ]]; }
 
-    pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && pg_verified
-    wb_row "PG1 a protected file with a judge's signed yes for this branch and head is left to GitHub, and verify accepts it"
+    rm -f "$LOG.listed"; pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && [ ! -e "$LOG.listed" ] && pg_verified
+    wb_row "PG1 a protected file with a judge's signed yes for this branch and head is left to GitHub without a list made beside the check, and verify accepts it"
     pg_change pg2 && sy_yes pg2 "$head" topic 7 && OPEN_PR=7 pg_ok && OPEN_PR=7 pg_verified
     wb_row "PG2 the same with an open pull request that the yes names"
     pg_change pg3 && pg_no "no judge's signed GO names this version"
