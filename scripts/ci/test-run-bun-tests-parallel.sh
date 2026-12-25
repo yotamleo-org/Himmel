@@ -10,7 +10,7 @@ mkdir -p "$tmp/home" "$tmp/fx/sub" "$tmp/runs" || exit 1
 export HOME="$tmp/home"
 export SUITE_FLAKE_REPO_ID=fixture-repo SUITE_FLAKE_LEDGER="$tmp/ledger.jsonl"
 export BUN_PAR_RUNS="$tmp/runs"
-unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS BUN_PAR_FAIL_FILE BUN_PAR_PASSED_ONCE
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS BUN_TEST_LIMIT_S BUN_TEST_TOTAL_S BUN_PAR_FAIL_FILE BUN_PAR_PASSED_ONCE
 i=1
 while [ "$i" -le 6 ]; do
   cat > "$tmp/fx/f$i.test.ts" <<TS
@@ -121,3 +121,73 @@ rc=0
 (cd "$tmp" && BUN_STUB_MODE=ok BUN_STUB_COUNT="$tmp/stub-count" SUITE_LIVE_EXEMPT='' PATH="$tmp/stubbin:$PATH" bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
 { [ "$rc" -ne 0 ] && [ ! -e "$tmp/out.xml" ] && grep -q 'could not merge the bucket JUnit reports' "$tmp/output" && ! grep -q '\[PASS\]' "$tmp/output"; } || { printf 'FAIL: a bucket that writes no JUnit report must fail the suite (rc=%s)\n' "$rc"; exit 1; }
 printf 'PASS: a missing bucket JUnit report fails the suite instead of merging a partial one\n'
+
+# shellcheck source=scripts/lib/portable-timeout.sh
+. "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
+mkdir -p "$tmp/hang" "$tmp/near" || exit 1
+export BUN_HANG_PID="$tmp/child.pid"
+printf 'import { test } from "bun:test";\ntest("ok", () => {});\n' > "$tmp/hang/a-quick.test.ts"
+cat > "$tmp/hang/b-blocks.test.ts" <<'TS'
+import { test } from "bun:test";
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+test("never ends", () => {
+  if (process.env.BUN_HANG_DEAF) process.on("SIGTERM", () => {});
+  appendFileSync(process.env.BUN_HANG_PID!, spawn("sh", ["-c", 'trap "" TERM; exec sleep 300'], { stdio: "inherit" }).pid + "\n");
+  console.log("output before the wait");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+});
+TS
+hang() {
+  rm -f "$BUN_HANG_PID"
+  rc=0
+  (cd "$tmp" && timeout -k 5 90 bash "$RUNNER" hang "$@" > "$tmp/output" 2>&1) || rc=$?
+}
+stopped() {
+  local pid
+  { { [ "$rc" -eq 137 ] || [ "$rc" -eq 124 ]; } &&
+    [ "$(grep -c '^\[TIMEOUT\] hang — attempt [12]: .* last test file started: .*hang/b-blocks\.test\.ts$' "$tmp/output")" -eq 2 ] &&
+    grep -q "^\[FAIL\] hang — failed both attempts (first rc=$rc, retry rc=$rc)\$" "$tmp/output" &&
+    grep -q 'output before the wait' "$tmp/output" &&
+    grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
+  [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
+  while IFS= read -r pid; do
+    kill -0 "$pid" 2>/dev/null || continue
+    case "$(ps -o stat= -p "$pid")" in Z*) continue ;; esac
+    kill -KILL "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1
+  done < "$BUN_HANG_PID"
+}
+BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
+stopped 'several processes at the limit'
+printf 'PASS: with several processes a blocked one that ignores SIGTERM is stopped at the limit, named, printed and failed\n'
+
+BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=8 BUN_TEST_TOTAL_S=14 hang hang
+stopped 'one process at the limit'
+{ grep -q 'attempt 1: a bun process reached the 8 s limit' "$tmp/output" && grep -q 'attempt 2: a bun process reached the [1-6] s limit' "$tmp/output"; } ||
+  { printf 'FAIL: the rerun must get what is left of the total\n'; cat "$tmp/output"; exit 1; }
+printf 'PASS: with one process a child that ignores SIGTERM ends too, and the rerun gets what is left of the total\n'
+
+printf 'import { test } from "bun:test";\ntest("ends in time", () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000); });\n' > "$tmp/near/n.test.ts"
+rc=0
+(cd "$tmp" && BUN_TEST_LIMIT_S=5 timeout -k 5 90 bash "$RUNNER" near near > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -q '^\[PASS\] near$' "$tmp/output" && ! grep -q 'TIMEOUT' "$tmp/output"; } || { printf 'FAIL: a process ending inside the limit must pass (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a process that ends just inside the limit is not stopped\n'
+
+limits_of() {
+  rc=0
+  (cd "$tmp" && bash -x "$RUNNER" scripts/telegram fx/f1.test.ts > "$tmp/output" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] && [ "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" = "$1" ] && [ "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)" = "$2" ] ||
+    { printf 'FAIL: %s (rc=%s limit=%s total=%s)\n' "$3" "$rc" "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)"; exit 1; }
+}
+limits_of 600 840 'the longer telegram limit must not raise the total of both rounds'
+BUN_TEST_LIMIT_S=500 limits_of 500 1000 'a limit set by hand raises the total to two rounds of it'
+printf 'PASS: the total stays 840 s for every suite unless BUN_TEST_LIMIT_S raises it\n'
+
+mkdir -p "$tmp/pre/fx" || exit 1
+printf '[test]\npreload = ["./own.ts"]\n' > "$tmp/pre/bunfig.toml"
+printf '(globalThis as any).fromBunfig = true;\n' > "$tmp/pre/own.ts"
+printf 'import { test, expect } from "bun:test";\ntest("bunfig preload", () => expect((globalThis as any).fromBunfig).toBe(true));\n' > "$tmp/pre/fx/p.test.ts"
+rc=0
+(cd "$tmp/pre" && bash "$RUNNER" fx fx > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -q '^\[PASS\] fx$' "$tmp/output"; } || { printf 'FAIL: the preload of bunfig.toml must load beside the runner'"'"'s own (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: the preload of bunfig.toml still loads beside the runner'"'"'s own --preload\n'

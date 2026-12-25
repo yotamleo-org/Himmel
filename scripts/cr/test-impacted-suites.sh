@@ -647,11 +647,12 @@ out2="$( cd "$FX" && bash "$IS" --run pkg-npm/test-uses-dep.sh 2>&1 )"; rc2=$?
 if [ "$rc2" -eq 0 ] && ! grepq "$out2" 'installing deps'; then pass "--run is idempotent: no reinstall once node_modules exists"; else fail "--run second run: rc=$rc2 out=$out2"; fi
 
 mkdir -p "$FX/pkg-bun"
+cp "$FX/pkg-npm/picocolors.tgz" "$FX/pkg-bun/picocolors.tgz"
 cat > "$FX/pkg-bun/package.json" <<'JSON'
 {
   "name": "fixture-bun",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
@@ -662,12 +663,12 @@ cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
     "": {
       "name": "fixture-bun",
       "dependencies": {
-        "picocolors": "1.1.1",
+        "picocolors": "file:picocolors.tgz",
       },
     },
   },
   "packages": {
-    "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
+    "picocolors": ["picocolors@picocolors.tgz", {}],
   }
 }
 LOCK
@@ -685,7 +686,7 @@ chmod +x "$FX/pkg-bun/test-uses-dep.sh"
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: add bun fixture package"
 
-out="$( cd "$FX" && bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
+out="$( cd "$FX" && BUN_INSTALL_CACHE_DIR="$FX/.git/bun-cache" bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
 out_plain="$(printf '%s' "$out" | sed $'s/\x1b\\[[0-9;]*m//g')"
 if [ "$rc" -eq 0 ] && grepq "$out_plain" '^ok-bun$'; then pass "--run installs a bun.lock package via bun then runs the suite"; else fail "--run bun install+run: rc=$rc out=$out"; fi
 if [ -d "$FX/pkg-bun/node_modules/picocolors" ]; then pass "--run left node_modules installed from bun.lock"; else fail "--run did not install bun node_modules"; fi
@@ -1763,6 +1764,11 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_LP=scripts/lanes/test-lane-parity-check.sh
+TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
+mkdir -p "$TV/scripts/lanes"
+cp "$REPO_ROOT/$TI_LP" "$TV/$TI_LP"
+for f in $TI_LP_IN; do tv_mk "$f"; done
 mkdir -p "$TV/scripts/ci"
 [ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$TV/scripts/ci/tree-invariant-suites.txt"
 git -C "$TV" add -A
@@ -1805,6 +1811,14 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in $TI_LP_IN; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_LP"; then pass "TI6d $f changed selects the shipped test-lane-parity-check.sh, which checks the real tree"; else fail "TI6d $f: $out"; fi
+done
+tv_change scripts/unrelated/foo.sh
+out="$(tv_is "$tv_range")"
+if ! grepq "$out" -Fx "$TI_LP"; then pass "TI6e negative control: an unrelated file does not select test-lane-parity-check.sh"; else fail "TI6e unrelated path: $out"; fi
 ti_re() { awk -F '\t' -v s="$1" '$1 == s { print $2 }' "$TI_MANIFEST" 2>/dev/null; }
 ti_ec_re="$(ti_re "$TI_EC")"
 ti_miss=""

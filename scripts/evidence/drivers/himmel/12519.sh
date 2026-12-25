@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # evidence: With no user settings, Claude updates both installed scopes and prunes the deleted project. Codex refreshes its cache and removes a retired config-only plugin.
-# verify: refactor
-# mutate: scripts/himmel-update.sh::it stays installed with the stale cache.
-# not-shown: live CLI behavior (https://code.claude.com/docs/en/cli-reference), test-VM provisioning and macOS
+# mutate: scripts/himmel-update.sh::_update_behind_plugin "$mode" "$claude_bin" "$installed" "$name@himmel" "$have" "$want" "$scope" "$ppath"
+# not-shown: live CLI behavior, test-VM provisioning and macOS
 set -uo pipefail
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12519.XXXXXX")" || exit 2 # prim-ok: isolated driver scratch in the evidence sandbox

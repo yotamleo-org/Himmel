@@ -982,6 +982,99 @@ eq "17 without the seam both readers name the account's directory" "$account/con
 eq "17 with the seam both readers name HOME's directory" "$(policy_dir_of)/config.json" "$(node_path_of)"
 eq "17 control: the seam moved the directory" "$HOME/.himmel" "$(policy_dir_of)"
 
+V="$TMP/scope"; R="$V/checkout"; mkdir -p "$R/scripts/lib" "$V/systmp"
+cp "$HERE/config-audit.sh" "$HERE/config-audit.cjs" "$HERE/load-dotenv.sh" "$HERE/dir-lock.mjs" "$R/scripts/lib/"
+[ ! -f "$HERE/env-copy-scope.cjs" ] || cp "$HERE/env-copy-scope.cjs" "$R/scripts/lib/"
+env -u GIT_DIR -u GIT_WORK_TREE git init -q "$R"
+printf 'FAKE_KEY=made-up\n' > "$R/.env"
+cat > "$V/account.cjs" <<'JS'
+const os = require('os');
+const real = os.userInfo;
+os.userInfo = (o) => {
+  if (process.env.ACCT_HOME === 'unreadable') throw new Error('no account database');
+  return Object.assign(real.call(os, o), { homedir: process.env.ACCT_HOME });
+};
+JS
+v() {
+    local h="$1" acct="$2"; shift 2
+    ( cd "$R" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_AUDIT_ENV_FILE \
+        -u HIMMEL_CONFIG_AUDIT_DIR HOME="$h" HIMMEL_CONFIG_DIR="${VDIR:-$h/.himmel}" TMPDIR="${VTMP:-$V/systmp}" \
+        ACCT_HOME="$acct" NODE_OPTIONS="--require=$V/account.cjs" "$@" )
+}
+src=$(v "$V/h" "$V/h" bash -c '. scripts/lib/config-audit.sh; _ca_env_file')
+if ! [ "$src" -ef "$R/.env" ]; then
+    echo "FAIL 20 the .env these rows would copy is not the made-up one; nothing was written"
+    exit 1
+fi
+vhome() { mkdir -p "$1/.himmel"; printf '{"version":1}\n' > "$1/.himmel/config.json"; }
+vpre() { v "$1" "$2" bash scripts/lib/config-audit.sh pre "${VDIR:-$1/.himmel}/config.json" --script test 2>"$V/err"; }
+kept() { if cmp -s "$R/.env" "${VDIR:-$2/.himmel}/state/config-audit/backups/$3/.env"; then pass "$1"; else fail "$1"; fi; }
+gone() { if [ -f "$2/.himmel/state/config-audit/backups/$3/manifest.json" ] && [ ! -e "$2/.himmel/state/config-audit/backups/$3/.env" ]; then pass "$1"; else fail "$1"; fi; }
+
+H="$V/h-scratch"; vhome "$H"
+bid=$(vpre "$H" "$V/account")
+gone "20a a scratch home's backup holds no .env of a checkout outside it" "$H" "$bid"
+has "20a the line names the variable" "set HIMMEL_CONFIG_AUDIT_ENV_FILE=" "$(cat "$V/err")"
+lacks "20a the line prints no value" "made-up" "$(cat "$V/err")"
+has "20a the manifest records it" '"env_left_out"' "$(cat "$H/.himmel/state/config-audit/backups/$bid/manifest.json")"
+eq "20a the id is all that reaches stdout" "$bid" "$(vpre "$H" "$V/account")"
+has "20a a reused backup says it again" ".env left out" "$(cat "$V/err")"
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>"$V/err"); rc=$?
+eq "20b restore of such a backup succeeds" 0 "$rc"
+has "20b restore of such a backup says it" ".env left out" "$(cat "$V/err")"
+lacks "20b and not on stdout" ".env left out" "$out"
+eq "20b the live .env stays" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh watch >/dev/null 2>&1
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh check 2>&1); rc=$?
+eq "20c check finds no loss" 0 "$rc"
+lacks "20c check reports no lost .env" "LOSS" "$out"
+out=$(v "$H" "$V/account" bash -c ". scripts/lib/config-audit.sh; config_audit_pre '$H/.himmel/config.json' test" 2>&1)
+has "20d config_audit_pre lets the line through" ".env left out" "$out"
+out=$(v "$H" "$V/account" node -e 'require("./scripts/lib/config-audit.cjs").preStrict(process.argv[1], "test")' "$H/.himmel/config.json" 2>&1)
+has "20d config-audit.cjs lets the line through" ".env left out" "$out"
+
+H="$V/h-own"; vhome "$H"
+bid=$(vpre "$H" "$H")
+kept "20e the account's own home backs up a .env elsewhere on the disk" "$H" "$bid"
+lacks "20e with no line" ".env left out" "$(cat "$V/err")"
+printf 'OTHER=made-up\n' > "$R/.env"
+v "$H" "$H" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20e and restores it" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+mkdir -p "$V/elsewhere"; printf '{"version":1}\n' > "$V/elsewhere/config.json"
+bid=$(VDIR="$V/elsewhere" vpre "$H" "$H")
+VDIR="$V/elsewhere" kept "20f another settings folder with the account's own home backs it up" "$H" "$bid"
+
+H="$V/h-temp"; vhome "$H"
+bid=$(VTMP="$V" vpre "$H" "$H")
+gone "20g a backup folder in the temp folder holds no .env" "$H" "$bid"
+H="$V/h-nodb"; vhome "$H"
+bid=$(vpre "$H" unreadable)
+kept "20h an unreadable account database keeps the full backup" "$H" "$bid"
+H="$V/h-nodb-temp"; vhome "$H"
+bid=$(VTMP="$V" vpre "$H" unreadable)
+gone "20h unless the backup folder is in the temp folder" "$H" "$bid"
+H="$V/h-named"; vhome "$H"
+bid=$(v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script test 2>/dev/null)
+kept "20i a named .env is backed up in a scratch home" "$H" "$bid"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20i and a backup that holds a .env restores there" 0 "$?"
+printf 'FAKE_KEY=made-later\n' > "$R/.env"
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>/dev/null); rc=$?
+eq "20k a restore that would change a .env the undo backup left out is refused" 1 "$rc"
+has "20k the refusal says why" "result=no-undo-backup" "$out"
+has "20k and names the variable" "set HIMMEL_CONFIG_AUDIT_ENV_FILE=" "$out"
+lacks "20k and prints no value" "made-" "$out"
+eq "20k the live .env stays" "FAKE_KEY=made-later" "$(cat "$R/.env")"
+v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --file config.json --yes >/dev/null 2>&1
+eq "20k another file of that backup still restores" 0 "$?"
+v "$H" "$V/account" env HIMMEL_CONFIG_AUDIT_ENV_FILE="$R/.env" bash scripts/lib/config-audit.sh restore "$bid" --yes >/dev/null 2>&1
+eq "20k with the file named the restore goes through" "FAKE_KEY=made-up" "$(cat "$R/.env")"
+if grep -rqF "made-later" "$H/.himmel/state/config-audit/backups"; then pass "20k and the undo backup holds the later value"; else fail "20k and the undo backup holds the later value"; fi
+out=$(v "$H" "$V/account" env _CA_NOTE_FD=99 bash scripts/lib/config-audit.sh pre "$H/.himmel/config.json" --script note 2>/dev/null); rc=$?
+eq "20l a note that cannot be written does not stop the backup" 0 "$rc"
+vhome "$V"; bid=$(vpre "$V" "$V/account")
+kept "20j a .env under the scratch HOME is backed up" "$V" "$bid"
+
 real_after=$(real_marks)
 eq "8 a fixture-HOME run never touches the real backups" "$real_before" "$real_after"
 

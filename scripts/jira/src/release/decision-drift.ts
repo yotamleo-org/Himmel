@@ -1,4 +1,4 @@
-import { changesMembership } from './reducer.js';
+import { changesMembership, grouped } from './reducer.js';
 import { keyNewestDecision, landed } from './rule-apply.js';
 import { latestOrEmpty } from './request-queue.js';
 import type { Op, OperatorRow, Phase, RequestRow, RulingRow } from './types.js';
@@ -56,18 +56,16 @@ export function governingDecision(l: Loaded, key: string, oId: string): Governin
 const samePlacement = (a: { from_v: string | null; to_v: string | null }, d: OperatorRow): boolean =>
   a.from_v === (d.from_v ?? null) && a.to_v === (d.to_v ?? null);
 
-function requestsOf(l: Loaded, key: string, d: OperatorRow): { request: string | null; last: StatusRow['last_request'] } {
-  const filed = new Map<string, string>();
-  for (const r of l.requests.verified) if (!filed.has(r.req)) filed.set(r.req, r.ts);
-  const mine: RequestRow[] = [...latestOrEmpty(l.requests).values()].filter((r) => r.key === key && samePlacement(r, d));
+function requestsOf(ofKey: RequestRow[], filed: Map<string, string>, d: OperatorRow): { request: string | null; last: StatusRow['last_request'] } {
+  const mine = ofKey.filter((r) => samePlacement(r, d));
   const pending = mine.find((r) => r.state === 'open' || r.state.startsWith('claimed:'));
   const since = mine.filter((r) => ms(filed.get(r.req) ?? r.ts) >= ms(d.ts))
     .sort((a, b) => ms(filed.get(a.req) ?? a.ts) - ms(filed.get(b.req) ?? b.ts)).pop();
   return { request: pending?.req ?? null, last: since ? { id: since.req, state: since.state } : null };
 }
 
-function rulingOf(key: string, d: OperatorRow, rulings: Map<string, { first: RulingRow; last: RulingRow }>): StatusRow['ruling'] {
-  const match = [...rulings.values()].filter(({ last }) => last.key === key && last.op.kind === d.op && samePlacement(last.op, d)
+function rulingOf(ofKey: { last: RulingRow }[], d: OperatorRow): StatusRow['ruling'] {
+  const match = ofKey.filter(({ last }) => last.op.kind === d.op && samePlacement(last.op, d)
     && (ms(last.ts) >= ms(d.ts) || last.phase === 'intent' || last.phase === 'applied'))
     .sort((a, b) => ms(a.last.ts) - ms(b.last.ts)).pop();
   if (!match) return null;
@@ -81,6 +79,10 @@ export function decisionStatus(
   terminalOf: (key: string) => string | null,
 ): StatusRow[] {
   const rulings = firstAndLast(l);
+  const rulingsOf = grouped(rulings.values(), (r) => r.last.key);
+  const filed = new Map<string, string>();
+  for (const r of l.requests.verified) if (!filed.has(r.req)) filed.set(r.req, r.ts);
+  const latestOf = grouped(latestOrEmpty(l.requests).values(), (r) => r.key);
   const keys = new Set(l.operator.verified.filter((x) => x.kind === 'decision').flatMap((x) => x.keys ?? []));
   const rows: StatusRow[] = [];
   for (const key of keys) {
@@ -89,11 +91,11 @@ export function decisionStatus(
     if (!('d' in g)) continue;
     const jira = heldOf(key);
     const op: Op = { kind: g.d.op as Op['kind'], from_v: g.d.from_v ?? null, to_v: g.d.to_v ?? null };
-    const { request, last } = requestsOf(l, key, g.d);
+    const { request, last } = requestsOf(latestOf.get(key) ?? [], filed, g.d);
     rows.push({
       o: g.d.id, key, op: g.d.op as StatusRow['op'], from: op.from_v, to: op.to_v,
       terminal: terminalOf(key) !== null, jira: jira ?? 'unknown', landed: jira ? landed(op, jira) : 'unknown',
-      request, last_request: last, ruling: rulingOf(key, g.d, rulings),
+      request, last_request: last, ruling: rulingOf(rulingsOf.get(key) ?? [], g.d),
     });
   }
   return rows.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));

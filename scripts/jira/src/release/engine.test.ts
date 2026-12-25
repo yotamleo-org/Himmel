@@ -1326,6 +1326,8 @@ describe('release engine', () => {
   it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
     expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
       .toThrow(/chief-spawned worker/);
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: 't3' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+      .toThrow(/chief-spawned worker/);
     declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
     expect(() => request(ctx(rmEnv), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'rm' }))
       .toThrow(/the chief writes requests/);

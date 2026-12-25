@@ -7,6 +7,7 @@ set -u
 usage() {
     echo "usage: owe.sh add --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <text> [--key <KEY>] [--identity <sha256>] [--metadata <JSON> | --metadata-stdin]" >&2
     echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
+    echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> --chief <who ruled> --proof-result OVERTAKEN --ruling <one line> [--ticket <KEY>]" >&2
     echo "       owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>" >&2
     echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
     echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
@@ -21,7 +22,7 @@ OWE_ARGV=("$@")
 CMD="$1"; shift
 BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_KEY=0; HAVE_PROOF_FLAG=0; HAVE_KIND=0; HAVE_IDENTITY=0
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
-PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
+PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""; RULING=""; HAVE_RULING=0; HAVE_ARTIFACT=0
 FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
 WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""; FIX_SHA=""
 while [ "$#" -gt 0 ]; do
@@ -33,7 +34,8 @@ while [ "$#" -gt 0 ]; do
         --key) [ "$#" -ge 2 ] || usage; KEY="$2"; HAVE_KEY=1; shift 2 ;;
         --id) [ "$#" -ge 2 ] || usage; ID="$2"; shift 2 ;;
         --proof-result) [ "$#" -ge 2 ] || usage; PROOF_RESULT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
-        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
+        --proof-artifact) [ "$#" -ge 2 ] || usage; PROOF_ARTIFACT="$2"; HAVE_PROOF_FLAG=1; HAVE_ARTIFACT=1; shift 2 ;;
+        --ruling) [ "$#" -ge 2 ] || usage; RULING="$2"; HAVE_RULING=1; HAVE_PROOF_FLAG=1; shift 2 ;;
         --ticket) [ "$#" -ge 2 ] || usage; TICKET="$2"; HAVE_PROOF_FLAG=1; shift 2 ;;
         --superseded-by) [ "$#" -ge 2 ] || usage; SUPERSEDED_BY="$2"; HAVE_SUP=1; shift 2 ;;
         --field) [ "$#" -ge 2 ] || usage; FIELD="$2"; shift 2 ;;
@@ -393,15 +395,28 @@ case "$CMD" in
                     [ -z "$succ" ] || { echo "owe: row $ID already has the rewake successor $succ; settle that row instead" >&2; exit 1; }
                 fi
             fi
+            if [ "$PROOF_RESULT" = OVERTAKEN ]; then
+                [ "$is_proof" -eq 1 ] || { echo "owe: only a proof row closes as OVERTAKEN, and $ID is none" >&2; exit 2; }
+                RULING="${RULING%"${RULING##*[! ]}"}"
+                CHIEF="${CHIEF%"${CHIEF##*[! ]}"}"
+                case "$KEY" in validated:*) echo "owe: a validated: key does not go with --proof-result OVERTAKEN: nothing was validated" >&2; exit 2 ;; esac
+                [[ $RULING =~ [^[:space:]] ]] || { echo "owe: closing row $ID as OVERTAKEN needs --ruling <the ruling text>" >&2; exit 2; }
+                case "$RULING" in *[[:cntrl:]]*) echo "owe: --ruling must be one line with no control character" >&2; exit 2 ;; esac
+                check_chief
+                [ "$HAVE_ARTIFACT" -eq 0 ] || { echo "owe: --proof-result OVERTAKEN takes no --proof-artifact: nothing was run" >&2; exit 2; }
+            elif [ "$HAVE_RULING" -eq 1 ]; then
+                echo "owe: --ruling goes only with --proof-result OVERTAKEN" >&2; exit 2
+            fi
             if [ "$needs" -eq 1 ] || [ -n "$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ]; then
-                if [ -z "$PROOF_RESULT" ] || [ -z "$PROOF_ARTIFACT" ]; then
-                    echo "owe: closing proof row $ID needs --proof-result PASS|FAIL and --proof-artifact <path|doc:line>; the close writes the ticket comment 'PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>' itself" >&2
+                if [ "$PROOF_RESULT" != OVERTAKEN ] && { [ -z "$PROOF_RESULT" ] || [ -z "$PROOF_ARTIFACT" ]; }; then
+                    echo "owe: closing proof row $ID needs --proof-result PASS|FAIL and --proof-artifact <path|doc:line>; the close writes the ticket comment 'PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>' itself (a row that a ruling made pointless: --proof-result OVERTAKEN --ruling <text> --chief <who ruled>)" >&2
                     exit 2
                 fi
                 ticket="${TICKET:-$pkey}"
                 [ -n "$ticket" ] || { echo "owe: proof row $ID has no ticket key; pass --ticket <KEY> to say where its PROOF line goes" >&2; exit 2; }
                 day="$(jq -nr --argjson e "$NOW" '$e | todate | .[0:10]')"
-                bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/proof-comment.sh" "$ticket" "$ID" "$PROOF_RESULT" "$day" "$PROOF_ARTIFACT" || exit "$?"
+                if [ "$PROOF_RESULT" = OVERTAKEN ]; then tail_args=("$CHIEF" "$RULING"); else tail_args=("$PROOF_ARTIFACT"); fi
+                bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/proof-comment.sh" "$ticket" "$ID" "$PROOF_RESULT" "$day" "${tail_args[@]}" || exit "$?"
             fi
         fi
         [ ! -e "$F" ] || lock_ledger
@@ -420,6 +435,9 @@ case "$CMD" in
         fi
         row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$KEY" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key} + .')" || exit 4
+        if [ "$PROOF_RESULT" = OVERTAKEN ]; then
+            row="$(printf '%s' "$row" | jq -c --arg ruling "$RULING" --arg by "$CHIEF" '. + {proof_result: "OVERTAKEN", ruling: $ruling, ruled_by: $by}')" || exit 4
+        fi
         if [ "$PROOF_RESULT" = FAIL ]; then
             fticket="${TICKET:-$pkey}"
             if [ -n "$fticket" ] && [ "$(mirror_status "$fticket")" = Done ]; then
