@@ -79,6 +79,16 @@ grep -qxF 'cursor 2025-12-01T00:00:00Z' "$CP_STATE_DIR/unrecorded-merges.state" 
 fresh; printf '[%s]\n' "$(for i in 1 2 3 4; do printf '{"number":%s,"headRefOid":"%s","mergedAt":"2025-01-0%sT00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","changedFiles":1},' "$i" "$A" "$i"; done | sed 's/,$//')" >"$T/list.json"; run --last 1
 want 2 "old merges with fresh comments fill the list"; has "$out" "NOT CHECKED" "old merges with fresh comments fill the list"
 
+fresh; record 1 "$A"; record 2 "$B"; echo 'cursor 2025-12-01T10:00:00Z' >"$CP_STATE_DIR/unrecorded-merges.state"; run
+has "$(tail -n 1 "$T/listed")" "merged:>=2025-12-01T09:00:00Z" "the list starts an hour before the cursor"
+
+fresh; record 1 "$A"; record 2 "$B"; echo 'cursor 2026-01-02T00:30:00Z' >"$CP_STATE_DIR/unrecorded-merges.state"; run --last 1
+grep -qxF 'cursor 2026-01-02T00:30:00Z' "$CP_STATE_DIR/unrecorded-merges.state" || { FAIL=1; echo "FAIL: a --last inside the overlap moved the cursor" >&2; }
+
+fresh; run --last 251
+want 2 "--last over the search limit"; has "$out" "at most 250" "--last over the search limit"
+
+if ! command -v flock >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then echo "SKIP: the lock case needs flock and timeout"; fi
 if command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     fresh; record 1 "$A"; record 2 "$B"
     exec 8>"$CP_STATE_DIR/unrecorded-merges.state.lock"; flock -n 8 || { FAIL=1; echo "FAIL: cannot take the lock" >&2; }

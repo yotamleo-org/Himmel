@@ -55,7 +55,7 @@ if [ -z "$last" ] && [ -n "$cursor" ]; then
     search="merged:>=$since $search"
 else
     last=${last:-50}
-    [ "$last" -le 500 ] || not_checked "--last takes at most 500"
+    [ "$last" -le 250 ] || not_checked "--last takes at most 250"
     limit=$((last * 4))
 fi
 list=$("$GH_BIN" pr list --state merged --base "$base" --limit "$limit" --search "$search" \
@@ -127,7 +127,8 @@ if [ "$dry" -eq 0 ]; then
     short=0
     if [ -n "$last" ] && [ -n "$cursor" ]; then
         read -r _ _ oldest _ <<<"$rows"
-        [ "$(grep -c . <<<"$rows")" -lt "$last" ] || [[ ! $oldest > $cursor ]] || short=1
+        since=$(jq -rn --arg c "$cursor" '$c | fromdate - 3600 | todate') || not_checked "bad cursor in $STATE"
+        [ "$(grep -c . <<<"$rows")" -lt "$last" ] || [[ ! $oldest > $since ]] || short=1
     fi
     [ "$unchecked" -gt 0 ] || [ "$short" -eq 1 ] || cursor=$started
     body=$(grep '^reported ' <<<"$reported")
