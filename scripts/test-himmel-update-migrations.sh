@@ -504,7 +504,7 @@ assert_left_out() {
     fi
 }
 assert_not_started() {
-    if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started with $(cat "$2")"; fi
+    if [ ! -e "$2" ]; then assert_pass "$1"; else assert_fail "$1: started, $2 exists"; fi
 }
 hbefore="$(hermes_tree)"
 if [ -n "$hbefore" ]; then assert_pass 'skip: the stand-in hermes tree was read'; else assert_fail 'skip: the stand-in hermes tree read is empty'; fi
