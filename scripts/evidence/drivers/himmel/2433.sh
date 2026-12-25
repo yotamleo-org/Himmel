@@ -2,7 +2,7 @@
 # evidence: upstream-watch.sh resolves the handover registry bucket and writes the delta report on a node-free PATH using jq and stat
 # verify: fix
 # mutate: scripts/upstreams/upstream-watch.sh::target_norm="$HIMMEL_ROOT_FOR_BUCKET"
-# not-shown: live GitHub API (https://cli.github.com/manual/gh_api) and Telegram bridge; gh, curl, bun and secret-tool are local stubs and PATH excludes node
+# not-shown: live GitHub API (https://cli.github.com/manual/gh_api) and Telegram bridge; gh, curl and bun are local stubs and PATH excludes node
 # shellcheck disable=SC2016
 set -u
 
@@ -14,7 +14,7 @@ src="$PWD/scripts"
 w=$(mktemp -d "${TMPDIR:?}/ev-2433.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 
-mkdir -p "$w/upstreams" "$w/lib" "$w/root" "$w/handover" "$w/home/.himmel" "$w/bin" || fail "no fixture dirs"
+mkdir -p "$w/upstreams" "$w/lib" "$w/root" "$w/handover" "$w/home" "$w/cfg" "$w/bin" || fail "no fixture dirs"
 cp "$src/upstreams/upstream-watch.sh" "$w/upstreams/upstream-watch.sh" || fail "copy script"
 for lib in "$src"/lib/*.sh; do
   [ "${lib##*/}" != gh-read.sh ] || continue
@@ -37,8 +37,7 @@ for opt in flock perl timeout gtimeout; do  # prim-ok: wraps host binaries onto 
 done
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/curl"
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/bun"
-printf '#!/bin/sh\nexit 1\n' > "$w/bin/secret-tool"
-chmod +x "$w/bin/curl" "$w/bin/bun" "$w/bin/secret-tool"
+chmod +x "$w/bin/curl" "$w/bin/bun"
 
 cat > "$w/bin/gh" <<'FAKE'
 #!/bin/sh
@@ -70,9 +69,9 @@ jq -n --arg path "$w/root" '{repos:{himmel:{path:$path,user:"testuser",bucket_na
 
 rc=0
 out=$(UPSTREAM_WATCH_GH="$w/bin/gh" UPSTREAM_WATCH_STATE_DIR="$w/state" UPSTREAM_WATCH_HIMMEL_ROOT="$w/root" \
-  HANDOVER_DIR="$w/handover" HANDOVER_REGISTRY="$w/registry.json" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/.himmel" \
-  HIMMEL_QUOTA_DIR="$w/quota" UPSTREAM_WATCH_SLEEP="$w/bin/sleep" GH_TOKEN=fixture_main GITHUB_TOKEN=fixture_main \
-  CREDENTIALS_DIRECTORY="" PATH="$w/bin" "$real_bash" "$w/upstreams/upstream-watch.sh" 2>&1) || rc=$?
+  HANDOVER_DIR="$w/handover" HANDOVER_REGISTRY="$w/registry.json" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/cfg" \
+  HIMMEL_QUOTA_DIR="$w/quota" UPSTREAM_WATCH_SLEEP="$w/bin/sleep" \
+  PATH="$w/bin" "$real_bash" "$w/upstreams/upstream-watch.sh" 2>&1) || rc=$?
 echo "rc=$rc"
 [ -z "$out" ] || printf '%s\n' "$out"
 [ "$rc" -eq 10 ] || fail "expected exit 10 on node-free PATH, got $rc"

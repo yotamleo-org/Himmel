@@ -16,7 +16,7 @@ trap 'rm -rf "$w"' EXIT
 r="$w/repo"
 mkdir -p "$r" || fail "no repo dir"
 n=/dev/null
-g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -C "$r" "$@"; }
+g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" git -c commit.gpgsign=false -c user.name=fixture -c user.email=fixture -C "$r" "$@"; }
 
 g init -q -b main || fail "git init"
 printf 'base\n' > "$r/README.md"
