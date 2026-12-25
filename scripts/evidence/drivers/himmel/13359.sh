@@ -48,7 +48,7 @@ listed="$(jq -r '[.sessions[].id] | sort | join(" ")' "$tmp/bucket/chief-load-li
 echo "listed while live: $listed"
 threads archive || fail "the made-up database was not changed"
 write
-rows="$(jq -r '.shift | split("@")[0]' "$tmp/bucket/chief-load.jsonl" 2>/dev/null | sort | paste -sd ' ')"
+rows="$(jq -r '.shift | split("@")[0]' "$tmp/bucket"/*.jsonl 2>/dev/null | sort | paste -sd ' ')"
 echo "rows once archived: $rows"
 
 [ "$listed" = "chief sub" ] || fail "the live list is not the chief and the sub-chief"
