@@ -182,6 +182,23 @@ test("view parity: raw categories keep valid peers; malformed category remains r
   expect(missing.state === "ok" && missing.items.find((i) => i.source === "chief doc" && i.key === `${KP}-3`)?.actor).toBe("operator");
 });
 
+test("13824: a round answer of 1.2 MB is read, and a finding or unsigned spec is shown for an open ticket, not for a Done one", async () => {
+  const s = scratch();
+  const env = owedFixture(s, `queue: ${KP}-2 chief step`);
+  for (const n of [1, 2]) writeFileSync(join(s.d, "specs", "designs", `${KP}-${n}-plan.critic-spec-r1.md`), "SPEC CLEAN\n");
+  const finding = { critical_open: [{ id: "c1", class: "security", kind: "spec", round: 1, verdict_path: "v.md" }] };
+  const big = join(s.d, "round.mjs");
+  writeFileSync(big, `process.stdout.write(JSON.stringify({ cap: 3, classes: ["security"], keys: ${JSON.stringify({ [`${KP}-1`]: finding, [`${KP}-2`]: finding })}, pad: "x".repeat(1_200_000) }));\n`);
+  const real = childProcess.execFileSync as (...x: unknown[]) => unknown;
+  mock.module("node:child_process", () => ({ ...childProcess, execFileSync: (file: string, args: string[], o: unknown) => real(file, args[0]?.endsWith("chief-route.ts") ? [big] : args, o) }));
+  const fresh = await import("../board?big-round");
+  const o = fresh.readOwed(env);
+  if (o.state !== "ok") throw new Error(o.reason);
+  expect(o.unread).not.toContain("round ledger");
+  expect(o.items.filter((i) => i.source === "unsigned spec" || i.source === "operator-critical finding").map((i) => [i.source, i.key]))
+    .toEqual([["unsigned spec", `${KP}-2`], ["operator-critical finding", `${KP}-2`]]);
+});
+
 const mirrorIssue = (n: number, status: string, cat: string, blockedBy: string[], title: string) =>
   ["---", `key: "HIMMEL-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`,
     `labels: []`, `fixVersions: ["v1.1.3"]`, `parent: null`, `created: "2026-10-01T00:00:00.000+0000"`, `updated: "2026-10-02T00:00:00.000+0000"`,
