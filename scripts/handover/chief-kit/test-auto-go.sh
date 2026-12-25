@@ -69,6 +69,8 @@ cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
 printf '[]\n' > "$ANCHOR/scripts/guardrails/himmel-adapters.json"
 printf '[]\n' > "$ANCHOR/scripts/guardrails/himmel-adopted.json"
+mkdir -p "$ANCHOR/scripts/evidence"
+cp "$HERE/../../evidence/record.sh" "$ANCHOR/scripts/evidence/record.sh"
 git -C "$ANCHOR" add -A
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$ANCHOR" remote add origin "$tmp/origin.git"

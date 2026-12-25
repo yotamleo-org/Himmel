@@ -51,6 +51,8 @@ cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
 cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$ANCHOR/scripts/lib/"
 sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
+mkdir -p "$ANCHOR/scripts/evidence"
+cp "$HERE/../../evidence/record.sh" "$ANCHOR/scripts/evidence/record.sh"
 git -C "$ANCHOR" add -A
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$ANCHOR" remote add origin "$tmp/origin.git"
@@ -376,6 +378,7 @@ ready_pass_ledger "$READY_REPO" "$R13" "$F13" "$X13" "$D13" "$U13"
 r13_run() { READY_STUB_HEAD="$1" run --contract yes --to worker --token tok 77 "$1"; }
 r13_run "$R13"
 contains "13383 a new refactoring script: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ...because the header was read" "$OUT" "NOTE refactor proof: $READY_PASS_PROOF says # verify: refactor"
 contains "13383 ready-go prints the judge road for it" "$OUT" "NEXT: refactoring proof, or none could be ruled out - no plain GO"
 lacks    "13383 ...and no GO line" "$OUT" "SENDMESSAGE to="
 r13_run "$F13"

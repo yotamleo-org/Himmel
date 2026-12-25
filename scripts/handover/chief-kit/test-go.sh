@@ -1114,6 +1114,8 @@ check "13383 --trust-reviewed with a judge's GO at the head writes the GO" "$rc"
 NOOP13="$PR13/$VSCOPE/verdicts/r13/delta-noop-$D13.md"
 awk -v old="$R13" -v new="$D13" '/^mac: / { next } { gsub(old, new); print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " old "\ndelta-class: none" }' "$PR13/$VSCOPE/verdicts/r13/$KP-1-judge-r13.md" > "$NOOP13"
 vsign r13 "$NOOP13"
+T13=$(ready_pass_commit "$READY_REPO" "$(git -C "$READY_REPO" rev-parse refs/remotes/origin/main)" scripts/ci/ci-trust-paths.txt '^scripts/ci/') || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+git -C "$READY_REPO" update-ref refs/remotes/origin/main "$T13"
 rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
 check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
 contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
