@@ -20,7 +20,7 @@ worker_named_successor() {
         /^## / { keep = seen && ($0 ~ /^## (Chief|Console) Rulings([ \t]|$)/); next }
         !keep || !/^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|BLOCKED)([^A-Za-z0-9_]|$)/ { next }
         !/([Hh]and-?off|RESUME written:)/ { next }
-        /(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off/ { next }
+        /(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)(, [^;.,]{0,30},)?[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off/ { next }
         {
             found = ""; text = $0
             while (match(text, /[^ \t`"<>():,;]+-RESUME\.md/)) {
@@ -69,6 +69,6 @@ worker_handoff_tail() {
         END { print l }' "$1")" || return 1
     grep -Eq '^- ([0-9]?[0-9]:[0-9][0-9][[:space:]]+)?(\*\*)?(WRAPPED|BLOCKED)([^A-Za-z0-9_]|$)' <<< "$last" || return 1
     grep -Eq '([Hh]and-?off|RESUME written:)' <<< "$last" || return 1
-    ! grep -Eq '(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off' <<< "$last" || return 1
+    ! grep -Eq '(^|[^A-Za-z0-9_])([Nn]o|[Nn]ot|[Nn]ever|[Ww]ithout|[Cc]annot)(, [^;.,]{0,30},)?[^A-Za-z0-9_][^;.,]{0,30}[Hh]and-?off' <<< "$last" || return 1
     [ -n "$(worker_named_successor "$1")" ]
 }
