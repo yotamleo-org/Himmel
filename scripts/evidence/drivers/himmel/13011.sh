@@ -31,11 +31,15 @@ run scripts/himmel/test-go-phase.sh "ok   " \
     "a change outside the list is named"
 
 echo "== the chain before a shell command"
-run scripts/himmel/test-go-chain.sh "ok   " \
-    "the new command carries today's chain word for word, with its time limit" \
-    "the index holds every check of the chain, in today's order" \
-    "wrapper file missing: refused, with the file and the restoring command in one line" \
+chain=(
+    "the new command carries today's chain word for word, with its time limit"
+    "the index holds every check of the chain, in today's order"
+    "wrapper file missing: refused, with the file and the restoring command in one line"
     "wrapper killed by a signal: refused"
+)
+[ "$(uname -s)" != Linux ] || chain+=("no bash on the path: refused")
+[ "$(id -u)" = 0 ] || chain+=("wrapper not readable: refused")
+run scripts/himmel/test-go-chain.sh "ok   " "${chain[@]}"
 
 echo "== a fault runs today's command, a clean answer does not"
 run scripts/himmel/test-phase-entry.sh "ok - " \
