@@ -1446,6 +1446,35 @@ go_noop_carry() (
     [ -z "$sup" ] || printf '%s' "$sup"
 )
 
+go_merge_only() (
+    _go_scrub >/dev/null || return 1
+    export GIT_NO_REPLACE_OBJECTS=1
+    local at="$3" line tree
+    local -a p
+    [ "$2" != "$3" ] || return 1
+    while [ "$at" != "$2" ]; do
+        line=$(git -C "$1" rev-list --parents -n 1 "$at" 2>/dev/null) || return 1
+        read -r -a p <<< "$line"
+        [ "${#p[@]}" -eq 3 ] || return 1
+        git -C "$1" merge-base --is-ancestor "${p[2]}" refs/remotes/origin/main 2>/dev/null || return 1
+        tree=$(git -C "$1" merge-tree --write-tree "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
+        [ "$tree" = "$(git -C "$1" rev-parse "$at^{tree}" 2>/dev/null)" ] || return 1
+        at=${p[1]}
+    done
+)
+
+go_carried_record() {
+    local chain judged scope
+    chain=$(go_noop_chain "$1" "$2" "$5") || return 1
+    judged=${chain##*$'\n'}
+    judged=${judged%% *}
+    go_merge_only "$4" "$judged" "$5" || return 1
+    go_noop_carry "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" >/dev/null || return 1
+    scope=$(go_verdict_scope "$7" "$8") || return 1
+    _go_newest_real_go "$1/$2" "$judged" "$scope" "$3" || return 1
+    [ "${GO_NRG_OUT##* }" = single ]
+}
+
 go_cf_manifest() {
     local LC_ALL=C e name out="" sha
     for e in "$1"/* "$1"/.[!.]*; do

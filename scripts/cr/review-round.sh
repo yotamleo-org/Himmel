@@ -1998,7 +1998,11 @@ EOF_SNAP
         rec="$qid/$name:$(printf '%s' "$snap" | _go_sha256)" || continue
         gos="$gos$rec"$'\n'
         if [ -n "$need_ruling" ]; then
-            printf '%s\n' "$snap" | tr -d '\r' | sed -n '9,$p' \
+            rsnap=$snap
+            if [ "$name" = "delta-noop-$want" ] && go_carried_record "$dir" "$qid" "$pr_want" "$PWD" "$want" "$root" "$HIMMEL_ROOT" "$(pr_repo_nwo)"; then
+                rsnap=$GO_NRG_SNAP
+            fi
+            printf '%s\n' "$rsnap" | tr -d '\r' | sed -n '9,$p' \
                 | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null || continue
             ruled="$ruled$rec"$'\n'
         fi

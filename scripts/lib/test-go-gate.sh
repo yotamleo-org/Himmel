@@ -1024,6 +1024,43 @@ brgo12 "$v12r" "supersedes: K/judge:$(sha12 "$v12r/K/judge.md")" "pr: 93"
 got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$v12r" J 93 "$NG" "$B12" "$ROOT/cy12r" "$NG")
 [ "${got%%|*}" = 1 ] || fail "12n: a pr: 93 line in a GO's evidence is not its PR metadata, so that GO never names a NO-GO of PR 93 for the carry to pass: $got"
 
+MO="$ROOT/mo"; lg init -q -b main "$MO"
+mo() { lg -C "$MO" "$@"; }
+mo_put() { printf '%s\n' "$2" > "$MO/$1"; mo add "$1" && mo commit -qm "$1 $2"; }
+mo_put conf base
+MOB=$(mo rev-parse HEAD)
+mo checkout -q -b pr; mo_put ours j
+MOJ=$(mo rev-parse HEAD)
+mo checkout -q main; mo_put theirs m
+mo update-ref refs/remotes/origin/main "$(mo rev-parse main)"
+mo checkout -q -b clean "$MOJ"; mo merge -q --no-ff -m merge main
+MOC=$(mo rev-parse HEAD)
+mo checkout -q -b own "$MOC"; mo_put own-note x
+MOO=$(mo rev-parse HEAD)
+mo checkout -q -b evil "$MOJ"; mo merge -q --no-ff --no-commit main
+printf 'extra\n' > "$MO/extra"; mo add extra && mo commit -qm evil
+MOE=$(mo rev-parse HEAD)
+mo checkout -q -b side "$MOB"; mo_put side s
+mo checkout -q -b foreign "$MOJ"; mo merge -q --no-ff -m side side
+MOF=$(mo rev-parse HEAD)
+mo checkout -q -b clash "$MOJ"; mo_put conf ours
+MOK=$(mo rev-parse HEAD)
+mo checkout -q main; mo_put conf theirs
+mo update-ref refs/remotes/origin/main "$(mo rev-parse main)"
+mo checkout -q clash; mo merge -q --no-ff -m clash main >/dev/null 2>&1 || true
+printf 'solved\n' > "$MO/conf"; mo add conf && mo commit -qm solved
+MOS=$(mo rev-parse HEAD)
+mo checkout -q -b twice "$MOC"; mo merge -q --no-ff -m again main
+MOT=$(mo rev-parse HEAD)
+mo_only() { USER_SLUG=u HOME="$PINHOME" gg12 go_merge_only "$MO" "$1" "$2"; }
+for row in "one clean merge of main:$MOJ:$MOC:0" "two clean merges of main:$MOJ:$MOT:0" \
+    "a commit of our own after the merge:$MOJ:$MOO:1" "a line added inside a merge:$MOJ:$MOE:1" \
+    "a merge of another branch:$MOJ:$MOF:1" "a hand-solved conflict:$MOK:$MOS:1" "the judged head itself:$MOJ:$MOJ:1"; do
+    IFS=: read -r what from to want <<< "$row"
+    got=$(mo_only "$from" "$to")
+    [ "${got%%|*}" = "$want" ] || fail "merge_only: $what is rc $want: $got"
+done
+
 AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
 for site in "$GO_SCRIPT" "$AUTO_GO_SRC"; do
     inl=$(grep -vE '^[[:space:]]*#' "$site" | grep -E '(^|[[:space:]])(nogo_after|judged_root)\(\)|delta-judged:')

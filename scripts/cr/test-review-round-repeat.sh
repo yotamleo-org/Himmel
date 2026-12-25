@@ -34,7 +34,7 @@ find "$HERE/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/script
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"
-cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$HERE/../handover/chief-kit/residual-lines.sh" "$fx/scripts/handover/chief-kit/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/check-ci.sh"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
@@ -238,6 +238,43 @@ mkdir -p "$tmp/nokey-home"
 HOME="$tmp/nokey-home" start "$h4"
 assert_eq "$rc" 0 "RS15 a legacy branchless pre_existing amend counts out its row (err: $err)"
 export HOME="$tmp/home"
+
+rs_oldmain=$(git rev-parse refs/remotes/origin/main)
+rs_tree() {
+    local idx="$tmp/rs.index" blob
+    blob=$(printf '%s\n' "$3" | git hash-object -w --stdin)
+    GIT_INDEX_FILE="$idx" git read-tree "$1"
+    GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$blob,$2"
+    GIT_INDEX_FILE="$idx" git write-tree
+}
+rs_carry() {
+    local nm
+    mkbranch "$1"
+    flag3
+    state 2 "$h3"
+    record "$1" GO "$h4" "repeat-ruling: cut drop the parser"
+    nm=$(git commit-tree -p "$h4" -m main "$(rs_tree "$h4" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
+    git update-ref refs/remotes/origin/main "$nm"
+    case "$2" in
+        merge) rsn=$(git commit-tree -p "$h4" -p "$nm" -m merge "$nm^{tree}") ;;
+        added) rsn=$(git commit-tree -p "$h4" -p "$nm" -m merge "$(rs_tree "$nm" extra x)") ;;
+        own) rsn=$(git commit-tree -p "$h4" -m own "$(rs_tree "$h4" extra x)") ;;
+    esac
+    printf 'carried\n' > "$jev/noop-$1.md"
+    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
+        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-$1.md" \
+        >/dev/null 2>"$tmp/wv.err"
+    jgo "$rsn"
+    git update-ref refs/remotes/origin/main "$rs_oldmain"
+}
+
+rs_carry rs16 merge
+assert_eq "$rc" 0 "RS16 a ruling counts over a clean merge of main (err: $err)"
+assert_has "$out" "rs16/delta-noop-$rsn" "RS16 the no-op is the record taken"
+rs_carry rs17 own
+assert_eq "$rc" 8 "RS17 a ruling does not count over a commit of our own (err: $err)"
+rs_carry rs18 added
+assert_eq "$rc" 8 "RS18 a ruling does not count over a merge with a line of ours added (err: $err)"
 
 classed() {
     mkbranch "$1"

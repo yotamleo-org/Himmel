@@ -144,7 +144,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
   the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
   classifier whenever a head's only GO is a no-op and refuses (exit 10) unless it still prints
-  `none`, so a trust-path delta cannot merge on a no-op.
+  `none`, so a trust-path delta cannot merge on a no-op. When only conflict-free merges of
+  `origin/main` separate a head from the judged one, `go.sh --trust-reviewed` writes the no-op
+  itself, and the judged record's `repeat-ruling:`, pushback and deferral lines count at that
+  head too. A commit of the branch's own or a hand-solved conflict carries neither this way.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and

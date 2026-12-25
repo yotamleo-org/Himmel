@@ -336,6 +336,9 @@ judge_ruled() {
         go_verdict_mac_ok_text "$snap" "$scope" "$1" "$name" || continue
         text=$(printf '%s' "$snap" | tr -d '\r')
         [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
+        if [ "$name" = "delta-noop-$SHA" ] && go_carried_record "$ROOT/$scope/verdicts" "$1" "$PR" "$GATE_DIR" "$SHA" "$ROOT" "$ANCHOR" "$VREPO"; then
+            text=$(printf '%s' "$GO_NRG_SNAP" | tr -d '\r')
+        fi
         if [ "${3:-}" != d1 ]; then
             [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
@@ -358,6 +361,12 @@ judge_ruled() {
     keys=$(printf '%s' "$keys" | awk 'NF && !seen[$0]++')
     [ -n "$keys" ] || return 1
     printf '%s\n' "$keys"
+}
+
+carried_co() {
+    local scope
+    scope=$(go_verdict_scope "$ANCHOR" "$VREPO") || return 0
+    ! go_carried_record "$ROOT/$scope/verdicts" "$1" "$PR" "$GATE_DIR" "$SHA" "$ROOT" "$ANCHOR" "$VREPO" || printf '%s' "$GATE_DIR"
 }
 
 ROWS=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
@@ -445,7 +454,7 @@ verdict_context() {
                 VC_ERR="the verdict record $f cannot be read whole (unreadable, empty or holds a NUL byte), so it may be a NO-GO"
                 return 1; }
         done
-        go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" >/dev/null && VC_QIDS+=("$q")
+        go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$(carried_co "$q")" >/dev/null && VC_QIDS+=("$q")
     done <<EOF
 $qids
 EOF
@@ -513,7 +522,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
             judge:*)
                 if [ -z "$ROOT" ]; then
                     why="cannot resolve the handover root to read judge ${src#judge:}'s verdict"
-                elif ! r=$(go_trust_verdict "$ROOT" "${src#judge:}" "$SHA" "$ANCHOR" "$PR" "$VREPO"); then
+                elif ! r=$(go_trust_verdict "$ROOT" "${src#judge:}" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$(carried_co "${src#judge:}")"); then
                     why="judge ${src#judge:} has no GO verdict for this head: $r"
                 elif ! judge_ruled "${src#judge:}" "$fid@$fhead $disp"; then
                     why="judge ${src#judge:}'s GO verdict for this head does not rule '$fid@$fhead $disp'"

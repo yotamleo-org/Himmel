@@ -951,6 +951,52 @@ rc=0; go27 "$N27t" || rc=$?
 check "7637: an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
 VPR=
 
+fx29="$GO_TMP/fx29"
+git init -q -b main "$fx29"
+fx29_git() { git -C "$fx29" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+fx29_put() { mkdir -p "$fx29/${1%/*}"; printf '%s\n' "$2" >> "$fx29/$1"; fx29_git add -A && fx29_git commit -qm "$1 $2"; }
+fx29_put scripts/ci/ci-trust-paths.txt '^scripts/ci/'
+fx29_put docs/conf.txt one
+ready_pass_origin "$fx29" "$(fx29_git rev-parse HEAD)"
+fx29_git checkout -q -b pr29; fx29_put src/a.txt j
+J29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q main; fx29_put docs/main.md m1
+fx29_git push -q origin main:refs/heads/main && fx29_git update-ref refs/remotes/origin/main "$(fx29_git rev-parse main)"
+fx29_git checkout -q -B clean29 "$J29"; fx29_git merge -q --no-ff -m merge main
+C29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -B off29 "$C29"; fx29_put docs/own.md own
+O29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -B trust29 "$C29"; fx29_put scripts/ci/x.sh own
+T29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -B clash29 "$J29"; fx29_put docs/conf.txt ours
+K29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q main; fx29_put docs/conf.txt theirs
+fx29_git push -q origin main:refs/heads/main && fx29_git update-ref refs/remotes/origin/main "$(fx29_git rev-parse main)"
+fx29_git checkout -q clash29; fx29_git merge -q --no-ff -m clash main >/dev/null 2>&1 || true
+printf 'solved\n' > "$fx29/docs/conf.txt"; fx29_git add -A && fx29_git commit -qm solved
+S29=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$J29" "$C29" "$O29" "$T29" "$K29" "$S29"
+go29() {
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$2" HANDOVER_DIR="$1" bash "$SCRIPT" --contract yes --trust-reviewed q29 91 "$2" 2>&1 )
+}
+noop29() { find "$1" -name "delta-noop-$2.md" | grep -c .; }
+for row in "clean:$J29:$C29:0:1" "own commit off the trust list:$J29:$O29:5:0" \
+    "own commit on the trust list:$J29:$T29:5:0" "hand-solved conflict:$K29:$S29:5:0"; do
+  IFS=: read -r what from to want records <<< "$row"
+  r29="$GO_TMP/root29-${to:0:8}"
+  VPR=91 verdict "$r29" q29 "**GO** for head \`$from\`." "$KP"-1-judge-q29
+  rc=0; out=$(go29 "$r29" "$to") || rc=$?
+  check "12812 carry ($what): exit" "$rc" "$want"
+  check "12812 carry ($what): no-op records at the new head" "$(noop29 "$r29" "$to")" "$records"
+  check "12812 carry ($what): GO file" "$([ -e "$r29/.locks/go/91.$to" ] && echo yes || echo no)" "$([ "$want" = 0 ] && echo yes || echo no)"
+done
+r29="$GO_TMP/root29-nogo"
+VPR=91 verdict "$r29" q29 "**GO** for head \`$J29\`." "$KP"-1-judge-q29
+VPR=91 verdict "$r29" k29 "**NO-GO** for head \`$J29\`." "$KP"-1-judge-k29
+rc=0; out=$(go29 "$r29" "$C29") || rc=$?
+check "12812 carry: another judge's NO-GO at the judged head refuses (exit 10)" "$rc" "10"
+check "12812 carry: ...and writes no GO file" "$([ -e "$r29/.locks/go/91.$C29" ] && echo yes || echo no)" "no"
+
 a28rec() {
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
