@@ -258,7 +258,7 @@ done
 for spelling in \
     "sort scripts/hooks/a.sh" \
     "uniq -c scripts/hooks/a.sh" \
-    "uniq scripts/hooks/a.sh > /tmp/x" \
+    "uniq scripts/hooks/a.sh > out.txt" \
     "awk -F: 1 scripts/hooks/a.sh" \
     "yq .a scripts/hooks/a.sh" \
     "bash scripts/hooks/test-x.sh -ec" \
