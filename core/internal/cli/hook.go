@@ -23,7 +23,11 @@ const (
 	exitUsage = 2
 )
 
-const hookUsage = "usage: himmel hook --harness <claude|codex|antigravity> --event <event> [--project <dir>] [--index <file> [--report <file>] | --chain [--entry-timeout-s=<61-600>] <member>...] [--registry <file>] [--config <file>] [--engine-record <file>] [--overlay <file>] [--state-dir <dir>] [--launcher <file>]"
+const maxLeftMS = 60 * 60 * 1000
+
+var errTimeLeft = errors.New("--left-ms")
+
+const hookUsage = "usage: himmel hook --harness <claude|codex|antigravity> --event <event> [--project <dir>] [--index <file> [--left-ms <1-3600000>] [--report <file>] | --chain [--entry-timeout-s=<61-600>] <member>...] [--registry <file>] [--config <file>] [--engine-record <file>] [--overlay <file>] [--state-dir <dir>] [--launcher <file>]"
 
 type HookIO struct {
 	Stdin  io.Reader
@@ -49,7 +53,7 @@ func RunHook(args []string, hio HookIO) int {
 		}()
 	}
 	o, err := parseHook(args, hio.Env, hio.LoginHome)
-	if err != nil && asksForReport(args) {
+	if err != nil && (asksForReport(args) || errors.Is(err, errTimeLeft)) {
 		return fault(hio.Stderr, err)
 	}
 	if err != nil {
@@ -125,6 +129,11 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 	fs.StringVar(&o.StateDir, "state-dir", "", "")
 	fs.StringVar(&o.LauncherPath, "launcher", "", "")
 	fs.BoolVar(&o.Lifecycle, "lifecycle", false, "")
+	var leftErr error
+	fs.Func("left-ms", "", func(text string) error {
+		o.Left, leftErr = timeLeft(text)
+		return nil
+	})
 	chainMode := fs.Bool("chain", false, "")
 	entry := fs.String("entry-timeout-s", "", "")
 	prev := ""
@@ -162,6 +171,14 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 		}
 	} else if fs.NArg() > 0 || *entry != "" {
 		return o, errors.New("members and --entry-timeout-s need --chain")
+	}
+	switch {
+	case leftErr != nil:
+		return o, leftErr
+	case o.Left > 0 && o.IndexPath == "":
+		return o, fmt.Errorf("%w needs --index", errTimeLeft)
+	case o.Left == 0 && o.IndexPath != "" && dispatch.NeedsTimeLeft(o.Event):
+		return o, fmt.Errorf("%w is missing: an index on %s needs it", errTimeLeft, o.Event)
 	}
 	if *entry != "" {
 		n, err := strconv.Atoi(*entry)
@@ -241,6 +258,18 @@ func parseHook(args, env []string, loginHome string) (dispatch.Options, error) {
 	o.Config.BehaviourDir = valueOf(env, "HIMMEL_CONFIG_DIR")
 	o.Env = env
 	return o, nil
+}
+
+func timeLeft(text string) (time.Duration, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil || strconv.Itoa(n) != text || n < 1 || n > maxLeftMS {
+		return 0, fmt.Errorf("%w %q: whole milliseconds from 1 to %d", errTimeLeft, text, maxLeftMS)
+	}
+	left := time.Duration(n) * time.Millisecond
+	if left < dispatch.EndsBefore {
+		return 0, fmt.Errorf("%w %d: no check starts with less than %d", errTimeLeft, n, dispatch.EndsBefore.Milliseconds())
+	}
+	return left, nil
 }
 
 func valueOf(env []string, name string) string {

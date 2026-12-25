@@ -132,7 +132,11 @@ func (tr *trial) command(event, index, report string, env ...string) *exec.Cmd {
 	if err != nil {
 		tr.t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "hook", "--harness", "claude", "--event", event, "--index", index, "--report", report)
+	args := []string{"hook", "--harness", "claude", "--event", event, "--index", index, "--report", report}
+	if dispatch.NeedsTimeLeft(event) {
+		args = append(args, "--left-ms", "60000")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = tr.dir
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + tr.home, "TMPDIR=" + tr.t.TempDir(), "CLAUDE_PROJECT_DIR=" + tr.dir}, env...)
 	cmd.Stdin = strings.NewReader(payload(event))
@@ -252,7 +256,7 @@ func TestReportFormInput(t *testing.T) {
 		cmd.Stdin = strings.NewReader(input)
 		tr.want(fmt.Sprintf("input %q", input), tr.finish(cmd, report), 44)
 	}
-	for _, args := range [][]string{{"--report"}, {"--report="}, {"--report", "r", "--chain", "scripts/hooks/quiet.sh"}, {"--report", "r", "--index", index, "--nonsense"}} {
+	for _, args := range [][]string{{"--report"}, {"--report="}, {"--report", "r", "--chain", "scripts/hooks/quiet.sh"}, {"--report", "r", "--index", index, "--left-ms", "9000", "--nonsense"}} {
 		var out, errOut strings.Builder
 		rc := RunHook(append([]string{"--harness", "claude", "--event", "PreToolUse"}, args...), HookIO{Stdin: strings.NewReader(whole), Stdout: &out, Stderr: &errOut})
 		if rc != 44 || out.String() != "" || strings.Count(errOut.String(), "\n") != 1 {

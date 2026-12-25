@@ -2,8 +2,9 @@
 //
 // Exit contract (spec 4.2.1): 0 is an allow. A deliberate deny is 42 for
 // every harness, written only after a complete JSON decision. With
-// --report or after a signal, 44 says the program did not decide. Any other end, including exitUsage without a decision, is a crash
-// that the launcher fails closed.
+// --report, for an index before a call without --left-ms, or after a signal,
+// 44 says the program did not decide. Any other end, including exitUsage
+// without a decision, is a crash that the launcher fails closed.
 package main
 
 import (

@@ -61,6 +61,25 @@ var blockingEvents = map[string]bool{
 
 func IsBlocking(event string) bool { return blockingEvents[event] }
 
+// timedEvents is the wrapper's pinned_events. An index on one of them runs only
+// when the program is told its time left, so that a program too old to compare
+// the pin file can't answer there. It is not the list of blocking events.
+const timedEvents = "PreToolUse PermissionRequest UserPromptSubmit"
+
+func NeedsTimeLeft(event string) bool {
+	return slices.Contains(strings.Fields(timedEvents), event)
+}
+
+// EndsBefore is how long before the caller's time is over the checks are gone.
+const EndsBefore = 500 * time.Millisecond
+
+func (o Options) withinLeft(deadline time.Time) time.Time {
+	if o.Left == 0 {
+		return deadline
+	}
+	return minTime(deadline, o.Start.Add(o.Left-EndsBefore))
+}
+
 type Options struct {
 	Harness       string
 	Event         string
@@ -70,6 +89,7 @@ type Options struct {
 	IndexPath     string
 	ReportPath    string
 	EntryTimeoutS int
+	Left          time.Duration // what the caller has left; 0 when it did not say
 	Config        config.LoadOptions
 	StateDir      string
 	CorePath      string
@@ -161,6 +181,7 @@ func envValue(env []string, name string) string {
 func entryDeadlines(o Options) (fast, declared time.Time) {
 	fast = o.Start.Add(envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS", defaultEntryTimeout) -
 		envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS", defaultEntryMargin))
+	fast = o.withinLeft(fast)
 	if o.EntryTimeoutS <= 0 {
 		return fast, time.Time{}
 	}

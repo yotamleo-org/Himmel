@@ -240,7 +240,7 @@ func (r *run) entryMembers() ([]member, error) {
 	if !written || longest > ownTime {
 		longest = ownTime
 	}
-	r.deadline = r.opts.Start.Add(longest)
+	r.deadline = r.opts.withinLeft(r.opts.Start.Add(longest))
 	return members, nil
 }
 
