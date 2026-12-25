@@ -221,6 +221,11 @@ assert_contains "cron himmel not armed" "not armed  HIMMEL-GraphMap-Himmel" "$ou
 assert_contains "cron ast-luna not armed"   "not armed  HIMMEL-GraphMapAst-Luna"   "$out"
 assert_contains "cron ast-himmel not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
 
+echo "TEST: cron status reads a commented-out line as not armed"
+printf '# 15 * * * * /usr/bin/true # HIMMEL-GraphMapAst-Himmel\n' > "$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "cron a commented-out entry is not armed" "not armed  HIMMEL-GraphMapAst-Himmel" "$out"
+
 echo "TEST: cron status ignores an unrelated LunaExtra-suffixed entry"
 printf '5 5 * * * /usr/bin/true # HIMMEL-GraphMapAst-LunaExtra\n' > "$CSTATE/crontab"
 out=$(run_cron status)

@@ -3407,4 +3407,17 @@ fi
 rm -rf "$c124_t"
 rm -rf "${c50_t:-}" "${c56_t:-}" "${c62_t:-}" "${c68_t:-}" "${c76_t:-}" "${c88_t:-}" "${n_t:-}"
 
+echo "== C63: claude outside PATH, where a login shell finds it =="
+t="$(mktemp -d -t c63-login.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/.local/bin"
+printf '#!/usr/bin/env bash\necho "999.0.0 (Claude Code)"\n' > "$t/.local/bin/claude"
+chmod 755 "$t/.local/bin/claude"
+out="$(HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
+if grepq "$out" 'OK   C63-claude-cli'; then
+    pass "C63 claude in ~/.local/bin is found without it on PATH"
+else
+    fail "C63 login dir -> $(printf '%s' "$out" | grep -A1 C63)"
+fi
+rm -rf "$t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

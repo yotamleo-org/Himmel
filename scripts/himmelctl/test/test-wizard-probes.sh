@@ -3957,11 +3957,14 @@ echo "$outCCb" | jq -e '.actual == "degraded" and (.detail | test("stale"; "i") 
 echo "ok: cadence real-runs (b) — armed but last run older than twice the interval reads stale"
 cc_clean
 
-cc_arm_all; cc_fresh_logs; echo '[exit rc=1]' > "$cc_bat/pipeline-fetch-health.log"
+cc_arm_all; cc_fresh_logs; printf 'ERR no room on the disk\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
 outCCc=$(run_cc "$work/cc-enabled.json")
 echo "$outCCc" | jq -e '.actual == "degraded" and (.detail | test("failing"; "i") and contains("rc=1"))' >/dev/null \
   || fail "cadence real-runs (c): a last line of [exit rc=1] should read degraded/failing (got: $outCCc)"
 echo "ok: cadence real-runs (c) — armed but the last run exited non-zero reads failing"
+echo "$outCCc" | jq -e '.detail | contains("ERR no room on the disk")' >/dev/null \
+  || fail "cadence real-runs (c2): a failed job must carry its last error line (got: $outCCc)"
+echo "ok: cadence real-runs (c2) — a failed job carries its last error line"
 cc_clean
 
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
