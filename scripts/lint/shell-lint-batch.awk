@@ -68,6 +68,216 @@ function kill_after() {
     st = (soft(l) && !hard(l)) ? 1 : 0
 }
 
+function has_prim_ok(s,   n, i, c, q, p) {
+    n = length(s)
+    q = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "\"") q = ""
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "#") {
+                p = (i == 1) ? "" : substr(s, i - 1, 1)
+                if (i == 1 || p ~ /[[:space:];&|()]/) {
+                    return (substr(s, i) ~ /^# prim-ok:[[:space:]]*[^[:space:]]/)
+                }
+            }
+        }
+    }
+    return 0
+}
+
+function scan_cmdsub(s, start, n,   i, c, depth, q, bq) {
+    depth = 1
+    q = ""
+    bq = 0
+    for (i = start + 2; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "\"") q = ""
+        } else if (bq) {
+            if (c == "\\") { i++; continue }
+            if (c == "`") bq = 0
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "`") { bq = 1; continue }
+            if (c == "(") depth++
+            else if (c == ")") {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    return n
+}
+
+function scan_backtick(s, start, n,   i, c) {
+    for (i = start + 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") { i++; continue }
+        if (c == "`") return i
+    }
+    return n
+}
+
+function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, endp) {
+    n = length(s)
+    out = ""
+    cmd_pos = 1
+    in_msg = 0
+    i = 1
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == " " || c == "\t") {
+            out = out c
+            i++
+            continue
+        }
+        if (c == "#") {
+            out = out substr(s, i)
+            break
+        }
+        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            out = out c
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == "{") cmd_pos = 1
+            else cmd_pos = 0
+            in_msg = 0
+            i++
+            continue
+        }
+        if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
+            j = i
+            while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            while (j <= n && substr(s, j, 1) ~ /[><&-]/) j++
+            out = out substr(s, i, j - i)
+            if (substr(s, j - 1, 1) ~ /[><]/) {
+                while (j <= n && substr(s, j, 1) ~ /[ \t]/) { out = out substr(s, j, 1); j++ }
+                while (j <= n) {
+                    c = substr(s, j, 1)
+                    if (c ~ /[ \t;|&(){}<>#]/) break
+                    if (c == "\\") { out = out substr(s, j, 2); j += 2; continue }
+                    if (c == "'") {
+                        out = out c; j++
+                        while (j <= n && substr(s, j, 1) != "'") { out = out substr(s, j, 1); j++ }
+                        if (j <= n) { out = out "'"; j++ }
+                        continue
+                    }
+                    if (c == "\"") {
+                        out = out c; j++
+                        while (j <= n && substr(s, j, 1) != "\"") {
+                            if (substr(s, j, 1) == "\\") { out = out substr(s, j, 2); j += 2; continue }
+                            out = out substr(s, j, 1); j++
+                        }
+                        if (j <= n) { out = out "\""; j++ }
+                        continue
+                    }
+                    out = out c; j++
+                }
+            }
+            i = j
+            continue
+        }
+        tok = ""
+        keep = ""
+        j = i
+        while (j <= n) {
+            c = substr(s, j, 1)
+            if (c ~ /[ \t;|&(){}<>]/) break
+            if (c == "\\") {
+                tok = tok substr(s, j, 2)
+                j += 2
+                continue
+            }
+            if (c == "'") {
+                tok = tok c
+                j++
+                while (j <= n && substr(s, j, 1) != "'") {
+                    tok = tok substr(s, j, 1)
+                    j++
+                }
+                if (j <= n) { tok = tok "'"; j++ }
+                continue
+            }
+            if (c == "\"") {
+                tok = tok c
+                j++
+                while (j <= n && substr(s, j, 1) != "\"") {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") {
+                        tok = tok substr(s, j, 2)
+                        j += 2
+                        continue
+                    }
+                    if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                        endp = scan_cmdsub(s, j, n)
+                        tok = tok substr(s, j, endp - j + 1)
+                        keep = keep " " substr(s, j, endp - j + 1)
+                        j = endp + 1
+                        continue
+                    }
+                    if (nxt == "`") {
+                        endp = scan_backtick(s, j, n)
+                        tok = tok substr(s, j, endp - j + 1)
+                        keep = keep " " substr(s, j, endp - j + 1)
+                        j = endp + 1
+                        continue
+                    }
+                    tok = tok nxt
+                    j++
+                }
+                if (j <= n) { tok = tok "\""; j++ }
+                continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "(") {
+                endp = scan_cmdsub(s, j, n)
+                tok = tok substr(s, j, endp - j + 1)
+                keep = keep " " substr(s, j, endp - j + 1)
+                j = endp + 1
+                continue
+            }
+            if (c == "`") {
+                endp = scan_backtick(s, j, n)
+                tok = tok substr(s, j, endp - j + 1)
+                keep = keep " " substr(s, j, endp - j + 1)
+                j = endp + 1
+                continue
+            }
+            tok = tok c
+            j++
+        }
+        i = j
+        if (in_msg) {
+            out = out (keep != "" ? keep : " ")
+            continue
+        }
+        if (cmd_pos) {
+            if (tok == "echo" || tok == "printf") {
+                in_msg = 1
+                cmd_pos = 0
+                out = out " "
+            } else if (tok == "then" || tok == "do" || tok == "else" || tok == "elif" || tok == "!" || tok ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+                out = out tok
+                cmd_pos = 1
+            } else {
+                out = out tok
+                cmd_pos = 0
+            }
+        } else {
+            out = out tok
+        }
+    }
+    return out
+}
+
 FNR == 1 {
     for (v in tracked) delete tracked[v]
     st = 0
@@ -86,11 +296,10 @@ FNR == 1 {
     if ($0 ~ ENVIRON["BASH32"]) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
     if ($0 ~ ENVIRON["GNU_FLAG_PAT"] && $0 !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/ && $0 !~ /gnu-ok/ && previous !~ /gnu-ok/) finding("gnu-flag", FNR, $0)
-    code = $0
-    gsub(ENVIRON["PRIM_MESSAGE"], " ", code)
+    code = strip_prim_messages($0)
     while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
-    if (primitives && $0 !~ /# prim-ok:[[:space:]]*[^[:space:]]/ && previous !~ /# prim-ok:[[:space:]]*[^[:space:]]/) {
+    if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)
         if (code ~ ENVIRON["PRIM_ATOMIC"]) finding("prim-atomic", FNR, $0)
