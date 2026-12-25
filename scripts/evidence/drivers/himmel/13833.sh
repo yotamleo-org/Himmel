@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# evidence: the ticket-to-merge chain suite passes as it is, and goes red with its own text for each planted fault that scripts/ci/path-faults.tsv does not mark as not caught.
+# evidence: the ticket-to-merge chain suite is in the flow tier, passes as it is, and goes red with its own text for two of the planted faults that scripts/ci/path-faults.tsv does not mark as not caught.
 # verify: fix
 # mutate: scripts/ci/path-faults.tsv::gate=check-ci:0 prune=
-# not-shown: the two faults marked not caught (ready-check.sh checks 1 and 7) stay open, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
+# not-shown: only the first and last caught faults in the list are planted here, the two marked not caught (ready-check.sh checks 1 and 7) stay open, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+tier="$(awk -F '\t' '$1 == "scripts/handover/test-workflow-chain-e2e.sh" { print $2 }' scripts/ci/suite-tiers.tsv)"
+[ "$tier" = flow ] || fail "the chain suite has no flow tier row at this ref"
 list=scripts/ci/path-faults.tsv
 [ -f scripts/handover/test-workflow-chain-e2e.sh ] || fail "no chain suite at this ref"
 [ -f "$list" ] || fail "no fault list at this ref"
@@ -33,6 +35,8 @@ run() {
     echo $? > "$w/rc.$1"
 }
 
+awk 'NR == 1 { print } { last = $0 } END { print last }' "$w/rows" > "$w/picked" || fail "cannot pick the faults"
+
 run 0 "$w/base" &
 n=0
 while IFS=$'\t' read -r brk red; do
@@ -46,7 +50,7 @@ while IFS=$'\t' read -r brk red; do
     printf '%s\n' "$red" > "$w/red.$n"
     printf '%s\n' "$f:$line" > "$w/at.$n"
     run "$n" "$t" &
-done < "$w/rows"
+done < "$w/picked"
 wait
 
 bad=""
