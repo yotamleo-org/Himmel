@@ -521,13 +521,50 @@ big_case() {
     if [ -n "$max" ] && [ $((e - s)) -gt "$max" ]; then bad "$label - took $((e - s)) ms, bound $max ms"; return; fi
     ok "$label ($((e - s)) ms)"
 }
+yard_ms() { local s; s=$(now_ms); bash -c 'for ((i = 0; i < 100000; i++)); do s=x${i}y; s=${s#x}; done'; echo $(($(now_ms) - s)); }
+allow_ms() {
+    local s rc=0
+    s=$(now_ms)
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 60 bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
+    else
+        bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
+    fi
+    MS=$(($(now_ms) - s))
+    return "$rc"
+}
+grow_case() {
+    local label="$1" f="$2" sf="$3" tenths="$4" big="" small="" yard="" t
+    bigjson "$f" > "$T/big.json"
+    bigjson "$sf" > "$T/small.json"
+    for _ in 1 2 3; do
+        t=$(yard_ms); if [ -z "$yard" ] || [ "$t" -lt "$yard" ]; then yard=$t; fi
+        cp "$T/small.json" "$T/now.json"
+        allow_ms || { bad "$label - the small input was not allowed (rc=$?)"; return; }
+        if [ -z "$small" ] || [ "$MS" -lt "$small" ]; then small=$MS; fi
+        cp "$T/big.json" "$T/now.json"
+        allow_ms || { bad "$label - expected allow, got rc=$?"; return; }
+        if [ -z "$big" ] || [ "$MS" -lt "$big" ]; then big=$MS; fi
+    done
+    t="1000 headers ${big} ms, 125 headers ${small} ms, yardstick ${yard} ms"
+    if [ "$big" -gt $((small * 12)) ]; then bad "$label - grows faster than the input: $t; the big one may take 12 times the small one"; return; fi
+    if [ $((small * 10)) -gt $((yard * tenths)) ]; then bad "$label - slow already at the small size: $t; the small one may take $tenths tenths of the yardstick"; return; fi
+    ok "$label ($t)"
+}
 mkdir -p "$T/cwd"
 big_patch 1000 > "$T/p1000.txt"
-CAP_BOUND_MS=3000; [ "$(uname -s)" = Darwin ] && CAP_BOUND_MS=20000 # prim-ok: Darwin timing budget
-big_case "1000 benign headers (at the cap) -> allow inside the time bound" allow "$T/p1000.txt" "$CAP_BOUND_MS"
 sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p1000.txt" > "$T/p1000m.txt"
-FOLD_BOUND_MS=12000; [ "$(uname -s)" = Darwin ] && FOLD_BOUND_MS=24000
-HIMMEL_GUARD_FORCE_DARWIN=1 big_case "7888 Darwin seam: 1000 benign mixed-case headers (at the cap) -> allow inside the time bound" allow "$T/p1000m.txt" "$FOLD_BOUND_MS"
+big_patch 125 > "$T/p125.txt"
+sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p125.txt" > "$T/p125m.txt"
+CAP_LABEL="1000 benign headers (at the cap) -> allow inside the time bound"
+FOLD_LABEL="7888 Darwin seam: 1000 benign mixed-case headers (at the cap) -> allow inside the time bound"
+if [ "$(uname -s)" = Darwin ]; then # prim-ok: Darwin timing budget
+    big_case "$CAP_LABEL" allow "$T/p1000.txt" 20000
+    HIMMEL_GUARD_FORCE_DARWIN=1 big_case "$FOLD_LABEL" allow "$T/p1000m.txt" 24000
+else
+    grow_case "$CAP_LABEL" "$T/p1000.txt" "$T/p125.txt" 15
+    HIMMEL_GUARD_FORCE_DARWIN=1 grow_case "$FOLD_LABEL" "$T/p1000m.txt" "$T/p125m.txt" 35
+fi
 big_patch 1001 > "$T/p1001.txt"
 big_case "1001 benign headers (over the cap) -> block" block "$T/p1001.txt"
 big_patch 999 "*** Update File: $CFG" > "$T/pcfg.txt"
@@ -998,15 +1035,25 @@ BASE_HOOKS="$T/base/scripts"
 mkdir -p "$BASE_HOOKS/hooks" "$BASE_HOOKS/lib"
 cp -R "$HOOKS/lib" "$BASE_HOOKS/hooks/"; cp "$HOOKS/../lib/config-audit.sh" "$HOOKS/../lib/load-dotenv.sh" "$BASE_HOOKS/lib/" 2>/dev/null
 sed 's/^.*policy-home\.cjs" path.*$/:/' "$HOOK" > "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
-p95_ms() {
-    local hook="$1" payload="$2" i start times="$T/times"
-    : > "$times"
+turn_ms() {
+    local times="$1" payload="$2" start
+    shift 2
+    start=${EPOCHREALTIME/[.,]/}
+    printf '%s' "$payload" | "$@" >/dev/null 2>&1
+    echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+}
+p95_of() { sort -n "$1" | sed -n '48p'; }
+cost_round() {
+    local kind="$1" payload="$2" i guard base allowed
+    : > "$T/t.guard"; : > "$T/t.base"; : > "$T/t.spawn"
     for ((i = 0; i < 50; i++)); do
-        start=${EPOCHREALTIME/[.,]/}
-        printf '%s' "$payload" | bash "$hook" >/dev/null 2>&1
-        echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+        turn_ms "$T/t.guard" "$payload" bash "$HOOK"
+        turn_ms "$T/t.base" "$payload" bash "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
+        [ "$kind" != edit ] || turn_ms "$T/t.spawn" "$payload" node "$HOOKS/../lib/policy-home.cjs" path
     done
-    sort -n "$times" | sed -n '48p'
+    guard=$(p95_of "$T/t.guard"); base=$(p95_of "$T/t.base")
+    if [ "$kind" = edit ]; then allowed=$(( 4 * $(p95_of "$T/t.spawn") )); else allowed=$base; fi
+    echo "$((guard - base - allowed)) $((guard - base)) $allowed"
 }
 if [ -n "${EPOCHREALTIME:-}" ]; then
     for kind in edit status cat; do
@@ -1015,8 +1062,8 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
             status) payload='{"tool_name":"Bash","tool_input":{"command":"git status"}}' ;;
             cat) payload="$(jq -nc --arg c "cat $T/cfg" '{tool_name:"Bash",tool_input:{command:$c}}')" ;;
         esac
-        added="$(for _ in 1 2 3; do echo $(( $(p95_ms "$HOOK" "$payload") - $(p95_ms "$BASE_HOOKS/hooks/block-himmel-config-writes.sh" "$payload") )); done | sort -n | sed -n '2p')"
-        if [ "$added" -le 200 ]; then ok "cost: $kind payload adds ${added} ms at p95"; else bad "cost: $kind payload adds ${added} ms at p95, over 200"; fi
+        read -r over added allowed <<< "$(for _ in 1 2 3; do cost_round "$kind" "$payload"; done | sort -n | sed -n '2p')"
+        if [ "$over" -le 0 ]; then ok "cost: $kind payload adds ${added} ms at p95, up to $allowed"; else bad "cost: $kind payload adds ${added} ms at p95, over $allowed"; fi
     done
 else
     echo "  SKIP cost timing: no EPOCHREALTIME"
