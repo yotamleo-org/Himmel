@@ -118,7 +118,12 @@ printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='shell-chain
   "$prog" "$(sum "$TMP/wrapper.sh")" "$(sum "$INDEX")" "$(sum "$CHECKS")" > "$TMP/pin.expected"
 if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected"; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
-if [ "$(name=shell-chain pin_program "$TMP/pin.sh")" = "$prog" ]; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
+reads() {
+  local got
+  read -r got _ <<<"$(name=shell-chain pin_program "$TMP/pin.sh")"
+  [ "$got" = "$prog" ]
+}
+if reads; then ok "the wrapper reads the written pin file"; else bad "the wrapper does not read the written pin file"; fi
 if [ ! -e "$PIN" ]; then
   ok "no pin file yet: nothing to compare"
 elif said=$(check_pin "$PIN" "$HERE/phase-entry.sh"); then
