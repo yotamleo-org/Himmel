@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renam
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { declare } from './engine.js';
-import { appendChain, loadKey, readChain } from './ledger.js';
+import { appendChain, contentSha, loadKey, readChain, readSigned, writeSigned } from './ledger.js';
 import type { Ctx, JiraPort } from './engine-core.js';
 import type { OperatorKind, OperatorRow } from './types.js';
 import { allowance, allowanceStatus, AnchorError, anchorOnly, readAllowance } from './allowance.js';
@@ -372,7 +372,18 @@ describe('readAllowance', () => {
     expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*does not declare v1\.1\.3/) });
   });
 
-  it.each([['missing', undefined], ['empty', ''], ['a number', 5]])('a verified row whose ts is %s is unreadable, not a throw', (_name, ts) => {
+  it.each([['missing', undefined], ['a string', VERSION]])('a signed declaration whose versions is %s is unreadable, not a throw', (_name, versions) => {
+    const c = declared('R1');
+    const k = loadKey(c.keyPath);
+    const declPath = join(c.dir, 'release.json');
+    writeSigned(declPath, k, { release: 'R1', versions });
+    rmSync(join(c.dir, 'operator.jsonl'));
+    put('R1', { kind: 'declare', sha: contentSha(readSigned<object>(declPath, k).value as object) });
+    base('60.000000', [KEY]);
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'unreadable', why: expect.stringMatching(/release R1.*does not declare v1\.1\.3/) });
+  });
+
+  it.each([['missing', undefined], ['empty', ''], ['a number', 5], ['no date', 'unknown']])('a verified row whose ts is %s is unreadable, not a throw', (_name, ts) => {
     declared();
     base('60.000000', [KEY]);
     put('R1', { kind: 'allowance', version: VERSION, usd: '1.000000', proofs: [KEY], ts: ts as string });

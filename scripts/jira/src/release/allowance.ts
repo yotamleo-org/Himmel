@@ -145,9 +145,9 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
     if (!decl.ok || !decl.value || !declRow || declRow.sha !== contentSha(decl.value) || decl.value.release !== release) {
       return unreadable(`release ${release}: its release.json is missing or does not verify`);
     }
-    if (!decl.value.versions.includes(version)) return unreadable(`release ${release}: it does not declare ${version}`);
-    const undated = mine.find(({ r }) => typeof r.ts !== 'string' || !r.ts);
-    if (undated) return unreadable(`${undated.r.id}: its ts is missing or not a string`);
+    if (!Array.isArray(decl.value.versions) || !decl.value.versions.includes(version)) return unreadable(`release ${release}: it does not declare ${version}`);
+    const undated = mine.find(({ r }) => typeof r.ts !== 'string' || Number.isNaN(Date.parse(r.ts)));
+    if (undated) return unreadable(`${undated.r.id}: its ts is missing or not a date`);
     found.push(...mine);
   }
   if (!found.length) return { state: 'absent', anchor: { rows: 0 } };
