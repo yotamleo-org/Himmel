@@ -213,6 +213,13 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
+  switches [--json]       every on/off switch: state, since, reason, owner, where it
+                          lives and the way back. 'switches off <id> --reason
+                          <text>' and 'switches on <id> [--yes]' flip existing
+                          cron jobs and the code map pause markers only;
+                          everything else is listed with the operator's command.
+                          Exit: 0 done, 1 failed, 2 unknown id or bad usage,
+                          3 refused
   bypass on|off|restart|status [--bucket <dir>]
                           the bypass launch service (scripts/station-ops/bypass-launchd.sh)
                           as a service unit: 'on' installs, enables and starts it (a
@@ -6199,6 +6206,9 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'switches') {
+    return require('./lib/switches.js').run(argv.slice(1), { root: primaryCheckoutRoot(repoRoot()) });
   }
   if (argv[0] === 'migrate-scopes') {
     return require('./lib/migrate-scopes.js').run(argv.slice(1), {

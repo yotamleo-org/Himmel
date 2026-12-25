@@ -1,0 +1,32 @@
+{
+  "freeJobs": [
+    "HIMMEL-Doctor",
+    "HIMMEL-TmpReap",
+    "HIMMEL-StateFeed",
+    "HIMMEL-StateChores",
+    "HIMMEL-StateChecks",
+    "HIMMEL-StatePulse",
+    "HIMMEL-Qmd-Reindex",
+    "HIMMEL-WeeklyRollup",
+    "HIMMEL-SecurityAudit",
+    "HIMMEL-UpstreamWatch",
+    "HIMMEL-VaultStall",
+    "HIMMEL-GraphMapAst-Himmel",
+    "HIMMEL-GraphMapAst-Luna"
+  ],
+  "markers": [
+    { "id": "code-map:semantic", "file": "semantic.paused" },
+    { "id": "code-map:semantic-luna", "file": "semantic-luna.paused" }
+  ],
+  "stopFiles": [
+    { "id": "holds:write", "file": ".himmel/state/holds/OFF", "off": "rm ~/.himmel/state/holds/OFF", "on": "touch ~/.himmel/state/holds/OFF" },
+    { "id": "ci-runner", "file": ".himmel/ci-runner.stop", "off": "bash <root>/scripts/handover/chief-kit/vm-runner.sh on", "on": "bash <root>/scripts/handover/chief-kit/vm-runner.sh off" },
+    { "id": "qmd-daemon", "file": ".himmel/state/qmd-daemon.off", "off": "rm ~/.himmel/state/qmd-daemon.off", "on": "touch ~/.himmel/state/qmd-daemon.off" },
+    { "id": "cgroup-run", "file": ".himmel/state/cgroup-run.off", "off": "rm ~/.himmel/state/cgroup-run.off", "on": "touch ~/.himmel/state/cgroup-run.off" }
+  ],
+  "hotSwitch": {
+    "id": "hot-checks",
+    "script": "himmel_tmp/13326-hot2/switch.sh",
+    "loadedFrom": "plugins/himmel-hot-13326/marketplace"
+  }
+}

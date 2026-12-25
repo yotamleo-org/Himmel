@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# test-switches.sh — `himmelctl switches` on a made-up crontab and home; the real crontab and home are never read.
+# shellcheck disable=SC2329
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HERE/../bin.js"
+FAILED=0
+pass() { echo "ok - $1"; }
+fail() { echo "FAIL - $1"; FAILED=1; }
+check() { local name=$1; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
+has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/switches.XXXXXX")" || exit 1
+. "$HERE/_hermetic-home.sh"
+trap 'rm -rf "$W" "$HIMMEL_PROVENANCE_DIR"' EXIT
+export HOME="$W/home" CT="$W/tab"
+unset GRAPHMAP_BAT_DIR HIMMEL_CRONTAB_LOCK
+mkdir -p "$HOME/.himmel/state" "$W/bin"
+
+cat > "$W/bin/crontab" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = -l ]; then
+    [ -z "${CT_BROKEN:-}" ] || { echo "crontab: cannot open the spool" >&2; exit 1; }
+    [ -f "$CT" ] || { echo "no crontab for tester" >&2; exit 1; }
+    cat "$CT"
+elif [ "${1:-}" = - ]; then
+    cat > "$CT"
+else
+    exit 64
+fi
+STUB
+chmod +x "$W/bin/crontab"
+export PATH="$W/bin:$PATH"
+
+reset_tab() {
+    cat > "$CT" <<'TAB'
+MAILTO=""
+# a note about 5 things
+17 * * * * PATH=/usr/bin bash /r/tmp-reap.sh --apply # HIMMEL-TmpReap
+#2520# 0 6 * * * bash /r/doctor-cadence.sh run # HIMMEL-Doctor
+#codemap-per-merge# 30 * * * * bash /r/ast.sh # HIMMEL-GraphMapAst-Himmel
+#  5 3 * * * bash /r/drift.sh 'a  b' # HIMMEL-DriftFix
+@daily /usr/bin/true	# HIMMEL-WeeklyRollup
+*/5 * * * * /home/me/own-job.sh
+TAB
+    printf '0 1 * * * printf \047\\x\351\047 # HIMMEL-StateFeed\n\n' >> "$CT"
+    cp "$CT" "$W/orig"
+}
+
+sw() { OUT="$(node "$BIN" switches "$@" 2>&1)"; RC=$?; }
+json_get() {
+    node "$BIN" switches --json 2>/dev/null | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).find(x=>x.id===process.argv[1]);process.stdout.write(r?String(r[process.argv[2]]):"<none>")' "$1" "$2"
+}
+is() { [ "$(json_get "$1" "$2")" = "$3" ]; }
+same() { cmp -s "$CT" "$W/orig"; }
+
+reset_tab
+sw
+check "listing exits 0" [ "$RC" -eq 0 ]
+check "a live job is on" is cron:HIMMEL-TmpReap state on
+check "#2520# reads as paused" is cron:HIMMEL-Doctor state off
+check "#2520# belongs to the operator" is cron:HIMMEL-Doctor owner operator
+check "#codemap-per-merge# reads as paused" is cron:HIMMEL-GraphMapAst-Himmel state off
+check "plain # before a himmel job reads as paused" is cron:HIMMEL-DriftFix state off
+check "listing leaves the table alone" same
+
+sw off cron:HIMMEL-TmpReap --reason "disk work"
+check "off exits 0" [ "$RC" -eq 0 ]
+check "off writes the one spelling" grep -Eq '^#paused [0-9]{4}-[0-9]{2}-[0-9]{2} disk work# 17 \* \* \* \* PATH=/usr/bin bash /r/tmp-reap.sh --apply # HIMMEL-TmpReap$' "$CT"
+check "off changes exactly one line" [ "$(diff "$W/orig" "$CT" | grep -c '^>')" = 1 ]
+check "off reads back as off" is cron:HIMMEL-TmpReap state off
+check "off reads back the reason" is cron:HIMMEL-TmpReap reason "disk work"
+BAK="$(find "$HOME/.himmel/state/switches" -name 'crontab.*.bak' 2>/dev/null | head -n 1)"
+check "a copy of the old table is kept" cmp -s "${BAK:-/nonexistent}" "$W/orig"
+check "the copy is private" [ -n "$(find "${BAK:-/nonexistent}" -perm 600 2>/dev/null)" ]
+sw on cron:HIMMEL-TmpReap
+check "on exits 0" [ "$RC" -eq 0 ]
+check "off then on gives identical bytes" same
+
+sw off cron:HIMMEL-StateFeed --reason x
+sw on cron:HIMMEL-StateFeed
+check "non-UTF-8 bytes and a trailing blank line survive" same
+
+sw on cron:HIMMEL-GraphMapAst-Himmel
+check "#codemap-per-merge# comes back on" grep -qx '30 \* \* \* \* bash /r/ast.sh # HIMMEL-GraphMapAst-Himmel' "$CT"
+
+reset_tab
+sw on cron:HIMMEL-DriftFix
+check "a job that spends money needs --yes" [ "$RC" -eq 3 ]
+check "without --yes nothing changes" same
+sw on cron:HIMMEL-DriftFix --yes
+check "plain # comes back on with --yes" grep -qx "5 3 \* \* \* bash /r/drift.sh 'a  b' # HIMMEL-DriftFix" "$CT"
+
+reset_tab
+sw on cron:HIMMEL-Doctor --yes
+check "on refuses a #2520# pause" [ "$RC" -eq 3 ]
+check "and prints the operator's way" has "$OUT" "crontab -e"
+check "the #2520# line stays" same
+
+OWN="$(node "$BIN" switches --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).find(r=>r.id.startsWith("cron:line-")).id)')"
+sw off "$OWN" --reason x
+sw on "$OWN" --yes
+check "an untagged job goes off and on" same
+
+printf '1 1 * * * a # HIMMEL-Twin\n2 2 * * * b # HIMMEL-Twin\n' > "$CT"; cp "$CT" "$W/orig"
+sw off cron:HIMMEL-Twin --reason x
+check "a shared name alone is not an id" [ "$RC" -eq 2 ]
+check "and changes nothing" same
+
+reset_tab
+sw off cron:HIMMEL-TmpReap
+check "off without --reason exits 2" [ "$RC" -eq 2 ]
+sw off cron:HIMMEL-TmpReap --reason 'a # b'
+check "a reason with # exits 2" [ "$RC" -eq 2 ]
+sw off cron:HIMMEL-Nope --reason x
+check "an unknown id exits 2" [ "$RC" -eq 2 ]
+check "none of these changed the table" same
+
+export CT_BROKEN=1
+sw off cron:HIMMEL-TmpReap --reason x
+check "an unreadable crontab is refused" [ "$RC" -eq 1 ]
+check "an unreadable crontab is not rewritten" same
+sw
+check "the listing says unreadable, not empty" has "$OUT" "unreadable"
+check "and exits 1" [ "$RC" -eq 1 ]
+unset CT_BROKEN
+rm -f "$CT"
+sw
+check "no crontab at all is an empty list" [ "$RC" -eq 0 ]
+
+reset_tab
+M="$HOME/.claude/graphmap-cadence"
+mkdir -p "$M"
+check "no marker reads as on" is code-map:semantic state on
+sw off code-map:semantic --reason "spend"
+check "marker off creates the file" [ -e "$M/semantic.paused" ]
+check "marker off reads back" is code-map:semantic reason spend
+sw on code-map:semantic
+check "marker on needs --yes" [ "$RC" -eq 3 ]
+sw on code-map:semantic --yes
+check "marker on removes the file" [ ! -e "$M/semantic.paused" ]
+sw off code-map:semantic-luna --reason x
+check "the second marker works" [ -e "$M/semantic-luna.paused" ]
+
+mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
+: > "$HOME/.himmel/state/cp/off.pr-1"
+: > "$HOME/.himmel/state/holds/OFF"
+printf '{"policy":{"guards":{"block-bare-qmd-query":"off"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
+cp "$HOME/.himmel/config.json" "$W/config.orig"
+check "a guard shows its set value" is guard:block-bare-qmd-query state off
+check "a policy value is listed" is policy:HIMMEL_FLEET_CAP state 50
+check "a merge stop is listed" is merge-stop:pr-1 state off
+check "the holds marker is listed" is holds:write state off
+for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner bypass-launcher; do
+    sw on "$id" --yes
+    check "on refuses $id" [ "$RC" -eq 3 ]
+    sw off "$id" --reason x
+    check "off refuses $id" [ "$RC" -eq 3 ]
+done
+check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
+check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
+check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
+
+[ "$FAILED" -eq 0 ] && echo "PASS: test-switches" || echo "FAIL: test-switches"
+exit "$FAILED"
