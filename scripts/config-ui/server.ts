@@ -2,7 +2,7 @@
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
 import { execFile, execFileSync } from "node:child_process";
-import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
@@ -1240,28 +1240,29 @@ function buildAgui(web: string): void {
   execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
 }
 
-function cleanPartialDist(dist: string, before: Set<string> | null): void {
+function cleanPartialDist(dist: string, before: "absent" | "unreadable" | Set<string>): void {
+  if (before === "unreadable") return;
   try {
-    if (!before) {
+    if (before === "absent") {
       rmSync(dist, { recursive: true, force: true });
       return;
     }
     for (const name of readdirSync(dist)) {
       if (!before.has(name)) rmSync(join(dist, name), { recursive: true, force: true });
     }
-    if (readdirSync(dist).length === 0) rmSync(dist, { recursive: true, force: true });
   } catch { }
 }
 
 function runFirstUseBuild(log: (m: string) => void, dist: string, web: string): void {
   if (isAguiBuilt(dist)) return;
-  const hadDist = existsSync(dist);
+  let existed = false;
+  try { lstatSync(dist); existed = true; } catch { }
   const hadPage = existsSync(join(dist, "index.html"));
   if (!hadPage && existsSync(join(dist, ".agui-sources"))) {
     try { rmSync(join(dist, ".agui-sources"), { force: true }); } catch { }
   }
-  let before: Set<string> | null = null;
-  if (hadDist) try { before = new Set(readdirSync(dist)); } catch { }
+  let before: "absent" | "unreadable" | Set<string> = existed ? "unreadable" : "absent";
+  if (existed) try { before = new Set(readdirSync(dist)); } catch { }
   log("himmelctl: ui: building the AG-UI page (first use, about a minute)");
   try {
     buildAgui(web);
@@ -1336,7 +1337,7 @@ if (import.meta.main) {
   const a = process.argv.indexOf("--agui");
   const service = process.argv.includes("--service");
   const aguiWeb = process.env.CONFIG_UI_AGUI_WEB || AGUI_WEB;
-  const aguiDist = process.env.CONFIG_UI_AGUI_DIST || join(aguiWeb, "dist");
+  const aguiDist = join(aguiWeb, "dist");
   let fixed: string | undefined;
   if (service) {
     try {
