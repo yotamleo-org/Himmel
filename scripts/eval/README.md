@@ -876,8 +876,16 @@ The router counts a worker as one session, however it was started. It closes no
 ticket. `failure_router.py closable` (and the live review's "Can close" section)
 lists the open tickets whose failure has had no row for 14 days while other rows
 kept arriving and, for a named test suite, whose newest main CI or daily timing
-run is green. A closed one whose failure comes back gets a new ticket, except a
-guard refusal and a ticket ended as won't do.
+run is green.
+
+There is one ticket per cause, and a new one only when at least three workers hit
+it in 14 days. An existing ticket of the same kind, open or closed, gets the new
+rows instead; a closed one goes back to the backlog, except a guard refusal
+(comment only) and a ticket ended as won't do (nothing).
+
+Until the file `~/.himmel/state/failure-routes.go` exists
+(`$HIMMEL_FAILURE_ROUTES_GO`), a live run writes nothing to Jira: it writes the
+list of what it would do to `failure-routes.json.plan.md` and tells the chief.
 
 ## pdd_share: the proof-first share of merged PRs
 

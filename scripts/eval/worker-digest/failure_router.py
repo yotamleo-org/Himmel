@@ -18,7 +18,17 @@ behaviour classes count only rows whose agent.role is worker or whose agent.id i
 main; a row marked any_role (suite/*) counts every role. Rows that fail the
 worker_ledger.py validator are ignored.
 
-DECISIONS, one decision-log line each (P4 contract): filed | commented |
+ONE TICKET PER CAUSE: all classifier categories are one kind, and a guard renamed from -leg- to -worker-
+is one kind. A new ticket needs the table's threshold and at least min_workers distinct workers, else
+skipped:under-bar. Before filing, the router looks for a ticket of the same kind, open or closed: by its
+fl-<slug> label, by the tickets its state and log already name, and by the guard or suite name in a
+failure-loop ticket's title.
+
+A YES FIRST: until the file $HIMMEL_FAILURE_ROUTES_GO (else ~/.himmel/state/failure-routes.go) exists, a
+live run reads Jira and writes nothing there. It writes <state>.plan.md (would file, comment, reopen,
+close) and tells the chief.
+
+DECISIONS, one decision-log line each (P4 contract): filed | commented | reopened |
 recurred-after-done | skipped:<why>. A class whose window workers were all acted on
 before makes no decision; a decision equal to the class's last one on
 the same workers writes no second line. Never-routed and signal-only rows (the
@@ -37,9 +47,9 @@ traj/red-before-green and traj/claim-unverified classes among them) decide nothi
 JIRA (the himmel CLI by absolute path; --jira-bin replaces it, as the tests' stub):
 a --jql label search over every status before any create, one Task per class with
 labels failure-loop + fl-<slug> and no fixVersion, at most one comment a day per
-ticket, and no limit on creates: every class that fires and has no ticket gets one. A Done ticket is never reopened.
-Its class gets a new ticket once enough sessions fail after the router first saw it Done; a denied/* class
-(a guard's refusal) and a ticket ended won't do or cancelled are never re-filed. FAIL CLOSED: an unreadable state file, a search error, a CLI error or a
+ticket, and no limit on creates: every kind over the bar with no ticket gets one. Once enough sessions fail
+after the router first saw a ticket Done, it gets a comment and goes back to the backlog; a denied/* kind
+(a guard's refusal) gets the comment only, and a ticket ended won't do or cancelled gets nothing. FAIL CLOSED: an unreadable state file, a search error, a CLI error or a
 body outside the alphabet files nothing and logs skipped:<why>. slug() is lossy (case,
 punctuation, past char 60), so a class with no ticket of its own whose fl-<slug> is
 shared with another known class (ledger window or state) logs skipped:slug-collision
@@ -85,6 +95,7 @@ import worker_ledger  # noqa: E402
 
 TABLE = os.path.join(HERE, "failure-routes.table.json")
 PLAYBOOK = os.path.join(HERE, "..", "..", "..", "docs", "internals", "stuck-playbook.md")
+GO_ENV = "HIMMEL_FAILURE_ROUTES_GO"
 LOG_ENV, STATE_ENV, INBOX_ENV = "HIMMEL_FAILURE_ROUTES_LOG", "HIMMEL_FAILURE_ROUTES_STATE", "HIMMEL_FAILURE_INBOX"
 SOURCE = "scripts/eval/worker-digest/failure_router.py"
 NOTIFY_ENV = "FAILURE_ROUTER_NOTIFY_CMD"
@@ -168,7 +179,7 @@ def keep(row, when):
     return True
 
 
-CLEARS = ("filed", "commented", "recurred-after-done", "skipped:noise", "skipped:covered")
+CLEARS = ("filed", "commented", "reopened", "recurred-after-done", "skipped:noise", "skipped:covered")
 REF = re.compile(r"^([A-Z][A-Z0-9]+-\d+|[0-9a-f]{7,40})$")
 
 
@@ -436,6 +447,61 @@ def notify(a, *args):
               file=sys.stderr)
 
 
+def cause_of(cls):
+    """The kind a ticket is about: one guard is one kind, whatever its refusals are called."""
+    if cls.startswith("denied/classifier:"):
+        return "denied/classifier:all"
+    return cls.replace("-leg-", "-worker-") if cls.startswith("denied/") else cls
+
+
+DENIED_TITLES = ("retype past", "is hit by most", "denied workers", "denials", "permission prompts")
+
+
+def plain_words(text):
+    return re.sub(r"[:_.]+", " ", text).lower()
+
+
+def named(cls, every):
+    """Failure-loop tickets whose title names this kind's guard or suite."""
+    family, _, sub_name = cls.partition("/")
+    if family == "denied":
+        name, marks = sub_name.partition(":")[0], DENIED_TITLES
+    elif family == "suite":
+        name, marks = sub_name, ("left red",)
+    else:
+        return []
+    rx = re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(plain_words(name)))
+    return [k for k, (_, title) in sorted(every.items())
+            if any(m in title.lower() for m in marks) and rx.search(plain_words(title))]
+
+
+def ticket_kinds(state, ok, log):
+    """ticket -> the classes the state file and the decision log name it for."""
+    kinds = {}
+    for cls, c in (state["classes"].items() if ok else ()):
+        if c.get("ticket"):
+            kinds.setdefault(c["ticket"], set()).add(cls)
+    if os.path.exists(log):
+        with open(log, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                    if r.get("ticket") and CLASS.match(r.get("class") or ""):
+                        kinds.setdefault(r["ticket"], set()).add(r["class"])
+                except (ValueError, TypeError, AttributeError):
+                    continue
+    return kinds
+
+
+def all_tickets(jbin, project):
+    """key -> (status, title) for every failure-loop ticket, any status; None when the list fails."""
+    out = jira(jbin, ["list", "--jql", 'project = %s AND labels = "failure-loop"' % project, "--limit", "500"])
+    if out is None:
+        return None
+    rows = [ln.split("\t") for ln in out.splitlines()]
+    return {f[0]: (f[2].strip().lower(), f[3] if len(f) > 3 else "") for f in rows if len(f) > 2 and TICKET.match(f[0])}
+
+
 def search(jbin, project, cls):
     global JIRA_ERR
     out = jira(jbin, ["list", "--jql", 'project = %s AND labels = "fl-%s"' % (project, slug(cls)), "--limit", "5"])
@@ -458,7 +524,8 @@ def acted(c, workers):
     c["acted"] = sorted(set(c.get("acted", [])) | set(workers))
 
 
-def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, project, intent, collide=False):
+def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, project, intent, collide=False,
+           known=(), every=None):
     """(decision, ticket). Mutates the class entry c.
 
     intent(kind) logs the send before it happens and returns False when the log write failed:
@@ -470,13 +537,15 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
         return "skipped:comment-daily", c["ticket"]
     if collide and not c.get("ticket"):
         return "skipped:slug-collision", None
+    bar = max(t["threshold"], table.get("min_workers", 1))
     if a.dry_run:
         if c.get("ticket"):
             return "would-comment", c["ticket"]
-        return "would-file", None
+        return ("would-file" if len(workers) >= bar else "skipped:under-bar"), None
     hits = search(jbin, project, cls)
-    if hits is None:
+    if hits is None or every is None:
         return "skipped:search-error", c.get("ticket")
+    hits += [(k, every[k][0]) for k in known if k in every and k not in dict(hits)]
     keys = [k for k, _ in hits]
     if c.get("ticket") and c["ticket"] not in keys:
         return "skipped:ticket-unverified", c["ticket"]
@@ -485,16 +554,19 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     key = c.get("ticket") if c.get("ticket") in still_open else (still_open or [c.get("ticket") or (keys or [None])[0]])[0]
     if key:
         c["ticket"] = key
+        reopen = False
         if status[key] in DONE:
             since = c.setdefault("done_since", iso(a.clock))
             back = [r for r in counted if failed_at(r) > now_utc(since)]
-            refused = cls.startswith("denied/") or status[key] in DROPPED
-            if refused or len(sessions(back)) < t["threshold"]:
+            if status[key] in DROPPED or len(sessions(back)) < bar:
                 acted(c, workers)
                 return "recurred-after-done", key
-            counted, workers, key = back, sessions(back), None
-    if key:
-        c.pop("done_since", None)
+            counted, workers = back, sessions(back)
+            reopen = not cls.startswith("denied/")
+        else:
+            c.pop("done_since", None)
+        if a.preview:
+            return "would-reopen" if reopen else "would-comment", key
         body = build_body(table, t, cls, workers, counted, True)
         if check_body(body, table):
             return "skipped:alphabet", key
@@ -502,9 +574,17 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
             return "skipped:log-error", key
         if with_file(body, lambda f: jira(jbin, ["comment", key, "--comment-file", f])) is None:
             return "skipped:jira-error", key
+        if reopen and jira(jbin, ["transition", key, "Backlog"]) is None:
+            return "skipped:jira-error", key
         acted(c, workers)
         c["last_comment_day"] = today
-        return "commented", key
+        if reopen:
+            c.pop("done_since", None)
+        return "reopened" if reopen else "commented", key
+    if len(workers) < bar:
+        return "skipped:under-bar", None
+    if a.preview:
+        return "would-file", None
     sub = cls.partition("/")[2]
     title = t["summary"].replace("{sub}", sub).replace("{workers}", str(len(workers)))
     body = build_body(table, t, cls, workers, counted, False)
@@ -591,19 +671,7 @@ def closable(a, table, project, jbin):
     window = timedelta(days=table["window_days"])
     start = now - window
     state, ok = load_state(a.state)
-    kinds = {}
-    for cls, c in (state["classes"].items() if ok else ()):
-        if c.get("ticket"):
-            kinds.setdefault(c["ticket"], set()).add(cls)
-    if os.path.exists(a.log):
-        with open(a.log, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    r = json.loads(line)
-                    if r.get("ticket") and CLASS.match(r.get("class") or ""):
-                        kinds.setdefault(r["ticket"], set()).add(r["class"])
-                except (ValueError, TypeError, AttributeError):
-                    continue
+    kinds = ticket_kinds(state, ok, a.log)
     out = jira(jbin, ["list", "--jql", 'project = %s AND labels = "failure-loop" AND statusCategory != Done' % project,
                       "--limit", "500"])
     if out is None:
@@ -612,7 +680,10 @@ def closable(a, table, project, jbin):
     if not open_keys:
         return ["- no open failure-loop ticket"]
     by = read_ledger(a.ledger, datetime(1970, 1, 1, tzinfo=timezone.utc), now)
-    seen = {cls: max(now_utc(r["ts"]) for r in rows) for cls, rows in by.items()}
+    seen = {}
+    for cls, rows in by.items():
+        for k in {cls, cause_of(cls)}:
+            seen[k] = max([now_utc(r["ts"]) for r in rows] + ([seen[k]] if k in seen else []))
     live = sorted(now_utc(r["ts"]) for rows in by.values() for r in rows if not r["leg"] and now_utc(r["ts"]) >= start)
     marks = [start] + live + [now]
     gap = max(b - x for x, b in zip(marks, marks[1:]))
@@ -667,6 +738,23 @@ def closable(a, table, project, jbin):
     return lines
 
 
+def write_plan(a, table, project, jbin, go, planned):
+    """The list a chief reads before saying yes."""
+    path = a.state + ".plan.md"
+    out = ["# Failure router: nothing filed yet", "", "To say yes: touch %s" % go]
+    for head, dec in (("Would file", "would-file"), ("Would comment", "would-comment"),
+                      ("Would reopen", "would-reopen"), ("Under the bar, no ticket", "skipped:under-bar")):
+        rows = sorted((p for p in planned if p[2] == dec), key=lambda p: (-p[1], p[0]))
+        out += ["", "## %s (%d)" % (head, len(rows)), ""]
+        out += ["- %s: %d workers%s" % (cls, n, " " + key if key else "") for cls, n, _, key in rows]
+    out += ["", "## Would close (a person closes)", ""] + closable(a, table, project, jbin)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out) + "\n")
+    print("failure-router: nothing sent to Jira, the list is %s" % path)
+    notify(a, "chief", "failure-router: nothing filed, read %s and say yes with: touch %s" % (path, go))
+
+
 def route(a):
     table = load_table(a.table)
     now = a.clock = now_utc(a.now)
@@ -690,6 +778,13 @@ def route(a):
     except OSError as e:
         print("failure-router: cannot read the ledger: %s" % e, file=sys.stderr)
         return 1
+    if not a.backfill:
+        raw, by = by, {}
+        for k, rows in sorted(raw.items()):
+            by.setdefault(cause_of(k), []).extend(rows)
+    go = os.environ.get(GO_ENV) or os.path.expanduser("~/.himmel/state/failure-routes.go")
+    a.preview = not a.dry_run and not os.path.exists(go)
+    reads_only = a.dry_run or a.preview
     if a.intake_batch and not a.dry_run:
         try:
             open(a.intake_batch, "a", encoding="utf-8").close()
@@ -704,8 +799,14 @@ def route(a):
         fcntl.flock(lock, fcntl.LOCK_EX)
     try:
         state, state_ok = load_state(a.state)
+        every = ()
+        known = {}
+        for key, classes in sorted(ticket_kinds(state, state_ok, a.log).items()):
+            for k in classes:
+                known.setdefault(cause_of(k), []).append(key)
+        planned = []
         slugs = {}
-        for k in set(by) | set(state["classes"] if state_ok else ()):
+        for k in set(by) | {cause_of(k) for k in (state["classes"] if state_ok else ())}:
             slugs.setdefault(slug(k), set()).add(k)
         decisions = 0
         failed = False
@@ -733,7 +834,7 @@ def route(a):
             if not special and set(workers) <= set(c.get("acted", [])):
                 continue
             inbox = a.inbox if not special and t.get("inbox") and state_ok and not c.get("inbox") else None
-            if inbox and not a.dry_run:
+            if inbox and not reads_only:
                 line = ("- %s %s workers=%d topic=%s: candidate line, classifier denials recurred, check the "
                         "allow-rule shape" % (today, cls, n, t["inbox"]))
                 if INBOX_LINE.match(line):
@@ -749,14 +850,21 @@ def route(a):
                     print("failure-router: cannot log the intent, nothing sent: %s" % e, file=sys.stderr)
                     return False
 
+            if every == () and not a.dry_run and not special:
+                every = all_tickets(jbin, project)
             if special and state_ok:
                 dec, ticket = special
             else:
                 dec, ticket = decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, project, intent,
-                                     len(slugs[slug(cls)]) > 1)
+                                     len(slugs[slug(cls)]) > 1,
+                                     known.get(cls, []) + (named(cls, every) if every else []), None if every == () else every)
             if a.dry_run:
                 print(json.dumps({"class": cls, "workers": n, "decision": dec, "ticket": ticket,
                                   "inbox": bool(inbox)}, separators=(",", ":")))
+                continue
+            if a.preview:
+                planned.append((cls, n, dec, ticket))
+                print("failure-router: %s workers=%d %s%s" % (cls, n, dec, " " + ticket if ticket else ""))
                 continue
             if (dec, workers) == (c.get("last_decision"), c.get("last_workers")):
                 if state_ok:
@@ -774,7 +882,7 @@ def route(a):
             print("failure-router: %s workers=%d %s%s" % (cls, n, dec, " " + ticket if ticket else ""))
             if dec in ("skipped:search-error", "skipped:jira-error") and JIRA_ERR:
                 print("failure-router: %s reason: %s" % (cls, JIRA_ERR))
-            if dec in ("filed", "commented"):
+            if dec in ("filed", "commented", "reopened"):
                 sent.append((dec, cls, ticket))
             if dec == "filed" and a.intake_batch:
                 with open(a.intake_batch, "a", encoding="utf-8") as fh:
@@ -784,7 +892,9 @@ def route(a):
                 notify(a, "intake", ticket, "the daily failure review filed it: class %s recurred in distinct workers" % cls)
         if sent:
             notify(a, "chief", "failure-router: " + ", ".join("%s %s (%s)" % (dec, ticket, cls) for dec, cls, ticket in sent))
-        if not a.dry_run:
+        if a.preview:
+            write_plan(a, table, project, jbin, go, planned)
+        elif not a.dry_run:
             print("failure-router: decisions=%d" % decisions)
             if not failed:
                 print("failure-router: nothing here needs the operator")
@@ -812,6 +922,7 @@ def main(argv=None):
     r.add_argument("--backfill", action="store_true")
     r.add_argument("--covered")
     r.add_argument("--intake-batch")
+    r.add_argument("--gh-bin", default="gh")
     k = sub.add_parser("closable")
     k.add_argument("--ledger")
     k.add_argument("--state", default=os.environ.get(STATE_ENV)

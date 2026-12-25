@@ -66,7 +66,7 @@ import failure_router  # noqa: E402
 
 HEADING = "## Failure review"
 EXCLUDED = {"traj/claim-unverified": "verify_before_claim", "traj/red-before-green": "red_before_green"}
-ROUTED = ("filed", "commented", "recurred-after-done", "would-file", "would-comment")
+ROUTED = ("filed", "commented", "reopened", "recurred-after-done", "would-file", "would-comment", "would-reopen")
 LIVE_LINE = re.compile(r"^failure-router: (\S+) workers=(\d+) (\S+)(?: (\S+))?$")
 REASON_LINE = re.compile(r"^failure-router: (\S+) reason: (.+)$")
 TOP = 10
@@ -176,7 +176,11 @@ def build(a, rows, seen_before, rc, decisions, boxed):
         out.append("- routed: none")
     if boxed:
         out.append("- memory-inbox candidates: %s" % ", ".join(boxed))
-    plain = [d for d in skipped if not d.get("reason")]
+    small = [d for d in skipped if d["decision"] == "skipped:under-bar"]
+    if small:
+        out.append("- under the bar, no ticket: %s" % ", ".join("%s (%d workers)" % (d["class"], d["workers"])
+                                                             for d in small))
+    plain = [d for d in skipped if not d.get("reason") and d not in small]
     if plain:
         out.append("- skipped: %s" % ", ".join("%s (%s)" % (d["class"], d["decision"][8:]) for d in plain))
     if skipped:
@@ -434,7 +438,7 @@ def main(argv=None):
         pending = [p for p in ns["pending"] if p not in done and p not in ["new %s" % c for c in fresh]]
         line = None
         if done or fresh or pending:
-            line = plain_line(day, a.live, n, k, len([d for d in decisions if d["decision"] in ("filed", "would-file")]),
+            line = plain_line(day, a.live, n, k, len([d for d in decisions if d["decision"] == ("filed" if a.live else "would-file")]),
                               pending, fresh, rows, bool(done), os.path.join(a.out_dir, "failure-review-%s.md" % day))
             # Saved as soon as the router returns: a run that dies before or during the send leaves its line.
             ns["pending"] = pending + done + ["new %s" % c for c in fresh]

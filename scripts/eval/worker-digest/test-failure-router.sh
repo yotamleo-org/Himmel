@@ -3,9 +3,21 @@
 # shellcheck disable=SC2016,SC2034,SC2012  # check() evals single-quoted asserts that read these vars
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-FR="$HERE/failure_router.py"
+REAL="$HERE/failure_router.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-router-test.XXXXXX")" || { echo "test-failure-router: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+jq '.min_workers = 1' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+touch "$TMP/go"
+export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
+FR="$TMP/fr.py"
+cat >"$FR" <<EOF0
+import runpy, sys
+args = sys.argv[1:]
+if args[:1] == ["route"] and "--table" not in args:
+    args += ["--table", "$TMP/table-low.json"]
+sys.argv = ["$REAL"] + args
+runpy.run_path("$REAL", run_name="__main__")
+EOF0
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -34,6 +46,7 @@ case "$op" in
   list) if [ -f "$d/needs-git-cwd" ] && ! git rev-parse --git-dir >/dev/null 2>&1; then echo "JIRA_BASE_URL is not set" >&2; exit 1; fi
         [ -f "$d/list.err" ] && cat "$d/list.err" >&2
         lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"; [ -f "$d/list.$lbl" ] && cat "$d/list.$lbl"; exit "$(cat "$d/list.rc" 2>/dev/null || echo 0)" ;;
+  transition) echo "$*" >>"$d/transitions.log" ;;
   create) grab "$@"
         f=""; lbl=""; sec=""; ttl=""; all="$*"
         while [ $# -gt 0 ]; do case "$1" in --desc-file) f="$2"; shift 2 ;; --labels) lbl="$2"; shift 2 ;; --sector) sec="$2"; shift 2 ;; --title) ttl="$2"; shift 2 ;; *) shift ;; esac; done
@@ -147,14 +160,14 @@ route >/dev/null 2>&1
 check "two more classes file (3 today)" '[ "$(calls create)" = 3 ] && [ "$(decs "$LOG" | jq -r "select(.decision == \"filed\") | .class" | sort -u | wc -l)" -eq 3 ]'
 row N100 denied/classifier:merge-without-review; row N200 denied/classifier:merge-without-review
 route >"$TMP/c.out" 2>&1 || bad "route exits 0 on the 4th class"
-check "c. the 4th class files its own ticket and writes one filed line" '[ "$(calls create)" = 4 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:merge-without-review\") | .decision")" = filed ]'
-check "d. the classifier recurrence writes one memory-inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && grep -q "denied/classifier:merge-without-review" "$INBOX" && grep -q "shell-and-gate-traps.md" "$INBOX"'
+check "c. the 4th class files its own ticket and writes one filed line" '[ "$(calls create)" = 4 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:all\") | .decision")" = filed ]'
+check "d. the classifier recurrence writes one memory-inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && grep -q "denied/classifier:all" "$INBOX" && grep -q "shell-and-gate-traps.md" "$INBOX"'
 check "the inbox line carries no canary" '! grep -q "$CANARY" "$INBOX"'
 check "only the classifier class writes to the inbox" '! grep -Eq "permission-prompt|test-board|guard-pr-check" "$INBOX"'
 route >/dev/null 2>&1
 check "a rerun with no new worker adds no inbox line and no log line" '[ "$(grep -c "^- " "$INBOX")" = 1 ] && [ "$(dlines "$LOG")" = 6 ]'
 route --now 2026-10-08T12:00:00Z >/dev/null 2>&1
-check "the next day the open ticket gets its daily comment and nothing new is filed" '[ "$(calls create)" = 4 ] && [ "$(calls comment)" = 2 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:merge-without-review\") | .decision")" = filed ]'
+check "the next day the open ticket gets its daily comment and nothing new is filed" '[ "$(calls create)" = 4 ] && [ "$(calls comment)" = 2 ] && [ "$(decs "$LOG" | jq -r "select(.class == \"denied/classifier:all\") | .decision")" = filed ]'
 check "and it still writes no second inbox candidate" '[ "$(grep -c "^- " "$INBOX")" = 1 ]'
 
 echo "f. every decision has exactly one decision-log line"
@@ -281,7 +294,7 @@ check "the usage ticket names the script and the fix, not just Bash errors" 'jq 
 check "every error/Bash:* row carries its own summary, none is the generic one" '[ "$(jq "[.routes[] | select(.match | startswith(\"error/Bash:\")) | .summary] | map(select(contains(\"errors recur\"))) | length" "$HERE/failure-routes.table.json")" = 0 ] && [ "$(jq "[.routes[] | select(.match | startswith(\"error/Bash:\"))] | length" "$HERE/failure-routes.table.json")" -ge 4 ]'
 check "the sub-class rows sit before the generic error/* row" '[ "$(jq "[.routes[].match] | (index(\"error/Bash:usage:*\") != null) and index(\"error/Bash:usage:*\") < index(\"error/*\")" "$HERE/failure-routes.table.json")" = true ]'
 check "a plain error/Bash and error/Edit still route through the generic row" 'wf10 error/Bash && wf10 error/Edit'
-check "the context-guard denial is routed as its own named hook" 'wf10 denied/guard-leg-context-handoff'
+check "the context-guard denial is routed as its own named hook" 'wf10 denied/guard-worker-context-handoff'
 check "ok/no-match is never a routable class: the ledger refuses it and the table has no ticket row for it" '! grep -q "\"ok/" "$DRY10" && ! python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import failure_router as f, json; t = json.load(open(sys.argv[2])); sys.exit(0 if any(r[\"route\"] == \"ticket\" and f.fits(r[\"match\"], \"ok/no-match\") for r in t[\"routes\"]) else 1)" "$HERE" "$HERE/failure-routes.table.json"'
 
 echo "two classes sharing one fl-<slug> label never adopt each other's ticket"
@@ -499,7 +512,7 @@ check "a warning followed by a refusal logs the refusal, not the warning" 'grep 
 
 F22="$TMP/f22"; mkdir -p "$F22"
 SAVE="$LED"; LED="$F22/l.jsonl"; row N1 denied/guard-thirteen 1; row N2 denied/guard-thirteen 1; LED="$SAVE"
-jq '.sector = "Visibility"' "$HERE/failure-routes.table.json" >"$F22/table.json"
+jq '.sector = "Visibility"' "$TMP/table-low.json" >"$F22/table.json"
 : >"$STUB/titles.log"
 python3 "$FR" route --table "$F22/table.json" --ledger "$F22/l.jsonl" --state "$F22/s.json" --log "$F22/log" --inbox "$F22/inbox" --now "$NOW" --jira-bin "$STUB/jira" >/dev/null 2>&1
 check "the title opens with the table's Sector, not a fixed one" 'case "$(head -n 1 "$STUB/titles.log")" in "Visibility: "*) true ;; *) false ;; esac'
@@ -599,9 +612,34 @@ check "rows from before the ticket was seen closed file nothing" '[ "$(calls cre
 back 2026-10-08T10:00:00Z; LED="$SAVE"
 jq -c 'if .ts == "2026-10-08T10:00:00Z" then .last_ts = 1791453600000 else . end' "$F30/l.jsonl" >"$F30/l.tmp" && mv "$F30/l.tmp" "$F30/l.jsonl"
 f30 --now 2026-10-09T12:00:00Z
-check "new rows after the close file one new ticket, for the error kind only" '[ "$(calls create)" = "$((n30 + 1))" ] && [ "$(last30 error/Back)" = filed ] && [ "$(last30 denied/guard-back)" = recurred-after-done ] && [ "$(last30 error/Wont)" = recurred-after-done ]'
-check "the new ticket counts only the sessions since the close" 'grep -q "distinct workers (14 d): 3\$" "$(ls -t "$STUB"/body.create.* | head -n 1)"'
+check "new rows after the close reopen the error ticket and file nothing" '[ "$(calls create)" = "$n30" ] && [ "$(last30 error/Back)" = reopened ] && grep -q "^ACME-9700 Backlog\$" "$STUB/transitions.log"'
+check "a returning guard refusal is commented and stays closed, a dropped one gets nothing" '[ "$(last30 denied/guard-back)" = commented ] && [ "$(last30 error/Wont)" = recurred-after-done ] && ! grep -Eq "ACME-970[12]" "$STUB/transitions.log"'
+check "the reopening comment counts only the sessions since the close" 'grep -q "distinct workers (14 d): 3\$" "$(ls -t "$STUB"/body.comment.* | head -n 1)"'
 rm -f "$STUB/list.fl-error-back" "$STUB/list.fl-denied-guard-back" "$STUB/list.fl-error-wont"
+
+echo "the shipped bar: three workers, one ticket per cause, an existing ticket is found by name"
+F32="$TMP/f32"; mkdir -p "$F32"
+SAVE="$LED"; LED="$F32/l.jsonl"
+row null denied/guard-two 1; row null denied/guard-two 1
+row null denied/classifier:one; row null denied/classifier:two; row null denied/classifier:three
+for _ in 1 2 3; do row null denied/guard-named 1; row null suite/test-named.sh 0 false worker 2026-10-06T10:00:00Z true; done
+LED="$SAVE"
+printf 'ACME-9800\tTask\tTo Do\tQuality: workers retype past guard-named its refusal text\nACME-9801\tTask\tDone\tQuality: test-named sh left red at wrap in 2 workers\nACME-9802\tTask\tTo Do\tQuality: test-named-more sh left red at wrap\n' >"$STUB/list.failure-loop"
+n32="$(calls create)"
+python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F32/s.json" --log "$F32/log" --inbox "$F32/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F32/out" 2>&1
+check "two workers file nothing; three classifier categories are one ticket" '[ "$(calls create)" = "$((n32 + 1))" ] && grep -q "denied/guard-two workers=2 skipped:under-bar" "$F32/out" && grep -q "denied/classifier:all workers=3 filed" "$F32/out"'
+check "an open ticket naming the guard gets the comment" 'grep -q "denied/guard-named workers=3 commented ACME-9800" "$F32/out"'
+check "a closed ticket naming the suite is found, not the longer name" 'grep -q "suite/test-named.sh workers=3 recurred-after-done ACME-9801" "$F32/out"'
+
+echo "before the yes: the list is written and Jira is only read"
+F33="$TMP/f33"; mkdir -p "$F33"
+writes() { echo "$(( $(calls create) + $(calls comment) ))"; }
+w33="$(writes)"; : >"$STUB/notify.log"
+HIMMEL_FAILURE_ROUTES_GO="$F33/go" python3 "$REAL" route --ledger "$F32/l.jsonl" --state "$F33/s.json" --log "$F33/log" --inbox "$F33/inbox" --now "$NOW" --jira-bin "$STUB/jira" --gh-bin /bin/false >"$F33/out" 2>&1; rc=$?
+check "no create, no comment, no state, log or inbox" '[ "$rc" = 0 ] && [ "$(writes)" = "$w33" ] && [ ! -e "$F33/s.json" ] && [ ! -e "$F33/log" ] && [ ! -e "$F33/inbox" ]'
+check "the plan lists would file, would comment, under the bar and would close" 'p="$F33/s.json.plan.md"; grep -q "^## Would file (1)\$" "$p" && grep -q "^## Would comment (1)\$" "$p" && grep -q "^## Under the bar, no ticket (1)\$" "$p" && grep -q "^## Would close" "$p"'
+check "the chief is told once, with the way to say yes" '[ "$(grep -c "^chief " "$STUB/notify.log")" = 1 ] && grep -q "touch $F33/go" "$STUB/notify.log"'
+rm -f "$STUB/list.failure-loop"
 
 echo "closable: a list for a person, each with its proof"
 F31="$TMP/f31"; mkdir -p "$F31"

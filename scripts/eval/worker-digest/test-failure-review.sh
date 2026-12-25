@@ -6,10 +6,21 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$HERE/../../lib/portable-timeout.sh"
-FRV="$HERE/failure_review.py"
 CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+touch "$TMP/go"
+export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
+jq '.min_workers = 1' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+FRV="$TMP/frv.py"
+cat >"$FRV" <<EOF0
+import runpy, sys
+args = sys.argv[1:]
+if "--table" not in args:
+    args += ["--table", "$TMP/table-low.json"]
+sys.argv = ["$HERE/failure_review.py"] + args
+runpy.run_path("$HERE/failure_review.py", run_name="__main__")
+EOF0
 export TZ=UTC
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
