@@ -23,7 +23,7 @@
 #   LD8  --no-row lists suites missing a tier or duration row, a no-row suite at tier pr
 #   LD8b --no-row with an unreadable tier file -> exit 2, no count
 #   LD9  the cadence run prints the list and keeps its verdict
-#   LD10 the REFRESH recipe in the ledger's header harvests a suite with no row
+#   LD10 the command in the ledger's header adds a suite with no row
 #
 # Platform guard: bash-only; Linux CI is the caller.
 #
@@ -236,14 +236,23 @@ else
   fail "LD9: unreadable tier file changed the verdict: rc=$rc out: $out"
 fi
 
-echo "== LD10: the REFRESH recipe harvests a suite with no row =="
-recipe=$(sed -n "s/^#     | sed -nE '\(.*\)' \\\\\$/\1/p" "$SRC_ROOT/scripts/ci/suite-durations.tsv")
-printf 'shell-unit-shard (ubuntu-latest, 1)\trun\t2026-11-07T00:00:00Z [PASS] scripts/x/test-neither.sh (7s)\n' > "$NR/run.log"
-harvest=$(sed -nE "$recipe" "$NR/run.log")
-if [ -n "$recipe" ] && [ "$harvest" = "$(printf 'scripts/x/test-neither.sh\t7')" ]; then
-  pass "LD10: the recipe adds a row for a suite the ledger does not name"
+echo "== LD10: the REFRESH command adds a suite with no row =="
+RH="$SUITE_LOCK_SANDBOX/refresh"
+mkdir -p "$RH/logs" || fail "LD10: cannot create the refresh sandbox"
+job=$(printf 'shell-unit-shard (ubuntu-latest, 12)\trun\t2026-01-01T00:00:00Z')
+for i in 1 2 3; do
+  { printf '%s [PASS] scripts/x/test-neither.sh (7s)\n' "$job"
+    printf '%s [QUARANTINE] scripts/x/test-quar.sh (rc=1, 499s) - tier quarantine\n' "$job"
+    printf '%s [FLAKE] scripts/x/test-retry.sh (first run rc=1, passed on retry, 90s)\n' "$job"; } > "$RH/logs/run-$i.log"
+done
+printf 'scripts/x/test-other.sh\t100\n' > "$RH/ledger.tsv"
+out=$(bash "$LD" --renew "$RH/new.tsv" --logs "$RH/logs" --ledger "$RH/ledger.tsv" 2>&1); rc=$?
+got=$(grep -E '^scripts/x/test-(neither|quar|retry)\.sh' "$RH/new.tsv" 2>/dev/null)
+if [ "$rc" -eq 0 ] && grep -q '^#   bash scripts/ci/ledger-drift\.sh --renew ' "$SRC_ROOT/scripts/ci/suite-durations.tsv" \
+   && [ "$got" = "$(printf 'scripts/x/test-neither.sh\t7\nscripts/x/test-quar.sh\t499\nscripts/x/test-retry.sh\t90')" ]; then
+  pass "LD10: the command the header names adds the rows, quarantined and retried ones too"
 else
-  fail "LD10: recipe '$recipe' harvested '$harvest'"
+  fail "LD10: rc=$rc rows '$got' out: $out"
 fi
 
 echo "== LD11: the committed ledger balances the runs behind the red 2026-11-25 check =="

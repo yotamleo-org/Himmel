@@ -520,6 +520,10 @@ still exactly the unsharded run list.
   only — it can never change **which** suites run.
 - **A suite missing from it** is assigned the median of the rows present, so a
   new suite is packed like an average one, never dropped.
+- **Renewing it.** `bash scripts/ci/ledger-drift.sh --renew <output file>`
+  writes a new list from the last five green `main` runs: a row changes only when
+  its median is off by more than 25% and 15 s. The daily `ledger-drift` workflow
+  offers list and report as an artifact; one refresh PR puts the list on `main`.
 - **A row naming a suite that no longer exists** is ignored for assignment —
   it matches no eligible suite — though its duration still counts toward the
   median that unknown suites inherit.
