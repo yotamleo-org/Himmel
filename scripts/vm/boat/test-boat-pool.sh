@@ -344,6 +344,54 @@ EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
 check "a run starts a watcher that deletes its sandbox" grep -qx 'delete bx_fake2' "$F/ended.log"
 
+echo "== the watcher outlives the session that started it =="
+deleted_soon() {
+    for _ in $(seq 150); do grep -qx "delete $1" "$F/ended.log" 2>/dev/null && return 0; sleep 0.1; done
+    return 1
+}
+scope_stub() {
+    printf '#!/bin/sh\necho "$*" >>"%s"\n%s\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' "$CASE/scope.log" "$1" >"$CASE/bin/systemd-run"
+    chmod +x "$CASE/bin/systemd-run"
+}
+new_case scope-stub
+scope_stub :
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "scope: the watcher is started in a user scope of its own" grep -qE -- '--user --scope .* reap --watch ' "$CASE/scope.log"
+check "scope: the watcher there deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-none
+scope_stub 'exit 1'
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "no user scope: the run still passes" rc_is 0
+check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool default"
+check "no user scope: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
+new_case stopped
+(EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" LOG=held- run -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
+HOLD=$!
+for _ in $(seq 600); do [ ! -e "$CASE/ready" ] || break; sleep 0.05; done
+kill -TERM "$(state '.sandboxes[0].busy.pid')"
+: >"$CASE/go"
+held_ends
+check "a stopped run: exit 143" test "$HOLD_RC" = 143
+check "a stopped run: it leaves a watcher that deletes the idle sandbox" deleted_soon bx_fake1
+new_case nowatch
+EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run --no-watch -- true
+check "--no-watch: no watcher is started" test ! -e "$CASE/pool/default/watcher.pid"
+if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
+    new_case realscope
+    unit="boat-pool-test-$$"
+    systemd-run --user --scope --quiet --collect --unit="$unit" -- env -i PATH="$PATH" HOME="$CASE/home" \
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+        HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" \
+        HIMMEL_BOAT_POOL_STATE="$CASE/pool" HIMMEL_BOAT_CLOCK="$CASE/clock" HIMMEL_BOAT_POOL_AUTOWATCH=1 \
+        bash "$POOL_SH" run --billed --worktree "$WT" --idle-ttl-secs 86400 --interval 1 -- true >"$CASE/out" 2>"$CASE/err"
+    watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
+    systemctl --user stop "$unit.scope" >/dev/null 2>&1
+    check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"
+    [ -z "$watcher" ] || kill "$watcher" 2>/dev/null
+else
+    echo "  [SKIP] the real scope row: no user systemd here"
+fi
+
 echo "== fanout =="
 new_case fanout
 printf '%s\n' scripts/t/test-ok.sh '# a comment' scripts/t/test-red.sh scripts/t/test-ok2.sh >"$CASE/suites"
