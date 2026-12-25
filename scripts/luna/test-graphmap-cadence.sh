@@ -2087,6 +2087,10 @@ if [ ! -e "$PMDIR/graphmap-ast-himmel.sh" ]; then pass "hourly_covered: no hourl
 assert_registry "hourly_covered: the hourly flow is no longer expected" 'all(.expected_tasks[]; . != "HIMMEL-GraphMapAst-Himmel")'
 rc=0; out=$(run_pm post-merge off 2>&1) || rc=$?
 assert_contains "hourly_covered: turning the tick off says nothing refreshes the graph" "nothing now refreshes" "$out"
+run_pm arm --vault "$VAULT" --ast-only --force >/dev/null 2>&1 || true
+rm -f "$PMDIR/graphmap-ast-himmel.sh"
+out=$(run_pm post-merge off 2>&1) || true
+assert_contains "hourly_covered: an hourly row without its runner still says nothing refreshes" "nothing now refreshes" "$out"
 run_pm disarm >/dev/null 2>&1 || true
 export HIMMEL_OBSERVABILITY_CONFIG="$SAVED_OBS_PM"
 
