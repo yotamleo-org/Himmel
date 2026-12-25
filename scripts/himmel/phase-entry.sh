@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# scripts/himmel/phase-entry.sh - answer one hook-table entry with the himmel runtime, and with today's command on any fault of the runtime.
+# standalone-cli: operator — named by a hook table; run by hand to probe one entry.
+# Usage: phase-entry.sh <event> <name> <limit-seconds> <today's command>, call on stdin. Platform guard: POSIX bash 3.2+, no sourced files; jq or node checks an answer.
+set -u
+
+event=${1:-} name=${2:-} limit=${3:-} today=${4:-}
+
+give_up() {
+    printf 'himmel phase entry: %s\n' "$1" >&2
+    case "$event" in PreToolUse|PermissionRequest|UserPromptSubmit) exit 2 ;; esac
+    exit 0
+}
+[ -n "$today" ] || give_up "usage: phase-entry.sh <event> <name> <limit-seconds> <command>"
+
+bin=${HOME:-}/.himmel/phase/himmel
+[ -e "$bin" ] || exec sh -c "$today"
+work=$(mktemp -d "${HOME:-}/.himmel/phase/.call.XXXXXX" 2>/dev/null) || exec sh -c "$today" # prim-ok: the entry runs on machines with no shared lib loaded
+pid='' dog=''
+trap 'rm -rf "$work"' EXIT
+trap '[ -z "$pid" ] || kill -9 "$pid" 2>/dev/null; [ -z "$dog" ] || kill "$dog" 2>/dev/null; give_up "interrupted"' HUP INT TERM
+cat > "$work/in" || give_up "cannot keep the call"
+
+one_object() {
+    if command -v jq >/dev/null 2>&1; then jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
+    elif command -v node >/dev/null 2>&1; then node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(o && typeof o === "object" && !Array.isArray(o) ? 0 : 1)' "$1" >/dev/null 2>&1
+    else
+        return 1
+    fi
+}
+
+log_fault() {
+    local dir="${HOME:-}/.himmel/log" log session
+    log="$dir/fallback.log"
+    session=$(jq -r '.session_id // empty' < "$work/in" 2>/dev/null | tr -cd 'A-Za-z0-9._-' | cut -c 1-100)
+    mkdir -p "$dir" || return 0
+    if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 262144 ]; then
+        tail -c 131072 "$log" > "$work/log" && cat "$work/log" > "$log"
+    fi
+    printf 'time=%s entry=%s event=%s cause=%s status=%s session=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" "$2" "${session:--}" >> "$log"
+}
+
+fall_back() {
+    trap - HUP INT TERM
+    log_fault "$1" "$2" 2>/dev/null
+    sh -c "$today" < "$work/in"
+    exit $?
+}
+
+case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
+share=$((10#$limit / 3))
+[ "$share" -ge 2 ] || share=2
+
+"$bin" hook --harness claude --event "$event" --group "$name" < "$work/in" > "$work/out" 2> "$work/err" &
+pid=$!
+(
+    sleep "$share" &
+    nap=$!
+    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+    wait "$nap"
+    : > "$work/late"
+    kill -9 "$pid"
+) < /dev/null > /dev/null 2>&1 &
+dog=$!
+wait "$pid" 2>/dev/null
+rc=$?
+kill "$dog" 2>/dev/null
+pid='' dog=''
+
+[ ! -e "$work/late" ] || fall_back time "$rc"
+case "$rc" in
+    0)
+        [ ! -s "$work/out" ] || one_object "$work/out" || fall_back broken-answer "$rc"
+        cat "$work/out"; cat "$work/err" >&2
+        exit 0 ;;
+    42)
+        one_object "$work/out" || fall_back broken-answer "$rc"
+        cat "$work/out"
+        if [ -s "$work/err" ]; then cat "$work/err" >&2
+        else
+            reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // .reason // empty' < "$work/out" 2>/dev/null)
+            printf '%s\n' "${reason:-refused by the himmel runtime}" >&2
+        fi
+        exit 2 ;;
+    *) fall_back status "$rc" ;;
+esac

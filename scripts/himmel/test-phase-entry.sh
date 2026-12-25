@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# scripts/himmel/test-phase-entry.sh - a fault of the runtime runs today's command once with the same call; only a clean allow or refusal does not.
+# Promise: a missing, crashing, hanging or garbled runtime would refuse a call, or let it pass without today's checks.
+# Platform guard: Linux/macOS bash 3.2+ and jq. Uses a fake runtime under a temporary HOME.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
+tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export CALLS="$tmp/calls" SEEN="$tmp/seen" ARGS="$tmp/args"
+fails=0; passes=0
+pass()  { echo "ok - $1"; passes=$((passes+1)); }
+flunk() { echo "FAIL - $1"; fails=$((fails+1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1: [$2]!=[$3]"; fi; }
+
+WRAP="$HERE/phase-entry.sh"
+BIN="$HOME/.himmel/phase/himmel"
+LOG="$HOME/.himmel/log/fallback.log"
+PAYLOAD='{"session_id":"s-1","tool_name":"Bash"}'
+# shellcheck disable=SC2016  # expanded by the shell that runs today's command
+TODAY='echo run >> "$CALLS"; cat > "$SEEN"; echo today-out; echo today-err >&2; exit 7'
+
+install_fake() {
+    mkdir -p "$HOME/.himmel/phase"
+    cat > "$BIN" <<'FAKE'
+#!/bin/sh
+echo "$*" > "$ARGS"
+cat > /dev/null
+case "${FAKE:-allow}" in
+    allow) exit 0 ;;
+    allow_json) echo '{"hookSpecificOutput":{"additionalContext":"hi"}}'; echo note >&2; exit 0 ;;
+    refuse) echo '{"decision":"block","reason":"nope"}'; echo 'refused: nope' >&2; exit 42 ;;
+    refuse_quiet) echo '{"hookSpecificOutput":{"permissionDecisionReason":"quiet nope"}}'; exit 42 ;;
+    status) echo '{}'; exit 1 ;;
+    usage) exit 2 ;;
+    killed) kill -9 $$ ;;
+    hang) exec sleep 30 ;;
+    half) printf '{"decision":"al'; exit 0 ;;
+    two) echo '{}'; echo '{}'; exit 0 ;;
+    bare42) exit 42 ;;
+    stop_wrapper) kill -TERM "$PPID"; exec sleep 3 ;;
+esac
+FAKE
+    chmod 755 "$BIN"
+}
+
+run() {
+    local mode=$1 event=$2 limit=${3:-9}
+    rm -f "$CALLS" "$SEEN" "$ARGS" "$LOG"
+    out=$(printf '%s' "$PAYLOAD" | FAKE=$mode bash -p "$WRAP" "$event" group-a "$limit" "$TODAY" 2>"$tmp/err"); rc=$?
+    err=$(cat "$tmp/err")
+}
+times_run() { if [ -f "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0; fi; }
+today_ran() {
+    check "$1: today's command ran once" "$(times_run)" "1"
+    check "$1: with the same call" "$(cat "$SEEN" 2>/dev/null)" "$PAYLOAD"
+    check "$1: its exit code is unchanged" "$rc" "7"
+    check "$1: its stdout is unchanged" "$out" "today-out"
+    check "$1: its stderr is unchanged" "$err" "today-err"
+}
+today_not_run() { check "$1: today's command did not run" "$(times_run)" "0"; }
+
+run allow PostToolUse
+today_ran "no program file"
+check "no program file: no log line" "$([ -e "$LOG" ] && echo yes || echo no)" "no"
+
+install_fake
+
+run allow PostToolUse
+today_not_run "clean allow, no output"
+check "clean allow, no output: exit 0" "$rc" "0"
+check "clean allow, no output: nothing printed" "$out$err" ""
+check "the program gets this entry's checks only" "$(cat "$ARGS")" "hook --harness claude --event PostToolUse --group group-a"
+
+run allow_json PostToolUse
+today_not_run "clean allow with an answer"
+check "clean allow with an answer: exit 0" "$rc" "0"
+check "clean allow with an answer: stdout passes" "$out" '{"hookSpecificOutput":{"additionalContext":"hi"}}'
+check "clean allow with an answer: stderr passes" "$err" "note"
+
+for ev in PreToolUse PostToolUse Stop PreCompact; do
+    run refuse "$ev"
+    today_not_run "$ev clean refusal"
+    check "$ev clean refusal: exit 2" "$rc" "2"
+    check "$ev clean refusal: the reason is on stderr" "$err" "refused: nope"
+done
+run refuse_quiet PreToolUse
+check "refusal with the reason only in the answer: exit 2" "$rc" "2"
+check "refusal with the reason only in the answer: it reaches stderr" "$err" "quiet nope"
+
+for mode in status usage killed hang half two bare42; do
+    run "$mode" PreToolUse 6
+    today_ran "fault $mode"
+    check "fault $mode: one log line" "$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')" "1"
+    check "fault $mode: the line names entry, event and session" "$(grep -c ' entry=group-a event=PreToolUse .* session=s-1$' "$LOG" 2>/dev/null)" "1"
+done
+run hang PostToolUse 3
+check "time over: the log says so" "$(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "1"
+run status PostToolUse
+check "status fault: the log has cause and status" "$(grep -c ' cause=status status=1 ' "$LOG" 2>/dev/null)" "1"
+
+chmod 644 "$BIN"
+run allow PostToolUse
+today_ran "program that cannot be run"
+chmod 755 "$BIN"
+
+printf 'x\n' > "$tmp/not-a-dir"
+if [ "$(id -u)" != 0 ]; then
+    chmod 500 "$HOME/.himmel/phase"
+    run allow PostToolUse
+    today_ran "wrapper that cannot keep the call"
+    chmod 700 "$HOME/.himmel/phase"
+fi
+
+run stop_wrapper PreToolUse
+check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
+run stop_wrapper PostToolUse
+check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
+
+out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 9 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
+out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse group-a 9 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
+
+echo "passes=$passes fails=$fails"
+[ "$fails" -eq 0 ]
