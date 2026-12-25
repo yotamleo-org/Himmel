@@ -18,6 +18,7 @@ mkdir -p "$kit" "$sandbox/bucket"
 ln -s "$src/lib" "$sandbox/tree/scripts/lib"
 cp "$src/handover/chief-kit/owe.sh" "$src/handover/chief-kit/proof_wake.py" "$kit/" || fail "no owe.sh at this ref"
 g() { git -C "$sandbox/tree" -c user.name=t -c user.email=t -c commit.gpgsign=false "$@"; }
+export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 g init -q . || fail "no scratch repository"
 g commit -q --allow-empty -m merged || fail "no first commit"
 g commit -q --allow-empty -m local || fail "no second commit"
