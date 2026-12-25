@@ -15,7 +15,8 @@ repo="$work/repo"
 mkdir -p "$work/bin" "$repo" || setup "no demo repository"
 { printf '#!/bin/sh\nexit 0\n' > "$work/bin/gh" && chmod +x "$work/bin/gh"; } || setup "no gh stand-in"
 export PATH="$work/bin:$PATH" HOME="$work" GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo@invalid GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo@invalid
-export HIMMEL_CONFIG_DIR="$work/config" HIMMEL_SECRETS_KEYRING=off
+export HIMMEL_CONFIG_DIR="$work/config"
+export HIMMEL_SECRETS_KEYRING=off
 cd "$repo" || setup "no demo repository"
 { git init -q -b main . && git commit -q --allow-empty -m base && git checkout -q -b demo; } || setup "no demo branch"
 ledger="$repo/.git/cr-critic-scores.jsonl"
