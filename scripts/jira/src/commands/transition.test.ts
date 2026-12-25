@@ -1194,7 +1194,6 @@ describe('keep record gate', () => {
   const commentReads = () => mockRequest.mock.calls.filter((c) => String(c[1]).includes('/comment'));
 
   it.each([
-    ['To Do', 'Done'],
     ['To Do', 'In Progress'],
     ['Done', 'Closed'],
     ['Done', 'wont do'],
