@@ -23,20 +23,30 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/pages" || exit 1
 cat > "$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
-out='' url=''
+out='' url='' follow=''
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
     -w|--max-time|--proto|--proto-redir) shift 2 ;;
+    --location) follow=1; shift ;;
+    --*) shift ;;
+    -*L*) follow=1; shift ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
 done
 f="$STUB_PAGES/${url##*/}"
-if [ -f "$f.code" ]; then printf 'text/html %s' "$(cat "$f.code")"; exit 22; fi
+if [ -f "$f.code" ]; then
+  code="$(cat "$f.code")"
+  case "$code" in
+    3*) if [ -z "$follow" ]; then printf 'text/html %s' "$code"; exit 0; fi ;;
+    *) printf 'text/html %s' "$code"; exit 22 ;;
+  esac
+fi
 [ -f "$f" ] || exit 22
 cat "$f" > "$out"
 if [ -f "$f.type" ]; then cat "$f.type"; else printf 'text/markdown; charset=utf-8'; fi
+printf ' 200'
 SH
 chmod +x "$tmp/bin/curl"
 printf 'opus guide v1\n' > "$tmp/pages/opus.md"
@@ -104,7 +114,7 @@ new_in "a gpt id whose version ends in a letter" scripts/lanes/lib/model-prices.
   'printf "gpt-9o-mini\t1\t2\t3\t4\t5\n" >> "$target"'
 
 fresh
-target="$tmp/root/scripts/cr/critics.json"; edit '.panel += [{slug: "gemini-reviewer", provider: "gemini-cli", model: "gemini-4-neon"}]'
+target="$tmp/root/scripts/cr/critics.json"; edit '.panel += [{slug: "gemini-reviewer", provider: "gemini-cli", model: "gemini-4-neon"}]' || bad "critic slug: fixture not written"
 out=$(drift); rc=$?
 rc_is "a critic slug and provider are not model ids" "$rc" 0
 
@@ -155,6 +165,20 @@ has "one page changed and one not fetched" "$out" "opus-guide: ? page not fetche
 rm "$tmp/pages/opus.md.code"
 printf 'opus guide v1\n' > "$tmp/pages/opus.md"
 printf 'model list v1\n' > "$tmp/pages/models.md"
+
+printf 301 > "$tmp/pages/opus.md.code"
+out=$(drift); rc=$?
+rc_is "a permanent redirect with the same text behind it" "$rc" 2
+has "a permanent redirect with the same text behind it" "$out" "opus-guide: DRIFT    (page gone or moved"
+printf 302 > "$tmp/pages/opus.md.code"
+out=$(drift); rc=$?
+rc_is "a temporary redirect" "$rc" 3
+has "a temporary redirect" "$out" "opus-guide: ? page not fetched"
+rm "$tmp/pages/opus.md.code"
+printf 'Text/Markdown; charset=utf-8' > "$tmp/pages/opus.md.type"
+out=$(drift); rc=$?
+rc_is "a media type in capitals" "$rc" 0
+rm "$tmp/pages/opus.md.type"
 
 printf 'not json\n' > "$tmp/root/scripts/lanes/lanes.json"
 out=$(drift); rc=$?

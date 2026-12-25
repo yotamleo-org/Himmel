@@ -322,15 +322,20 @@ def fetch(url):
     with tempfile.TemporaryDirectory() as tmp:
         body_path = os.path.join(tmp, 'page')
         try:
-            res = subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '-o', body_path,
+            res = subprocess.run(['curl', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
                                   '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
         except (OSError, subprocess.SubprocessError):
             return False, b''
-        if res.stdout.endswith((' 404', ' 410')) or (res.returncode == 0 and not res.stdout.startswith('text/markdown')):
+        status = res.stdout.rsplit(' ', 1)[-1]
+        if status in ('301', '308', '404', '410'):
+            return True, b''
+        if res.returncode or status.startswith('3'):
+            return False, b''
+        if not res.stdout.lower().startswith('text/markdown'):
             return True, b''
         try:
             with open(body_path, 'rb') as fh:
-                return False, b'' if res.returncode else fh.read()
+                return False, fh.read()
         except OSError:
             return False, b''
 

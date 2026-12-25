@@ -3,6 +3,7 @@
 # so no gh, no auth, no network — asserts the issue-state decisions per guard
 # exit code from the emitted DRY: gh command lines.
 set -uo pipefail
+unset DRY_RUN_LOOKUP
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -209,7 +210,8 @@ GH
 chmod +x "$live/gh"
 out="$(PATH="$live:$PATH" GH_CALLS="$live/calls" DRY_RUN=1 DRY_RUN_LOOKUP=live bash "$SCRIPT" 2 "$words" 2>&1)"
 has '^DRY: gh issue edit 77 ' "$out" "live dry run: names the issue that is really open"
-if grep -Evq '^issue (list|view) ' "$live/calls"; then bad "live dry run: called gh to change something: $(cat "$live/calls")"; else ok "live dry run: only reads from GitHub"; fi
+if [ ! -s "$live/calls" ]; then bad "live dry run: no call log"
+elif grep -Evq '^issue (list|view) ' "$live/calls"; then bad "live dry run: called gh to change something: $(cat "$live/calls")"; else ok "live dry run: only reads from GitHub"; fi
 rm -rf "$words" "$live"
 
 rm -f "$REP"
