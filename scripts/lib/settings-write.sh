@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # settings-write.sh -- the one atomic writer for the settings files the installer rewrites. Source it, then: jq ... | atomic_settings_write <target>
 
-settings_write_lib_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
-# shellcheck source=prim.sh
-. "$settings_write_lib_dir/prim.sh" || return 1
-
 _settings_write_mode() {
   local m
   m=$(stat -L -c %a "$1" 2>/dev/null) || m=$(stat -L -f %Lp "$1" 2>/dev/null) || return 1  # gnu-ok: BSD stat -f paired on the same line
@@ -20,19 +16,35 @@ settings_link_refused() {
 }
 
 atomic_settings_write() {
-  local target="${1:-}" content mode=""
+  local target="${1:-}" content mode tmp
   [ -n "$target" ] || return 2
   settings_link_refused "$target" && return 1
   content="$(cat)" || return 1
-  if ! printf '%s' "$content" | jq -e . >/dev/null 2>&1; then
+  if ! printf '%s' "$content" | jq -es 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1; then
     echo "settings-write: no usable JSON was produced for $target; the file is unchanged" >&2
     return 1
   fi
-  if [ -e "$target" ]; then mode="$(_settings_write_mode "$target")" || mode=""; fi
-  [ -n "$mode" ] || mode="$(printf '%03o' "$((0666 & ~$(umask)))")"
-  printf '%s\n' "$content" | atomic_write "$target" || return 1
-  chmod "$mode" "$target" || {
-    echo "settings-write: $target was written but its mode could not be set to $mode" >&2
+  if [ -d "$target" ]; then
+    echo "settings-write: $target is a folder; nothing was written" >&2
     return 1
-  }
+  fi
+  if [ -e "$target" ]; then
+    if grep -q '[^[:space:]]' "$target" && ! jq -es 'length == 1' "$target" >/dev/null 2>&1; then
+      echo "settings-write: $target is not one valid JSON value; the file is unchanged" >&2
+      return 1
+    fi
+    mode="$(_settings_write_mode "$target")" || {
+      echo "settings-write: the mode of $target cannot be read; the file is unchanged" >&2
+      return 1
+    }
+  else
+    mode="$(printf '%03o' "$((0666 & ~$(umask)))")"
+  fi
+  # prim-ok: the mode is set on the staged file before the rename, which atomic_write cannot do
+  tmp="$(mktemp "$(dirname "$target")/.settings-write.XXXXXX")" || return 1
+  if ! { printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$target"; }; then
+    rm -f -- "$tmp"
+    echo "settings-write: $target could not be written; the file is unchanged" >&2
+    return 1
+  fi
 }

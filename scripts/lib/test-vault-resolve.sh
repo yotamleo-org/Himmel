@@ -134,7 +134,7 @@ check "BOM-prefixed registry resolves name" "/tmp/bomreg" \
 
 TR="$SB/trepo"; mkdir -p "$TR/.claude" "$SB/thome/Documents/realv/.obsidian" "$SB/thome/Documents/plain"
 git -C "$TR" init -q
-tcfg() { printf '{"vault_path":"%s"}\n' "$1" >"$TR/.claude/end-session-wiki.json"; git -C "$TR" add .claude/end-session-wiki.json; }
+tcfg() { printf '{"vault_path":"%s"}\n' "$1" >"$TR/.claude/end-session-wiki.json"; git -C "$TR" add .claude/end-session-wiki.json || { echo "FAIL: setup: git add of the config"; fails=$((fails + 1)); }; }
 tres() { HOME="$SB/thome" LUNA_VAULT_PATH="${LUNA_VAULT_PATH:-}" resolve_vault_root "$TR/.claude/end-session-wiki.json" "${2:-$NOREG}" "${1:-false}" 2>/dev/null; }
 
 tcfg "$SB/outside-vault"
@@ -227,6 +227,18 @@ printf '{"vaults":{"c":"%s"}}\n' "$SB/Case/Vault" >"$SB/regcase.json"
 tcfg "$SB/case/vault"
 want=""; [ -d "$SB/case/vault" ] && want="$SB/case/vault"
 check "letter case: honored only where the disk says it is the same folder" "$want" "$(tres false "$SB/regcase.json")"
+
+mkdir -p "$SB/thome/Documents" "$SB/inrepo/.claude" "$SB/inrepo/notes/.obsidian" "$SB/away/v/.obsidian" "$SB/co/v/.obsidian" "$SB/co/.git"
+ln -s "$SB/inrepo/notes" "$SB/thome/Documents/into-repo"
+ln -s "$SB/co/v" "$SB/thome/Documents/into-checkout"
+ln -s "$SB/away/v" "$SB/thome/Documents/elsewhere"
+lres() { printf '{"vault_path":"%s"}\n' "$1" >"$SB/inrepo/.claude/end-session-wiki.json"; HOME="$SB/thome" LUNA_VAULT_PATH='' resolve_vault_root "$SB/inrepo/.claude/end-session-wiki.json" "$NOREG" 2>/dev/null; }
+check "a link below ~/Documents into the repo that names it -> skip" "" "$(lres "$SB/thome/Documents/into-repo")"
+check "a link below ~/Documents into another checkout -> skip" "" "$(lres "$SB/thome/Documents/into-checkout")"
+check "your own link below ~/Documents to a vault elsewhere -> honored" "$SB/thome/Documents/elsewhere" "$(lres "$SB/thome/Documents/elsewhere")"
+mkdir -p "$SB/thome/Documents/ctl
+x/.obsidian"
+check "a vault_path with a control character -> skip" "" "$(lres "$SB/thome/Documents/ctl\\nx")"
 
 if [ "$fails" -eq 0 ]; then
   echo "ALL PASS"

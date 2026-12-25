@@ -67,13 +67,31 @@ _vault_same() {
   [ "$1" = "$declared" ] || { [ -d "$1" ] && [ "$1" -ef "$declared" ]; }
 }
 
+_vault_real_outside() {
+  local c repo="$2"
+  c="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+  [ "$c" -ef "$repo" ] && return 1
+  while [ "${c%/*}" != "$c" ]; do
+    c="${c%/*}"
+    [ -n "$c" ] || return 0
+    [ "$c" -ef "$HOME/Documents" ] && return 0
+    [ "$c" -ef "$HOME" ] && return 0
+    [ "$c" -ef "$repo" ] && return 1
+    [ -e "$c/.git" ] && return 1
+  done
+  return 0
+}
+
 _vault_in_documents() {
   local p="$1" repo="${2%/.claude/*}"
   [ -n "${HOME:-}" ] && [ -d "$p/.obsidian" ] || return 1
   while [ "${p%/*}" != "$p" ]; do
     [ "$p" -ef "$repo" ] && return 1
     p="${p%/*}"
-    [ "$p" -ef "$HOME/Documents" ] && return 0
+    if [ "$p" -ef "$HOME/Documents" ]; then
+      _vault_real_outside "$1" "$repo"
+      return
+    fi
     [ -e "$p/.git" ] && return 1
   done
   return 1
@@ -96,6 +114,10 @@ _vault_path_ok() {
   local p="$1" registry="$2" config="$3" n shown
   n="$(_vault_norm "$p")"
   shown="${p//[[:cntrl:]]/?}"
+  if [ "$shown" != "$p" ]; then
+    echo "vault-resolve: vault_path '$shown' is refused, no note is written: it contains a control character" >&2
+    return 1
+  fi
   case "/${p//\\//}/" in
     */../*)
       echo "vault-resolve: vault_path '$shown' is refused, no note is written: it contains '..'; name the vault by its full path" >&2

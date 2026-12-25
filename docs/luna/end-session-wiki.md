@@ -195,7 +195,7 @@ Your vault almost certainly does not live where the operator's does, and you may
 { "vault_path": "~/Documents/my-vault" }
 ```
 
-A vault outside `~/Documents` also needs its entry in `~/.claude/luna-vaults.json` (below); `/end-session-wiki-setup` writes both.
+A vault outside `~/Documents` also needs its entry in `~/.claude/luna-vaults.json` (below) or has to be your `LUNA_VAULT_PATH`; `/end-session-wiki-setup` writes the config and the entry.
 
 `.claude/end-session-wiki.json`: route by vault name (distributable, safe to commit):
 

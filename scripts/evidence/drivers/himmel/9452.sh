@@ -82,7 +82,7 @@ old_name() {
   shift 2
   printf '{"model":"y"}\n' >"$p"; printf 'keep' >"$w/victim-$tag"
   ln -s "$w/victim-$tag" "$p.$tag.tmp"
-  bash "$repo/scripts/lib/$writer" "$p" "$@" >/dev/null 2>&1
+  bash "$repo/scripts/lib/$writer" "$p" "$@" >/dev/null 2>&1 || fail "$writer failed on a plain settings file"
   echo "$writer, the link's target after the write: $(cat "$w/victim-$tag")"
   [ "$(cat "$w/victim-$tag")" = "keep" ] || fail "$writer wrote through a link at its old temp name"
 }

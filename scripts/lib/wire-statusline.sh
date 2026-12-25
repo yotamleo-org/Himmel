@@ -121,6 +121,10 @@ wire_statusline() {
   settings_link_refused "$settings" && return 1
   local settings_dir; settings_dir="$(dirname "$settings")"
   mkdir -p "$settings_dir"
+  if [ ! -w "$settings_dir" ]; then
+    echo "wire-statusline: $settings_dir is not writable; nothing was changed" >&2
+    return 1
+  fi
   local base="{}"
   if [ -s "$settings" ]; then
     base=$(cat "$settings")

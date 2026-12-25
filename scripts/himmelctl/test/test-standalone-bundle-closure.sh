@@ -98,12 +98,10 @@ bundle_files=$(awk '/const BUNDLE_FILES_POSIX = \[/{f=1;next} f && /\]/{f=0} f' 
   | grep -oE "'[^']+'" | tr -d "'")
 [ -n "$bundle_files" ] || fail "could not parse BUNDLE_FILES_POSIX out of $bundle_js"
 
-for rel in scripts/lib/settings-write.sh scripts/lib/prim.sh; do
-  case " ${reached[*]} " in
-    *" $rel "*) : ;;
-    *) fail "closure walk no longer reaches $rel, which the unwire helpers source -- walk_beside likely stale" ;;
-  esac
-done
+case " ${reached[*]} " in
+  *" scripts/lib/settings-write.sh "*) : ;;
+  *) fail "closure walk no longer reaches scripts/lib/settings-write.sh, which the unwire helpers source -- walk_beside likely stale" ;;
+esac
 
 missing=()
 for rel in "${reached[@]}"; do

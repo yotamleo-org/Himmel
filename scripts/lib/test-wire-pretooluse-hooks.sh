@@ -259,7 +259,7 @@ for how in pretooluse sessionend sessionstart; do
   wrun "$d/p.json" >/dev/null 2>&1
   check "$how: a planted temp-name link is not written through" "$(cat "$d/victim")" "keep"
   check "$how: a planted temp-name link does not stop the write" "$(jq -r '.model' "$d/p.json")" "y"
-  check "$how: no temp file is left beside the settings" "$(find "$d" -maxdepth 1 -name '.prim-write.*' | wc -l | tr -d ' ')" "0"
+  check "$how: no temp file is left beside the settings" "$(find "$d" -maxdepth 1 -name '.settings-write.*' | wc -l | tr -d ' ')" "0"
   printf '{"model":"z"}\n' > "$d/real.json"; ln -s "$d/real.json" "$d/l.json"
   err="$(wrun "$d/l.json" 2>&1 >/dev/null)"; rc=$?
   check "$how: a symlinked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
@@ -285,7 +285,8 @@ repair "$d/s.json" >/dev/null 2>&1
 check "repair: the matcher covers every edit tool again" "$(edit_matcher "$d/s.json" | tr '|' '\n' | grep -cxE 'Edit|Write|MultiEdit|NotebookEdit')" "4"
 check "repair: the settings file keeps its mode" "$(mode_of "$d/s.json")" "640"
 check "repair: a link at the old temp name is not written through" "$(cat "$d/victim")" "keep"
-narrow "$d/real.json" 640; before="$(cat "$d/real.json")"; ln -s "$d/real.json" "$d/l.json"
+narrow "$d/real.json" 640; before="$(cat "$d/real.json")"
+check "repair: the linked case starts narrow" "$(edit_matcher "$d/real.json")" "Edit"; ln -s "$d/real.json" "$d/l.json"
 repair "$d/l.json" >/dev/null 2>&1; rc=$?
 check "repair: a linked settings file is refused" "$([ "$rc" -ne 0 ] && echo refused || echo written)" "refused"
 check "repair: a linked settings file and its target stay as they were" "$([ -L "$d/l.json" ] && [ "$(cat "$d/real.json")" = "$before" ] && echo same || echo changed)" "same"
@@ -293,6 +294,24 @@ check "repair: a linked settings file and its target stay as they were" "$([ -L 
 printf '{"hooks":[]}\n' > "$td/nojson.json"
 errj="$(bash "$wire" --sessionend "$td/nojson.json" /opt/himmel 2>&1 >/dev/null)"
 check "a filter that fails is not blamed on the settings file" "$(printf '%s\n' "$errj" | grep -c "no usable JSON was produced for $td/nojson.json; the file is unchanged")" "1"
+
+d="$td/writer-direct"; mkdir -p "$d/bin"
+writer="$(dirname "$wire")/settings-write.sh"
+put() { printf '%s\n' "$1" | bash -c '. "$1" && atomic_settings_write "$2"' _ "$writer" "$2" >/dev/null 2>&1; }
+left() { jq -cs . "$d/t.json" 2>/dev/null || cat "$d/t.json"; }
+for bad in '{"a":2} {"b":3}' '[1]' '"s"'; do
+  printf '{"a":1}\n' > "$d/t.json"; put "$bad" "$d/t.json"; rc=$?
+  check "writer: output $bad is refused" "$rc:$(left)" '1:[{"a":1}]'
+done
+printf '{"a":1} {"broken"\n' > "$d/t.json"; put '{"a":2}' "$d/t.json"; rc=$?
+check "writer: a target that is not one JSON value is left alone" "$rc:$(cat "$d/t.json")" '1:{"a":1} {"broken"'
+for tool in chmod stat; do
+  printf '#!/bin/sh\nexit 1\n' > "$d/bin/$tool"; chmod +x "$d/bin/$tool"
+  printf '{"a":1}\n' > "$d/t.json"; PATH="$d/bin:$PATH" put '{"a":2}' "$d/t.json"; rc=$?
+  rm -f "$d/bin/$tool"
+  check "writer: a failing $tool leaves the target unchanged" "$rc:$(left)" '1:[{"a":1}]'
+done
+check "writer: no temp file is left" "$(find "$d" -maxdepth 1 -name '.settings-write.*' | wc -l | tr -d ' ')" "0"
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

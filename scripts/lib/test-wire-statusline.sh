@@ -635,4 +635,18 @@ err43="$(CLAUDE_CONFIG_DIR="$cfg42" bash "$HELPER" "$proj42/link.json" "$REPO_RO
 case "$err43" in *"link to $proj42/real.json"*) : ;; *) fail "43: the message does not name the target (got: $err43)" ;; esac
 echo "ok 43 a linked settings file is refused and its target is named"
 
+cfg44="$TMP/cfg44"; ro44="$TMP/ro44"; mkdir -p "$cfg44" "$ro44"
+printf '{"model":"x"}\n' > "$ro44/settings.json"; chmod 500 "$ro44"
+if [ ! -w "$ro44" ]; then
+  rc44=0
+  CLAUDE_CONFIG_DIR="$cfg44" bash "$HELPER" "$ro44/settings.json" "$REPO_ROOT" >/dev/null 2>&1 || rc44=$?
+  chmod 700 "$ro44"
+  [ "$rc44" -ne 0 ] || fail "44: the wire succeeded on a settings folder that is not writable"
+  [ ! -e "$cfg44/claude-hud.json" ] || fail "44: the hud config was published before the refusal"
+  echo "ok 44 a settings folder that is not writable is refused before anything changes"
+else
+  chmod 700 "$ro44"
+  echo "skip 44: this user writes into any folder"
+fi
+
 echo "ALL PASS"

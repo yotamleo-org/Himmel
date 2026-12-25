@@ -1919,6 +1919,12 @@ hookcfg "bash \"$hookjs/gone/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/go
 # shellcheck disable=SC2016
 hookcfg 'bash "$CLAUDE_PROJECT_DIR/scripts/hooks/end-session-wiki.sh"' > "$hookdir/projdir.json"
 printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash other.sh"}]}]}}\n' > "$hookdir/other.json"
+hookcfg "bash \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh.bak\"" > "$hookdir/bak.json"
+hookcfg "echo see $hookjs/scripts/hooks/end-session-wiki.sh" > "$hookdir/mention.json"
+# shellcheck disable=SC2016
+hookcfg 'bash "$HIMMEL_REPO/scripts/hooks/end-session-wiki.sh"' "$(jq -n --arg r "$hookjs/clone \$x" '{env: {HIMMEL_REPO: $r}}')" > "$hookdir/fromenv.json"
+# shellcheck disable=SC2016
+hookcfg 'bash "$AW_UNSET_VAR/scripts/hooks/end-session-wiki.sh"' > "$hookdir/unset.json"
 printf 'not json {\n' > "$hookdir/broken.json"
 # shellcheck disable=SC2016
 "$node_bin" -e '
@@ -1935,6 +1941,9 @@ if (state("array.json").wired !== false) fail("hooks:[] must read as not wired, 
 if (state("other.json").wired !== false) fail("a SessionEnd without end-session-wiki.sh must read as not wired");
 if (state("absent.json").wired !== false) fail("an absent file must read as not wired");
 if (state("broken.json").wired !== false) fail("an unparseable file must read as not wired");
+for (const name of ["bak.json", "mention.json", "unset.json"])
+  if (state(name).wired !== false) fail(name + " must read as not wired, got " + JSON.stringify(state(name)));
+if (state("fromenv.json").wired !== true) fail("a variable set in the settings env must expand, got " + JSON.stringify(state("fromenv.json")));
 if (state("wired.json").wired !== true) fail("a wired file must read as wired, got " + JSON.stringify(state("wired.json")));
 if (state("array.json", "wired.json").wired !== true) fail("wired in either listed file is wired");
 if (state("gone.json", "wired.json").wired !== true) fail("a script that exists in either listed file is wired");

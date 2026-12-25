@@ -664,24 +664,24 @@ function applyBehaviourConfig(values, opts = {}) {
   log(`himmelctl: behaviour config written to ${conf} (key names only; policy left untouched)`);
 }
 
-const SESSION_END_HOOK_SCRIPT = /scripts\/hooks\/end-session-wiki\.sh/;
+const SESSION_END_HOOK_RUN = /(?:^|[;&|(]\s*|\b(?:then|else|do|exec)\s+)(?:\w+=[^\s;&|]*\s+)*(?:command\s+(?:-p\s+)?)?(?:(?:[\w./-]*\/)?(?:bash|sh|node)\s+(?:(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|"']+)\s+)*?)?("(?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh"|'[^']*scripts\/hooks\/end-session-wiki\.sh'|[^\s"';&|]*scripts\/hooks\/end-session-wiki\.sh)(?=$|[\s;&|)])/m;
 
-function sessionEndScriptPath(command, projectDir) {
-  const vars = { CLAUDE_PROJECT_DIR: projectDir, HOME: process.env.HOME || os.homedir() };
-  const double = command.match(/"((?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh)"/);
-  const single = command.match(/'([^']*scripts\/hooks\/end-session-wiki\.sh)'/);
-  const bare = command.match(/[^\s"';]*scripts\/hooks\/end-session-wiki\.sh/);
+function sessionEndScriptPath(token, projectDir, env) {
   let known = true;
-  const expand = (text) => text.replace(/\\([\\"$`])|\$(?:\{(\w+)\}|(\w+))/g, (_all, escaped, braced, plain) => {
-    if (escaped) return escaped;
-    const value = vars[braced || plain];
-    if (!value) known = false;
-    return value || '';
-  });
-  let script = '';
-  if (double) script = expand(double[1]);
-  else if (single) script = single[1];
-  else if (bare) script = expand(bare[0].replace(/^~(?=\/)/, '$HOME'));
+  const value = (name) => {
+    if (name === 'CLAUDE_PROJECT_DIR') {
+      if (!projectDir) known = false;
+      return projectDir;
+    }
+    if (Object.prototype.hasOwnProperty.call(env, name)) return String(env[name]);
+    return process.env[name] || (name === 'HOME' ? os.homedir() : '');
+  };
+  const expand = (text) => text.replace(/\\([\\"$`])|\$(?:\{(\w+)\}|(\w+))/g,
+    (_all, escaped, braced, plain) => escaped || value(braced || plain));
+  let script;
+  if (token.startsWith('"')) script = expand(token.slice(1, -1));
+  else if (token.startsWith("'")) script = token.slice(1, -1);
+  else script = expand(token.replace(/^~(?=\/)/, '$HOME'));
   if (!known || !script) return '';
   if (path.isAbsolute(script)) return script;
   return projectDir ? path.join(projectDir, script) : '';
@@ -702,15 +702,16 @@ function sessionEndHookState(files, opts) {
   if (decides && decides.settings.disableAllHooks) {
     return { wired: false, file: decides.file, reason: 'disabled' };
   }
+  const env = Object.assign({}, ...all.map(({ settings }) => (settings && settings.env) || {}).reverse());
   let missing = null;
   for (const { file, settings } of own) {
     const groups = settings && settings.hooks && !Array.isArray(settings.hooks) ? settings.hooks.SessionEnd : null;
     if (!Array.isArray(groups)) continue;
     const commands = groups.flatMap((g) => (g && Array.isArray(g.hooks) ? g.hooks : []))
-      .map((h) => (h && typeof h.command === 'string' ? h.command : ''))
-      .filter((command) => SESSION_END_HOOK_SCRIPT.test(command));
-    for (const command of commands) {
-      const script = sessionEndScriptPath(command, projectDir);
+      .map((h) => (h && typeof h.command === 'string' ? SESSION_END_HOOK_RUN.exec(h.command) : null))
+      .filter(Boolean);
+    for (const match of commands) {
+      const script = sessionEndScriptPath(match[1], projectDir, env);
       if (!script || fs.existsSync(script)) return { wired: true, file };
       missing = missing || { wired: false, file, reason: 'script-missing', script };
     }

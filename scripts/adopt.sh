@@ -409,6 +409,30 @@ copy_dir_inside_target() {
   return 1
 }
 
+copy_new_mode() { printf '%o' "$((0$(_prov_mode "$1") & ~$(umask)))"; }
+
+copy_publish() {
+  local src="$1" dest="$2" exec="${3:-}" keep="${4:-}" base="${2##*/}"
+  (
+    root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || exit 1
+    case "$src" in /*) ;; *) src="$PWD/$src" ;; esac
+    CDPATH='' cd -P -- "$(dirname "$dest")" || exit 1
+    case "$(pwd -P)/" in "${root%/}/"*) ;; *) exit 1 ;; esac
+    t="$(mktemp ./.adopt-new.XXXXXX)" || exit 1  # prim-ok: the mode is set on the staged file before the rename
+    trap 'rm -f -- "$t"' EXIT
+    if [ -n "$keep" ]; then
+      cp -p "$src" "$t" || exit 1
+    elif [ -f "./$base" ]; then
+      cp -p "./$base" "$t" && cp "$src" "$t" || exit 1
+    else
+      cp "$src" "$t" && chmod "$(copy_new_mode "$src")" "$t" || exit 1
+    fi
+    [ -z "$exec" ] || chmod +x "$t" || exit 1
+    [ ! -L "./$base" ] && [ ! -d "./$base" ] || exit 1
+    mv -f -- "$t" "./$base"
+  )
+}
+
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -437,29 +461,27 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
-    if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
-        echo "  not replaced $f (the copy failed; original restored)" >&2
-      else
-        echo "  ERROR: $f may be truncated and could not be restored; your original is kept at $tmp" >&2
-        tmp=""
-      fi
-      COPY_REFUSED+=("$f")
-      rm -f "$tmp"
-      return 0
-    fi
-    rm -f "$tmp"
-    return 1
+  local src="${COPY_SRC:-$HIMMEL_ROOT/$f}" copied=0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    run cp "$src" "$dest"
+    if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+  else
+    copy_publish "$src" "$dest" "$exec" || copied=1
   fi
-  if [ -n "$exec" ]; then run chmod +x "$dest" || { rm -f "$tmp"; return 1; }; fi
+  if [ "$copied" -ne 0 ]; then
+    rm -f "$tmp"
+    [ "$op" = replace ] || return 1
+    echo "  not replaced $f (the copy failed; the original is untouched)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -n "$tmp" ] && cmp -s "$tmp" "$dest" && [ "$(_prov_mode "$tmp")" = "$(_prov_mode "$dest")" ]; then
     op=noop; pre=(--pre-file "$snap")
   fi
   if ! prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
       --writer adopt.sh "${pre[@]}" --post-file "$dest"; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
+      if copy_publish "$tmp" "$dest" "" keep; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2
       else
         echo "  ERROR: $f was overwritten and could not be restored; your original is kept at $tmp" >&2

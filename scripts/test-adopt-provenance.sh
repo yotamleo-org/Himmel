@@ -130,7 +130,7 @@ echo "ok: a failed snapshot leaves the user's file untouched, lists it, exits no
 
 p6cp="$work/p6-cp-bin"; mkdir -p "$p6cp"
 # shellcheck disable=SC2016 # the stub's $# and $@ must stay literal
-printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in */p6-proj/scripts/worktree.sh) [ "$#" -eq 2 ] && { : > "$last"; exit 1; };; esac\nPATH="${PATH#*:}" cp "$@"\n' > "$p6cp/cp"
+printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$1:$last" in */scripts/worktree.sh:./.adopt-new.*) : > "$last"; exit 1;; esac\nPATH="${PATH#*:}" exec cp "$@"\n' > "$p6cp/cp"
 chmod +x "$p6cp/cp"
 set +e
 out=$(PATH="$p6cp:$PATH" HOME="$p6home" HIMMEL_PROVENANCE_DIR="$p6led" bash "$adopt" --profile core --scope project --target "$p6proj" 2>&1); rc=$?
@@ -194,6 +194,20 @@ grepq "$out" 'not replaced scripts/guardrails/lib.sh .*outside the target' || fa
 [ -f "$p8proj/inside-lanes/registry.jq" ] || fail "S8: a folder link that stays inside the target must still be copied through: $out"
 [ -f "$p8proj/scripts/hooks/block-read-secrets.sh" ] || fail "S8: the other portable files were not copied"
 echo "ok: S8 a copy whose folder leads outside the target is refused and listed; a link that stays inside still works"
+
+p9out="$work/p9-outside"; mkdir -p "$p9out"
+p9proj="$work/p9-proj"; mkdir -p "$p9proj/scripts"
+p9bin="$work/p9-bin"; mkdir -p "$p9bin"
+# shellcheck disable=SC2016 # the stub's $1 and $@ must stay literal
+printf '#!/bin/sh\ncase "$1" in */scripts/worktree.sh) [ -L "%s/scripts" ] || { mv "%s/scripts" "%s/scripts.moved" && ln -s "%s" "%s/scripts"; };; esac\nPATH="${PATH#*:}" exec cp "$@"\n' \
+  "$p9proj" "$p9proj" "$p9proj" "$p9out" "$p9proj" > "$p9bin/cp"
+chmod +x "$p9bin/cp"
+set +e
+out=$(PATH="$p9bin:$PATH" HOME="$p6home" HIMMEL_PROVENANCE_DIR="$work/p9-ledger" bash "$adopt" --profile core --scope project --target "$p9proj" 2>&1); rc=$?
+set -e
+[ -L "$p9proj/scripts" ] || fail "S9: the swap did not happen: $out"
+[ -z "$(ls -A "$p9out")" ] || fail "S9: a copy followed a folder link that appeared after the check: $(ls -A "$p9out")"
+echo "ok: S9 a folder swapped for a link during the copy receives nothing"
 
 p4gate="$work/p4-gate"; mkdir -p "$p4gate/scripts/hooks"
 HOME="$p4home" git -C "$p4gate" init -q

@@ -194,6 +194,19 @@ check "wire rc=0 when the ledger is unwritable" "$rc" "0"
 check "settings still wired"            "$(jq -r .env.HIMMEL_REPO "$S2")" "C:/fake/himmel"
 check "a warning names the record failure" "$([ "$(printf '%s' "$err" | grep -c 'provenance')" -ge 1 ] && echo yes || echo no)" "yes"
 
+echo "==== A FAILED PUBLICATION STILL FAILS THE WIRE ===="
+mkdir -p "$td/mvbin"
+# shellcheck disable=SC2016 # the stub's $last and $@ must stay literal
+printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */wp-*/settings.json) exit 1;; esac\nPATH="${PATH#*:}" exec mv "$@"\n' > "$td/mvbin/mv"
+chmod +x "$td/mvbin/mv"
+for lib_name in himmel-repo handover-dir luna-vault; do
+  WP="$td/wp-$lib_name/.claude/settings.json"; mkdir -p "$td/wp-$lib_name/.claude"; printf '{}\n' > "$WP"
+  out="$(PATH="$td/mvbin:$PATH" bash "$lib/wire-$lib_name.sh" "$WP" "$HIMMEL_FAKE" 2>/dev/null)"; rc=$?
+  check "wire-$lib_name rc!=0 when the publication fails" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
+  check "wire-$lib_name prints no success line then"      "$(printf '%s' "$out" | grep -c 'set env')" "0"
+  check "wire-$lib_name leaves the file as it was"        "$(cat "$WP")" "{}"
+done
+
 echo "==== A FAILED WRITE STILL FAILS THE WIRE (never a success echo) ===="
 for lib_name in himmel-repo handover-dir; do
   WF="$td/wf-$lib_name/.claude/settings.json"; mkdir -p "$td/wf-$lib_name/.claude"; ln -s "$td/wf-$lib_name/absent.json" "$WF"

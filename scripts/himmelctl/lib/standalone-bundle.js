@@ -28,7 +28,6 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/wire-pretooluse-hooks.sh',
   'scripts/lib/claude-config-dir.sh',
   'scripts/lib/settings-write.sh',
-  'scripts/lib/prim.sh',
   'scripts/lib/unwire-hud-config.sh',
   'scripts/lib/unwire-user-claude-md.sh',
   'scripts/machine-setup/uninstall-plugins.sh',
