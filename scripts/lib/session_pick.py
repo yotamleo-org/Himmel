@@ -28,7 +28,8 @@ Python:   taken, left = select('numbers', ['2026-12-20', '2026-12-22']); print(r
 Command:  python3 -I scripts/lib/session_pick.py --use numbers --from DAY --to DAY [--main-checkout] [--files OUT]
           Prints the report, which holds numbers only. --files writes the paths of the files that may be opened, one per line, into a new
           file that only you can read. Beside it a file <OUT>.<random letters> can stay behind when it cannot be deleted.
-          A mark or a changed file that shows up while the list is written ends the run without a list: run it again.
+          A session that is marked, or whose file is gone or became a link, while the list is written ends the run without a list:
+          run it again. Another plain file with the same name is not noticed.
           Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
 """
 import argparse
@@ -121,7 +122,7 @@ def load(path):
 
 
 def private_check(main):
-    """The function that says why a folder is private, or None.
+    """(why a folder is private, from names, markers and lists only, or None; salus_marked(), which also asks git)
 
     It needs both checks of the repository and every list they read. salus_marked() says yes to every folder when it cannot read one of its
     lists, so asking about the main checkout shows that too. A listed folder inside the main checkout leaves out only the main checkout when
@@ -129,7 +130,8 @@ def private_check(main):
     because salus_marked() then says yes to every worktree too.
     """
     try:
-        salus_marked = load('handover/chief-kit/salus_marked.py').salus_marked
+        module = load('handover/chief-kit/salus_marked.py')
+        salus_marked, marked_or_listed = module.salus_marked, module._dir_marked
         ledger = load('eval/worker-digest/worker_ledger.py')
         read_roots, salus_rooted = ledger._roots, ledger.salus_rooted
     except Exception:
@@ -141,15 +143,14 @@ def private_check(main):
 
     def private(folder):
         real = os.path.realpath(folder).rstrip('/') + '/'
-        if SALUS.search(folder) or SALUS.search(real) or salus_rooted(folder, roots):
+        if SALUS.search(folder) or SALUS.search(real) or salus_rooted(folder, roots) \
+                or marked_or_listed(os.path.abspath(folder)) or marked_or_listed(os.path.realpath(folder)):
             return 'rooted'
-        if any((root.rstrip('/') + '/').startswith(real) for root in roots):
-            return 'holds'
-        return 'rooted' if salus_marked(folder) else None
+        return 'holds' if any((root.rstrip('/') + '/').startswith(real) for root in roots) else None
 
-    if private(main) == 'rooted' or salus_marked(main):
+    if private(main) == 'rooted' or linked_git(main) or salus_marked(main):
         raise Stop('the main checkout counts as private, or a list of private folders cannot be read')
-    return private
+    return private, salus_marked
 
 
 def existing(worktrees):
@@ -176,7 +177,7 @@ def existing(worktrees):
 
 
 def linked_git(folder):
-    """Is a part of the folder's git data a link? Asked before git or this script reads any of it."""
+    """Is a part of the folder's git data a link? Asked before git reads any of it, and only about a folder that no name, marker or list calls private."""
     dot = os.path.join(folder, '.git')
     if os.path.islink(dot):
         return True
@@ -247,16 +248,16 @@ def name_reason(name, beginnings, strangers, tickets, known):
     return None
 
 
-def place_reason(here, main, private):
+def place_reason(here, main, private, salus_marked):
     """Why the folders behind a name leave it out, or None. All of them have to be fine, because the name doesn't say which one it was."""
-    if any(linked_git(d) for d in here):
-        return 'foreign'
     why = {private(d) for d in here}
     if why - {None}:
         return 'rooted' if 'rooted' in why else 'holds'
     if not here or any(os.path.islink(d) or not os.path.isdir(d) for d in here):
         return 'gone'
-    return None if all(is_worktree(d, main) for d in here) else 'foreign'
+    if not all(is_worktree(d, main) and not linked_git(d) for d in here):
+        return 'foreign'
+    return 'rooted' if any(salus_marked(d) for d in here) else None
 
 
 def listing(folder):
@@ -355,7 +356,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
     worktrees = [os.path.abspath(root) for root in ([worktrees] if isinstance(worktrees, str) else worktrees)]
     tickets = tickets or home('.himmel', 'state', 'jira-mirror', CHECKOUT.upper())
     marked = marks(marks_place(marks_folder))
-    private = private_check(main)
+    private, salus_marked = private_check(main)
     folders, strangers, absent = existing(worktrees)
     beginnings = [coded(root + '/') for root in worktrees]
     left = {'use': use, 'main_checkout': main_checkout, 'absent': absent, 'folders': Counter(), 'sessions': Counter()}
@@ -374,7 +375,7 @@ def select(use, days, *, records=None, main=None, worktrees=None, marks_folder=N
         if not reason and e.is_symlink():
             reason = 'cut-name'
         if not reason and e.name != coded(main):
-            reason = place_reason(folders.get(e.name, []), main, private)
+            reason = place_reason(folders.get(e.name, []), main, private, salus_marked)
         if not reason:
             try:
                 rows = listing(e.path)

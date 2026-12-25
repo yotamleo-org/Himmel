@@ -320,6 +320,33 @@ class Folders(Case):
             w.session(place, name, listed=False)
         self.check({'foreign': 2})
 
+    def test_no_git_data_is_read_for_a_left_out_folder(self):
+        w = self.w
+        marked = w.left_out('marked-one')
+        write(os.path.join(marked, '.salus'))
+        area = os.path.join(w.elsewhere, 'listed-area')
+        w.list_root(('himmel', 'phi'), 'phi-roots', area)
+        target = w.worktree('below', area)
+        link = os.path.join(w.t3, 'link-in')
+        os.symlink(target, link)
+        w.session(link, 'link into a listed folder', listed=False)
+        other = repository(os.path.join(w.elsewhere, 'other-repo'))
+        foreign = os.path.join(w.t3, 'points-away')
+        write(os.path.join(foreign, '.git'), f'gitdir: {other}/.git\n')
+        w.session(foreign, 'pointer elsewhere', listed=False)
+        started, run = [], pick.subprocess.run
+
+        def seen(args, *more, **options):
+            started.append(args)
+            return run(args, *more, **options)
+
+        with mock.patch.object(pick.subprocess, 'run', seen):
+            self.check({'rooted': 2, 'foreign': 1})
+        left_out = {os.path.realpath(folder) for folder in (marked, target, foreign)}
+        self.assertEqual([args for args in started if args[:2] == ['git', '-C'] and args[2] in left_out], [])
+        kept = {os.path.join(folder, '.git') for folder in (marked, link, target)}
+        self.assertEqual([path for event, path in WATCH['seen'] if event == 'open' and path in kept], [])
+
     def test_main_checkout_with_a_cut_name(self):
         w = self.w
         w.session(w.main, 'main checkout', listed=False)
@@ -565,6 +592,9 @@ class SecondLook(Case):
         os.rename(self.w.records, self.w.records + '-moved')
         os.symlink(self.w.records + '-moved', self.w.records)
         self.assertIs(self.still(sid, files), False)
+        os.unlink(self.w.records)
+        os.rename(self.w.records + '-moved', self.w.records)
+        self.assertIs(self.still(sid, files), True)
         top = os.path.dirname(files[0])
         moved = os.path.join(self.w.elsewhere, 'moved')
         os.rename(top, moved)
@@ -678,13 +708,16 @@ class Command(Case):
         w, fdopen = self.w, os.fdopen
         out = os.path.join(w.home, 'list.txt')
 
+        @contextlib.contextmanager
         def marking(*args):
+            with fdopen(*args) as f:
+                yield f
             w.mark(w.neighbour[0])
-            return fdopen(*args)
 
         with mock.patch.object(pick.os, 'fdopen', marking):
-            rc, text, _ = self.command('--use', 'numbers', *self.span, '--files', out)
+            rc, text, err = self.command('--use', 'numbers', *self.span, '--files', out)
         self.assertEqual((rc, text), (2, ''))
+        self.assertIn('while the list was written', err)
         self.assertEqual([name for name in os.listdir(w.home) if name.startswith('list.txt')], [])
 
     def test_file_list_after_a_mark_during_the_last_checks(self):
