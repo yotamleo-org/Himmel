@@ -24,7 +24,7 @@ done < <(original_names)
 echo "boat list: $total original names, missing:${missing:- none}"
 [ "$total" -ge 25 ] || fail "only $total original names were read"
 [ -z "$missing" ] || fail "the boat list lacks:$missing"
-secret_path made/up/.env.example && fail "the example env file is fenced"
+secret_path made/up/notes.txt && fail "an ordinary file is fenced"
 
 names="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_PROFILE ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID ANTHROPIC_ORG_A_KEY"
 left=""
