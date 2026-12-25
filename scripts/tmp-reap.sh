@@ -348,15 +348,19 @@ EOF
 
 TICKETS_READ=0; TICKETS_UNKNOWN=1; TICKET_REFS=""
 tickets_read() {
-    local tmo remote prs
+    local tmo remote origin repo prs
     TICKETS_READ=1
     tmo="$(command -v timeout)" || tmo="$HERE_REAP/lib/shims/timeout"
+    origin="$(git -C "$REPO" remote get-url origin 2>/dev/null)" && [ -n "$origin" ] || return 0
     remote="$(GIT_TERMINAL_PROMPT=0 "$tmo" 60 git -C "$REPO" ls-remote --heads origin 2>/dev/null </dev/null)" && [ -n "$remote" ] || return 0
-    prs="$(cd "$REPO" && GH_PROMPT_DISABLED=1 "$tmo" 60 gh pr list --state open --limit 1000 --json title,headRefName 2>/dev/null </dev/null)" && [ -n "$prs" ] || return 0
-    printf '%s' "$prs" | jq -e 'type == "array" and length < 1000 and all(.[]; (.title | type) == "string" and (.headRefName | type) == "string")' >/dev/null 2>&1 || return 0
-    prs="$(printf '%s' "$prs" | jq -r '.[] | .title, .headRefName')" || return 0
-    TICKET_REFS="$(printf '%s\n' "$remote" | cut -f2)
+    TICKET_REFS="$(printf '%s\n' "$remote" | cut -f2)"
+    for repo in "" "$origin"; do
+        prs="$(cd "$REPO" && GH_PROMPT_DISABLED=1 "$tmo" 60 gh pr list ${repo:+-R "$repo"} --state open --limit 1000 --json title,headRefName 2>/dev/null </dev/null)" && [ -n "$prs" ] || return 0
+        printf '%s' "$prs" | jq -e 'type == "array" and length < 1000 and all(.[]; (.title | type) == "string" and (.headRefName | type) == "string")' >/dev/null 2>&1 || return 0
+        prs="$(printf '%s' "$prs" | jq -r '.[] | .title, .headRefName')" || return 0
+        TICKET_REFS="$TICKET_REFS
 $prs"
+    done
     TICKETS_UNKNOWN=0
 }
 ticket_held() {

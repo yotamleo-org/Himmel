@@ -8,7 +8,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/tmp-reap.sh"
 T="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/tmp-reap-shared.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
-T="$(cd "$T" && pwd -P)" || exit 1
+REAL="$(cd "$T" && pwd -P)" || exit 1
+T="$REAL"
 DK="$T/disk"; BIN="$T/bin"
 mkdir -p "$BIN" "$T/home" "$T/repo" "$T/sessions"
 export HOME="$T/home" HIMMEL_TMP_ROOT="$DK" TMP_REAP_PLATFORM=darwin TMP_REAP_REPO="$T/repo" FAKE="$T"
@@ -36,6 +37,7 @@ cat > "$BIN/git" <<'STUB'
 [ "$1 $2" = "-C $FAKE/repo" ] || exit 64
 [ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-}" ] || { echo "worktree /elsewhere"; exit 0; }
 case "$3 $4" in
+    "remote get-url") f=origin ;;
     "worktree list") f=worktrees ;;
     "for-each-ref "*) f=refs ;;
     "ls-remote "*) f=remote; [ ! -e "$FAKE/late" ] || cat "$FAKE/late" >> "$FAKE/refs" ;;
@@ -48,8 +50,10 @@ cat > "$BIN/gh" <<'STUB'
 #!/bin/sh
 [ "$1 $2" = "pr list" ] || exit 64
 [ -z "${GH_REPO:-}${GH_HOST:-}" ] || { echo '[]'; exit 0; }
-[ ! -e "$FAKE/prs.fail" ] || exit 1
-cat "$FAKE/prs"
+f=prs
+if [ "$3" = -R ]; then [ "$4" = "$(cat "$FAKE/origin")" ] || exit 64; f=prs-origin; fi
+[ ! -e "$FAKE/$f.fail" ] || exit 1
+cat "$FAKE/$f"
 STUB
 cat > "$BIN/rm" <<'STUB'
 #!/bin/sh
@@ -69,7 +73,8 @@ fresh() {
     printf 'worktree %s/repo\nbranch refs/heads/main\n' "$T" > "$T/worktrees"
     echo refs/heads/main > "$T/refs"
     printf '0000\trefs/heads/main\n' > "$T/remote"
-    echo '[]' > "$T/prs"
+    echo '[]' > "$T/prs"; echo '[]' > "$T/prs-origin"
+    echo https://forge.example/a/b.git > "$T/origin"
 }
 mk() { local d; for d in "$@"; do mkdir -p "$DK/$d"; echo x > "$DK/$d/f"; done; }
 
@@ -115,6 +120,13 @@ echo refs/heads/fix/$k-9110-late > "$T/late"
 reap --apply > /dev/null; check "1. a branch made during the run: apply rc 0" "$?" 0
 exists "1. a branch made while the remote is asked keeps the folder" "$DK/$K-9110"
 absent "1. ... and one without a branch goes (control)" "$DK/$K-9109"
+fresh; mk $K-9109 $K-9111 $K-9112; aged 180 "$DK"
+printf '[{"title":"[%s-9111] a","headRefName":"a"}]\n' "$K" > "$T/prs"
+printf '[{"title":"[%s-9112] b","headRefName":"b"}]\n' "$K" > "$T/prs-origin"
+out="$(reap)"
+row "1. an open PR in the repository gh takes by itself keeps the folder" "$out" KEEP "$K-9111"
+row "1. an open PR in origin's repository keeps the folder too" "$out" KEEP "$K-9112"
+row "1. ... and one with a PR in neither is listed (control)" "$out" REAP "$K-9109"
 
 echo "== 2. an answer that cannot be read keeps the folder =="
 unread() {
@@ -122,7 +134,7 @@ unread() {
     row "2. $1: the ticket folder is kept" "$out" KEEP "$K-9109"
     row "2. $1: an ordinary leftover is still listed (control)" "$out" REAP chief-route.old
 }
-for f in refs remote prs; do
+for f in refs remote origin prs prs-origin; do
     fresh; mk $K-9109 chief-route.old; aged 180 "$DK"
     : > "$T/$f.fail"; unread "$f fails"
     rm -f "$T/$f.fail"; : > "$T/$f"; unread "$f is empty"
@@ -196,8 +208,10 @@ fresh; mk run.1 run.2 run.3
 pile; alert "4. at the limit again" false 0
 mk run.stuck; aged 180 "$DK/run.stuck"
 pile; alert "4. an entry that cannot be removed counts as left" true 1
-out="$(TMP_REAP_PILE_MAX=5k reap --apply)"
-check "4. a limit that is no number gives no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
+fresh; mk run.1
+out="$(TMP_REAP_PILE_MAX=5k reap --apply)"; check "4. a limit that is no number: apply rc 0" "$?" 0
+check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
+check "4. ... and the status is written" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 1
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
