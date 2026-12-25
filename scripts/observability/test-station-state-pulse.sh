@@ -67,7 +67,26 @@ export PULSE_SYNC="$W/sync" PULSE_OWED="$W/owed" PULSE_SWEEP="$W/sweep" PULSE_US
 export PULSE_HEAD_FILE="$W/head" PULSE_DIFF_FILE="$W/difflist"
 echo aaa > "$W/head"; : > "$W/difflist"
 
-fresh() { rm -rf "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
+export HANDOVER_DIR="$W/handover" HIMMEL_CONFIG_DIR="$W/conf"
+unset HIMMEL_FOCUS_DRIFT TICKET_STATUS_STATE_DIR HIMMEL_QUOTA_DIR CP_STATE_DIR T3_USERDATA T3CODE_HOME DRIFT_SUMMARY_KNOWN
+mkdir -p "$HANDOVER_DIR/me/himmel" "$HIMMEL_CONFIG_DIR"
+FD="$HANDOVER_DIR/me/himmel/focus-drift.txt"
+cat > "$W/drift" <<'EOF'
+#!/usr/bin/env bash
+echo "run-drift $*" >> "$PULSE_CALLS"
+if [ -n "${DRIFT_OUT:-}" ]; then printf '%b\n' "$DRIFT_OUT"; else echo "sdrift=0:00000000"; fi
+exit "${DRIFT_RC:-0}"
+EOF
+cat > "$W/owners" <<'EOF'
+#!/usr/bin/env bash
+echo "run-owners $*" >> "$PULSE_CALLS"
+[ -z "${OWNERS_OUT:-}" ] || printf '%b\n' "$OWNERS_OUT"
+exit "${OWNERS_RC:-0}"
+EOF
+chmod +x "$W/drift" "$W/owners"
+export PULSE_DRIFT="$W/drift" PULSE_PR_OWNERS="$W/owners"
+
+fresh() { rm -rf "$PULSE_STATE_DIR/daily" "$PULSE_STATE_DIR/health" "$PULSE_STATE_DIR/state-pulse-head" "$PULSE_STATE_DIR/station-sync.state" "$PULSE_STATE_DIR/state-pulse.lock"; : > "$PULSE_CALLS"; unset SYNC_RC OWED_RC SWEEP_RC USAGE_RC CL_RC JIRA_RC VER_RC VER_OUT BOARD_RC BRANCHES_RC FETCH_RC ALERT_RC; }
 run_pulse() { out="$(bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"; }
 
 fresh; run_pulse
@@ -655,5 +674,152 @@ lacks "45 and it is not read as no copy" "$(cat "$H/jira_copy.json" 2>/dev/null)
 printf '#!/usr/bin/env bash\necho "board noscan=${TICK_NO_SCAN:-unset}" >> "$PULSE_CALLS"\n' > "$W/board-env"; chmod +x "$W/board-env"
 fresh; PULSE_BOARD="$W/board-env" run_pulse
 contains "46 the board's tick is told to start no scan it could not finish" "$calls" "board noscan=1"
+
+export HIMMEL_JIRA_MIRROR="$W/mirror"; mkdir -p "$HIMMEL_JIRA_MIRROR"
+D="$PULSE_STATE_DIR/daily"
+again() { : > "$PULSE_CALLS"; run_pulse; }
+hours_ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%S.000Z 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%S.000Z; }
+printf '{"lastSync":"%s","total":1}\n' "$(hours_ago 5)" > "$HIMMEL_JIRA_MIRROR/.cursor.json"
+WRONG='DONE-WITH-OPEN-PR ACME-7 Done with open PR #7 | writer=jira | fix=x\nsdrift=1:abcd1234'
+
+fresh; rm -f "$FD"; run_pulse
+contains "32 the first pulse of a day runs the drift check" "$calls" "run-drift "
+contains "32 and the owner check" "$calls" "run-owners "
+check "32 a clean day exits 0" "$rc" 0
+check "32 a clean day writes no result" "$(find "$D" -name '*.txt' 2>/dev/null | wc -l | tr -d ' ')" 0
+lacks "32 and sends nothing" "$calls" "alert fail"
+check "32 the list is saved where the Board page and the doctor read it" "$(cat "$FD" 2>/dev/null)" "sdrift=0:00000000"
+again
+lacks "32 a second pulse on that day runs no drift check" "$calls" "run-drift "
+lacks "32 and no owner check" "$calls" "run-owners "
+for id in ticket_drift pr_owners; do echo 2020-01-01 > "$D/$id.day"; done
+again
+contains "32 the next day runs the drift check again" "$calls" "run-drift "
+contains "32 and the owner check" "$calls" "run-owners "
+
+fresh; mv "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; DRIFT_OUT="$WRONG" run_pulse; mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+contains "33 a wrong ticket is named in the result, also with no chief doc" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "DONE-WITH-OPEN-PR ACME-7"
+contains "33 with its owner" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "owner: ticket list owner"
+contains "33 and the age of the Jira copy" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "Jira copy: 5 h old"
+contains "33 the message names ticket and owner" "$(grep 'alert fail ticket_drift' "$PULSE_CALLS")" "ACME-7 DONE-WITH-OPEN-PR ticket list owner"
+check "33 a finding is not a failed pulse" "$rc" 0
+check "33 no pull request result is written" "$([ -e "$D/pr_owners.txt" ] && echo yes || echo no)" no
+DRIFT_OUT="$WRONG" again
+lacks "33 the finding is sent once a day" "$calls" "alert fail"
+echo 2020-01-01 > "$D/ticket_drift.day"; again
+check "33 the next clean day takes the result away" "$([ -e "$D/ticket_drift.txt" ] && echo yes || echo no)" no
+
+fresh; OWNERS_RC=1 OWNERS_OUT='UNOWNED 11 fix/a\nSHIP-LINE-ONLY 12 fix/b ship:t1' run_pulse
+contains "34 an ownerless pull request is named" "$(cat "$D/pr_owners.txt" 2>/dev/null)" "UNOWNED 11 fix/a"
+contains "34 and goes to the Ship lead" "$(grep 'alert fail pr_owners' "$PULSE_CALLS")" "#11 UNOWNED, #12 SHIP-LINE-ONLY Ship lead"
+
+unknown_day() {
+    check "35 $1: the pulse exits 1" "$rc" 1
+    contains "35 $1: it says unknown" "$out" "$2 rc=3 unknown"
+    contains "35 $1: the record says unknown" "$(cat "$H/$2.json" 2>/dev/null)" "unknown: "
+    check "35 $1: no result is written" "$([ -e "$D/$2.txt" ] && echo yes || echo no)" no
+    check "35 $1: the day is not used up" "$([ -e "$D/$2.day" ] && echo yes || echo no)" no
+}
+printf 'sdrift=0:0000beef\n' > "$FD"
+fresh; DRIFT_OUT='HEALTH - jira: the ladder search is unreadable | writer=jira | fix=x\nsdrift=unknown' run_pulse; unknown_day "a drift check that could not read" ticket_drift
+check "35 and the last complete list is kept" "$(cat "$FD")" "sdrift=0:0000beef"
+again; check "35 the next pulse tries again and is clean" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes)" "0:yes"
+fresh; DRIFT_RC=124 run_pulse; unknown_day "a drift check cut off by its time limit" ticket_drift
+fresh; OWNERS_RC=3 run_pulse; unknown_day "an owner check that could not read" pr_owners
+fresh; OWNERS_RC=1 run_pulse; unknown_day "an owner check that died without rows" pr_owners
+fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift
+lacks "35 and that run starts no drift check" "$calls" "run-drift "
+fresh; ALERT_RC=1 DRIFT_OUT="$WRONG" run_pulse
+check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes || echo no)" "1:no"
+limit="$(sed -n 's/^RUN_LIMIT=.*:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"
+check "35 the daily checks end inside the service timeout" "$([ "${limit:-9999}" -lt "${unit_to:-0}" ] && echo yes || echo no)" yes
+
+mkdir -p "$W/rbin" "$W/ghroot" "$W/t3" "$HOME/.himmel/state/cp"; : > "$W/ghroot/.env"; : > "$W/remote"
+cat > "$W/rbin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >> "$REMOTE_LOG"
+case "$*" in
+    "pr list --state open "*) [ -z "${GH_DOWN:-}" ] || exit 1; cat "$GH_PRS" ;;
+    "pr list --state merged "*) echo '[]' ;;
+    *mutation*|*" -X "*|*" --method "*|*" --input "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+    "api graphql "*|"api -i graphql "*|"pr view "*) echo '{}' ;;
+    "pr checks "*) echo '[]' ;;
+    *" -f "*|*" -F "*|*" --field "*|*" --raw-field "*) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+    "api "*) echo '{}' ;;
+    *) echo "WRITE gh $*" >> "$REMOTE_LOG"; exit 97 ;;
+esac
+EOF
+cat > "$W/rbin/jira" <<'EOF'
+#!/usr/bin/env bash
+echo "jira $*" >> "$REMOTE_LOG"
+case "$1" in
+    list) printf 'ACME-7\tTask\t%s\n' "$JIRA_STATE" ;;
+    get) printf '{"fields":{"status":{"name":"%s"},"issuetype":{"name":"Task"},"labels":[]}}\n' "$JIRA_STATE" ;;
+    comments) ;;
+    versions) [ "$*" = "versions --project ACME" ] || { echo "WRITE jira $*" >> "$REMOTE_LOG"; exit 97; }; printf 'v1.0.0\tfalse\t\tfalse\n' ;;
+    *) echo "WRITE jira $*" >> "$REMOTE_LOG"; exit 97 ;;
+esac
+EOF
+chmod +x "$W/rbin/gh" "$W/rbin/jira"
+export REMOTE_LOG="$W/remote" GH_PRS="$W/prs.json" JIRA_STATE=Done
+real() {
+    PATH="$W/rbin:$PATH" GH_REPO=acme/app GH_READ_ENV_ROOT="$W/ghroot" HIMMEL_SECRETS_KEYRING=off GH_TOKEN='' GITHUB_TOKEN='' \
+        WORKER_SESSION_JIRA_CLI="$W/rbin/jira" T3_USERDATA="$W/t3" "$@"
+}
+pr_json() { printf '{"number":%s,"title":"fix: [ACME-%s] x","headRefName":"fix/acme-%s","headRefOid":"aaaaaaaaa","baseRefName":"main","reviewDecision":"","isCrossRepository":false,"author":{"login":"dev"}}' "$1" "$1" "$1"; }
+prs() { local n sep=""; { printf '['; for n in "$@"; do printf '%s' "$sep"; pr_json "$n"; sep=,; done; echo ']'; } > "$GH_PRS"; }
+threads() {
+    python3 -I - "$W/t3/statev2.sqlite" "$@" <<'EOF'
+import json, os, sqlite3, sys
+if os.path.exists(sys.argv[1]):
+    os.remove(sys.argv[1])
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.execute("CREATE TABLE orchestration_v2_projection_messages (message_id TEXT, thread_id TEXT, role TEXT, created_at TEXT, payload_json TEXT)")
+for spec in sys.argv[2:]:
+    tid, state, prs, text = spec.split("|")
+    body = {"settledOverride": "settled" if state == "settled" else None, "settledAt": "2026-01-01T00:00:00Z" if state == "auto" else None,
+            "pullRequests": [{"repository": "Acme/App", "number": int(n), "source": "agent"} for n in prs.split(",")]}
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,NULL,?)", (tid, "Ship lead chief", json.dumps(body)))
+    for n, said in enumerate((text, "ROUTE: build")):
+        con.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,'user',?,?)", ("%s-%d" % (tid, n), tid, str(n), json.dumps({"text": said.replace("\\n", "\n")})))
+con.commit()
+EOF
+}
+owner_check() { out="$(real bash "$REPO_ROOT/scripts/handover/chief-kit/pr-owner-check.sh" 2>"$W/err")"; rc=$?; }
+
+printf '{"v":1,"chiefs":{"c":{"mode":"t3","state":"active","threadId":"t-chief"}}}\n' > "$HOME/.himmel/state/cp/chief-target.json"
+prs 1 2 3 4 5 6 7 8
+threads 't-ship|open|3,4,6|Hello.\n\nROUTE: ship-only-resume' 't-build|open|4,8|ROUTE: build' 't-done|settled|2|ROUTE: build' 't-auto|auto|2|ROUTE: build' \
+    't-chief|open|5|hello' 't-old-chief|open|6|ROUTE: chief' 't-plain|open|7,8|please look after this pull request'
+owner_check
+check "36 the owner check reports with rc 1" "$rc" 1
+contains "36 a pull request with no thread is ownerless" "$out" "UNOWNED 1 fix/acme-1"
+contains "36 one whose only linked threads are settled is ownerless" "$out" "UNOWNED 2 fix/acme-2"
+contains "36 one linked only to the thread that ships is on the ship line" "$out" "SHIP-LINE-ONLY 3 fix/acme-3 ship:t-ship"
+lacks "36 control: with an unsettled builder as well it is in no list" "$out" " 4 fix/acme-4"
+contains "36 a registered chief is no owner" "$out" "SHIP-LINE-ONLY 5 fix/acme-5 chief:t-chief"
+contains "36 nor is a chief of an earlier epoch" "$out" "SHIP-LINE-ONLY 6 fix/acme-6 chief:t-old-chief ship:t-ship"
+contains "36 a thread of no known role is unknown, whatever its title says" "$out" "ROLE-UNKNOWN 7 fix/acme-7 unknown:t-plain"
+lacks "36 control: a builder owns it beside a thread of no known role" "$out" " 8 fix/acme-8"
+prs 4; owner_check
+check "36 control: when every pull request has an owner nothing is printed" "$rc:$out" "0:"
+GH_DOWN=1 owner_check
+check "36 an unreadable pull request list is unknown" "$rc:$out" "3:"
+printf 'not a database, not a database\n' > "$W/t3/statev2.sqlite"; owner_check
+check "36 an unreadable thread store is unknown" "$rc:$out" "3:"
+rm -f "$W/t3/statev2.sqlite"; owner_check
+check "36 a missing thread store is unknown and is not created" "$rc:$out:$(find "$W/t3" -type f | wc -l | tr -d ' ')" "3::0"
+
+prs 7; threads 't-done|settled|7|ROUTE: build'
+fresh; PULSE_DRIFT='' PULSE_PR_OWNERS='' real run_pulse
+contains "37 with the real checks a Done ticket with an open pull request is named" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "DONE-WITH-OPEN-PR ACME-7"
+contains "37 the Board page's file holds it" "$(cat "$FD")" "DONE-WITH-OPEN-PR ACME-7"
+contains "37 and its ownerless pull request is named" "$(cat "$D/pr_owners.txt" 2>/dev/null)" "UNOWNED 7 fix/acme-7"
+contains "37 GitHub was read" "$(cat "$REMOTE_LOG")" "gh pr list --state open"
+contains "37 Jira was read" "$(cat "$REMOTE_LOG")" "jira list"
+check "37 no run tried to write to Jira or GitHub" "$(grep -c '^WRITE' "$REMOTE_LOG")" 0
+"$W/rbin/gh" pr edit 7 >/dev/null 2>&1; "$W/rbin/jira" transition ACME-7 Done >/dev/null 2>&1
+check "37 control: the stand-ins refuse and record a write" "$(grep -c '^WRITE' "$REMOTE_LOG")" 2
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
