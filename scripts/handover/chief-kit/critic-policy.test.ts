@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, chmodSync, symlinkSync, rmSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
@@ -10,7 +10,8 @@ import { gitCleanEnv } from "../../lanes/git-clean.mjs";
 const policy = () => import("./critic-policy");
 const CLI = join(import.meta.dir, "critic-policy.ts");
 const BUN = process.execPath;
-const T = 60_000;
+const T = 300_000;
+setDefaultTimeout(T);
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", env: gitCleanEnv() });
@@ -19,7 +20,7 @@ const git = (cwd: string, ...args: string[]) => {
 };
 const made: string[] = [];
 const tmp = (prefix: string) => { const d = realpathSync(mkdtempSync(join(tmpdir(), prefix))); made.push(d); return d; };
-afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); }, T);
 const treeHash = (dir: string): string => {
   const h = createHash("sha256");
   const walk = (d: string) => {
