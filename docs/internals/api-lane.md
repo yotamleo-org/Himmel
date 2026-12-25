@@ -162,7 +162,9 @@ For every other failure the launcher:
      without `bun`, or when the sender fails (a timeout included), the launcher prints `claude-api: alert NOT delivered (<why>)` on stderr
      and appends one row to `undelivered.jsonl` in the alert directory (kind,
      class, exit code, the redacted reason and why; never a key or a chat id). It
-     writes no stamp, so the next failure alerts again.
+     writes no stamp, so the next failure alerts again. The doctor's
+     `C91-api-alert-undelivered` line counts the rows of the last 7 days; check
+     the sender, then move the file aside to clear it.
 
 3. **Runs the fallback**: the same prompt, once, as a subscription `claude -p`.
    - Same model, permission mode, tool grant, budget cap and effort, with

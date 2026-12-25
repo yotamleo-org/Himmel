@@ -864,10 +864,12 @@ test('a sender that is only under $HOME/.bun/bin is found from a timer job\'s sh
   const own = join(op.f.dir, '.bun', 'bin');
   mkdirSync(own, { recursive: true });
   const log = join(op.f.dir, 'own.log');
-  writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\n`, { mode: 0o700 });
+  writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\nenv > '${log}.env'\n`, { mode: 0o700 });
   const path = process.env.PATH.split(':').filter((d) => d && !existsSync(join(d, 'bun'))).join(':');
-  op.go({ PATH: path });
+  const r = op.go({ PATH: path });
   assert.deepEqual(op.undelivered(), []);
+  assert.match(readFileSync(`${log}.env`, 'utf8'), /^PATH=/m);
+  keyNowhere(op.f, r);
   assert.match(readFileSync(log, 'utf8'), /chief-route\.ts reply --kind api-lane-alert 1234567 /);
 });
 
