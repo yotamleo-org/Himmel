@@ -19,7 +19,7 @@ export function pickPageAttachments(list: PageAttachment[], idArg: string | unde
   return [hit];
 }
 
-async function listPageAttachments(pageId: string): Promise<PageAttachment[]> {
+async function listPageAttachments(pageId: string, wantedId?: string): Promise<PageAttachment[]> {
   const prefix = '/wiki/api/v2';
   const found: PageAttachment[] = [];
   const seen = new Set<string>();
@@ -29,6 +29,7 @@ async function listPageAttachments(pageId: string): Promise<PageAttachment[]> {
     found.push(...(r.results ?? []));
     const next = r._links?.next;
     if (!next) return found;
+    if (found.some((a) => a.id === wantedId)) return found;
     const site = new URL(baseUrl());
     const url = new URL(next, site);
     if (url.origin !== site.origin) throw new Error(`next-page link points to another host, not followed: ${url.origin}`);
@@ -58,7 +59,8 @@ export function registerAttachments(program: Command): void {
     .option('--all', 'Download every attachment')
     .option('--out <dir>', 'Output directory (default cwd)', '.')
     .action(async (pageId: string, attachmentId: string | undefined, opts: { all?: boolean; out: string }) => {
-      const picked = pickPageAttachments(await listPageAttachments(pageId), attachmentId, Boolean(opts.all));
+      const listed = await listPageAttachments(pageId, opts.all ? undefined : attachmentId);
+      const picked = pickPageAttachments(listed, attachmentId, Boolean(opts.all));
       for (const a of picked) {
         const out = join(opts.out, basename(a.title));
         const n = await downloadTo(`${baseUrl()}${a.downloadLink}`, out, confluenceAuthHeader());

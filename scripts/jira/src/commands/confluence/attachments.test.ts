@@ -75,6 +75,12 @@ describe('confluence attachments on a page with more than one page of results', 
     expect(readdirSync(out)).toHaveLength(60);
   });
 
+  it('downloads by id without asking for pages after the one that holds it', async () => {
+    const { requested } = await run(['download', '1', 'a3', '--out', out], () => 'https://other.example.invalid/wiki/api/v2/pages/1/attachments?cursor=25');
+    expect(readdirSync(out)).toEqual(['file-3.txt']);
+    expect(requested).toHaveLength(2);
+  });
+
   it('stops with an error when a next-page link repeats', async () => {
     await expect(run(['attachments', '1'], () => '/wiki/api/v2/pages/1/attachments?cursor=25'))
       .rejects.toThrow(/pagination loop/);
