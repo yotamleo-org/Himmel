@@ -159,7 +159,11 @@ export async function closeWithin(child, done, ms = 20000) {
   let timer;
   const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
   clearTimeout(timer);
-  if (code === 'hung') { killTree(child.pid); child.stderr?.destroy(); await done; }
+  if (code === 'hung') {
+    if (child.exitCode === null && child.signalCode === null) killTree(child.pid);
+    child.stderr?.destroy();
+    await done;
+  }
   return code;
 }
 
