@@ -415,21 +415,6 @@ update_codex() {
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
     local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
-    if [ -n "${CODEX_BIN:-}" ]; then
-        if [ ! -x "$CODEX_BIN" ]; then
-            echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
-            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
-            return 0
-        fi
-    elif ! command -v codex >/dev/null 2>&1; then
-        echo "    skip: codex CLI not on PATH — codex side not provisioned."
-        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
-        return 0
-    fi
-    if [ ! -d "$cache" ]; then
-        echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
-        return 0
-    fi
     local set_file="$ROOT/scripts/codex/himmel-plugin-set.conf" market="" defaults="" dir name have want v
     if [ -r "$set_file" ]; then
         market=$(tr -d '\r' < "$set_file" | sed -n 's/^marketplace: *//p')
@@ -449,6 +434,21 @@ update_codex() {
             want=$(jq -r '.version // empty' "$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r') || want=""
             echo "    outside the default set, not refreshed: $name installed $have, checkout ${want:-has no such plugin}"
         done
+    fi
+    if [ -n "${CODEX_BIN:-}" ]; then
+        if [ ! -x "$CODEX_BIN" ]; then
+            echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
+            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
+            return 0
+        fi
+    elif ! command -v codex >/dev/null 2>&1; then
+        echo "    skip: codex CLI not on PATH — codex side not provisioned."
+        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
+        return 0
+    fi
+    if [ ! -d "$cache" ]; then
+        echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
+        return 0
     fi
     local installer="$ROOT/scripts/codex/install-himmel-codex.sh"
     if [ ! -f "$installer" ]; then
@@ -4280,6 +4280,9 @@ upd_print_parts() {
     for step in "${UPD_CHAIN[@]}" "${UPD_MIGRATE[@]}" "${UPD_TAIL[@]}"; do
         echo "    - ${step##*|}"
     done
+    echo "    - gap audit offer (asks first)"
+    echo "    - Codex hook approval check (report only)"
+    echo "    - restart notice for running sessions (report only)"
     echo "    - station proof run (scripts/proof/run.sh)"
 }
 

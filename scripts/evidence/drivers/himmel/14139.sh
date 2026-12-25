@@ -21,6 +21,9 @@ repo="$w/repo"
 mkdir -p "$HOME" "$repo/marketplace" || fail "no scratch folders"
 cp -R "$src/scripts" "$repo/scripts" || fail "no copy of the scripts"
 cp -R "$src/marketplace/.claude-plugin" "$repo/marketplace/" || fail "no copy of the manifest"
+lc="$repo/marketplace/plugins/luna-correlate"
+mkdir -p "$lc/.claude-plugin" || fail "no plugin folder"
+printf '{ "version": "9.9.9" }\n' >"$lc/.claude-plugin/plugin.json"
 { git init -q "$repo" && git -C "$repo" add -A &&
     git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m fixture; } >/dev/null 2>&1 || fail "no fixture repository"
 
@@ -45,7 +48,7 @@ mkdir -p "$codex/cache/himmel/luna-correlate/0.0.2"
 printf '#!/bin/sh\nexit 0\n' >"$w/codex-stub"
 chmod +x "$w/codex-stub"
 out="$(CODEX_BIN="$w/codex-stub" HIMMEL_UPDATE_LIB=1 bash -c '. "$1"; update_codex check' _ "$repo/scripts/himmel-update.sh" 2>&1)"
-grep -q 'outside the default set, not refreshed: luna-correlate installed 0.0.2, checkout ' <<<"$out" || fail "the outside plugin is not named"
+grep -q 'refreshed: luna-correlate installed 0.0.2, checkout 9.9.9' <<<"$out" || fail "the outside plugin is not named"
 echo "   named with both versions"
 
 echo "EVIDENCE-CLAIM holds"

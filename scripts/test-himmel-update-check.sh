@@ -375,6 +375,8 @@ case "$out" in
     *"not refreshed: handover"*) assert_fail "codex default set: listed as outside" ;;
     *) assert_pass "codex default set: not listed as outside" ;;
 esac
+out=$(CODEX_BIN="$TMP/no-such-codex" CODEX_HOME="$CODEX_HOME_C" run_update_codex check 2>&1) || true
+assert_contains "codex program missing: outside plugins are still named" "not refreshed: telegram-himmel installed 0.0.1" "$out"
 
 echo "Test 7: dirty tree — .env HIMMEL_UPDATE_AUTOSTASH=1 flips refuse → autostash"
 make_repo_behind 1

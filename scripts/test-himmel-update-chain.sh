@@ -170,6 +170,7 @@ printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
 run_2b() {
     rc=0
     out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+          CODEX_HOME="$fake_home_2b/.codex" \
           CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
     last_2b=$(printf '%s\n' "$out" | tail -n 1)
@@ -234,7 +235,8 @@ assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$aft
 
 assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
 for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
-    "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner"; do
+    "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
+    "gap audit offer" "Codex hook approval check" "restart notice for running sessions"; do
     assert_contains "check: preview names $part" "    - $part" "$out"
 done
 
@@ -246,12 +248,12 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
+        if (l in fn && l !~ /^(upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_session_restart_required|report_codex_hook_trust)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
 
-echo "Test 5:hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
+echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
 make_mock_clone
 claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
 bare5="$TMP/bare5/NousResearch/hermes-agent.git"
