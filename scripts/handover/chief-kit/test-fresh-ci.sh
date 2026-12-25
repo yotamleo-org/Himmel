@@ -6,7 +6,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/fresh-ci.sh"
 [ -f "$SCRIPT" ] || { echo "  FAIL fresh-ci.sh is missing"; exit 1; }
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/fresh-ci.XXXXXX") || exit 1
+TMP=$(mktemp -d "${TMPDIR:-$HOME}/fresh-ci.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin"
 
