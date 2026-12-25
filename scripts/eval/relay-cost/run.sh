@@ -155,7 +155,7 @@ json.dump({"to": sys.argv[1], "message": "Read " + sys.argv[2] + ": that file is
 rcode=0
 for a in ${arms//,/ }; do
     case "$a" in
-        sonnet) model_arm sonnet claude-sonnet-5-5 || rcode=$? ;;
+        sonnet) model_arm sonnet claude-sonnet-5-6 || rcode=$? ;;
         haiku) model_arm haiku claude-haiku-5-5 || rcode=$? ;;
         script) script_arm || rcode=$? ;;
         path) path_arm || rcode=$? ;;
