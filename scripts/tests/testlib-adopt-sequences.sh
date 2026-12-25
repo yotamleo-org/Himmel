@@ -42,12 +42,6 @@ ALLOWLIST_RE='^(home/\.himmel(/|$)|home/\.claude/himmel(/|$)|home/\.claude/plugi
 write_stub() {
   cat > "$1/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
-# Stateful pure-bash `claude plugin ...` stub. State lives in $STUB_STATE:
-# plugins.json [{id,scope,projectPath?}], marketplaces.json [{name,scope}].
-# `marketplace add` declares extraKnownMarketplaces[name] in the scope's
-# settings.json, `plugin install` writes enabledPlugins[spec]=true there, and
-# `marketplace remove` of a marketplace the scope's settings do not declare
-# fails ("not declared in <scope> settings"), as the real CLI does.
 set -u
 [ "${1:-}" != --version ] || { echo "${STUB_VERSION-2.1.357} (Claude Code)"; exit 0; }
 st="$STUB_STATE"

@@ -1,78 +1,85 @@
 #!/usr/bin/env bash
-# adopt.sh — one-click installer: bring the himmel harness and/or the luna
-# vault scaffold into your own repo (project scope) or user scope, in one
-# command. Consolidates the three à-la-carte paths (setup.sh base,
-# install-plugins.sh, manual use-on-your-project copy, luna template) behind a
-# single profile + scope choice. The à-la-carte paths stay available for
-# partial installs.
-#
-# Usage:
-#   bash adopt.sh --profile <core|luna|all> --scope <project|user> \
-#                 [--target PATH] [--luna-target PATH] [--dry-run]
-#
-# Profiles (logical blocks):
-#   core   Portable hooks (block-edit-on-main, block-read-secrets,
-#          auto-approve-safe-bash) + guardrails lib + worktree commands
-#          (worktree/clean/clean-garden) + the marketplace plugins/skills +
-#          a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
-#   luna   The luna second-brain vault scaffold (templates/luna-second-brain).
-#   all    core + luna.
-#
-# Scope (applies to the `core` profile):
-#   project  Copy the portable scripts into <target>, wire the PreToolUse hooks
-#            into <target>/.claude/settings.json, place git gates, then install
-#            plugins --scope project.
-#   user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
-#            place git gates, then install plugins --scope user (native Git
-#            gates are copied).
-#
-# Flags:
-#   --target PATH       Where core lands (project scope) / vault dir for
-#                       `--profile luna`. Default: current directory.
-#   --luna-target PATH  Vault dir when `--profile all`. Default: ~/Documents/luna.
-#   --dry-run           Print actions instead of doing them.
-#   --fill-env          Interactively fill the himmel clone's .env (creates it
-#                       from .env.example if absent). Enter to skip a var.
-#   --with-user-rules   Install generic working principles (core/all, user scope).
-#   --with-qmd          Set up qmd search (core/all; needs bun). Off by default.
-#   --with-jira         Build the Jira CLI (core/all). Off by default.
-#   --with-guard-plugin Enable himmel-guard in the target's
-#                       .claude/settings.local.json. Off by default; needs
-#                       --scope project and a full core/all install. A "false"
-#                       the user set there is left alone.
-#   --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
-#                       Off by default — the adoption verdict stays open; installs
-#                       the CLI only, never over a foreign one (graphify-bin.sh).
-#   --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
-#                       pre-push) in --target. On by default so a fresh adopt is
-#                       gated from its first commit; mirrors uninstall.sh. A target
-#                       with its own .pre-commit-config.yaml gets the framework
-#                       hooks (config untouched); one without gets himmel's native
-#                       gates, since framework hooks would skip without a config.
-#   --only-hooks        Place the git gate hooks and nothing else:
-#                       no settings wiring, plugins, marketplaces, CLAUDE.md,
-#                       statusline or bundle. What `himmelctl ensure --items
-#                       pre-commit-hooks` runs, so a hooks repair never
-#                       re-adopts the whole user scope. Core profile only;
-#                       not combinable with --skip-hooks.
-#   --commit-install    Project scope on main/master: commit the installed files
-#                       as the one allowed first commit (the git gates refuse
-#                       every later commit on main), so worktrees cut from main
-#                       carry scripts/. Without the flag an interactive run is
-#                       asked; a non-interactive run prints the command instead.
-#   --repair-matchers   Only widen the matcher of each himmel PreToolUse hook in
-#                       the target's settings.json and settings.local.json to
-#                       cover every tool it guards; nothing else is installed
-#                       and adopter entries are left as they are.
-#   --handover-mode <inline|external>
-#                       Gate for wire_handover_dir_luna's env.HANDOVER_DIR write.
-#                       external (default) wires it when a vault is scaffolded;
-#                       inline leaves settings.json untouched, handover state stays
-#                       in the repo-local handovers/ stub. The wizard passes
-#                       answers.handover.mode; a direct run defaults to external.
-#
-# Idempotent: re-running adds nothing already present.
+# adopt.sh: installs the himmel harness and/or the luna vault scaffold into a project or the user scope.
+# Usage: bash adopt.sh --profile <core|luna|all> --scope <project|user> [--target PATH]; --help lists the flags.
 set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+adopt.sh — one-click installer: bring the himmel harness and/or the luna
+vault scaffold into your own repo (project scope) or user scope, in one
+command. Consolidates the three à-la-carte paths (setup.sh base,
+install-plugins.sh, manual use-on-your-project copy, luna template) behind a
+single profile + scope choice. The à-la-carte paths stay available for
+partial installs.
+
+Usage:
+  bash adopt.sh --profile <core|luna|all> --scope <project|user> \
+                [--target PATH] [--luna-target PATH] [--dry-run]
+
+Profiles (logical blocks):
+  core   Portable hooks (block-edit-on-main, block-read-secrets,
+         auto-approve-safe-bash) + guardrails lib + worktree commands
+         (worktree/clean/clean-garden) + the marketplace plugins/skills +
+         a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
+  luna   The luna second-brain vault scaffold (templates/luna-second-brain).
+  all    core + luna.
+
+Scope (applies to the `core` profile):
+  project  Copy the portable scripts into <target>, wire the PreToolUse hooks
+           into <target>/.claude/settings.json, place git gates, then install
+           plugins --scope project.
+  user     Wire ~/.claude/settings.json hooks to reference THIS himmel clone,
+           place git gates, then install plugins --scope user (native Git
+           gates are copied).
+
+Flags:
+  --target PATH       Where core lands (project scope) / vault dir for
+                      `--profile luna`. Default: current directory.
+  --luna-target PATH  Vault dir when `--profile all`. Default: ~/Documents/luna.
+  --dry-run           Print actions instead of doing them.
+  --fill-env          Interactively fill the himmel clone's .env (creates it
+                      from .env.example if absent). Enter to skip a var.
+  --with-user-rules   Install generic working principles (core/all, user scope).
+  --with-qmd          Set up qmd search (core/all; needs bun). Off by default.
+  --with-jira         Build the Jira CLI (core/all). Off by default.
+  --with-guard-plugin Enable himmel-guard in the target's
+                      .claude/settings.local.json. Off by default; needs
+                      --scope project and a full core/all install. A "false"
+                      the user set there is left alone.
+  --with-graphify     Opt in to the graphify CLI (himmel fork) on `core`/`all`.
+                      Off by default — the adoption verdict stays open; installs
+                      the CLI only, never over a foreign one (graphify-bin.sh).
+  --skip-hooks        Do not place the git gate hooks (pre-commit, commit-msg,
+                      pre-push) in --target. On by default so a fresh adopt is
+                      gated from its first commit; mirrors uninstall.sh. A target
+                      with its own .pre-commit-config.yaml gets the framework
+                      hooks (config untouched); one without gets himmel's native
+                      gates, since framework hooks would skip without a config.
+  --only-hooks        Place the git gate hooks and nothing else:
+                      no settings wiring, plugins, marketplaces, CLAUDE.md,
+                      statusline or bundle. What `himmelctl ensure --items
+                      pre-commit-hooks` runs, so a hooks repair never
+                      re-adopts the whole user scope. Core profile only;
+                      not combinable with --skip-hooks.
+  --commit-install    Project scope on main/master: commit the installed files
+                      as the one allowed first commit (the git gates refuse
+                      every later commit on main), so worktrees cut from main
+                      carry scripts/. Without the flag an interactive run is
+                      asked; a non-interactive run prints the command instead.
+  --repair-matchers   Only widen the matcher of each himmel PreToolUse hook in
+                      the target's settings.json and settings.local.json to
+                      cover every tool it guards; nothing else is installed
+                      and adopter entries are left as they are.
+  --handover-mode <inline|external>
+                      Gate for wire_handover_dir_luna's env.HANDOVER_DIR write.
+                      external (default) wires it when a vault is scaffolded;
+                      inline leaves settings.json untouched, handover state stays
+                      in the repo-local handovers/ stub. The wizard passes
+                      answers.handover.mode; a direct run defaults to external.
+
+Idempotent: re-running adds nothing already present.
+USAGE
+}
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -141,7 +148,7 @@ while [[ $# -gt 0 ]]; do
     --commit-install) COMMIT_INSTALL=1; shift ;;
     --repair-matchers) REPAIR_MATCHERS=1; shift ;;
     --handover-mode)  HANDOVER_MODE="$2"; shift 2 ;;
-    -h|--help)        sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+    -h|--help)        usage; exit 0 ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
