@@ -607,6 +607,7 @@ check "gate-mode-enforce-refused-failing-report: a failing report runs observe" 
 
 echo "--- refactoring rows"
 TITLE="refactor: [TEST-1] thing"
+VERIFY=''
 git reset -q --hard; git checkout -q --detach "$C0"; git clean -fdq
 put scripts/x/two.sh "echo one
 echo two"
@@ -731,7 +732,13 @@ pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tpl.mjs "cons
 */
 \`"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/tpl.mjs"]'
 vcheck "V16 text inside a template literal is not a comment" fail "changed code file scripts/x/tpl.mjs has no # mutate: target"
-git config diff.interHunkContext 10
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tpl.mjs "const t = \`a \\\`
+/*
+ new words
+*/
+\`"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/tpl.mjs"]'
+vcheck "V16 an escaped backtick does not turn template text into a comment" fail "changed code file scripts/x/tpl.mjs has no # mutate: target"
+check "V17 the wide hunk setting is on" "$(git config diff.interHunkContext 10; git config --get diff.interHunkContext)" "10"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "# above
 echo one
 echo two

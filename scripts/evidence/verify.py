@@ -241,17 +241,17 @@ def code_line(path, text):
 
 
 def without_block_comments(lines):
-    out, start, ticks = list(lines), None, 0
+    out, start, backtick_seen = list(lines), None, False
     for i, text in enumerate(lines):
         rest = text.strip()
-        if start is None and ticks % 2 == 0 and rest.startswith('/*'):
+        if start is None and not backtick_seen and rest.startswith('/*'):
             start, rest = i, rest[2:]
         if start is not None:
             ended = '*/' in rest
             out[i] = rest.split('*/', 1)[1] if ended else ''
             start = None if ended else start
         if start is None:
-            ticks += out[i].count('`')
+            backtick_seen = backtick_seen or '`' in out[i]
     return out if start is None else out[:start] + lines[start:]
 
 
@@ -848,7 +848,7 @@ class Verifier(object):
             m = re.search(r'EVIDENCE-REFUSED (\S+)', r.stderr.decode('utf-8', 'replace'))
             return None, (m.group(1) if m else 'header-invalid')
         hdr = {}
-        for line in r.stdout.decode('utf-8', 'replace').split('\n'):
+        for line in r.stdout.decode('utf-8', 'replace').rstrip('\n').split('\n'):
             k, _, v = line.partition('\t')
             if k != 'mutate':
                 hdr[k] = v
