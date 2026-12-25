@@ -1,7 +1,7 @@
 // Service mode (`server.ts --service`): a token that survives restarts, no idle exit, and the board read from the
 // JSON file the chief writes beside its doc. Real server processes; the feed is the stub himmelctl.
 import { test, expect, afterEach, beforeAll } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildAguiIfMissing, rebuildAguiIfStale, startServer } from "../server";
@@ -176,6 +176,29 @@ test("first_use_failure_keeps_existing_file_at_dist: a failed build never delete
   expect(r2.threw).toBeNull();
   expect(existsSync(r2.dist)).toBe(true);
   expect(readFileSync(target, "utf8")).toBe("TARGET");
+  const missingTarget = join(d2, "missing-target");
+  const r3 = firstUse({ body: "exit 1", before: (d) => { symlinkSync(missingTarget, d); } });
+  expect(r3.threw).toBeNull();
+  expect(readlinkSync(r3.dist)).toBe(missingTarget);
+});
+
+test("first_use_probe_error_stops_without_running_build: a non-ENOENT error inspecting dist stops instead of treating dist as absent", () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "x".repeat(300));
+  mkdirSync(join(web, "src"), { recursive: true });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const calls = join(dir, "calls");
+  writeFileSync(join(bin, "bun"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\nexit 1\n`, { mode: 0o755 });
+  const logs: string[] = [];
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  let threw: unknown = null;
+  try { buildAguiIfMissing((m) => logs.push(m), dist, web); } catch (e) { threw = e; } finally { process.env.PATH = path; }
+  expect(threw).toBeNull();
+  expect(existsSync(calls)).toBe(false);
+  expect(logs.some((l) => /skipped first-use AG-UI build/i.test(l))).toBe(true);
 });
 
 test("first_use_marker_present_skips_build: dist/.agui-sources and dist/index.html mean built, so bun never runs", () => {
