@@ -268,7 +268,7 @@ if [ -n "$adopt_to" ]; then
     [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
 fi
 
-scan="$(mktemp "${TMPDIR:-/tmp}/append-results.XXXXXX")" || scan=""
+scan="$(mktemp "${TMPDIR:-/tmp}/append-results-XXXXXX")" || scan=""
 if [ -n "$scan" ]; then
     printf '%s\n' "$bullet" > "$scan"
     verdict="$(bash "$(dirname "${BASH_SOURCE[0]}")/bucket-gitleaks.sh" "$scan")"

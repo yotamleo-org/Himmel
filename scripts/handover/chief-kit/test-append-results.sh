@@ -173,7 +173,11 @@ if command -v gitleaks >/dev/null 2>&1; then
     check "10: a grammar token and a sha append rc 0" "$rc" 0
     cp "$d10" "$tmp/d10.before"
     key="AKIA""Z4X7Q2M3KDLPW3NB"
-    rc=0; err="$(bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
+    mkdir -p "$tmp/gzname"
+    # shellcheck disable=SC2016  # $1 and $@ expand in the stub, not here
+    printf '#!/bin/sh\ncase "$1" in */append-results?XXXXXX) f="${1%%XXXXXX}gzgKkc"; : > "$f"; echo "$f" ;; *) exec "%s" "$@" ;; esac\n' "$(command -v mktemp)" > "$tmp/gzname/mktemp"
+    chmod +x "$tmp/gzname/mktemp"
+    rc=0; err="$(TMPDIR="$tmp/gzname" PATH="$tmp/gzname:$PATH" bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
     case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
