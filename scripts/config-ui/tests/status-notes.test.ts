@@ -57,7 +57,7 @@ test("13230: a seen item leaves the bell, and comes back after a new title, step
   panel.press("Mark as seen");
   expect([changes, lines(panel)]).toEqual([1, ["Check o2Due 20 Jan · PROJ-7Mark as seen"]]);
   expect(ids(newAsks([one, two], storage, NOW))).toEqual(["o2"]);
-  for (const changed of [{ text: "Another title" }, { todo: "Another step" }, { due: "2026-01-21" }]) expect(ids(newAsks([{ ...one, ...changed }], storage, NOW))).toEqual(["o1"]);
+  for (const changed of [{ text: "Another title" }, { todo: "Another step" }, { mark: "0123456789abcdef" }, { due: "2026-01-21" }]) expect(ids(newAsks([{ ...one, ...changed }], storage, NOW))).toEqual(["o1"]);
   expect(newAsks([{ ...one, why: "It relaxes a guard.", also: ["x"] }], storage, NOW)).toEqual([]);
   expect([...storage.map.keys()]).toEqual([SEEN]);
 });

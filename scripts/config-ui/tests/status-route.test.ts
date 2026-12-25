@@ -236,6 +236,19 @@ test("13638: an address in the step stays as it is", async () => {
   for (const answer of [await needs(), await model()]) expect(answer.asks[0].todo).toBe("Open /api/status and read it");
 });
 
+test("13271: a step that changes only its path is marked as another step", async () => {
+  const marks: unknown[] = [];
+  for (const file of ["~/x/old.sh", "~/x/new.sh"]) {
+    const [card] = (await withLedger({}, stepRow("o1", { next_action: `Run ${file} now` })).needs()).asks;
+    expect(card.todo).toBe("Run (file) now");
+    marks.push((card as { mark?: string }).mark);
+  }
+  expect(marks[0]).toMatch(/^[0-9a-f]{16}$/);
+  expect(marks[1]).not.toBe(marks[0]);
+  const [plain] = (await withLedger({}, stepRow("o1")).needs()).asks;
+  expect("mark" in plain).toBe(false);
+});
+
 test("13230: a new failing pull request changes neither number", async () => {
   const { needs, dir, clock } = withLedger(), before = await needs();
   expect(before.notes.map((n) => n.id)).not.toContain("failing-checks");
