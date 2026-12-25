@@ -25,7 +25,10 @@ if (require('os').userInfo().homedir !== process.env.FAKE_ACCOUNT_HOME) process.
 const lc = require(process.env.LC);
 $2" 2>&1
 }
-seed() { printf '{"version":1,"seed":true}\n' > "$file"; }
+seeded='{"version":1,"seed":true,"luna":{"vaultPath":"/before"}}'
+seed() { printf '%s\n' "$seeded" > "$file"; }
+untouched() { [ "$(cat "$file")" = "$seeded" ]; }
+export HIMMEL_CONFIG_AUDIT_DIR="$tmp/audit"
 
 # shellcheck disable=SC2016
 write='require("fs").writeFileSync(lc.configPath(), "overwritten\n");'
@@ -36,14 +39,22 @@ if [ "$rc" -ne 0 ] && [ "$rc" -ne 97 ] && printf '%s' "$out" | grep -qF 'not han
 else
     bad "own HOME was handed the settings path (rc=$rc)"
 fi
-if grep -qF '"seed":true' "$file"; then ok "and the account's file is unchanged"; else bad "the account's file was overwritten"; fi
+if untouched; then ok "and the account's file is unchanged"; else bad "the account's file was overwritten"; fi
 
 seed
-out="$(run "$own" 'lc.update((d) => { d.luna.vaultPath = "/x"; });')"; rc=$?
-if [ "$rc" -ne 0 ] && [ "$rc" -ne 97 ] && grep -qF '"seed":true' "$file"; then
+change='try { lc.update((d) => { d.luna.vaultPath = "/after"; }); } catch (e) { process.stdout.write(String(e.code)); process.exit(1); }'
+out="$(run "$own" "$change")"; rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = "EHOMEMOVED" ] && untouched; then
     ok "update() under its own HOME is refused"
 else
-    bad "update() under its own HOME wrote (rc=$rc)"
+    bad "update() under its own HOME was not refused as a moved home (rc=$rc)"
+fi
+
+out="$(run "$account" "$change")"; rc=$?
+if [ "$rc" -eq 0 ] && grep -qF '"/after"' "$file"; then
+    ok "control: the same update() writes under the account's own HOME"
+else
+    bad "control: update() under the account's own HOME did not write (rc=$rc)"
 fi
 
 seed
