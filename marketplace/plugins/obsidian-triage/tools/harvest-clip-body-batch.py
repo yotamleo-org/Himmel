@@ -55,7 +55,9 @@ Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import itertools
+import json
 import os
 import re
 import socket
@@ -69,7 +71,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
-from render_data import strip_render_data  # noqa: E402
+from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -2290,6 +2292,124 @@ def run_reflag_silent_partials(vault: Path, dry_run: bool, limit: int = 0) -> in
     return 4 if failed else 0
 
 
+def _clip_backup_root() -> Path:
+    state = os.environ.get("LUNA_STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.join(Path.home(), ".local", "state"), "luna")
+    return Path(state) / "clip-backups"
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
+    """--strip-render-data: cut rendering data out of the fetched text of the
+    stored clips under `folder`. A note is changed only when both ends of its
+    fetched text are certain, and its original is saved first."""
+    found = changed = failed = skipped = 0
+    run_dir, notes = None, []
+    for clip in sorted(p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink()):
+        rel = clip.relative_to(folder).as_posix()
+        try:
+            data = clip.read_bytes()
+            text = data.decode("utf-8")
+        except (OSError, UnicodeError) as e:
+            print(f"FAIL {rel} -- failed (read): {e}", file=sys.stderr)
+            failed += 1
+            continue
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
+        span = fetched_span(body) if fm_present else None
+        if span is None:
+            continue
+        fetched = body[span[0]:span[1]]
+        kept = strip_render_data(fetched)
+        if kept == fetched:
+            continue
+        why = span[2]
+        if not why and "\r" in text:
+            why = "CRLF line ends"
+        if not why and not kept.strip():
+            why = "nothing but rendering data, fetch it again"
+        if not why and strip_render_data(kept) != kept:
+            why = "a second run would cut more"
+        if why:
+            print(f"SKIP {rel} -- left untouched ({why})")
+            skipped += 1
+            continue
+        if limit > 0 and found >= limit:
+            break
+        found += 1
+        note = f"{len(fetched) - len(kept)} of {len(fetched)} fetched characters are page rendering data"
+        if not apply:
+            print(f"DATA {rel} -- {note} [dry-run]")
+            continue
+        at = len(text) - len(body) + span[0]
+        new_text = text[:at] + kept + text[at + len(fetched):]
+        try:
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
+                if run_dir is None:
+                    root = _clip_backup_root()
+                    root.mkdir(parents=True, exist_ok=True)
+                    run_dir = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+                backup = run_dir / "files" / rel
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write(backup, text)
+                notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8"))})
+                _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
+                if clip.read_bytes() != data:
+                    raise ClipChanged("the clip changed since it was read")
+                _atomic_write(clip, new_text)
+        except (ClipChanged, TimeoutError) as e:
+            print(f"SKIP {rel} -- {e}; left untouched")
+            skipped += 1
+            continue
+        except OSError as e:
+            print(f"FAIL {rel} -- failed (write): {e}", file=sys.stderr)
+            failed += 1
+            continue
+        changed += 1
+        print(f"DATA {rel} -- {note}; cut")
+    print(f"\nharvest-clip-body-batch --strip-render-data: {found} found, {changed} changed, "
+          f"{failed} failed, {skipped} skipped. (dry_run={not apply})")
+    if not apply:
+        print("  (DRY-RUN: no files modified; --apply cuts the blocks)")
+    elif run_dir is not None:
+        print(f"  originals saved; to put them back: --restore {run_dir}")
+    return 4 if failed else 0
+
+
+def run_restore_render_data(run_dir: Path) -> int:
+    """--restore: put back the originals one --strip-render-data run saved. A
+    note that was changed since that run is named and left alone."""
+    try:
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"harvest-clip-body-batch --restore: no readable manifest in {run_dir}: {e}", file=sys.stderr)
+        return 2
+    restored = left = 0
+    for note in manifest["notes"]:
+        clip = Path(manifest["folder"]) / note["path"]
+        try:
+            original = (run_dir / "files" / note["path"]).read_bytes()
+            current = clip.read_bytes()
+            if current == original:
+                continue
+            if _sha(current) != note["after"] or _sha(original) != note["before"]:
+                print(f"SKIP {note['path']} -- changed since that run; left untouched")
+                left += 1
+                continue
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
+                _atomic_write(clip, original.decode("utf-8"))
+        except (ClipChanged, TimeoutError, OSError) as e:
+            print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
+            left += 1
+            continue
+        restored += 1
+        print(f"BACK {note['path']}")
+    print(f"\nharvest-clip-body-batch --restore: {restored} restored, {left} left.")
+    return 4 if left else 0
+
+
 def evidence_retry_host(canonical: str) -> bool:
     return firecrawl_eligible(canonical) or bool(YT_WATCH_RE.match(canonical))
 
@@ -2337,6 +2457,14 @@ def main():
                          "template-only body, an unavailable transcript, an "
                          "uncaptured thread or a fetched bot-check notice as partial. "
                          "Frontmatter only; --limit N caps the clips changed.")
+    ap.add_argument("--strip-render-data", action="store_true",
+                    help="Repair: cut page rendering data from the fetched text of "
+                         "stored clips. Lists only, unless --apply; --limit N caps "
+                         "the notes changed.")
+    ap.add_argument("--apply", action="store_true",
+                    help="With --strip-render-data: write, saving each original first.")
+    ap.add_argument("--restore", type=Path, default=None, metavar="DIR",
+                    help="Put back the originals saved by one --strip-render-data run.")
     ap.add_argument("--fetch-budget", type=int, default=None,
                     help="Max clips fetched per default run (one unit per clip, whatever "
                          "the number of rungs tried). "
@@ -2352,6 +2480,10 @@ def main():
     args = ap.parse_args()
     if args.scan_only is not None:
         sys.exit(run_scan_only(args.scan_only))
+    if args.apply and (args.dry_run or not args.strip_render_data):
+        ap.error("--apply goes with --strip-render-data and without --dry-run")
+    if args.restore is not None:
+        sys.exit(run_restore_render_data(args.restore))
     if args.vault is None:
         ap.error("vault path is required (unless --scan-only)")
     import datetime
@@ -2361,6 +2493,8 @@ def main():
     if not clippings.is_dir():
         print(f"harvest-clip-body-batch: no Clippings/ at {clippings}", file=sys.stderr)
         sys.exit(2)
+    if args.strip_render_data:
+        sys.exit(run_strip_render_data(clippings, args.apply, args.limit))
     if not args.dry_run:
         _sweep_stale_tmp(clippings)
 

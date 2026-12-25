@@ -22,8 +22,12 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   for injection. From a freshly fetched page, paragraphs that are wholly script or
   style elements or serialized page state are cut, and so is a docs site's data dump
   on the last line (`lib/render_data.py`); a page left
-  with at most 80 words, and more cut than left, is a retryable partial. Clips already
-  stored are not changed.
+  with at most 80 words, and more cut than left, is a retryable partial. A harvest run
+  changes no stored clip. `--strip-render-data` lists the stored clips whose fetched
+  text holds such data and writes nothing; `--apply` cuts it, saving each original
+  under `$LUNA_STATE_DIR/clip-backups/` (else `~/.local/state/luna/`) first, and
+  `--restore <dir>` puts one run's originals back unless a note changed since. A note
+  whose fetched text has no certain end is named and left alone.
   Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
   `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**

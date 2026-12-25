@@ -62,6 +62,33 @@ def _is_site_dump(line):
     return {"docsConfig", "deployment"} <= set(values[0])
 
 
+_HARVESTED = re.compile(r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips [^\n]* via [^\n]* \(.*\) -->[ \t]*\n")
+_SOURCE = re.compile(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$")
+_COMMENTED_MARK = re.compile(r"<!--(?:(?!-->)[\s\S])*?(?:`{3}|~{3}|</?pre\b)", re.IGNORECASE)
+
+
+def fetched_span(body):
+    """Where the fetched text of a stored note starts and ends, as
+    `(start, end, "")`. `(start, len(body), why)` when an end is not certain,
+    None when the note has no harvested section."""
+    heads = list(_HARVESTED.finditer(body))
+    if not heads:
+        return None
+    start = heads[0].end()
+    rest = body[start:]
+    ends = [m.start() for m in _SOURCE.finditer(rest) if len(_CODE_MARK.findall(rest[:m.start()])) % 2 == 0]
+    why = ""
+    if len(heads) > 1:
+        why = "more than one harvested heading"
+    elif len(_CODE_MARK.findall(body[:heads[0].start()])) % 2:
+        why = "a code block is open above the harvested heading"
+    elif len(ends) != 1:
+        why = "no single ## Source heading ends the fetched text"
+    elif _COMMENTED_MARK.search(rest[:ends[0]]):
+        why = "a code mark inside a comment"
+    return start, len(body) if why else start + ends[0], why
+
+
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
