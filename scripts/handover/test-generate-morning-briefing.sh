@@ -22,7 +22,7 @@ export MORNING_WAITING_DIR=""
 export SHIFTS_FILE=""
 export MORNING_SHIFT_CMD=""
 export CLIP_FUNNEL_VAULT=""
-unset OBSIDIAN_VAULT_PATH HIMMEL_UI_READ_MODEL 2>/dev/null || true
+unset OBSIDIAN_VAULT_PATH 2>/dev/null || true
 
 PASS=0
 FAIL=0

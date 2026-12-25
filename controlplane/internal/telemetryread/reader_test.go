@@ -34,7 +34,7 @@ func fixture(t *testing.T, live bool) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	schema, err := os.ReadFile("../../../scripts/telemetry/schema/002-v2-jsonl.sql")
+	schema, err := os.ReadFile("../../../scripts/storage/schema/telemetry/002-v2-jsonl.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

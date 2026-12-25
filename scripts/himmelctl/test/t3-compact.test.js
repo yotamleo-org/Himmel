@@ -198,7 +198,6 @@ test('a clean run backs up, dry-runs, fixes, checks and restarts only the units 
   const start = at(/systemctl --user start /);
   assert.ok(stop >= 0 && stop < dry && dry < fix && fix < start, calls.join('\n'));
   assert.match(calls[start], /himmel-ui\.service/);
-  assert.match(calls[start], /himmel-telemetry-ingest\.timer/);
   assert.doesNotMatch(calls[start], /himmel-mcp-measurements/);
   assert.match(f.text(), /Quit every T3 Code window/);
   assert.match(f.text(), /Would compact the database\./);

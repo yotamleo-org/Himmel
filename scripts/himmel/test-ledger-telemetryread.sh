@@ -39,7 +39,7 @@ reader = Path("internal/telemetryread/reader.go").read_text()
 query = re.search(r"const dailySQL = `([^`]+)`", reader)[1]
 literal = re.search(r'const readOptions = ((?:"[^"]*"\s*\+?\s*)+)', reader)[1]
 options = "".join(re.findall(r'"([^"]*)"', literal))
-schema = Path("../scripts/telemetry/schema/002-v2-jsonl.sql").read_text()
+schema = Path("../scripts/storage/schema/telemetry/002-v2-jsonl.sql").read_text()
 
 with tempfile.TemporaryDirectory() as root:
     path = Path(root) / "fixture.db"

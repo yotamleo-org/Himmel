@@ -17,7 +17,7 @@ const root = fs.realpathSync(fs.mkdtempSync(join(parent, 'archive-test-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 for (const name of ['home', 'tmp', 't3']) fs.mkdirSync(join(root, name));
 Object.assign(process.env, { HOME: join(root, 'home'), HIMMEL_TMP_ROOT: root, TMPDIR: join(root, 'tmp'),
-  SQLITE_TMPDIR: join(root, 'tmp'), HIMMEL_TELEMETRY_DB_DIR: join(root, 'store'), T3CODE_HOME: join(root, 't3'),
+  SQLITE_TMPDIR: join(root, 'tmp'), T3CODE_HOME: join(root, 't3'),
   HIMMEL_USAGE_STORE: join(root, 'usage'), HIMMEL_EVAL_RUNS_LEDGER: join(root, 'eval.jsonl'),
   CR_LEDGER: join(root, 'cr.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(root, 'hooks.jsonl'),
   HIMMEL_LEDGER_REGISTRY: join(root, 'registry.json') });
@@ -481,8 +481,6 @@ test('streaming and decode verify exit after valid bytes, even with unusable TMP
   const out = command(f, '--read');
   assert.notEqual(out.status, 0);
   assert.equal(out.stdout, jsonl(rows));
-  const { ingestJsonl } = await import('../../telemetry/ingest-jsonl.mjs');
-  assert.throws(() => ingestJsonl(process.env, { registry: f.registry, ledgers: [f.id] }), /zstd/);
   assert.ok(!readdirSync(f.dir).some(n => n.includes('.tmp')));
 });
 

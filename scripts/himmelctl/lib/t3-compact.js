@@ -10,7 +10,7 @@ const { pathToFileURL } = require('url');
 const { shellQuote } = require('./helpers.js');
 const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 
-const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service', 'himmel-telemetry-ingest.timer', 'himmel-telemetry-ingest.service'];
+const UNITS = ['himmel-ui.service', 'himmel-mcp-measurements.service'];
 const SIDECARS = ['-wal', '-shm'];
 const U4 = 'needs t3 thread list --include-subagents --all-projects and t3 thread delete';
 const REPO = path.resolve(__dirname, '..', '..', '..');
