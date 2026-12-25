@@ -19,7 +19,8 @@ trap 'rm -rf "$TMP"' EXIT
 . "$tree/scripts/lib/fixtures/security-stub.sh" || fail "no stand-in"
 export PATH="$SBIN:$PATH" HIMMEL_CONFIG_DIR="$TMP/conf" HOME="$TMP/home"
 mkdir -p "$HOME/Library/Keychains" "$TMP/work" || fail "fixture"
-: > "$HOME/Library/Keychains/login.keychain-db"
+cd "$HOME/Library/Keychains" || fail "no store folder"
+: > login.keychain-db
 cd "$TMP/work" || fail "no work folder"
 
 seed() { sreset; printf 'himmel\tEV_13871\tfake-old\n' > "$SSTUB_STORE"; }
