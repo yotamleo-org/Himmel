@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the Cost page shows a Fable card that lists each login's current week with its Fable used, weekly used and the hours to its reset (3h and 52h for the two fixture logins).
 # not-shown: the bun-side buildLoginWeeks that reads the verdict ledger (cost.test.ts proves it in CI) and the server route that serves the model
-# mutate: scripts/config-ui/public/cost.js:89
+# mutate: scripts/config-ui/public/cost.js::used(l.fable_used)}</td><td class="n">${used(l.weekly_used)}
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
