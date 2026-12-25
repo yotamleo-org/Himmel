@@ -46,8 +46,9 @@ description: Rule version intake, reversion, discharge; status, burn-down, READY
 > alone, any other REVERSION keeps the key and closes with the reason. A ticket
 > moved elsewhere keeps its REVERSION open: each run prints `HELD` with where the
 > ticket is. The way out is `jira release withdraw` and a new request from where the
-> ticket is now; `--chief-reason` works only on that new request, while the ticket is
-> in both versions. It does not work while an operator ruling stands on either
+> ticket is now; `--chief-reason` works only on that new request. It places the
+> ticket when Jira shows no version besides the two the request names, also when it
+> shows neither of them. It does not work while an operator ruling stands on either
 > version; then only a newer operator record moves the ticket. Only the operator
 > moves a key out. A DISCHARGE is
 > accepted for a resolved ticket. A ruling made on the operator's authority
