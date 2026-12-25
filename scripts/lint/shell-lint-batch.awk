@@ -214,6 +214,60 @@ function scan_param_exp(s, start, n,   i, c, depth, q) {
     return n
 }
 
+function extract_param_subs(s, start, endp,   i, c, q, sub_end, inner, res, cleaned) {
+    q = ""
+    res = ""
+    for (i = start + 2; i < endp; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "$'") {
+            if (c == "\\") { i++; continue }
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                sub_end = scan_cmdsub(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == ")") ? substr(s, i + 2, sub_end - i - 2) : substr(s, i + 2, sub_end - i - 1)
+                cleaned = "$(" strip_prim_messages(inner) (substr(s, sub_end, 1) == ")" ? ")" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "`") {
+                sub_end = scan_backtick(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
+                cleaned = "`" strip_prim_messages(inner) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "\"") q = ""
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                sub_end = scan_cmdsub(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == ")") ? substr(s, i + 2, sub_end - i - 2) : substr(s, i + 2, sub_end - i - 1)
+                cleaned = "$(" strip_prim_messages(inner) (substr(s, sub_end, 1) == ")" ? ")" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "`") {
+                sub_end = scan_backtick(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
+                cleaned = "`" strip_prim_messages(inner) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+        }
+    }
+    return res
+}
+
 function scan_backtick(s, start, n,   i, c) {
     for (i = start + 1; i <= n; i++) {
         c = substr(s, i, 1)
@@ -326,6 +380,7 @@ function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, ke
             if (c == "$" && substr(s, j + 1, 1) == "{") {
                 endp = scan_param_exp(s, j, n)
                 tok = tok substr(s, j, endp - j + 1)
+                keep = keep extract_param_subs(s, j, endp)
                 j = endp + 1
                 continue
             }

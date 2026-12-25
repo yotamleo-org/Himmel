@@ -39,6 +39,7 @@ fix="$work/probe-quoting.sh"
     printf 'echo "\044(case "\044mode" in shared) flock -s 9 ;; esac)"\n'
     printf '%s\n' 'echo "$(printf '\''%s'\'' "text # prim-ok: example")"; flock -x 9'
     printf '%s\n' 'echo ${prefix} '\''realpath unavailable'\'''
+    printf '%s\n' 'echo ${x:-$(realpath "$1")}'
 } > "$fix"
 
 out="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$fix" 2>&1)"
@@ -52,7 +53,9 @@ bad=""
 for ln in 5 8 10 21 22 23; do
     grep -qF "[prim-lock] line $ln:" <<< "$out" || bad="$bad missed-lock-$ln"
 done
-grep -qF "[prim-canon] line 11:" <<< "$out" || bad="$bad missed-canon-11"
+for ln in 11 25; do
+    grep -qF "[prim-canon] line $ln:" <<< "$out" || bad="$bad missed-canon-$ln"
+done
 for ln in 3 4 6 7 11 12 16 17 18 19 20; do
     not_found "[prim-lock] line $ln:" "$out" || bad="$bad false-lock-$ln"
 done
