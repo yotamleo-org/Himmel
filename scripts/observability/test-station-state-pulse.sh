@@ -470,5 +470,18 @@ behind "BEHIND:plugins"; behind "BEHIND:plugins"
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 behind "BEHIND:plugins"; contains "35 tries with no chief doc do not hold back the first heal" "$calls" "sync --heal"
 rm -f "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"; why="$(cut -d' ' -f3- "$PULSE_STATE_DIR/state-pulse-retry")"
+held="$(($(date +%s) - 100)) 2 $why"
+echo "$held" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins" bbb
+check "36 a moved origin/main does not push the end of a hold later" "$(cat "$PULSE_STATE_DIR/state-pulse-retry")" "$held"
+cp "$PULSE_STATE_DIR/cp/chief-target.json" "$W/ct.bak"; : > "$W/bucket/chief-b.md"
+sed 's/chief-a/chief-b/g' "$W/ct.bak" > "$PULSE_STATE_DIR/cp/chief-target.json"
+behind "BEHIND:plugins"; contains "36 a new chief is not held by the old chief's tries" "$calls" "sync --heal"
+cp "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
+echo "0 08 $why" > "$PULSE_STATE_DIR/state-pulse-retry"
+behind "BEHIND:plugins"
+check "36 a count written with a leading zero is read as decimal" "$(cut -d' ' -f2 "$PULSE_STATE_DIR/state-pulse-retry")" 9
+rm -f "$PULSE_STATE_DIR/state-pulse-retry"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

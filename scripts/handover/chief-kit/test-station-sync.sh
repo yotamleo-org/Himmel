@@ -959,7 +959,7 @@ REAL_REG="$HERE/../../lib/state-health-registry.tsv"
 check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
 
 run "$W/ver-heal-behind" docs/x.md
-contains "59 a behind hermes is not counted" "$out" "STATION=BEHIND:plugins,jira_cli,codex"
+check "59 a behind hermes is not counted" "$(printf '%s\n' "$out" | grep '^STATION=')" "STATION=BEHIND:plugins,jira_cli,codex"
 
 : > "$SS_UCALLS"; SS_USAGE=skip run "$W/ver-current" docs/x.md
 check "60 a caller that builds usage itself gets no second build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
@@ -968,5 +968,8 @@ contains "60 and the sync says so" "$out" "SKIP usage_compute caller-runs-it"
 git init -q "$W/lp"; : > "$W/lp/.git/cr-critic-scores.jsonl"
 : > "$SS_UCALLS"; SS_PRIMARY="$W/lp" run "$W/ver-current" docs/x.md
 contains "61 the build names the primary checkout's review ledger" "$(cat "$SS_UCALLS")" "--ledger $W/lp/.git/cr-critic-scores.jsonl"
+git init -q "$W/other"; : > "$W/other/.git/cr-critic-scores.jsonl"
+: > "$SS_UCALLS"; GIT_DIR="$W/other/.git" SS_PRIMARY="$W/lp" run "$W/ver-current" docs/x.md
+contains "61 an exported GIT_DIR does not move it to another checkout's ledger" "$(cat "$SS_UCALLS")" "--ledger $W/lp/.git/cr-critic-scores.jsonl"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
