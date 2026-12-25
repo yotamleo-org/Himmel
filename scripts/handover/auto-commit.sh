@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # handover/auto-commit — auto-branch + commit + push handover mutations.
-#
-# v2 replaces the v1 direct-main path
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

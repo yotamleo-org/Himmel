@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/handover/auto-commit.sh.
-#
-# Covers:
-#   1. Branch creation from ticket-tagged message
-#   2. Idempotent reuse on second mutation with the same ticket
-#   3. Untagged message falls back to handover/session-YYYY-MM-DD
-#   4. HANDOVER_DIRECT_MAIN=1 keeps v1 commit-on-current-branch behavior
-#   5. --no-push skips the push step
-#   6. --dry-run touches nothing
-#   7. Push lands the branch on the bare origin
-#
-# Self-contained — uses tmp git repos + bare-origin. No network.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
