@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, and its registry schema refuses a guard of an unknown tier.
+# evidence: the Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, and its validator refuses a guard of an unknown tier or an unknown mode.
 # verify: feature
-# mutate: core/internal/dispatch/schema/registry.json::"tier":{"enum":["hard","workflow"]},
-# billed-exempt: local Go tests with the standard library only
-# not-shown: the dispatcher, telemetry and other platforms, which run in Core CI. Requires Go from core/go.mod, Node and Git. (https://github.com/yotamleo-org/Himmel)
+# mutate: core/internal/dispatch/schema/registry.json::"items":{"enum":["off","warn","enforce"]},
+# billed-exempt: local Go tests, no network
+# not-shown: the dispatcher, telemetry and other platforms, which run in Core CI. Requires Go from core/go.mod with its modules already cached, Node and Git. (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -17,27 +17,25 @@ sandbox=$(mktemp -d "${TMPDIR:-.}/core-ev.XXXXXX") || fail "no sandbox"  # prim-
 trap 'rm -rf "$sandbox"' EXIT
 
 cp -R core scripts "$sandbox/" || fail "cannot copy core and scripts"
+(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go mod download) >/dev/null 2>&1 ||
+    { echo "setup: the Go toolchain or modules of core/go.mod are not available offline" >&2; exit 2; }
 git -C "$sandbox" init -q || fail "git init"
 git -C "$sandbox" add core scripts || fail "git add"
 
-out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
-    -run '^(TestCleanMemberPasses|TestTamperedGuardDenies|TestTamperedSourcedLibDenies|TestClosureParityWithNode)$' \
-    ./internal/integrity 2>&1)
-rc=$?
-[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "go test ended with $rc"; }
-for name in TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode; do
-    case "$out" in *"--- PASS: $name "*) echo "passed: $name" ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
-done
-case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+gotests() {
+    local pkg=$1 out rc name
+    shift
+    out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
+        -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
+    rc=$?
+    [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "go test $pkg ended with $rc"; }
+    for name in "$@"; do
+        case "$out" in *"--- PASS: $name "*) echo "passed: $name" ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
+    done
+    case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+}
 
-(cd "$sandbox/core/internal/dispatch" && node -e '
-const item = require("./schema/registry.json").properties.guards.items;
-const valid = (g) => item.required.every((k) => k in g) &&
-  Object.entries(item.properties).every(([k, p]) => !(k in g) || !p.enum || p.enum.includes(g[k]));
-const guard = { id: "a", tier: "hard", defaultMode: "enforce", allowedModes: ["enforce"] };
-if (JSON.stringify([...(item.properties.tier?.enum ?? [])].sort()) !== JSON.stringify(["hard", "workflow"])) throw new Error("the guard tiers are not hard and workflow");
-if (!valid(guard)) throw new Error("a complete guard is refused");
-if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
-') || fail "the registry schema does not hold the guard tiers"
+gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode
+gotests ./internal/dispatch TestValidateRefusesUnknownTierAndMode
 
 echo "EVIDENCE-CLAIM holds"
