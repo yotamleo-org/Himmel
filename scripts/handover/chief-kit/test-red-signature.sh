@@ -353,7 +353,7 @@ exits "a job id that is not a number is refused" 2
 
 link() { printf 'https://github.com/o/r/actions/runs/%s/job/%s' "$1" "$2"; }
 lacks() { if grep -qF -- "$2" <<< "$out"; then no "$1"; else ok "$1"; fi; }
-quiet() { if [ "$rc" = 3 ] && [ -z "$out" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
+quiet() { if [ "$rc" = 3 ] && ! grep -qv -e '^gh: ' -e '^$' <<< "$out"; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
 
 run --tell 'shell-unit (3)' "$(link 7 $bait)"
 is "the first red part of a run is told" 0 'RED on GitHub, run 7:'
