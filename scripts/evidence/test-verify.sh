@@ -133,7 +133,7 @@ prepublish_evidence() {
         git diff --name-only --no-renames "$BASE" "$HEAD" > "$tmp/changed"
         git diff --name-status -M -z "$BASE" "$HEAD" > "$tmp/names"
         printf '%s\n' "$TITLE" > "$tmp/title"
-        mutate=""
+        mutate="" tests_github=0 way=""
         fail() { printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; }
         skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
         die() { echo "die: $*"; exit 2; }

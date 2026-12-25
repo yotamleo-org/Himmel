@@ -3826,7 +3826,7 @@ s17_github_fits() {
     local d="$1" mb
     [ "$TRUST_PATH" = no ] || return 1
     # shellcheck source=../../lib/tests-github.sh
-    . "$(cd "$SELF_DIR/../../lib" && pwd)/tests-github.sh" 2> "$d/gh.err" || return 1
+    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
     mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
     mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" > "$d/gh.why" 2> "$d/gh.err"
 }

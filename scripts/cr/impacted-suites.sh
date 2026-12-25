@@ -3506,12 +3506,12 @@ if [ -s "$ci_cand" ]; then
     ci_args=()
     while IFS= read -r s; do ci_args+=("$s"); done < "$ci_cand"
     cov_rc=0
-    cov_tool="$top/scripts/handover/suite-coverage.sh"
     if [ "$tests_github" -eq 1 ]; then
-        cov_tool="$gh_main/scripts/handover/suite-coverage.sh"
-        ci_args=(--root "$top" "${ci_args[@]}")
+        dir="$gh_main"
+        bash "$dir/scripts/handover/suite-coverage.sh" --root "$top" "${ci_args[@]}" > "$work/cov" 2> "$work/cov.err" || cov_rc=$?
+    else
+        bash "$top/scripts/handover/suite-coverage.sh" "${ci_args[@]}" > "$work/cov" 2> "$work/cov.err" || cov_rc=$?
     fi
-    bash "$cov_tool" "${ci_args[@]}" > "$work/cov" 2> "$work/cov.err" || cov_rc=$?
     case "$cov_rc" in 0|3) ;; *) io_fail "suite-coverage.sh (rc ${cov_rc}: $(head -n 1 "$work/cov.err"))" ;; esac
     while IFS= read -r s; do
         line=$(awk -v p="$s: " 'index($0, p) == 1 { print substr($0, length(p) + 1); exit }' "$work/cov") || io_fail "reading suite-coverage.sh's answer"
