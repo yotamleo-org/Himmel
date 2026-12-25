@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # test-himmel-update-check.sh — hermetic cases for the --check (read-only) and
 # --plugins-check / --only paths of scripts/himmel-update.sh,
-# split out of test-himmel-update.sh by so this file can run in CI
-# (scripts/ci/run-shell-tests.sh SKIP_LIST'd the monolith wholesale, and a real
-# bug — — shipped straight through that gap).
-#
-# himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
-# so we test it by COPYING it into a throwaway mock clone and running it from
-# inside that clone. This exercises the real --check logic (git fetch + behind
-# count + the operator-facing wording) with no network and without touching the
-# himmel checkout itself.
-#
-# Covers:
-#   1. --check, behind=N → reports "behind:   N" + points at /himmel-update.
-#   2. --check, behind=0 → reports "up to date".
-#
-# Bash 3.2 compatible.
 
 set -euo pipefail
 

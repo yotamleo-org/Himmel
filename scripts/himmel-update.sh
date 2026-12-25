@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
-# Update an existing himmel checkout.
-#
-# WHY this exists: himmel's marketplace is registered from a LOCAL `directory`
-# source (see docs/setup/settings-template.json), so Claude Code's marketplace
-# `autoUpdate` only RE-SYNCS plugins from the on-disk dir — it never fetches
-# from GitHub. And the core hooks + slash commands aren't plugins at all;
-# they run from $CLAUDE_PROJECT_DIR. So `git pull` of THIS checkout is the only
-# thing that delivers a himmel update.
-#
-# this is also the SHARED ENGINE behind `himmelctl update`
-# (scripts/himmelctl/bin.js's cmdUpdate is a thin wrapper that shells out
-# here) — the full dependency chain lives in ONE place so the two front ends
-# never drift. The chain (see the STATUS_*/update_*/print_status_table
-# functions below) covers six managed items in order — checkout pull,
-# marketplace re-sync, jira CLI dist rebuild, qmd fork, hermes, luna template
-# — each with its own per-item status, aborting on the first genuine failure.
-#
+# Update an existing himmel checkout; the shared engine behind `himmelctl update`.
 # Full model: docs/setup/updating.md.
 set -euo pipefail
 
@@ -4428,12 +4412,6 @@ report_codex_hook_trust() {
     echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
-# ─── bus state directories ────────────────────────────────────
-# himmel-bus's store.busRoot() creates $XDG_STATE_HOME/himmel and himmel/bus on
-# first use; this is the belt-and-braces so a station has the
-# private directories before any bus use. Idempotent: only a directory this
-# call creates is made 0700 — an existing one is left exactly as it is.
-# Best-effort, never fails the update.
 ensure_bus_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac

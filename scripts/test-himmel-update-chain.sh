@@ -2,33 +2,6 @@
 # test-himmel-update-chain.sh — hermetic tests for the six-item update chain
 # dirty-tree pre-check, per-item status table, and abort-on-
 # first-failure semantics in scripts/himmel-update.sh.
-#
-# Same mock-clone technique as test-himmel-update.sh (himmel-update.sh
-# resolves its own repo root via BASH_SOURCE/.. and cd's there, so it's
-# tested by copying it into a throwaway clone and running it from inside
-# that clone) — extended to COMMIT the copied scaffolding files so the mock
-# clone's working tree starts clean (otherwise every apply-mode run would
-# trip the new dirty-tree guard on the test harness's own untracked files,
-# not a real dirty tree). No real npm/bun/claude/network interaction: the
-# mock clone carries no scripts/jira, no scripts/lib/qmd-bin.sh, and no
-# HERMES_HOME/LUNA_VAULT_PATH checkout, so those three items skip cleanly by
-# construction; the one non-git external tool touched (claude) is replaced
-# via HIMMEL_UPDATE_CLAUDE_BIN with a local stub — never the real CLI.
-#
-# Covers:
-#   1. dirty-tree guard fires before any pull, exits non-zero.
-#   2. a clean apply run prints the six-item status table (skip/update/
-#      up-to-date, never "not-attempted" when nothing failed).
-#   3. mid-chain failure (a failing claude stub -> marketplace step) aborts:
-#      later items report not-attempted, script exits non-zero.
-#   4. --check mode also prints the status table, mutates nothing — verified
-#      hermetically (fake HOME + Claude/hermes overrides) via a full HEAD +
-#      tracked/untracked working-tree snapshot, not HEAD alone.
-#   7. inside Claude (CLAUDECODE set), a pull that changes a hook-pinned path
-#      closes on a restart warning; an unpinned-only pull or a run outside
-#      Claude does not (#2591).
-#
-# Bash 3.2 compatible.
 
 set -euo pipefail
 export HIMMEL_UPDATE_VERBOSE=1 npm_config_fetch_retries=0
