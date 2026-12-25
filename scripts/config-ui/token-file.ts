@@ -1,6 +1,6 @@
 // The stable token for service mode: one mode-600 regular file, created once, read on every start.
 // A symlink or a file others can read is refused (same rule as scripts/lib/qmd-key-probe.sh): the token is the only gate.
-import { chmodSync, closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 const TOKEN = /^[0-9a-f]{64}$/;
@@ -27,7 +27,7 @@ export function writePrivateFile(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
   try { unlinkSync(tmp); } catch { }
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try { writeSync(fd, text); } finally { closeSync(fd); }
+  try { writeFileSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }
   renameSync(tmp, path);
 }
 

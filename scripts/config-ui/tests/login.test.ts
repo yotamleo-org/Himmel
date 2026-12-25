@@ -214,8 +214,10 @@ test("a session file that others can read, a link, a damaged one or one from the
   const b = boot({ noIdle: true }), c = cookieOf(await b.login(USER, b.password)), good = readFileSync(b.sessionsFile, "utf8"), elsewhere = join(b.home, "elsewhere");
   const [[key, entry]] = Object.entries(JSON.parse(good)) as [string, { start: number; used: number; login: string }][];
   const put = (text: string) => { rmSync(b.sessionsFile, { force: true }); writeFileSync(b.sessionsFile, text, { mode: 0o600 }); };
-  put(good);
-  expect(await b.afterRestart(c)).toBe(200);
+  for (const text of [good, JSON.stringify({ ["0".repeat(64)]: { ...entry, used: entry.used + 1e9 }, [key]: entry })]) {
+    put(text);
+    expect(await b.afterRestart(c)).toBe(200);
+  }
   for (const text of ["", "{", "null", "[1]", JSON.stringify({ [key]: { ...entry, used: "now" } }), JSON.stringify({ [key]: { ...entry, used: entry.used + 1e9 } }), JSON.stringify({ [key]: { ...entry, start: entry.start + 1 } })]) {
     put(text);
     expect([text, await b.afterRestart(c)]).toEqual([text, 401]);

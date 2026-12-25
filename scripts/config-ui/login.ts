@@ -143,8 +143,8 @@ function loadSessions(file: string, t: number): Map<string, Session> {
     const raw = readPrivateFile(file, "session file", "delete it"), out = new Map<string, Session>();
     if (raw === null) return out;
     for (const [key, s] of Object.entries(JSON.parse(raw) as Record<string, Session>)) {
-      if (![s.start, s.used].every(Number.isFinite) || s.used > t || ![key, s.login].every((h) => /^[0-9a-f]{64}$/.test(h))) throw new Error(`session file ${file} is malformed; delete it`);
-      if (alive(s, t)) out.set(key, { start: s.start, used: s.used, login: s.login });
+      if (![s.start, s.used].every(Number.isFinite) || ![key, s.login].every((h) => /^[0-9a-f]{64}$/.test(h))) throw new Error(`session file ${file} is malformed; delete it`);
+      if (s.used <= t && alive(s, t)) out.set(key, { start: s.start, used: s.used, login: s.login });
     }
     return out;
   } catch (e) {

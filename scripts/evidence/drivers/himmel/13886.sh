@@ -49,7 +49,7 @@ c = signIn(); word = pw(); set(word); auth = server();
 console.log(`new password, after a restart: ${knows(c)}`);
 JS
 )"
-got="$(W="$w" LOGIN="$PWD/scripts/config-ui/login.ts" bun -e "$js" 2>/dev/null)" || fail "the sign-in could not be run"
+got="$(W="$w" LOGIN="$PWD/scripts/config-ui/login.ts" bun -e "$js" 2>"$w/err")" || { cat "$w/err"; fail "the sign-in could not be run"; }
 echo "$got"
 [ "$got" = "used every 11 hours, 33 hours on: signed in
 the file: mode 600, cookie in it: false
