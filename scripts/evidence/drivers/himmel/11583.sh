@@ -33,7 +33,7 @@ out="$(python3 scripts/handover/chief-kit/gen-briefs.py "$d/workers.json" --base
     --date 2026-01-01 --repo "$d/repo" --handover-root "$d/handovers" --work-dir "$d/work" --deadline 1791475000 --no-worktree 2>&1)" \
     || { grep -oE '^[A-Za-z]+Error' <<< "$out" | sed 's/.*/gen-briefs raised & here/'; fail "gen-briefs did not write the wave"; }
 top="$(find "$d/bucket" -mindepth 1 -maxdepth 1 -name 'launch-*.sh')" || fail "the bucket could not be listed"
-n="$(printf '%s' "$top" | grep -c .)"
+n="$(printf '%s' "$top" | grep -c .)" || [ "$?" = 1 ] || fail "the launchers could not be counted"
 echo "launchers at the top level of the made-up bucket after one wave: $((n))"
 [ "$((n))" -eq 0 ] || fail "a launcher lies at the top level"
 [ -x "$d/bucket/launch/launch-N901.sh" ] || fail "no launcher in the launch folder"

@@ -2920,12 +2920,17 @@ def write_launcher(bucket, path, body):
             sub = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = sub
-        out = os.open(os.path.basename(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755, dir_fd=fd)
+        name = os.path.basename(path)
+        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755, dir_fd=fd)
+        try:
+            with os.fdopen(out, 'wb') as f:
+                f.write(body)
+                os.fchmod(out, 0o755)
+        except OSError:
+            os.unlink(name, dir_fd=fd)
+            raise
     finally:
         os.close(fd)
-    with os.fdopen(out, 'wb') as f:
-        f.write(body)
-        os.fchmod(out, 0o755)
 
 
 def main():
