@@ -3,6 +3,7 @@ package dispatch
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTruncatedInputRefuses(t *testing.T) {
@@ -43,5 +44,24 @@ func TestModuleOffKeepsHardChecks(t *testing.T) {
 	}
 	if d := f.dispatch(o, []byte(`{"tool_name":"Write","tool_input":{"file_path":"x"}}`)); d.Deny || len(d.Event.Members) != 0 {
 		t.Errorf("a workflow check is left out with its module off: %+v", d)
+	}
+}
+
+func TestLaterCheckKeepsMinimumWindow(t *testing.T) {
+	now := time.Now()
+	m := member{window: 10 * time.Second}
+	r := run{deadline: now.Add(30 * time.Second)}
+	if got := r.bound(m, now.Add(100*time.Millisecond), &groupResult{}); got != minMemberTimeout {
+		t.Errorf("a nearly spent chain budget leaves %s, want %s", got, minMemberTimeout)
+	}
+	if got := r.bound(m, now.Add(-time.Second), &groupResult{}); got != minMemberTimeout {
+		t.Errorf("a spent chain budget leaves %s, want %s", got, minMemberTimeout)
+	}
+	if got := r.bound(m, now.Add(5*time.Second), &groupResult{}); got <= 4*time.Second || got > 5*time.Second {
+		t.Errorf("an open chain budget still bounds the check: %s", got)
+	}
+	r.deadline = now.Add(100 * time.Millisecond)
+	if got := r.bound(m, now.Add(5*time.Second), &groupResult{}); got >= minMemberTimeout {
+		t.Errorf("the entry deadline still wins: %s", got)
 	}
 }

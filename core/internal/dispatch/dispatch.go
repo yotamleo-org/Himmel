@@ -782,7 +782,7 @@ func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Du
 	if m.mustRun {
 		return min(max(window, minMemberTimeout), entry)
 	}
-	return min(max(minMemberTimeout, window), groupDeadline.Sub(now), entry)
+	return min(max(minMemberTimeout, min(window, groupDeadline.Sub(now))), entry)
 }
 
 func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (stop bool) {
