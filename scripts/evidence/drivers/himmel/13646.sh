@@ -52,4 +52,5 @@ case "$report" in *"folders left out, nobody looked into them: 3"*) ;; *) fail "
 mv "$marks" "$marks-moved" || setup_error marks
 report="$(pick --files "$base/second" 2>/dev/null)"; rc=$?
 if [ "$rc" != 2 ] || [ -n "$report" ] || [ -e "$base/second" ]; then fail "without the marks it does not stop"; fi
+out="$(bash scripts/lib/test-session-pick.sh 2>&1)" || { printf '%s\n' "$out"; fail "the script's own tests are red"; }
 echo "EVIDENCE-CLAIM holds"
