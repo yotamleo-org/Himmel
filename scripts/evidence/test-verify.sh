@@ -617,10 +617,15 @@ put scripts/x/gen.mjs "/*
 class A {
   *old() { yield 1 }
 }"
+put scripts/x/tpl.mjs "const t = \`
+/*
+ old words
+*/
+\`"
 git add -A; git commit -q -m "chore: seed"; VB=$(git rev-parse HEAD)
 rdrv() {
     mkdir -p scripts/evidence/drivers/test
-    { printf '#!/usr/bin/env bash\n# evidence: %s\n# verify: refactor\n' "${CLAIM:-demo}"; printf '%s\n' "$@"; echo ': driver'; } > scripts/evidence/drivers/test/1.sh
+    { printf '#!/usr/bin/env bash\n# evidence: %s\n# verify: %s\n' "${CLAIM:-demo}" "${VERIFY:-refactor}"; printf '%s\n' "$@"; echo ': driver'; } > scripts/evidence/drivers/test/1.sh
 }
 M1='# mutate: scripts/x/run.sh::echo'
 M2='# mutate: scripts/x/two.sh::echo'
@@ -720,6 +725,23 @@ class A {
   *old() { yield 1 }
 }"
 vcheck "V14 a block comment that never ends hides no code" fail "changed code file scripts/x/gen.mjs has no # mutate: target"
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tpl.mjs "const t = \`
+/*
+ new words
+*/
+\`"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/tpl.mjs"]'
+vcheck "V16 text inside a template literal is not a comment" fail "changed code file scripts/x/tpl.mjs has no # mutate: target"
+git config diff.interHunkContext 10
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "# above
+echo one
+echo two
+# below"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh", "scripts/x/two.sh"]'
+vcheck "V17 comment edits around unchanged code need no mutant under a wide hunk setting" pass
+git config --unset diff.interHunkContext
+VERIFY=$'refactor\342\200\250x'
+pr_begin "$VB"; put scripts/x/run.sh "echo changed"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub; opened_all '["scripts/x/run.sh"]'
+VERIFY=''
+vcheck "V18 refactor followed by a Unicode line separator is not the class refactor" fail "header-invalid verify"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/api.d.ts "export type A = string;"; rdrv '# not-shown: nothing' "$M1"; pr_end; clear_stub
 opened_all '["scripts/x/run.sh", "scripts/x/api.d.ts"]'
 vcheck "V8 a declaration file needs no mutant" pass

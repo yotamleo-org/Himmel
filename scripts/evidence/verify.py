@@ -241,15 +241,17 @@ def code_line(path, text):
 
 
 def without_block_comments(lines):
-    out, start = list(lines), None
+    out, start, ticks = list(lines), None, 0
     for i, text in enumerate(lines):
         rest = text.strip()
-        if start is None and rest.startswith('/*'):
+        if start is None and ticks % 2 == 0 and rest.startswith('/*'):
             start, rest = i, rest[2:]
         if start is not None:
             ended = '*/' in rest
             out[i] = rest.split('*/', 1)[1] if ended else ''
             start = None if ended else start
+        if start is None:
+            ticks += out[i].count('`')
     return out if start is None else out[:start] + lines[start:]
 
 
@@ -258,7 +260,7 @@ def new_code(base, head, old, path):
     lines = r.stdout.decode('utf-8', 'surrogateescape').split('\n')
     added = range(len(lines))
     if r.returncode == 0 and old is not None:
-        r = run(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '%s:%s' % (base, old), '%s:%s' % (head, path)])
+        r = run(['git', 'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-ext-diff', '--no-textconv', '%s:%s' % (base, old), '%s:%s' % (head, path)])
         hunks = re.findall(rb'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', r.stdout, re.M)
         added = [int(first) - 1 + i for first, count in hunks for i in range(int(count or 1))]
     if r.returncode != 0:
@@ -846,7 +848,7 @@ class Verifier(object):
             m = re.search(r'EVIDENCE-REFUSED (\S+)', r.stderr.decode('utf-8', 'replace'))
             return None, (m.group(1) if m else 'header-invalid')
         hdr = {}
-        for line in r.stdout.decode('utf-8', 'replace').splitlines():
+        for line in r.stdout.decode('utf-8', 'replace').split('\n'):
             k, _, v = line.partition('\t')
             if k != 'mutate':
                 hdr[k] = v
