@@ -27,6 +27,7 @@ case "${1:-}" in
         grep -q '^PHASE_PIN_PROGRAM=' "$pin" || die "the pin file of this checkout has no program line for this computer; nothing changed"
         grep -qx "PHASE_PIN_PROGRAM=$3" "$pin" || die "the pin file of this checkout names another digest; nothing changed"
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
+        [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
         mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
         new=''

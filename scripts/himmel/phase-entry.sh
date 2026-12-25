@@ -137,7 +137,7 @@ if ! mkdir -m 700 "$work" 2>/dev/null || ! (printf '%65536s' '' > "$work/in") 2>
     start 1 log_fault no-room - 3< /dev/null
     today_runs
 fi
-if ! { call=$(tee "$work/in"; c=$?; printf x; exit "$c"); } 2>/dev/null; then
+if ! { call=$(trap '' XFSZ; tee "$work/in"; c=$?; printf x; exit "$c"); } 2>/dev/null; then
     start 1 log_fault no-room - 3< /dev/null
     today_runs < <(printf '%s' "${call%x}")
 fi
