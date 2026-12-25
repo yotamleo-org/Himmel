@@ -176,8 +176,11 @@ that polish files no ticket.
   clears, and the item needs no `deferred →` coverage line, since there is no ticket
   to name. A hardening finding needs `--fu-override <id>`; without one `defer` exits
   6 and files nothing. `--defer-to <ticket>` still attaches every pending finding to
-  a ticket the worker named, as before. A tracker setting that cannot be resolved
-  exits 6 with nothing written.
+  a ticket the worker named, as before, but never to the PR's own ticket: `defer`
+  reads that key from the PR title and the branch name and exits 6 with nothing
+  written. When only polish is left, rerun with neither `--defer-to` nor
+  `CR_DEFER_TO` set; a finding that needs a ticket gets a plain follow-up ticket.
+  A tracker setting that cannot be resolved exits 6 with nothing written.
   - **A Suggestion keeps its class.** A Suggestion or nit with no verdict is routed
     by its ledger `fu_class`. `escape` blocks on every tracker (exit 4): fix it in
     the PR, or amend the class. `hardening` on a Jira repo takes the hardening road

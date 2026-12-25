@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# evidence: the tick suite's TK5 name check passes on a tracked tree that holds the 12728 proof driver, still fails on a tracked evidence driver outside the exception and on a lookalike name, fails on the 12728 driver once the exception is taken out, and normal lint still refuses a state database write in an evidence driver.
+# evidence: the tick suite's TK5 name check passes on a tracked tree that holds the 12728 proof driver and a new evidence driver, still fails on a tracked file in a folder with a lookalike name, fails on the 12728 driver once the exception for the drivers folder is taken out, and normal lint still refuses a state database write in an evidence driver.
+# mutate: scripts/handover/chief-kit/test-tick-state-db.sh::-e '^scripts/evidence/drivers/'
 # not-shown: the other tick suite rows including the TK11 timing rows, the CI shard that runs the suite, and the full lint suite; this driver runs only the TK5 row and the lint itself on small fixture trees
 set -u
 
@@ -49,32 +50,38 @@ git_line_ran || bad="$bad git-assertion-skipped"
 git_line_ok || bad="$bad name-check-not-passed"
 
 echo
-echo "== 2. an unlisted evidence driver that names the database is still rejected"
+echo "== 2. a new evidence driver that names the database passes"
 printf '%s\n' "# reads $nm" >"$fx/scripts/evidence/drivers/himmel/99999.sh"
 git -C "$fx" add -A >/dev/null 2>&1
+tracked="$(git -C "$fx" ls-files scripts/evidence/drivers/himmel/99999.sh)"
 tk5
-echo "   exit code is 1: $([ "$tk_rc" -eq 1 ] && echo yes || echo no)"
-echo "   names the unlisted driver: $(out_has scripts/evidence/drivers/himmel/99999.sh && echo yes || echo no)"
-echo "   does not name the 12728 driver: $(out_has himmel/12728.sh && echo no || echo yes)"
-[ "$tk_rc" -eq 1 ] || bad="$bad unlisted-not-rejected"
-out_has scripts/evidence/drivers/himmel/99999.sh || bad="$bad unlisted-not-named"
-out_has himmel/12728.sh && bad="$bad listed-driver-named"
+echo "   the new driver is tracked: $([ -n "$tracked" ] && echo yes || echo no)"
+echo "   exit code is 0: $([ "$tk_rc" -eq 0 ] && echo yes || echo no)"
+echo "   the name check passed: $(git_line_ok && echo yes || echo no)"
+[ -n "$tracked" ] || bad="$bad new-driver-not-tracked"
+[ "$tk_rc" -eq 0 ] || bad="$bad new-driver-rejected"
+git_line_ok || bad="$bad new-driver-check-not-passed"
 git -C "$fx" rm -qf scripts/evidence/drivers/himmel/99999.sh
 
 echo
-echo "== 3. a lookalike of the allowed name is still rejected"
-printf '%s\n' "# reads $nm" >"$fx/scripts/evidence/drivers/himmel/112728.sh"
-git -C "$fx" add -A >/dev/null 2>&1
-tk5
-echo "   exit code is 1: $([ "$tk_rc" -eq 1 ] && echo yes || echo no)"
-echo "   names the lookalike: $(out_has scripts/evidence/drivers/himmel/112728.sh && echo yes || echo no)"
-[ "$tk_rc" -eq 1 ] || bad="$bad lookalike-not-rejected"
-out_has scripts/evidence/drivers/himmel/112728.sh || bad="$bad lookalike-not-named"
-git -C "$fx" rm -qf scripts/evidence/drivers/himmel/112728.sh
+echo "== 3. a new file outside that folder is rejected, also in a folder with a lookalike name"
+mkdir -p "$fx/scripts/evidence/drivers-x"
+for f in scripts/evidence/99999.sh scripts/evidence/drivers-x/99999.sh; do
+    printf '%s\n' "# reads $nm" >"$fx/$f"
+    git -C "$fx" add -A >/dev/null 2>&1
+    tk5
+    echo "   $f: exit code is 1: $([ "$tk_rc" -eq 1 ] && echo yes || echo no)"
+    echo "   it is named: $(out_has "$f" && echo yes || echo no)"
+    echo "   the 12728 driver is not named: $(out_has himmel/12728.sh && echo no || echo yes)"
+    [ "$tk_rc" -eq 1 ] || bad="$bad outside-not-rejected"
+    out_has "$f" || bad="$bad outside-not-named"
+    out_has himmel/12728.sh && bad="$bad allowed-driver-named"
+    git -C "$fx" rm -qf "$f"
+done
 
 echo
-echo "== 4. control: with the 12728 exception taken out of the suite, TK5 fails on that driver"
-pat=" -e '^scripts/evidence/drivers/himmel/12728\\.sh\$'"
+echo "== 4. control: with the exception for the drivers folder taken out of the suite, TK5 fails on that driver"
+pat=" -e '^scripts/evidence/drivers/'"
 src_text="$(cat "$fx/$suite")"
 ctl_text="${src_text//"$pat"/}"
 echo "   the exception was present and is now removed: $([ "$src_text" != "$ctl_text" ] && echo yes || echo no)"
