@@ -19,6 +19,6 @@ line=$(printf "%s\n" "$out" | grep -m1 -F "] 5.")
 echo "ready check exit $rc"
 echo "file-list readings by its own checks: $reads"
 echo "check 5: ${line%%]*}]"
-[ "$rc" -eq 0 ] && [ "$reads" -eq 1 ] && [[ $line == "[PASS] 5."* ]] || { echo "EVIDENCE-CLAIM fails"; exit 1; }
+[ "$rc" -eq 0 ] && [ "$reads" -eq 1 ] && [[ $line == "[PASS] 5."* ]] || { echo "EVIDENCE-CLAIM fails: exit $rc, readings $reads"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
 ' "$PWD/$kit/evidence-13869"
