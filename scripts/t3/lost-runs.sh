@@ -333,11 +333,12 @@ def chief_of(t3, thread, options):
     return None
 
 
-def cannot_hear(t3, chief):
+def cannot_hear(t3, chief, kept):
     target = t3.thread(chief)
     if target is None:
         return "no-lead"
-    if any(task["person"] for task in target["tasks"].values()) or (target["latest"] and asks_a_person(t3, target)):
+    saw = kept.get("person") and target["latest"] and kept.get("run") == target["latest"]["id"]
+    if saw or any(task["person"] for task in target["tasks"].values()) or (target["latest"] and asks_a_person(t3, target)):
         return "chief-waits"
     return None
 
@@ -437,7 +438,7 @@ def judge(t3, thread, memory, options, now):
         if not due:
             verdict = min(told.values(), key=("unknown-if-woken", "could-not-wake", "already-woken").index)
         else:
-            verdict = cannot_hear(t3, chief) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
+            verdict = cannot_hear(t3, chief, options.kept.get(chief, {})) or ("wait" if now - wait["seen"] < HOLD_SECONDS else "wake")
         shown = due if verdict in ("wait", "wake") else sorted(keys)
         rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": wait["since"], "keys": due,
                      "noted": False, "to": chief, "parent": chief,
@@ -514,6 +515,7 @@ def look(options, home, t3):
     with t3:
         project = t3.project_id()
         before = projects.get(project, {"at": None, "threads": {}})
+        options.kept = before["threads"]
         for thread_id in t3.open_threads(project):
             thread = t3.thread(thread_id)
             if thread["latest"]:
