@@ -42,7 +42,7 @@ for row in "2026-12-20T23:00:00Z claude-opus-5-5" "2026-12-21T00:00:00Z claude-o
     read -r at want <<< "$row"
     printf "**GO** for head \`abc1\`.\nwritten-at: %s\nmodel: opus\n" "$at" > "$tmp/v.md"
     got="$(PYTHONDONTWRITEBYTECODE=1 HANDOVER_DIR="$tmp" HIMMEL_CONFIG_DIR="$tmp" python3 -c 'import sys; sys.path.insert(0, "scripts/eval/judge-accuracy"); import judge_accuracy as j; print(j.parse_verdict(sys.argv[1])["model"])' "$tmp/v.md" 2>&1)"
-    echo "written $at: $got"
+    echo "written $at: opus is read as $got (by date)"
     [ "$got" = "$want" ] || fail "opus at $at read as $got, not $want"
 done
 
