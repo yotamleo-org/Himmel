@@ -509,7 +509,7 @@ if [ "$RESUME" -eq 1 ]; then
   fi
   node "$BATCH_CLIENT" results --dir "$PENDING" --out "$PENDING/results" >&2 \
     || { echo "semantic-update: reading the results of batch $(batch_field batch_id) failed -- graph untouched, the next run retries" >&2; RESULT_WORD=corpus-failed; exit 2; }
-  rm -f "$PENDING/results/replay-matches.log"
+  rm -f "$PENDING/results/replay-matches.log" "$PENDING/results/replay-misses.log"
   export GRAPHIFY_BATCH_MODE=replay GRAPHIFY_BATCH_DIR="$PENDING/results"
 fi
 if [ "$N_BATCH" -gt 0 ]; then
@@ -697,18 +697,20 @@ PY
   rc=$?
   set -e
   cat "$WORK/extract.log" >&2
-  REPLAY_FULL=0 REPLAY_BODY=0 REPLAY_MISS=0
+  REPLAY_FULL=0 REPLAY_BODY=0 REPLAY_MISS=0 REPLAY_TOTAL_MISS=0
   if [ "$RESUME" -eq 1 ]; then
     _m="$PENDING/results/replay-matches.log"; [ -f "$_m" ] || _m=/dev/null
+    _mm="$PENDING/results/replay-misses.log"; [ -f "$_mm" ] || _mm=/dev/null
     REPLAY_FULL="$(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m")"
     REPLAY_BODY="$(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m")"
-    REPLAY_MISS="$(awk '$0 == "miss" { n++ } END { print n + 0 }' "$_m")"
+    REPLAY_MISS="$(awk '$0 == "miss" { n++ } END { print n + 0 }' "$_mm")"
     echo "semantic-update: replay answered $REPLAY_FULL chunk(s) by full prompt hash and $REPLAY_BODY by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac
-  if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then
+  if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then REPLAY_TOTAL_MISS=1; fi
+  if [ "$REPLAY_TOTAL_MISS" -eq 1 ]; then
     _bid="$(batch_field batch_id)"
     _retired="$OUT_DIR/semantic-batch-retired-${_bid:-unknown}-$(date -u +%Y%m%dT%H%M%SZ)"
     if [ -e "$_retired" ]; then _retired="${_retired}-$$"; fi

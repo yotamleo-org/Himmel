@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a pending graph batch that misses every chunk at replay is moved aside into a retired directory with no paid call, and a merged batch writes replay_body_matches to semantic-runs.jsonl.
 # verify: fix
-# mutate: scripts/graphify/semantic-update.sh::if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then
+# mutate: scripts/graphify/semantic-update.sh::  if [ "$RESUME" -eq 1 ] && [ "$REPLAY_FULL" -eq 0 ] && [ "$REPLAY_BODY" -eq 0 ] && [ "$REPLAY_MISS" -gt 0 ]; then REPLAY_TOTAL_MISS=1; fi
 # not-shown: live Anthropic batch API calls; semantic-batch.mjs and graphify are stand-ins here (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016
 set -u
@@ -84,7 +84,7 @@ new_corpus() {
 }
 
 run_u() {
-  EV_WS="$work" TMPDIR="$work/tmp" GRAPHIFY_SEMANTIC_LOCK_WAIT=0 HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A PATH="$work/bin:$PATH" \
+  EV_WS="$work" TMPDIR="$work/tmp" HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A PATH="$work/bin:$PATH" \
     bash "$repo/scripts/graphify/semantic-update.sh" "$@" 2>&1
 }
 

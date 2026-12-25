@@ -45,7 +45,7 @@ if (mode === 'record') {
     file = /^[a-f0-9]{64}$/.test(id) ? join(dir, `${id}.json`) : '';
   }
   if (!file || !existsSync(file)) {
-    appendFileSync(join(dir, 'replay-matches.log'), 'miss\n');
+    appendFileSync(join(dir, 'replay-misses.log'), 'miss\n');
     console.error(`batch shim: the batch holds no answer for prompt ${sha}`);
     process.exit(1);
   }
