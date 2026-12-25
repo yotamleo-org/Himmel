@@ -33,6 +33,7 @@ export TICKET_STATUS_STATE_DIR="$w/state"
 . "$w/_merge_owe_spool.sh"
 . "$w/_merge_owe_exit.sh"
 partial_body=\$(printf '## Ticket coverage\n- run the proof: owed -> proof by 2026-12-20\n- %s: owed -> operator by 2026-12-21\n' "\${2:-rotate the key}")
+[ -z "\${OWE_BODY:-}" ] || partial_body=\$OWE_BODY
 _merge_owe_spool ACME-1 91 owner/repo "\${1:-}"
 echo "owe=\$OWE_RESULT"
 _merge_owe_exit
@@ -64,6 +65,16 @@ bad=""
 [ "$rc" -eq 29 ] || bad="$bad exit-$rc"
 grep -q 're-run this same command on this station' "$w/err" || bad="$bad no-rerun-message"
 rmdir "$spool"
+
+echo "== no file can be written and the one owed line is long: the run ends after the merge with exit"
+long=$(printf '%41000s' '' | tr ' ' a)
+body=$(printf '## Ticket coverage\n- %s: owed -> operator by 2026-12-21\n' "$long")
+full=$(trap '' XFSZ; ulimit -f 0; OWE_BODY="$body" bash "$w/harness.sh" 2>/dev/null)
+rc=$?
+echo "   $(printf '%s\n' "$full" | grep '^owe=') exit $rc"
+[ "$rc" -eq 29 ] || bad="$bad full-exit-$rc"
+[ "$full" = "owe=miss:1:write" ] || bad="$bad full-not-miss"
+rm -f "$spool"
 
 idents() { python3 -I -c 'import json,sys; print("\n".join(sorted(json.loads(l)["identity"] + " " + json.loads(l)["text"] for l in open(sys.argv[1]))))' "$spool"; }
 

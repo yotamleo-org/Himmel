@@ -805,8 +805,8 @@ _merge_owe_spool() {
         rc=127
     fi
     if [ "$rc" -eq 0 ]; then
-        while IFS=$'\t' read -r who _; do [ -z "$who" ] || n=$((n + 1)); done <<<"$lines"
-        [ "$n" -gt 0 ] || { OWE_RESULT=none; return 0; }
+        [ -n "$lines" ] || { OWE_RESULT=none; return 0; }
+        n=$(printf '%s\n' "$lines" | grep -c .)
     fi
     if ! declare -F ts_state_dir >/dev/null; then
         OWE_RESULT="miss:?:write"
@@ -876,7 +876,7 @@ _merge_owe_reconcile() {
                 audit "OWE-RECONCILE-FAILED reason=repo-name-unchecked repo=$rnwo recorded=$o pr=#$pr_num sha=$sha"
             fi
             exit 29
-        done <<<"$other"
+        done < <(printf '%s\n' "$other")
     fi
     [ -n "$row" ] || return 0
     row=${row##*$'\n'}

@@ -312,12 +312,13 @@ A line that was only edited after the merge is written as a new step beside the 
 A re-run also ends with 29 when it cannot read the status log or the PR body, when the look-up
 fails, when the recorded identities do not fit the count, when the anchor lacks a helper it
 needs, and when the ledger cannot record a line. A pre-merge row that a later `not-merged` row
-of the same key, PR and head follows is left out: that attempt did not merge. When the only
+of the same repository, key, PR and head follows is left out: that attempt did not merge. When the only
 pre-merge row with owed lines for this PR number and head names another repository, the re-run
 asks GitHub for that name (`gh api repos/<name> --jq .full_name`). The present name back means
-the repository was renamed after the merge: 29, and the message names both. Its own name back
-means another repository: the row is left alone. No answer, or a third name: 29, and the message
-says the name could not be checked. A row that counted no owed line and holds identities ends
+the repository was renamed after the merge: 29, and the message names both. Its own name back,
+with its pull request of this number at the same head, means another repository: the row is left
+alone. No answer, a third name, or another head: 29, and the message says the name could not be
+checked. A row that counted no owed line and holds identities ends
 with 29 too. A state folder that is a file, or a link without a target
 anywhere on the way to the status log, counts as a status log it cannot read; a state folder
 that does not exist yet does not. A pre-merge row of an older version holds no identities: then
