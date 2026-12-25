@@ -16,6 +16,7 @@ own="$w/own"
 mkdir -p "$own" "$w/h" || fail "fixture folders"
 export HOME="$w/h"
 cp -R "$tree/scripts" "$own/" || fail "fixture copy"
+{ mkdir -p "$own/marketplace/plugins" && cp -R "$tree/marketplace/plugins/himmel-bus" "$own/marketplace/plugins/"; } || fail "fixture copy of himmel-bus"
 g() { git -C "$own" -c user.name=t -c user.email=t -c core.hooksPath=/dev/null "$@"; }
 { git init -q -b main "$own" && g add scripts/testing && g commit -qm base; } || fail "fixture repo"
 
