@@ -746,59 +746,6 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     esac
 fi
 
-if [ "$FIX_SET" -eq 0 ]; then
-    if ! HSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
-        echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
-        exit 10
-    fi
-    BVD="$ROOT/$HSCOPE/verdicts"
-    if [ "$FORK_SET" -eq 0 ]; then
-        _go_branch_refuse() {
-            echo "go: refusing the GO for PR #$PR at $SHA - $1, so a judge's NO-GO of the PR's branch cannot be ruled out. No GO written." >&2
-            exit 10
-        }
-        BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
-        if [ -n "$BRECS" ]; then
-            BVIEW=$(cd "$GATE_DIR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" pr view "$PR" --json headRefName,isCrossRepository 2>/dev/null) || BVIEW=""  # swallow-ok: an empty view leaves BHEAD empty, which exits 11
-            BHEAD=$(printf '%s' "$BVIEW" | jq -er 'select((.isCrossRepository | type) == "boolean" and (.headRefName | type) == "string" and (.headRefName | length) > 0) | "\(.isCrossRepository) \(.headRefName)"' 2>/dev/null) || BHEAD=""  # swallow-ok: an empty BHEAD exits 11 below
-            if [ -z "$BHEAD" ]; then
-                _go_quota_report "$GO_REFUSED" || true
-                echo "go: could not evaluate PR #$PR at $SHA - the PR's head branch was not read, so a judge's NO-GO of that branch cannot be ruled out. No GO written." >&2
-                exit 11
-            fi
-            if [ "${BHEAD%% *}" = false ]; then
-                BNAME=${BHEAD#* } BMINE=""
-                while IFS= read -r bf; do
-                    [ -n "$bf" ] || continue
-                    BRC=0; grep -qxF -e "branch: $BNAME" -e "branch: $BNAME"$'\r' "$bf" || BRC=$?
-                    case "$BRC" in
-                        0) BMINE="$BMINE$bf"$'\n' ;;
-                        1) ;;
-                        *) _go_branch_refuse "the branch record $bf cannot be read" ;;
-                    esac
-                done <<< "$BRECS"
-                if [ -n "$BMINE" ] && ! go_import_branch_nogos "$BVD" "$PR" "$BNAME" "$HSCOPE" "" "$BMINE"; then
-                    _go_branch_refuse "a record of branch $BNAME cannot be read, has no valid signature or cannot be copied to the PR"
-                fi
-            fi
-        fi
-    fi
-    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
-        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
-        for bf in "$BVD"/*/import-pr"$PR"-*.md; do
-            [ -e "$bf" ] || continue
-            cat >&2 <<WAYS
-go: a NO-GO of this PR's branch is on the PR. A judge's GO recorded for the PR, or a branch GO bound to it, at a later head covers it. Two ways out:
-go:   bind - write-verdict.sh <qid> GO $SHA --bind --pr $PR, only when that GO is at exactly this head; a T3 judge's GO also needs an origin: line and an ask with --phase first and --delta-class trust or non-trust; binding names the reason when it refuses.
-go:   a new judge - launched with --pr; at a head that was judged before, asked with the other --phase than the earlier judge (re-judge after first, first after re-judge), so that it gets its own route number.
-go: a NO-GO at this very head needs a new head with a judge's GO, or, for a cause that may be superseded, a judge's GO whose --supersedes names the copied record.
-WAYS
-            break
-        done
-        exit 10
-    fi
-fi
-
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     PRED_CHECK="${GO_PRED_CHECK:-$HERE/chain-plan-core.sh}"
     PRED_RC=0 PRED_OUT=""
@@ -876,6 +823,65 @@ fi
 if [ "$MAC_OK" -eq 0 ]; then
     echo "go: cannot sign the GO - the key at $KEY is unreadable or not 64 hex chars, or openssl is missing; no GO written" >&2
     exit 1
+fi
+
+if [ "$FIX_SET" -eq 0 ]; then
+    if ! HSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
+        exit 10
+    fi
+    BVD="$ROOT/$HSCOPE/verdicts"
+    if [ "$FORK_SET" -eq 0 ]; then
+        _go_branch_refuse() {
+            echo "go: refusing the GO for PR #$PR at $SHA - $1, so a judge's NO-GO of the PR's branch cannot be ruled out. No GO written." >&2
+            exit 10
+        }
+        BREAD=0 BHEAD=""
+        _go_branch_head() {
+            BREAD=1
+            BVIEW=$(cd "$GATE_DIR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" pr view "$PR" --json headRefName,isCrossRepository 2>/dev/null) || BVIEW=""  # swallow-ok: an empty view leaves BHEAD empty, which exits 11
+            BHEAD=$(printf '%s' "$BVIEW" | jq -er 'select((.isCrossRepository | type) == "boolean" and (.headRefName | type) == "string" and (.headRefName | length) > 0) | "\(.isCrossRepository) \(.headRefName)"' 2>/dev/null) || BHEAD=""  # swallow-ok: an empty BHEAD exits 11 below
+        }
+        if grep -rqs '^branch: ' "$BVD"; then _go_branch_head; fi
+        BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
+        if [ -n "$BRECS" ]; then
+            [ "$BREAD" -eq 1 ] || _go_branch_head
+            if [ -z "$BHEAD" ]; then
+                _go_quota_report "$GO_REFUSED" || true
+                echo "go: could not evaluate PR #$PR at $SHA - the PR's head branch was not read, so a judge's NO-GO of that branch cannot be ruled out. No GO written." >&2
+                exit 11
+            fi
+            if [ "${BHEAD%% *}" = false ]; then
+                BNAME=${BHEAD#* } BMINE=""
+                while IFS= read -r bf; do
+                    [ -n "$bf" ] || continue
+                    BRC=0; grep -qxF -e "branch: $BNAME" -e "branch: $BNAME"$'\r' "$bf" || BRC=$?
+                    case "$BRC" in
+                        0) BMINE="$BMINE$bf"$'\n' ;;
+                        1) ;;
+                        *) _go_branch_refuse "the branch record $bf cannot be read" ;;
+                    esac
+                done <<< "$BRECS"
+                if [ -n "$BMINE" ] && ! go_import_branch_nogos "$BVD" "$PR" "$BNAME" "$HSCOPE" "" "$BMINE"; then
+                    _go_branch_refuse "a record of branch $BNAME cannot be read, has no valid signature or cannot be copied to the PR"
+                fi
+            fi
+        fi
+    fi
+    if ! WHY=$(go_nogo_pair "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
+        for bf in "$BVD"/*/import-pr"$PR"-*.md; do
+            [ -e "$bf" ] || continue
+            cat >&2 <<WAYS
+go: a NO-GO of this PR's branch is on the PR. A judge's GO recorded for the PR, or a branch GO bound to it, at a later head covers it. Two ways out:
+go:   bind - write-verdict.sh <qid> GO $SHA --bind --pr $PR, only when that GO is at exactly this head; a T3 judge's GO also needs an origin: line and an ask with --phase first and --delta-class trust or non-trust; binding names the reason when it refuses.
+go:   a new judge - launched with --pr; at a head that was judged before, asked with the other --phase than the earlier judge (re-judge after first, first after re-judge), so that it gets its own route number.
+go: a NO-GO at this very head needs a new head with a judge's GO, or, for a cause that may be superseded, a judge's GO whose --supersedes names the copied record.
+WAYS
+            break
+        done
+        exit 10
+    fi
 fi
 
 DIR="$ROOT/.locks/go"
