@@ -73,7 +73,7 @@ out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GI
     GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" HIMMEL_TEST_FIXTURE=1 \
     bash "$work/kit/scripts/_new-worktree.sh" feat/row --no-install --no-fetch 2>&1) || rc=$?
 echo "-- new worktree: exit $rc, btrfs made $(while IFS= read -r l; do printf '%s ' "${l#"$work"/}"; done < "$work/btlog")"
-[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad worktree-exit-$rc"; }
+[ "$rc" -eq 0 ] || { printf '%s\n' "${out//"$work"/.}"; bad="$bad worktree-exit-$rc"; }
 grep -qx "$work/repo/.claude/worktrees/feat+row" "$work/btlog" || bad="$bad worktree-not-a-tree"
 [ -e "$work/repo/.claude/worktrees/feat+row/.git" ] || bad="$bad worktree-not-checked-out"
 
@@ -89,7 +89,7 @@ out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GI
 made=""
 while IFS= read -r l; do made="$made ${l#"$work"/}"; done < "$work/btlog"
 echo "-- suite list --plan: exit $rc, work folder made by btrfs:$made"
-[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad plan-exit-$rc"; }
+[ "$rc" -eq 0 ] || { printf '%s\n' "${out//"$work"/.}"; bad="$bad plan-exit-$rc"; }
 case "$made" in " u/himmel_tmp/impacted-suites."??????) ;; *) bad="$bad plan-work-not-a-tree" ;; esac
 [ ! -e "$work/${made# }" ] || bad="$bad plan-work-left"
 printf '%s\n' '#!/bin/sh' 'echo "u:x:1000:1000::$FAKE_HOME:/bin/sh"' > "$work/bin/getent" || fail "no getent stand-in"
