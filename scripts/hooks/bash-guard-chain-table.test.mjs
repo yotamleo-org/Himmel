@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { run, jsonOf, json, ctxOf, refusal, silent, CASES, claudeRefusesForSure, asCodex, TABLE_DIR, script, PASSES, quoted, direct, eachOf, exitTables } from './bash-guard-chain-testlib.mjs';
+import { jsonOf, json, ctxOf, refusal, CASES, claudeRefusesForSure, asCodex, TABLE_DIR, script, PASSES, quoted, direct, eachOf, exitTables } from './fixtures/bash-guard-chain-testlib.mjs';
 
 exitTables((end) => !end.includes('child'));
 test('table: the guard that must run refuses at every end but a silent exit 0', async () => {

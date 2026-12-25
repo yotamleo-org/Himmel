@@ -6,9 +6,9 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gitClean } from '../lanes/git-clean.mjs';
+import { gitClean } from '../../lanes/git-clean.mjs';
 
-export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+export const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'));
 export const OLD_ROOT = process.env.GUARD_CHAIN_OLD_ROOT ? realpathSync(process.env.GUARD_CHAIN_OLD_ROOT) : null;
 export const PLUGIN = 'marketplace/plugins/himmel-ops';
 export const OPS = `${PLUGIN}/hooks/hooks.json`;
@@ -281,38 +281,38 @@ export const PLACES = {
   'before a guard that refuses': (x) => [x, quoted(REFUSES)],
 };
 export function exitTables(wanted) {
-for (const [exit] of EXITS.filter(([end]) => wanted(end))) {
-  test(`table: whoever refuses alone refuses in the chain, for Claude Code and for Codex: ${exit}`, async () => {
-    const rows = await Promise.all(CASES.filter((c) => c.label.startsWith(`${exit}, `) && (exit.includes('child') || !c.late)).map(async (one, i) => {
-      const path = script(TABLE_DIR, `case-${exit.replace(/\W/g, '-')}-${i}`, one.body);
-      const at = `--window-s=${one.late ? 4 : 60} ${quoted(path)}`;
-      return { ...one, runs: await Promise.all([direct(quoted(path), { late: one.late }), ...Object.values(PLACES).map((place) => eachOf(place(at), one.late))]) };
-    }));
-    const codex = asCodex(rows.flatMap((row) => row.runs));
-    const faults = rows.flatMap(({ label, reason, runs: [lone, ...chained] }, row) => chained.flatMap((r, n) => {
-      const alone = codex[row * 5];
-      const here = codex[row * 5 + n + 1];
-      const place = Object.keys(PLACES)[n];
-      const other = place === 'before a guard that refuses';
-      const strict = label.includes(NOT_CARRIED);
-      const own = other ? !r.stderr.endsWith('the next one refuses\n') : r.status === 2 || claudeRefuses(r);
-      const mine = strict || (other ? denies(lone) : claudeRefuses(lone));
-      return [
-        (other || mine) && !claudeRefusesForSure(r) && 'the call runs on Claude Code',
-        (other || strict || denies(lone) || alone.refuses) && !here.refuses && 'the call runs on Codex',
-        !here.readable && 'Codex cannot read the answer',
-        own !== mine && 'this guard answers in another way than alone',
-        r.status === 2 && !r.stderr.trim() && 'a refusal without a text',
-        mine && reason && !(r.status === 0 ? r.stdout : r.stderr).includes('it says no') && 'the reason is lost',
-        label.includes('a question') && !mine && !other && !r.stdout.includes('"permissionDecision":"ask"') && 'the question is lost',
-        /^\uFEFF|\uFEFF\s*$/.test(r.stdout) && 'the mark is still there',
-        (claudeAllows(r) || here.allows) && !(claudeAllows(lone) && alone.allows) && 'a permission that this guard did not give',
-        !other && !mine && claudeAllows(lone) && alone.allows && !(claudeAllows(r) && here.allows) && 'the permission is lost',
-      ].filter(Boolean).map((why) => `${label}; ${place}: ${why}: ${JSON.stringify([r.status, r.stdout, r.stderr])}`);
-    }));
-    assert.deepEqual(faults, []);
-  });
-}
+  for (const [exit] of EXITS.filter(([end]) => wanted(end))) {
+    test(`table: whoever refuses alone refuses in the chain, for Claude Code and for Codex: ${exit}`, async () => {
+      const rows = await Promise.all(CASES.filter((c) => c.label.startsWith(`${exit}, `) && (exit.includes('child') || !c.late)).map(async (one, i) => {
+        const path = script(TABLE_DIR, `case-${exit.replace(/\W/g, '-')}-${i}`, one.body);
+        const at = `--window-s=${one.late ? 4 : 60} ${quoted(path)}`;
+        return { ...one, runs: await Promise.all([direct(quoted(path), { late: one.late }), ...Object.values(PLACES).map((place) => eachOf(place(at), one.late))]) };
+      }));
+      const codex = asCodex(rows.flatMap((row) => row.runs));
+      const faults = rows.flatMap(({ label, reason, runs: [lone, ...chained] }, row) => chained.flatMap((r, n) => {
+        const alone = codex[row * 5];
+        const here = codex[row * 5 + n + 1];
+        const place = Object.keys(PLACES)[n];
+        const other = place === 'before a guard that refuses';
+        const strict = label.includes(NOT_CARRIED);
+        const own = other ? !r.stderr.endsWith('the next one refuses\n') : r.status === 2 || claudeRefuses(r);
+        const mine = strict || (other ? denies(lone) : claudeRefuses(lone));
+        return [
+          (other || mine) && !claudeRefusesForSure(r) && 'the call runs on Claude Code',
+          (other || strict || denies(lone) || alone.refuses) && !here.refuses && 'the call runs on Codex',
+          !here.readable && 'Codex cannot read the answer',
+          own !== mine && 'this guard answers in another way than alone',
+          r.status === 2 && !r.stderr.trim() && 'a refusal without a text',
+          mine && reason && !(r.status === 0 ? r.stdout : r.stderr).includes('it says no') && 'the reason is lost',
+          label.includes('a question') && !mine && !other && !r.stdout.includes('"permissionDecision":"ask"') && 'the question is lost',
+          /^\uFEFF|\uFEFF\s*$/.test(r.stdout) && 'the mark is still there',
+          (claudeAllows(r) || here.allows) && !(claudeAllows(lone) && alone.allows) && 'a permission that this guard did not give',
+          !other && !mine && claudeAllows(lone) && alone.allows && !(claudeAllows(r) && here.allows) && 'the permission is lost',
+        ].filter(Boolean).map((why) => `${label}; ${place}: ${why}: ${JSON.stringify([r.status, r.stdout, r.stderr])}`);
+      }));
+      assert.deepEqual(faults, []);
+    });
+  }
 }
 export const HELD = 'sleep 100 & echo $! > "$TMPDIR/left.pid";';
 export const gone = async (dir) => {

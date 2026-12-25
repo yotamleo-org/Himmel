@@ -1,10 +1,11 @@
 // Promise: before a shell command every guard refuses, passes and speaks in its chain as it does in an entry of its own, or more strictly
+// The exit tables are in bash-guard-chain-table.test.mjs and bash-guard-chain-table-held.test.mjs.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, OLD_ROOT, PLUGIN, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './bash-guard-chain-testlib.mjs';
+import { ROOT, OLD_ROOT, PLUGIN, OPS, PROJECT, TMP, entriesOf, matches, scriptsIn, PRE, LAUNCH, loneCommand, runs, run, freshDir, put, git, payloadOf, seen, jsonOf, shown, refused, oldSide, words, stubTree, say, json, ctxOf, LEFT, refusal, windowed, silent, RUNNER, TABLE_DIR, script, PASSES, REFUSES, quoted, direct, eachOf, HELD, gone } from './fixtures/bash-guard-chain-testlib.mjs';
 
 const { assertWindowsFit } = await import('./wire-plugin-hook-bash.mjs');
 
