@@ -38,6 +38,8 @@ branch=$(git symbolic-ref --quiet --short HEAD) || die "need a named branch"
 export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
+hostkey=()
+way="" order="" trial=0 store=cr-prepublish away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -180,12 +182,37 @@ delta_head() {
     GIT_AUTHOR_DATE='@0 +0000' GIT_COMMITTER_DATE='@0 +0000' git -c user.name=prepublish -c user.email=prepublish@localhost \
         commit-tree "$tip^{tree}" -p "$1" -m 'prepublish delta' </dev/null
 }
+latest_receipts() { awk '{last[$2]=$0; at[$2]=NR} END {for (s in last) print at[s], last[s]}' "$1" | sort -rn | cut -d ' ' -f 2-; }
+both_receipts() {
+    local old suite rc from red
+    : > "$tmp/today" && : > "$tmp/both" || return 1
+    if [ -s "$log" ]; then awk 'NF==3' "$log" > "$tmp/today" || return 1; fi
+    latest_receipts "$tmp/today" | awk '{print $1, $2, $3, "today"}' >> "$tmp/both" || return 1
+    if [ -s "$away_log" ]; then
+        awk 'NF!=4 || length($1)!=40 || $1 ~ /[^0-9a-f]/ {split("", last); broken=1; next}
+            {last[$2]=$1 " " $2 " " $3; at[$2]=NR}
+            END {if (broken) print 0, "- * 125"; for (s in last) print at[s], last[s]}' "$away_log" > "$tmp/away-lines" &&
+            sort -rn "$tmp/away-lines" | awk '{print $2, $3, $4, "away"}' >> "$tmp/both" || return 1
+    fi
+    cp "$tmp/both" "$tmp/rows" || return 1
+    while read -r old suite rc from; do
+        [ "$rc" = 0 ] || continue
+        red=$(awk -v suite="$suite" -v from="$from" '$4==from {next} $2==suite {own=1; if ($3!="0") red=$1} $2=="*" {all=$1} END {if (own) print red; else print all}' "$tmp/both") || return 1
+        [ -z "$red" ] || { [ "$red" != "$old" ] && git merge-base --is-ancestor "$red" "$old" 2>/dev/null; } || continue
+        printf '%s %s %s\n' "$old" "$suite" "$rc"
+    done < "$tmp/rows"
+}
 reuse() {
     local old suite rc to rewritten=0
-    [ -s "$log" ] || return 0
-    awk '{last[$2]=$0; at[$2]=NR} END {for (s in last) print at[s], last[s]}' "$log" | sort -rn | cut -d ' ' -f 2- > "$tmp/latest" || return 1
+    if [ -n "$order" ]; then
+        both_receipts > "$tmp/latest" || return 1
+    else
+        [ -s "$log" ] || return 0
+        latest_receipts "$log" > "$tmp/latest" || return 1
+    fi
     while read -r old suite rc; do
         [[ "$rc" = 0 && "$old" =~ ^[0-9a-f]{40}$ ]] || continue
+        ! grep -Fxq -- "$suite" "$tmp/passed" || continue
         grep -Fxq -- "$suite" "$tmp/impacted" || continue
         if [ "$old" != "$tip" ]; then
             [ ! -e "$tmp/$old.no" ] || continue
@@ -201,7 +228,7 @@ reuse() {
             fi
             grep -Fxq -- "$suite" "$tmp/$old" && continue
         fi
-        printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+        printf '%s\n' "$suite" >> "$tmp/passed" && printf '%s\t%s\n' "$suite" "$old" >> "$tmp/before" || return 1
         printf '[REUSED] %s (passed at %s, no input changed since)\n' "$suite" "${old:0:12}"
     done < "$tmp/latest"
 }
@@ -420,6 +447,160 @@ nonshell_batch() {
     return "$bad"
 }
 
+documented_commands() {
+    DOCCMD_SRC_ROOT="$PWD" DOCCMD_MANIFEST="$PWD/scripts/testing/documented-commands.tsv" DOCCMD_ONLY="" \
+        bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"
+}
+documented_result() {
+    if [ "$1" = 0 ]; then docs_status=0; pass documented-commands; else fail documented-commands "broken command" "update the documentation"; fi
+}
+away_jobs() {
+    awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="station") why[$2]=$3; next} $1 in why {print $1 "\t" why[$1]}' "$HIMMEL_REPO/scripts/ci/suite-reasons.tsv" "$tmp/impacted" > "$tmp/station" &&
+        awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
+            "$tmp/station" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
+    if [ "$fast_place" = wanted ]; then
+        if awk '$1=="LOCAL-FAST" {print $2}' "$tmp/plan" | grep -Fxf <(cut -f 1 "$tmp/station") > "$tmp/fast-station"; then
+            [ "$trial" = 0 ] || { suites_why="a trial runs no fast suite here"; order=none; return 1; }
+            fast_place=here
+        elif [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
+            awk -F '\t' 'NF==6 && ($2=="unrun" || $2=="timeout") {open=1} END {exit open}' "$record"; then
+            fast_place=before
+        else
+            printf 'fast\tfast-local\n' >> "$tmp/jobs" || return 1
+        fi
+    fi
+    [ "$docs_status" != sent ] || printf 'commands\tdocumented-commands\n' >> "$tmp/jobs"
+}
+away_red() {
+    local suite=$1 reason=$2
+    echo "suite failed at $place: $suite${reason:+ ($reason)}"
+    case "$suite" in
+        *.sh) awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/away/logs/batch.log" ;;
+        *) cat "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
+    esac
+}
+away() {
+    local client=$anchor/cr/pr-check-offbox.sh kept=$common/cr-prepublish-logs/$tip rc=0 jobs place suite verdict code reason bad=0
+    local -a caps=()
+    away_jobs || return 1
+    [ -s "$tmp/jobs" ] || return 0
+    jobs=$(station_runner --print-jobs .) || { suites_why="the runner gave no number of jobs"; order=none; return 1; }
+    [ -z "${SUITE_TIMEOUT:-}" ] || caps=(--cap "SUITE_TIMEOUT=$SUITE_TIMEOUT")
+    bash "$client" run --mode all --order "$order" --base "$mb" --head "$tip" --jobs-file "$tmp/jobs" --jobs "$jobs" --js-jobs "$(nonshell_jobs)" --out "$tmp/away" ${caps[@]+"${caps[@]}"} ${hostkey[@]+"${hostkey[@]}"} || rc=$?
+    case "$rc" in
+        0) ;;
+        4)
+            [ "$trial" = 0 ] || { suites_why="a fenced path, so there is nothing to try"; order=none; return 1; }
+            order="" here_reason="fenced path"
+            : > "$tmp/station"
+            [ "$fast_place" = "" ] || fast_place=here
+            if [ "$docs_status" = sent ]; then
+                rc=0
+                documented_commands || rc=$?
+                documented_result "$rc"
+            fi
+            return 0 ;;
+        76)
+            suites_why="no free machine" suites_fix="rerun check later; not a pass, CI item 19 still requires the suite proof"
+            suite_deferred=1
+            return 1 ;;
+        *)
+            suites_why="no result from a test machine" suites_fix="rerun check; nothing was run here instead"
+            order=none
+            return 1 ;;
+    esac
+    place=$(cat "$tmp/away/place") && [ -n "$place" ] || return 1
+    if [ "$(cut -f 1 "$tmp/away/verdicts" | sort)" != "$(cut -f 2 "$tmp/jobs" | sort)" ]; then
+        suites_why="a sent job has no single answer" suites_fix="rerun check; nothing was run here instead"
+        order=none
+        return 1
+    fi
+    [ "$trial" = 0 ] || kept=$common/$store/.logs/$tip
+    if ! { [ ! -L "${kept%/*}" ] && mkdir -p "$kept" && kept="$kept/$(date -u +%Y%m%dT%H%M%SZ).$$" && mkdir "$kept" && rm -f "$tmp/away/answer" && cp -R "$tmp/away/." "$kept/"; }; then
+        suites_why="the logs cannot be saved" suites_fix="make room for them and rerun check; nothing was run here instead"
+        order=none
+        return 1
+    fi
+    find "${kept%/*/*}" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
+    echo "LOGS $place $kept"
+    mkdir -p "${away_log%/*}" || return 1
+    while IFS=$'\t' read -r suite verdict code _ reason; do
+        case "$suite:$verdict" in
+            fast-local:*)
+                fast_place=$place
+                if [ "$verdict" != pass ] || ! away_fast; then
+                    bad=1 fast_place=""
+                    away_red "$suite" "$reason"
+                fi
+                continue ;;
+            documented-commands:cut)
+                echo "not finished at $place: $suite"
+                documented_result 1
+                continue ;;
+            documented-commands:*)
+                [ "$verdict" = pass ] || away_red "$suite" "$reason"
+                documented_result "$code"
+                continue ;;
+            *:cut)
+                echo "not finished at $place: $suite"
+                printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+                bad=1
+                continue ;;
+        esac
+        printf '%s\t%s\n' "$suite" "$place" >> "$tmp/where" || return 1
+        [ "$verdict" = skip ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$place" >> "$away_log" || return 1
+        [ "$code" = 0 ] || [ "$away_log" = "$log" ] || printf '%s %s %s %s\n' "$tip" "$suite" "$code" "$place" >> "$log" || return 1
+        case "$verdict" in
+            pass)
+                printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+                printf '[OFFBOX] %s\n' "$suite"
+                [ "$reason" != "skipped cases" ] || printf '[SKIPPED CASES] %s\n' "$suite" ;;
+            skip)
+                echo "SUITE $suite = SKIP $reason"
+                printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/skipped" || return 1 ;;
+            *)
+                printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+                away_red "$suite" "$reason"
+                bad=1 ;;
+        esac
+    done < "$tmp/away/verdicts" || return 1
+    return "$bad"
+}
+away_fast() {
+    local -a into=()
+    if [ "$trial" = 1 ]; then into=(--into "$common/$store/.fast"); fi
+    bash "$impact" --fast-local "$mb..$tip" --from-run "$tmp/away/fast" ${into[@]+"${into[@]}"}
+}
+ran_rows() {
+    awk -F '\t' -v fast="$fast_place" -v tip="$tip" -v why="$here_reason" '
+        FILENAME==ARGV[1] {before[$1]=$2; next}
+        FILENAME==ARGV[2] {where[$1]=$2; next}
+        FILENAME==ARGV[3] {passed[$0]; next}
+        FILENAME==ARGV[4] {quick[$1]=$2; next}
+        FILENAME==ARGV[5] {skipped[$1]=$2; next}
+        FILENAME==ARGV[6] {ci[$0]; next}
+        FILENAME==ARGV[7] {station[$1]=$2; next}
+        function ran(place, reason) {print "ran " place " " $0 (reason=="" ? "" : " " reason)}
+        function here() {ran("here", $0 in station ? station[$0] : why!="" ? why : "a fast suite of this change has a station row")}
+        $0 in before {ran("before", before[$0]); next}
+        $0 in passed {if ($0 in where) ran(where[$0]); else here(); next}
+        $0 in quick {
+            if (quick[$0]!="pass") ran("github", quick[$0])
+            else if (fast=="before") ran("before", tip)
+            else if (fast=="here") here()
+            else ran(fast)
+            next
+        }
+        $0 in skipped {ran("skip", skipped[$0]); next}
+        $0 in ci {ran("github")}' \
+        "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/impacted" || return 1
+    if [ "$docs_status" = skip ]; then echo "ran skip documented-commands no-docs-skills-hooks"
+    elif [ -n "$here_reason" ]; then echo "ran here documented-commands $here_reason"
+    else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
+    echo "ran here shellcheck it never leaves this computer"
+    echo "ran here evidence $(if [ "$evidence_status" = skip ]; then echo "none was run"; else echo "it never leaves this computer"; fi)"
+}
+
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv bad=0 fast_bad
     [ ! -L "$log" ] || return 1
@@ -428,17 +609,24 @@ suites() {
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
-    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" || return 1
-    reuse || return 1
-    if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then
-        if bash "$impact" --fast-local "$mb..$tip"; then
-            awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
-        else
-            bad=1
-        fi
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" || return 1
+    [ "$trial" = 1 ] || reuse || return 1
+    if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
+    if [ -n "$order" ]; then
+        away || bad=1
+        [ "$fast_place" != wanted ] || order=none
+        [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
+        [ -z "$order" ] || { awk -F '\t' 'FILENAME==ARGV[1] {here[$1]; next} $0 in here' "$tmp/station" "$tmp/local" > "$tmp/stay" && cp "$tmp/stay" "$tmp/local"; } || return 1
+    fi
+    [ "$trial" = 0 ] || record=$common/$store/.fast/$tip.tsv
+    case "$fast_place" in
+        wanted | here) if ! bash "$impact" --fast-local "$mb..$tip"; then bad=1 fast_place=""; fi ;;
+    esac
+    if [ -n "$fast_place" ]; then
+        awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
     fi
     fast_bad=$bad
-    if offbox_batch "$tmp/local"; then
+    if [ -n "$way" ] || offbox_batch "$tmp/local"; then
         shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
     else
         bad=1
@@ -457,7 +645,11 @@ suites() {
         $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
         "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/impacted" > "$tmp/verdicts" || return 1
-    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" || bad=1
+    if [ "$trial" = 1 ]; then
+        bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --into "$common/$store/.fast" || bad=1
+    else
+        bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" || bad=1
+    fi
     return "$bad"
 }
 
@@ -529,7 +721,7 @@ evidence_steps() {
     if [ "$evidence_status" = 0 ] && [ "$evidence_failed" = 0 ]; then pass evidence; fi
 }
 finish() {
-    if [ "$failed" = 0 ]; then exit 0; fi
+    if [ "$failed" = 0 ]; then exit "$((trial * 9))"; fi
     if [ "$hard" = 0 ] && [ "$deferred" = 1 ]; then exit 75; fi
     exit 1
 }
@@ -578,6 +770,12 @@ suites_github() {
     awk '{print "SUITE " $0 " = CI"}' "$tmp/impacted" > "$tmp/verdicts" || return 1
     bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github
 }
+ran_rows_github() {
+    awk '{print "ran github " $0}' "$tmp/impacted" || return 1
+    echo "ran skip documented-commands left to github"
+    echo "ran here shellcheck it never leaves this computer"
+    if [ "$evidence_status" = owed ]; then echo "ran owed evidence a recording is asked for before the merge"; else echo "ran here evidence none was run"; fi
+}
 check_github() {
     local step
     if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
@@ -596,12 +794,23 @@ check() {
             --title-file) title=$2 ;;
             --body-file) body=$2 ;;
             --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
+            --trial) case "$2" in google|boat-google) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google or boat-google" ;; esac ;;
+            --google-hostkey) hostkey=(--google-hostkey "$2") ;;
             --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
         esac
         shift 2
     done
     [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
+    [ "$trial" = 1 ] || [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey goes only with --trial"
+    [ "$((trial + tests_github))" -lt 2 ] || die "--trial and --tests do not go together"
+    if [ "$trial" = 1 ]; then
+        echo "TRIAL $order: this check counts for nothing"
+    elif [ "$tests_github" = 0 ]; then
+        order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
+        case "$order" in google|boat-google) ;; *) order="" ;; esac
+    fi
+    way=$order
     if [ "$branch" = "$db" ] || ! clean; then die "need a clean feature branch"; fi
     SHARED_BRANCH_LOCK_HOLDER_PID=$$ bash "$lock" acquire . "$branch" check || die "branch locked"
     locked=1
@@ -639,13 +848,13 @@ check() {
         fi
         finish
     fi
-    evidence_steps
+    if [ "$trial" = 1 ]; then skip evidence trial; else evidence_steps; fi
     [ "$failed" = 0 ] || finish
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
-    elif DOCCMD_SRC_ROOT="$PWD" DOCCMD_MANIFEST="$PWD/scripts/testing/documented-commands.tsv" DOCCMD_ONLY="" \
-        bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"; then
+    elif [ -n "$order" ]; then docs_status=sent
+    elif documented_commands; then
         pass documented-commands
     else
         fail documented-commands "broken command" "update the documentation"
@@ -653,15 +862,20 @@ check() {
     if suites; then
         pass suites
     elif [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
-        defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-600}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
+        if [ "$suites_why" = "no free machine" ]; then
+            defer suites "$suites_why" "$suites_fix"
+        else
+            defer suites "suite slots busy after ${SUITE_LOCK_WAIT:-600}s" "rerun check when a slot frees or raise SUITE_LOCK_WAIT; not a pass, CI item 19 still requires the suite proof"
+        fi
         finish
     else
-        fail suites "suite run or record failed" "fix and rerun the failing suites"
+        fail suites "$suites_why" "$suites_fix"
     fi
-    if [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
+    if [ "$trial" = 1 ]; then skip model-replay trial
+    elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
     ranges slow
-    review
+    if [ "$trial" = 1 ]; then skip review trial; else review; fi
     if [ "$failed" = 0 ]; then
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
@@ -728,7 +942,15 @@ model_replay() {
 }
 
 record_path() {
-    local dir=$common/cr-prepublish part rest=$branch
+    if [ "$trial" = 0 ] && [ -n "$way" ]; then
+        record_file cr-prepublish-google
+        away_log=$cert
+    fi
+    record_file "$store"
+    away_log=${away_log:-$cert.suites}
+}
+record_file() {
+    local dir=$common/$1 part rest=$branch
     case "$branch/" in *.[Ss][Uu][Ii][Tt][Ee][Ss]/*) die "reserved suite log path" ;; esac
     while :; do
         [ ! -L "$dir" ] || die "unsafe record directory"
@@ -741,18 +963,20 @@ record_path() {
     [ ! -L "$cert" ] && [ ! -d "$cert" ] || die "unsafe certificate"
 }
 write_certificate() {
-    local t b p
+    local t b p form='v 2' ran=0
+    : > "$tmp/ran"
+    if [ -n "$way" ]; then form='v 3'; ran_rows > "$tmp/ran" || die "cannot name where the tests ran"; fi
+    if [ "$tests_github" = 1 ]; then form='v 3' ran=github; ran_rows_github > "$tmp/ran" || die "cannot name where the tests run"; fi
+    if [ "$trial" = 1 ]; then form="TRIAL $way"; fi
     # shellcheck disable=SC1091
     . "$anchor/lib/sha256-bin.sh" || exit 2
     t=$(sha256_hex "$tmp/title") || die "cannot hash title"
     b=$(sha256_hex "$tmp/body") || die "cannot hash body"
     p=$(sha256_hex "$tmp/proofs") || die "cannot hash inputs"
     umask 077
-    local version='v 2' ran="step suites 0 $suite_count"
-    if [ "$tests_github" = 1 ]; then version='v 3' ran="step suites github $suite_count"; fi
-    if ! printf '%s\n' "$version" "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
-        'step range-gates 0' "step documented-commands $docs_status" "$ran" \
-        'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' | atomic_write "$cert"; then
+    if ! { printf '%s\n' "$form" "branch $branch" "head $tip" "base $mb" "inputs $t $b $p" \
+        'step range-gates 0' "step documented-commands $docs_status" "step suites $ran $suite_count" \
+        'step coderabbit app' "step evidence $evidence_status" 'step body 0' 'step review 0' && cat "$tmp/ran"; } | atomic_write "$cert"; then
         die "cannot save certificate"
     fi
 }
@@ -786,24 +1010,36 @@ verify() {
         NR==4 && /^base [0-9a-f]+$/ && length==45 {next}
         NR==5 && /^inputs [0-9a-f]+ [0-9a-f]+ ([0-9a-f]+|-)$/ && length($2)==64 && length($3)==64 && (length($4)==64 || $4=="-") {next}
         NR==6 && $0=="step range-gates 0" {next}
-        NR==7 && /^step documented-commands (0|skip)$/ {next}
-        NR==8 && v!=3 && /^step suites 0 [0-9]+$/ {next}
-        NR==8 && v==3 && /^step suites github [0-9]+$/ {next}
+        NR==7 && /^step documented-commands (0|skip)$/ {docs=$3; next}
+        NR==8 && /^step suites 0 [0-9]+$/ {suites=$4; next}
+        NR==8 && v==3 && /^step suites github [0-9]+$/ {github=1; suites=$4; next}
         NR==9 && v==1 && /^step coderabbit (0|skip)$/ {next}
         NR==9 && v>=2 && $0=="step coderabbit app" {next}
-        NR==10 && v!=3 && /^step evidence (0|skip)$/ {next}
-        NR==10 && v==3 && /^step evidence (owed|skip)$/ {next}
+        NR==10 && !github && /^step evidence (0|skip)$/ {next}
+        NR==10 && github && /^step evidence (owed|skip)$/ {owed=($3=="owed"); next}
         NR==10 && v==2 && $0=="step evidence ci" {next}
         NR==11 && $0=="step body 0" {next}
         NR==12 && $0=="step review 0" {next}
+        NR>12 && v==3 && /^ran (google|boat|here|github|skip|before|owed) [^ ]+( .+)?$/ && !($3 in ran) {
+            ran[$3]=$2
+            if (($2=="here" || $2=="skip" || $2=="owed") && NF<4) bad=1
+            if ($2=="owed" && $3!="evidence") bad=1
+            if (github && $3!="shellcheck" && $3!="evidence" && $2!=($3=="documented-commands" ? "skip" : "github")) bad=1
+            if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
+            next
+        }
         {bad=1}
-        END {exit (bad || NR!=12)}
+        END {
+            if (v==3 && (ran["shellcheck"]!="here" || ran["evidence"]!=(owed ? "owed" : "here") || !("documented-commands" in ran))) bad=1
+            if (github && docs!="skip") bad=1
+            exit (bad || NR!=(v==3 ? 15+suites : 12))
+        }
     ' "$cert"; then refuse invalid-format; fi
     if [ "$(sed -n '10p' "$cert")" = "step evidence ci" ] &&
         ! git show "$base:.github/workflows/ci.yml" 2>/dev/null | grep -Eq '^  evidence-verify:[[:space:]]*$'; then
         refuse evidence-ci-unavailable
     fi
-    if [ "$(sed -n '1p' "$cert")" = "v 3" ]; then
+    if [[ "$(sed -n '8p' "$cert")" == "step suites github "* ]]; then
         why=$(tests_github_refusal "$base" "$mb" "$tip") || refuse "tests-github: $why"
     fi
     if [ -n "$title$body" ]; then

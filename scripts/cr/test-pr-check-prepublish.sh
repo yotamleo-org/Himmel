@@ -570,13 +570,588 @@ ox_case_offbox_drivers_local() {
     [ -n "$(ox_guest log)" ] && [ "$(ox_payload list)" = scripts/t/test-ok.sh ] || ox_fail "sent: $(ox_payload list)"
     if ox_guest_has log evidence/drivers; then ox_fail "a driver path is in the guest's run"; fi
 }
+gxa=$ox/in-use
+GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
+off-as-today certificate-v3 skips boat-not-measured trial"
+gx_publish() {
+    (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
+        git push -q "$ox/public.git" "HEAD:refs/heads/$1" && git update-ref "refs/remotes/origin/$1" HEAD) || ox_fail "cannot publish the copy in use"
+}
+gx_setup() {
+    local pool stand_ins=$root/scripts/cr/test-pr-check-offbox.sh
+    eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
+    eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
+    # shellcheck disable=SC2034
+    WORK=$ox
+    build_answer && cp -R "$oxa" "$gxa" && mkdir -p "$gxa/scripts/vm/google" "$gxa/scripts/testing" "$gxa/.github/ci-image" &&
+        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
+    cp "$root/scripts/vm/google/google-pool.sh" "$gxa/scripts/vm/google/google-pool.sh.real" || return 1
+    for pool in google/google boat/boat; do cp "$ox/pool" "$gxa/scripts/vm/$pool-pool.sh" && cp "$ox/answer" "$gxa/scripts/vm/$pool-pool.sh.answer" || return 1; done
+    swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
+    swap "$gxa/scripts/cr/pr-check-offbox.sh" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$HOME/.himmel/config.json'
+    echo 'echo documented-commands >> "$OX_STATION"' > "$gxa/scripts/testing/test-documented-commands.sh"
+    printf 'station\tscripts/t/test-flip.sh\tit needs this computer\nskip\tscripts/t/test-daily.sh\tit runs once a day\n' >> "$gxa/scripts/ci/suite-reasons.tsv"
+    cat > "$gxa/scripts/cr/impacted-suites.sh" <<'GXLIST'
+here=$HOME/stub
+suites() { awk '{print $2}' "$here/plan"; }
+case "$1" in
+    --plan) cat "$here/plan"; echo "impacted-suites: plan 0 local $(grep -c '^LOCAL-FAST ' "$here/plan") fast-local" ;;
+    --fast-local-gate) [ -f ".git/fast-local/$(git rev-parse HEAD).tsv" ] ;;
+    --runner) exit 2 ;;
+    --fast-local)
+        into=.git/fast-local
+        case " $* " in *" --from-run "*) [ -f "$4/record" ] || exit 2 ;; *) echo fast-local >> "$OX_STATION" ;; esac
+        [ "${5:-}" != --into ] || into=$6
+        mkdir -p "$into" && cp "$here/fast.tsv" "$into/$(git rev-parse HEAD).tsv" ;;
+    --check)
+        for s in $(suites); do grep -Eq "^SUITE $s = (PASS|CI|SKIP .+)\$" "$4" || exit 1; done
+        case " $* " in *" --record "*) printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;; esac
+        cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
+    --run) echo "$2" >> "$OX_STATION" ;;
+    --pkg-dir) ;;
+    *) [ -e "$here/carry" ] && [ "${1%%..*}" != "$(git merge-base HEAD origin/main)" ] || suites ;;
+esac
+GXLIST
+    (oxa=$gxa && gx_publish in-use)
+}
+gx_place() { echo '{"policy":{"PREPUBLISH_OFFBOX":"'"$1"'"}}' > "$C/home/.himmel/config.json"; }
+gx_plan() {
+    local s
+    OX_LIST="$*"
+    for s in "$@"; do
+        case "$s" in
+            quick) echo 'LOCAL-FAST scripts/t/test-quick.sh (changed)' ;;
+            away) echo 'CI scripts/t/test-away.sh (changed)' ;;
+            *.*) echo "LOCAL scripts/t/$s (changed)" ;;
+            *) echo "LOCAL scripts/t/test-$s.sh (changed)" ;;
+        esac
+    done > "$S/plan"
+}
+gx() {
+    oxa=$gxa S=$C/home/stub
+    mkdir -p "$S" && : > "$S/google.calls" && : > "$S/boat.calls" && printf 'scripts/t/test-quick.sh\tpass\t-\t-\t-\t-\n' > "$S/fast.tsv" || ox_fail set-up
+    gx_place "$1"
+    echo '70002 70003' > "$C/home/.himmel/state/never-boat"
+    git -C "$W" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "fix: [HIMMEL-${2:-70001}] made up" || ox_fail set-up
+    ox_write scripts/t/good.test.mjs "import { test } from 'node:test';" && ox_write scripts/t/test-quick.sh 'exit 0' || ox_fail set-up
+}
+gx_own() { cp -R "$gxa" "$C/in-use" && oxa=$C/in-use || ox_fail set-up; }
+gx_boat_measured() { gx_own && swap "$oxa/scripts/cr/pr-check-offbox.sh" 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"' && gx_publish "$CASE_NAME"; }
+gx_here() {
+    local got="" want=""
+    [ ! -e "$C/station" ] || got=$(sort "$C/station")
+    [ "$#" = 0 ] || want=$(printf '%s\n' "$@" | sort)
+    [ "$got" = "$want" ] || ox_fail "started here: ${got:-nothing}, wanted: ${want:-nothing}"
+}
+gx_asked() { [ "$(wc -l < "$S/google.calls" | tr -d ' ') $(wc -l < "$S/boat.calls" | tr -d ' ')" = "$1 $2" ] || ox_fail "asked: $(cat "$S/google.calls" "$S/boat.calls")"; }
+gx_sent() { [ "$(cut -f 2 "$S/sent/jobs" | sort)" = "$(printf '%s\n' "$@" | sort)" ] || ox_fail "sent: $(cat "$S/sent/jobs")"; }
+gx_receipts() {
+    local got="" want="" r
+    [ ! -e "$W/.git/cr-prepublish-google/topic" ] || got=$(sort "$W/.git/cr-prepublish-google/topic")
+    for r in "$@"; do want="$want$tip scripts/t/$r"$'\n'; done
+    [ "$got" = "$(printf '%s' "$want" | sort)" ] || ox_fail "receipts: ${got:-none}"
+}
+gx_ran() {
+    local got
+    [ "$(sed -n 1p "$W/.git/cr-prepublish/topic")" = 'v 3' ] || ox_fail "the certificate is not v 3"
+    got=$(sed -n '13,$p' "$W/.git/cr-prepublish/topic" | grep -v '^ran here \(shellcheck\|evidence\) ' | sort)
+    [ "$got" = "$(printf 'ran %s\n' "$@" | sort)" ] || ox_fail "the certificate says: $got"
+}
+gx_verify() {
+    local want=$1 rc=0
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-prepublish.sh" verify --branch topic --tip "$tip" --title-file "$title" --body-file "$body" > "$C/out" 2>&1 || rc=$?
+    { [ "$want" = ok ] && [ "$rc" = 0 ]; } || { [ "$want" != ok ] && [ "$rc" != 0 ] && grep -qF -- "$want" "$C/out"; } || ox_fail "verify ended with $rc, wanted: $want"
+}
+gx_nothing() {
+    ox_check 1
+    ox_says "$1"
+    gx_here
+    gx_receipts
+    ox_receipts
+    ox_cert no
+}
+
+ox_case_google_green() {
+    gx google
+    ox_write docs/page text
+    gx_plan ok ok2 good.test.mjs quick away
+    ox_check 0
+    gx_here
+    gx_asked 1 0
+    gx_sent scripts/t/test-ok.sh scripts/t/test-ok2.sh scripts/t/good.test.mjs fast-local documented-commands
+    gx_receipts 'test-ok.sh 0 google' 'test-ok2.sh 0 google' 'good.test.mjs 0 google'
+    ox_receipts
+    gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-ok2.sh' 'google scripts/t/good.test.mjs' 'google scripts/t/test-quick.sh' 'github scripts/t/test-away.sh' 'google documented-commands'
+    ox_says 'PASS documented-commands'
+    ox_says 'LOGS google '
+    gx_verify ok
+    ls "$W/.git/cr-prepublish-logs/$tip/"*/logs/batch.log > /dev/null || ox_fail "the logs are not kept"
+    : > "$S/google.calls"
+    ox_check 0
+    gx_asked 1 0
+    gx_sent documented-commands
+    ox_says '[REUSED] scripts/t/good.test.mjs '
+    gx_verify ok
+}
+ox_case_google_red() {
+    local red
+    gx google
+    ox_write docs/page text
+    gx_plan ok good.test.mjs quick
+    for red in shell js fast commands; do
+        case "$red" in
+            shell) echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; echo "expected 3 got 4"; }' ;;
+            *) printf 'code() { [ "$1" = %s ] && echo 1 || echo 0; }\nbody_was=$(declare -f body)\neval "said_${body_was}"\nbody() { said_body "$@"; echo "expected 3 got 4"; }\n' "$red" ;;
+        esac > "$S/google.edit"
+        rm -rf "$W/.git/cr-prepublish-google" "$W/.git/fast-local"
+        : > "$S/google.calls"
+        ox_check 1
+        gx_here
+        gx_asked 1 0
+        ox_cert no
+        ox_says 'expected 3 got 4'
+        case "$red" in
+            shell) gx_receipts 'test-ok.sh 7 google' 'good.test.mjs 0 google' ;;
+            js) gx_receipts 'test-ok.sh 0 google' 'good.test.mjs 1 google' ;;
+            fast) [ ! -e "$W/.git/fast-local" ] || ox_fail "a red job left a record" ;;
+            commands) ox_says 'FAIL documented-commands: ' ;;
+        esac
+    done
+    rm -rf "$S/google.edit" "$W/.git/fast-local"
+    printf 'scripts/t/test-quick.sh\tflaky\tin-pool-retry\t-\t-\t-\n' > "$S/fast.tsv"
+    ox_check 0
+    gx_here
+    grep -q '^ran github scripts/t/test-quick\.sh flaky$' "$W/.git/cr-prepublish/topic" || ox_fail "a suite that was red once does not go to GitHub by name"
+}
+ox_case_missing_row() {
+    gx google
+    ox_write docs/page text
+    gx_plan ok
+    gx_own
+    mv "$oxa/scripts/cr/pr-check-offbox.sh" "$oxa/scripts/cr/real-client.sh"
+    program "$oxa/scripts/cr/pr-check-offbox.sh" 'here=${0%/*} out=""
+[ "$1" = run ] || exec bash "$here/real-client.sh" "$@"
+bash "$here/real-client.sh" "$@" || exit
+while [ "$1" != --out ]; do shift; done
+grep -v "^documented-commands" "$2/verdicts" > "$2/fewer"
+mv "$2/fewer" "$2/verdicts"'
+    gx_publish "$CASE_NAME"
+    gx_nothing 'a sent job has no single answer'
+}
+ox_case_logs_lost() {
+    gx google
+    gx_plan ok quick
+    : > "$W/.git/cr-prepublish-logs"
+    gx_nothing 'the logs cannot be saved'
+    gx_asked 1 0
+    [ ! -e "$W/.git/fast-local" ] || ox_fail "a run without its logs left a record"
+    rm "$W/.git/cr-prepublish-logs"
+    ox_check 0
+    gx_here
+}
+ox_case_google_down() {
+    local does
+    gx google
+    gx_plan ok good.test.mjs
+    for does in '0 125 no machine of Google is left' '0 255 the connection to g1 was lost' '0 125 Google is closed: the money is used up' half; do
+        rm -rf "$W/.git/cr-prepublish-google" && : > "$S/google.calls" && : > "$S/boat.calls"
+        echo "$does" > "$S/google.does"
+        ox_check 0
+        gx_here
+        gx_asked 1 1
+        gx_ran 'boat scripts/t/test-ok.sh' 'boat scripts/t/good.test.mjs' 'skip documented-commands no-docs-skills-hooks'
+        gx_receipts 'test-ok.sh 0 boat' 'good.test.mjs 0 boat'
+        gx_verify ok
+    done
+}
+ox_case_both_down() {
+    gx google
+    gx_plan ok good.test.mjs
+    echo '0 125 no machine of Google is left' > "$S/google.does"
+    echo '0 90 tcl-expect is not the pinned package' > "$S/boat.does"
+    gx_nothing 'no result from a test machine'
+    gx_plan ok quick
+    : > "$S/google.calls" && : > "$S/boat.calls"
+    gx_nothing 'no result from a test machine'
+    rm "$S/boat.does" && echo 60 > "$S/hours" && : > "$S/google.calls"
+    gx_nothing "Boat's plan has 60 hours left"
+    gx_own
+    echo '# changed' >> "$oxa/scripts/ci/suite-reasons.tsv"
+    rm "$S"/*.does "$S/hours"
+    gx_nothing 'the himmel copy in use has changed files'
+    git -C "$oxa" -c user.name=t -c user.email=t@localhost commit -qam 'not public'
+    gx_nothing 'of the himmel copy in use is not public'
+}
+ox_case_all_busy() {
+    gx google
+    gx_plan ok
+    gx_own
+    swap "$oxa/scripts/cr/pr-check-offbox.sh" 'until_secs=1200 ' 'until_secs=2 '
+    swap "$oxa/scripts/cr/pr-check-offbox.sh" 'until_secs=2400' 'until_secs=4'
+    gx_publish "$CASE_NAME"
+    echo '0 75 every machine of Google is busy' > "$S/google.does"
+    echo '0 125 every sandbox is busy and the pool is full' > "$S/boat.does"
+    ox_check 75
+    ox_says 'DEFER suites: no free machine'
+    gx_here
+    gx_receipts
+    ox_cert no
+    ox_check 0
+    gx_sent scripts/t/test-ok.sh
+    gx_asked 2 1
+    gx_here
+    ox_cert yes
+}
+ox_case_unknown_code() {
+    gx google
+    gx_plan ok quick
+    gx_own
+    program "$oxa/scripts/cr/pr-check-offbox.sh" '[ "$1" = place ] && echo google || exit 42'
+    gx_nothing 'no result from a test machine'
+}
+ox_case_order() {
+    gx boat-google
+    gx_boat_measured
+    gx_plan ok ok2
+    ox_check 0
+    gx_asked 0 1
+    gx_ran 'boat scripts/t/test-ok.sh' 'boat scripts/t/test-ok2.sh' 'skip documented-commands no-docs-skills-hooks'
+    rm -rf "$W/.git/cr-prepublish-google"
+    gx_place google
+    ox_check 0
+    gx_asked 1 1
+    gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-ok2.sh' 'skip documented-commands no-docs-skills-hooks'
+    rm -rf "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish/topic"
+    echo 'line_of() { case "$1" in *ok2*) echo "[FAIL] $1 (rc=7, 1s)" ;; *) echo "[PASS] $1 (1s)" ;; esac; }' > "$S/google.edit"
+    ox_check 1
+    gx_place boat-google
+    ox_check 0
+    gx_sent scripts/t/test-ok2.sh
+    gx_ran "before scripts/t/test-ok.sh $tip" 'boat scripts/t/test-ok2.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_receipts 'test-ok.sh 0 google' 'test-ok2.sh 7 google' 'test-ok2.sh 0 boat'
+    gx_here
+    gx_verify ok
+}
+gx_today() {
+    local got="" want=""
+    [ ! -s "$W/.git/cr-prepublish/topic.suites" ] || got=$(cat "$W/.git/cr-prepublish/topic.suites")
+    [ "$#" = 0 ] || want=$(printf '%s\n' "$@")
+    [ "$got" = "$want" ] || ox_fail "today's receipts: ${got:-none}"
+}
+gx_red() { echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' > "$S/google.edit"; }
+gx_green() { rm -f "$S/google.edit"; }
+ox_case_both_files() {
+    local suite=scripts/t/test-mine.sh first second
+    gx google
+    ox_write "$suite" '[ -z "${OX_FLIP:-}" ]'
+    gx_plan mine
+    ox_check 0
+    gx_today
+    gx_place boat
+    OX_ENV=(OX_FLIP=1)
+    ox_check 1
+    gx_here "$suite"
+    gx_today "$tip $suite 1"
+    OX_ENV=()
+    gx_place google
+    : > "$S/google.calls"
+    ox_check 0
+    gx_asked 1 0
+    gx_sent "$suite"
+
+    rm -rf "$C/station" "$W/.git/cr-prepublish" "$W/.git/cr-prepublish-google"
+    gx_place none
+    ox_check 0
+    gx_here "$suite"
+    first=$tip
+    ox_write note.txt later
+    second=$tip
+    gx_place google
+    gx_red
+    ox_check 1
+    gx_today "$first $suite 0" "$second $suite 7 google"
+    : > "$S/carry"
+    ox_write note.txt latest
+    gx_place none
+    rm "$C/station"
+    ox_check 0
+    gx_here "$suite"
+    ox_check 0
+    gx_here "$suite"
+
+    rm -rf "$C/station" "$W/.git/cr-prepublish" "$W/.git/cr-prepublish-google"
+    gx_place google
+    ox_check 1
+    gx_green
+    ox_check 0
+    : > "$S/google.calls"
+    ox_check 0
+    gx_asked 0 0
+    gx_ran "before $suite $tip" 'skip documented-commands no-docs-skills-hooks'
+    gx_here
+    gx_place none
+    ox_check 0
+    gx_here "$suite"
+
+    rm -rf "$C/station" "$W/.git/cr-prepublish"
+    mkdir "$W/.git/cr-prepublish"
+    printf '%s\n' "$tip $suite 1" "$tip $suite 125 google" > "$W/.git/cr-prepublish/topic.suites"
+    echo "$tip $suite 0 google" > "$W/.git/cr-prepublish-google/topic"
+    gx_place google
+    ox_check 0
+    gx_asked 1 0
+    gx_sent "$suite"
+
+    printf '%s\n' "$first $suite 1" > "$W/.git/cr-prepublish/topic.suites"
+    : > "$S/google.calls"
+    ox_check 0
+    gx_asked 0 0
+}
+ox_case_red_codes() {
+    local suite=scripts/t/good.test.mjs edit
+    gx google
+    gx_plan good.test.mjs
+    for edit in 'body() { :; }' 'last() { :; }' 'code() { echo zero; }'; do
+        rm -rf "$C/station" "$W/.git/cr-prepublish" "$W/.git/cr-prepublish-google"
+        gx_place google
+        echo "$edit" > "$S/google.edit"
+        ox_check 1
+        gx_receipts 'good.test.mjs 125 google'
+        gx_today "$tip $suite 125 google"
+        gx_green
+        : > "$S/google.calls"
+        ox_check 0
+        gx_asked 1 0
+        gx_sent "$suite"
+        gx_here
+        gx_place none
+        ox_check 0
+        gx_here "$suite"
+    done
+}
+ox_case_broken_lines() {
+    local kept ok=scripts/t/test-ok.sh ok2=scripts/t/test-ok2.sh line
+    gx google
+    gx_plan ok ok2
+    ox_check 0
+    kept=$W/.git/cr-prepublish-google/topic
+    cp "$kept" "$C/good"
+    for line in "$tip $ok google" "$tip $ok zero google" "${tip:0:20}" "$tip $ok 0 google more" "${tip}0 $ok 0 google"; do
+        { cat "$C/good"; printf '%s\n' "$line"; } > "$kept"
+        : > "$S/google.calls"
+        ox_check 0
+        gx_asked 1 0
+        case "$line" in *zero*) gx_sent "$ok" ;; *) gx_sent "$ok" "$ok2" ;; esac
+    done
+    { cat "$C/good"; echo "$tip $ok"; echo "$tip $ok 0 google"; } > "$kept"
+    ox_check 0
+    gx_sent "$ok2"
+    gx_ran "before $ok $tip" "google $ok2" 'skip documented-commands no-docs-skills-hooks'
+    echo "$tip $ok" > "$kept"
+    printf '%s\n' "$tip $ok 0" "$tip $ok2 0" > "$W/.git/cr-prepublish/topic.suites"
+    ox_check 0
+    gx_sent "$ok" "$ok2"
+    gx_here
+}
+ox_case_listed() {
+    gx google 70002
+    gx_boat_measured
+    gx_plan ok quick
+    ox_check 0
+    ox_says 'OFFBOX not run at boat: this change may not go to Boat'
+    gx_asked 1 0
+    gx_here
+    rm -rf "$W/.git/cr-prepublish-google" "$W/.git/cr-prepublish" "$W/.git/fast-local"
+    for place in google boat-google; do
+        gx_place "$place"
+        : > "$S/google.calls"
+        echo '0 125 no machine of Google is left' > "$S/google.does"
+        gx_nothing 'no result from a test machine'
+        : > "$S/google.calls"
+        echo '0 75 every machine of Google is busy' > "$S/google.does"
+        ox_check 75
+        ox_says 'DEFER suites: no free machine'
+        gx_receipts
+        gx_here
+        ox_cert no
+        gx_asked 1 0
+    done
+    if [ -e "$S/boat.status" ]; then ox_fail "Boat was asked about its hours"; fi
+    if grep -qE '(^|[^[:alnum:]])0*7000[23]([^[:alnum:]]|$)' "$C/out"; then ox_fail "a number of the list is named"; fi
+}
+ox_case_station_row() {
+    gx google
+    printf 'station\tscripts/t/test-ok.sh\ta row of this change\n' >> "$W/scripts/ci/suite-reasons.tsv"
+    ox_write note.txt again
+    gx_plan ok flip
+    ox_check 0
+    gx_sent scripts/t/test-ok.sh
+    gx_here scripts/t/test-flip.sh
+    gx_ran 'google scripts/t/test-ok.sh' 'here scripts/t/test-flip.sh it needs this computer' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_fenced_path() {
+    gx google
+    gx_plan ok good.test.mjs quick
+    echo '0 4 x' | tee "$S/google.does" > "$S/boat.does"
+    gx_nothing 'no result from a test machine'
+    gx_asked 1 1
+    ox_write docs/page text
+    ox_write scripts/t/one.pem x
+    ox_check 0
+    gx_asked 1 1
+    gx_here scripts/t/test-ok.sh scripts/t/good.test.mjs fast-local documented-commands
+    gx_ran 'here scripts/t/test-ok.sh fenced path' 'here scripts/t/good.test.mjs fenced path' 'here scripts/t/test-quick.sh fenced path' 'here documented-commands fenced path'
+    gx_verify ok
+}
+ox_case_edited_suite() {
+    gx google
+    ox_write scripts/t/test-ok.sh 'exit 0 # edited'
+    gx_plan ok
+    ox_check 0
+    gx_sent scripts/t/test-ok.sh
+    gx_here
+}
+ox_case_limits_and_empty() {
+    gx google
+    ox_write docs/page text
+    gx_plan ok ok2 good.test.mjs
+    echo 'cut=true
+line_of() { case "$1" in *ok.sh) echo "[PASS] $1 (1s)" ;; esac; }
+manifest() { echo "ran 0 scripts/t/test-ok.sh"; echo "unrun scripts/t/test-ok2.sh"; }
+filter="del(.jobs[] | select(.kind == \"commands\"))"' > "$S/google.edit"
+    ox_check 1
+    ox_says 'not finished at google: scripts/t/test-ok2.sh'
+    ox_says 'not finished at google: documented-commands'
+    gx_receipts 'test-ok.sh 0 google' 'good.test.mjs 0 google'
+    ox_cert no
+    gx_here
+    ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
+    gx_plan away
+    ox_check 0
+    gx_asked 0 0
+    gx_ran 'github scripts/t/test-away.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+}
+ox_case_off_as_today() {
+    local value
+    gx google
+    gx_plan ok
+    ox_check 0
+    gx_receipts 'test-ok.sh 0 google'
+    for value in '{"policy":{}}' '{"policy":{"PREPUBLISH_OFFBOX":"Google"}}' '{"policy"' '{"policy":{"PREPUBLISH_OFFBOX":"yes"}}'; do
+        rm -rf "$C/station" "$W/.git/cr-prepublish" && : > "$S/google.calls"
+        printf '%s' "$value" > "$C/home/.himmel/config.json"
+        ox_check 0
+        gx_asked 0 0
+        gx_here scripts/t/test-ok.sh
+        ox_receipts ok=0
+        [ "$(sed -n 1p "$W/.git/cr-prepublish/topic") $(wc -l < "$W/.git/cr-prepublish/topic" | tr -d ' ')" = 'v 2 12' ] || ox_fail "the certificate is not today's"
+    done
+    gx_receipts 'test-ok.sh 0 google'
+}
+ox_case_certificate_v3() {
+    local cert edit
+    gx google
+    gx_plan ok flip
+    ox_check 0
+    cert=$W/.git/cr-prepublish/topic
+    gx_verify ok
+    cp "$cert" "$C/good"
+    for edit in '/^ran google /d' '/^ran here shellcheck/d' '/ documented-commands /d' 's/^ran google /ran mars /' 's/^\(ran here [^ ]*\).*/\1/' 's/^ran here shellcheck/ran google shellcheck/' \
+        's/^ran google .*/ran before scripts\/t\/test-ok.sh/' 's/^ran google scripts\/t\/test-ok/ran google scripts\/t\/test-flip/' '1s/.*/v 2/' '1s/.*/v 4/'; do
+        sed "$edit" "$C/good" > "$cert"
+        ! cmp -s "$C/good" "$cert" || ox_fail "control: nothing changed: $edit"
+        gx_verify invalid-format
+    done
+    sed -n '1,12p' "$C/good" > "$cert"
+    gx_verify invalid-format
+    sed -n '1,12p' "$C/good" | sed '1s/.*/v 2/' > "$cert"
+    gx_verify ok
+}
+ox_case_skips() {
+    gx google
+    gx_plan daily ok
+    echo 'line_of() { case "$1" in *daily*) echo "[SKIP] $1 — it runs once a day" ;; *) echo "[PASS] $1 (1s)" ;; esac; }
+manifest() { echo "skip scripts/t/test-daily.sh"; echo "ran 0 scripts/t/test-ok.sh"; }' > "$S/google.edit"
+    ox_check 0
+    ox_says 'SUITE scripts/t/test-daily.sh = SKIP it runs once a day'
+    gx_ran 'skip scripts/t/test-daily.sh it runs once a day' 'google scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
+    gx_plan ok
+    printf '%s\n' 'body() { suites | while read -r suite; do line_of "$suite"; done; printf "== Summary ==\n PASS: 1\n skipped=1 deferred=0\n"; }' \
+        'skips() { echo scripts/t/test-ok.sh; }' > "$S/google.edit"
+    ox_check 0
+    ox_says '[SKIPPED CASES] scripts/t/test-ok.sh'
+    gx_here
+}
+ox_case_boat_not_measured() {
+    gx boat-google
+    gx_plan ok quick
+    gx_nothing "boat-google can't be used yet: Boat's time isn't measured"
+    gx_asked 0 0
+}
+gx_state() { (cd "$W/.git" && find cr-prepublish cr-prepublish-google fast-local cr-critic-scores.jsonl -type f -exec sha256sum {} + 2> /dev/null | sort -k 2); }
+gx_trial() {
+    local want=$1 rc=0
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --trial google --google-hostkey "ssh-ed25519 made-up" > "$C/out" 2>&1 || rc=$?
+    [ "$rc" = "$want" ] || ox_fail "the trial ended with $rc, wanted $want"
+}
+gx_gates() {
+    local want=$1 gate rc
+    for gate in 'pr_head_certified "$PWD" topic "$1"' 'pr_head_certified "$PWD" topic "$1" --record-only'; do
+        rc=0
+        ox_env "$BASH" -c '. "$HIMMEL_REPO/scripts/lib/pr-head-reviewed.sh" && '"$gate" _ "$tip" > "$C/gate" 2>&1 || rc=$?
+        [ "$rc" = "$want" ] || ox_fail "the gate of a push or a pull request ended with $rc, wanted $want: $(cat "$C/gate")"
+    done
+}
+ox_case_trial() {
+    local before
+    gx none
+    gx_plan ok good.test.mjs quick
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --google-hostkey "ssh-ed25519 made-up" > "$C/out" 2>&1 || rc=$?
+    [ "$rc" = 2 ] || ox_fail "a real check with a host key ended with $rc"
+    gx_asked 0 0
+    gx_trial 9
+    grep -qF -- ' --google-hostkey ssh-ed25519 made-up ' "$S/google.calls" || ox_fail "the trial does not pass the host key on"
+    gx_here
+    gx_asked 1 0
+    ox_says 'TRIAL google: this check counts for nothing'
+    ox_says 'SKIP review trial'
+    ox_says 'SKIP evidence trial'
+    [ "$(sed -n 1p "$W/.git/cr-prepublish-trial/topic")" = 'TRIAL google' ] || ox_fail "the trial's certificate"
+    [ -z "$(gx_state)" ] || ox_fail "the trial left: $(gx_state)"
+    if grep -q '^review ' "$C/log"; then ox_fail "the trial asked for the review"; fi
+    gx_verify missing-certificate
+    gx_gates 1
+    gx_place google
+    : > "$S/google.calls"
+    ox_check 0
+    gx_asked 1 0
+    gx_sent scripts/t/test-ok.sh scripts/t/good.test.mjs fast-local
+    gx_verify ok
+    gx_gates 0
+    before=$(gx_state)
+    gx_trial 9
+    echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' > "$S/google.edit"
+    gx_trial 1
+    [ ! -e "$W/.git/cr-prepublish-trial/topic" ] || ox_fail "a red trial left a certificate"
+    [ -n "$before" ] && [ "$(gx_state)" = "$before" ] || ox_fail "a trial changed what a real check left"
+    gx_verify ok
+    rm "$S/google.edit"
+    gx_trial 9
+    cp "$W/.git/cr-prepublish-trial/topic" "$W/.git/cr-prepublish/topic"
+    gx_verify invalid-format
+    gx_gates 1
+}
 offbox_cases() {
     local c n=0 bad=0
     for c in "$@"; do
-        case " $OX_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "FAIL unknown case $c"; return 1 ;; esac
+        case " $OX_CASES $GX_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "FAIL unknown case $c"; return 1 ;; esac
     done
     if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then echo "SKIP the off-box cases: the guest needs Linux and a user other than root"; return 0; fi
-    ox_setup || { echo "FAIL off-box set-up"; return 1; }
+    ox_setup && gx_setup || { echo "FAIL off-box set-up"; return 1; }
     for c in "$@"; do
         (ox_new "$c" || exit 1; "ox_case_${c//-/_}"; echo "PASS $c") > "$ox/$c.log" 2>&1 &
         n=$((n + 1))
@@ -587,11 +1162,11 @@ offbox_cases() {
         cat "$ox/$c.log"
         grep -Fxq "PASS $c" "$ox/$c.log" || bad=1
     done
-    grep -h '^FAIL ' "$ox"/offbox-*.log
+    grep -h '^FAIL ' "$ox"/*.log
     return "$bad"
 }
 # shellcheck disable=SC2086
-if ! (trap - ERR EXIT; set +E; if [ "$#" -gt 0 ]; then offbox_cases "$@"; else offbox_cases $OX_CASES; fi); then fail "off-box cases"; fi
+if ! (trap - ERR EXIT; set +E; if [ "$#" -gt 0 ]; then offbox_cases "$@"; else offbox_cases $OX_CASES $GX_CASES; fi); then fail "off-box cases"; fi
 [ "$#" = 0 ] || exit 0
 
 git checkout -q -B topic
@@ -740,8 +1315,8 @@ has 'SKIP evidence evidence: not required'
 [ "$(sed -n '10p' "$cert")" = 'step evidence skip' ] || fail "not-required evidence: $(sed -n '10p' "$cert")"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"
 mkdir -p "$tmp/nobwrap"
-for f in /usr/bin/* "$(command -v node)"; do
-    [ "${f##*/}" = bwrap ] || [ -e "$tmp/nobwrap/${f##*/}" ] || ln -s "$f" "$tmp/nobwrap/${f##*/}"
+for f in /usr/bin/* /bin/* "$(command -v node)"; do
+    [ "${f##*/}" = bwrap ] || [ -e "$tmp/nobwrap/${f##*/}" ] || [ -L "$tmp/nobwrap/${f##*/}" ] || ln -s "$f" "$tmp/nobwrap/${f##*/}"
 done
 mv "$tmp/bin/bwrap" "$tmp/bwrap.off"
 (

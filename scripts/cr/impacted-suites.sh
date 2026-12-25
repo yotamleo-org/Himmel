@@ -520,6 +520,7 @@ fl_gate_mismatch=0
 fl_gate_emitted=0
 fl_state_dir=""
 fl_lock_dir=""
+fl_from_run="" fl_into=""
 n_args=$#
 if [ "${1:-}" = --fast-local-gate ]; then
     fast_local_gate_mode=1
@@ -545,6 +546,12 @@ while [ "$#" -gt 0 ]; do
         --lock-dir)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --lock-dir requires a path" >&2; exit 2; }
             fl_lock_dir="$2"; shift 2 ;;
+        --from-run)
+            case "${2:-}" in /*) ;; *) echo "impacted-suites.sh: --from-run requires an absolute path" >&2; exit 2 ;; esac
+            fl_from_run="$2"; shift 2 ;;
+        --into)
+            case "${2:-}" in /*) ;; *) echo "impacted-suites.sh: --into requires an absolute path" >&2; exit 2 ;; esac
+            fl_into="$2"; shift 2 ;;
         --direct-match)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --direct-match requires a commit" >&2; exit 2; }
             dm_commit="$2"; shift 2 ;;
@@ -612,6 +619,10 @@ elif [ "$fast_local_mode" -eq 1 ]; then
     fi
 elif [ -n "$fl_state_dir$fl_lock_dir" ]; then
     echo "impacted-suites.sh: state and lock paths require --fast-local" >&2; exit 2
+fi
+
+if { [ -n "$fl_from_run" ] && [ "$fast_local_mode" -eq 0 ]; } || { [ -n "$fl_into" ] && [ -z "$fl_from_run" ] && [ "$check$record" != 10 ]; }; then
+    echo "impacted-suites.sh: --from-run requires --fast-local, and --into requires --from-run or --check without --record" >&2; exit 2
 fi
 
 if [ -n "$dm_commit$dm_cand$dm_targets" ]; then
@@ -2193,7 +2204,7 @@ fl_record_location() {
     local common
     common=$(git rev-parse --git-common-dir) || return 2
     common=$(cd "$common" && pwd -P) || return 2
-    fl_dir="$common/fast-local"
+    fl_dir="${fl_into:-$common/fast-local}"
     fl_rec="$fl_dir/$head_sha.tsv"
     fl_run_root="$fl_dir/$head_sha.d"
     fl_tree=$(git rev-parse "$head_sha^{tree}") || return 2
@@ -2442,7 +2453,7 @@ fl_mutex_acquire() {
     fi
     SUITE_LOCK_WAIT=$((FL_LOCK_WAIT - (SECONDS - started)))
     [ "$SUITE_LOCK_WAIT" -ge 1 ] || SUITE_LOCK_WAIT=1
-    suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
+    [ -n "$fl_from_run" ] || suite_sem_acquire_ranked fast-local "bash $is_dir/impacted-suites.sh --fast-local $base_sha..$head_sha" "$fl_rank" || rc=$?
     if [ "$rc" -ne 0 ]; then
         fl_head_lock_release
         trap 'rm -rf "$work"' EXIT
@@ -2687,7 +2698,7 @@ fl_marker_paths() {
 }
 
 fl_relative_paths() {
-    awk -v head="$top/" -v base="$fl_base_wt/" '
+    awk -v head="${fl_log_top:-$top}/" -v base="${fl_log_base:-$fl_base_wt}/" '
         {s=$0; if(index(s,head)==1)s=substr(s,length(head)+1); else if(index(s,base)==1)s=substr(s,length(base)+1);
         sub(/^\.\//,"",s); print s}'
 }
@@ -2767,12 +2778,24 @@ fl_run_phase() {
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] || return 2
     mkdir -m 700 "$p" && mkdir "$p/fail-logs" || return 2
     cp "$list" "$p/list" || return 2
+    if [ -n "$fl_from_run" ]; then
+        cmp -s "$list" "$fl_from_run/$phase/list" || { echo "FAST-LOCAL UNAVAILABLE (the finished run holds another list for $phase)" >&2; return 2; }
+        exit_rc=$(fl_header "$fl_from_run/$phase/header" "${phase}_canary_exit") || return 2
+        case "$exit_rc" in -) cap=$((FL_DEADLINE + 1)) ;; ''|*[!0-9]*) echo "FAST-LOCAL UNAVAILABLE (the finished run has no exit code for $phase)" >&2; return 2 ;; *) cap=0 ;; esac
+    fi
     if [ "$((SECONDS - fl_start + cap + FL_KILL_GRACE + FL_SLACK))" -gt "$FL_DEADLINE" ]; then
         fl_phase_status=partial fl_phase_reason=deadline fl_phase_rc=2
         fl_unrun_rows "$list" deadline > "$p/rows" || return 2
         printf '%s_runner_rc\t-\n%s_canary_exit\t-\n%s_canary_verdict\t-\n%s_status\tpartial\n%s_manifest_sha256\t-\n' "$phase" "$phase" "$phase" "$phase" "$phase" > "$p/header"
         return 0
     fi
+    if [ -n "$fl_from_run" ]; then
+        cp -R "$fl_from_run/$phase/fail-logs/." "$p/fail-logs/" || return 2
+        for hash in manifest canary.status canary.log; do
+            [ ! -f "$fl_from_run/$phase/$hash" ] || cp "$fl_from_run/$phase/$hash" "$p/" || return 2
+        done
+        hash=-
+    else
     (cd "$cwd" && exec env -u SUITE_STOP_ON_FAIL -u SUITE_IMPACTED_FROM_BASE -u SUITE_TIER_MODE -u SUITE_LOCK_DIR \
         -u SUITE_CHANGED_SINCE -u HIMMEL_SUITE_SEMAPHORE_DIR -u RST_SENTINEL_DIR -u HIMMEL_SUITE_LEDGER \
         SUITE_JOBS="$jobs" SUITE_TIMEOUT="$FL_SUITE_CAP" SUITE_RUN_BUDGET="$budget" SUITE_ROTATE=0 SUITE_LOCK_WAIT="$FL_INNER_WAIT" SUITE_LOCK_DIR="$p/scan-root.lock" \
@@ -2784,6 +2807,7 @@ fl_run_phase() {
     wait "$fl_child" || exit_rc=$?
     fl_child=""
     case "$exit_rc" in 129|130|143) fl_interrupt ;; esac
+    fi
     [ ! -L "$fl_dir" ] && [ ! -L "$fl_run_root" ] && [ ! -L "$fl_run_dir" ] && [ ! -L "$p" ] && [ -f "$p/list" ] && [ -r "$p/list" ] && [ ! -L "$p/list" ] || return 2
     [ ! -L "$work" ] && [ -f "$list" ] && [ -r "$list" ] && [ ! -L "$list" ] && cmp -s "$list" "$p/list" || return 2
     local artifact
@@ -2799,14 +2823,14 @@ fl_run_phase() {
     if [ -f "$p/manifest" ]; then hash=$(fl_sha256 "$p/manifest") || hash=-; fi
     printf '%s_runner_rc\t%s\n%s_canary_exit\t%s\n%s_canary_verdict\t%s\n%s_status\t%s\n%s_manifest_sha256\t%s\n' \
         "$phase" "$fl_inner_rc" "$phase" "$exit_rc" "$phase" "$fl_canary_verdict" "$phase" "$fl_phase_status" "$phase" "$hash" > "$p/header"
-    if [ "$phase" = P3 ]; then fl_phase_rows "$p" 0 > "$p/rows"; else fl_phase_rows "$p" 1 > "$p/rows"; fi
+    if [ "$phase" = P3 ] || [ -n "$fl_from_run" ]; then fl_phase_rows "$p" 0 > "$p/rows"; else fl_phase_rows "$p" 1 > "$p/rows"; fi
 }
 
 fl_normalize_failures() {
     local log="$1" raw="$work/fl.failure.raw" rc=0
     grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$log" > "$raw" || rc=$?
     [ "$rc" -le 1 ] || return 2
-    awk -v head="$top" -v base="$fl_base_wt" -v tmp="$fl_tmp" -v home="$fl_real_home/himmel_tmp" '
+    awk -v head="${fl_log_top:-$top}" -v base="${fl_log_base:-$fl_base_wt}" -v tmp="${fl_log_tmp:-$fl_tmp}" -v home="${fl_log_home:-$fl_real_home}/himmel_tmp" '
             function rep(s,a,b, i) {if(a=="")return s; while(i=index(s,a))s=substr(s,1,i-1)b substr(s,i+length(a));return s}
             {s=rep($0,head,"<root>");s=rep(s,base,"<root>");s=rep(s,tmp,"<tmp>/");s=rep(s,home,"<tmp>/");print s}' "$raw" |
         sed -E "s#(<tmp>/|/var/folders/)[^[:space:]\"']*#<tmp>#g" |
@@ -3041,6 +3065,13 @@ fl_fast_local() {
     cp "$final_file" "$fl_row_file"
     fl_unrun_rows "$todo" pending >> "$fl_row_file" || return 2
     fl_status=complete fl_reason=- fl_child="" fl_record_written=0
+    if [ -n "$fl_from_run" ]; then
+        case "$(fl_header "$fl_from_run/record" status)" in complete|partial) ;; *) echo "FAST-LOCAL UNAVAILABLE (the finished run has no complete or partial record)" >&2; return 2 ;; esac
+        [ "$(fl_header "$fl_from_run/record" tree)" = "$fl_tree" ] || { echo "FAST-LOCAL UNAVAILABLE (the finished run's record names another tree, or none)" >&2; return 2; }
+        [ "$(fl_header "$fl_from_run/record" mb)" = "$mb" ] || { echo "FAST-LOCAL UNAVAILABLE (the finished run's record names another merge base, or none)" >&2; return 2; }
+        fl_log_top=$(fl_header "$fl_from_run/roots" top) && fl_log_base=$(fl_header "$fl_from_run/roots" base) &&
+            fl_log_tmp=$(fl_header "$fl_from_run/roots" tmp) && fl_log_home=$(fl_header "$fl_from_run/roots" home) || return 2
+    fi
     fl_njobs=$(fl_jobs)
     fl_lock_dir="${fl_lock_dir:-$fl_real_home/.himmel/locks/fast-local.sem}"
     fl_state_dir="${fl_state_dir:-$fl_real_home/.himmel/state}"
@@ -3085,7 +3116,17 @@ fl_fast_local() {
         trap - EXIT
         return 2
     fi
-    if fl_record_read; then
+    if [ -n "$fl_from_run" ]; then
+        if fl_record_read && awk -F '\t' '$2=="fail" && $3 !~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {found=1} END {exit !found}' "$work/fl.cached"; then
+            fl_record_written=1
+            fl_lock_outcome=reused
+            fl_summary "$work/fl.record"
+            rmdir "$fl_run_dir" || :
+            fl_cleanup
+            trap - EXIT
+            return 1
+        fi
+    elif fl_record_read; then
         existing_run=$(fl_header "$work/fl.record" run_id) || return 2
         awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/ {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$work/fl.retry" || return 2
         awk -F '\t' -v OFS='\t' -v run="$existing_run" '$2!="unrun" && $2!="timeout" && !($2=="fail" && $3 ~ /^(base-check-(invalid|skipped:)|isolation-skipped:)/) {$3=$3" carried_from="run;print}' "$work/fl.cached" > "$final_file" || return 2
@@ -3143,7 +3184,7 @@ fl_fast_local() {
                     if [ -s "$work/fl.p3" ]; then
                         local refusal
                         refusal=$(fl_base_refusal)
-                        if [ -z "$refusal" ] && git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; then
+                        if [ -z "$refusal" ] && if [ -n "$fl_from_run" ]; then [ -d "$fl_from_run/P3" ]; else git worktree add --detach "$fl_base_wt" "$mb" >/dev/null 2>&1; fi; then
                             fl_run_phase P3 "$work/fl.p3" 1 "$FL_P3_BUDGET" "$fl_base_wt" "$fl_base_wt/scripts/ci/run-shell-tests.sh" || return 2
                             fl_p3_rows > "$work/fl.p3.rows"
                             fl_replace_rows "$fl_row_file" "$work/fl.p3.rows" || return 2
