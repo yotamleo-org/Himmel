@@ -2327,6 +2327,13 @@ def main():
                          "template-only body, an unavailable transcript, an "
                          "uncaptured thread or a fetched bot-check notice as partial. "
                          "Frontmatter only; --limit N caps the clips changed.")
+    ap.add_argument("--extract-body-repos", action="store_true",
+                    help="Extract GitHub owner/repo links from clip bodies, match existing vault notes, "
+                         "rank missing candidates, and stamp body_repos_extracted unless --dry-run.")
+    ap.add_argument("--resolve-redirects", action="store_true",
+                    help="With --extract-body-repos: resolve canonical repo names and stars via gh api.")
+    ap.add_argument("--api-budget", type=int, default=20,
+                    help="With --extract-body-repos --resolve-redirects: max gh api calls per run (default 20).")
     ap.add_argument("--fetch-budget", type=int, default=None,
                     help="Max clips fetched per default run (one unit per clip, whatever "
                          "the number of rungs tried). "
@@ -2364,6 +2371,21 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    if args.extract_body_repos:
+        from lib.clip_body_repos import extract_and_rank_clip_body_repos
+        import json as _json
+        import os as _os
+        rep = extract_and_rank_clip_body_repos(
+            args.vault,
+            clips,
+            resolve=args.resolve_redirects,
+            api_budget=args.api_budget,
+            limit=args.limit if args.limit > 0 else 25,
+            dry_run=args.dry_run,
+            gh_bin=_os.environ.get("GH_BIN", "gh"),
+        )
+        print(_json.dumps(rep, indent=2, sort_keys=True))
+        sys.exit(0)
 
     import os
     chain = None
