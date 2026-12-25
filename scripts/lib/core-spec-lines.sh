@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154 # the caller sets core_list, core_lib and jira_run
+# shellcheck shell=bash
 
 core_key() {
     local key="$1" out rc last verb ckey rest sline
@@ -36,7 +36,7 @@ core_key() {
 }
 
 core_spec_lines() {
-    local keys=$1 paths=$2 comma k line rc core_paths core_mirror
+    local keys=$1 paths=$2 core_list=$3 core_lib=$4 comma k line rc core_paths core_mirror
     if [ ! -f "$core_list" ]; then
         echo "FAIL unread (no core list at $core_list)"
     elif comma=$(grep -m 1 ',' <<< "$paths"); then

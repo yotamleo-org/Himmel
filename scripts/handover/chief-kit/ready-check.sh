@@ -1882,7 +1882,6 @@ esac
 
 if [ "$ONLY7" -eq 0 ]; then
     core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
-    # shellcheck disable=SC2034
     core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
     core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || core_title=""
     core_out=""; core_rc=0; core_keys=""
@@ -1907,7 +1906,7 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the PR's files)"
         elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
             core_out="FAIL unread (cannot read the PR's renamed files)"
-        elif [ ! -f "$core_lib/core-spec-lines.sh" ]; then
+        elif [ ! -f "$SELF_DIR/../../lib/core-spec-lines.sh" ]; then
             core_out="FAIL unread (no core-spec-lines.sh at $core_lib)"
         else
             core_rc=0
@@ -1916,7 +1915,7 @@ if [ "$ONLY7" -eq 0 ]; then
                 . "$SELF_DIR/../../lib/core-spec-lines.sh" || exit 70
                 declare -F core_spec_lines >/dev/null || exit 70
                 core_spec_lines "$core_keys" "$files_json
-$core_prev"
+$core_prev" "$core_list" "$core_lib"
             ) || core_rc=$?
             [ "$core_rc" -eq 0 ] || core_out="FAIL unread (cannot run the core gate with $core_lib/core-spec-lines.sh)"
         fi

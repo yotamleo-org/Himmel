@@ -84,10 +84,8 @@ core_spec_gate_range() (
     [ -f "$cli" ] || { echo "FAIL unread (no jira CLI at $cli)"; exit 1; }
     # shellcheck disable=SC2329 # core_key in core-spec-lines.sh calls it
     jira_run() { node "$cli" "$@" 2>&1; }
-    # shellcheck disable=SC2034 # core_spec_lines in core-spec-lines.sh reads it
-    core_lib=$_CORE_SPEC_LIB
     rc=0
-    out=$(core_spec_lines "$keys" "${paths%$'\n'}") || rc=$?
+    out=$(core_spec_lines "$keys" "${paths%$'\n'}" "$core_list" "$_CORE_SPEC_LIB") || rc=$?
     [ -z "$out" ] || printf '%s\n' "$out"
     [ "$rc" -eq 0 ] || { echo "FAIL unread (the core gate helper exited $rc)"; exit 1; }
     [ -n "$out" ] && ! grep -q -v '^PASS ' <<< "$out"
