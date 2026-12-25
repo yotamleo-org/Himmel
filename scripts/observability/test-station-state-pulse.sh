@@ -102,17 +102,26 @@ cat > "$W/usage" <<'EOF'
 #!/usr/bin/env bash
 echo "usage $*" >> "$PULSE_CALLS"
 nice > "$HIMMEL_USAGE_STORE/niceness"
+pwd -P > "$HIMMEL_USAGE_STORE/cwd"
 echo "private count output"
 echo "boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {\"token\":\"JSONSECRET12345\"}" >&2
 exit "${USAGE_RC:-0}"
 EOF
+cd "$W" || exit 1
 fresh; run_pulse
+cd "$REPO_ROOT" || exit 1
+check "the count runs in the checkout, where the review ledger is" "$(cat "$HIMMEL_USAGE_STORE/cwd")" "$(pwd -P)"
 check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(nice)" ] && echo yes)" yes
 lacks "the count output is private" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "private count output"
 before="$(cat "$H/usage.json")"
 run_pulse
 check "two pulses inside an hour count once" "$(grep -c '^usage ' "$PULSE_CALLS")" 1
 check "the second pulse preserves the successful timestamp" "$(cat "$H/usage.json")" "$before"
+echo ok > "$PULSE_STATE_DIR/station-sync.state"
+exec 7>"$PULSE_STATE_DIR/station-sync.state.lock"; flock 7
+run_pulse
+exec 7>&-
+check "a sync that holds the station lock does not fail the pulse" "$rc" 0
 printf '{"last_window":"2000-01-01"}\n' > "$HIMMEL_USAGE_STORE/build-checkpoint.json"
 run_pulse
 contains "an old window alerts even during the cooldown" "$out" "ALERT usage_store stale=last_window=2000-01-01"

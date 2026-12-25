@@ -235,7 +235,7 @@ refresh_usage_state() (
     # prim-ok: recheck the current health and state together under the station writer lock
     exec 9>"$state.lock" || return 1
     # prim-ok: never hold the station lock during the count
-    himmel_flock -w 10 9 || return 1
+    himmel_flock -w 10 9 || return 0
     cur="$(cat "$state")" || return 1
     case "$cur" in
         BEHIND:pending*) return 0 ;;
@@ -264,7 +264,7 @@ step_usage() {
             printf 'SKIP usage_compute store-locked\n' >> "$LOG"
             state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"
         else
-            err="$("$TO" 180 nice -n 10 "${usage[@]}" --budget-seconds 90 2>&1 >/dev/null </dev/null)"; rc=$?
+            err="$(cd "$repo" && "$TO" 180 nice -n 10 "${usage[@]}" --budget-seconds 90 2>&1 >/dev/null </dev/null)"; rc=$?
             err="$(redact "$err" | tail -c 600)"
             printf '== %s usage rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$err" >> "$LOG"
             step_done usage "$rc" "$err"
