@@ -44,7 +44,7 @@ test("13420: a sentence about a disk keeps its words", () => {
   each([["/Volumes/Disk is 95% full and CPU/RAM is high", "(file) is 95% full and CPU/RAM is high"]]);
 });
 
-test("13420: still visible by design: a last name with a space, or a last word of brackets only, looks like normal words", () => {
+test("13420: one form is left to a follow-up", () => {
   each([
     ["Open /Volumes/Backup SSD", "Open (file) SSD"],
     ["Open /home/me/My Docs", "Open (file) Docs"],
@@ -52,7 +52,7 @@ test("13420: still visible by design: a last name with a space, or a last word o
   ]);
 });
 
-test("13420: still visible by design: what follows a folder named like a file or like a sentence", () => {
+test("13420: another form is left to a follow-up", () => {
   each([
     ["Open /home/me/a.txt old/b.pdf", "Open (file) old/b.pdf"],
     ["Open /home/me/This is Mine/Old", "Open (file) is Mine/Old"],
