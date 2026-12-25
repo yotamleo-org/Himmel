@@ -111,7 +111,11 @@ func TestBinaryAudit(t *testing.T) {
 			rc = exit.ExitCode()
 		}
 		var doc map[string]any
-		if rc != want || !strings.Contains(stderr.String(), reason) || want == 42 && (json.Unmarshal(stdout.Bytes(), &doc) != nil || doc == nil) || want != 42 && stdout.Len() != 0 {
+		denied := want == 42
+		if denied {
+			want = denyStatus(harness)
+		}
+		if rc != want || !strings.Contains(stderr.String(), reason) || denied && (json.Unmarshal(stdout.Bytes(), &doc) != nil || doc == nil) || !denied && stdout.Len() != 0 {
 			t.Errorf("%s: rc=%d stdout=%.200s stderr=%.400s", label, rc, stdout.String(), stderr.String())
 			return
 		}

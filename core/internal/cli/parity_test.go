@@ -108,7 +108,7 @@ func TestEngineParity(t *testing.T) {
 		if got := spawns(); got != want {
 			t.Errorf("%s: Node spawns %q, core %q", command, want, got)
 		}
-		if (rc != 0 && rc != 42) || (rc == 42) != (e != nil) || strings.Contains(stderr.String(), "cannot be vouched") || strings.Contains(stderr.String(), "himmel: DENY") {
+		if (rc != 0 && rc != exitBlock) || (rc == exitBlock) != (e != nil) || strings.Contains(stderr.String(), "cannot be vouched") || strings.Contains(stderr.String(), "himmel: DENY") {
 			t.Errorf("%s: node=%v %.160s core=%d %.350s", command, e, nodeOut, rc, stderr.String())
 		}
 	}
@@ -190,7 +190,7 @@ func helperParity(t *testing.T, source, root, home string, env []string) {
 			payload, _ = json.Marshal(doc)
 			var out, stderr bytes.Buffer
 			rc := RunHook([]string{"--harness", "claude", "--event", "PreToolUse", "--project", root, "--chain", guard}, HookIO{LoginHome: home, Stdin: bytes.NewReader(payload), Stdout: &out, Stderr: &stderr, Env: env, Start: time.Now()})
-			if (rc != 0 && rc != 42) || (rc == 42) != tc.deny || !strings.Contains(stderr.String()+out.String(), tc.want) || !tc.deny && stderr.Len() != 0 {
+			if (rc != 0 && rc != exitBlock) || (rc == exitBlock) != tc.deny || !strings.Contains(stderr.String()+out.String(), tc.want) || !tc.deny && stderr.Len() != 0 {
 				t.Fatalf("core %d: %s %s", rc, stderr.String(), out.String())
 			}
 			checkAudit()
