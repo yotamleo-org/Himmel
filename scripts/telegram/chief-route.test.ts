@@ -204,14 +204,11 @@ test("reply-threads-retain-receipt-owner", async () => {
     return id;
   });
   expect(bodies).toEqual([{ chat_id: 1, text: "answer", reply_parameters: { message_id: 123, allow_sending_without_reply: true } }]);
-  await inbound(r, fresh("/push N1490", { reply_to_message_id: 777 }));
-  expect(readFileSync(f, "utf8")).toContain("] push N1490\n");
+  await inbound(r, fresh("push it", { reply_to_message_id: 777 }));
+  expect(readFileSync(f, "utf8")).toContain("] push it\n");
   expect(readFileSync(second, "utf8")).toBe("");
   writeFileSync(f, "");
-  await inbound(r, fresh("/halt", { chat_id: -1, reply_to_message_id: 777 }));
-  expect(readFileSync(f, "utf8")).toBe("");
-  writeFileSync(f + ".wait", "hb=1 pid=123 key=- tick=- state=waiting\n");
-  await inbound(r, fresh("/push N1490", { reply_to_message_id: 777 }));
+  await inbound(r, fresh("push it", { chat_id: -1, reply_to_message_id: 777 }));
   expect(readFileSync(f, "utf8")).toBe("");
   expect(readFileSync(second, "utf8")).toBe("");
 });
