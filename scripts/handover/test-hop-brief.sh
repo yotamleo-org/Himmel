@@ -536,8 +536,15 @@ check "a brief with a wrong number on it is refused" 'vb "$T/out/su-wrong.md" | 
 check "a pack without the left-out line is refused" 'vp "$T/out/su-pk-noline.md" | grep -q "verify failed: left-out"'
 check "a pack with a wrong number on it is refused" 'vp "$T/out/su-pk-wrong.md" | grep -q "verify failed: left-out"'
 for f in su su-pk; do grep -v -x "Sender unknown:" "$T/out/$f.md" >"$T/out/$f-nohead.md"; done
-check "a brief without the heading over the unknown rows is refused" 'vb "$T/out/su-nohead.md" | grep -q "verify failed: warning"'
-check "a pack without the heading over the unknown rows is refused" 'vp "$T/out/su-pk-nohead.md" | grep -q "verify failed: warning"'
+for f in su su-pk; do
+    awk '/^Each row counted here/ { s = 1 } s && $0 == "" { s = 0 } !s' "$T/out/$f.md" >"$T/out/$f-nonote.md"
+    awk '$0 == "Sender unknown:" { h = 1 } h { buf = buf $0 "\n"; if ($0 == "") h = 0; next } /^sender-unknown-left-out: / { printf "%s", buf } { print }' "$T/out/$f.md" >"$T/out/$f-moved.md"
+done
+refused_warning() { local out rc=0; out="$("$1" "$2")" || rc=$?; [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "verify failed: warning"; }
+for bad in nohead nonote moved; do
+    check "a brief with the warning $bad is refused" 'refused_warning vb "$T/out/su-$bad.md"'
+    check "a pack with the warning $bad is refused" 'refused_warning vp "$T/out/su-pk-$bad.md"'
+done
 check "control: the untouched brief and pack verify" 'vb "$T/out/su.md" | grep -qx "hop-brief: ok" && vp "$T/out/su-pk.md" | grep -qx "hop-brief: ok"'
 
 echo "line-breaks (every carried text has its line breaks written as one newline, so quoted text stays quoted)"
