@@ -115,7 +115,9 @@ fi
 
 offline_sandbox() {
     [ "${GITHUB_ACTIONS:-}" != true ] || return 1
-    [ -f /run/.himmel-suite-sandbox ] && [ ! -w /run/.himmel-suite-sandbox ] || return 1
+    local m=/run/.himmel-suite-sandbox
+    [ -f "$m" ] && [ ! -L "$m" ] && [ ! -w "$m" ] || return 1
+    [ "$(cat "$m" 2>/dev/null)" = "himmel-suite-sandbox v1" ] && [ "$(wc -c <"$m")" -le 24 ] || return 1
     ! git ls-remote --exit-code https://github.com/pre-commit/pre-commit-hooks HEAD >/dev/null 2>&1
 }
 local_hooks_only() {

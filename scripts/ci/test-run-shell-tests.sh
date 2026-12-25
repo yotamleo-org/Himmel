@@ -167,7 +167,8 @@ chmod +x "$sbnv/test-pass.sh" "$sbnv/test-noverdict.sh"
 outnv=$(bash "$RUNNER" "$sbnv" 2>&1)
 rcnv=$?
 if [ "$rcnv" -eq 0 ] && grepq "$outnv" -F '[NO VERDICT]' && grepq "$outnv" -E '^ PASS: 1$' \
-    && grepq "$outnv" -E '^ NO VERDICT: 1 ' && ! grepq "$outnv" -F 'OK: all '; then
+    && grepq "$outnv" -E '^ NO VERDICT: 1 ' && ! grepq "$outnv" -F 'OK: all ' \
+    && grepq "$outnv" -F 'OK: no suite failed; 1 of 2 run suites passed'; then
   pass "NV: no verdict is listed apart from PASS and does not fail the run"
 else
   fail "NV: rc=$rcnv output: $outnv"

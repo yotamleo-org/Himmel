@@ -315,6 +315,7 @@ fi
 DUR=$(( $(date +%s) - START ))
 if [ "$RC" -eq 0 ]; then
     echo "OK quiet-run $LABEL (${DUR}s, log: $LOG)"
+    grep -aE '^ NO VERDICT: |^\[NO VERDICT\] |^SKIP: NO VERDICT: ' "$LOG" | head -n 20 || true
     [ "$QR_UNCUT" -eq 0 ] || cat "$LOG"
     exit 0
 fi

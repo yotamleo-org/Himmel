@@ -277,6 +277,7 @@ mk_c1_repo() {
 }
 
 c1_left_out=0
+C1A="" C1B=""
 if suite_lacks "rows C1a, C1b and C1c: need the vault template's own pre-commit hooks, which come from github.com" git ls-remote --exit-code https://github.com/pre-commit/pre-commit-hooks HEAD; then c1_left_out=1; fi
 
 [ "$c1_left_out" -eq 1 ] || C1A=$(tracked_fixture_dir) || { echo "FAIL - could not allocate C1a fixture dir"; fails=$((fails+1)); }

@@ -11,12 +11,13 @@ if [ ! -d "$HERE/node_modules" ]; then
   SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/poller-gate-deps.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
   trap 'rm -rf "$SERVER_DIR"' EXIT
   cp "$HERE/server.ts" "$HERE/package.json" "$HERE/bun.lock" "$SERVER_DIR/"
-  if ! ( cd "$SERVER_DIR" && bun install --frozen-lockfile --no-summary >/dev/null 2>&1 ); then
+  if ! out="$( cd "$SERVER_DIR" && bun install --frozen-lockfile --no-summary 2>&1 )"; then
     # shellcheck source=../../../../scripts/lib/suite-refuse.sh
     # shellcheck disable=SC1091
     . "$HERE/../../../scripts/lib/suite-refuse.sh"
-    if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" false; then exit 0; fi
-    echo "FAIL: bun install of the plugin deps failed (needs network)"
+    if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" curl -sSf -o /dev/null --max-time 20 https://registry.npmjs.org/; then exit 0; fi
+    printf '%s\n' "$out" | tail -n 20
+    echo "FAIL: bun install of the plugin deps failed"
     exit 1
   fi
 fi

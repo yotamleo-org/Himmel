@@ -3073,7 +3073,9 @@ _suite_account() {
     fi
   fi
   ran=$((ran + 1))
-  suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
+  _nv=0
+  if [ "$rc" -eq 0 ] && _log_has_no_verdict "$log"; then _nv=1; fi
+  [ "$_nv" -eq 1 ] || suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
   if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
     _quar=1
@@ -3101,7 +3103,11 @@ ${suite_key#"$manifest_root"/}
   fi
   _mf_rc=$rc
   [ "$_cap_alert" -eq 0 ] || _mf_rc=0
-  manifest_add "ran $_mf_rc ${mf_rel:-}"
+  if [ "$_nv" -eq 1 ]; then
+    manifest_add "skip ${mf_rel:-}"
+  else
+    manifest_add "ran $_mf_rc ${mf_rel:-}"
+  fi
 
   { [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ]; } && [ -n "${FAIL_LOG_DIR:-}" ] && [ -n "$relpath" ] && rm -f "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').log"
 
@@ -3669,7 +3675,9 @@ if [ "$ran" -eq 0 ]; then
   exit 1
 fi
 if [ "$no_verdict" -gt 0 ]; then
-  echo "OK: no suite failed; $((ran - no_verdict)) of $ran run suites passed, $no_verdict NO VERDICT, $flake FLAKE ($skip skipped) skipped=$skipped_ran"
+  _ok_head="OK: no suite failed"
+  [ "$((quarantined + cap_alert))" -eq 0 ] || _ok_head="OK: run not failed ($quarantined QUARANTINE, $cap_alert CAP-ALERT)"
+  echo "$_ok_head; $((pass + flake)) of $ran run suites passed, $no_verdict NO VERDICT$nv_failed_first, $flake FLAKE ($skip skipped) skipped=$skipped_ran"
 elif [ "$flake" -gt 0 ]; then
   echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
 else

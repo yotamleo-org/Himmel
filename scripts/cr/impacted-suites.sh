@@ -2703,7 +2703,7 @@ fl_phase_rows() {
             hash=$(fl_sha256 "$log") || hash=-
         fi
         secs=$(awk -v s="$s" 'index($0,s" (") && match($0,/[0-9]+s/) {v=substr($0,RSTART,RLENGTH-1)} END{print v+0}' "$p/canary.log")
-        if [ "$ledger" = 1 ] && [ "$rc" != - ]; then suite_ledger_append "$s" "$rc" "$secs"; fi
+        if [ "$ledger" = 1 ] && [ "$rc" != - ] && [ "$state" != skip ]; then suite_ledger_append "$s" "$rc" "$secs"; fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$state" "$detail" "$secs" "$log" "$hash"
     done < "$p/list"
 }
