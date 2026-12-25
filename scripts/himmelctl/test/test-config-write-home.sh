@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The settings path follows the account, not HOME. A test or proof script under its own HOME must not be given that path to write to; the account home here is made up by fake-account-home.cjs.
+# Promise: the settings path follows the account, not HOME; a test or proof script under its own HOME must not be given that path to write to; the account home here is made up by fake-account-home.cjs.
 set -u
 
 repo="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"

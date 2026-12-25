@@ -15,9 +15,7 @@ function configReadPath() {
 }
 
 function realDir(dir) {
-  let real;
-  try { real = fs.realpathSync(dir); } catch (_) { real = path.resolve(dir); }
-  return process.platform === 'win32' ? real.toLowerCase() : real;
+  try { return fs.realpathSync(dir); } catch (_) { return path.resolve(dir); }
 }
 
 function homeMoved(file, home) {
