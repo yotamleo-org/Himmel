@@ -390,7 +390,7 @@ def survey(repo, base, unread):
     own = {name for name, (head, _, _) in info.items() if head not in contained - reverted and head not in open_heads}
     left = [n for n in info if (n in own or state.get(n, 'no') != 'no')
             and (state.get(n, 'no') != 'no' or not (n in opened and pushed(info[n][0], opened[n])))]
-    ask = {info[n][0] for n in left if n in own} - (contained - reverted)
+    ask = {info[n][0] for n in left if n in own} - contained
     gone = landed(repo, main, ask, base + '-merge.json')
     inside, held, _ = source('GitHub', (set(), set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)
     gone = gone | inside | held
