@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: shell-lint ignores escaped quotes, unquoted words and post-substitution literals in echo/printf diagnostics while still flagging a real flock call after a quoted # prim-ok string.
+# evidence: shell-lint ignores escaped quotes, unquoted words, case/if/while/until/cmdsub messages and real chained or closing-quote # prim-ok exemptions while still flagging raw flock after quoted # prim-ok strings.
 # verify: fix
-# mutate: scripts/lint/shell-lint.sh::export PRIM_TMPDIR PRIM_LOCK PRIM_ATOMIC PRIM_CANON PRIM_PROBE
+# mutate: scripts/lint/shell-lint.sh::export PRIM_LOCK
 # not-shown: external ShellCheck (https://www.shellcheck.net/) diagnostics, skipped here so the driver isolates the quote-aware probe filter
 # shellcheck disable=SC2016  # fixture bodies stay literal
 set -u
@@ -26,6 +26,15 @@ fix="$work/probe-quoting.sh"
     printf '%s\n' 'printf '\''# prim-ok: example'\'''
     printf '%s\n' 'flock -x 9'
     printf '%s\n' 'echo "$(realpath "$1")" "flock unavailable"'
+    printf '%s\n' 'flock -x 9 # swallow-ok: advisory # prim-ok: descriptor owned here'
+    printf '%s\n' 'python3 -c '\'''
+    printf '%s\n' 'x = 1'
+    printf '%s\n' ''\'' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: atomic rename after block'
+    printf '%s\n' 'case "$x" in a) echo "flock unavailable" ;; esac'
+    printf '%s\n' 'if echo "flock unavailable"; then :; fi'
+    printf '%s\n' 'while printf '\''%s\n'\'' "flock unavailable"; do break; done'
+    printf '%s\n' 'until echo "flock unavailable"; do break; done'
+    printf '%s\n' 'msg="$(echo "flock unavailable")"'
 } > "$fix"
 
 out="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$fix" 2>&1)"
@@ -38,9 +47,10 @@ for ln in 5 8 10; do
     grep -qF "[prim-lock] line $ln:" <<< "$out" || bad="$bad missed-lock-$ln"
 done
 grep -qF "[prim-canon] line 11:" <<< "$out" || bad="$bad missed-canon-11"
-for ln in 3 4 6 7 11; do
+for ln in 3 4 6 7 11 12 16 17 18 19 20; do
     ! grep -qF "[prim-lock] line $ln:" <<< "$out" || bad="$bad false-lock-$ln"
 done
+! grep -qF "[prim-atomic] line 15:" <<< "$out" || bad="$bad false-atomic-15"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
