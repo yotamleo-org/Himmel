@@ -118,6 +118,19 @@ test("settle waits until the bridge's own cursor has passed the line", async () 
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a thread list counts only when it came before the first successful send", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-e2e-list-"));
+  const counted = (...calls: [string, number][]) => {
+    writeFileSync(join(dir, "calls.jsonl"), calls.map(([verb, rc], ts) => JSON.stringify({ ts, verb, id: null, text: "", rc })).join("\n") + "\n");
+    return makeWorld(dir, { calls: [] } as never, "live").observe({ pushed: 0, chat: DIRECT, messageId: 1, picked: 0 }, 0, 0).listCalls;
+  };
+  expect(counted(["send", 0], ["list", 0])).toBe(0);
+  expect(counted(["list", 0], ["send", 0])).toBe(1);
+  expect(counted(["send", 6], ["list", 0], ["send", 0])).toBe(1);
+  expect(counted(["list", 0])).toBe(1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 function bridge(o: { followsReply?: boolean; alsoStale?: boolean; line?: string; exit?: number } = {}): World {
   let to = "live";
   return {

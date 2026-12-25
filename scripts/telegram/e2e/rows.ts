@@ -66,13 +66,13 @@ async function blocks(w: World, name: string, rows: object[]): Promise<boolean> 
 }
 
 export const ROWS: Row[] = [
-  { id: "1.1", title: "reply group, plain text, default chief:himmel", slice: ["B"], real: true, run: async (w) => {
+  { id: "1.1", title: "reply group, plain text, default chief by project alias", slice: ["B"], real: true, run: async (w) => {
     w.setup();
     const d = await typed(w, NEEDS_YOU, "e2e-1.1 plain words");
     return { target: delivered(d, w, "e2e-1.1"), trace: d };
   } },
   { id: "1.2", title: "reply group, reply to a chief's message", slice: ["B"], run: async (w) => {
-    w.setup({ defaultChief: "chief:himmel", registry: { [CHIEF]: OLD_THREAD }, otherLive: true });
+    w.setup({ registry: { [CHIEF]: OLD_THREAD }, otherLive: true });
     const own = await chiefAsks(w, NEEDS_YOU, CHIEF, "e2e question one", "chief-ask", { T3CODE_THREAD_ID: OLD_THREAD });
     const first = own === null ? null : await typed(w, NEEDS_YOU, "e2e-1.2 yes", replyTo(own, "e2e question one"));
     const mirrored = await chiefAsks(w, NEEDS_YOU, "2026-12-23-e2e-doc", "e2e question two");
@@ -200,7 +200,7 @@ export const ROWS: Row[] = [
   { id: "M2", title: "second mark after chief-route.ts ack", slice: ["B", "C"], real: true, run: async (w) => {
     withRegistry(w);
     const d = await w.say(DIRECT, { text: "e2e-M2 words" });
-    const ack = await w.chiefSends(["ack"], { T3CODE_THREAD_ID: w.thread });
+    const ack = await w.chiefSends(["ack", String(d.messageId)], { T3CODE_THREAD_ID: w.thread });
     const mark = ack.sent.find((c) => c.method === "setMessageReaction" && c.chat === DIRECT && c.body.message_id === d.messageId && c.body.reaction?.length);
     const texts = ack.sent.filter((c) => c.method === "sendMessage").length;
     return { target: ack.rc !== 0 ? "ack is not a chief-route verb" : !mark ? "no second reaction" : texts ? "ack sent a text line" : undefined, trace: { ...d, answered: mark?.ts } };
