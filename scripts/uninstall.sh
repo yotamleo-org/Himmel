@@ -573,7 +573,7 @@ index_path_inside() {
   while :; do
     d=$(dirname -- "$idx")
     while [ ! -d "$d" ]; do d=$(dirname -- "$d"); done
-    d=$(CDPATH='' cd -- "$d" 2>/dev/null && pwd -P) || return 2
+    d=$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P) || return 2
     while [ "$d" != / ]; do
       [ ! "$d" -ef "$dir" ] || return 0
       d=$(dirname -- "$d")
@@ -3082,6 +3082,9 @@ qmd_marked_checkout() {
       echo "  kept: $link (the qmd global symlink into the checkout, which was not removed)"
     fi
     prov_read_outcome kept "$lu" "checkout-kept"
+  elif [ -e "$link" ]; then
+    echo "  kept: $link (it no longer points into the qmd checkout)"
+    prov_read_outcome kept "$lu" "replaced"
   elif guarded run rm -f -- "$link"; then
     echo "  removed: $link (qmd global symlink)"
     prov_read_outcome removed "$lu" "ours"
@@ -3151,18 +3154,18 @@ qmd_unwire_fork_checkout() {
 $_ignored
 EOF
   fi
-  if ! _unpushed=$(git -C "$resolved" log HEAD --branches --not --remotes -1 2>&1); then
+  if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
+    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
+    prov_read_outcome kept "$u" "user-modified"
+    return 0
+  fi
+  if ! _unpushed=$(git -C "$resolved" log HEAD --branches --reflog --not --remotes -1 2>&1); then
     echo "  kept: $resolved (user-modified: could not read git log)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if [ -n "$_unpushed" ]; then
     echo "  kept: $resolved (user-modified: unpushed local commits)$_qmd_cmd_note"
-    prov_read_outcome kept "$u" "user-modified"
-    return 0
-  fi
-  if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
-    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
@@ -3187,11 +3190,15 @@ EOF
     prov_read_outcome kept "$u" "not-confirmed"
     return 0
   fi
-  qmd_fork_removal_confirmed "$resolved" || {
-    echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
-    prov_read_outcome kept "$u" "not-confirmed"
+  if [ "${3:-}" != confirmed ]; then
+    qmd_fork_removal_confirmed "$resolved" || {
+      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
+      prov_read_outcome kept "$u" "not-confirmed"
+      return 0
+    }
+    qmd_unwire_fork_checkout "$u" "${2:-}" confirmed
     return 0
-  }
+  fi
   if guarded run rm -rf -- "$resolved"; then
     echo "  removed: $resolved (qmd fork checkout)"
     prov_read_outcome removed "$u" "$reason"

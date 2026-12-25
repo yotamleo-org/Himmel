@@ -83,6 +83,7 @@ _type39() {
   local i=0
   until grep -q -F -- "$2" "$1" 2>/dev/null || [ "$i" -ge 60 ]; do sleep 1; i=$((i + 1)); done
   sleep 1
+  [ "$2" != "$Q39" ] || [ -z "${LATE39:-}" ] || "$LATE39"
   printf '%s\n' "$3"
 }
 _tty39() {
@@ -282,9 +283,57 @@ _kept40 link "$CASE_QMD_FORK_DIR/dist/my.db" "$out40" "$rc40"
 _red38_seed red40-unreadable
 _index40 "$CASE_QMD_FORK_DIR/dist/locked/data" unreadable
 chmod 000 "$CASE_QMD_FORK_DIR/dist/locked"
-out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
+if [ "$(id -u)" -ne 0 ]; then
+  out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
+  chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
+  _kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40" "could not be searched for an index"
+fi
 chmod 755 "$CASE_QMD_FORK_DIR/dist/locked" 2>/dev/null
-_kept40 unreadable "$CASE_QMD_FORK_DIR/dist/locked/data" "$out40" "$rc40" "could not be searched for an index"
+
+_red38_seed red40-dotdot
+_index40 "$CASE_QMD_FORK_DIR/.git/my.db" dotdot
+ln -s "$CASE_QMD_FORK_DIR/.git/refs" "$CASE_DIR/into-the-checkout"
+out40=$(INDEX_PATH="$CASE_DIR/into-the-checkout/../my.db" run_uninstall_ask y "${_args40[@]}"); rc40=$?
+_kept40 dotdot "$CASE_QMD_FORK_DIR/.git/my.db" "$out40" "$rc40"
+
+_red38_seed red40-reflog
+_b40="$(git -C "$CASE_QMD_FORK_DIR" branch --show-current)"
+git -C "$CASE_QMD_FORK_DIR" checkout -q --detach
+git -C "$CASE_QMD_FORK_DIR" commit -q --allow-empty -m "only in the reflog"
+git -C "$CASE_QMD_FORK_DIR" checkout -q "$_b40"
+out40=$(run_uninstall_ask y "${_args40[@]}"); rc40=$?
+check "RED40 reflog: exit status" "$rc40" "0"
+check "RED40 reflog: the checkout stays" "$(_red38_there)" "yes"
+check "RED40 reflog: nothing is asked" "$(_red38_asked "$out40")" "0"
+
+_tty40() {
+  # shellcheck disable=SC2329 # run_uninstall calls it
+  ( _run_uninstall_inner() { CMD39=(bash "$repo_root/scripts/uninstall.sh" "$@"); _tty39; }
+    ASK39=('Proceed? [y/N]' y "$Q39" y)
+    run_uninstall "${_args40[@]}" )
+}
+# shellcheck disable=SC2329 # _type39 calls it
+_write40() { printf 'mine\n' > "$CASE_QMD_FORK_DIR/late.txt"; }
+_red39_seed red40-late-file
+out40=$(LATE39=_write40 _tty40); rc40=$?
+check "RED40 late file: exit status" "$rc40" "0"
+check "RED40 late file: asked once" "$(_red38_asked "$out40")" "1"
+check "RED40 late file: a file written while the question waits keeps the checkout" \
+  "$([ -f "$CASE_QMD_FORK_DIR/late.txt" ] && echo yes || echo no)" "yes"
+
+# shellcheck disable=SC2329 # _type39 calls it
+_relink40() { mkdir -p "$CASE_DIR/other-qmd"; rm -f "$LINK39"; ln -s "$CASE_DIR/other-qmd" "$LINK39"; }
+new_case red40-late-link
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red_seed_git_fork "$CASE_QMD_FORK_DIR"
+git -C "$CASE_QMD_FORK_DIR" config --local himmel.created true
+CASE_BUN_INSTALL="$CASE_DIR/bun"
+LINK39="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+mkdir -p "$(dirname "$LINK39")"
+ln -s "$CASE_QMD_FORK_DIR" "$LINK39"
+out40=$(LATE39=_relink40 _tty40); rc40=$?
+check "RED40 late link: a y removes the marked checkout" "$(_red38_there)" "no"
+check "RED40 late link: a link replaced while the question waits stays" "$(_link39)" "yes"
 
 _red38_seed red40-dry
 _index40 "$CASE_QMD_FORK_DIR/dist/index.sqlite" dry
