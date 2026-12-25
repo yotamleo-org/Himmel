@@ -10,7 +10,7 @@ root="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12089.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" USER_SLUG=tester HANDOVER_DIR="$w/handover" HIMMELCTL_CACHE_DIR="$w/cache" GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CR_LEDGER
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR CR_LEDGER
 branch='feat/x-100-thing'
 
 mkdir -p "$w/handover" "$HOME/.config/himmel" || setup "no fixture directories"

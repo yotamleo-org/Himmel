@@ -978,7 +978,7 @@ _anchor_origin_github() {
     esac
     host=${host##*@}; host=${host%:*}
     case "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in github.com|www.github.com|ssh.github.com) ;; *) return 1 ;; esac
-    case "$path" in ''|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
+    case "$path" in ''|/*|*/|*/*/*|*[!A-Za-z0-9._/-]*) return 1 ;; */*) ;; *) return 1 ;; esac
     printf '%s' "$path" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 himmel_target_why() {
