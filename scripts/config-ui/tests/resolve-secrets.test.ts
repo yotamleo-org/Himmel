@@ -76,7 +76,7 @@ test("the first answer after the start, store read timing out", async () => {
   expect(refused.status).toBe(503);
   expect(refused.headers.get("retry-after")).toBe("2");
   const why = await refused.text();
-  expect(why).toContain("the keyring read failed");
+  expect(why).toContain("the secrets read failed");
   expect(why).not.toContain(SECRET);
   b.h.release();
   t += 6_000;

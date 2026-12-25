@@ -837,7 +837,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       await freshLiterals();
       if (!literalsKnown && path !== "/api/mode") {
         const res = json({ error: literalsFailed
-          ? "not ready yet: the keyring read failed. Check that the system keyring is running and unlocked (himmel-secrets status), then reload this page."
+          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
           : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
         res.headers.set("retry-after", "2");
         return res;
