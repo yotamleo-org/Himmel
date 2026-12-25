@@ -14,9 +14,6 @@
 # test always resolves critic-panel.sh from its own HIMMEL_ROOT, so pointing
 # HIMMEL_ROOT at the fixture tree is enough to intercept the call.
 #
-# No network: the panel is stubbed and the real `rtk` binary (if installed
-# on this operator's machine) is excluded from PATH below, so the rc=1
-# fail-open case never nondeterministically takes the rtk-retry branch.
 # No writes outside the fixture: asserted at the end by checking the script's
 # own mktemp scratch files (cr-panel-avail.*) never survive in the shared
 # system temp dir. (A whole-repo `git status --porcelain` diff was tried
@@ -59,19 +56,10 @@ _list_panel_avail_tmp() {
     ) | sort
 }
 
-_rtk_bin="$(command -v rtk 2>/dev/null || true)"
-if [ -n "$_rtk_bin" ]; then
-    _rtk_dir="$(dirname "$_rtk_bin")"
-    _newpath=""
-    _old_ifs="$IFS"; IFS=':'
-    for _p in $PATH; do
-        if [ "$_p" != "$_rtk_dir" ]; then
-            _newpath="${_newpath:+$_newpath:}$_p"
-        fi
-    done
-    IFS="$_old_ifs"
-    PATH="$_newpath"; export PATH
-fi
+mkdir -p "$tmp/nortk"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/nortk/rtk"
+chmod +x "$tmp/nortk/rtk"
+PATH="$tmp/nortk:$PATH"; export PATH
 
 unset HIMMEL_SESSION_LANE
 
@@ -264,7 +252,7 @@ assert_has "$err" "panel-availability: codex unavailable (rc=1)" "T6 availabilit
 assert_lacks "$out" "PHANTOM-FINDING-MUST-NOT-SURVIVE" "T6 findings reset to empty on fail-open"
 assert_has "$err" "panel-elapsed:" "T6 elapsed tell printed for an invoked panel with an empty findings block"
 if [ -f "$CALL_LOG" ] && [ "$(wc -l < "$CALL_LOG" | tr -d ' ')" = "1" ]; then
-    ok "T6 panel called exactly once (rtk excluded from PATH)"
+    ok "T6 panel called exactly once (a failing rtk yields no retry)"
 else
     bad "T6 unexpected panel call count"
 fi
