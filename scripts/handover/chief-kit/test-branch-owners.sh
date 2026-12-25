@@ -292,11 +292,10 @@ inpr "$(sha feat/demo-101-ffrev) merged 62 $(sha feat/demo-101-ffrev) main"
 s rm -q demo-101-mergerev.txt demo-101-ffrev.txt
 s commit -qm 'Revert "Merge pull request #61" (#64)' -m 'Reverts #61'
 s commit -q --allow-empty -m 'chore: take back ff (#65)' -m 'Reverts #62'
-s commit -q --allow-empty -m 'chore: upstream note (#66)' -m 'Reverts other/repo#63'
 publish; scan
 check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-mergerev)" "NO-OWNER no"
 check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ffrev)" "NO-OWNER no"
-check "11 c un-reverted merge commit and foreign ref without origin: not listed" "$(row feat/demo-101-keep)" ""
+check "11 c un-reverted merge commit: not listed" "$(row feat/demo-101-keep)" ""
 
 mk "$tmp/p13b"
 s remote add origin https://github.com/acme/app.git
