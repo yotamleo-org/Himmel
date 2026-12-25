@@ -1802,11 +1802,23 @@ for variant in copy init; do
 done
 
 setup_fixture t85-raced
-printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
+printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md*) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
 chmod +x "$TMP/t85-raced-bin/cp"
 setup_run t85-raced; rc=$?
 assert_eq "T85-raced setup rc" "0" "$rc"
+assert_eq "T85-raced the save happened" "1" "$(grep -c RACED-EDIT "$V/_CLAUDE.md")"
 assert_eq "T85-raced a save during setup never becomes the base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-cut; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+cat > "$TMP/t85-cut-bin/cp" <<CUT
+#!/bin/sh
+"$(command -v cp)" "\$@"
+case "\$*" in *.vault-template.base/_CLAUDE.md*) kill -9 "\$PPID" ;; esac
+CUT
+chmod +x "$TMP/t85-cut-bin/cp"
+setup_run t85-cut; rc=$?
+assert_eq "T85-cut setup was killed at the copy" "137" "$rc"
+assert_eq "T85-cut a killed setup leaves no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 
 nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
 nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
