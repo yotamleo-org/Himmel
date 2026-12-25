@@ -3364,7 +3364,7 @@ export async function queueFile(root: string, chat: number, path: string, captio
 }
 
 export async function queueFileRouted(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false, kind?: string): Promise<{ path: string; group: RouteGroup | null }> {
-  if (chat < 0) throw new Error("send-file does not send to a group chat; a sign copy reaches its group only through spec-cc.sh");
+  if (chat < 0) throw new Error("send-file does not send to a group chat");
   const abs = resolve(path);
   const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
   const st = await stat(abs).catch(() => null);
