@@ -16,12 +16,13 @@ mkdir -p "$dir" "$w/empty" || setup "no fixture folders"
 printf 'stub' > "$dir/whisper-cli"
 chmod +x "$dir/whisper-cli"
 for m in ggml-small.bin typed.bin chosen.bin; do printf 'stub' > "$dir/$m"; done
+printf 'console.log(JSON.stringify({ model: "fixture" }));\n' > "$w/route.mjs" || setup "cannot write the route file"
 cfg="$w/config.json"
 case "$cfg" in "$w"/*) ;; *) setup "the settings path lies outside the scratch folder" ;; esac
 printf '{"version":1,"bridge":{"enabled":true,"whisper":{"cli":null,"model":"typed.bin"}}}\n' > "$cfg" || setup "cannot write the installer config"
 
 ask() {
-    EV_LIB="$lib" EV_W="$w" EV_MODEL="$1" node -e '
+    LUNA_CONFIG_ROUTE_MJS="$w/route.mjs" EV_LIB="$lib" EV_W="$w" EV_MODEL="$1" node -e '
 const { runProbe } = require(process.env.EV_LIB);
 const w = process.env.EV_W;
 const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", ["HIMMEL_" + "LUNA_CONFIG_PATH"]: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
@@ -39,5 +40,6 @@ set_one="$(ask "$dir/chosen.bin")"
 echo "$set_one"
 
 if [ "$plain" = "present ggml-small.bin" ] && [ "$set_one" = "present chosen.bin" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
-echo "EVIDENCE-CLAIM fails: the status check named another model"
+if [ "$plain" = "present typed.bin" ]; then echo "EVIDENCE-CLAIM fails: the status check named another model"
+else echo "EVIDENCE-CLAIM fails: the status check gave neither expected answer"; fi
 exit 1

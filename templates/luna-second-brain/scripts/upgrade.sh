@@ -666,6 +666,7 @@ claude_threeway() {
     local theirs="$TEMPLATE_DIR/_CLAUDE.md"
     local base_dir="$VAULT_DIR/.vault-template.base"
     local base="$base_dir/_CLAUDE.md"
+    local routed="$base_dir/.routing-added"
     [ -f "$theirs" ] || return 0
     advance_base() {
         mkdir -p "$base_dir" && cp "$theirs" "$base" \
@@ -682,7 +683,7 @@ claude_threeway() {
     local base_use="$base"
     [ -f "$base" ] || base_use="$theirs"
     local merged mf_err rc resolved="" report="" ours_in="$ours" migrated=""
-    if [ ! -f "$base" ] && ! grep -q '^## Retrieval Routing' "$ours" \
+    if [ ! -f "$base" ] && [ ! -f "$routed" ] && ! grep -q '^## Retrieval Routing' "$ours" \
         && grep -q '^## Retrieval Routing' "$theirs" && migrated="$(mktemp -t luna-upgrade.XXXXXX)" \
         && migrate_routing_section "$ours" "$theirs" "$migrated"; then
         ours_in="$migrated"
@@ -705,6 +706,8 @@ claude_threeway() {
         [ -f "$base" ] || cmp -s "$merged" "$theirs" || CLAUDE_MERGE_RESULT="nobase"
         if [ "$execute" = 1 ]; then
             if write_file "$merged" "$ours"; then
+                [ "$ours_in" = "$ours" ] || { mkdir -p "$base_dir" && : > "$routed"; } \
+                    || echo "  WARN: could not record that Retrieval Routing was added (a later run may add it again)" >&2
                 [ "$CLAUDE_MERGE_RESULT" = "nobase" ] || advance_base
             else
                 WRITE_FAILURES=$((WRITE_FAILURES+1))

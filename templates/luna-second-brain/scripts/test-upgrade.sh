@@ -1520,6 +1520,10 @@ stamp_vault "$V" "0.3.6"
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: a second run adds no second copy" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: a second run changes nothing" "$t71_once" "$(find "$V" -type f ! -name .vault-template.json -exec "${SHA256[@]}" {} \; | sort)"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71 an upgrade after the owner deleted the section rc" "0" "$rc"
+assert_eq "T71 a section the owner deleted stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71b-tmpl"; V="$TMP/t71b-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"
 printf '# My Own Vault Title\n\n## Retrieval Routing — my wording\n\nmine-only\n\n## Vault Identity\n\nidentity-body\n' > "$V/_CLAUDE.md"
