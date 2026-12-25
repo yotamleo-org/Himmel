@@ -288,7 +288,7 @@ PATH="$rm_bin23:$PATH" CLAUDE_CONFIG_DIR="$cfg23" bash "$HELPER" "$s23" "$REPO_R
   || fail "23: precondition — the purge was never reached; this case proves nothing about a failed purge"
 [ ! -e "$cfg23/claude-hud.json.tmp" ] \
   || fail "23: the staged config was left behind after the failed purge"
-[ -z "$(find "$proj23/.claude" -name '.prim-write.*')" ] || fail "23: a staged settings file was left behind"
+[ -z "$(find "$proj23/.claude" -name '.settings-write.*')" ] || fail "23: a staged settings file was left behind"
 [ "$(jq -r .statusLine.command "$s23")" = "$old23" ] \
   || fail "23: the settings file was published despite the failed purge — the retry will see no change"
 [ "$(jq -r .display.showPromptCache "$cfg23/claude-hud.json")" = "false" ] \
@@ -373,7 +373,7 @@ PATH="$mv_bin27:$PATH" CLAUDE_CONFIG_DIR="$cfg27" bash "$HELPER" "$s27" "$REPO_R
 [ "$rc27" -ne 0 ] || fail "27: a failed settings publish must fail the wire"
 [ "$(jq -r .statusLine.command "$s27")" = "$old27" ] \
   || fail "27: precondition — the settings publish is what failed, so the OLD command must still be wired"
-[ -z "$(find "$proj27/.claude" -name '.prim-write.*')" ] || fail "27: a staged settings file was left behind"
+[ -z "$(find "$proj27/.claude" -name '.settings-write.*')" ] || fail "27: a staged settings file was left behind"
 [ "$(jq -r .display.showPromptCache "$cfg27/claude-hud.json")" = "true" ] \
   || fail "27: the config publish ran first, so it should have landed"
 [ ! -e "$hud27/transcript-cache" ] || fail "27: the purge runs before either publish and should have happened"
@@ -461,7 +461,7 @@ else
     *) fail "32: the failure must name the unreadable directory (got: $err32)" ;;
   esac
   [ ! -e "$cfg32/claude-hud.json.tmp" ] || fail "32: the staged config was left behind after the failed purge"
-  [ -z "$(find "$proj32/.claude" -name '.prim-write.*')" ] || fail "32: a staged settings file was left behind"
+  [ -z "$(find "$proj32/.claude" -name '.settings-write.*')" ] || fail "32: a staged settings file was left behind"
   [ "$(jq -r .statusLine.command "$s32")" = "$old32" ] \
     || fail "32: the settings file was published despite the failed purge — the retry will see no change"
   [ "$(jq -r .display.showPromptCache "$cfg32/claude-hud.json")" = "false" ] \

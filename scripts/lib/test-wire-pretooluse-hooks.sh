@@ -311,6 +311,13 @@ for tool in chmod stat; do
   rm -f "$d/bin/$tool"
   check "writer: a failing $tool leaves the target unchanged" "$rc:$(left)" '1:[{"a":1}]'
 done
+if command -v setfacl >/dev/null 2>&1; then
+  printf '{"a":1}\n' > "$d/t.json"
+  if setfacl -m u:nobody:r "$d/t.json" 2>/dev/null; then
+    put '{"a":2}' "$d/t.json"
+    check "writer: an access list survives the write" "$(getfacl -cp "$d/t.json" | grep -c '^user:nobody:r--$')" "1"
+  fi
+fi
 check "writer: no temp file is left" "$(find "$d" -maxdepth 1 -name '.settings-write.*' | wc -l | tr -d ' ')" "0"
 
 rm -rf "$td"

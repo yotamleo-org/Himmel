@@ -1925,6 +1925,9 @@ hookcfg "echo see $hookjs/scripts/hooks/end-session-wiki.sh" > "$hookdir/mention
 hookcfg 'bash "$HIMMEL_REPO/scripts/hooks/end-session-wiki.sh"' "$(jq -n --arg r "$hookjs/clone \$x" '{env: {HIMMEL_REPO: $r}}')" > "$hookdir/fromenv.json"
 # shellcheck disable=SC2016
 hookcfg 'bash "$AW_UNSET_VAR/scripts/hooks/end-session-wiki.sh"' > "$hookdir/unset.json"
+hookcfg "  bash \"$hookjs/clone \\\$x/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/indented.json"
+mkdir -p "$hookdir/asdir/scripts/hooks/end-session-wiki.sh"
+hookcfg "bash \"$hookjs/asdir/scripts/hooks/end-session-wiki.sh\"" > "$hookdir/asdir.json"
 printf 'not json {\n' > "$hookdir/broken.json"
 # shellcheck disable=SC2016
 "$node_bin" -e '
@@ -1941,7 +1944,8 @@ if (state("array.json").wired !== false) fail("hooks:[] must read as not wired, 
 if (state("other.json").wired !== false) fail("a SessionEnd without end-session-wiki.sh must read as not wired");
 if (state("absent.json").wired !== false) fail("an absent file must read as not wired");
 if (state("broken.json").wired !== false) fail("an unparseable file must read as not wired");
-for (const name of ["bak.json", "mention.json", "unset.json"])
+if (state("indented.json").wired !== true) fail("a command with leading space must read as wired, got " + JSON.stringify(state("indented.json")));
+for (const name of ["bak.json", "mention.json", "unset.json", "asdir.json"])
   if (state(name).wired !== false) fail(name + " must read as not wired, got " + JSON.stringify(state(name)));
 if (state("fromenv.json").wired !== true) fail("a variable set in the settings env must expand, got " + JSON.stringify(state("fromenv.json")));
 if (state("wired.json").wired !== true) fail("a wired file must read as wired, got " + JSON.stringify(state("wired.json")));

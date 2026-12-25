@@ -664,7 +664,7 @@ function applyBehaviourConfig(values, opts = {}) {
   log(`himmelctl: behaviour config written to ${conf} (key names only; policy left untouched)`);
 }
 
-const SESSION_END_HOOK_RUN = /(?:^|[;&|(]\s*|\b(?:then|else|do|exec)\s+)(?:\w+=[^\s;&|]*\s+)*(?:command\s+(?:-p\s+)?)?(?:(?:[\w./-]*\/)?(?:bash|sh|node)\s+(?:(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|"']+)\s+)*?)?("(?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh"|'[^']*scripts\/hooks\/end-session-wiki\.sh'|[^\s"';&|]*scripts\/hooks\/end-session-wiki\.sh)(?=$|[\s;&|)])/m;
+const SESSION_END_HOOK_RUN = /(?:^\s*|[;&|(]\s*|\b(?:then|else|do|exec)\s+)(?:\w+=[^\s;&|]*\s+)*(?:command\s+(?:-p\s+)?)?(?:(?:[\w./-]*\/)?(?:bash|sh|node)\s+(?:(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|"']+)\s+)*?)?("(?:\\.|[^"\\])*scripts\/hooks\/end-session-wiki\.sh"|'[^']*scripts\/hooks\/end-session-wiki\.sh'|[^\s"';&|]*scripts\/hooks\/end-session-wiki\.sh)(?=$|[\s;&|)])/m;
 
 function sessionEndScriptPath(token, projectDir, env) {
   let known = true;
@@ -712,7 +712,7 @@ function sessionEndHookState(files, opts) {
       .filter(Boolean);
     for (const match of commands) {
       const script = sessionEndScriptPath(match[1], projectDir, env);
-      if (!script || fs.existsSync(script)) return { wired: true, file };
+      if (!script || fs.statSync(script, { throwIfNoEntry: false })?.isFile()) return { wired: true, file };
       missing = missing || { wired: false, file, reason: 'script-missing', script };
     }
   }
