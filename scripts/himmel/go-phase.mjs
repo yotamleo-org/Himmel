@@ -21,10 +21,11 @@ export function parseList(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
 }
 
-export function build(text, registry, list) {
+export function build(text, registry, list, later = []) {
   const settings = JSON.parse(text);
   const indexes = {};
   const wanted = new Set(list.map(([event, name]) => `${event} ${name}`));
+  const indexed = new Set([...list, ...later].map(([event, name]) => `${event} ${name}`));
   let out = '';
   let cursor = 0;
   for (const [event, entries] of Object.entries(settings.hooks)) {
@@ -38,7 +39,7 @@ export function build(text, registry, list) {
         const at = text.indexOf(raw, cursor);
         if (at < 0) throw new Error(`go-phase: ${id} is not written the way JSON writes it, so it cannot be replaced byte for byte`);
         const name = (hook.command.match(SINGLE) ?? [])[1];
-        if (!name || !wanted.has(`${event} ${name}`)) {
+        if (!name || !indexed.has(`${event} ${name}`)) {
           out += text.slice(cursor, at + raw.length);
           cursor = at + raw.length;
           continue;
@@ -59,12 +60,12 @@ export function build(text, registry, list) {
             members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_s: hook.timeout })),
           }],
         };
-        out += text.slice(cursor, at) + JSON.stringify(wrap(event, name, hook.timeout, hook.command));
+        out += text.slice(cursor, at) + (wanted.has(`${event} ${name}`) ? JSON.stringify(wrap(event, name, hook.timeout, hook.command)) : raw);
         cursor = at + raw.length;
       }
     }
   }
-  const missing = list.filter(([event, name]) => indexes[name]?.groups[0].event !== event);
+  const missing = [...list, ...later].filter(([event, name]) => indexes[name]?.groups[0].event !== event);
   if (missing.length) throw new Error(`go-phase: listed but not in the table: ${missing.map((m) => m.join(' ')).join(', ')}`);
   return { table: out + text.slice(cursor), indexes };
 }
@@ -75,11 +76,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     settings: join(here, '..', '..', '.claude', 'settings.json'),
     registry: REGISTRY,
     list: join(here, 'phase', 'list'),
+    later: join(here, 'phase', 'later'),
     indexDir: join(here, 'phase'),
     hooks: join(here, 'fixtures', 'go-phase', 'hooks.expected.json'),
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table' };
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 2) {
     if (!Object.hasOwn(keys, argv[i]) || argv[i + 1] === undefined) {
@@ -88,7 +90,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     }
     args[keys[argv[i]]] = argv[i + 1];
   }
-  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')));
+  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(args.list, 'utf8')), parseList(readFileSync(args.later, 'utf8')));
   mkdirSync(args.indexDir, { recursive: true });
   for (const [name, index] of Object.entries(out.indexes)) {
     writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);

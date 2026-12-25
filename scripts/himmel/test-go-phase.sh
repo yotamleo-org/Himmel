@@ -16,6 +16,8 @@ bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 TABLE="$ROOT/.claude/settings.json"
 REG="$ROOT/scripts/guardrails/guards.json"
 LIST="$HERE/phase/list"
+LATER="$HERE/phase/later"
+cat "$LIST" "$LATER" > "$TMP/both"
 STORED="$HERE/fixtures/go-phase/hooks.expected.json"
 
 gen() {
@@ -39,7 +41,7 @@ if gen "$TABLE" "$LIST"; then
   if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
@@ -49,11 +51,13 @@ COMPARE='
 def rows($t): [ $t.hooks | to_entries[] | .key as $e | [ .value[] | .matcher as $m | .hooks[] | {m: $m, h: .} ] | to_entries[] | .value + {id: "claude:\($e):\(.key)", e: $e} ];
 def script: (.command | split("; else ")[0] | [scan("\"\\$CLAUDE_PROJECT_DIR/scripts/hooks/([^\"]+)\\.sh\"") | .[0]] | map(select(. != "run-hook-with-bash")));
 $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | map(select(length > 0 and (startswith("#") | not)))) as $wanted
+| ($later | split("\n") | map(select(length > 0 and (startswith("#") | not)))) as $held
 | (if ($was | length) != ($now | length) then "the number of entries differs" else empty end),
   ( range($was | length) as $n | $was[$n] as $w | $now[$n] as $x
     | ($w.h | script) as $s
     | (if ($s | length) == 1 then "\($w.e) \($s[0])" else "" end) as $key
-    | if ($wanted | index($key)) then
+    | ($wanted | index($key) != null) as $on
+    | if (($wanted + $held) | index($key)) then
         ($idx[$s[0]] // null) as $i
         | if $i == null then "\($key): no index" else
             (if ($i.groups | length) != 1 then "\($key): not exactly one group" else empty end),
@@ -62,22 +66,25 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
                 (if .matcher != $w.m then "\($key): matcher differs" else empty end),
                 (if [.members[].script] != ["scripts/hooks/\($s[0]).sh"] then "\($key): checks differ: \([.members[].script] | join(" "))" else empty end),
                 (.members[] | select(.timeout_s != $w.h.timeout) | "\($key): time limit differs")),
-            (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
-            (if ($x.h.command | startswith("bash -p \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($s[0]) \($w.h.timeout) \u0027") | not) then "\($key): the wrapper is called with other arguments" else empty end),
-            (if ($x.h | del(.command)) != ($w.h | del(.command)) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
+            (if $on | not then (if $x != $w then "\($key): not listed but changed" else empty end)
+             else
+               (if $x.h.command == $w.h.command then "\($key): listed but not wrapped" else empty end),
+               (if ($x.h.command | startswith("bash -p \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" \($w.e) \($s[0]) \($w.h.timeout) \u0027") | not) then "\($key): the wrapper is called with other arguments" else empty end),
+               (if ($x.h | del(.command)) != ($w.h | del(.command)) or $x.m != $w.m then "\($key): more than the command changed" else empty end)
+             end)
           end
       else
         (if $x != $w then "\($w.id): an entry outside the list changed" else empty end)
       end ),
-  ( $wanted[] as $k | select(any($was[]; . as $r | ($r.h | script) as $s | ($s | length) == 1 and "\($r.e) \($s[0])" == $k) | not) | "\($k): listed but not in the table" ),
-  ( $idx | keys[] as $k | select(any($wanted[]; endswith(" \($k)")) | not) | "\($k): an index for an entry that is not listed" )
+  ( ($wanted + $held)[] as $k | select(any($was[]; . as $r | ($r.h | script) as $s | ($s | length) == 1 and "\($r.e) \($s[0])" == $k) | not) | "\($k): listed but not in the table" ),
+  ( $idx | keys[] as $k | select(any(($wanted + $held)[];endswith(" \($k)")) | not) | "\($k): an index for an entry that is not listed" )
 '
 
 indexes() {
   local f
   for f in "$1"/*.json; do jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
-compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" "$COMPARE" "$1" 2>&1; }
+compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
 
 out=$(compare "$TABLE" "$STORED" "$HERE/phase" "$LIST")
 if [ -z "$out" ]; then ok "each listed index holds today's entry, and nothing else changed"; else bad "$out"; fi
@@ -87,7 +94,7 @@ unmatched_checks() {
   while read -r _ name; do
     jq -r '.groups[].members[].script | split("/") | last' "$1/$name.json" | cmp -s - "$1/$name.checks" &&
       printf '%s.sh\n' "$name" | cmp -s - "$1/$name.checks" || echo "$name: the list of checks differs"
-  done < <(grep -Ev '^[[:space:]]*(#|$)' "${2:-$LIST}")
+  done < <(grep -Ev '^[[:space:]]*(#|$)' "${2:-$TMP/both}")
 }
 out=$(unmatched_checks "$HERE/phase")
 if [ -z "$out" ]; then ok "beside each index stand its check file names, in order"; else bad "$out"; fi
@@ -116,7 +123,7 @@ jq '.hooks.PostToolUse |= map(select(.matcher != "Read"))' "$TABLE" > "$TMP/t.js
 red "an entry taken out of the table is named" "record-read-clamp: listed but not in the table" "$TMP/t.json" "$STORED" "$HERE/phase" "$LIST"
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
 red "a change outside the list is named" "claude:PreToolUse:0: an entry outside the list changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
-jq '.hooks.PostToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
+jq '(.hooks.PostToolUse[] | select(.matcher == "Read") | .hooks[0].timeout) = 1' "$STORED" > "$TMP/h.json"
 red "a changed time limit is named" "more than the command changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
 copy && jq '.groups[0].members[0].timeout_s = 1' "$HERE/phase/detect-dirty-primary.json" > "$TMP/i/detect-dirty-primary.json"
 red "an index with another time limit is named" "detect-dirty-primary: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
@@ -133,12 +140,12 @@ if gen "$TABLE" "$LIST" && : > "$TMP/out/idx/other.json" && : > "$TMP/out/idx/ot
   node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/out/idx" --hooks-out "$TMP/out/hooks.json" &&
   [ -e "$TMP/out/idx/other.json" ] && [ -e "$TMP/out/idx/other.checks" ]; then ok "regeneration removes no file"; else bad "regeneration removes no file"; fi
 
-{ printf '# phase 1\n\n'; cat "$LIST"; } > "$TMP/list"
+{ printf '# phase 1\n\n'; cat "$TMP/both"; } > "$TMP/list"
 out=$(unmatched_checks "$HERE/phase" "$TMP/list")
 if [ -z "$out" ]; then ok "a comment and a blank line in the list are not names"; else bad "a comment and a blank line in the list are not names: $out"; fi
 
-sed 's/PostToolUse bus-deliver-hook 30 /PostToolUse bus-deliver-hook 3 /' "$STORED" > "$TMP/h.json"
-red "a wrapper called with other arguments is named" "PostToolUse bus-deliver-hook: the wrapper is called with other arguments" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
+sed 's/PostToolUse record-read-clamp \([0-9]*\) /PostToolUse record-read-clamp 1\1 /' "$STORED" > "$TMP/h.json"
+red "a wrapper called with other arguments is named" "PostToolUse record-read-clamp: the wrapper is called with other arguments" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
 
 quoted="printf %s 'a b'"
 # shellcheck disable=SC2016

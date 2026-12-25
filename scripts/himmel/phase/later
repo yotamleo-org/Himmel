@@ -1,0 +1,8 @@
+# index kept, table not wrapped
+PostToolUse auto-arm-on-subagent-cap
+PostToolUse record-subagent-state
+PostToolUse detect-dirty-primary
+PostToolUse inject-search-tools-note
+PostToolUse detect-token-in-output
+PostToolUse claudex-inbox-hook
+PostToolUse bus-deliver-hook

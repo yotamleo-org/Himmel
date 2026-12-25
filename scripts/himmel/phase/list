@@ -1,10 +1,3 @@
-PostToolUse auto-arm-on-subagent-cap
-PostToolUse record-subagent-state
-PostToolUse detect-dirty-primary
 PostToolUse memory-bash-line-check
-PostToolUse inject-search-tools-note
 PostToolUse check-hook-file-parse
 PostToolUse record-read-clamp
-PostToolUse detect-token-in-output
-PostToolUse claudex-inbox-hook
-PostToolUse bus-deliver-hook
