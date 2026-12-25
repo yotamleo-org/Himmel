@@ -17,7 +17,6 @@ export HIMMEL_SECRETS_KEYRING=off
 export HOME="$w/home"
 export USERPROFILE="$w/home"
 export HIMMELCTL_CACHE_DIR="$w/cache"
-export HIMMEL_LUNA_CONFIG_PATH="$w/cache/config.json"
 export HIMMELCTL_INTERACTIVE=0
 export HIMMELCTL_REPO_ROOT="$repo"
 unset CLAUDECODE
