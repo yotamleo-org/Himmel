@@ -1210,9 +1210,11 @@ A="$T/fx"
 g() { git -C "$A" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 g init -q
 printf '^scripts/ci/\n' > "$A/scripts/ci/ci-trust-paths.txt"; g add -A; g commit -qm base
-g update-ref refs/remotes/origin/main HEAD
 c() { printf '%s\n' "$1" >> "$A/docs/$1.md"; g add -A; g commit -qm "$1"; g rev-parse HEAD; }
-J=$(c j); X=$(c x); Z=$(c z); Y=$(c y); W=$(c w)
+mg() { g merge -q --no-ff -m merge-main "$1" && g rev-parse HEAD; }
+g checkout -q -b mainline; M1=$(c m1); M2=$(c m2); M3=$(c m3); M4=$(c m4); g checkout -q -
+g update-ref refs/remotes/origin/main "$M4"
+J=$(c j); X=$(mg "$M1"); Z=$(mg "$M2"); Y=$(mg "$M3"); W=$(mg "$M4")
 g checkout -q -b side "$J"; O=$(c o)
 : > "$A/.git/cr-critic-scores.jsonl"
 MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
@@ -1230,7 +1232,11 @@ v() {
     # read-sink-ok: this helper just wrote the verdict under the test root
     [ "${5:-}" = nosign ] || printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "${8:-judge-$1}" < "$f")" >> "$f"
 }
-noop() { v "$1" GO "$3" "" "" 77 $'delta: no-op\ndelta-judged: '"$2"$'\ndelta-class: none' "delta-noop-$3"; }
+noop() {
+    local d=$'delta: no-op\ndelta-judged: '"$2"$'\ndelta-class: none'
+    if g rev-parse -q --verify "$3^2" >/dev/null; then d+=$'\ndelta-main: '"$(g rev-parse "$3^2")"; fi
+    v "$1" GO "$3" "" "" 77 "$d" "delta-noop-$3"
+}
 row() {
     local n="$1" w="$2" t="$3" o r=0; shift 3
     o=$("$@" 2>&1) || r=$?
