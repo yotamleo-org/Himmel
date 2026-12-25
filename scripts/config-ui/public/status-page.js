@@ -10,7 +10,7 @@ import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "wave", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -97,7 +97,7 @@ export function statusPage(page) {
     const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
-      if (m.work && (ui.view === "now" || ui.view === "live")) return { count: live, sub: totalLine(m.work, ui) };
+      if (m.work && ["now", "live", "waves"].includes(ui.view)) return { count: live, sub: totalLine(m.work, ui) };
       return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), ...(m.sources.github.state === "reading" ? [] : [make("span", "", many(k.openPrs, "open pull request"))]), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;

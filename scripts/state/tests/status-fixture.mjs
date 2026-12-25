@@ -28,19 +28,23 @@ export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PRO
 export { ghPr };
 
 /** The work lists as the importer turns them into rows. */
-export function workRows(now = new Date()) {
+export function workRows(now = new Date(), waves = false) {
   const piece = (id, what, state, owner, hours, x = {}) => JSON.stringify({ id, what, kind: 'work', state, owner, waits: '', next: '', where: '', ts: Math.round(now.getTime() / 1000) - hours * 3600, ...x });
   const list = (text) => ({ src: `list:${text}`, type: 'list', state: 'open', data: { text, written: new Date(now.getTime() - 600_000).toISOString() } });
   return [
     ...ledgerRows([piece('L1', 'Draw the month faster', 'running', 'builder-1', 1, { next: 'measure it', where: 'PROJ-11', place: 5, rank: 1 }), piece('L2', 'Import events from a phone', 'waiting', 'builder-2', 2, { waits: 'the file reader', wakes: 'main:PROJ-2', place: 2 }),
-      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9, { place: 5 })].join('\n')),
+      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9, { place: 5 }),
+      ...(waves ? [piece('L5', 'Translate the menu', 'open', 'builder-4', 1, { wakes: 'row:L1', place: 5 }), piece('L6', 'Add a dark colour set', 'waiting', 'builder-4', 1, { wakes: 'person:Ann', place: 3 }),
+        piece('L7', 'Check the printed page', 'waiting', 'builder-5', 1, { wakes: 'row:L3 + run:nightly', where: 'PR 14' }), piece('L8', 'Finish the faster month', 'open', 'builder-1', 1, { wakes: 'main:#14', where: 'PROJ-11' }),
+        piece('L9', 'Draw the year', 'waiting', 'builder-6', 1, { wakes: 'row:L10' }), piece('L10', 'Draw the week', 'waiting', 'builder-6', 1, { wakes: 'row:L9' }),
+        piece('L11', 'Share a month', 'waiting', 'builder-6', 1, { wakes: 'row:L99 + judge' })] : [])].join('\n')),
     ...needRows('## Now, when awake\n1. **Swap the account** on both computers.\n2. **Try the new command.** Type `calendar --month`, then say what you see.\n\n## Later\n3. **Read the short text.** Yes or no.\n'),
     ...orderRows('### In front\n| # | What | Tickets | State | Owner |\n|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | builder-1 |\n'),
     ...['ledger', 'needs', 'order'].map(list),
   ];
 }
 
-export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, now = new Date() } = {}) {
+export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, waves = false, now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
@@ -83,7 +87,7 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
       }
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
-  if (work) apply(null, db, changes([], { rows: workRows(now), read: [] }), () => {});
+  if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});
   if (enabled) transact(db, (tx) => tx.cache("UPDATE ingest_runs SET ended=?, outcome='complete' WHERE run='seed-run'", [ts]), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
@@ -166,5 +170,5 @@ export function seedSources(scratch, { now = new Date() } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [scratch, mode] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' })));
+  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves', waves: mode === 'waves' })));
 }

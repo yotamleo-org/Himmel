@@ -32,7 +32,7 @@ const sentences = (parts) => parts.filter(Boolean).join(" ");
 
 const PLACES = ["1", "2", "3", "4", "5", "6", "7"];
 const placeName = (place) => (place ? `Place ${place}` : "No place");
-const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.place : String(r.place) === ui.place);
+export const inPlace = (ui) => (r) => !ui.place || (ui.place === "none" ? !r.place : String(r.place) === ui.place);
 const GROUPS = [["running", "running"], ["waiting", "waiting"], ["unstarted", "not started"], ["dropped", "without an owner"]];
 /** The rows a filter leaves, and what they add up to. */
 export function listCounts(work, ui) {
@@ -125,16 +125,20 @@ function block({ id, title, count, lead, written, rows, all, go }) {
   return box;
 }
 
-/** The place filter, the rows by what they do, and the open pull requests no row names. */
-export function listBlocks(m, ui, go, now = Date.now()) {
-  const { work } = m, el = [];
+export function placeChips(ui, go) {
   const chips = make("div", "w21-places");
   for (const [value, name] of [["", "All places"], ...PLACES.map((p) => [p, `Place ${p}`]), ["none", "No place"]]) {
     const b = btn("w21-chip", name, () => go({ place: value }));
     b.setAttribute("aria-pressed", String((ui.place ?? "") === value));
     chips.append(b);
   }
-  el.push(chips);
+  return chips;
+}
+
+/** The place filter, the rows by what they do, and the open pull requests no row names. */
+export function listBlocks(m, ui, go, now = Date.now()) {
+  const { work } = m, el = [];
+  el.push(placeChips(ui, go));
   const add = (id, title, rows, lists, lead) => el.push(block({ id, title, count: rows.length || lists.every((list) => hasList(work, list)) ? rows.length : null, lead, written: lists.map((list) => writtenLine(work, list, now)), rows: rows.map((r) => rowOf(r, now, m.prBase)), all: ui.all, go }));
   const kept = (rows) => rows.filter(inPlace(ui));
   add("dropped", "Dropped or without an owner", kept(work.dropped), ["ledger"], "The chief gives each of these an owner, or lets it go with a reason. You need to do nothing here.");

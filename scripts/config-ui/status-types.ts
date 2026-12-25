@@ -16,7 +16,7 @@ export type Closed = Base & { jira: string };
 /** only keys of shown tickets */
 export type Outside = { title: string; type: string; version: string | null; jira: string; done: boolean; parent?: string; blockedBy?: string[] };
 /** part=ticket */
-export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
+export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[]; prState?: Record<number, string> };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
 /** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
 export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[];
@@ -24,7 +24,9 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
   part?: string; no?: string; now?: boolean };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 /** since = the last word on it. why is set on a dropped row: nobody has it, or it runs and its owner has been silent for hours. */
-export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; key: string | null; since: string | null; why?: "nobody" | "silent" };
+export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; key: string | null; since: string | null; why?: "nobody" | "silent"; ref: string; named: number[]; after: After[]; tags: string[] };
+/** What a row waits for before it can go on: a ticket, a pull request or another row. */
+export type After = { key: string } | { pr: number } | { ref: string };
 /** lists: each source of the rows and when it was last written. */
 export type Work = { lists: Record<string, string>; total: number; offRows: number[] | null; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[] };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */

@@ -1,6 +1,7 @@
 // Promise: a ticket's wave is how many open blockers stand in a row before it, and a loop cannot hang the page.
 import { test, expect } from "bun:test";
-import { layers } from "../public/status-waves.js";
+import { cardsOf, layers } from "../public/status-waves.js";
+import { workOf } from "../status-work";
 import fixture from "./fixtures/status-model.json";
 
 const { tickets, outside } = fixture.model as any;
@@ -38,4 +39,49 @@ test("a loop is marked and the layout ends", () => {
 test("a row of 20,000 blockers is laid out", () => {
   const long = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`K${i}`, i ? [`K${i - 1}`] : []]));
   expect(layers(chain(long).reverse(), {}).layer.get("K19999")).toBe(19_999);
+});
+
+const piece = (ref: string, x: Record<string, unknown> = {}) => ({ id: `id-${ref}`, type: "work", state: "waiting", owner: null, changed: "", body: { src: `ledger:${ref}`, text: ref, who: "builder-1", ...x } });
+const listOf = (rows: unknown[], prs: { number: number; ticket: string | null; state?: string }[] | null = null) =>
+  workOf(rows as any, [], (s) => s, Date.now(), { busy: new Set<string>(), prs })!;
+const arrows = (cards: Map<string, any>) => Object.fromEntries([...cards.values()].filter((c) => c.after.size).map((c) => [c.id, [...c.after].sort()]));
+
+test("every row of the list is on one card, and two rows of one ticket share it", () => {
+  const work = listOf([piece("L1", { where: "PROJ-1" }), piece("L2", { where: "PROJ-1" }), piece("L3"), piece("L4", { who: "", where: "PROJ-99" })]);
+  const { cards } = cardsOf(work, [], {});
+  expect([...cards.keys()].sort()).toEqual(["L3", "PROJ-1", "PROJ-99"]);
+  expect([...cards.values()].reduce((n, c) => n + c.rows.length, 0)).toBe(work.total);
+});
+
+test("a ticket of the version and its row are one card", () => {
+  const { cards } = cardsOf(listOf([piece("L1", { where: "PROJ-1" })]), [{ key: "PROJ-1", step: "todo/waits", blockedBy: [], prs: [] }], {});
+  expect(cards.size).toBe(1);
+  expect(cards.get("PROJ-1")!.ticket).toBeTruthy();
+});
+
+test("what a row waits for is an arrow from a ticket, a pull request or a row, and both when two stand there", () => {
+  const work = listOf([piece("L1", { wakes: "main:PROJ-9 + row:L2" }), piece("L2", { where: "PR 41" }), piece("L3", { wakes: "main:#41" }), piece("L4", { wakes: "main:#50" })]);
+  const { cards, missing } = cardsOf(work, [], {});
+  expect(arrows(cards)).toEqual({ L1: ["L2", "PROJ-9"], L3: ["L2"], L4: ["#50"] });
+  expect(missing).toEqual([]);
+});
+
+test("a person, a test run, a judge and a date are words on the card and no arrow", () => {
+  const work = listOf([piece("L1", { wakes: "person:Ann + run:nightly + judge + date:1 May" })]);
+  expect(work.waiting[0].tags).toEqual(["waits for a person: Ann", "waits for a test run", "waits for a judge", "waits until 1 May"]);
+  expect(arrows(cardsOf(work, [], {}).cards)).toEqual({});
+});
+
+test("a merged change, a finished ticket and the row's own pull request hold nothing", () => {
+  const work = listOf([piece("L1", { wakes: "main:#40 + main:PROJ-5" }), piece("L2", { where: "PR 41", wakes: "main:#41" })], [{ number: 41, ticket: null }]);
+  const { cards } = cardsOf(work, [{ key: "PROJ-5", step: "done/merged", blockedBy: [], prs: [] }], {});
+  expect(arrows(cards)).toEqual({});
+});
+
+test("a row that waits for a row which is not on the list is named", () => {
+  expect(cardsOf(listOf([piece("L1", { wakes: "row:L77" })]), [], {}).missing).toEqual([["L1", "L77"]]);
+});
+
+test("the state of each open pull request comes with the list", () => {
+  expect(listOf([piece("L1")], [{ number: 41, ticket: null, state: "draft" }]).prState).toEqual({ 41: "draft" });
 });

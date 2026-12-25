@@ -76,7 +76,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "work" | "populated" | "absent" | "multi" | "jira";
+type Mode = "waves" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -575,5 +575,30 @@ if (!OWN) test("Live counts the made-up list, and one place filter changes the t
   await expect(page.locator('[data-block="running"] li[data-work]')).toHaveCount(2);
   await expect(page.locator('[data-block="waiting"] li[data-work]')).toHaveCount(0);
   await page.screenshot({ path: join(__dirname, "../../test-results/status-live-place-5.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Waves holds every row of the made-up list, with arrows, short words and the same total as Now", async ({ page }) => {
+  await open(page, "waves");
+  await view(page, "waves");
+  await expect(page.locator(".w21-cap")).toContainText("11 rows of open work");
+  await expect(status(page)).toContainText("rows of open work");
+  const perWave = await page.locator("[data-wave] span").allInnerTexts();
+  expect(perWave.map(Number)).toEqual([5, 3, 2, 1]);
+  await expect(page.locator(".w21-lw")).toContainText("1 loop");
+  await expect(page.locator(".w21-lw")).toContainText("L11 waits for L99");
+  await page.locator(".w21-loose summary").click();
+  await expect(page.locator('[data-card="L6"]')).toContainText("waits for a person: Ann");
+  await expect(page.locator('[data-card="L7"]')).toContainText("waits for a test run");
+  await expect(page.locator('[data-card="L7"]')).toContainText("#14 open");
+  await expect(page.locator('[data-card="PROJ-11"]')).toContainText("2 rows");
+  await page.screenshot({ path: join(__dirname, "../../test-results/status-waves-list.png"), fullPage: true });
+  await page.getByRole("button", { name: "Place 5", exact: true }).click();
+  await expect(page.locator(".w21-cap")).toContainText("3 rows of open work");
+  await view(page, "live");
+  await expect(status(page)).toContainText("rows of open work in place 5");
+  await page.getByRole("button", { name: "All places", exact: true }).click();
+  await view(page, "now");
+  await expect(status(page)).toContainText(/11\s*rows of open work/);
   expect(problems).toEqual([]);
 });

@@ -266,6 +266,12 @@
   .w21-status button,.w21-tk{transition:background-color .15s,color .15s,border-color .15s,filter .15s}
 }
 .w21-places{display:flex;flex-wrap:wrap;gap:6px;padding:14px 0 0}
+.w21-lw .w21-nd{height:128px;overflow:hidden}
+.w21-lw .w21-nd em{font-style:normal;color:var(--muted)}
+.w21-loose{margin:14px 0}
+.w21-loose summary{cursor:pointer;font-weight:600}
+.w21-loose>div{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+.w21-loose .w21-nd{position:relative;width:224px}
 .w21-block li.w21-place{display:block;color:var(--muted);font-size:12.5px;font-weight:600}
 .w21-block li .w21-busy{color:var(--c-amber)}
 .w21-block li .w21-key{margin-right:8px;font-size:12.5px}

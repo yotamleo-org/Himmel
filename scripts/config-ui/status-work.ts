@@ -1,6 +1,6 @@
 // The rows of the state database as the Status page shows them: what needs the operator, what runs, what waits, and what nobody has.
 import type { DbRow } from "./status-db";
-import type { Ask, Work, WorkRow } from "./status-types";
+import type { After, Ask, Work, WorkRow } from "./status-types";
 
 export const SILENT_MS = 3 * 3_600_000;
 const KEYS = /\s*\((?:[A-Z][A-Z0-9]+-\d+[,;\s]*)+\)|\s*\b[A-Z][A-Z0-9]+-\d{2,}\b/g;
@@ -13,8 +13,26 @@ const byOrder = (a: WorkRow, b: WorkRow) => last(a.place) - last(b.place) || las
 const NUMBERS = /(?:#|\bPRs?\s+)(\d+(?:[\s,]+\d{3,})*)/g;
 const numbersIn = (s: string) => [...s.matchAll(NUMBERS)].flatMap((m) => m[1].split(/[\s,]+/).map(Number));
 
+/** "main:PROJ-1 + person:Ann": what the row waits for, as arrows and as short words. */
+function wakesOf(s: string) {
+  const after: After[] = [], tags: string[] = [];
+  for (const part of s.split(/\s+\+\s+/).map((p) => p.trim()).filter(Boolean)) {
+    const [, kind = "", rest = ""] = part.match(/^(main|row|person|run|judge|date)\b:?\s*(.*)$/) ?? [];
+    const pr = kind === "main" ? rest.match(/^#(\d+)$/) : null;
+    if (pr) after.push({ pr: Number(pr[1]) });
+    else if (kind === "main" && KEY.exec(rest)?.[0] === rest) after.push({ key: rest });
+    else if (kind === "row" && rest) after.push({ ref: rest });
+    else if (kind === "person") tags.push(rest ? `waits for a person: ${rest}` : "waits for a person");
+    else if (kind === "run") tags.push("waits for a test run");
+    else if (kind === "judge") tags.push("waits for a judge");
+    else if (kind === "date") tags.push(rest ? `waits until ${rest}` : "waits for a date");
+    else tags.push(`ends when: ${part}`);
+  }
+  return { after, tags };
+}
+
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
-export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null }[] | null };
+export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null };
 /** A command keeps its paths and its keys: it has to run as it was written. */
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
 
@@ -38,7 +56,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     for (const n of prs) onRows.add(n);
     return {
       id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), wakes: say(r.body.wakes),
-      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, since: text(r.body.since) || null, ...(why ? { why } : {}),
+      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, ref: text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id, named: [...named], ...wakesOf(text(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}),
     };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
@@ -47,7 +65,9 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const dropped = own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort((a, b) => byOrder(a, b) || oldest(a, b));
   const unstarted = kept("open"), running = kept("running"), waiting = kept("waiting");
   const faster = [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r));
+  const prState = Object.fromEntries((links.prs ?? []).flatMap((p) => (p.state ? [[p.number, p.state]] : [])));
   return {
+    ...(Object.keys(prState).length ? { prState } : {}),
     lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
     total: dropped.length + unstarted.length + running.length + waiting.length, offRows: links.prs && links.prs.filter((p) => !onRows.has(p.number)).map((p) => p.number),
     dropped, unstarted, running, waiting, faster, merged,
