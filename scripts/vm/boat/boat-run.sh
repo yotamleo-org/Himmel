@@ -670,6 +670,7 @@ dispatch() {
             if reason="$(boat_start_gates_missing "$PLAN")"; then boat_unlock; log "gate $reason is not yes"; return 2; fi
             reason="$(boat_grant start "$LIMITS" $((60 + ttl)) "$idem")"
             rc=$?
+            [ "$rc" != 5 ] || { boat_unlock; log "$reason"; return 2; }
         fi
         if [ "$rc" != 0 ]; then
             [ "$(jq -r '.attempts | length' <<<"$e")" != 0 ] || set_entry "$i" '{"state":"void"}'

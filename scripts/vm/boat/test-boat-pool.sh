@@ -852,6 +852,21 @@ edit_state() { jq "$1" "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$
 write_no() { printf 'mv "%s" "%s" 2>/dev/null\n' "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; }
 prepared_no() { no_for oc6 && mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"; }
 
+set_a_during_the_grant() {
+    eval "real_$(declare -f boat_plan_limits)"
+    # shellcheck disable=SC2329
+    boat_plan_limits() {
+        real_boat_plan_limits "$@"
+        record y-oc6 '.limits_set = "A" | .date = "2026-12-19T11:30:00Z"'
+        record y-oc1 '.date = "2026-12-19T11:45:00Z"'
+    }
+}
+grant_now() (
+    . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
+    export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
+    "$1"
+    boat_grant start "$(cat "$F/limits.json")" 3600 slot-1
+)
 paid100_yeses() {
     local g change row n
     echo "== paid100: the five yeses =="
@@ -1033,13 +1048,18 @@ ROWS
 
     paid100_case b5-grant
     record y-oc6 '.limits_set = "B" | .date = "2026-12-19T11:30:00Z"'
-    row="$(
-        . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
-        export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
-        boat_grant start "$(cat "$F/limits.json")" 3600 slot-1
-    )"
+    row="$(grant_now :)"
+    change=$?
     check "b5: a new oc6 right before the grant: it asks for a new oc1" test "$row" = "gate oc1 is not yes"
+    check "b5: a new oc6 right before the grant: a gate's status" test "$change" = 5
     check "b5: a new oc6 right before the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-set B
+    row="$(grant_now set_a_during_the_grant)"
+    change=$?
+    check "b5: the set changes during the grant: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: the set changes during the grant: a gate's status" test "$change" = 5
+    check "b5: the set changes during the grant: no start is recorded" test ! -e "$CASE/granted.json"
 }
 
 paid100_answers() {

@@ -279,8 +279,7 @@ claim() {
         --arg slot "$slot" --argjson pid "$$" --argjson until $((NOW + 900)) >/dev/null || die 2 "$MALFORMED"
     if reason="$(answer_with_yeses)"; then
         now
-        if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; fi
-        rc=4
+        if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
     else rc=$?; fi
     boat_unlock
     unplace "$slot"
@@ -382,6 +381,7 @@ may_extend() {
         if reason="$(answer_with_yeses)"; then
             now
             reason="$(boat_grant extend "$reason" "$LONGEST" "" "$open")" && return 0
+            [ "$?" != 5 ] || { log "$reason"; return 5; }
         elif [ "$?" = 5 ]; then log "$reason"; return 5; fi
         case "$reason" in
             limits-unreadable)
