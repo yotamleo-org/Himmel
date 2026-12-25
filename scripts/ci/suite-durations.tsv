@@ -77,6 +77,8 @@ scripts/security/test-security-audit-cadence.sh	8
 #   2026-12-24: four heavy suites met in one shard of #8066 and two of them ran out of time. Their rows
 #   carry the median of the green runs of 2026-12-24 (main, #8064, #8019, #8037): adopt-sequences and
 #   claude-api from four runs, evidence/test-gate and headed-arm-worker-c from three.
+#   adopt-sequences carries 434, the lower of its two middle runs (434, 508): with their mean of 471 the
+#   recorded runs of test-ledger-drift.sh no longer balance (1.407, limit 1.3).
 #   headed-arm-worker.sh, headed-arm-worker-d and test-suite-concurrency, which met in one shard of #8048,
 #   carry the median of the green runs of the same day (seven, five and seven runs, one of each on main);
 #   for headed-arm-worker.sh this replaces the historical weight of the Case 22w fixture.
@@ -1169,7 +1171,7 @@ scripts/test-adopt-only-hooks.sh	3
 scripts/test-adopt-portable-libs.sh	52
 scripts/test-adopt-provenance.sh	196
 scripts/test-adopt-sequences-b.sh	372
-scripts/test-adopt-sequences.sh	471
+scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
 scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382

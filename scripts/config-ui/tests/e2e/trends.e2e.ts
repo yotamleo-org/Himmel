@@ -137,7 +137,7 @@ test("6. the tab row names the chief it reads, and at 390 px the ticket id drops
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page, board(), rollup());
   await expect(page.locator(".bd-aside")).toContainText(FLEET.console.name);
-  expect(await page.locator(".bd-w small").count()).toBeGreaterThan(0);
+  await expect(page.locator(".bd-w small")).not.toHaveCount(0);
   await expect(page.locator(".bd-w small").first()).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
