@@ -357,11 +357,23 @@ started=$SECONDS
 run hang PostToolUse 180
 check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
 
-started=$SECONDS
-rm -f "$ARGS"
 live PostToolUse record-subagent-state record-subagent-state
-printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" PostToolUse record-subagent-state 60 'true' > /dev/null 2>&1
+one_second() {
+    rm -f "$CALLS" "$ARGS" "$LOG" "$HOME/.himmel/log/answered.log"
+    printf '%s' "$PAYLOAD" | FAKE=$1 bash -p "$WRAP" PostToolUse record-subagent-state 60 "$TODAY" > /dev/null 2>&1
+}
+program_started() { if [ -f "$ARGS" ]; then echo yes; else echo no; fi; }
+started=$SECONDS
+one_second hang
 check "record-subagent-state: the program gets one second" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
+# shellcheck disable=SC2016
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
+    check "record-subagent-state, a hanging program: it was started, today's command ran once" "$(program_started) $(times_run)" "yes 1"
+    one_second allow
+    check "record-subagent-state: the program was started and answered" "$(program_started) $(times_run) $(grep -cx 'entry=record-subagent-state' "$HOME/.himmel/log/answered.log" 2>/dev/null)" "yes 0 1"
+else
+    check "record-subagent-state on bash below 5: not started, cause time, today's command ran once" "$(program_started) $(grep -c ' entry=record-subagent-state .* cause=time ' "$LOG" 2>/dev/null) $(times_run)" "no 1 1"
+fi
 
 clocked() {
     rm -f "$CALLS" "$ARGS" "$LOG"
