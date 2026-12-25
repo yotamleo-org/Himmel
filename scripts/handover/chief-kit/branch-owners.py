@@ -218,10 +218,11 @@ def reverts(repo, main):
     heads = set()
     for oid in {w for _, _, named in back.values() for w in named if w[0] != '#'}:
         if undone(oid, ''):
-            try:
-                heads.add(git(repo, 'rev-parse', '-q', '--verify', oid + '^2').strip())
-            except Unread:
-                pass
+            for spec in (oid + '^{commit}', oid + '^2'):
+                try:
+                    heads.add(git(repo, 'rev-parse', '-q', '--verify', spec).strip())
+                except Unread:
+                    pass
     return undone, heads
 
 
@@ -347,7 +348,7 @@ def survey(repo, base, unread):
 
     own = {name for name, (head, _, _) in info.items() if head not in contained - reverted and head not in open_heads}
     left = [n for n in info if (n in own or state.get(n, 'no') != 'no')
-            and not (n in opened and pushed(info[n][0], opened[n]))]
+            and (state.get(n, 'no') != 'no' or not (n in opened and pushed(info[n][0], opened[n])))]
     ask = {info[n][0] for n in left if n in own} - contained
     gone = landed(repo, main, ask, base + '-merge.json')
     inside, held = source('GitHub', (set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)

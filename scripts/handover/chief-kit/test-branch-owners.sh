@@ -3,6 +3,7 @@
 # shellcheck disable=SC2015,SC2016
 # git-env-ok: every git call here runs in a scratch fixture repo under this suite's own temp dir
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd -P)"
 # shellcheck source=../../lib/himmel-tmp.sh
@@ -228,6 +229,8 @@ check "10 no ticket at all: Jira counts as not read" "$crc $(grep -c 'NOT READ: 
 rm -f "$FAKE_GH/jira-none"
 JIRA_PROJECT_KEY='' scan
 check "10 no Jira key: a note, no source missing, no branch closed" "$crc $(has 'JIRA_PROJECT_KEY is not set') $(row feat/demo-102-closed)" "0 yes NO-OWNER no"
+s worktree add -q "$tmp/wt-open" feat/demo-103-open; echo x > "$tmp/wt-open/new.txt"; scan
+check "10 uncommitted work behind an open PR: listed" "$(row feat/demo-103-open)" "NO-OWNER yes"
 prs ''; : > "$FAKE_GH/commits"
 
 mk "$tmp/a"
@@ -235,6 +238,7 @@ sb feat/demo-101-back; s merge -q --squash feat/demo-101-back >/dev/null; s comm
 sb feat/demo-101-numbered; s merge -q --squash feat/demo-101-numbered >/dev/null; s commit -qm 'numbered (#22)'
 sb feat/demo-101-true; s merge -q --no-ff -m 'Merge pull request #23' feat/demo-101-true; true_merge="$(sha main)"
 sb feat/demo-101-kept; s merge -q --no-ff -m 'Merge pull request #24' feat/demo-101-kept
+sb feat/demo-101-forward; s merge -q --ff-only feat/demo-101-forward; forward="$(sha main)"
 publish
 inpr "$(sha feat/demo-101-back) merged 21 $squash main
 $(sha feat/demo-101-numbered) merged 22 $(s rev-parse "$true_merge^") main"
@@ -242,10 +246,11 @@ scan
 check "11 a merged PRs: none is listed" "$(row feat/demo-101-back)$(row feat/demo-101-numbered)$(row feat/demo-101-true)$(row feat/demo-101-kept)" ""
 s revert --no-edit "$squash" >/dev/null; reverting="$(sha main)"
 s rm -q demo-101-numbered.txt; s commit -qm 'Revert "numbered (#22)" (#25)'
-s revert --no-edit -m 1 "$true_merge" >/dev/null; publish; scan
+s revert --no-edit -m 1 "$true_merge" >/dev/null; s revert --no-edit "$forward" >/dev/null; publish; scan
 check "11 a taken back by its squash commit: listed" "$(row feat/demo-101-back)" "NO-OWNER no"
 check "11 a taken back by its number: listed" "$(row feat/demo-101-numbered)" "NO-OWNER no"
 check "11 a taken back merge commit: listed" "$(row feat/demo-101-true)" "NO-OWNER no"
+check "11 a taken back after a fast-forward: listed" "$(row feat/demo-101-forward)" "NO-OWNER no"
 check "11 a the merge that stayed: not listed" "$(row feat/demo-101-kept)" ""
 s revert --no-edit "$reverting" >/dev/null; sc demo-101-back; publish; scan
 check "11 a the taking back was taken back, and the trunk went on: not listed" "$(row feat/demo-101-back)" ""
