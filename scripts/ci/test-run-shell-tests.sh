@@ -181,7 +181,8 @@ chmod +x "$sbnf/test-once.sh"
 outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" SUITE_FLAKE_REPO_ID=nf bash "$RUNNER" "$sbnf" 2>&1)
 rcnf=$?
 if [ "$rcnf" -eq 0 ] && grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run failed rc=1, no verdict on retry' \
-    && grepq "$outnf" -F '1 NO VERDICT, 0 FLAKE' && grep -q '"rc":1' "$sbnf/flake.jsonl"; then
+    && grepq "$outnf" -F '1 NO VERDICT, 0 FLAKE' && grepq "$outnf" -E '^ NO VERDICT: 1 .*; 1 of them failed the first run' \
+    && ! grepq "$outnf" -F '[FLAKE]' && grep -q '"rc":1' "$sbnf/flake.jsonl"; then
   pass "NF: a first failure is still reported when the retry gives no verdict"
 else
   fail "NF: rc=$rcnf output: $outnf"

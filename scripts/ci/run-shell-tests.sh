@@ -1954,6 +1954,8 @@ stopped_suites=""
 skipped_ran=0
 no_verdict=0
 no_verdict_suites=""
+nv_failed_first=""
+nv_failed_count=0
 _log_has_no_verdict() {
   grep -q '^SKIP: NO VERDICT: ' "$1" 2>/dev/null
 }
@@ -3135,6 +3137,8 @@ ${suite_key#"$manifest_root"/}
     printf '[NO VERDICT] %s (%ss) — it left out what the test sandbox cannot run; GitHub runs it in full\n' "$suite" "$dur"
     grep '^SKIP: NO VERDICT: ' "$log" | sed 's/^/    /'
     if [ "$_attempt" -eq 2 ]; then
+      nv_failed_count=$((nv_failed_count + 1))
+      nv_failed_first="; ${nv_failed_count} of them failed the first run"
       no_verdict_suites="${no_verdict_suites}    first run failed rc=${first_rc}, no verdict on retry
 "
       printf '    first run failed rc=%s, no verdict on retry\n' "$first_rc"
@@ -3519,7 +3523,7 @@ fi
 printf ' PASS: %s\n SKIP: %s\n FAIL: %s\n' "$pass" "$skip" "$fail"
 printf ' skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$skipped_ran"
 if [ "$no_verdict" -gt 0 ]; then
-  printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof)\n%s' "$no_verdict" "$no_verdict_suites"
+  printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof%s)\n%s' "$no_verdict" "$nv_failed_first" "$no_verdict_suites"
 fi
 if [ "$flake" -gt 0 ]; then
   printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)\n' "$flake"
@@ -3557,7 +3561,7 @@ if [ -n "$report_pr" ]; then
   summary_block=$(printf '== Summary ==\n head: %s\n %s\n scope: %s\n PASS: %s\n SKIP: %s\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)' "$REPORT_HEAD" "$scanning_line" "$scan" "$pass" "$skip" "$fail" "$skipped_ran")
   if [ "$no_verdict" -gt 0 ]; then
     summary_block="${summary_block}
-$(printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof)' "$no_verdict")"
+$(printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof%s)' "$no_verdict" "$nv_failed_first")"
   fi
   if [ "$flake" -gt 0 ]; then
     summary_block="${summary_block}
