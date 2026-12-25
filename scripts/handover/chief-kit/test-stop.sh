@@ -54,7 +54,7 @@ case "$1 $2" in
                  [ "$(jq -r --arg k "$3" '.[] | select(.threadId == $k) | .status' "$STUB_LIST")" = running ] || started='"2026-01-01T00:00:00Z"'
                  rid="run-$3-$$"
                  q="'"
-                 sqlite3 -cmd ".timeout 5000" "$T3_SEND_DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('$rid','$3',json_object('startedAt',json('$started')));
+                 sqlite3 -cmd ".timeout 15000" "$T3_SEND_DB" "INSERT INTO orchestration_v2_projection_runs VALUES ('$rid','$3',json_object('startedAt',json('$started')));
                    INSERT INTO orchestration_v2_projection_messages VALUES ('m-$rid','$3','$rid','user','2026-01-01T00:00:00Z',json_object('text','${body//$q/$q$q}'))" ;;
 esac
 STUB
@@ -178,7 +178,7 @@ printf '{"v":1,"chiefs":{"c":{"mode":"t3","state":"active","threadId":"id-chief"
 run off merge "main is green again"
 expect_rc "T8 with a reason it lifts" 0
 refute "T8 file gone" test -e "$CP/off.merge"
-check "W2 lift told the busy threads and the chief" test "$(sends)" = "id-busy id-chief "
+check "W2 lift told the busy threads, the chief and the setter" test "$(sends)" = "id-busy id-chief id-me "
 said "W2 names the idle ones" "not told, idle  idle-one (id-idle)"
 check "W2 the notice says lifted" grep -q 'LIFTED: off.merge' "$STUB_LOG.id-busy"
 run status
@@ -328,6 +328,64 @@ expect_rc "a failed send is exit 4" 4
 check "the record keeps more than the last line" grep -q "^#error$(printf '\t')id-busy.*the first cause.*the last line" "$HOME"/.himmel/state/line/stops/*.tsv
 run status
 refute "status does not list the error line as a thread" grep -qF '#error' "$T/out"
+
+echo "-- two stops share one file"
+fresh
+run pr 7 "wrong head"
+T3_THREAD_ID=id-other run pr 7 "bad tests"
+run off pr 7
+expect_rc "the first setter needs a reason when another stop holds the file" 1
+check "the shared file stays" test -e "$CP/off.pr-7"
+said "it names the other setter" "off.pr-7 was also stopped by id-other"
+: > "$STUB_LOG"
+run off pr 7 "both fixed"
+expect_rc "with a reason it lifts" 0
+check "the other setter is told" grep -qx id-other "$STUB_LOG"
+
+echo "-- a stop touched by hand"
+fresh
+run pr 7 "wrong head"
+touch -t 203001010000 "$CP/off.pr-7"
+run off pr 7
+expect_rc "a touched file needs a reason" 1
+check "the touched file stays" test -e "$CP/off.pr-7"
+
+echo "-- a hold placed by hand while the lift runs"
+fresh
+run pr 7 "wrong head"
+mkdir -p "$T/shim"
+for tool in mv rm; do
+    cat > "$T/shim/$tool" <<SHIM
+#!/usr/bin/env bash
+for a in "\$@"; do
+    if [ "\$a" = "\${SWAP:-}" ] && [ ! -e "$T/swapped" ]; then : > "$T/swapped"; $(command -v rm) -f "\$a"; : > "\$a"; fi
+done
+exec $(command -v "$tool") "\$@"
+SHIM
+    chmod +x "$T/shim/$tool"
+done
+SWAP="$CP/off.pr-7" PATH="$T/shim:$PATH" run off pr 7 "done"
+expect_rc "a replaced file is not lifted" 1
+check "the hand-placed hold stays" test -e "$CP/off.pr-7" -a ! -s "$CP/off.pr-7"
+said "it says it was replaced" "was replaced by hand meanwhile"
+
+echo "-- a waiting thread with no title is not reached"
+fresh
+jq -c 'map(if .threadId == "id-busy" then . + {title: "", waitingForInput: true} else . end)' "$T/list.json" > "$T/blank.json"
+export STUB_LIST="$T/blank.json"
+run merge "bad main" --tell id-busy
+expect_rc "an untitled waiting thread is exit 4" 4
+said "it is named by its id" "not reached: id-busy"
+
+echo "-- a stop with no record is not read"
+fresh
+mkdir -p "$HOME/.himmel/state/line"
+: > "$HOME/.himmel/state/line/stops"
+run pr 7 "wrong head"
+expect_rc "no record is exit 4" 4
+run status
+expect_rc "status is non-zero without a record" 1
+said "status says why" "nobody was told: this stop has no record"
 
 echo "-- usage"
 fresh

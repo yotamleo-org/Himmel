@@ -30,7 +30,8 @@ A thread that waits for an answer to a question or an approval is never written 
 message would reach it as the answer.
 A thread in the middle of a turn reads the notice when that turn ends; `status` says who has.
 An existing stop file is never overwritten, and `off` removes only files this command wrote.
-A stop set by another thread, or with no known setter, is lifted only with a reason.
+A stop set by another thread, with no known setter, or held by a second stop or a hand too, is lifted only
+with a reason.
 rc 0 done; 1 refused, nothing changed (status: somebody has not read); 2 usage;
 3 the stop holds or is lifted, T3 cannot be read; 4 it holds or is lifted, somebody not reached.
 EOF
@@ -184,7 +185,7 @@ add_target() {
     local into="$TMP/targets"
     [ "$state" != asked ] || into="$TMP/asked"
     awk -F '\t' -v k="$id" '$1 == k { f = 1 } END { exit !f }' "$into" && return 0
-    printf '%s\t%s\t%s\n' "$id" "$state" "$title" >> "$into"
+    printf '%s\t%s\t%s\n' "$id" "$state" "${title:-$id}" >> "$into"
 }
 
 mine() { [ ! -L "$1" ] && [ -f "$1" ] && [ -r "$1" ] && [ "$(sed -n 1p "$1")" = "stop.sh v1" ]; }
@@ -220,6 +221,9 @@ create_files() {
             die 1 "cannot create $CP/$name; this merge stop is NOT in force"
         fi
     done
+    mkdir -p "$RECORDS" 2>/dev/null || die 4 "the stop holds, but $RECORDS cannot be created; nobody was told"
+    printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" > "$rec" \
+        || die 4 "the stop holds, but $rec cannot be written; nobody was told"
 }
 
 do_set() {
@@ -252,13 +256,10 @@ do_set() {
     stamp="$(date -u +%Y%m%dT%H%M%SZ)-$$"
     at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     marker="[stop $stamp]"
+    rec="$RECORDS/$stamp.tsv"
     with_lock "$CP/stop.lock" create_files || exit "$?"
     [ "$KIND" != ticket ] || say "a PR opened later is not covered"
 
-    mkdir -p "$RECORDS" 2>/dev/null || die 4 "the stop holds, but $RECORDS cannot be created; nobody was told"
-    rec="$RECORDS/$stamp.tsv"
-    printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" > "$rec" \
-        || die 4 "the stop holds, but $rec cannot be written; nobody was told"
     if [ "$KIND" != merge ] && [ "${#tell[@]}" -eq 0 ]; then
         say "no thread was told: name them with --tell <thread>"
         printf '#untold\tno --tell target was named\n' >> "$rec"
@@ -327,7 +328,13 @@ do_status() {
     for f in "$CP"/off.*; do
         [ -e "$f" ] || [ -L "$f" ] || continue
         held=1
-        if mine "$f"; then say "in force: ${f##*/}, set by $(field "$f" setter) at $(field "$f" at): $(field "$f" reason)"
+        if mine "$f"; then
+            say "in force: ${f##*/}, set by $(field "$f" setter) at $(field "$f" at): $(field "$f" reason)"
+            if ! grep -qsxF "$(printf '#at\t%s' "$(field "$f" at)")" "$RECORDS"/*.tsv; then
+                say "  nobody was told: this stop has no record"
+                n=$((n + 1))
+                unread="${unread:+$unread, }nobody was told"
+            fi
         else say "in force: ${f##*/}, not written by stop.sh (setter unknown)"; fi
     done
     [ "$held" = 1 ] || { say "no stop is in force"; return 0; }
@@ -369,8 +376,18 @@ do_status() {
     [ -z "$unread" ]
 }
 
+also_held() {
+    local rec by
+    while IFS= read -r rec; do
+        case " $(head_of "$rec" files) " in *" $1 "*) ;; *) continue ;; esac
+        by="$(head_of "$rec" setter)"
+        if [ "$by" != "$2" ]; then say "$1 was also stopped by $by at $(head_of "$rec" at)"
+        elif [ "$(head_of "$rec" at)" = "$3" ] && [ "$CP/$1" -nt "$rec" ]; then say "$1 was touched by hand after that stop"; fi
+    done < <(records)
+}
+
 lift_files() {
-    local reason="$1" files="$2" name setter removed="" hit=""
+    local reason="$1" files="$2" name setter removed="" hit="" also
     [ "$KIND" != ticket ] || files="$(ticket_files "$ARG")"
     for name in $files; do
         [ -e "$CP/$name" ] || [ -L "$CP/$name" ] || continue
@@ -380,17 +397,26 @@ lift_files() {
         fi
         setter="$(field "$CP/$name" setter)"
         say "$name was set by $setter at $(field "$CP/$name" at): $(field "$CP/$name" reason)"
-        if [ -z "${reason// /}" ] && { [ -z "$ME" ] || [ "$setter" != "$ME" ]; }; then
+        also="$(also_held "$name" "$setter" "$(field "$CP/$name" at)")"
+        [ -z "$also" ] || say "$also"
+        if [ -z "${reason// /}" ] && { [ -z "$ME" ] || [ "$setter" != "$ME" ] || [ -n "$also" ]; }; then
             die 1 "that stop is not yours to lift without a reason; nothing lifted: stop.sh off $KIND${ARG:+ $ARG} \"<reason>\""
         fi
         hit="${hit:+$hit }$name"
     done
     [ -n "$hit" ] || die 1 "nothing lifted: no stop written by stop.sh for $KIND${ARG:+ $ARG}"
     for name in $hit; do
-        rm -f "$CP/$name" || die 1 "cannot remove $CP/$name; it is still in force"
+        mv -f "$CP/$name" "$CP/.lifting" || die 1 "cannot remove $CP/$name; it is still in force"
+        if ! mine "$CP/.lifting"; then
+            [ -e "$CP/$name" ] || [ -L "$CP/$name" ] || mv "$CP/.lifting" "$CP/$name" || die 1 "PUT BACK BY HAND: mv $CP/.lifting $CP/$name"
+            say "left in place: $CP/$name was replaced by hand meanwhile; its owner removes it"
+            continue
+        fi
+        rm -f "$CP/.lifting"
         say "lifted: $CP/$name"
         removed="${removed:+$removed }$name"
     done
+    [ -n "$removed" ] || die 1 "nothing lifted"
     printf '%s' "$removed" > "$TMP/removed"
 }
 
@@ -418,7 +444,7 @@ do_off() {
         rfiles="$(head_of "$rec" files)"
         for name in $removed; do
             case " $rfiles " in *" $name "*) ;; *) continue ;; esac
-            awk -F '\t' '$1 !~ /^#/ { print $1 }' "$rec" >> "$TMP/recorded"
+            awk -F '\t' -v me="$ME" '$1 !~ /^#/ { print $1 } $1 == "#setter" && $2 != "unknown" && $2 != me { print $2 }' "$rec" >> "$TMP/recorded"
             any_mine "$rfiles" || printf '#lifted\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ME:-unknown}" >> "$rec"
             break
         done
