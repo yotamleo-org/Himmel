@@ -33,7 +33,7 @@ chief over your channel. The chief reads your **newest marker-bearing bullet** (
   ruling, `GO`, approval or token into a bullet. A token
   quote-back goes only in your reply to the chief; a
   chief change's quote-back is its `SUCCESSION` bullet. [prose]
-- **A stated default applies if no ruling arrives.** With your brief's
+- **A stated default.** With your brief's
   `default-if-no-ruling (<N> min): <action>`, a `FINDING` unruled after `<N>`
   min runs it; the next `LIVE` bullet says so. The default may only **narrow**
   (reduce scope, defer, halt). A default never stands in for `GO`, a merge, or a token-quoting message. [prose]
@@ -136,7 +136,7 @@ Restore, sandbox and replay rules: same page.
   any initiative directive says. [prose]
 - **Adapter repo: you stop at `READY`.** On a registered himmel adapter repo
   (`scripts/guardrails/himmel-adapters.json`) not confirmed PRIVATE,
-  `merge-on-green.sh` refuses; the chief merges with `merge-fork-pr.sh`. Hold for
+  `merge-on-green.sh` refuses; the chief merges with `merge-fork-pr.sh`. Write `READY`, hold for
   that merge, then wrap. [prose]
 - **Closing the ticket at merge.** `<anchor>` is the primary
   checkout's absolute path (`git rev-parse
