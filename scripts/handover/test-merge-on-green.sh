@@ -3154,6 +3154,9 @@ MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com@other.exam
     run_mog 17 "12089-m: github.com as a user name is not github.com → exit 17"
 assert_err_has "12089-m: stderr prints the repair" "remote set-url origin"
 if grepq "$LAST_ERR" -F -- "other.example"; then fail "12089-m: stderr prints the origin it read"; else pass; fi
+MOG_CWD="$AD_REPO" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL=https://github.com//harness.git MOG_ANCHOR_SETUP=himmel_anchor HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
+    run_mog 17 "12089-n: an origin with an empty owner names no other repository → exit 17"
+no_merge_call "12089-n: no merge call"
 
 mkdir -p "$GO_ROOT/.locks/go" "$GO_ROOT/consoles"
 VOICE_INBOX="$GO_ROOT/consoles/chief.md"
