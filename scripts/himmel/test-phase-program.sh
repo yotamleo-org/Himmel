@@ -62,6 +62,12 @@ cmd on "$built" "$digest"
 check "a directory at the fixed place: refused" "$rc" "1"
 rmdir "$BIN"
 
+mkdir -p "$RECORD"
+cmd on "$built" "$digest"
+check "a directory where the record goes: refused" "$rc" "1"
+check "a directory where the record goes: nothing placed" "$(place_state)" "absent"
+rmdir "$RECORD"
+
 cmd on "$tmp/no-such-file" "$digest"
 check "missing built file: refused" "$rc" "1"
 
