@@ -34,14 +34,17 @@ excluded() {
 }
 
 hits() {
-    local id="$1" i line path rest
+    local id="$1" i line path rest found rc
     for i in "${!ROW_IDS[@]}"; do
         [ "${ROW_IDS[$i]}" = "$id" ] || continue
+        found="$(git grep -nIE -e "${ROW_ERES[$i]}")"; rc=$?
+        [ "$rc" -le 1 ] || { echo "search failed for row $id" >&2; return 2; }
         while IFS= read -r line; do
+            [ -n "$line" ] || continue
             path="${line%%:*}"
             rest="${line#*:}"
             excluded "$path" || printf '%s:%s\n' "$path" "${rest%%:*}"
-        done < <(git grep -nIE -e "${ROW_ERES[$i]}" 2>/dev/null)
+        done <<< "$found"
         return 0
     done
     echo "unknown row: $id" >&2
@@ -54,23 +57,30 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 case "${1:-}" in
     --count)
         for id in "${ROW_IDS[@]}"; do
-            printf '%s %s\n' "$id" "$(hits "$id" | cut -d: -f1 | sort -u | grep -c .)"
+            found="$(hits "$id")" || exit 2
+            printf '%s %s\n' "$id" "$(printf '%s' "$found" | cut -d: -f1 | sort -u | grep -c .)"
         done
         ;;
     --list)
         shift
         want="${*//,/ }"
         [ -n "$want" ] || want="${ROW_IDS[*]}"
-        for id in $want; do hits "$id" || exit 2; done | cut -d: -f1 | sort -u
+        all=""
+        for id in $want; do
+            found="$(hits "$id")" || exit 2
+            all+="$found"$'\n'
+        done
+        printf '%s' "$all" | grep . | cut -d: -f1 | sort -u
         ;;
     "")
         n=0
         for id in $ACTIVE_ROWS; do
+            found="$(hits "$id")" || exit 2
             while IFS= read -r h; do
                 [ -n "$h" ] || continue
                 echo "HIT $id $h"
                 n=$((n + 1))
-            done < <(hits "$id")
+            done <<< "$found"
         done
         echo "message-channels: ${ACTIVE_ROWS:-no} active rows, $n hits"
         [ "$n" -eq 0 ]
