@@ -24,20 +24,20 @@ fixture_repo || fail "fixture repo"
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 run() { printf '{"id":%s,"run_attempt":1,"created_at":"2026-10-0%sT01:00:00Z","head_repository":{"full_name":"o/r"},"repository":{"full_name":"o/r"}}' "$1" "$2"; }
-case "$1 $2" in
-  "api --paginate")
-    case "$4" in
-      *created=2026-10-05*) echo "[{\"workflow_runs\":[$(run 101 5)]}]" ;;
-      *created=2026-10-06*) echo "[{\"workflow_runs\":[$(run 102 6)]}]" ;;
-      *created=*) echo '[{"workflow_runs":[]}]' ;;
-      *) echo '[{"artifacts":[{"name":"slow-tests-shard1-attempt1"},{"name":"shell-unit-manifest-ubuntu-latest-shard1"}]}]' ;;
-    esac ;;
-  "run download")
-    mkdir -p "$7"
-    case "$5" in
-      slow-*) printf 'suite\tscripts/test-a.sh\t%s\t600\nsuite\tscripts/test-a.sh;echo INJECTED\t9\t9\n' "$(($3 + 600))" > "$7/slow-tests.tsv" ;;
-      *) echo 'ran 0 scripts/test-a.sh' > "$7/manifest-shard1.txt" ;;
-    esac ;;
+arts() { printf '[{"artifacts":[{"id":%s0,"name":"slow-tests-shard1-attempt1"},{"id":%s1,"name":"shell-unit-manifest-ubuntu-latest-shard1"}]}]\n' "$1" "$1"; }
+zipped() { python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.stdout.buffer, "w"); z.writestr(sys.argv[1], sys.stdin.read()); z.close()' "$1"; }
+url="$2"
+[ "$2" != --paginate ] || url="$4"
+case "$url" in
+  *created=2026-10-05*) echo "[{\"workflow_runs\":[$(run 101 5)]}]" ;;
+  *created=2026-10-06*) echo "[{\"workflow_runs\":[$(run 102 6)]}]" ;;
+  *created=*) echo '[{"workflow_runs":[]}]' ;;
+  */runs/101/*) arts 101 ;;
+  */runs/102/*) arts 102 ;;
+  */artifacts/*0/zip)
+    id="${url%0/zip}"
+    printf 'suite\tscripts/test-a.sh\t%s\t600\nsuite\tscripts/test-a.sh;echo INJECTED\t900\t9\n' "$((${id##*/} + 600))" | zipped slow-tests.tsv ;;
+  */artifacts/*1/zip) echo 'ran 0 scripts/test-a.sh' | zipped manifest-shard1.txt ;;
   *) exit 1 ;;
 esac
 STUB
@@ -47,7 +47,7 @@ case "$1" in
   list) exit 0 ;;
   create)
     echo "$*" >> "$EV/creates"
-    while [ $# -gt 0 ]; do [ "$1" != --desc-file ] || cp "$2" "$EV/body"; shift; done
+    while [ $# -gt 0 ]; do [ "$1" != --desc-file ] || cp "$2" "$EV/body" || exit 1; shift; done
     echo "Created ACME-1" ;;
   *) exit 9 ;;
 esac
@@ -73,7 +73,8 @@ echo "the live call"
 collect --live
 { [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; } || fail "no single ticket (exit $rc, $(creates) filed)"
 echo "the body that leaves the computer:"
-cat "$w/body"
+cat "$w/body" || fail "no body was sent"
+grep -q '^- class: slow/test-a.sh$' "$w/body" || fail "the body does not name the file"
 grep -q INJECTED "$w/body" && fail "record text reached the ticket"
 
 echo "the next live call"

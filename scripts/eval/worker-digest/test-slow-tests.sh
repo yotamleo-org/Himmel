@@ -35,7 +35,7 @@ git -C "$REPO" update-ref refs/remotes/origin/main HEAD
 BIN="$TMP/bin"; mkdir -p "$BIN"
 cat >"$BIN/gh" <<'EOF'
 #!/usr/bin/env python3
-import json, os, re, shutil, sys
+import json, os, re, sys, zipfile
 d = os.environ["S"]
 a = sys.argv[1:]
 with open(d + "/gh.log", "a") as fh:
@@ -59,14 +59,20 @@ if a[0] == "api":
     if m:
         top = "%s/dl/%s" % (d, m.group(1))
         arts = []
-        for n in sorted(os.listdir(top)) if os.path.isdir(top) else []:
-            size = sum(os.path.getsize(os.path.join(top, n, f)) for f in os.listdir(os.path.join(top, n)))
-            arts.append({"name": n, "expired": False, "size_in_bytes": size})
+        for i, n in enumerate(sorted(os.listdir(top)) if os.path.isdir(top) else []):
+            aid = int(m.group(1)) * 100 + i
+            z = "%s/%d.zip" % (d, aid)
+            with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as out:
+                for f in os.listdir(os.path.join(top, n)):
+                    out.write(os.path.join(top, n, f), f)
+            arts.append({"id": aid, "name": n, "expired": False, "size_in_bytes": os.path.getsize(z)})
         print(json.dumps([{"artifacts": arts}]))
         sys.exit(0)
-if a[:2] == ["run", "download"]:
-    shutil.copytree("%s/dl/%s/%s" % (d, a[2], a[a.index("-n") + 1]), a[a.index("-D") + 1], dirs_exist_ok=True)
-    sys.exit(0)
+    m = re.search(r"/actions/artifacts/(\d+)/zip$", url)
+    if m:
+        with open("%s/%s.zip" % (d, m.group(1)), "rb") as fh:
+            sys.stdout.buffer.write(fh.read())
+        sys.exit(0)
 sys.exit("gh stub: unexpected " + " ".join(a))
 EOF
 cat >"$BIN/jira" <<'EOF'
@@ -75,7 +81,9 @@ printf '%s\n' "$*" >>"$S/calls.log"
 [ ! -f "$S/jira.fail" ] || { echo "HTTP 503" >&2; exit 1; }
 op="$1"; shift
 case "$op" in
-  list) lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"; [ ! -f "$S/list.$lbl" ] || cat "$S/list.$lbl" ;;
+  list) lbl="$(printf '%s' "$*" | sed -n 's/.*labels = "\([^"]*\)".*/\1/p')"
+    [ ! -f "$S/fail.$lbl" ] || { echo "HTTP 503" >&2; exit 1; }
+    [ ! -f "$S/list.$lbl" ] || cat "$S/list.$lbl" ;;
   create|comment)
     n=$(( $(cat "$S/n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$S/n"
     all="$op $*"
@@ -97,9 +105,11 @@ run() { printf '%s %s %s %sT01:00:00Z\n' "$1" "$2" "${4:-o/r}" "$3" >>"$S/runs";
 rec() { mkdir -p "$S/dl/$1/slow-tests-shard$2-attempt$3"; printf '%b\n' "$4" >>"$S/dl/$1/slow-tests-shard$2-attempt$3/slow-tests.tsv"; }
 man() { mkdir -p "$S/dl/$1/shell-unit-manifest-ubuntu-latest-shard$2"; printf '%s\n' "$3" >>"$S/dl/$1/shell-unit-manifest-ubuntu-latest-shard$2/manifest-shard$2.txt"; }
 collect() {
-    local mode="${2:---live}"
-    python3 "$ST" collect "$mode" --repo "$REPO" --state "$S/state.json" --now "$1T06:00:00Z" \
-        --gh-bin "$BIN/gh" --jira-bin "$BIN/jira" >"$S/out.log" 2>&1
+    local day="$1" mode="${2:---live}"
+    shift
+    [ $# -eq 0 ] || shift
+    python3 "$ST" collect "$mode" --repo "$REPO" --state "$S/state.json" --now "${day}T06:00:00Z" \
+        --gh-bin "$BIN/gh" --jira-bin "$BIN/jira" ${1+"$@"} >"$S/out.log" 2>&1
 }
 creates() { lines "$S/create.log"; }
 
@@ -115,14 +125,14 @@ collect 2026-10-07; rc=$?
 check "one ticket" '[ "$rc" = 0 ] && [ "$(creates)" = 1 ]'
 check "its labels are failure-loop and the file label" 'grep -q -- "--labels failure-loop,fl-slow-test-one-sh,standalone" "$S/create.log"'
 printf '%s\n' "Slow test file (speed ticket)." "" "## Impact" "A test file runs longer than its time limit, so every pull request that runs it waits." \
-    "## What" "CI found this test file slower than its limit. The run stayed green." "## Why" "A slow test is not a fault, so it does not turn CI red. It needs its own ticket." \
+    "## What" "CI found this test file slower than its limit." "## Why" "A slow test is not a fault, so it does not turn CI red. It needs its own ticket." \
     "## Plan" "1. Find where the time goes and make the test file faster." "## DoD" "- The test file stays under its limit in the next CI runs." \
     "## Proof" "The next CI runs write no slow record for this file." "## Agent detail" "- class: slow/test-one.sh" "- slowest time: 700 s" "- cap: 600 s" \
     "- slowest time: 4000 ms" "- cap: 3000 ms" "- runs: 2" >"$TMP/want.body"
 check "the body is the fixed text, the file name and the numbers" 'cmp -s "$TMP/want.body" "$S/body.1"'
 check "the filed ticket goes to intake" 'grep -q "^intake ACME-9001 " "$S/notify.log"'
 collect 2026-10-07; rc=$?
-check "the next call downloads and files nothing again" '[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ ! -f "$S/comment.log" ] && [ "$(grep -c "^run download 101 " "$S/gh.log")" = 4 ]'
+check "the next call downloads and files nothing again" '[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ ! -f "$S/comment.log" ] && [ "$(grep -c "artifacts/101[0-9][0-9]/zip" "$S/gh.log")" = 4 ]'
 
 echo "B2. a record that is not a known test file and two numbers files nothing"
 new_case b2
@@ -137,11 +147,12 @@ rec 201 1 1 'suite\tscripts/a/test-one.sh\t700\t600\textra'
 rec 201 1 1 'other\tscripts/a/test-one.sh\t700\t600'
 rec 201 1 1 'suite\tscripts/a/test-one.sh\t700\nsuite\tscripts/a/test-two.sh'
 rec 201 1 1 'suite\tscripts/a/test-one.sh\t700\t600\r'
+rec 201 1 1 'suite\tscripts/a/test-one.sh\t0\t600'
 for p in scripts/a/test-none.sh scripts/c/plain.sh scripts/a/test-twice.sh elsewhere/test-one.sh 'scripts/a/test-one.sh;id' scripts/a/test-one.sh scripts/a/test-two.sh; do man 201 1 "ran 0 $p"; done
 rec 201 2 1 "$(printf 'suite\\tscripts/a/test-three.sh\\t700\\t600\\n%.0s' $(seq 1 2000))"; man 201 2 'ran 0 scripts/a/test-three.sh'
 collect 2026-10-07; rc=$?
 check "nothing is filed" '[ "$rc" = 0 ] && [ "$(creates)" = 0 ]'
-check "the log counts the refused lines and the file over 64 KiB" 'grep -q "run 201 attempt 1: refused 11 lines" "$S/out.log" && grep -q "slow-tests-shard2-attempt1 is over 64 KiB" "$S/out.log"'
+check "the log counts the refused lines and the file over 64 KiB" 'grep -q "run 201 attempt 1: refused 12 lines" "$S/out.log" && grep -q "slow-tests-shard2-attempt1 is over 64 KiB" "$S/out.log"'
 check "the log carries none of the record text" '! grep -q "test-none\|;id\|extra" "$S/out.log"'
 check "the run is read" 'grep -q "201/1" "$S/state.json"'
 
@@ -173,6 +184,26 @@ collect 2026-10-12; rc=$?
 check "a second attempt of a read run is read" '[ "$rc" = 0 ] && [ "$(lines "$S/comment.log")" = 2 ] && grep -q "301/2" "$S/state.json"'
 collect 2026-10-30; rc=$?
 check "a pair older than 14 days is dropped from the state" '[ "$rc" = 0 ] && ! grep -q "301/1" "$S/state.json"'
+new_case b3part
+run 303 1 2026-10-06
+rec 303 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 303 1 'ran 0 scripts/a/test-one.sh'
+rec 303 1 1 'suite\tscripts/a/test-two.sh\t700\t600'; man 303 1 'ran 0 scripts/a/test-two.sh'
+: >"$S/fail.fl-slow-test-two-sh"
+collect 2026-10-07; rc=$?
+check "one of two files fails: the other is filed, the run stays unread" '[ "$rc" != 0 ] && [ "$(creates)" = 1 ] && ! grep -q "\"303/1\": \"" "$S/state.json"'
+rm -f "$S/fail.fl-slow-test-two-sh"
+collect 2026-10-08; rc=$?
+check "the next day files the rest and says nothing more on the first" '[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && [ ! -f "$S/comment.log" ]'
+new_case b3killed
+mkdir -p "$S"; printf '{"v":1,"classes":{},"failed_days":["2026-10-01","2026-10-02","2026-10-03"]}\n' >"$S/state.json"
+before="$(lines "$TMP/alert-sent.log")"
+collect 2026-10-07; rc=$?
+check "three days that never reached their end are alerted at the next start" '[ "$rc" = 0 ] && [ "$(lines "$TMP/alert-sent.log")" = "$((before + 1))" ]'
+new_case b3time
+run 304 1 2026-10-06
+rec 304 1 1 'suite\tscripts/a/test-one.sh\t700\t600'; man 304 1 'ran 0 scripts/a/test-one.sh'
+collect 2026-10-07 --live --budget-seconds 0; rc=$?
+check "out of time: the run waits for the next call, and that is no failure" '[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q "304/1" "$S/state.json"'
 new_case b3gh
 : >"$S/gh.fail"
 collect 2026-10-07; rc=$?

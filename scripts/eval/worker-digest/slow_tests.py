@@ -18,6 +18,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import zipfile
+import zlib
 from datetime import timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +43,7 @@ UNITS = {"suite": "s", "row": "ms"}
 
 HEAD = ("Slow test file (speed ticket).", "",
         "## Impact", "A test file runs longer than its time limit, so every pull request that runs it waits.",
-        "## What", "CI found this test file slower than its limit. The run stayed green.",
+        "## What", "CI found this test file slower than its limit.",
         "## Why", "A slow test is not a fault, so it does not turn CI red. It needs its own ticket.",
         "## Plan", "1. Find where the time goes and make the test file faster.",
         "## DoD", "- The test file stays under its limit in the next CI runs.",
@@ -59,12 +62,13 @@ class GitHubError(Exception):
 
 
 def gh(a, args):
+    """The answer's bytes."""
     try:
-        r = subprocess.run([a.gh_bin] + args, capture_output=True, text=True, timeout=300, cwd=a.repo)
+        r = subprocess.run([a.gh_bin] + args, capture_output=True, timeout=300, cwd=a.repo)
     except (OSError, subprocess.SubprocessError) as e:
         raise GitHubError(fr.excerpt(str(e)))
     if r.returncode != 0:
-        raise GitHubError(fr.excerpt(r.stderr) or "gh exit %d" % r.returncode)
+        raise GitHubError(fr.excerpt(r.stderr.decode("utf-8", "replace")) or "gh exit %d" % r.returncode)
     return r.stdout
 
 
@@ -104,21 +108,27 @@ def disk_temp():
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else tempfile.mkdtemp(prefix="slow-tests-")
 
 
-def fetch(a, run_id, art, top, limit, pattern):
-    """The lines of the artifact's files that match, or None when it is too big."""
+def fetch(a, art, top, limit, pattern):
+    """The lines of the artifact's files that match, or None when it is too big. Nothing is unpacked to disk,
+    and no file is read past the limit: a small zip can hold a huge file."""
     if art.get("size_in_bytes", 0) > limit:
         return None
-    into = os.path.join(top, "%d-%s" % (run_id, art["name"]))
-    gh(a, ["run", "download", str(run_id), "-n", art["name"], "-D", into])
+    path = os.path.join(top, "%d.zip" % art["id"])
+    with open(path, "wb") as fh:
+        fh.write(gh(a, ["api", "repos/{owner}/{repo}/actions/artifacts/%d/zip" % art["id"]]))
     lines = []
-    for name in sorted(os.listdir(into)):
-        path = os.path.join(into, name)
-        if not re.fullmatch(pattern, name) or os.path.islink(path) or not os.path.isfile(path):
-            continue
-        if os.path.getsize(path) > limit:
-            return None
-        with open(path, "rb") as fh:
-            lines += fh.read().decode("utf-8", "replace").split("\n")
+    try:
+        with zipfile.ZipFile(path) as z:
+            for name in sorted(z.namelist()):
+                if not re.fullmatch(pattern, name):
+                    continue
+                with z.open(name) as fh:
+                    data = fh.read(limit + 1)
+                if len(data) > limit:
+                    return None
+                lines += data.decode("utf-8", "replace").split("\n")
+    except (zipfile.BadZipFile, zlib.error) as e:
+        raise GitHubError("unreadable artifact: " + fr.excerpt(str(e)))
     return [ln for ln in lines if ln]
 
 
@@ -136,7 +146,7 @@ def read_pair(a, run_id, attempt, arts, names, top):
         m = ARTIFACT.fullmatch(art["name"])
         if not m or int(m.group(2)) != attempt or art.get("expired"):
             continue
-        lines = fetch(a, run_id, art, top, MAX_RECORD_BYTES, r"slow-tests\.tsv")
+        lines = fetch(a, art, top, MAX_RECORD_BYTES, r"slow-tests\.tsv")
         if lines is None:
             say("run %d attempt %d: %s is over 64 KiB, refused" % (run_id, attempt, art["name"]))
             continue
@@ -144,7 +154,7 @@ def read_pair(a, run_id, attempt, arts, names, top):
         if shard not in ran:
             ran[shard] = set()
             man = next((x for x in arts if x["name"] == MANIFEST + shard and not x.get("expired")), None)
-            for ln in (man and fetch(a, run_id, man, top, MAX_MANIFEST_BYTES, r"manifest-shard[A-Za-z0-9-]*\.txt")) or ():
+            for ln in (man and fetch(a, man, top, MAX_MANIFEST_BYTES, r"manifest-shard[A-Za-z0-9-]*\.txt")) or ():
                 f = ln.split(" ", 2)
                 if len(f) == 3 and f[0] == "ran":
                     ran[shard].add(f[2])
@@ -153,7 +163,7 @@ def read_pair(a, run_id, attempt, arts, names, top):
             f = ln.split("\t")
             name = f[1].rpartition("/")[2] if len(f) == 4 else ""
             if (len(f) != 4 or f[0] not in UNITS or names.get(name) != [f[1]] or f[1] not in ran[shard]
-                    or not NUMBER.fullmatch(f[2]) or not NUMBER.fullmatch(f[3])):
+                    or not NUMBER.fullmatch(f[2]) or not NUMBER.fullmatch(f[3]) or int(f[2]) < int(f[3])):
                 refused += 1
                 continue
             merge(found.setdefault(name, {}), {f[0]: [int(f[2]), int(f[3])], "runs": [run_id]})
@@ -235,6 +245,8 @@ def collect(a, state):
     today = now.strftime("%Y-%m-%d")
     cutoff = fr.iso(now - timedelta(days=DAYS))
     read = state["read"] = {k: v for k, v in state.get("read", {}).items() if v >= cutoff}
+    part = state["part"] = {k: v for k, v in state.get("part", {}).items() if v[0] >= cutoff}
+    deadline = time.monotonic() + a.budget_seconds
     waiting = state.setdefault("waiting", {})
     names = test_files(a.repo)
     failed = False
@@ -246,17 +258,23 @@ def collect(a, state):
             attempts = [n for n in range(1, run["run_attempt"] + 1) if "%d/%d" % (run["id"], n) not in read]
             if not attempts:
                 continue
+            if time.monotonic() >= deadline:
+                say("out of time, the rest of the runs waits for the next call")
+                break
             try:
                 arts = pages(a, "repos/{owner}/{repo}/actions/runs/%d/artifacts?per_page=100" % run["id"], "artifacts")
                 got = [(n, read_pair(a, run["id"], n, arts, names, top)) for n in attempts]
-            except GitHubError as e:
+            except (GitHubError, KeyError) as e:
                 say("run %d: %s" % (run["id"], e))
                 failed = True
                 continue
             for n, found in got:
                 key = "%d/%d" % (run["id"], n)
+                for name in part.get(key, ["", []])[1]:
+                    found.pop(name, None)
                 if not found:
                     read[key] = run["created_at"]
+                    part.pop(key, None)
                     continue
                 pairs.append((key, run["created_at"], set(found)))
                 for name, entry in found.items():
@@ -294,8 +312,11 @@ def collect(a, state):
         fr.notify(a, "chief", "slow-tests: %d slow test files wait for the next day, %d new tickets a day"
                   % (len(waiting), MAX_NEW))
     for key, created, found in pairs:
-        if not found & unfiled:
+        if found & unfiled:
+            part[key] = [created, sorted(set(part.get(key, ["", []])[1]) | (found - unfiled))]
+        else:
             read[key] = created
+            part.pop(key, None)
     return failed
 
 
@@ -312,6 +333,7 @@ def main(argv=None):
     p.add_argument("--gh-bin", default="gh")
     p.add_argument("--jira-bin")
     p.add_argument("--alert-log", default="")
+    p.add_argument("--budget-seconds", type=int, default=1200)
     a = ap.parse_args(argv)
     a.notify_cmd = os.environ.get(fr.NOTIFY_ENV)
     a.project = os.environ.get("JIRA_PROJECT_KEY", "")
@@ -319,23 +341,27 @@ def main(argv=None):
         say("JIRA_PROJECT_KEY is not set to a project key, nothing read")
         return 1
 
-    state, ok = fr.load_state(a.state)
-    if not ok:
-        say("the state file %s is unreadable, nothing filed" % a.state)
-        if a.live:
-            alert(a, "fail", "the slow-test state file is unreadable", a.alert_log)
-        return 1
     lock = None
     if a.live:
         os.makedirs(os.path.dirname(os.path.abspath(a.state)), exist_ok=True)
         lock = open(a.state + ".lock", "a")
         fcntl.flock(lock, fcntl.LOCK_EX)
-        state, ok = fr.load_state(a.state)
-        today = fr.now_utc(a.now).strftime("%Y-%m-%d")
-        days = state.get("failed_days", [])
-        state["failed_days"] = days + [today] * (today not in days)
-        fr.save_state(a.state, state)
     try:
+        state, ok = fr.load_state(a.state)
+        if not ok:
+            say("the state file %s is unreadable, nothing filed" % a.state)
+            if a.live:
+                alert(a, "fail", "the slow-test state file is unreadable", a.alert_log)
+            return 1
+        failing = ("the slow-test ticket step failed on %d days or more with no good run between" % ALERT_AFTER,
+                   a.alert_log, "the step stopped on an error or was cut off", "read the log, then rerun the cadence by hand")
+        if a.live:
+            today = fr.now_utc(a.now).strftime("%Y-%m-%d")
+            days = state.get("failed_days", [])
+            if len(days) >= ALERT_AFTER:
+                alert(a, "fail", *failing)
+            state["failed_days"] = days + [today] * (today not in days)
+            fr.save_state(a.state, state)
         try:
             failed = collect(a, state)
         except (GitHubError, OSError, subprocess.SubprocessError) as e:
@@ -346,8 +372,7 @@ def main(argv=None):
                 state["failed_days"] = []
                 alert(a, "clear")
             elif len(state["failed_days"]) >= ALERT_AFTER:
-                alert(a, "fail", "the slow-test ticket step failed on %d days in a row or more" % ALERT_AFTER,
-                      a.alert_log, "GitHub or Jira answered with an error", "read the log, then rerun the cadence by hand")
+                alert(a, "fail", *failing)
             fr.save_state(a.state, state)
         return 1 if failed else 0
     finally:
