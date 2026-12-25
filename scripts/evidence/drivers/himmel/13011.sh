@@ -36,6 +36,7 @@ const item = require("./schema/registry.json").properties.guards.items;
 const valid = (g) => item.required.every((k) => k in g) &&
   Object.entries(item.properties).every(([k, p]) => !(k in g) || !p.enum || p.enum.includes(g[k]));
 const guard = { id: "a", tier: "hard", defaultMode: "enforce", allowedModes: ["enforce"] };
+if (String(item.properties.tier && item.properties.tier.enum) !== "hard,workflow") throw new Error("the guard tiers are not hard and workflow");
 if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
