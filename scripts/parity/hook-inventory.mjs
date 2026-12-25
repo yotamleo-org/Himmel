@@ -3,7 +3,7 @@
 // Usage: node hook-inventory.mjs [--root <dir>] [--mapping <file>] [--require-mapping] [--show-open]; exit 0 agree, 1 differ, 2 usage or unreadable input.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +20,7 @@ const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptS
 const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs']);
 const ADAPTER_PARTS = new Set(['antigravity-hook-adapter', 'run-node', 'hook-jq', 'himmel-scope', 'workflow-guards']);
 const MODE = /^(open|closed|closed-when:[A-Za-z_][A-Za-z0-9_]*=\S+)$/;
+const SWALLOWED = /(?:;|\|\|)\s*(?:exit 0|true|:|(?:echo|printf)\b(?:"[^"]*"|'[^']*'|>&\d|[^"'|&;])*)\s*$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TICKET = '[A-Z][A-Z0-9]*-[0-9]+';
 const STATUS = {
@@ -66,8 +67,8 @@ function claudeNames(command) {
   return names;
 }
 
-function promptName(hook) {
-  return `prompt-hook-${createHash('sha1').update(String(hook.prompt ?? '')).digest('hex').slice(0, 8)}`;
+function textHookName(hook) {
+  return `${hook.type}-hook-${createHash('sha1').update(String(hook.prompt ?? hook.url ?? JSON.stringify(hook))).digest('hex').slice(0, 8)}`;
 }
 
 function ownWords(command, name) {
@@ -76,7 +77,7 @@ function ownWords(command, name) {
 }
 
 function claudeMode(event, command, name) {
-  if (!REFUSING_EVENTS.has(event) || /(?:;\s*exit 0|\|\|\s*(?:true|:|exit 0))\s*$/.test(command)) return 'open';
+  if (!REFUSING_EVENTS.has(event) || SWALLOWED.test(command)) return 'open';
   const condition = ownWords(command, name).match(/--fail-closed-when "([^"]+)"/);
   if (condition) return `closed-when:${condition[1]}`;
   return command.includes(' --chain ') && !command.includes(' --lifecycle ') ? 'closed' : 'open';
@@ -93,7 +94,7 @@ export function claudeHooks(root) {
   const seen = new Set();
   for (const source of sources) {
     for (const { event, matcher, command, hook } of hookEntries(readJson(join(root, source)).hooks)) {
-      for (const name of hook.type === 'prompt' ? [promptName(hook)] : claudeNames(command)) {
+      for (const name of (hook.type ?? 'command') === 'command' ? claudeNames(command) : [textHookName(hook)]) {
         const row = { name, event, matcher, fail: claudeMode(event, command, name) };
         const known = rows.get(keyOf(row));
         if (!known || strictness(row.fail) > strictness(known.fail)) rows.set(keyOf(row), row);
@@ -128,6 +129,7 @@ function chainWiring(root, harness) {
 function adapterWiring(root, harness) {
   const text = readFileSync(join(root, harness.adapter), 'utf8').replace(/(^|[\s;])#.*$/gm, '$1').replace(/\\\n\s*/g, '');
   const stems = (part) => [...part.matchAll(/\b([a-z][a-z0-9-]*)\.sh\b/g)].map((m) => m[1]).filter((name) => !ADAPTER_PARTS.has(name));
+  if (/^run_mcp_gate\(\) \{/m.test(text) && !/\brun_mcp_gate "/.test(text)) fail(`${harness.adapter} defines run_mcp_gate and never calls it`);
   const placed = new Map();
   let inside = null;
   let arm = null;
@@ -182,8 +184,10 @@ function wantedTools(matcher, harness) {
   const mapped = Object.entries(harness.tool_map?.tools ?? {}).map(([own, { claude }]) => ({ own, claude }));
   const spelled = harness.wiring.flatMap(({ tools }) => tools).filter((tool) => /^[A-Za-z_]+$/.test(tool) && !mapped.some(({ own }) => own === tool));
   const tools = [...mapped, ...[...new Set(spelled)].map((tool) => ({ own: tool, claude: tool }))].filter(({ claude }) => matches(matcher, claude));
-  const mcp = !harness.tool_map?.mcp_prefix ? [] : matcher === '*' ? ['mcp__any__any']
-    : matcher.split('|').filter((part) => part.startsWith('mcp__')).map((part) => part.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.\*/g, 'any'));
+  const mcp = !harness.tool_map?.mcp_prefix ? [] : [
+    ...(matches(matcher, 'mcp__any__any') ? ['mcp__any__any'] : []),
+    ...matcher.split('|').filter((part) => part.startsWith('mcp__')).map((part) => part.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.\*/g, 'any')),
+  ];
   return [...tools, ...mcp.map((tool) => ({ own: tool, claude: tool }))];
 }
 
@@ -203,8 +207,7 @@ export function reach(row, harness, claudeRows) {
     const moved = own.filter(({ event }) => !claudeEvents.has(claudeEvent(event)));
     return moved.length ? { state: 'full', fail: weakest(moved) } : { state: 'none' };
   }
-  if (!TOOL_EVENTS.has(row.event)) return { state: 'full', fail: weakest(same) };
-  const wanted = wantedTools(row.matcher, harness);
+  const wanted = TOOL_EVENTS.has(row.event) ? wantedTools(row.matcher, harness) : row.matcher.split('|').map((own) => ({ own }));
   const carriers = wanted.map(({ own: tool }) => same.filter(({ covers }) => covers(tool)));
   if (!wanted.length || carriers.every((used) => !used.length)) return { state: 'none' };
   return { state: carriers.every((used) => used.length) ? 'full' : 'part', fail: weakest(carriers.flat()) };
@@ -348,4 +351,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

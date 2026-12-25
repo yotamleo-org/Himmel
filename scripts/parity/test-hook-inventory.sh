@@ -223,6 +223,45 @@ private_red "a folder is not a decision file" 'exempt without a decision file: d
 out="$(default_mapping() { return 1; }; mapping=""; find_mapping 2>&1)"
 if printf '%s\n' "$out" | grep -qF 'NOTE: the look-up of the private list failed'; then ok "a failed look-up of the private list is said"; else bad "a failed look-up of the private list is said"; fi
 
+fresh; ln -s "$HERE" "$tmp/link"
+out="$(env -u CI node "$tmp/link/hook-inventory.mjs" --root "$copy" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'Claude hooks agree with'; then ok "run through a linked folder: the check still runs"; else bad "run through a linked folder: the check still runs"; fi
+fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || echo \"hook failed\""'
+public_red "a chain whose failure only prints a line fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
+fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "agent", "prompt": "demo"}, {"type": "http", "url": "http://localhost/demo"}, '
+run
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'hook without a row: agent-hook-89e495e7 (Stop, *)' && printf '%s\n' "$out" | grep -qE 'hook without a row: http-hook-[0-9a-f]{8} \(Stop, \*\)'; then ok "an agent and an http hook each need a row"; else bad "an agent and an http hook each need a row"; fi
+
+fresh
+swap .claude/settings.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "^(?!Bash$).*", "hooks": [{"type": "command", "command": "bash /hooks/demo-e.sh"}]}, '
+swap scripts/harnesses/chain.json '"mcp_prefix": null' '"mcp_prefix": "mcp__<server>__<tool>"'
+swap .chain/hooks.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "patch", "hooks": [{"type": "command", "command": "bash .chain/run-hook.sh demo-e.sh"}]}, '
+printf 'demo-e\tPreToolUse\t^(?!Bash$).*\topen\n' >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+printf 'demo-e\tPreToolUse\t^(?!Bash$).*\twired\topen\twired\tclosed\tmissing: none\t-\n' >> "$copy/state/parity/hook-mapping.tsv"
+private_red "a harness that misses every MCP call of a not-Bash matcher" 'marked wired, but not wired: demo-e PreToolUse ^(?!Bash$).* [chain]'
+swap .chain/hooks.json '"matcher": "patch"' '"matcher": "patch|mcp__.*"'
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "...and passes once it takes the MCP calls"; else bad "...and passes once it takes the MCP calls"; fi
+
+fresh
+swap .claude/settings.json '"PreToolUse": [' '"SessionStart": [{"matcher": "compact", "hooks": [{"type": "command", "command": "bash /hooks/demo-f.sh"}]}], "PreToolUse": ['
+swap scripts/harnesses/chain.json '"Stop": "Stop"' '"Stop": "Stop", "SessionStart": "SessionStart"'
+swap .chain/hooks.json '"Stop": [' '"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "bash .chain/run-hook.sh --lifecycle demo-f.sh"}]}], "Stop": ['
+printf 'demo-f\tSessionStart\tcompact\topen\n' >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+printf 'demo-f\tSessionStart\tcompact\twired\topen\twired\topen\tmissing: none\t-\n' >> "$copy/state/parity/hook-mapping.tsv"
+private_red "a start-up hook does not cover a compaction row" 'marked wired, but not wired: demo-f SessionStart compact [chain]'
+swap .chain/hooks.json '"matcher": "startup"' '"matcher": "startup|compact"'
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "...and passes once its matcher takes compaction"; else bad "...and passes once its matcher takes compaction"; fi
+
+fresh
+printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
+run "${LIST[@]}"
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "an MCP gate that is never called is refused"; else bad "an MCP gate that is never called is refused"; fi
+printf 'run_mcp_gate "srv" "tool"\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "...and a called one passes"; else bad "...and a called one passes"; fi
+
 fresh
 run
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'NOT CHECKED: the state per harness was not checked here'; then ok "no private list: said plainly, exit 0"; else bad "no private list: said plainly, exit 0"; fi
