@@ -66,7 +66,7 @@ for text in \
     expect 1 "dropped shape refused: $text"
 done
 
-mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json '        "matcher": "Bash|PowerShell",'
+mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json '        "matcher": "PowerShell",'
 run
 expect 0 'audited detector passes'
 mkdiff marketplace/plugins/himmel-ops/hooks/hooks.json 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'

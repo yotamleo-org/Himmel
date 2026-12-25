@@ -26,6 +26,8 @@ STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "${STUB_VERSION-2.1.295} (Claude Code)"; exit 0; fi
+[ -z "${STUB_CALLS:-}" ] || echo "$*" >> "$STUB_CALLS"
 if [ "$1" = "plugin" ] && [ "$2" = "marketplace" ] && [ "$3" = "add" ]; then exit 0; fi
 if [ "$1" = "plugin" ] && [ "$2" = "install" ]; then
   if [ -n "${STUB_INSTALL_FAIL:-}" ]; then echo "error: failed to clone marketplace: network unreachable" >&2; exit 1; fi
@@ -59,6 +61,21 @@ plant_attack_link() {
 }
 
 SETTINGS="$TMP/settings-not-created.json"
+
+jq '.enabledPlugins = {"himmel-ops@himmel": true, "foo@mp": true}' "$TMP/template.json" > "$TMP/template-ops.json"
+for v in 2.1.294 "" 2.1.295; do
+  : > "$TMP/calls"; rc0=0
+  out0=$(PATH="$STUB_DIR:$PATH" STUB_VERSION="$v" STUB_CALLS="$TMP/calls" STUB_PRESENT="foo@mp" \
+         bash "$SUT" --scope user --template "$TMP/template-ops.json" --settings "$SETTINGS" 2>&1) || rc0=$?
+  grepq "$(cat "$TMP/calls")" "plugin install foo@mp" || fail "Claude Code $v: the other plugin was not installed"
+  if [ "$v" = 2.1.295 ]; then
+    grepq "$(cat "$TMP/calls")" "plugin install himmel-ops@himmel" || fail "Claude Code at the floor: himmel-ops was not installed"
+  else
+    if grepq "$(cat "$TMP/calls")" "plugin install himmel-ops@himmel"; then fail "Claude Code $v got himmel-ops"; fi
+    [ "$rc0" -ne 0 ] || fail "Claude Code $v: a refused himmel-ops must fail the run"
+    grepq "$out0" "${v:-cannot be read}.*2.1.295" || fail "Claude Code $v: the text lacks a version"
+  fi
+done
 
 set +e
 out1=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" \

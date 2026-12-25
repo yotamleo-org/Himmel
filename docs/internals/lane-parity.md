@@ -291,8 +291,9 @@ not a support tier. The [README support matrix](../../README.md#support-matrix)
 names Claude Code as the built-for agent and Codex CLI as guarded through hooks
 and `AGENTS.md`; it does not list Antigravity. This table lists every capability
 once, with one cell per lane, so a difference is a row that says why. `scripts/lanes/lane-parity-check.sh` reads it and fails when a
-lane lacks a guard another lane has and the table records no reason; its suite is
-`scripts/lanes/test-lane-parity-check.sh`.
+lane lacks a guard another lane has and the table records no reason. CI runs it on the real tree through its suite,
+`scripts/lanes/test-lane-parity-check.sh`, on any pull request that changes a lane's hook wiring or this table: the
+suite names each of those files, so `scripts/cr/impacted-suites.sh` selects it.
 
 Each lane cell is one of:
 
