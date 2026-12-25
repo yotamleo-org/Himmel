@@ -190,7 +190,9 @@ case "$1" in
         echo "seam=${HIMMEL_SUITES_LOCAL:-unset}" >> "$LOG"
         cp "$4" "$LOG.verdicts"
         if grep -Fxq scripts/sample/code <<< "$(git diff --name-only "$2")"; then
-            grep -Eq '^SUITE scripts/sample/test-mapped\.sh = (PASS|SKIP .+)$' "$4" || exit 1
+            taken='PASS|SKIP .+'
+            case " $* " in *' --tests-github '*) taken="$taken|CI" ;; esac
+            grep -Eq "^SUITE scripts/sample/test-mapped\.sh = ($taken)\$" "$4" || exit 1
         fi
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl ;;
     *) list=${PAR:-}
@@ -1778,6 +1780,9 @@ commit "h1 restore"
     for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
     printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
     echo old > docs/gone
+    rm -f scripts/ci/suite-durations.tsv
+    : > scripts/ci/suite-tiers.tsv
+    printf '#!/usr/bin/env bash\n[ "$1" != --root ] || shift 2\nfor s in "$@"; do echo "$s: runs in PR CI (cap 60s)"; done\n' > scripts/handover/suite-coverage.sh
     commit base
     git push -q origin main 2> /dev/null
 
@@ -1810,12 +1815,28 @@ commit "h1 restore"
         wb_certified || return 1
         if grep -Eq '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG"; then out="started: $(cat "$LOG")"; return 1; fi
         grep -Fxq 'step evidence owed' "$wcert" && grep -Eq '^step suites github [0-9]+$' "$wcert" || return 1
+        [ "$(tail -n +13 "$wcert")" = "$(printf '%s\n' 'ran github scripts/sample/test-mapped.sh' 'ran skip documented-commands left to github' \
+            'ran here shellcheck it never leaves this computer' 'ran owed evidence a recording is asked for before the merge')" ] || { out="certificate: $(cat "$wcert")"; return 1; }
         cp "$wcert" "$wb/good"
         wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"
         [ "$rc" = 0 ]
     }
     wb_plain
     wb_row "WB a change without a safety file is certified and none of the stand-in programs for suites, proof script, commands and replay was started"
+
+    wb_real() {
+        cp -R "$HIMMEL_REPO" "$wb/anchor" &&
+            cp "$root/scripts/cr/impacted-suites.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$wb/anchor/scripts/cr/" &&
+            mkdir -p "$wb/anchor/scripts/ci" && printf '\n' > "$wb/anchor/scripts/ci/tree-invariant-suites.txt" || return 1
+        wb_new && echo 'exit 8' >> scripts/sample/test-mapped.sh && commit change || return 1
+        out=$(trap - ERR; HIMMEL_REPO="$wb/anchor" "$BASH" "$wb/anchor/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" --tests github 2>&1)
+        rc=$?
+        wb_certified && grep -Fxq 'ran github scripts/sample/test-mapped.sh' "$wcert" || return 1
+        if grep -Eq '^(runner|ran|record|replay|doccmd|cgroup)' "$LOG"; then out="started: $(cat "$LOG")"; return 1; fi
+        jq -se --arg h "$(git rev-parse HEAD)" 'map(select(.kind == "impacted" and .head == $h)) | length == 1 and .[0].unverdicted_n == 0' .git/cr-critic-scores.jsonl > /dev/null
+    }
+    wb_real
+    wb_row "WB the real selection program takes the changed suite as left to GitHub and records the row"
 
     wb_lists() {
         local d
