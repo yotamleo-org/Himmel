@@ -149,6 +149,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   args.wrapper ??= join(here, 'phase-entry.sh');
   args.live ??= join(here, 'phase', 'live');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
+  if (args.liveOut) {
+    const once = new Set(parseList(readFileSync(join(here, 'phase', 'speaks-once'), 'utf8')).map(([name]) => name));
+    const named = parseList(readFileSync(args.live, 'utf8')).map(([, name]) => name).filter((name) => once.has(name));
+    if (named.length) {
+      process.stderr.write(`go-phase: a check that says or delivers something once may not be on the placed list: ${named.join(', ')}\n`);
+      process.exit(64);
+    }
+  }
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
   const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')));
   mkdirSync(args.indexDir, { recursive: true });

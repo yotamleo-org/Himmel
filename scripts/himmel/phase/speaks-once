@@ -1,4 +1,7 @@
-# These checks speak once: a fall-back after the first run loses what it had to say. Never on the live list.
+# These checks say or deliver something once: a fall-back after the first run loses it. Never on the live list.
 auto-arm-on-subagent-cap    the fired marker makes the second run silent and exit 0
 detect-dirty-primary        the rewritten baseline makes the second run silent
 inject-search-tools-note    the one-time marker makes the second run silent
+detect-token-in-output      a run cut between its claim and its send leaves the operator without the message
+claudex-inbox-hook          delivers once
+bus-deliver-hook            delivers once
