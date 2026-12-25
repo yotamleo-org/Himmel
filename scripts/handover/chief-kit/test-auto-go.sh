@@ -210,8 +210,10 @@ rgit add -A && rgit commit -qm base
 JUDGED=$(rgit rev-parse HEAD)
 rgit update-ref refs/remotes/origin/main "$JUDGED^"
 ready_pass_origin "$READY_REPO" "$JUDGED^"
+rgit update-ref refs/remotes/origin/main "$JUDGED"
 SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$READY_REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
+rgit update-ref refs/remotes/origin/main "$JUDGED^"
 export READY_STUB_HEAD="$SHA" READY_STUB_BRANCH=b
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 NDOC=$(ready_pass_merge_main "$READY_REPO") || { echo "FAIL: ready_pass_merge_main" >&2; exit 1; }

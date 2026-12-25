@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # evidence: after a judge or the critics read version J, only a clean merge of main into J is accepted as the same change, and the answer names the merged main commit; a code, test-only or comment-only commit, a resolved conflict and one extra byte in the merge are each refused
-# not-shown: a signed approval, go.sh, the merge command, the critics' ledger, a real pull request or remote
+# verify: fix
+# mutate: scripts/lib/go-gate.sh::if ! cd "$1" || ! m=$(bash "$lib/../cr/review-round.sh" clean-merge-forward::+2
+# not-shown: a signed approval, go.sh, the merge command, the critics' ledger, a real pull request or remote (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -8,6 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR HIMMEL_REPO
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 src="$PWD"
+export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
 [ -f "$src/scripts/lib/go-gate.sh" ] || fail "go-gate.sh missing from the checkout"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13392.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
