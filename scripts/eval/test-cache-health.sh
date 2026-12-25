@@ -159,6 +159,7 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 PY
 python3 -I "$W/newdev.py" "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
+check "a new device number after a reboot exits 0" 0 $?
 has "a new device number after a reboot reads nothing" "read 0 of 2 transcripts" "$W/run.out"
 cat > "$W/vanish.py" <<'PY'
 import os, runpy, sys
@@ -171,7 +172,7 @@ os.scandir = scandir
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 PY
-mkdir "$C/gone"
+mkdir "$C/gone" || fail "cannot create the folder that is to vanish"
 python3 -I "$W/vanish.py" "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 check "a folder that vanishes during the walk is dropped" 0 $?
 rmdir "$C/gone"
