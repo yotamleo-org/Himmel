@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: own-test-run.sh ends a hanging test script with its child, refuses another session's number and an unknown one, and leaves a neighbour with the same command line alone.
 # verify: feature
-# mutate: scripts/lib/own-test-run.sh::if [ "${text%%$'\n'*}" != "session=$SESSION" ]; then
+# mutate: scripts/lib/own-test-run.sh::if [ "${text%%$'\n'*}" != "session=$SESSION" ]; then::+2
 # not-shown: the systemd scope (the sandbox has no user bus, so the process group is shown), macOS, and an agent's real hanging suite (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -47,15 +47,15 @@ self="$(cat "$T/self")"
 child="$(cat "$T/child")"
 
 rc=0
-env "$SID"=session-b bash "$RUN" end "$number" || rc=$?
+env "$SID"=session-b bash "$RUN" end "$number" > /dev/null 2>&1 || rc=$?
 echo "another session: rc=$rc, the run is $(state "$self")"
 [ "$rc" = 2 ] && [ "$(state "$self")" = alive ] || fail "another session's number was not refused"
 rc=0
-bash "$RUN" end 1 || rc=$?
+bash "$RUN" end 1 > /dev/null 2>&1 || rc=$?
 echo "unknown number: rc=$rc, the run is $(state "$self")"
 [ "$rc" = 2 ] && [ "$(state "$self")" = alive ] || fail "an unknown number was not refused"
 rc=0
-bash "$RUN" end "$number" || rc=$?
+bash "$RUN" end "$number" > /dev/null 2>&1 || rc=$?
 i=0
 while [ "$i" -lt 100 ] && [ "$(state "$self") $(state "$child")" != "gone gone" ]; do sleep 0.1; i=$((i + 1)); done
 echo "own number: rc=$rc, script $(state "$self"), child $(state "$child"), neighbour $(state "$neighbour")"
