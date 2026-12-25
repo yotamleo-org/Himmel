@@ -218,6 +218,13 @@ rmdir "$CASE/closed" && echo "trial-run: trial-1" >"$CASE/closed"
 EXTRA_ENV="BOAT_TRIAL_NAME=trial-2" run -- true
 check "closed, a run with another name: exit 2" rc_is 2
 check "closed, a run with another name: no machine is made" no_calls
+echo other >>"$CASE/closed"
+EXTRA_ENV="BOAT_TRIAL_NAME=$(printf 'trial-2\nother')" run -- true
+check "closed, a name of two lines: exit 2" rc_is 2
+check "closed, a name of two lines: no machine is made" no_calls
+cp "$CASE/state/config.json" "$CASE/config.kept" && : >"$CASE/state/config.json"
+check "an empty config counts as closed" bash -c '. "$1" && BOAT_STATE="$2" boat_closed' _ "$HERE/lib/boat-gates.sh" "$CASE/state"
+cp "$CASE/config.kept" "$CASE/state/config.json"
 EXTRA_ENV="BOAT_TRIAL_NAME=trial-1" run -- true
 check "closed, the named trial run: exit 0" rc_is 0
 check "closed, the named trial run: one machine" calls_are new 1

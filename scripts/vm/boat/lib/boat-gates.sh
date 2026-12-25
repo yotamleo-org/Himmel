@@ -178,14 +178,14 @@ boat_cleanup_gates_missing() {
 
 boat_closed() {
     local file
-    file="$(jq -r 'if has("closed_file") | not then "" else .closed_file
+    file="$(jq -er 'if has("closed_file") | not then "" else .closed_file
         | if type == "string" and startswith("/") then . else error("closed_file") end end' "${BOAT_STATE:-}/config.json" 2>/dev/null)" || return 0
     [ -n "$file" ] || return 1
     if [ ! -e "$file" ] && [ ! -L "$file" ]; then
         [ -d "${file%/*}/" ] && [ -x "${file%/*}/" ] && return 1
         return 0
     fi
-    [ -f "$file" ] && [ -n "${BOAT_TRIAL_NAME:-}" ] && grep -qxF -- "trial-run: $BOAT_TRIAL_NAME" "$file" 2>/dev/null && return 1
+    [ -f "$file" ] && [ -n "${BOAT_TRIAL_NAME:-}" ] && [[ "$BOAT_TRIAL_NAME" != *$'\n'* ]] && grep -qxF -- "trial-run: $BOAT_TRIAL_NAME" "$file" 2>/dev/null && return 1
     return 0
 }
 
