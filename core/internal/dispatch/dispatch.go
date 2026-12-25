@@ -668,8 +668,8 @@ func (m member) cannotRun(why string, crashOrStarve bool) (deny bool, text strin
 	if m.tier != config.TierWorkflow {
 		return true, text + "; a hard guard that cannot run denies"
 	}
-	if m.mustRun && m.mode == config.ModeEnforce && crashOrStarve {
-		return true, text + "; a must-run guard in enforce denies"
+	if m.mustRun && crashOrStarve {
+		return true, text + "; a must-run guard that cannot run denies"
 	}
 	return false, text + "; a workflow guard that cannot run warns"
 }
