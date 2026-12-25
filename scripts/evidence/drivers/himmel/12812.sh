@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: After three signed judge NO-GOs on one file the next judge call stops with JUDGE-REPEAT-ALERT before any spend and runs again with a continuation note, a GO whose repeat-ruling: is copied from the question is refused, and go.sh --trust-reviewed carries a judged GO over a clean merge of main but not over a commit of the branch's own.
 # verify: feat
-# mutate: scripts/handover/chief-kit/go.sh:608
+# mutate: scripts/handover/chief-kit/go.sh::go_merge_only "$GITDIR" "$judged" "$SHA" || continue
 # billed-exempt: Check 25 evidence driver runs judge-call.sh with the API lane off, so no call leaves the machine
 set -uo pipefail
 # not-shown: A live judge choosing its own ruling (https://docs.anthropic.com/en/docs/claude-code/headless is not called), the prompt rubric text, the thin-question re-ask and in-process judges that pass no --question-file.
@@ -18,6 +18,7 @@ mkdir -p "$base/root" "$base/h/.config/himmel" "$base/tmp" || setup_error dirs
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$base/h/.config/himmel/go-hmac.key"
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+src="$PWD"
 repo="$base/fixture"
 mkdir -p "$repo/scripts" || setup_error fixture
 cp -R scripts/{lib,lanes,models,cr,api-lane,handover,guardrails,hooks,ledger,chokepoints.json,judge-dir.sh} "$repo/scripts/" || setup_error copy
@@ -71,7 +72,7 @@ carry="$(
     export HIMMEL_TMP_ROOT="$base/tmp"
     KP=HIMMEL
     # shellcheck disable=SC1091
-    . "$repo/scripts/handover/chief-kit/testlib-go.sh" >/dev/null 2>&1 || exit 2
+    . "$src/scripts/handover/chief-kit/testlib-go.sh" >/dev/null 2>&1 || exit 2
     fx="$GO_TMP/mf"
     g() { git -C "$fx" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
     put() { mkdir -p "$fx/${1%/*}" && printf '%s\n' "$2" >> "$fx/$1" && g add -A && g commit -qm "$2"; }
@@ -90,7 +91,8 @@ carry="$(
         root="$GO_TMP/mfroot-${head:0:8}"
         VPR=91 verdict "$root" qa "**GO** for head \`$j\`." "$KP-1-judge-qa" || exit 2
         rc=0
-        (cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$head" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$head" >/dev/null 2>&1) || rc=$?
+        said="$(cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$head" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$head" 2>&1)" || rc=$?
+        [ "$head" = "$own" ] || [ "$rc" -eq 0 ] || printf '%s\n' "$said" | tail -n 3 | cut -c1-200 >&2
         printf '%s:%s ' "$rc" "$(find "$root" -name 'delta-noop-*' | grep -c .)"
     done
 )" || setup_error "merge-forward fixture"

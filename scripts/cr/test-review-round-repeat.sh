@@ -263,13 +263,13 @@ rs_carry() {
     printf 'carried\n' > "$jev/noop-$1.md"
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-$1.md" \
-        >/dev/null 2>"$tmp/wv.err"
+        >/dev/null 2>"$tmp/wv.err" || fail "rs_carry $1: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
     jgo "$rsn"
     git update-ref refs/remotes/origin/main "$rs_oldmain"
 }
 
 rs_carry rs16 merge
-assert_eq "$rc" 0 "RS16 a ruling counts over a clean merge of main (err: $err)"
+assert_eq "$rc" 0 "RS16 a ruling counts over a clean merge of main (err: ${err//$'\n'/ })"
 assert_has "$out" "rs16/delta-noop-$rsn" "RS16 the no-op is the record taken"
 rs_carry rs17 own
 assert_eq "$rc" 8 "RS17 a ruling does not count over a commit of our own (err: $err)"
