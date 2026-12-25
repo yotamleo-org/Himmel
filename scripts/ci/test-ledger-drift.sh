@@ -487,7 +487,7 @@ echo "$3" >>"$GH_VIEWED"
 STUB
 chmod +x "$RN/ghbin/gh"
 : >"$RN/viewed"
-out=$(PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --renew "$RN/gh.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
+out=$(env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_VIEWED="$RN/viewed" bash "$LD" --renew "$RN/gh.tsv" --ledger "$FXR/ledger.tsv" 2>&1)
 if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 " ]; then
   pass "LD21: only the push run's log is read"
 else
