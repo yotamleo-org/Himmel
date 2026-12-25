@@ -1298,7 +1298,8 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     const main = join(dir, 'main');
     const linked = join(dir, 'linked');
     mkdirSync(main);
-    const git = (...args: string[]) => real.execFileSync('git',['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe' });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+    const git = (...args: string[]) => real.execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe', env });
     git('init', '--quiet');
     git('commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'made up');
     git('worktree', 'add', '--quiet', linked);
@@ -1324,6 +1325,7 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     writeFileSync(script, `import { existsSync } from 'node:fs';\nimport { envFilePath } from ${JSON.stringify(built)};\nconsole.log(existsSync(envFilePath()));\n`);
     const r = await run(script, { ...cliEnv(), JIRA_TEST_NO_INSTALL_ENV: process.env.JIRA_TEST_NO_INSTALL_ENV }, []);
     expect(r.stdout.trim()).toBe('false');
+    expect((await run(script, cliEnv(), [])).stdout.trim()).toBe('true');
   });
 
   const stubEnv = () => {
