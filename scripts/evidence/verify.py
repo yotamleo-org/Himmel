@@ -242,9 +242,6 @@ def without_comments(lines):
     out, start, backtick_seen = list(lines), None, False
     for i, text in enumerate(lines):
         rest = text.strip()
-        if start is None and not backtick_seen and rest.startswith('//'):
-            out[i] = ''
-            continue
         if start is None and not backtick_seen and rest.startswith('/*'):
             start, rest = i, rest[2:]
         if start is not None:
@@ -252,6 +249,8 @@ def without_comments(lines):
             out[i] = rest.split('*/', 1)[1] if ended else ''
             start = None if ended else start
         if start is None:
+            if not backtick_seen and out[i].strip().startswith('//'):
+                out[i] = ''
             backtick_seen = backtick_seen or '`' in out[i]
     return out if start is None else out[:start] + lines[start:]
 
@@ -855,8 +854,6 @@ class Verifier(object):
                 hdr[k] = v
             elif v:
                 hdr.setdefault(k, []).append(v)
-            else:
-                return None, 'header-invalid'
         return hdr, None
 
     def fresh_key(self, key, ctx, res, path, blob, rid, keyf, tool, ih, plat, sandbox):

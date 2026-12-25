@@ -752,7 +752,15 @@ pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/tplline.mjs "
 vcheck "V19 a double slash inside a template literal is not a comment" fail "changed code file scripts/x/tplline.mjs has no # mutate: target"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; rdrv '# not-shown: nothing' "$M1" '# mutate:'; pr_end; clear_stub; opened_all '["scripts/x/run.sh"]'
 vcheck "V20 an empty mutate line is refused" fail "header-invalid"
-check "V17 the wide hunk setting is on""$(git config diff.interHunkContext 10; git config --get diff.interHunkContext)" "10"
+gen_pr "/*
+ old words
+*/
+/* note */ // explanation
+class A {
+  *old() { yield 1 }
+}"
+vcheck "V21 a line comment behind a block comment needs no mutant" pass
+check "V17 the wide hunk setting is on" "$(git config diff.interHunkContext 10; git config --get diff.interHunkContext)" "10"
 pr_begin "$VB"; put scripts/x/run.sh "echo changed"; put scripts/x/two.sh "# above
 echo one
 echo two

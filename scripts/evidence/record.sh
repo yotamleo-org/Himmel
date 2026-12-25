@@ -34,6 +34,7 @@ print_header() {
             gsub(/^[ \t]+|[ \t\r]+$/, "", val)
             if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
             if (key == "verify") cls = val
+            if (key == "mutate" && val == "") { bad = key; exit }
             out = out key "\t" val "\n"
         }
         END {
