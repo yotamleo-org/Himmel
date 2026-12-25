@@ -29,8 +29,8 @@ printf '%s\n' \
     "import { checkStaleHeartbeats } from \"$repo/scripts/telegram/chief-heartbeat-watch.ts\";" \
     'const got: string[] = [];' \
     "await checkStaleHeartbeats(\"$w/bus\", Date.now() + 3600_000, 360_000, new Map(), async () => true, async (n) => { got.push(n); });" \
-    'console.log("alerts=" + got.sort().join(","));' > "$w/t.ts"
+    'console.log("alarm raised for: " + got.sort().join(" ") + " .");' > "$w/t.ts"
 out="$(bun "$w/t.ts" 2>&1)" || fail "the watcher did not run"
 echo "$out"
-[ "$out" = "alerts=counted,plain,sampling" ] || fail "not every stale line raised an alarm"
+[ "$out" = "alarm raised for: counted plain sampling ." ] || fail "not every stale line raised an alarm"
 echo "EVIDENCE-CLAIM holds"
