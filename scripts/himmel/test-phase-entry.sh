@@ -52,7 +52,6 @@ case "${FAKE:-allow}" in
     allow_says_deny) all 'deny b.sh'; exit 0 ;;
     refusal_unreported) echo '{"decision":"block"}'; exit 42 ;;
     refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
-    stop_wrapper) kill -TERM "$PPID"; exec sleep 3 ;;
     child) sleep 287 & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
     stubborn) trap '' TERM; exec sleep 287 ;;
 esac
@@ -301,9 +300,17 @@ for program in present absent; do
 done
 install_fake
 
-run stop_wrapper PreToolUse
+stopped() {
+    printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" "$1" group-a 30 'true' > /dev/null 2>&1 &
+    local wrapper=$!
+    sleep 2
+    kill -TERM "$wrapper"
+    wait "$wrapper"
+    rc=$?
+}
+stopped PreToolUse
 check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
-run stop_wrapper PostToolUse
+stopped PostToolUse
 check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
 
 out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-a 9 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
