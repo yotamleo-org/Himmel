@@ -665,10 +665,8 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   const fable: FableSection = stored
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
-  const unreadable = !turns && existsSync(t3File(env));
-  const t3: T3Section = unreadable
-    ? { state: "error", day: base.day ?? day ?? null, days: [], ...T3_EMPTY, reason: "the T3 Code database is there but cannot be read" }
-    : buildT3Section(turns, base.day ?? day, phaseSessions);
+  let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions);
+  if (!turns && existsSync(t3File(env))) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
   const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && t3.providers.some((p) => p.id === "claudeAgent");
   return {
     ...base, t3, route, fable,

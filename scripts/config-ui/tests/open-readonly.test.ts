@@ -71,6 +71,20 @@ test("node:sqlite: a database that vanishes before the second open is not create
   expect(existsSync(file)).toBe(false);
 });
 
+test("node:sqlite: a first open that cannot open is retried and the rows are read", () => {
+  const file = oneRow();
+  let refused = false;
+  class FirstRefused extends DatabaseSync {
+    constructor(path: any, options?: any) {
+      if (options?.readOnly && !refused) { refused = true; throw Object.assign(new Error("cannot open"), { errcode: 14 }); }
+      super(path, options ?? {});
+    }
+  }
+  const db: any = openReadOnly(FirstRefused, file);
+  expect([refused, db.prepare("SELECT a FROM t").all()]).toEqual([true, [{ a: 1 }]]);
+  db.close();
+});
+
 test("reads stay right while a writer keeps starting, writing and stopping", async () => {
   const file = oneRow();
   const writer = spawn("node", ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", `import { DatabaseSync } from "node:sqlite";
