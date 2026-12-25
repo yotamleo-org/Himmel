@@ -467,7 +467,7 @@ unset CODEX_BIN
 
 echo "missing @himmel plugins: install line + table row"
 cat > "$TMP/market.json" <<'EOF'
-{"name":"himmel","plugins":[{"name":"alpha"},{"name":"himmel-bus"}]}
+{"name":"himmel","plugins":[{"name":"alpha","version":"1.0.0"},{"name":"himmel-bus","version":"1.0.0"}]}
 EOF
 cat > "$TMP/installed.json" <<'EOF'
 {"plugins":{"alpha@himmel":[{"version":"1.0.0"}]}}

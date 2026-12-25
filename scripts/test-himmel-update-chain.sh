@@ -236,7 +236,8 @@ assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$aft
 assert_contains "check: preview lists what a real run goes through" "==> what a real run goes through" "$out"
 for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" \
     "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
-    "gap audit offer" "Codex hook approval check" "restart notice for running sessions"; do
+    "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
+    "handover fleet manifest renames"; do
     assert_contains "check: preview names $part" "    - $part" "$out"
 done
 
