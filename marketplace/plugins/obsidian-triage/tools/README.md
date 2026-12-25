@@ -25,9 +25,12 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   with at most 80 words, and more cut than left, is a retryable partial. A harvest run
   changes no stored clip. `--strip-render-data` lists the stored clips whose fetched
   text holds such data and writes nothing; `--apply` cuts it, saving each original
-  under `$LUNA_STATE_DIR/clip-backups/` (else `~/.local/state/luna/`) first, and
-  `--restore <dir>` puts one run's originals back unless a note changed since. A note
-  whose fetched text has no certain end is named and left alone.
+  under `$LUNA_STATE_DIR/clip-backups/` (else `$XDG_STATE_HOME/luna/`, else
+  `~/.local/state/luna/`) first, and `<vault> --restore <dir>` puts one run's
+  originals back unless a note changed since (`--dry-run` only lists them). The
+  fetched text ends at a `## Source` link to the clip's own address; a note without
+  that is named and left alone. A save that collides with the write is kept in the
+  note or in a `.kept-` file beside it, and the file is named.
   Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
   `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**

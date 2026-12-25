@@ -64,10 +64,16 @@ def _is_site_dump(line):
 
 _HARVESTED = re.compile(r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips [^\n]* via [^\n]* \(.*\) -->[ \t]*\n")
 _SOURCE = re.compile(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$")
+_FOOT_LINK = re.compile(r"\s*(?:\[[^\]\n]*\]\(<?([^)\s>]+)>?\)|<?(https?://[^\s>]+)>?)[ \t]*(?:\n|$)")
 _COMMENTED_MARK = re.compile(r"<!--(?:(?!-->)[\s\S])*?(?:`{3}|~{3}|</?pre\b)", re.IGNORECASE)
 
 
-def fetched_span(body):
+def _generated_foot(after, urls):
+    link = _FOOT_LINK.match(after)
+    return bool(link) and (link[1] or link[2]).rstrip("/") in {u.rstrip("/") for u in urls if u}
+
+
+def fetched_span(body, source=""):
     """Where the fetched text of a stored note starts and ends, as
     `(start, end, "")`. `(start, len(body), why)` when an end is not certain,
     None when the note has no harvested section."""
@@ -76,14 +82,16 @@ def fetched_span(body):
         return None
     start = heads[0].end()
     rest = body[start:]
-    ends = [m.start() for m in _SOURCE.finditer(rest) if len(_CODE_MARK.findall(rest[:m.start()])) % 2 == 0]
+    urls = [source] + re.findall(r"\((https?://.*)\) -->", heads[0].group())
+    ends = [m.start() for m in _SOURCE.finditer(rest)
+            if len(_CODE_MARK.findall(rest[:m.start()])) % 2 == 0 and _generated_foot(rest[m.end():], urls)]
     why = ""
     if len(heads) > 1:
         why = "more than one harvested heading"
     elif len(_CODE_MARK.findall(body[:heads[0].start()])) % 2:
         why = "a code block is open above the harvested heading"
     elif len(ends) != 1:
-        why = "no single ## Source heading ends the fetched text"
+        why = "no single ## Source link to the clip's own address ends the fetched text"
     elif _COMMENTED_MARK.search(rest[:ends[0]]):
         why = "a code mark inside a comment"
     return start, len(body) if why else start + ends[0], why
@@ -92,13 +100,14 @@ def fetched_span(body):
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
-    first, last = (marks[0].start(), marks[-1].end() if len(marks) > 1 else len(text)) if marks else (0, 0)
+    first, last = (marks[0].start(), len(text) if len(marks) % 2 else marks[-1].end()) if marks else (0, 0)
     pieces = _BREAK.split(text)
     out, at, cut = [], 0, False
+    body_end = len(text.rstrip())
     for i in range(0, len(pieces), 2):
         part, sep = pieces[i], "".join(pieces[i + 1:i + 2])
         start, at = at, at + len(part) + len(sep)
-        dump = len(marks) % 2 == 0 and not text[start + len(part):].strip() and _is_site_dump(part.strip("\r\n").rstrip())
+        dump = len(marks) % 2 == 0 and start + len(part) >= body_end and _is_site_dump(part.strip("\r\n").rstrip())
         if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
             continue

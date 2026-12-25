@@ -2302,6 +2302,46 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class ClipKept(Exception):
+    pass
+
+
+def _free_name(clip: Path) -> Path:
+    fd, name = tempfile.mkstemp(dir=clip.parent, prefix=f"{clip.name}.kept-")
+    os.close(fd)
+    return Path(name)
+
+
+def _replace_keeping(clip: Path, expect: bytes, new_text: str) -> None:
+    """Write `new_text` over `clip` only if it still holds `expect`. A save that
+    lands at any moment stays, in the note or in a .kept file beside it."""
+    staged, aside = _free_name(clip), _free_name(clip)
+    try:
+        _atomic_write(staged, new_text)
+        os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
+        os.replace(clip, aside)
+    except BaseException:
+        aside.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        raise
+    taken = aside.read_bytes()
+    try:
+        os.link(staged, clip) if taken == expect else os.link(aside, clip)
+    except FileExistsError:
+        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {aside.name}")
+    except OSError:
+        os.replace(aside, clip)
+        raise
+    finally:
+        staged.unlink(missing_ok=True)
+    if taken != expect:
+        aside.unlink()
+        raise ClipChanged("the clip changed since it was read")
+    if aside.read_bytes() != expect:
+        raise ClipKept(f"an editor saved during the write; that text is kept in {aside.name}")
+    aside.unlink()
+
+
 def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
     """--strip-render-data: cut rendering data out of the fetched text of the
     stored clips under `folder`. A note is changed only when both ends of its
@@ -2318,7 +2358,7 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             failed += 1
             continue
         _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
-        span = fetched_span(body) if fm_present else None
+        span = fetched_span(body, (_fm.get("source") or "").strip().strip('"')) if fm_present else None
         if span is None:
             continue
         fetched = body[span[0]:span[1]]
@@ -2356,9 +2396,11 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
                 _atomic_write(backup, text)
                 notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8"))})
                 _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
-                if clip.read_bytes() != data:
-                    raise ClipChanged("the clip changed since it was read")
-                _atomic_write(clip, new_text)
+                _replace_keeping(clip, data, new_text)
+        except ClipKept as e:
+            print(f"FAIL {rel} -- {e}", file=sys.stderr)
+            failed += 1
+            continue
         except (ClipChanged, TimeoutError) as e:
             print(f"SKIP {rel} -- {e}; left untouched")
             skipped += 1
@@ -2374,11 +2416,11 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
     if not apply:
         print("  (DRY-RUN: no files modified; --apply cuts the blocks)")
     elif run_dir is not None:
-        print(f"  originals saved; to put them back: --restore {run_dir}")
+        print(f"  originals saved; to put them back: {folder.parent} --restore {run_dir}")
     return 4 if failed else 0
 
 
-def run_restore_render_data(run_dir: Path) -> int:
+def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -> int:
     """--restore: put back the originals one --strip-render-data run saved. A
     note that was changed since that run is named and left alone."""
     try:
@@ -2387,8 +2429,13 @@ def run_restore_render_data(run_dir: Path) -> int:
         print(f"harvest-clip-body-batch --restore: no readable manifest in {run_dir}: {e}", file=sys.stderr)
         return 2
     restored = left = 0
+    clippings = (vault / "Clippings").resolve()
     for note in manifest["notes"]:
-        clip = Path(manifest["folder"]) / note["path"]
+        clip = clippings / note["path"]
+        if clip.suffix != ".md" or clip.is_symlink() or not clip.resolve().is_relative_to(clippings):
+            print(f"SKIP {note['path']} -- not a note under {clippings}; left untouched")
+            left += 1
+            continue
         try:
             original = (run_dir / "files" / note["path"]).read_bytes()
             current = clip.read_bytes()
@@ -2398,9 +2445,12 @@ def run_restore_render_data(run_dir: Path) -> int:
                 print(f"SKIP {note['path']} -- changed since that run; left untouched")
                 left += 1
                 continue
+            if dry_run:
+                print(f"WOULD BACK {note['path']}")
+                continue
             with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                _atomic_write(clip, original.decode("utf-8"))
-        except (ClipChanged, TimeoutError, OSError) as e:
+                _replace_keeping(clip, current, original.decode("utf-8"))
+        except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1
             continue
@@ -2483,7 +2533,9 @@ def main():
     if args.apply and (args.dry_run or not args.strip_render_data):
         ap.error("--apply goes with --strip-render-data and without --dry-run")
     if args.restore is not None:
-        sys.exit(run_restore_render_data(args.restore))
+        if args.vault is None:
+            ap.error("--restore needs the vault path")
+        sys.exit(run_restore_render_data(args.restore, args.vault, args.dry_run))
     if args.vault is None:
         ap.error("vault path is required (unless --scan-only)")
     import datetime
