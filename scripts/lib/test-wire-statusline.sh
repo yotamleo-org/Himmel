@@ -529,7 +529,7 @@ CLAUDE_CONFIG_DIR="$cfg36" bash "$HELPER" "$proj36/.claude/settings.json" "$REPO
 echo "ok 36 a cache purge records one tree row class state and a no-purge wire records none"
 
 mk_bin37="$TMP/mktemp37-bin"; mkdir -p "$mk_bin37"
-printf '#!/usr/bin/env bash\ncase "$*" in */.prim-write.*) exec "%s" "$@" ;; esac\nexit 1\n' "$(command -v mktemp)" > "$mk_bin37/mktemp"; chmod +x "$mk_bin37/mktemp"
+printf '#!/usr/bin/env bash\ncase "$*" in */.settings-write.*) exec "%s" "$@" ;; esac\nexit 1\n' "$(command -v mktemp)" > "$mk_bin37/mktemp"; chmod +x "$mk_bin37/mktemp"
 cfg37="$TMP/cfg37"; hud37="$cfg37/plugins/claude-hud"
 proj37="$TMP/proj37"; mkdir -p "$proj37/.claude" "$hud37"
 printf '{"display":{"showPromptCache":false}}\n' > "$cfg37/claude-hud.json"

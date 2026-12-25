@@ -289,6 +289,11 @@ seed_merge_trust_paths() {
     echo "DRY: seed merge-gate trust paths in $dest (only if absent)"
     return 0
   fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/ci/ci-trust-paths.txt (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/ci/ci-trust-paths.txt")
+    return 0
+  fi
   mkdir -p "$(dirname "$dest")"
   local core="$HIMMEL_ROOT/scripts/ci/ci-trust-paths-core.txt" lines
   lines=$(grep -Ev '^(#|$)' "$core") || {
