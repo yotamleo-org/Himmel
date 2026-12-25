@@ -11,7 +11,7 @@ RUN="$HERE/own-test-run.sh"
 # shellcheck disable=SC1091
 . "$HERE/himmel-tmp.sh"
 T="$(himmel_tmp_mkdir own-test-run-suite)" || { echo "FATAL: no scratch folder"; exit 1; }
-unset CODEX_THREAD_ID
+unset CODEX_THREAD_ID HIMMEL_WORKER_SESSION_MEMORY_MAX
 export HIMMEL_TMP_ROOT="$T/root" CLAUDE_CODE_SESSION_ID=session-a
 RECORDS="$HIMMEL_TMP_ROOT/own-test-runs"
 fails=0
