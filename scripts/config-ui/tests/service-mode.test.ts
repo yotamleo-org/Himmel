@@ -198,7 +198,46 @@ test("first_use_probe_error_stops_without_running_build: a non-ENOENT error insp
   try { buildAguiIfMissing((m) => logs.push(m), dist, web); } catch (e) { threw = e; } finally { process.env.PATH = path; }
   expect(threw).toBeNull();
   expect(existsSync(calls)).toBe(false);
-  expect(logs.some((l) => /skipped first-use AG-UI build/i.test(l))).toBe(true);
+  expect(logs.some((l) => /ENAMETOOLONG|name too long/i.test(l))).toBe(true);
+});
+
+test("first_use_symlink_to_unbuilt_dir_builds: a dist symlink pointing to an unbuilt writable directory builds and cleans only new files on failure", () => {
+  const realDir = join(tmp(), "real-dist");
+  mkdirSync(realDir, { recursive: true });
+  const r = firstUse({
+    body: `printf '%s\\n' '${PAGE}' > dist/index.html; printf '[]\\n' > dist/.agui-sources`,
+    before: (d) => { symlinkSync(realDir, d); },
+  });
+  expect(r.threw).toBeNull();
+  expect(existsSync(r.calls)).toBe(true);
+  expect(readlinkSync(r.dist)).toBe(realDir);
+  expect(readFileSync(join(realDir, "index.html"), "utf8")).toContain("<title>page</title>");
+
+  const failDir = join(tmp(), "fail-dist");
+  mkdirSync(failDir, { recursive: true });
+  writeFileSync(join(failDir, "keep.txt"), "KEEP");
+  const r2 = firstUse({
+    body: "echo partial > dist/partial.js; exit 1",
+    before: (d) => { symlinkSync(failDir, d); },
+  });
+  expect(r2.threw).toBeNull();
+  expect(readlinkSync(r2.dist)).toBe(failDir);
+  expect(readFileSync(join(failDir, "keep.txt"), "utf8")).toBe("KEEP");
+  expect(existsSync(join(failDir, "partial.js"))).toBe(false);
+});
+
+test("first_use_dangling_index_clears_stale_marker: a dangling index.html symlink does not count as an existing page", () => {
+  const r = firstUse({
+    body: "exit 1",
+    before: (d) => {
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, ".agui-sources"), "[]");
+      symlinkSync(join(d, "missing.html"), join(d, "index.html"));
+    },
+  });
+  expect(r.threw).toBeNull();
+  expect(existsSync(r.calls)).toBe(true);
+  expect(existsSync(join(r.dist, ".agui-sources"))).toBe(false);
 });
 
 test("first_use_transient_lstat_error_preserves_existing_dist: a transient EIO during lstat stops and never deletes an existing dist", () => {

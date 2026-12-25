@@ -1242,13 +1242,22 @@ function buildAgui(web: string): void {
 
 type DistBefore = { state: "absent" } | { state: "dir"; entries: Set<string> } | { state: "error"; reason: string };
 
-function probeDistBefore(dist: string, stat: (p: string) => { isDirectory(): boolean } = lstatSync): DistBefore {
-  let st: { isDirectory(): boolean };
+type DistStat = { isDirectory(): boolean; isSymbolicLink?: () => boolean };
+
+function probeDistBefore(dist: string, stat: (p: string) => DistStat = lstatSync): DistBefore {
+  let st: DistStat;
   try {
     st = stat(dist);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "absent" };
     return { state: "error", reason: (e as Error).message };
+  }
+  if (st.isSymbolicLink?.()) {
+    try {
+      st = statSync(dist);
+    } catch (e) {
+      return { state: "error", reason: (e as Error).message };
+    }
   }
   if (!st.isDirectory()) return { state: "error", reason: `${dist} is not a directory` };
   try {
@@ -1270,14 +1279,14 @@ function cleanPartialDist(dist: string, before: { state: "absent" } | { state: "
   } catch { }
 }
 
-function runFirstUseBuild(log: (m: string) => void, dist: string, web: string, stat: (p: string) => { isDirectory(): boolean } = lstatSync): void {
+function runFirstUseBuild(log: (m: string) => void, dist: string, web: string, stat: (p: string) => DistStat = lstatSync): void {
   if (isAguiBuilt(dist)) return;
   const before = probeDistBefore(dist, stat);
   if (before.state === "error") {
     log(`himmelctl: ui: skipped first-use AG-UI build (${before.reason}); the server starts without it`);
     return;
   }
-  const hadPage = before.state === "dir" && before.entries.has("index.html");
+  const hadPage = before.state === "dir" && existsSync(join(dist, "index.html"));
   if (before.state === "dir" && !hadPage && before.entries.has(".agui-sources")) {
     try { rmSync(join(dist, ".agui-sources"), { force: true }); before.entries.delete(".agui-sources"); } catch { }
   }
@@ -1293,7 +1302,7 @@ function runFirstUseBuild(log: (m: string) => void, dist: string, web: string, s
 const READONLY_PREFIX_MSG = (web: string) =>
   `himmelctl: ui: the AG-UI page is not built and the install prefix is read-only (${web}); install himmel in a writable directory or have the prefix owner build it`;
 
-export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB, stat: (p: string) => { isDirectory(): boolean } = lstatSync): void {
+export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB, stat: (p: string) => DistStat = lstatSync): void {
   if (isAguiBuilt(dist)) return;
   if (isPrefixReadOnly(dist, web)) { log(READONLY_PREFIX_MSG(web)); return; }
   let lock: Lock | { busy: string };
