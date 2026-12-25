@@ -12,7 +12,8 @@ w="$(mktemp -d "${TMPDIR:?}/ev-14100.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 printf '%s\n' '{"type":"assistant","message":{"id":"m1","model":"claude-opus-5","content":[],"usage":{"input_tokens":100000,"output_tokens":100}}}' >"$w/parent.jsonl"
 
-out="$(bash scripts/lanes/bench/scorecard/fleet-scorecard.sh --doc "$fx/ACME-9003-N9003-native-merged-2026-10-25.md" --parent "$w/parent.jsonl" --tz UTC 2>&1)" || fail "the scorecard failed"
+doc="$(compgen -G "$fx/ACME-9003-*.md")" || fail "no fixture document"
+out="$(bash scripts/lanes/bench/scorecard/fleet-scorecard.sh --doc "$doc" --parent "$w/parent.jsonl" --tz UTC 2>&1)" || fail "the scorecard failed"
 line="$(grep '^- parent cost-eq ' <<<"$out")"
 echo "${line:-no parent line}"
 grep -q -E ': [0-9]+\.[0-9]k$' <<<"$line" || fail "no parent cost"
