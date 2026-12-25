@@ -19,7 +19,7 @@ echo "   proof result: $(kv result)"
 echo "2. status"
 hx status 1 "$H"
 next="$(printf '%s\n' "$OUT" | grep -m1 '^NEXT:')"
-printf '%s\n' "$next" | fold -w 90 | sed 's/^/   | /'
+printf '%s\n' "$next" | sed 's|/[^ ]*|<path>|g' | fold -w 90 | sed 's/^/   | /'
 
 case "$next" in
     *"a green PR merges as it is"*) echo "EVIDENCE-CLAIM holds"; exit 0 ;;
