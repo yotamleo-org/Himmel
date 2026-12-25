@@ -3,6 +3,7 @@ import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { openReadOnly } from '../state/open-readonly.mjs';
 import { schemaVersion, supportsSchema } from './db.mjs';
 
 const FILE = 'himmel-telemetry.db';
@@ -73,7 +74,7 @@ export function telemetryPath(env = process.env) {
 export function openTelemetryReader(env = process.env, BunDatabase) {
   const file = telemetryPath(env);
   if (!checkPath(file, false, 0o600)) return null;
-  return BunDatabase ? new BunDatabase(file, { readonly: true }) : new DatabaseSync(file, { readOnly: true });
+  return openReadOnly(BunDatabase ?? DatabaseSync, file);
 }
 
 const OUT = "json_extract(payload_json, '$.output')";
@@ -173,7 +174,7 @@ export function readFreshToolRows(env, BunDatabase) {
       return dev === state.dev && ino === state.ino && realpathSync(sourcePath) === state.source_path;
     };
     if (!matchesPath() || hasPendingRestore(path)) return null;
-    source = BunDatabase ? new BunDatabase(sourcePath, { readonly: true }) : new DatabaseSync(sourcePath, { readOnly: true });
+    source = openReadOnly(BunDatabase ?? DatabaseSync, sourcePath);
     source.exec('PRAGMA busy_timeout=0; BEGIN');
     if (schemaVersion(source) !== state.user_version || !matchesT3Watermark(source, state, cursor) || !matchesPath()) return null;
     source.exec('COMMIT');

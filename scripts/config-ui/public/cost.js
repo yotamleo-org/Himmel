@@ -43,6 +43,8 @@ const t3Table = (label, first, lines) =>
 
 function renderT3(t3) {
   if (!t3 || t3.state === "nostore") return "";
+  if (t3.state === "error")
+    return `<section class="card t3"><div class="card-h"><h2>T3 Code</h2></div><p class="sub" role="alert">${esc(t3.reason)}</p></section>`;
   const head = `<div class="card-h"><h2>T3 Code · ${esc(t3.day || "no day")}</h2>`;
   if (t3.state !== "ok")
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;

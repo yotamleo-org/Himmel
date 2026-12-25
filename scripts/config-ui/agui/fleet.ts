@@ -27,6 +27,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { open, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
+import { openReadOnly } from "../../state/open-readonly.mjs";
 import { agentState, initialView, reduce, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { readActiveChief } from "../shift.ts";
@@ -418,7 +419,7 @@ function t3StoreOf(opts: { script: string; env: Record<string, string | undefine
   if (s && s.ino !== ino) { dropStore(file); s = undefined; }
   try {
     if (!s) {
-      const db = new Database(file, { readonly: true });
+      const db = openReadOnly(Database, file) as Database;
       db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_MS}`);
       s = { db, ino, at: 0, version: null, read: null, reads: 0 };
       stores.set(file, s);

@@ -1,8 +1,10 @@
 // tool-health-worker.ts — the child process that builds the /api/tool-health body, so the server neither blocks on the
 // scan nor keeps its memory. It answers one job at a time and ends when the server goes or after IDLE_MS without a job.
+import { existsSync } from "node:fs";
 import { chainWindow } from "../eval/worker-digest/chain-incidents.mjs";
 import { readToolHealthAsync } from "./health-sources";
-import { readT3ToolRowsAsync } from "./t3-tool-health";
+import { uiReadsTelemetry } from "../telemetry/read.mjs";
+import { readT3ToolRowsAsync, t3File } from "./t3-tool-health";
 import { eligibleFromInventory, scanToolInventory } from "./tool-inventory";
 
 type Env = Record<string, string | undefined>;
@@ -12,7 +14,10 @@ export async function buildToolHealth({ env, repoRoot, query, now }: Omit<Job, "
   const params = new URLSearchParams(query), since = chainWindow(params, now).firstDay;
   const t3 = await readT3ToolRowsAsync(env, { stale: true, since });
   const eligible = eligibleFromInventory(scanToolInventory({ ...env, HIMMEL_REPO: repoRoot }, now, { clis: false }));
-  return readToolHealthAsync(env, params, now, { eligible, repoRoot, t3 });
+  const out: any = await readToolHealthAsync(env, params, now, { eligible, repoRoot, t3 });
+  const file = t3File(env);
+  if (t3 === null && !uiReadsTelemetry(env) && file && existsSync(file) && out.coverage) out.coverage.t3 = { state: "error" };
+  return out;
 }
 
 const IDLE_MS = 5 * 60_000;

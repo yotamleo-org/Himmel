@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { openReadOnly } from './open-readonly.mjs';
 import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, clean, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
@@ -279,7 +280,7 @@ export function openWriter(dbPath, { create = false } = {}) {
 
 export function openReader(dbPath, { queryOnly = true } = {}) {
   if (!checkDbFiles(dbPath)) throw new StateDbError('bad-call', `no database at ${dbPath}`);
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const db = openReadOnly(DatabaseSync, dbPath);
   db.exec('PRAGMA busy_timeout=2000');
   if (queryOnly) db.exec('PRAGMA query_only=1');
   return db;
