@@ -266,6 +266,10 @@ function gate(ctx: Context): GateResult {
   return { action: 'drop' }
 }
 
+function mayAnswerPermission(access: Access, senderId: string): boolean {
+  return access.allowFrom.includes(senderId)
+}
+
 function dmCommandGate(ctx: Context): { access: Access; senderId: string } | null {
   if (ctx.chat?.type !== 'private') return null
   if (!ctx.from) return null
@@ -669,7 +673,7 @@ bot.on('callback_query:data', async ctx => {
   }
   const access = loadAccess()
   const senderId = String(ctx.from.id)
-  if (!access.allowFrom.includes(senderId)) {
+  if (!mayAnswerPermission(access, senderId)) {
     await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
   }
@@ -845,7 +849,7 @@ async function handleInbound(
   const msgId = ctx.message?.message_id
 
   const permMatch = PERMISSION_REPLY_RE.exec(text)
-  if (permMatch) {
+  if (permMatch && mayAnswerPermission(access, String(from.id))) {
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
       params: {
