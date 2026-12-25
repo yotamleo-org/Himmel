@@ -26,8 +26,9 @@ var entryEvents = map[string]bool{
 	"PostToolUse": true, "PostToolUseFailure": true, "Stop": true, "SessionStart": true, "SessionEnd": true,
 }
 
-// chainTime is what a whole chain gets, counted from the program's start.
-const chainTime = 9500 * time.Millisecond
+// ownTime is what the program gets for all checks of an entry, counted from its
+// start. It stays below the 10 seconds after which the caller ends the program.
+const ownTime = 9500 * time.Millisecond
 
 // grantCheck spends a grant that can be used once and never refuses. After a
 // fault the grant is left for the chain that runs next.
@@ -191,12 +192,10 @@ func (r *run) entryMembers() ([]member, error) {
 		longest = max(longest, members[i].window)
 		written = written || members[i].index.window() > 0
 	}
-	if len(members) > 1 && (!written || longest > chainTime) {
-		written, longest = true, chainTime
+	if !written || longest > ownTime {
+		longest = ownTime
 	}
-	if written {
-		r.deadline = r.opts.Start.Add(longest)
-	}
+	r.deadline = r.opts.Start.Add(longest)
 	return members, nil
 }
 
@@ -242,10 +241,7 @@ func (r *run) runCheck(m *member, last bool) (chain.Result, error) {
 	if err != nil {
 		return chain.Result{}, fmt.Errorf("%s: the file check failed: %w", m.base, err)
 	}
-	bound := m.window
-	if !r.deadline.IsZero() {
-		bound = min(bound, time.Until(r.deadline))
-	}
+	bound := min(m.window, time.Until(r.deadline))
 	if bound <= 0 {
 		return chain.Result{Kind: chain.Timeout}, fmt.Errorf("%s: no time was left for it", m.base)
 	}
