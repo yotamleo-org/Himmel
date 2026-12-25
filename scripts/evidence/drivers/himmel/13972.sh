@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a script that runs under its own HOME is no longer given the account's settings path to write to, so its own write cannot replace the account's settings file; reading that file and the account's own HOME work as before
 # verify: fix
-# mutate: scripts/himmelctl/lib/luna-config.js::if (process.env.HIMMEL_LUNA_CONFIG_PATH || !home
+# mutate: scripts/himmelctl/lib/luna-config.js::realDir(home) === realDir(
 set -u
 # not-shown: a real account's settings file (https://github.com/yotamleo-org/Himmel); the account home here is made up
 
