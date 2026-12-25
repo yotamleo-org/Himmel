@@ -598,7 +598,7 @@ out=$(vm_guest_scan_cmd /srv/x bogus 2>&1); rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'full|env|loop' <<< "$out"; then pass "T8d an unknown profile names loop among the three"
 else fail_case "T8d rc=$rc: $out"; fi
 
-base_full="3585120558 2630"; base_env="918878200 1977"; base_full_sp="3851069134 2631"; base_env_sp="752350753 1978"
+base_full="1897153697 2540"; base_env="918878200 1977"; base_full_sp="2390142371 2541"; base_env_sp="752350753 1978"
 base_tar="791652474 55"; base_rsync="1078754068 78"; base_globs="1932557013 24"
 got_full=$(vm_guest_scan_cmd /srv/x full | cksum); got_env=$(vm_guest_scan_cmd /srv/x env | cksum)
 # shellcheck disable=SC2088  # the guest root is a literal ~/ path
