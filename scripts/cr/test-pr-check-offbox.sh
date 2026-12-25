@@ -1597,18 +1597,20 @@ planted_link() {
     check "$1: the machine is clean" clean_machine "$M1"
 }
 case_programs_way() {
-    local place up=/../../../../../../../../../../../../../../../..
+    local place up=/../../../../../../../../../../../../../../../.. places
+    read -ra places < <(sed -n 's/^for folder in \(.*\) \/var\/spool\/cron; do .*/\1/p' "$HERE/pr-check-offbox-keeper.sh")
+    check "programs-way: control: the keeper names its places" test "${#places[@]}" = 5
     real_places
     no_boat
     own_git
     jobs_are ok
-    for place in /tmp /var/tmp /dev/shm /run/lock /var/crash /proc "$M1/spool"; do
+    for place in "${places[@]}" /proc "$M1/spool"; do
         [ -d "$place" ] || continue
         planted_link "programs-way: through ${place##*/.machine/}" "ln -s '$place$up/usr/bin/python3' \"\$run/bin/extra\"" "through '$place'"
     done
     planted_link "programs-way: through the home" "ln -s \"\$HOME$up/usr/bin/python3\" \"\$run/bin/extra\"" "through '$M1/users/"
-    ln -s /tmp/../usr/bin/python3 "$CASE/second"
-    planted_link "programs-way: through a second link" "ln -s '$CASE/second' \"\$run/bin/extra\"" "through '/tmp'"
+    ln -s "${places[0]}/../usr/bin/python3" "$CASE/second"
+    planted_link "programs-way: through a second link" "ln -s '$CASE/second' \"\$run/bin/extra\"" "through '${places[0]}'"
     planted_link "programs-way: a loop" 'ln -s extra2 "$run/bin/extra" && ln -s extra "$run/bin/extra2"' "on over more than 40 links"
     echo 'ln -s ../node/bin/node "$run/bin/extra" && ln -s extra "$run/bin/extra2" && ln -s /usr/bin/python3 "$run/bin/extra3" && ln -s nothing "$run/bin/extra4"' >"$M1/plant"
     ask google
