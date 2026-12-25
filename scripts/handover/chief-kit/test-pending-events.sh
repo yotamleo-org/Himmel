@@ -51,11 +51,13 @@ check 'former ask reports a new READY' 'N1 READY 3' "$(events transition)"
 for marker in MERGED WRAPPED; do
     printf '%s\n' '- READY #1 h1' "- $marker #1" > "$tmp/doc.md"
     printf 'OTHER MERGED 999\n' > "$tmp/ask-to-task-$marker.wait.r0"
+    ino_before="$(stat -c %i "$tmp/ask-to-task-$marker.wait.r0" 2>/dev/null || stat -f %i "$tmp/ask-to-task-$marker.wait.r0")"
     fleet ',"t3_kind":"ask"'
     rc=0; out="$(events "ask-to-task-$marker")" || rc=$?
     check "ask-to-task: ask ending in $marker exits 0" 0 "$rc"
     check "ask-to-task: ask ending in $marker emits nothing" '' "$out"
     check "ask-to-task: existing .wait.r0 ack preserved" '1' "$(grep -cx 'OTHER MERGED 999' "$tmp/ask-to-task-$marker.wait.r0")"
+    check "ask-to-task: .wait.r0 appended in place (no replace clobber)" "$ino_before" "$(stat -c %i "$tmp/ask-to-task-$marker.wait.r0" 2>/dev/null || stat -f %i "$tmp/ask-to-task-$marker.wait.r0")"
     fleet ',"t3_kind":"task"'
     rc=0; out="$(events "ask-to-task-$marker")" || rc=$?
     check "ask-to-task: former ask exits 0" 0 "$rc"
@@ -63,5 +65,27 @@ for marker in MERGED WRAPPED; do
     printf '%s\n' "- $marker #2" >> "$tmp/doc.md"
     check "ask-to-task: former ask emits a new $marker" "N1 $marker 3" "$(events "ask-to-task-$marker")"
 done
+
+printf '%s\n' '- READY #1 h1' '- MERGED #1' > "$tmp/doc.md"
+fleet ',"t3_kind":"ask"'
+printf 'EARLY MERGED 111\n' > "$tmp/concurrent.wait.r0"
+conc_rc=0
+python3 -I - "$HERE/pending-events.py" "$tmp/fleet.json" "$tmp/concurrent" <<'PY' || conc_rc=$?
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('pe', sys.argv[1])
+pe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pe)
+orig = pe.read_lines
+r0 = pathlib.Path(sys.argv[3] + '.wait.r0')
+def hooked(doc, bound):
+    with open(r0, 'a') as f:
+        f.write('LATE MERGED 888\n')
+    return orig(doc, bound)
+pe.read_lines = hooked
+pe.candidates(sys.argv[2], sys.argv[3], '')
+PY
+check 'concurrent .wait.r0 append: exits 0' 0 "$conc_rc"
+check 'concurrent .wait.r0 append: post-snapshot relay ack survives' '1' "$(grep -cx 'LATE MERGED 888' "$tmp/concurrent.wait.r0")"
+check 'concurrent .wait.r0 append: ask cleanup ack also recorded' '1' "$(grep -c '^N1 MERGED ' "$tmp/concurrent.wait.r0")"
 
 [ "$fails" -eq 0 ]

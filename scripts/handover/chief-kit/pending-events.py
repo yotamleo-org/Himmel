@@ -164,15 +164,16 @@ def merge_handled(path, entries):
     with open(lock_path, 'a+') as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         try:
-            lines = path.read_text().splitlines() if path.exists() else []
-            seen = set(lines)
+            seen = set(path.read_text().splitlines()) if path.exists() else set()
             added = [e for e in entries if e not in seen]
             if not added:
                 return
-            lines.extend(added)
-            tmp = Path(f'{path}.{os.getpid()}.tmp')
-            tmp.write_text(''.join(f'{line}\n' for line in lines))
-            os.replace(tmp, path)
+            payload = ''.join(f'{line}\n' for line in added).encode()
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                os.write(fd, payload)
+            finally:
+                os.close(fd)
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
 
