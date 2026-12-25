@@ -217,7 +217,7 @@ scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
-scripts/vm/try-install.sh	static:needs-live-state	-	-
+scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -876,7 +876,7 @@ run_once() {
     (
         set -m
         cd "$d/proj" || exit 1
-        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" \
+        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
             "$BASH_BIN" "${argv[@]}" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
         pid=$!
         (sleep "$WATCHDOG"; : > "$d/killed"; kill -9 -- "-$pid" 2>/dev/null) &
@@ -906,6 +906,7 @@ hostile_home() {
 CANARY='def HOSTILE_JQ_CANARY: ;'
 
 setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
+setup_pool() { printf '%s\n' "echo '{\"type\":\"stdout\",\"data\":\"refused\\n\"}'" 'exit 2' > "$2/pool"; }
 
 sites_each() {
     local sp sr ss sa
