@@ -77,7 +77,19 @@ grep -qx "$work/repo/.claude/worktrees/feat+row" "$work/btlog" || bad="$bad work
 [ -e "$work/repo/.claude/worktrees/feat+row/.git" ] || bad="$bad worktree-not-checked-out"
 
 u="$work/u"
-mkdir -p "$u/himmel_tmp" "$u/station" || fail "no station folders"
+mkdir -p "$u/himmel_tmp" "$u/station" "$work/repo/scripts/ci" || fail "no station folders"
+printf 'scripts/test-row.sh\t3\n' > "$work/repo/scripts/ci/suite-durations.tsv" || fail "no durations table"
+{ g add scripts && g commit -q -m durations && g commit -q --allow-empty -m next; } || fail "cannot add the durations table"
+: > "$work/btlog"
+rc=0
+out=$(cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" TMPDIR="$work" \
+    GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n" HIMMEL_TEST_FIXTURE=1 HIMMEL_SUITES_LOCAL=1 \
+    bash "$work/kit/scripts/cr/impacted-suites.sh" --plan HEAD~1..HEAD 2>&1) || rc=$?
+made=""
+while IFS= read -r l; do made="$made ${l#"$work"/}"; done < "$work/btlog"
+echo "-- suite list --plan: exit $rc, work folder made by btrfs:$made"
+[ "$rc" -eq 0 ] || { printf '%s\n' "$out"; bad="$bad plan-exit-$rc"; }
+case "$made" in " u/himmel_tmp/impacted-suites."??????) ;; *) bad="$bad plan-work-not-a-tree" ;; esac
 printf '%s\n' '#!/bin/sh' 'echo "u:x:1000:1000::$FAKE_HOME:/bin/sh"' > "$work/bin/getent" || fail "no getent stand-in"
 chmod +x "$work/bin/getent" || fail "no getent stand-in"
 : > "$work/btlog"

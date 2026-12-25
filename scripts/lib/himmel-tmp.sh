@@ -38,7 +38,7 @@
 #
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
-case "${BASH_SOURCE[0]}" in */*) _ht_dir="${BASH_SOURCE[0]%/*}" ;; *) _ht_dir=. ;; esac
+_ht_dir="${BASH_SOURCE[0]%/*}"
 if [ -r "$_ht_dir/own-tree.sh" ]; then
     # shellcheck source=scripts/lib/own-tree.sh
     . "$_ht_dir/own-tree.sh"
