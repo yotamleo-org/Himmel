@@ -165,7 +165,6 @@ def read(text):
     for suite in set(found) | set(listed or []):
         signatures = found.get(suite, [None])
         signature = signatures[0] if all(s == signatures[0] for s in signatures) else None
-        # what the first attempt's short tail shows must also be in the last dump
         if signature and not all(rc == finals[suite][0] and seen <= finals[suite][1]
                                  for rc, seen in firsts.get(suite, [])):
             signature = None
