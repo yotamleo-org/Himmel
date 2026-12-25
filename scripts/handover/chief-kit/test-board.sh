@@ -232,6 +232,30 @@ same 'pool-only changes make --changed report CHANGED' "$(run_pool 56/4/22/34)" 
 same 'unchanged pool counts stay quiet' "$(run_pool 56/4/22/34)" "UNCHANGED $W/pool-board.json"
 run_pool '?' >/dev/null
 
+cat > "$W/bin/tick-stub-pool-inv" <<'STUB'
+#!/usr/bin/env bash
+"$(dirname "$0")/tick-stub" "$@" | sed "s|^TICK .*|& pool=$TICK_STUB_POOL${TICK_STUB_POOL_INV:+ pool-invalid=$TICK_STUB_POOL_INV}|"
+STUB
+chmod +x "$W/bin/tick-stub-pool-inv"
+run_pool_inv() {
+    PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-pool-inv" TICK_STUB_POOL="$1" TICK_STUB_POOL_INV="${2:-}" TICK_ARGV_LOG="$W/argv-pool-inv.log" \
+        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/pool-inv-board.json" --changed 2>"$W/stderr.log"
+}
+run_pool_inv 2/0/2/0 1 >/dev/null
+same 'invalid pool annotations are counted separately while undispositioned stays 0' \
+    "$(node -p "const p = JSON.parse(require('fs').readFileSync('$W/pool-inv-board.json')).pool; [p.open, p.in_flight, p.dispositioned, p.undispositioned, p.invalid_annotations].join('/')")" \
+    '2/0/2/0/1'
+contains 'invalid pool annotation carries a board warning' \
+    "$(node -p "JSON.parse(require('fs').readFileSync('$W/pool-inv-board.json')).pool.warning || ''")" \
+    '1 invalid pool annotation'
+same 'clearing the invalid pool annotation flips --changed even when the four ticket counts stay 2/0/2/0' \
+    "$(run_pool_inv 2/0/2/0 '')" "CHANGED $W/pool-inv-board.json"
+same 'cleared invalid pool annotation removes the warning without changing actual counts' \
+    "$(node -p "const p = JSON.parse(require('fs').readFileSync('$W/pool-inv-board.json')).pool; [p.open, p.in_flight, p.dispositioned, p.undispositioned, p.invalid_annotations ?? 0, p.warning || 'none'].join('/')")" \
+    '2/0/2/0/0/none'
+
 QF="$W/queue-lines"
 mkdir -p "$QF"
 sed "s/@@KP@@/$KP/g" "$HERE/fixtures/queue-lines/expected.txt" > "$QF/expected.txt"

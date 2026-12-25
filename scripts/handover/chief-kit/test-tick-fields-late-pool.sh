@@ -75,6 +75,25 @@ contains 'unknown chief decision keys stay visible until corrected' "$pd_out" '#
 same 'standalone pool mode resolves handover-relative document paths' "$(bash "$SUT" --pool-dispositions --doc pool-chief.md < "$W/pool.rows" 2>/dev/null)" "$pd_out"
 same 'standalone pool mode resolves extensionless document names' "$(bash "$SUT" --pool-dispositions --doc pool-chief < "$W/pool.rows" 2>/dev/null)" "$pd_out"
 
+pd_inv_doc="$W/handover/pool-inv-chief.md"
+printf '%s\n' '# chief' '' '## Live state' \
+    'pool-disposition: '"$KP"'-4 question operator decision 268' \
+    'pool-disposition: '"$KP"'-5 slice '"$KP"'-900' \
+    'pool-disposition: '"$KP"'-999 question operator decision 268' \
+    '' '## Results' > "$pd_inv_doc"
+printf '%s\n' \
+    '# disposition '"$KP"'-4 label operator-decision' \
+    '# disposition '"$KP"'-5 classification BLOCKED: broad task' > "$W/pool-inv.rows"
+pd_inv_out="$(bash "$SUT" --pool-dispositions --doc "$pd_inv_doc" < "$W/pool-inv.rows" 2>/dev/null)"
+contains 'all real tickets dispositioned with one unknown annotation keeps undispositioned at 0' "$pd_inv_out" '# pool-counts 2/0/2/0'
+contains 'unknown annotation is counted separately in # pool-invalid' "$pd_inv_out" '# pool-invalid 1'
+contains 'unknown annotation still emits # pool-unresolved invalid for the waiter' "$pd_inv_out" '# pool-unresolved invalid '"$KP"'-999 '
+grep -v "$KP-999" "$pd_inv_doc" > "$W/handover/pool-inv-clean.md"
+pd_clean_out="$(bash "$SUT" --pool-dispositions --doc "$W/handover/pool-inv-clean.md" < "$W/pool-inv.rows" 2>/dev/null)"
+contains 'removing the unknown annotation keeps open=dispositioned=2 and undispositioned=0' "$pd_clean_out" '# pool-counts 2/0/2/0'
+not_contains 'removing the unknown annotation clears # pool-invalid' "$pd_clean_out" '# pool-invalid '
+not_contains 'removing the unknown annotation clears # pool-unresolved' "$pd_clean_out" '# pool-unresolved '
+
 po_doc="$W/handover/own-chief.md"
 printf '%s\n' '# chief' '' '## Live state' \
     'pool-disposition: '"$KP"'-21 question will look at it after the release' \
