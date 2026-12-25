@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit"${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
