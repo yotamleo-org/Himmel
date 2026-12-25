@@ -17,7 +17,7 @@ export HANDOVER_DIR="$tmp/handover" HIMMELCTL_CACHE_DIR="$tmp/cache" HIMMEL_TMP_
 export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl" USER_SLUG=tuser
 export T3_SEND_BIN="$tmp/bin/t3" T3_FIXTURE_DIR="$tmp/threads"
 unset CLAUDE_CODE_SESSION_ID HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_RELAY HIMMEL_OPEN_FAMILIES HIMMEL_TEST_FIXTURE HIMMEL_BANK_STATUS_FILE
-logs="$HIMMELCTL_CACHE_DIR/launch-logs"
+logs="${HIMMELCTL_CACHE_DIR}"/launch-logs
 for d in "$HOME" "$HANDOVER_DIR" "$logs" "$HIMMEL_TMP_ROOT" "$T3_FIXTURE_DIR" "$tmp/bin"; do
     mkdir -p "$d" || fail "no made-up home"
 done
@@ -27,7 +27,7 @@ mkdir -p "$fx"
 (
     cd "$fx" \
         && git -c init.defaultBranch=main init -q \
-        && git config user.email a@b.invalid && git config user.name a && git config commit.gpgsign false \
+        && git config user.email nobody && git config user.name a && git config commit.gpgsign false \
         && git remote add origin https://example.invalid/owner/fixture.git \
         && printf 'base\n' > app.sh && git add app.sh && git commit -qm "chore: base" \
         && git update-ref refs/remotes/origin/main HEAD \
@@ -41,7 +41,7 @@ chmod +x "$T3_SEND_BIN"
 seat=claudeAgent_console-judge
 jq -n --arg p "$seat" --arg m claude-opus-5-5 \
     '{thread: {threadId: "judge", providerInstanceId: $p, model: $m, createdBy: "agent"}, error: null}' \
-    > "$T3_FIXTURE_DIR/judge.json" || fail "no made-up thread"
+    > "${T3_FIXTURE_DIR}"/judge.json || fail "no made-up thread"
 bash "$repo/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$fx" > "$tmp/family" 2>&1 \
     || fail "the author family was not recorded: $(cat "$tmp/family")"
 
