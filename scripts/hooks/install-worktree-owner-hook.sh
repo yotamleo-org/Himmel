@@ -44,7 +44,7 @@ if ! {
     cat <<'HOOK'
 case "$1" in '' | *[!0]*) exit 0 ;; esac
 limit=$(command -v timeout || command -v gtimeout) || limit="${target%/*}/shims/timeout"
-if [ -r "$target" ] && [ -x "$limit" ] && "$limit" -s KILL 5 bash "$target" record "$@" </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; then
+if [ -r "$target" ] && [ -x "$limit" ] && { "$limit" -s KILL 5 bash "$target" record "$@" </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; } 2>/dev/null; then
     exit 0
 fi
 echo "post-checkout: no owner was written down for this worktree; the worktree itself is complete" >&2

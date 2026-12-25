@@ -234,6 +234,8 @@ hangs_and_is_ended() {
 printf '#!/usr/bin/env bash\necho $$ >>"%s"\n(trap "" TERM; exec sleep 45) &\necho $! >>"%s"\nsleep 45\n' "$TMP/hung.pids" "$TMP/hung.pids" >"$LIB"
 hangs_and_is_ended "the record script hangs" hung timeout 60
 hangs_and_is_ended "the record script hangs and the repository's stand-in sets the limit" hung-stand-in env PATH="$TMP/no-timeout"
+(cd "$TMP/trees/soft-hung" && bash "$HOOK" "$NULL" "$HEAD_AT" 1 >/dev/null 2>"$TMP/err"); check "the record script hangs and bash runs the hook: the hook still succeeds" 0 $?
+check "the record script hangs and bash runs the hook: one line only, none from the shell" 1 "$(grep -c . "$TMP/err")"
 rm -f "$LIB"; mv "$LIB.aside" "$LIB"
 
 if [ "$(id -u)" != 0 ]; then
