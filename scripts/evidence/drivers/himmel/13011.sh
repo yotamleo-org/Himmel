@@ -28,9 +28,10 @@ gotests() {
     rc=$?
     [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "go test $pkg ended with $rc"; }
     for name in "$@"; do
-        case "$out" in *"--- PASS: $name "*) echo "passed: $name" ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
+        case "$out" in *"--- PASS: $name "*) ;; *) printf '%s\n' "$out"; fail "no pass line for $name" ;; esac
     done
     case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+    echo "passed: $# tests, ${pkg##*/}"
 }
 
 gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode
