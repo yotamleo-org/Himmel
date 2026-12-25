@@ -6,7 +6,7 @@ UNIT_BASE="himmel-station-pulse"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}"
 STATION_STATE="${SS_STATE:-$STATE_DIR/station-sync.state}"
-HEALTH_DIR="${PULSE_HEALTH_DIR:-${SS_HEALTH_DIR:-$(dirname "$STATION_STATE")/health}}"
+HEALTH_DIR="${PULSE_HEALTH_DIR:-${SS_HEALTH_DIR:-$STATE_DIR/health}}"
 CHIEF_TARGET="${PULSE_CHIEF_TARGET:-$STATE_DIR/cp/chief-target.json}"
 UNIT_DIR="${PULSE_UNIT_DIR:-${HOME:-}/.config/systemd/user}"
 SC="${PULSE_SYSTEMCTL:-systemctl}"
@@ -195,7 +195,9 @@ usage_alert() {
     local store="$1" rc="$2" err="$3" n=0 stale="" now mt lw yday
     local diag="${SS_USAGE_DIAG_DIR:-$store}"
     now="${SS_USAGE_NOW:-$(date +%s)}"
-    [ ! -f "$diag/sync-failures" ] || n="$(cat "$diag/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts at one
+    if [ "${4:-}" != 0 ] && [ -f "$diag/sync-failures" ]; then
+        n="$(cat "$diag/sync-failures" 2>/dev/null)" || n=0 # swallow-ok: an unreadable counter restarts at one
+    fi
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     if [ "$rc" = 0 ]; then
         n=0
@@ -216,7 +218,7 @@ usage_alert() {
         case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
     fi
     [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
-    if [ "$rc" = skipped ]; then rc="$(_sh_num "$HEALTH_DIR/usage.json" last_rc)"; fi
+    if [ "$rc" = skipped ]; then rc="${4:-unknown}"; fi
     local message="ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=${rc:-unknown} diag=$diag/last-failure.txt"
     echo "$message" >&2
     echo "$message" >> "$LOG"
@@ -248,12 +250,15 @@ refresh_usage_state() (
 )
 
 step_usage() {
-    local repo="$1" store usage last="" now err="" rc=skipped
+    local repo="$1" store usage last="" previous="" now err="" rc=skipped
     usage=(bash "$repo/scripts/usage/usage-compute.sh")
     [ -z "${PULSE_USAGE:-}" ] || usage=("$PULSE_USAGE")
     store="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}"
     now="$(date +%s)"
-    if [ -r "$HEALTH_DIR/usage.json" ]; then last="$(_sh_num "$HEALTH_DIR/usage.json" last_ok_ts)"; fi
+    if [ -r "$HEALTH_DIR/usage.json" ]; then
+        last="$(_sh_num "$HEALTH_DIR/usage.json" last_ok_ts)"
+        previous="$(_sh_num "$HEALTH_DIR/usage.json" last_rc)"
+    fi
     if [ "${last:-0}" -le $((now - 3600)) ] || [ "${last:-0}" -gt "$now" ]; then
         if [ -d "$store/.lock" ]; then
             printf 'SKIP usage_compute store-locked\n' >> "$LOG"
@@ -265,7 +270,7 @@ step_usage() {
             step_done usage "$rc" "$err"
         fi
     fi
-    usage_alert "$store" "$rc" "$err"
+    usage_alert "$store" "$rc" "$err" "$previous"
     usage_health >&2
     refresh_usage_state || FAILED="${FAILED:+$FAILED; }usage state refresh failed"
 }

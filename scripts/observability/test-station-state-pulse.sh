@@ -150,8 +150,13 @@ run_pulse
 check "failed counts retry immediately" "$(grep -c '^usage ' "$PULSE_CALLS")" 3
 check "success clears the counter" "$([ -f "$SS_USAGE_DIAG_DIR/sync-failures" ] && echo present || echo cleared)" cleared
 check "a retry clears only the usage marker" "$(cat "$SS_STATE")" "BEHIND:plugins"
-unset SS_STATE SS_HEALTH_DIR SS_USAGE_DIAG_DIR
 contains "4 a clean run clears the alert" "$calls" "alert clear station-pulse"
+unset SS_HEALTH_DIR
+echo 2 > "$SS_USAGE_DIAG_DIR/sync-failures"
+run_pulse
+check "a custom station path keeps the pulse history" "$(grep -c '^usage ' "$PULSE_CALLS")" 3
+lacks "a leftover counter cannot undo success" "$out" "ALERT usage_store"
+unset SS_STATE SS_USAGE_DIAG_DIR
 fresh; OWED_RC=5 run_pulse
 contains "4 a failing owed-events read is a failure of the spool step" "$out" "owe_spool rc=5"
 lacks "4 and the sweep is not run after it" "$calls" "sweep"
