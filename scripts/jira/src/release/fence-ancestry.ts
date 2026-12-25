@@ -11,7 +11,7 @@ export function hostNsFile(): string {
   return join(passwdHome(), '.claude', 'handover', 'bridge', 'host-ns');
 }
 
-function passwdHome(): string {
+export function passwdHome(): string {
   if (!process.versions.bun) return userInfo().homedir;
   const uid = String(process.getuid?.());
   const row = read('/etc/passwd')?.split('\n').map((l) => l.split(':')).find((f) => f[2] === uid);
@@ -142,7 +142,9 @@ function proc(procRoot: string, pid: number): Proc | null {
   };
 }
 
-const markedBy = (env: Map<string, string> | null, markers: readonly string[]) => markers.find((m) => env?.get(m) === '1') ?? null;
+export const isMarked = (marker: string, value: string | undefined): boolean => value === '1' || (marker === 'HIMMEL_CONSOLE_LEG' && value === 't3');
+
+const markedBy = (env: Map<string, string> | null, markers: readonly string[]) => markers.find((m) => isMarked(m, env?.get(m))) ?? null;
 
 const userManagerHop = (p: Proc) => p.ppid === 1 && p.nspid === 1;
 
@@ -245,7 +247,7 @@ export function walk(opts: WalkOpts = {}): WalkResult {
   const startPid = opts.pid ?? selfPid(procRoot);
   const t = climb(procRoot, startPid, opts.markers, opts.commands);
   const res = (why: string): WalkResult => ({ marker: t.marker, stop: 'refuse', why, ...(t.farthest === undefined ? {} : { farthest: t.farthest }) });
-  if (t.marker) return res(`${t.marker}=1 in the start-up env of ancestor ${t.farthest}${t.refuse ? `; ${t.refuse}` : ''}`);
+  if (t.marker) return res(`${t.marker}=${t.farthestEnv?.get(t.marker)} in the start-up env of ancestor ${t.farthest}${t.refuse ? `; ${t.refuse}` : ''}`);
   if (agyRole(procRoot, startPid) === 'worker') return { marker: AGY_MARKER, stop: 'refuse', why: `an Antigravity worker thread is an ancestor${t.refuse ? `; ${t.refuse}` : ''}` };
   if (t.refuse) return res(t.refuse);
   if (opts.disable?.includes('ns')) return { marker: null, stop: 'allow' };
@@ -265,5 +267,5 @@ export function walk(opts: WalkOpts = {}): WalkResult {
 export function ancestorValue(name: string, opts: Omit<WalkOpts, 'hostNsPath' | 'disable'> = {}): string | null {
   const procRoot = opts.procRoot ?? '/proc';
   if (!existsSync(procRoot)) return null;
-  return climb(procRoot, opts.pid ?? selfPid(procRoot)).farthestEnv?.get(name) ?? null;
+  return climb(procRoot, opts.pid ?? selfPid(procRoot), opts.markers).farthestEnv?.get(name) ?? null;
 }

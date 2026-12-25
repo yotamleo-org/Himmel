@@ -185,7 +185,7 @@ git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15"
 cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
 cp "$src15/scripts/ci/suite-ledger.sh" "$sb15/scripts/ci/"
 cp "$src15/scripts/cr/impacted-suites.sh" "$src15/scripts/cr/anchor-handoff.sh" "$sb15/scripts/cr/"
-for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
+for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh; do
   cp "$src15/scripts/lib/$lib15" "$sb15/scripts/lib/$lib15"
 done
 printf '# thing\n' > "$sb15/scripts/lib/thing.sh"

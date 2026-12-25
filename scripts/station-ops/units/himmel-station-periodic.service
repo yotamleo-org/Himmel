@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel station periodic state run (one pass)
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT PS_STATE_DIR PS_PRIMARY PS_BUCKET PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE PS_CHIEF PS_TIMEOUT HIMMEL_TEST_FIXTURE
+ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/station-ops/periodic-state.sh
+TimeoutStartSec=3600

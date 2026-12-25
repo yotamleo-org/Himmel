@@ -24,12 +24,14 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string;
 };
 export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
+const T3_COPIES_EARLIER_CALLS_SINCE = "2026-12-15";
+export const TOO_HIGH = "The dollars and calls of this day can be too high: when T3 Code continues a thread, it copies the earlier calls into a new session file, and each copy is counted again";
 const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases: [], basis: BASIS, coverageNote: COVERAGE_NOTE };
 
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");
@@ -39,7 +41,7 @@ const KEY_RE = /\[?\b[A-Z][A-Z0-9]*-\d+\b[^\s,\]]*\]?/g;
 const plain = (s: string) => s.replace(KEY_RE, "").replace(/\s+/g, " ").trim();
 const modelLabel = (m: string) => m.split(",").map(plain).filter(Boolean).join(", ") || "unknown model";
 
-function hasStore(env: Env): boolean {
+export function hasStore(env: Env): boolean {
   const file = storeFile(env);
   if (existsSync(file)) return true;
   try { return readdirSync(dirname(file)).some((n) => n.startsWith(`${basename(file)}.`)); }
@@ -151,7 +153,7 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   return { state: "ok", day: picked, days, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
 }
 
-const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
+export const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
   "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
@@ -662,7 +664,12 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   const fable: FableSection = stored
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
-  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route, fable };
+  const t3 = buildT3Section(turns, base.day ?? day, phaseSessions);
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && t3.providers.some((p) => p.id === "claudeAgent");
+  return {
+    ...base, t3, route, fable,
+    ...(copied ? { tooHigh: TOO_HIGH } : {}),
+  };
 }
 
 export const readCost = (env: Env, day?: string): CostModel =>

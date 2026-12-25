@@ -202,7 +202,7 @@ out="$(check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "7d. enabling fallback cannot bless an unmarked route" "$rc" 2
 has "7d. missing fallback evidence" "$out" "same_family_fallback"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
-echo '{"models":{"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
+echo '{"models":{"claude-opus-5-6":{"denied_kinds":["judge"]},"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
 fallback="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_CODEX" --no-lanes --record --exclude-family openai-codex | jq -er .route_id)"
 bash "$LAUNCH_RECORD" j7 bare codex-t3 judge t3:judge-codex-same gpt-6.2-sol "$fallback" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 verify_fallback() {
@@ -367,11 +367,11 @@ out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT
 check "22b. native route refuses non-Claude declared model (rc 2)" "$rc" 2
 has "22b. refusal names non-Claude model" "$out" "refuses non-Claude model"
 printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
-out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22c. native route refuses non-Anthropic transcript effective model (rc 2)" "$rc" 2
 has "22c. refusal names not an Anthropic model" "$out" "not an Anthropic model"
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
-out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22d. native route still accepts native Claude Opus transcript (rc 0)" "$rc" 0
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j22-nat.log"
 
@@ -489,6 +489,392 @@ for bad_tid in "$(printf 'a%.0s' $(seq 1 257))" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 
     check "L5. the verifier refuses a bad T3 writer id [${bad_tid:0:24}]" "$rc" 2
     has "L5. ...as no valid judge session" "$out" "names no native or T3 judge session"
 done
+
+cat > "$TMP/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] || exit 1
+jq -nc --arg h "$GH_HEAD" --arg b "$GH_BRANCH" '{state:"OPEN",headRefOid:$h,headRefName:$b,baseRefName:"main",isCrossRepository:false}'
+EOF
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH" GH_HEAD="$SHA_CODEX" GH_BRANCH=feat/codex-work
+LOGS="$HIMMELCTL_CACHE_DIR/launch-logs"
+BGROOT="$TMP/handover"
+RB="$(mk_route "$SHA_CODEX")"
+VJR="$REPO/scripts/lib/verify-judge-route.mjs"
+SHA_X=0000000000000000000000000000000000000001
+ORIGIN="$(bash -c '. "$1" && go_origin_slug "$2" --qualified' _ "$GO_GATE" "$FX")"
+branch_go() {
+    local qid="$1" tid="$2" prov="$3" ans="${4:-GO}" sha="${5:-$SHA_CODEX}" br="${6:-feat/codex-work}" model="${7:-claude-opus-5-5}" eff="${8:-high}" route="${9:-$RB}" jd
+    shift "$(($# < 9 ? $# : 9))"
+    [ -s "$TMP/jd-$tid" ] || bash "$JUDGE_DIR" --t3 "$tid" > "$TMP/jd-$tid" || return 1
+    jd="$(cat "$TMP/jd-$tid")"
+    printf 'class: other\nclass-reason: test\n\nchecked diff %s\n' "$RANDOM" > "$jd/ev-$qid.md"
+    (cd "$FX" && bash "$WRITE_VERDICT" "$qid" "$ans" "$sha" --branch "$br" --evidence-file "$jd/ev-$qid.md" \
+        --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" "$@" 2>&1)
+}
+launch() {
+    local tid="$1" prov="$2"
+    shift 2
+    bash "$LAUNCH_RECORD" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "${LAUNCH_ROUTE:-$RB}" high --provider "$prov" "$@"
+}
+relaunch() { rm -f "$LOGS"/*.log; launch "$@"; }
+bind_go() { (cd "$FX" && bash "$WRITE_VERDICT" "$1" GO "$SHA_CODEX" --bind --pr 101 2>&1); }
+direct() { (cd "$FX" && node "$VJR" "${ASKED:-$RB}" "$SHA_CODEX" "t3:${JUDGE:-judge-br}" --branch feat/codex-work --pr 101 --repo "${AS_REPO:-$ORIGIN}" "$@" 2>&1); }
+row() {
+    local name="$1" want="$2" text="$3" got=0 said
+    shift 3
+    said="$("$@" 2>&1)" || got=$?
+    check "$name" "$got" "$want"
+    has "$name: the reason" "$said" "$text"
+    case "$said" in *API*) bad "$name: speaks of an API judge ($said)" ;; esac
+}
+AT=(--head "$SHA_CODEX" --branch feat/codex-work)
+mk_thread judge-br claudeAgent_console-judge claude-opus-5-5 high
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+out="$(branch_go bg1 judge-br claudeAgent_console-judge)" || bad "BG setup: $out"
+veto="$(find "$BGROOT" -path '*/verdicts/j14/judge.md')"
+row "BG0. the NO-GO of another judge at this head stops the bind" 6 "j14 holds a NO-GO" bind_go bg1
+rm "$veto"
+row "BG1. a launch without pr= is refused outside a bind" 2 "launch binding PR is missing" direct
+row "BG2. --bound-from by hand, no such record" 2 "bg0/judge.md is missing or unreadable" direct --bound-from bg0/judge.md
+row "BG3. --bound-from that climbs out" 2 "does not name a verdict record" direct --bound-from ../bg1/judge.md
+row "BG4. a T3 branch GO binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg1
+row "BG5. ...and passes the merge check" 0 "" check_trust bg1 "$SHA_CODEX" 101
+row "BG6. ...for that PR only" 2 "names PR #101" check_trust bg1 "$SHA_CODEX" 102
+row "BG7. a bound record is no proof" 2 "is no plain branch GO" direct --bound-from "bg1/bind-pr101-$SHA_CODEX.md"
+GH_HEAD=$SHA_X row "BG8. the PR is at another head" 6 "must be open" bind_go bg1
+GH_BRANCH=feat/x row "BG9. the PR is open from another branch" 6 "must be open" bind_go bg1
+src="$(find "$BGROOT" -path '*/verdicts/bg1/judge.md')"
+cp "$src" "$TMP/bg1.save"
+echo edit >> "$src"
+row "BG10. the branch GO changed after the bind" 2 "no valid mac" check_trust bg1 "$SHA_CODEX" 101
+row "BG10. ...also for the verifier" 2 "carries no valid mac" direct --bound-from bg1/judge.md
+row "BG11. the branch GO changed before the bind" 6 "invalid source mac" bind_go bg1
+rm "$src"
+row "BG12. the branch GO is gone after the bind" 2 "is missing or unreadable" check_trust bg1 "$SHA_CODEX" 101
+cp "$TMP/bg1.save" "$src"
+relaunch judge-br claudeAgent_console-judge "${AT[@]}" --pr 102
+row "BG13. the launch names another PR" 6 "launch binding PR does not match" bind_go bg1
+relaunch judge-br claudeAgent_console-judge --head "$SHA_CODEX" --branch feat/other
+row "BG14. the launch names another branch" 6 "launch binding branch" bind_go bg1
+relaunch judge-br claudeAgent_console-judge --head "$SHA_X" --branch feat/codex-work
+row "BG15. the launch names another head" 6 "launch binding head" bind_go bg1
+rm -f "$LOGS"/*.log
+row "BG16. no launch line" 6 "no authoritative T3 launch binding" bind_go bg1
+relaunch judge-br claudeAgent_console-judge "${AT[@]}" --pr 101
+row "BG17. a launch that names the PR binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg1
+row "BG18. ...and passes the merge check" 0 "" check_trust bg1 "$SHA_CODEX" 101
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+launch judge-br2 claudeAgent_console-judge "${AT[@]}"
+row "BG19. two judges under one route number" 6 "exactly one T3 judge launch record" bind_go bg1
+row "BG20. ...also after the bind" 2 "exactly one T3 judge launch record" check_trust bg1 "$SHA_CODEX" 101
+mk_thread judge-odd mystery_judge claude-opus-5-5 high
+relaunch judge-odd mystery_judge "${AT[@]}"
+out="$(branch_go bg2 judge-odd mystery_judge)" || bad "BG21 setup: $out"
+row "BG21. an unknown provider" 6 "no configured judge instance" bind_go bg2
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+row "BG22. the signed GO of another judge is no proof" 2 "writer-session does not match" direct --bound-from bg2/judge.md
+
+n=23
+for prov in claudeAgent_worker-impl claudeAgent_made-up; do
+    mk_thread judge-x "$prov" claude-opus-5-5 high
+    out="$(branch_go "bg$n" judge-x "$prov")" || bad "BG$n setup: $out"
+    relaunch judge-x "$prov" "${AT[@]}"
+    row "BG$n. $prov is no judge, launch without pr=" 6 "no configured judge instance" bind_go "bg$n"
+    relaunch judge-x "$prov" "${AT[@]}" --pr 101
+    row "BG$n. ...nor with pr=" 6 "no configured judge instance" bind_go "bg$n"
+    JUDGE=judge-x row "BG$n. ...nor at the merge check" 2 "no configured judge instance" direct --bound-from "bg$n/judge.md"
+    JUDGE=judge-x row "BG$n. ...outside a bind it passes this check, as before" 0 "" direct
+    n=$((n + 1))
+done
+mk_thread judge-aud claudeAgent_auditor claude-opus-5-5 high
+relaunch judge-aud claudeAgent_auditor "${AT[@]}"
+out="$(branch_go bg25 judge-aud claudeAgent_auditor)" || bad "BG25 setup: $out"
+row "BG25. the second configured judge instance binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg25
+mk_thread judge-bare claudeAgent claude-opus-5-5 high
+relaunch judge-bare claudeAgent "${AT[@]}" --pr 101
+out="$(branch_go bg26 judge-bare claudeAgent)" || bad "BG26 setup: $out"
+row "BG26. the bare claudeAgent binds with pr=, as before" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg26
+row "BG26. ...and passes the merge check" 0 "" check_trust bg26 "$SHA_CODEX" 101
+lane_go() { branch_go "$1" "$2" "$3" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --lane --base main; }
+lane_bind() { (cd "$FX" && bash "$WRITE_VERDICT" lane-pr101 GO "$SHA_CODEX" --lane --bind --source-qid "$1" --pr 101 2>&1); }
+out="$(lane_go bg41 judge-bare claudeAgent)" || bad "BG41 setup: $out"
+row "BG41. a lane GO of the bare claudeAgent, launch with pr=, binds as before" 0 "/lane-pr101/bind-pr101-$SHA_CODEX.md" lane_bind bg41
+relaunch judge-br claudeAgent_console-judge "${AT[@]}" --pr 101
+out="$(lane_go bg41c judge-br claudeAgent_console-judge)" || bad "BG41 setup: $out"
+row "BG41. ...of a configured instance stays refused" 6 "a lane GO of this T3 judge cannot be bound" lane_bind bg41c
+relaunch judge-bare claudeAgent "${AT[@]}"
+row "BG27. the bare claudeAgent without pr=" 6 "no configured judge instance" bind_go bg26
+row "BG27. ...also at the merge check of an earlier bind" 2 "no configured judge instance" check_trust bg26 "$SHA_CODEX" 101
+
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
+row "BG28. a second judge launched with pr=: the GO of the second" 2 "launch binding PR is missing" \
+    node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br2 --branch feat/codex-work --pr 101
+row "BG28. ...and the bind of the first" 6 "exactly one T3 judge launch record" bind_go bg1
+RJ="$(mk_route "$SHA_CODEX" re-judge)"
+check "BG29. --phase re-judge gives another route number" "$([ "$RJ" != "$RB" ] && echo yes)" yes
+mk_thread judge-br2 claudeAgent_console-judge claude-opus-5-5 high
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+LAUNCH_ROUTE="$RJ" launch judge-br2 claudeAgent_console-judge "${AT[@]}" --pr 101
+row "BG29. ...then the second judge's GO counts" 0 "" \
+    node "$VJR" "$RJ" "$SHA_CODEX" t3:judge-br2 --branch feat/codex-work --pr 101
+row "BG29. ...and the first still binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg1
+
+relaunch judge-br claudeAgent_console-judge "${AT[@]}"
+other() {
+    local n="$1" what="$2" text="$3"
+    shift 3
+    out="$(branch_go "bg$n" judge-br "$@")" || bad "BG$n setup: $out"
+    row "BG$n. the signed record $what" 2 "$text" direct --bound-from "bg$n/judge.md"
+}
+CJ=claudeAgent_console-judge
+other 30 "names another branch" "branch does not match" "$CJ" GO "$SHA_CODEX" feat/other
+other 31 "names another model" "model does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-sonnet-5-5
+other 32 "names another effort" "effort does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 xhigh
+other 33 "names another provider" "provider does not match" claudeAgent_auditor
+other 34 "names another route number" "route_id does not match" "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RJ"
+other 35 "is for another head" "is no GO for head" "$CJ" GO "$SHA_GEMINI"
+other 36 "is a NO-GO" "is no GO for head" "$CJ" NO-GO
+rm "$(find "$BGROOT" -path '*/verdicts/bg36/judge.md')"
+
+out="$(branch_go bg1 judge-br "$CJ")" || bad "BG37 setup: $out"
+check "BG37. the same judge signs its GO again" "$(cmp -s "$src" "$TMP/bg1.save" && echo same || echo new)" new
+row "BG37. ...and the bound record still counts" 0 "" check_trust bg1 "$SHA_CODEX" 101
+out="$(branch_go bg1 judge-br "$CJ" NO-GO)" || bad "BG38 setup: $out"
+row "BG38. a NO-GO replaces the branch GO" 2 "is no GO for head" check_trust bg1 "$SHA_CODEX" 101
+row "BG38. ...also for the verifier" 2 "is no GO for head" direct --bound-from bg1/judge.md
+
+BG_NWO="$(bash -c '. "$1" && go_origin_slug "$2"' _ "$GO_GATE" "$FX")"
+bind_repo() { (cd "$FX" && bash "$WRITE_VERDICT" "$1" GO "$SHA_CODEX" --bind --pr 101 --repo "$BG_NWO" 2>&1); }
+trust_repo() {
+    # shellcheck source=scripts/lib/go-gate.sh
+    (cd "$FX" && . "$GO_GATE" && go_trust_verdict "$BGROOT" "$1" "$SHA_CODEX" "$REPO" 101 "$BG_NWO")
+}
+relaunch judge-bare claudeAgent "${AT[@]}" --pr 101
+out="$(branch_go bg39 judge-bare claudeAgent GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --repo "$BG_NWO")" || bad "BG39 setup: $out"
+row "BG39. a GO with repo: and a launch with pr= binds, as before" 0 "bind-pr101-$SHA_CODEX.md" bind_repo bg39
+row "BG39. ...and passes the merge check" 0 "" trust_repo bg39
+relaunch judge-br "$CJ" "${AT[@]}"
+out="$(branch_go bg40 judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$RB" --repo "$BG_NWO")" || bad "BG40 setup: $out"
+row "BG40. a GO with repo: and a launch without pr=" 6 "is missing or unreadable" bind_repo bg40
+
+verdicts="${src%/bg1/judge.md}"
+scope="${verdicts#"$BGROOT/"}"; scope="${scope%/verdicts}"
+forge() {
+    mkdir -p "$verdicts/$1"
+    sed '$d' "$TMP/bg1.save" | awk "$2" > "$verdicts/$1/judge.md"
+    bash -c '. "$1" && printf "mac: %s\n" "$(go_verdict_mac "$2" "$3" judge)"' _ "$GO_GATE" "$scope" "$1" < "$verdicts/$1/judge.md" > "$TMP/mac"
+    cat "$TMP/mac" >> "$verdicts/$1/judge.md"
+}
+forge bg42 1
+row "BG42. a signed copy of the branch GO is proof" 0 "" direct --bound-from bg42/judge.md
+forge bg43 '/^model: / { print "base: main\nprior: NO-GO\nflipped: y" } 1'
+row "BG43. ...also with its base and its prior answer" 0 "" direct --bound-from bg43/judge.md
+n=44
+for line in 'pr: 101' 'repo: acme/fork' 'delta: no-op' 'lane-rubric: R1-R4' 'bound-from: bg1/judge.md' 'made-up: x' 'delta-scope: test-only' "delta-from: $SHA_X" "reviewed-head: $SHA_X"; do
+    case "$line" in
+        pr:*) at='/^branch: / { print line } 1' ;;
+        repo:*|delta:*) at='1; /^branch: / { print line }' ;;
+        delta-*|reviewed-*) at='1; END { print line }' ;;
+        *) at='1; /^route_id: / { print line }' ;;
+    esac
+    forge "bg$n" "BEGIN { line = \"$line\" } $at"
+    row "BG$n. a record with ${line%% *} is no proof" 2 "is no plain branch GO" direct --bound-from "bg$n/judge.md"
+    n=$((n + 1))
+done
+row "BG53. the bind refuses a lane GO in the trust folder" 6 "is a lane GO, which is no merge trust" bind_go bg47
+bind_check() { (cd "$FX" && node "$VJR" --bind-check "$RB" "$SHA_CODEX" 101 "$ORIGIN" feat/codex-work main "$1" 2>&1); }
+mkdir -p "$BGROOT/tuser/acme--fork/verdicts/bg1"
+cp "$TMP/bg1.save" "$src"
+cp "$verdicts/bg45/judge.md" "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
+row "BG54. the GO of another repository under the same name" 2 "is not the one in the verdict folder" bind_check "$BGROOT/tuser/acme--fork/verdicts/bg1/judge.md"
+row "BG54. ...our own" 0 "" bind_check "$src"
+AS_REPO=github.com/acme/fork row "BG55. a merge check for another repository" 2 "is no proof for another repository" direct --bound-from bg1/judge.md
+row "BG55. ...for no named repository" 2 "is no proof for another repository" \
+    node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work --pr 101 --bound-from bg1/judge.md
+forge bg56 '/^writer-session: / { print "writer-session: 01234567-89ab-cdef-0123-456789abcdef"; next } 1'
+row "BG56. the GO of a session that is no T3 judge" 2 "names no T3 judge session" bind_check "$verdicts/bg56/judge.md"
+row "BG57. a branch check that names no PR, as before" 0 "" node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work
+relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+sed 's/ pr=101/ pr=x1/' "$LOGS/judge-br.log" > "$TMP/log" && cp "$TMP/log" "$LOGS/judge-br.log"
+row "BG57. ...a launch with a broken number stays refused" 2 "launch binding PR does not match" node "$VJR" "$RB" "$SHA_CODEX" t3:judge-br --branch feat/codex-work
+
+RG="$(mk_route "$SHA_GEMINI")"
+mk_thread judge-cdx codex gpt-6.2-sol high
+codex_launch() { rm -f "$LOGS"/*.log; bash "$LAUNCH_RECORD" cdx bare codex-t3 judge t3:judge-cdx gpt-6.2-sol "$RG" high --provider codex --head "$SHA_GEMINI" --branch feat/gemini-work "$@"; }
+codex_bind() { (cd "$FX" && GH_HEAD=$SHA_GEMINI GH_BRANCH=feat/gemini-work bash "$WRITE_VERDICT" bg58 GO "$SHA_GEMINI" --bind --pr 101 2>&1); }
+codex_launch --pr 101
+out="$(branch_go bg58 judge-cdx codex GO "$SHA_GEMINI" feat/gemini-work gpt-6.2-sol high "$RG")" || bad "BG58 setup: $out"
+row "BG58. codex binds with pr=, as before" 0 "bind-pr101-$SHA_GEMINI.md" codex_bind
+row "BG58. ...and passes the merge check" 0 "" check_trust bg58 "$SHA_GEMINI" 101
+codex_launch
+row "BG59. codex without pr=" 6 "no configured judge instance" codex_bind
+row "BG59. ...also at the merge check of an earlier bind" 2 "no configured judge instance" check_trust bg58 "$SHA_GEMINI" 101
+
+relaunch judge-br "$CJ" "${AT[@]}"
+twin() {
+    git clone -q "$FX" "$TMP/$1/twin" && mkdir "$TMP/$1/twin/scripts" \
+        && cp -R "$REPO/scripts/cr" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/lanes" "$REPO/scripts/handover" \
+            "$REPO/scripts/hooks" "$REPO/scripts/judge-dir.sh" "$REPO/scripts/chokepoints.json" "$TMP/$1/twin/scripts/" \
+        && git -C "$TMP/$1/twin" remote set-url origin "https://github.com/$2.git"
+}
+in_twin() {
+    local t="$TMP/$1/twin"
+    shift
+    FX="$t" REPO="$t" HIMMEL_REPO="$t" GO_GATE="$t/scripts/lib/go-gate.sh" WRITE_VERDICT="$t/scripts/handover/chief-kit/write-verdict.sh" "$@"
+}
+{ mkdir "$TMP/c1" "$TMP/c2" && twin c1 acme/one && twin c2 acme/two; } || bad "BG60 setup: two clones"
+two_clones() {
+    local q="$1" how="$2"
+    out="$(in_twin c1 branch_go "$q" judge-br "$CJ")" || bad "BG60 setup: $out"
+    row "BG60. $how: a GO signed in a clone of the same name with another origin" 6 "is no proof for another repository" in_twin c2 bind_go "$q"
+    check "BG60. $how: ...no bind file" "$(find "$BGROOT/tuser/twin/verdicts/$q" -name 'bind-pr101-*')" ""
+    row "BG60. $how: ...it binds in its own clone" 0 "bind-pr101-$SHA_CODEX.md" in_twin c1 bind_go "$q"
+    row "BG60. $how: ...and passes the merge check there" 0 "" in_twin c1 check_trust "$q" "$SHA_CODEX" 101
+    row "BG60. $how: ...but not the merge check of the other clone" 2 "is no proof for another repository" in_twin c2 check_trust "$q" "$SHA_CODEX" 101
+}
+two_clones bg60 "launch without pr="
+relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+two_clones bg60p "launch with pr="
+relaunch judge-br "$CJ" "${AT[@]}"
+git -C "$TMP/c2/twin" remote set-url origin https://github.com/acme/one.git
+row "BG60. a second clone of the same origin binds it" 0 "bind-pr101-$SHA_CODEX.md" in_twin c2 bind_go bg60
+row "BG60. ...and passes its merge check" 0 "" in_twin c2 check_trust bg60 "$SHA_CODEX" 101
+
+forge bg61 '!/^origin: /'
+row "BG61. a GO that names no origin is no proof" 2 "names no origin" direct --bound-from bg61/judge.md
+row "BG61. ...nor does it bind without pr=" 6 "names no origin" bind_go bg61
+relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+row "BG61. ...nor with pr=" 6 "names no origin" bind_go bg61
+row "BG61. ...nor at the merge check with pr=" 2 "names no origin" direct --bound-from bg61/judge.md
+relaunch judge-br "$CJ" "${AT[@]}"
+out="$(branch_go bg61 judge-br "$CJ")" || bad "BG61 setup: $out"
+row "BG61. ...and without pr= once its judge signs again" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg61
+
+asked() {
+    rm -f "$LOGS"/*.log
+    LAUNCH_ROUTE="$1" launch judge-br "$CJ" "${AT[@]}"
+    out="$(branch_go "$2" judge-br "$CJ" GO "$SHA_CODEX" feat/codex-work claude-opus-5-5 high "$1")" || bad "$2 setup: $out"
+}
+RP="$(node "$ROUTE_JS" ask --kind judge --delta-class trust --head "$SHA_CODEX" --no-lanes --record | jq -er .route_id)"
+asked "$RP" bg62
+WHOLE="only for a judge asked with --phase first"
+row "BG62. an ask that names no phase" 6 "$WHOLE" bind_go bg62
+ASKED="$RP" row "BG62. ...nor at the merge check" 2 "$WHOLE" direct --bound-from bg62/judge.md
+launch judge-br "$CJ" "${AT[@]}"
+row "BG62. ...the same judge after a new ask and a new launch, under the old qid" 4 "under a new qid" branch_go bg62 judge-br "$CJ"
+row "BG62. ...under a new qid it signs" 0 "" branch_go bg62q judge-br "$CJ"
+row "BG62. ...and that GO binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg62q
+row "BG62. ...and passes the merge check" 0 "" check_trust bg62q "$SHA_CODEX" 101
+RN="$(mk_route "$SHA_CODEX" first non-trust)"
+asked "$RN" bg62n
+row "BG62. a first ask of the class non-trust binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg62n
+ask_row bbbbbbbbbb01 standard re-judge finding "$SHA_CODEX"
+ask_row bbbbbbbbbb02 deep first finding "$SHA_CODEX"
+ask_row bbbbbbbbbb03 deep rejudge trust "$SHA_CODEX"
+ask_row bbbbbbbbbb04 deep re-judge trust "$SHA_CODEX"
+ask_row bbbbbbbbbb05 deep first delta "$SHA_CODEX"
+ask_row bbbbbbbbbb06 deep first none "$SHA_CODEX"
+ask_row bbbbbbbbbb07 deep first "" "$SHA_CODEX"
+for n in 1 2 3 4 5 6 7; do
+    asked "bbbbbbbbbb0$n" "bg63$n"
+    row "BG63. ask $n, a finding, a re-judge or no known whole review, without pr=" 6 "$WHOLE" bind_go "bg63$n"
+    ASKED="bbbbbbbbbb0$n" row "BG63. ...nor at the merge check" 2 "$WHOLE" direct --bound-from "bg63$n/judge.md"
+done
+LAUNCH_ROUTE=bbbbbbbbbb04 relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+row "BG63. a re-judge whose launch names the PR binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg634
+row "BG63. ...and passes the merge check" 0 "" check_trust bg634 "$SHA_CODEX" 101
+LAUNCH_ROUTE=bbbbbbbbbb04 relaunch judge-br "$CJ" "${AT[@]}"
+row "BG63. ...not when that launch line no longer names it" 2 "$WHOLE" check_trust bg634 "$SHA_CODEX" 101
+
+relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+forge bg64 '!/^provider: /'
+row "BG64. a GO that names no provider, launch with pr=" 6 "names no route_id or no provider" bind_go bg64
+check "BG64. ...no bind file" "$(find "$verdicts/bg64" -name 'bind-*')" ""
+
+relaunch judge-br "$CJ" "${AT[@]}"
+mark() {
+    forge "bg$1" "1; END { print \"$2\" }"
+    row "BG$1. $4: no proof" 2 "is no plain branch GO" direct --bound-from "bg$1/judge.md"
+    row "BG$1. ...the bind names the line" 2 "bg$1/judge carries $3" bind_go "bg$1"
+}
+mark 65 'delta-scope: test-only\r' delta-scope: "a partial review, line end CRLF"
+mark 66 '  delta-scope: test-only' delta-scope: "...indented"
+mark 67 '\tdelta-scope: test-only' delta-scope: "...indented with a tab"
+mark 68 "Delta-From: $SHA_X" Delta-From: "...in capitals"
+mark 69 "reviewed-head : $SHA_X" reviewed-head: "...a space before the colon"
+mark 70 "delta-\\rfrom: $SHA_X" delta-from: "...a carriage return in the name"
+mark 71 "delta-judged : $SHA_X" delta-judged: "...delta-judged"
+mark 72 '  bound-from: bg1/judge.md' bound-from: "...bound-from"
+row "BG73. the bind names an exact line too" 2 "bg50/judge carries delta-scope:" bind_go bg50
+row "BG73. ...and a delta: line" 2 "bg46/judge carries delta:" bind_go bg46
+row "BG73. ...and another repository" 2 "bg45/judge names the repo 'acme/fork'" bind_go bg45
+forge bg74 '1; END { print "Delta: three files\nno delta-scope: line here" }'
+row "BG74. prose about a delta is no such line" 0 "" direct --bound-from bg74/judge.md
+row "BG74. ...and binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg74
+grammar='^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:'
+check "BG75. the bind and the verifier hold the same grammar" "$(grep -cF -- "$grammar" "$WRITE_VERDICT") $(grep -cF -- "$grammar" "$VJR")" "1 1"
+
+row "BG76. a file name with something behind .md" 2 "does not name a verdict record" direct --bound-from bg1/judge.md.x
+sed '/^## Verdict$/d' "$TMP/bg1.save" > "$TMP/bg77.md"
+row "BG77. a record without the verdict heading" 2 "has no verdict line" bind_check "$TMP/bg77.md"
+sed '/^## Verdict$/q' "$TMP/bg1.save" > "$TMP/bg78.md"
+row "BG78. a record that ends at that heading" 2 "has no verdict line" bind_check "$TMP/bg78.md"
+forge bg79 '1; /^route_id: / { exit }'
+row "BG79. a header that ends with the signature line" 2 "is no plain branch GO" direct --bound-from bg79/judge.md
+printf '%s' "$(cat "$verdicts/bg79/judge.md")" > "$TMP/bg79" && cp "$TMP/bg79" "$verdicts/bg79/judge.md"
+row "BG79. ...the same without a last line break" 2 "is no plain branch GO" direct --bound-from bg79/judge.md
+forge bg80 '/^model: / { print "prior: NO-GO" } 1'
+row "BG80. a prior answer without flipped:" 2 "is no plain branch GO" direct --bound-from bg80/judge.md
+forge bg81 '/^model: / { print "flipped: y" } 1'
+row "BG81. flipped: without the prior answer" 2 "is no plain branch GO" direct --bound-from bg81/judge.md
+
+relaunch judge-br "$CJ" "${AT[@]}" --pr 101
+forge bg82 '{ sub(/^route_id: .*/, "route_id: none") } 1'
+row "BG82. a T3 GO without a route number" 6 "names no route_id or no provider" bind_go bg82
+forge bg83 '!/^provider: / { sub(/^route_id: .*/, "route_id: none"); print }'
+row "BG83. a T3 GO without route number and provider" 6 "names no route_id or no provider" bind_go bg83
+check "BG83. ...no bind file" "$(find "$verdicts/bg82" "$verdicts/bg83" -name 'bind-*')" ""
+forge bg84 '!/^(provider|origin): / { sub(/^route_id: .*/, "route_id: none"); sub(/^writer-session: .*/, "writer-session: 01234567-89ab-cdef-0123-456789abcdef"); print }'
+row "BG84. the same of a native judge binds, as before" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg84
+row "BG84. ...and passes the merge check" 0 "" check_trust bg84 "$SHA_CODEX" 101
+
+forge bg85 1
+row "BG85. a source that is a file binds" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg85
+rm "$verdicts/bg85/bind-pr101-$SHA_CODEX.md"
+mv "$verdicts/bg85/judge.md" "$TMP/bg85.md" && ln -s "$TMP/bg85.md" "$verdicts/bg85/judge.md"
+row "BG85. ...a link to the same file does not" 6 "is a link or no regular file; nothing written" bind_go bg85
+row "BG85. ...nor is it proof" 2 "is a link or no regular file" direct --bound-from bg85/judge.md
+forge bg86 1
+mv "$verdicts/bg86" "$TMP/bg86" && ln -s "$TMP/bg86" "$verdicts/bg86"
+row "BG86. a folder that is a link" 6 "is a link or no regular file; nothing written" bind_go bg86
+row "BG86. ...nor is it proof" 2 "is a link or no regular file" direct --bound-from bg86/judge.md
+mkdir -p "$verdicts/bg87/judge.md"
+row "BG87. a folder with the name of the file" 6 "is a link or no regular file" bind_go bg87
+row "BG87. ...nor is it proof" 2 "is a link or no regular file" direct --bound-from bg87/judge.md
+forge bg88 1
+row "BG88. a bind" 0 "bind-pr101-$SHA_CODEX.md" bind_go bg88
+mv "$verdicts/bg88/judge.md" "$TMP/bg88.md" && ln -s "$TMP/bg88.md" "$verdicts/bg88/judge.md"
+row "BG88. ...no longer counts when its source has become a link" 2 "is a link or no regular file" check_trust bg88 "$SHA_CODEX" 101
+
+unsigned() { check "BG89. ...nothing is signed" "$(find "$BGROOT" -path "*/verdicts/$1/*.md")" ""; }
+home_url="$(git -C "$FX" remote get-url origin)"
+git -C "$FX" remote set-url origin "$TMP/elsewhere"
+row "BG89. a T3 branch GO in a checkout whose origin names no repository" 2 "does not name exactly one" branch_go bg89 judge-br "$CJ"
+unsigned bg89
+row "BG89. ...a NO-GO is still written" 0 "" branch_go bg89n judge-br "$CJ" NO-GO
+git -C "$FX" remote set-url origin "$home_url"
+git -C "$FX" remote set-url --add origin https://github.com/acme/other.git
+row "BG90. ...an origin with two addresses" 2 "does not name exactly one" branch_go bg90 judge-br "$CJ"
+unsigned bg90
+git -C "$FX" config --unset-all remote.origin.url
+git -C "$FX" config remote.origin.url "twin:acme/three.git"
+git -C "$FX" config url.https://github.com/.insteadOf twin:
+check "BG91. the signed origin is the address after git's rewrite" "$(bash -c '. "$1" && go_origin_slug "$2" --qualified' _ "$GO_GATE" "$FX")" github.com/acme/three
+git -C "$FX" config --unset url.https://github.com/.insteadOf
+git -C "$FX" config remote.origin.url "$home_url"
+rm "$(find "$BGROOT" -path '*/verdicts/bg89n/judge.md')"
 
 echo "PASS: $pass FAIL: $fail"
 [ "$fail" -eq 0 ]

@@ -64,6 +64,9 @@ sanitize_settings() { cp "$1" "$2"; }
 seed_stamp() { printf 'fixture\\n'; }
 if [ "$2" = change ]; then
  seed_after_leaves() { printf 'changed during copy\\n' > "$HOME/.claude/RTK.md"; }
+elif [ "\${2#rm:}" != "$2" ]; then
+ gone_rel="\${2#rm:}"
+ seed_after_leaves() { rm -f "$HOME/.claude/$gone_rel"; }
 elif [ "$2" != stable ]; then
  change_rel="$2"
  seed_after_leaves() { printf '{"concurrent":true}\\n' > "$HOME/.claude/$change_rel"; }
@@ -202,6 +205,24 @@ seed_lock_is_stale`,1);
    assert(fs.existsSync(path.join(p,'owner')),'fresh acquisition lost');
   });
  }
+ for(const always of [false,true]) {
+  test('helper: an absent source settings.json '+(always?'is sanitized when the launcher opts in':'is left unsanitized by default'),()=>{
+   const f=mirrorSetup();
+   fs.unlinkSync(path.join(f.home,'.claude','settings.json'));
+   fs.writeFileSync(path.join(f.dir,'settings.json'),'stale\n');
+   const r=cp.spawnSync('bash',['-eu','-c',`
+. "$1" # read-sink-ok: the repo's own lane-mirror-seed.sh passed by the test, never caller text
+seed_fail() { echo "$1" >&2; exit 4; }
+sanitize_settings() { printf 'sanitized-from-absent\\n' > "$2"; }
+seed_stamp() { printf 'fixture\\n'; }
+seed_config_dir
+`,'mirror-test',path.join(scripts,'lane-mirror-seed.sh')],{env:{...f.env,CONFIG_DIR:f.dir,...(always?{SEED_ALWAYS_SANITIZE_SETTINGS:'1'}:{})},encoding:'utf8',timeout:15000});
+   assert.strictEqual(r.status,0,'exit '+r.status+'; '+r.stderr);
+   const dst=path.join(f.dir,'settings.json');
+   if(always) assert.strictEqual(fs.readFileSync(dst,'utf8'),'sanitized-from-absent\n','sanitize_settings was not called');
+   else assert(!fs.existsSync(dst),'default launchers must keep deleting the stale settings.json');
+  });
+ }
  test('helper: copied private directories retain source access restrictions',()=>{
   const f=mirrorSetup(),src=path.join(f.home,'.claude','hooks');
   fs.chmodSync(src,0o700);fs.chmodSync(path.join(src,'sub'),0o500);
@@ -295,6 +316,19 @@ seed_lock_is_stale`,1);
    assert(fs.existsSync(path.join(f.dir,'skills/sub/x.md')),'real skill not mirrored');
   });
  }
+ test('helper: a live-session file vanishing during the copy neither fails seeding nor is mirrored',()=>{
+  const rel='skills/synced/b1/.staging/77/new.md', f=mirrorSetup(), live=path.join(f.home,'.claude',rel);
+  fs.mkdirSync(path.dirname(live),{recursive:true});fs.writeFileSync(live,'live\n');
+  mirrorRun(f,0,'rm:'+rel);
+  assert(!fs.existsSync(live),'the file did not vanish');
+  assert(fs.existsSync(path.join(f.dir,'.seeded')),'churn blocked completion');
+ });
+ test('helper: a user folder named .staging outside the synced buckets is still mirrored',()=>{
+  const rel='skills/mine/.staging/template.md', f=mirrorSetup(), own=path.join(f.home,'.claude',rel);
+  fs.mkdirSync(path.dirname(own),{recursive:true});fs.writeFileSync(own,'own\n');
+  mirrorRun(f);
+  assert.strictEqual(fs.readFileSync(path.join(f.dir,rel),'utf8'),'own\n');
+ });
  test('helper: a real skill changed during copy still refuses completion',()=>{
   const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,'skills/sub/x.md');
   assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');

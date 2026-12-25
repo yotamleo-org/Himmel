@@ -136,6 +136,8 @@ scripts/ci/test-corpus-sandbox.sh	pr	guard
 scripts/ci/test-cr-first-measure.sh	pr	trust-path
 scripts/ci/test-escape-report.sh	pr	trust-path
 scripts/ci/test-fork-drift-issue.sh	pr	static-gate
+scripts/ci/test-gcp-image.sh	pr	trust-path
+scripts/evidence/test-parity.sh	pr	trust-path
 scripts/ci/test-gcp-net.sh	pr	trust-path
 scripts/ci/test-gcp-runner-autoscale.sh	pr	trust-path
 scripts/ci/test-gcp-runners.sh	pr	trust-path
@@ -242,6 +244,7 @@ scripts/cr/test-file-deferred-issues.sh	pr	trust-path
 scripts/cr/test-finding-reraise.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-handover-bridge.sh	pr	trust-path
 scripts/cr/test-hermes-critic.sh	local	new since the audit, behaviour suite
+scripts/cr/test-impacted-suites-b.sh	pr	trust-path
 scripts/cr/test-impacted-suites.sh	pr	trust-path
 scripts/cr/test-install-cr-gate.sh	pr	trust-path
 scripts/cr/test-known-findings.sh	pr	trust-path
@@ -388,6 +391,10 @@ scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
 scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -427,6 +434,7 @@ scripts/handover/chief-kit/test-headed-arm-worker.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
+scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -459,6 +467,9 @@ scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-f.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-k.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -467,6 +478,9 @@ scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (ser
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
 scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-status-drift-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift.sh	pr	trust-path
 scripts/handover/chief-kit/test-stuck-scan.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-model-check-report.sh	local	behaviour suite, new optional prerequisites
@@ -544,7 +558,7 @@ scripts/handover/test-launch-record.sh	local	behaviour suite, new
 scripts/handover/test-lessons-sweep.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-librarian-cadence.sh	local	behaviour suite, new
 scripts/handover/test-librarian.sh	local	behaviour suite, new
-scripts/handover/test-merge-fork-pr.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/test-merge-fork-pr.sh	pr	trust-path
 scripts/handover/test-merge-forward-check.sh	pr	trust-path
 scripts/handover/test-merge-on-green-b.sh	pr	guard
 scripts/handover/test-merge-on-green-jira-end-state.sh	pr	guard
@@ -582,6 +596,7 @@ scripts/hermes/test-parity-guard.sh	pr	static-gate
 scripts/hermes/test-parity-measure.sh	pr	static-gate
 scripts/hermes/test-soul-markers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hermes/test-tier-coupling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/himmelctl/test/test-adopt-guard-optin.sh	pr	guard
 scripts/himmelctl/test/test-adopter-profile-lane-allowlist-cache-fallback.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-afk-approve.sh	pr	guard
 scripts/himmelctl/test/test-bridge-persistence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1190,6 +1205,7 @@ scripts/test-unlanded-work.sh	local	behaviour suite, 0 catches in the 400-PR aud
 scripts/test-user-slug-resolve.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-vm-e2e-mode-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-worktree-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-worktree-prune-unified.sh	local	behaviour suite, new since the audit
 scripts/test-worktree-verbs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/testing/test-added-unwired-prepush.sh	pr	static-gate
 scripts/testing/test-check-added-unwired.sh	pr	static-gate
@@ -1257,6 +1273,7 @@ scripts/handover/chief-kit/test-drift-summary.sh	local	new, behaviour suite for 
 scripts/test-doctor-status-drift.sh	local	new, behaviour suite for the doctor C80 status-drift check, no gate role
 scripts/ci/test-macos-cadence-concurrency.sh	pr	trust-path
 scripts/ci/test-macos-cadence-matrix.sh	pr	trust-path
+scripts/ci/test-yaml-to-json.sh	pr	trust-path
 scripts/lib/test-afk-sudo.sh	pr	trust-path
 scripts/lib/test-config-audit.sh	pr	trust-path
 scripts/telegram/test-config-restore.sh	pr	guard

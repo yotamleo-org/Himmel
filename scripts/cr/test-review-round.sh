@@ -28,7 +28,7 @@ for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh led
          known-findings.sh known-findings.json critic-pre-existing-tag.py; do
     cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh gh-read.sh open-review-threads.sh qmd-bounded.sh; do
+for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh gh-read.sh open-review-threads.sh qmd-bounded.sh station-id.cjs policy-home.cjs config-seam-gate.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
@@ -393,8 +393,10 @@ printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOME/.himmel/outside-contrib
 ) || fail "fixture: extra heads"
 h1="$head_a"; h2="$head_b"; h3="$(git -C "$repo" rev-parse HEAD~2)"; h4="$(git -C "$repo" rev-parse HEAD~1)"; h5="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" checkout -q -b elsewhere 2>/dev/null
+pr_anchor="$tmp/pr-anchor"
+git -C "$repo" worktree add -q --detach "$pr_anchor" && cp -R "$fx/scripts" "$pr_anchor/" || exit 1
 rr_pr() {
-    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$RR" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
+    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$pr_anchor/scripts/cr/review-round.sh" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
 }
 pr_state() { local f n=0; for f in "$git_dir"/cr-review-rounds/outside-*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
@@ -1083,7 +1085,12 @@ cp "$HERE/../ci/ci-trust-paths-core.txt" "$fx/scripts/ci/" || exit 1
 cat > "$tmp/defer-bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-    'pr list') case "$*" in *'--json title'*) echo '[ACME-11392] replay';; *) echo 6158;; esac ;;
+    'pr list')
+        [ "${STUB_PR:-open}" != none ] || exit 0
+        case "$*" in
+            *'--json title'*) [ "${STUB_PR:-open}" != no-title ] || exit 1; echo "${STUB_TITLE:-[ACME-11392] replay}" ;;
+            *) echo 6158 ;;
+        esac ;;
     'repo view') echo 'example/replay main' ;;
     'api repos/example/replay/contents/scripts/ci/ci-trust-paths.txt?ref=main') cat "$CORE_TRUST" ;;
     'api repos/example/replay/pulls/6158') printf '%s|1\n' "$PR_HEAD" ;;
@@ -1150,6 +1157,73 @@ assert_eq "$(cksum < "$ledger")" "$before" "11121 the refusal writes nothing to 
 assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" kept "11121 the refusal keeps the marker"
 assert_eq "$(cat "$tmp/jira-notes")" "" "11121 the refusal posts no note"
 rm -f "$git_dir/cr-pending/rr-earlier"
+cp "$ledger" "$tmp/ledger.earlier"
+own_case() {
+    own_b="$1"
+    git -C "$repo" checkout -qB "$own_b" "$head_b" || fail "own-key fixture branch $own_b"
+    mkdir -p "$git_dir/cr-review-rounds/${own_b%/*}" "$git_dir/cr-pending/${own_b%/*}"
+    printf '4\n' > "$git_dir/cr-review-rounds/$own_b.round"
+    touch "$git_dir/cr-pending/$own_b"
+    : > "$ledger"
+    real_row "$own_b" "$head_b" own-sug ""
+    before="$(cksum < "$ledger")"
+}
+own_defer() {
+    out="$(cd "$repo" && PATH="$tmp/defer-bin:$fixture_path" GH="$tmp/defer-bin/gh" GH_CMD="$tmp/defer-bin/gh" \
+        CORE_TRUST="$fx/scripts/ci/ci-trust-paths-core.txt" PR_HEAD="$head_b" JIRA_LOG="$tmp/jira-notes" \
+        TRACKER=jira JIRA_PROJECT_KEY=HIMMEL CR_DEFER_TO="${OWN_ENV:-}" \
+        bash "$RR" defer --branch "$own_b" --head "$head_b" "$@" 2>&1)"; rc=$?
+}
+own_refused() {
+    assert_eq "$rc" 6 "11893 $1: exit 6 ($out)"
+    assert_has "$out" "own ticket" "11893 $1: the refusal names the own-ticket rule"
+    assert_has "$out" "neither --defer-to nor CR_DEFER_TO" "11893 $1: the refusal names the rerun"
+    assert_eq "$(cksum < "$ledger")" "$before" "11893 $1: the ledger is unchanged"
+    assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" kept "11893 $1: the marker is kept"
+}
+own_case fix/acme-7001-late
+STUB_PR=none own_defer --defer-to ACME-7001
+own_refused "own key from the branch name, no open PR"
+own_case fix/acme-7001-late
+STUB_PR=no-title own_defer --defer-to ACME-7001
+own_refused "own key from the branch name, title unreadable"
+own_case fix/acme-7001-late
+OWN_ENV=ACME-7001 STUB_PR=none own_defer
+own_refused "own key in CR_DEFER_TO"
+own_case fix/acme-7001-late
+own_defer --defer-to ACME-7001
+own_refused "branch key while the title names another ticket"
+own_case fix/acme-7001-late
+own_defer --defer-to ACME-11392
+own_refused "title key while the branch names another ticket"
+STUB_PR=none own_defer
+assert_eq "$rc" 0 "11893 the rerun with neither set closes ($out)"
+amend="$(grep '"kind":"amend"' "$ledger")"
+assert_has "$amend" '"verdict":"deferred","fu_class":"polish"' "11893 the rerun records polish"
+assert_lacks "$amend" 'deferred_to' "11893 the rerun names no ticket"
+assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" "" "11893 the rerun clears the marker"
+own_case fix/other-late
+own_defer --defer-to ACME-011392
+own_refused "title key with a leading zero"
+own_case fix/other-late
+STUB_TITLE='UTF-8 names [ACME-11392]' own_defer --defer-to ACME-11392
+own_refused "title key behind another word and number"
+for own_pair in pr-7570-acme-7001:ACME-7001 acme-7001-late:ACME-07001 acme-07001-late:ACME-7001 \
+    acme-7000-acme-7001:ACME-7000 acme-7000-acme-7001:ACME-7001; do
+    own_case "fix/${own_pair%:*}"
+    STUB_PR=none own_defer --defer-to "${own_pair#*:}"
+    own_refused "${own_pair#*:} on ${own_pair%:*}"
+done
+for own_other in ACME-9001 ACME-700 ACME-70011 ACME-7570; do
+    own_case fix/pr-7570-acme-7001
+    STUB_PR=none own_defer --defer-to "$own_other"
+    assert_eq "$rc" 0 "11893 control: a defer to $own_other is taken ($out)"
+    assert_has "$(grep '"kind":"amend"' "$ledger")" "\"deferred_to\":\"$own_other\"" "11893 control: the row names $own_other"
+    assert_eq "$(test -e "$git_dir/cr-pending/$own_b" && echo kept)" "" "11893 control: $own_other clears the marker"
+done
+git -C "$repo" checkout -q rr-earlier || exit 1
+cp "$tmp/ledger.earlier" "$ledger"
+before="$(cksum < "$ledger")"
 : > "$tmp/jira-notes"
 touch "$git_dir/cr-pending/rr-earlier"
 defer_earlier
@@ -2494,6 +2568,114 @@ printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
 rm -f "$sf_gd/cr-review-rounds/sf-br.head.prev" "$sf_gd/cr-review-rounds/sf-br.delta"
 sf_out="$(sf_st)"
 assert_lacks "$sf_out" "rc=0" "R.floor-finding: with no declared family a floor finding is still not a critic finding (output: ${sf_out})"
+
+git -C "$repo" checkout -q main 2>/dev/null
+pb_row() { CR_LEDGER="$ledger" bash "$LA" finding --branch "$1" --head "$2" --model stub --id "$3" --severity "$4" --file f.txt --line 1 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 already guards it" >/dev/null 2>&1 || fail "fixture pushback failed: $3"; }
+pb_row rr-pb1 "$head_a" pb-crit crit
+promote rr-pb1
+assert_eq "$rc" "3" "G1a a Critical pushback on an earlier head keeps promote at exit 3"
+assert_has "$out" "still-open pb-crit@" "G1a the disputed Critical is named still-open"
+assert_has "$out" "pushback" "G1a the line says it awaits a judge ruling"
+pb_row rr-pb2 "$head_b" pb-imp imp
+promote rr-pb2
+assert_eq "$rc" "4" "G1b an Important pushback at the review head refuses promote"
+assert_has "$err" "pb-imp" "G1b the refusal names the disputed finding"
+pb_row rr-pb3 "$head_a" pb-sug sug
+promote rr-pb3
+assert_eq "$rc" "0" "G1c a Suggestion pushback does not hold promote"
+assert_has "$out" "skip-terminal pb-sug@" "G1c the Suggestion pushback is terminal"
+pb_row rr-pb4 "$head_a" pb-ruled crit
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-pb4 --head "$head_a" --id pb-ruled --set verdict=disproved --reason "judge upheld the pushback" >/dev/null 2>&1 || fail "fixture amend failed: pb-ruled"
+promote rr-pb4
+assert_eq "$rc" "0" "G1d a pushback the judge ruled (amended disproved) lets promote pass"
+
+jn_root="$(cd "$HERE/../.." && pwd)"
+jn_tmp="$tmp/rr-jn"
+jn_repo="$jn_tmp/repo"
+mkdir -p "$jn_repo" "$jn_tmp/disktmp" "$jn_tmp/bin" "$jn_tmp/home/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$jn_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$jn_tmp/home/.config/himmel/go-hmac.key"
+(
+    fixture_enter_git_init_dir "$jn_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
+    jn_url="$(git -C "$jn_root" remote get-url origin)" || exit 1
+    git remote add origin "$jn_url"
+    printf 'a\n' > a.txt; git add a.txt && git commit -qm base
+    git update-ref refs/remotes/origin/main HEAD
+    git checkout -qb feat/jn-demo
+    printf 'b\n' >> a.txt; git commit -qam reviewed
+    printf 'c\n' >> a.txt; git commit -qam judged
+) || fail "JN fixture repo"
+jn_old="$(git -C "$jn_repo" rev-parse feat/jn-demo~1)"
+jn_head="$(git -C "$jn_repo" rev-parse feat/jn-demo)"
+cat > "$jn_tmp/bin/gh" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "pr view" ]; then printf '{"headRefName":"feat/jn-demo"}\n'; exit 0; fi
+exec "$tmp/thbin/gh" "\$@"
+EOF
+chmod +x "$jn_tmp/bin/gh"
+mkdir -p "$jn_repo/.git/cr-review-rounds/feat"
+printf '%s\n' 3 > "$jn_repo/.git/cr-review-rounds/feat/jn-demo.round"
+printf '%s\n' "$jn_old" > "$jn_repo/.git/cr-review-rounds/feat/jn-demo.head"
+printf '{"kind":"avail","branch":"feat/jn-demo","head":"%s","model":"stub","status":"ok"}\n' "$jn_old" > "$jn_repo/.git/cr-critic-scores.jsonl"
+jn_case() { jn_ho="$jn_tmp/handover-$1"; jn_prs='[]'; mkdir -p "$jn_ho"; }
+jn_env() {
+    ( cd "$jn_repo" && env PATH="$jn_tmp/bin:$fixture_path" HOME="$jn_tmp/home" HANDOVER_DIR="$jn_ho" USER_SLUG=tuser \
+        HIMMEL_TMP_ROOT="$jn_tmp/disktmp" HIMMEL_REPO="$jn_repo" CLAUDE_CODE_SESSION_ID=11111111-2222-3333-4444-555555555555 \
+        CR_LEDGER="$jn_repo/.git/cr-critic-scores.jsonl" STUB_PRS="$jn_prs" STUB_THREADS="$(th_page "")" "$@" 2>&1 )
+}
+jn_ev_dir="$(HOME="$jn_tmp/home" HIMMEL_TMP_ROOT="$jn_tmp/disktmp" bash "$jn_root/scripts/judge-dir.sh" 11891)" || fail "JN judge dir"
+jn_write() {
+    local qid="$1" ans="$2" head="$3"; shift 3
+    printf 'class: other\nclass-reason: fixture\n\nabout %s at %s; jnng is answered\n' "$ans" "$head" > "$jn_ev_dir/$qid-$ans.md"
+    jn_out="$(jn_env bash "$jn_root/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --evidence-file "$jn_ev_dir/$qid-$ans.md" --model claude-opus-5-5 --effort high "$@")"; jn_rc=$?
+}
+jn_go() { jn_out="$(jn_env bash "$jn_root/scripts/cr/review-round.sh" judge-go --branch feat/jn-demo --head "$jn_head")"; jn_rc=$?; }
+jn_file() { find "$jn_ho" -path "*/verdicts/$1/$2.md" | head -n 1; }
+jn_sha() { case "$1" in "$jn_ho"/*) ;; *) return 1 ;; esac; HOME="$jn_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$jn_root/scripts/lib/go-gate.sh" < "$1"; }
+
+jn_case a
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.a the branch NO-GO at the head is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 8 "JN.a judge-go exits 8 on a branch NO-GO at the head (out: $jn_out)"
+assert_has "$jn_out" "jnng/judge.md rules NO-GO for $jn_head" "JN.a the refusal names the NO-GO file"
+
+jn_case b
+jn_write jnng NO-GO "$jn_old" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.b the branch NO-GO at another head is written (out: $jn_out)"
+jn_write jngo GO "$jn_head" --branch feat/jn-demo --base main
+assert_eq "$jn_rc" 0 "JN.b the branch GO at the head is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 0 "JN.b control: a NO-GO for another head does not refuse judge-go (out: $jn_out)"
+
+jn_case c
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-other --base main
+assert_eq "$jn_rc" 0 "JN.c the NO-GO for another branch is written (out: $jn_out)"
+jn_go
+assert_eq "$jn_rc" 8 "JN.c a NO-GO for another branch at the same head also refuses judge-go (out: $jn_out)"
+assert_has "$jn_out" "jnng/judge.md rules NO-GO for $jn_head" "JN.c the refusal names the other branch's NO-GO file"
+
+jn_case d
+jn_write jnng NO-GO "$jn_head" --branch feat/jn-demo --base main --cause defect
+assert_eq "$jn_rc" 0 "JN.d the defect branch NO-GO is written (out: $jn_out)"
+jn_prs='[{"number":900}]'
+jn_pin="$(jn_sha "$(jn_file jnng judge)")"
+assert_eq "${#jn_pin}" 64 "JN.d the branch NO-GO has a digest"
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/judge:$jn_pin"
+assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the branch record itself (out: $jn_out)"
+assert_has "$jn_out" "is not a NO-GO of jnng for head $jn_head on PR 900" "JN.d the refusal says the branch record is not one of this PR"
+jn_imp="$(jn_file jnng import-pr900-judge)"
+assert_eq "${jn_imp##*/}" import-pr900-judge.md "JN.d the writer imported the branch NO-GO under the PR"
+jn_pin="$(jn_sha "$jn_imp")"
+assert_eq "${#jn_pin}" 64 "JN.d the imported NO-GO has a digest"
+jn_write jngo GO "$jn_head" --pr 900 --branch feat/jn-demo --supersedes "jnng/import-pr900-judge:$jn_pin"
+assert_eq "$jn_rc" 2 "JN.d a GO cannot supersede the imported defect NO-GO (out: $jn_out)"
+assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cause"
+jn_go
+assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
+assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

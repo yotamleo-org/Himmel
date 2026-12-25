@@ -17,9 +17,14 @@ cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 [ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
+cp "$HERE/../../cr/claude-floor.mjs" "$OUT_ANCHOR/scripts/cr/"
+mkdir -p "$OUT_ANCHOR/scripts/lib"
+cp "$HERE/../../lib/station-id.cjs" "$HERE/../../lib/policy-home.cjs" "$OUT_ANCHOR/scripts/lib/"
 cp "$HERE/../../chokepoints.json" "$OUT_ANCHOR/scripts/chokepoints.json"
 mkdir -p "$OUT_ANCHOR/scripts/evidence" "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts"
 cp "$HERE/../../evidence/required.sh" "$OUT_ANCHOR/scripts/evidence/required.sh"
+mkdir -p "$OUT_ANCHOR/scripts/verify"
+cp "$HERE/../../verify/paths.tsv" "$OUT_ANCHOR/scripts/verify/paths.tsv"
 cp "$HERE"/../../../marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$OUT_ANCHOR/marketplace/plugins/himmel-ops/scripts/"
 cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$OUT_ANCHOR/scripts/cr/impacted-suites.sh"
 printf 'fixture outside-security perspective\n' > "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md"
@@ -101,13 +106,14 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 2. statusCheckRollup: 2/2 checks completed SUCCESS/SKIPPED/NEUTRAL
 [PASS] 3. unresolved review threads = 0
 [PASS] 3b. every resolved CodeRabbit thread carries a reply
-[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok
+[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok; stations: local 1
 [PASS] 5. branch: Platforms tested (needed=1), Security reviewed (needed=1) — attested where needed
 [PASS] 6. every commit subject carries a ticket ID
 [PASS] 7. ticket coverage: every ask is done or deferred to an open ticket
 [PASS] 24. user summary: the body opens with a user summary
 [PASS] 23. core: NOT-CORE
 [PASS] 25. evidence: not required (opt-out: ready-check fixture: no recordable path)
+[PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
 [PASS] 9. no plugin files touched — version bump not applicable
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
@@ -361,6 +367,13 @@ out_reset; out_unlist; row_audit pass
 rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)" || rc=$?
 contains "T1.50 a pass row passes 16i" "$out" "[PASS] 16i."
 check "T1.50 an unlisted author with 16b-16i at the head: exit 0" "$rc" "0"
+OUT_OTHER="$tmp/out-other"; git init -q "$OUT_OTHER"
+rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" RUN_HIMMEL_REPO="$OUT_OTHER" run_out)" || rc=$?
+contains "Q1 control: HIMMEL_REPO naming a repo without the audit row FAILs 16i" "$out" "[FAIL] 16i."
+rc=0; out="$(STUB_CR_DESC="$OUT_CR_OK" RUN_HIMMEL_REPO="$OUT_OTHER" RUN_FLAGS="--target $REPO --observe" run_out)" || rc=$?
+contains "Q1 --target <repo>: 16i reads the target's ledger, not HIMMEL_REPO's" "$out" "[PASS] 16i."
+check "Q1 --target <repo>: no item-16 sub-check fails on the target's records" "$(grep -F '[FAIL] 16' <<< "$out")" ""
+check "Q1 --target <repo>: the unlisted author's PR passes on the target's records (exit 0)" "$rc" "0"
 out_reset; out_unlist; row_audit flagged
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.50 a flagged row passes 16i" "$out" "[PASS] 16i."
 out_reset; out_unlist; row_audit pass "$H2"
@@ -397,6 +410,17 @@ contains "17a: the verdict is FAIL" "$R17_OUT" "READY-CHECK FAIL"
 R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: the docs follow in a later PR\n' run)" || R17_RC=$?
 check "17b a Remaining line passes: exit 0" "$R17_RC" "0"
 contains "17b: item 17 passes" "$R17_OUT" "[PASS] 17."
+BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../ci/fixtures/pr-body-ready.md")"
+R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
+check "a body the local check accepts: exit 0" "$R17_RC" "0"
+for BODY_ITEM in 7 13 17; do
+    contains "a body the local check accepts: item $BODY_ITEM passes" "$R17_OUT" "[PASS] $BODY_ITEM."
+done
+BODY_READY="$(cat "$(dirname "${BASH_SOURCE[0]}")/../../../.github/pull_request_template.md")"
+R17_RC=0; R17_OUT="$(STUB_SUMMARY='' STUB_RED='' STUB_BODY="$BODY_READY" run)" || R17_RC=$?
+check "the PR template with nothing filled in: exit 1" "$R17_RC" "1"
+contains "the PR template's comments are no RED-then-GREEN line" "$R17_OUT" "[FAIL] 13."
+contains "the PR template's comments are no remainder" "$R17_OUT" "[FAIL] 17."
 RUN_FLAGS="--contract yes --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
 check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
@@ -404,11 +428,13 @@ contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
 check "17d a title with no key is not a partial merge: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
 check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25 alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
 contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'
 R17_RC=0; R17_OUT="$(STUB_BODY="$R17_HANDED" run)" || R17_RC=$?

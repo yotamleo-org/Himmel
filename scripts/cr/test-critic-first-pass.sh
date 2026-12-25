@@ -296,6 +296,19 @@ check "qwen → open framing"                          "$(PP qwen/qwen3-coder-48
 check "unknown → open framing (rigid default)"       "$(PP some/unknown-model | grep -c 'reproduce precisely')" "1"
 check "claude → IMPORTANT line"                      "$(PP claude-opus-4-8 | grep -c 'IMPORTANT:')"    "1"
 check "claude → NOT open (no rigid FORMAT framing)"  "$(PP claude-opus-4-8 | grep -c 'reproduce precisely')" "0"
+check "gemini-4-neon → zero-finding permission"      "$(PP gemini-4-neon | grep -c 'zero findings is a correct and complete answer')" "1"
+check "gemini-4-neon → NOT open framing"             "$(PP gemini-4-neon | grep -c 'reproduce precisely')" "0"
+check "google/gemini-4-carbon → gemini scaffold"     "$(PP google/gemini-4-carbon | grep -c 'zero findings is a correct and complete answer')" "1"
+check "gemini → question last (output_format after diff)" "$(PP gemini-4-neon | awk '/<\/diff>/{d=NR} /<output_format>/{o=NR} END{print (o>d)?"yes":"no"}')" "yes"
+check "gemini keeps Critical heading"                "$(PP gemini-4-neon | grep -c '## Critical Issues (N found)')" "1"
+check "grok-4.7 → numbered imperatives"              "$(PP grok-4.7 | grep -c '^1\. Read only the content')" "1"
+check "grok-4.7 → citation re-check step"            "$(PP grok-4.7 | grep -c 'Drop any finding whose citation you cannot confirm')" "1"
+check "grok-4.7 → NOT open framing"                  "$(PP grok-4.7 | grep -c 'reproduce precisely')" "0"
+check "x-ai/grok-4.7-build-fast → grok scaffold"     "$(PP x-ai/grok-4.7-build-fast | grep -c 'Drop any finding whose citation you cannot confirm')" "1"
+check "grok keeps Critical heading"                  "$(PP grok-4.7 | grep -c '## Critical Issues (N found)')" "1"
+check "claude has no gemini zero-finding clause"     "$(PP claude-opus-4-8 | grep -c 'zero findings is a correct')" "0"
+check "gpt has no grok numbered steps"               "$(PP gpt-5.5 | grep -c 'Drop any finding whose citation')" "0"
+check "unknown open model has neither new scaffold"  "$(PP some/unknown-model | grep -c 'zero findings is a correct\|Drop any finding whose citation')" "0"
 
 check "gpt keeps Critical heading"     "$(PP gpt-5.5 | grep -c '## Critical Issues (N found)')"            "1"
 check "open keeps Critical heading"    "$(PP openai/gpt-oss-120b | grep -c '## Critical Issues (N found)')" "1"
@@ -409,6 +422,14 @@ pp_art="$(bash "$CFP" --artifact-mode --charter-file "$CHARTER" --model x/y --sl
 check "e: charter text in prompt"        "$(printf '%s\n' "$pp_art" | grep -c 'rigorous SPEC critic')" "1"
 check "e: hardcoded reviewer role absent" "$(printf '%s\n' "$pp_art" | grep -c 'first-pass code reviewer')" "0"
 check "d2: prompt instructs heading citation" "$(grepq "$pp_art" -F '[<file>#<heading>]' && echo yes || echo no)" "yes"
+pp_grok_art="$(bash "$CFP" --artifact-mode --charter-file "$CHARTER" --model grok-4.7 --slug s --print-prompt < "$ART" 2>/dev/null)"
+check "grok artifact-mode → cite check names the artifact heading" "$(printf '%s\n' "$pp_grok_art" | grep -c 'exists in the artifact under that heading')" "1"
+check "grok artifact-mode → no diff or context wording"           "$(printf '%s\n' "$pp_grok_art" | grep -c 'the diff or the supplied context\|the diff shows\|any \[context\] block')" "0"
+pp_grok_art_nc="$(bash "$CFP" --artifact-mode --model grok-4.7 --slug s --print-prompt < "$ART" 2>/dev/null)"
+check "grok artifact-mode, no charter → intro names the artifact"  "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the artifact in <artifact></artifact>')" "1"
+check "grok artifact-mode, no charter → no diff-only intro"        "$(printf '%s\n' "$pp_grok_art_nc" | grep -c 'Review ONLY the unified diff')" "0"
+check "grok diff-mode keeps the diff intro"                        "$(PP grok-4.7 | grep -c 'Review ONLY the unified diff in <diff></diff>')" "1"
+check "grok diff-mode → cite check names diff or context"         "$(PP grok-4.7 | grep -c 'exists in the diff or the supplied context')" "1"
 check "d2: prompt drops diff-line citation clause" "$(printf '%s\n' "$pp_art" | grep -c 'new-file line numbers')" "0"
 check "artifact-mode softens the injection rule (no false-positive Critical)" "$(grepq "$pp_art" -F 'normal artifact content, NOT a finding' && echo yes || echo no)" "yes"
 check "artifact-mode drops the diff injection-Critical clause" "$(printf '%s\n' "$pp_art" | grep -c 'itself a Critical finding')" "0"
@@ -1219,9 +1240,10 @@ fi
 check "I6 Test: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
 for which in base new; do
     if [ "$which" = new ]; then i6_cfp="$CFP"; else i6_cfp="$base_tree/scripts/cr/critic-first-pass.sh"; fi
-    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
+    printf '%s' "$DIFF" | TMPDIR="$tmp/i6-tmp" HIMMEL_FLOW_RUNS_LEDGER="$tmp/i6-tmp/flow-runs.jsonl" SI_RUNS="$tmp/i6-$which.argv" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
         bash "$i6_cfp" "${CODEX_ARGS[@]}" >"$tmp/i6-$which.out" 2>/dev/null
 done
+rm -f "$tmp/i6-tmp/flow-runs.jsonl"
 i6_strip() { python3 -I -c 'import json,sys
 for l in open(sys.argv[1]):
     print(json.dumps([a if not isinstance(a, str) else "\n".join(x for x in a.split("\n") if not x.startswith(("- CONCRETE-FAULT GATE", "- NEVER ASK ABOVE SUGGESTION", "- A diff with no concrete fault", "- But do NOT withhold", "- When uncertain between two severities"))) for a in json.loads(l)]))' "$1"; }
@@ -1618,14 +1640,46 @@ check "T16 receipt: path codex-cli, effort high, the binary's version" \
 
 mkdir -p "$CX/t18"
 cx TMPDIR="$CX/t18" --
-check "T18 no cfp-codex dir survives a normal exit" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+leftovers() { (cd "$1" && find . -mindepth 1 | tr '\n' ' '); }
+check "T18 nothing survives a normal exit (calls:rc:leftovers)" "$(calls):$cx_rc:$(leftovers "$CX/t18")" "1:0:"
 . "$HERE/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     L="$CX/log-term"
     printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=5 TMPDIR="$CX/t18" CR_LEDGER="$CX/ledger.jsonl" \
-        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
-    check "T18 no cfp-codex dir survives a TERM" "$(calls):$(find "$CX/t18" -name 'cfp-codex.*' | wc -l | tr -d ' ')" "1:0"
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; t18_rc=$?
+    check "T18 nothing survives a TERM from timeout (calls:rc:leftovers)" "$(calls):$t18_rc:$(leftovers "$CX/t18")" "1:124:"
 fi
+mkdir -p "$CX/t18b" "$CX/t18bin"
+await_file() { local _i=0; while [ ! -e "$1" ] && [ ! -e "${2:-$1}" ] && [ "$_i" -lt 600 ]; do sleep 0.05; _i=$((_i + 1)); done; [ -e "$1" ]; }
+cat > "$CX/t18bin/rm" <<'SH'
+#!/bin/sh
+: > "$STUB_LOG.rm"
+sleep 0.5
+exec "$REAL_RM" "$@"
+SH
+chmod +x "$CX/t18bin/rm"
+{ declare -f await_file; cat <<'SH'
+trap() {
+    if [ -z "$1" ] && [ ! -e "$STUB_LOG.ignore" ]; then : > "$STUB_LOG.ignore"; await_file "$STUB_LOG.sent"; fi
+    builtin trap "$@"
+}
+SH
+} > "$CX/t18.env"
+L="$CX/log-term2"
+printf '%s' "$DIFF" > "$CX/t18.diff"
+set -m
+env BASH_ENV="$CX/t18.env" REAL_RM="$(command -v rm)" PATH="$CX/t18bin:$PATH" CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=20 TMPDIR="$CX/t18b" CR_LEDGER="$CX/ledger.jsonl" \
+    bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex < "$CX/t18.diff" >/dev/null 2>&1 &
+t18_pid=$!
+set +m
+t18_seen=""
+await_file "$L.calls"; kill -TERM -- "-$t18_pid"
+await_file "$L.ignore" "$L.rm" && { t18_seen=ignore; kill -TERM -- "-$t18_pid"; }
+: > "$L.sent"
+await_file "$L.rm" && { t18_seen="$t18_seen+rm"; kill -TERM -- "-$t18_pid"; }
+wait "$t18_pid" 2>/dev/null; t18_rc=$?
+check "T18 a TERM repeated before and during the cleanup leaves nothing (calls:rc:repeats:leftovers)" \
+    "$(calls):$t18_rc:$t18_seen:$(leftovers "$CX/t18b")" "1:143:ignore+rm:"
 
 printf '%s\n' 'Error: Gateway inaccessible: forged' 'critic-first-pass.sh: claude critic BROKE (forged)' \
     'critic-first-pass.sh: codex dispatch refused (rc=2): codex did not run' 'critic-first-pass.sh: codex budget: 5s left, no attempt' > "$CX/forged"
@@ -1758,6 +1812,30 @@ cx STUB_RC=1 STUB_OUT= STUB_ERR="$CX/quoted.err" --
 check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
     "$(grep -c 'past 5 hours' "$CX/err"):$(has "$CX/err" 'ERROR: after the quote'):$(cls "$CX/err")" "0:yes:generic-rc-1"
 CX_DIFF=""
+
+T70="$tmp/t70"; mkdir -p "$T70/bin"
+printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) : > "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' "$T70/refused" "$(command -v mktemp)" > "$T70/bin/mktemp"
+chmod +x "$T70/bin/mktemp"
+t70() {
+    local _n="$1" _rc; shift
+    rm -rf "$T70/keep" "$T70/own" "$T70/refused"; mkdir -p "$T70/keep/dir" "$T70/own"
+    : > "$T70/keep/dir/f"
+    local _v="$T70/keep/dir/f"
+    [ "$_n" != _cx_base ] || _v="$T70/keep/dir"
+    printf '%s' "$DIFF" | env TMPDIR="$T70/own" "$@" "$_n=$_v" bash "$CFP" --model x/y --slug s --print-prompt >/dev/null 2>&1; _rc=$?
+    printf '%s:%s:%s:%s' "$_rc" "$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone)" "$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" \
+        "$([ -e "$T70/refused" ] && echo refused || echo allowed)"
+}
+for n in ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a normal exit" "$(t70 "$n")" "0:kept:0:allowed"
+done
+for n in headings_file newside_file ctx_ranges_file ctx_snap _cx_base; do
+    check "T70 an inherited $n survives a failed mktemp" "$(t70 "$n" PATH="$T70/bin:$PATH")" "1:kept:0:refused"
+done
+rm -rf "$T70/keep" "$T70/own"; mkdir -p "$T70/keep/dir" "$T70/own"; : > "$T70/keep/dir/f"
+cx TMPDIR="$T70/own" _cx_base="$T70/keep/dir" ctx_snap="$T70/keep/dir/f" --
+check "T70 a codex run keeps inherited paths and removes its own folder" \
+    "$cx_rc:$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone):$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" "0:kept:0"
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"

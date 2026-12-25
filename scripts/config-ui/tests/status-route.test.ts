@@ -1,0 +1,284 @@
+// Promise: GET /api/status joins its eight sources without changing one, keeps the last good read of a source that fails, and never names a file.
+import { test, expect, afterEach } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, parse } from "node:path";
+import { startServer } from "../server";
+import type { Closed, StatusModel } from "../status-types";
+// @ts-ignore the fixture is plain ESM
+import { ghPr, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+
+const TOKEN = "t".repeat(64), HOUR = 3_600_000;
+const undo: (() => void)[] = [];
+afterEach(() => { while (undo.length) undo.pop()!(); });
+const scratch = () => { const d = mkdtempSync(join(realpathSync(tmpdir()), "status-route-")); undo.push(() => rmSync(d, { recursive: true, force: true })); return d; };
+
+type Opts = { sources?: boolean; env?: Record<string, string>; db?: Record<string, unknown> };
+function boot(o: Opts = {}) {
+  const dir = scratch(), db = seedStatusDb(dir, o.db ?? {}), src = o.sources === false ? null : seedSources(dir);
+  const clock = { ahead: 0 };
+  mkdirSync(join(dir, "handover"));
+  const env: Record<string, string | undefined> = {
+    PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"),
+    HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...(src ? src.env : { HIMMEL_JIRA_MIRROR: join(dir, "none"), HIMMEL_REPO: join(dir, "none"), T3CODE_HOME: join(dir, "none"), GH_REPO: "o/n" }), ...o.env,
+  };
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env, now: () => Date.now() + clock.ahead });
+  undo.push(() => s.stop());
+  const ask = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
+  const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
+  return { dir, db, src, clock, env, ask, model };
+}
+const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
+
+test("the answer joins the sources, with Jira first", async () => {
+  const { model, ask } = boot(), m = await model();
+  expect(m.version).toEqual({ name: "v1.9.1", released: false });
+  expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
+  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
+  expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
+  expect(m.tickets.find((t) => t.key === "PROJ-5")).toMatchObject({ promise: 1, owed: 1, merged: [102], openSubtasks: 1, parent: "PROJ-20" });
+  expect(m.tickets.find((t) => t.key === "PROJ-2")!.sessions.map((s) => [s.threadId, s.kind])).toEqual([["t-review", "review"]]);
+  expect(Object.keys(m.outside).sort()).toEqual(["PROJ-20", "PROJ-21", "PROJ-22", "PROJ-23"]);
+  expect(m.asks).toEqual([]);
+  expect(m.notReady).toEqual([{ id: "owed-3", key: "PROJ-4", text: "Confirm that the old reports still open", reason: "action next-step" }]);
+  expect([m.prBase, m.jiraBase]).toEqual(["https://github.com/o/n", null]);
+  const closed = await (await ask("?part=closed")).json() as { tag: string; tickets: Closed[] };
+  expect(closed.tag).toBe(m.closedTag);
+  expect(closed.tickets.map((t) => [t.key, t.step, t.merged])).toEqual([["PROJ-1", "done/merged", [101]], ["PROJ-8", "done/dropped", []]]);
+});
+
+test("the database comes from the server's own env, not from process.env", async () => {
+  const other = seedStatusDb(scratch(), { populated: false }), saved = { ...process.env };
+  undo.push(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
+  Object.assign(process.env, other.env);
+  const m = await boot().model();
+  expect(m.sources.db.state).toBe("ok");
+  expect(m.tickets.find((t) => t.key === "PROJ-2")!.prs.map((p) => p.number)).toEqual([12]);
+});
+
+test("without a Jira copy the page runs on the database alone", async () => {
+  const { model, ask } = boot({ sources: false }), m = await model("?version=v1.9.1");
+  expect([m.version, m.versions]).toEqual([null, []]);
+  expect(m.sources.jira).toEqual({ state: "absent", reason: "there is no local Jira copy on this machine", stale: false });
+  expect(steps(m)).toEqual({ "PROJ-1": "agent/building", "PROJ-2": "review/open", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-6": "todo/waits", "PROJ-7": "todo/ready" });
+  expect(m.counts).toMatchObject({ total: 7, done: 1, openPrs: 2 });
+  expect(m.notes.map((n) => n.id)).toEqual(["unowned-prs", "expired-holds", "chief-decision"]);
+  expect((await (await ask("?part=ticket&t=PROJ-5")).json() as { done: boolean }).done).toBe(true);
+});
+
+test("no source at all is an empty page that says why, not an error", async () => {
+  const { ask } = boot({ sources: false, db: { absent: true } }), r = await ask();
+  expect(r.status).toBe(200);
+  const m = await r.json() as StatusModel;
+  expect(m.sources.db).toMatchObject({ state: "absent", reason: "there is no state database on this machine yet" });
+  expect(Object.values(m.sources).map((s) => s.state === "absent" && !!s.reason)).toEqual(Array(8).fill(true));
+  expect([m.tickets, m.notes, m.counts.total]).toEqual([[], [], 0]);
+});
+
+test("a failed read keeps the last good data", async () => {
+  const { model, db, src } = boot(), before = await model();
+  writeFileSync(db.dbPath, "this is no database");
+  writeFileSync(src!.store, "this is no database either");
+  rmSync(join(src!.repo, ".git"), { recursive: true });
+  const m = await model();
+  for (const id of ["db", "git", "t3"] as const) {
+    expect([id, m.sources[id].state, typeof m.sources[id].reason, m.sources[id].at]).toEqual([id, "error", "string", before.sources[id].at]);
+  }
+  expect(steps(m)).toEqual(steps(before));
+  expect(m.tickets.map((t) => [t.prs, t.sessions, t.merged])).toEqual(before.tickets.map((t) => [t.prs, t.sessions, t.merged]));
+  expect(m.notes.find((n) => n.id === "sources")!.refs).toEqual(["db", "git", "t3"]);
+  expect(JSON.stringify(m.sources)).not.toContain(db.dbPath);
+});
+
+test("a Jira copy that stopped syncing is stale", async () => {
+  const { model, clock } = boot();
+  expect((await model()).sources.jira.stale).toBe(false);
+  clock.ahead = 61 * 60_000;
+  const m = await model();
+  expect([m.sources.jira.state, m.sources.jira.stale, m.sources.db.stale, m.sources.git.stale]).toEqual(["ok", true, true, false]);
+  expect(m.notes.find((n) => n.id === "sources")!.refs).toEqual(["jira", "db"]);
+  clock.ahead = 25 * HOUR;
+  expect((await model()).sources.git.stale).toBe(true);
+});
+
+const hashes = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile())
+  .map((f) => [f, createHash("sha256").update(readFileSync(join(dir, f))).digest("hex")]));
+
+test("every source has the same bytes after the reads", async () => {
+  const { ask, src, db } = boot(), dirs = [db.root, src!.mirror, src!.repo, src!.t3, src!.state, src!.bucket];
+  const files = () => Object.fromEntries(dirs.map((d) => [d, Object.fromEntries(Object.entries(hashes(d)).filter(([f]) => !/-(wal|shm)$/.test(f)))]));
+  const before = files();
+  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1", "?part=chain", "?version=none"]) await (await ask(q)).arrayBuffer();
+  expect(files()).toEqual(before);
+});
+
+test("the answer holds no file path and no queue document", async () => {
+  const { ask, dir, src, db } = boot();
+  writeFileSync(join(src!.bucket, "owed.jsonl"), JSON.stringify({ op: "add", id: "p1", kind: "step", key: "PROJ-4", actor: "operator", text: `Read ${dir}/notes/plan.md, ~/x/y.txt and wave-a.md, then /api/status` }) + "\n");
+  writeFileSync(join(src!.state, "workers", "PROJ-3.json"), "{");
+  let all = "";
+  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1"]) all += await (await ask(q)).text();
+  expect(all).toContain("Read (file), (file) and (file), then /api/status");
+  for (const word of [dir, tmpdir() + "/", "wave-a", ".sqlite", parse(db.dbPath).name, "owed.jsonl", process.env.HOME!]) expect([word, all.includes(word)]).toEqual([word, false]);
+});
+
+test("the version is chosen by name, No version is one of them, and an unknown one is refused", async () => {
+  const { ask, model } = boot();
+  const none = await model("?version=none");
+  expect([none.version, none.tickets.map((t) => t.key)]).toEqual([{ name: "none", released: false }, ["PROJ-22"]]);
+  expect(none.sources.promises.state).toBe("absent");
+  expect((await model("?version=v1.9.0")).counts).toMatchObject({ total: 1, done: 1 });
+  for (const q of ["?version=v7", "?version=", "?version=..%2F..", "?part=closed&version=v7", "?part=wrong"]) expect([q, (await ask(q)).status]).toEqual([q, 400]);
+});
+
+test("part=ticket gives a ticket of any version, and 404 for a key nobody knows", async () => {
+  const { ask } = boot();
+  expect(await (await ask("?part=ticket&t=PROJ-1")).json()).toMatchObject({ key: "PROJ-1", version: "v1.9.1", done: true, merged: [{ number: 101, title: "feat(calendar): [PROJ-1] open on today" }] });
+  expect(await (await ask("?part=ticket&t=PROJ-21")).json()).toMatchObject({ version: "v1.9.2", done: false, merged: [] });
+  for (const t of ["PROJ-999", "", "../x"]) expect((await ask(`?part=ticket&t=${encodeURIComponent(t)}`)).status).toBe(404);
+});
+
+type Needs = Pick<StatusModel, "notes" | "asks" | "notReady" | "owed">;
+const stepRow = (id: string, x = {}) => JSON.stringify({ op: "add", id, kind: "step", actor: "operator", action: "next-step", next_action: "Send the message", capability: "own-account", due: "2027-02-01", key: "PROJ-4", text: `Check ${id}`, ...x }) + "\n";
+function withLedger(o: Opts = {}, rows = stepRow("o1")) {
+  const b = boot(o), file = join(b.src!.bucket, "owed.jsonl");
+  writeFileSync(file, rows);
+  const needs = async () => (await b.ask("?part=needs")).json() as Promise<Needs>;
+  return { ...b, file, needs };
+}
+const ids = (n: Needs) => n.asks.map((a) => a.id);
+
+test("13230: part=needs gives the cards, what is not ready, the notes and how the ledger was read", async () => {
+  const { needs, model } = withLedger({}, stepRow("o1") + stepRow("o2", { next_action: undefined })), m = await model();
+  const n = await needs();
+  expect(n).toEqual({ asks: m.asks, notReady: m.notReady, notes: m.notes, owed: m.owed });
+  expect([ids(n), n.notReady.map((x) => x.id), n.owed]).toEqual([["o1"], ["o2"], { state: "ok" }]);
+});
+
+test("13230: a half-written last line from the start is a failed read and no list", async () => {
+  const { needs } = withLedger({}, `${stepRow("o1")}{"op":"add","id":"o2"`);
+  const n = await needs();
+  expect([ids(n), n.notReady, n.owed.state]).toEqual([[], [], "failed"]);
+  expect(n.owed.reason).toBe("1 line of the owed ledger cannot be read");
+});
+
+test("13230: a half-written last line after a good read keeps the last good list and says that it failed", async () => {
+  const { needs, file } = withLedger();
+  expect(ids(await needs())).toEqual(["o1"]);
+  writeFileSync(file, `${stepRow("o1")}${stepRow("o2")}{"op":"clo`);
+  const n = await needs();
+  expect([ids(n), n.owed.state]).toEqual([["o1"], "failed"]);
+});
+
+test("13230: a machine with no ledger says so", async () => {
+  const { needs, file } = withLedger();
+  rmSync(file);
+  const n = await needs();
+  expect([ids(n), n.owed.state, typeof n.owed.reason]).toEqual([[], "absent", "string"]);
+});
+
+test("13230: without a ledger, what waits outside it is still listed as not ready", async () => {
+  const { needs, file, src } = withLedger();
+  rmSync(file);
+  writeFileSync(join(src!.bucket, "x-HANDOFF.md"), "## Open operator items\n\n- PROJ-4: choose the name\n");
+  const n = await needs();
+  expect([ids(n), n.notReady.map((i) => i.text), n.owed]).toEqual([[], ["Choose the name"], { state: "absent", reason: "there is no owed ledger on this machine" }]);
+});
+
+test("13230: places that only do not exist leave the list complete", async () => {
+  const chief = join(scratch(), "none-chief.md");
+  const { needs } = withLedger({ env: { HIMMEL_CHIEF_DOC: chief } });
+  expect((await needs()).owed).toEqual({ state: "ok" });
+});
+
+test("13230: an outside read that fails as a whole marks the list, not the ledger", async () => {
+  const { dir, ask } = boot({ sources: false, db: { absent: true } }), bucket = join(dir, "handover", "someone", "himmel");
+  mkdirSync(bucket, { recursive: true });
+  writeFileSync(join(bucket, "owed.jsonl"), stepRow("o1"));
+  const n = await (await ask("?part=needs")).json() as Needs;
+  expect([ids(n), n.owed]).toEqual([["o1"], { state: "ok", outsideMissing: true }]);
+});
+
+test("13230: a review ledger that cannot be read marks the list", async () => {
+  const { needs, src } = withLedger();
+  mkdirSync(join(src!.bucket, "specs", "designs"), { recursive: true });
+  mkdirSync(join(src!.bucket, "specs", "ledgers", "spec-rounds"), { recursive: true });
+  writeFileSync(join(src!.bucket, "specs", "ledgers", "spec-rounds", "PROJ-4.jsonl"), "{ half\n");
+  expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
+});
+
+test("13230: a newest HANDOFF that is not UTF-8 marks the list", async () => {
+  const { needs, src } = withLedger();
+  writeFileSync(join(src!.bucket, "x-HANDOFF.md"), Buffer.from([0x23, 0x23, 0x20, 0xff, 0xfe, 0x0a]));
+  expect((await needs()).owed).toEqual({ state: "ok", outsideMissing: true });
+});
+
+test("13230: the step is shown as written, with its path and without a secret", async () => {
+  const secret = "s3cr3t-value-0123456789";
+  const { needs } = withLedger({ env: { SOME_API_TOKEN: secret } }, stepRow("o1", { next_action: `Run ~/x/sign.sh with ${secret}` }));
+  const todo = (await needs()).asks[0].todo;
+  expect(todo).toStartWith("Run ~/x/sign.sh with ");
+  expect(todo).not.toContain(secret);
+});
+
+test("13230: a new failing pull request changes neither number", async () => {
+  const { needs, dir, clock } = withLedger(), before = await needs();
+  expect(before.notes.map((n) => n.id)).not.toContain("failing-checks");
+  seedGithub(dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] })]);
+  clock.ahead = 6 * 60_000;
+  const after = await needs();
+  expect(after.notes.map((n) => n.id)).toContain("failing-checks");
+  expect(after.asks).toEqual(before.asks);
+});
+
+test("a 304 still brings the new sync time", async () => {
+  const { ask, src, clock } = boot(), first = await ask(), etag = first.headers.get("etag")!;
+  expect(JSON.parse(first.headers.get("x-himmel-sources-at")!).jira).toBe((await first.json() as StatusModel).sources.jira.at!);
+  const later = new Date(Date.now() + 1000).toISOString();
+  writeFileSync(join(src!.mirror, ".cursor.json"), JSON.stringify({ lastSync: later }));
+  clock.ahead = 60_000;
+  const again = await ask("", { "if-none-match": etag });
+  expect(again.status).toBe(304);
+  expect(JSON.parse(again.headers.get("x-himmel-sources-at")!).jira).toBe(later);
+  const closed = await ask("?part=closed");
+  expect((await ask("?part=closed", { "if-none-match": closed.headers.get("etag")! })).status).toBe(304);
+  clock.ahead = 2 * HOUR;
+  expect((await ask("", { "if-none-match": etag })).status).toBe(200);
+});
+
+test("a large answer is compressed when the browser accepts it, and not otherwise", async () => {
+  const { ask } = boot(), raw = { decompress: false } as RequestInit;
+  const zipped = await ask("", { "accept-encoding": "gzip, br" }, raw), plain = await ask("", { "accept-encoding": "identity" }, raw);
+  expect([zipped.headers.get("content-encoding"), plain.headers.get("content-encoding")]).toEqual(["gzip", null]);
+  const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await zipped.arrayBuffer()))));
+  expect(body.tickets).toEqual((await plain.json() as StatusModel).tickets);
+  expect(zipped.headers.get("content-security-policy")).toBe(plain.headers.get("content-security-policy"));
+});
+
+test("part=chain returns the private file, and refuses a request without the token", async () => {
+  const { ask, model, src } = boot(), file = join(src!.bucket, "specs/status/chain-w21.private.json"), notes = { legend: { x: ["Label", "Tip"] }, marks: { Building: ["x"] }, sections: [{ step: "Building", title: "T", rows: [{ mark: "x", text: "planted" }] }], keys: { p1: "PROJ-10" }, changes: { Building: ["PROJ-21"] } };
+  const none = await ask("?part=chain");
+  expect([none.status, await none.json()]).toEqual([200, null]);
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, JSON.stringify(notes));
+  expect(await (await ask("?part=chain")).json()).toEqual(notes);
+  expect((await model()).outside["PROJ-10"]).toMatchObject({ done: true, version: "v1.9.0" });
+  const without = await ask("?part=chain", { "x-himmel-token": "" });
+  expect(without.status).toBe(401);
+  expect(await without.text()).not.toContain("planted");
+  expect((await ask("", {}, { method: "POST" })).status).toBe(405);
+});
+
+test("the Jira address is sent without an account, and a private value in a title is masked", async () => {
+  const secret = "s3cr3t-value-0123456789", { model, src, dir } = boot({ env: { JIRA_BASE_URL: "https://me:pass@jira.example.com/base/?x=1", SOME_API_TOKEN: "s3cr3t-value-0123456789" } });
+  const file = join(src!.mirror, "PROJ-3.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace("Repeat an event", `Repeat ${secret}`));
+  renameSync(join(src!.mirror, "PROJ-23.md"), join(dir, "gone.md"));
+  const m = await model();
+  expect(m.jiraBase).toBe("https://jira.example.com/base");
+  expect(m.tickets.find((t) => t.key === "PROJ-3")!.title).not.toContain(secret);
+  expect(JSON.stringify(m)).not.toContain(secret);
+  expect(m.tickets.find((t) => t.key === "PROJ-5")!.openSubtasks).toBe(0);
+});

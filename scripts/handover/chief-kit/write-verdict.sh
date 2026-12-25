@@ -209,6 +209,15 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" = 1 ] && [ -z "${HIMMEL_CONSOLE_JUDGE_QID:-}" ]
 fi
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "write-verdict: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/handover/chief-kit/write-verdict.sh || exit 96
 case "${BASH_SOURCE[0]}" in */*) _wv_t3dir="${BASH_SOURCE[0]%/*}" ;; *) _wv_t3dir=. ;; esac
 # shellcheck source=scripts/lib/t3-thread-id.sh
 # shellcheck disable=SC1091
@@ -693,26 +702,38 @@ if [ "$PRBIND" -eq 1 ]; then
     if ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_verdict_mac_ok_text >/dev/null 2>&1; then
         echo "write-verdict: cannot load go_verdict_snapshot from scripts/lib/go-gate.sh - refusing" >&2; exit 3
     fi
-    bsrc="" bn=0 bsnap=""
+    bsrc="" bn=0 bsnap="" bskip=""
+    BIND_MARK=$'^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:'
     SOURCE_QID=${SOURCE_QID:-$QID}
     for bf in "$VERDICTS/$SOURCE_QID"/*.md; do
         [ "$LANE" -eq 0 ] || [ "${bf##*/}" = lane.md ] || continue
+        if [ -L "$VERDICTS/$SOURCE_QID" ] || [ -L "$bf" ] || { [ -e "$bf" ] && [ ! -f "$bf" ]; }; then
+            echo "write-verdict: --bind refused - '$bf' is a link or no regular file; nothing written" >&2; exit 6
+        fi
         [ -f "$bf" ] || continue
         go_verdict_snapshot "$bf" || { echo "write-verdict: --bind refused - cannot read '$bf' whole; nothing written" >&2; exit 2; }
         bl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
         case "$bl" in '**GO** for head `'"$HEAD"'`'|'**GO** for head `'"$HEAD"'`.') ;; *) continue ;; esac
         [ -n "$(bind_field "$GO_VERDICT_SNAP" branch)" ] && [ -z "$(bind_field "$GO_VERDICT_SNAP" pr)" ] || continue
-        [ "$(bind_field "$GO_VERDICT_SNAP" repo)" = "$VREPO" ] || continue
         bname=${bf##*/}; bname=${bname%.md}
+        brepo=$(bind_field "$GO_VERDICT_SNAP" repo)
+        [ "$brepo" = "$VREPO" ] || { bskip="$bskip; $SOURCE_QID/$bname names the repo '$brepo', not '$VREPO'"; continue; }
         go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$SCOPE" "$SOURCE_QID" "$bname" || {
             echo "write-verdict: --bind refused - invalid source mac" >&2; exit 6
         }
         [ "$LANE" -eq 0 ] || [ "$(bind_field "$GO_VERDICT_SNAP" lane-rubric)" = R1-R4 ] || exit 6
-        grep -qE '^(delta|delta-scope|delta-from|delta-judged|bound-from|reviewed-head):' <<< "$GO_VERDICT_SNAP" && continue
+        [ "$LANE" -eq 1 ] || [ -z "$(bind_field "$GO_VERDICT_SNAP" lane-rubric)" ] || {
+            echo "write-verdict: --bind refused - $SOURCE_QID/$bname is a lane GO, which is no merge trust; nothing written" >&2; exit 6
+        }
+        bmark=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | grep -iE "$BIND_MARK")
+        [ -n "$bmark" ] || bmark=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | grep '^delta:')
+        if [ -n "$bmark" ]; then
+            bskip="$bskip; $SOURCE_QID/$bname carries $(printf '%s' "${bmark%%:*}" | tr -d ' \t'):, so it is no GO of the whole branch"; continue
+        fi
         bn=$((bn + 1)); bsrc=$bf; bsnap=$GO_VERDICT_SNAP
     done
     if [ "$bn" -ne 1 ]; then
-        echo "write-verdict: --bind refused - $QID holds $bn signed branch GO(s) for head $HEAD (a branch GO is a record with branch: and no pr:, written with --branch and no --pr); want exactly one; nothing written" >&2
+        echo "write-verdict: --bind refused - $QID holds $bn signed branch GO(s) for head $HEAD (a branch GO is a record with branch: and no pr:, written with --branch and no --pr); want exactly one$bskip; nothing written" >&2
         exit 2
     fi
     BIND_FROM="$SOURCE_QID/${bsrc##*/}"
@@ -723,8 +744,12 @@ if [ "$PRBIND" -eq 1 ]; then
         exit 2
     fi
     ROUTE_ID=$(go_verdict_route_id "$bsnap") || { echo "write-verdict: --bind refused - the source route id is unreadable" >&2; exit 2; }
+    bwriter=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+    if [[ $bwriter == t3:* ]] && { [ "$ROUTE_ID" = none ] || [ -z "$PROVIDER" ]; }; then
+        echo "write-verdict: --bind refused - the T3 judge's GO $BIND_FROM names no route_id or no provider; the same judge signs it again with --route-id and --provider; nothing written" >&2; exit 6
+    fi
     if [ "$ROUTE_ID" != none ]; then
-        ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+        ROUTE_SESSION=$bwriter
         if [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
             :
         elif [[ $ROUTE_SESSION == t3:* ]] && t3_thread_id_ok "${ROUTE_SESSION#t3:}"; then
@@ -768,14 +793,8 @@ if [ "$ANSWER" = GO ] && [ -n "$PR" ]; then
             fi
             if [ "$ROUTE_ID" != none ]; then
                 [ -n "$GATE_NWO" ] && [ "$GATE_NWO" = "$WV_REPO" ] || { echo "write-verdict: --bind refused - wrong origin" >&2; exit 6; }
-                case "$ROUTE_SESSION:$PROVIDER" in
-                    t3:*:claudeAgent|t3:*:codex|t3:*:acpRegistry_*)
-                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" "$ROUTE_ID" "$HEAD" "$ROUTE_SESSION" \
-                            --pr "$PR" --branch "$BRANCH" --provider "$PROVIDER" --model "$MODEL" --effort "$EFFORT" >&2 || exit 6 ;;
-                    *)
-                        in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" --bind-check "$ROUTE_ID" "$HEAD" "$PR" \
-                            "$live_repo" "$BRANCH" "$BASE" "$bsrc" ${LANE_FLAG:+"$LANE_FLAG"} >&2 || exit 6 ;;
-                esac
+                in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" --bind-check "$ROUTE_ID" "$HEAD" "$PR" \
+                    "$live_repo" "$BRANCH" "$BASE" "$bsrc" ${LANE_FLAG:+"$LANE_FLAG"} >&2 || exit 6
                 [ "$(_go_sha256 < "$bsrc")" = "$BIND_SHA" ] || { echo "write-verdict: source changed during bind" >&2; exit 6; }
             fi
         fi
@@ -1082,6 +1101,14 @@ if [ -n "$SUPERSEDES" ]; then
     done <<< "$sup_uq"
 fi
 
+WV_ORIGIN=""
+if [ -n "$BRANCH" ] && [ -z "$PR$VREPO" ] && [[ $SESSION == t3:* ]]; then
+    WV_ORIGIN=$(go_origin_slug "$GATE_DIR" --qualified) || WV_ORIGIN=""
+    if [ "$ANSWER" = GO ] && { [ -z "$WV_ORIGIN" ] || [ "$(git_clean -C "$GATE_DIR" remote get-url --all origin | grep -c .)" != 1 ]; }; then
+        echo "write-verdict: a T3 judge's branch GO signs the repository it is for, and the remote 'origin' of $GATE_DIR does not name exactly one <host>/<owner>/<name>; look with: git -C $GATE_DIR remote get-url --all origin, correct it and sign again; nothing written" >&2
+        exit 2
+    fi
+fi
 tmpf=$(mktemp "$dir/.write-verdict.XXXXXX") || { echo "write-verdict: cannot create a temp file in '$dir'" >&2; exit 5; }
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 if ! {
@@ -1092,6 +1119,7 @@ if ! {
     { [ -z "$PR" ] || printf 'pr: %s\n' "$PR"; } &&
     { [ -z "$VREPO" ] || printf 'repo: %s\n' "$VREPO"; } &&
     { [ -z "$BRANCH" ] || printf 'branch: %s\n' "$BRANCH"; } &&
+    { [ -z "$WV_ORIGIN" ] || printf 'origin: %s\n' "$WV_ORIGIN"; } &&
     { [ -z "$BASE" ] || printf 'base: %s\n' "$BASE"; } &&
     { [ -z "$PRIOR" ] || printf 'prior: %s\nflipped: %s\n' "$PRIOR" "$([ "$PRIOR" = "$ANSWER" ] && echo n || echo y)"; } &&
     { [ "$CAUSE_SET" -eq 0 ] || printf 'nogo-cause: %s\n' "$CAUSE"; } &&

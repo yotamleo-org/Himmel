@@ -1174,6 +1174,39 @@ took=$((SECONDS - t0))
 assert "a download running past the budget is cut at the time left" ok "$a"
 grep -qF 'download_timeout' "$tmp/cap.out" && a=ok || a=no
 assert "the cut clip records download_timeout and stays pending" ok "$a"
+make_two() {
+  mkdir -p "$1/Clippings"
+  for n in 1 2; do
+    printf -- '---\ntitle: "t%s"\nsource: "https://x.com/u/status/%s%s"\ntype: tweet\n---\n# t%s\n%s\n' \
+      "$n" "$2" "$n" "$n" "$VIDEO_MEDIA" > "$1/Clippings/t$n.md"
+  done
+}
+VL="$tmp/vault-low"; make_two "$VL" 96
+X_MEDIA_BUDGET_S=20 X_TEST_GDL_SLEEP=0 run_tool "$VL" >"$tmp/low.out" 2>"$tmp/low.err"
+grep -qF '1 selected, 1 enriched, 0 partial, 0 failed' "$tmp/low.out" && a=ok || a=no
+assert "too little budget for a fetch: the second clip is not started" ok "$a"
+grep -qF '1 not started (budget 20s' "$tmp/low.out" && a=ok || a=no
+assert "the low-budget stop is reported" ok "$a"
+grep -q '^media_' "$VL/Clippings/t2.md" && a=touched || a=untouched
+assert "the low-budget clip is left untouched" untouched "$a"
+cat > "$tmp/bin/gallery-dl-second-slow" <<'STUB'
+#!/usr/bin/env bash
+dest=""
+while [ $# -gt 0 ]; do case "$1" in -D) shift; dest="$1" ;; esac; shift; done
+case "$dest" in *972) sleep 30 ;; esac
+mkdir -p "$dest"; echo data > "$dest/video.mp4"
+STUB
+cp "$tmp/bin/gallery-dl" "$tmp/gallery-dl.keep"
+cp "$tmp/bin/gallery-dl-second-slow" "$tmp/bin/gallery-dl"; chmod +x "$tmp/bin/gallery-dl"
+VK="$tmp/vault-killed"; make_two "$VK" 97
+X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VK" >"$tmp/killed.out" 2>"$tmp/killed.err"
+grep -qF 't2.md: cut by the budget' "$tmp/killed.out" && a=ok || a=no
+assert "a helper the budget kills is reported as cut" ok "$a"
+grep -q '^media_\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
+assert "a budget-killed helper records no download_timeout" untouched "$a"
+grep -qF '2 selected, 1 enriched, 0 partial, 0 failed' "$tmp/killed.out" && a=ok || a=no
+assert "the cut clip is not counted as failed" ok "$a"
+cp "$tmp/gallery-dl.keep" "$tmp/bin/gallery-dl"
 cat > "$tmp/bin/fxt-slow" <<'STUB'
 #!/usr/bin/env bash
 sleep 2
@@ -1211,7 +1244,7 @@ assert "that clip is left unenriched (its probe stamp stays) for the next run" n
 VS2="$tmp/vault-spent-wait"; mkdir -p "$VS2/Clippings"
 printf -- '---\ntitle: "s2"\nsource: "https://x.com/u/status/973"\ntype: tweet\n---\n# s2\ntext only\n' > "$VS2/Clippings/s2.md"
 t0=$SECONDS
-X_MEDIA_NO_SLEEP='' X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VS2" >"$tmp/wait.out" 2>"$tmp/wait.err"
+X_MEDIA_NO_SLEEP='' X_MEDIA_REPROBE_DELAY_S=10 X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=2 X_TEST_GDL_SLEEP=0 run_tool "$VS2" >"$tmp/wait.out" 2>"$tmp/wait.err"
 took=$((SECONDS - t0))
 [ "$took" -lt 8 ] && a=ok || a="took ${took}s"
 assert "the rate-limit wait is cut at the time left" ok "$a"
@@ -1442,6 +1475,146 @@ assert "an unwritable probe log still lets the probe stamp the clip" ok "$a"
 grep -qF 'probe log not written' "$tmp/unw.err" && a=ok || a="$(cat "$tmp/unw.err")"
 assert "an unwritable probe log leaves a stderr note" ok "$a"
 unset HIMMEL_X_MEDIA_PROBE_LOG
+
+echo "Test: X Article media in the fxtwitter probe"
+cat >"$tmp/probe.py" <<'PY'
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("xm", sys.argv[1])
+xm = importlib.util.module_from_spec(spec); spec.loader.exec_module(xm)
+full = json.load(open(sys.argv[2]))
+art = full["tweet"]["article"]
+ents = art["media_entities"]
+def run(name, cover, entities, media=None):
+    doc = {"code": 200, "tweet": {"article": {"cover_media": cover, "media_entities": entities}, "media": media}}
+    path = os.path.join(sys.argv[3], "p.json")
+    json.dump(doc, open(path, "w"))
+    os.environ["X_TEST_FXT_JSON"] = path
+    r, d, c = xm.fxt_probe({"shortcode": "1", "url": "https://x.com/u/status/1"})
+    print(f"{name} {r} {d} {c[0]} {c[1]}")
+run("cover", art["cover_media"], [])
+run("charts", art["cover_media"], ents[:1])
+run("video", None, ents[1:2])
+run("gif", None, ents[2:])
+run("mixed", art["cover_media"], ents)
+run("text", None, [])
+run("dup", art["cover_media"], [art["cover_media"]])
+run("bad", None, "nope")
+PY
+python3 "$tmp/probe.py" "$TOOL" "$SCRIPT_DIR/fixtures/x-article/article.json" "$tmp" >"$tmp/probe.out" 2>&1
+for want in "cover photo None 0 1" "charts photo None 0 2" "video video 45 1 0" "gif video None 1 0" \
+            "mixed video+media 45 2 2" "text no-video None 0 0" "dup photo None 0 1" "bad error None 0 0"; do
+  k="${want%% *}"
+  assert "article probe: $k" "$want" "$(grep "^$k " "$tmp/probe.out")"
+done
+
+echo "Test: --backfill-articles over active, _evidence and _done"
+BA="$tmp/vault-backfill"
+art_clip() {
+  local f="$1" id="$2" extra="$3"
+  mkdir -p "$(dirname "$f")"
+  printf -- '---\nsource: "https://x.com/synth/status/%s"\nprocessed: true\ntweet_is_article: true\n%s\n---\n# t\n\n## Source\n[l](https://x.com/synth/status/%s)\n' "$id" "$extra" "$id" >"$f"
+}
+art_clip "$BA/Clippings/a.md" 11 "media_probe_result: no-video"
+art_clip "$BA/Clippings/_evidence/b.md" 12 "media_probe_result: no-video"
+art_clip "$BA/Clippings/_done/2026-05/c.md" 13 "media_probe_result: no-video"
+art_clip "$BA/Clippings/enriched.md" 14 "media_enriched_at: 2026-09-01"
+printf -- '---\nsource: "https://x.com/synth/status/15"\nmedia_probe_result: no-video\n---\n# plain tweet\n' >"$BA/Clippings/plain.md"
+ba_sums() { find "$BA/Clippings" -name '*.md' -exec sha256sum {} + | sort | sha256sum | cut -d' ' -f1; }
+keep_sums() { sha256sum "$BA/Clippings/enriched.md" "$BA/Clippings/plain.md" | sha256sum; }
+ba_before="$(ba_sums)"; keep="$(keep_sums)"
+: >"$tmp/ba-fxt.count"
+X_TEST_FXT_COUNT="$tmp/ba-fxt.count" run_tool "$BA" --backfill-articles >"$tmp/ba-dry.out" 2>&1
+assert "backfill dry run exit 0" 0 "$?"
+assert "backfill dry run writes nothing" "$ba_before" "$(ba_sums)"
+assert "backfill dry run calls nothing" 0 "$(wc -l <"$tmp/ba-fxt.count" | tr -d ' ')"
+grep -qF 'backfill-articles: 3 to re-probe, 0 to enrich, 1 already enriched' "$tmp/ba-dry.out" && a=ok || a="$(cat "$tmp/ba-dry.out")"
+assert "backfill dry run inventory" ok "$a"
+emit_gallery_dl 1.jpg 2.jpg
+FXT_FIXTURE="$SCRIPT_DIR/fixtures/x-article/article.json" X_TEST_FXT_JSON="$SCRIPT_DIR/fixtures/x-article/article.json" \
+  X_TEST_NO_AUDIO=1 run_tool "$BA" --backfill-articles --apply --limit 0 >"$tmp/ba-apply.out" 2>&1
+assert "backfill apply exit 0" 0 "$?"
+n=0; for f in a.md _evidence/b.md _done/2026-05/c.md; do
+  grep -q '^media_enriched_at:' "$BA/Clippings/$f" && grep -q '^media_probe_result: video+media$' "$BA/Clippings/$f" && n=$((n+1))
+done
+[ "$n" = 3 ] || cat "$tmp/ba-apply.out"
+assert "backfill apply enriches all three pools" 3 "$n"
+assert "backfill apply leaves enriched and non-article clips alone" "$keep" "$(keep_sums)"
+after="$(ba_sums)"; : >"$tmp/ba-fxt.count"
+X_TEST_FXT_COUNT="$tmp/ba-fxt.count" X_TEST_FXT_JSON="$SCRIPT_DIR/fixtures/x-article/article.json" \
+  run_tool "$BA" --backfill-articles --apply --limit 0 >"$tmp/ba-apply2.out" 2>&1
+assert "backfill re-apply changes nothing" "$after" "$(ba_sums)"
+assert "backfill re-apply probes nothing" 0 "$(wc -l <"$tmp/ba-fxt.count" | tr -d ' ')"
+BT="$tmp/vault-backfill-text"
+art_clip "$BT/Clippings/t.md" 16 "media_probe_result: no-video"
+printf '%s' '{"code":200,"tweet":{"article":{"title":"t","content":{"blocks":[],"entityMap":[]},"media_entities":[]}}}' >"$tmp/text-art.json"
+X_TEST_FXT_JSON="$tmp/text-art.json" run_tool "$BT" --backfill-articles --apply >"$tmp/bt.out" 2>&1
+: >"$tmp/ba-fxt.count"
+X_TEST_FXT_COUNT="$tmp/ba-fxt.count" X_TEST_FXT_JSON="$tmp/text-art.json" run_tool "$BT" --backfill-articles --apply >"$tmp/bt2.out" 2>&1
+assert "backfill re-probes a text-only article once" 0 "$(wc -l <"$tmp/ba-fxt.count" | tr -d ' ')"
+
+echo "Test: --backfill-articles re-probes inside X_MEDIA_BUDGET_S and resumes"
+cat > "$tmp/bin/fxt-text-slow" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >>"$X_TEST_FXT_URLS"
+sleep "${X_TEST_FXT_SLEEP:-0}"
+cat "$X_TEST_FXT_JSON"
+STUB
+chmod +x "$tmp/bin/fxt-text-slow"
+BB="$tmp/vault-backfill-budget"
+for n in 21 22 23 24; do art_clip "$BB/Clippings/b$n.md" "$n" $'media_probe_at: 2026-01-01\nmedia_probe_result: no-video'; done
+: >"$tmp/bb.urls"
+bb_run() {
+  X_MEDIA_FXT_CMD="$tmp/bin/fxt-text-slow" X_TEST_FXT_URLS="$tmp/bb.urls" X_TEST_FXT_JSON="$tmp/text-art.json" \
+    run_tool "$BB" --backfill-articles --apply --limit 0
+}
+X_TEST_FXT_SLEEP=2 X_MEDIA_BUDGET_S=3 bb_run >"$tmp/bb1.out" 2>&1
+assert "a budget-stopped backfill exits 0" 0 "$?"
+first="$(wc -l <"$tmp/bb.urls" | tr -d ' ')"
+[ "$first" -ge 1 ] && [ "$first" -lt 4 ] && a=ok || a="probed $first"
+assert "the re-probe stops partway at the budget" ok "$a"
+grep -qF "$((4 - first)) not re-probed (budget 3s spent" "$tmp/bb1.out" && a=ok || a="$(cat "$tmp/bb1.out")"
+assert "it reports how many were not re-probed" ok "$a"
+bb_run >"$tmp/bb2.out" 2>&1
+assert "the second run probes only the rest" "4 4" \
+  "$(wc -l <"$tmp/bb.urls" | tr -d ' ') $(sort -u "$tmp/bb.urls" | wc -l | tr -d ' ')"
+
+BS="$tmp/vault-backfill-shared"
+art_clip "$BS/Clippings/n.md" 25 $'media_probe_at: 2026-01-01\nmedia_probe_result: no-video'
+art_clip "$BS/Clippings/m.md" 26 "media_probe_result: photo"
+emit_gallery_dl 1.jpg
+X_TEST_FXT_JSON="$tmp/text-art.json" X_MEDIA_BUDGET_S=20 run_tool "$BS" --backfill-articles --apply --limit 0 >"$tmp/bs.out" 2>&1
+grep -qF '1 not started (budget 20s spent' "$tmp/bs.out" && a=ok || a="$(cat "$tmp/bs.out")"
+assert "after a re-probe, the first clip needs room for a fetch too" ok "$a"
+
+echo "Test: fxtwitter probes pace at 1 s; the page fetch keeps its 10 s wait"
+cat > "$tmp/bin/fxt-clock" <<'STUB'
+#!/usr/bin/env bash
+python3 -c 'import time; print(time.time())' >>"$X_TEST_FXT_URLS"
+cat "$X_TEST_FXT_JSON"
+STUB
+chmod +x "$tmp/bin/fxt-clock"
+BP="$tmp/vault-backfill-pace"
+for n in 31 32; do art_clip "$BP/Clippings/p$n.md" "$n" "media_probe_result: no-video"; done
+: >"$tmp/bp.times"
+X_MEDIA_NO_SLEEP='' X_MEDIA_FXT_CMD="$tmp/bin/fxt-clock" X_TEST_FXT_URLS="$tmp/bp.times" X_TEST_FXT_JSON="$tmp/text-art.json" \
+  run_tool "$BP" --backfill-articles --apply --limit 0 >"$tmp/bp.out" 2>&1
+gap="$(awk 'NR==1{a=$1} NR==2{printf "%.1f", $1-a}' "$tmp/bp.times")"
+awk -v g="${gap:-0}" 'BEGIN{exit !(g >= 0.9 && g < 5)}' && a=ok || a="gap ${gap}s"
+assert "two re-probes are about 1 s apart" ok "$a"
+VPW="$tmp/vault-page-wait"; make_x_vault "$VPW" 977 "$VIDEO_MEDIA"
+t0=$SECONDS
+X_MEDIA_NO_SLEEP='' run_tool "$VPW" >"$tmp/pw.out" 2>&1
+took=$((SECONDS - t0))
+[ "$took" -ge 9 ] && a=ok || a="took ${took}s"
+assert "a page fetch still waits 10 s first" ok "$a"
+
+echo "Test: a multi-chart X Article keeps more slides than the tweet cap"
+# shellcheck disable=SC2046  # one word per generated name
+emit_gallery_dl $(seq -f '%g.jpg' 25)
+CAP="$tmp/vault-cap"
+art_clip "$CAP/Clippings/many.md" 17 "media_probe_result: photo"
+run_tool "$CAP" >"$tmp/cap.out" 2>&1
+assert "article with 25 images embeds all 25" 25 "$(grep -c '^!\[\[Clippings/_media/' "$CAP/Clippings/many.md")"
 
 echo ""
 echo "x-media-enrich tests: $pass passed, $fail failed"

@@ -52,6 +52,10 @@ check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
+# shellcheck source=lib/doctor-cgroup-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-cgroup-checks.sh"
+check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -121,7 +125,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -180,20 +184,6 @@ fix_c1_guardrail() {
     CLAUDE_USER_SETTINGS="$SETTINGS" bash "$REPO_ROOT/scripts/setup-hooks.sh" --guardrail-mode global --yes
     echo "  re-checking C1-guardrail after --fix:"
     check_c1_guardrail
-}
-
-check_c2() {
-    local shadow=""
-    for d in "$CLAUDE_DIR_R"/plugins/cache/claude-obsidian-marketplace \
-             "$CLAUDE_DIR_R"/plugins/marketplaces/claude-obsidian-marketplace \
-             "$CLAUDE_DIR_R"/plugins/repos/*/claude-obsidian-marketplace; do
-        [ -e "$d" ] && { shadow="$d"; break; }
-    done
-    if [ -n "$shadow" ]; then
-        emit WARN C2-obsidian "claude-obsidian served from a non-@himmel marketplace — autoUpdate can shadow the himmel pin (prompt-type-hook error risk)" "scripts/machine-setup/migrate-plugin-to-himmel.sh --apply claude-obsidian@claude-obsidian-marketplace, then restart"
-    else
-        emit OK C2-obsidian "no shadowing claude-obsidian marketplace detected"
-    fi
 }
 
 check_c3() {
@@ -288,7 +278,10 @@ EOF
     }
     _scan_mcp "$SETTINGS"
     local glob="${DOCTOR_MCP_PLUGINS_GLOB:-$REPO_ROOT/marketplace/plugins/*/.mcp.json}"
-    for mcp in $glob; do _scan_mcp "$mcp"; done
+    local mcp
+    while IFS= read -r mcp; do _scan_mcp "$mcp"; done <<EOF
+$(IFS=; for m in $glob; do printf '%s\n' "$m"; done)
+EOF
     if [ -n "$fragile" ]; then
         emit WARN C6-mcp "MCP server(s) wired as a bare interpreter a PATH-less GUI launch often lacks:$fragile — the server + its tools silently fail to start on macOS app launch" "expose the interpreter's bin dir on the launch PATH, or wire an absolute command"
     else
@@ -523,16 +516,14 @@ EOF_PINS
         emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
-    local missing="" cmd rel target
+    local missing="" rel target
     for hooks_json in "${hooks_files[@]}"; do
-        while IFS= read -r cmd; do
-            [ -n "$cmd" ] || continue
-            rel="$(printf '%s\n' "$cmd" | sed -n 's#.*CLAUDE_PROJECT_DIR/\([^"]*\)".*#\1#p')"
+        while IFS= read -r rel; do
             [ -n "$rel" ] || continue
             target="$REPO_ROOT/$rel"
             [ -f "$target" ] || missing="$missing $rel"
         done <<EOF_CMDS
-$(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // empty | select(contains("CLAUDE_PROJECT_DIR/"))' "$hooks_json" 2>/dev/null)
+$(jq -r '[(.hooks // {})[][]? | .hooks[]? | .command // empty | scan("CLAUDE_PROJECT_DIR/([^\"]*)\"")[0]] | unique[]' "$hooks_json" 2>/dev/null)
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
@@ -862,105 +853,6 @@ check_c20() {
     if [ "${NODE_MAJOR_DRIFT_OK:-0}" = 1 ]; then sev=WARN; why=" [NODE_MAJOR_DRIFT_OK=1]"; fi
     emit "$sev" C20-node "node major drift: running $cur, .nvmrc pins $pin — hooks, the Jira CLI, run-hook-with-bash.js and the lanes suites all run on the UNPINNED major here, while CI and adopters run $pin$why" \
         "align this box (nvm/volta: install + use $pin), or bump .nvmrc to $cur_major once run-shell-tests.sh and the lanes suite are green on it — the pin bump is the operator's call, the doctor never makes it; NODE_MAJOR_DRIFT_OK=1 downgrades this to a warning"
-}
-
-check_c21() {
-    local lanes_json expected oneshot_model critics_model hermes_home active_profile cfg cur_model
-    lanes_json="${DOCTOR_LANES_JSON:-$REPO_ROOT/scripts/lanes/lanes.json}"
-    if ! command -v jq >/dev/null 2>&1; then
-        emit INFO C21-hermes-profile "jq not on PATH — hermes profile-default drift not checked"
-        return
-    fi
-    if [ ! -f "$lanes_json" ] || ! jq -e . "$lanes_json" >/dev/null 2>&1; then
-        emit INFO C21-hermes-profile "lanes.json not found/parseable — hermes profile-default drift not checked"
-        return
-    fi
-    oneshot_model="$(jq -r '.lanes[] | select(.id=="hermes-oneshot") | .profileDefaultModel // empty' "$lanes_json" 2>/dev/null)"
-    critics_model="$(jq -r '.lanes[] | select(.id=="hermes-critics") | .profileDefaultModel // empty' "$lanes_json" 2>/dev/null)"
-    if [ -z "$oneshot_model" ] && [ -z "$critics_model" ]; then
-        emit INFO C21-hermes-profile "lanes.json hermes-oneshot/hermes-critics rows have no profileDefaultModel recorded — nothing to compare"
-        return
-    fi
-    if [ -z "$oneshot_model" ] || [ -z "$critics_model" ]; then
-        emit WARN C21-hermes-profile "only one of lanes.json's hermes-oneshot/hermes-critics rows declares profileDefaultModel (hermes-oneshot='${oneshot_model:-<none>}' hermes-critics='${critics_model:-<none>}') — the undeclared row's model isn't checked" \
-            "add profileDefaultModel to the row that's missing it in scripts/lanes/lanes.json"
-        return
-    fi
-    if [ "$oneshot_model" != "$critics_model" ]; then
-        emit WARN C21-hermes-profile "lanes.json's hermes-oneshot and hermes-critics rows disagree on profileDefaultModel ('$oneshot_model' vs '$critics_model')" \
-            "reconcile the two rows in scripts/lanes/lanes.json before this check can compare against the live hermes install"
-        return
-    fi
-    expected="$oneshot_model"
-    if [ -n "${DOCTOR_HERMES_HOME:-}" ]; then hermes_home="$DOCTOR_HERMES_HOME"
-    elif [ -n "${HERMES_HOME:-}" ]; then hermes_home="$HERMES_HOME"
-    else hermes_home="$HOME/.hermes"
-    fi
-    if [ ! -d "$hermes_home" ]; then
-        emit INFO C21-hermes-profile "no hermes install found ($hermes_home) — hermes profile-default drift not checked"
-        return
-    fi
-    active_profile="$(tr -d '\r\n' < "$hermes_home/active_profile" 2>/dev/null)"
-    [ -n "$active_profile" ] || active_profile="himmel_agent"
-    cfg="$hermes_home/profiles/$active_profile/config.yaml"
-    if [ ! -f "$cfg" ]; then
-        emit INFO C21-hermes-profile "no config.yaml for the active hermes profile ($active_profile) — drift not checked"
-        return
-    fi
-    cur_model="$(awk "
-        /^model:/ { f=1; next }
-        f && /^[^ ]/ { f=0 }
-        f && /^[[:space:]]*default:/ {
-            sub(/^[[:space:]]*default:[[:space:]]*/, \"\")
-            sub(/\r\$/, \"\")
-            sub(/[[:space:]]+#.*\$/, \"\")
-            gsub(/^[\"']|[\"']\$/, \"\")
-            print; exit
-        }
-    " "$cfg")"
-    if [ -z "$cur_model" ]; then
-        emit INFO C21-hermes-profile "could not read model.default from $cfg — drift not checked"
-        return
-    fi
-    if [ "$cur_model" = "$expected" ]; then
-        emit OK C21-hermes-profile "hermes '$active_profile' profile default ($cur_model) matches lanes.json"
-        return
-    fi
-    emit WARN C21-hermes-profile "hermes '$active_profile' profile default is now '$cur_model' — lanes.json still records '$expected' for hermes-oneshot/hermes-critics" \
-        "if the swap is real and lasting: update profileDefaultModel on the hermes-oneshot/hermes-critics rows in scripts/lanes/lanes.json and re-profile (docs/internals/lane-calibration.md, ox-alpha section); if temporary, no action needed"
-}
-
-check_c22() {
-    local log="${HIMMEL_DOCTOR_CHAIN_SKIPS_LOG:-}"
-    [ -n "$log" ] || log="$(ledger_registry_path hook-chain-skips)" || { emit INFO C22-hook-chain-timeouts "ledger registry unreadable (needs jq + scripts/observability/ledgers.json) — hook-chain-skips path unknown"; return; }
-    [ -f "$log" ] || { emit OK C22-hook-chain-timeouts "no hook-chain-skips.jsonl — no starved chain member recorded"; return; }
-    command -v jq >/dev/null 2>&1 || { emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but jq missing — counts not checked"; return; }
-    local summary jq_rc=0 window_h="${HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H:-24}" total cutoff
-    case "$window_h" in ''|*[!0-9]*) window_h=24 ;; esac
-    window_h=$((10#$window_h))
-    cutoff=$(( $(date +%s) - window_h * 3600 ))
-    summary="$(jq -rs --argjson cut "$cutoff" 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | map(select((try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch 9999999999) >= $cut)) | group_by(.action + "/" + .member + "/" + (.reason // "?")) | map({action: .[0].action, member: .[0].member, reason: (.[0].reason // "?"), n: length}) | sort_by(-.n) | .[] | "\(.n)x \(.action) \(.member) (\(.reason))"' "$log" 2>/dev/null)" || jq_rc=$?
-    if [ "$jq_rc" -ne 0 ]; then
-        emit INFO C22-hook-chain-timeouts "hook-chain-skips.jsonl present but could not be parsed (a malformed row?) — counts not checked"
-        return
-    fi
-    if [ -z "$summary" ]; then
-        total="$(jq -rs 'map(select((.member // "") | test("^(hang[0-9]*|hog[0-9]*|flood[0-9]*)\\.sh$|(^|/)scripts/([^/]+/)*(tests?|fixtures?)/") | not)) | length' "$log" 2>/dev/null)" || total=0
-        if [ "${total:-0}" -gt 0 ]; then
-            emit OK C22-hook-chain-timeouts "no chain member events in the last ${window_h} h (${total} older all-time; window via HIMMEL_DOCTOR_CHAIN_SKIPS_WINDOW_H)"
-        else
-            emit OK C22-hook-chain-timeouts "hook-chain-skips.jsonl present but empty"
-        fi
-        return
-    fi
-    local deny_rows skip_rows msg
-    deny_rows="$(printf '%s\n' "$summary" | grep -E '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || deny_rows=""
-    skip_rows="$(printf '%s\n' "$summary" | grep -Ev '^[0-9]+x deny ' | tr '\n' ';' | sed 's/;$//; s/;/; /g')" || skip_rows=""
-    msg="hook chain timeout/overflow event(s) in the last ${window_h} h"
-    [ -z "$deny_rows" ] || msg="$msg — fail-closed security deny: $deny_rows"
-    [ -z "$skip_rows" ] || msg="$msg$([ -z "$deny_rows" ] || printf ' |') — non-security skip: $skip_rows"
-    emit WARN C22-hook-chain-timeouts "$msg" \
-        "reason=ETIMEDOUT means a hook ran past the chain's time budget (DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is an output-buffer overflow (a chatty hook), not a budget problem; a 'deny' action means a must-run security guard hit either one and the chain failed closed"
 }
 
 check_c23() {
@@ -1388,6 +1280,10 @@ _c29_environ() {
     printf '%s\n' "${full#"$args"}" | tr ' ' '\n'
 }
 
+_c29_flags() {
+    _c29_environ "$1" "$2" | grep -E '^(CLAUDE_CODE_CHILD_SESSION|CLAUDE_CODE_FORCE_SESSION_PERSISTENCE|CLAUDE_PID)='
+}
+
 _c29_headless() {
     local w a1="" a2="" a3="" n=0
     if [ "$1" = proc ]; then
@@ -1425,7 +1321,7 @@ check_c29() {
     fi
     for c29_pid in $(_c29_table "$src" | _c29_roots); do
         _c29_headless "$src" "$c29_pid" && continue
-        c29_environ="$(_c29_environ "$src" "$c29_pid")" || continue
+        c29_environ="$(_c29_flags "$src" "$c29_pid")" || continue
         grep -q '^CLAUDE_CODE_CHILD_SESSION=1$' <<< "$c29_environ" || continue
         grep -q '^CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=.' <<< "$c29_environ" && continue
         if [ "$src" = proc ]; then
@@ -1444,7 +1340,7 @@ check_c29() {
         while IFS=$'\t' read -r app_pid app_bundle; do
             [ -n "$app_pid" ] || continue
             case "$app_seen" in *"|$app_bundle|"*) continue ;; esac
-            app_env="$(_c29_environ ps "$app_pid")" || continue
+            app_env="$(_c29_flags ps "$app_pid")" || continue
             grep -q '^CLAUDE_CODE_CHILD_SESSION=1$' <<< "$app_env" || continue
             grep -q '^CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=.' <<< "$app_env" && continue
             app_cpid="$(grep -m1 '^CLAUDE_PID=' <<< "$app_env")"
@@ -1537,42 +1433,6 @@ check_c30() {
     else
         emit OK C30-bridge-liveness "$unit is running (pid $mainpid, restart count unknown — NRestarts query failed)"
     fi
-}
-
-check_c31() {
-    local codex_home="${CODEX_HOME:-${HOME:-}/.codex}"
-    local cfg="$codex_home/config.toml"
-
-    if [ ! -f "$cfg" ]; then
-        emit OK C31-tokensave-dropped "no codex config at $cfg — nothing to check"
-        return
-    fi
-    if [ ! -r "$cfg" ]; then
-        local cfg_q; cfg_q=$(printf '%q' "$cfg")
-        emit INFO C31-tokensave-dropped "$cfg exists but is not readable — tokensave wiring undetermined" \
-            "chmod +r $cfg_q   # or re-run this check as the file's owner"
-        return
-    fi
-    local hdr_re
-    hdr_re='^[[:space:]]*\[[[:space:]]*(mcp_servers|"mcp_servers"|'"'"'mcp_servers'"'"')[[:space:]]*\.[[:space:]]*(tokensave|"tokensave"|'"'"'tokensave'"'"')[[:space:]]*\][[:space:]]*(#.*)?$'
-    if ! grep -qE "$hdr_re" "$cfg"; then
-        emit OK C31-tokensave-dropped "codex config at $cfg does not wire tokensave — nothing to remove"
-        return
-    fi
-    local hdr_line
-    hdr_line=$(grep -nE "$hdr_re" "$cfg" | head -n1 | cut -d: -f1)
-    if awk -v start="$hdr_line" '
-        NR == start { in_body = 1; next }
-        in_body && /^[[:space:]]*\[/ { exit }
-        in_body && /^[[:space:]]*(enabled|"enabled"|'"'"'enabled'"'"')[[:space:]]*=[[:space:]]*false[[:space:]]*(#.*)?$/ { found = 1; exit }
-        END { exit(found ? 0 : 1) }
-    ' "$cfg"; then
-        emit OK C31-tokensave-dropped "codex config at $cfg declares [mcp_servers.tokensave] but enabled = false — the table is disabled, nothing to remove"
-        return
-    fi
-    local cfg_q; cfg_q=$(printf '%q' "$cfg")
-    emit WARN C31-tokensave-dropped "codex config at $cfg wires an enabled [mcp_servers.tokensave] — tokensave was tried and dropped (plain Grep and Read beat it on every measured operation); codex will keep trying to spawn a server the harness no longer recommends" \
-        "remove the [mcp_servers.tokensave] table (and its [mcp_servers.tokensave.tools.*] sub-tables) from $cfg_q by hand — the doctor does not edit codex config"
 }
 
 check_c97_codex_mcp_literal_key() {
@@ -1855,35 +1715,6 @@ check_c124_vm_orphan() {
     fi
 }
 
-check_c125_pr_poll() {
-    local dir="${PR_POLL_STATE_DIR:-${HOME:-}/.himmel/state/pr-poll}" hb ts cad now age timer_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}"
-    if [ ! -f "$dir/enabled" ]; then
-        emit INFO C125-pr-poll "the station PR poller is not enabled (shadow or dark)"
-        return 0
-    fi
-    hb="$dir/heartbeat.json"
-    ts="$(jq -r 'if (.ts | type) == "number" then .ts else empty end' "$hb" 2>/dev/null)" || ts=""
-    cad="$(jq -r 'if (.cadence_s | type) == "number" and .cadence_s > 0 then .cadence_s else empty end' "$hb" 2>/dev/null)" || cad=""
-    now="$(date +%s)"
-    if [ -z "$ts" ] || [ -z "$cad" ]; then
-        emit WARN C125-pr-poll "the PR poller is enabled but its heartbeat at $hb is missing or unreadable" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-    else
-        age=$((now - ts))
-        if [ "$age" -ge $((3 * cad)) ]; then
-            emit WARN C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s): chiefs have fallen back to their own PR watches" "systemctl --user status himmel-pr-poll.service himmel-pr-poll.timer"
-        else
-            emit OK C125-pr-poll "the PR poller heartbeat is ${age}s old (limit $((3 * cad))s)"
-        fi
-    fi
-    if ! command -v "$timer_bin" >/dev/null 2>&1; then
-        emit INFO C125-pr-poll-watchdog "no systemctl: the watchdog timer was not checked"
-    elif "$timer_bin" --user is-enabled --quiet himmel-pr-poll-watchdog.timer >/dev/null 2>&1 </dev/null; then
-        emit OK C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is enabled"
-    else
-        emit WARN C125-pr-poll-watchdog "himmel-pr-poll-watchdog.timer is not enabled: nothing reports a dead poller" "systemctl --user enable --now himmel-pr-poll-watchdog.timer"  # t13b-ok: doctor remediation hint string only, does not enable a unit
-    fi
-}
-
 check_c126_worktree_ceiling() {
     local lib="$REPO_ROOT/scripts/lib/worktree-ceiling.sh" ceiling alarm live
     [ -f "$lib" ] || return 0
@@ -1985,7 +1816,7 @@ check_c131_state_ledger() {
 }
 
 check_c100_fleet() {
-    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs
+    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     root="$(doctor_handover_root 2>/dev/null)" || root=""
     if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -2963,7 +2794,7 @@ check_c84_release_queue() {
         emit OK C84-release-queue "the chief doc names a declared release with a verified state, so the tick can wake the release manager"
     fi
     if [ "$unp" -gt 0 ]; then
-        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and no backlog label, so the door has not placed them" \
+        emit WARN C84-release-queue "$unp open ticket(s) filed since the door shipped carry no version and are not in Backlog, so the door has not placed them" \
             "bash scripts/handover/chief-kit/intake-backfill.sh --unplaced --list --since-door --state <state.json>   # state.json is jira release state <R> --json; names each key, then request its placement with jira release request"
     fi
 }
@@ -3396,6 +3227,12 @@ check_c50_qmd_fork_stamp() {
     stamp_file="$dir/.himmel-build-ok"
     pin="$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null || printf '%s' "$pin")"
     if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+        if [ -n "${HIMMEL_DOCTOR_QMD_BIN:-}" ]; then
+            command -v "$HIMMEL_DOCTOR_QMD_BIN" >/dev/null 2>&1
+        else
+            # shellcheck disable=SC1090
+            ( . "$lib" >/dev/null 2>&1; has_qmd )
+        fi || { emit INFO C50-qmd-fork-stamp "qmd is not installed -- fork stamp check skipped (qmd is optional)"; return 0; }
         emit WARN C50-qmd-fork-stamp "no qmd fork checkout at $dir -- nothing to compare against the pin ${pin:0:8}" \
             "bash scripts/lib/qmd-bin.sh install   # builds the pinned fork"
         return 0
@@ -4243,6 +4080,7 @@ check_c59_codex_quota_cache() {
         emit INFO C59-codex-quota-cache "no codex quota cache at $cache — the codex lane reads unmeasurable until the probe has run once" "run: $cmd"
         return
     fi
+    command -v jq >/dev/null 2>&1 || { emit INFO C59-codex-quota-cache "jq not on PATH — codex quota cache age not checked"; return; }
     at="$(jq -r '.capturedAt // empty' "$cache" 2>/dev/null)" || at=""
     captured=""
     if [ -n "$at" ]; then
@@ -4259,115 +4097,6 @@ check_c59_codex_quota_cache() {
         emit WARN C59-codex-quota-cache "codex quota cache is $((age / 3600))h old (TTL $((ttl / 3600))h) — bank-status reports codex=? (unmeasurable)" "run: $cmd"
     else
         emit OK C59-codex-quota-cache "codex quota cache is $((age / 60))min old (TTL $((ttl / 3600))h)"
-    fi
-}
-
-check_c60_hermes_origin() {
-    local co="${DOCTOR_HERMES_CHECKOUT:-}" url
-    if [ -z "$co" ]; then
-        if [ -n "${HERMES_HOME:-}" ]; then co="$HERMES_HOME/hermes-agent"
-        else co="${HOME:-}/.hermes/hermes-agent"
-        fi
-    fi
-    if [ ! -d "$co/.git" ] && [ ! -f "$co/.git" ]; then
-        emit INFO C60-hermes-origin "no hermes checkout at $co — origin not checked"
-        return
-    fi
-    url="$(git -C "$co" config --get remote.origin.url 2>/dev/null)" || url=""
-    case "$url" in
-        git@*|ssh://*) emit WARN C60-hermes-origin "hermes checkout origin is ssh ($url) — hermes update ignores global URL rewrites and requires a usable non-interactive SSH key or agent" "git -C $(printf '%q' "$co") remote set-url origin https://github.com/NousResearch/hermes-agent.git" ;;
-        '') emit INFO C60-hermes-origin "hermes checkout $co has no origin remote — not checked" ;;
-        *) emit OK C60-hermes-origin "hermes checkout origin is not ssh ($url)" ;;
-    esac
-}
-
-_hermes_gateway_tail() {
-    local en ac
-    en="$(systemctl --user is-enabled hermes-gateway.service 2>/dev/null)" || true
-    ac="$(systemctl --user is-active hermes-gateway.service 2>/dev/null)" || true
-    case "$en" in enabled*) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
-    case "$ac" in active|activating) printf ', then systemctl --user restart hermes-gateway.service'; return ;; esac
-    printf '; the gateway is not enabled or running: ask the operator before starting it'
-}
-
-check_c66_hermes_cron_hooks() {
-    local co="${DOCTOR_HERMES_CHECKOUT:-}" f body gw_pid gw_age gw_start mtime gw_tail
-    if [ -z "$co" ]; then
-        if [ -n "${HERMES_HOME:-}" ]; then co="$HERMES_HOME/hermes-agent"
-        else co="${HOME:-}/.hermes/hermes-agent"
-        fi
-    fi
-    f="$co/cron/scheduler.py"
-    if [ ! -f "$f" ]; then
-        emit INFO C66-hermes-cron-hooks "no hermes cron scheduler at $f — cron hook registration not checked"
-        return
-    fi
-    body="$(awk '/^def _run_external_worker_payload\(/ { f = 1; next } f && /^[^ \t#]/ { exit } f && !/^[ \t]*#/ { print }' "$f" 2>/dev/null)"
-    if [ -z "$body" ]; then
-        emit WARN C66-hermes-cron-hooks "cron scheduler $f has no _run_external_worker_payload — upstream renamed or moved the worker entrypoint, so whether scheduled jobs run the profile's hooks is unverified" \
-            "read the new worker entrypoint in $f and update check_c66_hermes_cron_hooks in scripts/himmel-doctor.sh"
-        return
-    fi
-    if grep -qE 'register_from_config|_register_config_hooks' <<< "$body"; then
-        gw_pid="$(systemctl --user show -p MainPID --value hermes-gateway.service 2>/dev/null)" || gw_pid=""
-        if [ -n "${DOCTOR_HERMES_GATEWAY_START:-}" ]; then gw_start="$DOCTOR_HERMES_GATEWAY_START"
-        elif [ -n "$gw_pid" ] && [ "$gw_pid" != 0 ]; then
-            gw_age="$(ps -o etimes= -p "$gw_pid" 2>/dev/null | tr -d ' ')"
-            case "$gw_age" in ''|*[!0-9]*) gw_start="" ;; *) gw_start=$(( $(date +%s) - gw_age )) ;; esac
-        else gw_start=""
-        fi
-        mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)" || mtime=""
-        if [ -n "$gw_start" ] && [ -n "$mtime" ] && [ "$gw_start" -lt "$mtime" ]; then
-            gw_tail="$(_hermes_gateway_tail)"; gw_tail="${gw_tail#, then }"; gw_tail="${gw_tail#; }"
-            emit WARN C66-hermes-cron-hooks "hermes cron worker source is fenced, but the running gateway started before $f last changed — it may still run the old, unfenced code" \
-                "$gw_tail"
-        else
-            emit OK C66-hermes-cron-hooks "hermes external cron worker registers the profile's config hooks"
-        fi
-    else
-        emit FAIL C66-hermes-cron-hooks "hermes external cron worker at $f never registers the profile's config hooks — scheduled jobs run with no pre_tool_call guard" \
-            "hermes update (upstream 946eafdf2fe adds the registration)$(_hermes_gateway_tail)"
-    fi
-}
-
-check_c67_hermes_fail_open() {
-    local hermes_home cfg open="" n
-    if [ -n "${DOCTOR_HERMES_HOME:-}" ]; then hermes_home="$DOCTOR_HERMES_HOME"
-    elif [ -n "${HERMES_HOME:-}" ]; then hermes_home="$HERMES_HOME"
-    else hermes_home="${HOME:-}/.hermes"
-    fi
-    if [ ! -d "$hermes_home" ]; then
-        emit INFO C67-hermes-fail-open "no hermes install found ($hermes_home) — hook fail_closed not checked"
-        return
-    fi
-    for cfg in "$hermes_home/config.yaml" "$hermes_home"/profiles/*/config.yaml; do
-        [ -f "$cfg" ] || continue
-        n="$(awk '
-            function flush() { if (cur && pg && !fc) bad++; cur = pg = fc = 0 }
-            { sub(/\r$/, "") }
-            /^[^ \t#]/ { flush(); hooks = ($0 ~ /^hooks:/); ev = ""; evi = di = ""; next }
-            !hooks { next }
-            /^[ \t]+[A-Za-z_]+:[ \t]*$/ {
-                match($0, /^[ \t]+/)
-                if (evi == "") evi = RLENGTH
-                if (RLENGTH <= evi) { flush(); ev = $1; di = ""; next }
-            }
-            ev != "pre_tool_call:" { next }
-            /^[ \t]+- / {
-                match($0, /^[ \t]+/)
-                if (di == "") di = RLENGTH
-                if (RLENGTH == di) { flush(); cur = 1; match($0, /^[ \t]*- +/); ek = RLENGTH }
-            }
-            cur && /parity_guard\.py/ { pg = 1 }
-            cur && /^[ \t-]*(fail_closed|failClosed):[ \t]*[Tt]rue[ \t]*(#.*)?$/ { match($0, /^[ \t]*(- +)?/); if (RLENGTH == ek) fc = 1 }
-            END { flush(); print bad + 0 }' "$cfg" 2>/dev/null)"
-        [ "${n:-0}" -gt 0 ] && open="$open ${cfg#"$hermes_home"/}"
-    done
-    if [ -n "$open" ]; then
-        emit WARN C67-hermes-fail-open "parity_guard hook registered fail-open in:$open — a crashed or missing guard lets the tool call through" \
-            "re-run bash $REPO_ROOT/scripts/hermes/install-himmel-profile.sh (writes fail_closed: true)$(_hermes_gateway_tail)"
-    else
-        emit OK C67-hermes-fail-open "every hermes parity_guard hook fails closed (or none is wired)"
     fi
 }
 
@@ -4547,12 +4276,25 @@ check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and ask
     esac
 }
 
+_chain_on_old_harness() {
+    local id="$1" harness="$2" bin="$3" f rc=0
+    shift 3
+    chain_floor_check "$harness" "$bin" || rc=$?
+    case "$rc" in 1|2) ;; *) return 0 ;; esac
+    for f in "$@"; do
+        grep -qs -e ' --each ' "$f" || continue
+        emit FAIL "$id" "$(chain_floor_message "$harness")" "update it, restart it, then run /himmel-ops:himmel-update"
+        return 0
+    done
+}
+
 check_c61_codex_cli() {
     local bin="${DOCTOR_CODEX_BIN:-codex}" cur latest older timeout_bin="" t
     if ! command -v "$bin" >/dev/null 2>&1; then
         emit INFO C61-codex-cli "codex CLI not installed — version not checked"
         return
     fi
+    _chain_on_old_harness C61-codex-cli codex "$bin" "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json
     cur="$("$bin" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
     latest="${DOCTOR_CODEX_LATEST:-}"
     if [ -z "$latest" ] && command -v npm >/dev/null 2>&1; then
@@ -4603,6 +4345,7 @@ check_c63_claude_cli() {
         1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
+    _chain_on_old_harness C63-claude-cli claude "$bin" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$CLAUDE_DIR_R"/plugins/cache/himmel/himmel-ops/*/hooks/hooks.json # launch-profile-ok: version check, not a launch; launch-guard-ok: version check, not a launch
 }
 
 check_c64_vm_runner() {
@@ -4751,6 +4494,23 @@ check_c77_bridge_stale() {
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
     [ -n "$started" ] || return 0
+    local fix_owed="" rec="" rec_mono="" mono rc
+    case "$(cat "$HOME/.himmel/state/station-sync.state" 2>/dev/null)" in # swallow-ok: no state means nothing is known to be owed
+        *bridge_restart-*) fix_owed="a restart is owed (station-sync: bridge_restart marker) and the next station sync retries it; " ;;
+    esac
+    { IFS= read -r rec; IFS= read -r rec_mono; } 2>/dev/null < "$HOME/.himmel/state/bridge-restart.sha"
+    mono="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)" || mono=""
+    if [ -n "$rec" ] && [ -n "$rec_mono" ] && [ "$rec_mono" != 0 ] && [ "$mono" = "$rec_mono" ]; then
+        git -C "$REPO_ROOT" diff --quiet "$rec" HEAD -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null; rc=$?
+        case "$rc" in
+            0)  emit OK C77-bridge-stale "$unit runs the checkout's scripts/telegram, scripts/lanes and scripts/lib (started by station-sync on ${rec:0:9})"
+                return 0 ;;
+            1)  subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
+                emit WARN C77-bridge-stale "$unit was started on ${rec:0:9}; scripts/telegram, scripts/lanes or scripts/lib differ in the checkout since (newest: $subject) — the poller runs stale code" \
+                    "${fix_owed}the restart is automatic after station-sync; if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+                return 0 ;;
+        esac
+    fi
     case "$started" in
         @[0-9]*) started_ts="${started#@}" ;;
         *) started_ts="$(date -d "$started" +%s 2>/dev/null)" ;;  # gnu-ok: systemd on Linux prints a local-time stamp; BSD date cannot parse it, so the unreadable branch below covers it
@@ -4771,7 +4531,7 @@ check_c77_bridge_stale() {
         stamp="$(cat "$HOME/.himmel/state/bridge-restart.ts" 2>/dev/null)"
         case "$stamp" in ''|*[!0-9]*) ;; *) last_fmt="$(_c77_fmt "$stamp" || echo never)" ;; esac
         emit WARN C77-bridge-stale "$unit started $started_fmt before the newest commit to scripts/telegram, scripts/lanes or scripts/lib ($commit_fmt: $subject) — the poller runs stale code" \
-            "the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
+            "${fix_owed}the restart is automatic after station-sync (last restart: $last_fmt); if it stays stale: bash scripts/handover/chief-kit/restart-telegram-bridge.sh   # this check never restarts it"
         return 0
     fi
     emit OK C77-bridge-stale "$unit started after the newest commit to scripts/telegram, scripts/lanes and scripts/lib"
@@ -5513,6 +5273,23 @@ check_c107_codex_profiles() {
     done
 }
 
+check_c140_profile_e2e() {
+    local prog="${HIMMEL_DOCTOR_PROFILE_E2E:-$SELF_DIR/t3/profile-e2e.sh}" out rc line n=0
+    [ -f "$prog" ] || return 0
+    [ -d "$HOME/.claude/plugins" ] || { emit INFO C140-profile-e2e "no Claude plugin cache on this station: the profiles' declared skills were not checked"; return 0; }
+    out="$(bash "$prog" --quiet 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        emit OK C140-profile-e2e "every shipped Claude, Antigravity and Codex profile resolves its declared skills: ${out##*$'\n'}"
+        return 0
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            "FAIL "*) n=$((n+1)); emit WARN C140-profile-e2e "${line#FAIL }" "run: bash $prog" ;;
+        esac
+    done <<< "$out"
+    [ "$n" -gt 0 ] || emit WARN C140-profile-e2e "profile-e2e.sh exited rc=$rc: ${out%%$'\n'*}" "run: bash $prog"
+}
+
 check_c105_memory_truth() {
     local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
     if [ ! -f "$script" ]; then
@@ -5562,6 +5339,226 @@ check_c139_memory_structure() {
     fi
 }
 
+c141_human_kb() {
+    awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1fG", k / 1048576; else if (k >= 1024) printf "%.1fM", k / 1024; else printf "%dK", k }'
+}
+
+c141_cwds() {
+    local proc="${HIMMEL_DOCTOR_PROC:-/proc}" l
+    if [ -r "$proc/self/cwd" ]; then
+        for l in "$proc"/[0-9]*/cwd; do readlink "$l" 2>/dev/null; done
+    elif command -v lsof >/dev/null 2>&1; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} lsof -nP -a -d cwd -Fn 2>/dev/null </dev/null | sed -n 's/^n//p'
+    fi
+    return 0
+}
+
+check_c141_unlisted_t3_worktrees() {
+    local base="${HOME:-}/.t3/worktrees" common primary name dir dirp shown list line p q e n out kb left
+    local budget="${HIMMEL_DOCTOR_T3_SCAN_BUDGET:-20}" t0="$SECONDS" listed="" names="" sizes="" count=0 sized=0 total=0 capped=0
+    local top="" live="" nlive=0 tab=$'\t' lead msg
+    case "$budget" in ''|*[!0-9]*) budget=20 ;; esac
+    budget=$((10#$budget))
+    [ -n "${HOME:-}" ] || return 0
+    common="$(cd "$REPO_ROOT" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || common=""
+    if [ -z "$common" ] || ! list="$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null)"; then
+        emit INFO C141-unlisted-t3-worktrees "the T3 worktree folders were not checked: git cannot list this checkout's worktrees" "git -C $REPO_ROOT worktree list --porcelain"
+        return 0
+    fi
+    case "${common##*/}" in .git) primary="${common%/*}" ;; *) primary="$common" ;; esac
+    name="${primary##*/}"; name="${name%.git}"
+    dir="$base/$name"
+    # shellcheck disable=SC2088  # the display form, never expanded
+    shown="~/.t3/worktrees/$name"
+    if [ ! -d "$dir" ]; then
+        emit OK C141-unlisted-t3-worktrees "no T3 worktrees folder for $name ($shown)"
+        return 0
+    fi
+    dirp="$(cd "$dir" 2>/dev/null && pwd -P)" || dirp="$dir"
+    while IFS= read -r line; do
+        case "$line" in
+            "worktree "*)
+                p="${line#worktree }"
+                listed="$listed$p"$'\n'
+                q="$(cd "$p" 2>/dev/null && pwd -P)" && listed="$listed$q"$'\n'
+                ;;
+        esac
+    done <<< "$list"
+    for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -L "$e" ] && continue
+        [ -d "$e" ] || continue
+        n="${e##*/}"
+        grep -Fxq -- "$dir/$n" <<< "$listed" && continue
+        grep -Fxq -- "$dirp/$n" <<< "$listed" && continue
+        case $'\n'"$listed" in *$'\n'"$dir/$n/"* | *$'\n'"$dirp/$n/"*) continue ;; esac
+        count=$((count+1))
+        names="$names$n"$'\n'
+        left=$((budget - (SECONDS - t0)))
+        if [ "$left" -le 0 ]; then capped=1; continue; fi
+        out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 "$left"} du -sk -- "$e" 2>/dev/null </dev/null)" || true
+        kb="${out%%[[:space:]]*}"
+        case "$kb" in ''|*[!0-9]*) capped=1; continue ;; esac
+        sized=$((sized+1)); total=$((total+kb))
+        sizes="$sizes$kb$tab$n"$'\n'
+    done
+    if [ "$count" -eq 0 ]; then
+        emit OK C141-unlisted-t3-worktrees "every folder under $shown is a worktree git lists"
+        return 0
+    fi
+    if [ -n "$sizes" ]; then
+        while IFS="$tab" read -r kb n; do
+            [ -n "$n" ] || continue
+            top="$top${top:+, }$n ($(c141_human_kb "$kb"))"
+        done <<< "$(printf '%s' "$sizes" | LC_ALL=C sort -t "$tab" -k1,1nr | sed -n 1,5p)"
+        lead="largest: $top"
+    else
+        lead="first: $(printf '%s' "$names" | LC_ALL=C sort | sed -n 1,5p | paste -sd, - | sed 's/,/, /g')"
+    fi
+    out="$(c141_cwds | awk -v a="$dir/" -v b="$dirp/" '
+        index($0, a) == 1 { r = substr($0, length(a) + 1) }
+        index($0, b) == 1 { r = substr($0, length(b) + 1) }
+        r != "" { sub(/\/.*/, "", r); print r; r = "" }' | LC_ALL=C sort -u)"
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        grep -Fxq -- "$n" <<< "$names" || continue
+        nlive=$((nlive+1)); live="$live${live:+, }$n"
+    done <<< "$out"
+    msg="$count folders under $shown are not listed by git worktree: $(c141_human_kb "$total") in total; $lead"
+    [ "$capped" -eq 0 ] || msg="$msg; size scan capped at ${budget}s, $sized of $count sized, so the total is a lower bound"
+    [ "$nlive" -eq 0 ] || msg="$msg; live process inside: $live"
+    emit WARN C141-unlisted-t3-worktrees "$msg" "compare each folder with its branch (git branch -a, then git -C <folder> status) before removing it: git cannot say whether one holds unsaved work, so do not delete blindly"
+}
+
+c143_scan() {
+    local out="$1" deadline="$2" pid
+    shift 2
+    : > "$out"
+    find "$@" -type f -exec du -k {} + >"$out" 2>/dev/null </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            pkill -P "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 1
+        fi
+        sleep 0.1
+    done
+    wait "$pid" 2>/dev/null || return 2
+    return 0
+}
+
+c143_real() { (cd -P "$1" >/dev/null 2>&1 && pwd) || printf '%s\n' "$1"; }
+
+check_c143_agent_store_sizes() {
+    local budget="${HIMMEL_DOCTOR_STORE_SCAN_BUDGET:-15}" scratch="" f="" label dir lim kb n state row db home n_homes
+    local codex="${CODEX_HOME:-}" t3="${T3CODE_HOME:-}"
+    local over="" parts="" absent="" partial="" unread="" rc roots
+    case "$budget" in ''|*[!0-9]*) budget=15 ;; esac
+    budget=$((10#$budget))
+    local deadline=$((SECONDS + budget))
+    [ -n "${HOME:-}" ] || return 0
+    [ -n "$codex" ] || codex="$HOME/.codex"
+    [ -n "$t3" ] || t3="$HOME/.t3"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh" && scratch="$(tmpdir)"
+    if [ -z "$scratch" ]; then
+        emit INFO C143-agent-store-sizes "the store sizes were not checked: no scratch folder"
+        return 0
+    fi
+    for row in \
+        "Codex sessions|$codex/sessions|${HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB:-5120}" \
+        "Codex archived sessions|$codex/archived_sessions|${HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB:-5120}" \
+        "Codex thread database|$codex|${HIMMEL_DOCTOR_CODEX_DB_MAX_MB:-1024}" \
+        "Antigravity provider homes|$t3/userdata/providers/antigravity|${HIMMEL_DOCTOR_AGY_MAX_MB:-10240}"; do
+        label="${row%%|*}"; dir="${row#*|}"; lim="${dir##*|}"; dir="${dir%|*}"
+        case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+        lim=$((10#$lim))
+        n=""; state=""
+        if [ "$label" = "Codex thread database" ]; then
+            f=""
+            for db in "$dir"/state_*.sqlite "$dir"/state_*.sqlite-wal "$dir"/state_*.sqlite-shm; do
+                if [ -f "$db" ]; then f="$f$db"$'\n'; fi
+            done
+            if [ -z "$f" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            kb=0
+            while IFS= read -r db; do
+                [ -n "$db" ] || continue
+                n="$(du -kL "$db" 2>/dev/null | awk '{print $1; exit}')"
+                [ -n "$n" ] || state="incomplete"
+                kb=$((kb + ${n:-0}))
+            done <<< "$f"
+            n=""
+        else
+            if [ ! -d "$dir" ]; then absent="$absent${absent:+, }$label"; continue; fi
+            roots=("$(c143_real "$dir")/")
+            n_homes=0
+            if [ "$label" = "Antigravity provider homes" ]; then
+                for home in "$dir"/*/; do
+                    [ -d "$home" ] || continue
+                    n_homes=$((n_homes+1))
+                    if [ -L "${home%/}" ]; then roots+=("$(c143_real "$home")/"); fi
+                done
+            fi
+            rc=0
+            c143_scan "$scratch/out" "$deadline" "${roots[@]}" || rc=$?
+            case "$rc" in 1) state="partial" ;; 2) state="incomplete" ;; esac
+            kb="$(awk '{ k = $1; sub(/^[^\t]*\t/, "") } !seen[$0]++ { s += k; c++ } END { printf "%d %d", s, c }' "$scratch/out")"
+            n="${kb#* } files"; kb="${kb% *}"
+            if [ "$label" = "Antigravity provider homes" ]; then n="$n_homes homes, $n"; fi
+        fi
+        parts="$parts${parts:+; }$label $(c141_human_kb "$kb")${state:+ ($state)}${n:+ ($n)}"
+        case "$state" in
+            partial) partial="$partial${partial:+, }$label" ;;
+            incomplete) unread="$unread${unread:+, }$label" ;;
+        esac
+        if [ "$lim" -gt 0 ] && [ "$kb" -gt $((lim * 1024)) ]; then
+            over="$over${over:+, }$label $(c141_human_kb "$kb") is over its $(c141_human_kb $((lim * 1024))) limit"
+        fi
+    done
+    rm -rf "$scratch"
+    [ -z "$absent" ] || parts="$parts${parts:+; }not present: $absent"
+    [ -z "$partial" ] || parts="$parts; the ${budget}s scan time cap stopped the scan, so the size is partial for: $partial"
+    [ -z "$unread" ] || parts="$parts; some files could not be read for: $unread"
+    if [ -n "$over" ]; then
+        emit WARN C143-agent-store-sizes "$over; $parts" "copy the history out first: copy the session files elsewhere and check the copy, leaving out credential files (auth.json, OAuth tokens), with Codex stopped for its database (docs/setup/session-history.md covers Claude Code only), then trim with your retention job; this check reads sizes only and deletes nothing. Limits (MB): HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB, HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB, HIMMEL_DOCTOR_CODEX_DB_MAX_MB, HIMMEL_DOCTOR_AGY_MAX_MB"
+    elif [ -n "$partial$unread" ]; then
+        emit INFO C143-agent-store-sizes "$parts; a short size is a lower bound, so its limit was not judged"
+    else
+        emit OK C143-agent-store-sizes "$parts"
+    fi
+}
+
+check_c146_cronie_compat() {
+    local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" show load mdwe ptmp pproc why="" dir=/etc/systemd/system/cronie.service.d fix
+    if [ -n "${HIMMEL_DOCTOR_CRONIE_FIXTURE:-}" ]; then
+        show="$(cat "$HIMMEL_DOCTOR_CRONIE_FIXTURE" 2>/dev/null)" || show=""  # swallow-ok: an unreadable fixture reads as INFO below; read-sink-ok: operator-set test fixture, only four unit properties are parsed from it and it is never executed
+    elif [ "$(uname -s 2>/dev/null)" != Linux ] || ! command -v "$systemctl_bin" >/dev/null 2>&1; then
+        emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
+        return 0
+    else
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
+    fi
+    load="$(sed -n 's/^LoadState=//p' <<< "$show")"
+    mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"
+    ptmp="$(sed -n 's/^PrivateTmp=//p' <<< "$show")"
+    pproc="$(sed -n 's/^ProtectProc=//p' <<< "$show")"
+    if [ -n "$load" ] && [ "$load" != loaded ]; then
+        emit OK C146-cronie-compat "cronie.service is not loaded on this host (LoadState=$load)"
+        return 0
+    fi
+    fix="as root, add the drop-in and restart cronie (the doctor never does): sudo mkdir -p $dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+    case "$mdwe:$ptmp:$pproc" in
+        yes:*) emit FAIL C146-cronie-compat "cronie.service runs with MemoryDenyWriteExecute=yes, so every Node cron job crashes with SIGTRAP as V8 starts (PrivateTmp=${ptmp:-unknown}, ProtectProc=${pproc:-unknown})" "$fix" ;;
+        no:no:default) emit OK C146-cronie-compat "cronie.service lets Node cron jobs run (MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default)" ;;
+        no:yes:* | no:no:?*)
+            [ "$ptmp" = yes ] && why="PrivateTmp=yes, so cron jobs get a private temporary folder and share no file there with your sessions"
+            [ -n "$pproc" ] && [ "$pproc" != default ] && why="${why:+$why; and with }ProtectProc=$pproc, so cron jobs cannot see or read other users' processes and himmel's process-ancestry check refuses them"
+            emit WARN C146-cronie-compat "cronie.service runs with $why" "$fix" ;;
+        *) emit INFO C146-cronie-compat "the sandbox settings of cronie.service could not be read, so they were not judged" "systemctl show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc" ;;
+    esac
+}
+
 check_c106_untracked_agent_files() {
     local files n list prefix root_q
     if ! prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null)" || [ -n "$prefix" ]; then
@@ -5604,6 +5601,7 @@ check_c117_telegram_old_keys() {
 check_c118_sudo_chat() {
     local cfg="${HIMMEL_DOCTOR_AFK_CONFIG:-/etc/himmel/afk-sudo.json}" helper="${HIMMEL_DOCTOR_AFK_HELPER:-/usr/local/libexec/himmel/afk-sudo}" chat out n jq_rc
     if [ -e "$cfg" ]; then
+        command -v jq >/dev/null 2>&1 || { emit INFO C118-sudo-chat "jq not on PATH — the sudo config $cfg was not read, so the sudo chat is unverified"; return 0; }
         chat=$(jq -r 'if type != "object" then error("not an object") else .notice_chat_id | if . == null then "0" elif type == "number" and . == floor then floor | tostring else "bad" end end' "$cfg" 2>/dev/null)
         jq_rc=$?
         [ "$jq_rc" -eq 0 ] && [ -n "$chat" ] || {
@@ -5974,10 +5972,36 @@ $HEAVY_JOBS
 EOF_JOBS
 }
 
+# shellcheck source=lib/doctor-statechart-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh"
+check_c147_statechart_renderer() { statechart_check_renderer; }
+check_c148_codex_hook_trust() {
+    local id=C148-codex-hook-trust node_bin out rc=0 kind a b c d e rows=0
+    local fix="open codex in ${STATION_ROOT:-$REPO_ROOT} (the primary checkout), run /hooks, review and approve; then: bash scripts/himmel-doctor.sh --only C148"
+    node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "not checked: node not found" "install node, then re-run himmel-doctor"; return; }
+    out="$(HIMMEL_CODEX_BIN="${DOCTOR_CODEX_BIN:-codex}" "$node_bin" "$REPO_ROOT/scripts/codex/hook-trust-probe.mjs" "$REPO_ROOT" 2>/dev/null)" || rc=$?
+    case "$rc" in 0|3|10) ;; *) out="" ;; esac
+    while IFS=$'\t' read -r kind a b c d e; do
+        case "$kind" in
+            off)
+                if [ "$a" = project ]; then
+                    emit FAIL "$id" "Codex skips project guard entry $c ($b, matcher $d): $e" "$fix"
+                else
+                    emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
+                fi ;;
+            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
+            *) continue ;;
+        esac
+        rows=$((rows+1))
+    done <<< "$out"
+    [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
-run_check C2 check_c2
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5
@@ -5993,8 +6017,6 @@ run_check C16 check_c16
 run_check C17 check_c17
 run_check C19 check_c19
 run_check C20 check_c20
-run_check C21 check_c21
-run_check C22 check_c22
 run_heavy C23 check_c23 C23-unlanded
 run_check C24 check_c24
 run_check C25 check_c25
@@ -6002,7 +6024,6 @@ run_check C26 check_c26
 run_check C27 check_c27
 run_check C29 check_c29
 run_check C30 check_c30
-run_check C31 check_c31
 run_check C32 check_c32
 run_check C33 check_c33_graph_stale
 run_check C34 check_c34
@@ -6031,14 +6052,11 @@ run_check C55 check_c55_project_mode
 run_check C57 check_c57_dotenv_allowlists
 run_check C58 check_c58_mcp_sdk_v1
 run_check C59 check_c59_codex_quota_cache
-run_check C60 check_c60_hermes_origin
 run_check C61 check_c61_codex_cli
 run_check C62 check_c62_oxlint_runner
 run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
-run_check C66 check_c66_hermes_cron_hooks
-run_check C67 check_c67_hermes_fail_open
 run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
 run_check C70 check_c70_graph_semantic
@@ -6087,7 +6105,6 @@ run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
 run_check C123 check_c123_harness_sources
 run_check C124 check_c124_vm_orphan
-run_check C125 check_c125_pr_poll
 run_check C126 check_c126_worktree_ceiling
 run_check C127 check_c127_pin_check
 run_check C128 check_c128_agent_faults
@@ -6102,6 +6119,13 @@ run_check C136 check_c136_luna_enrichment_sla
 run_check C137 check_c137_luna_qmd_freshness
 run_check C138 check_c138_himmel_index_freshness
 run_check C139 check_c139_memory_structure
+run_check C140 check_c140_profile_e2e
+run_heavy C141 check_c141_unlisted_t3_worktrees C141-unlisted-t3-worktrees
+run_heavy C143 check_c143_agent_store_sizes C143-agent-store-sizes
+run_check C144 check_c144_cgroup_thrash_and_semaphore
+run_check C146 check_c146_cronie_compat
+run_check C147 check_c147_statechart_renderer
+run_check C148 check_c148_codex_hook_trust
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

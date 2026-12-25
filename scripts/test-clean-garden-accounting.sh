@@ -145,7 +145,7 @@ run_clean() {
         export GH_ROWS_ORIGIN GH_CALLS GH_PULLS_JSON
         frg_check "$TMP_ROOT" "$REPO" || exit 1
         cd "$REPO" || exit 1
-        bash "$CLEAN_GARDEN" prune "$@" 2>&1
+        bash "$CLEAN_GARDEN" prune --report "$@" 2>&1
     )
 }
 
@@ -746,7 +746,7 @@ run_clean_g() {
         export FORGE=github
         frg_check "$TMP_ROOT" "$G_REPO" || exit 1
         cd "$G_REPO" || exit 1
-        bash "$CLEAN_GARDEN" prune "$@" 2>&1
+        bash "$CLEAN_GARDEN" prune --report "$@" 2>&1
     )
 }
 g_ref_exists() { git -C "$G_REPO" rev-parse --quiet --verify refs/remotes/origin/chore/g-gone >/dev/null 2>&1; }

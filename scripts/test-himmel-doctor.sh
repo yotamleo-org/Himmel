@@ -2,6 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2154  # failures is set by the sourced testlib
 # Usage: bash scripts/test-himmel-doctor.sh
+# suite-sandbox: git-overlay
 KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-himmel-doctor.sh
@@ -9,7 +10,7 @@ set -uo pipefail
 # shellcheck source=lib/worktree-prune-scoped.sh
 . "$REPO_ROOT/scripts/lib/worktree-prune-scoped.sh" || exit 2
 export HIMMEL_DOCTOR_FRESHNESS_SKIP=1
-trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY" "${DOCTOR_HERMES_HOME_EMPTY%/*}"' EXIT
+trap 'rm -rf "$HIMMEL_DOCTOR_NOOP_HANDOVER" "$FAKEROOT" "$HIMMEL_DOCTOR_PROC_BASE" "$HIMMEL_DOCTOR_SYSTEMCTL_BASE" "$DOCTOR_CRON_STUB_DIR" "$C8_EMPTY"' EXIT
 
 echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
@@ -140,12 +141,6 @@ else
     pass "--fix -> stale node path replaced"
 fi
 if grep -q 'guardrail-skip-in-himmel.js' "$t/claude/settings.json"; then pass "--fix -> guardrail wiring still present"; else fail "--fix -> guardrail wiring missing after re-bake"; fi
-rm -rf "$t"
-
-echo "== C2: shadowed claude-obsidian marketplace -> WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude/plugins/cache/claude-obsidian-marketplace"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C2 --no-color 2>&1)"
-if grepq "$out" 'WARN C2-obsidian'; then pass "C2 -> WARN (shadow)"; else fail "C2 -> $(printf '%s' "$out" | grep C2)"; fi
 rm -rf "$t"
 
 c3_run() {
@@ -480,6 +475,14 @@ cat > "$t/claude/settings.json" <<'EOF'
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
 if grepq "$out" 'OK   C6-mcp'; then pass "C6 -> OK (absolute)"; else fail "C6 -> $(printf '%s' "$out" | grep C6)"; fi
+rm -rf "$t"
+
+echo "== C6: a plugin .mcp.json under a path with a space is still scanned -> WARN =="
+t="$(mktemp -d)" || exit 1; mkdir -p "$t/claude" "$t/plug ins/p1"
+printf '{ "hooks": {} }\n' > "$t/claude/settings.json"
+printf '{ "mcpServers": { "spaced": { "command": "uvx" } } }\n' > "$t/plug ins/p1/.mcp.json"
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/plug ins/*/.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --no-color 2>&1)"
+if grepq "$out" 'WARN C6-mcp' && grepq "$out" -F 'spaced(uvx)'; then pass "C6 -> WARN (path with a space)"; else fail "C6 spaced path -> $(printf '%s' "$out" | grep C6)"; fi
 rm -rf "$t"
 
 echo "== C6-hooks: bare deno hook on a host without deno -> WARN =="
@@ -1325,112 +1328,6 @@ else
 fi
 rm -rf "$t"
 
-LANES_JSON="$REPO_ROOT/scripts/lanes/lanes.json"
-EXPECTED_MODEL="$(jq -r '.lanes[] | select(.id=="hermes-oneshot") | .profileDefaultModel // empty' "$LANES_JSON" 2>/dev/null)"
-
-echo "== C21: hermes profile default matches lanes.json (CRLF fixture) -> OK =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\r\n' > "$h/active_profile"
-printf 'model:\r\n  default: %s\r\nother:\r\n  key: val\r\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (profile default matches lanes.json, CRLF fixture)"
-else
-    fail "C21 match -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: quoted + commented model.default (same value) -> OK, not a false WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: "%s"  # pinned\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (quoted + commented value parses to the same model)"
-else
-    fail "C21 quoted -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: SINGLE-quoted model.default (same value) -> OK, not a false WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf "model:\n  default: '%s'\n" "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> OK (single-quoted value parses to the same model)"
-else
-    fail "C21 single-quoted -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: hermes profile default drifted from lanes.json -> WARN (never FAIL) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: some/other-model\n' > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'some/other-model' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> WARN on drift, advisory only (exit 0)"
-else
-    fail "C21 drift -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: no HERMES_HOME/LOCALAPPDATA override -> default root is \$HOME/.hermes =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c21.XXXXXX")" || { echo "FAIL - mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(env -u DOCTOR_HERMES_HOME -u HERMES_HOME -u LOCALAPPDATA \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" -F "no hermes install found ($t/home/.hermes)" && [ "$rc" -eq 0 ]; then
-    pass "C21 -> default root resolves to \$HOME/.hermes when nothing overrides it, not an AppData path"
-else
-    fail "C21 default-root -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: only ONE hermes row declares profileDefaultModel -> WARN, not a silent OK =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"
-lanes_one_missing="$t/lanes-one-missing.json"
-printf '{"lanes":[{"id":"hermes-oneshot","profileDefaultModel":"%s"},{"id":"hermes-critics"}]}\n' "$EXPECTED_MODEL" > "$lanes_one_missing"
-write_settings "$t/claude" "$WRAPPER"
-h="$t/hermes"; mkdir -p "$h/profiles/himmel_agent"
-printf 'himmel_agent\n' > "$h/active_profile"
-printf 'model:\n  default: %s\n' "$EXPECTED_MODEL" > "$h/profiles/himmel_agent/config.yaml"
-out="$(DOCTOR_HERMES_HOME="$h" DOCTOR_LANES_JSON="$lanes_one_missing" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C21-hermes-profile' && grepq "$out" -F 'only one of' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> WARN (one row missing profileDefaultModel is never a silent OK)"
-else
-    fail "C21 one-missing -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
-echo "== C21: no hermes install -> INFO, never a false OK/WARN =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_HERMES_HOME="$t/no-such-hermes-dir" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C21 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'INFO C21-hermes-profile' && ! grepq "$out" 'OK   C21-hermes-profile' && ! grepq "$out" 'WARN C21-hermes-profile' && [ "$rc" -eq 0 ]; then
-    pass "C21 -> INFO (no hermes install, no false verdict)"
-else
-    fail "C21 no-install -> rc=$rc; $(printf '%s' "$out" | grep -A2 C21)"
-fi
-rm -rf "$t"
-
 make_c23_repo() {
     local d="$1"
     mkdir -p "$d"
@@ -1980,6 +1877,53 @@ if grepq "$out" 'INFO C77-bridge-stale' && grepq "$out" -F 'unreadable' && ! gre
     pass "C77 -> INFO unreadable when the start time cannot be parsed"
 else
     fail "C77 unreadable start time -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+c77_old="$(git -C "$t/repo" rev-parse HEAD)"
+printf 'y\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_AUTHOR_DATE='2026-10-28T10:00:00Z' GIT_COMMITTER_DATE='2026-10-28T10:00:00Z' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: newer lib change'
+fake_systemctl "$t/probe" enabled 424242 0 '@1893000000'
+mv "$t/probe/systemctl" "$t/probe/systemctl.base"
+cat > "$t/probe/systemctl" <<STUB
+case "\$*" in *ActiveEnterTimestampMonotonic*) cat "$t/mono"; exit 0 ;; esac
+exec "$t/probe/systemctl.base" "\$@"
+STUB
+chmod +x "$t/probe/systemctl"
+c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1; }
+echo 555 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+    pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
+else
+    fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+if ! grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line claims no owed restart without the marker"
+else
+    fail "C77 owed without marker -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+printf 'BEHIND:bridge_restart-waiting\n' > "$t/home/.himmel/state/station-sync.state"
+out="$(c77_run)"
+if grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line says a restart is owed"
+else
+    fail "C77 fix line (owed) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+rm -f "$t/home/.himmel/state/station-sync.state"
+printf '%s\n555\n' "$(git -C "$t/repo" rev-parse HEAD)" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> OK (the remembered commit has it)"
+else
+    fail "C77 remembered commit has it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 999 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> time rule when the running start is not the recorded one (restarted by hand)"
+else
+    fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
@@ -2688,6 +2632,190 @@ out="$(c139_run "$t/vault")"
 if grepq "$out" -F 'WARN C139-memory-structure: setup error' && grepq "$out" -F 'memory dir not found' && ! grepq "$out" 'OK   C139'; then pass "C139 no memory store -> setup-error WARN, not OK"; else fail "C139 no store -> $out"; fi
 rm -rf "$t"
 
+echo "== C141: the doctor warns about T3 worktree folders git does not list =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C141: tmpdir failed"; exit 1; }
+mkdir -p "$t/proj" "$t/home" "$t/claude" "$t/plain"
+ln -s "$REPO_ROOT/scripts" "$t/proj/scripts"
+ln -s "$REPO_ROOT/scripts" "$t/plain/scripts"
+git -C "$t/proj" init -q
+git -C "$t/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+c141_dir="$t/home/.t3/worktrees/proj"
+c141_proc=""; [ -r /proc/self/cwd ] && c141_proc=/proc
+c141_run() { env HIMMEL_DOCTOR_PROC="${c141_proc:-$t/no-proc}" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "${1-$t/proj}" --only C141 --no-color 2>&1; }
+c141_snap() { { find "$t/home" "$t/proj/.git" -print | LC_ALL=C sort; ls -lRA "$t/home" "$t/proj/.git"; git -C "$t/proj" worktree list --porcelain; } 2>&1; }
+c141_out="$(c141_run)"
+if grepq "$c141_out" 'OK   C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141'; then pass "C141 no T3 worktrees folder at all -> OK"; else fail "C141 no folder -> $c141_out"; fi
+mkdir -p "$c141_dir"
+git -C "$t/proj" worktree add -q --detach "$c141_dir/listed-one" HEAD
+git -C "$t/proj" worktree add -q --detach "$c141_dir/listed two" HEAD
+ln -s "$REPO_ROOT/scripts" "$c141_dir/listed-one/scripts"
+c141_out="$(c141_run)"
+if grepq "$c141_out" 'OK   C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141'; then pass "C141 only listed worktrees (one with a space in its name) -> OK"; else fail "C141 only listed -> $c141_out"; fi
+mkdir -p "$c141_dir/dangling" "$c141_dir/no-git" "$c141_dir/.hidden-leftover"
+printf 'gitdir: %s/proj/.git/worktrees/gone\n' "$t" > "$c141_dir/dangling/.git"
+head -c 2097152 /dev/zero > "$c141_dir/dangling/blob"
+head -c 2097152 /dev/zero > "$c141_dir/no-git/blob"
+printf 'x\n' > "$c141_dir/.hidden-leftover/f"
+mkdir -p "$t/outside"; head -c 1048576 /dev/zero > "$t/outside/big"
+ln -s "$t/outside" "$c141_dir/symlinked-folder"
+printf 'x\n' > "$c141_dir/a-plain-file"
+before="$(c141_snap)"
+c141_out="$(c141_run)"
+after="$(c141_snap)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$c141_out" -F 'dangling' && grepq "$c141_out" -F 'no-git' && grepq "$c141_out" -F '.hidden-leftover'; then pass "C141 a dangling .git, a folder without .git and a dotfolder -> WARN with count 3 naming each"; else fail "C141 warn -> $c141_out"; fi
+if grepq "$c141_out" -F '4.0M' && ! grepq "$c141_out" -F 'listed-one' && ! grepq "$c141_out" -F 'listed two' && ! grepq "$c141_out" -F 'symlinked-folder' && ! grepq "$c141_out" -F 'a-plain-file'; then pass "C141 reports the total size; a listed worktree, a symlink and a plain file are not counted"; else fail "C141 size or exclusions -> $c141_out"; fi
+if grepq "$c141_out" -F 'compare each folder with its branch' && ! grepq "$c141_out" -E 'rm -r|prune'; then pass "C141 the remedy says to compare with the branch and offers no delete command"; else fail "C141 remedy -> $c141_out"; fi
+if [ "$before" = "$after" ] && [ -f "$c141_dir/dangling/.git" ] && [ -f "$c141_dir/no-git/blob" ]; then pass "C141 changes nothing on disk (listing and git worktree list identical before and after)"; else fail "C141 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
+git -C "$t/proj" worktree add -q --detach "$c141_dir/holder/inner" HEAD
+c141_out="$(c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'holder'; then pass "C141 a folder holding a listed worktree deeper down is not reported"; else fail "C141 nested -> $c141_out"; fi
+git -C "$t/proj" worktree remove --force "$c141_dir/holder/inner"; rmdir "$c141_dir/holder"
+c141_out="$(c141_run "$c141_dir/listed-one")"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders'; then pass "C141 run from inside a listed worktree finds the same folder"; else fail "C141 from a worktree -> $c141_out"; fi
+c141_out="$(c141_run "$t/plain")"
+if grepq "$c141_out" 'INFO C141-unlisted-t3-worktrees' && ! grepq "$c141_out" 'WARN C141\|OK   C141'; then pass "C141 a root git cannot list -> INFO, never a guess about every folder"; else fail "C141 no git -> $c141_out"; fi
+c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=0 c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && grepq "$c141_out" -F 'capped'; then pass "C141 a spent size budget still counts the folders and says the scan was capped"; else fail "C141 capped -> $c141_out"; fi
+c141_out="$(HIMMEL_DOCTOR_T3_SCAN_BUDGET=09 c141_run)"
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 3 folders' && ! grepq "$c141_out" -F 'capped'; then pass "C141 a size budget with a leading zero is read as decimal"; else fail "C141 budget 09 -> $c141_out"; fi
+(cd "$c141_dir/dangling" && exec sleep 60) >/dev/null 2>&1 &
+c141_pid=$!
+sleep 1
+c141_out="$(c141_run)"
+kill "$c141_pid" 2>/dev/null; wait "$c141_pid" 2>/dev/null
+if grepq "$c141_out" -E 'live process.*dangling' && ! grepq "$c141_out" -E 'live process.*no-git'; then pass "C141 a folder with a running process inside is named separately"; else fail "C141 live process -> $c141_out"; fi
+c141_out="$(c141_run)"
+if ! grepq "$c141_out" -F 'live process'; then pass "C141 without a running process no live-process note"; else fail "C141 stale live note -> $c141_out"; fi
+git -C "$t/proj" worktree remove --force "$c141_dir/listed-one"; git -C "$t/proj" worktree remove --force "$c141_dir/listed two"
+rm -rf "$c141_dir" "$t/outside"; mkdir -p "$c141_dir"
+c141_i=0; while [ "$c141_i" -lt 200 ]; do mkdir -p "$c141_dir/leftover-$c141_i"; printf 'x\n' > "$c141_dir/leftover-$c141_i/f"; c141_i=$((c141_i+1)); done
+c141_t0=$SECONDS
+c141_out="$(c141_run)"
+c141_dt=$((SECONDS - c141_t0))
+if grepq "$c141_out" -F 'WARN C141-unlisted-t3-worktrees: 200 folders' && [ "$c141_dt" -lt 20 ]; then pass "C141 200 unlisted folders -> WARN with count 200 in ${c141_dt}s"; else fail "C141 200 folders (${c141_dt}s) -> $(printf '%s' "$c141_out" | head -3)"; fi
+rm -rf "$t"
+
+echo "== C143: the doctor reports how large the Codex and Antigravity stores are =="
+mkdir -p "$HOME/himmel_tmp/c143-store-sizes"
+t="$(mktemp -d "$HOME/himmel_tmp/c143-store-sizes/c143.XXXXXX")" || { fail "C143: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude"
+c143_codex="$t/home/.codex"; c143_agy="$t/home/.t3/userdata/providers/antigravity"
+c143_run() { env CODEX_HOME= T3CODE_HOME= CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --root "$REPO_ROOT" --only C143 --no-color 2>&1; }
+c143_snap() { { find "$t/home" -print | LC_ALL=C sort; ls -lRA "$t/home"; } 2>&1; }
+c143_out="$(c143_run)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex sessions, Codex archived sessions, Codex thread database, Antigravity provider homes' && ! grepq "$c143_out" 'WARN C143\|FAIL C143'; then pass "C143 no store at all -> OK, each one 'not present'"; else fail "C143 none -> $c143_out"; fi
+mkdir -p "$c143_codex/sessions/2026" "$c143_codex/archived_sessions" "$c143_agy/home-a" "$c143_agy/home-b"
+head -c 3145728 /dev/zero > "$c143_codex/sessions/2026/one"
+head -c 1048576 /dev/zero > "$c143_codex/archived_sessions/old"
+head -c 2097152 /dev/zero > "$c143_codex/state_5.sqlite"
+head -c 1048576 /dev/zero > "$c143_agy/home-a/f"
+head -c 1048576 /dev/zero > "$c143_agy/home-b/f"
+before="$(c143_snap)"
+c143_out="$(c143_run)"
+after="$(c143_snap)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex archived sessions 1.0M' && grepq "$c143_out" -F 'Codex thread database 2.0M' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (2 homes, 2 files)' && ! grepq "$c143_out" 'not present'; then pass "C143 stores under their limits -> OK with each size"; else fail "C143 ok -> $c143_out"; fi
+c143_js="$(env CODEX_HOME= T3CODE_HOME= CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C143 --json --no-color 2>/dev/null)"
+if [ "$(jq -r 'select(.id == "C143-agent-store-sizes") | .scope' <<< "$c143_js")" = shared ]; then pass "C143 --json -> the machine-wide row is scope shared"; else fail "C143 scope -> $c143_js"; fi
+if [ "$before" = "$after" ]; then pass "C143 changes nothing on disk (listing identical before and after)"; else fail "C143 changed the disk: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_ARCHIVED_MAX_MB=0 HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=2)"
+if grepq "$c143_out" 'WARN C143-agent-store-sizes: Codex sessions 3.0M is over its 2.0M limit' && ! grepq "$c143_out" -F 'Codex archived sessions 1.0M is over' && grepq "$c143_out" -F 'HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB' && grepq "$c143_out" -F 'copy the history out first' && grepq "$c143_out" -F 'retention job' && grepq "$c143_out" -F 'covers Claude Code only' && grepq "$c143_out" -F 'leaving out credential files'; then pass "C143 one store over its limit -> WARN naming that store, with the setting and the remedy"; else fail "C143 warn -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_AGY_MAX_MB=1 HIMMEL_DOCTOR_CODEX_DB_MAX_MB=1)"
+if grepq "$c143_out" -F 'Codex thread database 2.0M is over its 1.0M limit' && grepq "$c143_out" -F 'Antigravity provider homes 2.0M is over its 1.0M limit'; then pass "C143 the database and the Antigravity homes each have their own limit"; else fail "C143 db and agy -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_CODEX_SESSIONS_MAX_MB=08)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && ! grepq "$c143_out" -F 'value too great'; then pass "C143 a limit with a leading zero is read as decimal"; else fail "C143 leading zero -> $c143_out"; fi
+rm -r "$c143_codex/archived_sessions" "$c143_codex/state_5.sqlite"
+c143_out="$(c143_run)"
+if grepq "$c143_out" 'OK   C143-agent-store-sizes' && grepq "$c143_out" -F 'not present: Codex archived sessions, Codex thread database' && grepq "$c143_out" -F 'Codex sessions 3.0M'; then pass "C143 a missing store is 'not present', not an error"; else fail "C143 missing -> $c143_out"; fi
+mv "$c143_codex/sessions" "$t/moved-sessions" && ln -s "$t/moved-sessions" "$c143_codex/sessions"
+head -c 2097152 /dev/zero > "$t/moved-db" && ln -s "$t/moved-db" "$c143_codex/state_5.sqlite"
+c143_out="$(c143_run)"
+if grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)' && grepq "$c143_out" -F 'Codex thread database 2.0M'; then pass "C143 a symlinked store and database are sized at their targets"; else fail "C143 symlink -> $c143_out"; fi
+mv "$c143_agy/home-b" "$t/moved-home" && ln -s "$t/moved-home" "$c143_agy/home-b"
+c143_out="$(c143_run)"
+if [ -L "$c143_agy/home-b" ] && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (2 homes, 2 files)'; then pass "C143 a symlinked provider home is sized at its target"; else fail "C143 symlinked home -> $c143_out"; fi
+ln -s "$c143_agy/home-a" "$c143_agy/home-c"; ln -s "$t/moved-home" "$c143_agy/home-d"
+c143_out="$(c143_run)"
+if [ -L "$c143_agy/home-c" ] && [ -L "$c143_agy/home-d" ] && grepq "$c143_out" -F 'Antigravity provider homes 2.0M (4 homes, 2 files)'; then pass "C143 two homes that reach the same files count them once"; else fail "C143 aliased homes -> $c143_out"; fi
+rm "$c143_agy/home-c" "$c143_agy/home-d"
+c143_out="$(cd "$t/home" && c143_run CODEX_HOME=.codex CDPATH=.:/usr)"
+if grepq "$c143_out" -F 'Codex sessions 3.0M (1 files)'; then pass "C143 a relative CODEX_HOME is sized with CDPATH exported"; else fail "C143 relative CODEX_HOME -> $c143_out"; fi
+mkdir -p "$c143_agy/home-b/locked" && : > "$c143_agy/home-b/locked/f" && chmod 000 "$c143_agy/home-b/locked"
+c143_out="$(c143_run)"
+if [ -r "$c143_agy/home-b/locked" ]; then pass "C143 unreadable folder: not testable as this user"; elif grepq "$c143_out" 'INFO C143-agent-store-sizes' && grepq "$c143_out" -F 'some files could not be read for: Antigravity provider homes'; then pass "C143 an unreadable folder -> INFO, not OK"; else fail "C143 unreadable -> $c143_out"; fi
+chmod 700 "$c143_agy/home-b/locked" && rm -r "$c143_agy/home-b/locked"
+c143_big="$c143_agy/home-a/many"; mkdir -p "$c143_big"
+(cd "$c143_big" && seq 1 100000 | xargs touch)
+c143_t0=$SECONDS
+c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=0)"
+c143_dt=$((SECONDS - c143_t0))
+if grepq "$c143_out" 'INFO C143-agent-store-sizes' && grepq "$c143_out" -F 'Antigravity provider homes' && grepq "$c143_out" -F '(partial)' && grepq "$c143_out" -F 'scan time cap' && [ "$c143_dt" -lt 15 ]; then pass "C143 100,000 empty files stop at the time cap and report the size as partial (${c143_dt}s)"; else fail "C143 cap (${c143_dt}s) -> $c143_out"; fi
+c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=300)"
+if grepq "$c143_out" -F '100002 files' && ! grepq "$c143_out" -F 'partial'; then pass "C143 a scan within its cap counts all 100,002 files and is not partial"; else fail "C143 full -> $c143_out"; fi
+rm -r "$t"
+
+echo "== C146: the doctor flags a cronie.service sandbox that kills Node cron jobs =="
+t="$(mktemp -d -t himmel-doctor-c146.XXXXXX)" || { fail "C146: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude" "$t/mac"
+printf '#!/bin/sh\necho Darwin\n' > "$t/mac/uname"
+cat > "$t/systemctl" <<'EOF'
+#!/bin/sh
+d="$(dirname "$0")"
+printf '%s\n' "$*" >> "$d/calls"
+[ -f "$d/show" ] && cat "$d/show"
+EOF
+chmod +x "$t/mac/uname" "$t/systemctl"
+c146_show() { printf 'LoadState=%s\nMemoryDenyWriteExecute=%s\nPrivateTmp=%s\nProtectProc=%s\n' "$1" "$2" "$3" "${4:-default}" > "$t/show"; }
+c146_run() { env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --root "$REPO_ROOT" --only C146 --no-color 2>&1; }
+c146_dir=/etc/systemd/system/cronie.service.d
+c146_fix="sudo mkdir -p $c146_dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $c146_dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+for c146_ptmp in yes no; do
+    c146_show loaded yes "$c146_ptmp"
+    c146_out="$(c146_run)"; c146_rc=$?
+    if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat: cronie.service runs with MemoryDenyWriteExecute=yes' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 MemoryDenyWriteExecute=yes, PrivateTmp=$c146_ptmp -> FAIL, exit 1, with the whole drop-in command"; else fail "C146 mdwe=yes ptmp=$c146_ptmp (rc=$c146_rc) -> $c146_out"; fi
+done
+c146_show loaded no yes
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with PrivateTmp=yes' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only PrivateTmp=yes -> WARN, exit 0, with the same drop-in command"; else fail "C146 warn (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded no no invisible
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with ProtectProc=invisible' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only ProtectProc=invisible -> WARN, exit 0, with the same drop-in command"; else fail "C146 protectproc (rc=$c146_rc) -> $c146_out"; fi
+for c146_pproc in noaccess ptraceable; do
+    c146_show loaded no no "$c146_pproc"
+    c146_out="$(c146_run)"; c146_rc=$?
+    if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F "WARN C146-cronie-compat: cronie.service runs with ProtectProc=$c146_pproc" && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=$c146_pproc -> WARN, not OK"; else fail "C146 $c146_pproc (rc=$c146_rc) -> $c146_out"; fi
+done
+c146_show loaded yes yes default
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=default alone does not lift MemoryDenyWriteExecute=yes -> FAIL"; else fail "C146 protectproc-only drop-in (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded no no
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat: .*MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default'; then pass "C146 all three settings compatible -> OK"; else fail "C146 ok (rc=$c146_rc) -> $c146_out"; fi
+c146_show not-found yes yes
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'OK   C146-cronie-compat: cronie.service is not loaded'; then pass "C146 cronie.service not loaded -> OK"; else fail "C146 not-found (rc=$c146_rc) -> $c146_out"; fi
+printf 'LoadState=loaded\nPrivateTmp=no\n' > "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 a setting systemctl does not report -> INFO, not OK"; else fail "C146 no property (rc=$c146_rc) -> $c146_out"; fi
+printf 'LoadState=loaded\nMemoryDenyWriteExecute=no\nPrivateTmp=no\n' > "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 ProtectProc not reported -> INFO, not OK"; else fail "C146 no ProtectProc (rc=$c146_rc) -> $c146_out"; fi
+rm "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 systemctl that cannot answer -> INFO, not OK"; else fail "C146 unreadable (rc=$c146_rc) -> $c146_out"; fi
+if [ -s "$t/calls" ] && ! grep -qv '^show cronie.service ' "$t/calls"; then pass "C146 only ever runs systemctl show"; else fail "C146 systemctl calls -> $(cat "$t/calls" 2>&1)"; fi
+c146_show loaded yes yes
+c146_out="$(c146_run HIMMEL_DOCTOR_SYSTEMCTL="$t/no-such-systemctl")"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat'; then pass "C146 a Linux host without systemctl -> OK"; else fail "C146 no systemctl (rc=$c146_rc) -> $c146_out"; fi
+: > "$t/calls"
+c146_out="$(c146_run PATH="$t/mac:$PATH")"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 macOS -> OK without running systemctl"; else fail "C146 macOS (rc=$c146_rc) -> $c146_out"; fi
+: > "$t/calls"
+c146_out="$(c146_run PATH="$t/mac:$PATH" HIMMEL_DOCTOR_CRONIE_FIXTURE="$t/show")"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 HIMMEL_DOCTOR_CRONIE_FIXTURE -> judged from the file on any OS, without running systemctl"; else fail "C146 fixture (rc=$c146_rc) -> $c146_out"; fi
+c146_js="$(env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C146 --json --no-color 2>/dev/null)"
+if [ "$(jq -r 'select(.id == "C146-cronie-compat") | "\(.sev) \(.scope)"' <<< "$c146_js")" = "FAIL shared" ]; then pass "C146 --json -> the machine-wide row is scope shared"; else fail "C146 scope -> $c146_js"; fi
+rm -r "$t"
+
 echo "== C106: the doctor lists untracked files in the Codex and Antigravity discovery folders =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
 mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"
@@ -2790,33 +2918,6 @@ elif [ "$c3" -eq "$c40" ]; then
 else
     fail "11819 site 1: cat starts grow with the process table: 3 processes $c3, 40 processes $c40"
 fi
-rm -rf "$t"
-
-echo "== C125: the PR poller heartbeat and its watchdog timer =="
-t="$(mktemp -d -t himmel-doctor-c125.XXXXXX)" || exit 1; mkdir -p "$t/pp"
-# shellcheck disable=SC2016  # $1..$4 expand in the stub, not here
-printf '#!/bin/sh\n[ "$1" = --user ] && [ "$2" = is-enabled ] && [ "$3" = --quiet ] && [ "$4" = himmel-pr-poll-watchdog.timer ] && [ -f "%s/timer-on" ]\n' "$t" > "$t/systemctl"; chmod +x "$t/systemctl"
-c125_run() { PR_POLL_STATE_DIR="$t/pp" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C125 2>&1; }
-c125_hb() { printf '{"ts":%s,"cadence_s":%s}\n' "$1" "$2" > "$t/pp/heartbeat.json"; }
-out="$(c125_run)"
-if grepq "$out" -F 'INFO C125-pr-poll' && ! grepq "$out" -F 'WARN C125'; then pass "C125 not enabled -> INFO, no WARN"; else fail "C125 not enabled -> $(printf '%s' "$out" | head -4)"; fi
-: > "$t/pp/enabled"; : > "$t/timer-on"
-c125_hb "$(( $(date +%s) - 30 ))" 60
-out="$(c125_run)"
-if grepq "$out" -F 'OK   C125-pr-poll' && grepq "$out" -F 'OK   C125-pr-poll-watchdog'; then pass "C125 fresh heartbeat and enabled watchdog -> OK"; else fail "C125 healthy -> $(printf '%s' "$out" | head -5)"; fi
-c125_hb "$(( $(date +%s) - 200 ))" 60
-out="$(c125_run)"
-if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -E 'heartbeat is 20[0-9]s old'; then pass "C125 heartbeat older than 3 x cadence_s -> WARN"; else fail "C125 stale -> $(printf '%s' "$out" | head -5)"; fi
-c125_hb "$(( $(date +%s) - 200 ))" 120
-out="$(c125_run)"
-if grepq "$out" -F 'OK   C125-pr-poll:' && ! grepq "$out" -F 'WARN C125-pr-poll:'; then pass "C125 the 120 s cadence widens the limit to 360 s"; else fail "C125 cadence 120 -> $(printf '%s' "$out" | head -5)"; fi
-rm -f "$t/pp/heartbeat.json"
-out="$(c125_run)"
-if grepq "$out" -F 'WARN C125-pr-poll' && grepq "$out" -F 'missing or unreadable'; then pass "C125 missing heartbeat -> WARN"; else fail "C125 no heartbeat -> $(printf '%s' "$out" | head -5)"; fi
-c125_hb "$(( $(date +%s) - 10 ))" 60
-rm -f "$t/timer-on"
-out="$(c125_run)"
-if grepq "$out" -F 'WARN C125-pr-poll-watchdog' && grepq "$out" -F 'enable --now himmel-pr-poll-watchdog.timer'; then pass "C125 missing watchdog timer -> WARN with the enable command"; else fail "C125 no watchdog timer -> $(printf '%s' "$out" | head -5)"; fi
 rm -rf "$t"
 
 echo "== C126: the worktree ceiling and the live count =="
@@ -3192,5 +3293,22 @@ if [ -n "${_TIMEOUT_BIN:-}" ]; then
 else
     echo "  SKIP: heavy timeout — no timeout binary"
 fi
+
+echo "== C140: the doctor reports a profile whose declared skill is gone =="
+t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "C140: tmpdir failed"; exit 1; }
+mkdir -p "$t/home" "$t/home2/.claude/plugins"
+printf '#!/usr/bin/env bash\necho "profile-e2e: 3 passed, 0 failed"\n' > "$t/ok.sh"
+printf '#!/usr/bin/env bash\necho "FAIL antigravity_creative: rc=2 skillAllow names with no skill on disk: cook"\necho "profile-e2e: 2 passed, 1 failed"\nexit 1\n' > "$t/bad.sh"
+printf '#!/usr/bin/env bash\necho "boom" >&2\nexit 2\n' > "$t/crash.sh"
+c140_run() { HIMMEL_DOCTOR_PROFILE_E2E="$1" HOME="${2:-$t/home2}" bash "$DOC" --root "$REPO_ROOT" --only C140 --no-color 2>&1; }
+out="$(c140_run "$t/bad.sh" "$t/home")"
+if grepq "$out" 'INFO C140-profile-e2e: no Claude plugin cache' && ! grepq "$out" 'WARN C140'; then pass "C140 no plugin cache -> INFO, not a WARN per profile"; else fail "C140 no cache -> $out"; fi
+out="$(c140_run "$t/ok.sh")"
+if grepq "$out" 'OK   C140-profile-e2e' && ! grepq "$out" 'WARN C140'; then pass "C140 clean profiles -> OK"; else fail "C140 clean -> $out"; fi
+out="$(c140_run "$t/bad.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
+out="$(c140_run "$t/crash.sh")"
+if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

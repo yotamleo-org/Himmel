@@ -971,4 +971,51 @@ printf 'oops\n' > "$fx/bad.ledger"
 on cv --coverage $F $T --roster "$fx/cv.roster" --ledger "$fx/bad.ledger" > /dev/null 2> "$work/r.err"
 same TC15-bad-ledger "$(cat "$work/r.err")" 'coverage: bad ledger line 1'
 
+sqlite3 "$work/one.db" <<'SQL' || exit 1
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT);
+INSERT INTO orchestration_v2_projection_threads VALUES
+  ('sa','elsewhere','sub-chief a','pa-new','2026-12-01',NULL,NULL,'{}'),
+  ('nf','elsewhere','sub-chief b','pn','2026-12-01',NULL,NULL,'{}'),
+  ('un','elsewhere','sub-chief c','pu','2026-12-01',NULL,NULL,'{}');
+INSERT INTO orchestration_v2_projection_provider_threads VALUES
+  ('pa-old','claudeAgent','claudeAgent',NULL,'{}'),('pa-new','claudeAgent','claudeAgent',NULL,'{}'),
+  ('pn','grok','grok',NULL,'{}'),('pu','codex','codex',NULL,'{}');
+INSERT INTO orchestration_v2_projection_provider_turns VALUES
+  ('o1','pa-old',1,'{"tokenUsage":{"usedTokens":91000}}'),
+  ('a1','pa-new',1,'{"tokenUsage":{"usedTokens":41000}}'),
+  ('a2','pa-new',2,'{"tokenUsage":{"usedTokens":52000}}'),
+  ('a3','pa-new',3,'{"tokenUsage":{"usedTokens":63000}}'),
+  ('n1','pn',1,'{"turnTokenUsage":{"usageStatus":"unavailable"}}'),
+  ('u1','pu',1,'{"tokenUsage":{"usedTokens":30000},"turnTokenUsage":{"usageStatus":"unavailable"}}'),
+  ('u2','pu',2,'{"tokenUsage":{"usedTokens":35000},"turnTokenUsage":{"usageStatus":"unavailable"}}');
+SQL
+on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
+check TC16-one-row jq -e 'type == "object" and .thread_id == "sa" and .used_tokens == 63000 and .first_used_tokens == 41000
+    and .turns == 3 and .context_known == 1' "$work/one.json"
+check TC16-no-title bash -c '! grep -qF "sub-chief" "$1"' _ "$work/one.json"
+on one --thread=sa --json > "$work/equals.json" 2> "$work/one.err"
+check TC16-thread-equals cmp "$work/one.json" "$work/equals.json"
+on one --thread nf --json > "$work/one.json" 2> "$work/one.err"
+check TC16-no-figure jq -e '.context_known == 0 and .used_tokens == null and .first_used_tokens == null and .turns == 1' "$work/one.json"
+on one --thread un --json > "$work/one.json" 2> "$work/one.err"
+check TC16-unavailable-with-figure jq -e '.context_known == 1 and .used_tokens == 35000 and .first_used_tokens == 30000' "$work/one.json"
+on one --thread nosuch --json > "$work/one.json" 2> "$work/one.err"
+same TC16-unknown-thread "$?:$(wc -c < "$work/one.json")" "5:0"
+on one --thread sa > /dev/null 2>&1
+same TC16-needs-json "$?" 2
+on one --thread sa --json --counts > /dev/null 2>&1
+same TC16-not-with-counts "$?" 2
+: > "$work/empty.db"
+on empty --thread sa --json > "$work/one.json" 2> "$work/one.err"
+same TC16-query-failed "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-query-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
+
+T3_CTX_SQLITE3="echo" on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
+same TC16-malformed-json "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-malformed-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
+
 exit "$fails"
