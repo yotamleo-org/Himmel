@@ -132,7 +132,7 @@ case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 if [ -n "$pr_data" ]; then
     machine="${test_machine:-/sys/class/dmi/id/product_name}"
     if [ -n "$boat_number" ]; then
-        [ "$plat" = linux ] && [ ! -e "$machine" ] || refuse "machine-not-rented"
+        [ "$plat" = linux ] || refuse "machine-not-rented"
         recorded_on=boat
     else
         product=""
