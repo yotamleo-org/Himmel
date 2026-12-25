@@ -164,6 +164,20 @@ test("first_use_failure_keeps_finished_build: a build another start finished mea
   expect(existsSync(join(r.dist, ".agui-sources"))).toBe(true);
 });
 
+test("first_use_failure_keeps_existing_file_at_dist: a failed build never deletes a pre-existing file or symlink at dist", () => {
+  const r = firstUse({ body: "exit 1", before: (d) => { writeFileSync(d, "KEEP ME"); } });
+  expect(r.threw).toBeNull();
+  expect(existsSync(r.dist)).toBe(true);
+  expect(readFileSync(r.dist, "utf8")).toBe("KEEP ME");
+  const d2 = tmp();
+  const target = join(d2, "outside");
+  writeFileSync(target, "TARGET");
+  const r2 = firstUse({ body: "exit 1", before: (d) => { symlinkSync(target, d); } });
+  expect(r2.threw).toBeNull();
+  expect(existsSync(r2.dist)).toBe(true);
+  expect(readFileSync(target, "utf8")).toBe("TARGET");
+});
+
 test("first_use_marker_present_skips_build: dist/.agui-sources and dist/index.html mean built, so bun never runs", () => {
   const r = firstUse({ body: "exit 1", before: (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, ".agui-sources"), "[]"); writeFileSync(join(d, "index.html"), PAGE); } });
   expect(r.threw).toBeNull();
