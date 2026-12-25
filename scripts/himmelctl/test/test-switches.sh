@@ -15,7 +15,7 @@ has() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 W="$(mktemp -d "${_HPROV_BASE%/}/switches.XXXXXX")" || exit 1
 trap 'rm -rf "$W" "$HIMMEL_PROVENANCE_DIR"' EXIT
 export HOME="$W/home" CT="$W/tab"
-unset GRAPHMAP_BAT_DIR HIMMEL_CRONTAB_LOCK
+unset GRAPHMAP_BAT_DIR HIMMEL_CRONTAB_LOCK CT_BROKEN
 mkdir -p "$HOME/.himmel/state" "$W/bin"
 
 cat > "$W/bin/crontab" <<'STUB'
@@ -32,6 +32,7 @@ fi
 STUB
 chmod +x "$W/bin/crontab"
 export PATH="$W/bin:$PATH"
+[ "$(command -v crontab)" = "$W/bin/crontab" ] || { echo "FAIL - the made-up crontab is not the one found"; exit 1; }
 
 reset_tab() {
     cat > "$CT" <<'TAB'
@@ -79,7 +80,9 @@ check "on exits 0" [ "$RC" -eq 0 ]
 check "off then on gives identical bytes" same
 
 sw off cron:HIMMEL-StateFeed --reason x
+check "the non-UTF-8 job goes off" [ "$RC" -eq 0 ]
 sw on cron:HIMMEL-StateFeed
+check "and on again" [ "$RC" -eq 0 ]
 check "non-UTF-8 bytes and a trailing blank line survive" same
 
 sw on cron:HIMMEL-GraphMapAst-Himmel
@@ -100,13 +103,30 @@ check "the #2520# line stays" same
 
 OWN="$(node "$BIN" switches --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).find(r=>r.id.startsWith("cron:line-")).id)')"
 sw off "$OWN" --reason x
+check "an untagged job goes off" [ "$RC" -eq 0 ]
 sw on "$OWN" --yes
+check "and on again" [ "$RC" -eq 0 ]
 check "an untagged job goes off and on" same
 
 printf '1 1 * * * a # HIMMEL-Twin\n2 2 * * * b # HIMMEL-Twin\n' > "$CT"; cp "$CT" "$W/orig"
 sw off cron:HIMMEL-Twin --reason x
 check "a shared name alone is not an id" [ "$RC" -eq 2 ]
 check "and changes nothing" same
+
+printf '1 1 * * * a # HIMMEL-Same\n1 1 * * * a # HIMMEL-Same\n' > "$CT"
+ONE="$(node "$BIN" switches --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).filter(r=>r.id.startsWith("cron:HIMMEL-Same"))[0].id)')"
+sw off "$ONE" --reason x
+sw off "$ONE:2" --reason x
+check "two identical lines are switched one by one" [ "$(grep -c '^#paused ' "$CT")" = 2 ]
+
+printf '6~15 * * * * a # HIMMEL-Range\n' > "$CT"
+check "a randomised range is a job" is cron:HIMMEL-Range state on
+
+reset_tab
+mkdir -p "$HOME/.himmel/state/bypass-service/config"
+sw off cron:HIMMEL-TmpReap --reason x
+check "an unreadable unrelated file does not block a pause" [ "$RC" -eq 0 ]
+rmdir "$HOME/.himmel/state/bypass-service/config"
 
 reset_tab
 sw off cron:HIMMEL-TmpReap

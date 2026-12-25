@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const data = require('./switches.json');
 
 const USAGE = 'usage: himmelctl switches [--json] | switches off <id> --reason <text> | switches on <id> [--yes]';
-const CRON_LINE = /^\s*(@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly)|[0-9*][0-9*/,-]*(\s+[0-9A-Za-z*/,-]+){4})\s+\S/;
+const CRON_LINE = /^\s*(@(reboot|yearly|annually|monthly|weekly|daily|midnight|hourly)|[0-9*~][0-9*/,~-]*(\s+[0-9A-Za-z*/,~-]+){4})\s+\S/;
 const PAUSES = [
   { mark: /^#paused (\d{4}-\d{2}-\d{2}) ([^#]*)# (.*)$/s, read: (m) => ({ since: m[1], reason: m[2], line: m[3] }) },
   { mark: /^\s*#2520# ?(.*)$/s, read: (m) => ({ line: m[1], reason: '#2520#', operator: true }) },
@@ -46,6 +46,12 @@ function cronJobs(lines) {
   for (const job of jobs) {
     const twin = jobs.some((other) => other !== job && other.tag === job.tag);
     job.id = !job.tag ? `cron:line-${short(job.line)}` : `cron:${job.tag}${twin ? `:${short(job.line)}` : ''}`;
+  }
+  const seen = new Map();
+  for (const job of jobs) {
+    const copy = (seen.get(job.id) || 0) + 1;
+    seen.set(job.id, copy);
+    if (copy > 1) job.id = `${job.id}:${copy}`;
   }
   return jobs;
 }
@@ -134,7 +140,7 @@ function stopRows(root) {
     const file = path.join(dir, name);
     rows.push(listed(`merge-stop:${name.slice(4)}`, 'off', file, `rm ${file}`, fileState(file)?.since));
   }
-  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `touch ${path.join(dir, 'off.<class>')}`));
+  if (stops.length === 0) rows.push(listed('merge-stops', 'on', dir, `mkdir -p ${dir} && touch ${path.join(dir, 'off.<class>')}`));
   return rows;
 }
 
@@ -190,7 +196,7 @@ function policyRows(root) {
   return rows;
 }
 
-function allRows(root) {
+function flippableRows() {
   let cron;
   let error = null;
   try {
@@ -199,7 +205,11 @@ function allRows(root) {
     error = e.message;
     cron = [{ id: 'cron', state: 'unreadable', since: null, reason: error, owner: 'operator', where: 'crontab', back: 'crontab -l' }];
   }
-  return { error, rows: [...cron, ...markerRows(), ...stopRows(root), bypassRow(), ...hotRows(), ...policyRows(root)] };
+  return { error, rows: [...cron, ...markerRows()] };
+}
+
+function listedRows(root) {
+  return [...stopRows(root), bypassRow(), ...hotRows(), ...policyRows(root)];
 }
 
 function today() {
@@ -223,6 +233,7 @@ function flipCron(verb, id, reason) {
   if (job.paused === (verb === 'off') || (verb === 'on' && job.operator)) throw new Error(`${id} changed while waiting for the lock; nothing written`);
   lines[job.index] = verb === 'on' ? job.line : `#paused ${today()} ${Buffer.from(reason, 'utf8').toString('latin1')}# ${lines[job.index]}`;
   const copy = keepCopy(table);
+  if (readCrontab() !== table) throw new Error('the crontab changed meanwhile; nothing written');
   const r = spawnSync('crontab', ['-'], { input: Buffer.from(lines.join('\n'), 'latin1'), encoding: 'utf8', timeout: 30000 });
   if (r.status !== 0) throw new Error(`crontab install failed, the old table is in ${copy}: ${r.error ? r.error.message : r.stderr.trim()}`);
 }
@@ -276,7 +287,8 @@ function run(argv, { root }) {
   const [verb, id] = args.words;
   if (verb === undefined) {
     if (args.yes || args.reason !== null) return fail(2, USAGE);
-    const { rows, error } = allRows(root);
+    const { rows: flippable, error } = flippableRows();
+    const rows = [...flippable, ...listedRows(root)];
     const shown = rows.map(({ paid, flip, ...row }) => row);
     if (args.json) console.log(JSON.stringify(shown, null, 2));
     else print(shown);
@@ -287,8 +299,8 @@ function run(argv, { root }) {
     return fail(2, 'off needs --reason <text>, one line without #');
   }
   if (verb === 'on' && args.reason !== null) return fail(2, USAGE);
-  const { rows, error } = allRows(root);
-  const row = rows.find((r) => r.id === id);
+  const { rows, error } = flippableRows();
+  const row = rows.find((r) => r.id === id) || listedRows(root).find((r) => r.id === id);
   if (!row) return error && id.startsWith('cron:') ? fail(1, error) : fail(2, `unknown switch '${id}' (see himmelctl switches)`);
   if (!row.flip) return fail(3, `${id} is only listed here; this command never changes it. ${row.back}`);
   if (row.state === verb) {
