@@ -1450,7 +1450,6 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 scripts/hooks/test-block-subagent-release-operator.sh	1
 scripts/hooks/test-read-clamp-failure.sh	1
 scripts/hooks/test-record-read-clamp.sh	6
-scripts/lanes/bench/scorecard/test-spend-evaluation.sh	8
 scripts/station-ops/test-bypass-launchd.sh	241
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
