@@ -3210,7 +3210,7 @@ _plugin_offered() {
         src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
         if [ -n "$src" ]; then
             v="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
-            if [ -n "$v" ]; then echo "want $v"; else echo unknown; fi
+            if [ -n "$v" ]; then echo "want $v"; else echo none; fi
             return 0
         fi
         if [ "$(jq -r '.source | type' <<<"$ent" 2>/dev/null)" != object ]; then echo none; return 0; fi
