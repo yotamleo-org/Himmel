@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the honesty lint refuses a new shell test with no Tests: line and says what to add, and passes its twin that names the file under test
+# verify: feature
 # mutate: scripts/lint/honesty-canfail.mjs::if (header) report(isNew && !grace, header);
-# not-shown: the lint job on GitHub and the broken-file runs, which only print and need a sandbox inside the sandbox
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
