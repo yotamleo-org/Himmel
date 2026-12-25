@@ -103,6 +103,7 @@ describe('--no-cache', () => {
       await import('../src/index.js');
       await called.promise;
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ noCache: true }));
+      expect(exitSpy).not.toHaveBeenCalledWith(1);
     } finally {
       process.argv = argv;
       exitSpy.mockRestore();

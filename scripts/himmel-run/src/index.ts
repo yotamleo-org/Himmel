@@ -74,6 +74,7 @@ program
   .option('--no-cache', "don't write index entry")
   .option('--inspect <runId>', 'replay log for runId then exit')
   .allowUnknownOption(false)
+  .allowExcessArguments()
   .action(async (tag: string, opts) => {
     const dashIdx = process.argv.lastIndexOf('--');
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
