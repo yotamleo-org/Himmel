@@ -65,6 +65,21 @@ async function main() {
     assert(notices.some(s => s.includes(backup) && s.includes('holds your secrets; remove it')));
     assert(!fs.readdirSync(dir).some(f => f.startsWith('.env.wizard-backup-')));
   });
+  await test('a scratch home moves nothing out of a .env outside it', () => {
+    const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'wizard-outside.'));
+    try {
+      const envFile = path.join(out, '.env');
+      const conf = path.join(fixture('outside'), 'himmel.conf');
+      const original = 'CR_PROFILE=legacy-panel\n';
+      fs.writeFileSync(envFile, original);
+      const before = fs.readdirSync(path.join(home, '.himmel/env-backups')).length;
+      const notices = [];
+      adopter.applyBehaviourConfig({}, { conf, envFile, log: s => notices.push(s) });
+      assert.equal(read(envFile), original);
+      assert.equal(fs.readdirSync(path.join(home, '.himmel/env-backups')).length, before);
+      assert.match(notices.join('\n'), /\.env left out.*HIMMEL_CONFIG_AUDIT_ENV_FILE=/);
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  });
   await test('existing config wins, local override is respected, symlink survives', () => {
     const dir = fixture('linked');
     const target = path.join(dir, 'vault.conf');

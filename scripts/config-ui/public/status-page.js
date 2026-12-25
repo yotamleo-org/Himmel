@@ -112,7 +112,7 @@ export function statusPage(page) {
       const back = btn("w21-goback", `← Back to ${from}`, () => go({ t: "", sub: "" }));
       return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
     }
-    if (ui.view === "needs") return needsView(seen, crumbs, ages);
+    if (ui.view === "needs") return needsView(seen, crumbs);
     const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages, health()] }), VIEWS[ui.view](m, seen, go)];
   }
@@ -120,9 +120,9 @@ export function statusPage(page) {
     asks: answer?.asks ?? [], notReady: answer?.notReady ?? [], notes: answer?.notes ?? [],
     owed: failed ? { state: "failed", reason: failed } : answer?.owed ?? { state: "ok" },
   });
-  function needsView(seen, crumbs, ages) {
+  function needsView(seen, crumbs) {
     const needs = needsOf();
-    return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: [needsLine(needs)], tail: ages ? [ages] : [] }), needsPage(needs)];
+    return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: [needsLine(needs)], tail: [] }), needsPage(needs)];
   }
   function health() {
     const box = fleetHealth(needsOf());
@@ -136,11 +136,11 @@ export function statusPage(page) {
     return box;
   }
   function waiting() {
-    if (failed && ui.view === "needs" && !has(ui.t)) return needsView({ ...ui }, [["Needs you", null]], null);
+    if (failed && ui.view === "needs" && !has(ui.t)) return needsView({ ...ui }, [["Needs you", null]]);
     const box = make("div", "w21-none", failed || unknown || (ui.v ? `Reading ${versionName({ name: ui.v })}…` : "Reading the status…"));
     box.setAttribute("role", "status");
     if (unknown) box.append(btn("w21-chip", "Open the running version", () => go({ v: "" })));
-    return [make("h1", "", "Status"), box];
+    return [make("h1", "", "Status"), box, ...(failed && ui.health === "1" ? [health()] : [])];
   }
   function draw(moved = false) {
     if (!host) return;
@@ -155,6 +155,7 @@ export function statusPage(page) {
     if (moved && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start" });
   }
   function redrawAges() {
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return;
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
     else draw();

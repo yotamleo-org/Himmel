@@ -973,6 +973,8 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
@@ -2541,7 +2543,7 @@ wait_() { local i; for ((i = 0; i < 300; i++)); do [ -e "$1" ] && return 0; slee
 held_() {
   local i
   for ((i = 0; i < 300; i++)); do
-    if grep -rqs 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
+    if grep -rqs --exclude=.env 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
     sleep 0.1
   done
   ev_ no-WAITING-line-in-30s

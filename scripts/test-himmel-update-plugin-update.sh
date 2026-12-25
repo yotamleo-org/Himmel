@@ -104,6 +104,7 @@ make_mock_clone() {
 make_claude_logging_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
 exit 0
 EOF
@@ -113,6 +114,7 @@ EOF
 make_claude_bump_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$PWD|\$@" >> "$2"
 [ "\$1 \$2" = "plugin update" ] || exit 0
 reg="\$HOME/.claude/plugins/installed_plugins.json"
@@ -126,6 +128,7 @@ EOF
 make_claude_failing_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
 [ "\$*" = "plugin update $3" ] && exit 1
 exit 0
@@ -489,6 +492,7 @@ jq -n --arg p "$CHECKOUT_DIR" '{version:2,plugins:{"himmel-ops@himmel":[
 claude_stub_scope="$TMP/claude-scope-stub"
 cat > "$claude_stub_scope" <<'EOF'
 #!/bin/bash
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 [ "$1 $2" = "plugin update" ] || exit 0
 spec="$3"; name="${spec%@*}"; scope=""
 [ "${4:-}" = "--scope" ] && scope="${5:-}"

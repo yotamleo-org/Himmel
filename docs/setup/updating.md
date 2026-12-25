@@ -420,7 +420,7 @@ still applies but the step reports `failed` and your changes are preserved in
 `git stash list` for manual recovery. On a clean tree it runs a
 **dependency chain, in order**, each item
 reporting `updated` / `up-to-date` / `skipped` / `failed` / `not-attempted`
-in a closing status table:
+in a closing status table (`t3_providers` can also read `waiting`, see below):
 
 1. `git pull --ff-only` (fails loudly if your branch has diverged from upstream
    or local edits block the update. Reconcile manually; updates land on the
@@ -853,7 +853,9 @@ unconditional rather than drift-driven:
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
-advisory step of a full update, and skips with one line when T3 is not installed.
+advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
+working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
+with the command that applies the rest now.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.
