@@ -521,6 +521,15 @@ for program in present absent; do
     check "program $program, after a call the code and stdout are unchanged" "$out $rc" "after 1"
 done
 install_fake
+for code in 1 127; do
+    rm -f "$ARGS"
+    FAKE=refuse_plain ends PreToolUse "echo allow-answer; exit $code"
+    check "a refusal the launcher can't take, then today's command ends with $code: refused, no answer" "$rc [$out] $([ -e "$ARGS" ] && echo asked) $(grep -c 'a check had refused' "$tmp/err")" "2 [] asked 1"
+    FAKE=status ends PreToolUse "exit $code"
+    check "a fault that is no refusal, then today's command ends with $code: not refused" "$rc" "0"
+done
+FAKE=refuse_plain ends PreToolUse 'exit 0'
+check "a refusal the launcher can't take: today's command decides" "$rc" "0"
 
 ONE=PreToolUse.one
 one_pin() {

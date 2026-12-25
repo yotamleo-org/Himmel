@@ -23,7 +23,7 @@ bin=${HOME:-}/.himmel/phase/himmel
 pinned_events='PreToolUse PermissionRequest UserPromptSubmit'
 work=${HOME:-}/.himmel/phase/.call.$$.$RANDOM$RANDOM
 entry="${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name"
-job='' dog=''
+job='' dog='' status=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
 chain() { [ "$name" = shell-chain ]; }
@@ -85,6 +85,10 @@ today_ends() {
         exit 2
     fi
     printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
+    if [ "$status" = 42 ]; then
+        printf 'himmel phase entry: a check had refused the call before that, so it is refused. Run it again\n' >&2
+        exit 2
+    fi
     record_end "$code"
 }
 record_end() {
