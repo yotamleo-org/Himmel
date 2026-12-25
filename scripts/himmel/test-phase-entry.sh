@@ -308,11 +308,15 @@ clocked() {
     took=$(((${EPOCHREALTIME/[.,]/} - from) / 1000))
 }
 install_fake
-# shellcheck disable=SC2016
-clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
-check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
-clocked 'unset EPOCHREALTIME;'
-check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+if [ -n "${EPOCHREALTIME:-}" ]; then
+    # shellcheck disable=SC2016
+    clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
+    check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    clocked 'unset EPOCHREALTIME;'
+    check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+else
+    echo "SKIP the clock rows: this bash has no EPOCHREALTIME to time them"
+fi
 
 chmod 644 "$BIN"
 run allow PostToolUse
