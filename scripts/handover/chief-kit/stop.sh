@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# standalone-cli: chief — when merging must stop
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$HERE/../../.." && pwd -P)"

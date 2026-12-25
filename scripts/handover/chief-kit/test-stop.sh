@@ -8,7 +8,8 @@ GATE="$HERE/../../lib/go-gate.sh"
 # shellcheck source=../../lib/portable-timeout.sh
 . "$HERE/../../lib/portable-timeout.sh"
 unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3M_DB HIMMEL_PROFILE_SETTINGS_DIR STOP_LIMIT_SECS HIMMEL_T3_SEND_DEDUPE_OFF T3_SEND_TIMEOUT T3_SEND_LEDGER T3_SEND_LOCKDIR
-T="$(mktemp -d "${TMPDIR:-/tmp}/stop-test.XXXXXX")" || exit 1
+. "$HERE/../../lib/prim.sh" || exit 1
+T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
