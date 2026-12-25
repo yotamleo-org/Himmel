@@ -39,7 +39,7 @@ cp "$root/scripts/lanes/routing-table.json" "$repo/scripts/lanes/"
 [ ! -f "$root/scripts/station-ops/bypass-flag-tiers.tsv" ] || cp "$root/scripts/station-ops/bypass-flag-tiers.tsv" "$repo/scripts/station-ops/"
 ln -s "$root/scripts/lib" "$repo/scripts/lib"
 ln -s "$root/scripts/handover" "$repo/scripts/handover"
-{ git -C "$repo" init -q && git -C "$repo" add -A && git -C "$repo" -c user.name=ev -c user.email=ev@example.com commit -q -m seed; } || { echo "setup: no seed repository"; exit 2; }
+{ git -C "$repo" init -q && git -C "$repo" add -A && git -C "$repo" -c user.name=ev -c user.email=ev@invalid commit -q -m seed; } || { echo "setup: no seed repository"; exit 2; }
 
 until_day=$(date -u -d '+3 days' +%F 2> /dev/null || date -u -v+3d +%F) # gnu-ok: BSD date fallback on the right
 week=604800
