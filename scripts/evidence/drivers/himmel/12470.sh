@@ -2,7 +2,7 @@
 # evidence: the undo the memory runbook names brings a note back from the pre-pass commit and keeps what was added since
 # verify: fix
 # mutate: scripts/memory/memory-snapshot.sh::the live entry is a link
-# not-shown: the caller's git variables, repaired before this change and covered by the memory suites (https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md)
+# not-shown: the caller's git variables, repaired before this change and covered by the memory suites (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

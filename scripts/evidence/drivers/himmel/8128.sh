@@ -2,7 +2,7 @@
 # evidence: a memory restore leaves a link that stands in place of a note alone, and the file it points to outside the store stays as it was
 # verify: fix
 # mutate: scripts/memory/memory-snapshot.sh::the live entry is a link
-# not-shown: the ticket's other three follow-ups (the test's config folder, the snapshot order, the catalog limit), covered by the memory suites and the pages (https://github.com/yotamleo-org/Himmel/blob/main/docs/internals/pr-evidence.md)
+# not-shown: the ticket's other three follow-ups (the test's config folder, the snapshot order, the catalog limit), covered by the memory suites and the pages (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
