@@ -84,7 +84,7 @@ try {
     for (const m of (await r.text()).matchAll(/(?:from|import)\s*\(?\s*"\.?\/([\w-]+\.js)"/g)) if (!files.includes(m[1])) files.push(m[1]);
   }
   check("Status modules reached from app.js", files.filter((f) => f.startsWith("status")).map((f) => f.slice(0, -3)).sort(),
-    ["status", "status-breakdown", "status-live", "status-notes", "status-page", "status-ticket", "status-waves", "status-workflow"]);
+    ["status", "status-breakdown", "status-live", "status-notes", "status-now", "status-page", "status-ticket", "status-waves", "status-workflow"]);
   check("modules refused", refused, []);
 } finally {
   s.stop();
