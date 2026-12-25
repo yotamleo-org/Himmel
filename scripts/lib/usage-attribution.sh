@@ -130,7 +130,8 @@ def main_step($row):
       end
   elif $row.type == "assistant" then
     (if has_skill_tool_use($row) then .afterSkill = true else . end)
-    | if (in_window($row)) and ($row.requestId != null)
+    | if $row.forkedFrom != null then .pendingEvent = false
+      elif (in_window($row)) and ($row.requestId != null)
          and ((.seen[$row.requestId] // false) | not) then
         (.seen[$row.requestId] = true)
         | ($row.message.usage // {}) as $u
@@ -186,7 +187,7 @@ def sub_init:
   {seen: {}, sub: {turns: 0, input: 0, cache_read: 0, cache_create: 0, output: 0}};
 
 def sub_step($row):
-  if $row.type == "assistant" and (in_window($row)) and ($row.requestId != null)
+  if $row.type == "assistant" and $row.forkedFrom == null and (in_window($row)) and ($row.requestId != null)
      and ((.seen[$row.requestId] // false) | not) then
     (.seen[$row.requestId] = true)
     | ($row.message.usage // {}) as $u

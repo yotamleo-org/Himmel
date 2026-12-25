@@ -24,12 +24,17 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string;
 };
 export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
 export const COVERAGE_NOTE = "Collection freshness and completeness unknown";
+const T3_COPIES_EARLIER_CALLS_SINCE = "2026-12-15";
+export const TOO_HIGH = "The dollars and calls of this day can be too high: when T3 Code continues a thread, it copies the earlier calls into a new session file, and each copy is counted again";
+const copiesCountedUntil = (env: Env) => {
+  try { return readFileSync(join(dirname(storeFile(env)), "copies-counted-until"), "utf8").trim(); } catch { return "9999-12-31"; }
+};
 const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases: [], basis: BASIS, coverageNote: COVERAGE_NOTE };
 
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");
@@ -662,7 +667,12 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   const fable: FableSection = stored
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
-  return { ...base, t3: buildT3Section(turns, base.day ?? day, phaseSessions), route, fable };
+  const t3 = buildT3Section(turns, base.day ?? day, phaseSessions);
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && t3.providers.some((p) => p.id === "claudeAgent");
+  return {
+    ...base, t3, route, fable,
+    ...(copied ? { tooHigh: TOO_HIGH } : {}),
+  };
 }
 
 export const readCost = (env: Env, day?: string): CostModel =>

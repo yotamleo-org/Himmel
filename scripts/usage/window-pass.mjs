@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync
 import { basename, dirname, join } from 'node:path';
 import { loadPrices } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
+import { isCopied } from './copied-calls.mjs';
 import { InputError, applyChunk, chunkLines, dayFormatter, loadIntervals, loadState } from './phase-call-state.mjs';
 
 const NEWLINE = 10;
@@ -26,7 +27,7 @@ const CRC = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let k = 0; k < 8; k++) c = c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1;
   return c >>> 0;
 });
-function posixCksum(text) {
+export function posixCksum(text) {
   const bytes = Buffer.from(text, 'utf8');
   let c = 0;
   const step = (b) => { c = ((c << 8) ^ CRC[((c >>> 24) ^ b) & 0xff]) >>> 0; };
@@ -196,7 +197,7 @@ function routeFacts(projects, { unit, files }) {
     const r = parsed(line);
     if (!isObject(r) || !Array.isArray(r.message?.content)) continue;
     for (const b of r.message.content.filter(isObject)) {
-      if (r.type === 'assistant' && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task')) {
+      if (r.type === 'assistant' && !isCopied(r) && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task')) {
         uses.push({ id: b.id ?? null, st: or(b.input?.subagent_type, null), model: or(b.input?.model, null), effort: or(b.input?.effort, null), ts: or(r.timestamp, '') });
       }
       if (b.type === 'tool_result' && isObject(r.toolUseResult) && (r.toolUseResult.agentId ?? null) !== null) agents.set(b.tool_use_id, r.toolUseResult.agentId);
