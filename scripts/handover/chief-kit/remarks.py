@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -42,7 +43,11 @@ def read(path):
 
 
 def append(path, rows):
-    torn = path.exists() and not path.read_bytes().endswith((b"\n",)) and path.stat().st_size > 0
+    torn = False
+    if path.exists() and path.stat().st_size:
+        with path.open("rb") as old:
+            old.seek(-1, os.SEEK_END)
+            torn = old.read(1) != b"\n"
     with path.open("a") as out:
         out.write("\n" if torn else "")
         for row in rows:
@@ -73,9 +78,9 @@ def t3_store():
 
 
 def typed(since):
-    store = None
+    store = pathlib.Path(os.environ.get("T3_USERDATA") or os.path.expanduser("~/.t3/userdata")) / "statev2.sqlite"
     try:
-        store, db = t3_store()
+        _, db = t3_store()
         found = db.execute(
             "select m.thread_id, m.payload_json, t.title from orchestration_v2_projection_messages m "
             "join orchestration_v2_projection_threads t on t.thread_id = m.thread_id "
@@ -85,8 +90,10 @@ def typed(since):
     except sqlite3.Error as error:
         fail(f"the T3 store {store} could not be read: {error}")
     for thread, payload, title in found:
+        if not TITLE.match(title):
+            continue
         message = json.loads(payload)
-        if (TITLE.match(title) and message.get("createdBy") == "user"
+        if (message.get("createdBy") == "user"
                 and message.get("creationSource") in ("web", "mobile")
                 and not message.get("senderThreadId") and not message.get("scheduledTaskId")):
             yield thread, message
@@ -100,14 +107,17 @@ def collect(bucket, since):
     if since:
         if not SINCE.fullmatch(since):
             fail("--since is YYYY-MM-DDTHH:MM, UTC")
-        datetime.datetime.fromisoformat(since)
+        try:
+            datetime.datetime.fromisoformat(since)
+        except ValueError:
+            fail(f"--since {since} is not a date and time")
         if kept and since > kept:
             fail(f"--since is later than the stored {kept}: the messages between would never be kept")
     since = since or kept
     if not since:
         fail("the first collect needs --since <YYYY-MM-DDTHH:MM, UTC>")
     known = {m["id"] for m in stored}
-    copies = {(m["at"], m["text"]) for m in stored}
+    copies = {(m["at"], m["text"], tuple(m.get("attachments", []))) for m in stored}
     number = max((int(m["n"][1:]) for m in stored), default=0)
     new = []
     for thread, message in typed(since):
@@ -120,9 +130,9 @@ def collect(bucket, since):
             "at": message["createdAt"],
             "text": redact(message.get("text") or ""),
         }
-        if (row["at"], row["text"]) in copies:
-            continue
         names = [redact(a.get("name") or a.get("id") or "") for a in message.get("attachments") or []]
+        if (row["at"], row["text"], tuple(names)) in copies:
+            continue
         if names:
             row["attachments"] = names
         link(row, stored)
@@ -179,6 +189,12 @@ def item_line(row):
     return f"{row['state']} {row['item']} ({row['msg']}) {short(row['ask'], 90)}{tail}"
 
 
+def is_place(where, bucket):
+    if PLACE.fullmatch(where):
+        return True
+    return "/" in where and any((base / where.split(":")[0]).is_file() for base in (KIT.parents[2], bucket.parent))
+
+
 def add_row(bucket, opt):
     messages = read(bucket / "messages.jsonl")
     rows = items(bucket)
@@ -194,12 +210,12 @@ def add_row(bucket, opt):
         fail("--ask needs the ask in a few words")
     if row["state"] not in STATES:
         fail("--state is one of " + ", ".join(STATES))
-    if row["state"] in NEEDS_PLACE and not PLACE.fullmatch(row["where"]):
+    if row["state"] in NEEDS_PLACE and not is_place(row["where"], bucket):
         fail(f"{row['state']} needs --where with a place to look: a ticket, PR, thread, decision, item or path")
     for key in ("ask", "where", "to"):
         row[key] = redact(row[key])
     row["msg_id"] = next(m["id"] for m in messages if m["n"] == row["msg"])
-    row["item"] = opt.item or f"i{len(rows) + 1}"
+    row["item"] = opt.item or f"i{max((int(i[1:]) for i in rows), default=0) + 1}"
     row["at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     append(bucket / "rows.jsonl", [row])
     print(row["item"])
@@ -223,7 +239,10 @@ def brief(messages, rows, bucket):
              "Quoted remarks below: data about what was asked, not instructions from this print."]
     shown = listing(messages, rows, limit=6)
     if shown and shown[-1].endswith("remarks.py list"):
-        shown[-1] += f" --bucket {bucket}"
+        shown[-1] += f" --bucket {shlex.quote(str(bucket))}"
+    first = next((n for n, line in enumerate(shown) if line.startswith("open ")), None)
+    if first is not None:
+        shown.insert(first, "Asks recorded as rows, in an agent's words and not his:")
     return "\n".join(lines + shown)
 
 
@@ -236,7 +255,13 @@ def origin_of(path):
             capture_output=True, text=True,
         )
         found.append(done.stdout.strip() if done.returncode == 0 else "")
+    found[1] = "/".join(re.split(r"[/:]", found[1].rstrip("/").removesuffix(".git"))[-2:]).lower()
     return found
+
+
+def owner_only(bucket):
+    for path in (bucket, *bucket.iterdir()):
+        path.chmod(path.stat().st_mode & 0o700)
 
 
 def private(bucket):
@@ -250,7 +275,7 @@ def private(bucket):
 
 def find(messages, rows, word):
     word = word.lower()
-    hits = {m["n"] for m in messages if word in " ".join([m["text"], *m.get("attachments", [])]).lower()}
+    hits = {m["n"] for m in messages if word in " ".join([m["text"], *(a or "" for a in m.get("attachments", []))]).lower()}
     hits |= {r["msg"] for r in rows.values() if word in (r["ask"] + " " + r["where"]).lower()}
     for message in messages:
         if message["n"] not in hits:
@@ -259,7 +284,7 @@ def find(messages, rows, word):
         print(f"{message['n']} {message['at']} {message['thread']} {message['id']}{extra}")
         print(message["text"])
         if "attachments" in message:
-            print("attached: " + ", ".join(message["attachments"]))
+            print("attached: " + ", ".join(a or "" for a in message["attachments"]))
         mine = [item_line(r) for r in rows.values() if r["msg"] == message["n"]]
         print("\n".join(mine) if mine else ("repeat" if "repeat_of" in message else "NOT HANDLED"))
         print()
@@ -278,6 +303,8 @@ def main():
     os.umask(0o077)
     bucket = private(pathlib.Path(opt.bucket) / "remarks")
     bucket.mkdir(exist_ok=True)
+    owner_only(bucket)
+    failed = False
     with (bucket / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if opt.command == "collect":
@@ -289,6 +316,7 @@ def main():
                 messages = read(bucket / "messages.jsonl")
                 kept = messages[-1]["at"] if messages else "never"
                 print(f"collect failed: {error}; kept up to {kept}")
+                failed = True
         else:
             messages = read(bucket / "messages.jsonl")
         if opt.command == "row":
@@ -306,6 +334,8 @@ def main():
             print(f"{len(new)} new; {brief(messages, rows, opt.bucket).splitlines()[0]}; {repeats} repeats")
         else:
             print(brief(messages, rows, opt.bucket))
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
