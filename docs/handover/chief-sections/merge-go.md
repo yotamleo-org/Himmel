@@ -36,11 +36,11 @@ systemctl --user is-active himmel-merge-runner.timer
 bash scripts/handover/chief-kit/silent-go-merge.sh --go-scan --dry-run --pr <n> --state ~/.himmel/state/cp/merge-runner.log
 ```
 
-End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, create `off.pr-<n>` before you sign and remove it when you press.
+End your turn only when the timer is `active` and the answer is `WOULD-MERGE` or `HELD ... reason=worker-busy`: these clear without you, and a later refusal is reported to you. At any other answer, or none, press or act as today. A PR with no GO never ends your turn by this rule. Pressing a second time is safe. For a `> **Merge:** chief` brief, run `bash scripts/handover/chief-kit/stop.sh pr <n> "<reason>"` before you sign and `stop.sh off pr <n>` when you press.
 
 **Classes.** The live list is `MERGE_CLASSES` in `scripts/lib/go-gate.sh`, now `tests`: every changed file is test material and none is under `docs/`.
 
-**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts):
+**To stop it** (files in `~/.himmel/state/cp/`; any path at that name counts). Set and lift a merge or PR stop with `bash scripts/handover/chief-kit/stop.sh` (`merge`, `pr <n>`, `ticket <KEY>`, `status`, `off`), which also tells the threads:
 
 | To stop | Use |
 |---|---|
