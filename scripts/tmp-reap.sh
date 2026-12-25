@@ -5,12 +5,16 @@
 # shellcheck disable=SC2086  # word-splitting a /proc line and a jq row into positionals is the point
 set -u
 
-usage() { echo "usage: tmp-reap.sh [--dry-run|--apply] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
+usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
+GO_FILE="${TMP_REAP_GO_FILE:-${HOME:-}/.himmel/state/tmp-reap.go}"
 APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) ;;
         --apply) APPLY=1 ;;
+        --allow) if ! { mkdir -p "$(dirname "$GO_FILE")" && : > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
+                 echo "tmp-reap: this computer now allows the clean-up; to take that back, remove $GO_FILE"
+                 exit 0 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
                    case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
                    [ "${#MAX_REAP}" -le 9 ] || { usage >&2; exit 2; }
@@ -25,6 +29,11 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 SCOPED=0; [ -n "$SCOPE_JUDGE$SCOPE_SESSION" ] && SCOPED=1
+if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ ! -f "$GO_FILE" ]; then
+    APPLY=0
+    echo "tmp-reap: nobody has allowed the clean-up on this computer yet, so nothing is deleted. The list is what it would remove."
+    echo "tmp-reap: to let it start, a person runs: bash $(cd "$(dirname "$0")" && pwd)/tmp-reap.sh --allow"
+fi
 command -v jq >/dev/null 2>&1 || { echo "tmp-reap: jq is required" >&2; exit 2; }
 DARWIN=0; case "${TMP_REAP_PLATFORM:-$(uname -s 2>/dev/null)}" in Darwin|darwin) DARWIN=1 ;; esac
 if [ "$APPLY" = 1 ] && [ "$DARWIN" = 0 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is unreadable, refusing --apply" >&2; exit 2; fi

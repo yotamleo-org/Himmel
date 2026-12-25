@@ -3,6 +3,7 @@
 # not-shown: the live station's 96,600-entry temp tree; this driver uses 300 empty session dirs in a scratch root
 # mutate: scripts/tmp-reap.sh::disk_sweep() {::+3
 set -uo pipefail
+export TMP_REAP_GO_FILE="$PWD/scripts/tmp-reap.sh"
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

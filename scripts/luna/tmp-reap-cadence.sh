@@ -134,6 +134,7 @@ cmd_arm() {
   cron_install "$tab" || exit 4
   cadence_prov_record "$TASK"
   echo "tmp-reap-cadence: armed $TASK hourly at minute $MINUTE -> $REAPER --apply --max-reap $MAX_REAP (locked, idle priority)"
+  echo "It only lists, and deletes nothing, until a person runs: bash $REAPER --allow"
   echo "Disarm anytime with: bash scripts/luna/tmp-reap-cadence.sh disarm"
 }
 

@@ -8,6 +8,7 @@ set -uo pipefail
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host"; exit 0; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+export TMP_REAP_GO_FILE="$HERE/tmp-reap.sh"
 SCRIPT="${TMP_REAP_UNDER_TEST:-$HERE/tmp-reap.sh}"
 T="$(mktemp -d "${TMPDIR:?}/tmp-reap-budget.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)" || exit 1

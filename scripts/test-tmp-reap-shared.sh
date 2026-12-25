@@ -18,6 +18,7 @@ export TMP_REAP_TMP_ROOT="$T/tmp" TMP_REAP_ARCHIVE_ROOT="$T/archive" TMP_REAP_SE
 export TMP_REAP_STATUS_FILE="$T/state/last.json" TMP_REAP_T3_BIN="$T/none" TMP_REAP_HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config"
 export TMP_REAP_CRONTAB="$T/none" TMP_REAP_ATQ="$T/none" TMP_REAP_AT="$T/none" TMP_REAP_SCOPE_REAPER="$T/noop.sh"
 : > "$T/noop.sh"
+export TMP_REAP_GO_FILE="$SCRIPT"
 
 fails=0
 check()  { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -286,6 +287,20 @@ exists "6. a dead shim changed just now stays" "$DK/codex-shim-444"
 exists "6. a dead shim with another file in it stays" "$DK/codex-shim-555/other"
 exists "6. a shim folder without a number stays" "$DK/codex-shim-name"
 exists "6. a link with a shim's name stays" "$DK/codex-shim-666"
+
+echo "== 7. nothing is deleted before a person allows it on this computer =="
+export TMP_REAP_GO_FILE="$T/state-go/tmp-reap.go"
+fresh
+mk prim.gOa1b2
+chmod 700 "$DK/prim.gOa1b2"
+aged 4320 "$DK"
+out="$(reap --apply)"; check "7. apply without the go: rc 0" "$?" 0
+exists "7. apply without the go deletes nothing" "$DK/prim.gOa1b2"
+row "7. apply without the go lists what it would remove" "$out" REAP prim.gOa1b2
+check "7. it says how a person lets it start" "$(printf '%s\n' "$out" | grep -c 'a person runs: bash .*tmp-reap.sh --allow')" 1
+reap --allow > /dev/null; check "7. allow rc 0" "$?" 0
+reap --apply > /dev/null; check "7. apply with the go rc 0" "$?" 0
+absent "7. with the go the old folder goes" "$DK/prim.gOa1b2"
 
 echo
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILURE(S)"; exit 1; }
