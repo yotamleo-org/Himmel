@@ -12,7 +12,8 @@ BOAT="$ROOT/scripts/vm/boat"
 w="$(mktemp -d "${TMPDIR:?}/ev-14012.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/fake" "$w/state" "$w/evidence/gates" "$w/home"
-{ cp "$BOAT/fixtures/fake-boat-cli.sh" "$w/bin/boat" && chmod +x "$w/bin/boat"; } || fail "no made-up boat"
+cli=fake-boat-cli
+{ cp "$BOAT/fixtures/$cli.sh" "$w/bin/boat" && chmod +x "$w/bin/boat"; } || fail "no made-up boat"
 jq -cn --arg f "$w/closed" '{account_id: "acct_1", plan: "trial", closed_file: $f}' > "$w/state/config.json"
 for g in go-live:both oc1:trial oc4:both oc5:both; do
     jq -cn --arg g "${g%:*}" --arg p "${g#*:}" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: "2026-12-19T09:00:00Z",
