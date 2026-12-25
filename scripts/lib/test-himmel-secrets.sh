@@ -169,9 +169,9 @@ assert_eq "D2 the value is not on any security argv" "0" "$(grep -c 'fake-put' "
 assert_eq "D2 the write went through security -i" "1" "$(grep -c '^security -i$' "$SSTUB_LOG")"
 assert_eq "D2 no add-generic-password argv" "0" "$(grep -c '^security add-generic-password' "$SSTUB_LOG")"
 got=$(dw sh -c 'printf "%s" "second" | '"$HS"' put --stdin TEST_HS_D 2>&1; '"$HS"' get TEST_HS_D')
-assert_eq "D2 a second put replaces the item" "stored TEST_HS_D|TEST_HS_D=second" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+assert_eq "D2 a second put replaces the item" "himmel-secrets: the old value of TEST_HS_D was kept; himmel-secrets restore brings it back|stored TEST_HS_D|TEST_HS_D=second" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
 got=$(dw "$HS" status)
-assert_eq "D2 status lists the item names" "keyring: unlocked|keyring item: TEST_HS_D" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
+assert_eq "D2 status lists the item names" "keyring: unlocked|keyring item: TEST_HS_D|kept old value: TEST_HS_D" "$(printf '%s' "$got" | tr '\n' '|' | sed 's/|$//')"
 got=$(dw sh -c 'printf "%s" "proj" | '"$HS"' put --project --stdin TEST_HS_D 2>&1')
 assert_eq "D2 put --project stores under the project service" "1" "$(grep -c "^himmel:project:$PROJ	TEST_HS_D	proj\$" "$SSTUB_STORE")"
 
@@ -689,6 +689,59 @@ assert_eq "R19 a plain put runs once no lock is held" "stored TEST_HS_R19|rc=0" 
 got=$( (export KSTUB_DROP_STORE=1 KSTUB_LOCKED=true; TMP="$TMP/stubchk"; mkdir -p "$TMP"; . "$(dirname "$HS")/fixtures/keyring-stub.sh"; printf '[%s|%s]' "${KSTUB_DROP_STORE:-}" "$KSTUB_LOCKED") )
 assert_eq "R18 the stub clears inherited knobs on source" "[|false]" "$got"
 fi
+
+kt() { (cd "$REPO" && printf 'fake-kt-new' | env -u CLAUDECODE "$@" 2>&1; echo "rc=$?"); }
+# read-sink-ok: KSTUB_STORE is the suite's own stub file under its mktemp dir
+kt_held() { grep -c "^service=$1 key=TEST_HS_KT scope=user	$2\$" "$KSTUB_STORE"; }
+kt_seed() { kreset; printf 'service=himmel key=TEST_HS_KT scope=user\t%s\n' "${1-fake-kt-old}" >"$KSTUB_STORE"; }
+kt_lines() { printf '%s' "$1" | tr '\n' '|'; }
+kt_all=""
+
+kt_seed
+got=$(kt "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT an overwrite is stored, the old value is kept under the second name" "1|1" "$(kt_held himmel fake-kt-new)|$(kt_held himmel-previous fake-kt-old)"
+assert_eq "KT the store says once that a copy was kept" "1" "$(printf '%s' "$got" | grep -c 'was kept')"
+got=$(kt "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT the same value again leaves the copy alone" "1" "$(kt_held himmel-previous fake-kt-old)"
+got=$(kt "$HS" status); kt_all="$kt_all$got"
+assert_eq "KT status names the kept item" "1" "$(printf '%s' "$got" | grep -c '^kept old value: TEST_HS_KT$')"
+got=$(kt "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT restore swaps the two" "1|1|1" "$(printf '%s' "$got" | grep -c '^restored TEST_HS_KT$')|$(kt_held himmel fake-kt-old)|$(kt_held himmel-previous fake-kt-new)"
+
+kt_seed
+got=$(kt "$HS" restore TEST_HS_KT)
+assert_eq "KT restore with nothing kept says so" "nothing kept for TEST_HS_KT|rc=1" "$(kt_lines "$got")"
+
+kt_seed
+got=$(kt KSTUB_DROP_STORE=1 "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT a copy that is not kept replaces nothing" "rc=2|1|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-old)|$(grep -c '^secret-tool store' "$KSTUB_LOG")"
+for kt_knob in KSTUB_LOOKUP_RC=124 KSTUB_SEARCH_FAIL=1; do
+    kt_seed
+    got=$(kt "$kt_knob" "$HS" put --stdin TEST_HS_KT); kt_all="$kt_all$got"
+    assert_eq "KT an old value that cannot be read ($kt_knob) replaces nothing" "rc=2|0" "$(printf '%s' "$got" | grep rc=)|$(grep -c '^secret-tool store' "$KSTUB_LOG")"
+done
+
+kt_seed
+printf 'service=himmel-previous key=TEST_HS_KT scope=user\tfake-kt-older\n' >>"$KSTUB_STORE"
+got=$(kt KSTUB_FAIL_STORE_N=2 "$HS" restore TEST_HS_KT); kt_all="$kt_all$got"
+assert_eq "KT restore whose second store fails still holds the old value" "rc=2|1" "$(printf '%s' "$got" | grep rc=)|$(kt_held himmel fake-kt-older)"
+
+kt_seed ""
+got=$(kt "$HS" put --stdin TEST_HS_KT)
+assert_eq "KT an empty old value counts as none" "stored TEST_HS_KT|rc=0|0" "$(kt_lines "$got")|$(grep -c 'himmel-previous key=' "$KSTUB_STORE")"
+
+# read-sink-ok: KSTUB_LOG is the suite's own log under its mktemp dir
+assert_eq "KT no value reaches output, error text or the logged arguments" "0|0" "$(printf '%s' "$kt_all" | grep -c 'fake-kt')|$(grep -c 'fake-kt' "$KSTUB_LOG")"
+
+SBIN="$TMP/sbin"
+sreset
+printf 'himmel\tTEST_HS_KT\tfake-kt-old\n' >"$SSTUB_STORE"
+got=$(dw sh -c 'printf "%s" "fake-kt-new" | '"$HS"' put --stdin TEST_HS_KT 2>&1')
+assert_eq "KT macOS keeps the old value under himmel-previous" "1" "$(grep -c '^himmel-previous	TEST_HS_KT	fake-kt-old$' "$SSTUB_STORE")"
+got=$(dw "$HS" status 2>&1)
+assert_eq "KT macOS status names the kept item" "1" "$(printf '%s' "$got" | grep -c '^kept old value: TEST_HS_KT$')"
+got=$(dw "$HS" restore TEST_HS_KT 2>&1)
+assert_eq "KT macOS restore brings it back" "1|1" "$(grep -c '^himmel	TEST_HS_KT	fake-kt-old$' "$SSTUB_STORE")|$(grep -c '^himmel-previous	TEST_HS_KT	fake-kt-new$' "$SSTUB_STORE")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then
