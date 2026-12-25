@@ -83,11 +83,12 @@ check "a not-JSON line fails" '! vrow "not json"'
 
 echo "4. canary (spec 6.1)"
 CS=4670c1a5-0000-4000-8000-0000000000cc
+CFL="$TMP/canary-fail.jsonl"
 cp "$FX/canary.jsonl" "$TMP/$CS.jsonl"
 bun "$DIG" --transcript "$TMP/$CS.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" >"$TMP/canary.json" 2>/dev/null
-rec --digest "$TMP/canary.json" >"$TMP/canary.out" 2>&1 || bad "the canary record exits 0"
-check "the canary run wrote rows" '[ "$(grep -c "$CS" "$FL")" -gt 5 ]'
-check "the canary appears in no ledger, digest file or output" 'absent CANARY4670zq "$FL" "$EL" "$ST/$CS.json" "$TMP/canary.out"'
+python3 "$LL" record --failures-ledger "$CFL" --eval-ledger "$EL" --state-dir "$ST" --digest "$TMP/canary.json" >"$TMP/canary.out" 2>&1 || bad "the canary record exits 0"
+check "the canary run wrote rows" '[ "$(grep -c "$CS" "$CFL")" -gt 5 ]'
+check "the canary appears in no ledger, digest file or output" 'absent CANARY4670zq "$CFL" "$EL" "$ST/$CS.json" "$TMP/canary.out"'
 
 echo "5. inconclusive, then superseded"
 IS=4670c1a5-0000-4000-8000-0000000000dd
@@ -183,7 +184,7 @@ UF="$TMP/up-fail.jsonl"; UE="$TMP/up-eval.jsonl"; US_ST="$TMP/up-state"
 urec() { python3 "$LL" record --failures-ledger "$UF" --eval-ledger "$UE" --state-dir "$US_ST" "$@"; }
 jq -c --arg s "$US" '.session = $s | .status = "partial" | .failures = [(.failures | map(select(.failure == "denied")) | .[0] | .count = 99), (.failures | map(select(.failure == "denied")) | .[0] | .class = "denied/stale-class")]' "$TMP/digest.json" >"$TMP/up-partial.json"
 jq -c --arg s "$US" '.session = $s' "$TMP/digest.json" >"$TMP/up-ok.json"
-jq -c --arg s "$OS" '.session = $s | .status = "partial" | .failures = (.failures | map(select(.failure == "denied")) | .[0:1])' "$TMP/digest.json" >"$TMP/other-partial.json"
+jq -c --arg s "$OS" '.session = $s | .status = "partial" | .failures = (.failures | map(select(.failure == "denied")) | .[0:1] | map(.tool_call_ids |= map(. + "_os")))' "$TMP/digest.json" >"$TMP/other-partial.json"
 urec --digest "$TMP/other-partial.json" >/dev/null 2>&1
 urec --digest "$TMP/up-partial.json" >/dev/null 2>&1 || bad "the partial record exits 0"
 check "the partial digest wrote its two rows" '[ "$(grep -c "\"session\":\"$US\"" "$UF")" = 2 ]'
@@ -244,7 +245,7 @@ printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker s
 { printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=lp-two launched=2026-10-23T00:00:00Z\n'; printf 'headed-arm-worker: profile=judge lane=native model=m role=judge session=lp-two launched=2026-10-23T00:05:00Z\n'; } >"$TMP/cache/launch-logs/lp-two.log"
 printf 'headed-arm-worker: profile=none lane=native model=m role=worker session=lp-none launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-none.log"
 LN=4670c1a5-0000-4000-8000-0000000000f4
-for s in "$LP" "$LQ" "$LR" "$LN"; do jq -c --arg s "$s" '.session = $s' "$TMP/digest.json" >"$TMP/lp-$s.json"; done
+for s in "$LP" "$LQ" "$LR" "$LN"; do jq -c --arg s "$s" '.session = $s | .failures |= map(.tool_call_ids |= map(. + "_" + $s))' "$TMP/digest.json" >"$TMP/lp-$s.json"; done
 check "the digest under test carries tool_health" '[ "$(jq ".tool_health | length" "$TMP/digest.json")" -gt 0 ]'
 lrec --digest "$TMP/lp-$LP.json" --launch-name lp-worker >/dev/null 2>&1
 lrec --digest "$TMP/lp-$LQ.json" >/dev/null 2>&1
@@ -277,7 +278,7 @@ check "a chief row written by chief_context_write_record gives lane native and p
 S1=4670c1a5-0000-4000-8000-0000000000f8; S2=4670c1a5-0000-4000-8000-0000000000f9; S3=4670c1a5-0000-4000-8000-0000000000fa; S4=4670c1a5-0000-4000-8000-0000000000fb
 printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=lp-by-sid session_id=%s launched=2026-10-23T00:00:00Z\n' "$S1" >"$TMP/cache/launch-logs/lp-by-sid.log"
 printf 'headed-arm-worker: profile=worker-e2e lane=claudex model=m role=worker session=lp-by-doc launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-by-doc.log"
-for s in "$S1" "$S2" "$S3" "$S4"; do jq -c --arg s "$s" '.session = $s | del(.lane)' "$TMP/digest.json" >"$TMP/lp-$s.json"; done
+for s in "$S1" "$S2" "$S3" "$S4"; do jq -c --arg s "$s" '.session = $s | del(.lane) | .failures |= map(.tool_call_ids |= map(. + "_" + $s))' "$TMP/digest.json" >"$TMP/lp-$s.json"; done
 lrec --digest "$TMP/lp-$S1.json" >/dev/null 2>&1
 lrec --digest "$TMP/lp-$S2.json" --doc "$TMP/handovers/lp-by-doc.md" >/dev/null 2>&1
 lrec --digest "$TMP/lp-$S3.json" --kind release-manager >/dev/null 2>&1
@@ -901,7 +902,7 @@ for n in 1 2 3 4; do
 done
 check "forked session with same tool_call_id books once across DD1 and DD2" '[ "$(jq -s "[.[] | select(.class == \"error/enoent\" and (.session == \"$DD1\" or .session == \"$DD2\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 1 ]'
 check "two different tool_call_ids in two sessions still count as two" '[ "$(jq -s "[.[] | select(.class == \"error/enoent\" and (.session == \"$DD1\" or .session == \"$DD3\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
-check "partial overlap drops only the already-booked tool_call_id" '[ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].count" "$DD/f.jsonl")" = 1 ] && [ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].tool_call_ids | join(\",\")" "$DD/f.jsonl")" = "tc_uniq_three" ]'
+check "partial overlap drops only the already-booked tool_call_id" '[ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].count" "$DD/f.jsonl")" = 1 ] && [ "$(jq -rs "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].tool_call_ids | join(\",\")" "$DD/f.jsonl")" = "tc_uniq_three" ]'
 check "rows without tool_call_ids are kept as they are" '[ "$(jq -s "[.[] | select(.class == \"error/other\")] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
 check "deduped failures ledger still validates" 'python3 "$LL" validate "$DD/f.jsonl" >/dev/null'
 
