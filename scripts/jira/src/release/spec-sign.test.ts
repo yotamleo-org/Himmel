@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -1222,9 +1222,35 @@ describe('signed minerva specs', () => {
   const bunLookup = spawnSync('which', ['bun'], { encoding: 'utf8' });
   const realBun = bunLookup.status === 0 ? bunLookup.stdout.trim() : '';
   type CappedFixture = { spec: string; plan: string; verdicts: string[]; ledgerPath: string; specsRoot: string };
-  function cappedFixture(cleanKind?: 'spec' | 'plan', invalidLint = false, rounds = 5, citation?: string, criticLine?: string): CappedFixture {
+  type CappedArgs = [cleanKind?: 'spec' | 'plan', invalidLint?: boolean, rounds?: number, citation?: string, criticLine?: string];
+  const cappedKey = ([cleanKind, invalidLint = false, rounds = 5, citation, criticLine]: CappedArgs) => JSON.stringify([cleanKind, invalidLint, rounds, citation, criticLine]);
+  const sharedCapped = new Map<string, { scratch: string; pristine: string; built: string }>();
+  const cappedVariants: CappedArgs[] = [[], ['spec'], ['plan'], [undefined, true], [undefined, false, 4], [undefined, false, 5, 'branch-only/source.ts'],
+    [undefined, false, 5, undefined, '- R1: F1, F2 fixed'], [undefined, false, 5, undefined, '- R1-F1: fixed']];
+  for (const args of cappedVariants) beforeAll(() => {
+    if (!realBun) return;
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'capped-shared-')));
+    const scratch = join(base, 'live'); mkdirSync(scratch);
+    const built = buildCapped(scratch, ...args);
+    cpSync(scratch, join(base, 'pristine'), { recursive: true, preserveTimestamps: true });
+    sharedCapped.set(cappedKey(args), { scratch, pristine: join(base, 'pristine'), built });
+  });
+  afterAll(() => { for (const { scratch } of sharedCapped.values()) rmSync(dirname(scratch), { recursive: true, force: true }); });
+
+  function cappedFixture(...args: CappedArgs): CappedFixture {
     if (!realBun) throw new Error('capped fixture requires Bun on PATH; install the pinned .bun-version');
-    const scratchRoot = mkdtempSync(join(root, 'capped-'));
+    const shared = sharedCapped.get(cappedKey(args));
+    let built: string;
+    if (shared) {
+      rmSync(shared.scratch, { recursive: true, force: true });
+      cpSync(shared.pristine, shared.scratch, { recursive: true, preserveTimestamps: true });
+      built = shared.built;
+    } else built = buildCapped(mkdtempSync(join(root, 'capped-')), ...args);
+    const f = JSON.parse(built) as CappedFixture;
+    f.verdicts = f.verdicts.slice(-2);
+    return f;
+  }
+  function buildCapped(scratchRoot: string, cleanKind?: 'spec' | 'plan', invalidLint = false, rounds = 5, citation?: string, criticLine?: string): string {
     const specText = '---\ntickets: ACME-10205\n---\n# ACME-10205 fixture\n\nKey: ACME-10205\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n'
       + (citation ? `\n## Fact ownership\n\n| Fact | Existing surfaces | Owner after | Non-owners |\n|---|---|---|---|\n| source | \`${citation}\` | source | n/a |\n` : '')
       + (criticLine ? `\n## Critic rounds\n\n${criticLine}\n` : '');
@@ -1236,11 +1262,9 @@ describe('signed minerva specs', () => {
           { path: 'specs/designs/page.html', text: '<p>fixture</p>\n' }],
       }))),
     };
-    const f = JSON.parse(execFileSync(realBun, [join(candidateRoot, 'scripts/telegram/testlib-capped-fold.ts')], {
+    return execFileSync(realBun, [join(candidateRoot, 'scripts/telegram/testlib-capped-fold.ts')], {
       input: JSON.stringify(request), encoding: 'utf8', timeout: 15000,
-    })) as CappedFixture;
-    f.verdicts = f.verdicts.slice(-2);
-    return f;
+    });
   }
   const cappedSign = (api: 'spec' | 'spec-review', f: CappedFixture, extra: Record<string, unknown> = {}) => {
     const o = { keys: ['ACME-10205'], spec: f.spec, plan: f.plan, verdicts: f.verdicts, ...extra };
@@ -2479,7 +2503,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     });
 
     it('capped carry v2 one key a v1 verifier accepts is stored as schema 1, byte for byte what the verifier printed, with one --key attempt and no --keys (E11, E15)', () => {
-      const f = cappedFixture(); const done = v2Hermetic(f as V2Fixture);
+      const f = JSON.parse(buildCapped(mkdtempSync(join(root, 'capped-')))) as CappedFixture; f.verdicts = f.verdicts.slice(-2); const done = v2Hermetic(f as V2Fixture);
       const row = cappedSign('spec', f);
       const attempts = cappedSpawn.attempts.map(a => [...a]);
       expect(attempts, 'the whole attempt list of the signing, before the comparison child runs').toEqual([[expectedVerifier, 'capped-fold', '--key', 'ACME-10205', '--spec', f.spec, '--plan', f.plan, '--spec-return', f.verdicts[0], '--plan-return', f.verdicts[1]]]);
