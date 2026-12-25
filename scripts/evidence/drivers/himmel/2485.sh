@@ -9,14 +9,27 @@ rules="scripts/observability/provisioning/alerting/rules.yaml"
 prom="scripts/observability/alerts.rules.yml"
 [ -f "$rules" ] && [ -f "$prom" ] || fail "alert rule files missing"
 
-nodata="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData([[:space:]]*#.*)?$' "$rules" || true)"
+nodata="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData[[:space:]]*(#.*)?$' "$rules" || true)"
 [ "$nodata" -eq 0 ] || fail "rules.yaml still has $nodata noDataState: NoData rule(s)"
 
-want_expr='(absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)'
-grep -qF -- "- uid: himmel_observability_dark_data" "$rules" || fail "himmel_observability_dark_data missing from rules.yaml"
-grep -qF -- "$want_expr" "$rules" || fail "dark-data expr missing from rules.yaml"
-grep -qF -- "- alert: HimmelObservabilityDarkData" "$prom" || fail "HimmelObservabilityDarkData missing from alerts.rules.yml"
-grep -qF -- "$want_expr" "$prom" || fail "dark-data expr missing from alerts.rules.yml"
+extract_expr() {
+  awk -v marker="$2" '
+    $0 ~ ("^[[:space:]]*" marker "[[:space:]]*$") { found=1; next }
+    found && /^[[:space:]]*- (uid|alert):/ { exit }
+    found && /^[[:space:]]*expr:[[:space:]]*/ {
+      sub(/^[[:space:]]*expr:[[:space:]]*/, "")
+      sub(/[[:space:]]*$/, "")
+      print
+      exit
+    }
+  ' "$1"
+}
+
+want_expr='absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))'
+got_rules_expr="$(extract_expr "$rules" "- uid: himmel_observability_dark_data")"
+got_prom_expr="$(extract_expr "$prom" "- alert: HimmelObservabilityDarkData")"
+[ "$got_rules_expr" = "$want_expr" ] || fail "rules.yaml himmel_observability_dark_data expr mismatch: '$got_rules_expr'"
+[ "$got_prom_expr" = "$want_expr" ] || fail "alerts.rules.yml HimmelObservabilityDarkData expr mismatch: '$got_prom_expr'"
 
 bash scripts/observability/test-promtool-validation.sh >/dev/null || fail "test-promtool-validation.sh failed"
 echo "EVIDENCE-CLAIM holds"

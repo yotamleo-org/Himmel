@@ -1,6 +1,6 @@
 # Grafana-managed alert rules (apiVersion 1); expressions stay in lockstep with alerts.rules.yml.
 # Policy: no rule uses noDataState: NoData; himmel_flow_stalled keeps KeepLast; all others use OK.
-# Dark data (exporter up, session or hook-chain series absent) is watched once by himmel_observability_dark_data.
+# Dark data (missing scrape target or exporter-up absent series) is watched once by himmel_observability_dark_data.
 apiVersion: 1
 
 deleteRules:
@@ -484,7 +484,7 @@ groups:
             relativeTimeRange: { from: 600, to: 0 }
             datasourceUid: prometheus
             model:
-              expr: (absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)
+              expr: absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))
               instant: true
               refId: A
           - refId: B
@@ -502,4 +502,4 @@ groups:
         labels:
           severity: warn
         annotations:
-          summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+          summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'

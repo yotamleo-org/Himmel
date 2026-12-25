@@ -1,5 +1,6 @@
 # promtool unit tests over recorded series for alerts.rules.yml.
-# Run from scripts/observability: promtool test rules alerts.rules.test.yml
+# Run from scripts/observability using the bundled promtool (not on PATH):
+# "$LOCALAPPDATA/himmel/observability/prometheus-<ver>/promtool.exe" test rules alerts.rules.test.yml
 rule_files:
   - alerts.rules.yml
 
@@ -624,23 +625,9 @@ tests:
         values: '1x30'
       - series: 'hook_chain_skip_log_unreadable'
         values: '0x30'
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: HimmelObservabilityDarkData
-        exp_alerts: []
-      - eval_time: 11m
-        alertname: HimmelObservabilityDarkData
-        exp_alerts:
-          - exp_labels:
-              severity: warn
-            exp_annotations:
-              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
-
-  - interval: 1m
-    input_series:
-      - series: 'up{job="flow-exporter"}'
-        values: '1x30'
-      - series: 'session_dead_total{host="workstation1"}'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 9m
@@ -652,7 +639,49 @@ tests:
           - exp_labels:
               severity: warn
             exp_annotations:
-              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="flow-exporter"}'
+        values: '1x30'
+      - series: 'session_dead_total{host="workstation1"}'
+        values: '0x30'
+      - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
 
   - interval: 1m
     input_series:
@@ -665,7 +694,24 @@ tests:
           - exp_labels:
               severity: warn
             exp_annotations:
-              summary: 'flow-exporter is up but expected session or hook-chain metrics are absent'
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HimmelObservabilityDarkData
+        exp_alerts:
+          - exp_labels:
+              job: flow-exporter
+              severity: warn
+            exp_annotations:
+              summary: 'flow-exporter scrape target or expected session/hook-chain metrics are absent'
 
   - interval: 1m
     input_series:
@@ -691,6 +737,10 @@ tests:
       - series: 'session_dead_total{host="workstation1"}'
         values: '0x30'
       - series: 'hook_chain_skip_log_unreadable'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="skip"}'
+        values: '0x30'
+      - series: 'hook_chain_budget_events_recent{action="deny"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 15m

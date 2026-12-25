@@ -687,11 +687,14 @@ one):
   recorded series. **No Alertmanager is installed in this stack**, so
   nothing here is ever delivered from Prometheus's side — purely
   self-visibility + testability.
-- `provisioning/alerting/rules.yaml` — the same 18 rules re-implemented in
+- `provisioning/alerting/rules.yaml` — the same 17 rules re-implemented in
   Grafana's file-provisioning dialect (query `data` + a `__expr__` threshold
   condition; structurally different from Prometheus's `expr:`/`for:` rule
   format, so it can't just include the file above). **This is what actually
-  evaluates and delivers to Telegram** — RATIFIED F3.
+  evaluates and delivers to Telegram** — RATIFIED F3. Grafana file provisioning
+  is additive/update-only and its DB persists: removing a `uid` alone does not
+  delete the persisted rule, so add a `deleteRules` entry whenever a `uid` is
+  removed (not for updates to an existing rule).
 
 `install-grafana.sh` copies `provisioning/` into
 `$DATA/grafana-provisioning` and points
@@ -706,17 +709,19 @@ page.
 **`noDataState` policy:** no rule in `provisioning/alerting/rules.yaml` uses
 `noDataState: NoData`. `HimmelFlowRunStalled` keeps `KeepLast` so scrape gaps
 do not bypass `keepFiringFor`; every other rule uses `noDataState: OK`. Dark
-data (an exporter that is up with `up{job="flow-exporter"} == 1`, yet missing
-expected session or hook-chain series) is expressed once by
+data (a missing `flow-exporter` scrape target, or an exporter that is up with
+`up{job="flow-exporter"} == 1` yet missing `session_dead_total`,
+`hook_chain_skip_log_unreadable`, or `hook_chain_budget_events_recent` while
+`hook_chain_skip_log_unreadable == 0`) is expressed once by
 `HimmelObservabilityDarkData` (`himmel_observability_dark_data`, `warn`,
 `for: 10m`, `noDataState: OK`), watching
-`(absent(session_dead_total) or absent(hook_chain_skip_log_unreadable)) and on() (up{job="flow-exporter"} == 1)`.
+`absent(up{job="flow-exporter"}) or ((absent(session_dead_total) or absent(hook_chain_skip_log_unreadable) or (absent(hook_chain_budget_events_recent) and on() (hook_chain_skip_log_unreadable == 0))) and on() (up{job="flow-exporter"} == 1))`.
 `flow_run_outcome_total` is left out of that rule because `flow-exporter.ts`
 omits it on a station with no configured flows or no flow runs in the 14-day
 window. When every skip log is unreadable, `hook_chain_skip_log_unreadable > 0`
 still fires `HimmelHookChainLogUnreadable` (`warn`, `for: 10m`) rather than the
-page-level `HimmelHookChainBudgetDenials` NoData after 5m; a down exporter
-fires only `HimmelWatcherDown` without redundant NoData noise. The expected
+page-level `HimmelHookChainBudgetDenials` NoData after 5m (and `HimmelObservabilityDarkData` stays silent because `hook_chain_skip_log_unreadable == 0` is false); a down exporter (`up == 0`)
+fires only `HimmelWatcherDown` without redundant NoData or dark-data noise. The expected
 per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
 ### Failure-mode coverage
@@ -780,6 +785,13 @@ these can carry ledger `note` free text; `flow-exporter.ts` never turns
 - `HimmelQuietRunOrphans` (`quiet_run_orphan_count > 0` for 30m, both rule
   files) covers orphaned quiet-run suites and writer-less `tail -f` followers
   on Linux (both missed on 2026-08-29).
+- `HimmelHookChainBudgetPressure` (`skip > 10`, `for: 5m`) and
+  `HimmelHookChainBudgetDenials` (`deny > 2`, `for: 5m`) are calibrated against
+  a measured 6179-row skip log over 2026-08-27..2026-09-03 (10m sliding window,
+  1m step): `skip > 10` fired 104 minutes over 7 days (0.98% duty) and first
+  fired 131 minutes before the ~08:30 UTC 2026-09-03 spawn-storm hang; `deny > 2`
+  fired 131 minutes over 7 days (1.24% duty) and first fired 104 minutes before
+  the hang (whereas process population did not predict the hang).
 - `HimmelFlowLastSuccessAgeExceeded` needs a flow's `cadence_seconds`
   declared in `observability.json` (`flow_cadence_seconds{flow}`) — a flow with no declared cadence is excluded from the `on
   (flow)` join and never fires. If every flow lacks a declared cadence the

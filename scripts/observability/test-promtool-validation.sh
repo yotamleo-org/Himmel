@@ -165,7 +165,7 @@ while IFS='|' read -r t_uid _t_want; do
         "table references a uid not present in the file"
 done < <(nodatastate_table)
 
-NODATA_COUNT="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData([[:space:]]*#.*)?$' "$RULES_FILE" || true)"
+NODATA_COUNT="$(grep -cE '^[[:space:]]*noDataState:[[:space:]]*NoData[[:space:]]*(#.*)?$' "$RULES_FILE" || true)"
 assert_eq "no rule in rules.yaml uses noDataState: NoData" "0" "$NODATA_COUNT"
 
 PROMTOOL=""
