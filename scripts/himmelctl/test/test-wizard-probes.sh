@@ -298,6 +298,35 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 done
 echo "ok: settings-key dot-path + verifyScript (wiring-statusline) — present/absent, missing script degrades"
 
+sk1d_repo="$work/sk1d-repo"
+for sk1d_root in "$sk1d_repo" "$work/sk1d-old"; do
+  mkdir -p "$sk1d_root/marketplace/plugins/claude-hud/dist" "$sk1d_root/scripts/statusline/bin"
+  : > "$sk1d_root/marketplace/plugins/claude-hud/dist/index.js"
+  : > "$sk1d_root/scripts/statusline/bin/statusline.sh"
+done
+: > "$work/sk1d-mine.js"
+sk1d_cfg="$work/sk1d-config"; mkdir -p "$sk1d_cfg"
+printf '{"display":{"customLineCommand":"true"}}' > "$sk1d_cfg/claude-hud.json"
+while read -r sk1d_name sk1d_interp sk1d_js sk1d_want; do
+  sk1d="$work/sk1d-$sk1d_name"; mkdir -p "$sk1d/.claude"
+  jq -n --arg c "$sk1d_interp \"$(winpath "$work/$sk1d_js")\"" '{statusLine:{command:$c}}' > "$sk1d/.claude/settings.json"
+  outSK1d=$(CLAUDE_CONFIG_DIR="$(winpath "$sk1d_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'wiring-statusline');
+const ctx = { repoRoot: '$(winpath "$sk1d_repo")', targetPath: '$(winpath "$sk1d")', scope: 'project', env: process.env };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+  echo "$outSK1d" | jq -e --arg w "$sk1d_want" '.actual == $w' >/dev/null \
+    || fail "wiring-statusline $sk1d_name: want $sk1d_want (got: $outSK1d)"
+done <<'CASES'
+current node sk1d-repo/marketplace/plugins/claude-hud/dist/index.js present
+old-copy node sk1d-old/marketplace/plugins/claude-hud/dist/index.js degraded
+old-bar bash sk1d-repo/scripts/statusline/bin/statusline.sh degraded
+users-own node sk1d-mine.js present
+CASES
+echo "ok: wiring-statusline reads a himmel command from another copy or the old bar as drifted, never a user's own"
+
 sl_root="$work/sl"; mkdir -p "$sl_root"
 sl_fixture() {
   local d="$sl_root/$1"
