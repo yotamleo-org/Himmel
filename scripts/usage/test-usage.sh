@@ -14,7 +14,7 @@ BANK="$HERE/../lib/usage-attribution.sh"
 
 ROOT="$(mktemp -d "${TMPDIR:?}/test-usage.XXXXXX")" || exit 1
 T1=ACME-9001; T2=ACME-9002; T7=ACME-7777
-trap 'rm -rf "$ROOT"' EXIT
+trap 'chmod -R u+rwx "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
 NORMAL_PRIORITY="$ROOT/normal-priority"; mkdir "$NORMAL_PRIORITY"
 for t in renice ionice; do printf '#!/bin/sh\nexit 0\n' > "$NORMAL_PRIORITY/$t"; chmod +x "$NORMAL_PRIORITY/$t"; done
@@ -64,92 +64,63 @@ L
 STORE="$ROOT/store"
 run() { bash "$COMPUTE" --projects "$PROJ" --ledger "$LEDGER" --range ACME-9001..ACME-9002 "$@"; }
 
-BA="$(bash "$BANK" "$PROJ")"
-ba_worker="$(printf '%s\n' "$BA" | grep -F "| $T1-N1-thing | slug" | awk -F' [|] ' '{print $4"/"$5"/"$6"/"$7"/"$8}')"
-OUT="$(run --print)"
-rec="$(printf '%s\n' "$OUT" | jq -c --arg t "$T1" 'select(.ticket==$t)')"
-rec_worker="$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-N1-thing")|"\(.turns)/\(.input)/\(.cache_read)/\(.cache_create)/\(.output)"')"
-check "worker totals match bank-attribution" "$ba_worker" "$rec_worker"
-check "worker totals literal (dedup'd turn)" "2/21/201/11/41" "$rec_worker"
-check "subagent tokens carried" "1/50/500/25/100" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-N1-thing")|"\(.sub_turns)/\(.sub_input)/\(.sub_cache_read)/\(.sub_cache_create)/\(.sub_output)"')"
-
-check "judge kind separate" "judge" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-judge-call").kind')"
-check "totals.leg has no judge" "21" "$(printf '%s' "$rec" | jq -r '.totals.leg.input')"
-check "totals.judge" "4" "$(printf '%s' "$rec" | jq -r '.totals.judge.input')"
-check "chief not attributed to ticket" "0" "$(printf '%s' "$rec" | jq -r '.totals.console.input')"
-check "chief pool record, unallocated" "3" "$(printf '%s\n' "$OUT" | jq -r 'select(.ticket=="_chief")|.totals.console.input')"
-
-PKP="$ROOT/pk/projects"; mkdir -p "$PKP/slug" "$ROOT/pk/home"
 KP=ACME
-PKK="$KP-10913"
-PKW="dddddddd-0000-0000-0000-000000000004"
-PKT="$KP-10913-N10913-chief-duty-sweep-2026-11-25"
-{ echo '{"type":"custom-title","customTitle":"'"$PKT"'","sessionId":"'"$PKW"'"}'; row "$PKW" false 2026-01-01T00:00:02.000Z k1 6 60 4 9; } > "$PKP/slug/$PKW.jsonl"
-PKOUT="$(HOME="$ROOT/pk/home" bash "$COMPUTE" --projects "$PKP" --ledger "$LEDGER" --tickets "$PKK" --print)"
-PKREC="$(printf '%s\n' "$PKOUT" | jq -c --arg t "$PKK" 'select(.ticket==$t)')"
-check "a chief-named worker is kind leg in its ticket" "leg" "$(printf '%s' "$PKREC" | jq -r --arg n "$PKT" '.legs[]|select(.name==$n).kind')"
-check "a chief-named worker lands in totals.leg" "6" "$(printf '%s' "$PKREC" | jq -r '.totals.leg.input')"
-check "a chief-named worker adds nothing to totals.console" "0" "$(printf '%s' "$PKREC" | jq -r '.totals.console.input')"
-
-LK="$ROOT/lk"; mkdir -p "$LK/projects/slug" "$LK/home" "$LK/handovers/bucket"
-lksess() {
-  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$2" "$1"
-    row "$1" false 2026-01-01T00:00:02.000Z "$1" "$3" 0 0 0; } > "$LK/projects/slug/$1.jsonl"
+PCH="$ROOT/pc-home"; mkdir -p "$PCH"
+arow() {
+  jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg m "$4" --argjson i "$5" --argjson o "$6" --argjson cr "$7" \
+    --argjson c5 "$8" --argjson c1 "$9" --arg tn "${10:-}" --argjson ti "${11:-null}" \
+    '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:$m,
+      content:(if $tn == "" then [{type:"text",text:"x"}] else [{type:"tool_use",name:$tn,input:$ti}] end),
+      usage:{input_tokens:$i,output_tokens:$o,cache_read_input_tokens:$cr,cache_creation_input_tokens:($c5+$c1),
+             cache_creation:{ephemeral_5m_input_tokens:$c5,ephemeral_1h_input_tokens:$c1}}}}'
 }
-lkdoc() {
-  [ -n "$3" ] || { printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Writes:** scripts/x/\n' "$2" > "$LK/handovers/bucket/$1.md"; return 0; }
-  printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** %s\n\n> **Writes:** scripts/x/\n' "$2" "$3" > "$LK/handovers/bucket/$1.md"
+OP=claude-opus-5-5
+mkdir -p "$ROOT/win"
+WL="$ROOT/win/ledger.jsonl"; : > "$WL"
+GB="$ROOT/win/gatebin"; mkdir -p "$GB"
+for t in cp mv; do
+  { printf '#!/bin/sh\nREAL=%s\n' "$(command -v "$t")"
+    cat <<'G'
+"$REAL" "$@" || exit $?
+d=; for a in "$@"; do d=$a; done
+case "${GATE_KIND:-}" in
+  window) case "$1:$d" in */ck-new.json:*/ck-in.json) ;; *) exit 0 ;; esac ;;
+  file) [ "${0##*/}" = mv ] || exit 0
+        case "${d%/*}" in */phase-cost-state) ;; *) exit 0 ;; esac ;;
+  rows) [ "${0##*/}" = cp ] || exit 0
+        case "${d%/*}" in */phase-cost-state) ;; *) exit 0 ;; esac ;;
+  emitted) [ "${0##*/}" = mv ] || exit 0
+        case "${d%/*}" in */phase-cost-state/emitted) ;; *) exit 0 ;; esac ;;
+  checkpoint) [ "${0##*/}" = mv ] || exit 0
+        case "$d" in */build-checkpoint.json) ;; *) exit 0 ;; esac ;;
+  *) exit 0 ;;
+esac
+n="$(cat "$GATE_DIR/n" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" > "$GATE_DIR/n"
+[ "$n" = "$GATE_N" ] || exit 0
+: > "$GATE_FILE.reached"; i=0
+while [ -e "$GATE_FILE" ] && [ "$i" -lt 600 ]; do sleep 0.05; i=$((i + 1)); done
+exit 0
+G
+  } > "$GB/$t"; chmod +x "$GB/$t"
+done
+exec_gated_in_background() {
+  local gd
+  gd="$ROOT/win/gate-$(basename "$1")-${2//:/-}"
+  mkdir -p "$gd"
+  PATH="$GB:$PATH" GATE_KIND="${2%%:*}" GATE_N="${2##*:}" GATE_FILE="$3" GATE_DIR="$gd" exec "${@:4}"
 }
-lksess l1 LKA-1-N1-paper 2
-lksess l2 LKA-1-N2-code 3
-lksess l3 LKA-2-N1-closure 5
-lksess l4 LKA-3-N1-nodoc 7
-lksess l5 LKA-4-N1-nolabel 11
-lksess l6 LKA-1-judge-call 13
-lkdoc LKA-1-N1-paper LKA-1 design
-lkdoc LKA-1-N2-code LKA-1 build
-lkdoc LKA-2-N1-closure LKA-2 build
-lkdoc LKA-4-N1-nolabel LKA-4 ""
-lkrun() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --print "$@"; }
-LKOUT="$(lkrun --handover-dir "$LK/handovers")"
-lkrec() { printf '%s\n' "$LKOUT" | jq -c --arg t "$1" 'select(.ticket==$t)'; }
-check "leg_kind: a design leg's doc says design" "design" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
-check "leg_kind: a build leg's doc says build" "build" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
-check "totals.design holds the design leg only" "2" "$(lkrec LKA-1 | jq -r '.totals.design.input')"
-check "totals.build holds the build leg only" "3" "$(lkrec LKA-1 | jq -r '.totals.build.input')"
-check "totals.leg is unchanged (design plus build, no judge)" "5" "$(lkrec LKA-1 | jq -r '.totals.leg.input')"
-check "leg_kind: a judge session carries no leg_kind" "null" "$(lkrec LKA-1 | jq -c '.legs[]|select(.name=="LKA-1-judge-call").leg_kind')"
-check "leg_kind: a session titled closure whose doc says build is build" "build" "$(lkrec LKA-2 | jq -r '.legs[]|select(.name=="LKA-2-N1-closure").leg_kind')"
-check "closure-titled build leg counts in totals.build, not totals.design" "5/0" "$(lkrec LKA-2 | jq -r '"\(.totals.build.input)/\(.totals.design.input)"')"
-check "leg_kind: a leg with no doc is null" "null" "$(lkrec LKA-3 | jq -c '.legs[0].leg_kind')"
-check "leg_kind: a doc with no Leg kind line is null" "null" "$(lkrec LKA-4 | jq -c '.legs[0].leg_kind')"
-check "a leg with no doc counts in totals.leg and in neither new total" "7/0/0" "$(lkrec LKA-3 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
-check "a doc with no Leg kind line counts in totals.leg only" "11/0/0" "$(lkrec LKA-4 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
-LKNONE="$(lkrun --handover-dir "$LK/none-here" 2>/dev/null || true)"
-check "no handover dir: every leg_kind is null and the run completes" "null" "$(printf '%s\n' "$LKNONE" | jq -c 'select(.ticket=="LKA-1")|.legs[0].leg_kind' 2>/dev/null)"
-ln -s "$LK/handovers" "$LK/handovers-link"
-LKLINK="$(lkrun --handover-dir "$LK/handovers-link")"
-check "a symlinked handover dir still classifies legs" "design" "$(printf '%s\n' "$LKLINK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
-mkdir "$LK/handovers/locked" && chmod 000 "$LK/handovers/locked"
-LKLOCK="$(lkrun --handover-dir "$LK/handovers" 2>/dev/null || true)"
-chmod 755 "$LK/handovers/locked"
-check "an unreadable subdirectory does not abort the run" "build" "$(printf '%s\n' "$LKLOCK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
-
-LKS="$LK/store"
-lkstore() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --store "$LKS" "$@" >/dev/null 2>&1; }
-lkstore --handover-dir "$LK/handovers"
-LKN1="$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
-lkstore
-lkstore
-check "a run without a handover dir re-appends no classified record" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
-HANDOVER_DIR="$LK/handovers" lkstore
-check "a run with HANDOVER_DIR set after one without appends nothing" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
-LKCARRY="$(lkrun --store "$LKS" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
-check "a printed run without a handover dir keeps the stored leg_kind" "design" "$LKCARRY"
-lkdoc LKA-1-N1-paper LKA-1 ""
-lkstore --handover-dir "$LK/handovers"
-LKRESET="$(lkrun --store "$LKS" | jq -c 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
-check "a leg reset to null is not resurrected by a run without a handover dir" "null" "$LKRESET"
+M1="$ROOT/m1"; mkdir -p "$M1"
+M1H="$ROOT/m1-home"; mkdir -p "$M1H"
+m1run() {
+  local st="$1" pj="$2"; shift 2
+  HOME="$M1H" TZ="${M1TZ:-UTC}" bash "$COMPUTE" --projects "$pj" --ledger "$WL" --store "$st" --budget-seconds 0 "$@" >/dev/null 2>"$M1/err"
+}
+m1rows() { bash "$READ" --store "$1" --phase-cost | jq -c 'select(.calls != 0)'; }
+m1touch() { find "$1" -name '*.jsonl' -exec touch -t 202611041200 {} +; }
+brow() {
+  jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg t "$4" '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:"claude-opus-5-5",content:[{type:"text",text:$t}],usage:{input_tokens:10,output_tokens:1,cache_read_input_tokens:100,cache_creation_input_tokens:0,cache_creation:{ephemeral_5m_input_tokens:0,ephemeral_1h_input_tokens:0}}}}'
+}
+RJ="$HERE/fixtures/route-join"; RJH="$ROOT/rj-home"; mkdir -p "$RJH"
 
 BK="$ROOT/bk"; mkdir -p "$BK/projects/slug" "$BK/home" "$BK/docs"
 bki=0
@@ -189,6 +160,23 @@ bkextra=$(( (bkt2 - bkt1) - (bkt1 - bkt0) )); read -r bkreads bkdocs bksecs < "$
 check "reading 600 worker docs adds under 15 seconds" "ok" \
   "$([ "$bkextra" -lt 15 ] && [ "${bksecs:-15}" -lt 15 ] && [ "$(wc -l < "$BK_LOG" | tr -d ' ')/$bkreads/$bkdocs" = 1/600/600 ] && echo ok \
     || echo "slow: ${bkextra}s extra, ${bksecs:-?}s in the reader; $(wc -l < "$BK_LOG" | tr -d ' ') reader process(es), ${bkreads:-0} reads of ${bkdocs:-0} docs")"
+
+sec_ticket_records() {
+cp "$LEDGER" "$ROOT/ledger-ticket.jsonl"; LEDGER="$ROOT/ledger-ticket.jsonl"
+BA="$(bash "$BANK" "$PROJ")"
+ba_worker="$(printf '%s\n' "$BA" | grep -F "| $T1-N1-thing | slug" | awk -F' [|] ' '{print $4"/"$5"/"$6"/"$7"/"$8}')"
+OUT="$(run --print)"
+rec="$(printf '%s\n' "$OUT" | jq -c --arg t "$T1" 'select(.ticket==$t)')"
+rec_worker="$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-N1-thing")|"\(.turns)/\(.input)/\(.cache_read)/\(.cache_create)/\(.output)"')"
+check "worker totals match bank-attribution" "$ba_worker" "$rec_worker"
+check "worker totals literal (dedup'd turn)" "2/21/201/11/41" "$rec_worker"
+check "subagent tokens carried" "1/50/500/25/100" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-N1-thing")|"\(.sub_turns)/\(.sub_input)/\(.sub_cache_read)/\(.sub_cache_create)/\(.sub_output)"')"
+
+check "judge kind separate" "judge" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="ACME-9001-judge-call").kind')"
+check "totals.leg has no judge" "21" "$(printf '%s' "$rec" | jq -r '.totals.leg.input')"
+check "totals.judge" "4" "$(printf '%s' "$rec" | jq -r '.totals.judge.input')"
+check "chief not attributed to ticket" "0" "$(printf '%s' "$rec" | jq -r '.totals.console.input')"
+check "chief pool record, unallocated" "3" "$(printf '%s\n' "$OUT" | jq -r 'select(.ticket=="_chief")|.totals.console.input')"
 
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
@@ -397,7 +385,82 @@ for st in queued in_progress completed waiting requested pending; do
   echo "[{\"databaseId\":1,\"status\":\"$st\",\"conclusion\":\"\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"startedAt\":null,\"updatedAt\":\"2026-01-01T00:00:10Z\"}]" > "$ROOT/fix-status/run-feat_acme-9001-thing.json"
   check "gh status $st is accepted" "0" "$(GHFIX="$ROOT/fix-status" frc jrun --print)"
 done
+}
 
+sec_leg_kind() {
+PKP="$ROOT/pk/projects"; mkdir -p "$PKP/slug" "$ROOT/pk/home"
+PKK="$KP-10913"
+PKW="dddddddd-0000-0000-0000-000000000004"
+PKT="$KP-10913-N10913-chief-duty-sweep-2026-11-25"
+{ echo '{"type":"custom-title","customTitle":"'"$PKT"'","sessionId":"'"$PKW"'"}'; row "$PKW" false 2026-01-01T00:00:02.000Z k1 6 60 4 9; } > "$PKP/slug/$PKW.jsonl"
+PKOUT="$(HOME="$ROOT/pk/home" bash "$COMPUTE" --projects "$PKP" --ledger "$LEDGER" --tickets "$PKK" --print)"
+PKREC="$(printf '%s\n' "$PKOUT" | jq -c --arg t "$PKK" 'select(.ticket==$t)')"
+check "a chief-named worker is kind leg in its ticket" "leg" "$(printf '%s' "$PKREC" | jq -r --arg n "$PKT" '.legs[]|select(.name==$n).kind')"
+check "a chief-named worker lands in totals.leg" "6" "$(printf '%s' "$PKREC" | jq -r '.totals.leg.input')"
+check "a chief-named worker adds nothing to totals.console" "0" "$(printf '%s' "$PKREC" | jq -r '.totals.console.input')"
+
+LK="$ROOT/lk"; mkdir -p "$LK/projects/slug" "$LK/home" "$LK/handovers/bucket"
+lksess() {
+  { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$2" "$1"
+    row "$1" false 2026-01-01T00:00:02.000Z "$1" "$3" 0 0 0; } > "$LK/projects/slug/$1.jsonl"
+}
+lkdoc() {
+  [ -n "$3" ] || { printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Writes:** scripts/x/\n' "$2" > "$LK/handovers/bucket/$1.md"; return 0; }
+  printf '# %s \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** %s\n\n> **Writes:** scripts/x/\n' "$2" "$3" > "$LK/handovers/bucket/$1.md"
+}
+lksess l1 LKA-1-N1-paper 2
+lksess l2 LKA-1-N2-code 3
+lksess l3 LKA-2-N1-closure 5
+lksess l4 LKA-3-N1-nodoc 7
+lksess l5 LKA-4-N1-nolabel 11
+lksess l6 LKA-1-judge-call 13
+lkdoc LKA-1-N1-paper LKA-1 design
+lkdoc LKA-1-N2-code LKA-1 build
+lkdoc LKA-2-N1-closure LKA-2 build
+lkdoc LKA-4-N1-nolabel LKA-4 ""
+lkrun() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --print "$@"; }
+LKOUT="$(lkrun --handover-dir "$LK/handovers")"
+lkrec() { printf '%s\n' "$LKOUT" | jq -c --arg t "$1" 'select(.ticket==$t)'; }
+check "leg_kind: a design leg's doc says design" "design" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "leg_kind: a build leg's doc says build" "build" "$(lkrec LKA-1 | jq -r '.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
+check "totals.design holds the design leg only" "2" "$(lkrec LKA-1 | jq -r '.totals.design.input')"
+check "totals.build holds the build leg only" "3" "$(lkrec LKA-1 | jq -r '.totals.build.input')"
+check "totals.leg is unchanged (design plus build, no judge)" "5" "$(lkrec LKA-1 | jq -r '.totals.leg.input')"
+check "leg_kind: a judge session carries no leg_kind" "null" "$(lkrec LKA-1 | jq -c '.legs[]|select(.name=="LKA-1-judge-call").leg_kind')"
+check "leg_kind: a session titled closure whose doc says build is build" "build" "$(lkrec LKA-2 | jq -r '.legs[]|select(.name=="LKA-2-N1-closure").leg_kind')"
+check "closure-titled build leg counts in totals.build, not totals.design" "5/0" "$(lkrec LKA-2 | jq -r '"\(.totals.build.input)/\(.totals.design.input)"')"
+check "leg_kind: a leg with no doc is null" "null" "$(lkrec LKA-3 | jq -c '.legs[0].leg_kind')"
+check "leg_kind: a doc with no Leg kind line is null" "null" "$(lkrec LKA-4 | jq -c '.legs[0].leg_kind')"
+check "a leg with no doc counts in totals.leg and in neither new total" "7/0/0" "$(lkrec LKA-3 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
+check "a doc with no Leg kind line counts in totals.leg only" "11/0/0" "$(lkrec LKA-4 | jq -r '"\(.totals.leg.input)/\(.totals.design.input)/\(.totals.build.input)"')"
+LKNONE="$(lkrun --handover-dir "$LK/none-here" 2>/dev/null || true)"
+check "no handover dir: every leg_kind is null and the run completes" "null" "$(printf '%s\n' "$LKNONE" | jq -c 'select(.ticket=="LKA-1")|.legs[0].leg_kind' 2>/dev/null)"
+ln -s "$LK/handovers" "$LK/handovers-link"
+LKLINK="$(lkrun --handover-dir "$LK/handovers-link")"
+check "a symlinked handover dir still classifies legs" "design" "$(printf '%s\n' "$LKLINK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+mkdir "$LK/handovers/locked" && chmod 000 "$LK/handovers/locked"
+LKLOCK="$(lkrun --handover-dir "$LK/handovers" 2>/dev/null || true)"
+chmod 755 "$LK/handovers/locked"
+check "an unreadable subdirectory does not abort the run" "build" "$(printf '%s\n' "$LKLOCK" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N2-code").leg_kind')"
+
+LKS="$LK/store"
+lkstore() { HOME="$LK/home" bash "$COMPUTE" --projects "$LK/projects" --ledger "$LEDGER" --tickets LKA-1,LKA-2,LKA-3,LKA-4 --store "$LKS" "$@" >/dev/null 2>&1; }
+lkstore --handover-dir "$LK/handovers"
+LKN1="$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+lkstore
+lkstore
+check "a run without a handover dir re-appends no classified record" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+HANDOVER_DIR="$LK/handovers" lkstore
+check "a run with HANDOVER_DIR set after one without appends nothing" "$LKN1" "$(wc -l < "$LKS/records.jsonl" | tr -d ' ')"
+LKCARRY="$(lkrun --store "$LKS" | jq -r 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "a printed run without a handover dir keeps the stored leg_kind" "design" "$LKCARRY"
+lkdoc LKA-1-N1-paper LKA-1 ""
+lkstore --handover-dir "$LK/handovers"
+LKRESET="$(lkrun --store "$LKS" | jq -c 'select(.ticket=="LKA-1")|.legs[]|select(.name=="LKA-1-N1-paper").leg_kind')"
+check "a leg reset to null is not resurrected by a run without a handover dir" "null" "$LKRESET"
+}
+
+sec_ci_minutes() {
 CIM="$HERE/ci-minutes.sh"
 CD="$ROOT/cim"; mkdir -p "$CD/bin"
 UNTIL="2026-11-05T12:00:00Z"
@@ -586,20 +649,12 @@ bash "$RJ" --launches "$RJD/launches.jsonl" --launch-logs "$RJD/logs" --projects
 check "reconcile: a failing report (a malformed --tolerance) exits non-zero, never 0" "yes" "$([ "$RJTRC" -ne 0 ] && echo yes || echo no)"
 RJD2="$(HIMMEL_API_CREDIT_STATE="$RJD/ledger.json" bash "$RJ" --launch-logs "$RJD/logs" --projects "$RJD/projects" --tolerance 2)"
 check "reconcile: with no --launches the ledger is the one beside HIMMEL_API_CREDIT_STATE" "$RJ3" "$RJD2"
+}
 
-PCH="$ROOT/pc-home"; mkdir -p "$PCH"
+sec_phase_cost() {
 PCP="$ROOT/pc/projects"; PCS="$PCP/slug"; mkdir -p "$PCS"
 PCW=11111111-1111-4111-8111-111111111111; PCC=22222222-2222-4222-8222-222222222222
 PCU=33333333-3333-4333-8333-333333333333
-arow() {
-  jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg m "$4" --argjson i "$5" --argjson o "$6" --argjson cr "$7" \
-    --argjson c5 "$8" --argjson c1 "$9" --arg tn "${10:-}" --argjson ti "${11:-null}" \
-    '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:$m,
-      content:(if $tn == "" then [{type:"text",text:"x"}] else [{type:"tool_use",name:$tn,input:$ti}] end),
-      usage:{input_tokens:$i,output_tokens:$o,cache_read_input_tokens:$cr,cache_creation_input_tokens:($c5+$c1),
-             cache_creation:{ephemeral_5m_input_tokens:$c5,ephemeral_1h_input_tokens:$c1}}}}'
-}
-OP=claude-opus-5-5
 {
   echo '{"type":"custom-title","customTitle":"ACME-9999-N1-pc","sessionId":"'"$PCW"'"}'
   arow "$PCW" 2026-11-04T10:00:00.000Z m1 "$OP" 1000 100 10000 2000 1000
@@ -776,7 +831,10 @@ HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC3P" --ledger "$LEDGER" --store
 MP_CENTS="$(node "$HERE/../lanes/model-price.mjs" transcripts "$PC3P" | sed -n 's/^total usd=\([0-9]*\)\.\([0-9][0-9]\).*/\1\2/p')"
 check "phase-cost: the dollars equal model-price.mjs on the same directory, in cents (non-adjacent repeat included)" "$((10#$MP_CENTS))" \
   "$(jq -sr '[.[] | select(.kind=="phase-cost") | .usd] | add | . * 100 | round' "$PC3STORE/records.jsonl")"
+}
 
+sec_windows() {
+PCH="$ROOT/win-home"; mkdir -p "$PCH"
 WP="$ROOT/win/projects"; WS="$WP/slug"; mkdir -p "$WS"
 WX1=bbbbbbbb-1111-4111-8111-000000000001; WX2=bbbbbbbb-1111-4111-8111-000000000002; WX3=bbbbbbbb-1111-4111-8111-000000000003
 { echo '{"type":"custom-title","customTitle":"ACME-9001-N1-w1"}'
@@ -789,44 +847,11 @@ mkdir -p "$WS/$WX3/subagents"
 arow "$WX3" 2026-11-04T10:00:02.000Z y4 "$OP" 10 1 100 0 0 > "$WS/$WX3/subagents/agent-w3.jsonl"
 TZ=UTC touch -t 202611021200 "$WS/$WX1.jsonl"; TZ=UTC touch -t 202611031200 "$WS/$WX2.jsonl"
 TZ=UTC touch -t 202611041200 "$WS/$WX3.jsonl" "$WS/$WX3/subagents/agent-w3.jsonl"
-WL="$ROOT/win/ledger.jsonl"; : > "$WL"
 wrun() {
   local st="$1"; shift
   HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$st" "$@" 2>"$ROOT/win/err"
 }
 wdays() { jq -r 'select(.kind=="phase-cost") | .day' "$1/records.jsonl" 2>/dev/null | sort -u | tr '\n' ' '; }
-GB="$ROOT/win/gatebin"; mkdir -p "$GB"
-for t in cp mv; do
-  { printf '#!/bin/sh\nREAL=%s\n' "$(command -v "$t")"
-    cat <<'G'
-"$REAL" "$@" || exit $?
-d=; for a in "$@"; do d=$a; done
-case "${GATE_KIND:-}" in
-  window) case "$1:$d" in */ck-new.json:*/ck-in.json) ;; *) exit 0 ;; esac ;;
-  file) [ "${0##*/}" = mv ] || exit 0
-        case "${d%/*}" in */phase-cost-state) ;; *) exit 0 ;; esac ;;
-  rows) [ "${0##*/}" = cp ] || exit 0
-        case "${d%/*}" in */phase-cost-state) ;; *) exit 0 ;; esac ;;
-  emitted) [ "${0##*/}" = mv ] || exit 0
-        case "${d%/*}" in */phase-cost-state/emitted) ;; *) exit 0 ;; esac ;;
-  checkpoint) [ "${0##*/}" = mv ] || exit 0
-        case "$d" in */build-checkpoint.json) ;; *) exit 0 ;; esac ;;
-  *) exit 0 ;;
-esac
-n="$(cat "$GATE_DIR/n" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" > "$GATE_DIR/n"
-[ "$n" = "$GATE_N" ] || exit 0
-: > "$GATE_FILE.reached"; i=0
-while [ -e "$GATE_FILE" ] && [ "$i" -lt 600 ]; do sleep 0.05; i=$((i + 1)); done
-exit 0
-G
-  } > "$GB/$t"; chmod +x "$GB/$t"
-done
-exec_gated_in_background() {
-  local gd
-  gd="$ROOT/win/gate-$(basename "$1")-${2//:/-}"
-  mkdir -p "$gd"
-  PATH="$GB:$PATH" GATE_KIND="${2%%:*}" GATE_N="${2##*:}" GATE_FILE="$3" GATE_DIR="$gd" exec "${@:4}"
-}
 wkill() {
   local st="$1" pf="$ROOT/win/pause-$2" i=0 pid
   : > "$pf"
@@ -941,22 +966,13 @@ check "lock: a live owner pid is named as running" "yes" "$(lockmsg live "owner 
 check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg reader "owner unknown")"
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
-
-M1="$ROOT/m1"; mkdir -p "$M1"
-M1H="$ROOT/m1-home"; mkdir -p "$M1H"
-m1run() {
-  local st="$1" pj="$2"; shift 2
-  HOME="$M1H" TZ="${M1TZ:-UTC}" bash "$COMPUTE" --projects "$pj" --ledger "$WL" --store "$st" --budget-seconds 0 "$@" >/dev/null 2>"$M1/err"
 }
-m1rows() { bash "$READ" --store "$1" --phase-cost | jq -c 'select(.calls != 0)'; }
+
+sec_phase_state() {
 m1key() { m1rows "$1" | jq -r --arg k "$2" 'select("\(.day)|\(.session)|\(.phase)" == $k) | "\(.calls)/\(.out)"'; }
 m1usd() { m1rows "$1" | jq -r --arg k "$2" 'select("\(.day)|\(.session)|\(.phase)" == $k) | .usd'; }
 m1totals() { m1rows "$1" | jq -rs '"\([.[].calls] | add)/\(([.[].usd // 0] | add) * 100 | round)"'; }
 m1state_schemas() { for p in "$1/phase-cost-state"/*.json; do [ ! -f "$p" ] || jq -r '.schema // "legacy"' "$p"; done | sort -u | tr '\n' ' '; }
-m1touch() { find "$1" -name '*.jsonl' -exec touch -t 202611041200 {} +; }
-brow() {
-  jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg t "$4" '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:"claude-opus-5-5",content:[{type:"text",text:$t}],usage:{input_tokens:10,output_tokens:1,cache_read_input_tokens:100,cache_creation_input_tokens:0,cache_creation:{ephemeral_5m_input_tokens:0,ephemeral_1h_input_tokens:0}}}}'
-}
 m1kill() {
   local st="$1" i=0 pid pf
   pf="$M1/pause-$(basename "$1")"
@@ -1185,8 +1201,10 @@ check "node-resolver-without-path: a PATH without node still builds the rows thr
 rc=0; HOME="$M1H" TZ=UTC PATH="$NR/bin" RESOLVE_NODE_PROBE_DIRS="" "$NR/bin/bash" "$COMPUTE" --projects "$NRP" --ledger "$WL" --store "$NR/store-none" --budget-seconds 0 >/dev/null 2>"$NR/none.err" || rc=$?
 check "node-resolver-without-path: no node at all fails closed (rc 1) before the store, its lock or any write" "1/no" "$rc/$([ -e "$NR/store-none" ] && echo yes || echo no)"
 check "node-resolver-without-path: the refusal names node" "yes" "$(grep -qi 'node' "$NR/none.err" && echo yes || echo no)"
+}
 
-RJ="$HERE/fixtures/route-join"; RJH="$ROOT/rj-home"; RJSTORE="$ROOT/rj-store"; mkdir -p "$RJH"
+sec_route_call() {
+RJSTORE="$ROOT/rj-store"
 RJW=66666666-6666-4666-8666-666666666666; RJC=77777777-7777-4777-8777-777777777777
 rjrun() { HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RJ/cache" HIMMEL_ROUTE_LEDGER="$RJ/route-ledger.jsonl" HIMMEL_AGENTS_DIR="$RJ/agents" \
   bash "$COMPUTE" --projects "$RJ/projects" --ledger "$LEDGER" "$@"; }
@@ -1258,6 +1276,62 @@ check "route-call: a helper whose transcript is missing has neither field" "abse
 check "route-call: a message id repeated in a transcript counts once, from its last row" "2/1" "$(rocalls toolu_ro6)"
 check "route-call: the session row has neither field" "absent/absent" "$(jq -r 'select(.kind == "route-call" and .call == "session") | "\(if has("calls") then .calls else "absent" end)/\(if has("calls_over_100k") then .calls_over_100k else "absent" end)"' "$RO/store/records.jsonl")"
 
+check "pin drift: a helper whose agent pin is sonnet and that was asked and ran opus has drift both and pin_drift over, the existing drift kept" \
+  "both/sonnet/over" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | "\(.drift)/\(.pin_tier)/\(.pin_drift)"')"
+check "pin drift: a helper with no agent definition has no pin_tier and a null pin_drift, never none" "none/null/null" \
+  "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj2") | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"')"
+check "pin drift: a session row carries a null pin_drift" "null" "$(rjrows | jq -r 'select(.tool_use_id == "" and .session == "'"$RJW"'") | .pin_drift')"
+
+PD="$M1/pd"; mkdir -p "$PD/projects/slug" "$PD/cache/launch-logs" "$PD/agents"
+PDS=aaaaaaaa-9999-4999-8999-00000000000a; PDD="$PD/projects/slug/$PDS"; mkdir -p "$PDD/subagents"
+printf -- '---\nname: brief-drafter\nmodel: sonnet\n---\n' > "$PD/agents/brief-drafter.md"
+printf -- '---\nname: judge\nmodel: opus\n---\n' > "$PD/agents/judge.md"
+printf -- '---\nname: inheritor\nmodel: inherit\n---\n' > "$PD/agents/inheritor.md"
+{ jq -nc --arg s "$PDS" '{type:"assistant",sessionId:$s,timestamp:"2026-11-04T10:00:00.000Z",requestId:"req_pd",message:{id:"msg_pd",model:"claude-opus-5-5",
+    content:[ {type:"tool_use",id:"toolu_pd1",name:"Agent",input:{subagent_type:"brief-drafter",model:"opus"}},
+              {type:"tool_use",id:"toolu_pd2",name:"Agent",input:{subagent_type:"brief-drafter",model:"sonnet"}},
+              {type:"tool_use",id:"toolu_pd3",name:"Agent",input:{subagent_type:"judge",model:"sonnet"}},
+              {type:"tool_use",id:"toolu_pd4",name:"Agent",input:{subagent_type:"inheritor",model:"opus"}} ],usage:{input_tokens:1,output_tokens:1}}}'
+  for n in 1 2 3 4; do jq -nc --arg s "$PDS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_pd"+$n),content:"done"}]},toolUseResult:{agentId:("p"+$n),status:"completed"}}'; done
+} > "$PD/projects/slug/$PDS.jsonl"
+n=0
+for spec in brief-drafter:claude-opus-5-5 brief-drafter:claude-sonnet-5-5 judge:claude-sonnet-5-5 inheritor:claude-opus-5-5; do
+  n=$((n + 1))
+  echo '{"agentType":"'"${spec%%:*}"'","toolUseId":"toolu_pd'"$n"'"}' > "$PDD/subagents/agent-p$n.meta.json"
+  arow "$PDS" 2026-11-04T10:00:05.000Z "pd$n" "${spec##*:}" 1 1 0 0 0 > "$PDD/subagents/agent-p$n.jsonl"
+done
+HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$PD/cache" HIMMEL_ROUTE_LEDGER="$PD/none.jsonl" HIMMEL_AGENTS_DIR="$PD/agents" \
+  bash "$COMPUTE" --projects "$PD/projects" --ledger "$LEDGER" --store "$PD/store" >/dev/null 2>&1 || true
+pdshow() { jq -r --arg t "$1" 'select(.kind == "route-call" and .tool_use_id == $t) | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"' "$PD/store/records.jsonl"; }
+check "pin drift: asked opus and ran opus on a sonnet pin is drift none and pin_drift over (the two differ)" "none/sonnet/over" "$(pdshow toolu_pd1)"
+check "pin drift: asked sonnet and ran sonnet on a sonnet pin is drift none and pin_drift none (neither set)" "none/sonnet/none" "$(pdshow toolu_pd2)"
+check "pin drift: an opus pin that ran sonnet is pin_drift under" "none/opus/under" "$(pdshow toolu_pd3)"
+check "pin drift: a pin of inherit has no tier, so pin_drift is null and drift stays what was asked against what ran" "none/null/null" "$(pdshow toolu_pd4)"
+
+CH="$M1/ch"; mkdir -p "$CH"
+rjrun --store "$CH/one" --max-units-per-commit 1 >/dev/null 2>"$CH.one.err" || true
+rjrun --store "$CH/all" --max-units-per-commit 0 >/dev/null 2>"$CH.all.err" || true
+check "chunking: --max-units-per-commit 1 plans one window per unit (3), 0 plans one per day (1)" "3/1" \
+  "$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.one.err")/$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.all.err")"
+check "chunking: the chunked run stores the same rows as the one-window run, and stores some" "$(sort "$CH/all/records.jsonl" | cksum)/yes" \
+  "$(sort "$CH/one/records.jsonl" | cksum)/$([ "$(wc -l < "$CH/one/records.jsonl" | tr -d ' ')" -gt 0 ] && echo yes || echo no)"
+check "chunking: --max-units-per-commit rejects a non-number" "1" "$(rjrun --store "$CH/bad" --max-units-per-commit x >/dev/null 2>&1; echo $?)"
+
+LK="$M1/lk"; mkdir -p "$LK/bad"; echo 'not json' > "$LK/bad/build-checkpoint.json"
+lk_rc=0; rjrun --store "$LK/bad" >/dev/null 2>&1 || lk_rc=$?
+check "lock: a run that dies after taking the lock (unreadable checkpoint) exits non-zero and leaves no lock" "yes/no" \
+  "$([ "$lk_rc" -ne 0 ] && echo yes || echo no)/$([ -d "$LK/bad/.lock" ] && echo yes || echo no)"
+rjrun --store "$LK/rd" >/dev/null 2>&1 || true
+chmod 000 "$LK/rd/records.jsonl"
+lk_rc=0; rjrun --store "$LK/rd" >/dev/null 2>&1 || lk_rc=$?
+chmod 600 "$LK/rd/records.jsonl"
+check "store read: a records.jsonl that cannot be read stops the run (non-zero), never an empty index that appends duplicates" "yes" \
+  "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
+check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
+}
+
+sec_phase_classes() {
+M1="$ROOT/m1-read"; M1H="$ROOT/m1-read-home"; mkdir -p "$M1" "$M1H"
 UR="$M1/u"; mkdir -p "$UR/projects/slug"
 UA=aaaaaaaa-6666-4666-8666-00000000000a; UB=aaaaaaaa-6666-4666-8666-00000000000b
 { echo '{"type":"custom-title","customTitle":"ACME-9931-N1-ok"}'; arow "$UA" 2026-11-04T10:00:00.000Z a1 "$OP" 10 1 100 0 0; } > "$UR/projects/slug/$UA.jsonl"
@@ -1383,60 +1457,10 @@ check "synthetic filter: the model that ran is the last real model, never <synth
   "$(jq -r --arg s "$CSY" 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"
 check "unpriced: a model with no price row is marked unpriced with usd null, never another model's rate" "unpriced/null" \
   "$(m1rows "$CL/store" | jq -rs --arg s "$CUN" '.[] | select(.session == $s) | "\(.mark)/\(.usd)"')"
+}
 
-check "pin drift: a helper whose agent pin is sonnet and that was asked and ran opus has drift both and pin_drift over, the existing drift kept" \
-  "both/sonnet/over" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | "\(.drift)/\(.pin_tier)/\(.pin_drift)"')"
-check "pin drift: a helper with no agent definition has no pin_tier and a null pin_drift, never none" "none/null/null" \
-  "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj2") | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"')"
-check "pin drift: a session row carries a null pin_drift" "null" "$(rjrows | jq -r 'select(.tool_use_id == "" and .session == "'"$RJW"'") | .pin_drift')"
-
-PD="$M1/pd"; mkdir -p "$PD/projects/slug" "$PD/cache/launch-logs" "$PD/agents"
-PDS=aaaaaaaa-9999-4999-8999-00000000000a; PDD="$PD/projects/slug/$PDS"; mkdir -p "$PDD/subagents"
-printf -- '---\nname: brief-drafter\nmodel: sonnet\n---\n' > "$PD/agents/brief-drafter.md"
-printf -- '---\nname: judge\nmodel: opus\n---\n' > "$PD/agents/judge.md"
-printf -- '---\nname: inheritor\nmodel: inherit\n---\n' > "$PD/agents/inheritor.md"
-{ jq -nc --arg s "$PDS" '{type:"assistant",sessionId:$s,timestamp:"2026-11-04T10:00:00.000Z",requestId:"req_pd",message:{id:"msg_pd",model:"claude-opus-5-5",
-    content:[ {type:"tool_use",id:"toolu_pd1",name:"Agent",input:{subagent_type:"brief-drafter",model:"opus"}},
-              {type:"tool_use",id:"toolu_pd2",name:"Agent",input:{subagent_type:"brief-drafter",model:"sonnet"}},
-              {type:"tool_use",id:"toolu_pd3",name:"Agent",input:{subagent_type:"judge",model:"sonnet"}},
-              {type:"tool_use",id:"toolu_pd4",name:"Agent",input:{subagent_type:"inheritor",model:"opus"}} ],usage:{input_tokens:1,output_tokens:1}}}'
-  for n in 1 2 3 4; do jq -nc --arg s "$PDS" --arg n "$n" '{type:"user",sessionId:$s,timestamp:"2026-11-04T10:00:20.000Z",message:{content:[{type:"tool_result",tool_use_id:("toolu_pd"+$n),content:"done"}]},toolUseResult:{agentId:("p"+$n),status:"completed"}}'; done
-} > "$PD/projects/slug/$PDS.jsonl"
-n=0
-for spec in brief-drafter:claude-opus-5-5 brief-drafter:claude-sonnet-5-5 judge:claude-sonnet-5-5 inheritor:claude-opus-5-5; do
-  n=$((n + 1))
-  echo '{"agentType":"'"${spec%%:*}"'","toolUseId":"toolu_pd'"$n"'"}' > "$PDD/subagents/agent-p$n.meta.json"
-  arow "$PDS" 2026-11-04T10:00:05.000Z "pd$n" "${spec##*:}" 1 1 0 0 0 > "$PDD/subagents/agent-p$n.jsonl"
-done
-HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$PD/cache" HIMMEL_ROUTE_LEDGER="$PD/none.jsonl" HIMMEL_AGENTS_DIR="$PD/agents" \
-  bash "$COMPUTE" --projects "$PD/projects" --ledger "$LEDGER" --store "$PD/store" >/dev/null 2>&1 || true
-pdshow() { jq -r --arg t "$1" 'select(.kind == "route-call" and .tool_use_id == $t) | "\(.drift)/\(.pin_tier // "null")/\(.pin_drift)"' "$PD/store/records.jsonl"; }
-check "pin drift: asked opus and ran opus on a sonnet pin is drift none and pin_drift over (the two differ)" "none/sonnet/over" "$(pdshow toolu_pd1)"
-check "pin drift: asked sonnet and ran sonnet on a sonnet pin is drift none and pin_drift none (neither set)" "none/sonnet/none" "$(pdshow toolu_pd2)"
-check "pin drift: an opus pin that ran sonnet is pin_drift under" "none/opus/under" "$(pdshow toolu_pd3)"
-check "pin drift: a pin of inherit has no tier, so pin_drift is null and drift stays what was asked against what ran" "none/null/null" "$(pdshow toolu_pd4)"
-
-CH="$M1/ch"; mkdir -p "$CH"
-rjrun --store "$CH/one" --max-units-per-commit 1 >/dev/null 2>"$CH.one.err" || true
-rjrun --store "$CH/all" --max-units-per-commit 0 >/dev/null 2>"$CH.all.err" || true
-check "chunking: --max-units-per-commit 1 plans one window per unit (3), 0 plans one per day (1)" "3/1" \
-  "$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.one.err")/$(sed -n 's/^usage-compute: \([0-9]*\) window(s) to build$/\1/p' "$CH.all.err")"
-check "chunking: the chunked run stores the same rows as the one-window run, and stores some" "$(sort "$CH/all/records.jsonl" | cksum)/yes" \
-  "$(sort "$CH/one/records.jsonl" | cksum)/$([ "$(wc -l < "$CH/one/records.jsonl" | tr -d ' ')" -gt 0 ] && echo yes || echo no)"
-check "chunking: --max-units-per-commit rejects a non-number" "1" "$(rjrun --store "$CH/bad" --max-units-per-commit x >/dev/null 2>&1; echo $?)"
-
-LK="$M1/lk"; mkdir -p "$LK/bad"; echo 'not json' > "$LK/bad/build-checkpoint.json"
-lk_rc=0; rjrun --store "$LK/bad" >/dev/null 2>&1 || lk_rc=$?
-check "lock: a run that dies after taking the lock (unreadable checkpoint) exits non-zero and leaves no lock" "yes/no" \
-  "$([ "$lk_rc" -ne 0 ] && echo yes || echo no)/$([ -d "$LK/bad/.lock" ] && echo yes || echo no)"
-rjrun --store "$LK/rd" >/dev/null 2>&1 || true
-chmod 000 "$LK/rd/records.jsonl"
-lk_rc=0; rjrun --store "$LK/rd" >/dev/null 2>&1 || lk_rc=$?
-chmod 600 "$LK/rd/records.jsonl"
-check "store read: a records.jsonl that cannot be read stops the run (non-zero), never an empty index that appends duplicates" "yes" \
-  "$([ "$lk_rc" -ne 0 ] || [ "$(id -u)" = 0 ] && echo yes || echo no)"
-check "lock: a clean run leaves no lock" "0/no" "$(rjrun --store "$LK/ok" >/dev/null 2>&1; echo $?)/$([ -d "$LK/ok/.lock" ] && echo yes || echo no)"
-
+sec_archive() {
+RJH="$ROOT/archive-home"; mkdir -p "$RJH"
 CLI="$HERE/../observability/compact-ledgers.mjs"
 ROOT="$(cd "$ROOT" && pwd -P)" || exit 1
 AR="$ROOT/archive"; mkdir -p "$AR/home"
@@ -1537,5 +1561,53 @@ check "archive: a corrupt archive generation fails weekly-rollup's usage read cl
 head -c 20 "$ac" > "$ac.t"; mv "$ac.t" "$ac"
 ar_rc=0; arread "$AS" --ticket ACME-OLD >/dev/null 2>&1 || ar_rc=$?
 check "archive: a truncated archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+}
+
+MAX_SECTIONS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+[ "$MAX_SECTIONS" -le 4 ] || MAX_SECTIONS=4
+SECTIONS=""
+section() {
+  while [ "$(jobs -pr | wc -l)" -ge "$MAX_SECTIONS" ]; do sleep 0.2; done
+  ( FAIL=0; "$2"; if [ "$FAIL" -eq 0 ]; then : > "$ROOT/$1.ok"; fi ) >"$ROOT/$1.out" 2>&1 &
+  SECTIONS="$SECTIONS $1"
+}
+section_report() {
+  local n
+  for n in $SECTIONS; do
+    cat "$ROOT/$n.out"
+    [ -e "$ROOT/$n.ok" ] || { echo "FAIL: section $n" >&2; FAIL=1; }
+  done
+}
+stop_tree() {
+  local c
+  kill -STOP "$1" 2>/dev/null || return 0
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do stop_tree "$c"; done
+  kill -TERM "$1" 2>/dev/null || true
+  kill -CONT "$1" 2>/dev/null || true
+}
+interrupted() {
+  local p
+  trap '' INT TERM HUP
+  for p in $(jobs -p); do stop_tree "$p"; done
+  wait 2>/dev/null || true
+  section_report
+  echo "FAILED: interrupted" >&2
+  exit "$1"
+}
+trap 'interrupted 129' HUP
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+
+section phase-state sec_phase_state
+section ci-minutes sec_ci_minutes
+section ticket-records sec_ticket_records
+section windows sec_windows
+section route-call sec_route_call
+section phase-classes sec_phase_classes
+section archive sec_archive
+section leg-kind sec_leg_kind
+section phase-cost sec_phase_cost
+wait
+section_report
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi
