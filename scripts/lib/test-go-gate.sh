@@ -1212,7 +1212,7 @@ g init -q
 printf '^scripts/ci/\n' > "$A/scripts/ci/ci-trust-paths.txt"; g add -A; g commit -qm base
 c() { printf '%s\n' "$1" >> "$A/docs/$1.md"; g add -A; g commit -qm "$1"; g rev-parse HEAD; }
 mg() { g merge -q --no-ff -m merge-main "$1" && g rev-parse HEAD; }
-g checkout -q -b mainline; M1=$(c m1); M2=$(c m2); M3=$(c m3); M4=$(c m4); g checkout -q -
+g checkout -q -b mainline; M1=$(c m1); M2=$(c m2); M3=$(c m3); M4=$(c m4); g checkout -q -; mkdir -p "$A/docs"
 g update-ref refs/remotes/origin/main "$M4"
 J=$(c j); X=$(mg "$M1"); Z=$(mg "$M2"); Y=$(mg "$M3"); W=$(mg "$M4")
 g checkout -q -b side "$J"; O=$(c o)
