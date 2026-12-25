@@ -56,6 +56,7 @@ case "${FAKE:-allow}" in
     refusal_wrong_name) ran 'ran a.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
     child) sleep 287.$MARK & kid=$!; trap 'kill "$kid"; exit 44' TERM; wait "$kid" ;;
     stubborn) trap '' TERM; exec sleep 287.$MARK ;;
+    slow_end) exec bash -c 'set -m; command -p sleep 287.$MARK & kid=$!; set +m; trap "until [ -e \"$POLLED\" ]; do sleep 0.02; done; kill -9 -- -\$kid; exit 44" TERM; wait "$kid"' ;;
     worker) sh -c 'trap "" TERM; exec sleep 287.$MARK' & wait ;;
     crash_before) ran 'fault a.sh' 'ran b.sh' 'deny b.sh'; echo '{"decision":"block"}'; echo 'refused: b' >&2; exit 42 ;;
     one_end) ran 'ran one.sh' 'end 7'; echo said; exit 7 ;;
@@ -276,10 +277,24 @@ for mode in child stubborn worker; do
     started=$SECONDS
     run "$mode" PreToolUse 180
     today_ran "program past its time, $mode"
-    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no)" "yes"
+    by=10; [ "$mode" != stubborn ] || by=12
+    check "program past its time, $mode: today's command starts inside the deadline" "$([ $((SECONDS - started)) -le "$by" ] && echo yes || echo no)" "yes"
     check "program past its time, $mode: no process is left" "$(left_over)" "0"
     pkill -f "^sleep 287[.]$MARK\$"
 done
+mkdir -p "$tmp/polled"
+cat > "$tmp/polled/sleep" <<SHIM
+#!/bin/sh
+[ "\$1" != 0.1 ] || { echo >> "$tmp/polls"; [ "\$(wc -l < "$tmp/polls")" -lt 4 ] || : > "$tmp/polled-enough"; }
+exec "$(command -v sleep)" "\$@"
+SHIM
+chmod 755 "$tmp/polled/sleep"
+install_fake
+POLLED="$tmp/polled-enough" MARK="$MARK" PATH="$tmp/polled:$PATH" run slow_end PreToolUse 180
+today_ran "a program that takes longer than a moment to end its checks"
+check "a program that takes longer than a moment to end its checks: no process is left" "$(left_over)" "0"
+pkill -f "^sleep 287[.]$MARK\$"
+
 mkdir -p "$tmp/after-jq"
 printf '#!/bin/sh\nsleep 297.%s\n' "$MARK" > "$tmp/after-jq/jq"; chmod 755 "$tmp/after-jq/jq"
 install_fake

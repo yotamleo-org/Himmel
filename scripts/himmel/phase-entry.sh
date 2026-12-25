@@ -42,8 +42,12 @@ start() {
     set +m
 }
 end_job() {
+    local polls=0
     kill -TERM -- "-$job" 2>/dev/null
-    sleep 0.3 # kill-after-ok: the grace is bounded by the entry's deadline; a program still there is killed
+    while kill -0 "$job" 2>/dev/null && [ "$polls" -lt 10 ] && [ "$SECONDS" -le "$((${share:-9} + 1))" ]; do
+        sleep 0.1 # kill-after-ok: the grace is bounded by the entry's deadline; a program still there is killed
+        polls=$((polls + 1))
+    done
     kill -9 -- "-$job" 2>/dev/null
 }
 finish() {
