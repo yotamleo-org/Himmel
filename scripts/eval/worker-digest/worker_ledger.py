@@ -184,36 +184,33 @@ def _append(path, rows):
             os.close(fd)
 
 
-def _replace_session(path, session, rows):
-    with _ledger_lock(path, fcntl.LOCK_EX):
-        tmp = path + ".tmp"
-        with open(tmp, "wb") as out:
-            try:
-                fh = open(path, "rb")
-            except FileNotFoundError:
-                fh = None
-            if fh:
-                with fh:
-                    for line in fh:
-                        if session.encode() in line:
-                            try:
-                                r = json.loads(line)
-                            except ValueError:
-                                r = None
-                            if isinstance(r, dict) and r.get("session") == session:
-                                continue
-                        out.write(line)
-            for r in rows:
-                out.write(_dump(r))
-        os.replace(tmp, path)
+def _call_ids_path(path):
+    return path + ".call-ids.jsonl"
 
 
-def other_session_call_ids(path, session):
-    seen = set()
+def _digest_all_ids(digest):
+    out = {}
+    for f in digest.get("failures") or []:
+        if not isinstance(f, dict) or not isinstance(f.get("agent"), dict):
+            continue
+        aid, cls = f["agent"].get("id"), f.get("class")
+        if not (isinstance(aid, str) and isinstance(cls, str)):
+            continue
+        raw = f.get("all_tool_call_ids")
+        if not isinstance(raw, list) or not raw:
+            raw = f.get("tool_call_ids")
+        if isinstance(raw, list):
+            ids = [tid for tid in raw if isinstance(tid, str) and NAME.match(tid)]
+            if ids:
+                out[(aid, cls)] = ids
+    return out
+
+
+def _read_call_ids_into(path, session, seen):
     try:
         fh = open(path, encoding="utf-8")
     except FileNotFoundError:
-        return seen
+        return
     with fh:
         for line in fh:
             try:
@@ -228,74 +225,96 @@ def other_session_call_ids(path, session):
                 for tid in ids:
                     if isinstance(tid, str):
                         seen.add((cls, tid))
+
+
+def other_session_call_ids(path, session):
+    seen = set()
+    _read_call_ids_into(path, session, seen)
+    _read_call_ids_into(_call_ids_path(path), session, seen)
     return seen
 
 
-def _dedup_rows_against_locked(frows, path, session):
-    if not any(r.get("tool_call_ids") for r in frows):
-        return frows
-    seen = other_session_call_ids(path, session)
-    if not seen:
-        return frows
-    out = []
-    for r in frows:
-        ids = r.get("tool_call_ids")
+def _dedup_rows_against_locked(frows, path, session, all_ids_map=None):
+    all_ids_map = all_ids_map or {}
+    row_ids = [all_ids_map.get((r["agent"]["id"], r["class"])) or r.get("tool_call_ids") or [] for r in frows]
+    seen = other_session_call_ids(path, session) if any(row_ids) else set()
+    out, sidecars = [], []
+    for r, ids in zip(frows, row_ids):
         if not ids:
             out.append(r)
             continue
         cls = r["class"]
-        kept = [tid for tid in ids if (cls, tid) not in seen]
+        kept = [tid for tid in ids if (cls, tid) not in seen] if seen else list(ids)
         dropped = len(ids) - len(kept)
         if dropped == 0:
             out.append(r)
+            if len(ids) > 5:
+                sidecars.append({"session": session, "agent": r["agent"]["id"], "class": cls, "tool_call_ids": list(ids)})
             continue
         new_count = r["count"] - dropped
         if new_count <= 0:
             continue
-        nr = dict(r, count=new_count, tool_call_ids=kept)
+        nr = dict(r, count=new_count, tool_call_ids=kept[:5])
         if nr.get("identical_retry") is not None:
             nr["identical_retry"] = min(nr["identical_retry"], max(0, new_count - 1))
         out.append(nr)
-    return out
+        if len(kept) > 5:
+            sidecars.append({"session": session, "agent": r["agent"]["id"], "class": cls, "tool_call_ids": kept})
+    return out, sidecars
 
 
-def _append_session_dedup(path, session, rows):
+def _append_raw(path, rows):
+    if not rows:
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        for r in rows:
+            line = _dump(r)
+            if os.write(fd, line) != len(line):
+                raise OSError("short write to %s; the last row may be torn" % path)
+    finally:
+        os.close(fd)
+
+
+def _rewrite_session_raw(path, session, rows):
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "wb") as out:
+        if os.path.exists(path):
+            with open(path, "rb") as src:
+                for line in src:
+                    if session.encode() in line:
+                        try:
+                            r = json.loads(line)
+                        except ValueError:
+                            r = None
+                        if isinstance(r, dict) and r.get("session") == session:
+                            continue
+                    out.write(line)
+        for r in rows:
+            out.write(_dump(r))
+    os.replace(tmp, path)
+
+
+def _append_session_dedup(path, session, rows, all_ids_map=None):
     if not rows:
         return []
     with _ledger_lock(path, fcntl.LOCK_EX):
         have = failure_keys(path, session)
-        add = [r for r in _dedup_rows_against_locked(rows, path, session) if (r["agent"]["id"], r["class"]) not in have]
-        if add:
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-            try:
-                for r in add:
-                    line = _dump(r)
-                    if os.write(fd, line) != len(line):
-                        raise OSError("short write to %s; the last row may be torn" % path)
-            finally:
-                os.close(fd)
+        deduped, sidecars = _dedup_rows_against_locked(rows, path, session, all_ids_map)
+        add = [r for r in deduped if (r["agent"]["id"], r["class"]) not in have]
+        add_sc = [s for s in sidecars if (s["agent"], s["class"]) not in have]
+        _append_raw(path, add)
+        _append_raw(_call_ids_path(path), add_sc)
         return add
 
 
-def _replace_session_dedup(path, session, rows):
+def _replace_session_dedup(path, session, rows, all_ids_map=None):
     with _ledger_lock(path, fcntl.LOCK_EX):
-        add = _dedup_rows_against_locked(rows, path, session)
-        tmp = "%s.%d.tmp" % (path, os.getpid())
-        with open(tmp, "wb") as out:
-            if os.path.exists(path):
-                with open(path, "rb") as src:
-                    for line in src:
-                        if session.encode() in line:
-                            try:
-                                r = json.loads(line)
-                            except ValueError:
-                                r = None
-                            if isinstance(r, dict) and r.get("session") == session:
-                                continue
-                        out.write(line)
-            for r in add:
-                out.write(_dump(r))
-        os.replace(tmp, path)
+        add, sidecars = _dedup_rows_against_locked(rows, path, session, all_ids_map)
+        _rewrite_session_raw(path, session, add)
+        sc_path = _call_ids_path(path)
+        if sidecars or os.path.exists(sc_path):
+            _rewrite_session_raw(sc_path, session, sidecars)
         return add
 
 
@@ -561,9 +580,15 @@ def build_rows(digest, who):
         stamp = {"lane": lane, **({"profile": profile} if profile else {}), **({"launch_gap": gap} if gap else {})}
         meta["tool_health"] = [dict(r, **stamp) for r in health if isinstance(r, dict)]
         meta["started_ts"] = digest.get("started_ts")
+    all_ids_map = _digest_all_ids(digest)
     meta["digest_id"] = digest_id(digest, lane, meta, [[r["agent"]["id"], r["class"], r["cause"]] for r in frows if "cause" in r])
-    meta["tool_failures"] = [{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
-                                                "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r} for r in frows]
+    meta["tool_failures"] = [
+        {**{k: r[k] for k in ("agent", "class", "failure", "count", "identical_retry", "recovered",
+                              "first_ts", "last_ts", "tool_call_ids", "final_red") if k in r},
+         **({"all_tool_call_ids": all_ids_map[(r["agent"]["id"], r["class"])]}
+            if len(all_ids_map.get((r["agent"]["id"], r["class"]), ())) > 5 else {})}
+        for r in frows
+    ]
     m = _metrics(digest)
     erow = eval_runs.make_row(EVAL_ID, SOURCE, config, m, n=m["turns"] if _int(m["turns"], 0) else None,
                               model=model, lane=lane, status=status, run_id=session,
@@ -689,10 +714,11 @@ def record(digest, who, failures_ledger, eval_ledger):
             return 0, 1
         if prev == "ok" or (prev is not None and status != "ok"):
             return 0, 0
+        all_ids_map = _digest_all_ids(digest)
         if status == "ok" and prev is not None:
-            add = _replace_session_dedup(failures_ledger, session, frows)
+            add = _replace_session_dedup(failures_ledger, session, frows, all_ids_map)
         else:
-            add = _append_session_dedup(failures_ledger, session, frows)
+            add = _append_session_dedup(failures_ledger, session, frows, all_ids_map)
         seen = eval_statuses(eval_ledger, session)
         e = 0
         if not ("ok" in seen or (seen and status != "ok")):
@@ -794,7 +820,7 @@ def refresh(digest, who, failures_ledger, eval_ledger, index=None):
             problems = validate(r)
             if problems:
                 raise ValueError("worker-failures row %s: %s" % (r["class"], "; ".join(problems)))
-        _replace_session_dedup(failures_ledger, session, frows)
+        _replace_session_dedup(failures_ledger, session, frows, _digest_all_ids(digest))
         _stop_after("failures")
         _write_marker(marker, digest, erow)
         return "refreshed"

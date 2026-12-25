@@ -904,6 +904,27 @@ check "forked session with same tool_call_id books once across DD1 and DD2" '[ "
 check "two different tool_call_ids in two sessions still count as two" '[ "$(jq -s "[.[] | select(.class == \"error/enoent\" and (.session == \"$DD1\" or .session == \"$DD3\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
 check "partial overlap drops only the already-booked tool_call_id" '[ "$(jq -s "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].count" "$DD/f.jsonl")" = 1 ] && [ "$(jq -rs "[.[] | select(.session == \"$DD4\" and .class == \"error/enoent\")] | .[0].tool_call_ids | join(\",\")" "$DD/f.jsonl")" = "tc_uniq_three" ]'
 check "rows without tool_call_ids are kept as they are" '[ "$(jq -s "[.[] | select(.class == \"error/other\")] | map(.count) | add // 0" "$DD/f.jsonl")" = 2 ]'
+DD5=13555000-0000-4000-8000-000000000005
+DD6=13555000-0000-4000-8000-000000000006
+DD7=13555000-0000-4000-8000-000000000007
+BIG12='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05","tc_big_06","tc_big_07","tc_big_08","tc_big_09","tc_big_10","tc_big_11","tc_big_12"]'
+BIG13='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05","tc_big_06","tc_big_07","tc_big_08","tc_big_09","tc_big_10","tc_big_11","tc_big_12","tc_big_13"]'
+BIG5='["tc_big_01","tc_big_02","tc_big_03","tc_big_04","tc_big_05"]'
+dd_f_all() {
+  jq -nc --arg cls "$1" --arg fail "$2" --argjson cnt "$3" --argjson ids "$4" --argjson all "$5" '{
+    agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
+    class:$cls, failure:$fail, count:$cnt, identical_retry:0, recovered:false,
+    first_ts:1791288000000, last_ts:1791288001000, tool_call_ids:$ids, all_tool_call_ids:$all
+  }'
+}
+dd_digest "$DD5" "[$(dd_f_all error/big error 12 "$BIG5" "$BIG12")]" >"$DD/d5.json"
+dd_digest "$DD6" "[$(dd_f_all error/big error 12 "$BIG5" "$BIG12")]" >"$DD/d6.json"
+dd_digest "$DD7" "[$(dd_f_all error/big error 13 "$BIG5" "$BIG13")]" >"$DD/d7.json"
+for n in 5 6 7; do
+  python3 "$LL" record --digest "$DD/d$n.json" --failures-ledger "$DD/f.jsonl" --eval-ledger "$DD/e.jsonl" --state-dir "$DD/st" >/dev/null 2>&1 || bad "dedup record d$n exits 0"
+done
+check "fork copying a row with count above five (12 copied failures) books zero extra rows" '[ "$(jq -s "[.[] | select(.class == \"error/big\" and (.session == \"$DD5\" or .session == \"$DD6\"))] | map(.count) | add // 0" "$DD/f.jsonl")" = 12 ] && [ "$(jq -s "[.[] | select(.class == \"error/big\" and .session == \"$DD6\")] | length" "$DD/f.jsonl")" = 0 ]'
+check "fork copying 12 failures plus 1 new failure books count 1 with the new tool_call_id" '[ "$(jq -s "[.[] | select(.class == \"error/big\" and .session == \"$DD7\")] | .[0].count" "$DD/f.jsonl")" = 1 ] && [ "$(jq -rs "[.[] | select(.class == \"error/big\" and .session == \"$DD7\")] | .[0].tool_call_ids | join(\",\")" "$DD/f.jsonl")" = "tc_big_13" ]'
 check "deduped failures ledger still validates" 'python3 "$LL" validate "$DD/f.jsonl" >/dev/null'
 
 TH1=13555000-0000-4000-8000-000000000011
@@ -948,10 +969,10 @@ dd_erow() {
   }'
 }
 {
-  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}}]' \
-    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/enoent","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_dup"]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/other","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":[]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"denied/block-read-secrets","failure":"denied","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_da"]}]'
-  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}}]' \
-    '[{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/enoent","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_dup"]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"error/other","failure":"error","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":[]},{"agent":{"id":"main","role":"worker","kind":"k","model":"claude-opus-5-5"},"class":"denied/block-read-secrets","failure":"denied","count":1,"recovered":false,"first_ts":1,"last_ts":2,"tool_call_ids":["tc_known_db"]}]'
+  dd_erow "$TH1" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"big","calls":12,"failures":12,"errors":12,"denials":0,"classes":{"error/big":12}}]' \
+    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_da\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":12,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG5,\"all_tool_call_ids\":$BIG12}]"
+  dd_erow "$TH2" '[{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Read","calls":4,"failures":2,"errors":2,"denials":0,"classes":{"error/enoent":1,"error/other":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"Bash","calls":2,"failures":1,"errors":0,"denials":1,"classes":{"denied/block-read-secrets":1}},{"agent":{"id":"main","model":"claude-opus-5-5"},"tool":"big","calls":13,"failures":13,"errors":13,"denials":0,"classes":{"error/big":13}}]' \
+    "[{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/enoent\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_dup\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/other\",\"failure\":\"error\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"denied/block-read-secrets\",\"failure\":\"denied\",\"count\":1,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":[\"tc_known_db\"]},{\"agent\":{\"id\":\"main\",\"role\":\"worker\",\"kind\":\"k\",\"model\":\"claude-opus-5-5\"},\"class\":\"error/big\",\"failure\":\"error\",\"count\":13,\"recovered\":false,\"first_ts\":1,\"last_ts\":2,\"tool_call_ids\":$BIG5,\"all_tool_call_ids\":$BIG13}]"
 } >"$DD/th-known-e.jsonl"
 : >"$DD/th-empty-f.jsonl"
 HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-known-e.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$DD/th-empty-f.jsonl" TH_PATH="$TH" \
@@ -959,6 +980,7 @@ HOME="$DD/home" HIMMEL_EVAL_RUNS_LEDGER="$DD/th-known-e.jsonl" HIMMEL_WORKER_SES
 check "tool-health (existing known rows) counts shared tool_call_id once and lowers tool failure total" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/enoent\") | .count] | add // 0" "$DD/th-known.json")" = 1 ] && [ "$(jq ".tools[] | select(.tool == \"Read\") | .failures" "$DD/th-known.json")" = 3 ]'
 check "tool-health (existing known rows) counts two distinct denied calls as two" '[ "$(jq "[.hooks[] | select(.class == \"denied/block-read-secrets\") | .failures] | add // 0" "$DD/th-known.json")" = 2 ]'
 check "tool-health (existing known rows) keeps rows without tool_call_ids as they are" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/other\") | .count] | add // 0" "$DD/th-known.json")" = 2 ]'
+check "tool-health (known rows with count above five) subtracts all 12 copied failures and keeps only the 1 new failure" '[ "$(jq "[.tools[].classes[] | select(.class == \"error/big\") | .count] | add // 0" "$DD/th-known.json")" = 13 ] && [ "$(jq ".tools[] | select(.tool == \"big\") | .failures" "$DD/th-known.json")" = 13 ]'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

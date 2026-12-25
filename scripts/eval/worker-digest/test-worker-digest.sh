@@ -113,6 +113,7 @@ check "a relative --transcript still follows its subagent file" '[ "$(jq .stats.
 check "final_red is per agent: main went green, the subagent stayed red" '[ "$(srow suite/test-trajectory.sh | jq -c "[.count, .final_red]")" = "[1,false]" ] && [ "$(srow suite/test-trajectory.sh sub02 | jq -c "[.count, .final_red]")" = "[1,true]" ]'
 check "two untracked suites on suite/other: one still red keeps the row final_red" '[ "$(srow suite/other | jq -c "[.count, .final_red]")" = "[2,true]" ]'
 check "the trajectory join covers denials past the five tool_call_ids kept" '[ "$(srow denied/read-clamp | jq -c "[.count, (.tool_call_ids | length), .recovered, .identical_retry]")" = "[6,5,false,1]" ]'
+check "rows above five failures expose all_tool_call_ids while keeping tool_call_ids capped at five" '[ "$(srow denied/read-clamp | jq -c "[(.tool_call_ids | length), (.all_tool_call_ids | length)]")" = "[5,6]" ] && [ "$(srow suite/other | jq -r "has(\"all_tool_call_ids\")")" = false ]'
 mkdir -p "$TMP/fakebin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/fakebin/python3"
 chmod +x "$TMP/fakebin/python3"

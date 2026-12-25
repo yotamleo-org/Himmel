@@ -143,6 +143,22 @@ function readListing(path) {
   try { const j = JSON.parse(readFileSync(path, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; }
   catch { return {}; }
 }
+function readFailureRows(path) {
+  const rows = readRows(path);
+  const sidecar = readRows(`${path}.call-ids.jsonl`);
+  if (!sidecar.length) return rows;
+  const byKey = new Map();
+  for (const s of sidecar) {
+    if (s && typeof s.session === 'string' && typeof s.agent === 'string' && typeof s.class === 'string' && Array.isArray(s.tool_call_ids)) {
+      byKey.set(`${s.session}\0${s.agent}\0${s.class}`, s.tool_call_ids);
+    }
+  }
+  return rows.map((r) => {
+    const full = r && typeof r.session === 'string' && typeof r.agent?.id === 'string' && typeof r.class === 'string'
+      ? byKey.get(`${r.session}\0${r.agent.id}\0${r.class}`) : null;
+    return full ? { ...r, all_tool_call_ids: full } : r;
+  });
+}
 export function readToolHealth(env = process.env, query = new URLSearchParams(), now = Date.now(), { estimateListing = false, rtk, eligible, chain, t3, guardFp } = {}) {
   const home = env.HOME || homedir();
   const listing = env.HIMMEL_PROFILE_LISTING ? readListing(env.HIMMEL_PROFILE_LISTING)
@@ -155,7 +171,7 @@ export function readToolHealth(env = process.env, query = new URLSearchParams(),
   if (snap && t3 !== undefined) t3 = snap.t3;
   const merged = Array.isArray(t3) ? t3Evals(t3, new Set(evals.flatMap((r) => r?.eval === 'leg-trajectory' && typeof r.run_id === 'string' && Array.isArray(r.meta?.tool_health) && r.meta.tool_health.length ? [r.run_id] : []))) : null;
   const rollup = rollupToolHealth(merged ? [...evals, ...merged.evals] : evals,
-    readRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
+    readFailureRows(env.HIMMEL_WORKER_SESSION_FAILURES_LEDGER || join(home, '.himmel', 'leg-failures.jsonl')), query, now, listing,
     { rtk, eligible, chain, guardFp: guardFp ?? ((a) => guardFpFromChain(a.chain, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay: a.firstDay, lastDay: a.lastDay, maxBytes: GUARD_FP_MAX_BYTES })), launches: readLaunchRows(join(home, '.himmel', 'launch-refusals.jsonl')), t3: merged && { threads: merged.threads, calls: merged.calls, deduped_sessions: merged.deduped } });
   if (!snap) return rollup;
   const { t3: t3Coverage, ...ledgers } = snap.coverage;
@@ -268,8 +284,10 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       }
     }
     if (!candidates.length) continue;
+    const idList = Array.isArray(r.all_tool_call_ids) && r.all_tool_call_ids.length ? r.all_tool_call_ids
+      : Array.isArray(r.tool_call_ids) ? r.tool_call_ids : [];
     const rawIds = new Set();
-    for (const id of Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []) if (typeof id === 'string') rawIds.add(id);
+    for (const id of idList) if (typeof id === 'string') rawIds.add(id);
     const dupIds = [];
     for (const id of rawIds) {
       const key = `${r.class}\0${id}`;
@@ -322,7 +340,7 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       }
       const count = rawCount - cutTotal;
       if (!count) continue;
-      const keptRowIds = dupSet && Array.isArray(r.tool_call_ids) ? r.tool_call_ids.filter((id) => !dupSet.has(id)) : r.tool_call_ids;
+      const keptRowIds = dupSet && idList.length ? idList.filter((id) => !dupSet.has(id)).slice(0, 5) : r.tool_call_ids;
       slot.failures.push({ ...r, count, tool_call_ids: keptRowIds });
       const h = slot.tools.get(tool);
       if (!slot.known && tool) {

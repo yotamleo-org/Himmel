@@ -186,7 +186,7 @@ type Agent = { id: string; role: string; kind: string | null; model: string | nu
 type Row = {
   session: string; agent: Agent; class: string; failure: string; count: number;
   identical_retry: number | null; recovered: boolean | null;
-  first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; final_red?: boolean; refusal_line?: string | null;
+  first_ts: number | null; last_ts: number | null; tool_call_ids: string[]; all_tool_call_ids?: string[]; final_red?: boolean; refusal_line?: string | null;
 };
 const allIds = new WeakMap<Row, string[]>();
 type Denial = { tool_call_id: string; recovered: boolean; identical: number };
@@ -624,6 +624,10 @@ async function main() {
     const member = r.class === "denied/other" || r.class === "denied/permission-prompt" || r.class.startsWith("denied/classifier:") ? null : memberOfGuardClass(r.class);
     if (!member) continue;
     for (const id of allIds.get(r) ?? []) { const line = refusalOf(id, member); if (line) { r.refusal_line = line; break; } }
+  }
+  for (const r of rows.values()) {
+    const all = allIds.get(r);
+    if (all && all.length > MAX_IDS) r.all_tool_call_ids = all;
   }
   const main = agents.get("main") ?? seen(agentOf(undefined));
   const bool = (v: unknown) => (v === true ? 1 : v === false ? 0 : null);
