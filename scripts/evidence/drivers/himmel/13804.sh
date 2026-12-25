@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a Codex lane stopped as Codex is being started, or as the clean-up begins, ends its Codex process and leaves no job open.
 # verify: fix
-# mutate: scripts/codex/dispatch-codex-exec.sh::[ -z "$STOP_RC" ] || exit "$STOP_RC"
+# mutate: scripts/codex/dispatch-codex-exec.sh::[ -z "$STOP_RC" ] ||
 # not-shown: a real Codex process (https://github.com/openai/codex is not run; a stub stands in), and the interrupt and hang-up signals, which the launcher's suite sends
 set -uo pipefail
 
@@ -25,7 +25,7 @@ SH
 cat >"$w/early.sh" <<'SH'
 trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
     n=0; while [ ! -s "$STOP_ROW/pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
-    : > "$STOP_ROW/held"
+    [ ! -s "$STOP_ROW/pid" ] || : > "$STOP_ROW/held"
     n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 fi' DEBUG
 SH

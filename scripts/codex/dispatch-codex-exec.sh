@@ -1025,7 +1025,7 @@ printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s}\n' \
     > "$JOB_FILE" 2>/dev/null
 
 _arm_stop_traps
-[ -z "$STOP_RC" ] || exit "$STOP_RC"
+[ -z "$STOP_RC" ] || { trap '' TERM INT HUP; exit "$STOP_RC"; }
 
 wait "$CODEX_CHILD_PID"
 CODEX_RC=$?
