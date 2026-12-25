@@ -599,6 +599,16 @@ printf '%s\n' "$out" | awk '{print "  > "$0}'
 assert_rc "ls14: unnumbered worker-1 plus worker-2 bare stem still refuses" "8" "$rc"
 assert_eq "ls14: no commit created (HEAD unchanged)" "$ls14_before" "$(git -C "$LS_REPO" rev-parse HEAD)"
 
+ls_prepare
+echo "someone else's staged note" > "$LS_REPO/other-note.md"
+git -C "$LS_REPO" add -- other-note.md
+echo "own note" > "$LS_REPO/handovers/$SLUG/own [1].md"
+rc=0; out=$(run_ls_auto_commit bash "$SCRIPT_UNDER_TEST" --no-push "ACME-2000 own paths only" 2>&1) || rc=$?
+printf '%s\n' "$out" | awk '{print "  > "$0}'
+assert_rc "ls15: commits with another session's file staged" "0" "$rc"
+assert_eq "ls15: the commit holds only the handover file" "handovers/$SLUG/own [1].md" "$(git -C "$LS_REPO" show --name-only --pretty=format: HEAD)"
+assert_eq "ls15: the other staged file stays staged" "other-note.md" "$(git -C "$LS_REPO" diff --cached --name-only)"
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

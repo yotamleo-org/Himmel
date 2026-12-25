@@ -439,12 +439,19 @@ if [ "${HANDOVER_WORKER_SPLIT_OK:-}" != "1" ]; then
     fi
 fi
 
-if git -C "$handover_repo" diff --cached --quiet; then
+commit_paths=()
+# shellcheck disable=SC2329,SC2317
+_collect_commit_path() {
+    commit_paths[${#commit_paths[@]}]="$1"
+}
+_hp_collect_or_die _collect_commit_path diff --cached --no-renames --name-only
+
+if [ "${#commit_paths[@]}" -eq 0 ]; then
     echo "auto-commit: no *.md changes to commit — nothing to do."
     exit 0
 fi
 
-if ! git -C "$handover_repo" commit -m "handover: ${MESSAGE}" 2>/tmp/auto-commit.err.$$; then
+if ! git -C "$handover_repo" --literal-pathspecs commit -m "handover: ${MESSAGE}" -- "${commit_paths[@]}" 2>/tmp/auto-commit.err.$$; then
     echo "ERR auto-commit: git commit failed:" >&2
     cat /tmp/auto-commit.err.$$ >&2
     rm -f /tmp/auto-commit.err.$$
