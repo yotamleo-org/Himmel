@@ -1108,4 +1108,25 @@ if [ ! -r "$CUI_OWED" ]; then
 fi
 chmod 600 "$CUI_OWED"
 
+ui_reset
+ugit rev-parse HEAD:scripts/config-ui > "$HOME/.himmel/state/config-ui-built-tree"
+oid7="$(uahead scripts/config-ui/a)"
+ugit update-ref refs/heads/upstream "$oid7"
+git init -q --bare "$W/ui-origin"
+ugit remote add origin "$W/ui-origin"
+git -C "$W/ui-origin" fetch -q "$U" refs/heads/upstream:refs/heads/main
+ugit update-ref refs/remotes/origin/main "$oid6"
+ui_files
+check "76 stale origin/main cannot dismiss an unseen merge" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit merge -q --ff-only "$oid7"
+ui_pulse
+check "76 the next pulse builds the merged checkout" "$(cat "$SS_UIBUILDS") $(mark) $(cat "$SS_STATE")" "$oid7 no ok"
+
+ui_reset
+ugit update-ref refs/remotes/origin/main "$oid7"
+mkdir "$CUI_OWED"
+ui_files
+check "77 an unwritable list cannot suppress a ready build" "$(cat "$SS_UIBUILDS") $(cat "$SS_STATE")" "$oid7 ok"
+rmdir "$CUI_OWED"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

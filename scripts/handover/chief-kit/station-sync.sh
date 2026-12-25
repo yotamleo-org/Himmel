@@ -158,9 +158,19 @@ cui_built() {
     built="$(cat "$HOME/.himmel/state/config-ui-built-tree" 2>/dev/null)" || return 1 # swallow-ok: no stamp reads as not built, so the restart stays due
     [ "$built" = "$tree" ]
 }
+cui_files_commit() (
+    # shellcheck source=scripts/lib/portable-timeout.sh
+    . "$HERE/../../lib/portable-timeout.sh"
+    tip="$(GIT_TERMINAL_PROMPT=0 timeout 15 git -C "$PRIMARY" ls-remote --exit-code origin refs/heads/main 2>/dev/null)" || return 1 # swallow-ok: cui_check retains files and reports the missing commit
+    printf '%s\n' "${tip%%[[:space:]]*}"
+)
 cui_check() {
     local line="$1" oid="$1" base="" ans
-    case "$line" in "pr "*)
+    case "$line" in
+    files)
+        oid="$(cui_files_commit)" || oid="" # swallow-ok: keep the notification until main answers
+        [ -z "$oid" ] || line="$oid" ;;
+    "pr "*)
         oid=""
         if ans="$(cui_query "${line#pr }")"; then
             read -r _ base oid <<< "${ans%%$'\n'*}"
@@ -218,9 +228,16 @@ if [ -n "$cui" ] && [ -n "$PR" ]; then
     elif cui_built; then cui=""
     fi
 elif [ -n "$cui" ]; then
-    newest="$(git -C "$PRIMARY" log -1 --format=%H origin/main -- scripts/config-ui 2>/dev/null)" || newest="" # swallow-ok: no answer keeps the step due
+    if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
+        newest=files
+    else
+        newest="$(git -C "$PRIMARY" log -1 --format=%H origin/main -- scripts/config-ui 2>/dev/null)" || newest="" # swallow-ok: no answer keeps the step due
+    fi
     if [ -n "$newest" ]; then
-        cui_owe "$newest" || { cui_waiting=1; cui_why "mark-not-written"; }
+        if ! cui_owe "$newest"; then
+            cui_check "$newest"
+            [ -z "$cui_waiting" ] || cui_why "mark-not-written"
+        fi
         cui=""
     fi
 fi
