@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { envFilePath, underTest } from './env-file.js';
 
 export function handoverRoot(
   env: Record<string, string | undefined> = process.env,
@@ -27,7 +28,8 @@ export function behaviourKey(
     const value = readDotenvKey(file, key);
     if (value) return value;
   }
-  return readDotenvKey(dotenvPath ?? join(primaryCheckout(), '.env'), key);
+  const testRun = underTest() && !!process.env.JIRA_TEST_NO_INSTALL_ENV;
+  return readDotenvKey(dotenvPath ?? (testRun ? envFilePath() : join(primaryCheckout(), '.env')), key);
 }
 
 function primaryCheckout(): string {
