@@ -30,6 +30,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
     - The CodeRabbit review is best effort. `check-ci.sh` prints a NOTE on any CodeRabbit state
       other than success, and nothing waits on it. The thread and body-findings gates still apply to
       what it posts.
+- Close a pull request that will not merge with `bash scripts/pr-close.sh close <pr>` and
+  `--reason <text>` or `--replaced-by <pr>`; `scripts/pr-close.sh list` shows the silent closes and
+  the left-over branches. It deletes nothing. [prose]
 - Conventional commits; **every commit and every PR carries a ticket ID**.
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
