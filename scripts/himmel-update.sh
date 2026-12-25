@@ -4453,8 +4453,8 @@ gap_audit_offer_safe() {
 if [ "$chain_rc" -ne 0 ]; then
     gap_audit_offer_safe
     check_codex_hook_trust
-    report_session_restart_required
     report_running_sessions
+    report_session_restart_required
     report_codex_hook_trust
     exit 1
 fi
@@ -4484,8 +4484,8 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 check_codex_hook_trust
-report_session_restart_required
 report_running_sessions
+report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
 [ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"
