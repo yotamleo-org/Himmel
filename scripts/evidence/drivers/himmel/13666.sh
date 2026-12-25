@@ -57,7 +57,7 @@ grant() {
     local out rc
     out="$(GRANT_ROUND_GH="$w/gh" GRANT_ROUND_PRIMARY="$w/prim" bash "$kit/grant-round.sh" "$@" 2>&1)"
     rc=$?
-    printf '%s\n' "${out//$w\/ho/<records>}"
+    printf '%s\n' "${out//$w/<work>}"
     return "$rc"
 }
 bad=""
