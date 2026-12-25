@@ -19,6 +19,7 @@ contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] doe
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
 export PULSE_STATE_DIR="$W/state" PULSE_REPO="$REPO_ROOT" PULSE_UNIT_DIR="$W/units" PULSE_CALLS="$W/calls"
+export HIMMEL_USAGE_STORE="$PULSE_STATE_DIR/usage"
 mkdir -p "$PULSE_STATE_DIR/cp" "$W/bucket"
 : > "$W/bucket/chief-a.md"
 printf '{"chiefs":{"chief-a":{"state":"active","doc":"%s"},"gone":{"state":"retired","doc":"%s/none.md"}},"epochs":{},"v":1}\n' "$W/bucket/chief-a.md" "$W" > "$PULSE_STATE_DIR/cp/chief-target.json"
@@ -94,13 +95,53 @@ contains "3 with no chief doc the focus step records a skip, not a failure" "$(c
 check "3 and the pulse still exits 0" "$rc" 0
 mv "$W/ct.bak" "$PULSE_STATE_DIR/cp/chief-target.json"
 
+mkdir -p "$HIMMEL_USAGE_STORE"
+cat > "$W/usage" <<'EOF'
+#!/usr/bin/env bash
+echo "usage $*" >> "$PULSE_CALLS"
+nice > "$HIMMEL_USAGE_STORE/niceness"
+echo "private count output"
+echo "boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {\"token\":\"JSONSECRET12345\"}" >&2
+exit "${USAGE_RC:-0}"
+EOF
+fresh; run_pulse
+check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(nice)" ] && echo yes)" yes
+lacks "the count output is private" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "private count output"
+before="$(cat "$H/usage.json")"
+run_pulse
+check "two pulses inside an hour count once" "$(grep -c '^usage ' "$PULSE_CALLS")" 1
+check "the second pulse preserves the successful timestamp" "$(cat "$H/usage.json")" "$before"
+printf '{"last_window":"2000-01-01"}\n' > "$HIMMEL_USAGE_STORE/build-checkpoint.json"
+run_pulse
+contains "an old window alerts even during the cooldown" "$out" "ALERT usage_store stale=last_window=2000-01-01"
+echo '{"last_rc":0,"last_ok_ts":1}' > "$H/usage.json"
+run_pulse
+check "an old success permits the next count" "$(grep -c '^usage ' "$PULSE_CALLS")" 2
+contains "an old window still alerts after a count" "$out" "ALERT usage_store stale=last_window=2000-01-01"
+rm -f "$HIMMEL_USAGE_STORE/build-checkpoint.json"
+echo '{}' > "$HIMMEL_USAGE_STORE/records.jsonl"
+touch -t 200001010000 "$HIMMEL_USAGE_STORE/records.jsonl"
+run_pulse
+contains "old records still alert" "$out" "ALERT usage_store stale=records_age="
+rm -f "$HIMMEL_USAGE_STORE/records.jsonl"
+
 fresh; USAGE_RC=3 run_pulse
 check "4 a failing step makes the run exit 1" "$rc" 1
 contains "4 it says which step on stderr" "$out" "usage rc=3"
 contains "4 the CRITICAL alert names the step and rc" "$calls" "alert fail station-pulse usage rc=3"
 contains "4 the failed step's record keeps rc 3" "$(cat "$H/usage.json")" '"last_rc":3'
 contains "4 the steps after it still ran" "$calls" "board --doc"
-fresh; run_pulse
+lacks "one failure has no consecutive alarm" "$out" "ALERT usage_store"
+USAGE_RC=3 run_pulse
+contains "two failures raise the alarm" "$out" "ALERT usage_store stale=no consecutive_failures=2 last_rc=3"
+diag="$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")"
+contains "diagnostics keep the error" "$diag" "boom"
+for value in ABCDEF0123456789 ZYXWVU9876543210 JSONSECRET12345; do
+    lacks "diagnostics redact credentials" "$diag" "$value"
+done
+run_pulse
+check "failed counts retry immediately" "$(grep -c '^usage ' "$PULSE_CALLS")" 3
+check "success clears the counter" "$([ -f "$HIMMEL_USAGE_STORE/sync-failures" ] && echo present || echo cleared)" cleared
 contains "4 a clean run clears the alert" "$calls" "alert clear station-pulse"
 fresh; OWED_RC=5 run_pulse
 contains "4 a failing owed-events read is a failure of the spool step" "$out" "owe_spool rc=5"
@@ -114,6 +155,7 @@ fresh; mkdir -p "$PULSE_STATE_DIR/usage/.lock"; run_pulse
 check "5 a locked usage store is a skip, not a failure" "$rc" 0
 contains "5 and the skip is counted" "$(cat "$H/usage.json")" '"consecutive_skips":1'
 lacks "5 and no build ran" "$calls" "usage --budget"
+rmdir "$HIMMEL_USAGE_STORE/.lock"
 
 fresh; mkdir -p "$PULSE_STATE_DIR"
 ( exec 7>"$PULSE_STATE_DIR/state-pulse.lock"; flock 7; sleep 3 ) &

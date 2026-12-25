@@ -18,6 +18,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
 . "$HERE/../lib/state-health.sh" || exit 2
+# shellcheck source=../lib/redact.sh
+. "$HERE/../lib/redact.sh" || exit 2
 # shellcheck source=../lib/flock.sh
 . "$HERE/../lib/flock.sh" || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
@@ -188,13 +190,81 @@ step_spool() {
     step_run owe_spool 120 "${sweep[@]}"
 }
 
+usage_alert() {
+    local store="$1" rc="$2" err="$3" n=0 stale="" now mt lw yday
+    now="${SS_USAGE_NOW:-$(date +%s)}"
+    [ ! -f "$store/sync-failures" ] || n="$(cat "$store/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts at one
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    if [ "$rc" = 0 ]; then
+        n=0
+        rm -f "$store/sync-failures" "$store/last-failure.txt"
+    elif [ "$rc" != skipped ]; then
+        mkdir -p "$store" || echo "WARN usage_store diagnostics dir not writable" >&2
+        n=$((n + 1))
+        printf '%s\n' "$n" > "$store/sync-failures"
+        { printf 'ts=%s rc=%s\n' "$now" "$rc"
+          printf '%s' "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
+        } > "$store/last-failure.txt" 2>/dev/null
+    fi
+    mt="$(_sh_mtime "$store/records.jsonl")"
+    if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
+    if [ -f "$store/build-checkpoint.json" ]; then
+        lw="$(jq -r '.last_window // empty' "$store/build-checkpoint.json" 2>/dev/null)" || lw="" # swallow-ok: an unreadable checkpoint is judged by records age alone
+        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback; swallow-ok: GNU date failing selects the BSD form
+        case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
+    fi
+    [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
+    local message="ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$store/last-failure.txt"
+    echo "$message" >&2
+    echo "$message" >> "$LOG"
+}
+
+usage_health() {
+    state_health_eval "${SS_STATE_HEALTH_REGISTRY:-$HERE/../lib/state-health-registry.tsv}" "$HEALTH_DIR" |
+        awk '$2 == "usage" {print "HEALTH", $0}'
+}
+
+refresh_usage_state() (
+    local state="$STATE_DIR/station-sync.state" cur health rest
+    [ -f "$state" ] || return 0
+    # prim-ok: recheck the current health and state together under the station writer lock
+    exec 9>"$state.lock" || return 1
+    # prim-ok: never hold the station lock during the count
+    himmel_flock -w 10 9 || return 1
+    cur="$(cat "$state")" || return 1
+    case "$cur" in
+        BEHIND:pending*) return 0 ;;
+        ok) rest="" ;;
+        BEHIND:*) rest=",${cur#BEHIND:},"; rest="${rest/,usage_stale,/,}"; rest="${rest#,}"; rest="${rest%,}" ;;
+        *) return 0 ;;
+    esac
+    health="$(usage_health)" || return 0
+    case "$health" in *"HEALTH CRITICAL usage "*) rest="${rest:+$rest,}usage_stale" ;; esac
+    if [ -n "$rest" ]; then rest="BEHIND:$rest"; else rest=ok; fi
+    [ "$rest" = "$cur" ] || printf '%s\n' "$rest" | atomic_write "$state"
+)
+
 step_usage() {
-    local repo="$1" store usage
+    local repo="$1" store usage last="" now err="" rc=skipped
     usage=(bash "$repo/scripts/usage/usage-compute.sh")
     [ -z "${PULSE_USAGE:-}" ] || usage=("$PULSE_USAGE")
     store="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}"
-    if [ -d "$store/.lock" ]; then state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"; return 0; fi
-    step_run usage 180 "${usage[@]}" --budget-seconds 90
+    now="$(date +%s)"
+    if [ -r "$HEALTH_DIR/usage.json" ]; then last="$(_sh_num "$HEALTH_DIR/usage.json" last_ok_ts)"; fi
+    if [ "${last:-0}" -le $((now - 3600)) ] || [ "${last:-0}" -gt "$now" ]; then
+        if [ -d "$store/.lock" ]; then
+            printf 'SKIP usage_compute store-locked\n' >> "$LOG"
+            state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"
+        else
+            err="$("$TO" 180 nice -n 10 "${usage[@]}" --budget-seconds 90 2>&1 >/dev/null </dev/null)"; rc=$?
+            err="$(redact "$err" | tail -c 600)"
+            printf '== %s usage rc=%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$err" >> "$LOG"
+            step_done usage "$rc" "$err"
+        fi
+    fi
+    usage_alert "$store" "$rc" "$err"
+    usage_health >&2
+    refresh_usage_state || FAILED="${FAILED:+$FAILED; }usage state refresh failed"
 }
 
 step_chief_load() {
