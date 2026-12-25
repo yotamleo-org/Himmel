@@ -136,7 +136,7 @@ An id that is not a current GPT model falls back to `gpt-6.3-astra` in the model
 
 ### Codex spent limit
 
-The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `90`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `99`.
+The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `99`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `99`.
 
 ### Install answers
 

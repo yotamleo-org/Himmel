@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A Codex launch at 96% used is allowed when the station setting is 100 and refused with the reading and the limit when it is 95.
+# evidence: With no limit set, a Codex launch is allowed at 98% used and refused at 99%; a station setting of 100 allows 96% and one of 95 refuses it, naming the reading and the limit.
 # not-shown: The real station config and a live Codex bank reading; a copy of the scripts reads a fixture config instead (https://github.com/containers/bubblewrap).
 # verify: fix
 # mutate: scripts/lanes/funded-max-pct.mjs::?? stationCodexPct()
@@ -13,18 +13,22 @@ printf '%s\n' "exports.policyConfigPath = () => '$work/config.json';" > "$work/s
 unset LANE_FUNDED_MAX_PCT CLAUDEX_USAGE_REFUSE_PCT CODEX_USAGE_CACHE_TTL_SECONDS
 export HOME="$work" CODEX_USAGE_CACHE="$work/codex.json" CLAUDE_USAGE_CACHE="$work/claude.json"
 export HIMMEL_ROUTE_LEDGER="$work/ledger.jsonl" HIMMEL_PROVIDER_HEALTH="$work/health.json"
-now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-later=2099-01-01T00:00:00Z
-printf '{"capturedAt":"%s","limits":[{"usedPercent":96,"windowDurationMins":10080,"resetsAt":"%s"}]}\n' "$now" "$later" > "$CODEX_USAGE_CACHE" || exit 2
-check() {
-    printf '{"policy":{"FUNDED_MAX_PCT_CODEX":"%s"}}\n' "$1" > "$work/config.json" || exit 2
-    out=$(node "$work/scripts/lanes/route.mjs" verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class himmel-code --reason 'REASON: evidence of the station limit' 2>&1)
+launch() {
+    printf '{"capturedAt":"%s","limits":[{"usedPercent":%s,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" > "$CODEX_USAGE_CACHE" || exit 2
+    out=$(node "$work/scripts/lanes/route.mjs" verify --helper --route-line 'ROUTE: implement' --model gpt-6.1-sol --effort medium --lane codex-t3 --class himmel-code --reason 'REASON: evidence of the Codex limit' 2>&1)
     rc=$?
-    printf 'setting=%s used=96 rc=%s\n' "$1" "$rc"
+    printf 'setting=%s used=%s rc=%s\n' "$2" "$1" "$rc"
 }
-check 100
+setting() { printf '{"policy":{"FUNDED_MAX_PCT_CODEX":"%s"}}\n' "$1" > "$work/config.json" || exit 2; }
+launch 98 none
+[ "$rc" -eq 0 ] || fail "launch refused at 98% used with no limit set"
+launch 99 none
+[ "$rc" -ne 0 ] || fail "launch allowed at 99% used with no limit set"
+setting 100
+launch 96 100
 [ "$rc" -eq 0 ] || fail "launch refused although the setting is 100"
-check 95
+setting 95
+launch 96 95
 case "$out" in *'96% used, limit 95%'*) ;; *) fail "the refusal does not state 96% used, limit 95%" ;; esac
 [ "$rc" -ne 0 ] || fail "launch allowed although the setting is 95"
 echo 'EVIDENCE-CLAIM holds'
