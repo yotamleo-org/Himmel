@@ -47,6 +47,7 @@ for f in ci-trust-paths ci-trust-paths-core core-paths; do echo '^scripts/listed
 echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/none"}]}}]}' > "$repo/scripts/qa/model-registry.json"
 echo 'title = "sample"' > "$repo/.gitleaks.toml"
 : > "$repo/.leak-classes-ignore"
+echo base > "$repo/docs/base"
 { git -C "$repo" add -A && git -C "$repo" commit -qm "chore: base" && git -C "$repo" push -q origin HEAD:main 2> /dev/null && git -C "$repo" fetch -q origin; } || fail setup-commit
 echo "fix: [$key] sample" > "$case_dir/title"
 echo 'sample' > "$case_dir/body"
