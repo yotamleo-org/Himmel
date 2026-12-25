@@ -11,7 +11,7 @@ src="$PWD"
 [ -f "$src/scripts/himmel-update.sh" ] || fail "no updater at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/update-preview.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+trap 'rm -rf "$w" >/dev/null 2>&1' EXIT
 export HOME="$w/home" HERMES_HOME="$w/no-hermes" HIMMEL_UPDATE_LOG_DIR="$w/logs" CODEX_HOME="$w/codex"
 export HIMMEL_UPDATE_CLAUDE_BIN="$w/no-claude"
 unset CLAUDE_USER_SETTINGS CLAUDE_CONFIG_DIR
