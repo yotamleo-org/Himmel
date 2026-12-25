@@ -133,8 +133,10 @@ printf '{"exit":0,"claim":"%s","text_hashes":{},"driver_blob":"b","toolchain":"t
 STUB
 git -C "$R4" init -q && git -C "$R4" add -A && git -C "$R4" -c user.email=t@t -c user.name=t commit -qm init || exit 1
 export REAL_RECORD="$ROOT/scripts/evidence/record.sh"
+mkdir -p "$T/l4" && echo keep > "$T/l4/driver.sh"
 ( cd "$R4" && bash "$SUT" --run-local --ticket TEST-2 --base HEAD --head HEAD --mutate target.sh:3 --local-dir "$T/l4" --remote-dir "$T/l4" > "$T/out4" 2>&1 ); rc=$?
 if [ "$rc" -eq 0 ] && grep -q claim-mismatch "$T/l4/negative/before-holds.txt"; then ok "P2 --run-local on a refactor driver agrees: Before holds and the negative control refuses fails"; else bad "P2 (rc=$rc): $(cat "$T/out4")"; fi
+if [ "$(cat "$T/l4/driver.sh" 2>/dev/null)" = keep ]; then ok "P3 --run-local leaves a driver.sh already in --local-dir alone"; else bad "P3 --run-local overwrote or removed the driver.sh in --local-dir"; fi
 
 if [ "$fails" -eq 0 ]; then echo "PASS: $0"; exit 0; fi
 echo "FAILED: $fails case(s)" >&2

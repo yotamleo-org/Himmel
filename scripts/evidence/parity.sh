@@ -46,10 +46,9 @@ run_local_side() {
     rec() { (cd "$root" && bash scripts/evidence/record.sh --mode verify --ticket "$ticket" --driver-ref "$head" "$@"); }
     local num="${ticket#*-}" project drv="" before=fails control=holds
     project="$(printf '%s' "${ticket%%-*}" | tr '[:upper:]' '[:lower:]')"
-    if git -C "$root" show "$head:scripts/evidence/drivers/$project/$num.sh" > "$out/driver.sh" 2>/dev/null; then
-        drv="$(cd "$root" && bash scripts/evidence/record.sh --print-header "$out/driver.sh" | awk -F'\t' '$1 == "verify" { print $2 }')"
+    if git -C "$root" show "$head:scripts/evidence/drivers/$project/$num.sh" > "$out/negative/driver.sh" 2>/dev/null; then
+        drv="$(cd "$root" && bash scripts/evidence/record.sh --print-header "$out/negative/driver.sh" | awk -F'\t' '$1 == "verify" { print $2 }')"
     fi
-    rm -f "$out/driver.sh"
     [ "$drv" != refactor ] || { before=holds control=fails; }
     rec --side before --ref "$base" --expect "$before" --out "$out/before" > "$out/before.log" 2>&1 || true
     rec --side after --ref "$head" --expect holds --out "$out/after" > "$out/after.log" 2>&1 || true
