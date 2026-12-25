@@ -109,9 +109,12 @@ if (process.argv.includes("--list")) {
 if (!fs.existsSync(claudeJson) && !fs.existsSync(onDemandJson)) die(`neither ~/.claude.json nor ${onDemandJson} found — cannot resolve machine server specs`);
 const readServers = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).mcpServers : null) || {};
 const globalServers = { ...readServers(onDemandJson), ...readServers(claudeJson) };
+const isNameMap = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+  && Object.values(v).every((names) => Array.isArray(names) && names.every((n) => typeof n === "string"));
 if (fs.existsSync(writtenList)) {
   try { writtenNames = JSON.parse(fs.readFileSync(writtenList, "utf8")); }
-  catch { die(`cannot read ${writtenList} — delete it to keep every existing key file`); }
+  catch { writtenNames = null; }
+  if (!isNameMap(writtenNames)) die(`cannot read ${writtenList} — delete it to keep every existing key file`);
 }
 
 fs.mkdirSync(outDir, { recursive: true });

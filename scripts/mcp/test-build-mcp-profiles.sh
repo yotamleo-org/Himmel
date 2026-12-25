@@ -122,5 +122,16 @@ before="$(snap)"
 gen
 if [ -n "$before" ] && [ "$(snap)" = "$before" ]; then ok "a second run changes nothing"; else bad "a second run changed files"; fi
 
+n=0
+for damaged in '{' 'null' '[]' '5' '{"obsidian-vault":"OBSIDIAN_API_KEY"}'; do
+  n=$((n+1)); fresh "damaged$n"
+  ours "\"OBSIDIAN_API_KEY\":\"$OURKEY\""
+  gen
+  printf '%s' "$damaged" >"$R/.generator-written.json"
+  ours "\"OBSIDIAN_API_KEY\":\"$USERKEY\""
+  gen; rc=$?
+  if [ "$rc" -ne 0 ] && grep -q '^build-mcp-profiles: cannot read .*generator-written' "$L" && [ "$(cat "$D/OBSIDIAN_API_KEY" 2>/dev/null)" = "$OURKEY" ] && [ "$(cat "$R/.generator-written.json")" = "$damaged" ]; then ok "a list holding $damaged stops the run and leaves the key"; else bad "a list holding $damaged did not stop the run cleanly (rc=$rc)"; fi
+done
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
