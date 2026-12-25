@@ -712,7 +712,7 @@ if [ "$MODE" = apply ] && [ -n "$TMP_BASE" ]; then
         [ -n "$tdir" ] || continue
         [ ! -L "$tdir" ] || die 2 "temp dir is a symlink, refusing (settings not written): $tdir"
         if command -v own_tree_create >/dev/null 2>&1; then
-            (umask 077 && own_tree_create "$tdir") || :
+            (umask 077 && mkdir -p "${tdir%/*}" && own_tree_create "$tdir") || :
         fi
         { (umask 077 && mkdir -p "$tdir") && chmod 700 "$tdir"; } || die 2 "cannot create $tdir (settings not written)"
     done <<EOF

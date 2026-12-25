@@ -113,38 +113,46 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
     . "$1/lib/himmel-tmp.sh" || exit 9
     himmel_tmp_ram() { return 1; }
     sleep() { :; }
+    umask 022
     root=$2
-    for case in green red busy plain-red no-tree-asked; do
+    for case in green red busy open plain-red no-tree-asked; do
         kind=tree rc=0
         [ "$case" != no-tree-asked ] || kind=""
         d=$(himmel_tmp_mkdir run $kind) || exit 9
         mkdir -p "$d/evidence/a" "$d/x y" && echo e > "$d/evidence/a/raw" && echo l > "$d/x y/run.log" && echo b > "$d/x y/big" || exit 9
+        mkdir -p "$d/tree-logs/inner" && echo r > "$d/tree-logs/inner/report" && dd if=/dev/zero of="$d/x y/big.log" bs=1048576 count=21 2>/dev/null || exit 9
         holder=""
         case "$case" in
             red|no-tree-asked) rc=3 ;;
             busy) (cd "$d" && exec "$(command -v -p sleep)" 60) >/dev/null 2>&1 & holder=$! ; command sleep 1 ;;
+            open) (exec "$(command -v -p sleep)" 60) > "$d/x y/open" 2>&1 & holder=$! ; command sleep 1 ;;
             plain-red) rc=3; : > "$3" ;;
         esac
         own_tree_done "$d" "$rc" "$root" 2>/dev/null
         [ -z "$holder" ] || kill "$holder"
         logs=$(cd "$root/tree-logs/${d##*/}" 2>/dev/null && find . -type f | LC_ALL=C sort | tr "\n" " ")
+        [ -z "$logs" ] || logs="$logs(mode $(command -p stat -c %a "$root/tree-logs/${d##*/}" 2>/dev/null || command -p stat -f %Lp "$root/tree-logs/${d##*/}")) "
         if [ -e "$d" ]; then printf "%s:stays:%s; " "$case" "$logs"; else printf "%s:gone:%s; " "$case" "$logs"; fi
     done' _ "$src" "$work/end" "$work/btlog" 2>&1) || bad="$bad removal-setup"
 echo "-- removal at the end of a run: $out"
-[ "$out" = "green:gone:./evidence/a/raw ./x y/run.log ; red:stays:; busy:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
+[ "$out" = "green:gone:./evidence/a/raw ./tree-logs/inner/report ./x y/big.log ./x y/run.log (mode 700) ; red:stays:; busy:stays:; open:stays:; plain-red:gone:; no-tree-asked:gone:; " ] || bad="$bad removal"
 
 mkdir "$work/qr" || fail "no quiet-run folder"
 : > "$work/btlog"
 qr() {
+    local rc=0
     (cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" HIMMEL_TMP_ROOT="$work/qr" TMPDIR="$work" \
-        HIMMEL_TEST_FIXTURE=1 bash "$work/kit/scripts/quiet-run.sh" row -- "$1" >/dev/null 2>&1) || :
+        HIMMEL_TEST_FIXTURE=1 bash "$work/kit/scripts/quiet-run.sh" row -- sh -c "echo ran >> '$work/qr.ran'; $1" >/dev/null 2>&1) || rc=$?
     set -- "$work/qr"/run.*
-    [ -e "$1" ] && echo "$#" || echo 0
+    [ -e "$1" ] && echo "$#-rc$rc" || echo "0-rc$rc"
 }
+: > "$work/qr.ran"
 g1=$(qr true)
 r1=$(qr false)
-echo "-- quiet-run: run trees left after a green command $g1, after a red one $r1"
-[ "$g1:$r1" = 0:1 ] || bad="$bad quiet-run-$g1:$r1"
+ran=0
+while IFS= read -r _; do ran=$((ran + 1)); done < "$work/qr.ran"
+echo "-- quiet-run: trees left and exit, green command $g1, red one $r1, commands run $ran"
+[ "$g1:$r1:$ran" = 0-rc0:1-rc1:2 ] || bad="$bad quiet-run-$g1:$r1:$ran"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"

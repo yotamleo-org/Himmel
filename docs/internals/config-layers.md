@@ -456,7 +456,8 @@ refused, each is the plain folder it was. An existing folder is never converted.
 and renames do not cross trees, and `find -xdev` does not enter a tree nested
 below its start. A warning goes to stderr above 200 trees in one folder.
 A run removes its own tree at its end only when it was green, the tree is a
-direct child of its temp root and no process is left in it; `*.log` files and
+direct child of its temp root and no process works in it or holds a file there
+open; `*.log` files and
 `evidence/` are copied to `tree-logs/` first. Otherwise the tree stays, with one
 line on stderr that says why.
 

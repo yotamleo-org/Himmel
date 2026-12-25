@@ -39,18 +39,19 @@ own_tree_is() {
 
 own_tree_busy() {
     pgrep -f -- "$1" >/dev/null 2>&1 && return 0
-    find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l/\n' 2>/dev/null | grep -F -- "$1/" >/dev/null
+    find /proc/[0-9]*/cwd /proc/[0-9]*/fd -maxdepth 1 -type l ! -path "/proc/$$/fd/*" -printf '%l/\n' 2>/dev/null | grep -F -- "$1/" >/dev/null
 }
 
-own_tree_copy_out() {
-    local f
-    if [ -d "$1/evidence" ]; then
-        mkdir -p "$2" && cp -R -p "$1/evidence" "$2/" || return 1
-    fi
-    (cd "$1" && find . -path ./evidence -prune -o -type f -name '*.log' -size -20M -print) | while IFS= read -r f; do
+own_tree_copy_out() (
+    umask 077
+    for sub in evidence tree-logs; do
+        [ -d "$1/$sub" ] || continue
+        mkdir -p "$2" && cp -R -p "$1/$sub" "$2/" || exit 1
+    done
+    (cd "$1" && find . \( -path ./evidence -o -path ./tree-logs \) -prune -o -type f -name '*.log' -print) | while IFS= read -r f; do
         mkdir -p "$2/${f%/*}" && cp -p "$1/$f" "$2/$f" || exit 1
     done
-}
+)
 
 own_tree_done() {
     local dir=$1 rc=$2 parent=$3 why="" n=0
