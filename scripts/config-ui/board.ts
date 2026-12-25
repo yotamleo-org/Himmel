@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { runChild } from "./lock";
-import { readRoadmap } from "./roadmap";
+import { mirrorHead, readRoadmap } from "./roadmap";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -447,7 +447,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
       if (["done", "wont"].includes(t.b) || terminal.test(t.s.trim())) { terminalKeys.add(key); continue; }
       if (!["todo", "prog", "rev", "ci"].includes(t.b)) continue;
       let head = "";
-      try { head = readText(join(mirror, `${key}.md`)).split("\n---")[0]; } catch (e) {
+      try { head = mirrorHead(join(mirror, `${key}.md`), proj); } catch (e) {
         unknownKeys.add(key); unsure(`${key} status`, (e as Error).message);
       }
       const category = head.match(/^statusCategory: (.*)$/m)?.[1];

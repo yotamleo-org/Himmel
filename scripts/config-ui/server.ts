@@ -375,6 +375,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return literalsMemo;
   };
   const redactOut = <T>(v: T): T => redactDeep(v, { literals: secretLiterals() });
+  const roadmapMask = new Map<string, string>();
+  let roadmapMaskedFor = -1;
+  const redactRoadmap = <T>(v: T): T => {
+    const literals = secretLiterals();
+    if (roadmapMaskedFor !== seen.size) { roadmapMask.clear(); roadmapMaskedFor = seen.size; }
+    return redactDeep(v, { literals, memo: roadmapMask });
+  };
   const stationEnv = env.HIMMELCTL_REPO_ROOT ? env : { ...env, HIMMELCTL_REPO_ROOT: stationRoot(root) };
   const capEnvFile = () => envFileOf(env.HIMMELCTL_REPO_ROOT || stationRoot(root));
   const childOpts = (p: Resolved, lock: Lock) => ({ cwd: p.cwd, env: p.action.startsWith("config.") ? stationEnv : env, timeoutMs: opts.actionTimeoutMs ?? p.timeoutMs, onSpawn: lock.setGroup });
@@ -977,7 +984,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const driftLog = env.HIMMEL_ROADMAP_DRIFT_LOG || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "roadmap-drift.tsv") : undefined);
         const nv = new URL(req.url).searchParams.get("nv") === "1";
         const r = readRoadmap({ mirrorDir, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
-        return json(redactOut({ ...r, sync: nv ? [] : legSync(r.tickets) }));
+        return json(redactRoadmap({ ...r, sync: nv ? [] : legSync(r.tickets) }));
       }
       if (path === "/api/roadmap/history") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
