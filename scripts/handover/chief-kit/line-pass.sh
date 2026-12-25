@@ -65,7 +65,7 @@ if [ "$n" -gt 0 ]; then
     if [ "$fresh" -eq 1 ]; then
         msg="LINE $msg"; key="line-wake-$newest"
     elif [ $((now - ${oldest_woke:-$now})) -ge "$STALE_SECS" ] && [ $((now - ${last_stale:-0})) -ge "$STALE_SECS" ]; then
-        msg="LINE STALE $msg"; key="line-stale-$now"; last_stale="$now"
+        msg="LINE STALE $msg"; key="line-stale-$((now / STALE_SECS))"; last_stale="$now"
     fi
 fi
 

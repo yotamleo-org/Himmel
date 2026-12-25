@@ -112,7 +112,10 @@ pass_run
 ok "L5 a signed head is not waiting" '[ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
 
 echo "# L5 the signed step carries another ticket than the branch"
-H5="$(commit five)"; fx pr 7 "$H5"; fx step 7 "$H5" ready; fx step 7 "$H5" go-signed OTHER-99
+H5="$(commit five)"; fx pr 7 "$H5"; fx step 7 "$H5" ready
+pass_run
+ok "L5 the unsigned head waits first" '[ "$rc" = 0 ] && grep -q "waiting=1" "$W/out"'
+fx step 7 "$H5" go-signed OTHER-99
 rm -f "$W/sends"
 pass_run
 ok "L5 signed under another ticket is not waiting" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
