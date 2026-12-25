@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # transcript-archive-cadence.sh - the daily session-history copy, opt-in. Usage: run --dest <dir> [--source <dir>] [--older-than <days>] [--budget-seconds <n>] | arm --dest <dir> [--older-than <days>] [--budget-seconds <n>] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
-# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run, and records the store, the folder and the copy age of the last good copy and of the schedule; the doctor's C149 reads those. While a schedule is armed, a run of another store or folder is not recorded.
+# OFF until `arm`. `run` calls transcript-archive.sh, which only copies: nothing in the source is deleted or moved and no harness setting is read or written. It writes one status line and one job-status file (history-archive) per run, and records the time, store, folder and copy age of the last good copy in one file, the schedule in another, and a pending mark while a schedule change is unconfirmed; the doctor's C149 reads those. While a schedule is armed, a run of another store or folder is not recorded.
 # Exit: run passes through transcript-archive.sh (0 done, 1 failed check, 2 refused, 3 budget spent, run again) and exits 1 on its own usage errors. arm: 0 ok, 1 usage, 2 environment, 3 already armed (no --force), 4 crontab, runner or record write failed, 77 test-run guard. status: 0 ok, 1 usage or unreadable crontab. disarm: 0 ok or nothing armed, 1 usage, 2 the test-run guard failed, 4 crontab or record write failed, 77 test-run guard. Platform: cron (Linux/macOS).
 set -uo pipefail
 
@@ -86,7 +86,7 @@ cmd_run() {
         fi
         src="$plan_src"; dest="$plan_dest"
     fi
-    [ "$rc" -ne 0 ] || write_record config "older_than=$days" "source=$src" "dest=$dest" || err "could not record this copy under $STATE_DIR"
+    [ "$rc" -ne 0 ] || write_record config "ok_ts=$(date +%s)" "older_than=$days" "source=$src" "dest=$dest" || err "could not record this copy under $STATE_DIR"
     job_status_write "$JOB" "$rc" "$status" "$code" || err "could not write the status file of this run"
     echo "transcript-archive-cadence: $status rc=$rc older-than=$days"
     return "$rc"
@@ -103,7 +103,20 @@ cron_read() {
         *) err "cannot read the crontab: $e"; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' | grep -F "# $TASK_NAME" || true; }
+cron_rows() {
+    printf '%s\n' "$CRON_TAB" | ROW_HEAD="\"${RUNNER_DIR//%/\\%}/transcript-archive-cadence." ROW_TAIL="\" # $TASK_NAME" awk -v want="$1" '{
+        head = ENVIRON["ROW_HEAD"]; tail = ENVIRON["ROW_TAIL"]; ours = 0
+        at = index($0, head)
+        if (at) {
+            n = split(substr($0, 1, at - 1), when, " ")
+            rest = substr($0, at + length(head))
+            id = length(rest) - length(tail)
+            ours = (n == 5 && when[1] !~ /^#/ || n == 1 && when[1] ~ /^@/) && id > 0 && substr(rest, id + 1) == tail && substr(rest, 1, id) ~ /^[A-Za-z0-9]+$/
+        }
+        if (ours == want) print
+    }'
+}
+cron_entry() { cron_rows 1; }
 drop_runner() {
     local old
     old="$(printf '%s\n' "$1" | head -n 1 | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p' | sed 's/\\%/%/g')"
@@ -117,18 +130,21 @@ arm_edit() {
     [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
     disarm_edit && printf '%s\n' "$ARM_ENTRY"
 }
-disarm_edit() { [ -z "$CRON_TAB" ] || printf '%s\n' "$CRON_TAB" | awk -v tag="# $TASK_NAME" '/^[[:space:]]*#/ || !index($0, tag)'; }
+disarm_edit() {
+    write_record pending "pending_ts=$(date +%s)" || return 13
+    [ -z "$CRON_TAB" ] || cron_rows 0
+}
 note_armed() {
     if ! printf '%s\n' "$CRON_TAB" | grep -xF "$ARM_ENTRY" >/dev/null; then
         [ -n "$(cron_entry)" ] || rm -f "$STATE_DIR/armed"
         return 12
     fi
     write_record armed "armed_ts=$(date +%s)" "${ARM_RECORD[@]}" || return 11
-    rm -f "$STATE_DIR/disarmed"
+    rm -f "$STATE_DIR/disarmed" "$STATE_DIR/pending"
     return 10
 }
 note_disarmed() {
-    [ -n "$(cron_entry)" ] || { write_record disarmed "disarmed_ts=$(date +%s)" && rm -f "$STATE_DIR/armed"; } || return 11
+    [ -n "$(cron_entry)" ] || { write_record disarmed "disarmed_ts=$(date +%s)" && rm -f "$STATE_DIR/armed" "$STATE_DIR/pending"; } || return 11
     return 10
 }
 forget_schedule() {
@@ -198,15 +214,15 @@ cmd_arm() {
         rm -f "$runner"
         case "$rc" in
             3) err "already armed: $TASK_NAME (use --force to replace)" ;;
+            13) err "the change could not be recorded under $STATE_DIR, so the crontab was not touched"; rc=4 ;;
             *) err "crontab install failed"; rc=4 ;;
         esac
         return "$rc"
     }
-    drop_runner "$old" "$runner"
     crontab_locked_rmw "$CRONTAB_BIN" note_armed
     case "$?" in
-        10) ;;
-        11) err "armed, but the schedule could not be recorded under $STATE_DIR, so the doctor cannot watch it"; return 4 ;;
+        10) drop_runner "$old" "$runner" ;;
+        11) drop_runner "$old" "$runner"; err "armed, but the schedule could not be recorded under $STATE_DIR, so the doctor cannot watch it"; return 4 ;;
         12) rm -f "$runner"; err "the crontab entry was removed or replaced while it was being armed"; return 4 ;;
         *) err "the entry was written, but the crontab could not be read back, so the schedule is not confirmed; run status"; return 4 ;;
     esac
@@ -231,15 +247,15 @@ cmd_disarm() {
     cron_read || return 4
     old="$(cron_entry)"
     if [ -z "$old" ]; then
-        if [ "$dry" -eq 0 ] && [ -e "$STATE_DIR/armed" ]; then guard disarm || return; forget_schedule || return; fi
+        if [ "$dry" -eq 0 ] && { [ -e "$STATE_DIR/armed" ] || [ -e "$STATE_DIR/pending" ]; }; then guard disarm || return; forget_schedule || return; fi
         echo "transcript-archive-cadence: nothing armed - no crontab entry to remove"
         return 0
     fi
     if [ "$dry" -eq 1 ]; then echo "DRY transcript-archive-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
     guard disarm || return
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || { err "crontab write failed"; return 4; }
-    drop_runner "$old"
     forget_schedule || return
+    drop_runner "$old"
     echo "transcript-archive-cadence: disarmed (the copy already made stays where it is)"
 }
 

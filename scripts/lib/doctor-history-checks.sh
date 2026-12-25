@@ -27,7 +27,11 @@ history_check_copy_schedule() {
     now="${HIMMEL_DOCTOR_NOW:-$(date +%s)}"
     armed_ts=$(_hist_num "$state/armed" armed_ts)
     off_ts=$(_hist_num "$state/disarmed" disarmed_ts)
-    ok_ts=$(jq -r '.last_success_ts // empty | tostring' "$f" 2>/dev/null)
+    ok_ts=$(_hist_num "$state/config" ok_ts)
+    if [ -e "$state/pending" ]; then
+        emit WARN C149-history-copy-schedule "a change to the history copy schedule was not confirmed, so what the crontab runs now is not known" "$tool status   # then: $tool arm --dest <folder> --force, or: $tool disarm"
+        return
+    fi
     if [ -z "$armed_ts" ] && [ -n "$off_ts" ]; then
         emit INFO C149-history-copy-schedule "the scheduled history copy was switched off on $(_hist_day "$off_ts"), last copy $(_hist_day "$ok_ts")" "$tool arm --dest <folder>   # switches it on again"
         return
@@ -38,7 +42,7 @@ history_check_copy_schedule() {
     case "$retention" in
         ''|*[!0-9]*) emit WARN C149-history-copy-schedule "cleanupPeriodDays in the Claude Code settings is no whole number of 1 or more, so the safe gap between copies is unknown" "correct or remove cleanupPeriodDays in the Claude Code settings yourself"; return ;;
     esac
-    if [ ! -f "$f" ] && [ -z "$armed_ts" ]; then
+    if [ ! -f "$f" ] && [ -z "$ok_ts$armed_ts" ]; then
         emit INFO C149-history-copy-schedule "the scheduled history copy has not run (it is opt-in)" "$tool arm --dest <folder>   # see docs/setup/session-history.md"
         return
     fi
@@ -67,7 +71,7 @@ history_check_copy_schedule() {
         return
     fi
     status=$(jq -r '.status // empty' "$f" 2>/dev/null)
-    if [ ! -f "$f" ] || { [ "$mine" -eq 0 ] && [ "$status" = ok ]; }; then
+    if { [ ! -f "$f" ] && [ -z "$ok_ts" ]; } || { [ "$mine" -eq 0 ] && [ "$status" = ok ]; }; then
         limit=2
         [ "$gap" -ge "$limit" ] || limit="$gap"
         if [ $((now - armed_ts)) -gt $((limit * 86400)) ]; then

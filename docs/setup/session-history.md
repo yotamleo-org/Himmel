@@ -159,7 +159,8 @@ schedule copies. While the schedule is armed, a copy that you start by hand
 counts only if it takes the same sessions to the same folder. It also warns when the
 schedule was armed more than two days ago (or longer ago than the longest safe
 gap, if that is shorter) and has never run, and when `cleanupPeriodDays` is a
-value Claude Code refuses. After a change of `--older-than` it uses the larger
+value Claude Code refuses. It warns too when an `arm` or `disarm` could not
+confirm its change, until one of them succeeds. After a change of `--older-than` it uses the larger
 of the old and the new value until a run with the new one has succeeded. If it
 warns, follow the line it prints: a command to run, or the setting to correct
 yourself. Then run `status`. After `disarm` it no longer warns: it shows one
