@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the two shipped review critics that run on Claude, claude-pair and claude_floor, name claude-opus-5-6 when read through the panel's own registry reader.
 # verify: fix
+# not-shown: a paid review run on Opus 5.6 (https://platform.claude.com/docs/en/about-claude/models/overview; the changed values are model names handed to paid calls, which need a sign-in and a network)
 # mutate: scripts/cr/critics.json::"claude_floor": { "slug": "claude"
 set -u
 
