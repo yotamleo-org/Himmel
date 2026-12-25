@@ -113,6 +113,7 @@ reset_stubs
 STUB_BODY="$BODY50"
 seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$DEADHEAD"
 rc=0; out="$(run)" || rc=$?
+check "judge-go: a GO at another head: exit 1" "$rc" "1"
 contains "judge-go: a GO at another head carries nothing" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
@@ -120,19 +121,29 @@ STUB_BODY="$BODY50"
 seed_imp_deferral $KP-50 "$REVHEAD" sug
 SEED_BRANCH=feat/other seed_judge_go "$SHA"
 rc=0; out="$(run)" || rc=$?
+check "judge-go: a GO on another branch: exit 1" "$rc" "1"
 contains "judge-go: a GO on another branch carries nothing" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
 seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$SHA"; seed_imp_deferral $KP-50 "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
+check "judge-go: recorded again as imp after the GO: exit 1" "$rc" "1"
 contains "judge-go: a finding recorded again as imp after the GO is not carried" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
 seed_imp_deferral $KP-50 "$REVHEAD"; seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$SHA"
 rc=0; out="$(run)" || rc=$?
+check "judge-go: imp recorded again as a suggestion: exit 1" "$rc" "1"
 contains "judge-go: an imp finding recorded again as a suggestion is not carried" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
+
+reset_stubs
+STUB_BODY="$BODY50"
+seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_imp_deferral $KP-50 "$REVHEAD"; seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_judge_go "$SHA"
+rc=0; out="$(run)" || rc=$?
+check "judge-go: a suggestion once recorded as imp: exit 1" "$rc" "1"
+contains "judge-go: a suggestion once recorded as imp is not carried" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"

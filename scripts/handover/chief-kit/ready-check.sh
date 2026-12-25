@@ -1585,11 +1585,11 @@ cov_ledger_keys() {
         def replaced($f): any($rows[]; .kind == "finding" and .branch == $pb and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head) and ._ln > $f._ln);
         ([$rows[] | select(.kind == "finding" and $pb != "" and .branch == $pb and (.head | type == "string") and inchain(.head) and (replaced(.) | not) and (handled(.) | not))] | length > 0) as $raised
         | def minor: (.severity // "" | tostring | ascii_downcase | IN("sug", "nit"));
-        def first_of($f): [$rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head))][0];
+        def never_above($f): all($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7) and ak(.; .head) == ak($f; $f.head)); minor);
         def judged($f): any($rows[]; .kind == "judge-go" and .status == "ok" and .branch == $pb and (.head | type == "string") and inchain(.head) and ._ln > $f._ln);
         def carried($f; $e): judged($f)
             and ($e | minor)
-            and (first_of($f) | minor)
+            and never_above($f)
             and (any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($f) and ._ln > $f._ln) | not);
         def at_head($f; $e): hm($e.head; $h)
             or ($pb != "" and $f.branch == $pb

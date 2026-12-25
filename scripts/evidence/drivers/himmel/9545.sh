@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # evidence: a judge GO at the head carries an older suggestion deferral to it, and an Important finding recorded again as a suggestion stays refused.
 # verify: fix
-# mutate: scripts/handover/chief-kit/ready-check.sh::and (first_of($f) | minor)
+# mutate: scripts/handover/chief-kit/ready-check.sh::and never_above($f)
 # not-shown: the whole ready check against a real pull request; only its ledger step runs here. See https://github.com/yotamleo-org/Himmel
-set -u
+set -uo pipefail
 
 repo="${EVIDENCE_REPO:-$PWD}"
 script="$repo/scripts/handover/chief-kit/ready-check.sh"
@@ -38,7 +38,7 @@ got="$(keys)" || fail "the ledger step failed"
 echo "suggestion without a judge GO: '$got'"
 [ -z "$got" ] || fail "the deferral is carried without any judge GO"
 
-{ finding imp; finding sug; go_row; } > "$tmp/ledger.jsonl"
+{ finding sug; finding imp; finding sug; go_row; } > "$tmp/ledger.jsonl"
 got="$(keys)" || fail "the ledger step failed"
 echo "Important recorded again as a suggestion: '$got'"
 [ -z "$got" ] || fail "an Important finding is carried by the judge GO alone"
