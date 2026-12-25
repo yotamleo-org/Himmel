@@ -14,5 +14,5 @@ suite_lacks() {
   shift
   suite_in_sandbox || return 1
   ! "$@" >/dev/null 2>&1 || return 1
-  printf 'SKIP: %s; the closed test sandbox cannot provide it, GitHub runs this in full\n' "$_what"
+  printf 'SKIP: NO VERDICT: %s; the closed test sandbox cannot provide it, GitHub runs this in full\n' "$_what"
 }

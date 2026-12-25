@@ -40,7 +40,7 @@ offline_sandbox() {
   ! git ls-remote --exit-code https://github.com/pre-commit/pre-commit-hooks HEAD >/dev/null 2>&1
 }
 if offline_sandbox; then
-  echo "SKIP all — the vault's pre-commit hooks are fetched from github.com, and the closed test sandbox has no network; GitHub runs this in full"
+  echo "SKIP: NO VERDICT: all rows — the vault's pre-commit hooks are fetched from github.com, and the closed test sandbox has no network; GitHub runs this in full"
   exit 0
 fi
 

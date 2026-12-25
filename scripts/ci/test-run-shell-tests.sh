@@ -158,6 +158,23 @@ fi
 rm -rf "$sb3"
 fi
 
+echo "== Case NV: a suite that reports no verdict is never counted as passed =="
+sbnv=$(mktemp -d "${TMPDIR:-/tmp}/rst-casenv.XXXXXX") || { fail "NV: mktemp failed"; sbnv=""; }
+if [ -n "$sbnv" ]; then
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sbnv/test-pass.sh"
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$sbnv/test-noverdict.sh"
+chmod +x "$sbnv/test-pass.sh" "$sbnv/test-noverdict.sh"
+outnv=$(bash "$RUNNER" "$sbnv" 2>&1)
+rcnv=$?
+if [ "$rcnv" -eq 0 ] && grepq "$outnv" -F '[NO VERDICT]' && grepq "$outnv" -E '^ PASS: 1$' \
+    && grepq "$outnv" -E '^ NO VERDICT: 1 ' && ! grepq "$outnv" -F 'OK: all '; then
+  pass "NV: no verdict is listed apart from PASS and does not fail the run"
+else
+  fail "NV: rc=$rcnv output: $outnv"
+fi
+rm -rf "$sbnv"
+fi
+
 echo "== Case 4: --list <sandbox> lists only, no execution =="
 sb4=$(mktemp -d "${TMPDIR:-/tmp}/rst-case4.XXXXXX") || { fail "4: mktemp failed"; sb4=""; }
 if [ -n "$sb4" ]; then

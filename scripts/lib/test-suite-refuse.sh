@@ -29,7 +29,7 @@ else
   chmod 444 "$MARKER"
   lacks "the parser" false
   eq "sandbox, need missing: the row is left out" "0" "$rc"
-  eq "sandbox, need missing: one line starts with SKIP and names the need" "1" "$(grep -c '^SKIP: the parser; ' <<<"$out")"
+  eq "sandbox, need missing: one line starts with SKIP and names the need" "1" "$(grep -c '^SKIP: NO VERDICT: the parser; ' <<<"$out")"
 
   lacks "the parser" true
   eq "sandbox, need met: the row runs" "1:" "$rc:$out"
