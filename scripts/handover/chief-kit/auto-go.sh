@@ -398,6 +398,23 @@ if [ -z "$NEED" ]; then
         *) fail 5 "cannot classify PR $PR's changed files (grep exit $NONDOCS_RC)" ;;
     esac
 fi
+if [ -z "$NEED" ] && [[ $FILES == *scripts/evidence/drivers/* ]]; then
+    LIVE=$("$GH_BIN" api "repos/$NWO/pulls/$PR/files" --paginate --jq '.[] | select(.status != "removed") | .filename' 2>"$GH_ERR") \
+        || fail 5 "cannot list PR $PR's changed proof scripts, so whether it is a refactoring (needing a judge) is unknown (gh: $(gh_err_tail))"
+    while IFS= read -r DRV; do
+        case "$DRV" in scripts/evidence/drivers/*.sh) ;; *) continue ;; esac
+        [[ $DRV =~ ^[A-Za-z0-9._/-]+$ ]] || fail 5 "a changed proof script has an unusual name, so whether PR $PR is a refactoring (needing a judge) is unknown"
+        DRV_TEXT=$("$GH_BIN" api "repos/$NWO/contents/$DRV?ref=$SHA" -H 'Accept: application/vnd.github.raw' 2>"$GH_ERR") \
+            || fail 5 "cannot read $DRV at $SHA, so whether PR $PR is a refactoring (needing a judge) is unknown (gh: $(gh_err_tail))"
+        DRV_RC=0
+        grep -qE $'^# verify:[ \t]*refactor[ \t\r]*$' <<< "$DRV_TEXT" || DRV_RC=$?
+        case "$DRV_RC" in
+            0) NEED="a proof script says # verify: refactor ($DRV)" ;;
+            1) ;;
+            *) fail 5 "cannot read $DRV at $SHA (grep exit $DRV_RC)" ;;
+        esac
+    done <<< "$LIVE"
+fi
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
