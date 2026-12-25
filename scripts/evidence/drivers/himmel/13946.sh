@@ -114,6 +114,7 @@ out=$(PATH="$with" FS=btrfs BTLOG="$work/btlog" HIMMEL_TMP_ROOT="$work/end" HIMM
     himmel_tmp_ram() { return 1; }
     sleep() { :; }
     umask 022
+    set -o pipefail
     root=$2
     for case in green red busy open plain-red no-tree-asked; do
         kind=tree rc=0
@@ -142,7 +143,7 @@ mkdir "$work/qr" || fail "no quiet-run folder"
 qr() {
     local rc=0
     (cd "$work/repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$with" FS=btrfs BTLOG="$work/btlog" HOME="$u" HIMMEL_TMP_ROOT="$work/qr" TMPDIR="$work" \
-        HIMMEL_TEST_FIXTURE=1 bash "$work/kit/scripts/quiet-run.sh" row -- sh -c "echo ran >> '$work/qr.ran'; $1" >/dev/null 2>&1) || rc=$?
+        HIMMEL_TEST_FIXTURE=1 bash "$work/kit/scripts/quiet-run.sh" row -- sh -c 'echo ran >> "$1"; '"$1" _ "$work/qr.ran" >/dev/null 2>&1) || rc=$?
     set -- "$work/qr"/run.*
     [ -e "$1" ] && echo "$#-rc$rc" || echo "0-rc$rc"
 }

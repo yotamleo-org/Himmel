@@ -38,8 +38,11 @@ own_tree_is() {
 }
 
 own_tree_busy() {
+    local held
     pgrep -f -- "$1" >/dev/null 2>&1 && return 0
-    find /proc/[0-9]*/cwd /proc/[0-9]*/fd -maxdepth 1 -type l ! -path "/proc/$$/fd/*" -printf '%l/\n' 2>/dev/null | grep -F -- "$1/" >/dev/null
+    held=$(find /proc/[0-9]*/cwd /proc/[0-9]*/fd -maxdepth 1 -type l ! -path "/proc/$$/fd/*" -printf '%l/\n' 2>/dev/null) || :
+    case "$held" in *"$1/"*) return 0 ;; esac
+    return 1
 }
 
 own_tree_copy_out() (
@@ -72,6 +75,7 @@ own_tree_done() {
     fi
     if [ -z "$why" ]; then
         own_tree_copy_out "$dir" "${4:-$parent}/tree-logs/${dir##*/}" || why="its logs could not be copied"
+        ! own_tree_busy "$dir" || why="a process still works in it"
     fi
     if [ -n "$why" ]; then
         echo "own-tree: $dir stays: $why" >&2
