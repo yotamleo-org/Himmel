@@ -127,6 +127,36 @@ else
   bad "$said"
 fi
 
+told() {
+  local name=$1 check=$2 p=$TMP/left h=$TMP/left-home
+  rm -rf "$p" "$h"
+  mkdir -p "$p" "$h/.himmel/phase" "$h/integrity"
+  cp -r "$ROOT/scripts" "$p/scripts"
+  mkdir -p "$p/scripts/hooks/lib"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/args"\ncat >/dev/null\nexit 44\n' > "$h/.himmel/phase/himmel"
+  chmod 755 "$h/.himmel/phase/himmel"
+  cp "$INDEX" "$p/scripts/himmel/phase/$name.json.new" && mv "$p/scripts/himmel/phase/$name.json.new" "$p/scripts/himmel/phase/$name.json"
+  [ -z "$check" ] || printf '%s\n' "$check" > "$p/scripts/himmel/phase/$name.checks"
+  local json=$p/scripts/himmel/phase/$name.json checks=$p/scripts/himmel/phase/$name.checks program
+  program=$(sum "$h/.himmel/phase/himmel")
+  printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='%s %s %s'\n" \
+    "$program" "$(sum "$p/scripts/himmel/phase-entry.sh")" "$name" "$(sum "$json")" "$(sum "$checks")" > "$p/scripts/hooks/lib/phase-pin.sh"
+  printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}\n' "$(git hash-object --no-filters "$p/scripts/hooks/lib/phase-pin.sh")" > "$h/integrity/s1.json"
+  if [ -n "$check" ]; then
+    printf 'PreToolUse %s %s %s %s\n' "${name#*.}" "$program" "$(sum "$json")" "$(git hash-object --no-filters "$p/scripts/hooks/$check")" > "$h/.himmel/phase/live"
+    chmod 600 "$h/.himmel/phase/live"
+  fi
+  printf '{"session_id":"s1"}' | env HOME="$h" HIMMEL_HOOK_INTEGRITY_DIR="$h/integrity" CLAUDE_PROJECT_DIR="$p" \
+    bash -p "$p/scripts/himmel/phase-entry.sh" PreToolUse "$name" 180 true > /dev/null 2>&1
+  if grep -qE -- '--left-ms [0-9]+' "$h/args" 2>/dev/null; then ok "$name: the wrapper tells the program the time left"
+  elif [ -s "$h/args" ]; then bad "$name: the wrapper starts the program without --left-ms"
+  else bad "$name: the program was not started, so nothing shows --left-ms: $(tail -n 1 "$h/.himmel/log/fallback.log" 2>/dev/null)"
+  fi
+}
+told shell-chain ''
+told PreToolUse.block-subagent-park block-subagent-park.sh
+
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-go-chain.sh"
 else
