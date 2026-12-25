@@ -2738,6 +2738,8 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_run
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'at step: reading the results'; then pass 'FLW4 a red suite read from the earlier record is named as a result'; else fail "FLW4 rc=$rc out=$out"; fi
 flr_case selector-slow; flr_run
 if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
 flr_case selector-fail; flr_run
