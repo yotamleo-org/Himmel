@@ -8,9 +8,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-suite=scripts/handover/test-workflow-chain-e2e.sh
 list=scripts/ci/path-faults.tsv
-[ -f "$suite" ] || fail "no chain suite at this ref"
+[ -f scripts/handover/test-workflow-chain-e2e.sh ] || fail "no chain suite at this ref"
 [ -f "$list" ] || fail "no fault list at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13833.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
@@ -22,7 +21,7 @@ total="$(grep -c . "$w/rows")"
 echo "faults the list calls caught: $total"
 [ "$total" -ge 7 ] || fail "the list calls fewer than 7 ticket-to-merge faults caught"
 
-g=(git -c user.name=ev -c user.email=ev@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null)
+g=(git -c user.name=ev -c user.email=fixture -c commit.gpgsign=false -c core.hooksPath=/dev/null)
 mkdir "$w/base" || fail "scratch tree"
 tar --exclude=node_modules --exclude=.git -cf - . | tar -xf - -C "$w/base" || fail "cannot copy the tree"
 { "${g[@]}" -C "$w/base" init -q --initial-branch=main && "${g[@]}" -C "$w/base" add -A &&
@@ -30,7 +29,7 @@ tar --exclude=node_modules --exclude=.git -cf - . | tar -xf - -C "$w/base" || fa
 
 run() {
     mkdir -p "$w/t.$1" || return 1
-    (cd "$2" && TMPDIR="$w/t.$1" HIMMEL_TMP_ROOT="$w/t.$1" bash "$suite") > "$w/out.$1" 2>&1
+    (cd "$2" && TMPDIR="$w/t.$1" HIMMEL_TMP_ROOT="$w/t.$1" bash scripts/handover/test-workflow-chain-e2e.sh) > "$w/out.$1" 2>&1
     echo $? > "$w/rc.$1"
 }
 
