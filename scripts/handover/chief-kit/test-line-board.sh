@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Promise: line-board.sh says MERGE only for a head with a GO file of go.sh at that head whose checks pass again, a source that is missing is named, and a run changes no file.
 set -uo pipefail
+CLAIM=0
+[ "${1:-}" != --claim ] || CLAIM=1
 if [ "$(uname -s)" != Linux ]; then
     echo "SKIP - the state database behind the line board needs Linux"
     exit 0
@@ -183,6 +185,14 @@ two_commits fix/proj-37-deleted; verdict j37 GO "$HEAD_" - fix/proj-37-deleted; 
 g update-ref refs/heads/fix/proj-38-in-main "$BASE"; verdict j38 GO "$BASE" - fix/proj-38-in-main
 two_commits fix/proj-39-long-ago; verdict j39 GO "$HEAD_" - fix/proj-39-long-ago 7200
 two_commits fix/proj-49-just-outside; verdict j49 GO "$HEAD_" - fix/proj-49-just-outside 4321
+if [ "$CLAIM" -eq 1 ]; then
+    want='[101,104,105,108,111,115,122,126,127,130,131]'
+    GH=$(jq -c --argjson w "$want" 'map(select(.number | IN($w[])))' <<< "$GH")
+    PRS=$(jq -c --argjson w "$want" 'map(select(.n | IN($w[])))' <<< "$PRS")
+    for d in "$V"/*; do
+        case "${d##*/}" in j101 | j104 | j105 | j108 | j111 | j115 | j122 | j126? | j127 | j127b | j130 | j130b) ;; *) rm -rf "$d" ;; esac
+    done
+fi
 printf '%s\n' "$GH" > "$STUB_GH_JSON"
 
 cat > "$T/seed.mjs" <<'SEED'
@@ -219,6 +229,50 @@ row() {
     case "$why" in *"$3"*) ok "#$1 says why: $3" ;; *) bad "#$1: [$why] does not say [$3]" ;; esac
 }
 branch_row() { awk -F'\t' -v b="($1)" '$3 == "-" && index($9, b) { print $1 "\t" $9 }' <<< "$OUT"; }
+none_moves() { same "$1: every row is UNKNOWN" "$(awk -F'\t' '/^#/ || $1 == "act" { next } { print $1 }' <<< "$OUT" | sort -u)" UNKNOWN; }
+finish() {
+    rm -f "$LOG.err"
+    echo "---"
+    [ "$fails" -eq 0 ] || { echo "test-line-board: $fails FAILED"; exit 1; }
+    echo "test-line-board: all passed"
+    exit 0
+}
+
+if [ "$CLAIM" -eq 1 ]; then
+    echo "== the rows of the evidence claim"
+    board
+    row 101 'MERGE?' "not checked: ready-check, findings, predecessor, contract"
+    row 104 WAIT "operator hold of operator"
+    row 105 UNKNOWN "no valid mac"
+    row 108 WAIT "CI red unit"
+    row 111 NEW-HEAD "older head"
+    row 115 UNKNOWN "GO file"
+    row 122 'MERGE?' "go.sh signed this head; not read again"
+    row 126 'MERGE?' "not checked"
+    row 127 'MERGE?' "not checked"
+    row 130 UNKNOWN "not in the state database yet"
+    row 131 WAIT "judge j131 started 20 min ago"
+    same "no row says MERGE without ready-check" "$(cut -f1 <<< "$OUT" | grep -cx MERGE)" 0
+    export STUB_READY_RC=0 STUB_READY_TEXT='READY-CHECK PASS'
+    board --ready-check
+    row 122 MERGE "go.sh signed this head; ready-check, findings and predecessor pass now"
+    same "only the head that go.sh signed says MERGE" "$(awk -F'\t' '$1 == "MERGE" { print $3 }' <<< "$OUT")" 122
+    STUB_FINDINGS_RC=1 board --ready-check
+    row 122 WAIT "open finding"
+    STUB_PRED=open board --ready-check
+    row 122 WAIT "PROJ-1 PROJ-99 open"
+    STUB_READY_RC=1 STUB_READY_TEXT='[FAIL] 7. coverage' board --ready-check
+    row 122 WAIT "[FAIL] 7. coverage"
+    HIMMEL_STATE_NOW="$(ago -40)" board
+    none_moves "old database read"
+    g remote set-url origin https://github.com/other/himmel.git
+    board
+    none_moves "no read for this repository"
+    same "the missing read is named" "$(grep '^# MISSING' <<< "$OUT") $RC" "# MISSING: the state database holds no complete read 3"
+    g remote set-url origin https://github.com/acme/himmel.git
+    same "no run changed, added or left a file" "$(diff <(printf '%s\n' "$BEFORE") <(listing))" ""
+    finish
+fi
 
 echo "== one row of the order table each"
 board
@@ -317,7 +371,6 @@ board --ready-check
 row 101 UNKNOWN "no verdict within"
 
 echo "== sources that cannot be read"
-none_moves() { same "$1: every row is UNKNOWN" "$(awk -F'\t' '/^#/ || $1 == "act" { next } { print $1 }' <<< "$OUT" | sort -u)" UNKNOWN; }
 HIMMEL_STATE_NOW="$(ago -40)" board
 none_moves "old database read"
 row 101 UNKNOWN "min old"
@@ -346,8 +399,4 @@ TABLE="$("$BASH" "$BOARD" 2>/dev/null)"
 same "the table shows short heads" "$(awk '$3 == 101 { print length($4) }' <<< "$TABLE")" 10
 "$BASH" "$BOARD" --merge >/dev/null 2>&1; same "an unknown option is refused" "$?" 2
 same "no run changed, added or left a file" "$(diff <(printf '%s\n' "$BEFORE") <(listing))" ""
-rm -f "$LOG.err"
-
-echo "---"
-[ "$fails" -eq 0 ] || { echo "test-line-board: $fails FAILED"; exit 1; }
-echo "test-line-board: all passed"
+finish

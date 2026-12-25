@@ -9,7 +9,7 @@ cd "${EVIDENCE_REPO:-.}" || { echo "setup: no checkout"; exit 2; }
 for tool in git jq node openssl; do command -v "$tool" >/dev/null || { echo "setup: no $tool"; exit 2; }; done
 suite=scripts/handover/chief-kit/test-line-board.sh
 [ -f "$suite" ] || fail "no command shows what the open PRs wait for"
-out="$(bash "$suite" 2>&1)"
+out="$(bash "$suite" --claim 2>&1)"
 rc=$?
 grep -E '^(ok|FAIL) - (#101|#104|#105|#108|#111|#115|#122|#126|#127|#130|#131|no run|old database|the missing read)' <<< "$out"
 tail -n 1 <<< "$out"
