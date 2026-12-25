@@ -258,6 +258,27 @@ pair d7 "{\"toolchain\":\"main@$OTHER40\",\"test\":false}" "{\"toolchain\":\"mai
 cb
 refused "(d) a main@ stamp for another commit refuses stamp-mismatch" 1 stamp-mismatch
 
+main_to() { fg update-ref refs/remotes/origin/main "$1"; }
+MOVED40="$(fg commit-tree "$HEAD40^{tree}" -p "$HEAD40" -m 'main moves')"
+STRAY40="$(fg commit-tree "$HEAD40^{tree}" -m 'not on main')"
+OLDBLOB="$(printf 'another gate\n' | git -C "$FX" hash-object -w --stdin)"
+OLDTREE="$(export GIT_INDEX_FILE="$SUITE/old.index"; fg read-tree "$HEAD40" && fg update-index --cacheinfo "100755,$OLDBLOB,scripts/evidence/gate.sh" && fg write-tree)"
+OLD40="$(fg commit-tree "$OLDTREE" -p "$HEAD40" -m 'another recorder')"
+BACK40="$(fg commit-tree "$HEAD40^{tree}" -p "$OLD40" -m 'recorder back')"
+stamp() { printf '{"toolchain":"main@%s","test":false}' "$1"; }
+main_to "$MOVED40"
+pair d8 "$(stamp "$HEAD40")" "$(stamp "$MOVED40")"
+cb
+refused "(d) halves that name different main commits refuse stamp-mismatch" 1 stamp-mismatch
+pair d9 "$(stamp "$STRAY40")" "$(stamp "$STRAY40")"
+cb
+refused "(d) a main@ stamp for a commit that is not on main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$BACK40"
+pair d10 "$(stamp "$OLD40")" "$(stamp "$OLD40")"
+cb
+refused "(d) a main@ stamp whose recorder files differ from main refuses stamp-mismatch" 1 stamp-mismatch
+main_to "$HEAD40"
+
 pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
 cb "${PIN[@]}"
 refused "(e1) two sandbox none sides without --allow-unsandboxed refuse unsandboxed" 1 unsandboxed
@@ -451,6 +472,14 @@ vf "$OD" --test-mode
 vok "(e2) the propagated bundle passes verify --test-mode without stamp-mismatch"
 vf "$OD"
 vrefused "(e2) the propagated bundle refuses default verify with test-bundle" 1 test-bundle
+
+main_to "$MOVED40"
+pair e3 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.json"; then pass "(e3) main moving after the halves were recorded still builds, on the halves' commit"; else bad "(e3) moved main (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+vf "$OD"
+vok "(e3) that bundle passes the default verify"
+main_to "$HEAD40"
 
 pair f "{$MJ}" "{$MJ}"
 cb "${PIN[@]}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # record.sh - records one side of a PR evidence pair from one committed driver (D2).
-#   record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]
+#   record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -18,7 +18,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --print-header <driver> | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -56,7 +56,7 @@ case "$(uname -s)" in
 esac
 DARWIN_TRACE=none
 
-ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref=""
+ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref="" main_commit=""
 no_media=0 no_sandbox=0 gh_flag=0
 expect="" base="" mutate="" header_of="" probe_file=""
 while [ $# -gt 0 ]; do
@@ -71,6 +71,7 @@ while [ $# -gt 0 ]; do
         --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
         --test-gh) [ $# -ge 2 ] || usage; gh_flag=1; test_gh="$2"; shift 2 ;;
         --pin-ref) [ $# -ge 2 ] || usage; pin_ref="$2"; shift 2 ;;
+        --main-commit) [ $# -ge 2 ] || usage; main_commit="$2"; shift 2 ;;
         --expect) [ $# -ge 2 ] || usage; expect="$2"; shift 2 ;;
         --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
         --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;
@@ -87,6 +88,7 @@ if [ -n "$header_of" ]; then
     exit $?
 fi
 [ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
+[ -z "$main_commit" ] || { [[ $main_commit =~ ^[0-9a-f]{40}$ ]] && [ -z "$pin_ref" ] && [ "$mode" != verify ]; } || usage
 if [ -z "$probe_file" ]; then
     case "$mode" in pr|proof|verify) ;; *) usage ;; esac
     [[ $ticket =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
@@ -127,6 +129,8 @@ default_pin=refs/remotes/origin/main
 pin="${pin_ref:-$default_pin}"
 git -C "$ROOT" rev-parse -q --verify "$pin^{commit}" >/dev/null 2>&1 || refuse "toolchain-not-main $pin"
 pin_commit="$(git -C "$ROOT" rev-parse "$pin^{commit}")"
+[ -z "$main_commit" ] || git -C "$ROOT" merge-base --is-ancestor "$main_commit" "$pin_commit" 2>/dev/null \
+    || refuse "toolchain-not-main $main_commit"
 pin_extra=""
 [ "$plat" != darwin ] || pin_extra="scripts/evidence/pty-record.py scripts/evidence/macos-sandbox.sb"
 for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence/secret-scan.mjs scripts/evidence/gate.sh \
@@ -137,11 +141,13 @@ for p in scripts/evidence/record.sh scripts/evidence/render.mjs scripts/evidence
     here_has=0
     [ -e "$ROOT/$p" ] && here_has=1
     pin_blob="$(git -C "$ROOT" rev-parse -q --verify "$pin_commit:$p" 2>/dev/null)" || pin_blob=""
+    [ -z "$main_commit" ] || [ "$(git -C "$ROOT" rev-parse -q --verify "$main_commit:$p" 2>/dev/null)" = "$pin_blob" ] \
+        || refuse "toolchain-not-main $p"
     [ "$here_has" -eq 0 ] && [ -z "$pin_blob" ] && continue
     [ "$here_has" -eq 1 ] && [ -n "$pin_blob" ] || refuse "toolchain-not-main $p"
     [ "$(git -C "$ROOT" hash-object --no-filters -- "$ROOT/$p" 2>/dev/null)" = "$pin_blob" ] || refuse "toolchain-not-main $p"
 done
-if [ -n "$pin_ref" ] && [ "$pin_ref" != "$default_pin" ]; then toolchain="test"; else toolchain="main@$pin_commit"; fi
+if [ -n "$pin_ref" ] && [ "$pin_ref" != "$default_pin" ]; then toolchain="test"; else toolchain="main@${main_commit:-$pin_commit}"; fi
 test_flag=false
 { [ -n "$test_gh" ] || [ "$no_sandbox" -eq 1 ] || [ -n "$pin_ref" ]; } && test_flag=true
 
