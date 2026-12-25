@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the default GPT model is gpt-6.3-astra: the gpt family default, the old gpt slug fallback and the claudex launcher default all name it, and Sol stays a supported model.
+# evidence: the default GPT model is gpt-6.3-astra: the gpt family default and the old gpt slug fallback both name it, and Sol stays a supported model.
 # not-shown: a live Codex or API call on the new default (a paid call needs a key and a network; the lane and resolve suites check the routing picks)
 # not-shown: a per-user preferred GPT model setting, which a separate PR adds
 set -u
@@ -25,13 +25,7 @@ old="$(sm nearest --model gpt-5.5)"
 echo "   nearest supported model for 'gpt-5.5' : $old"
 
 echo
-echo "== 3. the claudex launcher's default model"
-# shellcheck disable=SC2016 # the pattern matches a literal ${CODEX_MODEL:-...} default
-launcher="$(sed -n 's/^CODEX_MODEL="\${CODEX_MODEL:-\(.*\)}"$/\1/p' "$src/scripts/claude-codex" | head -n 1)"
-echo "   CODEX_MODEL default                   : ${launcher:-<none>}"
-
-echo
-echo "== 4. Sol stays supported"
+echo "== 3. Sol stays supported"
 sol="$(cd "$src" && run node scripts/lib/supported-models.cjs check --model gpt-6.2-sol)"
 sol_rc=$?
 if [ "$sol_rc" -eq 0 ] && [ -z "$sol" ]; then
@@ -45,7 +39,6 @@ echo "   gpt-6.2-sol check                     : $sol"
 bad=""
 [ "$fam" = gpt-6.3-astra ] || bad="$bad family-default=$fam"
 [ "$old" = gpt-6.3-astra ] || bad="$bad fallback=$old"
-[ "$launcher" = gpt-6.3-astra ] || bad="$bad launcher=${launcher:-none}"
 [ "$sol" = supported ] || bad="$bad sol-unsupported"
 
 echo

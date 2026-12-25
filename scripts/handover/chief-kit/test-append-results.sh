@@ -405,32 +405,39 @@ run16 refuse "$d16chief" "$ready16"
 check "16: a chief doc takes the token unchecked, rc 0" "$rc" 0
 check "16: a chief doc calls nothing" "$(calls16)" ""
 
+left_out=""
 jira_src="$(cd "$HERE/../../jira" && pwd)"
 sha16() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 if command -v bun >/dev/null 2>&1 && [ -n "$(command -v sha256sum shasum)" ] && [ -d "$jira_src/node_modules/commander" ]; then
     printf '#!/bin/sh\nexec bun "%s/src/index.ts" "$@"\n' "$jira_src" > "$tmp/jira-real"
     chmod +x "$tmp/jira-real"
     export OWE_JIRA_CLI="$tmp/jira-real"
-    fx="$tmp/fx16"; mkdir -p "$fx"
+    fx="$tmp/fx16/specs/designs"; mkdir -p "$fx"
+    spec16="$fx/$K1-fixture.md"; plan16="$fx/$K1-fixture-plan.md"
     printf '{"median_seq":1,"sigma":0.5,"dod":{"passed":true}}\n' > "$fx/est.json"
-    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$fx/plan.md" "$K1" > "$fx/spec.md"
-    printf '# plan\n' > "$fx/plan.md"
-    printf 'SPEC CLEAN\n' > "$fx/spec.md.critic-spec-r1.md"
-    printf 'PLAN CLEAN\n' > "$fx/spec.md.critic-plan-r1.md"
-    spec_sha="$(sha16 "$fx/spec.md")"; plan_sha="$(sha16 "$fx/plan.md")"
-    real16="LIVE — READY-TO-SIGN spec=$fx/spec.md plan=$fx/plan.md spec-return=$fx/spec.md.critic-spec-r1.md plan-return=$fx/spec.md.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
+    printf -- '---\nplan: %s\n---\n# fixture\n\nKey: %s\n\nEstimate record: est.json\n\n## Alternatives considered\n\n- none other.\n\n## Invariants\n\nnone\n\n## Definition of done\n\n1. it works.\n' "$plan16" "$K1" > "$spec16"
+    printf '# plan\n' > "$plan16"
+    printf 'SPEC CLEAN\n' > "$spec16.critic-spec-r1.md"
+    printf 'PLAN CLEAN\n' > "$spec16.critic-plan-r1.md"
+    seed_rc=0; seed_out="$(bun "$HERE/../../telegram/chief-route.ts" round-seed --all "$tmp/fx16/specs" 2>&1)" || seed_rc=$?
+    [ "$seed_rc" -eq 0 ] || printf '%s\n' "$seed_out"
+    check "16: the made-up spec's rounds are in its specs folder's ledger" "$seed_rc" 0
+    spec_sha="$(sha16 "$spec16")"; plan_sha="$(sha16 "$plan16")"
+    real16="LIVE — READY-TO-SIGN spec=$spec16 plan=$plan16 spec-return=$spec16.critic-spec-r1.md plan-return=$spec16.critic-plan-r1.md keys=$K1 spec-sha=$spec_sha plan-sha=$plan_sha"
     cp "$d16" "$tmp/d16.before"
     run16 unused "$d16" "$real16"
     check "16: the real verb's OK line is read: rc 0" "$rc" 0
     check "16: the bullet quoting the real shas is written" "$(tail -n 1 "$d16" | sed 's/^- [0-9:]* //')" "$real16"
-    grep -v '^Estimate record:' "$fx/spec.md" > "$fx/spec.tmp" && mv "$fx/spec.tmp" "$fx/spec.md"
+    [ "$rc" -eq 0 ] || printf '%s\n' "$err"
+    grep -v '^Estimate record:' "$spec16" > "$fx/spec.tmp" && mv "$fx/spec.tmp" "$spec16"
     cp "$d16" "$tmp/d16.before"
     run16 unused "$d16" "$real16"
     refused16 "the real verb on a spec with no estimate record" 10
     contains "16: the real refusal is printed" "$err" "SIGN-CHECK REFUSED: "
     contains "16: the real refusal names the spec gate" "$err" "minerva-spec-gate"
 else
-    echo "ok - 16: real-verb rows skipped (no bun, sha tool or scripts/jira/node_modules)"
+    left_out=" (7 real-verb rows of check 16 did not run)"
+    echo "SKIP: 16: 7 real-verb rows (no bun, sha tool or scripts/jira/node_modules)"
 fi
 unset OWE_JIRA_CLI STUB_DIR
 
@@ -641,5 +648,5 @@ check "11532-two-merged-prs-both-checked: an unrun row of the second merged PR b
 contains "11532-two-merged-prs-both-checked: and names it" "$gout" "BLOCKING o2"
 
 
-if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
-echo "$fails FAILED"; exit 1
+if [ "$fails" -eq 0 ]; then echo "ALL PASS$left_out"; exit 0; fi
+echo "$fails FAILED$left_out"; exit 1
