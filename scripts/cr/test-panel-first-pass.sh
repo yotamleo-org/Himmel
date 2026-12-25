@@ -1482,7 +1482,11 @@ printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$fx/scripts/cr/critic-
 pr_run --pr 7 --head "$pr_oid" --branch feat/outside-thing
 pr_probe_refused "T2.17 a panel that accepts any --pin-ref"
 cp "$tmp/critic-panel.stub" "$fx/scripts/cr/critic-panel.sh"
+printf '%s\n' "import { writeFileSync } from 'node:fs';" "writeFileSync(process.env.CR_PR_MARK, 'start');" > "$fx/scripts/cr/coderabbit-local.mjs"
+export CR_PR_MARK="$tmp/cr-pr.mark"
 pr_run --pr 7 --head "$pr_oid" --branch feat/outside-thing
+if [ -f "$CR_PR_MARK" ]; then bad "CR started on a --pr review"; else ok "CR not started on a --pr review"; fi
+rm -f "$fx/scripts/cr/coderabbit-local.mjs"
 if [ "$pr_rc" -eq 0 ]; then ok "T2.17 --pr from a checkout on another branch exits 0"; else bad "T2.17 --pr exit (got $pr_rc; err: $pr_err)"; fi
 assert_has "$pr_out" "captured diff base: main ($pr_base)" "T2.17 the base is the merge base with the PR's base branch"
 args="$(cat "$ARGS_LOG" 2>/dev/null)"
@@ -2065,7 +2069,8 @@ if (mode === 'hang') {
 } else {
   const head = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
   const out = { outcome: 'completed', reason: 'reviewed', head, base, findings: [{ severity: 'major', fileName: 'f.txt', startLine: 2, title: 'planted' }] };
-  if (mode === 'busy' || mode === 'timeout') Object.assign(out, { outcome: 'unavailable', reason: mode });
+  if (mode === 'busy' || mode === 'timeout') Object.assign(out, { outcome: 'unavailable', reason: mode, findings: [] });
+  if (mode === 'partial') Object.assign(out, { outcome: 'incomplete', reason: mode });
   if (mode === 'otherhead') out.head = '0'.repeat(40);
   if (mode === 'otherbase') out.base = '0'.repeat(40);
   if (mode === 'slow') await new Promise((done) => setTimeout(done, 3000));
@@ -2108,9 +2113,42 @@ done
 cr_run CR_STUB_MODE=ok CR_PROFILE=none
 if [ -f "$CR_STUB_LOG" ]; then bad "CR started under CR_PROFILE=none"; else ok "CR not started under CR_PROFILE=none"; fi
 
-cr_run CR_STUB_MODE=hang HIMMEL_CR_CODERABBIT_DEADLINE_SECS=3
-assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR deadline line"
-if cr_gone; then ok "CR deadline leaves neither process"; else bad "CR deadline left a process"; fi
+cr_run CR_STUB_MODE=partial
+assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: partial" "CR unfinished review line"
+assert_has "$cr_out" "- major f.txt:2 planted" "CR unfinished review still lists its serious point"
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}\n' > "$sf_home/.himmel/config.json"
+cr_run CR_STUB_MODE=ok HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home"
+assert_has "$(cat "$tmp/err")$cr_out" "single-family mode=declared family=gemini" "CR declared family row reached declared mode"
+if [ -f "$CR_STUB_LOG" ]; then bad "CR started for a declared gemini family"; else ok "CR not started for a declared gemini family"; fi
+rm -f "$sf_home/.himmel/config.json"
+
+cr_run CR_STUB_MODE=hang FAKE_SLEEP=3 FAKE_RC=7
+if [ "$cr_rc" -eq 7 ]; then ok "CR an aborted round keeps exit 7"; else bad "CR aborted round exit (got $cr_rc)"; fi
+if cr_gone; then ok "CR an aborted round leaves neither process"; else bad "CR an aborted round left a process"; fi
+
+crk="$tmp/repo-cr-carried"; r5_new "$crk"
+crk_h="$(git -C "$crk" rev-parse HEAD)"
+r5_round "$crk" "$crk_h"; r5_avail "$crk" "$crk_h"
+crk_h="$(r5_commit "$crk" g.txt second)"
+r5_round "$crk" "$crk_h"; r5_avail "$crk" "$crk_h"
+(cd "$crk" && git checkout -q main && echo upstream > u.txt && git add u.txt && git commit -q -m upstream && git checkout -q feature && git merge -q --no-edit main) \
+    || { echo "FAIL: CR carried fixture failed" >&2; exit 1; }
+rm -f "$CR_STUB_LOG"
+r5_round "$crk" "$(git -C "$crk" rev-parse HEAD)"
+assert_has "$r5_out" "round 2 carried on feature" "CR carried row reached a carried head"
+if [ -f "$CR_STUB_LOG" ]; then bad "CR started on a carried head"; else ok "CR not started on a carried head"; fi
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+(cd "$repo" && CR_STUB_MODE=hang FAKE_SLEEP=20 HIMMEL_CR_CODERABBIT_DEADLINE_SECS=1 exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+cr_done=0
+for _ in $(seq 1 150); do [ -s "$CR_STUB_PIDS" ] && cr_gone && { cr_done=1; break; }; sleep 0.1; done
+if [ "$cr_done" -eq 1 ] && kill -0 "$cr_runner" 2>/dev/null; then ok "CR the deadline ends both processes while the panel still runs"; else bad "CR the deadline did not end the processes before the panel did"; fi
+wait "$cr_runner"
+assert_has "$(cat "$tmp/cr.out")" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR deadline line"
+
 cr_run CR_STUB_MODE=slow HIMMEL_CR_CODERABBIT_DEADLINE_SECS=1 FAKE_SLEEP=6
 assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR a late answer behind a long panel is a timeout"
 

@@ -24,7 +24,14 @@ import { execFileSync } from 'node:child_process';
 const head = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
 process.stdout.write(`${JSON.stringify({ outcome: 'completed', head, base: process.argv[3], findings: [{ severity: 'major', fileName: 'f.txt', startLine: 2, title: 'planted point' }] })}\n`);
 TOOL
-printf '#!/bin/sh\necho main\n' > "$work/bin/gh"
+cat > "$work/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "${2:-}" in
+    'repos/{owner}/{repo}') echo main ;;
+    repos/*/compare/*) echo ahead ;;
+    *) exit 1 ;;
+esac
+GH
 chmod +x "$work/bin/gh" "$work/anchor/scripts/cr/critic-panel.sh" || setup "no stand-ins"
 
 export HOME="$work/scratch-user" PATH="$work/bin:$PATH" HIMMEL_REPO="$work/anchor" HIMMEL_CEILINGS_LEDGER="$work/ceilings.tsv"

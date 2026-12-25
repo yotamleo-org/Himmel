@@ -148,26 +148,28 @@ FULL=0
 ctx_tmp=""
 ps_md=""
 cr_pid=""
-cr_dog=""
 cr_dir=""
 cr_head=""
 cr_base=""
-cr_t0=0
-cr_stop() {
-    [ -n "$cr_pid" ] || return 0
-    kill -TERM -- "-$cr_dog" 2>/dev/null   # swallow-ok: a watchdog that already ran needs no signal
-    wait "$cr_dog" 2>/dev/null   # swallow-ok: the watchdog's status is not the round's
-    if kill -TERM -- "-$cr_pid" 2>/dev/null; then   # swallow-ok: a group that already ended needs no signal
-        cr_i=0
-        while kill -0 -- "-$cr_pid" 2>/dev/null && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
-        kill -KILL -- "-$cr_pid" 2>/dev/null   # swallow-ok: the group ended on TERM
-    fi
-    wait "$cr_pid" 2>/dev/null   # swallow-ok: the tool's own status is not the round's
-    cr_pid=""
+cr_own() {
+    set -m
+    node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
+    cr_node=$!
+    set +m
+    trap '' TERM
+    cr_t0=$SECONDS
+    while [ -d "$cr_dir" ] && kill -0 "$cr_node" && [ $((SECONDS - cr_t0)) -lt "$cr_limit" ]; do sleep 1; done
+    cr_late=0
+    [ $((SECONDS - cr_t0)) -lt "$cr_limit" ] || ! kill -0 "$cr_node" || cr_late=1
+    kill -TERM -- "-$cr_node"
+    cr_i=0
+    while kill -0 -- "-$cr_node" && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
+    kill -KILL -- "-$cr_node"
+    return $((cr_late * 124))
 }
 cr_start() {
     cr_tool="$HIMMEL_ROOT/scripts/cr/coderabbit-local.mjs"
-    [ -z "$PR" ] && [ -f "$cr_tool" ] || return 0
+    [ -z "$PR" ] && [ "${sf_mode:-}" != declared ] && [ -f "$cr_tool" ] || return 0
     cr_head="$(git rev-parse --verify --quiet "$HEAD_SHA^{commit}")" || cr_head="$HEAD_SHA"
     cr_base="$(git merge-base "$db_sha" "$cr_head")" || cr_base=""
     # shellcheck source=../lib/prim.sh
@@ -177,54 +179,36 @@ cr_start() {
     cr_limit="${HIMMEL_CR_CODERABBIT_DEADLINE_SECS:-600}"
     case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
     [ "$cr_limit" -le 600 ] || cr_limit=600
-    set -m
-    { node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err"; : >"$cr_dir/done"; } &
+    cr_own </dev/null >/dev/null 2>&1 &
     cr_pid=$!
-    {
-        sleep "$cr_limit"
-        if [ ! -e "$cr_dir/done" ]; then
-            : >"$cr_dir/late"
-            kill -TERM -- "-$cr_pid"
-            cr_i=0
-            while kill -0 -- "-$cr_pid" && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
-            kill -KILL -- "-$cr_pid"
-        fi
-    } </dev/null >/dev/null 2>&1 &
-    cr_dog=$!
-    set +m
-    cr_t0=$SECONDS
 }
 cr_collect() {
     [ -n "$cr_pid" ] || return 0
-    cr_late=0
-    while kill -0 "$cr_pid" 2>/dev/null; do   # swallow-ok: a failed probe means the tool ended
-        if [ $((SECONDS - cr_t0)) -ge "$cr_limit" ]; then cr_late=1; break; fi
-        sleep 1
-    done
-    cr_stop
-    [ ! -e "$cr_dir/late" ] || cr_late=1
-    if [ "$cr_late" -eq 1 ]; then echo "coderabbit-local: not reviewed at $cr_head: timeout"; return 0; fi
+    cr_rc=0
+    wait "$cr_pid" || cr_rc=$?
+    cr_pid=""
+    if [ "$cr_rc" -eq 124 ]; then echo "coderabbit-local: not reviewed at $cr_head: timeout"; return 0; fi
     node - "$cr_dir/out" "$cr_head" "$cr_base" <<'CRJS' || echo "coderabbit-local: not reviewed at $cr_head: crash"
         const [file, head, base] = process.argv.slice(2);
         const clean = (s) => String(s ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").slice(0, 200);
         let out = null;
         try { out = JSON.parse(require("fs").readFileSync(file, "utf8").trim().split("\n").pop()); } catch { out = null; }
         const not = (why) => console.log(`coderabbit-local: not reviewed at ${head}: ${why}`);
+        const fine = !!out && Array.isArray(out.findings) && out.findings.every((f) => f && typeof f.severity === "string");
         if (!out) not("crash");
         else if (out.outcome !== "completed") not(clean(out.reason));
         else if (out.head !== head) not("other head");
         else if (out.base !== base) not("other base");
-        else if (!Array.isArray(out.findings) || !out.findings.every((f) => f && typeof f.severity === "string")) not("malformed findings");
-        else {
-            const found = out.findings;
-            console.log(`coderabbit-local: reviewed at ${head}: ${found.length} findings`);
-            const serious = found.filter((f) => f.severity === "critical" || f.severity === "major");
+        else if (!fine) not("malformed findings");
+        else console.log(`coderabbit-local: reviewed at ${head}: ${out.findings.length} findings`);
+        if (fine && out.head === head && out.base === base) {
+            const serious = out.findings.filter((f) => f.severity === "critical" || f.severity === "major");
             if (serious.length) console.log("## CodeRabbit (advice)");
             for (const f of serious) console.log(`- ${f.severity} ${clean(f.fileName)}:${clean(f.startLine ?? "?")} ${clean(f.title ?? f.comment)}`);
         }
 CRJS
 }
-trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"; [ -z "${ps_md:-}" ] || rm -f "$ps_md"; cr_stop; [ -z "$cr_dir" ] || rm -rf "$cr_dir"' EXIT
+trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"; [ -z "${ps_md:-}" ] || rm -f "$ps_md"; [ -z "$cr_dir" ] || rm -rf "$cr_dir"; [ -z "$cr_pid" ] || wait "$cr_pid"' EXIT
 while [ $# -gt 0 ]; do
     case "$1" in
         --head)
