@@ -86,12 +86,19 @@ back when it lands.
 A PR on a fork we own merges only when the repo is listed with `merge_allowed`
 true in `scripts/guardrails/himmel-adapters.json` (read from the default branch,
 so a worktree edit cannot widen it) and the PR targets the adapter's GO base
-(`pin_branch` when set, else `himmel_branch`). Run the judge, then, from the primary checkout:
+(`pin_branch` when set, else `himmel_branch`). Run the judge, then:
 
-1. `bash scripts/handover/chief-kit/go.sh --repo <owner/repo> --trust-reviewed <judge-qid> <pr> <head>`
+1. Before you ask for the GO, write the branch's author record in the clone that
+   holds the PR's commit: `bash <primary checkout>/scripts/cr/set-impl-family.sh
+   --model <id> --source <source> --actor chief --worktree <that clone's worktree>`.
+   It names who really wrote the branch ([the chief override](t3-threads.md)).
+2. Start the approval **in that worktree**, naming it again with `--checkout`, because
+   the route check reads the author record from the repository of the folder
+   `go.sh` is started in:
+   `bash <primary checkout>/scripts/handover/chief-kit/go.sh --repo <owner/repo> --checkout <that worktree> --trust-reviewed <judge-qid> <pr> <head>`
    (exit 6 not allowlisted or the harness repo itself, 7 PR not OPEN, CLEAN and on the adapter branch at that head
    or a review thread still open, 5 no signed judge GO).
-2. `bash scripts/handover/merge-fork-pr.sh [--jira-transition] <owner/repo> <pr> <head>`
+3. From the primary checkout: `bash scripts/handover/merge-fork-pr.sh [--jira-transition] <owner/repo> <pr> <head>`
    (chief only; a bare `gh pr merge --repo <fork>` stays refused; pass `--jira-transition` when the brief says `completes-ticket: yes`, and send the worker its `jira-transition=` line).
 
 Both scripts require GitHub's `mergeStateStatus` CLEAN (every check at the head
