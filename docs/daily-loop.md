@@ -429,7 +429,7 @@ the duration.
 
 A push (or a reopened pull request) starts every CI job in one run: the cheap
 checks (`plan`, `ci-quick`, `lint` and `plugin-version-bump`) and the heavy jobs
-(the shell-unit shards and the bun, node and lanes-and-trust, hook-lib and
+(the shell-unit shards and the bun, node, lanes-and-trust, hook-lib and
 observability-and-himmelctl suites) together,
 so a head goes green or red as fast as its slowest job. The first failing job
 cancels the rest of the run, and the run reads failed. The cost is that heavy
