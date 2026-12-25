@@ -19,7 +19,7 @@ work=$(mktemp -d "${HOME:-}/.himmel/phase/.call.XXXXXX" 2>/dev/null) || exec sh 
 pid='' dog=''
 trap 'rm -rf "$work"' EXIT
 trap '[ -z "$pid" ] || kill -9 "$pid" 2>/dev/null; [ -z "$dog" ] || kill "$dog" 2>/dev/null; give_up "interrupted"' HUP INT TERM
-cat > "$work/in" || give_up "cannot keep the call"
+call=$(cat; printf x); call=${call%x}
 
 one_object() {
     if command -v jq >/dev/null 2>&1; then jq -es 'length == 1 and (.[0] | type == "object")' < "$1" >/dev/null 2>&1 # read-sink-ok: $1 is this script's own scratch file
@@ -40,9 +40,11 @@ log_fault() {
 fall_back() {
     trap - HUP INT TERM
     log_fault "$1" "$2" 2>/dev/null
-    sh -c "$today" < "$work/in"
+    sh -c "$today" < <(printf '%s' "$call" 2>/dev/null)
     exit $?
 }
+
+printf '%s' "$call" 2>/dev/null > "$work/in" || fall_back no-room -
 
 case "$limit" in ''|*[!0-9]*) fall_back bad-limit - ;; esac
 share=$((10#$limit / 3))

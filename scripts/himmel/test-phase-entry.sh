@@ -164,6 +164,10 @@ if [ "$(id -u)" != 0 ]; then
     chmod 700 "$HOME/.himmel/phase"
 fi
 
+out=$(trap '' XFSZ; ulimit -f 0; printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse group-a 9 'cat; exit 7' 2>/dev/null); rc=$?
+check "no file can be written: today's command gets the same call" "$out" "$PAYLOAD"
+check "no file can be written: its exit code is unchanged" "$rc" "7"
+
 run stop_wrapper PreToolUse
 check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
 run stop_wrapper PostToolUse
