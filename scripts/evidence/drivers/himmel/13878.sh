@@ -37,5 +37,6 @@ printf '# VERDICT brn - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\nbranc
 vsign brn "$f" || exit 2
 approve "$GO_TMP/refused" "a NO-GO recorded for the branch"
 [ "$rc" = 10 ] || { echo "EVIDENCE-CLAIM fails: wanted exit 10 for a refused branch, got $rc"; exit 1; }
+case "$out" in *"verdict brn holds a NO-GO"*) ;; *) echo "EVIDENCE-CLAIM fails: the refusal is not the branch's NO-GO"; exit 1 ;; esac
 [ ! -e "$GO_TMP/refused/.locks/go/77.$SHA" ] || { echo "EVIDENCE-CLAIM fails: a GO file was written"; exit 1; }
 echo "EVIDENCE-CLAIM holds"
