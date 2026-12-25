@@ -637,9 +637,13 @@ seen31="$S31/scripts/handover/chief-kit/live.seen"
 fresh31; rm -f "$seen31"
 rc=0; out=$(unset READY_CHECK_LIVE_VERIFY; go31 77 "$SHA") || rc=$?
 check    "P26 an approval hands the ready check 0" "$(cat "$seen31" 2>/dev/null)" "0"
+check    "P26 an approval with no live setting -> exit 0" "$rc" "0"
+check    "P26 an approval with no live setting writes one GO" "$(gofiles31)" "1"
 fresh31; rm -f "$seen31"
 rc=0; out=$(READY_CHECK_LIVE_VERIFY=1 go31 77 "$SHA") || rc=$?
 check    "P26 a 1 in the caller's environment is not handed on" "$(cat "$seen31" 2>/dev/null)" "0"
+check    "P26 an approval with a live setting of 1 -> exit 0" "$rc" "0"
+check    "P26 an approval with a live setting of 1 writes one GO" "$(gofiles31)" "1"
 
 fresh31
 rc=0; out=$(STUB_GH_RL=1 go31 77 "$SHA") || rc=$?
