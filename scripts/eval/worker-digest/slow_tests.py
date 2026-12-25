@@ -208,7 +208,8 @@ def create(jbin, args):
         out = out.decode("utf-8", "replace")
     m = re.search(r"^Created ([A-Z][A-Z0-9]+-\d+)$", out or "", re.M)
     if why:
-        why = fr.refusal("\n".join(x for x in err.splitlines() if not x.startswith("jira: --new-reason:"))) or why
+        partial = next((x for x in err.splitlines() if x.startswith("jira: PARTIAL:")), "")
+        why = partial[:200] or fr.refusal("\n".join(x for x in err.splitlines() if not x.startswith("jira: --new-reason:"))) or why
     elif not m:
         why = fr.excerpt(out)
     return m.group(1) if m else None, why
@@ -259,8 +260,8 @@ def file_one(a, state, name, entry, today, project, jbin):
         say("%s: create failed: %s" % (cls, why))
         return False
     c["ticket"], c["last_comment_day"] = key, today
-    owed = "; a later step failed: " + why if why else ""
-    say("%s: filed %s%s" % (cls, key, owed))
+    say("%s: filed %s%s" % (cls, key, "; a later step failed: " + why if why else ""))
+    owed = "; a later step of the create failed, see the daily log" if why else ""
     fr.notify(a, "intake", key, "filed for a slow test file: class %s%s" % (cls, owed))
     return True
 
