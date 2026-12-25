@@ -307,6 +307,27 @@ out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToo
 check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
 check "a hanging step after a call: no process is left" "$(left_over)" "0"
 
+mkdir -p "$tmp/at-limit"
+real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
+cat > "$tmp/at-limit/sleep" <<SHIM
+#!/bin/sh
+case "\$1" in *.5) "$real_sleep" "\$1"; : > "$tmp/limit-passed" ;; *) exec "$real_sleep" "\$@" ;; esac
+SHIM
+cat > "$tmp/at-limit/cmp" <<SHIM
+#!/bin/sh
+while [ ! -e "$tmp/limit-passed" ]; do "$real_sleep" 0.02; done
+"$real_sleep" 0.1
+exec "$real_cmp" "\$@"
+SHIM
+chmod 755 "$tmp/at-limit/sleep" "$tmp/at-limit/cmp"
+for mode in allow:0 refuse:2; do
+    install_fake
+    rm -f "$tmp/limit-passed"
+    PATH="$tmp/at-limit:$PATH" run "${mode%:*}" PostToolUse 6
+    today_not_run "answered, the report checked just past the limit, ${mode%:*}"
+    check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "${mode#*:} 0"
+done
+
 started=$SECONDS
 run hang PostToolUse 180
 check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"

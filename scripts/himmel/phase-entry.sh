@@ -25,13 +25,19 @@ pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; 
 chain() { [ "$name" = shell-chain ]; }
 single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
+answered() {
+    local status=''
+    IFS= read -r status 2>/dev/null < "$work/status"
+    case "$status" in 0|42) return 0 ;; esac
+    return 1
+}
 start() {
     local seconds=$1
     shift
     set -m
     "$@" < /dev/null > /dev/null 2>&1 &
     job=$!
-    { sleep "$seconds"; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 &
+    { sleep "$seconds"; ! answered || sleep 0.3; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 &
     dog=$!
     set +m
 }
