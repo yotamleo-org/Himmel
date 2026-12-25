@@ -16,7 +16,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/primary" "$w/state" "$w/bin" || exit 2
 export HOME="$w/home" XDG_CACHE_HOME="$w/cache" XDG_CONFIG_HOME="$w/config"
 
-g() { git -C "$w/primary" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+g() { git -C "$w/primary" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 base=1800000000
 commit() {
     echo "$1" > "$w/primary/$2" || exit 2
