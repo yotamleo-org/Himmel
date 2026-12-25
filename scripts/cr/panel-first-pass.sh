@@ -147,7 +147,67 @@ CONTEXT_FILE=""
 FULL=0
 ctx_tmp=""
 ps_md=""
-trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"; [ -z "${ps_md:-}" ] || rm -f "$ps_md"' EXIT
+cr_pid=""
+cr_dir=""
+cr_head=""
+cr_base=""
+cr_t0=0
+cr_stop() {
+    [ -n "$cr_pid" ] || return 0
+    if kill -TERM -- "-$cr_pid" 2>/dev/null; then   # swallow-ok: a group that already ended needs no signal
+        cr_i=0
+        while kill -0 -- "-$cr_pid" 2>/dev/null && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
+        kill -KILL -- "-$cr_pid" 2>/dev/null   # swallow-ok: the group ended on TERM
+    fi
+    wait "$cr_pid" 2>/dev/null   # swallow-ok: the tool's own status is not the round's
+    cr_pid=""
+}
+cr_start() {
+    cr_tool="$HIMMEL_ROOT/scripts/cr/coderabbit-local.mjs"
+    [ -z "$PR" ] && [ -f "$cr_tool" ] || return 0
+    cr_head="$(git rev-parse --verify --quiet "$HEAD_SHA^{commit}")" || cr_head="$HEAD_SHA"
+    cr_base="$(git merge-base "$db_sha" "$cr_head")" || cr_base=""
+    # shellcheck source=../lib/prim.sh
+    # shellcheck disable=SC1091
+    . "$SCRIPT_DIR/../lib/prim.sh"
+    cr_dir="$(tmpdir)" || { cr_dir="";echo "coderabbit-local: not reviewed at $cr_head: no scratch folder" >&2; return 0; }
+    set -m
+    node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
+    cr_pid=$!
+    set +m
+    cr_t0=$SECONDS
+}
+cr_collect() {
+    [ -n "$cr_pid" ] || return 0
+    cr_limit="${HIMMEL_CR_CODERABBIT_DEADLINE_SECS:-600}"
+    case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
+    [ "$cr_limit" -le 600 ] || cr_limit=600
+    cr_late=0
+    while kill -0 "$cr_pid" 2>/dev/null; do   # swallow-ok: a failed probe means the tool ended
+        if [ $((SECONDS - cr_t0)) -ge "$cr_limit" ]; then cr_late=1; break; fi
+        sleep 1
+    done
+    cr_stop
+    if [ "$cr_late" -eq 1 ]; then echo "coderabbit-local: not reviewed at $cr_head: timeout"; return 0; fi
+    node - "$cr_dir/out" "$cr_head" "$cr_base" <<'CRJS' || echo "coderabbit-local: not reviewed at $cr_head: crash"
+        const [file, head, base] = process.argv.slice(2);
+        const clean = (s) => String(s ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").slice(0, 200);
+        let out = null;
+        try { out = JSON.parse(require("fs").readFileSync(file, "utf8").trim().split("\n").pop()); } catch { out = null; }
+        const not = (why) => console.log(`coderabbit-local: not reviewed at ${head}: ${why}`);
+        if (!out) not("crash");
+        else if (out.outcome !== "completed") not(clean(out.reason));
+        else if (out.head !== head || out.base !== base) not("other head");
+        else {
+            const found = out.findings || [];
+            console.log(`coderabbit-local: reviewed at ${head}: ${found.length} findings`);
+            const serious = found.filter((f) => f.severity === "critical" || f.severity === "major");
+            if (serious.length) console.log("## CodeRabbit (advice)");
+            for (const f of serious) console.log(`- ${f.severity} ${clean(f.fileName)}:${clean(f.startLine ?? "?")} ${clean(f.title ?? f.comment)}`);
+        }
+CRJS
+}
+trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"; [ -z "${ps_md:-}" ] || rm -f "$ps_md"; cr_stop; [ -z "$cr_dir" ] || rm -rf "$cr_dir"' EXIT
 while [ $# -gt 0 ]; do
     case "$1" in
         --head)
@@ -575,6 +635,7 @@ GUEOF
             echo "panel-first-pass: the caller-and-intent context pack could not be built; the panel runs without it" >&2
         fi
     fi
+    cr_start
     panel_ran=1
     panel_tmp=$(mktemp -t cr-panel-avail.XXXXXX)
     [ -z "$PR" ] || export CR_TARGET_BRANCH="$BRANCH" CR_TARGET_HEAD="$HEAD_SHA" CR_TARGET_PR="$PR" CR_TRIVIALITY_OVERRIDE=full
@@ -769,4 +830,5 @@ fi
 if [ -n "$panel_findings" ]; then
     printf '%s\n' "$panel_findings"
 fi
+cr_collect
 exit 0

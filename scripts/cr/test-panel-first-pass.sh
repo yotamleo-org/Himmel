@@ -2046,6 +2046,76 @@ sf_run
 if [ "$sf_rc" -eq 0 ]; then ok "SF no config file exits 0"; else bad "SF no config file exit (got $sf_rc)"; fi
 if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
 
+cat > "$fx/scripts/cr/coderabbit-local.mjs" <<'CRSTUB'
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, writeFileSync } from 'node:fs';
+const base = process.argv[3];
+appendFileSync(process.env.CR_STUB_LOG, `start ${base}\n`);
+const mode = process.env.CR_STUB_MODE;
+if (mode === 'hang') {
+  process.on('SIGTERM', () => {});
+  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: 'ignore' });
+  writeFileSync(process.env.CR_STUB_PIDS, `${process.pid} ${child.pid}\n`);
+  setInterval(() => {}, 1000);
+} else if (mode === 'killed') {
+  process.kill(process.pid, 'SIGKILL');
+} else if (mode === 'nojson') {
+  process.stdout.write('nothing\n');
+} else {
+  const head = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
+  const out = { outcome: 'completed', reason: 'reviewed', head, base, findings: [{ severity: 'major', fileName: 'f.txt', startLine: 2, title: 'planted' }] };
+  if (mode === 'busy' || mode === 'timeout') Object.assign(out, { outcome: 'unavailable', reason: mode });
+  if (mode === 'otherhead') out.head = '0'.repeat(40);
+  if (mode === 'otherbase') out.base = '0'.repeat(40);
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+}
+CRSTUB
+CR_STUB_LOG="$tmp/cr-stub.log"; CR_STUB_PIDS="$tmp/cr-stub.pids"
+export CR_STUB_LOG CR_STUB_PIDS
+cr_run() {
+    rm -rf "$repo/.git/cr-review-rounds"
+    rm -f "$CALL_LOG" "$CR_STUB_LOG" "$CR_STUB_PIDS"
+    cr_out="$( (cd "$repo" && env FAKE_OUT="panel report line" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; cr_rc=$?
+}
+cr_gone() {
+    local p
+    read -r cr_a cr_b < "$CR_STUB_PIDS" || return 1
+    for p in "$cr_a" "$cr_b"; do ! kill -0 "$p" 2>/dev/null || return 1; done
+}
+
+cr_run CR_STUB_MODE=ok
+if [ "$cr_rc" -eq 0 ]; then ok "CR completed keeps the round's exit"; else bad "CR completed exit (got $cr_rc)"; fi
+assert_has "$cr_out" "coderabbit-local: reviewed at $feature_sha: 1 findings" "CR reviewed line"
+assert_has "$cr_out" "- major f.txt:2 planted" "CR advice list"
+assert_has "${cr_out%%coderabbit-local:*}" "panel report line" "CR panel report stands before the tool's lines"
+if [ "$(cat "$CR_STUB_LOG")" = "start $main_sha" ]; then ok "CR started once with the round's base"; else bad "CR starts: $(cat "$CR_STUB_LOG")"; fi
+if grep -qi coderabbit "$repo/.git/cr-critic-scores.jsonl"; then bad "CR wrote a ledger row"; else ok "CR writes no ledger row"; fi
+
+for cr_case in busy:busy timeout:timeout otherhead:"other head" otherbase:"other head" killed:crash nojson:crash; do
+    cr_run CR_STUB_MODE="${cr_case%%:*}"
+    if [ "$cr_rc" -eq 0 ]; then ok "CR ${cr_case%%:*} keeps the round's exit"; else bad "CR ${cr_case%%:*} exit (got $cr_rc)"; fi
+    assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: ${cr_case#*:}" "CR ${cr_case%%:*} line"
+    assert_lacks "$cr_out" "CodeRabbit (advice)" "CR ${cr_case%%:*} lists nothing"
+done
+
+cr_run CR_STUB_MODE=ok CR_PROFILE=none
+if [ -f "$CR_STUB_LOG" ]; then bad "CR started under CR_PROFILE=none"; else ok "CR not started under CR_PROFILE=none"; fi
+
+cr_run CR_STUB_MODE=hang HIMMEL_CR_CODERABBIT_DEADLINE_SECS=3
+assert_has "$cr_out" "coderabbit-local: not reviewed at $feature_sha: timeout" "CR deadline line"
+if cr_gone; then ok "CR deadline leaves neither process"; else bad "CR deadline left a process"; fi
+
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CR_STUB_PIDS"
+(cd "$repo" && CR_STUB_MODE=hang FAKE_OUT="panel report line" exec bash "$SCRIPT" --head "$feature_sha" --branch feature) >"$tmp/cr.out" 2>&1 &
+cr_runner=$!
+for _ in $(seq 1 300); do [ -s "$CR_STUB_PIDS" ] && grep -q "panel report line" "$tmp/cr.out" && break; sleep 0.1; done
+assert_has "$(cat "$tmp/cr.out")" "panel report line" "CR panel report is out while the tool still runs"
+kill -TERM "$cr_runner"
+wait "$cr_runner"
+if cr_gone; then ok "CR an ended runner leaves neither process"; else bad "CR an ended runner left a process"; fi
+rm -f "$fx/scripts/cr/coderabbit-local.mjs"
+
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"
 if [ -z "$_new_tmp" ]; then
