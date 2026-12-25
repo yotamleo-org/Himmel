@@ -20,7 +20,7 @@ const REFUSING_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'UserPromptS
 const LAUNCHERS = new Set(['run-node.sh', 'run-hook-with-bash.js', 'himmel-scope.sh', 'translate-tool-call.sh', 'stop-queue.mjs']);
 const ADAPTER_PARTS = new Set(['antigravity-hook-adapter', 'run-node', 'hook-jq', 'himmel-scope', 'workflow-guards']);
 const MODE = /^(open|closed|closed-when:[A-Za-z_][A-Za-z0-9_]*=\S+)$/;
-const SWALLOWED = /(?:;|\|\|)\s*(?:exit 0|true|:|(?:echo|printf)\b(?:"[^"]*"|'[^']*'|>&\d|[^"'|&;])*)\s*$/;
+const SWALLOWED = /(?:;|\|\|)\s*(?:exit 0|true|:|(?:echo|printf)\b(?:"[^"]*"|'[^']*'|>&\d|[^"'|&;])*)\s*;?\s*$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TICKET = '[A-Z][A-Z0-9]*-[0-9]+';
 const STATUS = {
@@ -129,7 +129,7 @@ function chainWiring(root, harness) {
 function adapterWiring(root, harness) {
   const text = readFileSync(join(root, harness.adapter), 'utf8').replace(/(^|[\s;])#.*$/gm, '$1').replace(/\\\n\s*/g, '');
   const stems = (part) => [...part.matchAll(/\b([a-z][a-z0-9-]*)\.sh\b/g)].map((m) => m[1]).filter((name) => !ADAPTER_PARTS.has(name));
-  if (/^run_mcp_gate\(\) \{/m.test(text) && !/\brun_mcp_gate "/.test(text)) fail(`${harness.adapter} defines run_mcp_gate and never calls it`);
+  if (/^run_mcp_gate\(\) \{/m.test(text) && !/(?:^|[;&|)]|\b(?:then|else|do)\s)\s*run_mcp_gate ["']/m.test(text)) fail(`${harness.adapter} defines run_mcp_gate and never calls it`);
   const placed = new Map();
   let inside = null;
   let arm = null;
@@ -207,7 +207,7 @@ export function reach(row, harness, claudeRows) {
     const moved = own.filter(({ event }) => !claudeEvents.has(claudeEvent(event)));
     return moved.length ? { state: 'full', fail: weakest(moved) } : { state: 'none' };
   }
-  const wanted = TOOL_EVENTS.has(row.event) ? wantedTools(row.matcher, harness) : row.matcher.split('|').map((own) => ({ own }));
+  const wanted = TOOL_EVENTS.has(row.event) ? wantedTools(row.matcher, harness) : row.matcher.split('|').map((part) => ({ own: part.replace(/^\^?(\((\?:)?)?|\)?\$?$/g, '') }));
   const carriers = wanted.map(({ own: tool }) => same.filter(({ covers }) => covers(tool)));
   if (!wanted.length || carriers.every((used) => !used.length)) return { state: 'none' };
   return { state: carriers.every((used) => used.length) ? 'full' : 'part', fail: weakest(carriers.flat()) };

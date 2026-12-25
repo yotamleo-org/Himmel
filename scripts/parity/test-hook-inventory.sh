@@ -228,7 +228,9 @@ out="$(env -u CI node "$tmp/link/hook-inventory.mjs" --root "$copy" 2>&1)"; rc=$
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'Claude hooks agree with'; then ok "run through a linked folder: the check still runs"; else bad "run through a linked folder: the check still runs"; fi
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || echo \"hook failed\""'
 public_red "a chain whose failure only prints a line fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
-fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "agent", "prompt": "demo"}, {"type": "http", "url": "http://localhost/demo"}, '
+fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || echo \"hook failed\";"'
+public_red "...and with a closing semicolon" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
+fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "agent","prompt": "demo"}, {"type": "http", "url": "http://localhost/demo"}, '
 run
 if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'hook without a row: agent-hook-89e495e7 (Stop, *)' && printf '%s\n' "$out" | grep -qE 'hook without a row: http-hook-[0-9a-f]{8} \(Stop, \*\)'; then ok "an agent and an http hook each need a row"; else bad "an agent and an http hook each need a row"; fi
 
@@ -253,6 +255,11 @@ private_red "a start-up hook does not cover a compaction row" 'marked wired, but
 swap .chain/hooks.json '"matcher": "startup"' '"matcher": "startup|compact"'
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "...and passes once its matcher takes compaction"; else bad "...and passes once its matcher takes compaction"; fi
+swap .claude/settings.json '"matcher": "compact"' '"matcher": "^compact$"'
+swap scripts/parity/fixtures/hook-inventory.tsv "$(printf 'SessionStart\tcompact')" "$(printf 'SessionStart\t^compact$')"
+swap state/parity/hook-mapping.tsv "$(printf 'SessionStart\tcompact')" "$(printf 'SessionStart\t^compact$')"
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "an anchored start-up matcher is covered like the plain one"; else bad "an anchored start-up matcher is covered like the plain one"; fi
 
 fresh
 printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
@@ -261,6 +268,13 @@ if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and 
 printf 'run_mcp_gate "srv" "tool"\n' >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
 run "${LIST[@]}"
 if [ "$rc" -eq 0 ]; then ok "...and a called one passes"; else bad "...and a called one passes"; fi
+fresh
+printf 'run_mcp_gate() {\n    chain=(demo-a.sh)\n}\n%s\n' "echo 'run_mcp_gate \"srv\" \"tool\"'" >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
+run "${LIST[@]}"
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'defines run_mcp_gate and never calls it'; then ok "a quoted mention of the gate is not a call"; else bad "a quoted mention of the gate is not a call"; fi
+printf '%s\n' "*_*) run_mcp_gate 'srv' 'tool' ;;" >> "$copy/scripts/hooks/antigravity-hook-adapter.sh"
+run "${LIST[@]}"
+if [ "$rc" -eq 0 ]; then ok "a single-quoted call after a case label counts"; else bad "a single-quoted call after a case label counts"; fi
 
 fresh
 run
