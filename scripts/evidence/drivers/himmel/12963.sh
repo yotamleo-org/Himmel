@@ -14,9 +14,8 @@ ci=$wf/ci.yml
 deny=scripts/ci/parallel-deny.txt
 [ -f "$deny" ] || fail "no parallel-deny list at this ref"
 
-echo "1. the recorded seconds of test-silent-go-merge.sh"
 row="$(awk -F'\t' '$1 == "scripts/handover/chief-kit/test-silent-go-merge.sh" { print $2 }' scripts/ci/suite-durations.tsv)"
-echo "   ${row:-none}"
+echo "1. ${row:-no} seconds recorded (test-silent-go-merge.sh)"
 [ "${row:-0}" -ge 150 ] || fail "the record says ${row:-nothing}, far below the measured length"
 
 echo "2. no adopt suite matches a parallel-deny glob"
