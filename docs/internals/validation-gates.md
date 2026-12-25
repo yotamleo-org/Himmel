@@ -455,8 +455,8 @@ so the sub-step never fails item 19 for now; only a flip to enforce, a separate 
 turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
 (`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
 the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
-the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
-line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+`ADVICE: interaction with main (<why>) - no step before the merge; optional: <command>` ahead
+of the go.sh line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
 and cannot remove one.
 
 Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a

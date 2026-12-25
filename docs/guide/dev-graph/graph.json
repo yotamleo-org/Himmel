@@ -2224,27 +2224,6 @@
       }
     },
     {
-      "id": "e.mog.mainred",
-      "from": "l.merge",
-      "to": "o.ruling",
-      "kind": "refusal",
-      "exit": 22,
-      "condition": "main's CI state cannot be read (an unreadable run list, a full window with no completed run, an unreadable re-run attempt); a red main only warns",
-      "sources": [
-        {
-          "file": "scripts/handover/merge-on-green.sh",
-          "anchor": "main-red gate: the newest COMPLETED, non-cancelled run"
-        }
-      ],
-      "path": {
-        "wide": "M1653,472 H1613 V291 H1038 V76 H1003"
-      },
-      "move": {
-        "lead": "stops if",
-        "say": "main's CI state is unknown: retry, or your decision (phase 3, Assign)"
-      }
-    },
-    {
       "id": "e.mog.ok",
       "from": "l.merge",
       "to": "l.close",
@@ -3472,8 +3451,7 @@
       "mapped": {
         "0": "e.mog.ok",
         "17": "e.mog.nogo",
-        "21": "e.mog.trust",
-        "22": "e.mog.mainred"
+        "21": "e.mog.trust"
       },
       "unmapped": {
         "2": "anchor handoff refusal: operational, not a workflow decision",

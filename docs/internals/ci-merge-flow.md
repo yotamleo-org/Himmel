@@ -39,9 +39,9 @@ completed `CI` run on main is red: the merge proceeds and prints one
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
 (`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
-still refused by the PR-green gate (exit 14), and the run list, a run being re-run whose
+still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
-still exit 22, because main's state is then unknown. A run that is being re-run counts by its previous
+is advice too (`main-red=unknown`): the merge goes ahead. A run that is being re-run counts by its previous
 attempt. The gate reads the failed log and prints
 `main-red: <class> (<suites>)`; a red made only of runner cap timeouts with assertions
 passing (`cap-only`), in suites the PR does not reach per `scripts/cr/impacted-suites.sh`,
