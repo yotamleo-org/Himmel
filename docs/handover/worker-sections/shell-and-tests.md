@@ -165,6 +165,16 @@ a commit message; a PR that raises the seconds in `scripts/ci/suite-durations.ts
 needs it in a commit message. The check reads the table and never edits it; a
 move or a delete never trips it.
 
+**A test that may hang starts through `bash scripts/lib/own-test-run.sh start
+<script> [args...]`**, where you are allowed to run it at all: the script gives
+nobody permission to run a test on a computer. It prints the run's number;
+`end <number>` ends that run with everything it left behind, `list` shows your
+session's runs that still have processes. It ends only a run your own session
+started this way, and leaves a T3, Claude or Codex process in it alone. Where no
+systemd scope is available (macOS), a helper that detached itself is left, and
+once the first process has ended the rest is only listed. A run started without
+it stays the chief's to end.
+
 To restore a tracked file to HEAD use `bash scripts/git/restore-to-head.sh
 <path>` — `git checkout -- <path>` is a settings deny and `git restore`
 prompts; the script saves the outgoing content first (a plain copy).
