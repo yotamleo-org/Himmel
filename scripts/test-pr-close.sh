@@ -4,7 +4,7 @@
 set -u
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-close.sh"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/pr-close.XXXXXX")" || exit 1
+tmp="$(mktemp -d -t pr-close.XXXXXX)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fails=$((fails + 1)); fi; }

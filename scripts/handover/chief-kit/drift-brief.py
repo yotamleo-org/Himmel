@@ -215,7 +215,7 @@ DELIVERABLES = """
 > - Each Dependabot PR's bump lands. A hashed requirements file gets its hashes regenerated, not left as Dependabot wrote them.
 > - A bump under `.github/ci-image/` owes the CI image digest repin in `.github/workflows/ci.yml`, as a second PR on the same ticket after the first merges and the image rebuilds.
 > - A security PR whose lockfile entry is younger than 3 days gets a `scripts/ci/release-age-allow.txt` line naming the advisory; remove the line once the release is 3 days old.
-> - Close every PR in the Dependabot PRs block before WRAPPED. A landed one: `gh pr close <n> --comment "Superseded by #<merged pr>"`. A deferred one (red, held or unsupported): `gh pr close <n> --comment "Deferred: <reason>, tracked in <KEY>"`, with a `deferred → <KEY>` coverage line. None of them stays open after the leg.
+> - Close every PR in the Dependabot PRs block before WRAPPED. A landed one: `bash scripts/pr-close.sh close <n> --replaced-by <merged pr>`. A deferred one (red, held or unsupported): `bash scripts/pr-close.sh close <n> --reason "Deferred: <reason>, tracked in <KEY>"`, with a `deferred → <KEY>` coverage line. None of them stays open after the leg.
 > - A PR closed unmerged tells Dependabot not to raise that version again, so the deferral ticket is its only record: file it at High or above, naming the PR and its advisory if it has one."""
 
 
