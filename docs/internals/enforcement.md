@@ -6769,7 +6769,7 @@ A sanctioned surface for the operator to trigger a bounded privileged action fro
 Telegram. Auth model **B2**: the **trusted bridge** (`scripts/telegram/`) parses a
 structured command and invokes the action DIRECTLY — the spawned `claude` agent is
 **never in the trust path**. So a conversational "resume HIMMEL-x" to the agent does
-NOT schedule anything; only the bridge-parsed `/arm` sends it (it schedules nothing). Auth = **operator-identity**: the
+NOT schedule anything; only the bridge-parsed `/arm` sends the handover to the chief thread; it schedules nothing. Auth = **operator-identity**: the
 allowlisted operator (sender ∈ global `allowFrom`) sent a non-forwarded, typed `/arm`
 in a DM **or an allowlisted group** — never body content an attacker could inject.
 

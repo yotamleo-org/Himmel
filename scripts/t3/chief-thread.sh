@@ -8,6 +8,7 @@ name="" doc="" show=""
 while [ "$#" -gt 0 ]; do
     if [ "$1" = --with-doc ]; then show=1; shift; continue; fi
     [ "$#" -ge 2 ] || { echo "usage: chief-thread.sh [--name <chief>] [--doc <doc>]" >&2; exit 2; }
+    [ -n "$2" ] || { echo "chief-thread: an empty value for $1" >&2; exit 2; }
     case "$1" in
         --name) name="$2" ;;
         --doc) doc="$2" ;;
@@ -18,7 +19,7 @@ done
 command -v jq >/dev/null 2>&1 || { echo "chief-thread: jq is required" >&2; exit 4; }
 [ -r "$FILE" ] || { echo "chief-thread: no registry at $FILE" >&2; exit 4; }
 ids="$(jq -rs --arg n "$name" --arg d "$doc" --arg w "$show" '
-    .[0] | if (.chiefs | type) != "object" then error("bad registry") else
+    if length != 1 then error("bad registry") else .[0] end | if (.chiefs | type) != "object" then error("bad registry") else
     [.chiefs | to_entries[] | select(.value.mode == "t3" and .value.state == "active" and ((.value.threadId // "") | type == "string" and . != ""))
      | select(if $n != "" then .key == $n elif $d != "" then (.value.doc // "") == $d else (.value.primary // false) == true end)
      | if $w == "" then .value.threadId else "\(.value.threadId)\t\(.value.doc // "")" end] | .[] end' "$FILE" 2>/dev/null)" || { echo "chief-thread: $FILE is unreadable" >&2; exit 4; }

@@ -30,6 +30,7 @@ run --name chief-b --with-doc; check "--with-doc adds the registered doc" "$rc $
 run --name chief-old;         check "a retired chief is not matched" "$rc" "3"
 run --name chief-native;      check "a native chief has no thread to name" "$rc" "3"
 run --name nobody;            check "an unknown name is no match" "$rc" "3"
+run --doc "";                  check "an empty doc is a usage error, not the primary" "$rc" "2"
 run --bogus x;                check "an unknown flag is a usage error" "$rc" "2"
 run --name;                   check "a flag with no value is a usage error" "$rc" "2"
 jq '.chiefs["chief-b"].primary = true' "$CP_STATE_DIR/chief-target.json" > "$T/two.json"
@@ -40,6 +41,8 @@ jq '.chiefs["chief-b"].threadId = "thr-a"' "$T/two.json" > "$T/two/chief-target.
 CP_STATE_DIR="$T/two" run; check "two primaries on one thread are still two" "$rc" "3"
 : > "$CP_STATE_DIR/chief-target.json"
 run --name chief-a;           check "an empty registry is rc 4" "$rc" "4"
+cat "$T/two.json" "$T/two.json" > "$CP_STATE_DIR/chief-target.json"
+run --name chief-a;           check "two snapshots in one file are rc 4" "$rc" "4"
 echo '{not json' > "$CP_STATE_DIR/chief-target.json"
 run --name chief-a;           check "a garbled registry is rc 4" "$rc" "4"
 

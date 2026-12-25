@@ -222,15 +222,15 @@ echo "resolved=$(basename "$RESOLVED")"
 SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
 THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
-if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>&1)"; then
-    case "$THREAD" in
+if ! THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>/dev/null)"; then
+    case "$($THREAD_CMD --doc "$RESOLVED" 2>&1)" in
         *"more than one"*) echo "ERR auto-action: two chiefs are registered for $(basename "$RESOLVED"); nothing sent. Retire one registration, then send /arm again" >&2; exit 6 ;;
     esac
     THREAD="$($THREAD_CMD 2>/dev/null)" || THREAD=""
 fi
 [ -n "$THREAD" ] || { echo "ERR auto-action: no active T3 chief thread to wake for $(basename "$RESOLVED")" >&2; exit 6; }
 MSG="$(mktemp "${TMPDIR:-/tmp}/auto-action-msg.XXXXXX")" || exit 6
-printf 'Operator /arm: load the handover %s and continue.\n' "$RESOLVED" > "$MSG"
+printf 'Operator /arm: load the handover %s and continue.\n' "$RESOLVED" > "$MSG" || { echo "ERR auto-action: cannot write the message; nothing sent" >&2; rm -f "$MSG"; exit 6; }
 # shellcheck disable=SC2086
 out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $SEND_CMD --refuse-settled "$THREAD" "$MSG" 2>&1)
 send_rc=$?
@@ -238,8 +238,9 @@ rm -f "$MSG"
 
 case "$send_rc:$out" in
     0:ALREADY_SENT*) echo "ERR auto-action: already sent for $(basename "$RESOLVED")" >&2; exit 5 ;;
-    0:*) exit 0 ;;
+    0:*) case $'\n'$out in *$'\n'"sent $THREAD "*) exit 0 ;; esac
+         echo "ERR auto-action: the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat" >&2; exit 6 ;;
     6:*) echo "ERR auto-action: the chief thread is settled; nothing sent. Unsettle it in T3 Code or register a new chief thread, then send /arm again" >&2; exit 6 ;;
-    *"WRITE_STATE: unknown"*) echo "ERR auto-action: the message may have been sent; look at the chief thread before you repeat" >&2; exit 6 ;;
+    12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) echo "ERR auto-action: the message may have been sent; look at the chief thread before you repeat" >&2; exit 6 ;;
     *) echo "ERR auto-action: nothing sent (rc=$send_rc): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
 esac

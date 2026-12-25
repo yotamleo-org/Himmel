@@ -293,10 +293,14 @@ chief_send() {
     local cmd="${BREAK_GLASS_SEND_CMD:-bash $PRIMARY/scripts/t3/t3-send.sh}" out rc=0
     # shellcheck disable=SC2086 # the seam is a command line by design
     out="$($cmd --refuse-settled "$1" "$2" 2>&1)" || rc=$?
-    [ "$rc" -ne 0 ] || return 0
+    if [ "$rc" -eq 0 ]; then
+        case $'\n'$out in *$'\n'"sent $1 "*|*$'\n'"ALREADY_SENT $1 "*) return 0 ;; esac
+        echo "ERR break-glass: the sender gave no confirmation; the message may have been sent, look at the chief thread before you repeat" >&2
+        return 1
+    fi
     case "$rc:$out" in
         6:*) echo "ERR break-glass: the chief thread is settled; nothing sent. Unsettle it in T3 Code or register a new chief thread, then send this again" >&2 ;;
-        *"WRITE_STATE: unknown"*) echo "ERR break-glass: the message to the chief thread may have been sent; look at the thread before you repeat" >&2 ;;
+        12[4-9]:*|1[3-9][0-9]:*|*"WRITE_STATE: unknown"*) echo "ERR break-glass: the message to the chief thread may have been sent; look at the thread before you repeat" >&2 ;;
         *) echo "ERR break-glass: nothing sent to the chief thread: $(printf '%s' "$out" | tail -n 1)" >&2 ;;
     esac
     return 1
@@ -332,7 +336,7 @@ launch_from_launcher() {
 }
 
 op_launch_worker() {
-    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread
+    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread msg
     valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
     case "$bypass" in bypass|-) ;; *) echo "ERR break-glass: bad bypass flag: '$bypass'" >&2; return 1 ;; esac
     fleet="$(fleet_manifest)" || return 23
@@ -367,9 +371,10 @@ op_launch_worker() {
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
     thread="$(chief_thread --doc "${fleet%.fleet.json}.md")" || { echo "ERR break-glass: no active T3 chief thread for $(basename "$fleet")" >&2; return 23; }
-    printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$state/wake-$label.msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
+    msg="$(mktemp "$state/wake-$label.XXXXXX")" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
+    printf 'Operator break-glass: launch worker %s from %s in its worktree %s on model %s, through your normal worker launch. Report when it is up.\n' "$label" "$doc" "$wt" "$model" > "$msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
     scrub_env
-    chief_send "$thread" "$state/wake-$label.msg" || return 23
+    chief_send "$thread" "$msg" || return 23
     echo "asked chief thread $thread to launch $label in $wt (model $model)"
     return 0
 }
@@ -413,25 +418,27 @@ op_close_wrapped() {
 }
 
 op_relaunch_chief() {
-    local name="$ARG" cmd out rc=0 doc thread state
+    local name="$ARG" cmd out rc=0 doc thread state msg
     [ "$name" = "-" ] && name="console"
     if ! [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
         echo "ERR break-glass: bad chief name: '$name'" >&2
         return 1
     fi
     cmd="${BREAK_GLASS_CHIEF_CMD:-bash $PRIMARY/scripts/handover/chief/chief.sh}"
-    thread="$(chief_thread --name "$name")" || { echo "ERR break-glass: no active T3 chief thread registered as $name" >&2; return 23; }
+    chief_thread --name "$name" >/dev/null || { echo "ERR break-glass: no active T3 chief thread registered as $name" >&2; return 23; }
     scrub_env
     # shellcheck disable=SC2086 # the seam is a command line by design
     out="$(cd "$PRIMARY" && $cmd next --name "$name" 2>&1)" || rc=$?
+    [ "$rc" -eq 0 ] || { printf '%s\n' "$out" >&2; return "$rc"; }
     printf '%s\n' "$out"
-    [ "$rc" -eq 0 ] || return "$rc"
     doc="$(printf '%s\n' "$out" | sed -n 's/^doc: //p' | sed -n 1p)"
     [ -n "$doc" ] || { echo "ERR break-glass: next printed no successor doc line" >&2; return 23; }
+    thread="$(chief_thread --name "$name")" || { echo "ERR break-glass: successor made but no active T3 chief thread is registered as $name; nothing sent" >&2; return 23; }
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
     mkdir -p "$state" && chmod 700 "$state"
-    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$state/relaunch-$name.msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
-    chief_send "$thread" "$state/relaunch-$name.msg" || return 23
+    msg="$(mktemp "$state/relaunch-$name.XXXXXX")" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
+    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg" || { echo "ERR break-glass: cannot write the message in $state; nothing sent" >&2; return 23; }
+    chief_send "$thread" "$msg" || { echo "ERR break-glass: the successor doc $doc is made; do not run /relaunch-chief again for it. Once the chief thread can take it, send /arm $doc" >&2; return 23; }
     echo "woke chief thread $thread onto $doc"
 }
 
