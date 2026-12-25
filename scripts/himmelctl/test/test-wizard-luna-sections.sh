@@ -579,13 +579,9 @@ echo "$outCfg" | jq -e '.doc.bridge.enabled == true' >/dev/null \
   || fail "caseApply/8a: bridge.enabled should be true (got: $outCfg)"
 echo "ok: caseApply/8a the three sections' answers land in ~/.himmel/config.json at the exact 8a field paths, and lunaConfig.load() round-trips them cleanly"
 
-echo "$outCfg" | jq -e --arg v "$bridgeEnvPathApply" '.doc.bridge.envPath == $v' >/dev/null \
-  || fail "caseApply: bridge.envPath should be the operator's configured value, not the schema default (got: $outCfg)"
-echo "$outCfg" | jq -e --arg v "$whisperCliApply" '.doc.bridge.whisper.cli == $v' >/dev/null \
-  || fail "caseApply: bridge.whisper.cli should be the operator's configured value, not null/default (got: $outCfg)"
-echo "$outCfg" | jq -e '.doc.bridge.whisper.model == "custom-model.bin"' >/dev/null \
-  || fail "caseApply: bridge.whisper.model should be the operator's configured value, not ggml-small.bin (got: $outCfg)"
-echo "ok: caseApply bridge.envPath + bridge.whisper.{cli,model} are actually written (not left at defaults)"
+echo "$outCfg" | jq -e '.doc.bridge | has("envPath") or has("whisper") | not' >/dev/null \
+  || fail "caseApply: an old profile's envPath/whisper fields must install cleanly and be written nowhere (got: $outCfg)"
+echo "ok: caseApply an old profile carrying envPath/whisper fields installs, and neither is written"
 
 [ -f "$markerFile" ] || fail "caseApply: pipeline-cadence.sh stub should have been invoked (marker file missing: $markerFile)"
 markerContent=$(cat "$markerFile")
@@ -1086,6 +1082,7 @@ outDT=$(PATH="$pathDT" HOME="$homeDT" USERPROFILE="$(winpath "$homeDT")" HIMMELC
   HIMMEL_LUNA_CONFIG_PATH="$configPathDT" \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-dt")" \
   HIMMELCTL_BIN_DIR="$(winpath "$work/bin-dt")" \
+  TELEGRAM_ENV="$(winpath "$fixtureRepoDT/.env")" \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profileDT")" </dev/null 2>&1)
 rcDT=$?
 set -e
@@ -1099,7 +1096,7 @@ grepq "$distinctTokensLineDT" -F -- 'present' \
   && fail "caseDistinctTokensSameFile [codex-4]: same-file must NEVER read as a pass -- 'present' must not appear on the distinctTokens line (got: $distinctTokensLineDT)"
 grepq "$manualBlockDT" -F -- 'SAME file' \
   || fail "caseDistinctTokensSameFile: the manual entry should explain that A and B resolve to the same file (got: $manualBlockDT)"
-echo "ok: caseDistinctTokensSameFile [codex-4] bridge.envPath resolving to the repo-root .env reports degraded (never a vacuous pass)"
+echo "ok: caseDistinctTokensSameFile [codex-4] TELEGRAM_ENV resolving to the repo-root .env reports degraded (never a vacuous pass)"
 
 stubSkipRc="$work/stubSkipRc"; mkdir -p "$stubSkipRc"
 pathSkipRc=$(build_path "$stubSkipRc" bash jq python3 npm -- python)
@@ -1166,7 +1163,7 @@ whisperDirWM="$homeWM/.himmel/whisper"
 mkdir -p "$whisperDirWM"
 printf 'stub-cli' > "$whisperDirWM/whisper-cli"
 chmod +x "$whisperDirWM/whisper-cli"
-printf 'stub-model-bytes' > "$whisperDirWM/custom-model.bin"
+printf 'stub-model-bytes' > "$whisperDirWM/ggml-small.bin"
 
 bridgeEnvPathWM="$work/wm-bridge.env"
 printf 'TELEGRAM_BOT_TOKEN=BRIDGE_TOKEN\n' > "$bridgeEnvPathWM"
@@ -1204,14 +1201,14 @@ set -e
 skippedBlockWM=$(printf '%s' "$outWM" | sed -n '/^skipped:$/,/^$/p')
 manualBlockWM=$(printf '%s' "$outWM" | sed -n '/^still manual/,$p')
 grepq "$manualBlockWM" -F -- 'whisperReady' \
-  && fail "caseWhisperModelBareFilename [codex-1]: a correctly-installed model (bare filename, resolved against the whisper dir) must read whisperReady PRESENT, not land in still-manual (got manual block: $manualBlockWM)"
+  && fail "caseOldProfileModel: the bridge's default model is installed, so an old profile naming another one must not land in still-manual (got manual block: $manualBlockWM)"
 grepq "$skippedBlockWM" -F -- 'bridge probe whisperReady' \
-  || fail "caseWhisperModelBareFilename [codex-1]: whisperReady should read present -> 'already ready' under skipped: (got skipped block: $skippedBlockWM)"
+  || fail "caseOldProfileModel: whisperReady should read present -> 'already ready' under skipped: (got skipped block: $skippedBlockWM)"
 grepq "$skippedBlockWM" -F -- 'already ready' \
-  || fail "caseWhisperModelBareFilename [codex-1]: expected the 'already ready' wording for a present probe (got: $skippedBlockWM)"
+  || fail "caseOldProfileModel: expected the 'already ready' wording for a present probe (got: $skippedBlockWM)"
 [ "$rcWM" -eq 0 ] \
-  || fail "caseWhisperModelBareFilename [codex-1]: a correctly-configured whisper model must produce a clean run (rc=0) -- installPersistence=false means nothing here can legitimately fail (got rc=$rcWM): $outWM"
-echo "ok: caseWhisperModelBareFilename [codex-1] a bare-filename model correctly installed under ~/.himmel/whisper reads present, rc=0 confirms the adopter is not blocked"
+  || fail "caseOldProfileModel: the run must be clean (rc=0) (got rc=$rcWM): $outWM"
+echo "ok: caseOldProfileModel an old profile's whisperModel is ignored; the probe checks the model the bridge uses"
 
 stubDisarm="$work/stubDisarm"; mkdir -p "$stubDisarm"
 pathDisarm=$(build_path "$stubDisarm" bash jq python3 npm -- python)

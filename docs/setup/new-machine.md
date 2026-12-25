@@ -1147,11 +1147,12 @@ are atomic (write-to-temp, validate, rename) and keep one timestamped `.bak`.
 
 Schema v1 fields himmelctl manages: `version` (exactly `1`), `luna.vaultPath`,
 `luna.cadence.enabled`, `luna.cadence.schedules.*` (a `time`, and an optional `day` for
-`health`), `luna.cadence.models.*`, `luna.phi.declared`, `bridge.enabled`,
-`bridge.envPath`, `bridge.whisper.cli` and `bridge.whisper.model`. Their types and defaults
-are in `scripts/himmelctl/lib/luna-config.js`. A key **not** among them (top level or
-nested) is yours: an install keeps it untouched and prints one `WARN` naming it. A value of
-the wrong type for a managed field is refused.
+`health`), `luna.cadence.models.*`, `luna.phi.declared` and `bridge.enabled`. Their types
+and defaults are in `scripts/himmelctl/lib/luna-config.js`. A key **not** among them (top
+level or nested) is yours: an install keeps it untouched and prints one `WARN` naming it. A
+value of the wrong type for a managed field is refused. A file from an older install may
+also carry `bridge.envPath` and `bridge.whisper`: they are left as they are, and nothing
+reads them.
 
 `luna.phi.declared` records only the adopter's yes/no **answer** to the PHI
 question above; himmelctl creates none of the PHI markers themselves; §4d
@@ -1176,9 +1177,18 @@ second backup; `--dry-run` reports the migration and writes nothing. A file
 that is not valid JSON is refused and left untouched; the error names the
 hand-fix command (`cp <file> <file>.hand-fix.bak && $EDITOR <file>`).
 
-**Precedence** (governs `WHISPER_CLI` / `WHISPER_MODEL` / `TELEGRAM_ENV`): a
-process environment variable overrides the configured value, which overrides
-the hardcoded default above.
+**Where the bridge takes its own settings** (nothing in `config.json` sets these):
+
+- The bridge's `.env` file is `~/.claude/channels/telegram/.env`, or the file
+  `TELEGRAM_ENV` names.
+- The speech program is `WHISPER_CLI`, or `whisper-cli` on `PATH`, or the one in
+  the whisper folder (`~/.himmel/whisper`, or `WHISPER_DIR`).
+- The speech model is `WHISPER_MODEL` (a full path), or `ggml-small.bin` in the
+  whisper folder.
+
+`WHISPER_CLI`, `WHISPER_MODEL` and `WHISPER_DIR` are read from the environment of
+the bridge process. A line in the bridge's `.env` file does not set them.
+`himmelctl` checks them from its own environment.
 
 ### 4a. Optional — single-writer opt-out
 

@@ -35,7 +35,7 @@
 # observability entries are dropped not leaked, plus: (t)
 # matchCadenceGroups skips commented-out crontab lines, (u) a malformed
 # observability.json is a read failure not present-and-empty, (v)
-# bridge.envPath names CLAUDE_CONFIG_DIR when it differs from ~/.claude, (w)
+# bridge holds only the fields the installer asks for, (w)
 # assertScrubbed catches a backslash-doubled home path, (x) --check never
 # echoes the caller-supplied path unscrubbed, plus:
 # (y) --check drift output scrubs the COMMITTED
@@ -569,16 +569,17 @@ else
   fail "case u: observability read-failure handling" "$malformedObsCheck"
 fi
 
-customConfigCheck=$("$node_bin" -e "
+bridgeKeysCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
-if (j.profile.bridge.envPath !== '<CLAUDE_CONFIG_DIR>/channels/telegram/.env') problems.push('bridge.envPath should use the <CLAUDE_CONFIG_DIR> placeholder when CLAUDE_CONFIG_DIR differs from ~/.claude, got ' + j.profile.bridge.envPath);
+const keys = Object.keys(j.profile.bridge).sort().join(',');
+if (keys !== 'enabled,installPersistence') problems.push('bridge should hold only enabled and installPersistence, got ' + keys);
 console.log(problems.join('|'));
 " <<< "$outA")
-if [ -z "$customConfigCheck" ]; then
-  pass "case v: bridge.envPath uses the <CLAUDE_CONFIG_DIR> placeholder when CLAUDE_CONFIG_DIR differs from the default ~/.claude"
+if [ -z "$bridgeKeysCheck" ]; then
+  pass "case v: bridge holds only the fields the installer asks for"
 else
-  fail "case v: custom CLAUDE_CONFIG_DIR envPath" "$customConfigCheck"
+  fail "case v: bridge fields" "$bridgeKeysCheck"
 fi
 
 backslashScrubOut=$("$node_bin" --input-type=module -e "
@@ -829,14 +830,14 @@ ggOut=$(WHISPER_MODEL="$WHISPER_TEST_MODEL" run_json)
 ggCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
-if (j.profile.bridge.whisperModel !== 'ggml-large-v3-turbo.bin') problems.push('whisperModel should be the BASENAME ggml-large-v3-turbo.bin, not hardcoded ggml-small.bin, got ' + j.profile.bridge.whisperModel);
-if (j.profile.bridge.whisperModel.includes('/') || j.profile.bridge.whisperModel.includes('\\\\')) problems.push('whisperModel should be a basename only (no path separators), got ' + j.profile.bridge.whisperModel);
+if ('whisperModel' in j.profile.bridge) problems.push('the profile should carry no whisperModel, got ' + j.profile.bridge.whisperModel);
+if (j.delta.bridge.whisperModelFound !== true) problems.push('delta.bridge.whisperModelFound should be true for the model WHISPER_MODEL names');
 console.log(problems.join('|'));
 " <<< "$ggOut")
 if [ -z "$ggCheck" ]; then
-  pass "case gg: whisperModel emits the BASENAME of the actual model file (ggml-large-v3-turbo.bin), not the full path or a hardcoded default"
+  pass "case gg: the model WHISPER_MODEL names is reported in the delta and not in the profile"
 else
-  fail "case gg: whisperModel basename" "$ggCheck"
+  fail "case gg: whisper model" "$ggCheck"
 fi
 
 FIX_REPO_QEMPTY_HANDOVER="$work/repo-qempty-handover"

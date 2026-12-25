@@ -985,14 +985,14 @@ function buildSummary(answers, laneRows, opts) {
   } else if (bridge.enabled) {
     if (o.configSaveOk === false) {
       manual.push({
-        what: `telegram bridge config — NOT written (config save failed; see the WARN lines above): envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
+        what: 'telegram bridge config — NOT written (config save failed; see the WARN lines above): enabled=true',
         how: 're-run `himmelctl install --from-profile <cache>` once the earlier issue is resolved',
         note: '',
       });
     } else {
       actions.push(did(
-        `telegram bridge config -> envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
-        `telegram bridge config — would write envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel}`,
+        'telegram bridge config -> enabled=true',
+        'telegram bridge config — would write enabled=true',
       ));
     }
     const probes = o.bridgeProbes || {};
