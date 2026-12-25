@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
 [ -f "$root/scripts/ci/check-removal-ratchets.sh" ] || fail "no repo root"
 
-if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+if [ ! -e "$root/.git" ]; then
     git -C "$root" init -q || fail "cannot make the tree a repository"
     git -C "$root" add -A || fail "cannot index the tree"
 fi
