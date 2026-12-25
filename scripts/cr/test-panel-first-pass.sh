@@ -2074,6 +2074,7 @@ if (mode === 'hang') {
 CRSTUB
 CR_STUB_LOG="$tmp/cr-stub.log"; CR_STUB_PIDS="$tmp/cr-stub.pids"
 export CR_STUB_LOG CR_STUB_PIDS
+unset FAKE_SLEEP HIMMEL_CR_CODERABBIT_DEADLINE_SECS
 cr_run() {
     rm -rf "$repo/.git/cr-review-rounds"
     rm -f "$CALL_LOG" "$CR_STUB_LOG" "$CR_STUB_PIDS"

@@ -148,12 +148,15 @@ FULL=0
 ctx_tmp=""
 ps_md=""
 cr_pid=""
+cr_dog=""
 cr_dir=""
 cr_head=""
 cr_base=""
 cr_t0=0
 cr_stop() {
     [ -n "$cr_pid" ] || return 0
+    kill -TERM -- "-$cr_dog" 2>/dev/null   # swallow-ok: a watchdog that already ran needs no signal
+    wait "$cr_dog" 2>/dev/null   # swallow-ok: the watchdog's status is not the round's
     if kill -TERM -- "-$cr_pid" 2>/dev/null; then   # swallow-ok: a group that already ended needs no signal
         cr_i=0
         while kill -0 -- "-$cr_pid" 2>/dev/null && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
@@ -175,22 +178,19 @@ cr_start() {
     case "$cr_limit" in ''|*[!0-9]*) cr_limit=600 ;; esac
     [ "$cr_limit" -le 600 ] || cr_limit=600
     set -m
-    (
-        node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err" &
-        cr_node=$!
-        {
-            sleep "$cr_limit"
-            : >"$cr_dir/late"
-            kill -TERM "$cr_node"
-            cr_i=0
-            while kill -0 "$cr_node" && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
-            kill -KILL "$cr_node"
-        } </dev/null >/dev/null 2>&1 &
-        cr_dog=$!
-        wait "$cr_node"
-        kill "$cr_dog" 2>/dev/null   # swallow-ok: a watchdog that already ran needs no signal
-    ) &
+    { node "$cr_tool" --base "$db_sha" </dev/null >"$cr_dir/out" 2>"$cr_dir/err"; : >"$cr_dir/done"; } &
     cr_pid=$!
+    {
+        sleep "$cr_limit"
+        if [ ! -e "$cr_dir/done" ]; then
+            : >"$cr_dir/late"
+            kill -TERM -- "-$cr_pid"
+            cr_i=0
+            while kill -0 -- "-$cr_pid" && [ "$cr_i" -lt 5 ]; do sleep 1; cr_i=$((cr_i + 1)); done
+            kill -KILL -- "-$cr_pid"
+        fi
+    } </dev/null >/dev/null 2>&1 &
+    cr_dog=$!
     set +m
     cr_t0=$SECONDS
 }
