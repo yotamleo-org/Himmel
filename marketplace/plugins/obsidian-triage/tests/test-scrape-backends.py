@@ -1381,6 +1381,23 @@ check("control: comments that never close are read in bounded time", time.monoto
 EXAMPLE = "    <script>demo()</script>\n"
 check("render data: an indented example under a state block stays",
       strip_text(STATE + "\n\n" + EXAMPLE) == EXAMPLE)
+DUMP = (r'{"docsConfig":{"theme":"mint","name":"Made\_up","note":"a \* b"},"customCss":[],"deployment":"d1"}'
+        r'{"page":{"slug":"/en/made-up","title":"Made \_up\_ page"}}')
+check("render data: a site's data dump on the last line is cut",
+      strip_text(ARTICLE + "\n" + DUMP + "\n") == ARTICLE + "\n")
+p, glyph, msg, hits = harvest(ARTICLE + "\n" + DUMP + "\n")
+check("render data: a page ending in a data dump is stored as its text",
+      glyph == "v" and clip_text(p).endswith(stored(ARTICLE)))
+for label, block in (("in the middle of the page", DUMP + "\n\nLast words."),
+                     ("with a word after it", DUMP + " done"),
+                     ("without deployment", DUMP.replace('"deployment"', '"release"')),
+                     ("without docsConfig", DUMP.replace('"docsConfig"', '"siteConfig"')),
+                     ("glued to a line of text", "Last words.\n" + DUMP),
+                     ("in a code block at the end", "```json\n" + DUMP + "\n```"),
+                     ("under a fence left open", "```\n\n" + DUMP),
+                     ("indented", "Example:\n\n    " + DUMP)):
+    text = ARTICLE + "\n" + block + "\n"
+    check(f"control: a data dump {label} stays", strip_text(text) == text)
 NESTED = ("## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/p) -->\n\n"
           + (STATE + "\n") * 30 + "\n## Usage\n\n" + ARTICLE + "\n## Source\nx\n")
 check("retry: a clip whose later headings hold the article is not fetched again",
