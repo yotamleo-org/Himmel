@@ -63,6 +63,13 @@ a CLI flag) over a cleverer command.
   the chief never runs it (laundering). **`[Out-of-Place Publication]` gets
   no retry at all**, first time seen or not — escalate immediately the same
   way.
+- **A test you started hangs or left processes behind, and ending them is
+  refused** → a run started with this tool can be ended by its number, and only by your own session; a run started without it is the chief's to end.
+
+  ```bash
+  bash scripts/lib/own-test-run.sh start <script>
+  bash scripts/lib/own-test-run.sh end <number>
+  ```
 
 Why these are a load-on-trigger playbook and not CLAUDE.md rules:
 `docs/internals/stuck-playbook.md` § Why this is a playbook, and memory
