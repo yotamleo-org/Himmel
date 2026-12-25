@@ -274,10 +274,18 @@ logged=""
 
 seed=$(printf '%s\n%s\n' "$pr_keys" "$rec_live" | grep -E "^${JIRA_PROJECT_KEY:-HIMMEL}-[0-9]+\$" | sort -u)
 jql="project = ${JIRA_PROJECT_KEY:-HIMMEL} AND status in (\"In Progress\",\"In Review\",\"IN CI\")"
-[ -z "$seed" ] || jql="key in ($(printf '%s' "$seed" | tr '\n' ',' | sed 's/,$//')) OR ($jql)"
-ts_jira list --jql "$jql" --limit 300 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }' > "$snap/jira.tsv"
-[ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || unknown jira
-[ "$(wc -l < "$snap/jira.tsv")" -lt 300 ] || unknown jira-limit
+jira_rows() {
+    ts_jira list --jql "$1" --limit 300 </dev/null 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }' > "$snap/jira.part"
+    [ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || unknown jira
+    [ "$(wc -l < "$snap/jira.part")" -lt 300 ] || unknown jira-limit
+    cat "$snap/jira.part" >> "$snap/jira.all" || unknown jira
+}
+: > "$snap/jira.all"
+jira_rows "$jql"
+while IFS= read -r batch; do
+    [ -z "$batch" ] || jira_rows "key in ($batch)"
+done < <(printf '%s\n' "$seed" | xargs -n 100 | tr ' ' ',')
+awk -F'\t' '!seen[$1]++' "$snap/jira.all" > "$snap/jira.tsv" || unknown jira
 [ -z "$SNAP_OUT" ] || SNAP_OK=1
 
 ladder=$(awk -F'\t' '$3 == "In Progress" || $3 == "In Review" || $3 == "IN CI" { print $1 }' "$snap/jira.tsv" | sort -u)

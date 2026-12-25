@@ -62,6 +62,8 @@ contains "1 the focus page gets the newest active chief doc" "$calls" "focus --d
 contains "1 the board gets it too" "$calls" "board --doc $W/bucket/chief-a.md"
 contains "1 the owed events read the spool beside the state" "$calls" "--spool $PULSE_STATE_DIR/owe-spool.jsonl"
 contains "1 the close sweep drains" "$calls" "sweep"
+now_arg="$(printf '%s\n' "$calls" | sed -n 's/^owed .*--now \([^ ]*\) .*/\1/p')"
+check "1 the owed events get the time as a whole number" "$(printf '%s' "$now_arg" | grep -cE '^[0-9]+$')" 1
 lacks "1 a quiet pass sends no failure alert" "$calls" "alert fail"
 for id in station_sync owe_spool usage chief_load focus_state board_json; do
     contains "1 $id has its own health record, rc 0" "$(cat "$H/$id.json" 2>/dev/null)" '"last_rc":0'

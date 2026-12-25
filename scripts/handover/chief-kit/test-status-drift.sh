@@ -83,6 +83,7 @@ case "$1" in
     list)
         [ -e "$FX/list.sleep" ] && sleep "$(cat "$FX/list.sleep")"
         [ -e "$FX/list.fail" ] && { echo "boom" >&2; exit 1; }
+        [ -e "$FX/list.limit" ] && [ "$(printf '%s' "$*" | grep -oE 'HIMMEL-[0-9]+' | wc -l)" -gt 100 ] && { echo "HTTP 414" >&2; exit 1; }
         fv=$(printf '%s' "$*" | sed -n 's/.*fixVersion = "\([^"]*\)".*/\1/p')
         [ -z "$fv" ] || { [ -e "$FX/list.fv.fail" ] && { echo "boom" >&2; exit 1; }; cat "$FX/list.fv.$fv" 2>/dev/null; exit 0; }
         cat "$FX/list.tsv" 2>/dev/null
@@ -295,6 +296,16 @@ jl "$K" "In Review"
 sweep
 check "2b: a record PR outside the swept repo is not moved back" "$(ntrans)" 0
 check "2b: and its PR stays open in the record" "$(rjq "$K" '.prs["7"].open')" true
+
+reset "In Progress"
+mkdir -p "$TICKET_STATUS_STATE_DIR/workers"
+for i in $(seq 1 250); do
+    printf '{"key":"%s","state":"live","prs":{}}\n' "$JIRA_PROJECT_KEY-$((7000 + i))" > "$TICKET_STATUS_STATE_DIR/workers/$JIRA_PROJECT_KEY-$((7000 + i)).json"
+done
+touch "$FX/list.limit"
+sweep
+check "2b: a sweep of many ticket keys is not unknown" "$(grep -c 'unknown (snapshot' "$tmp/sout")" 0
+check "2b: every ticket key is asked for, in batches" "$(grep '^list' "$STUB_LOG" | grep -oE "$JIRA_PROJECT_KEY-7[0-9]{3}" | sort -u | wc -l | tr -d ' ')" 250
 
 reset "In Review"; owned "$K" LIVE '{"state":"live","lock_seen":true,"lock_gone_sweeps":0,"prs":{"7":{"head":"aaa111","ci":"pending","red_latch":false,"open":true}}}'
 jl "$K" "In Review"
