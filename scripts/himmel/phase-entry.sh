@@ -72,7 +72,7 @@ report_fits() {
     cmp -s "$work/want" "$work/report"
 }
 
-"$bin" hook --harness claude --event "$event" --index "$entry.json" --fail-safe --report "$work/report" < "$work/in" > "$work/out" 2> "$work/err" &
+"$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" < "$work/in" > "$work/out" 2> "$work/err" &
 pid=$!
 (
     sleep "$share" &

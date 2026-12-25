@@ -29,6 +29,11 @@ done
 echo "== whole suite exit $rc"
 [ "$rc" = 0 ] || { bad="$bad suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
 
+TMPDIR="$w" bash scripts/himmel/test-phase-program.sh >"$w/program" 2>&1
+rc=$?
+echo "== on and off command, suite exit $rc"
+[ "$rc" = 0 ] || { bad="$bad program-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/program")"; }
+
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0
