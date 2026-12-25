@@ -1586,11 +1586,11 @@ upd_left() { UPD_LEFT="${UPD_LEFT:+$UPD_LEFT; }$1 ($2)"; }
 
 _note_services() {
     local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit found="" row status detail
-    if command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
-        for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
-            [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
-        done
-        [ -z "$found" ] || upd_left "services $found" "no user service connection: systemctl --user does not answer"
+    for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
+        [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
+    done
+    if [ -n "$found" ] && command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
+        upd_left "services $found" "no user service connection: systemctl --user does not answer"
     fi
     for row in "config_ui|$STATUS_config_ui|$DETAIL_config_ui" "luna_mcp|$STATUS_luna_mcp|$DETAIL_luna_mcp" \
         "telegram|$STATUS_telegram|$DETAIL_telegram" "bypass_daemon|$STATUS_bypass_daemon|$DETAIL_bypass_daemon"; do # t13b-ok: status names only, starts nothing
