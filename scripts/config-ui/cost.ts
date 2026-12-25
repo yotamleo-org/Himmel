@@ -665,7 +665,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
   const t3 = buildT3Section(turns, base.day ?? day, phaseSessions);
-  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && t3.providers.some((p) => p.id === "claudeAgent");
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && (turns === null || t3.providers.some((p) => p.id === "claudeAgent"));
   return {
     ...base, t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),

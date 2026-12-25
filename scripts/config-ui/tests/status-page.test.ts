@@ -447,3 +447,11 @@ test("13493: a flat list repeats everything in every row, as before (control)", 
     expect(leadOf(el)).toBe("");
   }
 });
+
+test("breakdown: a group of said waits shows a dash in Waiting on when another group keeps that column", () => {
+  const mixed = like(6, (i) => (i % 2 ? { priority: "Highest", step: "review/open" } : { priority: "Low", step: "todo/design", blockedBy: ["PROJ-504"] }));
+  const { el } = draw({ by: "prio", step: "review/open,todo/design" }, mixed);
+  expect(colsIn(el)).toContain("Waiting on");
+  expect(textsIn(rowOf(el, 501), "w21-won")).toEqual(["–"]);
+  expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-504"]);
+});

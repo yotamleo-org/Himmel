@@ -300,7 +300,7 @@ export function ticketRow(ticket, opts, go) {
   if (where) name.append(explain(make("small", "w21-wh", where), long));
   describe(name, long);
   if (ui.sort === "changed" && changed) name.append(make("small", "", `changed ${changed}`));
-  const column = (key, cls, draw) => (gone.includes(key) ? "" : said[key] ? make("span", cls) : draw());
+  const column = (key, cls, draw) => (gone.includes(key) ? "" : said[key] ? (key === "won" && !said[key].text ? make("span", `${cls} w21-dim`, "–") : make("span", cls)) : draw());
   row.append(
     sw(stageOf(ticket.step)), typeChip(ticket.type), name, column("step", "w21-stp", () => make("span", `w21-stp${stop}`, step)),
     column("jira", "w21-jst", () => make("span", "w21-jst", jiraOf(ticket))), column("won", "w21-won", () => waitingOn(model, ticket, go)), column("prs", "w21-prs", () => pullRequests(model, ticket)),
