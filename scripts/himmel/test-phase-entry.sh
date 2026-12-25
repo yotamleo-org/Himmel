@@ -62,6 +62,7 @@ case "${FAKE:-allow}" in
     one_end) ran 'ran one.sh' 'end 7'; echo said; exit 7 ;;
     one_refuse) ran 'ran one.sh' 'deny one.sh'; exit 42 ;;
     one_allow) ran 'ran one.sh' allow; echo plain; exit 0 ;;
+    one_silent) ran 'ran one.sh' allow; exit 0 ;;
     fault_in_allow) ran 'fault a.sh' 'ran b.sh' allow; exit 0 ;;
     fault_refuser) ran 'ran a.sh' 'fault b.sh' 'deny b.sh'; echo '{"decision":"block"}'; exit 42 ;;
 esac
@@ -371,7 +372,7 @@ SHIM
 chmod 755 "$tmp/held/sleep"
 one_second() {
     local path=$PATH
-    [ "$1" != allow ] || path="$tmp/held:$PATH"
+    [ "$1" != one_silent ] || path="$tmp/held:$PATH"
     rm -f "$CALLS" "$ARGS" "$LOG" "$HOME/.himmel/log/answered.log"
     printf '%s' "$PAYLOAD" | FAKE=$1 PATH=$path bash -p -c 'unset EPOCHREALTIME; EPOCHREALTIME=1000000000.000000; . "$0" "$@"' "$WRAP" PostToolUse record-subagent-state 60 "$TODAY" > /dev/null 2>&1
 }
@@ -382,7 +383,7 @@ check "record-subagent-state: the program gets one second" "$([ $((SECONDS - sta
 # shellcheck disable=SC2016
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 5 ]'; then
     check "record-subagent-state, a hanging program: it was started, today's command ran once" "$(program_started) $(times_run)" "yes 1"
-    one_second allow
+    one_second one_silent
     check "record-subagent-state: the program was started and answered" "$(program_started) $(times_run) $(grep -cx 'entry=record-subagent-state' "$HOME/.himmel/log/answered.log" 2>/dev/null)" "yes 0 1"
 else
     check "record-subagent-state on bash below 5: not started, cause time, today's command ran once" "$(program_started) $(grep -c ' entry=record-subagent-state .* cause=time ' "$LOG" 2>/dev/null) $(times_run)" "no 1 1"
