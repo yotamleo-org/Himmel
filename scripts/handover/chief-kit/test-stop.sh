@@ -69,6 +69,7 @@ fresh() {
         CREATE TABLE projection_projects (project_id, workspace_root, deleted_at);
         CREATE TABLE orchestration_v2_projection_threads (thread_id, provider_instance_id, payload_json);
         CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, payload_json);
+        CREATE TABLE orchestration_v2_projection_runtime_requests (thread_id, kind, status);
         CREATE TABLE orchestration_v2_projection_messages (message_id, thread_id, run_id, role, created_at, payload_json);
         INSERT INTO projection_projects VALUES ('p', '$T', NULL);
         INSERT INTO orchestration_v2_projection_threads SELECT v, 'worker', '{}' FROM (SELECT 'id-me' v UNION SELECT 'id-idle' UNION SELECT 'id-busy'
@@ -263,6 +264,25 @@ echo "-- held is not the same as not held"
 fresh
 STUB_GH_FAIL=1 run ticket DEMO-1 "scope wrong"
 expect_rc "nothing created is exit 1" 1
+
+echo "-- a thread that waits for an answer is never written to"
+fresh
+jq -c 'map(if .threadId == "id-busy" then . + {waitingForInput: true} else . end)' "$T/list.json" > "$T/asked.json"
+export STUB_LIST="$T/asked.json"
+sqlite3 "$T3_SEND_DB" "INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('id-idle','command','pending'), ('id-other','command','resolved')"
+run merge "bad main" --tell idle-one
+expect_rc "a named thread that waits for an answer is exit 4" 4
+check "only the thread waiting for other work is written to" test "$(sends)" = "id-other "
+said "the named one is given the reason" "not reached  idle-one (id-idle): waits for an answer"
+said "the unnamed one is given the reason" "not told, waits for an answer  busy-one (id-busy)"
+run status
+said "status keeps the named one" "not reached  idle-one (id-idle): waits for an answer"
+said "status keeps the unnamed one" "not told, waits for an answer  busy-one (id-busy)"
+printf '{"chiefs":[{"mode":"t3","state":"active","threadId":"id-idle"}]}\n' > "$CP/chief-target.json"
+: > "$STUB_LOG"
+run off merge
+check "the lift does not write to a chief that waits for an answer" test "$(sends)" = "id-other "
+said "the lift says why" "not told, waits for an answer  idle-one (id-idle)"
 
 echo "-- a linked hold is not ours"
 fresh

@@ -26,6 +26,8 @@ dependabot-go.sh --sweep, pr-merge.sh or merge-fork-pr.sh, which read no stop fi
 Signing, pushing, judges and work in progress go on.
 `merge` tells the threads that are running or waiting and the --tell targets, and names the other open
 ones; `pr` and `ticket` tell only the --tell targets. Threads started by other threads are not listed.
+A thread that waits for an answer to a question or an approval is never written to, named or not: a
+message would reach it as the answer.
 A thread in the middle of a turn reads the notice when that turn ends; `status` says who has.
 An existing stop file is never overwritten, and `off` removes only files this command wrote.
 A stop set by another thread, or with no known setter, is lifted only with a reason.
@@ -83,9 +85,25 @@ list_threads() {
     [ "$secs" -le 60 ] || secs=60
     capped "$secs" "${bin[@]}" thread list --json --project "$project" > "$TMP/list.json" 2>/dev/null || return 1
     jq -r '.[] | [.threadId,
-        (if (.status // "") | IN("idle", "completed", "failed", "cancelled", "interrupted") then "idle" else "busy" end),
+        (if .waitingForInput == true then "asked" elif (.status // "") | IN("idle", "completed", "failed", "cancelled", "interrupted") then "idle" else "busy" end),
         (.settled == true | tostring),
-        ((.title // "") | gsub("[\t\r\n]"; " ") | gsub("^ +| +$"; ""))] | @tsv' "$TMP/list.json" > "$TMP/threads" 2>/dev/null
+        ((.title // "") | gsub("[\t\r\n]"; " ") | gsub("^ +| +$"; ""))] | @tsv' "$TMP/list.json" > "$TMP/threads" 2>/dev/null || return 1
+    mark_asked
+}
+
+run_db() { printf '%s' "${T3_SEND_DB:-${T3CODE_HOME:-$HOME/.t3}/userdata/statev2.sqlite}"; }
+
+mark_asked() {
+    local db
+    db="$(run_db)"
+    if [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 &&
+        sqlite3 -readonly -cmd ".timeout 2000" "$db" \
+            "SELECT DISTINCT thread_id FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending'" > "$TMP/pending" 2>/dev/null; then
+        awk -F '\t' -v OFS='\t' 'FILENAME == ARGV[1] { p[$1] = 1; next } $1 in p { $2 = "asked" } { print }' \
+            "$TMP/pending" "$TMP/threads" > "$TMP/marked" && cat "$TMP/marked" > "$TMP/threads"
+    else
+        say "WARNING: cannot read T3's pending approvals; only the thread list says who waits for an answer"
+    fi
 }
 
 send_all() {
@@ -146,9 +164,9 @@ print_results() {
 }
 
 print_open() {
-    local tag id title
-    while IFS="$TAB" read -r tag id title; do
-        [ "$tag" != "#open" ] || say "$2not told, idle  $title ($id)"
+    local tag id why title
+    while IFS="$TAB" read -r tag id why title; do
+        [ "$tag" != "#open" ] || say "$2not told, $why  $title ($id)"
     done < "$1"
 }
 
@@ -160,8 +178,10 @@ add_target() {
     if [ -n "$hit" ]; then IFS="$TAB" read -r id state title <<< "$hit"
     else id="$1"; state=unknown; title="$1"; fi
     [ -n "$id" ] && [ "$id" != "$ME" ] || return 0
-    awk -F '\t' -v k="$id" '$1 == k { f = 1 } END { exit !f }' "$TMP/targets" && return 0
-    printf '%s\t%s\t%s\n' "$id" "$state" "$title" >> "$TMP/targets"
+    local into="$TMP/targets"
+    [ "$state" != asked ] || into="$TMP/asked"
+    awk -F '\t' -v k="$id" '$1 == k { f = 1 } END { exit !f }' "$into" && return 0
+    printf '%s\t%s\t%s\n' "$id" "$state" "$title" >> "$into"
 }
 
 mine() { [ ! -L "$1" ] && [ -f "$1" ] && [ -r "$1" ] && [ "$(sed -n 1p "$1")" = "stop.sh v1" ]; }
@@ -252,6 +272,7 @@ do_set() {
     fi
 
     : > "$TMP/targets"
+    : > "$TMP/asked"
     if [ "$KIND" = merge ]; then
         while IFS= read -r n; do add_target "$n"; done < <(awk -F '\t' '$3 == "false" && $2 == "busy" { print $1 }' "$TMP/threads")
     fi
@@ -260,11 +281,14 @@ do_set() {
         "$marker" "$scope" "${ME:-unknown}" "$reason" > "$TMP/msg"
     : > "$TMP/open"
     if [ "$KIND" = merge ]; then
-        awk -F '\t' -v me="$ME" 'FILENAME == ARGV[1] { told[$1] = 1; next } $3 == "false" && $1 != me && !($1 in told) { print "#open\t" $1 "\t" $4 }' \
-            "$TMP/targets" "$TMP/threads" > "$TMP/open"
+        cat "$TMP/targets" "$TMP/asked" > "$TMP/named"
+        awk -F '\t' -v me="$ME" 'FILENAME == ARGV[1] { told[$1] = 1; next }
+            $3 == "false" && $1 != me && !($1 in told) { print "#open\t" $1 "\t" ($2 == "asked" ? "waits for an answer" : "idle") "\t" $4 }' \
+            "$TMP/named" "$TMP/threads" > "$TMP/open"
         cat "$TMP/open" >> "$rec" || say "WARNING: could not record who was not told in $rec"
     fi
     send_all "stop-$stamp"
+    awk -F '\t' -v OFS='\t' '{ print $1, $3, "not reached", "waits for an answer" }' "$TMP/asked" >> "$TMP/results"
     { cat "$TMP/results" && printf '#sent\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$rec" || say "WARNING: could not record who was reached in $rec"
     print_results
     print_open "$TMP/open" ""
@@ -283,7 +307,7 @@ any_mine() { local n; for n in $1; do mine "$CP/$n" && return 0; done; return 1;
 
 has_read() {
     local db id n
-    db="${T3_SEND_DB:-${T3CODE_HOME:-$HOME/.t3}/userdata/statev2.sqlite}"
+    db="$(run_db)"
     [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 || return 2
     id="$(printf '%s' "$1" | sed "s/'/''/g")"
     n="$(sqlite3 -readonly -cmd ".timeout 2000" "$db" \
@@ -403,7 +427,11 @@ do_off() {
     if [ -z "$chiefs" ] && ! [ -s "$TMP/recorded" ]; then say "nobody to tell: no record names a thread"; return 0; fi
     list_threads || die 3 "the stop is lifted, nobody was told (T3 cannot be read)"
     : > "$TMP/targets"
+    : > "$TMP/asked"
     for n in $chiefs $(cat "$TMP/recorded"); do add_target "$n"; done
+    while IFS="$TAB" read -r id state title; do
+        say "not told, waits for an answer  $title ($id)"
+    done < "$TMP/asked"
     if [ "$KIND" = merge ]; then
         : > "$TMP/wake"
         while IFS="$TAB" read -r id state title; do
