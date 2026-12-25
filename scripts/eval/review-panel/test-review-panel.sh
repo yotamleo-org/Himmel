@@ -621,13 +621,10 @@ fixed_launcher pfhold "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"p
 prun pfhold rq-pfhold --critics codex; rc2=$?
 eq "request: an answer that asks profile himmel_agent and passes default exits 2 with 'no panel call made' and the stub panel is never called; one that passes the asked profile is accepted" \
   "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfmiss.txt"):$pf_called:$rc2" "2:1:never:0"
-mkdir -p "$TMP/hh-none" "$TMP/hh-has/profiles/himmel_agent"
 regmod base-openrouter.json 'r["provider"]="openrouter"; r["route_provider"]="openrouter"'
-HERMES_HOME="$TMP/hh-none" CRITICS_BASE_JSON="$TMP/base-openrouter.json" prun realcfp rq-pfreal-miss --critics codex; rc=$?
-eq "request: the real launcher with the himmel_agent profile absent from the hermes home is refused with exit 2 before the stub panel is called" \
-  "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfreal-miss.txt"):$(called)" "2:1:never"
-HERMES_HOME="$TMP/hh-has" CRITICS_BASE_JSON="$TMP/base-openrouter.json" prun realcfp rq-pfreal-has --critics codex; rc=$?
-eq "request: the real launcher with the himmel_agent profile under the hermes home is accepted" "$rc" "0"
+CRITICS_BASE_JSON="$TMP/base-openrouter.json" prun realcfp rq-pfreal-unknown --critics codex; rc=$?
+eq "request: the real launcher refuses an unknown provider, so the sweep exits 2 before the stub panel is called" \
+  "$rc:$(grep -c -E 'codex.*exit 5' "$TMP/rq-pfreal-unknown.txt"):$(called)" "2:1:never"
 prun . rq-pathtwice --critics codex --path codex=hermes --path codex=claude-cli; rc=$?
 eq "request: two --path pins for one critic exit 2 naming the slug and the stub panel is never called" \
   "$rc:$(grep -c -E 'codex twice.*no panel call made' "$TMP/rq-pathtwice.txt"):$(called)" "2:1:never"
@@ -1284,22 +1281,19 @@ REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rn" bash "$RN/scripts/eva
 python3 "$RN/scripts/eval/review-panel/score.py" export-row "$TMP/run-n" --repo "$RN" --results "$TMP/results-n.jsonl" >/dev/null 2>&1
 eq "I5 control: the new runner over \$RN, whose panel writes no attempt file, scores decision_eligible false with launch-receipt-missing:codex" \
   "$rc:$(rowget "$TMP/results-n.jsonl" '(r["decision_eligible"], r["ineligibility_reasons"])')" "0:(False, ['launch-receipt-missing:codex'])"
-WF="$TMP/wf"; mkdir -p "$WF/home/hermes-agent/hermes_cli" "$WF/home/profiles/himmel_agent"
-WPY=no; if python3 -m venv --without-pip "$WF/venv" >/dev/null 2>&1; then WPY=yes; fi
-eq "writers to fold: a python3 that can make a venv is here (the row is never skipped)" "$WPY" "yes"
-python3 -c 'import json,sys; u=json.load(open(sys.argv[1])); u["provider"]="openrouter"; json.dump(u, open(sys.argv[2], "w"))' "$RUSAGE" "$WF/usage.json"; printf '%s\n' "$ROOT/scripts/cr/critic-first-pass.sh" > "$WF/cfp"
-printf '__version__ = "9.8.7"\n' > "$WF/home/hermes-agent/hermes_cli/__init__.py"
-cat > "$WF/home/hermes-agent/hermes_cli/main.py" <<'PY'
-import os, shutil, sys
-def main():
-    if "--usage-file" in sys.argv:
-        shutil.copyfile(os.environ["WF_USAGE"], sys.argv[sys.argv.index("--usage-file") + 1])
-    sys.stdout.write("## Critical Issues (0 found)\n## Important Issues (0 found)\n## Suggestions (0 found)\n")
-PY
+WF="$TMP/wf"; mkdir -p "$WF"
+printf '%s\n' "$ROOT/scripts/cr/critic-first-pass.sh" > "$WF/cfp"
+cat > "$WF/codex-dispatch.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '## Critical Issues (0 found)\n## Important Issues (0 found)\n## Suggestions (0 found)\n'
+EOF
+printf '#!/usr/bin/env bash\necho "codex-cli 9.8.7"\n' > "$WF/codex"
+chmod +x "$WF/codex-dispatch.sh" "$WF/codex"
 cat > "$WF/critic-first-pass.sh" <<'EOF'
 #!/usr/bin/env bash
 d="$(dirname "$0")"
-HERMES_PY="$d/venv/bin/python" HERMES_HOME="$d/home" WF_USAGE="$d/usage.json" CR_LEDGER="$d/ledger.jsonl" \
+CFP_CODEX_DISPATCH="$d/codex-dispatch.sh" CODEX_BIN="$d/codex" CR_LEDGER="$d/ledger.jsonl" \
   HIMMEL_FLOW_RUNS_LEDGER="$d/flow-runs.jsonl" HIMMEL_CLAUDE_BIN="$d/no-claude" CFP_CLAUDE_API_LAUNCHER="$d/no-claude" \
   CADENCE_USAGE_SKIP_REFRESH=1 exec bash "$(cat "$d/cfp")" "$@"
 EOF
@@ -1313,10 +1307,10 @@ echo "$?" > "$d/cfp.rc"
 printf 'panel-availability: codex ok responding-model(%s)\n' "$model" >&2
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOF
-CRITICS_BASE_JSON="$TMP/base-openrouter.json" REVIEW_PANEL_CMD="$WF/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-wf" bash "$RUN" --out "$TMP/run-wf" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 --critics codex >"$TMP/run-wf.txt" 2>&1; rc=$?
-eq "writers to fold: a sweep whose stand-in panel runs the real critic-first-pass.sh and the real invoke.sh on a hermes provider folds one finished attempt for codex and scores with no reason of this plan's list" \
-  "$rc:$(cat "$WF/cfp.rc" 2>&1):$(pyscore 'o=sys.argv[3]; m=score.read_manifest(o); a=[x for c in m["cases"]["case-01"]["launches"] for x in c["attempts"]]; r=a[0]["receipt"]; q=m["critics"][0]["requested"]; f=score.json.load(open(sys.argv[4])); print(len(a), a[0]["state"], r["spawned"], r["passed"]["effort"] == q["effort"], r["reported"]["model"] == f["model"], r["usage"]["total_tokens"] == f["total_tokens"], score.run_config(m)["reasons"])' "$TMP/run-wf" "$RUSAGE")" \
-  "0:0:1 finished True True True True []"
+REVIEW_PANEL_CMD="$WF/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-wf" bash "$RUN" --out "$TMP/run-wf" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 --critics codex >"$TMP/run-wf.txt" 2>&1; rc=$?
+eq "writers to fold: a sweep whose stand-in panel runs the real critic-first-pass.sh on the codex route folds one finished attempt for codex and scores with no reason of this plan's list" \
+  "$rc:$(cat "$WF/cfp.rc" 2>&1):$(pyscore 'o=sys.argv[3]; m=score.read_manifest(o); a=[x for c in m["cases"]["case-01"]["launches"] for x in c["attempts"]]; r=a[0]["receipt"]; q=m["critics"][0]["requested"]; print(len(a), a[0]["state"], r["path"], r["spawned"], r["passed"]["effort"] == q["effort"], score.run_config(m)["reasons"])' "$TMP/run-wf")" \
+  "0:0:1 finished codex-cli True True []"
 
 RP="$TMP/paired-repo"
 git clone -q "$RR" "$RP"
