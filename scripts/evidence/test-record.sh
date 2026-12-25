@@ -735,6 +735,8 @@ rec_main v1m "$HEAD_SHA"
 if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD_SHA\"" "$OUTD/side.json"; then pass "(v1) --main-commit records the first half's commit after main moved"; else bad "(v1) main commit (rc=$RC; got: $ROUT)"; fi
 rec_main v1s "$STRAY_SHA"
 refused "(v1) --main-commit off main refuses toolchain-not-main" toolchain-not-main
+rec_main v1e ""
+if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q '^usage: record.sh'; then pass "(v1) an empty --main-commit is a usage error"; else bad "(v1) empty main commit (rc=$RC; got: $ROUT)"; fi
 fg update-ref refs/remotes/origin/main "$BACK_SHA"
 rec_main v1o "$OLD_SHA"
 refused "(v1) --main-commit with other recorder files refuses toolchain-not-main" toolchain-not-main

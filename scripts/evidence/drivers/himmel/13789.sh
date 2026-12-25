@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: two halves recorded on one main commit still build into a bundle after main has moved on, and two halves that name different main commits are still refused.
 # verify: fix
-# mutate: scripts/evidence/compose.mjs::return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET]
+# mutate: scripts/evidence/compose.mjs::return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET,
 # not-shown: the recording itself, which needs the sandbox of https://github.com/containers/bubblewrap inside this one; the two halves are written by hand and stand-ins answer for the user and machine name
 set -u
 
@@ -89,6 +89,7 @@ first=$rc
 echo "2. halves that name different main commits"
 side after "$head" "$moved" || fail "no halves"
 build two
+[ "$rc" -ne 0 ] || fail "different commits exited 0"
 case "$out" in *"EVIDENCE-REFUSED stamp-mismatch"*) ;; *) fail "different commits were not refused" ;; esac
 [ "$first" -eq 0 ] || fail "the bundle did not build after main moved"
 echo "EVIDENCE-CLAIM holds"

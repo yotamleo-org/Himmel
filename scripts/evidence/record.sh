@@ -71,7 +71,7 @@ while [ $# -gt 0 ]; do
         --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
         --test-gh) [ $# -ge 2 ] || usage; gh_flag=1; test_gh="$2"; shift 2 ;;
         --pin-ref) [ $# -ge 2 ] || usage; pin_ref="$2"; shift 2 ;;
-        --main-commit) [ $# -ge 2 ] || usage; main_commit="$2"; shift 2 ;;
+        --main-commit) [ $# -ge 2 ] && [ -n "$2" ] || usage; main_commit="$2"; shift 2 ;;
         --expect) [ $# -ge 2 ] || usage; expect="$2"; shift 2 ;;
         --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
         --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;

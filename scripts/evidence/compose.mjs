@@ -20,7 +20,8 @@ const TOOLCHAIN_SET = [
     'scripts/handover/chief-kit/redact.mjs', 'scripts/handover/chief-kit/bucket-gitleaks.sh', 'scripts/guardrails/leak-classes.sh',
     'scripts/lib/session-lane.sh', 'scripts/lib/himmel-tmp.sh', '.gitleaks.toml',
 ];
-const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk', 'scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
+const RECORD_ONLY_SET = ['scripts/evidence/opened-trace.py', 'scripts/evidence/mutate-resolve.awk'];
+const DARWIN_ONLY_SET = ['scripts/evidence/pty-record.py', 'scripts/evidence/macos-sandbox.sb'];
 const ASSET_NAMES = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'before-after.mp4'];
 const SIDE_FILES = ['screenshot.png', 'recording.mp4', 'transcript.txt'];
 
@@ -86,10 +87,10 @@ function pinCheck(pinRef) {
     return { root, pinCommit, toolchain: pinRef && pinRef !== DEFAULT_PIN ? 'test' : `main@${pinCommit}` };
 }
 
-function sameRecorder(root, commit, tip) {
+function sameRecorder(root, commit, tip, darwin) {
     const blobAt = (c, p) => { try { return git(root, ['rev-parse', '-q', '--verify', `${c}:${p}`]); } catch { return ''; } };
     try { git(root, ['merge-base', '--is-ancestor', commit, tip]); } catch { return false; }
-    return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET].every((p) => blobAt(commit, p) === blobAt(tip, p));
+    return [...TOOLCHAIN_SET, ...RECORD_ONLY_SET, ...(darwin ? DARWIN_ONLY_SET : [])].every((p) => blobAt(commit, p) === blobAt(tip, p));
 }
 
 function stampRefusal(m, testMode) {
@@ -303,7 +304,7 @@ function build(argv) {
         if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
     } else if (before.toolchain === 'test') {
         refuse('toolchain-test');
-    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit)) {
+    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit, [before, after].some((s) => s.platform === 'darwin'))) {
         refuse('stamp-mismatch');
     }
     if (before.sandbox === 'none') {

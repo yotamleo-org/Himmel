@@ -104,7 +104,7 @@ if (cmd === 'side') {
     wj(`${d}/side.json`, {
         schema: 1, mode: s.mode, side, recorded_at: '2026-12-07T03:00:00Z', ref: s.ref, driver_path: s.driverPath, driver_blob: s.blob, not_shown: s.notShown,
         exit: s.exit ?? (before ? 1 : 0), claim: s.claim ?? (before ? 'fails: the thing is missing' : 'holds'), duration_ms: 1000, size: '160x45',
-        sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, stable: { captures: 2, gap_ms: 500, byte_identical: true },
+        sandbox: s.sandbox, toolchain: s.toolchain, test: s.test, platform: s.platform, stable: { captures: 2, gap_ms: 500, byte_identical: true },
         text_hashes: { 'final.txt': sha(fin), frames }, files: { 'transcript.txt': h('transcript.txt'), 'screenshot.png': h('screenshot.png'), 'recording.mp4': h('recording.mp4') },
     });
 } else if (cmd === 'bundle') {
@@ -262,6 +262,7 @@ main_to() { fg update-ref refs/remotes/origin/main "$1"; }
 MOVED40="$(fg commit-tree "$HEAD40^{tree}" -p "$HEAD40" -m 'main moves')"
 STRAY40="$(fg commit-tree "$HEAD40^{tree}" -m 'not on main')"
 OLDBLOB="$(printf 'another gate\n' | git -C "$FX" hash-object -w --stdin)"
+# shellcheck disable=SC2030
 OLDTREE="$(export GIT_INDEX_FILE="$SUITE/old.index"; fg read-tree "$HEAD40" && fg update-index --cacheinfo "100755,$OLDBLOB,scripts/evidence/gate.sh" && fg write-tree)"
 OLD40="$(fg commit-tree "$OLDTREE" -p "$HEAD40" -m 'another recorder')"
 BACK40="$(fg commit-tree "$HEAD40^{tree}" -p "$OLD40" -m 'recorder back')"
@@ -277,6 +278,14 @@ main_to "$BACK40"
 pair d10 "$(stamp "$OLD40")" "$(stamp "$OLD40")"
 cb
 refused "(d) a main@ stamp whose recorder files differ from main refuses stamp-mismatch" 1 stamp-mismatch
+# shellcheck disable=SC2031
+MACTREE="$(export GIT_INDEX_FILE="$SUITE/mac.index"; fg read-tree "$HEAD40" && fg update-index --add --cacheinfo "100644,$OLDBLOB,scripts/evidence/macos-sandbox.sb" && fg write-tree)"
+MAC40="$(fg commit-tree "$MACTREE" -p "$HEAD40" -m 'another mac profile')"
+MACSIDE="{\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"darwin\"}"
+main_to "$MAC40"
+pair d11 "$MACSIDE" "$MACSIDE"
+cb
+refused "(d) darwin halves refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
 main_to "$HEAD40"
 
 pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
@@ -479,6 +488,10 @@ cb
 if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.json"; then pass "(e3) main moving after the halves were recorded still builds, on the halves' commit"; else bad "(e3) moved main (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 vf "$OD"
 vok "(e3) that bundle passes the default verify"
+main_to "$MAC40"
+pair e4 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+cb
+if [ "$RC" -eq 0 ]; then pass "(e4) linux halves build although a macOS recorder file changed on main"; else bad "(e4) mac file moved (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 main_to "$HEAD40"
 
 pair f "{$MJ}" "{$MJ}"
