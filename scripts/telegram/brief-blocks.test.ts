@@ -59,10 +59,11 @@ test("composeWaiterBlock forbids parking on an untracked notification", () => {
   expect(w).toMatch(/never park.*untracked notification/is);
 });
 
-test("composeWaiterBlock states the >60-minute foreground rule", () => {
+test("composeWaiterBlock states the background time limits", () => {
   const w = composeWaiterBlock();
-  expect(w).toMatch(/60 minutes/);
-  expect(w).toMatch(/foreground/i);
+  expect(w).toMatch(/30 minutes by default/);
+  expect(w).toMatch(/at most 2 hours/);
+  expect(w).not.toMatch(/60 minutes/);
 });
 
 test("composeWriteSetBlock lists every declared path", () => {

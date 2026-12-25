@@ -45,8 +45,8 @@ export function composeWaiterBlock(): string {
     `  proceed to other work.`,
     `- Never park on an untracked notification — an untracked wait parks`,
     `  forever.`,
-    `- A suite that runs more than 60 minutes is structurally unrunnable in the`,
-    `  background: chunk it, or run it in the foreground.`,
+    `- A background shell command is stopped after 30 minutes by default and runs`,
+    `  at most 2 hours: ask for the time it needs, or split a longer run.`,
   ].join("\n");
 }
 
