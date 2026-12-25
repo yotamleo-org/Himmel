@@ -1,28 +1,7 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 #
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told)
-#   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
-#   --project   print the project path the list would use and exit 0, with no T3 call
-# Prints {"threads":[...],"owned":[...]} (jq -c, one line):
-#   threads[]: threadId, title, state (running | waiting | blocked | settled), waitingOn (thread | reply | null),
-#              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
-#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
-#              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
-#              show timed out, or --no-procs skipped the show; a settled thread has no such key)
-#   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
-# State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
-# running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread: it only runs `thread list` and `thread show`.
-# rc 0 printed; rc 2 the thread list could not be read (the CLI is missing or failed, or it printed no JSON array) or a bad argument;
-# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
-# A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
-# A process is attributed to a thread by its cwd matching exactly one thread's worktree, else by a provider registry record
-# whose process entry names the thread (processes[].threadId), which also covers that process's descendants.
-# Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default $HOME/.t3/userdata), T3_PROC (default /proc),
-# T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
-# Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
+# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder>]
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""
 case "${1:-}" in
