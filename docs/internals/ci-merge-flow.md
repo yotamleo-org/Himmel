@@ -55,8 +55,8 @@ failed in a second step, a rollup that failed in another step, the runner's
 `ERROR: run budget` or `STOPPED:` line, a job missing from the failed log and a job list
 that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
-not a block. A green merge onto a red main still means fix main first: the chief triages
-it below.
+not a block. A red main never stops all merges: the chief triages it below and the repair
+comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
 because there is no push trigger to re-check main at the fix; a failed dispatch is a WARN
@@ -67,7 +67,7 @@ First classify the red, then act:
 | Class | Example | Action |
 |---|---|---|
 | **Test only** | a flaky, racy or skewed test case; no product breakage | **Quarantine at once** (next section) with a ticket so the fleet keeps merging, then fix it ASAP, usually the same shift. |
-| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **HOLD the fleet.** Freeze GOs and merges until main is fixed (the merge gate only advises now, so the chief's withheld GO is the hold). Dispatch the fix. |
+| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **Dispatch the repair, or the revert, at once.** Other green PRs keep merging. If pulling this main would break the live agents on a station, the pull waits, not the merges. |
 | **Complex fix** | the cause or the fix is beyond the worker that found it | **Escalate** to a higher tier, a judge or the operator. Never leave it skipped and forgotten. |
 
 <!-- mem:a79804f5adf1 -->
@@ -127,8 +127,10 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 
 ## When a branch merges main in
 
-Strict is off, so a branch merges main in only for a reason. Each reason below is a
-deliberate merge commit, never a rebase and never a force-push.
+Strict is off, so a green PR merges as it is although main has moved: nobody merges main
+in, starts a fresh run or runs a combined test only for that. A branch merges main in only
+for a reason. Each reason below is a deliberate merge commit, never a rebase and never a
+force-push.
 
 1. **Real conflicts.** Git cannot merge the branch cleanly.
 2. **A needed fix on main.** Your PR is red from a break it inherited and main has since
@@ -163,12 +165,12 @@ suite with an `interaction-add: <suite path>` line and can never remove one.
 `home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
 record. A floor of more than 10 suites, or an estimated 120 seconds from
 `scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
-(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
-and re-running its checks, which loses no recall because the classification stays
-`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+(exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
+is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow nothing refuses a merge.
+prints the next command. In shadow nothing refuses a merge, and none of these answers asks
+for one more step before a green PR merges.
 
 `merge-on-green.sh` makes three checks through `scripts/lib/interaction-call.sh`: an
 early gate call after the static re-check, a late tip check plus gate call just before
