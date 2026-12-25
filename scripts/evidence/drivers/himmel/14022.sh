@@ -27,6 +27,7 @@ for s in scripts/luna/test-pipeline-cadence.sh scripts/handover/test-hop.sh scri
 done
 
 [ ! -e "$stem.sh" ] || bad+=("the unsplit suite is still there")
+[ -f scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh ] || bad+=("the shared body is missing")
 
 limit_fn="$(awk '/^_suite_timeout_for\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$runner")" || fail "could not read the limit table"
 [ -n "$limit_fn" ] || fail "no limit table in the runner"
