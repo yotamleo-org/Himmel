@@ -649,6 +649,13 @@ lacks    "B3 a list under a Remaining heading: the merge line has no --jira-tran
 contains "B3 a list under a Remaining heading: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
 gofresh; printf '# worker\n\n%s\n\n## Results\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
 contains "B4 brief yes, a no only under Results: the flag stays" "$(mline)" "--jira-transition --go $GOF"
+mkdir -p "$tmp/flip"; printf '# worker\n\n> **Completes ticket:** no\n' > "$tmp/flip/$(basename "$WORKER")"
+gofresh; write_fixtures native "" "$BRIEF_YES"; STUB_LAND_FROM="$tmp/flip" STUB_LAND_TO="$tmp" READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
+check    "B5 brief turns no during the run: exit 0" "$RC" "0"
+check    "B5 brief turns no during the run: the brief did turn" "$(grep -c 'ticket:\*\* no' "$WORKER")" "1"
+check    "B5 brief turns no during the run: the GO file is contract=no" "$(grep '^contract=' "$GOF")" "contract=no"
+lacks    "B5 brief turns no during the run: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
+contains "B5 brief turns no during the run: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: go.sh did not find the brief saying yes; merge without --jira-transition"
 gofresh; write_fixtures native ""; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_REST" run --dry-run 77 "$SHA"
 esc      "C7 body yes over brief no" 3
 contains "C7 body yes over brief no: names the body's yes" "$OUT" "the PR body says completes-ticket: yes"
