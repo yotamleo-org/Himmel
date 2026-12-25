@@ -74,6 +74,7 @@ run_merge() {
         mac=$(bash -c '. "$1"; go_mac 77 pubok01 yotamleo-org/Himmel "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh") || fail "cannot sign the himmel GO"
         printf 'pr=77\nhead=pubok01\ncontract=yes\nmac=%s\n' "$mac" > "$TMP/go-root/.locks/go/77.pubok01"
         goargs=(--go "$TMP/go-root/.locks/go/77.pubok01")
+        [ -e "$TMP/.git" ] || git init -q "$TMP" || fail "cannot make the himmel GO anchor"
     fi
     # shellcheck disable=SC2016
     GH_LOG="$TMP/gh.log" CLEAR_LOG="$TMP/clear.log" MERGE_ON_GREEN_LOG="$TMP/audit.log" PATH="$TMP/bin:$PATH" \

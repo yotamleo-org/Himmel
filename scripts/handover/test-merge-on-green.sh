@@ -827,11 +827,13 @@ run_mog() {
 
     set -- ${@+"${@//@SHA@/${MOG_SETUP_SHA:-}}"}
     local -x HANDOVER_DIR="${HANDOVER_DIR-}"
+    local himmel_auto=0
     if [ "${STUB_NWO:-}" = yotamleo-org/Himmel ] && [ -z "${MOG_NO_AUTOGO:-}" ] && [[ " $* " != *' --go '* ]]; then
         local go_sha="${MOG_SETUP_SHA:-${STUB_SHA-abc123def456}}"
         HANDOVER_DIR="${HANDOVER_DIR:-$tmp/go-root}"
         mog_himmel_go "$HANDOVER_DIR" "$go_sha" || { LAST_TMP="$tmp"; fail "$name (setup: himmel GO)"; return; }
         set -- "$@" --go "$HANDOVER_DIR/.locks/go/77.$go_sha"
+        himmel_auto=1
     fi
     local err rc
     local himmel_repo_dir="${MOG_HIMMEL_REPO:-$tmp}"
@@ -842,6 +844,9 @@ run_mog() {
         if [ "$MOG_ANCHOR_READER" = ABSENT ]; then rm -f "$himmel_repo_dir/scripts/lib/pr_remainder.py"; else cp "$MOG_ANCHOR_READER" "$himmel_repo_dir/scripts/lib/pr_remainder.py" || { LAST_TMP="$tmp"; fail "$name (setup: anchor reader copy)"; return; }; fi
     fi
     [ "${MOG_NO_HIMMEL_REPO:-0}" = "1" ] && himmel_repo_dir=""
+    if [ "$himmel_auto" = 1 ] && [[ $himmel_repo_dir == "$tmp"* ]] && [ ! -e "$himmel_repo_dir/.git" ]; then
+        git init -q "$himmel_repo_dir" || { LAST_TMP="$tmp"; fail "$name (setup: himmel GO anchor)"; return; }
+    fi
     # shellcheck disable=SC2086,SC2016 # the unset flag pair splits into two words, or none; the bash -c body expands in the child
     GH_LOG="$ghlog" CLEAR_LOG="$clearlog" MERGE_ON_GREEN_LOG="$audit" JIRA_LOG="$jiralog" PATH="$tmp/bin:${MOG_PATH_BASE:-$PATH}" \
           MERGE_ON_GREEN_SLEEP_CMD="${MOG_SLEEP_CMD:-:}" \
