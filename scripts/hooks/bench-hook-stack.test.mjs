@@ -71,6 +71,8 @@ test('toolNamesFor returns EVERY alternative, so a slower branch gets benched to
   assert.deepEqual(toolNamesFor('Edit|Write|MultiEdit|NotebookEdit'), ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
   assert.deepEqual(toolNamesFor('*'), ['Bash']);
   assert.deepEqual(toolNamesFor(''), ['Bash']);
+  assert.deepEqual(toolNamesFor('^([^B].*|Bash.+)$'), ['Read']);
+  assert.deepEqual(toolNamesFor('.*Bash.+|.+Bash.*|Grep|mcp__.*qmd.*'), ['Grep', 'mcp__qmd']);
   assert.deepEqual(toolNamesFor('Bash|PowerShell|mcp__.*'), ['Bash', 'PowerShell', 'mcp__']);
 });
 
@@ -173,6 +175,10 @@ test('labelFor reduces a wrapped hook command to the script it runs', () => {
     labelFor('node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/b.sh"'),
     'chain(a.sh+b.sh)',
   );
+  assert.equal(
+    labelFor('node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain --entry-timeout-s=61 --each --himmel-scope --fail-closed-when "A=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh" --window-s=10 "$CLAUDE_PROJECT_DIR/scripts/hooks/b.sh"'),
+    'chain(a.sh+b.sh)',
+  );
   assert.equal(labelFor('C:/Users/x/.local/bin/graphify.EXE hook-guard search'), 'graphify.EXE');
   assert.equal(labelFor('/usr/bin/somehook --flag value'), 'somehook');
 });
@@ -264,7 +270,7 @@ for (const config of CONFIGS) {
     assert.ok(hooks.length > 0, 'expected at least one command hook');
     const untimed = hooks.filter((h) => h.timeout === null).map((h) => labelFor(h.command));
     assert.deepEqual(untimed, [], `left on Claude Code's 600s default: ${untimed.join(', ')}`);
-    const ALLOWED = [3, 10, 15, 20, 30, 60, 180];
+    const ALLOWED = [3, 10, 15, 20, 30, 60, 180, 400];
     const outOfBand = hooks.filter((h) => !ALLOWED.includes(h.timeout));
     assert.deepEqual(outOfBand.map((h) => `${labelFor(h.command)}=${h.timeout}s`), []);
     assert.ok(Math.min(...ALLOWED) >= SLO_P95_MS * MIN_TIMEOUT_HEADROOM / 1000);
