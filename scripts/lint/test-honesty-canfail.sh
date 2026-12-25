@@ -13,8 +13,12 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 PASSED=0
 FAILED=0
 REPO=""
+OUTSIDE=""
 # shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap
-cleanup() { if [ -n "$REPO" ]; then rm -rf -- "$REPO"; fi; }
+cleanup() {
+    if [ -n "$REPO" ]; then rm -rf -- "$REPO"; fi
+    if [ -n "$OUTSIDE" ]; then rm -rf -- "$OUTSIDE"; fi
+}
 trap cleanup EXIT
 
 pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
@@ -197,7 +201,9 @@ EOF
     hasnt "the sourced twin really ran" 'not run'
     lint --run --files t/test-doc.sh
     hasnt "H3 passes a text check that goes red on an empty file" 'green'
-    ln -s /etc/hostname "$REPO/outside.sh"
+    OUTSIDE=$(fixture_mktemp_dir) || exit 1
+    : > "$OUTSIDE/target"
+    ln -s "$OUTSIDE/target" "$REPO/outside.sh"
     put t/test-outside-target.sh <<'EOF'
 # Tests: outside.sh
 echo "PASS x"

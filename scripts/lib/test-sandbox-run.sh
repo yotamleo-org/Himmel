@@ -150,7 +150,7 @@ if [ "$(uname -s)" = Linux ]; then
     OVER_DST="$(cd "$(dirname "$RUNNER")" && pwd -P)/sandbox-run.sh"
     OUT=$(bash "$RUNNER" --bind-over "$TMP/over" "$OVER_DST" -- cat "$OVER_DST" 2>&1); RC=$?
     if [ "$RC" -eq 0 ] && [ "$OUT" = covered ]; then ok '--bind-over shows the copy at the checkout path'; else bad "--bind-over: rc=$RC $OUT"; fi
-    OUT=$(bash "$RUNNER" --bind-over "$TMP/over" /etc/hostname -- /usr/bin/true 2>&1); RC=$?
+    OUT=$(bash "$RUNNER" --bind-over "$TMP/over" "$TMP/over" -- /usr/bin/true 2>&1); RC=$?
     if [ "$RC" -eq 125 ] && [[ "$OUT" == *'outside the checkout'* ]]; then ok '--bind-over refuses a destination outside the checkout'; else bad "--bind-over outside: rc=$RC $OUT"; fi
 fi
 OUT=$(bash "$RUNNER" --read-only "$TMP/host.sock" -- /usr/bin/true 2>&1); RC=$?
