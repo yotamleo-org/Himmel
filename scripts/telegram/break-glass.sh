@@ -440,9 +440,9 @@ op_relaunch_chief() {
     [ -n "$doc" ] || { echo "ERR break-glass: next printed no successor doc line" >&2; return 23; }
     thread="$(chief_thread --name "$name")" || { relaunch_failed "$doc" "$name" "no active T3 chief thread is registered as $name; nothing sent"; return 23; }
     state="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}"
-    mkdir -p "$state" && chmod 700 "$state"
-    msg="$(mktemp "$state/relaunch-$name.XXXXXX")" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
-    printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    mkdir -p "$state" 2>/dev/null && chmod 700 "$state" 2>/dev/null
+    msg="$(mktemp "$state/relaunch-$name.XXXXXX" 2>/dev/null)" || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
+    { printf 'Operator break-glass relaunch: load the successor doc %s and continue as the chief.\n' "$doc" > "$msg"; } 2>/dev/null || { relaunch_failed "$doc" "$name" "cannot write the message in $state; nothing sent"; return 23; }
     chief_send "$thread" "$msg" || { relaunch_failed "$doc" "$name" "$SEND_WHY"; return 23; }
     echo "woke chief thread $thread onto $doc"
 }

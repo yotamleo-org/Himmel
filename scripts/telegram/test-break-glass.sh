@@ -388,6 +388,9 @@ assert_contains "K5h the first line, which is what the phone shows, names the do
 assert_not_contains "K5i and it does not point the named chief's doc at /arm" "/arm" "$(cat "$TMP/err")"
 SEND_RC=6 bg relaunch-chief roadmap-chief - >/dev/null
 assert_contains "K5j a settled thread says the same in its first line" "do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
+: > "$TMP/statefile"
+BREAK_GLASS_STATE="$TMP/statefile" bg relaunch-chief roadmap-chief - >/dev/null
+assert_contains "K5k an unwritable state path still names the doc first" "successor doc /handovers/successor-chief.md is made, do not run /relaunch-chief again" "$(head -n 1 "$TMP/err")"
 bg relaunch-chief - - >/dev/null
 assert_contains "K6 the default name is console" "--name console" "$(cat "$RECORD")"
 bg relaunch-chief 'Bad;Name' - >/dev/null; assert_rc "K7 a bad chief name is bad input" 1 "$?"
