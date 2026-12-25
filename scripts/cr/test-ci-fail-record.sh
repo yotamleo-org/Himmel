@@ -29,7 +29,7 @@ printf '%s\n' scripts/t/test-impacted.sh > "$work/imp"
 
 listed_sum=$(cksum < "$work/tree/scripts/ci/final-check-scans.txt")
 record() {
-    rm -f "$work/ledger"
+    [ -n "${2:-}" ] || rm -f "$work/ledger"
     out=$(cd "$work/repo" && PATH="$work/bin:$PATH" HEAD_SHA=$head RED="$1" READY_CHECK_FAIL_LEDGER="$work/ledger" \
         CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
     rc=$?
@@ -55,6 +55,16 @@ says slowlisted || no "a long row under 20 s that was left out is not named: $ou
 rm -r "$work/repo/.git/cr-prepublish"
 record "short:3"
 if says short; then no "named without any record of a final check at this head"; fi
+
+: > "$work/imp"
+record "short:3"
+row short '.kind == "unselected"' || no "with an empty selection a red was not recorded: $out"
+printf '%s\n' scripts/t/test-short.sh > "$work/imp"
+record "short:3" keep
+[ "$(jq -s 'map(select(.suite == "scripts/t/test-short.sh")) | length' "$work/ledger")" = 1 ] || no "one red of one run has two rows: $(cat "$work/ledger")"
+rm "$work/imp"
+record "short:3"
+if row short 'true'; then no "a red was recorded though the selection could not be read"; fi
 
 [ "$bad" = 0 ] && echo "PASS ci-fail-record"
 exit "$bad"

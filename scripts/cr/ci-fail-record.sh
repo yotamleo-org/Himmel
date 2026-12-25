@@ -52,10 +52,16 @@ add() {
 
 n=0
 if [ $# -gt 0 ]; then
+    selected=0
     if [ -n "${CI_FAIL_RECORD_IMPACTED:-}" ]; then
-        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null || : > "$d/imp"  # swallow-ok: an unreadable list records no row
+        sort -u "$CI_FAIL_RECORD_IMPACTED" > "$d/imp" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
     else
-        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null 2>/dev/null | grep -v '^$' | sort -u > "$d/imp" || : > "$d/imp"  # swallow-ok: an unreadable list records no row
+        "$_TIMEOUT_BIN" -k 5 30 bash "$here/impacted-suites.sh" "refs/remotes/origin/main..$head" < /dev/null > "$d/raw" 2>/dev/null && selected=1  # swallow-ok: an unreadable list records no row
+    fi
+    if [ "$selected" = 1 ]; then
+        if [ -z "${CI_FAIL_RECORD_IMPACTED:-}" ]; then sed '/^$/d' "$d/raw" | sort -u > "$d/imp" || selected=0; fi
+    else
+        : > "$d/imp"
     fi
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
@@ -81,7 +87,7 @@ if [ $# -gt 0 ]; then
         while read -r rc s; do
             kind=fail
             if ! grep -Fxq -- "$s" "$d/imp"; then
-                [ -s "$d/imp" ] || continue
+                [ "$selected" = 1 ] || continue
                 kind=unselected
             fi
             secs=$(awk -v s="$s" '{for (i = 1; i < NF - 1; i++) if ($i == "[FAIL]" && $(i + 1) == s) {v = $NF; sub(/s\)$/, "", v); if (v ~ /^[0-9]+$/ && v + 0 >= m) {m = v + 0; f = 1}}} END {if (f) print m; else print "null"}' "$d/log") || secs=null
@@ -96,8 +102,8 @@ if [ $# -gt 0 ]; then
                         printf '%s\n' "$s" >> "$d/add"
                     fi ;;
             esac
-            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --arg k "$kind" '
-                fromjson? | select(type == "object" and .kind == $k and .repo == $r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
+            if [ -r "$ledger" ] && jq -R -e --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" '
+                fromjson? | select(type == "object" and (.kind == "fail" or .kind == "unselected") and.repo == $r and .pr == $p and .head == $h and .suite == $s and .run == $u)' "$ledger" > /dev/null 2>&1; then
                 continue
             fi
             add "$(jq -nc --arg r "$nwo" --argjson p "$pr" --arg h "$head" --arg s "$s" --argjson u "$run" --argjson c "$rc" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$kind" --argjson secs "$secs" --argjson left "$left" \

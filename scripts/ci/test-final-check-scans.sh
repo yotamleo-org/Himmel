@@ -33,7 +33,7 @@ faults() {
         {print "unknown kind: " $1}
         END {if (!runs) print "no run row"}' "$root/scripts/ci/suite-durations.tsv" "$1"
     : > "$work/runs"
-    while IFS=$'\t' read -r suite kind _; do
+    while IFS=$'\t' read -r suite kind _ || [ -n "$suite" ]; do
         case "$suite" in '#'*) continue ;; esac
         if [ ! -f "$root/$suite" ]; then echo "no such suite: $suite"
         elif [ "$kind" = run ]; then printf '%s\n' "$suite" >> "$work/runs"
@@ -42,7 +42,7 @@ faults() {
     [ -s "$work/runs" ] || return 0
     (cd "$root" && SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" \
         bash scripts/ci/run-shell-tests.sh --list --only-list "$work/runs" .) > "$work/plan" 2>&1 || echo "the runner gave no plan"
-    awk 'NR==FNR {if (sub(/^\[RUN \] /, "")) {sub(/^\.\//, ""); plan[$1]} next} !($0 in plan) {print "the runner would not start it: " $0}' "$work/plan" "$work/runs"
+    awk 'FILENAME == ARGV[1] {if (sub(/^\[RUN \] /, "")) {sub(/^\.\//, ""); plan[$1]} next} !($0 in plan) {print "the runner would not start it: " $0}' "$work/plan" "$work/runs"
 }
 
 known | sort -u > "$work/known" || exit 1
@@ -67,6 +67,8 @@ for want in "no row: $first" 'twice: scripts/ci/test-final-check-scans.sh' 'no s
     'unknown kind: scripts/t/odd.sh'; do
     grep -qF -- "$want" <<< "$got" || no "control, not reported: $want"
 done
+printf 'scripts/t/test-gone.sh\trun\t1' > "$work/tail"
+grep -qF 'no such suite: scripts/t/test-gone.sh' <<< "$(faults "$work/tail")" || no "control: a last row without a line end was not checked"
 printf '# a note\trun\n' > "$work/empty"
 grep -qx 'no run row' <<< "$(faults "$work/empty")" || no "control: a list without a run row was accepted"
 printf 'scripts/handover/chief-kit/test-chief-wait.sh\trun\t1\n' > "$work/skipped"
