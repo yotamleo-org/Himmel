@@ -14,10 +14,10 @@ w="$(mktemp -d "${HOME:?}/ev-14078.XXXXXX")" || fail "no scratch directory" # pr
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" T3CODE_HOME="$w/t3" XDG_RUNTIME_DIR="$w/run" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$PWD"
 export RUN_HOOK_CHAIN_RUN_LOG="$w/runs.jsonl" RUN_HOOK_CHAIN_SKIP_LOG="$w/skips.jsonl" HIMMEL_ROUTE_LEDGER="$w/routes.jsonl"
-export HIMMEL_HOOK_INTEGRITY_DIR="$w/integrity" HIMMEL_PRIMARY_BASELINE_DIR="$w/baseline" HIMMEL_ROUTE_CLASS=himmel-code
+export HIMMEL_HOOK_INTEGRITY_DIR="$w/integrity" HIMMEL_PRIMARY_BASELINE_DIR="$w/baseline" HIMMEL_ROUTE_CLASS="himmel-code"
 export HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5
-mkdir -p "$HOME/.himmel" "$T3CODE_HOME/userdata" "$XDG_RUNTIME_DIR" "$w/project" || fail "fixture folders"
-printf '{}\n' >"$T3CODE_HOME/userdata/settings.json"
+mkdir -p "$HOME" "$T3CODE_HOME/userdata" "$XDG_RUNTIME_DIR" "$w/project" || fail "fixture folders"
+printf '{}\n' >"$w/t3/userdata/settings.json"
 git -C "$w/project" init -q -b feat/made-up || fail "fixture repository"
 mkdir "$w/project/.claude" || fail "fixture folder"
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n' >"$w/project/.claude/settings.json"
