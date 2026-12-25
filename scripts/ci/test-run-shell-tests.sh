@@ -159,7 +159,7 @@ rm -rf "$sb3"
 fi
 
 echo "== Case NV: a suite that reports no verdict is never counted as passed =="
-sbnv=$(mktemp -d "${TMPDIR:-/tmp}/rst-casenv.XXXXXX") || { fail "NV: mktemp failed"; sbnv=""; }
+sbnv=$(mktemp -d "${TMPDIR:-.}/rst-casenv.XXXXXX") || { fail "NV: mktemp failed"; sbnv=""; }
 if [ -n "$sbnv" ]; then
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sbnv/test-pass.sh"
 printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$sbnv/test-noverdict.sh"

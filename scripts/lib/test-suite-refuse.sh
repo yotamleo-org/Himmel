@@ -3,7 +3,7 @@
 # Platform guard: bash 3.2, no network, scratch files only.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/suite-refuse-test.XXXXXX")" || exit 1
+W="$(mktemp -d "${TMPDIR:-.}/suite-refuse-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 unset GITHUB_ACTIONS
 # shellcheck source=suite-refuse.sh
