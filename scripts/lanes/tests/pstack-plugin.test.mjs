@@ -1,7 +1,6 @@
 // scripts/lanes/tests/pstack-plugin.test.mjs
-// pstack ships as ONE opt-in himmel marketplace plugin, vendored at a
-// pinned upstream commit, enabled for interactive sessions only and absent from
-// every lean worker/lane profile, so removing it is a single disable.
+// pstack ships as one opt-in himmel marketplace plugin at a pinned upstream commit,
+// enabled for interactive sessions only and absent from lean worker/lane profiles.
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
