@@ -205,8 +205,8 @@ bash "$RUN" --out "$WORK/o-leg" --fixtures "$FX" --arms sonnet --max-calls 3 >/d
 check "cap: legacy streams baseline plus new retry enforces cap without undercounting" "3 1" "$leg_rc $(wc -l <"$STUB_LOG" | tr -d ' ')"
 
 mkdir -p "$WORK/o-ro/path/succession-1.result.json"
-bash "$RUN" --out "$WORK/o-ro" --fixtures "$FX" --arms path >/dev/null 2>&1; ro_rc=$?
-check "run: write failure with arm directory present exits 2" "2" "$ro_rc"
+bash "$RUN" --out "$WORK/o-ro" --fixtures "$FX" --arms path >"$WORK/o-ro.log" 2>&1; ro_rc=$?
+check "run: write failure with arm directory present exits 2 with write error" "2 1" "$ro_rc $(grep -c 'could not write' "$WORK/o-ro.log")"
 
 STUB_MODE=exit1 bash "$RUN" --out "$WORK/o-exit1" --fixtures "$FX" --arms haiku --max-calls 1 >"$WORK/o-exit1.log" 2>&1
 check "run: nonzero CLI exit with matching reply is marked fail" "False 1" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["pass"])' "$WORK/o-exit1/haiku/succession-1.result.json") $(grep -c '^haiku FAIL' "$WORK/o-exit1.log")"
@@ -223,12 +223,24 @@ chmod +x "$WORK/relay-a.sh" "$WORK/relay-b.sh"
 RELAY_COST_RELAY_BATCH="$WORK/relay-a.sh" bash "$RUN" --out "$WORK/o-rel" --fixtures "$FX" --arms script >/dev/null 2>&1
 RELAY_COST_RELAY_BATCH="$WORK/relay-b.sh" bash "$RUN" --out "$WORK/o-rel" --fixtures "$FX" --arms script >"$WORK/o-rel.log" 2>&1; rel_rc=$?
 check "run: resume after RELAY_COST_RELAY_BATCH change refuses with exit 2" "2 1" "$rel_rc $(grep -ci 'fingerprint' "$WORK/o-rel.log")"
+cp "$WORK/relay-a.sh" "$WORK/relay-edit.sh"
+RELAY_COST_RELAY_BATCH="$WORK/relay-edit.sh" bash "$RUN" --out "$WORK/o-rel2" --fixtures "$FX" --arms script >/dev/null 2>&1
+printf 'echo "edited"\n' >> "$WORK/relay-edit.sh"
+RELAY_COST_RELAY_BATCH="$WORK/relay-edit.sh" bash "$RUN" --out "$WORK/o-rel2" --fixtures "$FX" --arms script >"$WORK/o-rel2.log" 2>&1; rel2_rc=$?
+check "run: resume after in-place relay edit refuses with exit 2" "2 1" "$rel2_rc $(grep -ci 'fingerprint' "$WORK/o-rel2.log")"
 
 printf '%s\n' '{"type":"result","is_error":false,"total_cost_usd":0.005,"result":"ok"}' >"$WORK/no-usage.jsonl"
 check "price: result event with missing usage keeps known total_cost_usd and nulls token costs" "None None 0.005" "$(python3 -I "$PY" price "$WORK/no-usage.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["cost_eq_cold"], r["cost_eq_warm"], r["cost_usd"])')"
 mkdir -p "$WORK/rep-usd/sonnet"
 python3 -I -c 'import json,sys; json.dump({"id": "go-1", "pass": True, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": 0.005}, open(sys.argv[1], "w"))' "$WORK/rep-usd/sonnet/go-1.result.json"
-check "report: row with known total_cost_usd and missing usage still reports USD/msg" "1" "$(python3 -I "$PY" report --runs "$WORK/rep-usd" --fixtures "$FX" | grep -cF '| sonnet | 1 | 100% | n/a | n/a | 0.00500 | n/a | 100% |')"
+rep_usd="$(python3 -I "$PY" report --runs "$WORK/rep-usd" --fixtures "$FX")"
+check "report: row with known total_cost_usd and missing usage still reports USD/msg" "1" "$(printf '%s\n' "$rep_usd" | grep -cF '| sonnet | 1 | 100% | n/a | n/a | 0.00500 | n/a | 100% |')"
+check "report: partial-cost footnote does not claim no cost or no result event" "1 0" "$(printf '%s\n' "$rep_usd" | grep -cF '1 of 1 sonnet rows had incomplete cost (missing token usage: 1, missing USD: 0)') $(printf '%s\n' "$rep_usd" | grep -cF 'had no cost (no result event)')"
+mkdir -p "$WORK/rep-disjoint/sonnet"
+python3 -I -c 'import json,sys; json.dump({"id": "go-1", "pass": True, "cost_eq_cold": None, "cost_eq_warm": None, "cost_usd": 0.01}, open(sys.argv[1], "w"))' "$WORK/rep-disjoint/sonnet/go-1.result.json"
+python3 -I -c 'import json,sys; json.dump({"id": "go-2", "pass": True, "cost_eq_cold": 400.0, "cost_eq_warm": 200.0, "cost_usd": None}, open(sys.argv[1], "w"))' "$WORK/rep-disjoint/sonnet/go-2.result.json"
+rep_dis="$(python3 -I "$PY" report --runs "$WORK/rep-disjoint" --fixtures "$FX")"
+check "report: disjoint missing metrics counts all incomplete rows" "1" "$(printf '%s\n' "$rep_dis" | grep -cF '2 of 2 sonnet rows had incomplete cost (missing token usage: 1, missing USD: 1)')"
 
 mkdir -p "$WORK/tp--claude-worktrees-w1"
 printf '%s\n' '{"message":{"role":"assistant","id":"m1","usage":{"cache_read_input_tokens":5000}}}' '{"message":{"role":"assistant","id":"m2","usage":{"cache_read_input_tokens":9000}}}' >"$WORK/tp--claude-worktrees-w1/s1.jsonl"
