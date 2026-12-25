@@ -266,9 +266,14 @@ def _append_session_dedup(path, session, rows):
         have = failure_keys(path, session)
         add = [r for r in _dedup_rows_against_locked(rows, path, session) if (r["agent"]["id"], r["class"]) not in have]
         if add:
-            with open(path, "a", encoding="utf-8") as fh:
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
                 for r in add:
-                    fh.write(_dump(r))
+                    line = _dump(r)
+                    if os.write(fd, line) != len(line):
+                        raise OSError("short write to %s; the last row may be torn" % path)
+            finally:
+                os.close(fd)
         return add
 
 
@@ -276,14 +281,14 @@ def _replace_session_dedup(path, session, rows):
     with _ledger_lock(path, fcntl.LOCK_EX):
         add = _dedup_rows_against_locked(rows, path, session)
         tmp = "%s.%d.tmp" % (path, os.getpid())
-        with open(tmp, "w", encoding="utf-8") as out:
+        with open(tmp, "wb") as out:
             if os.path.exists(path):
-                with open(path, encoding="utf-8") as src:
+                with open(path, "rb") as src:
                     for line in src:
-                        if session in line:
+                        if session.encode() in line:
                             try:
                                 r = json.loads(line)
-                            except json.JSONDecodeError:
+                            except ValueError:
                                 r = None
                             if isinstance(r, dict) and r.get("session") == session:
                                 continue
