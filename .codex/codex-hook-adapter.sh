@@ -26,12 +26,10 @@ set -u
 emit_deny() {
   local r="$1" ev="${2:-PreToolUse}"
   case "$ev" in PreToolUse|PermissionRequest) ;; *) ev="PreToolUse" ;; esac
-  if command -v jq >/dev/null 2>&1; then
-    jq -cn --arg ev "$ev" --arg r "$r" \
-      '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:$r}}'
-  else
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq unavailable to format reason)"}}\n'
-  fi
+  [ "${#r}" -le 8000 ] || r="${r:0:8000} [shortened]"
+  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+    '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null ||
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq could not format the reason)"}}\n'
   exit 0
 }
 
@@ -159,6 +157,7 @@ case "$ev" in
 esac
 
 advisory=""
+failed=""
 run_members=""
 run_start_ms="$(now_ms)"
 for script in "${scripts[@]}"; do
@@ -179,6 +178,7 @@ for script in "${scripts[@]}"; do
     member_outcome=deny; member_reason=RULE
   elif [ "$code" != "0" ]; then
     member_outcome=error; member_reason="EXIT=$code"
+    failed="${failed:+$failed, }${script##*/} (exit ${code:-none})"
   fi
   run_members="${run_members}${script##*/}	${member_outcome}	${member_reason}	$(( $(now_ms) - member_start_ms ))${nl}"
 
@@ -197,6 +197,14 @@ for script in "${scripts[@]}"; do
   [ -n "$out" ] && advisory="${advisory:+$advisory$nl}$out"
 done
 
+if [ -n "$failed" ]; then
+  case "$ev:$name" in
+    *:auto-arm-on-cap.sh|*:guard-worker-context-handoff.sh) ;;
+    PreToolUse:*|PermissionRequest:*)
+      run_log 2
+      emit_deny "no verdict from $failed; the call was not run. Try it once more, then tell the chief${advisory:+$nl$advisory}" "$ev" ;;
+  esac
+fi
 run_log 0
 [ -n "$advisory" ] && printf '%s' "$advisory" >&2
 exit 0
