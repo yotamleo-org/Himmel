@@ -13,7 +13,7 @@
 # Linux-only: this suite uses GNU
 # timeout and stat -c.
 #
-# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh
+# Run: bash scripts/handover/chief-kit/test-chief-wait-pool.sh (this file runs part a; test-chief-wait-pool-b.sh runs part b)
 # shellcheck disable=SC2059
 set -u
 pool_part=a

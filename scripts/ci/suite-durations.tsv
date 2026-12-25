@@ -490,8 +490,8 @@ scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-c.sh	232
 scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
-scripts/handover/chief-kit/test-chief-wait-pool.sh	225
-scripts/handover/chief-kit/test-chief-wait-pool-b.sh	225
+scripts/handover/chief-kit/test-chief-wait-pool.sh	361
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh	384
 scripts/handover/chief-kit/test-chief-wait-r0.sh	362
 scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
@@ -559,8 +559,8 @@ scripts/handover/chief-kit/test-model-check-report.sh	9
 scripts/handover/chief-kit/test-succession-tracker.sh	8
 scripts/handover/chief-kit/test-tick-b.sh	305
 scripts/handover/chief-kit/test-tick-deadwin.sh	10
-scripts/handover/chief-kit/test-tick-fields.sh	143
-scripts/handover/chief-kit/test-tick-fields-b.sh	142
+scripts/handover/chief-kit/test-tick-fields.sh	285
+scripts/handover/chief-kit/test-tick-fields-b.sh	294
 scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-pool-stale.sh	136
