@@ -440,6 +440,44 @@ if [ "$rc" -eq 1 ]; then pass "a reasonless SKIP on a spaced-path row is still n
 mkdir -p "$FX/.github/workflows"
 run_rc() { ( cd "$FX" && bash "$IS" --runner-check 2>&1 ); }
 
+unrun="$(
+    eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$IS")"
+    git -C "$REPO_ROOT" ls-files '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' > "$FX/js-tests" && [ -s "$FX/js-tests" ] || echo "the file list is empty"
+    while IFS= read -r f; do
+        runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
+    done < "$FX/js-tests"
+)"
+if [ -z "$unrun" ]; then pass "every tracked JS/TS test file has a CI runner"; else fail "JS/TS test files no CI job runs (add a job and its runner_for arm, or a reason in js_ci_refusal):$unrun"; fi
+
+apart="$(python3 -I - "$REPO_ROOT" <<'PY'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+ci = (root / ".github/workflows/ci.yml").read_text()
+job = ci[ci.index("\n  other-js-suites:\n"):ci.index("\n  guardrail-matrices:\n")]
+ran, globs = set(), 0
+for step in re.split(r"\n      - ", job):
+    run = re.search(r"run: ls (.*?) && ", step)
+    if not run:
+        continue
+    cwd = re.search(r"working-directory: (\S+)", step)
+    base = root / cwd.group(1) if cwd else root
+    for glob in run.group(1).split():
+        globs += 1
+        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")))
+body = (root / "scripts/cr/impacted-suites.sh").read_text()
+body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
+arms = body[body.index("scripts/api-lane/*"):body.rindex("        *)\n")]
+mapped = set()
+for line in arms.split("\n"):
+    if re.match(r"^        \S+\)$", line):
+        for pat in line.strip()[:-1].split("|"):
+            mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
+if not globs or ran != mapped:
+    print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
+PY
+)" || apart="the comparison did not run"
+if [ -z "$apart" ]; then pass "the other-js-suites globs and their runner_for arms name the same files"; else fail "other-js-suites and runner_for disagree: $apart"; fi
+
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -1597,14 +1635,14 @@ trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$
     git config user.email t@e
     git config user.name t
 )
-mkdir -p "$CJ/scripts/jira/live" "$CJ/scripts/api-lane"
+mkdir -p "$CJ/scripts/jira/live" "$CJ/scripts/nojob"
 printf '// jl\n' > "$CJ/scripts/jira/jl.ts"
 printf '// lib\n' > "$CJ/scripts/foo-lib.mjs"
 printf "import './jl.ts';\n" > "$CJ/scripts/jira/y.test.ts"
 printf "import '../jl.ts';\n" > "$CJ/scripts/jira/live/jira-live.test.ts"
 printf "import '../jl.ts';\n" > "$CJ/scripts/jira/live/teardown.test.ts"
-printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/z.test.mjs"
-printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/w.test.mjs"
+printf "run('jl.ts');\n" > "$CJ/scripts/nojob/z.test.mjs"
+printf "run('jl.ts');\n" > "$CJ/scripts/nojob/w.test.mjs"
 printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
 mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
 printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
@@ -1633,8 +1671,8 @@ git -C "$CJ" commit -q -am "fix: a root lib, before the planner"
 j_np="$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b on "$j_base"
 printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
-printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
-git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
+printf '// changed\n' >> "$CJ/scripts/nojob/w.test.mjs"
+git -C "$CJ" commit -q -am "fix: the jira lib and one nojob suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b sl "$j_base"
 printf '// changed\n' >> "$CJ/scripts/sl-store.mjs"
@@ -1650,22 +1688,22 @@ j_rng_off="${j_base}..${j_off}"
 j_rng_np="${j_root}..${j_np}"
 cj_check() { local r="$1"; shift; ( cd "$CJ" && printf '%s\n' "$@" | bash "$IS" --check "$r" 2>&1 ); }
 JY='SUITE scripts/jira/y.test.ts = PASS'
-JZ='SUITE scripts/api-lane/z.test.mjs = PASS'
-JW='SUITE scripts/api-lane/w.test.mjs = PASS'
+JZ='SUITE scripts/nojob/z.test.mjs = PASS'
+JW='SUITE scripts/nojob/w.test.mjs = PASS'
 JL='SUITE scripts/jira/live/jira-live.test.ts = PASS'
 JT='SUITE scripts/jira/live/teardown.test.ts = PASS'
 out="$( cd "$CJ" && bash scripts/ci/pr-plan.sh "$j_base" "$j_off" 2>&1 )"
 if grepq "$out" -Fx 'mode=impacted' && grepq "$out" -Fx 'run_node_suites=false'; then pass "J-control pr-plan.sh prints run_node_suites=false for J3's diff"; else fail "J-control plan for J3's diff: out=$out"; fi
 out="$(cj_check "$j_rng_on" 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 5 impacted, 0 without a verdict, 1 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J1b an unchanged vitest suite with the gate on given = CI is accepted"; else fail "J1b vitest gate on: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = CI' "$JW" "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it'; then pass "J2 a suite --runner does not map given = CI is refused: no runner"; else fail "J2 no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = CI' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/nojob/z.test.mjs (CI has no runner for it'; then pass "J2 a suite --runner does not map given = CI is refused: no runner"; else fail "J2 no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J3a vitest suite whose diff leaves node_suites off is refused"; else fail "J3 gate off: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_np" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J4a vitest suite with an unreadable plan is refused as gate off"; else fail "J4 unreadable plan: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/w.test.mjs = CI' "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/w.test.mjs (the PR changed it: a changed or added suite runs locally)' && ! grepq "$out" -F 'CI has no runner'; then pass "J5 a changed unmapped suite is refused as changed, not as no runner"; else fail "J5 changed first: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/nojob/w.test.mjs = CI' "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/nojob/w.test.mjs (the PR changed it: a changed or added suite runs locally)' && ! grepq "$out" -F 'CI has no runner'; then pass "J5 a changed unmapped suite is refused as changed, not as no runner"; else fail "J5 changed first: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW" "$JL" "$JT" | HIMMEL_SUITES_LOCAL=1 bash "$IS" --check "$j_rng_on" 2>&1 )"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
@@ -1676,15 +1714,15 @@ out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/nojob/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/nojob/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && grepq "$out" -F 'MISSING VERDICT scripts/jira/x.test.ts' && ! grepq "$out" -F 'SKIP NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J9a bare SKIP on a vitest suite whose node_suites gate is off is refused"; else fail "J9 bare SKIP gate off: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" 'SUITE scripts/jira/y.test.ts = SKIP not exercised by this diff' "$JZ" "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J10 a bare SKIP on a vitest suite CI manifests with the gate on stays accepted"; else fail "J10 bare SKIP CI proves: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no runner anywhere' "$JW" "$JL" "$JT")"; rc=$?
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no runner anywhere' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J11 a chief-ruled SKIP on a suite CI has no runner for stays accepted"; else fail "J11 ruled SKIP no runner: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/nojob/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J12 a PASS beside a bare SKIP on a suite CI has no runner for stays accepted"; else fail "J12 PASS beside bare SKIP: rc=$rc out=$out"; fi
 LE='marketplace/plugins/luna-mcp/tests/e.test.ts'
 out="$( cd "$CJ" && bash scripts/ci/pr-plan.sh "$j_base" "$j_lon" 2>&1 )"
@@ -1697,13 +1735,13 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F "impacted-suites: CI NOT ACCEPTED $LE (the
 out="$(cj_check "$j_rng_lon" "SUITE $LE = SKIP not exercised by this diff")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J15 a bare SKIP on a luna-mcp suite with the gate on stays accepted"; else fail "J15 luna-mcp bare SKIP gate on: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_on" 2>&1 )"
-if grepq "$out" -Fx 'CI scripts/jira/y.test.ts' && grepq "$out" -Fx 'CI scripts/jira/live/teardown.test.ts' && grepq "$out" -F 'LOCAL scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'LOCAL scripts/jira/live/jira-live.test.ts (CI skips it' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 3 local, 2 to CI'; then pass "P6 --plan: J1b and the J7 neighbour CI, J2 and J7 LOCAL with the --check reason"; else fail "P6 plan, gate on: out=$out"; fi
+if grepq "$out" -Fx 'CI scripts/jira/y.test.ts' && grepq "$out" -Fx 'CI scripts/jira/live/teardown.test.ts' && grepq "$out" -F 'LOCAL scripts/nojob/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'LOCAL scripts/jira/live/jira-live.test.ts (CI skips it' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 3 local, 2 to CI'; then pass "P6 --plan: J1b and the J7 neighbour CI, J2 and J7 LOCAL with the --check reason"; else fail "P6 plan, gate on: out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_off" 2>&1 )"
 out_np="$( cd "$CJ" && bash "$IS" --plan "$j_rng_np" 2>&1 )"
 if grepq "$out" -F 'LOCAL scripts/jira/x.test.ts (the node_suites gate is off' && grepq "$out_np" -F 'LOCAL scripts/jira/x.test.ts (the node_suites gate is off'; then pass "P6 --plan: J3 and J4 LOCAL as gate off"; else fail "P6 plan, gate off / unreadable: off=$out np=$out_np"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_on" 2>&1 )"
 out_l="$( cd "$CJ" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$j_rng_on" 2>&1 )"
-if grepq "$out" -Fx 'LOCAL scripts/api-lane/w.test.mjs (changed: failing-first proof required)' && grepq "$out_l" -Fx 'LOCAL scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally)'; then pass "P6 --plan keeps its own changed and HIMMEL_SUITES_LOCAL texts"; else fail "P6 plan J5/J6: out=$out local=$out_l"; fi
+if grepq "$out" -Fx 'LOCAL scripts/nojob/w.test.mjs (changed: failing-first proof required)' && grepq "$out_l" -Fx 'LOCAL scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally)'; then pass "P6 --plan keeps its own changed and HIMMEL_SUITES_LOCAL texts"; else fail "P6 plan J5/J6: out=$out local=$out_l"; fi
 
 CL="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL"' EXIT

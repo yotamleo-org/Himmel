@@ -22,6 +22,7 @@ UNRESOLVED = ("no-next-push", "compare-failed")
 LOOKBACK_DAYS = 21
 FIX_LIMIT = 1000
 SUITE_FAMILIES = ("shell-unit-shard", "node-suites", "bun-suites", "lanes-and-trust-suites",
+                  "other-js-suites",
                   "guardrail-matrices", "claude-startup")
 JSPAT = re.compile(r"\.(test|spec)\.(ts|tsx|mts|mjs|js|jsx|cjs)$")
 PYPAT = re.compile(r"(^|/)(test_[^/]*\.py|test-[^/]*\.py|[^/]*_test\.py)$")

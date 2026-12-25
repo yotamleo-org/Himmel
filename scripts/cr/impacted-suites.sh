@@ -350,6 +350,16 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
+        scripts/api-lane/*.test.mjs|scripts/telemetry/tests/*.test.mjs|scripts/cr/*.test.mjs|scripts/graphify/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
+            printf 'node --test %q\n' "$path" ;;
+        scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
+            printf 'bun test %q --dots\n' "$path" ;;
+        marketplace/plugins/claude-hud/tests/*.test.js)
+            rel="${path#marketplace/plugins/claude-hud/}"
+            printf 'cd marketplace/plugins/claude-hud && npm run build && node --test %q\n' "$rel" ;;
+        marketplace/plugins/pstack/skills/statechart/scripts/test/*.test.ts)
+            rel="${path#marketplace/plugins/pstack/skills/statechart/scripts/}"
+            printf 'cd marketplace/plugins/pstack/skills/statechart/scripts && node --test --disable-warning=ExperimentalWarning %q\n' "$rel" ;;
         *)
             echo "impacted-suites.sh: --runner has no CI-runner mapping for '${path}' — refusing to guess" >&2
             return 2 ;;
@@ -375,6 +385,11 @@ himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
 luna-mcp|node-test|node-luna-mcp.jsonl
 readiness-adapter|node-test|node-readiness-adapter.jsonl
+other-api|node-test|node-other-api.jsonl
+other-bun|bun-test|bun-other.xml
+other-judge|node-test|node-other-judge.jsonl
+other-claude-hud|node-test|node-other-hud.jsonl
+other-statechart|node-test|node-other-statechart.jsonl
 EOF
 }
 
