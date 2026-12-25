@@ -4,6 +4,8 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## Dispatching workers
 
+Bigger work goes live in phases. Phase 1 is the smallest useful part, in hours. Before it goes live: tests green, a fault falls back to what worked before, and the way back is one tried step. Then it is repaired live while the next phase is built beside it. No soak time. The fallback goes when the work is declared finished. Guards are never looser than before.
+
 **Pre-dispatch trust-path check:** trace the planned scope and
 list the trust paths it will plausibly need (shared libraries, hooks, launchers,
 settings, or guardrail inventories). Put the exact paths, permitted operations,
@@ -153,8 +155,7 @@ line and no per-ticket reason.
   it: file, ledger, manifest, decision content or decision filename selection drift can
   stale the record; a changed file time alone does not. The build brief carries residuals with full provenance; Ticket
   coverage treats `spec:F1` and `plan:F1` separately. A signature of two or more keys, or of a one-key spec the
-  shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md), and do not use
-  it for a real signing yet.
+  shipped verifier refuses, is the separate v2 route: see [Ledger-bound capped carry (proof v2)](capped-carry.md).
 - **The two checks.** `jira release spec-check <KEY…>` prints `SPEC ok`,
   `SPEC-STALE` (the file changed since signing), `NO-SPEC`,
   `SPEC-NEEDS-OPERATOR <K> <spec> <row> <record>` or
@@ -540,6 +541,8 @@ the chief's own inbox instead of DMing the operator.
 and `capacity=`. On `capacity=UNDERFILLED:<slack>` (live below cap and no worker
 launched for `TICK_UNDERFILL_MIN` minutes, default 10), pull dispatchable work
 from the Jira backlog, not only the held queue, and launch up to `<slack>` workers.
+`bash scripts/handover/chief-kit/fleet-fill.sh --doc <chief doc> --workers-from <manifest> --plan-only`
+prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-wait.sh` wakes on it once per streak (`WAKE underfilled`) and prints
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked, collision-checked
 list (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
