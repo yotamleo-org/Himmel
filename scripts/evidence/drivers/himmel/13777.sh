@@ -2,7 +2,7 @@
 # verify: feature
 # evidence: stop.sh stops merges for the merge script's own stop check, says by name which threads were not reached, and leaves a hand-placed hold alone.
 # mutate: scripts/handover/chief-kit/stop.sh::>> "$into"
-# not-shown: the live T3 server, GitHub and state folder (the suite uses stand-ins and a scratch home), and macOS and Windows (https://github.com/yotamleo-org/Himmel)
+# not-shown: the live T3 server, GitHub and state folder (the suite uses stand-ins and a scratch home), and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

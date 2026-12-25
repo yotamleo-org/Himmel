@@ -167,7 +167,7 @@ print_open() {
     local tag id why title
     while IFS="$TAB" read -r tag id why title; do
         [ "$tag" != "#open" ] || say "$2not told, $why  $title ($id)"
-    done < "$1"
+    done < "$1" # read-sink-ok: every caller passes this script's own temp or record file
 }
 
 not_reached() { awk -F '\t' -v why="$1" '$3 == "not reached" && (why == "" || $4 != why) { printf "%s%s", sep, $2; sep = ", " }' "$TMP/results"; }
