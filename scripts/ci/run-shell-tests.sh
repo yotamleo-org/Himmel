@@ -1890,7 +1890,7 @@ suite_pid='' suite_ident='' watch_pid='' watch_ident=''
 _suite_ours() {
   local _parent
   [ -n "$1" ] || return 1
-  if [ -n "$2" ]; then proc_tree_process_identity_matches "$1" "$2"; return; fi
+  if [ -n "$2" ]; then proc_tree_process_identity_matches "$1" "$2" && return 0; return 1; fi
   _parent=$(ps -o ppid= -p "$1") || return 1
   [ "${_parent//[[:space:]]/}" = "$$" ]
 }
@@ -1941,7 +1941,6 @@ _suite_stop() {
   done
 }
 trap '[ -z "${suite_pid:-}" ] || _suite_stop; [ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _lanes_stop; rm -f "$suites_file" "$suites_raw"; [ -z "${live_root:-}" ] || rm -rf "$live_root"; [ -z "${live_lane_roots:-}" ] || rm -rf $live_lane_roots; suite_lock_release; suite_lock_queue_leave; [ -z "${SUITE_SEM_SLOT:-}" ] || suite_sem_release' EXIT
-[ "${BASH_VERSINFO[0]}" -lt 4 ] || trap 'exit 130' INT
 
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null
