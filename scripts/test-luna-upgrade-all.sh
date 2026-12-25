@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/luna-upgrade-all.sh.
-# Multi-vault luna template upgrade sweep.
-# Each case builds throwaway fixtures under a temp dir and runs the engine
-# with explicit --template-dir and --roots so nothing touches a real vault.
+# Tests for scripts/luna-upgrade-all.sh; no case touches a real vault.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

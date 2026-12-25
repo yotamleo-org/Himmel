@@ -1,8 +1,4 @@
-// The live-test guard: the Jira test project setting, the HIMMEL_JIRA_LIVE_TEST marker and its own-key
-// grammar, the route table, the loopback / unreachable URL tests, and the test-run-guard Jira door.
-// Imports env-file.ts only, never client.ts, so client.ts can call the guard without an import cycle:
-// requestAt and uploadMultipart pass liveTestGuard the request's base URL and a GET-only getter that
-// never re-enters the guard (the station URL comes from env-file.ts's stationJiraBaseUrl).
+// live-test-guard.ts — the live-test guard; imports env-file.ts only, never client.ts, so client.ts can call it without a cycle.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
