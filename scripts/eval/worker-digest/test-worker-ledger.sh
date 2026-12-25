@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# scripts/eval/worker-digest/test-worker-ledger.sh - hermetic suite for the worker ledgers.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,5 +1,3 @@
-// Shared read-only rollup for the Tool health page and chief board.
-// Denominators live in eval-runs metadata; class/recovery rows come from worker-failures.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readlinkSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
