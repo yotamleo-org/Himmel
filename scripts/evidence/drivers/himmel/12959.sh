@@ -1,77 +1,47 @@
 #!/usr/bin/env bash
-# evidence: /arm sends the handover to the registered T3 chief thread, refusing a settled one and a clock time, and a T3 Claude launch on a spent budget is refused; the legacy suites and the emergency brake stay retired.
+# evidence: the chief restart and the recovery after a computer restart send the registered T3 chief thread one message, refusing a settled one, and start no chief outside T3.
 # verify: feature
-# mutate: scripts/t3/launch-preflight.sh::check_claude_bank "$brief" "$model"; return 0
-# not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the break-glass sends, and the suites the --list plan names
+# mutate: scripts/station-ops/chief-restart.sh::t3-send.sh" --refuse-settled "$thread"
+# not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the approval through the root helper, and a real computer restart
 set -u
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12959.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-[ -f scripts/ci/run-shell-tests.sh ] || { echo "setup: run-shell-tests.sh is absent"; exit 2; }
-
-env SUITE_TIER_MODE=pr bash scripts/ci/run-shell-tests.sh --list >"$w/plan" || { echo "setup: the runner --list failed"; exit 2; }
+[ -f scripts/station-ops/chief-restart.sh ] || { echo "setup: chief-restart.sh is absent"; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "setup: jq is absent"; exit 2; }
 bad=""
 
-echo "== a legacy relay-launch suite is skipped in the PR plan"
-line=$(grep -F 'scripts/t3/test-relay-launch.sh' "$w/plan" || true)
-if grep -qi 'skip' <<<"$line"; then
-    echo "   skipped"
-else
-    bad="$bad relay-launch-not-skipped"
-fi
-
-echo "== a trust-path suite is not skipped"
-if ! grep -qF 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan"; then
-    bad="$bad trust-path-absent"
-elif line=$(grep -F 'scripts/lib/test-register-auto-arm-hook.sh' "$w/plan" || true); grep -qi 'skip' <<<"$line"; then
-    bad="$bad trust-path-skipped"
-else
-    echo "   not skipped"
-fi
-
-echo "== the emergency-brake and its Telegram route are retired"
-for f in scripts/mission-control/emergency-brake.py scripts/lib/brake-gate.sh scripts/telegram/brake-route.ts; do
-    if [ -e "$f" ]; then
-        bad="$bad brake-file-present:$f"
-    fi
-done
-if grep -qi 'brake' scripts/telegram/router.ts scripts/telegram/poller.ts; then
-    bad="$bad telegram-brake-wiring-remains"
-else
-    echo "   retired"
-fi
-if grep -qF 'brake-route' scripts/cr/pr-check-context.sh; then
-    bad="$bad cr-pathspec-names-brake-route"
-elif ! grep -qF "':(top)scripts/telegram/peer-notify-route.ts'" scripts/cr/pr-check-context.sh; then
-    bad="$bad cr-pathspec-lost-peer-notify-route"
-fi
-
-echo "== /arm sends to the chief thread and refuses a clock time"
-mkdir -p "$w/docs"
-printf 'body\n' > "$w/docs/h.md"
-cat > "$w/send" <<EOF
+repo="$w/repo"
+mkdir -p "$repo/scripts/t3" "$repo/scripts/handover" "$repo/scripts/telegram" "$w/cp" "$w/bin" "$w/root/var/lib/himmel"
+[ -f scripts/t3/chief-thread.sh ] && cp scripts/t3/chief-thread.sh "$repo/scripts/t3/chief-thread.sh"
+cat > "$repo/scripts/t3/t3-send.sh" <<EOF
 #!/bin/sh
 echo "\$1 \$2" >> "$w/sent"
+echo "sent \$2 (chief)"
 EOF
-printf '#!/bin/sh\necho thr-chief\n' > "$w/thread"
-printf '#!/bin/sh\necho SKIPPED-BANK\n' > "$w/spent"
-printf '#!/bin/sh\nexit 0\n' > "$w/lint"
-printf '#!/bin/sh\nexit 3\n' > "$w/no-arm"
-chmod +x "$w/send" "$w/thread" "$w/spent" "$w/lint" "$w/no-arm"
-arm() {
-    env HANDOVER_DIR="$w/docs" AUTO_ACTION_SEND_CMD="$w/send" AUTO_ACTION_THREAD_CMD="$w/thread" AUTO_ACTION_ARM_CMD="$w/no-arm" \
-        bash scripts/telegram/auto-action.sh arm-resume "$w/docs/h.md" "$1" >/dev/null 2>&1
-}
-: > "$w/sent"
-if arm smart && grep -qF -e '--refuse-settled thr-chief' "$w/sent"; then echo "   sent"; else bad="$bad arm-not-sent"; fi
-: > "$w/sent"
-if ! arm 02:00 && [ ! -s "$w/sent" ]; then echo "   clock time refused"; else bad="$bad arm-clock-time-accepted"; fi
+cat > "$repo/scripts/handover/arm-resume.sh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$w/armed"
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$repo/scripts/telegram/restart-bridge.sh"
+printf '#!/bin/sh\nexit 0\n' > "$w/bin/systemctl"
+chmod +x "$w/bin/systemctl"
+printf 'body\n' > "$w/doc.md"
+printf '{"v":1,"chiefs":{"chiefdemo":{"mode":"t3","state":"active","threadId":"thr-chief","doc":"%s"}}}\n' "$w/doc.md" > "$w/cp/chief-target.json"
+printf '{"user":"%s","doc":"%s","repo":"%s","armed_at":1}\n' "$(id -un)" "$w/doc.md" "$repo" > "$w/root/var/lib/himmel/reboot-recover.json"
+one_message() { [ "$(cat "$w/sent" 2>/dev/null)" = "--refuse-settled thr-chief" ] && [ ! -e "$w/armed" ]; }
 
-echo "== a Claude launch on a spent budget is refused"
-printf '# ACME-1\nROUTE: build\n' > "$w/brief.md"
-out=$(env LAUNCH_PREFLIGHT_NO_FETCH=1 LAUNCH_PREFLIGHT_LINT="$w/lint" LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$w/spent" \
-    bash scripts/t3/launch-preflight.sh check "$w/brief.md" --instance claudeAgent_x 2>&1)
-if grep -qF 'PREFLIGHT BANK defer lane=native' <<<"$out"; then echo "   refused"; else bad="$bad spent-budget-launched"; fi
+echo "== chief-restart sends the chief thread a message"
+env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev1 --operator-user "$(id -un)" --session other \
+    --chief chiefdemo --doc "$w/doc.md" --repo "$repo" >/dev/null 2>&1
+if one_message; then echo "   one message, nothing started"; else bad="$bad restart-not-sent"; fi
+
+echo "== the recovery after a computer restart sends the same kind of message"
+rm -f "$w/sent" "$w/armed"
+env CP_STATE_DIR="$w/cp" PATH="$w/bin:$PATH" HIMMEL_RECOVER_ROOT="$w/root" HIMMEL_RECOVER_STATE="$w/state" \
+    HIMMEL_RECOVER_T3_PROBE=true HIMMEL_RECOVER_T3_WAIT=1 TELEGRAM_ENV="$w/none" \
+    bash scripts/station-ops/recover.sh >/dev/null 2>&1
+if one_message; then echo "   one message, nothing started"; else bad="$bad recovery-not-sent"; fi
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
