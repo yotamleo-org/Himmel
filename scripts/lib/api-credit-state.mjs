@@ -756,7 +756,7 @@ function expiryRow(c, s, a, account, now) {
   try {
     grant = money(s.grant_usd); remaining = money(s.remaining_usd); watermark = money(s.reconciled_spent_usd ?? '0');
     identity(s, c);
-    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0) refuse('invalid-timestamp');
+    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
     if (remaining > grant || s.starts_at >= s.expires_at) refuse('unreconciled-amounts');
   } catch (e) { return { account, state: 'invalid-reading', reason: e.message }; }
   const reset = resetAt(c, account);
@@ -786,8 +786,8 @@ function readIfPresent(path, absent) {
 export function creditExpiry(env = process.env, now = Math.floor(Date.now() / 1000)) {
   try {
     const path = configPathFor(env);
-    const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, null);
-    if (config === null) return { verdict: 'PROCEED', accounts: [] };
+    const config = env.HIMMEL_API_CREDIT_CONFIG ? read(path) : readIfPresent(path, undefined);
+    if (config === undefined) return { verdict: 'PROCEED', accounts: [] };
     configs(config);
     const ledger = readIfPresent(config.ledger_path, { version: 1, accounts: {} });
     ledgerCheck(ledger);

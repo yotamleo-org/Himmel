@@ -1815,3 +1815,14 @@ test('expiry: a named credit config that is gone is unknown, not an empty setup'
   rmSync(f.paths.config);
   assert.deepEqual(f.text(), ['api-credit: unknown (unreadable-state)']);
 });
+
+test('expiry: a null config and an impossible date are named, and hide nothing else', () => {
+  const f = expiring();
+  f.snapshot.accounts.A.expires_at *= 1000000;
+  f.save();
+  const [a, b] = f.text();
+  assert.equal(a, 'api-credit A: unknown (unreadable grant reading: invalid-timestamp)');
+  assert.match(b, /^api-credit B: 0\.00 /);
+  writeFileSync(f.paths.config, 'null');
+  assert.deepEqual(f.text(), ['api-credit: unknown (invalid-config)']);
+});
