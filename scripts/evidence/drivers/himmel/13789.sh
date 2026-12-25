@@ -22,6 +22,8 @@ mkdir -p "$w/bin" || fail "no stand-ins"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1" in -un) echo zzrunner ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$w/bin/id"
 for c in hostname getent; do printf '#!/bin/sh\necho zzmachine\n' >"$w/bin/$c"; done
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in -n) echo zzmachine ;; *) exec /usr/bin/uname "$@" ;; esac\n' >"$w/bin/uname"
 chmod +x "$w"/bin/*
 export PATH="$w/bin:$PATH"
 
