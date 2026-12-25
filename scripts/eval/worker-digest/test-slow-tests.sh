@@ -99,7 +99,10 @@ case "$op" in
     all="$op $*"
     while [ $# -gt 0 ]; do case "$1" in --desc-file|--comment-file) cp "$2" "$S/body.$n"; shift 2 ;; *) shift ;; esac; done
     printf '%s\n' "$all" >>"$S/$op.log"
-    if [ "$op" = create ]; then echo "Created ACME-$((9000 + n))"; else echo "Comment added"; fi ;;
+    if [ "$op" = create ]; then
+      echo "Created ACME-$((9000 + n))"
+      [ ! -f "$S/move.fail" ] || { echo "jira: --new-reason: stand-in" >&2; echo "jira: PARTIAL: Created ACME-$((9000 + n)) but transition to Backlog failed: HTTP 503" >&2; exit 1; }
+    else echo "Comment added"; fi ;;
   *) exit 9 ;;
 esac
 EOF
@@ -285,6 +288,20 @@ check "the same day files no more" '[ "$(creates)" = 5 ]'
 rm -rf "$S/dl"
 collect 2026-10-08; rc=$?
 check "the next day files the sixth from the state" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ]'
+new_case b4move
+run 404 1 2026-10-06
+for n in one two three four five six; do
+    rec 404 1 1 "suite\\tscripts/a/test-$n.sh\\t700\\t600"; man 404 1 "ran 0 scripts/a/test-$n.sh"
+done
+: >"$S/move.fail"
+collect 2026-10-07; rc=$?
+check "a ticket whose move fails still counts: five, not six" '[ "$rc" = 0 ] && [ "$(creates)" = 5 ]'
+check "intake hears of each with the step that failed" '[ "$(grep -c "^intake ACME-.*transition to Backlog failed" "$S/notify.log")" = 5 ]'
+rm -f "$S/move.fail"
+run 405 1 2026-10-07
+rec 405 1 1 'suite\tscripts/a/test-one.sh\t800\t600'; man 405 1 'ran 0 scripts/a/test-one.sh'
+collect 2026-10-08; rc=$?
+check "a filed one is not filed again while the search finds nothing" '[ "$rc" = 0 ] && [ "$(creates)" = 6 ] && [ "$(lines "$S/comment.log")" = 1 ]'
 
 echo "the cadence runs the step before the usage check"
 new_case cad
