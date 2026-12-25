@@ -45,6 +45,18 @@ rc=0; claude_floor_check "$tmp/exact" || rc=$?; check "floor: exactly the floor 
 rc=0; claude_floor_check "$tmp/cur" || rc=$?; check "floor: 2.1.296 passes" "$rc" "0"
 rc=0; claude_floor_check "$tmp/junk" || rc=$?; check "floor: unreadable version is rc 2, not a refusal" "$rc" "2"
 rc=0; claude_floor_check "$tmp/absent" || rc=$?; check "floor: absent binary is rc 2" "$rc" "2"
+chain_at() { mkstub "$1" "$3"; rc=0; chain_floor_check "$2" "$tmp/$1" || rc=$?; check "chain floor: $3 for $2" "$rc" "$4"; }
+chain_at ca claude "2.1.294 (Claude Code)" 1
+chain_at cb claude "2.1.295 (Claude Code)" 0
+chain_at cc claude "no version" 2
+msg="$(chain_floor_message claude)"
+case "$msg" in *"cannot be read"*"claude --version"*) echo "ok - chain floor names the way out of an unreadable version" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
+chain_at cd codex "codex-cli 0.172.9" 1
+msg="$(chain_floor_message codex)"
+case "$msg" in *0.172.9*"$CHAIN_MIN_CODEX"*"--only clis"*) echo "ok - chain floor names both versions" ;; *) echo "FAIL - chain floor message: [$msg]"; fails=$((fails+1)) ;; esac
+chain_at ce codex "codex-cli 0.173.0" 0
+chain_at cf codex "" 2
+rc=0; chain_floor_check claude "$tmp/absent" || rc=$?; check "chain floor: not installed has a code of its own" "$rc" "3"
 msg="$(claude_floor_message 2.1.200)"
 case "$msg" in *2.1.200*"$CLAUDE_MIN_VERSION"*"claude update"*) echo "ok - message names versions and the remedy" ;; *) echo "FAIL - message: [$msg]"; fails=$((fails+1)) ;; esac
 

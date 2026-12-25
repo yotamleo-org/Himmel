@@ -119,9 +119,11 @@ export const pending = (r: RequestRow) => r.state === 'open' || r.state.startsWi
 const retirable = (r: RequestRow) => pending(r) || r.state === 'held';
 export const isRepair = (r: RequestRow | undefined): boolean => (r?.evidence as { rule?: unknown } | null)?.rule === 'version-repair';
 
-export function stranded(l: Loaded, r: RequestRow): boolean {
+export const lastPhases = (l: Loaded): Map<string, string> => new Map(l.rulings.verified.map((x) => [x.id, x.phase]));
+
+export function stranded(r: RequestRow, phases: Map<string, string>): boolean {
   const id = /^ruled:(.+)$/.exec(r.state)?.[1];
-  return id !== undefined && l.rulings.verified.filter((x) => x.id === id).at(-1)?.phase === 'void' && !isRepair(r);
+  return id !== undefined && phases.get(id) === 'void' && !isRepair(r);
 }
 
 export function appendWithdrawal(ctx: Ctx, k: Buffer, r: RequestRow, by: string, reason: string): RequestRow {
@@ -132,7 +134,7 @@ export function appendWithdrawal(ctx: Ctx, k: Buffer, r: RequestRow, by: string,
 export function withdrawLocked(ctx: Ctx, l: Loaded, o: { req: string; reason: string; by?: string }): RequestRow {
   const r = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).get(o.req);
   if (!r) throw new Error(`release withdraw: no request ${o.req}`);
-  if (!retirable(r) && !stranded(l, r)) throw new Error(`release withdraw: ${o.req} is ${r.state.startsWith('ruled:') ? 'ruled' : r.state}; only an open, claimed or held request is withdrawn`);
+  if (!retirable(r) && !stranded(r, lastPhases(l))) throw new Error(`release withdraw: ${o.req} is ${r.state.startsWith('ruled:') ? 'ruled' : r.state}; only an open, claimed or held request is withdrawn`);
   if (o.by !== undefined) {
     const d = l.operator.verified.find((x) => x.id === o.by && x.kind === 'decision');
     if (!d) throw new Error(`release withdraw: ${o.by} is no verified decision row of ${ctx.release}`);

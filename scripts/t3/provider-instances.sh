@@ -321,8 +321,46 @@ if [ -f "$FILE.tmproot" ] && [ ! -L "$FILE.tmproot" ]; then
     TMP_PAST="$(jq -R -s -c 'split("\n") | map(select(startswith("/")))' "$FILE.tmproot")" || die 2 "cannot read $FILE.tmproot"
 fi
 
+MARK_EXEMPT='["auditor","chief","chief-relay","console-judge","operator","readiness","release-manager","signer","t3-relay","telegram","user","maintainer-hooks","maintainer-billed"]'
 # shellcheck disable=SC2016
-BYPASS_JQ='def agy_env_bad($id):
+MARK_JQ='def arg_step($c):
+    if .quote != "" then (if $c == .quote then .quote = "" elif $c == "\\" and .quote == "\"" then .escape = true else .word += $c end)
+    elif $c == "\u0027" or $c == "\"" then .quote = $c | .open = true
+    elif ($c | test("[ \t\n\r\f\u000b]")) then (if .open then .words += [.word] | .word = "" | .open = false else . end)
+    elif $c == "\\" then .escape = true | .open = true
+    else .word += $c | .open = true end;
+  def arg_words: reduce split("")[] as $c ({words: [], word: "", quote: "", open: false, escape: false};
+      if .escape then .escape = false
+        | if (.quote as $q | $c | test(if $q == "" then "[\\s\u0027\"]" else "[\"\\\\$`]" end)) then .word += $c else .word += "\\" | arg_step($c) end
+      else arg_step($c) end)
+    | if .escape then .word += "\\" else . end
+    | if .open then .words + [.word] else .words end;
+  def settings_arg: reduce arg_words[] as $w ({};
+      if .done then .
+      elif .flag and (($w | startswith("--") | not) or .flag == "--append-system-prompt") then (if .flag == "--settings" then .value = $w else . end) | .flag = null
+      elif $w == "--" then .done = true
+      elif ($w | startswith("--settings=")) then .value = ($w | ltrimstr("--settings=")) | .flag = null
+      elif ($w | startswith("--")) and ($w | contains("=") | not) then .flag = $w | (if $w == "--settings" then .value = null else . end)
+      else .flag = null end)
+    | .value // empty;
+  def is_worker($id): ($id | ascii_downcase | rtrimstr("_relay")) as $b
+    | (.driver // ($id | capture("^(?<d>claudeAgent|codex|antigravity)(_|$)").d) // "") as $d
+    | if $d == "antigravity" then $b != "antigravity_chief"
+      elif $d == "claudeAgent" or $d == "codex" then
+        ([(.launchArgs, (.config | objects | .launchArgs)) | strings | settings_arg | split("/")[-1]]
+          + [.config | objects | .homePath | strings | scan("/codex-profiles/([^/]+)")[0]]
+          + ($d | ascii_downcase + "_" | . as $pre | if ($b | startswith($pre)) then [$b | ltrimstr($pre)] else [] end)
+        | map(ascii_downcase | rtrimstr(".json") | select(. != "" and . != "artifact-deny")))
+        | length > 0 and all(.[]; . as $p | ($exempt | index($p)) == null)
+      else false end;
+  def env_name: if type == "object" then (.name // .key // "") elif type == "string" then split("=")[0] else "" end;
+  def marked_ok($id): is_worker($id) and ([.env, (.config | objects | .env, .environment)] | map(select(. != null) | tostring | contains("HIMMEL_CONSOLE_LEG")) | any | not)
+    and (.environment | type == "array" and (map(select(env_name == "HIMMEL_CONSOLE_LEG")) | length == 1
+      and (.[0] | type == "object" and .name == "HIMMEL_CONSOLE_LEG" and .value == "t3" and (keys - ["name", "sensitive", "value"]) == []
+        and ((has("sensitive") | not) or (.sensitive | type == "boolean")))));
+  '
+# shellcheck disable=SC2016
+BYPASS_JQ="$MARK_JQ"'def agy_env_bad($id):
     if . == null then empty
     elif type != "array" then "environment"
     elif (all(.[]; type == "object" and ((keys - ["name", "sensitive", "value"]) | length == 0)
@@ -338,7 +376,7 @@ BYPASS_JQ='def agy_env_bad($id):
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
         | select(test("_OK$|BYPASS"; "i") or (. as $n | any($flags[0].flags[]; .name == $n))
             or (. == "ARMAUTOMERGE" and (($id != "claudeAgent_chief" or $v.driver != "claudeAgent") and ($id != "antigravity_chief" or $v.driver != "antigravity")))
-            or (. == "HIMMEL_CONSOLE_LEG" and $v.driver != "antigravity")) )
+            or (. == "HIMMEL_CONSOLE_LEG" and $v.driver != "antigravity" and ($v | marked_ok($id) | not))) )
       , ( ($v.launchArgs, $c.launchArgs) | select(. != null) | if type != "string" then "malformed launchArgs"
           else select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|--yolo|sandbox_mode[^a-z]*danger-full-access|approval_policy[^a-z]*never"; "i")) | "launchArgs" end )
       , ( select($v.driver == "antigravity" or ($id | test("^(antigravity|agy)_"; "i")))
@@ -346,7 +384,7 @@ BYPASS_JQ='def agy_env_bad($id):
             , ($v | keys[] | select(. == "launchArgs" or . == "env"))
             , ($v | select(has("environment")) | if $v.driver == "antigravity" then ($v.environment | agy_env_bad($id)) else "environment" end) ) ) )
   | "\($id): \(.)" ] | .[]'
-BAD_INPUT="$(jq -r --arg root "" --argjson past '[]' --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
+BAD_INPUT="$(jq -r --arg root "" --argjson past '[]' --argjson exempt "$MARK_EXEMPT" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE")" || die 2 "bypass-flag check could not run (left untouched)"
 case "$BAD_INPUT" in *": malformed launchArgs"*) die 3 "malformed launchArgs (left untouched)" ;; esac
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
@@ -445,12 +483,6 @@ NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" --argjson cl_purp "$CLAUDE_P
   | reduce ($agy | keys_unsorted[] | select("antigravity_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Antigravity"; $p; "antigravity_"; $agy[$p]; false))
   | reduce ($codex | keys_unsorted[] | select("codex_\(.)" | test($denied; "i") | not)) as $p (.; relabel("Codex"; $p; "codex_"; $codex[$p]; false))')" \
     || die 2 "display name merge failed"
-NEW="$(printf '%s' "$NEW" | jq '
-  reduce ((.providerInstances // {}) | to_entries[]
-      | select((.value | type) == "object" and .value.driver == "antigravity" and .key != "antigravity_chief" and ((.value.environment // []) | length == 0)) | .key) as $id (.;
-    .providerInstances[$id].environment = [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}])')" \
-    || die 2 "antigravity environment merge failed"
-
 RELAY='[]'
 CFG="$HOME/.himmel/config.json"
 if [ -f "$CFG" ]; then
@@ -485,6 +517,17 @@ NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
     .providerInstances[$id + "_relay"] =
       ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
     || die 2 "relay merge failed"
+
+NEW="$(printf '%s' "$NEW" | jq --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
+  reduce ((.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and (.key as $id | .value | is_worker($id)))) as $e (.;
+    .providerInstances[$e.key].environment |= ((if . == null then [] else . end)
+      | if type != "array" then . else .
+          | if any(.[]; type == "object" and .name == "HIMMEL_CONSOLE_LEG") then . else . + [{name: "HIMMEL_CONSOLE_LEG", value: (if $e.value.driver == "antigravity" then "1" else "t3" end)}] end
+        end))')" \
+    || die 2 "worker mark merge failed"
+printf '%s' "$NEW" | jq -r --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
+  (.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and (.value.environment | type) != "array" and (.key as $id | .value | is_worker($id))) | .key' \
+    | while IFS= read -r id; do echo "provider-instances: warning: $id carries no worker mark: its environment is not a list" >&2; done
 
 CAPS="$HERE/../lib/subagent-caps.sh"
 BACKSTOPS="$(sed -En 's/^ *"(CLAUDE_CODE_SUBAGENT_(MODEL|EFFORT)=[^"]*)"$/\1/p' "$CAPS" 2>/dev/null \
@@ -621,7 +664,7 @@ if [ -n "$ONLY" ]; then
     esac
 fi
 
-BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
+BAD="$(printf '%s' "$NEW" | jq -r --arg root "$TMP_BASE" --argjson past "$TMP_PAST" --argjson exempt "$MARK_EXEMPT" --slurpfile flags "$HERE/../himmelctl/lib/bypass-flags.json" "$BYPASS_JQ" "$FILE" -)" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then
     echo "provider-instances: REFUSED - an instance environment names a himmel guard bypass flag:" >&2
     printf '%s\n' "$BAD" >&2

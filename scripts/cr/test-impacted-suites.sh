@@ -1764,6 +1764,11 @@ TI_AS=scripts/ci/test-check-no-absent-search-tools.sh
 tv_mk "$TI_AS" '# fixture: names no scanned file'
 tv_mk .claude/agents/judge.md
 tv_mk scripts/hooks/fixture-hook.sh
+TI_LP=scripts/lanes/test-lane-parity-check.sh
+TI_LP_IN=".claude/settings.json marketplace/plugins/himmel-ops/hooks/hooks.json .codex/hooks.json .agents/hooks.json scripts/hooks/antigravity-hook-adapter.sh docs/internals/lane-parity.md"
+mkdir -p "$TV/scripts/lanes"
+cp "$REPO_ROOT/$TI_LP" "$TV/$TI_LP"
+for f in $TI_LP_IN; do tv_mk "$f"; done
 mkdir -p "$TV/scripts/ci"
 [ ! -f "$TI_MANIFEST" ] || cp "$TI_MANIFEST" "$TV/scripts/ci/tree-invariant-suites.txt"
 git -C "$TV" add -A
@@ -1806,6 +1811,14 @@ if grepq "$out" -Fx "$TI_AS"; then pass "TI6b a hook script changed selects test
 tv_change scripts/unrelated/foo.sh
 out="$(tv_is "$tv_range")"
 if ! grepq "$out" -Fx "$TI_AS"; then pass "TI6c negative control: an unrelated file does not select test-check-no-absent-search-tools.sh"; else fail "TI6c unrelated path: $out"; fi
+for f in $TI_LP_IN; do
+    tv_change "$f"
+    out="$(tv_is "$tv_range")"
+    if grepq "$out" -Fx "$TI_LP"; then pass "TI6d $f changed selects the shipped test-lane-parity-check.sh, which checks the real tree"; else fail "TI6d $f: $out"; fi
+done
+tv_change scripts/unrelated/foo.sh
+out="$(tv_is "$tv_range")"
+if ! grepq "$out" -Fx "$TI_LP"; then pass "TI6e negative control: an unrelated file does not select test-lane-parity-check.sh"; else fail "TI6e unrelated path: $out"; fi
 ti_re() { awk -F '\t' -v s="$1" '$1 == s { print $2 }' "$TI_MANIFEST" 2>/dev/null; }
 ti_ec_re="$(ti_re "$TI_EC")"
 ti_miss=""
@@ -2483,6 +2496,8 @@ printf 'fast_local_prepush_gate "$@"\n' > "$FLR/scripts/hooks/check-cr-before-pu
 printf '  - id: code-review-before-push\n' > "$FLR/.pre-commit-config.yaml"
 cat > "$FLR/scripts/ci/impacted-selection.sh" <<'EOS'
 #!/usr/bin/env bash
+# 124 is what `timeout` reports for a selector that ran over the limit.
+case "${FL_FIXTURE_SCENARIO:-}" in selector-slow) exit 124 ;; selector-fail) exit 1 ;; esac
 if [ "${FL_FIXTURE_SCENARIO:-}" = full ]; then
     printf 'mode full\nreason selector-error\n'
 else
@@ -2715,6 +2730,7 @@ flr_header() {
 flr_case reds
 flr_run
 if [ "$rc" -eq 1 ]; then pass 'FL3a red run rc 1'; else fail "FL3a red run rc=$rc out=$out"; fi
+if grepq "$out" -F 'at step: reading the results'; then pass 'FLW3 a red suite is named as a result, not as a failed step'; else fail "FLW3 out=$out"; fi
 flr_row a 'fail[[:space:]]+base-pass' 'FL3a first confirmed red'
 flr_row b 'fail[[:space:]]+base-pass' 'FL3a second confirmed red'
 flr_row c pass 'FL3a later suite still ran'
@@ -2722,6 +2738,10 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_case selector-slow; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
+flr_case selector-fail; flr_run
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'classifier: suite selection, impacted-selection.sh)' && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW2 a failing selector names the step'; else fail "FLW2 rc=$rc out=$out"; fi
 flr_case flake; flr_run; flr_row a 'flaky[[:space:]]+in-pool-retry' 'FL3b in-pool flake'
 flr_case parallel; flr_run; flr_row a 'flaky[[:space:]]+parallel-only' 'FL3c isolated pass'
 flr_case cap; flr_run; flr_row a 'timeout[[:space:]]+cap-alert' 'FL3d double cap'
@@ -4267,6 +4287,79 @@ mt_change scripts/tools/other.sh
 out="$(mt_is "$mt_range")"
 if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
 rm -rf "$MT"
+fi
+
+if _part a; then
+BT="$(fixture_mktemp_dir)" || exit 1
+bt_git() { git -C "$BT" -c user.email=t@e -c user.name=t "$@"; }
+bt_mk() { mkdir -p "$BT/$(dirname "$1")"; printf '%s' "$2" > "$BT/$1"; }
+( fixture_enter_git_init_dir "$BT" && git init -q ) || exit 1
+bt_mk scripts/lib/target-lib.sh $'# t\n'
+bt_mk scripts/tools/bus $'# b\n'
+bt_users() {
+    local i
+    for ((i = $1; i <= $2; i++)); do
+        bt_mk "scripts/var/u $i.sh" $'T="$d/lib/target-lib.sh"\nsource "$T"\n'
+        bt_mk "scripts/var/test-u$i.sh" "bash \"\$d/u $i.sh\""$'\n'
+        bt_mk "scripts/var/s$i.sh" $'B="$d/tools/bus"\n. "$B"'
+        bt_mk "scripts/var/test-s$i.sh" "bash \"\$d/s$i.sh\""$'\n'
+    done
+}
+bt_users 1 3
+bt_mk scripts/var/prose.sh $'MSG="please run target-lib.sh before anything else"\necho "$MSG"\nsource "$other"\n'
+bt_mk scripts/var/test-prose.sh $'bash "$d/prose.sh"\n'
+bt_change() {
+    printf '# x\n' >> "$BT/scripts/lib/target-lib.sh"
+    printf '# x\n' >> "$BT/scripts/tools/bus"
+    bt_git add -A && bt_git commit -q -m c && bt_range="$(git -C "$BT" rev-parse HEAD~1)..$(git -C "$BT" rev-parse HEAD)"
+}
+bt_git add -A
+bt_git commit -q -m base
+bt_change
+BT_REAL_GIT="$(command -v git)"
+mkdir -p "$BT/.git/shim"
+cat > "$BT/.git/shim/git" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BT_LOG"
+if [ "$1 $2" = "cat-file --batch" ]; then
+    case "${BT_BREAK:-}" in
+        lacks) sed '$d' | "$BT_REAL_GIT" "$@"; exit ;;
+        missing) sed '$s/$/.gone/' | "$BT_REAL_GIT" "$@"; exit ;;
+        cut) "$BT_REAL_GIT" "$@" | head -c 70; exit 0 ;;
+        fails) "$BT_REAL_GIT" "$@"; exit 1 ;;
+    esac
+fi
+exec "$BT_REAL_GIT" "$@"
+SHIM
+chmod +x "$BT/.git/shim/git"
+bt_is() { ( cd "$BT" && BT_LOG="$BT/.git/shim/log" BT_REAL_GIT="$BT_REAL_GIT" BT_BREAK="${1:-}" PATH="$BT/.git/shim:$PATH" bash "$IS" "$bt_range" 2>"$BT/.git/shim/err" ); }
+bt_shows() { : > "$BT/.git/shim/log"; bt_is >/dev/null; grep -c '^show ' "$BT/.git/shim/log"; }
+bt_want() { local i; for ((i = 1; i <= $1; i++)); do printf 'scripts/var/test-s%s.sh\nscripts/var/test-u%s.sh\n' "$i" "$i"; done | LC_ALL=C sort; }
+bt_few="$(bt_shows)"
+if [ "$(bt_is | LC_ALL=C sort)" = "$(bt_want 3)" ]; then pass "batch: assigned and sourced scripts keep their suites, a prose assignment does not"; else fail "batch: 3 users: $(bt_is)"; fi
+bt_users 4 12
+bt_git add -A
+bt_git commit -q -m more
+bt_change
+bt_many="$(bt_shows)"
+if [ "$(bt_is | LC_ALL=C sort)" = "$(bt_want 12)" ]; then pass "batch: the same with 12 users of each kind"; else fail "batch: 12 users: $(bt_is)"; fi
+if [ "$bt_many" -eq "$bt_few" ]; then pass "batch: git show calls do not grow with the number of assignment files ($bt_few)"; else fail "batch: git show calls grew from $bt_few to $bt_many"; fi
+printf 'T="$d/lib/target-lib.sh" # caf\351\nsource "$T"\n' > "$BT/scripts/var/latin.sh"
+printf '# \0\nT="$d/lib/target-lib.sh"\nsource "$T"\n' > "$BT/scripts/var/nul.sh"
+for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_odd.sh\""$'\n'; done
+bt_git add -A
+bt_git commit -q -m odd
+bt_change
+bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
+for bt_odd in latin nul; do
+    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+done
+for bt_break in lacks missing cut fails; do
+    bt_rc=0
+    bt_is "$bt_break" >/dev/null || bt_rc=$?
+    if [ "$bt_rc" -eq 2 ] && grep -q 'failed — cannot trust' "$BT/.git/shim/err"; then pass "batch: a batch that $bt_break ends with an error"; else fail "batch: $bt_break: rc=$bt_rc $(cat "$BT/.git/shim/err")"; fi
+done
+rm -rf "$BT"
 fi
 
 echo
