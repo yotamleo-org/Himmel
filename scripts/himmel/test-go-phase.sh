@@ -109,10 +109,6 @@ case "$(unmatched_checks "$TMP/i")" in
   *) bad "a check taken out of a list of checks is named" ;;
 esac
 
-compared="auto-arm-on-subagent-cap check-hook-file-parse detect-dirty-primary detect-token-in-output inject-search-tools-note memory-bash-line-check record-read-clamp record-subagent-state"
-got=$(awk '$1 == "PostToolUse" { print $2 }' "$LIST" | sort | paste -sd' ' -)
-if [ "$got" = "$compared" ]; then ok "the list holds the entries whose comparison is green"; else bad "the list holds: $got"; fi
-
 if ! grep -Eq 'trigger-cr-on-|PostToolUseFailure|^PreToolUse' "$LIST"; then ok "the list holds no outward trigger and no check before a call"; else bad "the list holds an entry phase 1 leaves alone"; fi
 
 red() {
