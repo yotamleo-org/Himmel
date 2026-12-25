@@ -461,21 +461,28 @@ contains "14 a label that is only a prefix of the closed one still escalates" "$
 
 cat > "$W/station-delay" <<'EOF'
 #!/usr/bin/env bash
+: > "$LE_DELAY_STARTED"
 i=0
-while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_GO" ]; do sleep 0.05; i=$((i + 1)); done
+while [ "$i" -lt 100 ] && [ ! -f "$LE_DELAY_GO" ]; do sleep 0.05; i=$((i + 1)); done
 echo "station $*" >> "$LE_CALLS"
 : > "$LE_DELAY_DONE"
 EOF
 chmod +x "$W/station-delay"
-export LE_DELAY_GO="$W/delay.go" LE_DELAY_DONE="$W/delay.done"
-rm -f "$LE_DELAY_GO" "$LE_DELAY_DONE"
+export LE_DELAY_STARTED="$W/delay.started" LE_DELAY_GO="$W/delay.go" LE_DELAY_DONE="$W/delay.done"
+rm -f "$LE_DELAY_STARTED" "$LE_DELAY_GO" "$LE_DELAY_DONE"
 LE_STATION="$W/station-delay" LE_LIST="$W/list13" run "MERGED #2566 N3001"
+prior_calls="$LE_CALLS"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_STARTED" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub started" "$([ -f "$LE_DELAY_STARTED" ] && echo yes || echo no)" "yes"
 printf '%s\n' '- 10:00 MERGED #2566 → abcdef01 (N9999, '"$KP"'-9 Done). N9999 WRAPPED, window closed.' > "$W/doc"
 run "WRAPPED N9999"
+check "14b delayed station stub still pending when next case finishes" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "no"
 : > "$LE_DELAY_GO"
 i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_DONE" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub finished after release" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "yes"
+contains "14b delayed station write landed in prior case log" "$(cat "$prior_calls")" "station "
 check "14b delayed station write from prior case does not leak into next call log" "$(cat "$LE_CALLS")" ""
-unset LE_DELAY_GO LE_DELAY_DONE
+unset LE_DELAY_STARTED LE_DELAY_GO LE_DELAY_DONE
 : > "$W/doc"
 
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0

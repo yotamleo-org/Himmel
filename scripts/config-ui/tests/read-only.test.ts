@@ -41,7 +41,7 @@ function boot(readOnly: boolean, extraEnv: Record<string, string> = {}) {
   mkdirSync(join(dir, "handover"));
   writeFileSync(join(dir, "critics.json"), JSON.stringify(BASE, null, 2) + "\n");
   const s = startServer({ onIdle: () => {},
-    port: 0, token: TOKEN, feedWaitMs: 200, ...(readOnly ? { readOnly: true } : {}),
+    port: 0, token: TOKEN, feedWaitMs: 500, ...(readOnly ? { readOnly: true } : {}),
     env: { PATH: pathWithoutProbedClis(process.env.PATH), HOME: join(dir, "home"), HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: join(dir, "handover"),
       HIMMELCTL_REPO_ROOT: join(dir, "station"), HIMMEL_REPORT_CADENCE_ROOT: join(dir, "cad"), CRITICS_BASE_JSON: join(dir, "critics.json"), CRITICS_LOCAL_JSON: join(dir, "critics.local.json"),
       RUN_HOOK_CHAIN_RUN_LOG: join(dir, "hook-runs.jsonl"), RUN_HOOK_CHAIN_SKIP_LOG: join(dir, "hook-chain-skips.jsonl"), ...extraEnv },
@@ -120,10 +120,21 @@ test("--read-only: a GET on every route writes nothing, file bytes and mtimes in
 });
 
 test("--read-only: a GET on every route completes when /api/feed takes longer than the 5 s default timeout", async () => {
-  const port = boot(true, { STUB_FEED_SLEEP: "5200" });
-  const before = tree(dir);
-  await Promise.all(GET_ROUTES.map((r) => get(port, r)));
-  expect(tree(dir)).toEqual(before);
+  const markDir = mkdtempSync(join(tmpdir(), "read-only-feed-"));
+  const countFile = join(markDir, "feed-count");
+  try {
+    const port = boot(true, { STUB_FEED_SLEEP: "5200", STUB_FEED_COUNT: countFile });
+    const before = tree(dir);
+    const res = await Promise.all(GET_ROUTES.map((r) => get(port, r)));
+    const feedRes = res[GET_ROUTES.indexOf("/api/feed")]!;
+    expect(feedRes.status).toBe(202);
+    expect((await feedRes.json()).state).toBe("running");
+    expect(existsSync(countFile)).toBe(true);
+    expect(readFileSync(countFile, "utf8").trim()).toBe("run");
+    expect(tree(dir)).toEqual(before);
+  } finally {
+    rmSync(markDir, { recursive: true, force: true });
+  }
 });
 
 function fakeCodexBin() {
