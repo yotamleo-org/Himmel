@@ -9,7 +9,6 @@ mkdir -p "$ROOT" || exit 1
 WORK="$(mktemp -d "$ROOT/try-install-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home" TMPDIR="$WORK" GIT_CONFIG_NOSYSTEM=1
-export HIMMEL_TMP_ROOT="$WORK"
 unset GIT_CONFIG_GLOBAL
 mkdir -p "$HOME" "$WORK/bin"
 printf '[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$HOME/.gitconfig"
@@ -124,7 +123,7 @@ row "host: the sandbox output is shown as plain text" grep -qxF "case output" <<
 row "host: the worktree's own index is left alone" test -z "$(git diff --cached --name-only)"
 blob="$(git hash-object private.txt)"
 row "host: an untracked file does not get into the git store" test "$(git cat-file -t "$blob" 2>&1)" != blob
-row "host: no scratch folder is left" test -z "$(find "$WORK" -maxdepth 1 -name 'try-install.*')"
+row "host: no scratch folder is left" test -z "$(ls -d "$WORK"/prim.* 2>/dev/null)"
 rm private.txt
 commit install
 check_head

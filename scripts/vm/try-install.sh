@@ -6,8 +6,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 POOL="${TRY_INSTALL_POOL:-$HERE/boat/boat-pool.sh}"
-# shellcheck source=scripts/lib/himmel-tmp.sh
-. "$HERE/../lib/himmel-tmp.sh" || exit 3
+# shellcheck source=scripts/lib/prim.sh
+. "$HERE/../lib/prim.sh" || exit 3
 INSTALL_FILES='^(scripts/adopt\.sh|scripts/machine-setup/(install-plugins|reconcile-enabled-plugins)\.sh|scripts/himmelctl/lib/(state|repo-facts|standalone-bundle|helpers)\.js|scripts/lib/(claude-version|preflight-adopter|station-env|provenance[^/]*|(un)?wire-[^/]*)\.(sh|mjs|js)|docs/setup/settings-template\.json|marketplace/\.claude-plugin/.*|marketplace/plugins/[^/]+/(\.claude-plugin|hooks)/.*)$'
 NOT_INSTALLED='(^|/)(test-[^/]*|tests?/.*|fixtures/.*|[^/]*\.test\.[a-z]+|[^/]*\.md)$'
 
@@ -37,7 +37,7 @@ fingerprint() {
 
 worktree_print() {
     local scratch rc
-    scratch="$(himmel_tmp_mkdir try-install)" || return 1
+    scratch="$(tmpdir)" || return 1
     (
         objects="$(git -C "$1" rev-parse --path-format=absolute --git-path objects)" && mkdir "$scratch/objects" \
             && cp "$(git -C "$1" rev-parse --path-format=absolute --git-path index)" "$scratch/index" || exit 1
