@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py
+# Promise: clip body GitHub repo extraction ranks missing repos, resolves redirects without false stem matches, defers truncated or unresolved stamps, and updates frontmatter cleanly.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOL="$HERE/../tools/harvest-clip-body-batch.py"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/clip-body-repos-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+TMP="$(mktemp -d "${TMPDIR:?}/clip-body-repos-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
 PASS=0
