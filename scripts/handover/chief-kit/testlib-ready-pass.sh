@@ -53,6 +53,7 @@ case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*)
         [ "${READY_STUB_PRED_KEYLESS:-}" != 1 ] || { printf '{"headRefOid":"%s","state":"OPEN","title":"chore: keyless"}\n' "${READY_STUB_HEAD:-}"; exit 0; } ;;
+    "pr view "*"--json headRefName,isCrossRepository") printf '{"headRefName":"%s","isCrossRepository":false}\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     # cr-disposition.sh check (go.sh): the PR's head branch.
     "pr view "*"--json headRefName"*) printf '%s\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     # trust_path_check (ready-check check 12): the default branch's list, then the
