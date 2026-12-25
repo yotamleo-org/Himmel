@@ -115,6 +115,17 @@ printf 'junk' > "$r/.git/index"
 run "$r"
 if [ "$RC" -eq 2 ]; then pass "failed listing -> exit 2"; else fail "failed listing -> rc=$RC: $OUT"; fi
 
+echo "== 8d. git's colour and full-name settings change nothing =="
+r="$(mkrepo colour)"
+put "$r" docs/a.md "pip install skillspector"
+git -C "$r" config color.ui always
+git -C "$r" config color.grep always
+git -C "$r" config grep.fullName true
+run "$r"
+if [ "$RC" -eq 1 ]; then pass "colour settings -> exit 1"; else fail "colour settings -> rc=$RC: $OUT"; fi
+run "$r/docs"
+if [ "$RC" -eq 1 ]; then pass "subfolder with full names -> exit 1"; else fail "subfolder with full names -> rc=$RC: $OUT"; fi
+
 echo "== 9. the real tree passes =="
 run "$REPO_ROOT"
 if [ "$RC" -eq 0 ]; then pass "real tree -> exit 0"; else fail "real tree -> rc=$RC: $OUT"; fi

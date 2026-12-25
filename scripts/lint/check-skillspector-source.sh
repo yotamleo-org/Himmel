@@ -30,7 +30,7 @@ rc=0
 files=()
 while IFS= read -r -d '' f; do
     files+=("$f")
-done < <(git -C "$ROOT" grep -lzIiF skillspector -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh'; printf '%s\0' "$?")
+done < <(git -C "$ROOT" grep --no-color --no-full-name -lzIiF skillspector -- . ':!scripts/lint/check-skillspector-source.sh' ':!scripts/lint/test-check-skillspector-source.sh'; printf '%s\0' "$?")
 last=$((${#files[@]} - 1))
 rc="${files[$last]}"
 unset "files[$last]"
