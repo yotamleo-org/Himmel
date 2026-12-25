@@ -317,7 +317,7 @@ out_rc=0
 ( cd "$SALUS" && jq -cn --arg t "$TOOL" '{tool_name:$t,tool_input:{prompt:"x"}}' | bash "$SCRIPT" >/dev/null 2>&1 ) || out_rc=$?
 if [ "$out_rc" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: no-cwd payload from a salus pwd (want rc=2, got rc=$out_rc)"; fi
 
-matcher=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("block-agent-native-egress.sh"))) | .matcher' "$HOOKS_JSON" 2>/dev/null)
+matcher=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("block-agent-native-egress.sh"))) | .matcher] | join("|")' "$HOOKS_JSON" 2>/dev/null)
 if [ -n "$matcher" ] && printf '%s\n' "$TOOL" | grep -Eq "^(${matcher})$" \
     && ! printf '%s\n' 'mcp__plugin_context7_context7__query-docs' | grep -Eq "^(${matcher})$"; then
     pass=$((pass + 1))

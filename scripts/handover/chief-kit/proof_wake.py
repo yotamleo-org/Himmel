@@ -571,7 +571,7 @@ def escaped(adds, now):
 def dated(adds, closes, now):
     sourced = {r['id']: r for r in adds if is_proof_row(r) and r.get('source_pr') is not None}
     woken = [r for r in sourced.values() if r.get('rewake_of') and valid_wake(r) and now - int(r.get('epoch', 0)) <= 86400]
-    ran = [ref for ref in settled_closes(closes, now) if ref in sourced]
+    ran = [ref for ref in settled_closes(closes, now) if ref in sourced and closes[ref].get('proof_result') != 'OVERTAKEN']
     return '%d/%d' % (sum(1 for r in woken if valid_wake(r)['kind'] == 'date'), len(woken) + len(ran))
 
 
