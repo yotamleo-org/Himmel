@@ -117,6 +117,7 @@ muh_repo() {
     mkdir "$MUH_REPO" || return 1
     muh_run git -C "$MUH_SRC" -c safe.directory="$MUH_SRC" archive -o "$MUH_ROOT/seed.tar" HEAD -- "$@" || return 1
     tar -xf "$MUH_ROOT/seed.tar" -C "$MUH_REPO" || return 1
+    rm -f "$MUH_ROOT/seed.tar"
     muh_run git init -q "$MUH_REPO" &&
         muh_run git init -q --bare "$MUH_ORIGIN" &&
         muh_run git -C "$MUH_REPO" add -A -f &&

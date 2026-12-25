@@ -42,6 +42,7 @@ done
 
 new_row() {
     local tool
+    [ -z "${MUH_ROOT:-}" ] || rm -rf "$MUH_ROOT"
     muh_new "$1"
     for tool in "${STAND_INS[@]}"; do muh_stub "$tool" 1 || die "stand-in $tool"; done
     muh_repo scripts/hooks scripts/lib scripts/guardrails || die "the fixture repository"
