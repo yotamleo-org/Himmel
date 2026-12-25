@@ -65,3 +65,21 @@ func TestLaterCheckKeepsMinimumWindow(t *testing.T) {
 		t.Errorf("the entry deadline still wins: %s", got)
 	}
 }
+
+func TestLoneCheckHasTheEntryTime(t *testing.T) {
+	f := newFixture(t)
+	f.write("scripts/hooks/trig.sh", "sleep 1\necho 'trigger fired' >&2; exit 2\n")
+	f.write("registry/guards.index.json", `{"format":1,"groups":[
+ {"id":"lone","event":"PreToolUse","matcher":"Bash","members":[{"guard":"trig","script":"scripts/hooks/trig.sh"}]},
+ {"id":"pair","event":"PreToolUse","matcher":"Write","members":[{"guard":"allow","script":"scripts/hooks/allow.sh"},{"guard":"trig","script":"scripts/hooks/trig.sh"}]}]}`)
+	o := f.opts("claude", "PreToolUse")
+	o.Env = append(o.Env, "RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=600", "RUN_HOOK_CHAIN_BUDGET_MS=700")
+	d := f.dispatch(o, bashCall("ls"))
+	if !d.Deny || !strings.Contains(d.Stderr, "trigger fired") || d.Event.Members[0].Budget <= 700 || d.Event.Members[0].Budget > 55_000 {
+		t.Errorf("a lone check has the time of its entry: %+v", d)
+	}
+	d = f.dispatch(o, []byte(`{"tool_name":"Write","tool_input":{"file_path":"x"}}`))
+	if !d.Deny || strings.Contains(d.Stderr, "trigger fired") || !strings.Contains(d.Stderr, "did not evaluate this call within its") {
+		t.Errorf("a chain member keeps its own window: %+v", d)
+	}
+}

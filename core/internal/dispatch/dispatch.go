@@ -97,6 +97,7 @@ type member struct {
 	mustRun   bool
 	mode      string
 	window    time.Duration
+	lone      bool
 	index     IndexMember
 }
 
@@ -615,6 +616,7 @@ func (r *run) preflight(groups []Group) ([][]member, error) {
 			if im.TimeoutS == 0 && (!indexed || len(g.Members) > 1) {
 				m.window = 0
 			}
+			m.lone = indexed && len(g.Members) == 1 && m.base != chain.ReadinessGuard
 			if indexed {
 				row, _ := r.resolver.GuardByID(im.Guard)
 				if !row.Wired(g.ID) {
@@ -682,6 +684,9 @@ func (r *run) runGroup(g Group, members []member) (res groupResult) {
 		budget = time.Duration(g.BudgetMS) * time.Millisecond
 	}
 	groupDeadline := time.Now().Add(budget)
+	if len(members) == 1 && members[0].lone && g.BudgetMS == 0 {
+		groupDeadline = r.entryDeadline()
+	}
 	for i := range members {
 		m := members[i]
 		res.logs = append(res.logs, telemetry.Member{Name: m.base, Outcome: "s", Reason: "trigger"})
@@ -768,10 +773,13 @@ func (r *run) hostSlow(res *groupResult) bool {
 
 func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Duration {
 	window := m.window
-	if window == 0 {
+	now := time.Now()
+	switch {
+	case window == 0 && m.lone:
+		window = r.entryDeadline().Sub(now)
+	case window == 0:
 		window = memberWindow(r.opts.Env, len(r.call.Member))
 	}
-	now := time.Now()
 	if m.mustRun && r.declared && r.hostSlow(res) {
 		r.deadlineMu.Lock()
 		r.deadline = r.declaredDeadline

@@ -165,7 +165,7 @@ func TestBinaryAudit(t *testing.T) {
 	next()
 	clean := group("Bash", "slow", "scripts/hooks/slow.sh")
 	save(clean)
-	check("hard timeout", "claude", pre, payload("Bash", "sleep"), 42, "ETIMEDOUT", "RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS=510")
+	check("hard timeout", "claude", pre, payload("Bash", "sleep"), 42, "ETIMEDOUT", "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS=4500", "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS=1000")
 	check("hard overflow", "claude", pre, payload("Bash", "flood"), 42, "ENOBUFS")
 	check("expired", "claude", pre, payload("Bash", "marker"), 42, "", "RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS=1")
 	if _, err := os.Stat(filepath.Join(home, "started")); !os.IsNotExist(err) {
