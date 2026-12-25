@@ -13,6 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13903.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" HANDOVER_DIR="$w/handover" USER_SLUG=made-up HIMMEL_CRONTAB_LOCK="$w/crontab.lock" SCORECARD_RUNNER_DIR="$w/runner"
 mkdir -p "$HOME" "$HANDOVER_DIR" || { echo "setup: fixture folders"; exit 2; }
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 git init -q "$w/primary" || { echo "setup: no repository for arm to find"; exit 2; }
 export GIT_DIR="$w/primary/.git"
 # shellcheck disable=SC2016  # the stand-ins expand their own arguments
