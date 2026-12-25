@@ -20,7 +20,7 @@ export HOME="$w/h"
 cp -R "$tree/scripts" "$own/" || fail "fixture copy"
 cp "$tree/.pre-commit-config.yaml" "$own/" || fail "fixture copy of the hook list"
 g() { git -C "$own" -c user.name=t -c user.email=t -c core.hooksPath=/dev/null "$@"; }
-commit_own() { g add .pre-commit-config.yaml scripts/testing scripts/lib scripts/hooks scripts/guardrails && g commit -qm "$1"; }
+commit_own() { g add .pre-commit-config.yaml scripts/testing scripts/lib scripts/hooks scripts/guardrails ':(exclude)scripts/hooks/test-*' ':(exclude)scripts/lib/test-*' ':(exclude)scripts/guardrails/test-*' &&g commit -qm "$1"; }
 { git init -q -b main "$own" && commit_own base; } || fail "fixture repo"
 
 run() { bash "$own/$1" >"$w/out" 2>&1; }
