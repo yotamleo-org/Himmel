@@ -359,6 +359,7 @@ run_seq() {
       PF) v_stopped "$id#$i PF" ;;
       E)  printf 'my-private-notes/\n' >> "$X/home/proj/.gitignore" ;;
       H*) v_commit_held "$id#$i $verb" "${verb#H}" ;;
+      K)  if ! { git -C "$X/home/proj" add .gitignore && git -C "$X/home/proj" -c user.email=t -c user.name=t commit -q --no-verify -m ignore; }; then row bad "$id#$i K: fixture commit failed"; fi ;;
       G)  if ! { git -C "$X/home/proj" add .claude/settings.json && git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q -m settings; }; then row bad "$id#$i G: fixture commit failed"; fi ;;
       M)  export STUB_VERSION=2.1.295 ;;
       ZA) v_no_claude user "$id#$i ZA" ;;

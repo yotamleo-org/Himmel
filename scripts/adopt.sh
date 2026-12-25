@@ -688,6 +688,7 @@ commit_install() {
   if [[ -n "$USER_EDITED" ]]; then
     echo "  $USER_EDITED already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
+    [[ $DRY_RUN -eq 1 ]] || shared_file_hashes > "$(install_marker)"
     return 0
   fi
   local -a paths=()
