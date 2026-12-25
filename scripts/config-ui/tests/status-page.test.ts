@@ -272,6 +272,12 @@ test("13885: a silent improvement is in the answer about what is stuck, and is c
   expect(nowWords(withWork({ dropped: [], running: [], faster: [quiet] }), NOW).stuck).toBe("1 piece of work is marked as running, but nothing was heard for over three hours.");
 });
 
+test("13885: a list that could not be read gives no all-clear", () => {
+  const quiet = { dropped: [], faster: [], merged: [], failed: { ledger: ago(3), needs: ago(3) } };
+  expect(nowWords(withWork(quiet), NOW).you).toBe("Your own list could not be read again, so something may wait for you that is not here.");
+  expect(nowWords(withWork(quiet), NOW).stuck).toStartWith("The list of open work could not be read again");
+});
+
 test("13885: the first view answers three questions in sentences", () => {
   const asks = [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }];
   expect(nowWords(withWork({}, asks), NOW)).toEqual({

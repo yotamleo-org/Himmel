@@ -668,6 +668,24 @@ test('a list that cannot be read keeps its rows and fails the run', () => {
   }
 });
 
+test('a list that could not be read says since when, until it is read again', () => {
+  const s = sandbox({ 'work-import.json': CONF, 'needs.md': NEEDS, 'ledger.jsonl': [piece('L1')] });
+  s.cli('enable');
+  s.run();
+  const ledger = () => s.rows('list').find((r) => r.body.text === 'ledger').body;
+  const written = ledger().written;
+  s.put('ledger.jsonl', '{"id":');
+  s.run();
+  const since = ledger().failed, events = s.events();
+  assert.ok(Date.parse(since) > 0);
+  assert.equal(ledger().written, written);
+  s.run();
+  assert.equal(s.events(), events);
+  s.put('ledger.jsonl', [piece('L1')]);
+  s.run();
+  assert.equal(ledger().failed, '');
+});
+
 test('a list of needs with everything done closes its rows, one that lost its shape keeps them', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ needs: 'needs.md' }), 'needs.md': NEEDS });
   const open = () => s.rows('need').filter((r) => r.state === 'open').length;
