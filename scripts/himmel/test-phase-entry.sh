@@ -23,7 +23,7 @@ BIN="$HOME/.himmel/phase/himmel"
 LOG="$HOME/.himmel/log/fallback.log"
 PAYLOAD='{"session_id":"s-1","tool_name":"Bash"}'
 # shellcheck disable=SC2016  # expanded by the shell that runs today's command
-TODAY='echo run >> "$CALLS"; cat > "$SEEN"; echo today-out; echo today-err >&2; exit 7'
+TODAY='echo run >> "$CALLS"; cat > "$SEEN"; echo today-out; echo today-err >&2; exit 2'
 
 install_fake() {
     mkdir -p "$HOME/.himmel/phase"
@@ -87,7 +87,7 @@ times_run() { if [ -f "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0
 today_ran() {
     check "$1: today's command ran once" "$(times_run)" "1"
     check "$1: with the same call" "$(cat "$SEEN" 2>/dev/null)" "$PAYLOAD"
-    check "$1: its exit code is unchanged" "$rc" "7"
+    check "$1: its exit code is unchanged" "$rc" "2"
     check "$1: its stdout is unchanged" "$out" "today-out"
     check "$1: its stderr is unchanged" "$err" "today-err"
 }
@@ -278,6 +278,28 @@ fi
 out=$(trap '' XFSZ; ulimit -f 0; printf '%s' "$PAYLOAD" | bash -p "$WRAP" PostToolUse group-a 9 'cat; exit 7' 2>/dev/null); rc=$?
 check "no file can be written: today's command gets the same call" "$out" "$PAYLOAD"
 check "no file can be written: its exit code is unchanged" "$rc" "7"
+
+ends() { out=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" "$1" group-a 30 "$2" 2>"$tmp/err"); rc=$?; }
+TODAY_LOG="$HOME/.himmel/log/today.log"
+for program in present absent; do
+    install_fake
+    rm -f "$RECORDS/s-1.json" "$TODAY_LOG"
+    [ "$program" = present ] || rm -f "$BIN"
+    ends PreToolUse 'echo partly; exit 1'
+    check "program $program, today's chain ends with 1 before a command: the command is not stopped" "$rc" "0"
+    check "program $program: today's output passes" "$out" "partly"
+    check "program $program: one line names the code" "$(grep -c 'ended with code 1' "$tmp/err")" "1"
+    check "program $program: the code is recorded" "$(grep -c ' entry=group-a event=PreToolUse status=1$' "$TODAY_LOG" 2>/dev/null)" "1"
+    ends PreToolUse 'kill -9 $$'
+    check "program $program, today's chain killed: the command is refused" "$rc" "2"
+    ends PreToolUse 'no-such-program-13011'
+    check "program $program, today's chain cannot start: the command is refused" "$rc" "2"
+    ends PreToolUse 'exit 0'
+    check "program $program, today's chain ends with 0: unchanged" "$rc" "0"
+    ends PostToolUse 'exit 1'
+    check "program $program, after a call the code is unchanged" "$rc" "1"
+done
+install_fake
 
 run stop_wrapper PreToolUse
 check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"

@@ -15,10 +15,7 @@ give_up() {
 [ -n "$today" ] || give_up "usage: phase-entry.sh <event> <name> <limit-seconds> <command>"
 
 bin=${HOME:-}/.himmel/phase/himmel
-[ -e "$bin" ] || exec sh -c "$today"
-
 call=''
-LC_ALL=C IFS= read -r -d '' call || :
 
 pinned_events='PreToolUse PermissionRequest UserPromptSubmit'
 work=${HOME:-}/.himmel/phase/.call.$$.$RANDOM$RANDOM
@@ -54,7 +51,32 @@ stop() {
     [ -z "$job" ] || end_job
 }
 
+log_today() {
+    mkdir -p "${HOME:-}/.himmel/log" && printf 'time=%s entry=%s event=%s status=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$event" "$1" >> "${HOME:-}/.himmel/log/today.log"
+}
+
+# Claude Code blocks a call only on exit 2: https://docs.anthropic.com/en/docs/claude-code/hooks
+today_ends() {
+    local code=$1
+    [ -z "$job" ] || finish
+    pinned || exit "$code"
+    case "$code" in 0|2) exit "$code" ;; esac
+    if [ "$code" -ge 126 ]; then
+        printf 'himmel phase entry: today'\''s command did not run to its end (code %s), the call is refused\n' "$code" >&2
+        exit 2
+    fi
+    printf 'himmel phase entry: today'\''s command ended with code %s\n' "$code" >&2
+    start 1 log_today "$code"
+    finish
+    exit 0
+}
+
 trap 'rm -rf "$work" "$work.late" < /dev/null > /dev/null 2>&1 &' EXIT
+if [ ! -e "$bin" ]; then
+    sh -c "$today"
+    today_ends "$?"
+fi
+LC_ALL=C IFS= read -r -d '' call || :
 trap 'stop; give_up "interrupted"' HUP INT TERM
 
 log_fault() {
@@ -67,12 +89,9 @@ log_fault() {
 }
 
 run_today() {
-    local code
     trap - HUP INT TERM
     sh -c "$today" < <(printf '%s' "$call" 2>/dev/null)
-    code=$?
-    [ -z "$job" ] || finish
-    exit "$code"
+    today_ends "$?"
 }
 
 fall_back() {
