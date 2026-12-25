@@ -35,7 +35,7 @@ delete process.env.JIRA_READINESS_TIMEOUT_MS;
 delete process.env.HIMMEL_JIRA_MIRROR;
 
 process.env.HIMMEL_SECRETS_KEYRING = "off";
-process.env.JIRA_TEST_NO_INSTALL_ENV = '1';
+if (process.env.JIRA_LIVE_TEST !== '1') process.env.JIRA_TEST_NO_INSTALL_ENV = '1';
 
 if (!process.versions.bun) {
   const procRoot = mkRoot('jira-test-proc-');

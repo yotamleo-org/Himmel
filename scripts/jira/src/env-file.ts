@@ -7,7 +7,7 @@ export const underTest = (env: NodeJS.ProcessEnv = process.env): boolean => !!en
 
 export function envFilePath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
-  if (underTest() && process.env.JIRA_TEST_NO_INSTALL_ENV) return join(here, 'no-install-env');
+  if (process.env.JIRA_TEST_NO_INSTALL_ENV) return join(here, 'no-install-env');
   const own = join(here, '..', '..', '..', '.env');
   if (existsSync(own)) return own;
   const candidates: string[] = [];

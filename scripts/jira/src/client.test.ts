@@ -1323,8 +1323,9 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     const built = pathToFileURL(join(await linkedCheckoutWithMadeUpKey(), 'env-file.js')).href;
     const script = join(dir, 'where.mjs');
     writeFileSync(script, `import { existsSync } from 'node:fs';\nimport { envFilePath } from ${JSON.stringify(built)};\nconsole.log(existsSync(envFilePath()));\n`);
-    const r = await run(script, { ...cliEnv(), JIRA_TEST_NO_INSTALL_ENV: process.env.JIRA_TEST_NO_INSTALL_ENV }, []);
-    expect(r.stdout.trim()).toBe('false');
+    const env = { ...cliEnv(), JIRA_TEST_NO_INSTALL_ENV: process.env.JIRA_TEST_NO_INSTALL_ENV };
+    expect((await run(script, env, [])).stdout.trim()).toBe('false');
+    expect((await run(script, { ...env, NODE_ENV: undefined }, [])).stdout.trim()).toBe('false');
     expect((await run(script, cliEnv(), [])).stdout.trim()).toBe('true');
   });
 
