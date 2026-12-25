@@ -222,10 +222,10 @@ func TestBinaryAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish(release, "scripts/harnesses/claude.json", string(desc))
-	publish(release, "scripts/guardrails/guards.json", `{"guards":[{"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"wf.sh"}]}`)
-	publish(release, "scripts/hooks/wf.sh", `echo "release witness $CLAUDE_PROJECT_DIR|$HIMMEL_HOOK_CWD" >&2; exit 2`)
-	publish(install, "projects/test/index.json", group("Bash", "wf", "scripts/hooks/wf.sh"))
-	publish(release, "registry/guards.index.json", group("Bash", "wf", "scripts/hooks/wf.sh"))
+	publish(release, "scripts/guardrails/guards.json", `{"guards":[{"id":"wf","tier":"workflow","defaultMode":"off","allowedModes":["off","warn","enforce"],"script":"block-subagent-park.sh"}]}`)
+	publish(release, "scripts/hooks/block-subagent-park.sh", `echo "release witness $CLAUDE_PROJECT_DIR|$HIMMEL_HOOK_CWD" >&2; exit 2`)
+	publish(install, "projects/test/index.json", group("Bash", "wf", "scripts/hooks/block-subagent-park.sh"))
+	publish(release, "registry/guards.index.json", group("Bash", "wf", "scripts/hooks/block-subagent-park.sh"))
 	manifest, err := json.Marshal(map[string]any{"files": files})
 	if err != nil {
 		t.Fatal(err)

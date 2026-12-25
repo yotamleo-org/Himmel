@@ -591,7 +591,9 @@ func (r *run) member(im IndexMember, group string, indexed bool) (member, error)
 		}
 		out.guard, out.legacyKey, out.tier, out.role = g.ID, g.LegacyKey, g.Tier, g.Role
 		out.mustRun = out.mustRun || g.MustRun
-		out.mode = r.resolver.Guard(g.ID).Value
+		if config.ReadsOwnMode(g.Script) {
+			out.mode = r.resolver.Guard(g.ID).Value
+		}
 	}
 	if out.guard == "" {
 		out.guard = strings.TrimSuffix(base, filepath.Ext(base))
