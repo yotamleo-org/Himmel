@@ -688,7 +688,8 @@ evidence_key() {
         skip evidence "$(printf '%s\n' "$out" | awk -v k="$key" '$1=="decision" && $2==k {$1=$2=$3=""; sub(/^ +/, ""); print; exit}')"; return
     fi
     printf '%s\n' "$key" >> "$tmp/ev-required" || die "cannot save evidence decision"
-    [ "$tests_github" = 1 ] || [ -n "$way" ] || evidence_sandbox "$key"
+    if [ "$tests_github" = 1 ] || [ -n "$way" ]; then return; fi
+    evidence_sandbox "$key"
 }
 evidence_sandbox() {
     if [ "$(uname -s)" != Linux ] || ! command -v bwrap >/dev/null; then
