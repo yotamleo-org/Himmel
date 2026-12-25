@@ -1593,6 +1593,8 @@ for f in git-clean.sh load-dotenv.sh user-slug.sh handover-path.sh version-bump-
 cp -r "$REAL/scripts/lib/flock-fallback" "$OWN/scripts/lib/"
 cp "$REAL/scripts/handover/chief-kit/delta-class.sh" "$OWN/scripts/handover/chief-kit/delta-class.sh"
 printf '^trusted/\n' > "$OWN/scripts/ci/ci-trust-paths.txt"
+printf '^core/\n' > "$OWN/scripts/ci/core-paths.txt"
+mkdir -p "$OWN/trusted" && printf 'old\n' > "$OWN/trusted/old.txt"
 printf 'base\n' > "$OWN/app.sh"
 lg -C "$OWN" remote add origin "$ORIGIN_URL"
 lg -C "$OWN" add -A && lg -C "$OWN" commit -q -m base || exit 1
@@ -1854,6 +1856,42 @@ out=$(cd "$CHK" && NC_VICTIM="$HR/$SC/verdicts/nq-wrap/root.md" bash -c '. "$1";
 d_no "NC7: a rewritten record" "$rc" "$out"; d_has "NC7: reason" "$out" "evidence changed during the proof"
 
 ncq sym ''; ln -s "$NQ1/root.md" "$HR/$SC/verdicts/nq-sym/link.md"; nc_refuse sym "non-regular entry"
+
+me_head() {
+    lg -C "$CHK" checkout -q -B "da-me-$1" "$J" || return 1
+    case "$2" in
+        move) lg -C "$CHK" mv trusted/old.txt moved.txt && lg -C "$CHK" commit -q -m "c move" && lg -C "$CHK" rev-parse HEAD ;;
+        *) dcommit "$2" me ;;
+    esac
+}
+me_judge() {
+    local rid
+    rid=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$2" --no-lanes --record | jq -er .route_id) || return 1
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-opus-5-5 medium claude-t3 me
+}
+me_refused() {
+    local head
+    head=$(me_head "$1" "$2") || { dfail "fixture: $1"; return 0; }
+    me_judge "me-$1" "$head" || { dfail "fixture: judge $1"; return 0; }
+    out=$(gg go_trust_verdict "$HR" "me-$1" "$head" "$REAL" "$PRN" "" "$CHK"); rc=$?
+    d_no "ME-$1: a medium judge is refused" "$rc" "$out"; d_has "ME-$1: reason" "$out" "below the required high effort"
+}
+HO=$(me_head plain app.sh)
+me_judge me-plain "$HO" || dfail "fixture: judge me-plain"
+out=$(gg go_trust_verdict "$HR" me-plain "$HO" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_ok "ME-plain: a medium judge of an ordinary change is accepted" "$rc" "$out"
+me_refused trust trusted/x.txt
+me_refused core core/x.sh
+me_refused hook x/hooks/h.sh
+me_refused guard scripts/guardrails/g.sh
+me_refused move move
+me_judge me-empty "$BASE" || dfail "fixture: judge me-empty"
+out=$(gg go_trust_verdict "$HR" me-empty "$BASE" "$REAL" "$PRN" "" "$CHK"); rc=$?
+d_no "ME-empty: a head with no readable change" "$rc" "$out"; d_has "ME-empty: reason" "$out" "below the required high effort"
+HM=$(me_head lean core/y.sh)
+mkH dah-me "$HM" me-plain "$HO" || dfail "fixture: mkH dah-me"
+out=$(gsnap go_check_verdict_route "$HV" "$REAL" "$HM" dah-me "" "$CHK"); rc=$?
+d_no "ME-lean: a finding re-judge leaning on a medium verdict, core file added" "$rc" "$out"
 
 exit "$DAF"
 ) || FAIL=1

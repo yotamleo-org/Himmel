@@ -828,6 +828,22 @@ printf 'mac: %s\n' "$c22_cmac" >> "$L_DIR/lane.md" || exit 1
 HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run
 check "B-Q4d independently routed T3 Claude lane verdict passes check 22" "$rc" "0"
 contains "B-Q4d ...PASS line names claude-opus-5-5" "$out" "[PASS] 22. lane gate: Codex-built (lineage=openai); lane verdict GO for $SHA, model claude-opus-5-5"
+c22_j3() {
+    local eff="$1" tid="lane-j3-$1" rid mac
+    rid="$(HIMMEL_ROUTE_LEDGER="$c22_rled" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$SHA" --no-lanes --record | jq -er .route_id)" || exit 1
+    printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"%s"}]}}\n' "$tid" "$eff" > "$c22_t3dir/$tid.json" || exit 1
+    HOME="$DISP_HOME" HIMMELCTL_CACHE_DIR="$L_CACHE" bash "$REPO_ROOT/scripts/handover/launch-record.sh" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$rid" "$eff" --provider claudeAgent --head "$SHA" --branch "$L_BR" --pr "$PR" || exit 1
+    # shellcheck disable=SC2016
+    printf '# VERDICT lane-pr%s - lane\n\nwriter-session: t3:%s\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\nlane-rubric: R1-R4\n\nR1-R4 read\n' "$PR" "$tid" "$SHA" "$PR" "$eff" "$rid" > "$L_DIR/lane.md" || exit 1
+    mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" lane < "$L_DIR/lane.md") || exit 1
+    printf 'mac: %s\n' "$mac" >> "$L_DIR/lane.md" || exit 1
+    HIMMEL_ROUTE_LEDGER="$c22_rled" T3_SEND_BIN="$tmp/c22-t3bin/t3" l_run
+}
+c22_j3 medium
+check "B-Q4f a lane verdict at medium on a J3 route fails check 22 (exit 1)" "$rc" "1"
+contains "B-Q4f ...refusal names the effort" "$out" "below the required high effort"
+c22_j3 high
+check "B-Q4g ...the same at high passes" "$rc" "0"
 c22_nat_sid="33333333-3333-4333-8333-333333333333"
 mkdir -p "$DISP_HOME/.claude/projects/c22-nat" || exit 1
 printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$DISP_HOME/.claude/projects/c22-nat/$c22_nat_sid.jsonl" || exit 1
