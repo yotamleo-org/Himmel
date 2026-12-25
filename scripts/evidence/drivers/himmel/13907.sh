@@ -44,7 +44,7 @@ TS
 
 export HIMMEL_SECRETS_KEYRING=off
 export SRC="$src" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf"
-unset CONFLUENCE_EMAIL CONFLUENCE_API_TOKEN CREDENTIALS_DIRECTORY HIMMEL_REPO
+unset CONFLUENCE_EMAIL CONFLUENCE_API_TOKEN HIMMEL_REPO
 
 (cd "$w" && bun run.ts list > "$w/list" 2> "$w/err") || { cat "$w/err"; fail "the list command did not succeed"; }
 echo "listed: $(grep -c . "$w/list")"
