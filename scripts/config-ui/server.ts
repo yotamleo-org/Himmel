@@ -1240,29 +1240,47 @@ function buildAgui(web: string): void {
   execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
 }
 
-function cleanPartialDist(dist: string, before: "absent" | "unreadable" | Set<string>): void {
-  if (before === "unreadable") return;
+type DistBefore = { state: "absent" } | { state: "dir"; entries: Set<string> } | { state: "error"; reason: string };
+
+function probeDistBefore(dist: string, stat: (p: string) => { isDirectory(): boolean } = lstatSync): DistBefore {
+  let st: { isDirectory(): boolean };
   try {
-    if (before === "absent") {
+    st = stat(dist);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "absent" };
+    return { state: "error", reason: (e as Error).message };
+  }
+  if (!st.isDirectory()) return { state: "error", reason: `${dist} is not a directory` };
+  try {
+    return { state: "dir", entries: new Set(readdirSync(dist)) };
+  } catch (e) {
+    return { state: "error", reason: (e as Error).message };
+  }
+}
+
+function cleanPartialDist(dist: string, before: { state: "absent" } | { state: "dir"; entries: Set<string> }): void {
+  try {
+    if (before.state === "absent") {
       rmSync(dist, { recursive: true, force: true });
       return;
     }
     for (const name of readdirSync(dist)) {
-      if (!before.has(name)) rmSync(join(dist, name), { recursive: true, force: true });
+      if (!before.entries.has(name)) rmSync(join(dist, name), { recursive: true, force: true });
     }
   } catch { }
 }
 
-function runFirstUseBuild(log: (m: string) => void, dist: string, web: string): void {
+function runFirstUseBuild(log: (m: string) => void, dist: string, web: string, stat: (p: string) => { isDirectory(): boolean } = lstatSync): void {
   if (isAguiBuilt(dist)) return;
-  let existed = false;
-  try { lstatSync(dist); existed = true; } catch { }
-  const hadPage = existsSync(join(dist, "index.html"));
-  if (!hadPage && existsSync(join(dist, ".agui-sources"))) {
-    try { rmSync(join(dist, ".agui-sources"), { force: true }); } catch { }
+  const before = probeDistBefore(dist, stat);
+  if (before.state === "error") {
+    log(`himmelctl: ui: skipped first-use AG-UI build (${before.reason}); the server starts without it`);
+    return;
   }
-  let before: "absent" | "unreadable" | Set<string> = existed ? "unreadable" : "absent";
-  if (existed) try { before = new Set(readdirSync(dist)); } catch { }
+  const hadPage = before.state === "dir" && before.entries.has("index.html");
+  if (before.state === "dir" && !hadPage && before.entries.has(".agui-sources")) {
+    try { rmSync(join(dist, ".agui-sources"), { force: true }); before.entries.delete(".agui-sources"); } catch { }
+  }
   log("himmelctl: ui: building the AG-UI page (first use, about a minute)");
   try {
     buildAgui(web);
@@ -1275,7 +1293,7 @@ function runFirstUseBuild(log: (m: string) => void, dist: string, web: string): 
 const READONLY_PREFIX_MSG = (web: string) =>
   `himmelctl: ui: the AG-UI page is not built and the install prefix is read-only (${web}); install himmel in a writable directory or have the prefix owner build it`;
 
-export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
+export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB, stat: (p: string) => { isDirectory(): boolean } = lstatSync): void {
   if (isAguiBuilt(dist)) return;
   if (isPrefixReadOnly(dist, web)) { log(READONLY_PREFIX_MSG(web)); return; }
   let lock: Lock | { busy: string };
@@ -1292,7 +1310,7 @@ export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, w
     log(`himmelctl: ui: skipped first-use AG-UI build (${lock.busy}); the server starts without it`);
     return;
   }
-  try { runFirstUseBuild(log, dist, web); } finally { try { lock.release(); } catch { } }
+  try { runFirstUseBuild(log, dist, web, stat); } finally { try { lock.release(); } catch { } }
 }
 
 async function readPassword(): Promise<string> {

@@ -201,6 +201,29 @@ test("first_use_probe_error_stops_without_running_build: a non-ENOENT error insp
   expect(logs.some((l) => /skipped first-use AG-UI build/i.test(l))).toBe(true);
 });
 
+test("first_use_transient_lstat_error_preserves_existing_dist: a transient EIO during lstat stops and never deletes an existing dist", () => {
+  const dir = tmp();
+  const web = join(dir, "web");
+  const dist = join(web, "dist");
+  mkdirSync(join(web, "src"), { recursive: true });
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, "keep.txt"), "KEEP");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const calls = join(dir, "calls");
+  writeFileSync(join(bin, "bun"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\nexit 1\n`, { mode: 0o755 });
+  const logs: string[] = [];
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const failIo = () => { throw Object.assign(new Error("EIO: transient i/o error"), { code: "EIO" }); };
+  let threw: unknown = null;
+  try { buildAguiIfMissing((m) => logs.push(m), dist, web, failIo); } catch (e) { threw = e; } finally { process.env.PATH = path; }
+  expect(threw).toBeNull();
+  expect(existsSync(calls)).toBe(false);
+  expect(readFileSync(join(dist, "keep.txt"), "utf8")).toBe("KEEP");
+  expect(logs.some((l) => /EIO/.test(l))).toBe(true);
+});
+
 test("first_use_marker_present_skips_build: dist/.agui-sources and dist/index.html mean built, so bun never runs", () => {
   const r = firstUse({ body: "exit 1", before: (d) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, ".agui-sources"), "[]"); writeFileSync(join(d, "index.html"), PAGE); } });
   expect(r.threw).toBeNull();
