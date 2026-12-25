@@ -611,7 +611,7 @@ fi
 chiefs_rows=""
 if [ "$shifts_n" -gt 0 ]; then
     chiefs_rows=$(jq -r '.[] | .name as $sh | .id as $id | .closed as $closed | .chiefs[]? |
-        "| \(.name) | \(.span.start[11:16]) to \((.span.end // $closed)[11:16])\(if .span.approx then " (approx)" else "" end) | \(.prs | length) | \($sh) \($id) |"' <<<"$shifts_json")
+        "| \(.name) | \(.span.start[11:16]) to \((.span.end // $closed)[11:16])\(if .span.approx then " (approx)" else "" end)\(if .span.open then " (no end mark)" else "" end) | \(.prs | length) | \($sh) \($id) |"' <<<"$shifts_json")
 fi
 
 waiting_snap=""; waiting_snap_at=""

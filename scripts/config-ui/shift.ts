@@ -181,7 +181,7 @@ export function chiefsOf(spans: Span[], prs: Pr[], opened: number, closed: numbe
   return {
     chiefs: inShift.map((s) => ({
       name: s.name, bucket: s.bucket, prs: a.perChief[s.name],
-      span: { start: iso(Math.max(s.start, opened), offMin), end: s.end === null || (closed !== null && s.end >= closed) ? null : iso(s.end, offMin), approx: s.approx },
+      span: { start: iso(Math.max(s.start, opened), offMin), end: s.end === null || (closed !== null && s.end >= closed) ? null : iso(s.end, offMin), approx: s.approx, ...(s.end === null && { open: true }) },
     })),
     gap: a.gap,
     shipped: a.total,
