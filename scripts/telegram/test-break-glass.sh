@@ -86,6 +86,7 @@ EOF
 cat > "$TMP/bin/sendstub" <<'EOF'
 #!/usr/bin/env bash
 flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
+case "$2" in */wake-*|*/relaunch-*) ;; *) echo "not a message file: $2" >&2; exit 9 ;; esac
 { echo "flag=$flag"; echo "thread=$1"; echo "msg=$(cat "$2")"; echo "other=${OTHER_GUARD_OK:-unset}"; echo "token=${TELEGRAM_BOT_TOKEN:-unset}"; echo "bypass=${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-unset}"; } > "$SEND_REC"
 [ "${SEND_RC:-0}" != 0 ] || echo "${SEND_OUT-sent $1 (chief)}"
 exit "${SEND_RC:-0}"

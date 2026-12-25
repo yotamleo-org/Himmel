@@ -69,7 +69,7 @@ if [ $check -eq 1 ]; then
     exit 0
 fi
 
-msg=$(mktemp "${TMPDIR:-/tmp}/chief-restart.XXXXXX") || die "nothing sent: cannot create a message file"
+msg=$(mktemp -t chief-restart.XXXXXX) || die "nothing sent: cannot create a message file"
 trap 'rm -f "$msg"' EXIT
 printf 'Operator restart (request %s): reload your handover doc %s and continue from it.\n' "$id" "$doc" > "$msg" \
     || die "nothing sent: cannot write the message file"

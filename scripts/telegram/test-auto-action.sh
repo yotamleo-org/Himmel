@@ -63,6 +63,7 @@ ARM_STUB="$TMP/send-stub.sh"
 cat > "$ARM_STUB" <<'EOF'
 #!/usr/bin/env bash
 flag=""; [ "$1" != --refuse-settled ] || { flag="$1"; shift; }
+case "$2" in */auto-action-msg.*) ;; *) echo "not the message file: $2" >&2; exit 9 ;; esac
 { printf 'thread=%s\nflag=%s\n' "$1" "$flag"; cat "$2"; } > "$ARM_ARGS_FILE"
 echo "${ARM_STUB_OUT-sent $1 (chief)}"
 exit "${ARM_STUB_RC:-0}"

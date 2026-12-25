@@ -222,7 +222,7 @@ echo "resolved=$(basename "$RESOLVED")"
 SEND_CMD="${AUTO_ACTION_SEND_CMD:-bash $SCRIPT_DIR/../t3/t3-send.sh}"
 THREAD_CMD="${AUTO_ACTION_THREAD_CMD:-bash $SCRIPT_DIR/../t3/chief-thread.sh}"
 # shellcheck disable=SC2086
-LOOKUP_ERR="$(mktemp "${TMPDIR:-/tmp}/auto-action-lookup.XXXXXX")" || exit 6
+LOOKUP_ERR="$(mktemp -t auto-action-lookup.XXXXXX)" || exit 6
 lookup_rc=0
 THREAD="$($THREAD_CMD --doc "$RESOLVED" 2>"$LOOKUP_ERR")" || lookup_rc=$?
 if [ "$lookup_rc" -ne 0 ]; then
@@ -240,7 +240,7 @@ if [ "$lookup_rc" -ne 0 ]; then
 fi
 rm -f "$LOOKUP_ERR"
 [ -n "$THREAD" ] || { echo "ERR auto-action: no active T3 chief thread to wake for $(basename "$RESOLVED")" >&2; exit 6; }
-MSG="$(mktemp "${TMPDIR:-/tmp}/auto-action-msg.XXXXXX")" || exit 6
+MSG="$(mktemp -t auto-action-msg.XXXXXX)" || exit 6
 printf 'Operator /arm: load the handover %s and continue.\n' "$RESOLVED" > "$MSG" || { echo "ERR auto-action: cannot write the message; nothing sent" >&2; rm -f "$MSG"; exit 6; }
 # shellcheck disable=SC2086
 out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $SEND_CMD --refuse-settled "$THREAD" "$MSG" 2>&1)
