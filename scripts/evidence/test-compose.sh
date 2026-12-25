@@ -286,6 +286,9 @@ main_to "$MAC40"
 pair d11 "$MACSIDE" "$MACSIDE"
 cb
 refused "(d) darwin halves refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
+pair d12 "$(stamp "$HEAD40")" "$(stamp "$HEAD40")"
+cb
+refused "(d) halves that name no platform refuse stamp-mismatch when a macOS recorder file differs from main" 1 stamp-mismatch
 main_to "$HEAD40"
 
 pair e1 '{"sandbox":"none"}' '{"sandbox":"none"}'
@@ -489,7 +492,7 @@ if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD40\"" "$OD/manifest.js
 vf "$OD"
 vok "(e3) that bundle passes the default verify"
 main_to "$MAC40"
-pair e4 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false}"
+pair e4 "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\"}" "{$MJ,\"toolchain\":\"main@$HEAD40\",\"test\":false,\"platform\":\"linux\"}"
 cb
 if [ "$RC" -eq 0 ]; then pass "(e4) linux halves build although a macOS recorder file changed on main"; else bad "(e4) mac file moved (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 main_to "$HEAD40"

@@ -732,7 +732,7 @@ OLD_SHA="$(fg commit-tree "$OLD_TREE" -p "$HEAD_SHA" -m 'another recorder')"
 BACK_SHA="$(fg commit-tree "$HEAD_SHA^{tree}" -p "$OLD_SHA" -m 'recorder back')"
 fg update-ref refs/remotes/origin/main "$MOVED_SHA"
 rec_main v1m "$HEAD_SHA"
-if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD_SHA\"" "$OUTD/side.json"; then pass "(v1) --main-commit records the first half's commit after main moved"; else bad "(v1) main commit (rc=$RC; got: $ROUT)"; fi
+if [ "$RC" -eq 0 ] && grep -q "\"toolchain\": \"main@$HEAD_SHA\"" "$OUTD/side.json" && grep -q '"platform": "linux"' "$OUTD/side.json"; then pass "(v1) --main-commit records the first half's commit after main moved"; else bad "(v1) main commit (rc=$RC; got: $ROUT)"; fi
 rec_main v1s "$STRAY_SHA"
 refused "(v1) --main-commit off main refuses toolchain-not-main" toolchain-not-main
 rec_main v1e ""

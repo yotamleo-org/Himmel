@@ -304,7 +304,7 @@ function build(argv) {
         if (before.toolchain !== 'test' || before.test !== true) refuse('stamp-mismatch');
     } else if (before.toolchain === 'test') {
         refuse('toolchain-test');
-    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit, [before, after].some((s) => s.platform === 'darwin'))) {
+    } else if (before.toolchain !== pinToolchain && !sameRecorder(root, before.toolchain.slice('main@'.length), pinCommit, ![before, after].every((s) => s.platform === 'linux'))) {
         refuse('stamp-mismatch');
     }
     if (before.sandbox === 'none') {

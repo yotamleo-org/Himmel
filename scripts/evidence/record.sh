@@ -352,7 +352,7 @@ if (cmd === 'hash') {
         stable: kv.stable === '1' ? { captures: 2, gap_ms: 500, byte_identical: true } : null,
         text_hashes: textHashes(),
         tools: (kv.tools || '').split(' ').filter(Boolean),
-        ...(kv.platform === 'darwin' ? { platform: 'darwin', ...(kv.trace ? { trace: kv.trace } : {}) } : {}),
+        platform: kv.platform, ...(kv.platform === 'darwin' && kv.trace ? { trace: kv.trace } : {}),
         ...(kv.mode === 'verify' && kv.platform !== 'darwin' ? { opened_sha256: sha(join(out, 'opened.txt')) } : {}),
         files: { 'transcript.txt': fileHash('transcript.txt'), 'screenshot.png': fileHash('screenshot.png'), 'recording.mp4': fileHash('recording.mp4') },
     };
