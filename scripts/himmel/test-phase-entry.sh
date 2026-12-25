@@ -451,6 +451,14 @@ run allow PostToolUse
 check "an entry after a call is told no time" "$(grep -c -- '--report ' "$ARGS") $(grep -c -- '--left-ms' "$ARGS")" "1 0"
 
 install_fake
+mkdir -p "$tmp/swap-git"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@"; rc=$?\ncase "$*" in *hash-object*pin*) echo other > "%s" ;; esac\nexit $rc\n' "$(command -v git)" "$PIN" > "$tmp/swap-git/git"
+chmod 755 "$tmp/swap-git/git"
+PATH="$tmp/swap-git:$PATH" run allow PreToolUse
+today_not_run "a pin file changed after it was hashed: the digests are those of the hashed bytes"
+
+install_fake
 export PROBE="$tmp/probe.sh" PROBED="$tmp/probed"
 # shellcheck disable=SC2016
 printf '%s\n' 'echo "$PATH"; command -v bash; echo "$BASH_VERSION"' > "$PROBE"

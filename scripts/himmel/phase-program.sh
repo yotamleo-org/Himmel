@@ -28,8 +28,10 @@ case "${1:-}" in
         fi
         [ ! -d "$dir/himmel" ] || die "$dir/himmel is a directory; remove it first"
         mkdir -p "$dir" || die "cannot create $dir"
+        mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
+        new=''
+        trap 'rm -f "$new" "$new.placed" "$new.live"; rmdir "$dir/.lock"' EXIT
         new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
-        trap 'rm -f "$new" "$new.placed" "$new.live"' EXIT
         cp -- "$2" "$new" || die "cannot copy $2"
         [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
         chmod 755 "$new" || die "cannot make the file runnable"

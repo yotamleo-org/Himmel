@@ -80,6 +80,16 @@ cmd on "$tmp/other" "$digest"
 check "a later wrong file: refused" "$rc" "1"
 check "a later wrong file: the placed one stays" "$(sha_of "$BIN")" "$digest"
 
+printf '#!/bin/sh\nexit 0\n' > "$tmp/second"
+mkdir -p "$tmp/slow-mv"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
+    "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
+chmod 755 "$tmp/slow-mv/mv"
+PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
+check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
+check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
+
 cmd off
 check "off: exit 0" "$rc" "0"
 check "off: the file is gone" "$(place_state)" "absent"

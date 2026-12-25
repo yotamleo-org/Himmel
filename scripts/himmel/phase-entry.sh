@@ -192,9 +192,10 @@ pinned_ok() {
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
     pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
-    blob=$(git hash-object --no-filters -- "$pin") || return 7
+    cat "$pin" > "$work/pin" 2>/dev/null || return 7
+    blob=$(git hash-object --no-filters -- "$work/pin") || return 7
     [ "$(jq -r '.pins["scripts/hooks/lib/phase-pin.sh"] // empty' < "$dir/$session.json")" = "$blob" ] || return 7
-    want=$(pin_program "$pin") || return 7
+    want=$(pin_program "$work/pin") || return 7
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { kept_sums "$dir/$session.phase-check.$name" "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
