@@ -6,7 +6,6 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
-const { pathToFileURL } = require('url');
 const { shellQuote } = require('./helpers.js');
 const { resolveBash } = require('../../hooks/run-hook-with-bash.js');
 
@@ -339,16 +338,8 @@ function references(deps, cli) {
   ];
 }
 
-async function readIngest(env) {
-  const reader = await import(pathToFileURL(path.join(REPO, 'scripts', 'telemetry', 'read.mjs')).href);
-  const coverage = reader.readStoreCoverage(env, undefined, { sources: ['t3'] });
-  if (coverage.state !== 'ok') return { live: false, reason: coverage.t3?.reason || coverage.reason || coverage.state, covered: new Set() };
-  const db = reader.openTelemetryReader(env);
-  try {
-    return { live: true, covered: new Set(db.prepare('SELECT thread_id FROM t3_thread_attrs').all().map((r) => r.thread_id)) };
-  } finally {
-    db.close();
-  }
+async function readIngest() {
+  return { live: false, reason: 'the usage store is removed', covered: new Set() };
 }
 
 const planSha = ({ sha256: _, ...body }) => sha256(JSON.stringify(body));
