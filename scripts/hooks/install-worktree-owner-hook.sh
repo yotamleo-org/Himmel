@@ -33,6 +33,7 @@ if git config --get core.hooksPath >/dev/null 2>&1; then
 fi
 hooks_dir="$common/hooks"
 hook="$hooks_dir/post-checkout"
+[ ! -L "$hooks_dir" ] || stop "$hooks_dir is a link to another folder; only a repository's own hooks folder is served"
 
 mkdir -p "$hooks_dir" || stop "cannot make $hooks_dir"
 tmp=$(mktemp "$hooks_dir/.himmel-worktree-owner.XXXXXX") || stop "cannot write in $hooks_dir"

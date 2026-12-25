@@ -114,6 +114,12 @@ for elsewhere in "$TMP/shared-hooks" hooks-in-the-tree "$OTHER/.git/hooks"; do
     holds "a hooks path set to $elsewhere: no hook is written in the repository's own folder" test ! -e "$OTHER/.git/hooks/post-checkout"
 done
 git -C "$OTHER" config --unset core.hooksPath
+mkdir -p "$TMP/linked-hooks"
+rm -rf "$OTHER/.git/hooks"
+ln -s "$TMP/linked-hooks" "$OTHER/.git/hooks"
+install_in "$OTHER"; check "a hooks folder that is a link to another folder: the installer stops" 2 $?
+check "a hooks folder that is a link to another folder: nothing is written there" "" "$(ls -A "$TMP/linked-hooks")"
+rm -f "$OTHER/.git/hooks"
 SEPARATE="$TMP/separate"
 git init -q -b main --separate-git-dir "$TMP/separate-git" "$SEPARATE" || exit 1
 new_repo "$SEPARATE"
@@ -187,7 +193,7 @@ add_goes_through() {
     holds "$name: the tree is complete" test -f "$tree/tracked.txt"
     has "$name: one line says so" "$(cat "$TMP/err")" "no owner was written down"
     check "$name: one line only" 1 "$(grep -c . "$TMP/err")"
-    check "$name: the tree has no record" "" "$(record_of "$tree")"
+    holds "$name: the tree has no record, not an empty one either" test ! -e "$(admin_of "$tree")/himmel-owner"
 }
 mv "$LIB" "$LIB.aside"
 add_goes_through "the record script is missing" missing timeout 60
@@ -204,6 +210,11 @@ for tool in git bash sh sleep mktemp cat rm ln date perl pkill; do
     found=$(command -v "$tool" 2>/dev/null) && case "$found" in /*) ln -s "$found" "$TMP/no-timeout/$tool" ;; esac
 done
 check "the stand-in machine has no time-limit tool" "" "$(PATH="$TMP/no-timeout" /bin/sh -c 'command -v timeout || command -v gtimeout')"
+gone() {
+    if ! kill -0 "$1" 2>/dev/null; then return 0; fi
+    case "$(ps -o stat= -p "$1")" in *Z*) return 0 ;; esac
+    return 1
+}
 hangs_and_is_ended() {
     local name=$1 key=$2 start took ended=0 pid tries
     shift 2
@@ -215,8 +226,8 @@ hangs_and_is_ended() {
     check "$name: the script and its child were both started" 2 "$(grep -c . "$TMP/hung.pids" 2>/dev/null)"
     while read -r pid; do
         tries=0
-        while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 30 ]; do sleep 0.1; tries=$((tries + 1)); done
-        kill -0 "$pid" 2>/dev/null || ended=$((ended + 1))
+        while ! gone "$pid" && [ "$tries" -lt 30 ]; do sleep 0.1; tries=$((tries + 1)); done
+        if gone "$pid"; then ended=$((ended + 1)); fi
     done <"$TMP/hung.pids"
     check "$name: the script and its child, which ignores the stop signal, are both ended" 2 "$ended"
 }
