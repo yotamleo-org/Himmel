@@ -3330,6 +3330,9 @@ if pj_new 50; then
 fi
 
 echo "== Case 51: a stopped run leaves no suite behind =="
+if [ -r "/proc/$$/winpid" ]; then
+  echo "  SKIP  51: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
+else
 st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
 st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
@@ -3363,6 +3366,10 @@ SHEOF
     st_wait 'st_gone' || for _f in "$pj"/pid.*; do
       ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
     done
+  else
+    [ ! -s "$pj/runner.pid" ] || kill -TERM "$(cat "$pj/runner.pid")" 2>/dev/null
+    st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
+    wait "$_pid" 2>/dev/null
   fi
   ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
   if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
@@ -3402,11 +3409,23 @@ st_reuse=$(
   _suite_stop
   st_wait '! st_alive "$_p"' && printf 'stopped'
   kill "$_p" 2>/dev/null
+  _f=$(mktemp "$SUITE_LOCK_SANDBOX/orphan.XXXXXX") || exit 1
+  set -m
+  bash -c 'sleep 600 >/dev/null 2>&1 & echo $! > "$0"' "$_f" & _p=$!
+  set +m
+  wait "$_p"
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an exited suite' watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$(cat "$_f")"' && printf ' orphan'
+  kill "$(cat "$_f")" 2>/dev/null
+  rm -f "$_f"
 )
-if [ "$st_reuse" = 'kept stopped' ]; then
-  pass "51: a reused process number is left alone, the recorded process is stopped"
+if [ "$st_reuse" = 'kept stopped orphan' ]; then
+  pass "51: a reused number is left alone, the recorded process and an exited suite's child are stopped"
 else
-  fail "51: reused number: got '$st_reuse' (want 'kept stopped')"
+  fail "51: reused number: got '$st_reuse' (want 'kept stopped orphan')"
+fi
 fi
 
 rst_tally

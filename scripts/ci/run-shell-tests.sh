@@ -1894,6 +1894,12 @@ _suite_ours() {
   _parent=$(ps -o ppid= -p "$1") || return 1
   [ "${_parent//[[:space:]]/}" = "$$" ]
 }
+_suite_root_safe() {
+  local _rc=0
+  ! _suite_ours "$suite_pid" "$suite_ident" || return 0
+  proc_tree_process_alive "$suite_pid" || _rc=$?
+  [ "$_rc" -eq 1 ]
+}
 _suite_tree() {
   local _table
   _table=$(ps -e -o pid=,ppid=,pgid=) || return 1
@@ -1916,7 +1922,7 @@ _suite_stop() {
   local -a _pids=() _ids=()
   ! proc_tree_is_windows || return 0
   ! _suite_ours "$watch_pid" "$watch_ident" || kill -TERM -"$watch_pid" 2>/dev/null
-  _suite_ours "$suite_pid" "$suite_ident" || return 0
+  _suite_root_safe || return 0
   for _pid in $(_suite_tree "$suite_pid"); do
     _ident=$(proc_tree_process_identity "$_pid") || continue
     _pids[${#_pids[@]}]="$_pid"
@@ -1934,7 +1940,7 @@ _suite_stop() {
     sleep 0.1
     _n=$((_n + 1))
   done
-  [ -n "$_live" ] || return 0
+  ! _suite_root_safe || _live="$_live $suite_pid"
   for _pid in $(_suite_tree "$_live"); do
     _ident=$(proc_tree_process_identity "$_pid") || continue
     ! proc_tree_process_identity_matches "$_pid" "$_ident" || kill -KILL "$_pid" 2>/dev/null
@@ -2967,7 +2973,7 @@ _suite_attempts() {
     else
       bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
-  suite_pid=$!
+  suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"
     [ -s "$rcfile" ] && exit 0
     if proc_tree_terminate "$suite_pid"; then
