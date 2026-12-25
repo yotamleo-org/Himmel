@@ -314,6 +314,10 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     # shellcheck disable=SC2016
     clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
     check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
+    mkdir -p "$tmp/slow-wc"; printf '#!/bin/sh\nsleep 3\nexec "%s" "$@"\n' "$(command -v wc)" > "$tmp/slow-wc/wc"; chmod 755 "$tmp/slow-wc/wc"
+    # shellcheck disable=SC2016
+    PATH="$tmp/slow-wc:$PATH" clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || { jumps=$((${jumps:-0} + 1)); [ "$jumps" -lt 2 ] || EPOCHREALTIME=1000000000.000000; }'\'' DEBUG;'
+    check "the clock steps back after a slow first wait: the two waits stay within one share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
     clocked 'unset EPOCHREALTIME;'
     check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
 else

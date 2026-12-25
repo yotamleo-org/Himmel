@@ -232,15 +232,19 @@ emit() {
     printf '%s' "$text"
 }
 
+used=0
 time_left() {
-    local now
+    local now spent
     if [ -n "$since" ]; then
         now=${EPOCHREALTIME//[!0-9]/}
-        left=$((share * 1000 - (now - since) / 1000))
+        spent=$(((now - since) / 1000))
     else
-        left=$(((share - SECONDS - 1) * 1000))
+        spent=$((SECONDS * 1000))
     fi
-    [ "$left" -le "$((share * 1000))" ] || left=$((share * 1000))
+    [ "$spent" -ge "$used" ] || spent=$((share * 1000))
+    used=$spent
+    left=$((share * 1000 - spent))
+    [ -n "$since" ] || left=$((left - 1000))
 }
 
 start_within() {
