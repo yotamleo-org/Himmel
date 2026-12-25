@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # Single quotes in node -e intentional (shell vars set via env)
-# scripts/cr/cr-tune.sh — CR self-evolution ledger miner
-# Mechanically mines the CR ledger for the signals the /cr-tune runbook turns
-# into tuning proposals: per-model verdict stats, per-(model,severity)
-# calibration flags, disproved clusters with row citations, and re-litigation
-# (CR-round-marker) signals. READ-ONLY on the ledger; the judgment layer
-# (taxonomy + proposals) lives in .claude/commands/cr-tune.md.
-# Usage: cr-tune.sh [--window N] [--min-cite N] [--json]
-# Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl)
-# Exit: 0 success (incl. empty ledger), 2 usage error.
 set -uo pipefail
 
 WINDOW=0
@@ -89,7 +80,6 @@ for (const l of fs.readFileSync(ledger, "utf8").split("\n").filter(Boolean)) {
   try { records.push(JSON.parse(l)); } catch (_) { /* skip malformed */ }
 }
 
-// Optional last-N-heads window (same computation as cr-scores.sh).
 let recs = records;
 if (WINDOW_N > 0) {
   const headTs = {};
@@ -105,7 +95,6 @@ if (WINDOW_N > 0) {
 const findings = recs.filter(r => r.kind === "finding");
 const avails   = recs.filter(r => r.kind === "avail");
 
-// ── per-model verdict stats ──
 const VALID_VERDICTS = new Set(["agreed","disproved","conflict","unaddressed"]);
 const models = {};
 for (const f of findings) {
@@ -120,7 +109,6 @@ for (const a of avails) {
 }
 const modelRows = Object.values(models).sort((a,b)=>b.n-a.n);
 
-// ── per-(model,severity) calibration flags ──
 const calibMap = {};
 for (const f of findings) {
   const k = f.model + " " + (f.severity || "?");
@@ -132,7 +120,6 @@ const calibration = Object.values(calibMap)
   .filter(c => c.n >= MIN_CITE && c.disproved / c.n >= 0.8)
   .sort((a,b)=>b.disproved-a.disproved);
 
-// ── disproved clusters by (model, path bucket) ──
 const bucketOf = (file) => {
   const base = (file || "").split("/").pop() || "";
   if (/^test-|[-_.]test\./.test(base)) return "test-fixture";
@@ -149,7 +136,6 @@ for (const f of findings) {
 }
 const clusters = Object.values(clusterMap).filter(c => c.n >= MIN_CITE).sort((a,b)=>b.n-a.n);
 
-// ── re-litigation: round-marker finding_ids (…-r2-…, -r10-…) ──
 const relitMap = {};
 for (const f of findings) {
   if (!/-r(?:[2-9]|[1-9][0-9]+)-/.test(f.finding_id || "")) continue;

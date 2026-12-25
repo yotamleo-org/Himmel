@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
-# Test harness for cr-tune.sh
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
