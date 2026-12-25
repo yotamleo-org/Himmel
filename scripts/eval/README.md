@@ -2,6 +2,8 @@
 
 himmel's evals: each one measures one thing and writes its own output.
 
+A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](../lib/session_pick.py) which ones it may open, and opens no other.
+
 | Eval | Measures | Own output |
 |---|---|---|
 | `lane-quality/` | a lane or model on fixed tasks: acceptance, scope, judge scores, cost | `runs.jsonl` per sweep |
