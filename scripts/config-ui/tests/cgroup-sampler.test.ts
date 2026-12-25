@@ -1,5 +1,5 @@
 import { expect, test, afterAll } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -128,7 +128,11 @@ const linux = test.skipIf(!Bun.which("flock"));
 
 function inSuiteSandbox() {
   const marker = "/run/.himmel-suite-sandbox";
-  if (process.env.GITHUB_ACTIONS === "true" || !existsSync(marker) || (statSync(marker).mode & 0o222) !== 0) return false;
+  if (process.env.GITHUB_ACTIONS === "true" || !existsSync(marker)) return false;
+  try {
+    accessSync(marker, constants.W_OK);
+    return false;
+  } catch {}
   return readFileSync(marker, "utf8").trim() === "himmel-suite-sandbox v1";
 }
 
