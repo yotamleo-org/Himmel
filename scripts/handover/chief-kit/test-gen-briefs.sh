@@ -2924,6 +2924,14 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$f" "$KP"
     t="$(roomgo "$f" 5 ROOM_GUARD_RC=3)"; rc=$?
     [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10r a guard script that fails does not stop the wave" || fail "$id R10r rc=$rc: $t"
     has "$id R10r it is warned and counts as off" "$t" "cannot read the worktree ceiling guard (rc=3"
+    printf '\377\n' > "$WORK/room.raw"
+    t="$(roomgo "$f" 5 ROOM_STATE="$WORK/room.raw")"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10t a room answer that is no text does not stop the wave" || fail "$id R10t rc=$rc: $t"
+    has "$id R10t it is warned" "$t" "gen-briefs: warn: cannot read the worktree room"
+    printf '#!/usr/bin/env bash\nprintf "\\377\\n"\n' > "$rr/scripts/lib/worktree-ceiling.sh"
+    t="$(roomgo "$f" 5)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10u a guard answer that is no text does not stop the wave" || fail "$id R10u rc=$rc: $t"
+    has "$id R10u it is warned and counts as off" "$t" "cannot read the worktree ceiling guard (rc=0"
     rm -rf "$rr/scripts/lib"
     t="$(roomgo "$f" 5)"; rc=$?
     [ "$rc" = 0 ] && [ "$(launchers)" = 3 ] && pass "$id R10s a missing guard script does not stop the wave" || fail "$id R10s rc=$rc: $t"
@@ -2972,7 +2980,7 @@ EOF
     rm -rf "$rb"; : > "$WT_LOG"
     t="$(env ROOM_STATE="$WORK/room.state" HIMMEL_WORKTREE_CEILING=1 GEN_BRIEFS_ROOM_CMD="$wrap" python3 "$SUT" "$WORK/room-one.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief BZ --bucket "$rb" --date 2026-10-08 --repo "$real" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)"; rc=$?
     has "$id R17 the real --room is read and a wave with no room is warned" "$t" "gen-briefs: warn: wave needs 1 worktrees, 0 free under the ceiling 1; the wave starts"
-    [ -s "$WT_LOG" ] && pass "$id R17 the worktree is asked for all the same" || fail "$id R17 rc=$rc no worktree call: $t"
+    [ "$rc" = 0 ] && [ -s "$WT_LOG" ] && pass "$id R17 the worktree is asked for all the same and the generator ends with 0" || fail "$id R17 rc=$rc wt=$(cat "$WT_LOG"): $t"
 
     local def="$WORK/room-def"
     mkdir -p "$def/scripts/handover/chief-kit" "$def/scripts/lib"; : > "$def/scripts/handover/chief-kit/headed-arm-worker.sh"

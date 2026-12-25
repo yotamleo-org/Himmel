@@ -2803,7 +2803,7 @@ def last_line(text):
 def read_room(ctx, room_cmd):
     argv = [room_cmd] if room_cmd else ['bash', ctx['kit'] + '/scripts/_new-worktree.sh', '--room']
     try:
-        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True)
+        r = subprocess.run(argv, cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
         out, err, rc = r.stdout, r.stderr, r.returncode
     except OSError as e:
         out, err, rc = '', str(e), 127
@@ -2816,7 +2816,7 @@ def read_room(ctx, room_cmd):
 
 def ceiling_on(ctx):
     try:
-        r = subprocess.run(['bash', ctx['kit'] + '/scripts/lib/worktree-ceiling.sh', 'enabled'], cwd=ctx['repo'], capture_output=True, text=True)
+        r = subprocess.run(['bash', ctx['kit'] + '/scripts/lib/worktree-ceiling.sh', 'enabled'], cwd=ctx['repo'], capture_output=True, text=True, errors='replace')
         out, err, rc = r.stdout.strip(), r.stderr, r.returncode
     except OSError as e:
         out, err, rc = '', str(e), 127
