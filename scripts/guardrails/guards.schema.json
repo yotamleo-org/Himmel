@@ -81,6 +81,7 @@
         "timeoutS": { "type": ["integer", "null"], "minimum": 1 },
         "options": { "type": "array", "items": { "type": "string" } },
         "args": { "type": "array", "items": { "type": "string" } },
+        "memberOptions": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
         "scopeSkip": { "type": "string" },
         "dedupeOn": { "type": "string", "minLength": 1 },
         "command": { "type": "string", "minLength": 1 }
